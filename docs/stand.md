@@ -1,7 +1,10 @@
 # aidevbridge: Stand und offene Punkte
 
-**Stand:** Version `0.3.9` vom 06.12.2026 (Tag `v0.3.9` auf dem Merge-Commit
-des Release-PR); beim Tag baut die CI alle Pakete und hängt sie an das Release.
+**Stand:** Version `0.3.10` vom 06.12.2026 (Tag `v0.3.10` auf dem
+Merge-Commit des Release-PR); beim Tag baut die CI alle Pakete und hängt sie
+an das Release. 0.3.10 bringt den aufgeräumten Dialog „New session“ mit
+„Home“ und „New folder“ (PR #79, Punkt 22) und dessen Korrekturen samt der
+Ordnerliste bei einer Shell, die Leerzeilen schreibt (PR #80, Punkt 21).
 0.3.9 ist ein Sicherheits-Update mit kleinen Korrekturen (Entscheidungen vom
 28.11. und 06.12.): russh 0.66.0, `curve25519-dalek` 5.1.0 und Tauri 2.12.7
 (PR #77, Punkt 12); „New session“ fragt vor dem Anlegen selbst nach der Shell,

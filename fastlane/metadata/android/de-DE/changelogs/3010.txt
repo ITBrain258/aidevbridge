@@ -1,0 +1,1 @@
+Der Dialog „New session“ ist aufgeräumt: „Home“, „New folder“ und „Show hidden entries“ stehen in einer Leiste über dem Ordnerbaum, und der gewählte Ordner ist getönt. „New folder“ legt einen Ordner auf dem Host an und wählt ihn. An einem Host, dessen Shell bei jedem SSH-Befehl Leerzeilen ausgibt, scheitert der Ordnerbaum nicht mehr.

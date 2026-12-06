@@ -6,6 +6,10 @@ dem Namen agentbridge.
 
 ## [Unreleased]
 
+## [0.3.10] - 2026-12-06
+
+Der Dialog "New session" ist aufgeraeumt und legt auf Wunsch einen Ordner auf dem Host an. Die Verzeichnisauswahl scheitert nicht mehr an einer Shell, die bei jedem SSH-Befehl Leerzeilen schreibt.
+
 ### Added
 
 - Neue Session: "New folder" ueber der Verzeichnisauswahl legt auf dem Host einen Ordner an, unter dem Ordner, auf dem der Tastaturfokus im Baum steht (nicht unbedingt dem markierten), und waehlt ihn, sofern inzwischen keine andere Wahl getroffen wurde: Er steht danach im Feld, und der Sessionname ist aus ihm vorgeschlagen. Erlaubt ist ein einzelner Ordnername (kein `/`, nicht `.` oder `..`, keine Steuerzeichen, hoechstens 255 Bytes, kein `;` am Ende); mehrere Ebenen entstehen nacheinander. Gibt es den Namen schon, fehlt das Schreibrecht oder ist der Ordner darueber inzwischen fort, sagt es die Zeile unter dem Feld, und die Liste des Ordners wird neu gelesen. Kann die App das Anlegen nicht bestaetigen, sagt sie das und wiederholt es nicht von selbst. Ein Name mit Punkt am Anfang schaltet "Show hidden entries" ein, auch wenn es den Ordner schon gibt oder das Anlegen unbestaetigt bleibt. Auf dem Host laeuft dafuer genau ein `mkdir` ohne `-p`; sonst entsteht dort keine Datei.
@@ -15,6 +19,8 @@ dem Namen agentbridge.
 
 - Neue Session: Die Verzeichnisauswahl ist aufgeraeumt. "Home", "New folder" und "Show hidden entries" stehen in einer Leiste ueber dem Baum, und jeder Ordner traegt ein Ordnerzeichen. Der Ordner, der im Feld steht, ist im Baum getoent; bisher war die Wahl nur im Feld zu sehen. Der Baum ist zehn Zeilen hoch (sieben in einem Fenster bis 720 px Hoehe, fuenf in der kompakten Ansicht) statt hoechstens 240 px: Die Knoepfe darunter stehen damit immer an derselben Stelle, und beim Oeffnen steht der gewaehlte Ordner in der Mitte statt am unteren Rand. In der kompakten Ansicht sind die Zeilen des Baums und der Liste "Recent" 40 px hoch statt 26.
 - Neue Session: Die Pfeiltasten rollen den Baum zeilenweise. Bisher sprang der Ausschnitt um einen halben Kasten, sobald die Auswahl ueber seinen Rand lief.
+- Datenschutzerklaerung: Unter "What the app sends" stehen jetzt auch die Ordnerliste und das Anlegen eines Ordners.
+- Repository: Neuer Text im Repository ist englisch (`CONTRIBUTING.md`, "Language" und "Comments"). `scripts/comment-only-diff.mjs` belegt, dass eine Umschreibung nur Kommentare aendert; die ersten drei Dateien sind umgestellt. An der App aendert das nichts.
 
 ### Fixed
 

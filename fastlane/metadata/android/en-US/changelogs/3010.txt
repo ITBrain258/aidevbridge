@@ -1,0 +1,1 @@
+The New session dialog is tidier: Home, New folder and Show hidden entries sit in a bar above the folder tree, and the chosen folder is tinted. New folder creates one folder on the host and chooses it. On a host whose shell prints empty lines on every SSH command, the folder tree no longer fails.
