@@ -1,13 +1,14 @@
 // GENERIERT von scripts/gen-icons.mjs aus lucide-static -- nicht von Hand aendern.
 // Lizenz: THIRD_PARTY_LICENSES.md (Lucide, ISC; aus Feather uebernommene Icons MIT).
 // UI-v2-Spec §13.1 plus Sichtpruefung 2026-09-07 (`trash-2`), die Suchleiste
-// (`chevron-up`, `case-sensitive`), die kompakte Ansicht (`menu`) und die
-// Seitenleiste (`panel-left-close`, `panel-left-open`): 21 Icons,
+// (`chevron-up`, `case-sensitive`), die kompakte Ansicht (`menu`), die
+// Seitenleiste (`panel-left-close`, `panel-left-open`) und der Baum im
+// Dialog "New session" (`folder`, `folder-plus`, `house`): 24 Icons,
 // `icon(name, size)` liefert ein dekoratives SVG in currentColor mit
 // Strichstaerke 1,75. Jedes Icon steht neben Text oder traegt am umgebenden
 // Knopf `title` und `aria-label` (§13.2).
 
-export const ICON_NAMES = ["plus","settings","chevron-right","chevron-down","maximize-2","minimize-2","x","search","refresh-cw","copy","triangle-alert","check","terminal","key-round","lock","trash-2","chevron-up","case-sensitive","menu","panel-left-close","panel-left-open"] as const;
+export const ICON_NAMES = ["plus","settings","chevron-right","chevron-down","maximize-2","minimize-2","x","search","refresh-cw","copy","triangle-alert","check","terminal","key-round","lock","trash-2","chevron-up","case-sensitive","menu","panel-left-close","panel-left-open","folder","folder-plus","house"] as const;
 export type IconName = (typeof ICON_NAMES)[number];
 
 const PATHS: Record<IconName, string> = {
@@ -32,6 +33,9 @@ const PATHS: Record<IconName, string> = {
   "menu": "<path d=\"M4 5h16\" /><path d=\"M4 12h16\" /><path d=\"M4 19h16\" />",
   "panel-left-close": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /><path d=\"M9 3v18\" /><path d=\"m16 15-3-3 3-3\" />",
   "panel-left-open": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /><path d=\"M9 3v18\" /><path d=\"m14 9 3 3-3 3\" />",
+  "folder": "<path d=\"M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z\" />",
+  "folder-plus": "<path d=\"M12 10v6\" /><path d=\"M9 13h6\" /><path d=\"M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z\" />",
+  "house": "<path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\" /><path d=\"M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\" />",
 };
 
 export function icon(name: IconName, size = 16): SVGSVGElement {

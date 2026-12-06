@@ -969,3 +969,192 @@ describe("mountSessionDialog: Feldfehler (UX-Spec §11)", () => {
     expect(alertText(el)).not.toBe("");
   });
 });
+
+// Der Baum selbst ist in `directory-tree.test.ts` abgedeckt. Hier steht, was
+// erst im Dialog entsteht: die Marke folgt dem Feld, der angelegte Ordner
+// landet im Feld, und nichts am Baum sendet das Formular ab.
+describe("mountSessionDialog: Auswahlmarke und New folder (Spec 2026-12-06)", () => {
+  function marked(el: HTMLElement): string[] {
+    return Array.from(el.querySelectorAll<HTMLElement>('[data-path][aria-current="true"]')).map(
+      (node) => node.dataset.path ?? "",
+    );
+  }
+
+  function typeCwd(el: HTMLElement, value: string): void {
+    cwdInput(el).value = value;
+    cwdInput(el).dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  function newFolderField(el: HTMLElement): HTMLInputElement {
+    return el.querySelector('.dir-new input[type="text"]') as HTMLInputElement;
+  }
+
+  function typeFolder(el: HTMLElement, value: string): void {
+    newFolderField(el).value = value;
+    newFolderField(el).dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  function enter(target: HTMLElement): KeyboardEvent {
+    const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    target.dispatchEvent(event);
+    return event;
+  }
+
+  /** Die Attrappe von oben, dazu `create_directory`: ohne `refusal` legt sie
+   * im eigenen Dateisystem an, sonst lehnt sie mit dieser `Err(String)` ab. */
+  function withCreate(refusal?: string): Array<{ hostId: string; parent: string; name: string }> {
+    const fs: Record<string, string[]> = Object.fromEntries(
+      Object.entries(FS).map(([path, entries]) => [path, [...entries]]),
+    );
+    const creates: Array<{ hostId: string; parent: string; name: string }> = [];
+    invokeMock.mockImplementation((cmd: string, params?: Record<string, unknown>) => {
+      if (cmd === "create_directory") {
+        const parent = params?.parent as string;
+        const name = params?.name as string;
+        creates.push({ hostId: params?.hostId as string, parent, name });
+        if (refusal !== undefined) return Promise.reject(refusal);
+        const path = parent === "/" ? `/${name}` : `${parent}/${name}`;
+        fs[parent] = [...(fs[parent] ?? []), name].sort();
+        fs[path] = [];
+        return Promise.resolve({ path });
+      }
+      if (cmd !== "list_directories") return Promise.resolve(null);
+      const path = params?.path as string;
+      calls.push({ hostId: params?.hostId as string, path });
+      const resolved = path === "" ? HOME : path;
+      return Promise.resolve({ path: resolved, entries: fs[resolved] ?? [] });
+    });
+    return creates;
+  }
+
+  it("die Marke steht auf dem Ordner im Feld und folgt dem Tippen, ohne Aufruf zum Host", async () => {
+    const { el, calls } = await mountDialog({ initialCwd: "/home/u/repo" });
+    expect(marked(el)).toEqual(["/home/u/repo"]);
+    const before = calls.length;
+
+    typeCwd(el, "/home/u");
+    expect(marked(el)).toEqual(["/home/u"]);
+    // Randleerzeichen und ein Schraegstrich am Ende meinen denselben Ordner.
+    typeCwd(el, "  /home/  ");
+    expect(marked(el)).toEqual(["/home"]);
+    // Steht im Feld etwas, das der Baum nicht zeigt, traegt keine Zeile die
+    // Marke: sie behauptete sonst einen Ordner, den das Feld nicht nennt.
+    typeCwd(el, "/home/u/rep");
+    expect(marked(el)).toEqual([]);
+
+    expect(calls.length).toBe(before);
+  });
+
+  it("eine Wahl im Baum und in Recent setzt die Marke", async () => {
+    const { el } = await mountDialog({ initialCwd: "/home/u/repo", recentDirs: ["/srv/projekt"] });
+    selectInTree(el, "/tmp");
+    expect(marked(el)).toEqual(["/tmp"]);
+    (el.querySelector(".session-dialog-recent-row") as HTMLButtonElement).click();
+    await flush();
+    expect(marked(el)).toEqual(["/srv/projekt"]);
+  });
+
+  it("bei leerem Startpfad traegt das uebernommene Heimatverzeichnis die Marke", async () => {
+    const { el } = await mountDialog({ initialCwd: "" });
+    expect(cwdInput(el).value).toBe(HOME);
+    expect(marked(el)).toEqual([HOME]);
+  });
+
+  it("wer vor der Aufloesung tippt, bekommt keine Marke auf dem Heimatverzeichnis", async () => {
+    // Das Feld behaelt die Eingabe (siehe "leerer Startpfad" oben); der Baum
+    // oeffnet trotzdem auf dem Heimatverzeichnis. Die Marke gehoert dem Feld.
+    const { el } = openDialog({ initialCwd: "" });
+    typeCwd(el, "/tmp/neu");
+    await flush();
+    expect(cwdInput(el).value).toBe("/tmp/neu");
+    expect(el.querySelector<HTMLElement>('.dir-tree-rows [tabindex="0"]')?.dataset.path).toBe(HOME);
+    expect(marked(el)).toEqual([]);
+  });
+
+  it("nach New folder steht der neue Ordner im Feld, mit Namensvorschlag", async () => {
+    const creates = withCreate();
+    const { el, onSubmit } = await mountDialog({ initialCwd: "/home/u/repo" });
+    (el.querySelector(".dir-tree-new") as HTMLButtonElement).click();
+    typeFolder(el, "shop-api");
+    expect(enter(newFolderField(el)).defaultPrevented).toBe(true);
+    await flush();
+
+    expect(creates).toEqual([{ hostId: "h1", parent: "/home/u/repo", name: "shop-api" }]);
+    expect(cwdInput(el).value).toBe("/home/u/repo/shop-api");
+    expect(nameField(el).value).toBe("shop-api");
+    expect(marked(el)).toEqual(["/home/u/repo/shop-api"]);
+    expect(el.querySelector(".dir-new")).toBeNull();
+    // Angelegt ist der Ordner, nicht die Session.
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    submit(el);
+    expect(onSubmit).toHaveBeenCalledWith("/home/u/repo/shop-api", "shop-api");
+  });
+
+  it("der neue Ordner nimmt einer Ablehnung des Verzeichnisfelds die Grundlage", async () => {
+    withCreate();
+    const { el } = await mountDialog({ initialCwd: "/home/u/repo" });
+    cwdInput(el).value = "relativ";
+    submit(el);
+    expect(alertText(el)).not.toBe("");
+
+    (el.querySelector(".dir-tree-new") as HTMLButtonElement).click();
+    typeFolder(el, "neu");
+    enter(newFolderField(el));
+    await flush();
+    expect(cwdInput(el).value).toBe("/home/u/repo/neu");
+    expect(alertText(el)).toBe("");
+    expect(cwdInput(el).hasAttribute("aria-invalid")).toBe(false);
+  });
+
+  it("eine Absage steht in der Eingabezeile; der Dialog behaelt genau eine, leere Alarmstelle", async () => {
+    withCreate("exists");
+    const { el, onSubmit } = await mountDialog({ initialCwd: "/home/u/repo" });
+    (el.querySelector(".dir-tree-new") as HTMLButtonElement).click();
+    typeFolder(el, "repo2");
+    enter(newFolderField(el));
+    await flush();
+
+    expect(el.querySelector(".dir-new-msg")?.textContent).toBe(
+      "'repo2' already exists in /home/u/repo. Pick another name, or choose the existing folder.",
+    );
+    expect(el.querySelectorAll("[role=alert]")).toHaveLength(1);
+    expect(alertText(el)).toBe("");
+    // Feld und Vorschlag bleiben, wie sie waren.
+    expect(cwdInput(el).value).toBe("/home/u/repo");
+    expect(nameField(el).value).toBe("");
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("kein Knopf des Baums sendet das Formular ab", async () => {
+    // jsdom sendet beim Klick auf einen Absendeknopf ab, und ein `<button>`
+    // ohne Typ ist einer.
+    withCreate();
+    const { el, onSubmit } = await mountDialog({ initialCwd: "/home/u/repo" });
+    const submitted = vi.fn((event: Event) => event.preventDefault());
+    (el.querySelector("form") as HTMLFormElement).addEventListener("submit", submitted);
+
+    (el.querySelector(".dir-tree-home") as HTMLButtonElement).click();
+    await flush();
+    (el.querySelector(".dir-tree-new") as HTMLButtonElement).click();
+    (el.querySelector(".dir-new-cancel") as HTMLButtonElement).click();
+    (el.querySelector(".dir-tree-new") as HTMLButtonElement).click();
+    typeFolder(el, "neu");
+    (el.querySelector(".dir-new-create") as HTMLButtonElement).click();
+    await flush();
+    selectInTree(el, "/tmp");
+
+    expect(submitted).not.toHaveBeenCalled();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("die Eingabezeile gehoert nicht zu den Feldern, die der Dialog prueft oder absendet", async () => {
+    // Ein halb getippter Ordnername haelt "Create session" nicht auf.
+    withCreate();
+    const { el, onSubmit } = await mountDialog({ initialCwd: "/home/u/repo" });
+    (el.querySelector(".dir-tree-new") as HTMLButtonElement).click();
+    typeFolder(el, "a/b");
+    submit(el);
+    expect(onSubmit).toHaveBeenCalledWith("/home/u/repo", null);
+  });
+});

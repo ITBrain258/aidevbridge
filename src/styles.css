@@ -770,6 +770,34 @@ html.compact .settings-stepper-btn {
   width: var(--ab-touch-target);
 }
 
+/* Der Dialog "New session" (Spec 2026-12-06 §3.1): die Zeilen des Baums und
+   der Liste "Recent" lesen `--ab-row-h-session` und bekommen hier die
+   Trefferflaeche. Der Kasten zeigt dafuer fuenf Zeilen statt zehn, sonst
+   reichte der Dialog ueber das Telefon hinaus. "Home" verliert sein Wort
+   (der Knopf traegt `aria-label`), damit die Leiste auf 360 px in einer
+   Zeile bleibt. In der Eingabezeile von "New folder" bekommt das Feld die
+   erste Zeile fuer sich, die Knoepfe stehen rechts darunter. */
+html.compact .session-dialog-view {
+  --ab-row-h-session: var(--ab-touch-target);
+}
+
+html.compact .dir-tree-rows {
+  --dir-rows: 5;
+}
+
+html.compact .dir-tree-tools .dir-tree-hidden {
+  min-height: var(--ab-touch-target);
+}
+
+html.compact .dir-tree-home .dir-tree-tool-label {
+  display: none;
+}
+
+html.compact .dir-new input[type="text"] {
+  flex-basis: calc(100% - 16px - var(--ab-space-3));
+  height: var(--ab-touch-target);
+}
+
 /* Die Einstellungen: neben 200 px Navigation blieben dem Panel auf einem
    360 px breiten Telefon 128 px. Schmal stehen die Bereiche deshalb als
    umbrechende Zeile ueber dem Panel. Nur schmal: quer ist auch ein Telefon
@@ -3860,6 +3888,21 @@ input.terminal-search-input:not([type="checkbox"]):not([type="radio"]) {
   min-height: 0;
 }
 
+/* Die Leiste ueber dem Baum (Spec 2026-12-06 §3.1): "Home" und "New folder"
+   links, der Versteckt-Schalter rechts. Sie bricht um, bevor sie den Dialog
+   in die Breite treibt; der Schalter steht dann in der zweiten Zeile rechts. */
+.dir-tree-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ab-space-3);
+}
+
+.dir-tree-tools .dir-tree-hidden {
+  min-height: var(--ab-row-btn-h);
+  margin-left: auto;
+}
+
 /* `flex-direction` und `line-height` ausdruecklich: die `label`-Regel weiter
    unten stellt Beschriftungen seit UI v2 als SPALTE ueber ihr Feld
    (11/14-Schrift) -- hier steht das Kaestchen aber NEBEN seinem Text, und
@@ -3960,38 +4003,146 @@ input.terminal-search-input:not([type="checkbox"]):not([type="radio"]) {
   line-height: var(--ab-lh-xs);
 }
 
-/* `max-height` statt `flex: 1`: der Baum sitzt in einem Dialog, dessen Hoehe
-   sich sonst mit jeder aufgeklappten Ebene aendern wuerde -- eine Liste, die
-   den Schalter ueber sich und die Knoepfe unter sich verschiebt, waehrend
-   man sie bedient. Offener Punkt §11 (ein Verzeichnis mit tausenden
-   Eintraegen) bleibt davon unberuehrt: gerendert wird weiter alles, es
-   scrollt nur. */
+/* Feste Hoehe statt `flex: 1` oder einer Obergrenze (Spec 2026-12-06 §3.1):
+   der Baum sitzt in einem Dialog, dessen Hoehe sich sonst mit jeder
+   aufgeklappten Ebene aendern wuerde -- eine Liste, die die Leiste ueber sich
+   und die Knoepfe unter sich verschiebt, waehrend man sie bedient. Zehn
+   Zeilen, in der kompakten Ansicht fuenf (`--dir-rows`); die Zeilenhoehe ist
+   die der Sessionzeile. `height` meint hier den Inhalt (kein `border-box`),
+   Polster und Rahmen kommen dazu. Ein Verzeichnis mit tausenden Eintraegen
+   bleibt davon unberuehrt: gerendert wird weiter alles, es scrollt nur.
+   `directory-tree.ts` stellt die gewaehlte Zeile beim Oeffnen in die Mitte
+   und misst dafuer Zeile und Kasten, statt diese Zahlen zu kennen. */
 .dir-tree-rows {
-  max-height: 240px;
+  --dir-rows: 10;
+  height: calc(var(--dir-rows) * var(--ab-row-h-session));
   overflow-y: auto;
   padding: var(--ab-space-2) 0;
+  /* Was die Tastatur ins Bild holt, haelt den Abstand des Polsters: die
+     oberste Zeile steht dann ganz da statt angeschnitten, und der Fokusring
+     der Eingabezeile von "New folder" bleibt am Rand des Kastens sichtbar. */
+  scroll-padding: var(--ab-space-2) 0;
   border-radius: var(--ab-radius-sm);
   border: var(--ab-border-w) solid var(--ab-line-strong);
   background-color: var(--ab-bg-canvas);
 }
 
+/* In einem niedrigen Fenster gibt die Liste nach, bevor die Knoepfe des
+   Dialogs aus dem Bild rutschen: sieben Zeilen statt zehn. Die kompakte
+   Ansicht hat ihre eigene Zahl und schlaegt diese Regel. */
+@media (max-height: 720px) {
+  .dir-tree-rows {
+    --dir-rows: 7;
+  }
+}
+
 /* `--dir-depth` setzt `directory-tree.ts` je Zeile -- der Wert ist eine
    ZAEHLUNG, kein Token; die Schrittweite selbst bleibt hier, damit kein
    Pixelwert im TypeScript steht. Vorgabe `0`, damit das `calc()` auch dann
-   gueltig bleibt, wenn die Eigenschaft einmal nicht gesetzt ist. */
+   gueltig bleibt, wenn die Eigenschaft einmal nicht gesetzt ist.
+
+   Der Abstand zwischen Dreieck, Ordnerzeichen und Name ist enger als der
+   von `.ab-row`: die drei lesen als eine Einheit. */
 .dir-row {
   --dir-depth: 0;
+  gap: var(--ab-space-3);
   height: var(--ab-row-h-session);
   padding-left: calc(var(--ab-space-4) + var(--dir-depth) * var(--ab-space-6));
+  padding-right: var(--ab-space-4);
   border-radius: var(--ab-radius-xs);
   color: var(--ab-text-secondary);
   font-size: var(--ab-fs-sm);
   line-height: var(--ab-lh-sm);
 }
 
+/* Der Kasten beschneidet nicht nach aussen (er rollt), der Fokusring sitzt
+   deshalb innen wie an Host- und Sessionzeile der Seitenleiste. */
+.dir-row:focus-visible {
+  outline-offset: -2px;
+}
+
 /* Nur noch die Farbe: die Breite kommt seit UI v2 aus `.icon-box` (das
-   Dreieck ist ein Icon, kein Zeichen im Textfluss). */
-.dir-row .chev {
+   Dreieck ist ein Icon, kein Zeichen im Textfluss). Das Ordnerzeichen
+   dahinter traegt dieselbe gedaempfte Farbe. */
+.dir-row .chev,
+.dir-row-icon {
+  color: var(--ab-text-muted);
+}
+
+/* Die Auswahlmarke (Spec 2026-12-06 §3.2): der Ordner, der im Feld
+   "Working directory" steht. Toenung und Textfarbe wie an der gewaehlten
+   Sessionzeile (`.row-session[aria-current]`); das Ordnerzeichen nimmt den
+   Akzent, damit die Zeile auch ohne die Flaeche auffaellt. Steht hinter
+   `.ab-row:hover` (gleiche Spezifitaet): die Toenung bleibt unter dem
+   Zeiger stehen. */
+.dir-row[aria-current="true"] {
+  background-color: var(--ab-accent-soft);
+  color: var(--ab-text-primary);
+}
+
+.dir-row[aria-current="true"] .dir-row-icon {
+  color: var(--ab-accent);
+}
+
+/* Die Eingabezeile von "New folder" (Spec 2026-12-06 §2.1): im Kasten, als
+   erstes Kind unter der Zeile ihres Ordners, eingerueckt wie dessen Kinder.
+   Feld und Knoepfe haben die Hoehe der Zeilenknoepfe, damit die Zeile kaum
+   hoeher ist als ihre Nachbarn. */
+.dir-new {
+  --dir-depth: 0;
+  padding: var(--ab-space-1) var(--ab-space-4) var(--ab-space-1)
+    calc(var(--ab-space-4) + var(--dir-depth) * var(--ab-space-6));
+}
+
+.dir-new-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ab-space-3);
+}
+
+.dir-new-icon {
+  color: var(--ab-accent);
+}
+
+/* (0,2,1) wie die Feldregel weiter oben und hinter ihr: Hoehe und Schrift
+   der Zeile schlagen die des Dialogfelds. `flex-basis` haelt das Feld breit
+   genug zum Tippen; reicht der Platz nicht (tiefe Ebene, schmales Telefon),
+   rutschen die Knoepfe darunter. */
+.dir-new input[type="text"] {
+  flex: 1 1 120px;
+  min-width: 0;
+  height: var(--ab-row-btn-h);
+  font-size: var(--ab-fs-sm);
+  line-height: var(--ab-lh-sm);
+}
+
+.dir-new-create {
+  margin-left: auto;
+}
+
+/* Die Meldung unter dem Feld, eingerueckt bis unter dessen Anfang (Zeichen
+   plus Abstand). Markierbar wie jede Meldung, die einen Pfad nennt. */
+.dir-new-msg {
+  margin: var(--ab-space-2) 0 var(--ab-space-1);
+  padding-left: calc(16px + var(--ab-space-3));
+  color: var(--ab-danger);
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+  user-select: text;
+}
+
+/* Leer nimmt sie keinen Platz, bleibt aber im Baum der Bedienhilfen: ein
+   `status`, der erst mit seinem Text entsteht, wird oft nicht vorgelesen,
+   und der Fokus bleibt im Feld, wenn die Meldung kommt. Deshalb kein
+   `display: none` wie bei `[role="alert"]:empty`; ein leerer Absatz hat
+   ohne Rand ohnehin keine Hoehe. */
+.dir-new-msg:empty {
+  margin: 0;
+}
+
+/* "Creating…": derselbe Platz, aber eine Auskunft und kein Fehler. */
+.dir-new-msg--busy {
   color: var(--ab-text-muted);
 }
 
@@ -5008,7 +5159,7 @@ input.terminal-search-input:not([type="checkbox"]):not([type="radio"]) {
    gewaehlten Element, gewinnt der Fokusring (der Tab, die Sessionzeile, die
    Grundtonkarte mit ihrem Haken). */
 @media (forced-colors: active) {
-  :where(.settings-tab[aria-selected="true"], .row-session[aria-current="true"], .sb-rail-host[aria-current="true"], .quick-open-option[aria-selected="true"], .base-card:has(input:checked)) {
+  :where(.settings-tab[aria-selected="true"], .row-session[aria-current="true"], .sb-rail-host[aria-current="true"], .quick-open-option[aria-selected="true"], .base-card:has(input:checked), .dir-row[aria-current="true"]) {
     outline: var(--ab-focus-w) dashed Highlight;
     outline-offset: -2px;
   }

@@ -1012,3 +1012,116 @@ pub async fn list_directories(
         entries: listing.entries,
     })
 }
+
+// ---------------------------------------------------------------------
+// Einen Ordner anlegen: "New folder" im Baum des Sitzungsdialogs
+// (Spec 2026-12-06 §2).
+// ---------------------------------------------------------------------
+
+/// Der angelegte Ordner, wie der WebView ihn bekommt.
+#[derive(Debug, serde::Serialize)]
+pub struct DirectoryCreatedDto {
+    /// Der Pfad des neuen Ordners, aus Elternordner und Namen gerechnet wie
+    /// im Baum (`remote::dirs::child_path`). Der Dialog waehlt ihn aus; der
+    /// Host nennt keinen Pfad, er antwortet nur mit `OK`.
+    pub path: String,
+}
+
+/// Prueft Elternordner und Namen und liefert den getrimmten Namen.
+///
+/// Der Name wird an den Raendern getrimmt wie ein Sessionname in
+/// `create_session_impl`: ein versehentliches Leerzeichen am Ende ergaebe
+/// einen Ordner, der in jeder Liste wie sein Nachbar ohne aussieht.
+///
+/// Der Elternordner muss ein absoluter Pfad sein. Der leere Pfad, den
+/// `list_directories` als "Heimatverzeichnis" liest, gilt hier nicht: der
+/// Dialog kennt den aufgeloesten Pfad jeder Zeile, und ein Ordner entsteht
+/// nicht an einem Ort, den erst der Host bestimmt.
+fn checked_new_directory<'a>(parent: &str, name: &'a str) -> Result<&'a str, String> {
+    if !is_acceptable_remote_path(parent) {
+        return Err("parent must be an absolute path without control characters".into());
+    }
+    let name = name.trim();
+    if let Some(problem) = crate::remote::dirs::folder_name_problem(name) {
+        return Err(problem.into());
+    }
+    Ok(name)
+}
+
+/// Legt `name` in `parent` an und liefert den Pfad des neuen Ordners.
+///
+/// Ein Aufruf, keine Wiederholung: `exec_mutation`, weil der Aufruf den Host
+/// veraendert. Ging er vielleicht hinaus, ohne dass eine Antwort kam, weiss
+/// die App nicht, ob der Ordner entstand. Das ist dann `outcome_unknown` und
+/// nicht die Prosa des Transportfehlers; der Dialog liest den Elternordner
+/// danach neu. Ein Fehler, bei dem nichts hinausging, behaelt seine Prosa.
+///
+/// Anders als `create_session_impl` fragt dieser Weg vorher nicht, ob die
+/// Shell des Kontos eigenen Text ausgibt: ein zweites `mkdir` legt nichts
+/// Zweites an, es antwortet `exists`. Solcher Text macht die Antwort
+/// unlesbar und endet ebenfalls bei `outcome_unknown`.
+pub(super) async fn create_directory_over(
+    transport: &impl Transport,
+    parent: &str,
+    name: &str,
+) -> Result<String, String> {
+    // `sh -c <skript> sh <eltern> <name>`: `$0` wird `sh`, `$1` der
+    // Elternordner, `$2` der Name. Alle gehen als eigene, base64-kodierte
+    // Argumente durch `remote::build`.
+    let line = crate::remote::build(&[
+        "sh",
+        "-c",
+        crate::remote::dirs::create_script(),
+        "sh",
+        parent,
+        name,
+    ]);
+    match transport.exec_mutation(&line).await {
+        Ok(result) => {
+            crate::remote::dirs::parse_create(&result.stdout).map_err(|e| e.to_string())?;
+            Ok(crate::remote::dirs::child_path(parent, name))
+        }
+        Err(error) => {
+            let possibly_submitted = error.downcast_ref::<ExecError>().is_some_and(|error| {
+                error.submission
+                    == crate::transport::operation_control::Submission::PossiblySubmitted
+            });
+            Err(if possibly_submitted {
+                crate::remote::dirs::CreateError::OutcomeUnknown.to_string()
+            } else {
+                error.to_string()
+            })
+        }
+    }
+}
+
+/// Legt genau EINEN Ordner an, eine Ebene unter `parent`.
+pub async fn create_directory_impl(
+    state: &Arc<AppState>,
+    host_id: String,
+    parent: String,
+    name: String,
+) -> Result<String, String> {
+    let deadline = tokio::time::Instant::now() + COMMAND_TIMEOUT;
+    // VOR dem Host-Lookup wie in `list_directories_impl`: die Regel gilt fuer
+    // jeden Weg zu diesem Befehl, und ihr Fehlerzweig bleibt ohne Verbindung
+    // erreichbar.
+    let name = checked_new_directory(&parent, &name)?;
+
+    let transport = state
+        .ready_host(&host_id)
+        .ok_or_else(|| "host not connected".to_string())?;
+    let transport = transport.command(deadline);
+    create_directory_over(&transport, &parent, name).await
+}
+
+#[tauri::command]
+pub async fn create_directory(
+    state: State<'_, Arc<AppState>>,
+    host_id: String,
+    parent: String,
+    name: String,
+) -> Result<DirectoryCreatedDto, String> {
+    let path = create_directory_impl(state.inner(), host_id, parent, name).await?;
+    Ok(DirectoryCreatedDto { path })
+}

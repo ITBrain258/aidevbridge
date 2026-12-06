@@ -1,10 +1,10 @@
 // Crate-Name `aidevbridge_lib` statt `aidevbridge` (siehe common/mod.rs).
 use aidevbridge_lib::commands::{
-    ack_output_impl, close_terminal_impl, connect_host_with_known_hosts, create_session_impl,
-    disconnect_host_impl, kill_session_impl, list_sessions_impl, open_terminal_impl,
-    open_terminal_tagged_impl, respond_host_key_impl, send_input_impl, AppState, HostKeyRequest,
-    HostKeyRequestSink, HostSpecDto, OutputSink, SessionListItemDto, ACK_WINDOW_BYTES,
-    STALL_TIMEOUT,
+    ack_output_impl, close_terminal_impl, connect_host_with_known_hosts, create_directory_impl,
+    create_session_impl, disconnect_host_impl, kill_session_impl, list_directories_impl,
+    list_sessions_impl, open_terminal_impl, open_terminal_tagged_impl, respond_host_key_impl,
+    send_input_impl, AppState, HostKeyRequest, HostKeyRequestSink, HostSpecDto, OutputSink,
+    SessionListItemDto, ACK_WINDOW_BYTES, STALL_TIMEOUT,
 };
 use aidevbridge_lib::remote;
 use aidevbridge_lib::tmux::inventory::{PaneId, ServerIdentity, SessionId, WindowId};
@@ -2004,6 +2004,167 @@ async fn a_bound_open_of_a_fresh_session_sends_no_history() {
     );
 
     end_session(&state, host_id, &session).await;
+}
+
+/// Fixtur fuer `create_directory`: ein eigenes Grundverzeichnis mit einer
+/// Datei und einem Ordner ohne Schreibrecht, in dem schon etwas liegt. `$1`
+/// ist das Grundverzeichnis, als Positionsargument wie im Fernskript selbst.
+const MKDIR_SETUP: &str = r#"set -eu
+d=$1
+mkdir -- "${d}" "${d}/zu" "${d}/zu/vorhanden"
+: > "${d}/eine_datei"
+chmod 555 "${d}/zu"
+id -u
+"#;
+
+/// Raeumt die Fixtur ab: nur das eigene Grundverzeichnis, per exaktem Pfad.
+/// `chmod` zuerst, sonst laesst sich `zu` nicht leeren.
+const MKDIR_CLEANUP: &str = r#"d=$1
+chmod 755 "${d}/zu" 2>/dev/null || true
+rm -rf -- "${d}"
+"#;
+
+/// `create_directory` auf einem echten Host: der ganze Weg von der Pruefung
+/// ueber `exec_mutation` bis zur Antwortzeile des Skripts. Die Tests in
+/// `remote::dirs` fahren das Skript durch eine lokale `sh`, die in
+/// `commands::tests` den Befehl gegen eine Attrappe; erst hier antwortet die
+/// Shell eines Kontos ueber SSH.
+#[tokio::test]
+async fn create_directory_creates_one_folder_and_tells_the_refusals_apart() {
+    let Some(spec) = dto() else { return };
+    let state = Arc::new(AppState::with_own_socket(common::test_socket_for("mkdir")));
+    let host_id = connect_host_with_known_hosts(
+        &state,
+        spec,
+        common::real_host_key(),
+        dummy_known_hosts_path(),
+        Arc::new(PanicIfAskedSink),
+        TEST_PROMPT_TIMEOUT,
+    )
+    .await
+    .unwrap();
+
+    // Eigenes Grundverzeichnis, per Zeitstempel eindeutig; Aufbau und Abbau
+    // ueber eine unabhaengige Verbindung.
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let base = format!("/tmp/aidevbridge_mkdirtest_{nanos}");
+    let fixture = common::connect_test_host()
+        .await
+        .expect("Verbindung fuer die Fixtur");
+    let setup = fixture
+        .exec(&remote::build(&["sh", "-c", MKDIR_SETUP, "sh", &base]))
+        .await
+        .expect("Fixtur muss sich anlegen lassen");
+    assert_eq!(setup.code, 0, "Fixtur: {}", setup.stderr);
+    let is_root = setup.stdout.trim() == "0";
+
+    let create = |parent: String, name: &str| {
+        create_directory_impl(&state, host_id.clone(), parent, name.to_string())
+    };
+    let listed =
+        |hidden: bool| list_directories_impl(&state, host_id.clone(), base.clone(), hidden);
+
+    // Getrimmt, und woertlich: ein fuehrender Strich ist keine Option, ein
+    // Leerzeichen trennt nichts.
+    let path = create(base.clone(), "  -neu ordner  ").await.unwrap();
+    assert_eq!(path, format!("{base}/-neu ordner"));
+    assert!(
+        listed(false)
+            .await
+            .unwrap()
+            .entries
+            .contains(&"-neu ordner".to_string()),
+        "der neue Ordner muss in der Liste des Elternordners stehen"
+    );
+
+    // Ein zweiter Versuch legt nichts Zweites an.
+    assert_eq!(
+        create(base.clone(), "-neu ordner").await.unwrap_err(),
+        "exists"
+    );
+    // Auch eine Datei belegt den Namen.
+    assert_eq!(
+        create(base.clone(), "eine_datei").await.unwrap_err(),
+        "exists"
+    );
+
+    // Eine Tilde ist ein Name wie jeder andere: nichts loest sie auf.
+    assert_eq!(
+        create(base.clone(), "~").await.unwrap(),
+        format!("{base}/~")
+    );
+    assert!(listed(false)
+        .await
+        .unwrap()
+        .entries
+        .contains(&"~".to_string()));
+
+    // Ein Punktname entsteht und steht nur in der Liste mit Verstecktem.
+    assert_eq!(
+        create(base.clone(), ".verborgen").await.unwrap(),
+        format!("{base}/.verborgen")
+    );
+    assert!(!listed(false)
+        .await
+        .unwrap()
+        .entries
+        .contains(&".verborgen".to_string()));
+    assert!(listed(true)
+        .await
+        .unwrap()
+        .entries
+        .contains(&".verborgen".to_string()));
+
+    // Fehlt der Elternordner, entsteht er nicht mit: eine Ebene, kein `-p`.
+    assert_eq!(
+        create(format!("{base}/gibtesnicht"), "neu")
+            .await
+            .unwrap_err(),
+        "notfound"
+    );
+    assert!(
+        !listed(true)
+            .await
+            .unwrap()
+            .entries
+            .contains(&"gibtesnicht".to_string()),
+        "ein fehlender Elternordner darf nicht angelegt werden"
+    );
+    assert_eq!(
+        create(format!("{base}/eine_datei"), "neu")
+            .await
+            .unwrap_err(),
+        "notdir"
+    );
+
+    // "Gibt es schon" geht vor "kein Recht"; das gilt auch fuer root.
+    assert_eq!(
+        create(format!("{base}/zu"), "vorhanden").await.unwrap_err(),
+        "exists"
+    );
+    if is_root {
+        eprintln!(
+            "UEBERSPRUNGEN: das Testkonto ist root und darf ueberall schreiben -- der Zweig \
+             `denied` von create_directory wurde NICHT ausgefuehrt"
+        );
+    } else {
+        assert_eq!(
+            create(format!("{base}/zu"), "neu").await.unwrap_err(),
+            "denied"
+        );
+    }
+
+    let cleanup = fixture
+        .exec(&remote::build(&["sh", "-c", MKDIR_CLEANUP, "sh", &base]))
+        .await
+        .unwrap_or_else(|e| panic!("Aufraeumen von {base} muss gelingen: {e:#}"));
+    assert_eq!(cleanup.code, 0, "Aufraeumen: {}", cleanup.stderr);
+    fixture.dispose().await;
+
+    disconnect_host_impl(&state, host_id).await.unwrap();
 }
 
 /// Pin fuer den Produktionsdefault: kein VM-Zugriff, laeuft also immer,

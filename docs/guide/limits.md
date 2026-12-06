@@ -162,7 +162,10 @@
   directory itself, and the versions in between are not measured.
 - **Unconfirmed changes:** if creating or ending a session times out after
   the command was sent, the app says that it may already have happened and
-  does not repeat it. Reload the session list before trying again.
+  does not repeat it. Reload the session list before trying again. The same
+  holds for **New folder** in the New session dialog: it says that it could
+  not confirm the folder and reloads the folder's list; check that list
+  before trying again.
 - **Reserved settings:** the per-host `tmux_socket` and `history_limit` in
   `settings.toml` are loaded and kept, but do not change anything yet. The
   app always uses the `agentbridge` socket and sets a 10,000-line history

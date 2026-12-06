@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { DirTree, ancestry, errorKind, joinPath } from "./dir-tree";
+import {
+  DirTree,
+  FOLDER_NAME_MAX_BYTES,
+  ancestry,
+  createErrorKind,
+  errorKind,
+  folderNameProblem,
+  joinPath,
+} from "./dir-tree";
 
 describe("joinPath", () => {
   it("verdoppelt den Schraegstrich an der Wurzel nicht", () => {
@@ -141,5 +149,63 @@ describe("DirTree und der Fehlerkanal", () => {
     // Sonst stuende "kein Leserecht" neben den Kindern, die gerade
     // angekommen sind.
     expect(t.nodes.get("/root")!.error).toBeNull();
+  });
+});
+
+// Dieselbe Tabelle wie `die_namensregel_lehnt_ab_was_kein_einzelnes_glied_ist_
+// oder_scheitert` in `src-tauri/src/remote/dirs.rs`: was die eine Seite
+// ablehnt, lehnt die andere ab. Eine Abweichung hiesse, dass der Dialog einen
+// Namen durchlaesst, den das Backend mit seiner englischen Regel beantwortet,
+// oder einen ablehnt, den der Host angelegt haette.
+describe("folderNameProblem", () => {
+  it.each([
+    ["", "empty"],
+    ["a/b", "slash"],
+    ["/a", "slash"],
+    ["a/", "slash"],
+    [".", "dots"],
+    ["..", "dots"],
+    ["a\nb", "control"],
+    ["a\tb", "control"],
+    ["a\u0000b", "control"],
+    ["a\u001bb", "control"],
+    ["a\u007fb", "control"],
+    // C1: `char::is_control` in Rust zaehlt U+0080 bis U+009F mit.
+    ["a\u0085b", "control"],
+    ["a\u009fb", "control"],
+    ["x;", "semicolon"],
+    [";", "semicolon"],
+  ] as const)("lehnt %j ab (%s)", (name, problem) => {
+    expect(folderNameProblem(name)).toBe(problem);
+  });
+
+  it("zaehlt Bytes, nicht Zeichen: 255 gehen, 256 nicht", () => {
+    expect(folderNameProblem("x".repeat(255))).toBeNull();
+    expect(folderNameProblem("x".repeat(256))).toBe("long");
+    // `ä` belegt in UTF-8 zwei Bytes.
+    expect(folderNameProblem("ä".repeat(127))).toBeNull();
+    expect(folderNameProblem("ä".repeat(128))).toBe("long");
+    expect(FOLDER_NAME_MAX_BYTES).toBe(255);
+  });
+
+  it.each([
+    "neu", "mit leer", "-rf", "--", ".venv", "...", "a;b", "a.b", "#1", "a$(id)", "~", "*", "Grün",
+  ])("laesst %j zu", (name) => {
+    expect(folderNameProblem(name)).toBeNull();
+  });
+});
+
+describe("createErrorKind", () => {
+  it("kennt genau die sechs Kuerzel des Backends", () => {
+    for (const kind of ["exists", "denied", "notfound", "notdir", "failed", "outcome_unknown"]) {
+      expect(createErrorKind(kind)).toBe(kind);
+    }
+  });
+
+  it("haelt Prosa fuer Prosa, auch wenn sie ein Kuerzel enthaelt", () => {
+    expect(createErrorKind("host not connected")).toBeNull();
+    expect(createErrorKind("Permission denied (publickey).")).toBeNull();
+    expect(createErrorKind("folder name must not be empty")).toBeNull();
+    expect(createErrorKind("")).toBeNull();
   });
 });
