@@ -1163,7 +1163,12 @@ Die Nummern bleiben stabil, weil andere Dokumente sie nennen.
       (`remote::dirs::parse`). An einem leeren Host mit einer solchen Shell
       sagt die Liste „prints text on every SSH command“ und hängt die rohe
       Meldung „no server running“ an; für Leerzeilen trifft „text“ nicht
-      ganz. Beides ändert sich mit einem eigenen Pull Request.
+      ganz. Die Ordnerliste behebt der Folge-PR zu PR #79: Leerzeilen vor
+      der Antwort werden übersprungen, auch bei „New folder“ (Test gegen die
+      gemessene Form; am echten Host nicht erneut geprüft, dafür bräuchte es
+      wieder ein Wegwerfkonto). Offen bleibt der leere Host: Dort verlangt
+      die Erkennung von „kein Server“ eine leere Standardausgabe, und das
+      mit Absicht; ob sie Leerzeilen dulden darf, ist eine eigene Frage.
 22. **Dialog „New session“ (Spec vom 06.12.):** Variante A und „New folder“
     sind gebaut ([Spec](specs/2026-12-06-sitzungsdialog-design.md) §10),
     nach 0.3.9 und in keinem Release, eingereicht als PR #79. Der
@@ -1189,6 +1194,18 @@ Die Nummern bleiben stabil, weil andere Dokumente sie nennen.
       nicht bestätigen konnte (Spec §2.3).
     - **Nicht gebaut:** Variante B (Pfadleiste und Liste), die übrigen
       Dialoge, das Ablegen des Schlüssels auf dem Host (Spec §7).
+    - **Gemergt am 06.12.** als `e2aeb33`, nach einer neutralen Durchsicht,
+      die nur las und nichts Blockierendes fand. Ihre Funde behebt der
+      Folge-PR mit der Ordnerliste bei Leerzeilen der Shell (Punkt 21):
+      Eine Wahl, während der Host antwortet, gewinnt über den neuen Ordner,
+      und der Fokus bleibt, wo der Nutzer ihn hingesetzt hat; Enter auf
+      einer Zeile schließt die Eingabezeile wie ein Klick; ein Punktname mit
+      „exists“ oder unbestätigtem Ausgang schaltet „Show hidden entries“
+      ein; scheitert das Neulesen, sagt die Meldung das statt „The list was
+      reloaded“; `CONTRIBUTING.md` sagt nicht mehr „writes nothing there“.
+      Offen aus der Durchsicht: Der Host-Test räumt sein Verzeichnis nur
+      auf, wenn alle Zusicherungen halten, und prüft nach „denied“ nicht,
+      dass nichts entstand.
 
 Push, Tag und Release entscheidet der Maintainer jeweils eigens.
 

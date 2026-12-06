@@ -8,13 +8,17 @@ dem Namen agentbridge.
 
 ### Added
 
-- Neue Session: "New folder" ueber der Verzeichnisauswahl legt auf dem Host einen Ordner an, unter dem Ordner, auf dem die Auswahl steht, und waehlt ihn: Er steht danach im Feld, und der Sessionname ist aus ihm vorgeschlagen. Erlaubt ist ein einzelner Ordnername (kein `/`, nicht `.` oder `..`, keine Steuerzeichen, hoechstens 255 Bytes, kein `;` am Ende); mehrere Ebenen entstehen nacheinander. Gibt es den Namen schon, fehlt das Schreibrecht oder ist der Ordner darueber inzwischen fort, sagt es die Zeile unter dem Feld, und die Liste des Ordners wird neu gelesen. Kann die App das Anlegen nicht bestaetigen, sagt sie das und wiederholt es nicht von selbst. Ein Name mit Punkt am Anfang schaltet "Show hidden entries" ein. Auf dem Host laeuft dafuer genau ein `mkdir` ohne `-p`; sonst entsteht dort keine Datei.
+- Neue Session: "New folder" ueber der Verzeichnisauswahl legt auf dem Host einen Ordner an, unter dem Ordner, auf dem der Tastaturfokus im Baum steht (nicht unbedingt dem markierten), und waehlt ihn, sofern inzwischen keine andere Wahl getroffen wurde: Er steht danach im Feld, und der Sessionname ist aus ihm vorgeschlagen. Erlaubt ist ein einzelner Ordnername (kein `/`, nicht `.` oder `..`, keine Steuerzeichen, hoechstens 255 Bytes, kein `;` am Ende); mehrere Ebenen entstehen nacheinander. Gibt es den Namen schon, fehlt das Schreibrecht oder ist der Ordner darueber inzwischen fort, sagt es die Zeile unter dem Feld, und die Liste des Ordners wird neu gelesen. Kann die App das Anlegen nicht bestaetigen, sagt sie das und wiederholt es nicht von selbst. Ein Name mit Punkt am Anfang schaltet "Show hidden entries" ein, auch wenn es den Ordner schon gibt oder das Anlegen unbestaetigt bleibt. Auf dem Host laeuft dafuer genau ein `mkdir` ohne `-p`; sonst entsteht dort keine Datei.
 - Neue Session: "Home" ueber der Verzeichnisauswahl springt ins Heimatverzeichnis und waehlt es.
 
 ### Changed
 
 - Neue Session: Die Verzeichnisauswahl ist aufgeraeumt. "Home", "New folder" und "Show hidden entries" stehen in einer Leiste ueber dem Baum, und jeder Ordner traegt ein Ordnerzeichen. Der Ordner, der im Feld steht, ist im Baum getoent; bisher war die Wahl nur im Feld zu sehen. Der Baum ist zehn Zeilen hoch (sieben in einem Fenster bis 720 px Hoehe, fuenf in der kompakten Ansicht) statt hoechstens 240 px: Die Knoepfe darunter stehen damit immer an derselben Stelle, und beim Oeffnen steht der gewaehlte Ordner in der Mitte statt am unteren Rand. In der kompakten Ansicht sind die Zeilen des Baums und der Liste "Recent" 40 px hoch statt 26.
 - Neue Session: Die Pfeiltasten rollen den Baum zeilenweise. Bisher sprang der Ausschnitt um einen halben Kasten, sobald die Auswahl ueber seinen Rand lief.
+
+### Fixed
+
+- Neue Session: Schreibt die Shell eines Hosts Leerzeilen bei jedem SSH-Befehl (etwa ein `echo` in `~/.bashrc`), scheiterte die Verzeichnisauswahl mit einem blossen "failed". Leerzeilen vor der Antwort werden jetzt uebersprungen, auch bei "New folder". Text der Shell vor der Antwort bleibt unlesbar.
 
 ## [0.3.9] - 2026-12-06
 

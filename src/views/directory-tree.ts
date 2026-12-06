@@ -690,6 +690,8 @@ export function mountDirectoryTree(
         }
         break;
       case "Enter":
+        // A choice by keyboard closes the input row, as a click does.
+        closeCreate(false);
         choice += 1;
         selectedPath = node.path;
         applySelection();
@@ -967,6 +969,12 @@ export function mountDirectoryTree(
     }
 
     const parent = row.parent;
+    // A choice made while the host answers wins over the new folder: a click,
+    // Enter, "Home" or Recent (each counts in `choice` or `navigation`), or
+    // typing in the field (`mark`).
+    const asked = choice;
+    const run = navigation;
+    const markedBefore = selectedPath;
     setCreateBusy(true);
     let created: string | null = null;
     let failure = "";
@@ -982,32 +990,48 @@ export function mountDirectoryTree(
     }
     if (disposed) return;
 
-    // VOR dem Neulesen: ein Punktname staende sonst nicht in der Liste, und
-    // der eben angelegte Ordner bekaeme keine Zeile.
-    if (created !== null && name.startsWith(".")) setIncludeHidden(true, parent);
+    const kind = createErrorKind(failure);
+    // Before the reload: a dot name would not be in the list otherwise. That
+    // holds for a folder that may exist as well ("exists", or an outcome the
+    // app could not confirm), since the message asks to look for it there.
+    const mayExist = created !== null || kind === "exists" || kind === "outcome_unknown";
+    if (mayExist && name.startsWith(".")) setIncludeHidden(true, parent);
     tree.expand(parent);
     await load(parent);
     if (disposed) return;
 
+    const movedOn = asked !== choice || run !== navigation || selectedPath !== markedBefore;
+    // While busy, the focus stays in the read-only input. Anywhere else, the
+    // user moved it there, and it stays.
+    const active = document.activeElement;
+    const focusIsFree = active === null || active === document.body || row.node.contains(active);
+
     if (created !== null) {
       row.busy = false;
       dropCreate();
+      if (movedOn) {
+        render();
+        return;
+      }
+      choice += 1;
       focusPath = created;
       selectedPath = created;
       render();
-      applyRoving(true);
+      applyRoving(focusIsFree);
       opts.onSelect(created);
       return;
     }
 
     setCreateBusy(false);
-    const kind = createErrorKind(failure);
+    const reread = tree.nodes.get(parent)?.error === null;
     showCreateMessage(
       kind === null
         ? t("dirTree.new.error.other", { message: failure })
-        : t(`dirTree.new.error.${kind}`, { name, parent }),
+        : kind === "outcome_unknown" && !reread
+          ? t("dirTree.new.error.outcome_unknown_unread", { name, parent })
+          : t(`dirTree.new.error.${kind}`, { name, parent }),
     );
-    row.input.focus({ preventScroll: true });
+    if (focusIsFree) row.input.focus({ preventScroll: true });
   }
 
   newButton.addEventListener("click", openCreate);
