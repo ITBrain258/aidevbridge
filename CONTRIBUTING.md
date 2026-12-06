@@ -10,8 +10,10 @@ issues and pull requests as time allows; there is no response deadline.
 - **Larger changes:** open an issue first and describe the idea, so that we
   can agree on the approach before you write code.
 - **Security problems:** never in a public issue; see [SECURITY.md](SECURITY.md).
-- **Scope:** aidevbridge installs nothing on a host, writes nothing there and
-  reads agent status only from read-only sources. Changes that need a hook, a
+- **Scope:** aidevbridge installs nothing on a host and changes no
+  configuration there. It writes only what the user asks for in the app, such
+  as a tmux session or a new folder, and reads agent status only from
+  read-only sources. Changes that need a hook, a
   daemon or a configuration change on the host are out of scope.
 
 ## Build and test

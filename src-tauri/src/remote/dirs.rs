@@ -101,8 +101,12 @@ done
 /// verwertbare Kopfzeile (leerer Datenstrom: das Skript ist gar nicht
 /// gelaufen) -- faellt auf [`ListError::Failed`]. Es waere nicht ehrlicher,
 /// sondern nur beruhigender, dafuer einen der drei Gruende zu behaupten.
+///
+/// Blank lines before the head are skipped: a shell that prints empty lines
+/// on every SSH command puts them there, and they cannot be taken for an
+/// answer. Text before the head still leaves no readable answer.
 pub fn parse(stdout: &str) -> Result<Listing, ListError> {
-    let mut lines = stdout.lines();
+    let mut lines = stdout.lines().skip_while(|line| line.trim().is_empty());
     let head = lines.next().unwrap_or_default();
     if let Some(kind) = head.strip_prefix("ERR ") {
         return Err(match kind.trim() {
@@ -258,9 +262,13 @@ if [ -e "./${n}" ]; then printf 'ERR exists\n'; else printf 'ERR failed\n'; fi
 
 /// Wertet die Antwort von [`create_script`] aus: die erste Zeile ist `OK`
 /// oder `ERR` mit einem der fuenf Kuerzel. Alles andere, auch eine leere
-/// Ausgabe oder Text davor, ist [`CreateError::OutcomeUnknown`].
+/// Ausgabe oder Text davor, ist [`CreateError::OutcomeUnknown`]. Blank
+/// lines of the shell before the answer are skipped, as in [`parse`].
 pub fn parse_create(stdout: &str) -> Result<(), CreateError> {
-    let head = stdout.lines().next().unwrap_or_default();
+    let head = stdout
+        .lines()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or_default();
     if head == "OK" {
         return Ok(());
     }
@@ -300,6 +308,32 @@ mod tests {
             parse("ERR denied\n"),
             Err(ListError::PermissionDenied)
         ));
+    }
+
+    #[test]
+    fn blank_lines_of_the_shell_before_the_answer_are_skipped() {
+        // A shell with `echo` in its startup file, as measured on a real
+        // host: the listing failed with a bare "failed".
+        let l = parse("\n\n  \nOK /home/u\nrepo\n").expect("valid output");
+        assert_eq!(l.path, "/home/u");
+        assert_eq!(l.entries, vec!["repo"]);
+        assert!(matches!(
+            parse("\n\nERR denied\n"),
+            Err(ListError::PermissionDenied)
+        ));
+        assert!(matches!(parse("\n\n"), Err(ListError::Failed)));
+        assert_eq!(parse_create("\n\nOK\n"), Ok(()));
+        assert_eq!(parse_create("\n\nERR exists\n"), Err(CreateError::Exists));
+        assert_eq!(parse_create("\n\n"), Err(CreateError::OutcomeUnknown));
+        // Text is no blank line: the answer stays unreadable.
+        assert!(matches!(
+            parse("\nWelcome\nOK /home/u\n"),
+            Err(ListError::Failed)
+        ));
+        assert_eq!(
+            parse_create("\nWelcome\nOK\n"),
+            Err(CreateError::OutcomeUnknown)
+        );
     }
 
     #[test]

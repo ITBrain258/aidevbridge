@@ -1431,4 +1431,127 @@ describe("mountDirectoryTree: New folder", () => {
     expect(onSelect).not.toHaveBeenCalled();
     expect(el.childElementCount).toBe(0);
   });
+
+  it("a click on a row while the host answers wins over the new folder", async () => {
+    const { el, onSelect } = await mount({ initialPath: "/home/u/repo" });
+    newButton(el).click();
+    type(nameField(el), "neu");
+    key(nameField(el), "Enter");
+    toggle(el, "/tmp");
+    await settleCreate();
+
+    expect(createRow(el)).toBeNull();
+    // The folder was created and is in the list, but the later choice stands.
+    expect(row(el, "/home/u/repo/neu")).not.toBeNull();
+    expect(marked(el)).toEqual(["/tmp"]);
+    expect(station(el)).toBe("/tmp");
+    expect(onSelect).not.toHaveBeenCalledWith("/home/u/repo/neu");
+  });
+
+  it("typing in the field while the host answers wins over the new folder", async () => {
+    const { el, onSelect, handle } = await mount({ initialPath: "/home/u/repo" });
+    newButton(el).click();
+    type(nameField(el), "neu");
+    key(nameField(el), "Enter");
+    handle.mark("/tmp");
+    await settleCreate();
+
+    expect(row(el, "/home/u/repo/neu")).not.toBeNull();
+    expect(marked(el)).toEqual(["/tmp"]);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("the new folder is chosen, but the focus stays where the user moved it", async () => {
+    const { el, onSelect } = await mount({ initialPath: "/home/u/repo" });
+    const elsewhere = document.createElement("input");
+    document.body.appendChild(elsewhere);
+    newButton(el).click();
+    type(nameField(el), "neu");
+    key(nameField(el), "Enter");
+    elsewhere.focus();
+    await settleCreate();
+
+    expect(marked(el)).toEqual(["/home/u/repo/neu"]);
+    expect(onSelect).toHaveBeenLastCalledWith("/home/u/repo/neu");
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it("a failure leaves the focus where the user moved it", async () => {
+    const { el } = await mount({ initialPath: "/home/u/repo", createAnswer: () => "denied" });
+    const elsewhere = document.createElement("input");
+    document.body.appendChild(elsewhere);
+    newButton(el).click();
+    type(nameField(el), "neu");
+    key(nameField(el), "Enter");
+    elsewhere.focus();
+    await settleCreate();
+
+    expect(createMessage(el).textContent).toContain("permission");
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it.each(["exists", "outcome_unknown"])(
+    "a dot name the host answers with %s turns Show hidden entries on, so the folder can be found",
+    async (answer) => {
+      const { el } = await mount({ initialPath: "/home/u/repo", createAnswer: () => answer });
+      expect(hiddenBox(el).checked).toBe(false);
+      newButton(el).click();
+      type(nameField(el), ".venv");
+      key(nameField(el), "Enter");
+      await settleCreate();
+
+      expect(hiddenBox(el).checked).toBe(true);
+      expect(createRow(el)).not.toBeNull();
+    },
+  );
+
+  it("a refused dot name that cannot exist leaves Show hidden entries off", async () => {
+    const { el } = await mount({ initialPath: "/home/u/repo", createAnswer: () => "denied" });
+    newButton(el).click();
+    type(nameField(el), ".venv");
+    key(nameField(el), "Enter");
+    await settleCreate();
+
+    expect(hiddenBox(el).checked).toBe(false);
+  });
+
+  it("Enter on a row closes the input row, as a click does", async () => {
+    const { el, onSelect } = await mount({ initialPath: "/home/u/repo" });
+    newButton(el).click();
+    type(nameField(el), "halb");
+    row(el, "/home/u/repo")!.focus();
+    press(el, "Enter");
+
+    expect(createRow(el)).toBeNull();
+    expect(onSelect).toHaveBeenLastCalledWith("/home/u/repo");
+  });
+
+  it("an unconfirmed create whose reload fails does not claim the list was reloaded", async () => {
+    const { el } = await mount({
+      initialPath: "/home/u/repo",
+      denyFor: "/root",
+      createAnswer: () => "outcome_unknown",
+    });
+    press(el, "ArrowDown");
+    press(el, "ArrowDown");
+    newButton(el).click();
+    await flush();
+    type(nameField(el), "neu");
+    key(nameField(el), "Enter");
+    await settleCreate();
+
+    expect(createMessage(el).textContent).toBe(
+      "The app could not confirm that 'neu' was created, and /root could not be read again. Check the folder on the host before trying again.",
+    );
+  });
+
+  it("an unconfirmed create whose reload works says the list was reloaded", async () => {
+    const { el } = await mount({ initialPath: "/home/u/repo", createAnswer: () => "outcome_unknown" });
+    newButton(el).click();
+    type(nameField(el), "neu");
+    key(nameField(el), "Enter");
+    await settleCreate();
+
+    expect(createMessage(el).textContent).toContain("The list was reloaded");
+  });
 });

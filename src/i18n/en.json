@@ -266,6 +266,7 @@
   "dirTree.new.error.notdir": "{parent} is not a folder. Pick another place.",
   "dirTree.new.error.failed": "The host could not create '{name}' in {parent}. Check the name and the free space, then try again.",
   "dirTree.new.error.outcome_unknown": "The app could not confirm that '{name}' was created. The list was reloaded; check it before trying again.",
+  "dirTree.new.error.outcome_unknown_unread": "The app could not confirm that '{name}' was created, and {parent} could not be read again. Check the folder on the host before trying again.",
   "dirTree.new.error.other": "Could not create the folder: {message}",
 
   "tile.index": "Terminal {index}",
