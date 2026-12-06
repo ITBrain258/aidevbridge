@@ -344,6 +344,50 @@ die zwei russh-Meldungen vom 04.12. (Punkt 12). Der Maintainer hat gewählt:
 
 ## Letzte Prüfung
 
+Am Release 0.3.9 (06.12.2026, Tag `v0.3.9` auf `c409db4`, dessen Baum dem
+geprüften Kopf des Release-PR #78 gleicht): Der PR ändert am Code nur die
+Versionszeilen und in beiden Veröffentlichungsschritten die Abfrage der
+Latest-Marke (nur „HTTP 404“ heißt „keines“, jeder andere Fehler bricht ab).
+`android.yml` hat den Doku-Filter von `packages.yml`.
+Probeläufe mit **release** auf dem Kopf `d5a9d77` grün (Packages
+47637846957, Android 47637849390; Audit grün). Vor dem Tag lief eine
+Prüfung der Release-Texte gegen den Code, die nur las; ihre sieben
+Korrekturen stehen im PR.
+Live-Lauf auf dem Rust-Code des Releases (Kopf `65fd919`) an beiden
+Test-VMs: je 799 von 799 und die Abnahme mit 11 von 11.
+Am Release sechs Dateien; ihre Prüfsummen stimmen mit dem Release-Text, den
+Digests von GitHub und der `.sha256`-Datei überein, die Attestierungen der
+fünf Pakete nennen Tag und Commit, und das APK trägt versionCode 3009 und das
+bisherige Zertifikat. Die Läufe am Tag (Packages 47638969265, Android
+47638969305) haben die neue Latest-Abfrage einmal ausgeführt: Der
+Android-Lauf bearbeitete das schon angelegte Release, die Abfrage gelang,
+danach setzte er die Marke. Das Hochladen zu Google Play lief nicht (kein
+Dienstkonto, Punkt 11).
+Der Android-Vorschaubau auf `main` scheiterte einmal an einem Ratenlimit
+von Maven Central (HTTP 429) und lief wiederholt.
+
+Am 06.12.2026 für PR #77 (russh 0.66.0, `curve25519-dalek` 5.1.0, Tauri
+2.12.7):
+- Eine neutrale Durchsicht, die nur las, wiederholte den Dreiwege-Abgleich
+  selbst (byte-gleich) und fand im Code nichts. Ihre zwei Doku-Fehler und
+  zwei Kleinigkeiten behebt `dace1d7`.
+- Abnahme an beiden Test-VMs vor dem Merge: je 799 von 799 und 11 von 11,
+  mit RSA-Schlüssel (für den Lauf in `authorized_keys`, danach wieder
+  entfernt) und über den ssh-agent (Testschlüssel danach wieder aus dem
+  Agenten). Übersprungen blieb nur die Anmeldung per Passwort.
+- PR #76 am echten Host, mit einem Wegwerfkonto auf der VM mit tmux 3.3a,
+  danach entfernt, ohne Rest. Gemessen mit dem Werkzeug vom 16.11. und fünf
+  Fassungen von `~/.bashrc`:
+  - Text auf der Standardausgabe: „New session“ wird mit `shell_stdout`
+    abgelehnt, auf dem Host entsteht nichts.
+  - Nur Leerzeilen, auf der Standard- oder der Fehlerausgabe: Die Namen
+    stimmen, der Grund nennt die Shell.
+  - `[ -t 1 ]`: Das Öffnen scheitert mit genau „attach wrapper was not
+    confirmed“, dem Text, den das Frontend in den Hinweis auf die Shell
+    übersetzt.
+  - Die Rohdaten liegen unter `docs/lokal/`.
+  - Ein Fund, älter als 0.3.9, steht unter Punkt 21.
+
 Am Release 0.3.8 (24.11.2026, Tag `v0.3.8` auf `fbfeeec`, dessen Baum dem
 geprüften Kopf des Release-PR #75 gleicht; der PR ändert am Code nur die
 Versionszeilen): Probeläufe mit **release** auf dem Kopf grün (Packages
@@ -1068,11 +1112,11 @@ Die Nummern bleiben stabil, weil andere Dokumente sie nennen.
       keinen schweren Fehler; ihre Korrekturen stehen im selben PR. Lokal:
       Clippy mit `-D warnings`, 722 Rust-Bibliothekstests, 4952
       Vitest-Tests, Typprüfung, 253 Skripttests, `licenses:status --ci`;
-      CI grün. Nicht geprüft: ein echter Host. Shells mit Leerzeilen oder
-      mit `[ -t 1 ]` bräuchten ein Wegwerfkonto auf einer Test-VM, das
-      zweite Nachfragen unter Last ist nur mit vorgegebenen Antworten
-      getestet.
-    - **Mit Effekt für Nutzer, für 0.3.9 (Entscheidung vom 28.11.):**
+      CI grün. Am 06.12. am echten Host geprüft, mit einem Wegwerfkonto
+      (Letzte Prüfung): die Sperre beim Anlegen, der Grund bei Leerzeilen
+      und der Text beim Öffnen. Das zweite Nachfragen unter Last ist weiter
+      nur mit vorgegebenen Antworten getestet. Ausgeliefert mit 0.3.9.
+    - **Mit Effekt für Nutzer, erledigt mit 0.3.9 (PR #76):**
       - Die Sperre für „New session“ (PR #72) lebt nur im Frontend. Wird der
         Dialog direkt nach dem Verbinden abgeschickt, verwirft die App den
         Fehler `shell_stdout` der ersten Liste; ein späterer Listenfehler
@@ -1098,7 +1142,15 @@ Die Nummern bleiben stabil, weil andere Dokumente sie nennen.
     - **Kleinigkeiten:** Claudes Fehlerausgabe geht verloren; der Grund am
       gesperrten Knopf steht nur im `title` und ist mit Tastatur und
       Bildschirmleser nicht erreichbar; Hinweis und Banner sagen „retry“ und
-      „reload“ für dasselbe.
+      „reload“ für dasselbe. Nach der Entscheidung D vom 06.12. nicht in
+      0.3.9.
+    - **Gefunden am 06.12. am echten Host, älter als 0.3.9:** Schreibt die
+      Shell Leerzeilen auf die Standardausgabe, scheitert die Ordnerliste
+      (Ordnerwahl im Dialog „New session“) mit einem bloßen „failed“
+      (`remote::dirs::parse`). An einem leeren Host mit einer solchen Shell
+      sagt die Liste „prints text on every SSH command“ und hängt die rohe
+      Meldung „no server running“ an; für Leerzeilen trifft „text“ nicht
+      ganz. Beides ändert sich mit einem eigenen Pull Request.
 
 Push, Tag und Release entscheidet der Maintainer jeweils eigens.
 
