@@ -332,6 +332,21 @@ der Maintainer hat dort **Variante A** gewählt (der Baum bleibt), nur für
 diesen einen Dialog. Die übrigen Dialoge und das Ablegen des Schlüssels
 bleiben liegen. Was gebaut ist und was offen bleibt, steht unter Punkt 22.
 
+Nach dem Release 0.3.9 hat der Maintainer **Zug 2 erweitert**. Beim Übersetzen
+werden die Kommentare auch berichtigt und aufgeräumt; Code und Hauptdoku
+werden englisch, die Webseite macht er selbst. Gewählt nach meiner
+Empfehlung:
+- #79 zuerst mergen (M1).
+- Alles, was noch gilt, englisch; das Archiv aus Specs, Plänen und
+  Messberichten bleibt deutsch (U1).
+- Testtitel englisch (T).
+- Zwei bis drei Wochen mit Code-Stopp (Z).
+
+Einzelheiten unter Zug 2 im
+[Fahrplan](plans/2026-11-23-fahrplan.md). Die Regeln und das
+Prüfwerkzeug stehen in PR #81 (Entwurf), der Pilot auf dem Branch
+`chore/zug2-pilot`. Beides wartet auf den Blick des Maintainers.
+
 ## Gebaut
 
 | Bereich | Stand |
@@ -1163,10 +1178,10 @@ Die Nummern bleiben stabil, weil andere Dokumente sie nennen.
       (`remote::dirs::parse`). An einem leeren Host mit einer solchen Shell
       sagt die Liste „prints text on every SSH command“ und hängt die rohe
       Meldung „no server running“ an; für Leerzeilen trifft „text“ nicht
-      ganz. Die Ordnerliste behebt der Folge-PR zu PR #79: Leerzeilen vor
-      der Antwort werden übersprungen, auch bei „New folder“ (Test gegen die
-      gemessene Form; am echten Host nicht erneut geprüft, dafür bräuchte es
-      wieder ein Wegwerfkonto). Offen bleibt der leere Host: Dort verlangt
+      ganz. Die Ordnerliste behebt PR #80 (gemergt am 06.12. als
+      `a28e9c6`): Leerzeilen vor der Antwort werden übersprungen, auch bei
+      „New folder“ (Test gegen die gemessene Form; am echten Host nicht
+      erneut geprüft, dafür bräuchte es wieder ein Wegwerfkonto). Offen bleibt der leere Host: Dort verlangt
       die Erkennung von „kein Server“ eine leere Standardausgabe, und das
       mit Absicht; ob sie Leerzeilen dulden darf, ist eine eigene Frage.
 22. **Dialog „New session“ (Spec vom 06.12.):** Variante A und „New folder“
@@ -1195,8 +1210,9 @@ Die Nummern bleiben stabil, weil andere Dokumente sie nennen.
     - **Nicht gebaut:** Variante B (Pfadleiste und Liste), die übrigen
       Dialoge, das Ablegen des Schlüssels auf dem Host (Spec §7).
     - **Gemergt am 06.12.** als `e2aeb33`, nach einer neutralen Durchsicht,
-      die nur las und nichts Blockierendes fand. Ihre Funde behebt der
-      Folge-PR mit der Ordnerliste bei Leerzeilen der Shell (Punkt 21):
+      die nur las und nichts Blockierendes fand. Ihre Funde behebt PR #80
+      (`a28e9c6`), zusammen mit der Ordnerliste bei Leerzeilen der Shell
+      (Punkt 21):
       Eine Wahl, während der Host antwortet, gewinnt über den neuen Ordner,
       und der Fokus bleibt, wo der Nutzer ihn hingesetzt hat; Enter auf
       einer Zeile schließt die Eingabezeile wie ein Klick; ein Punktname mit
