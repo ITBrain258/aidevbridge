@@ -1019,8 +1019,9 @@ Die Nummern bleiben stabil, weil andere Dokumente sie nennen.
       Markdown-Dateien im Wurzelverzeichnis außer
       `THIRD_PARTY_LICENSES.md`. Ein Tag baut immer.
       `scripts/release-workflows.test.mjs` hält die Liste fest. `android.yml`
-      ist eine gebundene Eingabe der Android-Auswahl und folgt mit dem
-      nächsten Release.
+      ist eine gebundene Eingabe der Android-Auswahl und hat denselben Filter
+      seit 0.3.9 (PR #78); die beiden Doku-Pushes vom 06.12. starteten nur
+      CI und CodeQL.
 17. **Seitenleiste und Grundtöne (Spec vom 14.11.):** ausgeliefert mit
     0.3.5, vor dem Release nur im Headless-Browser gegen Beispieldaten
     angesehen. Am 15.11. meldete der Maintainer, 0.3.5 laufe unter Windows
