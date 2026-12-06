@@ -1,0 +1,954 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sitzungsdialog: Entwürfe (Bezug für specs/2026-12-06-sitzungsdialog-design.md)</title>
+<style>
+/* Mockup zur Spec vom 06.12.2026. Alles hier ist erfunden: Host, Ordner und
+   Sessions sind Beispieldaten, nichts spricht mit einem Host. Die Pixelwerte
+   sind Entwurfswerte; verbindlich ist die Spec. Die Farben, Schriftstufen und
+   Masse sind die Token aus src/styles.css (Standardthema), die Symbole sind
+   Platzhalter und kommen in der App aus lucide-static (scripts/gen-icons.mjs). */
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;padding:24px;color-scheme:dark;background:#0C0D10;color:#C9D0DA;font:13px/18px "Segoe UI Variable Text","Segoe UI",system-ui,"Noto Sans",sans-serif}
+h1{font-size:18px;line-height:24px;margin:0 0 4px;color:#EDEFF3}
+h2{font-size:14px;line-height:20px;margin:20px 0 6px;color:#EDEFF3}
+p{margin:0 0 10px}
+.doc-note{color:#8A93A1;max-width:860px}
+.doc-note a{color:#C9D0DA}
+.switches{display:flex;flex-wrap:wrap;gap:12px 24px;margin:16px 0 20px}
+.switch{display:inline-flex;align-items:center;gap:8px}
+.switch-label{color:#8A93A1;font-size:12px}
+.seg{display:inline-flex;border:1px solid rgba(255,255,255,.12);border-radius:8px;overflow:hidden}
+.seg button{appearance:none;border:0;background:transparent;color:#C9D0DA;font:inherit;font-size:12px;line-height:16px;padding:6px 12px;cursor:pointer}
+.seg button+button{border-left:1px solid rgba(255,255,255,.12)}
+.seg button[aria-pressed="true"]{background:#2A2F38;color:#EDEFF3;font-weight:600}
+.seg button:focus-visible{outline:2px solid #E6EAF0;outline-offset:-2px}
+.plain-btn{appearance:none;border:1px solid rgba(255,255,255,.12);border-radius:8px;background:transparent;color:#C9D0DA;font:inherit;font-size:12px;line-height:16px;padding:6px 12px;cursor:pointer}
+.plain-btn:focus-visible{outline:2px solid #E6EAF0;outline-offset:2px}
+.wrap{display:grid;grid-template-columns:minmax(0,max-content) minmax(260px,420px);gap:32px;align-items:start}
+@media (max-width:1000px){.wrap{grid-template-columns:minmax(0,1fr)}}
+.notes ul{margin:0 0 10px;padding-left:18px}
+.notes li{margin:0 0 4px}
+.notes code,.doc-note code{font:12px/16px "Cascadia Mono",Consolas,ui-monospace,monospace;color:#EDEFF3;background:rgba(255,255,255,.06);padding:0 4px;border-radius:4px}
+.page-status{min-height:18px;margin:10px 0 0;color:#8A93A1;font-size:12px}
+
+/* ---- Buehne: steht fuer das Fenster hinter dem Dialog ---- */
+.stage{width:600px;max-width:100%;padding:24px 0;background:#0E1013;border:1px solid #2A2F38;border-radius:10px;display:flex;justify-content:center}
+.stage.is-phone{width:360px;padding:24px 0}
+
+/* ---- Ab hier: der Dialog, mit den Token der App ---- */
+.mk{
+  --ab-bg-canvas:#15171C;--ab-bg-panel:#1D2027;--ab-bg-card:#242830;--ab-bg-hover:#2A2F38;--ab-bg-active:#303641;
+  --ab-text-primary:#EDEFF3;--ab-text-secondary:#C9D0DA;--ab-text-muted:#939CAA;--ab-text-disabled:#5B6470;
+  --ab-accent:#2DD4BF;--ab-accent-hover:#5EE3D2;--ab-accent-ink:#0F172A;--ab-accent-soft:rgba(45,212,191,.13);
+  --ab-line:rgba(255,255,255,.06);--ab-line-strong:rgba(255,255,255,.12);--ab-focus-ring:#E6EAF0;
+  --ab-danger:#FCA5A5;--ab-danger-bg:rgba(248,113,113,.13);
+  --ab-control-h:32px;--ab-row-h-session:26px;--ab-row-btn-h:26px;--ab-touch-target:40px;
+  --mk-close:26px;--mk-rows:10;--mk-row-h:var(--ab-row-h-session);
+  width:min(520px,calc(100% - 32px));
+  display:flex;flex-direction:column;overflow:hidden;
+  background:var(--ab-bg-panel);border:1px solid var(--ab-line);border-radius:12px;box-shadow:0 16px 48px rgba(0,0,0,.55);
+  color:var(--ab-text-secondary);font-size:13px;line-height:18px;text-align:left;
+}
+.is-phone .mk{--ab-control-h:40px;--mk-close:40px;--ab-row-btn-h:40px;--mk-rows:5}
+/* Befund 5: heute bleiben die Zeilen des Baums und von "Recent" auf dem
+   Telefon 26 px hoch, auch mit Teil 1 allein; in A und B bekommen sie die
+   Trefferflaeche. */
+.is-phone .mk:is(.v-a,.v-b){--mk-row-h:var(--ab-touch-target)}
+.mk :where(button,input):focus-visible{outline:2px solid var(--ab-focus-ring);outline-offset:2px}
+.mk button{font-family:inherit}
+.mk-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;height:44px;padding:0 8px 0 16px;border-bottom:1px solid var(--ab-line)}
+.mk-head h2{margin:0;font-size:15px;line-height:20px;font-weight:600;color:var(--ab-text-primary)}
+.mk-close{flex:none;width:var(--mk-close);height:var(--mk-close);display:inline-flex;align-items:center;justify-content:center;padding:0;background:none;border:0;border-radius:7px;color:var(--ab-text-secondary);cursor:pointer}
+.mk-close:hover{background:var(--ab-bg-hover);color:var(--ab-text-primary)}
+.mk-body{padding:16px}
+.mk form{display:flex;flex-direction:column;gap:12px}
+.mk label.field{display:flex;flex-direction:column;gap:4px;font-size:11px;line-height:14px;color:var(--ab-text-muted)}
+.mk input[type="text"]{height:var(--ab-control-h);padding:0 8px;border:1px solid var(--ab-line-strong);border-radius:7px;background:var(--ab-bg-canvas);color:var(--ab-text-primary);font:inherit;font-size:13px;line-height:18px;min-width:0}
+.mk input[type="text"]::placeholder{color:var(--ab-text-muted)}
+.mk input[aria-invalid="true"]{border-color:var(--ab-danger)}
+.mk input:disabled{color:var(--ab-text-disabled)}
+.ic{display:inline-flex;flex:none;align-items:center;justify-content:center;width:16px;height:16px}
+.ic svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.ic.sm,.ic.sm svg{width:14px;height:14px}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:var(--ab-control-h);padding:0 14px;border:1px solid transparent;border-radius:7px;background:transparent;color:var(--ab-text-secondary);font-size:12px;line-height:16px;font-weight:600;cursor:pointer;white-space:nowrap}
+.btn:disabled{cursor:not-allowed;color:var(--ab-text-disabled)}
+.btn--primary{border-radius:999px;background:var(--ab-accent);color:var(--ab-accent-ink)}
+.btn--primary:hover{background:var(--ab-accent-hover)}
+.btn--primary:disabled{background:var(--ab-bg-hover);color:var(--ab-text-disabled)}
+.btn--secondary{border-color:var(--ab-line-strong)}
+.btn--secondary:not(:disabled):hover{background:var(--ab-bg-hover);color:var(--ab-text-primary)}
+.btn--text{padding:0 6px}
+.btn--text:not(:disabled):hover{color:var(--ab-text-primary)}
+.btn--row{height:var(--ab-row-btn-h);padding:0 8px;font-size:11px;line-height:14px}
+/* Telefon: "Home" zeigt nur sein Symbol, damit die Leiste bei 360 px in
+   einer Zeile bleibt (Spec §3.1). Der Name steht im `aria-label`. */
+.is-phone .btn.is-icon-phone{width:var(--ab-touch-target);padding:0}
+.is-phone .btn.is-icon-phone .btn-text{display:none}
+.mk-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+.mk-alert{margin:12px 0 0;padding:8px 12px;border-radius:9px;border:1px solid var(--ab-danger);background:var(--ab-danger-bg);color:var(--ab-danger);font-size:12px;line-height:16px}
+.mk-alert:empty{display:none}
+
+.ab-row{display:flex;align-items:center;gap:8px;width:100%;margin:0;padding:0;border-radius:6px;background:none;border:0;color:inherit;font-size:13px;line-height:18px;font-weight:400;text-align:left;cursor:pointer}
+.ab-row:hover{background:var(--ab-bg-hover)}
+.row-label{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.recent{display:flex;flex-direction:column;gap:4px}
+.recent-label{margin:0;font-size:11px;line-height:14px;color:var(--ab-text-muted)}
+.recent ul{margin:0;padding:0;list-style:none}
+.recent-row{height:var(--mk-row-h);padding:0 8px;color:var(--ab-text-secondary);font-size:12px;line-height:16px}
+
+/* ---- Auswahl: gemeinsam ---- */
+.dir{display:flex;flex-direction:column;gap:8px;min-height:0}
+.dir-hidden{display:flex;align-items:center;gap:8px;font-size:12px;line-height:16px;color:var(--ab-text-secondary);cursor:pointer}
+.dir-hidden input{margin:0}
+.dir-tools{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.dir-tools .dir-hidden{margin-left:auto;min-height:var(--ab-row-btn-h)}
+/* Teil 1 allein: der Schalter bleibt links, der Knopf steht rechts. */
+.dir-tools.is-part1 .dir-hidden{margin-left:0}
+.dir-tools.is-part1 .btn{margin-left:auto}
+.dir-box{border-radius:7px;border:1px solid var(--ab-line-strong);background:var(--ab-bg-canvas);overflow:hidden}
+.dir-rows{position:relative;overflow-y:auto;padding:4px 0}
+:is(.v-heute,.v-t1) .dir-rows{max-height:240px}
+.v-a .dir-rows{height:calc(var(--mk-rows) * var(--mk-row-h) + 8px)}
+.v-b .dir-rows{height:calc((var(--mk-rows) - 1) * var(--mk-row-h) + 8px)}
+.dir-rows[aria-busy="true"] .dir-row{opacity:.45}
+.dir-rows::-webkit-scrollbar{width:10px}
+.dir-rows::-webkit-scrollbar-thumb{background:rgba(255,255,255,.34);border-radius:999px;border:3px solid var(--ab-bg-canvas)}
+.dir-row{--dir-depth:0;height:var(--mk-row-h);padding-left:calc(8px + var(--dir-depth) * 16px);padding-right:8px;color:var(--ab-text-secondary);font-size:12px;line-height:16px}
+.dir-row .chev,.dir-row .fold{color:var(--ab-text-muted)}
+.dir-row[aria-current="true"]{background:var(--ab-accent-soft);color:var(--ab-text-primary)}
+.dir-row[aria-current="true"] .fold{color:var(--ab-accent)}
+.mk:is(.v-a,.v-b) .dir-row:focus-visible{outline-offset:-2px}
+.dir-row-note{margin-left:auto;flex:none;font-size:11px;line-height:14px;color:var(--ab-text-muted)}
+.dir-row-error{color:var(--ab-danger)}
+.dir-empty{margin:0;padding:6px 12px;font-size:12px;line-height:16px;color:var(--ab-text-muted)}
+.dir-empty.is-error{color:var(--ab-danger)}
+
+/* ---- Eingabezeile "New folder" (Spec §2.1) ---- */
+.dir-new{--dir-depth:0;display:flex;align-items:center;gap:6px;min-height:var(--mk-row-h);padding:3px 8px 3px calc(8px + var(--dir-depth) * 16px)}
+.dir-new .fold{color:var(--ab-accent)}
+.dir-new input[type="text"]{flex:1 1 auto;height:var(--ab-row-btn-h);font-size:12px;line-height:16px}
+.dir-new-busy{font-size:11px;line-height:14px;color:var(--ab-text-muted);flex:none}
+.dir-new-msg{margin:0;padding:0 8px 6px calc(30px + var(--dir-depth) * 16px);font-size:11px;line-height:14px;color:var(--ab-danger)}
+.dir-new-msg:empty{display:none}
+.is-phone .dir-new{flex-wrap:wrap}
+.is-phone .dir-new input[type="text"]{flex-basis:calc(100% - 22px)}
+.is-phone .dir-new .btn:first-of-type{margin-left:auto}
+
+/* ---- Variante B: Pfadleiste ---- */
+.crumbs{display:flex;align-items:center;gap:2px;height:calc(var(--mk-row-h) + 4px);padding:0 4px;border-bottom:1px solid var(--ab-line);overflow-x:auto;white-space:nowrap;scrollbar-width:none}
+.crumbs::-webkit-scrollbar{display:none}
+.crumb{flex:none;height:var(--ab-row-btn-h);min-width:24px;padding:0 6px;border:0;border-radius:6px;background:none;color:var(--ab-text-secondary);font-size:12px;line-height:16px;cursor:pointer}
+.crumb:hover{background:var(--ab-bg-hover);color:var(--ab-text-primary)}
+.crumb[aria-current="location"]{color:var(--ab-text-primary);font-weight:600}
+.crumb:focus-visible{outline-offset:-2px}
+.crumb-sep{flex:none;color:var(--ab-text-disabled)}
+.dir-row .go{margin-left:auto;color:var(--ab-text-disabled)}
+.dir-row:hover .go{color:var(--ab-text-muted)}
+</style>
+</head>
+<body>
+<h1>Sitzungsdialog: Ordner anlegen und Verzeichnisauswahl</h1>
+<p class="doc-note">Mockup zur <a href="2026-12-06-sitzungsdialog-design.md">Spec vom 06.12.2026</a>. Host, Ordner und Sessions sind Beispieldaten; nichts hier spricht mit einem Host, und „Create session“ legt nichts an. Der Stand „Heute“ ist ein Nachbau nach <code>src/styles.css</code> und <code>src/views/directory-tree.ts</code> (Stand <code>890d1e1</code>), nicht die App. Die Pixelwerte sind Entwurfswerte; verbindlich ist die Spec.</p>
+
+<div class="switches">
+  <div class="switch"><span class="switch-label" id="l-variant">Stand</span>
+    <div class="seg" role="group" aria-labelledby="l-variant" id="seg-variant">
+      <button type="button" data-v="heute">Heute</button>
+      <button type="button" data-v="t1">Teil 1: Ordner anlegen</button>
+      <button type="button" data-v="a">Variante A: Baum</button>
+      <button type="button" data-v="b">Variante B: Pfadleiste</button>
+    </div>
+  </div>
+  <div class="switch"><span class="switch-label" id="l-width">Breite</span>
+    <div class="seg" role="group" aria-labelledby="l-width" id="seg-width">
+      <button type="button" data-w="desktop">Desktop</button>
+      <button type="button" data-w="phone">Telefon (360 px)</button>
+    </div>
+  </div>
+  <div class="switch"><button type="button" class="plain-btn" id="reset">Beispieldaten zurücksetzen</button></div>
+</div>
+
+<div class="wrap">
+  <div>
+    <div class="stage" id="stage"></div>
+    <p class="page-status" id="status" role="status"></p>
+  </div>
+  <div class="notes" id="notes"></div>
+</div>
+
+<script>
+"use strict";
+// ---------------------------------------------------------------- Beispieldaten
+const HOME = "/home/dev";
+const HOST = "build-box";
+const TAKEN = new Set(["api-refactor", "checkout-tests", "docs-site"]);
+const RECENT = ["/home/dev/projects/shop-api", "/home/dev/projects/shop-web", "/home/dev/ml/ranker"];
+const START = "/home/dev/projects";
+const LATENCY = 220;
+let FS;
+function freshFs() {
+  return {
+    "/": ["bin", "boot", "dev", "etc", "home", "lib", "lib64", "lost+found", "media", "mnt", "opt", "proc", "root", "run", "sbin", "snap", "srv", "sys", "tmp", "usr", "var"],
+    "/etc": ["apt", "cron.d", "default", "ssh", "systemd"],
+    "/home": ["dev"],
+    "/home/dev": [".cache", ".config", ".local", ".ssh", "ml", "notes", "projects"],
+    "/home/dev/projects": ["infra", "playground", "shop-api", "shop-web"],
+    "/home/dev/projects/shop-api": ["docs", "src", "tests"],
+    "/home/dev/projects/shop-web": ["public", "src"],
+    "/home/dev/ml": ["ranker"],
+    "/usr": ["bin", "lib", "local", "share"],
+    "/var": ["lib", "log", "www"],
+  };
+}
+const NO_ENTRY = new Set(["/root", "/lost+found"]);
+const writable = (p) => p === "/tmp" || p.startsWith("/tmp/") || p === HOME || p.startsWith(HOME + "/");
+const joinPath = (parent, name) => (parent === "/" ? "/" + name : parent + "/" + name);
+const parentOf = (path) => (path === "/" ? null : path.slice(0, path.lastIndexOf("/")) || "/");
+const nameOf = (path) => (path === "/" ? "/" : path.slice(path.lastIndexOf("/") + 1));
+function ancestry(path) {
+  const out = ["/"];
+  let cur = "";
+  for (const seg of path.split("/").filter(Boolean)) { cur += "/" + seg; out.push(cur); }
+  return out;
+}
+function exists(path) {
+  if (path === "/") return true;
+  const parent = parentOf(path);
+  return exists(parent) && (FS[parent] || []).includes(nameOf(path));
+}
+const later = (value) => new Promise((done) => setTimeout(() => done(value), LATENCY));
+/** Steht fuer `list_directories`: eine Ebene, nur Ordner. */
+function listNow(path, hidden) {
+  if (!exists(path)) return { ok: false, kind: "notfound" };
+  if (NO_ENTRY.has(path)) return { ok: false, kind: "denied" };
+  const entries = (FS[path] || []).filter((e) => hidden || !e.startsWith("."));
+  entries.sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+  return { ok: true, entries };
+}
+/** Steht fuer `create_directory` (Spec §2.3): `OK` oder ein Kuerzel. */
+function mkdir(parent, name) {
+  let answer = "OK";
+  if (!exists(parent)) answer = "notfound";
+  else if (NO_ENTRY.has(parent)) answer = "denied";
+  else if ((FS[parent] || []).includes(name)) answer = "exists";
+  else if (!writable(parent)) answer = "denied";
+  else (FS[parent] = FS[parent] || []).push(name);
+  return later(answer);
+}
+
+// ---------------------------------------------------------------- Regeln und Texte
+/** Spec §2.2. Liefert den Schluessel der Meldung oder null. */
+function folderNameProblem(name) {
+  if (name.includes("/")) return "slash";
+  if (name === "." || name === "..") return "dots";
+  if (/[\u0000-\u001f\u007f]/.test(name)) return "control";
+  if (new TextEncoder().encode(name).length > 255) return "long";
+  if (name.endsWith(";")) return "semicolon";
+  return null;
+}
+const MSG = {
+  slash: () => "A folder name can't contain a slash (/). Create nested folders one at a time.",
+  dots: () => "'.' and '..' can't be used as a folder name. Pick another name.",
+  control: () => "The name contains a character that can't be used here. Remove it.",
+  long: () => "This name is too long. Shorten it.",
+  semicolon: () => "The name must not end with a semicolon (;): tmux could not start a session in that folder. Pick another name.",
+  exists: (name, parent) => `'${name}' already exists in ${parent}. Pick another name, or choose the existing folder.`,
+  denied: (name, parent) => `You don't have permission to create a folder in ${parent}. Pick another place.`,
+  notfound: (name, parent) => `${parent} no longer exists on the host. Pick another folder.`,
+  failed: (name, parent) => `The host could not create '${name}' in ${parent}. Check the name and the free space, then try again.`,
+};
+const ERR_TEXT = { denied: "Permission denied", notfound: "No longer exists", notdir: "Not a directory", failed: "Could not be read" };
+/** Wie `suggestSessionName` in session-dialog.ts (UX-Spec §7.6). */
+function suggestName(dir) {
+  const trim = (v) => v.replace(/^[- ]+|[- ]+$/g, "");
+  const segs = dir.split("/").filter(Boolean);
+  const base = trim((segs[segs.length - 1] || "").replace(/[^A-Za-z0-9 _-]/g, "-").replace(/-+/g, "-"));
+  if (base === "") return "";
+  for (let n = 1; ; n += 1) {
+    const suffix = n === 1 ? "" : `-${n}`;
+    const candidate = trim(base.slice(0, 40 - suffix.length)) + suffix;
+    if (!TAKEN.has(candidate)) return candidate;
+  }
+}
+
+// ---------------------------------------------------------------- Bausteine
+const SHAPES = {
+  "chevron-right": '<path d="M9 6l6 6-6 6"/>',
+  "chevron-down": '<path d="M6 9l6 6 6-6"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  folder: '<path d="M3 7.5a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  "folder-plus": '<path d="M3 7.5a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5h5"/>',
+  house: '<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/>',
+  up: '<path d="M4.5 9.5L9 5l4.5 4.5"/><path d="M9 5v9a5 5 0 0 0 5 5h5"/>',
+};
+function ic(name, small) {
+  const span = document.createElement("span");
+  span.className = "ic" + (small ? " sm" : "") + " ic-" + name;
+  span.setAttribute("aria-hidden", "true");
+  span.innerHTML = `<svg viewBox="0 0 24 24">${SHAPES[name]}</svg>`;
+  return span;
+}
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+/** Rollt `row` in den Ausschnitt von `box`, ohne die Seite zu bewegen. */
+function scrollRow(box, row, mode) {
+  if (!row) return;
+  const top = row.offsetTop, bottom = top + row.offsetHeight;
+  // "center": so viele ganze Zeilen ueber der Zeile, dass sie in der Mitte
+  // steht; der Ausschnitt beginnt an einer Zeilengrenze (Spec §3.2).
+  if (mode === "center") box.scrollTop = top - 4 - Math.floor((Math.round((box.clientHeight - 8) / row.offsetHeight) - 1) / 2) * row.offsetHeight;
+  else if (top < box.scrollTop) box.scrollTop = top - 4;
+  else if (bottom > box.scrollTop + box.clientHeight) box.scrollTop = bottom - box.clientHeight + 4;
+}
+function setStatus(text) { document.getElementById("status").textContent = text; }
+
+/** Die Eingabezeile aus Spec §2.1. `done(path)` nach dem Anlegen, `cancel()`
+ * beim Abbruch, `reload()` nach jeder Antwort des Hosts. */
+function buildCreateRow({ parent, depth, hidden, done, cancel, reload }) {
+  const wrap = el("div");
+  const row = el("div", "dir-new");
+  row.style.setProperty("--dir-depth", String(depth));
+  const msg = el("p", "dir-new-msg");
+  msg.style.setProperty("--dir-depth", String(depth));
+  msg.id = "new-folder-msg";
+  msg.setAttribute("role", "status");
+  const fold = ic("folder-plus");
+  fold.classList.add("fold");
+  const input = el("input");
+  input.type = "text";
+  input.name = "newFolder";
+  input.placeholder = "Folder name";
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  input.setAttribute("aria-label", `Name of the new folder in ${parent}`);
+  const create = el("button", "btn btn--primary btn--row", "Create");
+  create.type = "button";
+  create.disabled = true;
+  const stop = el("button", "btn btn--text btn--row", "Cancel");
+  stop.type = "button";
+  const busy = el("span", "dir-new-busy", "Creating…");
+  busy.hidden = true;
+  row.append(fold, input, create, stop, busy);
+  wrap.append(row, msg);
+  let running = false;
+
+  function show(text) {
+    msg.textContent = text;
+    if (text) { input.setAttribute("aria-invalid", "true"); input.setAttribute("aria-describedby", msg.id); }
+    else { input.removeAttribute("aria-invalid"); input.removeAttribute("aria-describedby"); }
+  }
+  async function submit() {
+    if (running) return;
+    const name = input.value.trim();
+    if (name === "") return;
+    const problem = folderNameProblem(name);
+    if (problem) { show(MSG[problem]()); return; }
+    running = true;
+    input.disabled = create.disabled = stop.disabled = true;
+    busy.hidden = false;
+    const answer = await mkdir(parent, name);
+    running = false;
+    busy.hidden = true;
+    if (answer === "OK") {
+      if (name.startsWith(".")) hidden.switchOn();
+      done(joinPath(parent, name));
+      return;
+    }
+    input.disabled = stop.disabled = false;
+    create.disabled = false;
+    show(MSG[answer](name, parent));
+    reload();
+    input.focus();
+  }
+  input.addEventListener("input", () => { show(""); create.disabled = input.value.trim() === ""; });
+  input.addEventListener("keydown", (ev) => {
+    if (ev.isComposing) return;
+    if (ev.key === "Enter") { ev.preventDefault(); ev.stopPropagation(); void submit(); }
+    // Die Huelle des Dialogs hoert am `document`; hier haelt die Zeile die Taste an.
+    else if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); cancel(); }
+    else ev.stopPropagation();
+  });
+  create.addEventListener("click", () => void submit());
+  stop.addEventListener("click", () => cancel());
+  return { node: wrap, input, hasFocus: () => wrap.contains(document.activeElement) };
+}
+
+function buildHiddenToggle(onChange) {
+  const label = el("label", "dir-hidden");
+  const box = el("input");
+  box.type = "checkbox";
+  box.name = "includeHidden";
+  label.append(box, document.createTextNode("Show hidden entries"));
+  box.addEventListener("change", () => onChange(box.checked));
+  return { label, box };
+}
+function toolButton(icon, text, iconOnPhone) {
+  const b = el("button", "btn btn--secondary btn--row" + (iconOnPhone ? " is-icon-phone" : ""));
+  b.type = "button";
+  if (iconOnPhone) b.setAttribute("aria-label", text);
+  b.append(ic(icon, true), el("span", "btn-text", text));
+  return b;
+}
+
+// ---------------------------------------------------------------- Baum (Heute und Variante A)
+function mountTree(host, opts) {
+  const enhanced = opts.variant === "a";
+  const withCreate = opts.variant !== "heute";
+  const nodes = new Map();
+  const node = (path, depth) => ({ path, name: nameOf(path), depth, expanded: false, loaded: false, children: [], error: null });
+  nodes.set("/", node("/", 0));
+  let includeHidden = false;
+  let focusPath = "/";
+  let selected = null;
+  let create = null;
+  const loading = new Set();
+
+  const root = el("div", "dir");
+  const hidden = buildHiddenToggle((on) => { includeHidden = on; reloadOpen(); });
+  let newButton = null;
+  if (enhanced) {
+    const tools = el("div", "dir-tools");
+    const home = toolButton("house", "Home", true);
+    newButton = toolButton("folder-plus", "New folder");
+    home.addEventListener("click", () => { closeCreate(false); reveal(HOME, "nearest"); opts.onSelect(HOME); });
+    newButton.addEventListener("click", () => openCreate());
+    tools.append(home, newButton, hidden.label);
+    root.append(tools);
+  } else if (withCreate) {
+    // Teil 1 allein: der Knopf steht rechts in der Zeile des Schalters (Spec §2.1).
+    const tools = el("div", "dir-tools is-part1");
+    newButton = toolButton("folder-plus", "New folder");
+    newButton.addEventListener("click", () => openCreate());
+    tools.append(hidden.label, newButton);
+    root.append(tools);
+  } else {
+    root.append(hidden.label);
+  }
+  const box = el("div", "dir-box");
+  const rows = el("div", "dir-rows");
+  box.append(rows);
+  root.append(box);
+  host.append(root);
+
+  function setChildren(path, names) {
+    const parent = nodes.get(path);
+    const keep = new Set(names.map((n) => joinPath(path, n)));
+    for (const old of parent.children) if (!keep.has(old)) dropNode(old);
+    parent.children = names.map((n) => {
+      const p = joinPath(path, n);
+      if (!nodes.has(p)) nodes.set(p, node(p, parent.depth + 1));
+      return p;
+    });
+    parent.loaded = true;
+    parent.error = null;
+  }
+  function dropNode(path) {
+    const gone = nodes.get(path);
+    if (!gone) return;
+    for (const child of gone.children) dropNode(child);
+    nodes.delete(path);
+  }
+  function loadNow(path) {
+    const reply = listNow(path, includeHidden);
+    const target = nodes.get(path);
+    if (!target) return;
+    if (reply.ok) setChildren(path, reply.entries);
+    else { target.error = reply.kind; target.loaded = true; target.children = []; }
+  }
+  async function load(path) {
+    loading.add(path);
+    render();
+    await later();
+    loading.delete(path);
+    loadNow(path);
+    render();
+  }
+  function reloadOpen() {
+    for (const n of [...nodes.values()]) if (nodes.has(n.path) && n.loaded && n.expanded) loadNow(n.path);
+    for (const n of nodes.values()) if (!n.expanded) n.loaded = false;
+    if (!nodes.has(focusPath)) focusPath = "/";
+    if (selected && !nodes.has(selected)) selected = null;
+    render();
+  }
+  function visible() {
+    const out = [];
+    (function walk(path) {
+      const n = nodes.get(path);
+      out.push(n);
+      if (n.expanded) for (const child of n.children) walk(child);
+    })("/");
+    return out;
+  }
+  function buildRow(n) {
+    const b = el("button", "ab-row dir-row");
+    b.type = "button";
+    b.dataset.path = n.path;
+    b.style.setProperty("--dir-depth", String(n.depth));
+    if (!n.loaded || n.children.length > 0) b.setAttribute("aria-expanded", String(n.expanded));
+    b.tabIndex = n.path === focusPath ? 0 : -1;
+    const chev = ic(n.expanded ? "chevron-down" : "chevron-right");
+    chev.classList.add("chev");
+    b.append(chev);
+    if (enhanced) {
+      const fold = ic("folder");
+      fold.classList.add("fold");
+      b.append(fold);
+      if (n.path === selected) b.setAttribute("aria-current", "true");
+    }
+    b.append(el("span", "row-label", n.name));
+    if (loading.has(n.path)) b.append(el("span", "dir-row-note", "Loading…"));
+    else if (n.error) b.append(el("span", "dir-row-note dir-row-error", ERR_TEXT[n.error]));
+    b.addEventListener("click", () => activate(n.path));
+    return b;
+  }
+  function render(focus) {
+    const hadFocus = rows.contains(document.activeElement) && !(create && create.row.hasFocus());
+    const createFocus = create && create.row.hasFocus();
+    rows.replaceChildren();
+    for (const n of visible()) {
+      rows.append(buildRow(n));
+      if (create && create.parent === n.path) rows.append(create.row.node);
+    }
+    if (createFocus) create.row.input.focus();
+    else if (focus || hadFocus) rowOf(focusPath)?.focus();
+  }
+  const rowOf = (path) => [...rows.querySelectorAll(".dir-row")].find((r) => r.dataset.path === path);
+  /** Wie `activate` in directory-tree.ts: ein Klick klappt um UND waehlt. */
+  function activate(path) {
+    const n = nodes.get(path);
+    if (!n) return;
+    closeCreate(false);
+    focusPath = path;
+    selected = path;
+    if (n.expanded) n.expanded = false;
+    else { n.expanded = true; if (!n.loaded) void load(path); }
+    render(true);
+    opts.onSelect(path);
+  }
+  function reveal(path, mode) {
+    let target = "/";
+    for (const step of ancestry(path)) {
+      const n = nodes.get(step);
+      if (!n) break;
+      target = step;
+      // Wie `openOn` in directory-tree.ts: jedes Glied der Kette wird
+      // aufgeklappt, auch das Ziel selbst.
+      if (!n.loaded) loadNow(step);
+      if (n.error) break;
+      n.expanded = true;
+    }
+    focusPath = target;
+    selected = target;
+    render();
+    scrollRow(rows, rowOf(target), mode);
+  }
+  function openCreate() {
+    // Ziel ist die Zeile mit der Tabulatorstation (Spec §2.1).
+    const parent = focusPath;
+    const target = nodes.get(parent);
+    if (!target) return;
+    closeCreate(false);
+    if (!target.loaded) loadNow(parent);
+    target.expanded = true;
+    create = {
+      parent,
+      row: buildCreateRow({
+        parent,
+        depth: target.depth + 1,
+        hidden: { switchOn: () => { if (!includeHidden) { includeHidden = true; hidden.box.checked = true; reloadOpen(); } } },
+        done: (path) => {
+          create = null;
+          loadNow(parent);
+          nodes.get(parent).expanded = true;
+          focusPath = path;
+          selected = path;
+          render(true);
+          scrollRow(rows, rowOf(path), "nearest");
+          opts.onSelect(path);
+        },
+        cancel: () => closeCreate(true),
+        reload: () => { loadNow(parent); render(); },
+      }),
+    };
+    render();
+    create.row.input.focus();
+    scrollRow(rows, create.row.node, "nearest");
+  }
+  function closeCreate(returnFocus) {
+    if (!create) return;
+    create = null;
+    render();
+    if (returnFocus && newButton) newButton.focus();
+  }
+  rows.addEventListener("keydown", (ev) => {
+    const current = ev.target.closest?.(".dir-row");
+    if (!current) return;
+    const list = visible();
+    const i = list.findIndex((n) => n.path === current.dataset.path);
+    const n = list[i];
+    let to = null;
+    switch (ev.key) {
+      case "ArrowDown": to = list[i + 1]; break;
+      case "ArrowUp": to = list[i - 1]; break;
+      case "Home": to = list[0]; break;
+      case "End": to = list[list.length - 1]; break;
+      case "ArrowRight":
+        if (!n.expanded) { n.expanded = true; if (!n.loaded) void load(n.path); render(true); }
+        else to = list[i + 1] && list[i + 1].depth > n.depth ? list[i + 1] : null;
+        break;
+      case "ArrowLeft":
+        if (n.expanded) { n.expanded = false; render(true); }
+        else to = nodes.get(parentOf(n.path) || "/");
+        break;
+      case "Enter":
+        selected = n.path;
+        render(true);
+        opts.onSelect(n.path);
+        break;
+      default: return;
+    }
+    ev.preventDefault();
+    if (to) { focusPath = to.path; render(true); scrollRow(rows, rowOf(to.path), "nearest"); }
+  });
+
+  // Start: die Ahnenkette des Startordners ist aufgeklappt. Heute steht die
+  // Zeile danach am unteren Rand des Ausschnitts (`block: "nearest"`), in
+  // Variante A in seiner Mitte (Spec §3.2).
+  reveal(opts.initialPath, enhanced ? "center" : "nearest");
+  if (!enhanced) selected = null;
+  return { reveal: (path) => { closeCreate(false); reveal(path, "nearest"); } };
+}
+
+// ---------------------------------------------------------------- Pfadleiste und Liste (Variante B)
+function mountList(host, opts) {
+  let includeHidden = false;
+  let cur = opts.initialPath;
+  let shown = { path: cur, reply: listNow(cur, false) };
+  const seen = new Set([cur + "|0"]);
+  let busy = false;
+  let focusKey = null;
+  let create = null;
+  let ticket = 0;
+
+  const root = el("div", "dir");
+  const tools = el("div", "dir-tools");
+  const home = toolButton("house", "Home", true);
+  const newButton = toolButton("folder-plus", "New folder");
+  const hidden = buildHiddenToggle((on) => { includeHidden = on; void go(cur, { select: false }); });
+  tools.append(home, newButton, hidden.label);
+  const box = el("div", "dir-box");
+  const crumbs = el("div", "crumbs");
+  crumbs.setAttribute("role", "group");
+  crumbs.setAttribute("aria-label", "Path");
+  const rows = el("div", "dir-rows");
+  box.append(crumbs, rows);
+  root.append(tools, box);
+  host.append(root);
+  home.addEventListener("click", () => void go(HOME, { select: true }));
+  newButton.addEventListener("click", () => openCreate());
+
+  function renderCrumbs(focusLast) {
+    crumbs.replaceChildren();
+    const chain = ancestry(cur);
+    chain.forEach((path, i) => {
+      if (i > 0) { const sep = ic("chevron-right", true); sep.classList.add("crumb-sep"); crumbs.append(sep); }
+      const b = el("button", "crumb", path === "/" ? "/" : nameOf(path));
+      b.type = "button";
+      b.dataset.path = path;
+      b.tabIndex = i === chain.length - 1 ? 0 : -1;
+      if (i === chain.length - 1) b.setAttribute("aria-current", "location");
+      else b.title = path;
+      b.addEventListener("click", () => void go(path, { select: true, focus: "crumb" }));
+      crumbs.append(b);
+    });
+    crumbs.scrollLeft = crumbs.scrollWidth;
+    if (focusLast) crumbs.lastElementChild.focus();
+  }
+  function rowButtons() { return [...rows.querySelectorAll(".dir-row")]; }
+  function renderRows(focus) {
+    const createFocus = create && create.row.hasFocus();
+    const hadFocus = rows.contains(document.activeElement) && !createFocus;
+    rows.replaceChildren();
+    if (busy) rows.setAttribute("aria-busy", "true"); else rows.removeAttribute("aria-busy");
+    const here = shown.path;
+    const up = parentOf(here);
+    if (up !== null) {
+      const b = el("button", "ab-row dir-row");
+      b.type = "button";
+      b.dataset.key = "..";
+      b.setAttribute("aria-label", `Up to ${up}`);
+      const arrow = ic("up");
+      arrow.classList.add("fold");
+      b.append(arrow, el("span", "row-label", ".."));
+      b.addEventListener("click", () => void go(up, { select: true, focus: "list", focusName: nameOf(here) }));
+      rows.append(b);
+    }
+    if (create) rows.append(create.row.node);
+    if (!shown.reply.ok) {
+      rows.append(el("p", "dir-empty is-error", ERR_TEXT[shown.reply.kind]));
+    } else if (shown.reply.entries.length === 0) {
+      if (!create) rows.append(el("p", "dir-empty", "No subfolders"));
+    } else {
+      for (const name of shown.reply.entries) {
+        const b = el("button", "ab-row dir-row");
+        b.type = "button";
+        b.dataset.key = name;
+        const fold = ic("folder");
+        fold.classList.add("fold");
+        const goIcon = ic("chevron-right", true);
+        goIcon.classList.add("go");
+        b.append(fold, el("span", "row-label", name), goIcon);
+        b.addEventListener("click", () => void go(joinPath(here, name), { select: true, focus: "list" }));
+        rows.append(b);
+      }
+    }
+    const list = rowButtons();
+    const target = list.find((b) => b.dataset.key === focusKey) || list[0];
+    for (const b of list) b.tabIndex = b === target ? 0 : -1;
+    if (createFocus) create.row.input.focus();
+    else if ((focus || hadFocus) && target) { target.focus(); scrollRow(rows, target, "nearest"); }
+  }
+  /** Geht nach `path`. Die Pfadleiste zeigt das Ziel sofort; die alte Liste
+   * bleibt gedaempft stehen, bis die Antwort da ist (Spec §3.3). */
+  async function go(path, { select, focus, focusName }) {
+    const mine = ++ticket;
+    if (create) create = null;
+    cur = path;
+    renderCrumbs(focus === "crumb");
+    if (select) opts.onSelect(path);
+    const key = path + "|" + (includeHidden ? 1 : 0);
+    if (!seen.has(key)) {
+      busy = true;
+      renderRows(false);
+      await later();
+      if (mine !== ticket) return;
+      seen.add(key);
+    }
+    busy = false;
+    shown = { path, reply: listNow(path, includeHidden) };
+    focusKey = focusName || null;
+    renderRows(focus === "list");
+    if (!focusName) rows.scrollTop = 0;
+  }
+  function openCreate() {
+    if (busy) return;
+    const parent = cur;
+    create = {
+      row: buildCreateRow({
+        parent,
+        depth: 0,
+        hidden: { switchOn: () => { includeHidden = true; hidden.box.checked = true; } },
+        done: (path) => { create = null; seen.delete(parent + "|0"); seen.delete(parent + "|1"); void go(path, { select: true, focus: "list" }); },
+        cancel: () => { create = null; renderRows(false); newButton.focus(); },
+        reload: () => { shown = { path: parent, reply: listNow(parent, includeHidden) }; renderRows(false); },
+      }),
+    };
+    renderRows(false);
+    rows.scrollTop = 0;
+    create.row.input.focus();
+  }
+  rows.addEventListener("keydown", (ev) => {
+    const current = ev.target.closest?.(".dir-row");
+    if (!current) return;
+    const list = rowButtons();
+    const i = list.indexOf(current);
+    let to = null;
+    switch (ev.key) {
+      case "ArrowDown": to = list[i + 1]; break;
+      case "ArrowUp": to = list[i - 1]; break;
+      case "Home": to = list[0]; break;
+      case "End": to = list[list.length - 1]; break;
+      case "ArrowRight": if (current.dataset.key !== "..") current.click(); break;
+      case "ArrowLeft":
+      case "Backspace": { const up = parentOf(shown.path); if (up !== null) void go(up, { select: true, focus: "list", focusName: nameOf(shown.path) }); break; }
+      default: return;
+    }
+    ev.preventDefault();
+    if (to) { focusKey = to.dataset.key; for (const b of list) b.tabIndex = b === to ? 0 : -1; to.focus(); scrollRow(rows, to, "nearest"); }
+  });
+  crumbs.addEventListener("keydown", (ev) => {
+    if (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight") return;
+    const list = [...crumbs.querySelectorAll(".crumb")];
+    const to = list[list.indexOf(document.activeElement) + (ev.key === "ArrowLeft" ? -1 : 1)];
+    if (!to) return;
+    ev.preventDefault();
+    for (const b of list) b.tabIndex = b === to ? 0 : -1;
+    to.focus();
+  });
+  renderCrumbs(false);
+  renderRows(false);
+  return { reveal: (path) => void go(path, { select: false }) };
+}
+
+// ---------------------------------------------------------------- Der Dialog
+function mountDialog(stage, variant) {
+  stage.replaceChildren();
+  const mk = el("div", "mk v-" + variant);
+  mk.setAttribute("role", "dialog");
+  mk.setAttribute("aria-labelledby", "mk-title");
+  const head = el("div", "mk-head");
+  const title = el("h2", "", `New session on ${HOST}`);
+  title.id = "mk-title";
+  const close = el("button", "mk-close");
+  close.type = "button";
+  close.setAttribute("aria-label", "Close");
+  close.append(ic("x"));
+  head.append(title, close);
+  const body = el("div", "mk-body");
+  const form = el("form");
+  form.noValidate = true;
+
+  const nameLabel = el("label", "field", "Session name (optional)");
+  const nameInput = el("input");
+  nameInput.type = "text";
+  nameInput.name = "sessionName";
+  nameInput.autocomplete = "off";
+  nameInput.placeholder = "Leave empty for a generated name";
+  nameLabel.append(nameInput);
+  const cwdLabel = el("label", "field", "Working directory on the host");
+  const cwdInput = el("input");
+  cwdInput.type = "text";
+  cwdInput.name = "cwd";
+  cwdInput.autocomplete = "off";
+  cwdInput.value = START;
+  cwdLabel.append(cwdInput);
+
+  const recent = el("div", "recent");
+  const caption = el("p", "recent-label", "Recent");
+  caption.id = "mk-recent";
+  const ul = el("ul");
+  ul.setAttribute("aria-labelledby", caption.id);
+  for (const dir of RECENT) {
+    const row = el("button", "ab-row recent-row");
+    row.type = "button";
+    row.title = dir;
+    row.append(el("span", "row-label", dir));
+    row.addEventListener("click", () => { choose(dir); picker.reveal(dir); });
+    const li = el("li");
+    li.append(row);
+    ul.append(li);
+  }
+  recent.append(caption, ul);
+
+  const pickerHost = el("div");
+  const actions = el("div", "mk-actions");
+  const cancel = el("button", "btn btn--secondary", "Cancel");
+  cancel.type = "button";
+  const submit = el("button", "btn btn--primary", "Create session");
+  submit.type = "submit";
+  actions.append(cancel, submit);
+  form.append(nameLabel, cwdLabel, recent, pickerHost, actions);
+  const alert = el("p", "mk-alert");
+  alert.setAttribute("role", "alert");
+  body.append(form, alert);
+  mk.append(head, body);
+  stage.append(mk);
+
+  let lastSuggestion = "";
+  function suggestFor(dir) {
+    if (nameInput.value !== "" && nameInput.value !== lastSuggestion) return;
+    lastSuggestion = suggestName(dir);
+    nameInput.value = lastSuggestion;
+  }
+  function choose(dir) {
+    cwdInput.value = dir;
+    alert.textContent = "";
+    cwdInput.removeAttribute("aria-invalid");
+    suggestFor(dir);
+  }
+  const picker = (variant === "b" ? mountList : mountTree)(pickerHost, { variant, initialPath: START, onSelect: choose });
+  cwdInput.addEventListener("input", () => { alert.textContent = ""; cwdInput.removeAttribute("aria-invalid"); suggestFor(cwdInput.value.trim()); });
+  form.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const value = cwdInput.value.trim();
+    if (!value.startsWith("/")) {
+      alert.textContent = "The working directory must be an absolute path on the host, starting with / (for example /home/user/project). A leading ~ is not resolved here.";
+      cwdInput.setAttribute("aria-invalid", "true");
+      return;
+    }
+    if (value.endsWith(";")) {
+      alert.textContent = "The working directory must not end with a semicolon (;): tmux would drop it and start the session somewhere else. Pick another directory, or rename this one on the host.";
+      cwdInput.setAttribute("aria-invalid", "true");
+      return;
+    }
+    const name = nameInput.value.trim();
+    setStatus(`Mockup: Hier startete die App die Session ${name ? "„" + name + "“" : "mit erzeugtem Namen"} in ${value}.`);
+  });
+  cancel.addEventListener("click", () => setStatus("Mockup: „Cancel“ schlösse den Dialog."));
+  close.addEventListener("click", () => setStatus("Mockup: Das Kreuz schlösse den Dialog."));
+  nameInput.focus({ preventScroll: true });
+}
+
+// ---------------------------------------------------------------- Seite
+const NOTES = {
+  heute: `<h2>Heute (Nachbau)</h2>
+<ul>
+<li>Der Baum wurzelt bei <code>/</code> und klappt die Ahnenkette des Startordners auf: Über <code>projects</code> stehen die 21 Ordner von <code>/</code> und alles unter <code>home</code> und <code>dev</code>. Der Ausschnitt beginnt mitten in der Liste.</li>
+<li>Der gewählte Ordner ist im Baum nicht markiert; die Wahl steht nur im Feld.</li>
+<li>Der Baum ist höchstens 240 px hoch, gut neun Zeilen. Der Startordner steht an seinem unteren Rand, die Unterordner darunter sieht man erst nach dem Scrollen.</li>
+<li>Telefon: Die Zeilen des Baums und von „Recent“ bleiben 26 px hoch.</li>
+<li>Es gibt keinen Weg, einen Ordner anzulegen.</li>
+</ul>`,
+  t1: `<h2>Teil 1 allein: Ordner anlegen</h2>
+<ul>
+<li>Der heutige Dialog, dazu rechts neben dem Schalter der Knopf „New folder“ (Spec §2).</li>
+<li>Angelegt wird unter der Zeile, auf der der Baum steht; die Eingabezeile erscheint direkt darunter.</li>
+<li>Sonst ändert sich nichts: Baum, Höhe und Zeilen sind die von heute.</li>
+</ul>`,
+  a: `<h2>Variante A: der Baum bleibt</h2>
+<ul>
+<li>Leiste über dem Baum: „Home“, „New folder“, rechts der Schalter.</li>
+<li>Der gewählte Ordner ist getönt, jeder Ordner trägt ein Symbol.</li>
+<li>Feste Höhe: zehn Zeilen, auf dem Telefon fünf von 40 px. Beim Öffnen steht der gewählte Ordner in der Mitte, seine Unterordner darunter.</li>
+<li>Die Ahnenkette bleibt aufgeklappt wie heute.</li>
+</ul>`,
+  b: `<h2>Variante B: Pfadleiste und Liste</h2>
+<ul>
+<li>Der Bereich zeigt einen Ordner: oben der Pfad, jedes Glied ein Knopf, darunter seine Unterordner.</li>
+<li>Der gezeigte Ordner ist der gewählte. Ein Klick auf einen Unterordner geht hinein, „..“ oder ein Glied des Pfads geht zurück.</li>
+<li>Die Systemordner von <code>/</code> erscheinen erst, wenn man dorthin geht.</li>
+<li>Tastatur in der Liste: Pfeiltasten, Enter oder Pfeil rechts hinein, Pfeil links oder Rücktaste hinauf.</li>
+</ul>`,
+  try: `<h2>Zum Ausprobieren</h2>
+<ul>
+<li>„New folder“, Name <code>demo</code>, Enter: Der Ordner ist gewählt, Feld und Sessionname folgen.</li>
+<li>Name <code>shop-api</code> in <code>projects</code>: gibt es schon.</li>
+<li>Namen <code>a/b</code>, <code>..</code> und <code>x;</code>: abgelehnt, bevor etwas zum Host geht.</li>
+<li>In <code>/etc</code> anlegen: kein Schreibrecht. <code>/root</code> lässt sich nicht lesen.</li>
+<li>Name <code>.venv</code>: Der Schalter „Show hidden entries“ geht an.</li>
+<li>Escape im Namensfeld nimmt nur die Zeile weg; der Dialog bliebe offen.</li>
+</ul>
+<p class="doc-note">Nicht nachstellbar sind hier <code>failed</code>, <code>outcome_unknown</code>, <code>notfound</code> und <code>notdir</code>; ihre Texte stehen in der Spec §2.5.</p>`,
+};
+const params = new URLSearchParams(location.search);
+let variant = ["heute", "t1", "a", "b"].includes(params.get("v")) ? params.get("v") : "b";
+let width = params.get("w") === "phone" ? "phone" : "desktop";
+function show() {
+  const stage = document.getElementById("stage");
+  stage.classList.toggle("is-phone", width === "phone");
+  for (const b of document.querySelectorAll("#seg-variant button")) b.setAttribute("aria-pressed", String(b.dataset.v === variant));
+  for (const b of document.querySelectorAll("#seg-width button")) b.setAttribute("aria-pressed", String(b.dataset.w === width));
+  document.getElementById("notes").innerHTML = NOTES[variant] + (variant === "heute" ? "" : NOTES.try);
+  setStatus("");
+  mountDialog(stage, variant);
+}
+document.getElementById("seg-variant").addEventListener("click", (ev) => { const v = ev.target.dataset?.v; if (v) { variant = v; show(); } });
+document.getElementById("seg-width").addEventListener("click", (ev) => { const w = ev.target.dataset?.w; if (w) { width = w; show(); } });
+document.getElementById("reset").addEventListener("click", () => { FS = freshFs(); show(); });
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape" && document.getElementById("stage").contains(document.activeElement)) setStatus("Mockup: Escape schlösse den Dialog.");
+});
+FS = freshFs();
+show();
+</script>
+</body>
+</html>
