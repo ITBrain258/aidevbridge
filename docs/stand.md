@@ -344,8 +344,7 @@ Empfehlung:
 
 Einzelheiten unter Zug 2 im
 [Fahrplan](plans/2026-11-23-fahrplan.md). Die Regeln und das
-Prüfwerkzeug stehen in PR #81 (Entwurf), der Pilot auf dem Branch
-`chore/zug2-pilot`. Beides wartet auf den Blick des Maintainers.
+Prüfwerkzeug stehen in PR #81, der Pilot in PR #82 (beide Entwurf). Beides wartet auf den Blick des Maintainers.
 
 ## Gebaut
 
