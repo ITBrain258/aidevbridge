@@ -348,9 +348,9 @@ Empfehlung der Sitzung:
 Einzelheiten unter Zug 2 im
 [Fahrplan](plans/2026-11-23-fahrplan.md). Die Regeln und das
 Prüfwerkzeug (PR #81, `f9ef13a`) und der Pilot (PR #82, `a545814`) sind
-gemergt. Der Maintainer hatte den neuen Text von `CLAUDE.md` gesehen und
-die Merges mit „mach so wie es am sinnvollsten ist“ übergeben; den Pilot
-selbst hat er nicht eigens gelesen.
+gemergt. Die Sitzung hat sie auf das Wort des Maintainers „mach so wie es
+am sinnvollsten ist“ gemergt; den neuen Text von `CLAUDE.md`, die Regeln und
+den Pilot hat er dafür nicht eigens gelesen.
 
 Am Abend entschied der Maintainer:
 - **0.3.10 vor Zug 2, mit Prüfung am echten Host:** Das Release bringt den
