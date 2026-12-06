@@ -8,6 +8,7 @@ dem Namen agentbridge.
 
 ### Changed
 
+- Abhaengigkeiten: Tauri 2.12.7 statt 2.12.5 (`tauri-runtime-wry` 2.12.5, `tauri-utils` 2.10.4). Die Korrekturen von 2.12.6 betreffen Linux, macOS, den Entwicklungsmodus auf Telefonen, das Ereignis-Tracing und den Rahmen fensterloser Fenster unter Windows; keine aendert, was die App tut.
 - Terminal: Bestaetigt tmux das Oeffnen einer Session nicht, obwohl noch Zeit war, nennt die Meldung als haeufigen Grund eine Shell, die Text schreibt, sobald sie ein Terminal hat (etwa `[ -t 1 ]` in `~/.bashrc`). Host-Pruefung und Sessionliste bemerken eine solche Shell nicht; bisher hiess es nur, die Session sei vielleicht beendet.
 
 ### Fixed
@@ -16,6 +17,11 @@ dem Namen agentbridge.
 - Sessionliste: Schreibt die Shell nur Leerzeilen, nannte jede Session als Grund eine ungemessene tmux-Version. Jetzt nennt sie die Shell.
 - Sessionliste: Das Beenden der letzten Session meldete unter Last "Couldn't confirm that the session ... ended", wenn die Pruefliste den tmux-Server noch beim Herunterfahren erreichte. Die App fragt dann nach 250 ms einmal nach; es zaehlt nur diese zweite Antwort.
 - Seitenleiste: Die Rueckfrage zu "Kill" erschien nach dem Neuverbinden von selbst wieder, wenn sie beim Abbruch der Verbindung offen stand, und sie galt nach einer frischen Liste einer neuen Session gleichen Namens. Jetzt verschwindet sie in beiden Faellen. "Kill" beendet die Session, die die Rueckfrage zeigte, auch wenn es hinter einer anderen Aenderung am selben Host wartete.
+
+### Security
+
+- SSH: russh 0.66.0 statt 0.65.4, mit denselben vier eigenen Aenderungen (`vendor/russh/AGENTBRIDGE-PATCH.md`). Es behebt die zwei am 04.12. gemeldeten Luecken; keine erreicht die App. GHSA-x27v-4rm5-89m6 (hoch): russh pruefte die Rolle eines OpenSSH-Zertifikats nicht, ein Client, der einer Zertifizierungsstelle vertraut, konnte ein Benutzerzertifikat als Hostschluessel annehmen; die App vertraut keiner Zertifizierungsstelle und lehnt jedes Hostzertifikat ab. GHSA-x28r-6p66-v6mv (niedrig) betrifft den Agent-Server, den die App nicht nutzt. Seit 0.66.0 baut russh jedes Verfahren nur auf Wunsch ein; die App waehlt genau die bisherigen, die neuen Post-Quanten-Verfahren nicht, und ein Test haelt die ausgehandelten Listen fest.
+- `curve25519-dalek` 5.1.0 statt 5.0.0, ueber russh: behebt RUSTSEC-2026-0620 (falsche Ergebnisse beim Multiplizieren im AVX-512-Teil der Bibliothek). Die App erreicht es nicht: Dieser Teil wird nur gebaut, wenn der Bau die CPU-Merkmale `avx512ifma` und `avx512vl` fest einschaltet oder ihn ausdruecklich waehlt; die Bauten der App tun beides nicht.
 
 ## [0.3.8] - 2026-11-24
 

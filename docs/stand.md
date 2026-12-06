@@ -300,6 +300,24 @@ nicht deren Umfang.
   Paket daraus kommt nur auf ein eigenes Wort des Maintainers früher.
 - Tag und Release entscheidet der Maintainer weiter eigens.
 
+## Entscheidungen vom 06.12.2026
+
+Nach der Durchsicht vom 05.12. stand der Audit rot, mit zwei Gründen, die
+die App nicht erreichen: RUSTSEC-2026-0620 zu `curve25519-dalek` 5.0.0 und
+die zwei russh-Meldungen vom 04.12. (Punkt 12). Der Maintainer hat gewählt:
+
+- **Vor 0.3.9 (A1):** russh 0.66.0 und `curve25519-dalek` 5.1.0 in einem
+  eigenen Pull Request, mit der Abnahme an beiden Test-VMs wie bei russh
+  0.65.4. 0.3.9 wird damit auch ein Sicherheits-Update; eine Ausnahme im
+  Audit gibt es nicht.
+- **Tauri 2.12.7 (B):** kommt mit derselben Neubindung der Auswahlen.
+- **Wegwerfkonto (C):** Auf der Test-VM mit tmux 3.3a darf ein Konto
+  angelegt werden, das Shells mit Leerzeilen und mit `[ -t 1 ]` am echten
+  Host prüft (PR #76); danach wird es entfernt.
+- **Nichts weiter in 0.3.9 (D):** Die Kleinigkeiten aus Punkt 21 warten.
+- **Release (E):** Bump, Tag und Release 0.3.9 nach grünen Probeläufen und
+  dem Live-Lauf.
+
 ## Gebaut
 
 | Bereich | Stand |
@@ -705,13 +723,21 @@ Die Nummern bleiben stabil, weil andere Dokumente sie nennen.
     ([`AGENTBRIDGE-PATCH.md`](../vendor/russh/AGENTBRIDGE-PATCH.md),
     [`SECURITY.md`](../SECURITY.md)). PR #64; die Abnahme mit RSA-Schlüssel
     lief auf beiden Test-VMs (Letzte Prüfung).
+    Am 06.12. russh 0.66.0 (zwei Meldungen vom 04.12., GHSA-x27v-4rm5-89m6
+    zu Zertifikatsrollen und GHSA-x28r-6p66-v6mv zum Agent-Server; keine
+    erreicht die App), `curve25519-dalek` 5.1.0 (RUSTSEC-2026-0620,
+    AVX-512, in den Bauten der App nicht aktiv) und Tauri 2.12.7, in einem
+    Pull Request (PR #77). Seit 0.66.0 baut russh jedes Verfahren nur mit
+    seinem Feature; `src-tauri/Cargo.toml` nennt sie einzeln und hält die
+    Verfahren von 0.65.4, ein Test prüft die ausgehandelten Listen.
     Offen:
     - **Tauri v3:** Mit ihm fallen die Übergangsschalter
       `android.builtInKotlin=false` und `android.newDsl=false`. Stand am
       23.11.: `3.0.0-alpha.6`; die Android-Vorlage auf dem Hauptzweig setzt
-      beide weiter auf `false`. Das neueste 2er-Release ist am 28.11. 2.12.7,
-      die App steht auf 2.12.5. Keiner der Fixes aus 2.12.6 und 2.12.7 betrifft
-      die App; ein Update bindet alle drei Auswahlen neu und kommt deshalb mit
+      beide weiter auf `false`. Seit dem 06.12. steht die App auf 2.12.7
+      (mit russh 0.66.0, oben); das neueste 2er-Release ist 2.13.0 vom
+      28.11., es bringt neue Funktionen und für Android weiter Jackson
+      2.15.3. Ein Update bindet alle drei Auswahlen neu und kommt deshalb mit
       einem anderen.
     - **TypeScript 7:** Der native Compiler hat in 7.0 keine stabile JS-API;
       `src/source-hygiene.test.ts`, `src/ipc.contract.test.ts` und
