@@ -13,7 +13,7 @@
       "tauri/custom-protocol"
     ],
     "rust_toolchain": "1.97.1",
-    "product_version": "0.3.8",
+    "product_version": "0.3.9",
     "bundle_targets": [
       "app",
       "dmg"
@@ -59,7 +59,7 @@
       {
         "path": "Cargo.lock",
         "bytes": 146592,
-        "sha256": "d49b04a49a08d8f5529bd5ec29b0e950e80b8d91e298fd822eb60a899a68f365"
+        "sha256": "3c85e0808a89c79fb69161697157a6600cb7e8366a39b14cc251a364330a282d"
       },
       {
         "path": "Cargo.toml",
@@ -134,12 +134,12 @@
       {
         "path": "docs/release/license-inventory-2026-10-25-macos-rust.json",
         "bytes": 181185,
-        "sha256": "2cff3a0fa5ca410fa3e178d78c9175bf1664bf16889421a8b6ae78b25602daba"
+        "sha256": "6d035ef939cb0dc8628e5ad513b31add75198b39c4511a3f8af87d7fed3d3de9"
       },
       {
         "path": "docs/release/license-macos-universal-2026-10-25.json",
         "bytes": 139802,
-        "sha256": "749164157531f95b67215a5aadf335dd5d65a7332f7e4ef1bf9f8904dd4c0392"
+        "sha256": "0a3177663f7dd63d6270caf0e02c90f44f7e33a9881fae257e1a103feedf7f82"
       },
       {
         "path": "docs/release/license-mpl-selection-2026-09-12.json",
@@ -604,12 +604,12 @@
       {
         "path": "package-lock.json",
         "bytes": 65465,
-        "sha256": "2e5e16dd4181e2c286dab5a25967bc7637e5bc680e3d7d5d051501d60e584b30"
+        "sha256": "3a62c66d402904d5813addb68072de902e1a66b48d601a9cdf6c19f902df114d"
       },
       {
         "path": "package.json",
         "bytes": 1805,
-        "sha256": "eb41a0f1b6ae475313779269e113a840912508e8001db596f92d73d8e26a51b0"
+        "sha256": "14211064170ab9cc8ce73d7f8fe2608ad4041a5c13afc1df2bf667fa8e7d904b"
       },
       {
         "path": "rust-toolchain.toml",
@@ -639,7 +639,7 @@
       {
         "path": "src-tauri/Cargo.toml",
         "bytes": 6576,
-        "sha256": "d5343dcc0b8afb2e311902388bc6f0b7fee5e50f231477d2d988fbae92c9a1a9"
+        "sha256": "744eec0f5a0b295ec67e1b9392f030cf6621dfddffd25e9585cca55e9feb012d"
       },
       {
         "path": "src-tauri/Info.plist",
@@ -654,7 +654,7 @@
       {
         "path": "src-tauri/tauri.conf.json",
         "bytes": 1510,
-        "sha256": "1e465ecec41c16d9379d8512a6ca6b0db42cd6ccb3543c8285682e4a47fa5514"
+        "sha256": "ab0937f1d47e701ab7e7f0763cefcdf24ba58cedfe09283d2fbec2b4fec22722"
       },
       {
         "path": "src-tauri/tauri.release.macos.json",
@@ -2199,11 +2199,11 @@
         "declared_license": "Unlicense OR MIT"
       },
       {
-        "package": "aidevbridge@0.3.8",
+        "package": "aidevbridge@0.3.9",
         "source": null,
         "manifest": {
           "bytes": 6576,
-          "sha256": "d5343dcc0b8afb2e311902388bc6f0b7fee5e50f231477d2d988fbae92c9a1a9"
+          "sha256": "744eec0f5a0b295ec67e1b9392f030cf6621dfddffd25e9585cca55e9feb012d"
         },
         "declared_license": "MIT OR Apache-2.0"
       },
@@ -5378,25 +5378,25 @@
         "sha256": "7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c"
       },
       {
-        "package": "aidevbridge@0.3.8",
+        "package": "aidevbridge@0.3.9",
         "path": "tests/fixtures/rsa-signing/LICENSE-APACHE-2.0",
         "bytes": 10846,
         "sha256": "769f80b5bcb42ed0af4e4d2fd74e1ac9bf843cb80c5a29219d1ef3544428a6bb"
       },
       {
-        "package": "aidevbridge@0.3.8",
+        "package": "aidevbridge@0.3.9",
         "path": "tests/fixtures/rsa-signing/LICENSE-RSA-MIT",
         "bytes": 1022,
         "sha256": "30fefc3a7d6a0041541858293bcbea2dde4caa4c0a5802f996a7f7e8c0085652"
       },
       {
-        "package": "aidevbridge@0.3.8",
+        "package": "aidevbridge@0.3.9",
         "path": "tests/fixtures/rsa-signing/LICENSE-SSH-MIT",
         "bytes": 1082,
         "sha256": "57a4d75c1d095bb94754a478f3cd15e60ac66a5c5627d844be01a918eea5fe88"
       },
       {
-        "package": "aidevbridge@0.3.8",
+        "package": "aidevbridge@0.3.9",
         "path": "tests/fixtures/rsa-signing/NOTICE-RUSSH",
         "bytes": 802,
         "sha256": "190a6875ae3da6099c774da73bc593a35e4443967e527137d1e571c7f5aca90d"
@@ -11267,9 +11267,9 @@
       }
     },
     {
-      "id": "cargo:aidevbridge@0.3.8",
+      "id": "cargo:aidevbridge@0.3.9",
       "name": "aidevbridge",
-      "version": "0.3.8",
+      "version": "0.3.9",
       "declared_license": "MIT OR Apache-2.0",
       "selected_license": "MIT OR Apache-2.0",
       "disposition": "include",
