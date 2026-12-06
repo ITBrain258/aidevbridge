@@ -338,9 +338,9 @@ die zwei russh-Meldungen vom 04.12. (Punkt 12). Der Maintainer hat gewählt:
 | Dynamisches Raster | Schritt 0, 1 und 3 nach der [Spec vom 19.10.](specs/2026-10-19-dynamisches-raster-design.md): bis zu 9 Kacheln, höchstens 8 je Host, Tauschen, Spalt, Maximieren, Wartet-Spur |
 | M3.1 Standard-Socket | nach der [Spec vom 25.10.](specs/2026-10-25-standard-socket-design.md), mit 0.2.2 ausgeliefert und [abgenommen](messungen/messung-2026-10-25-m31-abnahme.md) |
 | Windows-Lieferung | `npm run build:windows` baut MSI, NSIS und ZIP mit Lizenzbeigaben, unsigniert ([Beleg zu NSIS 3.13](release/windows-installer-nsis-3.13-2026-10-30.md)); `packages.yml` baut sie bei jedem Tag, installiert und startet jedes Paket auf einem frischen Runner und hängt sie an das Release |
-| macOS-Lieferung | nach der [Spec vom 25.10.](specs/2026-10-25-macos-lieferung-design.md), seit 0.2.3: Universal-DMG, ad-hoc signiert, [macOS-Lizenzauswahl](release/license-selection.macos-universal.json) mit 390 Komponenten; Testinstallation auf Apple silicon und Intel |
+| macOS-Lieferung | nach der [Spec vom 25.10.](specs/2026-10-25-macos-lieferung-design.md), seit 0.2.3: Universal-DMG, ad-hoc signiert, [macOS-Lizenzauswahl](release/license-selection.macos-universal.json) mit 383 Komponenten; Testinstallation auf Apple silicon und Intel |
 | Android | nach der [Spec vom 27.10.](specs/2026-10-27-android-design.md), seit 0.2.4: ab Android 7.0 (seit dem 07.11. mit Android System WebView ab 105), seit 0.3.0 Ziel API 37 mit der Berechtigung fürs lokale Netz (bis 0.2.7 API 36); kompakte Ansicht und Touch-Leiste, `android.yml` mit Signatur im eigenen Job, eigene [Lizenzauswahl](release/license-selection.android-universal.json) mit 485 Komponenten; eine Abnahme nach [Plan](plans/2026-10-27-android.md) steht aus |
-| Abhängigkeiten | zuletzt am 05.11. (PR #24 bis #27, #32, #34) und am 06.11. das Ziel-SDK 37 (PR #37); die offenen Stufen unter Punkt 12 |
+| Abhängigkeiten | zuletzt am 06.12. russh 0.66.0, `curve25519-dalek` 5.1.0 und Tauri 2.12.7 (PR #77), davor am 23.11. russh 0.65.4 und `rsa` 0.10.0 (PR #64), am 05.11. PR #24 bis #27, #32, #34 und am 06.11. das Ziel-SDK 37 (PR #37); die offenen Stufen unter Punkt 12 |
 
 ## Letzte Prüfung
 
@@ -365,6 +365,9 @@ danach setzte er die Marke. Das Hochladen zu Google Play lief nicht (kein
 Dienstkonto, Punkt 11).
 Der Android-Vorschaubau auf `main` scheiterte einmal an einem Ratenlimit
 von Maven Central (HTTP 429) und lief wiederholt.
+Nicht geprüft: das echte Fenster mit 0.3.9; die Anmeldung per Passwort (ohne
+Passwort übersprungen); das zweite Nachfragen nach dem Beenden unter Last,
+das nur mit vorgegebenen Antworten getestet ist.
 
 Am 06.12.2026 für PR #77 (russh 0.66.0, `curve25519-dalek` 5.1.0, Tauri
 2.12.7):
@@ -726,8 +729,8 @@ Die Nummern bleiben stabil, weil andere Dokumente sie nennen.
     und das Hochladen des App Bundles von Hand; erst mit einem
     Play-Dienstkonto im Environment `android-release` lädt `android.yml`
     selbst hoch ([Anleitung](android-veroeffentlichung.md)). Das signierte
-    App Bundle von 0.3.8 (versionCode 3008) liegt nur als Artefakt
-    `android-signed` des Laufs 45304643673 vor, bis zum 22.02.2027. Ist es
+    App Bundle von 0.3.9 (versionCode 3009) liegt nur als Artefakt
+    `android-signed` des Laufs 47638969305 vor, bis zum 06.03.2027. Ist es
     abgelaufen, baut ein Lauf von `android.yml` von Hand mit der Eingabe `tag`
     es neu, und mit Dienstkonto lädt derselbe Lauf es hoch; der Job, der das APK
     anhängt, kann dabei rot werden, wenn der Neubau andere Bytes hat, das
