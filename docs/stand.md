@@ -334,8 +334,8 @@ bleiben liegen. Was gebaut ist und was offen bleibt, steht unter Punkt 22.
 
 Nach dem Release 0.3.9 hat der Maintainer **Zug 2 erweitert**. Beim Übersetzen
 werden die Kommentare auch berichtigt und aufgeräumt; Code und Hauptdoku
-werden englisch, die Webseite macht er selbst. Gewählt nach meiner
-Empfehlung:
+werden englisch, die Webseite macht er selbst. Gewählt hat er nach der
+Empfehlung der Sitzung:
 - #79 zuerst mergen (M1).
 - Alles, was noch gilt, englisch; das Archiv aus Specs, Plänen und
   Messberichten bleibt deutsch (U1).
