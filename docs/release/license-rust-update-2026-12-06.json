@@ -1,0 +1,708 @@
+{
+  "schema_version": 1,
+  "observed_utc": "2026-12-06T09:02:20.559Z",
+  "scope": "Cargo.lock update carried over to the Windows x64 license selection by scripts/release-license-update-cargo.mjs; target x86_64-pc-windows-msvc, Rust 1.97.1, features tauri/custom-protocol. Not final application compliance or installer delivery.",
+  "basis": [
+    "docs/release/license-selection.windows-x64.json"
+  ],
+  "lockfile": {
+    "path": "Cargo.lock",
+    "before": {
+      "bytes": 146215,
+      "sha256": "0affeead6d891bf0a83557f6b40f0e54d3165783ee9f10680eb478b3eb74d974"
+    },
+    "after": {
+      "bytes": 146592,
+      "sha256": "d49b04a49a08d8f5529bd5ec29b0e950e80b8d91e298fd822eb60a899a68f365"
+    }
+  },
+  "rule": "A decision moves to a new version without review only when the declared license, the role in the release graph, the set of license-named files and the bytes of every bound file are unchanged and every selected text is one of the package's own bound files; the old and new sources are compared from the registry cache. Every other change is listed under reviewed with the reason of its decision.",
+  "moved": [
+    {
+      "package": "curve25519-dalek",
+      "before": "5.0.0",
+      "after": "5.1.0",
+      "role": "normal-runtime-candidate",
+      "declared_license": "BSD-3-Clause",
+      "archive": {
+        "url": "https://static.crates.io/crates/curve25519-dalek/curve25519-dalek-5.1.0.crate",
+        "sha256": "94c1aa5a9b7626ed65ac0cf5ea9d4f1547af89017fbac20bd4de40022fff516f"
+      },
+      "manifest": {
+        "before": {
+          "bytes": 3816,
+          "sha256": "a11061e5d76b2a9696bbd5eb3ef4002fe3d1a402db82100c729bb75fb2bd4367"
+        },
+        "after": {
+          "bytes": 3875,
+          "sha256": "b9ffc2227204d95c4c217e2b5c1de6daca08911a9676fcc382a6ceea6da4f877"
+        }
+      },
+      "bound_files": [
+        {
+          "before": "LICENSE",
+          "after": "LICENSE",
+          "bytes": 1634,
+          "sha256": "9a4eec2812a40c48df5d728f1829c7ca081178ff4baad9ba2c5ff424bf656077",
+          "unchanged": false
+        }
+      ],
+      "added_files": [],
+      "reviewed": "BSD-3-Clause text: one copyright line added (\"Copyright (c) 2025-2026 The Beneficial AI Foundation. All rights reserved.\"), same terms; the new text ships. The two attribution blocks of curve25519-dalek-5.0.0-SOURCE-NOTICES.txt stand byte for byte at the same lines of the 5.1.0 archive (SHA-256 94c1aa5a9b7626ed65ac0cf5ea9d4f1547af89017fbac20bd4de40022fff516f, the Cargo.lock checksum): src/backend/serial/scalar_mul/pippenger.rs:1-8 and src/backend/vector/scalar_mul/pippenger.rs:1-8; the set of copyright lines in src/ is the same as in 5.0.0 (the three new files carry the isis lovecruft and Henry de Valence lines that LICENSE names). curve25519-dalek-5.1.0-SOURCE-NOTICES.txt replaces the file, with the new version and archive checksum."
+    },
+    {
+      "package": "module-lattice",
+      "before": "0.2.3",
+      "after": "0.2.4",
+      "role": "normal-runtime-candidate",
+      "declared_license": "Apache-2.0 OR MIT",
+      "archive": {
+        "url": "https://static.crates.io/crates/module-lattice/module-lattice-0.2.4.crate",
+        "sha256": "c4a1e412c8ee83a1c678f427806219c49c96b2511b9f07497514f0e43fb26155"
+      },
+      "manifest": {
+        "before": {
+          "bytes": 3190,
+          "sha256": "eb3383630b860c8598b24b4e45b185d8aecc4b4a05c4de6b8b89f87f0ce7670d"
+        },
+        "after": {
+          "bytes": 3157,
+          "sha256": "65048439748f4d547e3ebdaa4fe813bb61f5f87d05a35d582376e6b1efe5f602"
+        }
+      },
+      "bound_files": [
+        {
+          "before": "LICENSE-APACHE",
+          "after": "LICENSE-APACHE",
+          "bytes": 10849,
+          "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5",
+          "unchanged": true
+        },
+        {
+          "before": "LICENSE-MIT",
+          "after": "LICENSE-MIT",
+          "bytes": 1070,
+          "sha256": "d0fb27c23e807f1fc6f506d161984b294a1f05c9888ae31f056d1712685948ad",
+          "unchanged": true
+        }
+      ],
+      "added_files": []
+    },
+    {
+      "package": "russh",
+      "before": "0.65.4",
+      "after": "0.66.0",
+      "role": "normal-runtime-candidate",
+      "declared_license": "Apache-2.0",
+      "source": "path package, no registry archive",
+      "manifest": {
+        "before": {
+          "bytes": 7982,
+          "sha256": "5e930b57ac2aa604aca0fb099e6d0103a55bd2355ee7790f2c38eded5abc8035"
+        },
+        "after": {
+          "bytes": 10365,
+          "sha256": "9a38d5dddb76d594ad15a542cd734572b9524aeb4b826a15e4bbb65c2062eb84"
+        }
+      },
+      "bound_files": [
+        {
+          "before": "LICENSE-APACHE",
+          "after": "LICENSE-APACHE",
+          "bytes": 10849,
+          "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5",
+          "unchanged": true
+        }
+      ],
+      "added_files": []
+    },
+    {
+      "package": "russh-cryptovec",
+      "before": "0.62.0",
+      "after": "0.66.0",
+      "role": "normal-runtime-candidate",
+      "declared_license": "Apache-2.0",
+      "archive": {
+        "url": "https://static.crates.io/crates/russh-cryptovec/russh-cryptovec-0.66.0.crate",
+        "sha256": "2268368917138c15d6f4105abe15662d9cf4faf02cafa72c0690ddea7e9f0351"
+      },
+      "manifest": {
+        "before": {
+          "bytes": 1554,
+          "sha256": "d1494f8a80059f8eb844f83560faede748e98c0d6db7ca67fe8c99917e84e35f"
+        },
+        "after": {
+          "bytes": 1668,
+          "sha256": "7776df86a9294a1c6b2d5038d9068c25179b1fe6971d345cce5f3a887f35ca1e"
+        }
+      },
+      "bound_files": [
+        {
+          "before": "src/lib.rs",
+          "after": "src/lib.rs",
+          "bytes": 892,
+          "sha256": "f5f3152a1eee746c6108f8b5482ced753c046f0144f49e1c6bd468d1b88c8abe",
+          "unchanged": true
+        }
+      ],
+      "added_files": [],
+      "reviewed": "russh-cryptovec 0.66.0 has no license file of its own and still declares Apache-2.0. Its .cargo_vcs_info.json names commit 5bcf538470eae5b0abfc825595b13b496c97b8a7 (dirty), which the public repository does not have; LICENSE.txt at the release tag v0.66.0 (commit 407355ec6e961934e35c0da37ba3a14cf3a40068, the commit of russh and russh-util 0.66.0) is byte for byte russh-cryptovec-0.62.0-util-0.52.0-LICENSE-APACHE.txt (11358 bytes, SHA-256 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30), as at 0.62.0 commit 907c732562c5732aad6c140dba958eafddc41ba0. The text keeps its file name."
+    },
+    {
+      "package": "russh-util",
+      "before": "0.52.0",
+      "after": "0.66.0",
+      "role": "normal-runtime-candidate",
+      "declared_license": "Apache-2.0",
+      "archive": {
+        "url": "https://static.crates.io/crates/russh-util/russh-util-0.66.0.crate",
+        "sha256": "39f57502a1b07a682f5591d8b3d89cccbd88c7d0984cc777d5f12295cad55603"
+      },
+      "manifest": {
+        "before": {
+          "bytes": 1412,
+          "sha256": "6db855f526024b4a7384bbdc3d35515dbc4e6597c3f47189657683e26a777c54"
+        },
+        "after": {
+          "bytes": 1417,
+          "sha256": "dda3b7881023fc0aea1b0f6c3d28f9707cccfbc8e46f0c66cd56537d18891aaf"
+        }
+      },
+      "bound_files": [],
+      "added_files": [],
+      "reviewed": "russh-util 0.66.0 has no license file of its own and still declares Apache-2.0. LICENSE.txt at its commit 407355ec6e961934e35c0da37ba3a14cf3a40068 (.cargo_vcs_info.json, the release tag v0.66.0) is byte for byte russh-cryptovec-0.62.0-util-0.52.0-LICENSE-APACHE.txt (11358 bytes, SHA-256 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30). The text keeps its file name."
+    },
+    {
+      "package": "ssh-cipher",
+      "before": "0.3.0",
+      "after": "0.4.0-rc.0",
+      "role": "normal-runtime-candidate",
+      "declared_license": "Apache-2.0 OR MIT",
+      "archive": {
+        "url": "https://static.crates.io/crates/ssh-cipher/ssh-cipher-0.4.0-rc.0.crate",
+        "sha256": "10ea83b52338eaa0a55ee94b6bbb09d37c578f2d81879b4e9a80f759e11d415e"
+      },
+      "manifest": {
+        "before": {
+          "bytes": 4004,
+          "sha256": "63d04ac9be0d4e065cccc471fd03d0d28b7cfdeaea3de178132bcf71ec5147cc"
+        },
+        "after": {
+          "bytes": 3980,
+          "sha256": "eb1b52830d4438ba62de7456689df94aa994b4e0f4f0f463e348df00362331f9"
+        }
+      },
+      "bound_files": [
+        {
+          "before": "LICENSE-APACHE",
+          "after": "LICENSE-APACHE",
+          "bytes": 10849,
+          "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5",
+          "unchanged": true
+        },
+        {
+          "before": "LICENSE-MIT",
+          "after": "LICENSE-MIT",
+          "bytes": 1082,
+          "sha256": "003736bc98408b53511b9cc8ff5d1af3bf0a8f17d53841cc39d8ab1b96a195b0",
+          "unchanged": true
+        }
+      ],
+      "added_files": []
+    },
+    {
+      "package": "ssh-encoding",
+      "before": "0.3.0",
+      "after": "0.4.0-rc.2",
+      "role": "normal-runtime-candidate",
+      "declared_license": "Apache-2.0 OR MIT",
+      "archive": {
+        "url": "https://static.crates.io/crates/ssh-encoding/ssh-encoding-0.4.0-rc.2.crate",
+        "sha256": "eba1ca56f98e11d505435cff13941addebb68aa2a324e74cb17101897bc4db6e"
+      },
+      "manifest": {
+        "before": {
+          "bytes": 3547,
+          "sha256": "1b4227daff71a6374dfafeb87261798e691ec22442efac2476415c9dc5ee9596"
+        },
+        "after": {
+          "bytes": 3576,
+          "sha256": "0cbc6e16fcb0c48b866de2a170a5928c34fb36569af6188aab7eecd98a66ad37"
+        }
+      },
+      "bound_files": [
+        {
+          "before": "LICENSE-APACHE",
+          "after": "LICENSE-APACHE",
+          "bytes": 10849,
+          "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5",
+          "unchanged": true
+        },
+        {
+          "before": "LICENSE-MIT",
+          "after": "LICENSE-MIT",
+          "bytes": 1082,
+          "sha256": "57a4d75c1d095bb94754a478f3cd15e60ac66a5c5627d844be01a918eea5fe88",
+          "unchanged": true
+        }
+      ],
+      "added_files": []
+    },
+    {
+      "package": "ssh-key",
+      "before": "0.7.0-rc.12",
+      "after": "0.7.0-rc.13",
+      "role": "normal-runtime-candidate",
+      "declared_license": "Apache-2.0 OR MIT",
+      "archive": {
+        "url": "https://static.crates.io/crates/ssh-key/ssh-key-0.7.0-rc.13.crate",
+        "sha256": "2ab2552014ed24ac5428e40ff546eb8eab78bd5107899295de1811fde40823da"
+      },
+      "manifest": {
+        "before": {
+          "bytes": 6317,
+          "sha256": "0661bab5873e05ebfecebe85f846d60197cddb10091ee33e922fbd87ec543cba"
+        },
+        "after": {
+          "bytes": 6946,
+          "sha256": "27142aa5ab645b3b7a699ef20f5d93cdac6875bacd171a8bb7ebca69656c20d4"
+        }
+      },
+      "bound_files": [
+        {
+          "before": "LICENSE-APACHE",
+          "after": "LICENSE-APACHE",
+          "bytes": 10849,
+          "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5",
+          "unchanged": true
+        },
+        {
+          "before": "LICENSE-MIT",
+          "after": "LICENSE-MIT",
+          "bytes": 1082,
+          "sha256": "57a4d75c1d095bb94754a478f3cd15e60ac66a5c5627d844be01a918eea5fe88",
+          "unchanged": true
+        }
+      ],
+      "added_files": []
+    },
+    {
+      "package": "tauri",
+      "before": "2.12.5",
+      "after": "2.12.7",
+      "role": "normal-runtime-candidate",
+      "declared_license": "Apache-2.0 OR MIT",
+      "archive": {
+        "url": "https://static.crates.io/crates/tauri/tauri-2.12.7.crate",
+        "sha256": "30fbfbb9dc9a2697b0e96d909ddc295fb18d2d82a58ed542ab8d9eba2edbe6da"
+      },
+      "manifest": {
+        "before": {
+          "bytes": 9218,
+          "sha256": "7ecaec70bb98cfb858e7ec5ec88122915584c414ac747208916912e05d3026c7"
+        },
+        "after": {
+          "bytes": 9259,
+          "sha256": "d80a67c55fcb2ee2371343b9aa0f17f11026d6dd2eff041a654e8219e1d1548b"
+        }
+      },
+      "bound_files": [
+        {
+          "before": "Cargo.toml.orig",
+          "after": "Cargo.toml.orig",
+          "bytes": 7680,
+          "sha256": "a67d4111a14416c61904f57ea6b80aa554da74b092cb58fedb0436ec4870df56",
+          "unchanged": false
+        },
+        {
+          "before": "LICENSE-APACHE-2.0",
+          "after": "LICENSE-APACHE-2.0",
+          "bytes": 10174,
+          "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+          "unchanged": true
+        },
+        {
+          "before": "LICENSE-MIT",
+          "after": "LICENSE-MIT",
+          "bytes": 1090,
+          "sha256": "9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d",
+          "unchanged": true
+        },
+        {
+          "before": "build.rs",
+          "after": "build.rs",
+          "bytes": 15862,
+          "sha256": "98109a67415599af635edd9c041ccdd9b92525556d012369e59cb4b4df25ca29",
+          "unchanged": true
+        }
+      ],
+      "added_files": [],
+      "source_trees": [
+        {
+          "path": "src",
+          "files": 73,
+          "notice_lines": 12,
+          "notices_unchanged": true
+        }
+      ],
+      "reviewed": "Cargo.toml.orig: the version; the cargo-udeps metadata is gone; heck is a dependency only on Android and iOS and a build dependency; tauri-build sits under a never-built target. license.workspace = true as before. The attribution block of tauri-2.12.5-SOURCE-NOTICES.txt stands byte for byte at src/resources/mod.rs:1-6 of the 2.12.7 archive (SHA-256 30fbfbb9dc9a2697b0e96d909ddc295fb18d2d82a58ed542ab8d9eba2edbe6da, the Cargo.lock checksum); the set of copyright and SPDX lines in src/ is the same as in 2.12.5. tauri-2.12.7-SOURCE-NOTICES.txt replaces the file, with the new version and archive checksum."
+    },
+    {
+      "package": "tauri-build",
+      "before": "2.7.4",
+      "after": "2.7.6",
+      "role": "build-or-proc-macro-only-in-this-tree",
+      "declared_license": "Apache-2.0 OR MIT",
+      "archive": {
+        "url": "https://static.crates.io/crates/tauri-build/tauri-build-2.7.6.crate",
+        "sha256": "73d80784e874fa117b9b00a6680cf2f9b8a51bbd14406bea980cf8f328b00646"
+      },
+      "manifest": {
+        "before": {
+          "bytes": 2555,
+          "sha256": "a1c758c1ebb0722d70c204bb7ed7ea96185cab27a35139e93085bc42a943dbf0"
+        },
+        "after": {
+          "bytes": 2599,
+          "sha256": "a4af96e1bc57ddb654abd4fe0fa63c202f3200039dec3005fb7865366207441e"
+        }
+      },
+      "bound_files": [
+        {
+          "before": "Cargo.toml.orig",
+          "after": "Cargo.toml.orig",
+          "bytes": 1416,
+          "sha256": "8a2815b7ea35d84cdf28c2ba9b590f12007a330a94e5936026d04a7ca5a57727",
+          "unchanged": false
+        },
+        {
+          "before": "LICENSE-APACHE-2.0",
+          "after": "LICENSE-APACHE-2.0",
+          "bytes": 10174,
+          "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+          "unchanged": true
+        },
+        {
+          "before": "LICENSE-MIT",
+          "after": "LICENSE-MIT",
+          "bytes": 1090,
+          "sha256": "9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d",
+          "unchanged": true
+        }
+      ],
+      "added_files": [],
+      "source_trees": [
+        {
+          "path": "src",
+          "files": 7,
+          "notice_lines": 5,
+          "notices_unchanged": true
+        }
+      ],
+      "reviewed": "Cargo.toml.orig: only the version line changed; license.workspace = true as before."
+    },
+    {
+      "package": "tauri-codegen",
+      "before": "2.7.4",
+      "after": "2.7.6",
+      "role": "build-or-proc-macro-only-in-this-tree",
+      "declared_license": "Apache-2.0 OR MIT",
+      "archive": {
+        "url": "https://static.crates.io/crates/tauri-codegen/tauri-codegen-2.7.6.crate",
+        "sha256": "c5dc6caab4da5646f57648f39b794bae118f0dd4a4305eeb8c892966171f4852"
+      },
+      "manifest": {
+        "before": {
+          "bytes": 2393,
+          "sha256": "fa3b81b3d75ae7c7c61bf3e705a07ee383f80e5b42a9c05f6994b09d64ff0fb6"
+        },
+        "after": {
+          "bytes": 2437,
+          "sha256": "2573501dae95d4f16d592e015955268678579bfa50c05f8e443952f324b7a3dd"
+        }
+      },
+      "bound_files": [
+        {
+          "before": "Cargo.toml.orig",
+          "after": "Cargo.toml.orig",
+          "bytes": 1175,
+          "sha256": "669c5fb6d41447102564546695673eacddaf88a14fe17e7fa55446f04cb0e778",
+          "unchanged": false
+        },
+        {
+          "before": "LICENSE-APACHE-2.0",
+          "after": "LICENSE-APACHE-2.0",
+          "bytes": 10174,
+          "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+          "unchanged": true
+        },
+        {
+          "before": "LICENSE-MIT",
+          "after": "LICENSE-MIT",
+          "bytes": 1090,
+          "sha256": "9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d",
+          "unchanged": true
+        }
+      ],
+      "added_files": [],
+      "source_trees": [
+        {
+          "path": "src",
+          "files": 6,
+          "notice_lines": 3,
+          "notices_unchanged": true
+        }
+      ],
+      "reviewed": "Cargo.toml.orig: the version and sha2 0.10 -> 0.11; license.workspace = true as before."
+    },
+    {
+      "package": "tauri-macros",
+      "before": "2.7.4",
+      "after": "2.7.6",
+      "role": "build-or-proc-macro-only-in-this-tree",
+      "declared_license": "Apache-2.0 OR MIT",
+      "archive": {
+        "url": "https://static.crates.io/crates/tauri-macros/tauri-macros-2.7.6.crate",
+        "sha256": "2831c5da8603a96b1efc0b650c2cb6decc69b6cda257d815fe70c7f5be53818e"
+      },
+      "manifest": {
+        "before": {
+          "bytes": 1774,
+          "sha256": "2bf393504ca52fc7d14b94c7410893c3360fcdb53d8983795d930d02648f2d37"
+        },
+        "after": {
+          "bytes": 1818,
+          "sha256": "e1474729cb4a17d21a518e9c13353a4bc9ab3266e065165901689e6b456318f1"
+        }
+      },
+      "bound_files": [
+        {
+          "before": "Cargo.toml.orig",
+          "after": "Cargo.toml.orig",
+          "bytes": 866,
+          "sha256": "52a552c10491241d51cb103eed823d53764678065aaf9799ae8134d04654065a",
+          "unchanged": false
+        },
+        {
+          "before": "LICENSE-APACHE-2.0",
+          "after": "LICENSE-APACHE-2.0",
+          "bytes": 10174,
+          "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+          "unchanged": true
+        },
+        {
+          "before": "LICENSE-MIT",
+          "after": "LICENSE-MIT",
+          "bytes": 1090,
+          "sha256": "9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d",
+          "unchanged": true
+        }
+      ],
+      "added_files": [],
+      "source_trees": [
+        {
+          "path": "src",
+          "files": 8,
+          "notice_lines": 3,
+          "notices_unchanged": true
+        }
+      ],
+      "reviewed": "Cargo.toml.orig: only the version line changed; license.workspace = true as before."
+    },
+    {
+      "package": "tauri-runtime",
+      "before": "2.12.2",
+      "after": "2.12.4",
+      "role": "normal-runtime-candidate",
+      "declared_license": "Apache-2.0 OR MIT",
+      "archive": {
+        "url": "https://static.crates.io/crates/tauri-runtime/tauri-runtime-2.12.4.crate",
+        "sha256": "60c2b14bd5265b63993cdc34ad526fb836e0fd0cf64a4634a895db0784844d5e"
+      },
+      "manifest": {
+        "before": {
+          "bytes": 3192,
+          "sha256": "6564111b1bf290f1b1b25db3196b95ed9c6f56199456c4e129fb93dfdaf5150e"
+        },
+        "after": {
+          "bytes": 3236,
+          "sha256": "a29c4a8dfdee00517bf1d9a366a0d554a91a6e7da2428eba2d6b9f17e797a1be"
+        }
+      },
+      "bound_files": [
+        {
+          "before": "LICENSE-APACHE-2.0",
+          "after": "LICENSE-APACHE-2.0",
+          "bytes": 10174,
+          "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+          "unchanged": true
+        },
+        {
+          "before": "LICENSE-MIT",
+          "after": "LICENSE-MIT",
+          "bytes": 1090,
+          "sha256": "9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d",
+          "unchanged": true
+        }
+      ],
+      "added_files": []
+    },
+    {
+      "package": "tauri-runtime-wry",
+      "before": "2.12.3",
+      "after": "2.12.5",
+      "role": "normal-runtime-candidate",
+      "declared_license": "Apache-2.0 OR MIT",
+      "archive": {
+        "url": "https://static.crates.io/crates/tauri-runtime-wry/tauri-runtime-wry-2.12.5.crate",
+        "sha256": "b8c14a025255cc9816d401635035075b09b6cc9973b7b8fd7b8fcb8753f30f92"
+      },
+      "manifest": {
+        "before": {
+          "bytes": 3411,
+          "sha256": "88bdc06cd424f92acd4da737c17200fdf1301982def6a9204afab32c37a1cf70"
+        },
+        "after": {
+          "bytes": 3455,
+          "sha256": "3931510cfaaeb4a55a0ce0284d55bac02d0ce0084a499157f80317de91ab8ef4"
+        }
+      },
+      "bound_files": [
+        {
+          "before": "LICENSE-APACHE-2.0",
+          "after": "LICENSE-APACHE-2.0",
+          "bytes": 10174,
+          "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+          "unchanged": true
+        },
+        {
+          "before": "LICENSE-MIT",
+          "after": "LICENSE-MIT",
+          "bytes": 1090,
+          "sha256": "9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d",
+          "unchanged": true
+        }
+      ],
+      "added_files": []
+    },
+    {
+      "package": "tauri-utils",
+      "before": "2.10.2",
+      "after": "2.10.4",
+      "role": "normal-runtime-candidate",
+      "declared_license": "Apache-2.0 OR MIT",
+      "archive": {
+        "url": "https://static.crates.io/crates/tauri-utils/tauri-utils-2.10.4.crate",
+        "sha256": "28d1d33d4453c5df0bf1672dbc7ada69d8ed74f56a4316d964a4aa73d4ecd3ad"
+      },
+      "manifest": {
+        "before": {
+          "bytes": 3942,
+          "sha256": "e528ed648e4fdf92f34ea6390c15e0585dda3025f1f79c11bde1f7f225f6fc66"
+        },
+        "after": {
+          "bytes": 3986,
+          "sha256": "93353b2e6aa29712f4ddc9feef0c515c067a3de0b3e80fae14927d212b0faa14"
+        }
+      },
+      "bound_files": [
+        {
+          "before": "Cargo.toml.orig",
+          "after": "Cargo.toml.orig",
+          "bytes": 2804,
+          "sha256": "7906dec916d13c8d0cca0e849a6356799e3c24a6cc2ab5831d02198ddb0b9ad8",
+          "unchanged": false
+        },
+        {
+          "before": "LICENSE-APACHE-2.0",
+          "after": "LICENSE-APACHE-2.0",
+          "bytes": 10174,
+          "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+          "unchanged": true
+        },
+        {
+          "before": "LICENSE-MIT",
+          "after": "LICENSE-MIT",
+          "bytes": 1090,
+          "sha256": "9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d",
+          "unchanged": true
+        }
+      ],
+      "added_files": [],
+      "source_trees": [
+        {
+          "path": "src",
+          "files": 27,
+          "notice_lines": 10,
+          "notices_unchanged": true
+        }
+      ],
+      "reviewed": "Cargo.toml.orig: only the version line changed; license.workspace = true as before."
+    }
+  ],
+  "role_changes": [
+    {
+      "package": "heck@0.5.0",
+      "before": "normal-runtime-candidate",
+      "after": "build-or-proc-macro-only-in-this-tree",
+      "reviewed": "tauri 2.12.7 depends on heck at run time only on Android and iOS, otherwise as a build dependency; on desktop targets only the tauri-macros proc macro and build scripts use it now. The conservative inclusion stays."
+    }
+  ],
+  "new_packages": [],
+  "new_outside_tree": [
+    {
+      "package": "ml-dsa@0.1.2",
+      "declared_license": "Apache-2.0 OR MIT",
+      "decision": "exclude"
+    }
+  ],
+  "removed": [
+    {
+      "package": "block-buffer@0.10.4",
+      "role": "build-or-proc-macro-only-in-this-tree",
+      "disposition": "include"
+    },
+    {
+      "package": "cpufeatures@0.2.17",
+      "role": "build-or-proc-macro-only-in-this-tree",
+      "disposition": "include"
+    },
+    {
+      "package": "crypto-common@0.1.7",
+      "role": "build-or-proc-macro-only-in-this-tree",
+      "disposition": "include"
+    },
+    {
+      "package": "digest@0.10.7",
+      "role": "build-or-proc-macro-only-in-this-tree",
+      "disposition": "include"
+    },
+    {
+      "package": "generic-array@0.14.7",
+      "role": "build-or-proc-macro-only-in-this-tree",
+      "disposition": "include"
+    },
+    {
+      "package": "sha2@0.10.9",
+      "role": "build-or-proc-macro-only-in-this-tree",
+      "disposition": "include"
+    }
+  ],
+  "dropped_documents": [
+    "crypto-common-0.1.7-LICENSE-MIT.txt",
+    "curve25519-dalek-5.0.0-LICENSE.txt",
+    "cpufeatures-0.2.17-LICENSE-MIT.txt",
+    "sha2-0.10.9-LICENSE-MIT.txt",
+    "generic-array-0.14.7-LICENSE.txt",
+    "block-buffer-0.10.4-LICENSE-MIT.txt"
+  ],
+  "unchanged_packages": 336,
+  "decision": "The reviewed decisions stand for the moved packages; reviewed changes and new packages are decided as recorded here. Removed packages and documents that no component uses any more leave the selection.",
+  "candidate_texts_by_sha256": {
+    "9a4eec2812a40c48df5d728f1829c7ca081178ff4baad9ba2c5ff424bf656077": {
+      "encoding": "utf8",
+      "bytes": 1634,
+      "content": "Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.\nCopyright (c) 2016-2021 Henry de Valence. All rights reserved.\nCopyright (c) 2025-2026 The Beneficial AI Foundation. All rights reserved.\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are\nmet:\n\n1. Redistributions of source code must retain the above copyright\nnotice, this list of conditions and the following disclaimer.\n\n2. Redistributions in binary form must reproduce the above copyright\nnotice, this list of conditions and the following disclaimer in the\ndocumentation and/or other materials provided with the distribution.\n\n3. Neither the name of the copyright holder nor the names of its\ncontributors may be used to endorse or promote products derived from\nthis software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS\nIS\" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED\nTO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A\nPARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT\nHOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,\nSPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED\nTO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR\nPROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF\nLIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING\nNEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS\nSOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.\n"
+    }
+  }
+}

@@ -48,7 +48,6 @@
     "docs/release/license-frontend-tauri-2.12-2026-10-29.json",
     "docs/release/license-rust-update-2026-10-30.json",
     "docs/release/license-rust-update-2026-11-05.json",
-    "docs/release/license-rust-update-2026-11-05-dup-crates.json",
     "docs/release/license-frontend-lucide-1.69.0-2026-11-05.json",
     "docs/release/license-frontend-tools-2026-11-05.json",
     "docs/release/license-frontend-vite-8-2026-11-05.json",
@@ -57,6 +56,7 @@
     "docs/release/license-source-notices-2026-11-06-scan.json",
     "docs/release/license-rust-update-2026-11-23.json",
     "docs/release/license-rust-update-2026-11-23-cookie-url.json",
+    "docs/release/license-rust-update-2026-12-06.json",
     "docs/release/license-android-universal-2026-10-28.json"
   ],
   "inputs": {
@@ -68,13 +68,13 @@
       },
       {
         "path": "Cargo.lock",
-        "bytes": 146215,
-        "sha256": "0affeead6d891bf0a83557f6b40f0e54d3165783ee9f10680eb478b3eb74d974"
+        "bytes": 146592,
+        "sha256": "d49b04a49a08d8f5529bd5ec29b0e950e80b8d91e298fd822eb60a899a68f365"
       },
       {
         "path": "Cargo.toml",
         "bytes": 456,
-        "sha256": "fbaf14096b78a16966f89067981e1bf8d59bd19dd01030fad12bca5a2146ab59"
+        "sha256": "64bef0f0892ad7fc5581f7c9729981df92a125827b675abc4e0b65fa4a039a50"
       },
       {
         "path": "LICENSE-APACHE",
@@ -98,8 +98,8 @@
       },
       {
         "path": "docs/release/license-android-universal-2026-10-28.json",
-        "bytes": 165805,
-        "sha256": "ed288f653cc03cf89287c15b0953e9902631fd20f3f8687d52841a0d32ff29e1"
+        "bytes": 166353,
+        "sha256": "930053b4c8a45e4b8974f7e9963ce8ff01a1741c905437605ba86ab06ede4d09"
       },
       {
         "path": "docs/release/license-crypto-bigint-notices-2026-11-05.json",
@@ -148,8 +148,8 @@
       },
       {
         "path": "docs/release/license-inventory-2026-10-28-android.json",
-        "bytes": 269170,
-        "sha256": "760b21dcaa97a4e7c76260e2e4ffa5906a2106b93e8d044c73b014be54ef84b9"
+        "bytes": 271877,
+        "sha256": "1fc90af58fb5476f234433aff9e365c2a2ae4883f2019fcf44823bc62f2e8904"
       },
       {
         "path": "docs/release/license-mpl-selection-2026-09-12.json",
@@ -205,6 +205,11 @@
         "path": "docs/release/license-rust-update-2026-11-23.json",
         "bytes": 9318,
         "sha256": "b7cf551f6e97209cd7355aada1d64d096c62b0866741164e3b3e10dbba86a28e"
+      },
+      {
+        "path": "docs/release/license-rust-update-2026-12-06.json",
+        "bytes": 27121,
+        "sha256": "413d4a3cc1a7cc8ed1968c52167fc6f5b454fd7622598b2e4b6943b6ef673554"
       },
       {
         "path": "docs/release/license-source-notices-2026-11-06-scan.json",
@@ -277,9 +282,9 @@
         "sha256": "724c4301df491285a0438aa890cd17ee181ab0bcebd9737b4052c6d92cd0dbef"
       },
       {
-        "path": "docs/release/licenses/curve25519-dalek-5.0.0-SOURCE-NOTICES.txt",
+        "path": "docs/release/licenses/curve25519-dalek-5.1.0-SOURCE-NOTICES.txt",
         "bytes": 1111,
-        "sha256": "7522b50546db3f98775fb8c0a279b3842957928c40b82b11d68eb8f9eb5e223f"
+        "sha256": "121d811be4e0502b1e5ba7176897902931da873c24bdb4e2215f1486e2be8f3b"
       },
       {
         "path": "docs/release/licenses/delegate-0.13.5-LICENSE-MIT.txt",
@@ -482,9 +487,9 @@
         "sha256": "31608a0d513fb3bd83f02bee58417027cce00c9757c902b77352b35352c59fac"
       },
       {
-        "path": "docs/release/licenses/tauri-2.12.5-SOURCE-NOTICES.txt",
+        "path": "docs/release/licenses/tauri-2.12.7-SOURCE-NOTICES.txt",
         "bytes": 958,
-        "sha256": "3858ae4e9156109412cdb0c0a4964e35b2cc89d4f0570a8d705cf6084f085bfa"
+        "sha256": "43b72408382704281fd479e038b9deed9f5331ea8a7746e1debbe5263fc34d46"
       },
       {
         "path": "docs/release/licenses/tauri-plugin-2.6.3-LICENSE-MIT.txt",
@@ -698,13 +703,13 @@
       },
       {
         "path": "scripts/release-license-select-android.mjs",
-        "bytes": 90781,
-        "sha256": "939c81be2fb06b8c31627e40e1e594ac7fd1939a65b48d0622c5f659d673ddcf"
+        "bytes": 91329,
+        "sha256": "0395e94421e47eb0ef4c01a1a3b1a4114edfc64877d84657bc35970f2f0a364e"
       },
       {
         "path": "scripts/release-license-update-cargo.mjs",
-        "bytes": 34451,
-        "sha256": "1e821880b9d277661ce0389c22664ff5580c89270a137e4ecf0db3d6d37fdc91"
+        "bytes": 34561,
+        "sha256": "745cb7170ac60ff4a7de21d7d14c032788bdbb4e69ff5316dafeae73e108c6c9"
       },
       {
         "path": "scripts/release-licenses.mjs",
@@ -713,8 +718,8 @@
       },
       {
         "path": "src-tauri/Cargo.toml",
-        "bytes": 5920,
-        "sha256": "046ddec0989696bfe9d3a41e85c30d0037023924ce60a472cb2006e7b1c3ed41"
+        "bytes": 6576,
+        "sha256": "d5343dcc0b8afb2e311902388bc6f0b7fee5e50f231477d2d988fbae92c9a1a9"
       },
       {
         "path": "src-tauri/build.rs",
@@ -1323,7 +1328,7 @@
           {
             "path": "src-tauri/src/ssh/auth.rs",
             "bytes": 81884,
-            "sha256": "9efd4f65ef6ce84c5f22ac9e417c5b3bf827c1f38abf910925529574dd1d5b89"
+            "sha256": "1406729daca6c0f504911522315942fce31da861741156ff2136957080a8bde7"
           },
           {
             "path": "src-tauri/src/ssh/config_parser.rs",
@@ -1357,8 +1362,8 @@
           },
           {
             "path": "src-tauri/src/ssh/rsa_signer/tests.rs",
-            "bytes": 25801,
-            "sha256": "fd16c5314843de5b31245510dce89cab9218e56e59e7416dcade1c2d51c65b7d"
+            "bytes": 25892,
+            "sha256": "8e32ddcb53e27dd5426022ebf86372bf8408b3a6f17c6e9e87e73aca85649c21"
           },
           {
             "path": "src-tauri/src/status.rs",
@@ -1447,13 +1452,13 @@
           },
           {
             "path": "src-tauri/src/transport/russh_transport.rs",
-            "bytes": 36500,
-            "sha256": "cb51ec3021998b56f71913b97d069f7d6eb0463f620cb4a573a4bd924e367297"
+            "bytes": 38579,
+            "sha256": "087c3a12aa0852df8400d176de217ccd99ba164a4507266add2c9c49032e1f97"
           },
           {
             "path": "src-tauri/src/transport/russh_transport/connect_tests.rs",
             "bytes": 43131,
-            "sha256": "0a07487ca3196feb802dd55c6a96d870df400d72e7449a7a1f4308de13cdbade"
+            "sha256": "7f7aed9b980e5e671a086b7ca79c4006200747deab36e281da1273af8fde306d"
           },
           {
             "path": "src-tauri/src/transport/russh_transport/operation_tests.rs",
@@ -1739,27 +1744,27 @@
           {
             "path": "vendor/russh/.cargo_vcs_info.json",
             "bytes": 99,
-            "sha256": "68bd43563709d5fd76d7ff229b0e6dc894502248e82b9bb039eedbfca755e4b6"
+            "sha256": "63fc45737adffbf50e2b3ed0911d789a70317481a479e774abddd8b22bfec3ae"
           },
           {
             "path": "vendor/russh/AGENTBRIDGE-PATCH.md",
-            "bytes": 15560,
-            "sha256": "2c8a2a94a36d5104a952686e7253d0514b24e663c9ad68118548ed7c5f67e0b0"
+            "bytes": 17913,
+            "sha256": "1e7f4d031ab31a9938a0bbd999043376545b30a7b30ddceaeb0a7af731c8d89b"
           },
           {
             "path": "vendor/russh/Cargo.lock",
-            "bytes": 96502,
-            "sha256": "29bf9d4af717b0025ffc82cda3674500bd8ff1ccced1180ee955abdbd0054a51"
+            "bytes": 98255,
+            "sha256": "c43444f525fb638995da441e398978cbc1474ece7b0b8dd07d6ce4bf162031c7"
           },
           {
             "path": "vendor/russh/Cargo.toml",
-            "bytes": 7982,
-            "sha256": "5e930b57ac2aa604aca0fb099e6d0103a55bd2355ee7790f2c38eded5abc8035"
+            "bytes": 10365,
+            "sha256": "9a38d5dddb76d594ad15a542cd734572b9524aeb4b826a15e4bbb65c2062eb84"
           },
           {
             "path": "vendor/russh/Cargo.toml.orig",
-            "bytes": 4201,
-            "sha256": "f06b40417d4d30d0dfaefd8e9c57e33cbac5b1b82f5c60c3f67f43f676a5a048"
+            "bytes": 6864,
+            "sha256": "953873df0063ea50d760dfb3897b5bf8ec062ac10fd0ba26f4dab5a500834295"
           },
           {
             "path": "vendor/russh/LICENSE-APACHE",
@@ -1768,13 +1773,13 @@
           },
           {
             "path": "vendor/russh/README.md",
-            "bytes": 41401,
-            "sha256": "a3795257ba5a8c4541970fbd7db4f97d0e4ee85c18f37d81a8fe77bcdab20dca"
+            "bytes": 42610,
+            "sha256": "a197e132925b707a449a36e95f6c11fbc11efc2646891371e0c53e27952d5196"
           },
           {
             "path": "vendor/russh/UPSTREAM-SHA256SUMS",
-            "bytes": 7925,
-            "sha256": "87da5b1ce9ba27e33255889be0889aac121fea6e9428043c8c1658a25d552b7a"
+            "bytes": 8392,
+            "sha256": "dfc873d4c4aa6e63419d26304f0168f558a52620fb35104a2b6179bd3e16c204"
           },
           {
             "path": "vendor/russh/benches/ciphers.rs",
@@ -1783,18 +1788,18 @@
           },
           {
             "path": "vendor/russh/examples/client_exec_interactive.rs",
-            "bytes": 6981,
-            "sha256": "0c4bbd108da50165ee5594f17f6bcaf13a5cc712b65d2b56567ac0bb5ffc0f38"
+            "bytes": 7211,
+            "sha256": "64e7615e07e2df48bf695c58cf39eff77b6ff48a2f6f99fd978a267211384560"
           },
           {
             "path": "vendor/russh/examples/client_exec_simple.rs",
-            "bytes": 5536,
-            "sha256": "e13d8f4cc47e8beea5c159dd05b8b04d61cfcf18514ce63540ed0e808e430d3a"
+            "bytes": 5766,
+            "sha256": "2c0d99a6aca3d0bef313c0b2380cf750462449153aba21529be8f7d0e75b520b"
           },
           {
             "path": "vendor/russh/examples/client_open_direct_tcpip.rs",
-            "bytes": 6488,
-            "sha256": "c36529b6fb22100793ae1d0a101f90a270751b7dcdaec96fc4a62b9c70e6595a"
+            "bytes": 6718,
+            "sha256": "f9a2c3a1eac966f79f30a2d8db9c3c8d03c4587381fa9f242107239fc05cdb9d"
           },
           {
             "path": "vendor/russh/examples/echoserver.rs",
@@ -1833,18 +1838,18 @@
           },
           {
             "path": "vendor/russh/src/auth.rs",
-            "bytes": 12870,
-            "sha256": "9fff5235373b359638b7e8759af3656f3d44eba5eee937b530f231c1f3a2492d"
+            "bytes": 13069,
+            "sha256": "ff0b518533e442aad008df36143ac35ce1b23aa5ead3450d470a1b98a2f2324a"
           },
           {
             "path": "vendor/russh/src/cert.rs",
-            "bytes": 2369,
-            "sha256": "dfaf38d70d54adb6f124e5adb8ac8fd0c63148dba291a2769788fd108375b35f"
+            "bytes": 2398,
+            "sha256": "8eb529b8f0efe3596b05601a6be8ff7d6f81bd6962a7da37e17994a9cd8e3e14"
           },
           {
             "path": "vendor/russh/src/channels/channel_ref.rs",
             "bytes": 2667,
-            "sha256": "b2c149df7128c4c2188358662bb505f87286a3a2b478194144f5fc63760bec62"
+            "sha256": "d66769cad2f31526df15332d63c027f29f975aeca7be12dace24987332062727"
           },
           {
             "path": "vendor/russh/src/channels/channel_stream.rs",
@@ -1854,7 +1859,7 @@
           {
             "path": "vendor/russh/src/channels/end_observer.rs",
             "bytes": 4303,
-            "sha256": "7c28159304a40ad6e71e3c1e65d976bad19134936d5e47f8190b715072840c06"
+            "sha256": "8f7926b3381c7910cd2a3382406c3aeec3a27d4e4dc59e19b4693694f5549dd5"
           },
           {
             "path": "vendor/russh/src/channels/io/mod.rs",
@@ -1874,27 +1879,27 @@
           {
             "path": "vendor/russh/src/channels/mod.rs",
             "bytes": 27220,
-            "sha256": "07e14e74f3cbae979b069ddf7dde5d5a20a381c80907b9a83b53ca9974cbd473"
+            "sha256": "61b51f532fd4f4bd9972d573d0fe9bcc8bf851218c7b15334008de69427c7721"
           },
           {
             "path": "vendor/russh/src/channels/window_credit.rs",
             "bytes": 3320,
-            "sha256": "bba384e3faf583e878aba687364d4c99f632624f4d7be7b993c58a8e344731dc"
+            "sha256": "2d198b712d6054c3e60d047aff751b30b7fd1b3ff554a9c18f3b55dd528cc5c3"
           },
           {
             "path": "vendor/russh/src/cipher/benchmark.rs",
-            "bytes": 1886,
-            "sha256": "1632912cbd81f39684fdc57ef49f240677fd72c9176fa548eb9944b5d66ffeb9"
+            "bytes": 2016,
+            "sha256": "37a3961101a79801ba357ce9787339c04a6edd01d3ee4cda3bc3526b73856ca7"
           },
           {
             "path": "vendor/russh/src/cipher/block.rs",
-            "bytes": 12015,
-            "sha256": "1abade93fa680ee57634f2287f6a3ad378aaf5557e21d12ed198a4620cfc33a4"
+            "bytes": 12498,
+            "sha256": "668dbf47cbfee2723b9d5561b455b781c2825216f8c038e663e6b2c25137e5ee"
           },
           {
             "path": "vendor/russh/src/cipher/cbc.rs",
-            "bytes": 4592,
-            "sha256": "5349c7a22b070501fb237da568c8e4ccbf31268b393289355de17200cbac2523"
+            "bytes": 4608,
+            "sha256": "63ac5a70acbf35d0b98fde8b9956ed6c081439030cf2f1baaa0bbd1f164775bd"
           },
           {
             "path": "vendor/russh/src/cipher/chacha20poly1305.rs",
@@ -1913,28 +1918,28 @@
           },
           {
             "path": "vendor/russh/src/cipher/mod.rs",
-            "bytes": 15110,
-            "sha256": "cc468cf341d61bda9ec676a61e48a20c8e314695ec3feb78f661737257d89075"
+            "bytes": 16964,
+            "sha256": "a0e5c41ecd06b22bfb487300c7e5f5823c583e4a87124613094d2ef0045a7dbd"
           },
           {
             "path": "vendor/russh/src/client/encrypted.rs",
-            "bytes": 78758,
-            "sha256": "2228a0044cf2dbfaed9f8a64bf59eb1862f66db7b91d1a8e1b9661ae780c6fd5"
+            "bytes": 82680,
+            "sha256": "a77823350a054980f467a730170936565110f1965cedd6f0c965244b772d18f8"
           },
           {
             "path": "vendor/russh/src/client/kex.rs",
-            "bytes": 23428,
-            "sha256": "e892468df96f87ca775c4e1dada095762270b70677a07c2cf37eaf88dca1fe6d"
+            "bytes": 21114,
+            "sha256": "fda95e25295b47d2f9cbad7b14f6e48f8bc909b5bb551c2d0a8e3e30fda95aaa"
           },
           {
             "path": "vendor/russh/src/client/mod.rs",
-            "bytes": 124589,
-            "sha256": "cbb7daa4112ea4806f262053b31bac9e96ed26ffdf4ac3739b732ea7754bc3da"
+            "bytes": 125522,
+            "sha256": "bcf18234a6b20c3a7a64d355a75910a9486de114334c0c0cdb5bc6dcf175fabc"
           },
           {
             "path": "vendor/russh/src/client/session.rs",
             "bytes": 23989,
-            "sha256": "a0782aa331dcbc630ca24107e630f8bcaf22b4827268770e84b94ca91b2fe5b6"
+            "sha256": "893248dfbd13d4f29628d17487c1f518c500fcdcd4f92d346e9ed12f7a5954ed"
           },
           {
             "path": "vendor/russh/src/client/test.rs",
@@ -1948,48 +1953,58 @@
           },
           {
             "path": "vendor/russh/src/helpers.rs",
-            "bytes": 11697,
-            "sha256": "dba6a5572aad18e881a094267210e8393d7eaad26520ec811e877bb83c93c297"
+            "bytes": 11771,
+            "sha256": "874bb29c98dbe277acfcb6f6e3aadda103ad7b276e55cdf7dd13fefaa9d337c0"
           },
           {
             "path": "vendor/russh/src/kex/curve25519.rs",
-            "bytes": 7376,
-            "sha256": "2afb49ef6284bede5673c31ea4ade412edacdae6b7350721d44f6f2462816e54"
+            "bytes": 7490,
+            "sha256": "31a622f7b160838ea3f3ae82343adfca326930a502ada80175164fd491d9070c"
           },
           {
             "path": "vendor/russh/src/kex/dh/groups.rs",
-            "bytes": 12330,
-            "sha256": "0699b803048c2bf750b9789a76c9243f4967bee7cb8f0e78ef873358aaec1d24"
+            "bytes": 12411,
+            "sha256": "16b442668e47e7811b8209cf7bd0783b27962e0348eb1211356efad77b463013"
           },
           {
             "path": "vendor/russh/src/kex/dh/mod.rs",
-            "bytes": 10061,
-            "sha256": "99145ccbed4de1565f29c94f6374e5697fcee5afe3fddb222fbc8017b9135099"
+            "bytes": 11418,
+            "sha256": "2cd859235c8b9a257d7adac64041f3f280ab4cd4f0cd0c8d6a4644dea99fb519"
           },
           {
             "path": "vendor/russh/src/kex/ecdh_nistp.rs",
-            "bytes": 7618,
-            "sha256": "0bb7c452200130edf71be0966983ebdc311ca57154343d93eeab509ec2beaf17"
+            "bytes": 7732,
+            "sha256": "a295dff360c9486ef777f642e8de7b526b39287532598810ae885626ebcbcd78"
           },
           {
             "path": "vendor/russh/src/kex/hybrid_mlkem.rs",
-            "bytes": 13586,
-            "sha256": "4bdce3c784fc48f8bfadd48ea3c9123ad63a8b4299b1bef36fdceb4302abc5e3"
+            "bytes": 12708,
+            "sha256": "8af800a4a9943e88f76c4fea96a8b5b31160f5c23a71b06ffb5b7010e750dde0"
+          },
+          {
+            "path": "vendor/russh/src/kex/hybrid_mlkem_nistp.rs",
+            "bytes": 14805,
+            "sha256": "2e139c1105e0debc7279ca196ed6383d8d6084a63b9950baad5e375ac5729b7b"
+          },
+          {
+            "path": "vendor/russh/src/kex/hybrid_sntrup.rs",
+            "bytes": 11105,
+            "sha256": "3eb38e34972bfb66123a5adcc25c6e1dca8ba532a133a89ba1c0bd9f00347bb6"
           },
           {
             "path": "vendor/russh/src/kex/mod.rs",
-            "bytes": 18175,
-            "sha256": "66b3b9a80159c06ea98581cf0fbc36864f1ed041b0af535f2f9964a18eee491b"
+            "bytes": 24209,
+            "sha256": "057211d57e190db75c343033c2dd3c6606bf04d14f31f2fa617e06a88a224fcf"
           },
           {
             "path": "vendor/russh/src/kex/none.rs",
-            "bytes": 1693,
-            "sha256": "8c0d847c2caadd7a2db77d34877d3182e38cb2e90ed44e3823b53361a770960d"
+            "bytes": 1814,
+            "sha256": "d678d54141ffcfc0ce047bd246ecab0dbabc5d0f904c190d4ac02c2a0c8ee58a"
           },
           {
             "path": "vendor/russh/src/keys/agent/client.rs",
-            "bytes": 24832,
-            "sha256": "ca04213a245714a120312fbccaeca787ea629bc8bbe4080c51f0c52df9d4facf"
+            "bytes": 25159,
+            "sha256": "c5042dc0323d241cf178dcbf955386de28c9150e74c58e099fcd3a4c35c5bd69"
           },
           {
             "path": "vendor/russh/src/keys/agent/mod.rs",
@@ -2003,48 +2018,48 @@
           },
           {
             "path": "vendor/russh/src/keys/agent/server.rs",
-            "bytes": 22780,
-            "sha256": "cd3364afdd97038a3d1d9e192143d590b225a9a51d2f0154e9610aecf27411af"
+            "bytes": 25295,
+            "sha256": "954038cd42947738e2da22d6670afb85abfa3ebed9c79f8d621eeaeec5d1f76e"
           },
           {
             "path": "vendor/russh/src/keys/format/mod.rs",
-            "bytes": 4347,
-            "sha256": "fc1afb28803e09a736c871971c43584ef4d313192379adcc7d89ec98ec5e796a"
+            "bytes": 5152,
+            "sha256": "ff561eb392d35601ba9796744f6d44e4973ebc8b06232e7e972e23afc075247a"
           },
           {
             "path": "vendor/russh/src/keys/format/openssh.rs",
-            "bytes": 509,
-            "sha256": "e345287a5c5af34b95740c90431e322b86ba4230be4e116b2194c7de7bd99816"
+            "bytes": 612,
+            "sha256": "ec7c99db9f6fceafb7f47aa05cbdfe5db894324288ea8a84880ed4d40028e4e6"
           },
           {
             "path": "vendor/russh/src/keys/format/pkcs5.rs",
-            "bytes": 1467,
-            "sha256": "0891a67497ac4f793fcbdb83ed3fda03430ec267a09668c5c6c0ff05b0998582"
+            "bytes": 1475,
+            "sha256": "136b0da6d42ab72f1a5f2f79e9c38e9613314a1336b52d52eabc8f17df487854"
           },
           {
             "path": "vendor/russh/src/keys/format/pkcs8.rs",
-            "bytes": 10264,
-            "sha256": "1d781fd78da9a45714b3bc96cdb32054e1f2c1691b63cdc08f72aa8f9e134772"
+            "bytes": 11038,
+            "sha256": "a4cfbf44f4c55f450c54de9a72dff4a6e0ba7fc9b3ac8f635b322baf924d36d0"
           },
           {
             "path": "vendor/russh/src/keys/format/tests.rs",
-            "bytes": 4121,
-            "sha256": "977939953f4ad8db5b86d7b539f0f63bfbc6d2a2de0d1307ca3e9707b3fc7d19"
+            "bytes": 4450,
+            "sha256": "6bf37db5d12d57f18b31daf3a097552e9671a107f58b06c8a3bd0bc472680991"
           },
           {
             "path": "vendor/russh/src/keys/key.rs",
-            "bytes": 6679,
-            "sha256": "6f824fcf67123d5d4e1483b1c1fc5c28b3ebf58fb5d0e835a1b636ee1e00a2ce"
+            "bytes": 7272,
+            "sha256": "7c3e54a3a1b22f6939d7098720b3425cc56a9a9c14ccd124e0b9de99886a4240"
           },
           {
             "path": "vendor/russh/src/keys/known_hosts.rs",
-            "bytes": 7537,
-            "sha256": "b97f0dca9172db1781f58c32c47ed786d1af87bedc6d91814f34c02b5c4dd7b9"
+            "bytes": 7831,
+            "sha256": "2e5b237fe0ed1a9bf26870303bb8331d8e42dbc2bb4211447997d91e8c5ec7ed"
           },
           {
             "path": "vendor/russh/src/keys/mod.rs",
-            "bytes": 64846,
-            "sha256": "2d17da5dbc5338d4a6f1288dfd41c013374749cbe0ac68b2bc8dcc5bdb08320e"
+            "bytes": 65742,
+            "sha256": "cee22bafed4cf398d8322a0a40cbef76060fdab002953678bb7f4d18014e6444"
           },
           {
             "path": "vendor/russh/src/lib.rs",
@@ -2053,8 +2068,8 @@
           },
           {
             "path": "vendor/russh/src/lib_inner.rs",
-            "bytes": 17353,
-            "sha256": "a6c64119810f139aa95ce5edf731b3d88d986cd5dee5eb79f41d0e5ba2118a40"
+            "bytes": 17376,
+            "sha256": "499dc333cafc1b191d6ec0782b55946e6a4c0b0a1e393ca4dabc032a57e4431c"
           },
           {
             "path": "vendor/russh/src/mac/crypto.rs",
@@ -2068,8 +2083,8 @@
           },
           {
             "path": "vendor/russh/src/mac/mod.rs",
-            "bytes": 4066,
-            "sha256": "432949284fe4e967ef6a4bcea9caf30d5695db5bf502cd423e18199fd50a206a"
+            "bytes": 6968,
+            "sha256": "a9061ce97cf7392b84a907f2ef82ff4f241fccbba22b4c97a856d39e81cfe1c0"
           },
           {
             "path": "vendor/russh/src/mac/none.rs",
@@ -2078,18 +2093,18 @@
           },
           {
             "path": "vendor/russh/src/msg.rs",
-            "bytes": 5534,
-            "sha256": "b99ac5e26c84482587e076e923fa5ed146f8aab12858d2324d231e65ab55f4c1"
+            "bytes": 5750,
+            "sha256": "7b94c68ff22200186daf1887faae54b24ecaf5627d22f3ba4a2c78433178cd1a"
           },
           {
             "path": "vendor/russh/src/negotiation.rs",
-            "bytes": 35448,
-            "sha256": "7669375de6eb84acad57658039f3170163ea3e828f3dc1138bc4ed0dd38550b3"
+            "bytes": 40023,
+            "sha256": "9104f4072fdc99650dd5c107fecd97ec61ed29065dd89ba136e1c244c94688e6"
           },
           {
             "path": "vendor/russh/src/parsing.rs",
-            "bytes": 9656,
-            "sha256": "d146337f8d92ef3ec4d63803efc82457f0c596604f6c1eee0b78d5d61e05e095"
+            "bytes": 9771,
+            "sha256": "d3849f73f4de9de5857a6a7a5c180b2f65a5c27e6bf6cf880390d7148a27a7ff"
           },
           {
             "path": "vendor/russh/src/pty.rs",
@@ -2098,13 +2113,13 @@
           },
           {
             "path": "vendor/russh/src/server/encrypted.rs",
-            "bytes": 90727,
-            "sha256": "e9a3c5ccb5f46b8fa4c9db4996cd5cc7d28a37cd77d97fb20d5e3fc563730027"
+            "bytes": 91235,
+            "sha256": "93ac319f7a100b846744e820d271daa04e0437095e36f4af46f844b69fcaf967"
           },
           {
             "path": "vendor/russh/src/server/kex.rs",
-            "bytes": 17167,
-            "sha256": "426e6298c78f3760100a6ceb0a7f25d144e3c4bf4583818b56fda424cdb15909"
+            "bytes": 18136,
+            "sha256": "d44e79a802c10771e4486ffcd33c800bec1999041669ccafb782c055a34b220c"
           },
           {
             "path": "vendor/russh/src/server/mod.rs",
@@ -2113,13 +2128,13 @@
           },
           {
             "path": "vendor/russh/src/server/session.rs",
-            "bytes": 70122,
-            "sha256": "8ee27a4f5ec6432f4882c2cc58b50e69a48bb71343a2fadaaf7fc497a2b525a5"
+            "bytes": 70174,
+            "sha256": "034266a95f1cd7d6b9b50e4a400f3a0a1ee5989e0e6143835a359e1da4cc9ed8"
           },
           {
             "path": "vendor/russh/src/session.rs",
             "bytes": 58317,
-            "sha256": "cc74ee7cdde0defd66b8191499ef1cf2587b4be273dbab2f7daa20e47097fe26"
+            "sha256": "8a6bd81a5860b5a01b0f7b3ab3f84fd5bb86e853c9d89c68f280b5076991ba9f"
           },
           {
             "path": "vendor/russh/src/ssh_read.rs",
@@ -2133,18 +2148,18 @@
           },
           {
             "path": "vendor/russh/src/tests.rs",
-            "bytes": 63232,
-            "sha256": "c2b70b0bdaaacf228f8656714f6cd8d176883206b68e910c6431ec5cdb903234"
+            "bytes": 63270,
+            "sha256": "7490e66baad7f4fc07e179bcb9b04ef05025d113e6dcf09bd8ede9728bf180a7"
           },
           {
             "path": "vendor/russh/src/tests/channel_close_patch.rs",
             "bytes": 8308,
-            "sha256": "c1c56fd97e038135292c93be5c61dd294e2312d923cdaefb7e92a5230576513a"
+            "sha256": "b2945bc0ac48ef3f641718c561873c737de8783964c0e2f89f66096456d568ea"
           },
           {
             "path": "vendor/russh/src/tests/channel_end_observer.rs",
             "bytes": 20564,
-            "sha256": "0a6a91a39444fc20c6bb0c8c7e3dbeeb89d15c7ae618161ea2bb0d6ca22a72b9"
+            "sha256": "51b4ec299014fdeb42aeac1a1dcfd5abc6acc9b002f5efcc3094f5657dc35e2a"
           },
           {
             "path": "vendor/russh/tests/auth_agent_req_channel_reply.rs",
@@ -2153,8 +2168,8 @@
           },
           {
             "path": "vendor/russh/tests/auth_partial_success.rs",
-            "bytes": 8403,
-            "sha256": "0e3263643db58d543d7a07575c6a68f3fd07f927a9a6fa0721df0e9746d8fd84"
+            "bytes": 8437,
+            "sha256": "6ce2595da23233025cef68f797e4c9561c50ecfa80a89573e1aeb7efe2fa6fd7"
           },
           {
             "path": "vendor/russh/tests/auth_signer_failure.rs",
@@ -2168,13 +2183,18 @@
           },
           {
             "path": "vendor/russh/tests/test_agent_session_bind.rs",
-            "bytes": 3488,
-            "sha256": "f260065a21aa71e1b7309ef56aa23433ad92c5f845024559510179d8139356d8"
+            "bytes": 3551,
+            "sha256": "9da3e910ea58aef33182841f7a01d0c70faace7cd4d6e158cbee5a33f15b6d8b"
           },
           {
             "path": "vendor/russh/tests/test_backpressure.rs",
             "bytes": 8107,
             "sha256": "45abf29e194a612f33301215363b1b049a86c0b89eecdcb6a6953d87353308d6"
+          },
+          {
+            "path": "vendor/russh/tests/test_cert_role.rs",
+            "bytes": 3332,
+            "sha256": "efb2273e0f8bcee798bf46a74641db3d31fade20e76ca0af3342d53adeadacae"
           },
           {
             "path": "vendor/russh/tests/test_contention.rs",
@@ -2193,18 +2213,23 @@
           },
           {
             "path": "vendor/russh/tests/test_kex_shared_secret.rs",
-            "bytes": 14632,
-            "sha256": "0b9eb35276f35546be3a5ad4ed61c81d82bc5693f340e10095a079fe942dc365"
+            "bytes": 14688,
+            "sha256": "0cd315f90279b1c85b44f81dd41b8d742018614aa3bb924a419bdf35d2ec8687"
           },
           {
             "path": "vendor/russh/tests/test_max_channel_packet_size.rs",
-            "bytes": 6621,
-            "sha256": "d126a18d6c05680434432b67587f43409e0989dbc4fe6e3a7a9856594e13f6d8"
+            "bytes": 6657,
+            "sha256": "14ade8b87cdad4942831f0eac34b3dd032f9d1114a4a7f9fb1582088ecaae42e"
           },
           {
             "path": "vendor/russh/tests/test_mlkem_kex.rs",
-            "bytes": 11121,
-            "sha256": "30f3ff3b68220811cfe9c1574fb41c759e50aec8673ec4fdce68ee35bdff3fc9"
+            "bytes": 11152,
+            "sha256": "c527e8e22b4a3e051736bdf06e8d818e8043cdbd1310451de03ebf5cd344d172"
+          },
+          {
+            "path": "vendor/russh/tests/test_mlkem_nistp_kex.rs",
+            "bytes": 4625,
+            "sha256": "1f2b0dc0f7e127a0cbe64dfd4e2e67d5b3a0872ede3d8d832bf8cb55490a142b"
           },
           {
             "path": "vendor/russh/tests/test_rekey_strict_kex.rs",
@@ -2212,9 +2237,14 @@
             "sha256": "d40f68ffe7b20a800a05411625313447cb33289603712752424be21abe9e5342"
           },
           {
+            "path": "vendor/russh/tests/test_rsa_cert_auth.rs",
+            "bytes": 2594,
+            "sha256": "401cd7de43781a273efaef50223cadfe23a8af2ff42503ea2e9d20b60ef61da1"
+          },
+          {
             "path": "vendor/russh/tests/test_server_cert.rs",
-            "bytes": 8676,
-            "sha256": "3a83bc12cf9a06a73bdc49eecdf4a77633594baf4826f7b65865946d2c2b3158"
+            "bytes": 8755,
+            "sha256": "2935082c661396a8603628b8ff773094b8cca35eb191e6cb8617a4d82594ea76"
           },
           {
             "path": "vendor/russh/tests/test_window_adjust.rs",
@@ -2282,8 +2312,8 @@
         "package": "aidevbridge@0.3.8",
         "source": null,
         "manifest": {
-          "bytes": 5920,
-          "sha256": "046ddec0989696bfe9d3a41e85c30d0037023924ce60a472cb2006e7b1c3ed41"
+          "bytes": 6576,
+          "sha256": "d5343dcc0b8afb2e311902388bc6f0b7fee5e50f231477d2d988fbae92c9a1a9"
         },
         "declared_license": "MIT OR Apache-2.0"
       },
@@ -2828,11 +2858,11 @@
         "declared_license": "MIT/Apache-2.0"
       },
       {
-        "package": "curve25519-dalek@5.0.0",
+        "package": "curve25519-dalek@5.1.0",
         "source": "registry+https://github.com/rust-lang/crates.io-index",
         "manifest": {
-          "bytes": 3816,
-          "sha256": "a11061e5d76b2a9696bbd5eb3ef4002fe3d1a402db82100c729bb75fb2bd4367"
+          "bytes": 3875,
+          "sha256": "b9ffc2227204d95c4c217e2b5c1de6daca08911a9676fcc382a6ceea6da4f877"
         },
         "declared_license": "BSD-3-Clause"
       },
@@ -3845,6 +3875,15 @@
         "declared_license": "MIT"
       },
       {
+        "package": "ml-dsa@0.1.2",
+        "source": "registry+https://github.com/rust-lang/crates.io-index",
+        "manifest": {
+          "bytes": 4476,
+          "sha256": "b1d6cc42d3cea2eae41656d48648178f9317f6fde43904bd254e06880a4481ce"
+        },
+        "declared_license": "Apache-2.0 OR MIT"
+      },
+      {
         "package": "ml-kem@0.3.3",
         "source": "registry+https://github.com/rust-lang/crates.io-index",
         "manifest": {
@@ -3854,11 +3893,11 @@
         "declared_license": "Apache-2.0 OR MIT"
       },
       {
-        "package": "module-lattice@0.2.3",
+        "package": "module-lattice@0.2.4",
         "source": "registry+https://github.com/rust-lang/crates.io-index",
         "manifest": {
-          "bytes": 3190,
-          "sha256": "eb3383630b860c8598b24b4e45b185d8aecc4b4a05c4de6b8b89f87f0ce7670d"
+          "bytes": 3157,
+          "sha256": "65048439748f4d547e3ebdaa4fe813bb61f5f87d05a35d582376e6b1efe5f602"
         },
         "declared_license": "Apache-2.0 OR MIT"
       },
@@ -4385,29 +4424,29 @@
         "declared_license": "MIT OR Apache-2.0"
       },
       {
-        "package": "russh-cryptovec@0.62.0",
+        "package": "russh-cryptovec@0.66.0",
         "source": "registry+https://github.com/rust-lang/crates.io-index",
         "manifest": {
-          "bytes": 1554,
-          "sha256": "d1494f8a80059f8eb844f83560faede748e98c0d6db7ca67fe8c99917e84e35f"
+          "bytes": 1668,
+          "sha256": "7776df86a9294a1c6b2d5038d9068c25179b1fe6971d345cce5f3a887f35ca1e"
         },
         "declared_license": "Apache-2.0"
       },
       {
-        "package": "russh-util@0.52.0",
+        "package": "russh-util@0.66.0",
         "source": "registry+https://github.com/rust-lang/crates.io-index",
         "manifest": {
-          "bytes": 1412,
-          "sha256": "6db855f526024b4a7384bbdc3d35515dbc4e6597c3f47189657683e26a777c54"
+          "bytes": 1417,
+          "sha256": "dda3b7881023fc0aea1b0f6c3d28f9707cccfbc8e46f0c66cd56537d18891aaf"
         },
         "declared_license": "Apache-2.0"
       },
       {
-        "package": "russh@0.65.4",
+        "package": "russh@0.66.0",
         "source": null,
         "manifest": {
-          "bytes": 7982,
-          "sha256": "5e930b57ac2aa604aca0fb099e6d0103a55bd2355ee7790f2c38eded5abc8035"
+          "bytes": 10365,
+          "sha256": "9a38d5dddb76d594ad15a542cd734572b9524aeb4b826a15e4bbb65c2062eb84"
         },
         "declared_license": "Apache-2.0"
       },
@@ -4790,29 +4829,29 @@
         "declared_license": "MIT OR Apache-2.0"
       },
       {
-        "package": "ssh-cipher@0.3.0",
+        "package": "ssh-cipher@0.4.0-rc.0",
         "source": "registry+https://github.com/rust-lang/crates.io-index",
         "manifest": {
-          "bytes": 4004,
-          "sha256": "63d04ac9be0d4e065cccc471fd03d0d28b7cfdeaea3de178132bcf71ec5147cc"
+          "bytes": 3980,
+          "sha256": "eb1b52830d4438ba62de7456689df94aa994b4e0f4f0f463e348df00362331f9"
         },
         "declared_license": "Apache-2.0 OR MIT"
       },
       {
-        "package": "ssh-encoding@0.3.0",
+        "package": "ssh-encoding@0.4.0-rc.2",
         "source": "registry+https://github.com/rust-lang/crates.io-index",
         "manifest": {
-          "bytes": 3547,
-          "sha256": "1b4227daff71a6374dfafeb87261798e691ec22442efac2476415c9dc5ee9596"
+          "bytes": 3576,
+          "sha256": "0cbc6e16fcb0c48b866de2a170a5928c34fb36569af6188aab7eecd98a66ad37"
         },
         "declared_license": "Apache-2.0 OR MIT"
       },
       {
-        "package": "ssh-key@0.7.0-rc.12",
+        "package": "ssh-key@0.7.0-rc.13",
         "source": "registry+https://github.com/rust-lang/crates.io-index",
         "manifest": {
-          "bytes": 6317,
-          "sha256": "0661bab5873e05ebfecebe85f846d60197cddb10091ee33e922fbd87ec543cba"
+          "bytes": 6946,
+          "sha256": "27142aa5ab645b3b7a699ef20f5d93cdac6875bacd171a8bb7ebca69656c20d4"
         },
         "declared_license": "Apache-2.0 OR MIT"
       },
@@ -4925,29 +4964,29 @@
         "declared_license": "Apache-2.0"
       },
       {
-        "package": "tauri-build@2.7.4",
+        "package": "tauri-build@2.7.6",
         "source": "registry+https://github.com/rust-lang/crates.io-index",
         "manifest": {
-          "bytes": 2555,
-          "sha256": "a1c758c1ebb0722d70c204bb7ed7ea96185cab27a35139e93085bc42a943dbf0"
+          "bytes": 2599,
+          "sha256": "a4af96e1bc57ddb654abd4fe0fa63c202f3200039dec3005fb7865366207441e"
         },
         "declared_license": "Apache-2.0 OR MIT"
       },
       {
-        "package": "tauri-codegen@2.7.4",
+        "package": "tauri-codegen@2.7.6",
         "source": "registry+https://github.com/rust-lang/crates.io-index",
         "manifest": {
-          "bytes": 2393,
-          "sha256": "fa3b81b3d75ae7c7c61bf3e705a07ee383f80e5b42a9c05f6994b09d64ff0fb6"
+          "bytes": 2437,
+          "sha256": "2573501dae95d4f16d592e015955268678579bfa50c05f8e443952f324b7a3dd"
         },
         "declared_license": "Apache-2.0 OR MIT"
       },
       {
-        "package": "tauri-macros@2.7.4",
+        "package": "tauri-macros@2.7.6",
         "source": "registry+https://github.com/rust-lang/crates.io-index",
         "manifest": {
-          "bytes": 1774,
-          "sha256": "2bf393504ca52fc7d14b94c7410893c3360fcdb53d8983795d930d02648f2d37"
+          "bytes": 1818,
+          "sha256": "e1474729cb4a17d21a518e9c13353a4bc9ab3266e065165901689e6b456318f1"
         },
         "declared_license": "Apache-2.0 OR MIT"
       },
@@ -4988,29 +5027,29 @@
         "declared_license": "Apache-2.0 OR MIT"
       },
       {
-        "package": "tauri-runtime-wry@2.12.3",
+        "package": "tauri-runtime-wry@2.12.5",
         "source": "registry+https://github.com/rust-lang/crates.io-index",
         "manifest": {
-          "bytes": 3411,
-          "sha256": "88bdc06cd424f92acd4da737c17200fdf1301982def6a9204afab32c37a1cf70"
+          "bytes": 3455,
+          "sha256": "3931510cfaaeb4a55a0ce0284d55bac02d0ce0084a499157f80317de91ab8ef4"
         },
         "declared_license": "Apache-2.0 OR MIT"
       },
       {
-        "package": "tauri-runtime@2.12.2",
+        "package": "tauri-runtime@2.12.4",
         "source": "registry+https://github.com/rust-lang/crates.io-index",
         "manifest": {
-          "bytes": 3192,
-          "sha256": "6564111b1bf290f1b1b25db3196b95ed9c6f56199456c4e129fb93dfdaf5150e"
+          "bytes": 3236,
+          "sha256": "a29c4a8dfdee00517bf1d9a366a0d554a91a6e7da2428eba2d6b9f17e797a1be"
         },
         "declared_license": "Apache-2.0 OR MIT"
       },
       {
-        "package": "tauri-utils@2.10.2",
+        "package": "tauri-utils@2.10.4",
         "source": "registry+https://github.com/rust-lang/crates.io-index",
         "manifest": {
-          "bytes": 3942,
-          "sha256": "e528ed648e4fdf92f34ea6390c15e0585dda3025f1f79c11bde1f7f225f6fc66"
+          "bytes": 3986,
+          "sha256": "93353b2e6aa29712f4ddc9feef0c515c067a3de0b3e80fae14927d212b0faa14"
         },
         "declared_license": "Apache-2.0 OR MIT"
       },
@@ -5024,11 +5063,11 @@
         "declared_license": "MIT"
       },
       {
-        "package": "tauri@2.12.5",
+        "package": "tauri@2.12.7",
         "source": "registry+https://github.com/rust-lang/crates.io-index",
         "manifest": {
-          "bytes": 9218,
-          "sha256": "7ecaec70bb98cfb858e7ec5ec88122915584c414ac747208916912e05d3026c7"
+          "bytes": 9259,
+          "sha256": "d80a67c55fcb2ee2371343b9aa0f17f11026d6dd2eff041a654e8219e1d1548b"
         },
         "declared_license": "Apache-2.0 OR MIT"
       },
@@ -6292,10 +6331,10 @@
         "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
       },
       {
-        "package": "curve25519-dalek@5.0.0",
+        "package": "curve25519-dalek@5.1.0",
         "path": "LICENSE",
-        "bytes": 1559,
-        "sha256": "403c53069750101aeb9df7e15f127056ceaf7e4e92d0b919a1f4c084afd5f1d4"
+        "bytes": 1634,
+        "sha256": "9a4eec2812a40c48df5d728f1829c7ca081178ff4baad9ba2c5ff424bf656077"
       },
       {
         "package": "darling_core@0.24.1",
@@ -7432,13 +7471,13 @@
         "sha256": "d0fb27c23e807f1fc6f506d161984b294a1f05c9888ae31f056d1712685948ad"
       },
       {
-        "package": "module-lattice@0.2.3",
+        "package": "module-lattice@0.2.4",
         "path": "LICENSE-APACHE",
         "bytes": 10849,
         "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
       },
       {
-        "package": "module-lattice@0.2.3",
+        "package": "module-lattice@0.2.4",
         "path": "LICENSE-MIT",
         "bytes": 1070,
         "sha256": "d0fb27c23e807f1fc6f506d161984b294a1f05c9888ae31f056d1712685948ad"
@@ -8104,13 +8143,13 @@
         "sha256": "30fefc3a7d6a0041541858293bcbea2dde4caa4c0a5802f996a7f7e8c0085652"
       },
       {
-        "package": "russh-cryptovec@0.62.0",
+        "package": "russh-cryptovec@0.66.0",
         "path": "src/lib.rs",
         "bytes": 892,
         "sha256": "f5f3152a1eee746c6108f8b5482ced753c046f0144f49e1c6bd468d1b88c8abe"
       },
       {
-        "package": "russh@0.65.4",
+        "package": "russh@0.66.0",
         "path": "LICENSE-APACHE",
         "bytes": 10849,
         "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
@@ -8608,37 +8647,37 @@
         "sha256": "083cb05a34eb9c78faf69aa49674ec30d1eadbdc2042473644992786e6c8249b"
       },
       {
-        "package": "ssh-cipher@0.3.0",
+        "package": "ssh-cipher@0.4.0-rc.0",
         "path": "LICENSE-APACHE",
         "bytes": 10849,
         "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
       },
       {
-        "package": "ssh-cipher@0.3.0",
+        "package": "ssh-cipher@0.4.0-rc.0",
         "path": "LICENSE-MIT",
         "bytes": 1082,
         "sha256": "003736bc98408b53511b9cc8ff5d1af3bf0a8f17d53841cc39d8ab1b96a195b0"
       },
       {
-        "package": "ssh-encoding@0.3.0",
+        "package": "ssh-encoding@0.4.0-rc.2",
         "path": "LICENSE-APACHE",
         "bytes": 10849,
         "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
       },
       {
-        "package": "ssh-encoding@0.3.0",
+        "package": "ssh-encoding@0.4.0-rc.2",
         "path": "LICENSE-MIT",
         "bytes": 1082,
         "sha256": "57a4d75c1d095bb94754a478f3cd15e60ac66a5c5627d844be01a918eea5fe88"
       },
       {
-        "package": "ssh-key@0.7.0-rc.12",
+        "package": "ssh-key@0.7.0-rc.13",
         "path": "LICENSE-APACHE",
         "bytes": 10849,
         "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
       },
       {
-        "package": "ssh-key@0.7.0-rc.12",
+        "package": "ssh-key@0.7.0-rc.13",
         "path": "LICENSE-MIT",
         "bytes": 1082,
         "sha256": "57a4d75c1d095bb94754a478f3cd15e60ac66a5c5627d844be01a918eea5fe88"
@@ -8782,55 +8821,55 @@
         "sha256": "02b6448337b757772d90e5f31caaa0f9e6afaad2221c01771d0a3deaa4d4196c"
       },
       {
-        "package": "tauri-build@2.7.4",
+        "package": "tauri-build@2.7.6",
         "path": "Cargo.toml.orig",
         "bytes": 1416,
-        "sha256": "8fc41452d21b6d54f4eb9f4a7b17602b392e0483ea0f9798aeb1812b168c43a8"
+        "sha256": "8a2815b7ea35d84cdf28c2ba9b590f12007a330a94e5936026d04a7ca5a57727"
       },
       {
-        "package": "tauri-build@2.7.4",
+        "package": "tauri-build@2.7.6",
         "path": "LICENSE-APACHE-2.0",
         "bytes": 10174,
         "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"
       },
       {
-        "package": "tauri-build@2.7.4",
+        "package": "tauri-build@2.7.6",
         "path": "LICENSE-MIT",
         "bytes": 1090,
         "sha256": "9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d"
       },
       {
-        "package": "tauri-codegen@2.7.4",
+        "package": "tauri-codegen@2.7.6",
         "path": "Cargo.toml.orig",
         "bytes": 1175,
-        "sha256": "e6a2b2861b968815dd6a65f99c602f14e2c4a5249839843f38193c1f7587e3a5"
+        "sha256": "669c5fb6d41447102564546695673eacddaf88a14fe17e7fa55446f04cb0e778"
       },
       {
-        "package": "tauri-codegen@2.7.4",
+        "package": "tauri-codegen@2.7.6",
         "path": "LICENSE-APACHE-2.0",
         "bytes": 10174,
         "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"
       },
       {
-        "package": "tauri-codegen@2.7.4",
+        "package": "tauri-codegen@2.7.6",
         "path": "LICENSE-MIT",
         "bytes": 1090,
         "sha256": "9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d"
       },
       {
-        "package": "tauri-macros@2.7.4",
+        "package": "tauri-macros@2.7.6",
         "path": "Cargo.toml.orig",
         "bytes": 866,
-        "sha256": "102e607cdcb1fa00b3ec2bebfdef792fdc80f9b275746dcb32100c5c1ffa0134"
+        "sha256": "52a552c10491241d51cb103eed823d53764678065aaf9799ae8134d04654065a"
       },
       {
-        "package": "tauri-macros@2.7.4",
+        "package": "tauri-macros@2.7.6",
         "path": "LICENSE-APACHE-2.0",
         "bytes": 10174,
         "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"
       },
       {
-        "package": "tauri-macros@2.7.4",
+        "package": "tauri-macros@2.7.6",
         "path": "LICENSE-MIT",
         "bytes": 1090,
         "sha256": "9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d"
@@ -8914,43 +8953,43 @@
         "sha256": "5ac83667211771c07b88c58fc6cdec8712974d74d2d8ee6e4cbc127f45d0f8e3"
       },
       {
-        "package": "tauri-runtime-wry@2.12.3",
+        "package": "tauri-runtime-wry@2.12.5",
         "path": "LICENSE-APACHE-2.0",
         "bytes": 10174,
         "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"
       },
       {
-        "package": "tauri-runtime-wry@2.12.3",
+        "package": "tauri-runtime-wry@2.12.5",
         "path": "LICENSE-MIT",
         "bytes": 1090,
         "sha256": "9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d"
       },
       {
-        "package": "tauri-runtime@2.12.2",
+        "package": "tauri-runtime@2.12.4",
         "path": "LICENSE-APACHE-2.0",
         "bytes": 10174,
         "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"
       },
       {
-        "package": "tauri-runtime@2.12.2",
+        "package": "tauri-runtime@2.12.4",
         "path": "LICENSE-MIT",
         "bytes": 1090,
         "sha256": "9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d"
       },
       {
-        "package": "tauri-utils@2.10.2",
+        "package": "tauri-utils@2.10.4",
         "path": "Cargo.toml.orig",
         "bytes": 2804,
-        "sha256": "248fad0b3f0d1f63b2f9a9e0fddd08a530aca4547dddfc2d1ea780cfa8261ed5"
+        "sha256": "7906dec916d13c8d0cca0e849a6356799e3c24a6cc2ab5831d02198ddb0b9ad8"
       },
       {
-        "package": "tauri-utils@2.10.2",
+        "package": "tauri-utils@2.10.4",
         "path": "LICENSE-APACHE-2.0",
         "bytes": 10174,
         "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"
       },
       {
-        "package": "tauri-utils@2.10.2",
+        "package": "tauri-utils@2.10.4",
         "path": "LICENSE-MIT",
         "bytes": 1090,
         "sha256": "9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d"
@@ -8962,25 +9001,25 @@
         "sha256": "d9fa6b0e6fed50d4961b9c931587af6bd127df13e9473418d3e324f427db4f06"
       },
       {
-        "package": "tauri@2.12.5",
+        "package": "tauri@2.12.7",
         "path": "Cargo.toml.orig",
-        "bytes": 7668,
-        "sha256": "8bf5fc10c4cc637dc343d0ea872771a9f04806cf825b69f59e75d7ccf4f3b183"
+        "bytes": 7680,
+        "sha256": "a67d4111a14416c61904f57ea6b80aa554da74b092cb58fedb0436ec4870df56"
       },
       {
-        "package": "tauri@2.12.5",
+        "package": "tauri@2.12.7",
         "path": "LICENSE-APACHE-2.0",
         "bytes": 10174,
         "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"
       },
       {
-        "package": "tauri@2.12.5",
+        "package": "tauri@2.12.7",
         "path": "LICENSE-MIT",
         "bytes": 1090,
         "sha256": "9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d"
       },
       {
-        "package": "tauri@2.12.5",
+        "package": "tauri@2.12.7",
         "path": "build.rs",
         "bytes": 15862,
         "sha256": "98109a67415599af635edd9c041ccdd9b92525556d012369e59cb4b4df25ca29"
@@ -10653,7 +10692,7 @@
         ]
       },
       {
-        "package": "tauri-build@2.7.4",
+        "package": "tauri-build@2.7.6",
         "path": "src",
         "files": [
           {
@@ -10673,8 +10712,8 @@
           },
           {
             "path": "src/lib.rs",
-            "bytes": 39402,
-            "sha256": "e5b9ad92b05b5271a6ace95752c8218de44d0bb278c3ba8e3e2f92b23c1194cb"
+            "bytes": 39932,
+            "sha256": "fcc2ca971e361b6468ab859359eac43d92afaa8ced895c899028c109427b49ee"
           },
           {
             "path": "src/manifest.rs",
@@ -10694,7 +10733,7 @@
         ]
       },
       {
-        "package": "tauri-codegen@2.7.4",
+        "package": "tauri-codegen@2.7.6",
         "path": "src",
         "files": [
           {
@@ -10730,7 +10769,7 @@
         ]
       },
       {
-        "package": "tauri-macros@2.7.4",
+        "package": "tauri-macros@2.7.6",
         "path": "src",
         "files": [
           {
@@ -10776,7 +10815,7 @@
         ]
       },
       {
-        "package": "tauri-utils@2.10.2",
+        "package": "tauri-utils@2.10.4",
         "path": "src",
         "files": [
           {
@@ -10811,8 +10850,8 @@
           },
           {
             "path": "src/acl/schema.rs",
-            "bytes": 13739,
-            "sha256": "2bc89cbf6df40e89743f5d8979ff9ffa23422afd198d530b5b377f6fece57195"
+            "bytes": 13731,
+            "sha256": "6e9baa250961b8dfc199ced430a283e989e27c3493ac7ba8ea9a07a08621ea30"
           },
           {
             "path": "src/acl/value.rs",
@@ -10831,18 +10870,18 @@
           },
           {
             "path": "src/config.rs",
-            "bytes": 208847,
-            "sha256": "4c00eb5bd8f0aba67f8702e938039a44031f045ea271fe94d93585a0675714b9"
+            "bytes": 209455,
+            "sha256": "e44b356452a802b9533247e3b73a265d0c546f0c86b3c244dcdca26b51f68295"
           },
           {
             "path": "src/config/parse.rs",
-            "bytes": 13627,
-            "sha256": "568f9ca5fab70d08e719bece126b82d24b577c0f15bbcc684e1cf12eac3fd97b"
+            "bytes": 13835,
+            "sha256": "c34bb28b836345ec80547cad792464a9129bdcc0c1da68eb44b9610316fd453b"
           },
           {
             "path": "src/config_v1/mod.rs",
-            "bytes": 114855,
-            "sha256": "429965b30d83e5b5b7cb6e23f0d28f4da0ab5c78970554649ef994e717314f73"
+            "bytes": 114823,
+            "sha256": "5fcba37a13b6518572b1da9f5eac13c896fac4feb5650c2d56cc8d00f03b563f"
           },
           {
             "path": "src/config_v1/parse.rs",
@@ -10871,8 +10910,8 @@
           },
           {
             "path": "src/mime_type.rs",
-            "bytes": 5467,
-            "sha256": "0a449edf62fa072732396366bafbc284b23512cdb712c509f6629744b12ed1ed"
+            "bytes": 7630,
+            "sha256": "671a4c2078e1c4bcdb803c8e5c3c6d7c987a6574d853511c6b4b0b112b347424"
           },
           {
             "path": "src/pattern/isolation.js",
@@ -10891,8 +10930,8 @@
           },
           {
             "path": "src/platform.rs",
-            "bytes": 15481,
-            "sha256": "5e12803d943b7728147c6223fe3e49ba532a0485b122fc47537398160f4092bc"
+            "bytes": 16173,
+            "sha256": "6807134e3eafc9b4678ca844441b76b4784b0acbc2e2da5c2d8760be829feded"
           },
           {
             "path": "src/platform/starting_binary.rs",
@@ -10906,8 +10945,8 @@
           },
           {
             "path": "src/resources.rs",
-            "bytes": 21515,
-            "sha256": "7738bbea8d0c962fed0a1699044ccee4e49da1102ccc41c1572a46a456d0076a"
+            "bytes": 22784,
+            "sha256": "4df5bb1401f25c35b8092b950beb27d954d1a2b9c8ece610c2f567af1d89d71f"
           },
           {
             "path": "src/tokens.rs",
@@ -10917,13 +10956,13 @@
         ]
       },
       {
-        "package": "tauri@2.12.5",
+        "package": "tauri@2.12.7",
         "path": "src",
         "files": [
           {
             "path": "src/app.rs",
-            "bytes": 94329,
-            "sha256": "ef71e5c2da6696f9bef817f5f32d34c7710b678ca7ec8a00e539527bca5ad1d4"
+            "bytes": 94311,
+            "sha256": "06ca361d142df1f24cfc6b47f9e0e4f5b50978d76e3aff18a297f1610c024721"
           },
           {
             "path": "src/app/plugin.rs",
@@ -10957,8 +10996,8 @@
           },
           {
             "path": "src/event/listener.rs",
-            "bytes": 16046,
-            "sha256": "17ad77a53df1669aeb80fabc20b1496ebf41e67583a5e01676c61222ee2b3873"
+            "bytes": 16317,
+            "sha256": "07108574430c456f1ca972f0eb55713bf217880bbdbfbce052837b37aeb01465"
           },
           {
             "path": "src/event/mod.rs",
@@ -11032,8 +11071,8 @@
           },
           {
             "path": "src/manager/mod.rs",
-            "bytes": 29822,
-            "sha256": "6e39aff7d45d40f163a26f2b9484f1aab6977209762204a0650b9d3ad9636793"
+            "bytes": 30341,
+            "sha256": "f58dd730cfa871c99ceb291bd6f1b0055eba203cd2a59da106dc7a04405950bf"
           },
           {
             "path": "src/manager/tray.rs",
@@ -11147,8 +11186,8 @@
           },
           {
             "path": "src/plugin.rs",
-            "bytes": 34621,
-            "sha256": "8c8a9c3cdb93d1d149f1f1822e5bf8cd5e454f1ce7f3e57a427b97ba59f52a9f"
+            "bytes": 34603,
+            "sha256": "93a0b15be9e9efa35cf2f604ea8cf6d8e5fbb0da33f125aa2784885c67981d8c"
           },
           {
             "path": "src/plugin/mobile.rs",
@@ -11157,8 +11196,8 @@
           },
           {
             "path": "src/process.rs",
-            "bytes": 5049,
-            "sha256": "4bd9af755113e8ed6230cb301748a12ec454e490ade398d397bf518e5d4f0075"
+            "bytes": 5070,
+            "sha256": "ec0edb952465426b8fba60d84fc624845c27b0779850ff6380822f719f85440f"
           },
           {
             "path": "src/protocol/asset.rs",
@@ -11177,8 +11216,8 @@
           },
           {
             "path": "src/protocol/tauri.rs",
-            "bytes": 8672,
-            "sha256": "8f9f0e76176535d3d922ce030b104d4164c24fb161a18046d730860edae0945a"
+            "bytes": 8550,
+            "sha256": "f272a813ba627804b068323f424989c71dfcf9d039a75f229652126b9ceffcd2"
           },
           {
             "path": "src/resources/mod.rs",
@@ -11217,8 +11256,8 @@
           },
           {
             "path": "src/tray/mod.rs",
-            "bytes": 20606,
-            "sha256": "ff073c5dec626463e013e133bed97553fce3f7b9fa1b007dd6e16a5886ced052"
+            "bytes": 21462,
+            "sha256": "8028ae5c06b29c7555671d2605e8c4d8a8f5c36c108351b6c47804f5ff1ca26c"
           },
           {
             "path": "src/tray/plugin.rs",
@@ -12216,15 +12255,14 @@
       "documents": [
         "sha256:d5c22aa3118d240e877ad41c5d9fa232f9c77d757d4aac0c2f943afc0a95e0ef"
       ],
-      "reason": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Used through digest 0.10.7 and sha2 0.10.9. On Android, wry 0.57.1 uses sha2 0.10 at run time ([target.'cfg(target_os = \"android\")'.dependencies.sha2] in its Cargo.toml); the app itself uses block-buffer 0.12.",
+      "reason": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking.",
       "source_urls": [
         "https://static.crates.io/crates/block-buffer/block-buffer-0.10.4.crate",
         "https://crates.io/crates/block-buffer/0.10.4",
         "https://github.com/RustCrypto/utils"
       ],
       "decision_basis": [
-        "docs/release/license-inventory-2026-09-12-rust.json#packages/block-buffer@0.10.4",
-        "docs/release/license-rust-update-2026-11-05-dup-crates.json",
+        "docs/release/license-inventory-2026-10-28-android.json#packages/block-buffer@0.10.4",
         "docs/release/license-android-universal-2026-10-28.json"
       ],
       "source_archive": {
@@ -12993,15 +13031,14 @@
       "documents": [
         "sha256:ae9baa7beea910273c2f384c2a6b721fb7bd02bda3436074a1072e4ee689f985"
       ],
-      "reason": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Used through sha2 0.10.9. On Android, wry 0.57.1 uses sha2 0.10 at run time ([target.'cfg(target_os = \"android\")'.dependencies.sha2] in its Cargo.toml); the app itself uses cpufeatures 0.3.",
+      "reason": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking.",
       "source_urls": [
         "https://static.crates.io/crates/cpufeatures/cpufeatures-0.2.17.crate",
         "https://crates.io/crates/cpufeatures/0.2.17",
         "https://github.com/RustCrypto/utils"
       ],
       "decision_basis": [
-        "docs/release/license-inventory-2026-09-12-rust.json#packages/cpufeatures@0.2.17",
-        "docs/release/license-rust-update-2026-11-05-dup-crates.json",
+        "docs/release/license-inventory-2026-10-28-android.json#packages/cpufeatures@0.2.17",
         "docs/release/license-android-universal-2026-10-28.json"
       ],
       "source_archive": {
@@ -13183,15 +13220,14 @@
       "documents": [
         "sha256:3521672491a3479422d5fe1aca6645dd2984090f85da6e5205abfb18fb7a6897"
       ],
-      "reason": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Used through digest 0.10.7 and sha2 0.10.9. On Android, wry 0.57.1 uses sha2 0.10 at run time ([target.'cfg(target_os = \"android\")'.dependencies.sha2] in its Cargo.toml); the app itself uses crypto-common 0.2.",
+      "reason": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking.",
       "source_urls": [
         "https://static.crates.io/crates/crypto-common/crypto-common-0.1.7.crate",
         "https://crates.io/crates/crypto-common/0.1.7",
         "https://github.com/RustCrypto/traits"
       ],
       "decision_basis": [
-        "docs/release/license-inventory-2026-09-12-rust.json#packages/crypto-common@0.1.7",
-        "docs/release/license-rust-update-2026-11-05-dup-crates.json",
+        "docs/release/license-inventory-2026-10-28-android.json#packages/crypto-common@0.1.7",
         "docs/release/license-android-universal-2026-10-28.json"
       ],
       "source_archive": {
@@ -13430,9 +13466,9 @@
       }
     },
     {
-      "id": "cargo:curve25519-dalek@5.0.0",
+      "id": "cargo:curve25519-dalek@5.1.0",
       "name": "curve25519-dalek",
-      "version": "5.0.0",
+      "version": "5.1.0",
       "declared_license": "BSD-3-Clause",
       "selected_license": "BSD-3-Clause",
       "disposition": "include",
@@ -13446,23 +13482,24 @@
         "zeroize"
       ],
       "documents": [
-        "sha256:403c53069750101aeb9df7e15f127056ceaf7e4e92d0b919a1f4c084afd5f1d4",
-        "sha256:7522b50546db3f98775fb8c0a279b3842957928c40b82b11d68eb8f9eb5e223f"
+        "sha256:9a4eec2812a40c48df5d728f1829c7ca081178ff4baad9ba2c5ff424bf656077",
+        "sha256:121d811be4e0502b1e5ba7176897902931da873c24bdb4e2215f1486e2be8f3b"
       ],
-      "reason": "Explicit BSD-3-Clause selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. The in-source notices of src/backend/serial/scalar_mul/pippenger.rs and src/backend/vector/scalar_mul/pippenger.rs are retained verbatim in curve25519-dalek-5.0.0-SOURCE-NOTICES.txt (2026-11-06).",
+      "reason": "Explicit BSD-3-Clause selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. The in-source notices of src/backend/serial/scalar_mul/pippenger.rs and src/backend/vector/scalar_mul/pippenger.rs are retained verbatim in curve25519-dalek-5.0.0-SOURCE-NOTICES.txt (2026-11-06). Updated from 5.0.0 to 5.1.0 on 2026-12-06; BSD-3-Clause text: one copyright line added (\"Copyright (c) 2025-2026 The Beneficial AI Foundation. All rights reserved.\"), same terms; the new text ships. The two attribution blocks of curve25519-dalek-5.0.0-SOURCE-NOTICES.txt stand byte for byte at the same lines of the 5.1.0 archive (SHA-256 94c1aa5a9b7626ed65ac0cf5ea9d4f1547af89017fbac20bd4de40022fff516f, the Cargo.lock checksum): src/backend/serial/scalar_mul/pippenger.rs:1-8 and src/backend/vector/scalar_mul/pippenger.rs:1-8; the set of copyright lines in src/ is the same as in 5.0.0 (the three new files carry the isis lovecruft and Henry de Valence lines that LICENSE names). curve25519-dalek-5.1.0-SOURCE-NOTICES.txt replaces the file, with the new version and archive checksum.",
       "source_urls": [
-        "https://static.crates.io/crates/curve25519-dalek/curve25519-dalek-5.0.0.crate",
-        "https://crates.io/crates/curve25519-dalek/5.0.0",
+        "https://static.crates.io/crates/curve25519-dalek/curve25519-dalek-5.1.0.crate",
+        "https://crates.io/crates/curve25519-dalek/5.1.0",
         "https://github.com/dalek-cryptography/curve25519-dalek/tree/main/curve25519-dalek"
       ],
       "decision_basis": [
         "docs/release/license-inventory-2026-09-12-rust.json#packages/curve25519-dalek@5.0.0",
         "docs/release/license-source-notices-2026-11-06-scan.json",
+        "docs/release/license-rust-update-2026-12-06.json",
         "docs/release/license-android-universal-2026-10-28.json"
       ],
       "source_archive": {
-        "url": "https://static.crates.io/crates/curve25519-dalek/curve25519-dalek-5.0.0.crate",
-        "sha256": "b5eed333089e2e1c1ac8c6c0398e5e2497b4c9926ca6d0365ed1e099afa5bc23"
+        "url": "https://static.crates.io/crates/curve25519-dalek/curve25519-dalek-5.1.0.crate",
+        "sha256": "94c1aa5a9b7626ed65ac0cf5ea9d4f1547af89017fbac20bd4de40022fff516f"
       }
     },
     {
@@ -13853,15 +13890,14 @@
       "documents": [
         "sha256:9e0dfd2dd4173a530e238cb6adb37aa78c34c6bc7444e0e10c1ab5d8881f63ba"
       ],
-      "reason": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Used through sha2 0.10.9. On Android, wry 0.57.1 uses sha2 0.10 at run time ([target.'cfg(target_os = \"android\")'.dependencies.sha2] in its Cargo.toml); the app itself uses digest 0.11.",
+      "reason": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking.",
       "source_urls": [
         "https://static.crates.io/crates/digest/digest-0.10.7.crate",
         "https://crates.io/crates/digest/0.10.7",
         "https://github.com/RustCrypto/traits"
       ],
       "decision_basis": [
-        "docs/release/license-inventory-2026-09-12-rust.json#packages/digest@0.10.7",
-        "docs/release/license-rust-update-2026-11-05-dup-crates.json",
+        "docs/release/license-inventory-2026-10-28-android.json#packages/digest@0.10.7",
         "docs/release/license-android-universal-2026-10-28.json"
       ],
       "source_archive": {
@@ -14948,15 +14984,14 @@
       "documents": [
         "sha256:c09aae9d3c77b531f56351a9947bc7446511d6b025b3255312d3e3442a9a7583"
       ],
-      "reason": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Used through block-buffer 0.10.4 and crypto-common 0.1.7 of sha2 0.10.9. On Android, wry 0.57.1 uses sha2 0.10 at run time ([target.'cfg(target_os = \"android\")'.dependencies.sha2] in its Cargo.toml).",
+      "reason": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking.",
       "source_urls": [
         "https://static.crates.io/crates/generic-array/generic-array-0.14.7.crate",
         "https://crates.io/crates/generic-array/0.14.7",
         "https://github.com/fizyk20/generic-array.git"
       ],
       "decision_basis": [
-        "docs/release/license-inventory-2026-09-12-rust.json#packages/generic-array@0.14.7",
-        "docs/release/license-rust-update-2026-11-05-dup-crates.json",
+        "docs/release/license-inventory-2026-10-28-android.json#packages/generic-array@0.14.7",
         "docs/release/license-android-universal-2026-10-28.json"
       ],
       "source_archive": {
@@ -15202,7 +15237,7 @@
       "documents": [
         "sha256:7b63ecd5f1902af1b63729947373683c32745c16a10e8e6292e2e2dcd7e90ae0"
       ],
-      "reason": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking.",
+      "reason": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Role changed on 2026-12-06: tauri 2.12.7 depends on heck at run time only on Android and iOS, otherwise as a build dependency; on desktop targets only the tauri-macros proc macro and build scripts use it now. The conservative inclusion stays.",
       "source_urls": [
         "https://static.crates.io/crates/heck/heck-0.5.0.crate",
         "https://crates.io/crates/heck/0.5.0",
@@ -15210,6 +15245,7 @@
       ],
       "decision_basis": [
         "docs/release/license-inventory-2026-09-12-rust.json#packages/heck@0.5.0",
+        "docs/release/license-rust-update-2026-12-06.json",
         "docs/release/license-android-universal-2026-10-28.json"
       ],
       "source_archive": {
@@ -16768,6 +16804,30 @@
       }
     },
     {
+      "id": "cargo:ml-dsa@0.1.2",
+      "name": "ml-dsa",
+      "version": "0.1.2",
+      "declared_license": "Apache-2.0 OR MIT",
+      "selected_license": null,
+      "disposition": "exclude",
+      "technical_role": "outside-selected-android-tree",
+      "release_tree_features": null,
+      "documents": [],
+      "reason": "Outside the locked Android release normal/build graph (development or other target). No source/code from this package is selected for the application payload.",
+      "source_urls": [
+        "https://static.crates.io/crates/ml-dsa/ml-dsa-0.1.2.crate",
+        "https://crates.io/crates/ml-dsa/0.1.2"
+      ],
+      "decision_basis": [
+        "docs/release/license-rust-update-2026-12-06.json",
+        "docs/release/license-android-universal-2026-10-28.json"
+      ],
+      "source_archive": {
+        "url": "https://static.crates.io/crates/ml-dsa/ml-dsa-0.1.2.crate",
+        "sha256": "6f6d49c3f3f0e10e18ca975ffda66f8da0ec36521c1d911adcbc521bf0743f5c"
+      }
+    },
+    {
       "id": "cargo:ml-kem@0.3.3",
       "name": "ml-kem",
       "version": "0.3.3",
@@ -16777,7 +16837,8 @@
       "technical_role": "normal-runtime-candidate",
       "release_tree_features": [
         "alloc",
-        "default"
+        "default",
+        "zeroize"
       ],
       "documents": [
         "sha256:d0fb27c23e807f1fc6f506d161984b294a1f05c9888ae31f056d1712685948ad"
@@ -16799,33 +16860,35 @@
       }
     },
     {
-      "id": "cargo:module-lattice@0.2.3",
+      "id": "cargo:module-lattice@0.2.4",
       "name": "module-lattice",
-      "version": "0.2.3",
+      "version": "0.2.4",
       "declared_license": "Apache-2.0 OR MIT",
       "selected_license": "MIT",
       "disposition": "include",
       "technical_role": "normal-runtime-candidate",
       "release_tree_features": [
         "alloc",
-        "ctutils"
+        "ctutils",
+        "zeroize"
       ],
       "documents": [
         "sha256:d0fb27c23e807f1fc6f506d161984b294a1f05c9888ae31f056d1712685948ad"
       ],
-      "reason": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking.",
+      "reason": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 0.2.3 to 0.2.4 on 2026-12-06; same declared license, role and byte-identical license files.",
       "source_urls": [
-        "https://static.crates.io/crates/module-lattice/module-lattice-0.2.3.crate",
-        "https://crates.io/crates/module-lattice/0.2.3",
+        "https://static.crates.io/crates/module-lattice/module-lattice-0.2.4.crate",
+        "https://crates.io/crates/module-lattice/0.2.4",
         "https://github.com/RustCrypto/KEMs"
       ],
       "decision_basis": [
         "docs/release/license-inventory-2026-09-12-rust.json#packages/module-lattice@0.2.3",
+        "docs/release/license-rust-update-2026-12-06.json",
         "docs/release/license-android-universal-2026-10-28.json"
       ],
       "source_archive": {
-        "url": "https://static.crates.io/crates/module-lattice/module-lattice-0.2.3.crate",
-        "sha256": "0c61b87c9683ab7cb1c6871d261ad5479b6b10ceb52c4352aaca3b5d35a8febe"
+        "url": "https://static.crates.io/crates/module-lattice/module-lattice-0.2.4.crate",
+        "sha256": "c4a1e412c8ee83a1c678f427806219c49c96b2511b9f07497514f0e43fb26155"
       }
     },
     {
@@ -18636,9 +18699,9 @@
       }
     },
     {
-      "id": "cargo:russh-cryptovec@0.62.0",
+      "id": "cargo:russh-cryptovec@0.66.0",
       "name": "russh-cryptovec",
-      "version": "0.62.0",
+      "version": "0.66.0",
       "declared_license": "Apache-2.0",
       "selected_license": "Apache-2.0",
       "disposition": "include",
@@ -18649,14 +18712,15 @@
       "documents": [
         "sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
       ],
-      "reason": "Use the exact upstream full text and associated notices selected in the completed family report.",
+      "reason": "Use the exact upstream full text and associated notices selected in the completed family report. Updated from 0.62.0 to 0.66.0 on 2026-12-06; russh-cryptovec 0.66.0 has no license file of its own and still declares Apache-2.0. Its .cargo_vcs_info.json names commit 5bcf538470eae5b0abfc825595b13b496c97b8a7 (dirty), which the public repository does not have; LICENSE.txt at the release tag v0.66.0 (commit 407355ec6e961934e35c0da37ba3a14cf3a40068, the commit of russh and russh-util 0.66.0) is byte for byte russh-cryptovec-0.62.0-util-0.52.0-LICENSE-APACHE.txt (11358 bytes, SHA-256 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30), as at 0.62.0 commit 907c732562c5732aad6c140dba958eafddc41ba0. The text keeps its file name.",
       "source_urls": [
-        "https://static.crates.io/crates/russh-cryptovec/russh-cryptovec-0.62.0.crate",
-        "https://crates.io/crates/russh-cryptovec/0.62.0",
+        "https://static.crates.io/crates/russh-cryptovec/russh-cryptovec-0.66.0.crate",
+        "https://crates.io/crates/russh-cryptovec/0.66.0",
         "https://github.com/warp-tech/russh"
       ],
       "decision_basis": [
-        "docs/release/license-russh-support-2026-09-12.json"
+        "docs/release/license-russh-support-2026-09-12.json",
+        "docs/release/license-rust-update-2026-12-06.json"
       ],
       "copyright_notices": [
         {
@@ -18666,14 +18730,14 @@
         }
       ],
       "source_archive": {
-        "url": "https://static.crates.io/crates/russh-cryptovec/russh-cryptovec-0.62.0.crate",
-        "sha256": "3aec6cb630dbe85d72ffd7bcd95f07e1bd69f9f270ee8adfa1afe443a6331438"
+        "url": "https://static.crates.io/crates/russh-cryptovec/russh-cryptovec-0.66.0.crate",
+        "sha256": "2268368917138c15d6f4105abe15662d9cf4faf02cafa72c0690ddea7e9f0351"
       }
     },
     {
-      "id": "cargo:russh-util@0.52.0",
+      "id": "cargo:russh-util@0.66.0",
       "name": "russh-util",
-      "version": "0.52.0",
+      "version": "0.66.0",
       "declared_license": "Apache-2.0",
       "selected_license": "Apache-2.0",
       "disposition": "include",
@@ -18682,43 +18746,54 @@
       "documents": [
         "sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
       ],
-      "reason": "Use the exact upstream full text and associated notices selected in the completed family report.",
+      "reason": "Use the exact upstream full text and associated notices selected in the completed family report. Updated from 0.52.0 to 0.66.0 on 2026-12-06; russh-util 0.66.0 has no license file of its own and still declares Apache-2.0. LICENSE.txt at its commit 407355ec6e961934e35c0da37ba3a14cf3a40068 (.cargo_vcs_info.json, the release tag v0.66.0) is byte for byte russh-cryptovec-0.62.0-util-0.52.0-LICENSE-APACHE.txt (11358 bytes, SHA-256 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30). The text keeps its file name.",
       "source_urls": [
-        "https://static.crates.io/crates/russh-util/russh-util-0.52.0.crate",
-        "https://crates.io/crates/russh-util/0.52.0",
+        "https://static.crates.io/crates/russh-util/russh-util-0.66.0.crate",
+        "https://crates.io/crates/russh-util/0.66.0",
         "https://github.com/warp-tech/russh"
       ],
       "decision_basis": [
-        "docs/release/license-russh-support-2026-09-12.json"
+        "docs/release/license-russh-support-2026-09-12.json",
+        "docs/release/license-rust-update-2026-12-06.json"
       ],
       "source_archive": {
-        "url": "https://static.crates.io/crates/russh-util/russh-util-0.52.0.crate",
-        "sha256": "668424a5dde0bcb45b55ba7de8476b93831b4aa2fa6947e145f3b053e22c60b6"
+        "url": "https://static.crates.io/crates/russh-util/russh-util-0.66.0.crate",
+        "sha256": "39f57502a1b07a682f5591d8b3d89cccbd88c7d0984cc777d5f12295cad55603"
       }
     },
     {
-      "id": "cargo:russh@0.65.4",
+      "id": "cargo:russh@0.66.0",
       "name": "russh",
-      "version": "0.65.4",
+      "version": "0.66.0",
       "declared_license": "Apache-2.0",
       "selected_license": "Apache-2.0",
       "disposition": "include",
       "technical_role": "normal-runtime-candidate",
       "release_tree_features": [
+        "cipher-aes-cbc",
+        "cipher-aes-ctr",
+        "cipher-aes-gcm",
         "flate2",
-        "ring",
-        "rsa"
+        "hash-sha1",
+        "kex-dh",
+        "kex-ecdh",
+        "kex-mlkem",
+        "key-ecdsa",
+        "key-encryption",
+        "key-rsa",
+        "ring"
       ],
       "documents": [
         "sha256:a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
       ],
-      "reason": "Explicit Apache-2.0 selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 0.63.2 to 0.65.0 on 2026-10-30; same declared license, role and byte-identical license files. Updated from 0.65.0 to 0.65.1 on 2026-11-05; same declared license, role and byte-identical license files. Updated from 0.65.1 to 0.65.4 on 2026-11-23; same declared license, role and byte-identical license files.",
+      "reason": "Explicit Apache-2.0 selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 0.63.2 to 0.65.0 on 2026-10-30; same declared license, role and byte-identical license files. Updated from 0.65.0 to 0.65.1 on 2026-11-05; same declared license, role and byte-identical license files. Updated from 0.65.1 to 0.65.4 on 2026-11-23; same declared license, role and byte-identical license files. Updated from 0.65.4 to 0.66.0 on 2026-12-06; same declared license, role and byte-identical license files.",
       "source_urls": [],
       "decision_basis": [
         "docs/release/license-inventory-2026-09-12-rust.json#packages/russh@0.63.2",
         "docs/release/license-rust-update-2026-10-30.json",
         "docs/release/license-rust-update-2026-11-05.json",
         "docs/release/license-rust-update-2026-11-23.json",
+        "docs/release/license-rust-update-2026-12-06.json",
         "docs/release/license-android-universal-2026-10-28.json"
       ]
     },
@@ -19575,15 +19650,14 @@
       "documents": [
         "sha256:b4eb00df6e2a4d22518fcaa6a2b4646f249b3a3c9814509b22bd2091f1392ff1"
       ],
-      "reason": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. On Android, wry 0.57.1 uses sha2 0.10 at run time ([target.'cfg(target_os = \"android\")'.dependencies.sha2] in its Cargo.toml); the app itself uses sha2 0.11.1.",
+      "reason": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking.",
       "source_urls": [
         "https://static.crates.io/crates/sha2/sha2-0.10.9.crate",
         "https://crates.io/crates/sha2/0.10.9",
         "https://github.com/RustCrypto/hashes"
       ],
       "decision_basis": [
-        "docs/release/license-inventory-2026-09-12-rust.json#packages/sha2@0.10.9",
-        "docs/release/license-rust-update-2026-11-05-dup-crates.json",
+        "docs/release/license-inventory-2026-10-28-android.json#packages/sha2@0.10.9",
         "docs/release/license-android-universal-2026-10-28.json"
       ],
       "source_archive": {
@@ -19953,9 +20027,9 @@
       }
     },
     {
-      "id": "cargo:ssh-cipher@0.3.0",
+      "id": "cargo:ssh-cipher@0.4.0-rc.0",
       "name": "ssh-cipher",
-      "version": "0.3.0",
+      "version": "0.4.0-rc.0",
       "declared_license": "Apache-2.0 OR MIT",
       "selected_license": "MIT",
       "disposition": "include",
@@ -19970,25 +20044,26 @@
       "documents": [
         "sha256:003736bc98408b53511b9cc8ff5d1af3bf0a8f17d53841cc39d8ab1b96a195b0"
       ],
-      "reason": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking.",
+      "reason": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 0.3.0 to 0.4.0-rc.0 on 2026-12-06; same declared license, role and byte-identical license files.",
       "source_urls": [
-        "https://static.crates.io/crates/ssh-cipher/ssh-cipher-0.3.0.crate",
-        "https://crates.io/crates/ssh-cipher/0.3.0",
+        "https://static.crates.io/crates/ssh-cipher/ssh-cipher-0.4.0-rc.0.crate",
+        "https://crates.io/crates/ssh-cipher/0.4.0-rc.0",
         "https://github.com/RustCrypto/SSH"
       ],
       "decision_basis": [
         "docs/release/license-inventory-2026-09-12-rust.json#packages/ssh-cipher@0.3.0",
+        "docs/release/license-rust-update-2026-12-06.json",
         "docs/release/license-android-universal-2026-10-28.json"
       ],
       "source_archive": {
-        "url": "https://static.crates.io/crates/ssh-cipher/ssh-cipher-0.3.0.crate",
-        "sha256": "d801accda99469cde6d73da741422610fdf6508a72d9a69d1b55cb241c720597"
+        "url": "https://static.crates.io/crates/ssh-cipher/ssh-cipher-0.4.0-rc.0.crate",
+        "sha256": "10ea83b52338eaa0a55ee94b6bbb09d37c578f2d81879b4e9a80f759e11d415e"
       }
     },
     {
-      "id": "cargo:ssh-encoding@0.3.0",
+      "id": "cargo:ssh-encoding@0.4.0-rc.2",
       "name": "ssh-encoding",
-      "version": "0.3.0",
+      "version": "0.4.0-rc.2",
       "declared_license": "Apache-2.0 OR MIT",
       "selected_license": "MIT",
       "disposition": "include",
@@ -20006,25 +20081,26 @@
       "documents": [
         "sha256:57a4d75c1d095bb94754a478f3cd15e60ac66a5c5627d844be01a918eea5fe88"
       ],
-      "reason": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking.",
+      "reason": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 0.3.0 to 0.4.0-rc.2 on 2026-12-06; same declared license, role and byte-identical license files.",
       "source_urls": [
-        "https://static.crates.io/crates/ssh-encoding/ssh-encoding-0.3.0.crate",
-        "https://crates.io/crates/ssh-encoding/0.3.0",
+        "https://static.crates.io/crates/ssh-encoding/ssh-encoding-0.4.0-rc.2.crate",
+        "https://crates.io/crates/ssh-encoding/0.4.0-rc.2",
         "https://github.com/RustCrypto/SSH"
       ],
       "decision_basis": [
         "docs/release/license-inventory-2026-09-12-rust.json#packages/ssh-encoding@0.3.0",
+        "docs/release/license-rust-update-2026-12-06.json",
         "docs/release/license-android-universal-2026-10-28.json"
       ],
       "source_archive": {
-        "url": "https://static.crates.io/crates/ssh-encoding/ssh-encoding-0.3.0.crate",
-        "sha256": "7b54d0ed0498daf3f78d82e00e28c8eec9d75a067c4cfbcc7a0f7d0f4077749e"
+        "url": "https://static.crates.io/crates/ssh-encoding/ssh-encoding-0.4.0-rc.2.crate",
+        "sha256": "eba1ca56f98e11d505435cff13941addebb68aa2a324e74cb17101897bc4db6e"
       }
     },
     {
-      "id": "cargo:ssh-key@0.7.0-rc.12",
+      "id": "cargo:ssh-key@0.7.0-rc.13",
       "name": "ssh-key",
-      "version": "0.7.0-rc.12",
+      "version": "0.7.0-rc.13",
       "declared_license": "Apache-2.0 OR MIT",
       "selected_license": "MIT",
       "disposition": "include",
@@ -20042,25 +20118,27 @@
         "rand_core",
         "rsa",
         "sha1",
+        "sha2",
         "std"
       ],
       "documents": [
         "sha256:57a4d75c1d095bb94754a478f3cd15e60ac66a5c5627d844be01a918eea5fe88"
       ],
-      "reason": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 0.7.0-rc.11 to 0.7.0-rc.12 on 2026-11-23; same declared license, role and byte-identical license files.",
+      "reason": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 0.7.0-rc.11 to 0.7.0-rc.12 on 2026-11-23; same declared license, role and byte-identical license files. Updated from 0.7.0-rc.12 to 0.7.0-rc.13 on 2026-12-06; same declared license, role and byte-identical license files.",
       "source_urls": [
-        "https://static.crates.io/crates/ssh-key/ssh-key-0.7.0-rc.12.crate",
-        "https://crates.io/crates/ssh-key/0.7.0-rc.12",
+        "https://static.crates.io/crates/ssh-key/ssh-key-0.7.0-rc.13.crate",
+        "https://crates.io/crates/ssh-key/0.7.0-rc.13",
         "https://github.com/RustCrypto/SSH"
       ],
       "decision_basis": [
         "docs/release/license-inventory-2026-09-12-rust.json#packages/ssh-key@0.7.0-rc.11",
         "docs/release/license-rust-update-2026-11-23.json",
+        "docs/release/license-rust-update-2026-12-06.json",
         "docs/release/license-android-universal-2026-10-28.json"
       ],
       "source_archive": {
-        "url": "https://static.crates.io/crates/ssh-key/ssh-key-0.7.0-rc.12.crate",
-        "sha256": "0701b552e6bd8f13a6e07bde25307c32d7daad80a79b65832d110c0416e7b638"
+        "url": "https://static.crates.io/crates/ssh-key/ssh-key-0.7.0-rc.13.crate",
+        "sha256": "2ab2552014ed24ac5428e40ff546eb8eab78bd5107899295de1811fde40823da"
       }
     },
     {
@@ -20432,9 +20510,9 @@
       }
     },
     {
-      "id": "cargo:tauri-build@2.7.4",
+      "id": "cargo:tauri-build@2.7.6",
       "name": "tauri-build",
-      "version": "2.7.4",
+      "version": "2.7.6",
       "declared_license": "Apache-2.0 OR MIT",
       "selected_license": "MIT",
       "disposition": "include",
@@ -20446,25 +20524,26 @@
       "documents": [
         "sha256:9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d"
       ],
-      "reason": "Explicit MIT selection using the complete original text. Conservative permissive build/source family disclosure; no claim that the tool program is delivered. Updated from 2.6.3 to 2.7.4 on 2026-10-29; License files renamed with the same bytes; Cargo.toml.orig changed without license lines.",
+      "reason": "Explicit MIT selection using the complete original text. Conservative permissive build/source family disclosure; no claim that the tool program is delivered. Updated from 2.6.3 to 2.7.4 on 2026-10-29; License files renamed with the same bytes; Cargo.toml.orig changed without license lines. Updated from 2.7.4 to 2.7.6 on 2026-12-06; Cargo.toml.orig: only the version line changed; license.workspace = true as before.",
       "source_urls": [
-        "https://static.crates.io/crates/tauri-build/tauri-build-2.7.4.crate",
-        "https://crates.io/crates/tauri-build/2.7.4",
+        "https://static.crates.io/crates/tauri-build/tauri-build-2.7.6.crate",
+        "https://crates.io/crates/tauri-build/2.7.6",
         "https://github.com/tauri-apps/tauri"
       ],
       "decision_basis": [
         "docs/release/license-inventory-2026-09-12-rust.json#packages/tauri-build@2.6.3",
-        "docs/release/license-rust-update-2026-10-29.json"
+        "docs/release/license-rust-update-2026-10-29.json",
+        "docs/release/license-rust-update-2026-12-06.json"
       ],
       "source_archive": {
-        "url": "https://static.crates.io/crates/tauri-build/tauri-build-2.7.4.crate",
-        "sha256": "adddb0e648752aaac5da9c3c3c6a68e1e87cab55e3b757b18a9441ef8c3ac614"
+        "url": "https://static.crates.io/crates/tauri-build/tauri-build-2.7.6.crate",
+        "sha256": "73d80784e874fa117b9b00a6680cf2f9b8a51bbd14406bea980cf8f328b00646"
       }
     },
     {
-      "id": "cargo:tauri-codegen@2.7.4",
+      "id": "cargo:tauri-codegen@2.7.6",
       "name": "tauri-codegen",
-      "version": "2.7.4",
+      "version": "2.7.6",
       "declared_license": "Apache-2.0 OR MIT",
       "selected_license": "MIT",
       "disposition": "include",
@@ -20476,25 +20555,26 @@
       "documents": [
         "sha256:9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d"
       ],
-      "reason": "Explicit MIT selection using the complete original text. Conservative permissive build/source family disclosure; no claim that the tool program is delivered. Updated from 2.6.3 to 2.7.4 on 2026-10-29; License files renamed with the same bytes; Cargo.toml.orig changed without license lines.",
+      "reason": "Explicit MIT selection using the complete original text. Conservative permissive build/source family disclosure; no claim that the tool program is delivered. Updated from 2.6.3 to 2.7.4 on 2026-10-29; License files renamed with the same bytes; Cargo.toml.orig changed without license lines. Updated from 2.7.4 to 2.7.6 on 2026-12-06; Cargo.toml.orig: the version and sha2 0.10 -> 0.11; license.workspace = true as before.",
       "source_urls": [
-        "https://static.crates.io/crates/tauri-codegen/tauri-codegen-2.7.4.crate",
-        "https://crates.io/crates/tauri-codegen/2.7.4",
+        "https://static.crates.io/crates/tauri-codegen/tauri-codegen-2.7.6.crate",
+        "https://crates.io/crates/tauri-codegen/2.7.6",
         "https://github.com/tauri-apps/tauri"
       ],
       "decision_basis": [
         "docs/release/license-inventory-2026-09-12-rust.json#packages/tauri-codegen@2.6.3",
-        "docs/release/license-rust-update-2026-10-29.json"
+        "docs/release/license-rust-update-2026-10-29.json",
+        "docs/release/license-rust-update-2026-12-06.json"
       ],
       "source_archive": {
-        "url": "https://static.crates.io/crates/tauri-codegen/tauri-codegen-2.7.4.crate",
-        "sha256": "fb37631cf71dab5e8ab55e1bdd701e18a52653d90b78e71d0e5598b1e0a61316"
+        "url": "https://static.crates.io/crates/tauri-codegen/tauri-codegen-2.7.6.crate",
+        "sha256": "c5dc6caab4da5646f57648f39b794bae118f0dd4a4305eeb8c892966171f4852"
       }
     },
     {
-      "id": "cargo:tauri-macros@2.7.4",
+      "id": "cargo:tauri-macros@2.7.6",
       "name": "tauri-macros",
-      "version": "2.7.4",
+      "version": "2.7.6",
       "declared_license": "Apache-2.0 OR MIT",
       "selected_license": "MIT",
       "disposition": "include",
@@ -20506,19 +20586,20 @@
       "documents": [
         "sha256:9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d"
       ],
-      "reason": "Explicit MIT selection using the complete original text. Conservative permissive build/source family disclosure; no claim that the tool program is delivered. Updated from 2.6.3 to 2.7.4 on 2026-10-29; License files renamed with the same bytes; Cargo.toml.orig changed without license lines.",
+      "reason": "Explicit MIT selection using the complete original text. Conservative permissive build/source family disclosure; no claim that the tool program is delivered. Updated from 2.6.3 to 2.7.4 on 2026-10-29; License files renamed with the same bytes; Cargo.toml.orig changed without license lines. Updated from 2.7.4 to 2.7.6 on 2026-12-06; Cargo.toml.orig: only the version line changed; license.workspace = true as before.",
       "source_urls": [
-        "https://static.crates.io/crates/tauri-macros/tauri-macros-2.7.4.crate",
-        "https://crates.io/crates/tauri-macros/2.7.4",
+        "https://static.crates.io/crates/tauri-macros/tauri-macros-2.7.6.crate",
+        "https://crates.io/crates/tauri-macros/2.7.6",
         "https://github.com/tauri-apps/tauri"
       ],
       "decision_basis": [
         "docs/release/license-inventory-2026-09-12-rust.json#packages/tauri-macros@2.6.3",
-        "docs/release/license-rust-update-2026-10-29.json"
+        "docs/release/license-rust-update-2026-10-29.json",
+        "docs/release/license-rust-update-2026-12-06.json"
       ],
       "source_archive": {
-        "url": "https://static.crates.io/crates/tauri-macros/tauri-macros-2.7.4.crate",
-        "sha256": "0cc38db58854c10fb5f91a887ed8bf82d3239bb92b5d8db86eda09e96d9963d1"
+        "url": "https://static.crates.io/crates/tauri-macros/tauri-macros-2.7.6.crate",
+        "sha256": "2831c5da8603a96b1efc0b650c2cb6decc69b6cda257d815fe70c7f5be53818e"
       }
     },
     {
@@ -20675,9 +20756,9 @@
       ]
     },
     {
-      "id": "cargo:tauri-runtime-wry@2.12.3",
+      "id": "cargo:tauri-runtime-wry@2.12.5",
       "name": "tauri-runtime-wry",
-      "version": "2.12.3",
+      "version": "2.12.5",
       "declared_license": "Apache-2.0 OR MIT",
       "selected_license": "MIT",
       "disposition": "include",
@@ -20690,26 +20771,27 @@
       "documents": [
         "sha256:9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d"
       ],
-      "reason": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 2.11.4 to 2.12.3 on 2026-10-29; License files renamed with the same bytes.",
+      "reason": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 2.11.4 to 2.12.3 on 2026-10-29; License files renamed with the same bytes. Updated from 2.12.3 to 2.12.5 on 2026-12-06; same declared license, role and byte-identical license files.",
       "source_urls": [
-        "https://static.crates.io/crates/tauri-runtime-wry/tauri-runtime-wry-2.12.3.crate",
-        "https://crates.io/crates/tauri-runtime-wry/2.12.3",
+        "https://static.crates.io/crates/tauri-runtime-wry/tauri-runtime-wry-2.12.5.crate",
+        "https://crates.io/crates/tauri-runtime-wry/2.12.5",
         "https://github.com/tauri-apps/tauri"
       ],
       "decision_basis": [
         "docs/release/license-inventory-2026-09-12-rust.json#packages/tauri-runtime-wry@2.11.4",
         "docs/release/license-rust-update-2026-10-29.json",
+        "docs/release/license-rust-update-2026-12-06.json",
         "docs/release/license-android-universal-2026-10-28.json"
       ],
       "source_archive": {
-        "url": "https://static.crates.io/crates/tauri-runtime-wry/tauri-runtime-wry-2.12.3.crate",
-        "sha256": "e1aa9d8b7a120f879f44fdc1053f7b7dbf416bf0bbc6a72b714dec46b782b52f"
+        "url": "https://static.crates.io/crates/tauri-runtime-wry/tauri-runtime-wry-2.12.5.crate",
+        "sha256": "b8c14a025255cc9816d401635035075b09b6cc9973b7b8fd7b8fcb8753f30f92"
       }
     },
     {
-      "id": "cargo:tauri-runtime@2.12.2",
+      "id": "cargo:tauri-runtime@2.12.4",
       "name": "tauri-runtime",
-      "version": "2.12.2",
+      "version": "2.12.4",
       "declared_license": "Apache-2.0 OR MIT",
       "selected_license": "MIT",
       "disposition": "include",
@@ -20718,26 +20800,27 @@
       "documents": [
         "sha256:9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d"
       ],
-      "reason": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 2.11.3 to 2.12.2 on 2026-10-29; License files renamed with the same bytes.",
+      "reason": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 2.11.3 to 2.12.2 on 2026-10-29; License files renamed with the same bytes. Updated from 2.12.2 to 2.12.4 on 2026-12-06; same declared license, role and byte-identical license files.",
       "source_urls": [
-        "https://static.crates.io/crates/tauri-runtime/tauri-runtime-2.12.2.crate",
-        "https://crates.io/crates/tauri-runtime/2.12.2",
+        "https://static.crates.io/crates/tauri-runtime/tauri-runtime-2.12.4.crate",
+        "https://crates.io/crates/tauri-runtime/2.12.4",
         "https://github.com/tauri-apps/tauri"
       ],
       "decision_basis": [
         "docs/release/license-inventory-2026-09-12-rust.json#packages/tauri-runtime@2.11.3",
         "docs/release/license-rust-update-2026-10-29.json",
+        "docs/release/license-rust-update-2026-12-06.json",
         "docs/release/license-android-universal-2026-10-28.json"
       ],
       "source_archive": {
-        "url": "https://static.crates.io/crates/tauri-runtime/tauri-runtime-2.12.2.crate",
-        "sha256": "7c55766d99cea69055904d1735b93c2049302b2e09effd462120deb5581d78e9"
+        "url": "https://static.crates.io/crates/tauri-runtime/tauri-runtime-2.12.4.crate",
+        "sha256": "60c2b14bd5265b63993cdc34ad526fb836e0fd0cf64a4634a895db0784844d5e"
       }
     },
     {
-      "id": "cargo:tauri-utils@2.10.2",
+      "id": "cargo:tauri-utils@2.10.4",
       "name": "tauri-utils",
-      "version": "2.10.2",
+      "version": "2.10.4",
       "declared_license": "Apache-2.0 OR MIT",
       "selected_license": "MIT",
       "disposition": "include",
@@ -20759,20 +20842,21 @@
       "documents": [
         "sha256:9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d"
       ],
-      "reason": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 2.9.3 to 2.10.2 on 2026-10-29; License files renamed with the same bytes; Cargo.toml.orig changed without license lines.",
+      "reason": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 2.9.3 to 2.10.2 on 2026-10-29; License files renamed with the same bytes; Cargo.toml.orig changed without license lines. Updated from 2.10.2 to 2.10.4 on 2026-12-06; Cargo.toml.orig: only the version line changed; license.workspace = true as before.",
       "source_urls": [
-        "https://static.crates.io/crates/tauri-utils/tauri-utils-2.10.2.crate",
-        "https://crates.io/crates/tauri-utils/2.10.2",
+        "https://static.crates.io/crates/tauri-utils/tauri-utils-2.10.4.crate",
+        "https://crates.io/crates/tauri-utils/2.10.4",
         "https://github.com/tauri-apps/tauri"
       ],
       "decision_basis": [
         "docs/release/license-inventory-2026-09-12-rust.json#packages/tauri-utils@2.9.3",
         "docs/release/license-rust-update-2026-10-29.json",
+        "docs/release/license-rust-update-2026-12-06.json",
         "docs/release/license-android-universal-2026-10-28.json"
       ],
       "source_archive": {
-        "url": "https://static.crates.io/crates/tauri-utils/tauri-utils-2.10.2.crate",
-        "sha256": "362ab21cd4cc713f2a02b1a9b5688198b1541cfb6907c4281e9190e0f0ef4aa3"
+        "url": "https://static.crates.io/crates/tauri-utils/tauri-utils-2.10.4.crate",
+        "sha256": "28d1d33d4453c5df0bf1672dbc7ada69d8ed74f56a4316d964a4aa73d4ecd3ad"
       }
     },
     {
@@ -20803,9 +20887,9 @@
       }
     },
     {
-      "id": "cargo:tauri@2.12.5",
+      "id": "cargo:tauri@2.12.7",
       "name": "tauri",
-      "version": "2.12.5",
+      "version": "2.12.7",
       "declared_license": "Apache-2.0 OR MIT",
       "selected_license": "MIT",
       "disposition": "include",
@@ -20825,23 +20909,24 @@
       ],
       "documents": [
         "sha256:9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d",
-        "sha256:3858ae4e9156109412cdb0c0a4964e35b2cc89d4f0570a8d705cf6084f085bfa"
+        "sha256:43b72408382704281fd479e038b9deed9f5331ea8a7746e1debbe5263fc34d46"
       ],
-      "reason": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 2.11.5 to 2.12.5 on 2026-10-29; License files renamed with the same bytes; Cargo.toml.orig and build.rs changed without license or notice lines. The in-source notices of src/resources/mod.rs are retained verbatim in tauri-2.12.5-SOURCE-NOTICES.txt (2026-11-06).",
+      "reason": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 2.11.5 to 2.12.5 on 2026-10-29; License files renamed with the same bytes; Cargo.toml.orig and build.rs changed without license or notice lines. The in-source notices of src/resources/mod.rs are retained verbatim in tauri-2.12.5-SOURCE-NOTICES.txt (2026-11-06). Updated from 2.12.5 to 2.12.7 on 2026-12-06; Cargo.toml.orig: the version; the cargo-udeps metadata is gone; heck is a dependency only on Android and iOS and a build dependency; tauri-build sits under a never-built target. license.workspace = true as before. The attribution block of tauri-2.12.5-SOURCE-NOTICES.txt stands byte for byte at src/resources/mod.rs:1-6 of the 2.12.7 archive (SHA-256 30fbfbb9dc9a2697b0e96d909ddc295fb18d2d82a58ed542ab8d9eba2edbe6da, the Cargo.lock checksum); the set of copyright and SPDX lines in src/ is the same as in 2.12.5. tauri-2.12.7-SOURCE-NOTICES.txt replaces the file, with the new version and archive checksum.",
       "source_urls": [
-        "https://static.crates.io/crates/tauri/tauri-2.12.5.crate",
-        "https://crates.io/crates/tauri/2.12.5",
+        "https://static.crates.io/crates/tauri/tauri-2.12.7.crate",
+        "https://crates.io/crates/tauri/2.12.7",
         "https://github.com/tauri-apps/tauri"
       ],
       "decision_basis": [
         "docs/release/license-inventory-2026-09-12-rust.json#packages/tauri@2.11.5",
         "docs/release/license-rust-update-2026-10-29.json",
         "docs/release/license-source-notices-2026-11-06-scan.json",
+        "docs/release/license-rust-update-2026-12-06.json",
         "docs/release/license-android-universal-2026-10-28.json"
       ],
       "source_archive": {
-        "url": "https://static.crates.io/crates/tauri/tauri-2.12.5.crate",
-        "sha256": "5fb0244332cfb9cee7e2a568bf5da29a36ed8fdbd717f6f47a66b6b7b358c072"
+        "url": "https://static.crates.io/crates/tauri/tauri-2.12.7.crate",
+        "sha256": "30fbfbb9dc9a2697b0e96d909ddc295fb18d2d82a58ed542ab8d9eba2edbe6da"
       }
     },
     {
@@ -25150,8 +25235,8 @@
         "scrypt@0.12.0/LICENSE-MIT",
         "sec1@0.8.1/LICENSE-MIT",
         "spki@0.8.1/LICENSE-MIT",
-        "ssh-encoding@0.3.0/LICENSE-MIT",
-        "ssh-key@0.7.0-rc.12/LICENSE-MIT",
+        "ssh-encoding@0.4.0-rc.2/LICENSE-MIT",
+        "ssh-key@0.7.0-rc.13/LICENSE-MIT",
         "argon2@0.6.0/LICENSE-MIT",
         "pkcs1@0.8.0/LICENSE-MIT"
       ],
@@ -25164,9 +25249,9 @@
         "https://github.com/RustCrypto/password-hashes",
         "https://crates.io/crates/sec1/0.8.1",
         "https://crates.io/crates/spki/0.8.1",
-        "https://crates.io/crates/ssh-encoding/0.3.0",
+        "https://crates.io/crates/ssh-encoding/0.4.0-rc.2",
         "https://github.com/RustCrypto/SSH",
-        "https://crates.io/crates/ssh-key/0.7.0-rc.12"
+        "https://crates.io/crates/ssh-key/0.7.0-rc.13"
       ]
     },
     {
@@ -25843,12 +25928,12 @@
       ],
       "source_names": [
         "cpubits@0.1.1/LICENSE-MIT",
-        "ssh-cipher@0.3.0/LICENSE-MIT"
+        "ssh-cipher@0.4.0-rc.0/LICENSE-MIT"
       ],
       "source_urls": [
         "https://crates.io/crates/cpubits/0.1.1",
         "https://github.com/RustCrypto/utils",
-        "https://crates.io/crates/ssh-cipher/0.3.0",
+        "https://crates.io/crates/ssh-cipher/0.4.0-rc.0",
         "https://github.com/RustCrypto/SSH"
       ]
     },
@@ -25865,13 +25950,11 @@
         }
       ],
       "source_names": [
-        "cpufeatures@0.2.17/LICENSE-MIT",
-        "cpufeatures@0.3.1/LICENSE-MIT"
+        "cpufeatures@0.2.17/LICENSE-MIT"
       ],
       "source_urls": [
         "https://crates.io/crates/cpufeatures/0.2.17",
-        "https://github.com/RustCrypto/utils",
-        "https://crates.io/crates/cpufeatures/0.3.1"
+        "https://github.com/RustCrypto/utils"
       ]
     },
     {
@@ -26094,38 +26177,37 @@
       ]
     },
     {
-      "id": "sha256:403c53069750101aeb9df7e15f127056ceaf7e4e92d0b919a1f4c084afd5f1d4",
-      "file_name": "curve25519-dalek-5.0.0-LICENSE.txt",
-      "bytes": 1559,
-      "sha256": "403c53069750101aeb9df7e15f127056ceaf7e4e92d0b919a1f4c084afd5f1d4",
+      "id": "sha256:9a4eec2812a40c48df5d728f1829c7ca081178ff4baad9ba2c5ff424bf656077",
+      "file_name": "curve25519-dalek-5.1.0-LICENSE.txt",
+      "bytes": 1634,
+      "sha256": "9a4eec2812a40c48df5d728f1829c7ca081178ff4baad9ba2c5ff424bf656077",
       "sources": [
         {
           "kind": "inventory_blob",
-          "path": "docs/release/license-inventory-2026-09-12-rust.json",
-          "sha256": "403c53069750101aeb9df7e15f127056ceaf7e4e92d0b919a1f4c084afd5f1d4"
+          "path": "docs/release/license-rust-update-2026-12-06.json",
+          "sha256": "9a4eec2812a40c48df5d728f1829c7ca081178ff4baad9ba2c5ff424bf656077"
         }
       ],
       "source_names": [
-        "curve25519-dalek@5.0.0/LICENSE"
+        "curve25519-dalek@5.1.0/LICENSE"
       ],
       "source_urls": [
-        "https://crates.io/crates/curve25519-dalek/5.0.0",
-        "https://github.com/dalek-cryptography/curve25519-dalek/tree/main/curve25519-dalek"
+        "https://crates.io/crates/curve25519-dalek/5.1.0"
       ]
     },
     {
-      "id": "sha256:7522b50546db3f98775fb8c0a279b3842957928c40b82b11d68eb8f9eb5e223f",
-      "file_name": "curve25519-dalek-5.0.0-SOURCE-NOTICES.txt",
+      "id": "sha256:121d811be4e0502b1e5ba7176897902931da873c24bdb4e2215f1486e2be8f3b",
+      "file_name": "curve25519-dalek-5.1.0-SOURCE-NOTICES.txt",
       "bytes": 1111,
-      "sha256": "7522b50546db3f98775fb8c0a279b3842957928c40b82b11d68eb8f9eb5e223f",
+      "sha256": "121d811be4e0502b1e5ba7176897902931da873c24bdb4e2215f1486e2be8f3b",
       "sources": [
         {
           "kind": "file",
-          "path": "docs/release/licenses/curve25519-dalek-5.0.0-SOURCE-NOTICES.txt"
+          "path": "docs/release/licenses/curve25519-dalek-5.1.0-SOURCE-NOTICES.txt"
         }
       ],
       "source_names": [
-        "docs/release/licenses/curve25519-dalek-5.0.0-SOURCE-NOTICES.txt"
+        "docs/release/licenses/curve25519-dalek-5.1.0-SOURCE-NOTICES.txt"
       ],
       "source_urls": []
     },
@@ -26260,8 +26342,8 @@
         }
       ],
       "source_names": [
-        "digest@0.10.7/LICENSE-MIT",
-        "hmac@0.13.0/LICENSE-MIT"
+        "hmac@0.13.0/LICENSE-MIT",
+        "digest@0.10.7/LICENSE-MIT"
       ],
       "source_urls": [
         "https://crates.io/crates/digest/0.10.7",
@@ -26739,8 +26821,7 @@
       ],
       "source_urls": [
         "https://crates.io/crates/generic-array/0.14.7",
-        "https://github.com/fizyk20/generic-array.git",
-        "https://crates.io/crates/generic-array/1.4.5"
+        "https://github.com/fizyk20/generic-array.git"
       ]
     },
     {
@@ -27557,12 +27638,12 @@
       ],
       "source_names": [
         "ml-kem@0.3.3/LICENSE-MIT",
-        "module-lattice@0.2.3/LICENSE-MIT"
+        "module-lattice@0.2.4/LICENSE-MIT"
       ],
       "source_urls": [
         "https://crates.io/crates/ml-kem/0.3.3",
         "https://github.com/RustCrypto/KEMs",
-        "https://crates.io/crates/module-lattice/0.2.3"
+        "https://crates.io/crates/module-lattice/0.2.4"
       ]
     },
     {
@@ -28253,7 +28334,7 @@
     },
     {
       "id": "sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-      "file_name": "russh-cryptovec-0.62.0-util-0.52.0-LICENSE-APACHE.txt",
+      "file_name": "russh-cryptovec-0.66.0-util-0.52.0-LICENSE-APACHE.txt",
       "bytes": 11358,
       "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
       "sources": [
@@ -28277,7 +28358,7 @@
     },
     {
       "id": "sha256:a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5",
-      "file_name": "russh-0.65.4-LICENSE-APACHE.txt",
+      "file_name": "russh-0.66.0-LICENSE-APACHE.txt",
       "bytes": 10849,
       "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5",
       "sources": [
@@ -28288,10 +28369,10 @@
         }
       ],
       "source_names": [
-        "russh@0.65.4/LICENSE-APACHE"
+        "russh@0.66.0/LICENSE-APACHE"
       ],
       "source_urls": [
-        "https://crates.io/crates/russh/0.65.4",
+        "https://crates.io/crates/russh/0.66.0",
         "https://github.com/warp-tech/russh"
       ]
     },
@@ -28871,23 +28952,23 @@
       ],
       "source_names": [
         "docs/release/licenses/tauri-plugin-2.6.3-LICENSE-MIT.txt",
-        "tauri@2.12.5/LICENSE-MIT",
-        "tauri-build@2.7.4/LICENSE-MIT",
-        "tauri-codegen@2.7.4/LICENSE-MIT",
-        "tauri-macros@2.7.4/LICENSE-MIT",
-        "tauri-runtime@2.12.2/LICENSE-MIT",
-        "tauri-runtime-wry@2.12.3/LICENSE-MIT",
-        "tauri-utils@2.10.2/LICENSE-MIT"
+        "tauri@2.12.7/LICENSE-MIT",
+        "tauri-build@2.7.6/LICENSE-MIT",
+        "tauri-codegen@2.7.6/LICENSE-MIT",
+        "tauri-macros@2.7.6/LICENSE-MIT",
+        "tauri-runtime@2.12.4/LICENSE-MIT",
+        "tauri-runtime-wry@2.12.5/LICENSE-MIT",
+        "tauri-utils@2.10.4/LICENSE-MIT"
       ],
       "source_urls": [
-        "https://crates.io/crates/tauri/2.12.5",
+        "https://crates.io/crates/tauri/2.12.7",
         "https://github.com/tauri-apps/tauri",
-        "https://crates.io/crates/tauri-build/2.7.4",
-        "https://crates.io/crates/tauri-codegen/2.7.4",
-        "https://crates.io/crates/tauri-macros/2.7.4",
-        "https://crates.io/crates/tauri-runtime/2.12.2",
-        "https://crates.io/crates/tauri-runtime-wry/2.12.3",
-        "https://crates.io/crates/tauri-utils/2.10.2"
+        "https://crates.io/crates/tauri-build/2.7.6",
+        "https://crates.io/crates/tauri-codegen/2.7.6",
+        "https://crates.io/crates/tauri-macros/2.7.6",
+        "https://crates.io/crates/tauri-runtime/2.12.4",
+        "https://crates.io/crates/tauri-runtime-wry/2.12.5",
+        "https://crates.io/crates/tauri-utils/2.10.4"
       ]
     },
     {
@@ -28975,18 +29056,18 @@
       ]
     },
     {
-      "id": "sha256:3858ae4e9156109412cdb0c0a4964e35b2cc89d4f0570a8d705cf6084f085bfa",
-      "file_name": "tauri-2.12.5-SOURCE-NOTICES.txt",
+      "id": "sha256:43b72408382704281fd479e038b9deed9f5331ea8a7746e1debbe5263fc34d46",
+      "file_name": "tauri-2.12.7-SOURCE-NOTICES.txt",
       "bytes": 958,
-      "sha256": "3858ae4e9156109412cdb0c0a4964e35b2cc89d4f0570a8d705cf6084f085bfa",
+      "sha256": "43b72408382704281fd479e038b9deed9f5331ea8a7746e1debbe5263fc34d46",
       "sources": [
         {
           "kind": "file",
-          "path": "docs/release/licenses/tauri-2.12.5-SOURCE-NOTICES.txt"
+          "path": "docs/release/licenses/tauri-2.12.7-SOURCE-NOTICES.txt"
         }
       ],
       "source_names": [
-        "docs/release/licenses/tauri-2.12.5-SOURCE-NOTICES.txt"
+        "docs/release/licenses/tauri-2.12.7-SOURCE-NOTICES.txt"
       ],
       "source_urls": []
     },
