@@ -6,19 +6,25 @@ dem Namen agentbridge.
 
 ## [Unreleased]
 
+## [0.3.10] - 2026-12-06
+
+Der Dialog "New session" ist aufgeraeumt und legt auf Wunsch einen Ordner auf dem Host an. Die Verzeichnisauswahl scheitert nicht mehr an einer Shell, die bei jedem SSH-Befehl Leerzeilen schreibt.
+
 ### Added
 
-- Neue Session: "New folder" ueber der Verzeichnisauswahl legt auf dem Host einen Ordner an, unter dem Ordner, auf dem der Tastaturfokus im Baum steht (nicht unbedingt dem markierten), und waehlt ihn, sofern inzwischen keine andere Wahl getroffen wurde: Er steht danach im Feld, und der Sessionname ist aus ihm vorgeschlagen. Erlaubt ist ein einzelner Ordnername (kein `/`, nicht `.` oder `..`, keine Steuerzeichen, hoechstens 255 Bytes, kein `;` am Ende); mehrere Ebenen entstehen nacheinander. Gibt es den Namen schon, fehlt das Schreibrecht oder ist der Ordner darueber inzwischen fort, sagt es die Zeile unter dem Feld, und die Liste des Ordners wird neu gelesen. Kann die App das Anlegen nicht bestaetigen, sagt sie das und wiederholt es nicht von selbst. Ein Name mit Punkt am Anfang schaltet "Show hidden entries" ein, auch wenn es den Ordner schon gibt oder das Anlegen unbestaetigt bleibt. Auf dem Host laeuft dafuer genau ein `mkdir` ohne `-p`; sonst entsteht dort keine Datei.
+- Neue Session: "New folder" ueber der Verzeichnisauswahl legt auf dem Host einen Ordner an, unter dem Ordner, der zuletzt im Baum angeklickt oder mit den Pfeiltasten erreicht wurde (nicht unbedingt dem gewaehlten), und waehlt ihn, sofern inzwischen keine andere Wahl getroffen wurde: Er steht danach im Feld, und der Sessionname ist aus ihm vorgeschlagen, sofern er nicht von Hand geaendert wurde. Erlaubt ist ein einzelner Ordnername (kein `/`, nicht `.` oder `..`, keine Steuerzeichen, hoechstens 255 Bytes, kein `;` am Ende); mehrere Ebenen entstehen nacheinander. Gibt es den Namen schon, fehlt das Schreibrecht oder ist der Ordner darueber inzwischen fort, sagt es die Zeile unter dem Namensfeld, und die Liste des Ordners wird neu gelesen. Kann die App das Anlegen nicht bestaetigen, sagt sie das und wiederholt es nicht von selbst. Ein Name mit Punkt am Anfang schaltet "Show hidden entries" ein, auch wenn es den Ordner schon gibt oder das Anlegen unbestaetigt bleibt. Auf dem Host laeuft dafuer genau ein `mkdir` ohne `-p`; sonst entsteht dort keine Datei.
 - Neue Session: "Home" ueber der Verzeichnisauswahl springt ins Heimatverzeichnis und waehlt es.
 
 ### Changed
 
-- Neue Session: Die Verzeichnisauswahl ist aufgeraeumt. "Home", "New folder" und "Show hidden entries" stehen in einer Leiste ueber dem Baum, und jeder Ordner traegt ein Ordnerzeichen. Der Ordner, der im Feld steht, ist im Baum getoent; bisher war die Wahl nur im Feld zu sehen. Der Baum ist zehn Zeilen hoch (sieben in einem Fenster bis 720 px Hoehe, fuenf in der kompakten Ansicht) statt hoechstens 240 px: Die Knoepfe darunter stehen damit immer an derselben Stelle, und beim Oeffnen steht der gewaehlte Ordner in der Mitte statt am unteren Rand. In der kompakten Ansicht sind die Zeilen des Baums und der Liste "Recent" 40 px hoch statt 26.
-- Neue Session: Die Pfeiltasten rollen den Baum zeilenweise. Bisher sprang der Ausschnitt um einen halben Kasten, sobald die Auswahl ueber seinen Rand lief.
+- Neue Session: Die Verzeichnisauswahl ist aufgeraeumt. "Home", "New folder" und "Show hidden entries" stehen in einer Leiste ueber dem Baum, und jeder Ordner traegt ein Ordnerzeichen. Der Ordner, der im Feld steht, ist im Baum getoent; bisher war die Wahl nur im Feld zu sehen. Der Baum ist zehn Zeilen hoch (sieben in einem Fenster bis 720 px Hoehe, fuenf in der kompakten Ansicht) statt hoechstens 240 px: Die Knoepfe darunter wandern damit nicht mehr mit jeder aufgeklappten Ebene, und beim Oeffnen steht der gewaehlte Ordner in der Mitte statt am unteren Rand. In der kompakten Ansicht sind die Zeilen des Baums und der Liste "Recent" 40 px hoch statt 26, und "Home" zeigt dort nur sein Zeichen.
+- Neue Session: Die Pfeiltasten rollen den Baum zeilenweise. Bisher sprang der Ausschnitt um einen halben Kasten, sobald der Fokus ueber seinen Rand lief.
+- Datenschutzerklaerung: Unter "What the app sends, and to whom" stehen jetzt auch die Ordnerliste und das Anlegen eines Ordners.
+- Repository: Neuer Text im Repository ist englisch (`CONTRIBUTING.md`, "Language" und "Comments"). `scripts/comment-only-diff.mjs` belegt, dass eine Umschreibung nur Kommentare aendert; die ersten drei Dateien sind umgestellt. An der App aendert das nichts.
 
 ### Fixed
 
-- Neue Session: Schreibt die Shell eines Hosts Leerzeilen bei jedem SSH-Befehl (etwa ein `echo` in `~/.bashrc`), scheiterte die Verzeichnisauswahl mit einem blossen "failed". Leerzeilen vor der Antwort werden jetzt uebersprungen, auch bei "New folder". Text der Shell vor der Antwort bleibt unlesbar.
+- Neue Session: Schreibt die Shell eines Hosts Leerzeilen bei jedem SSH-Befehl (etwa ein `echo` in `~/.bashrc`), zeigte die Verzeichnisauswahl nur "Could not be read", ohne Grund. Leerzeilen vor der Antwort werden jetzt uebersprungen, auch bei "New folder". Text der Shell vor der Antwort bleibt unlesbar.
 
 ## [0.3.9] - 2026-12-06
 
