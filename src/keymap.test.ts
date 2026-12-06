@@ -41,8 +41,8 @@ describe("DEFAULT_KEYMAP", () => {
   it("assigns no binding twice", () => {
     // The values are written in canonical form, so an exact comparison is
     // enough.
-    const werte = Object.values(DEFAULT_KEYMAP);
-    expect(new Set(werte).size).toBe(werte.length);
+    const values = Object.values(DEFAULT_KEYMAP);
+    expect(new Set(values).size).toBe(values.length);
   });
 
   // A binding that belongs to the terminal would never reach the app; it would
@@ -329,29 +329,29 @@ describe("isPlainCtrlAppKey", () => {
 // work; Shift does not count (US: `+` is Shift+=).
 describe("fontSizeKeyChange", () => {
   it.each([
-    ["Strg+=", { key: "=", code: "Equal", ctrlKey: true }, "larger"],
-    ["Strg++ (DE)", { key: "+", code: "BracketRight", ctrlKey: true }, "larger"],
-    ["Strg++ (US, mit Umschalt)", { key: "+", code: "Equal", ctrlKey: true, shiftKey: true }, "larger"],
-    ["Strg+Num+", { key: "+", code: "NumpadAdd", ctrlKey: true }, "larger"],
-    ["Strg+-", { key: "-", code: "Minus", ctrlKey: true }, "smaller"],
-    ["Strg+Num-", { key: "-", code: "NumpadSubtract", ctrlKey: true }, "smaller"],
-    ["Strg+0", { key: "0", code: "Digit0", ctrlKey: true }, "reset"],
-    ["Strg+Num0", { key: "0", code: "Numpad0", ctrlKey: true }, "reset"],
+    ["Ctrl+=", { key: "=", code: "Equal", ctrlKey: true }, "larger"],
+    ["Ctrl++ (German)", { key: "+", code: "BracketRight", ctrlKey: true }, "larger"],
+    ["Ctrl++ (US, with Shift)", { key: "+", code: "Equal", ctrlKey: true, shiftKey: true }, "larger"],
+    ["Ctrl+Num+", { key: "+", code: "NumpadAdd", ctrlKey: true }, "larger"],
+    ["Ctrl+-", { key: "-", code: "Minus", ctrlKey: true }, "smaller"],
+    ["Ctrl+Num-", { key: "-", code: "NumpadSubtract", ctrlKey: true }, "smaller"],
+    ["Ctrl+0", { key: "0", code: "Digit0", ctrlKey: true }, "reset"],
+    ["Ctrl+Num0", { key: "0", code: "Numpad0", ctrlKey: true }, "reset"],
   ] as const)("%s -> %s", (_name, init, change) => {
     expect(fontSizeKeyChange(key(init))).toBe(change);
   });
 
   // On a German keyboard AltGr+0 is `}`, and Ctrl+Alt is AltGr there.
   it.each([
-    ["Strg+Alt+0", { key: "0", code: "Digit0", ctrlKey: true, altKey: true }],
-    ["AltGr+0 (Strg+Alt mit AltGraph)", { key: "}", code: "Digit0", ctrlKey: true, altKey: true, modifierAltGraph: true }],
-    ["Strg mit AltGraph", { key: "0", code: "Digit0", ctrlKey: true, modifierAltGraph: true }],
-    ["Strg+Meta+0", { key: "0", code: "Digit0", ctrlKey: true, metaKey: true }],
-    ["0 ohne Strg", { key: "0", code: "Digit0" }],
-    ["= ohne Strg", { key: "=", code: "Equal" }],
+    ["Ctrl+Alt+0", { key: "0", code: "Digit0", ctrlKey: true, altKey: true }],
+    ["AltGr+0 (Ctrl+Alt with AltGraph)", { key: "}", code: "Digit0", ctrlKey: true, altKey: true, modifierAltGraph: true }],
+    ["Ctrl with AltGraph", { key: "0", code: "Digit0", ctrlKey: true, modifierAltGraph: true }],
+    ["Ctrl+Meta+0", { key: "0", code: "Digit0", ctrlKey: true, metaKey: true }],
+    ["0 without Ctrl", { key: "0", code: "Digit0" }],
+    ["= without Ctrl", { key: "=", code: "Equal" }],
     // Without NumLock, Num0 reports `Insert`: Ctrl+Insert copies (UX spec §6.1).
-    ["Strg+Num0 ohne NumLock", { key: "Insert", code: "Numpad0", ctrlKey: true }],
-    ["Strg+1", { key: "1", code: "Digit1", ctrlKey: true }],
+    ["Ctrl+Num0 without NumLock", { key: "Insert", code: "Numpad0", ctrlKey: true }],
+    ["Ctrl+1", { key: "1", code: "Digit1", ctrlKey: true }],
   ] as const)("%s is not a font size key", (_name, init) => {
     expect(fontSizeKeyChange(key(init))).toBeNull();
   });
