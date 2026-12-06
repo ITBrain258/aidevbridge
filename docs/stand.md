@@ -347,7 +347,17 @@ Empfehlung der Sitzung:
 
 Einzelheiten unter Zug 2 im
 [Fahrplan](plans/2026-11-23-fahrplan.md). Die Regeln und das
-Prüfwerkzeug stehen in PR #81, der Pilot in PR #82 (beide Entwurf). Beides wartet auf den Blick des Maintainers.
+Prüfwerkzeug (PR #81, `f9ef13a`) und der Pilot (PR #82, `a545814`) sind
+gemergt. Der Maintainer hatte den neuen Text von `CLAUDE.md` gesehen und
+die Merges mit „mach so wie es am sinnvollsten ist“ übergeben; den Pilot
+selbst hat er nicht eigens gelesen.
+
+Am Abend entschied der Maintainer:
+- **0.3.10 vor Zug 2, mit Prüfung am echten Host:** Das Release bringt den
+  Dialog aus PR #79 und #80. Vorher wurde auf der VM mit tmux 3.3a wieder
+  ein Wegwerfkonto angelegt, mit ihm geprüft und entfernt (Punkt 21).
+- **`PRIVACY.md`** nennt die Ordnerliste und das Anlegen eines Ordners. Die
+  Aussage „installs nothing and changes no configuration“ bleibt.
 
 ## Gebaut
 
@@ -369,6 +379,31 @@ Prüfwerkzeug stehen in PR #81, der Pilot in PR #82 (beide Entwurf). Beides wart
 | Abhängigkeiten | zuletzt am 06.12. russh 0.66.0, `curve25519-dalek` 5.1.0 und Tauri 2.12.7 (PR #77), davor am 23.11. russh 0.65.4 und `rsa` 0.10.0 (PR #64), am 05.11. PR #24 bis #27, #32, #34 und am 06.11. das Ziel-SDK 37 (PR #37); die offenen Stufen unter Punkt 12 |
 
 ## Letzte Prüfung
+
+Am Release 0.3.10 (06.12.2026, Tag `v0.3.10` auf `b9a214f`, dessen Baum dem
+geprüften Kopf `0277f53` des Release-PR #83 gleicht): Der PR ändert am Code
+nur die Versionszeilen.
+- Probeläufe mit **release** auf dem Kopf grün: Packages 47666816835,
+  Android 47666819873, Audit 47666823144.
+- Vor dem Tag lief eine Prüfung der Release-Texte gegen den Code, die nur
+  las. Ihre neun Korrekturen stehen im PR; zum Beispiel zeigte der Baum bei
+  Leerzeilen „Could not be read“, nicht „failed“.
+- Live-Lauf auf dem Rust-Code des Releases (Kopf `adabd7c`) an beiden
+  Test-VMs: je 817 von 817 und die Abnahme mit 11 von 11. Übersprungen:
+  Passwort (ohne Passwort), ssh-agent (Agent leer) und RSA (kein Schlüssel
+  in `authorized_keys`). Die eigenen Sockets sind danach entfernt, die
+  fremden unverändert.
+- Am Host mit einem Wegwerfkonto auf der VM mit tmux 3.3a: Ordnerliste und
+  „New folder“ mit vier Fassungen von `~/.bashrc` (Punkt 21).
+- Am Release sechs Dateien: Ihre Prüfsummen stimmen mit dem Release-Text,
+  den Digests von GitHub und der `.sha256`-Datei überein. Die
+  Attestierungen der fünf Pakete nennen Tag und Commit. Das APK trägt
+  versionCode 3010 und das bisherige Zertifikat.
+- Die Läufe am Tag (Packages 47668714243, Android 47668714026) waren grün;
+  v0.3.10 ist Latest. Das Hochladen zu Google Play lief nicht (kein
+  Dienstkonto, Punkt 11).
+- Nicht geprüft: das echte Fenster mit 0.3.10, ein Android-Gerät und ein
+  Bildschirmleser am neuen Dialog.
 
 Am Release 0.3.9 (06.12.2026, Tag `v0.3.9` auf `c409db4`, dessen Baum dem
 geprüften Kopf des Release-PR #78 gleicht): Der PR ändert am Code nur die
@@ -755,8 +790,8 @@ Die Nummern bleiben stabil, weil andere Dokumente sie nennen.
     und das Hochladen des App Bundles von Hand; erst mit einem
     Play-Dienstkonto im Environment `android-release` lädt `android.yml`
     selbst hoch ([Anleitung](android-veroeffentlichung.md)). Das signierte
-    App Bundle von 0.3.9 (versionCode 3009) liegt nur als Artefakt
-    `android-signed` des Laufs 47638969305 vor, bis zum 06.03.2027. Ist es
+    App Bundle von 0.3.10 (versionCode 3010) liegt nur als Artefakt
+    `android-signed` des Laufs 47668714026 vor, bis zum 06.03.2027. Ist es
     abgelaufen, baut ein Lauf von `android.yml` von Hand mit der Eingabe `tag`
     es neu, und mit Dienstkonto lädt derselbe Lauf es hoch; der Job, der das APK
     anhängt, kann dabei rot werden, wenn der Neubau andere Bytes hat, das
@@ -1220,6 +1255,8 @@ Die Nummern bleiben stabil, weil andere Dokumente sie nennen.
     - **Nicht geprüft:** das echte Fenster, ein Android-Gerät und ein
       Bildschirmleser. Gesehen ist der Dialog im Headless-Browser gegen
       Beispieldaten.
+    - **Für Zug 2:** Ein Kommentar in `src/views/directory-tree.ts` sagt noch,
+      der Kasten fasse rund acht Zeilen; es sind zehn (sieben, fünf).
     - **Mit der Ordnerliste gemeinsam (Punkt 21):** Schreibt die Shell
       eines Hosts auf die Standardausgabe, ist auch die Antwort auf „New
       folder“ nicht zu lesen; der Dialog meldet dann, dass er das Anlegen
