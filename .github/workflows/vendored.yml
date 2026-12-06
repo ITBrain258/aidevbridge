@@ -52,4 +52,4 @@ jobs:
           cp Cargo.lock rust-toolchain.toml "$work/"
           printf '[workspace]\nmembers = ["russh"]\nresolver = "2"\n' > "$work/Cargo.toml"
           cd "$work"
-          cargo test -p russh --lib --tests --no-default-features --features ring,flate2,rsa -- --test-threads=4
+          cargo test -p russh --lib --tests --no-default-features --features ring,flate2,cipher-aes-cbc,cipher-aes-ctr,cipher-aes-gcm,kex-dh,kex-ecdh,kex-mlkem,key-ecdsa,key-rsa,key-encryption,hash-sha1 -- --test-threads=4

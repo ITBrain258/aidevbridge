@@ -68,7 +68,7 @@ Out of scope:
 - attacks that already need your user account or administrator rights on
   your machine;
 - vulnerabilities in dependencies that don't affect aidevbridge; please
-  report them upstream. `vendor/russh` is russh 0.65.4 with four local
+  report them upstream. `vendor/russh` is russh 0.66.0 with four local
   changes, described in `vendor/russh/AGENTBRIDGE-PATCH.md`: a channel
   Close that answers the app's own Close is accepted even after the
   channel's entry is gone (acknowledging a received Close at once is
@@ -163,7 +163,7 @@ To resolve: drop the fallback once no supported host needs it.
 ### No host key check on rekey
 
 During a long session, SSH renews its keys (rekey), and the server presents
-its host key again. russh 0.65.4, which aidevbridge uses, asks the app's
+its host key again. russh 0.66.0, which aidevbridge uses, asks the app's
 handler to check the host key only in the first key exchange of a
 connection, and the app checks it there against `known_hosts`. On a rekey
 russh doesn't ask again and doesn't compare the presented key with the
@@ -344,6 +344,22 @@ which aidevbridge never runs, and GHSA-xm3f-jwj9-3x8m concerns the crate
 `russh-config`, which aidevbridge doesn't use. The audit workflow accepted
 none of them.
 
+Two advisories published on 4 December 2026 cover russh 0.65.4, which
+aidevbridge 0.3.7 and 0.3.8 carry; 0.66.0 fixes both, and since
+6 December 2026 the vendored russh is 0.66.0. Neither reaches aidevbridge:
+
+- [GHSA-x27v-4rm5-89m6](https://github.com/Eugeny/russh/security/advisories/GHSA-x27v-4rm5-89m6)
+  (high): russh did not check the role of an OpenSSH certificate, so a
+  client that trusts a certificate authority could accept a user
+  certificate as the server's host key, and a server a host certificate for
+  a login. aidevbridge doesn't trust certificate authorities: it refuses
+  every host certificate (`check_server_key` answers no; `@cert-authority`
+  lines in `known_hosts` are skipped) and doesn't accept logins.
+- [GHSA-x28r-6p66-v6mv](https://github.com/Eugeny/russh/security/advisories/GHSA-x28r-6p66-v6mv)
+  (low) concerns russh's agent server, which aidevbridge never runs.
+
+The audit workflow accepted neither; the update came first.
+
 Neither `cargo audit` nor Dependabot sees the vendored copy: both match only
 packages that `Cargo.lock` records with a registry source, and the vendored
 russh has none. That is how the three client advisories for russh 0.63.2
@@ -359,10 +375,12 @@ is the lockfile of the published russh source, kept unchanged with it; no
 build reads it. aidevbridge builds with the `Cargo.lock` at the repository
 root. Up to russh 0.65.1 the vendored lockfile held older versions of
 `pageant`, `crypto-bigint`, `ctutils`, `tokio` and `crossbeam-epoch` than
-the app uses. The lockfile of 0.65.4 has the same pageant 0.2.5,
+the app uses. The lockfile of 0.66.0 has the same pageant 0.2.5,
 crypto-bigint 0.7.11, ctutils 0.4.8 and tokio 1.54.1 as the root
 `Cargo.lock`, and `crossbeam-epoch` 0.9.21, which the root `Cargo.lock`
-doesn't contain.
+doesn't contain. It still holds `curve25519-dalek` 5.0.0, which
+RUSTSEC-2026-0620 covers; the root `Cargo.lock` has 5.1.0, so an alert on the
+vendored lockfile for that advisory doesn't concern the app.
 
 `cargo audit` on the root `Cargo.lock` also reports these notices. The audit
 workflow fails on any `unsound` notice and ignores the one for `glib` by

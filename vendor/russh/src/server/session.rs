@@ -1,4 +1,4 @@
-// Changed by AgentBridge (now aidevbridge): local modifications to russh 0.65.4,
+// Changed by AgentBridge (now aidevbridge): local modifications to russh 0.66.0,
 // Apache-2.0 like russh. AGENTBRIDGE-PATCH.md in the crate root lists every changed file.
 use std::collections::{HashMap, VecDeque};
 use std::io::ErrorKind;
@@ -1528,7 +1528,8 @@ impl Session {
             // If client sent a ext-info-c message in the kex list, it supports RFC 8308 extension negotiation.
             let mut key_extension_client = false;
             if let Some(e) = &enc.exchange {
-                let Some(mut r) = e.client_kex_init.get(17..) else {
+                let Some(Ok(mut r)) = e.client_kex_init.get(17..).map(ssh_encoding::Decoder::new)
+                else {
                     return Ok(());
                 };
                 if let Ok(kex_list) = NameList::decode(&mut r) {

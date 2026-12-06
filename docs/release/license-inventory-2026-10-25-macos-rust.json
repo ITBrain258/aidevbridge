@@ -283,15 +283,6 @@
     },
     {
       "name": "block-buffer",
-      "version": "0.10.4",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "declared_spdx": "MIT OR Apache-2.0",
-      "technical_role": "build-or-proc-macro-only-in-this-tree",
-      "release_tree_features": [],
-      "lock_checksum": "3078c7629b62d3f0439517fa394996acacc5cbc91c5a20d8c658e77abd503a71"
-    },
-    {
-      "name": "block-buffer",
       "version": "0.12.1",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "declared_spdx": "MIT OR Apache-2.0",
@@ -666,15 +657,6 @@
     },
     {
       "name": "cpufeatures",
-      "version": "0.2.17",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "declared_spdx": "MIT OR Apache-2.0",
-      "technical_role": "build-or-proc-macro-only-in-this-tree",
-      "release_tree_features": [],
-      "lock_checksum": "59ed5838eebb26a2bb2e58f6d5b5316989ae9d08bab10e0e6d103e656d1b0280"
-    },
-    {
-      "name": "cpufeatures",
       "version": "0.3.1",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "declared_spdx": "MIT OR Apache-2.0",
@@ -733,17 +715,6 @@
         "zeroize"
       ],
       "lock_checksum": "914c195c4d7fbc5ed7f88d14cbf85914d5c664967658d43404b263913a477e82"
-    },
-    {
-      "name": "crypto-common",
-      "version": "0.1.7",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "declared_spdx": "MIT OR Apache-2.0",
-      "technical_role": "build-or-proc-macro-only-in-this-tree",
-      "release_tree_features": [
-        "std"
-      ],
-      "lock_checksum": "78c8292055d1c1df0cce5d180393dc8cce0abec0a7102adb6c7b1eef6016d60a"
     },
     {
       "name": "crypto-common",
@@ -828,7 +799,7 @@
     },
     {
       "name": "curve25519-dalek",
-      "version": "5.0.0",
+      "version": "5.1.0",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "declared_spdx": "BSD-3-Clause",
       "technical_role": "normal-runtime-candidate",
@@ -840,7 +811,7 @@
         "rand_core",
         "zeroize"
       ],
-      "lock_checksum": "b5eed333089e2e1c1ac8c6c0398e5e2497b4c9926ca6d0365ed1e099afa5bc23"
+      "lock_checksum": "94c1aa5a9b7626ed65ac0cf5ea9d4f1547af89017fbac20bd4de40022fff516f"
     },
     {
       "name": "darling_core",
@@ -985,21 +956,6 @@
       "technical_role": "outside-selected-macos-tree",
       "release_tree_features": null,
       "lock_checksum": "916a94e407b54f9034d71dd748234cd1e516ced6284009906ae246f177eafe5a"
-    },
-    {
-      "name": "digest",
-      "version": "0.10.7",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "declared_spdx": "MIT OR Apache-2.0",
-      "technical_role": "build-or-proc-macro-only-in-this-tree",
-      "release_tree_features": [
-        "alloc",
-        "block-buffer",
-        "core-api",
-        "default",
-        "std"
-      ],
-      "lock_checksum": "9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292"
     },
     {
       "name": "digest",
@@ -1528,17 +1484,6 @@
       "lock_checksum": "9a31d2a3fbaaeb2af2368bbdd904aa8e812d3c04a1ee10d3171f52d556e5d0a3"
     },
     {
-      "name": "generic-array",
-      "version": "0.14.7",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "declared_spdx": "MIT",
-      "technical_role": "build-or-proc-macro-only-in-this-tree",
-      "release_tree_features": [
-        "more_lengths"
-      ],
-      "lock_checksum": "85649ca51fd72272d7821adaf274ad91c288277713d9c18820d8499a7ff69e9a"
-    },
-    {
       "name": "getrandom",
       "version": "0.2.17",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -1625,7 +1570,7 @@
       "version": "0.5.0",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "declared_spdx": "MIT OR Apache-2.0",
-      "technical_role": "normal-runtime-candidate",
+      "technical_role": "build-or-proc-macro-only-in-this-tree",
       "release_tree_features": [],
       "lock_checksum": "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
     },
@@ -2092,6 +2037,15 @@
       "lock_checksum": "1788edb87fdc09c7e26304471e2f5be8cdefb1b6930d6e3985fc02ff53bf86ee"
     },
     {
+      "name": "ml-dsa",
+      "version": "0.1.2",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "declared_spdx": "Apache-2.0 OR MIT",
+      "technical_role": "outside-selected-macos-tree",
+      "release_tree_features": null,
+      "lock_checksum": "6f6d49c3f3f0e10e18ca975ffda66f8da0ec36521c1d911adcbc521bf0743f5c"
+    },
+    {
       "name": "ml-kem",
       "version": "0.3.3",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -2099,21 +2053,23 @@
       "technical_role": "normal-runtime-candidate",
       "release_tree_features": [
         "alloc",
-        "default"
+        "default",
+        "zeroize"
       ],
       "lock_checksum": "a9ba01ebcf90f6aff8e9b9f55bb69b19e6250e4ade5787d0040eaa27dd226238"
     },
     {
       "name": "module-lattice",
-      "version": "0.2.3",
+      "version": "0.2.4",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "declared_spdx": "Apache-2.0 OR MIT",
       "technical_role": "normal-runtime-candidate",
       "release_tree_features": [
         "alloc",
-        "ctutils"
+        "ctutils",
+        "zeroize"
       ],
-      "lock_checksum": "0c61b87c9683ab7cb1c6871d261ad5479b6b10ceb52c4352aaca3b5d35a8febe"
+      "lock_checksum": "c4a1e412c8ee83a1c678f427806219c49c96b2511b9f07497514f0e43fb26155"
     },
     {
       "name": "muda",
@@ -3100,34 +3056,43 @@
     },
     {
       "name": "russh-cryptovec",
-      "version": "0.62.0",
+      "version": "0.66.0",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "declared_spdx": "Apache-2.0",
       "technical_role": "normal-runtime-candidate",
       "release_tree_features": [
         "ssh-encoding"
       ],
-      "lock_checksum": "3aec6cb630dbe85d72ffd7bcd95f07e1bd69f9f270ee8adfa1afe443a6331438"
+      "lock_checksum": "2268368917138c15d6f4105abe15662d9cf4faf02cafa72c0690ddea7e9f0351"
     },
     {
       "name": "russh-util",
-      "version": "0.52.0",
+      "version": "0.66.0",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "declared_spdx": "Apache-2.0",
       "technical_role": "normal-runtime-candidate",
       "release_tree_features": [],
-      "lock_checksum": "668424a5dde0bcb45b55ba7de8476b93831b4aa2fa6947e145f3b053e22c60b6"
+      "lock_checksum": "39f57502a1b07a682f5591d8b3d89cccbd88c7d0984cc777d5f12295cad55603"
     },
     {
       "name": "russh",
-      "version": "0.65.4",
+      "version": "0.66.0",
       "source": null,
       "declared_spdx": "Apache-2.0",
       "technical_role": "normal-runtime-candidate",
       "release_tree_features": [
+        "cipher-aes-cbc",
+        "cipher-aes-ctr",
+        "cipher-aes-gcm",
         "flate2",
-        "ring",
-        "rsa"
+        "hash-sha1",
+        "kex-dh",
+        "kex-ecdh",
+        "kex-mlkem",
+        "key-ecdsa",
+        "key-encryption",
+        "key-rsa",
+        "ring"
       ],
       "lock_checksum": null
     },
@@ -3447,18 +3412,6 @@
     },
     {
       "name": "sha2",
-      "version": "0.10.9",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "declared_spdx": "MIT OR Apache-2.0",
-      "technical_role": "build-or-proc-macro-only-in-this-tree",
-      "release_tree_features": [
-        "default",
-        "std"
-      ],
-      "lock_checksum": "a7507d819769d01a365ab707794a4084392c824f54a7a6a7862f8c3d0892b283"
-    },
-    {
-      "name": "sha2",
       "version": "0.11.1",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "declared_spdx": "MIT OR Apache-2.0",
@@ -3600,7 +3553,7 @@
     },
     {
       "name": "ssh-cipher",
-      "version": "0.3.0",
+      "version": "0.4.0-rc.0",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "declared_spdx": "Apache-2.0 OR MIT",
       "technical_role": "normal-runtime-candidate",
@@ -3611,11 +3564,11 @@
         "rand_core",
         "zeroize"
       ],
-      "lock_checksum": "d801accda99469cde6d73da741422610fdf6508a72d9a69d1b55cb241c720597"
+      "lock_checksum": "10ea83b52338eaa0a55ee94b6bbb09d37c578f2d81879b4e9a80f759e11d415e"
     },
     {
       "name": "ssh-encoding",
-      "version": "0.3.0",
+      "version": "0.4.0-rc.2",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "declared_spdx": "Apache-2.0 OR MIT",
       "technical_role": "normal-runtime-candidate",
@@ -3629,11 +3582,11 @@
         "pem",
         "zeroize"
       ],
-      "lock_checksum": "7b54d0ed0498daf3f78d82e00e28c8eec9d75a067c4cfbcc7a0f7d0f4077749e"
+      "lock_checksum": "eba1ca56f98e11d505435cff13941addebb68aa2a324e74cb17101897bc4db6e"
     },
     {
       "name": "ssh-key",
-      "version": "0.7.0-rc.12",
+      "version": "0.7.0-rc.13",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "declared_spdx": "Apache-2.0 OR MIT",
       "technical_role": "normal-runtime-candidate",
@@ -3650,9 +3603,10 @@
         "rand_core",
         "rsa",
         "sha1",
+        "sha2",
         "std"
       ],
-      "lock_checksum": "0701b552e6bd8f13a6e07bde25307c32d7daad80a79b65832d110c0416e7b638"
+      "lock_checksum": "2ab2552014ed24ac5428e40ff546eb8eab78bd5107899295de1811fde40823da"
     },
     {
       "name": "stable_deref_trait",
@@ -3811,7 +3765,7 @@
     },
     {
       "name": "tauri-build",
-      "version": "2.7.4",
+      "version": "2.7.6",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "declared_spdx": "Apache-2.0 OR MIT",
       "technical_role": "build-or-proc-macro-only-in-this-tree",
@@ -3819,11 +3773,11 @@
         "config-json",
         "default"
       ],
-      "lock_checksum": "adddb0e648752aaac5da9c3c3c6a68e1e87cab55e3b757b18a9441ef8c3ac614"
+      "lock_checksum": "73d80784e874fa117b9b00a6680cf2f9b8a51bbd14406bea980cf8f328b00646"
     },
     {
       "name": "tauri-codegen",
-      "version": "2.7.4",
+      "version": "2.7.6",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "declared_spdx": "Apache-2.0 OR MIT",
       "technical_role": "build-or-proc-macro-only-in-this-tree",
@@ -3831,11 +3785,11 @@
         "brotli",
         "compression"
       ],
-      "lock_checksum": "fb37631cf71dab5e8ab55e1bdd701e18a52653d90b78e71d0e5598b1e0a61316"
+      "lock_checksum": "c5dc6caab4da5646f57648f39b794bae118f0dd4a4305eeb8c892966171f4852"
     },
     {
       "name": "tauri-macros",
-      "version": "2.7.4",
+      "version": "2.7.6",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "declared_spdx": "Apache-2.0 OR MIT",
       "technical_role": "build-or-proc-macro-only-in-this-tree",
@@ -3843,7 +3797,7 @@
         "compression",
         "custom-protocol"
       ],
-      "lock_checksum": "0cc38db58854c10fb5f91a887ed8bf82d3239bb92b5d8db86eda09e96d9963d1"
+      "lock_checksum": "2831c5da8603a96b1efc0b650c2cb6decc69b6cda257d815fe70c7f5be53818e"
     },
     {
       "name": "tauri-plugin-dialog",
@@ -3897,7 +3851,7 @@
     },
     {
       "name": "tauri-runtime-wry",
-      "version": "2.12.3",
+      "version": "2.12.5",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "declared_spdx": "Apache-2.0 OR MIT",
       "technical_role": "normal-runtime-candidate",
@@ -3906,20 +3860,20 @@
         "dbus",
         "x11"
       ],
-      "lock_checksum": "e1aa9d8b7a120f879f44fdc1053f7b7dbf416bf0bbc6a72b714dec46b782b52f"
+      "lock_checksum": "b8c14a025255cc9816d401635035075b09b6cc9973b7b8fd7b8fcb8753f30f92"
     },
     {
       "name": "tauri-runtime",
-      "version": "2.12.2",
+      "version": "2.12.4",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "declared_spdx": "Apache-2.0 OR MIT",
       "technical_role": "normal-runtime-candidate",
       "release_tree_features": [],
-      "lock_checksum": "7c55766d99cea69055904d1735b93c2049302b2e09effd462120deb5581d78e9"
+      "lock_checksum": "60c2b14bd5265b63993cdc34ad526fb836e0fd0cf64a4634a895db0784844d5e"
     },
     {
       "name": "tauri-utils",
-      "version": "2.10.2",
+      "version": "2.10.4",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "declared_spdx": "Apache-2.0 OR MIT",
       "technical_role": "normal-runtime-candidate",
@@ -3937,7 +3891,7 @@
         "swift-rs",
         "walkdir"
       ],
-      "lock_checksum": "362ab21cd4cc713f2a02b1a9b5688198b1541cfb6907c4281e9190e0f0ef4aa3"
+      "lock_checksum": "28d1d33d4453c5df0bf1672dbc7ada69d8ed74f56a4316d964a4aa73d4ecd3ad"
     },
     {
       "name": "tauri-winres",
@@ -3950,7 +3904,7 @@
     },
     {
       "name": "tauri",
-      "version": "2.12.5",
+      "version": "2.12.7",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "declared_spdx": "Apache-2.0 OR MIT",
       "technical_role": "normal-runtime-candidate",
@@ -3967,7 +3921,7 @@
         "wry",
         "x11"
       ],
-      "lock_checksum": "5fb0244332cfb9cee7e2a568bf5da29a36ed8fdbd717f6f47a66b6b7b358c072"
+      "lock_checksum": "30fbfbb9dc9a2697b0e96d909ddc295fb18d2d82a58ed542ab8d9eba2edbe6da"
     },
     {
       "name": "tendril",

@@ -126,6 +126,16 @@ export const NEW_CRATES = {
   // used on Android, by num_enum for ndk; the Windows decision until then was
   // MIT with the original text, kept here.
   'rustversion@1.0.23': { files: ['LICENSE-MIT'] },
+  // Left the Windows graph with Tauri 2.12.7 (tauri-codegen 2.7.6 takes sha2
+  // 0.11) but still used on Android at run time, by wry 0.57.1 through sha2
+  // 0.10.9; the Windows decision until then was MIT with the original text,
+  // kept here.
+  'block-buffer@0.10.4': { files: ['LICENSE-MIT'] },
+  'cpufeatures@0.2.17': { files: ['LICENSE-MIT'] },
+  'crypto-common@0.1.7': { files: ['LICENSE-MIT'] },
+  'digest@0.10.7': { files: ['LICENSE-MIT'] },
+  'generic-array@0.14.7': { files: ['LICENSE'] },
+  'sha2@0.10.9': { files: ['LICENSE-MIT'] },
   'tokio-util@0.7.20': { files: ['LICENSE'] },
   'toml_edit@0.25.17+spec-1.1.0': { files: ['LICENSE-MIT'] },
   'tower@0.5.3': { files: ['LICENSE'] },

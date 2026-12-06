@@ -7,7 +7,7 @@ use rand::{Rng, SeedableRng};
 use rsa::rand_core::TryRng;
 use rsa::signature::Verifier;
 use rsa::traits::PrivateKeyParts;
-use russh::keys::ssh_encoding::Decode;
+use russh::keys::ssh_encoding::{Decode, Decoder};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -92,12 +92,15 @@ impl TryCryptoRng for TestRng {}
 
 fn verify_packet(signer: &LocalRsaSigner, original: &[u8], packet: &[u8]) -> ssh_key::Signature {
     assert_eq!(&packet[..original.len()], original, "signed prefix changed");
-    let mut tail = &packet[original.len()..];
+    let mut tail = Decoder::new(&packet[original.len()..]).expect("outer reader");
     let blob = Vec::<u8>::decode(&mut tail).expect("outer SSH string");
-    assert!(tail.is_empty(), "unexpected bytes after outer SSH string");
-    let mut inner = blob.as_slice();
+    assert!(
+        tail.is_finished(),
+        "unexpected bytes after outer SSH string"
+    );
+    let mut inner = Decoder::new(blob.as_slice()).expect("inner reader");
     let signature = ssh_key::Signature::decode(&mut inner).expect("inner SSH signature");
-    assert!(inner.is_empty(), "unexpected bytes after signature");
+    assert!(inner.is_finished(), "unexpected bytes after signature");
     assert_eq!(
         signature.algorithm(),
         ssh_key::Algorithm::Rsa { hash: signer.hash }

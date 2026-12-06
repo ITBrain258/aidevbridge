@@ -136,7 +136,7 @@ Hash und Byte-Offset gelten nur für sie, der Hash des Polyfill-Texts überall.
 `vendor/russh` ist russh mit eigenen Änderungen; Cargo sieht es als
 Pfad-Paket, `cargo audit` und Dependabot sehen es nicht (dafür der Job
 `vendored` in `audit.yml`). Ein Upstream-Wechsel, wie am 30.10. auf 0.65.0,
-am 05.11. auf 0.65.1 und am 23.11. auf 0.65.4:
+am 05.11. auf 0.65.1, am 23.11. auf 0.65.4 und am 06.12. auf 0.66.0:
 
 1. Altes und neues Paket von crates.io laden und gegen die Prüfsumme des
    Index prüfen, das alte zusätzlich gegen `UPSTREAM-SHA256SUMS`.
@@ -146,7 +146,13 @@ am 05.11. auf 0.65.1 und am 23.11. auf 0.65.4:
    exakte Version in `src-tauri/Cargo.toml` und den Kommentar im
    Root-Manifest nachziehen. Akzeptierte Meldungen, die die neue Version
    behebt, aus `ACCEPTED` in `scripts/check-vendored-advisories.mjs` und aus
-   `SECURITY.md` nehmen.
+   `SECURITY.md` nehmen. Seit 0.66.0 baut russh ein Verfahren nur mit seinem
+   Feature, und die App schaltet die Standard-Features ab: Neue oder
+   umbenannte Features in die russh-Zeile von `src-tauri/Cargo.toml` und in
+   `.github/workflows/vendored.yml` übernehmen
+   (`scripts/vendored-workflow.test.mjs` gleicht beide ab). Der Test
+   `russh_default_algorithms_stay_those_the_app_negotiated_before` hält die
+   ausgehandelten Verfahren fest; ändert er sich, ist das eine Entscheidung.
 3. Die App testen (`--test-threads=4`) und die Tests des Crates in einem
    temporären Workspace mit einer Kopie und den Produktions-Features, wie
    in `AGENTBRIDGE-PATCH.md` beschrieben. Dieselben Bibliotheks- und

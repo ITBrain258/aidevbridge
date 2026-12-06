@@ -21,8 +21,8 @@
   "base_selection": {
     "path": "docs/release/license-selection.windows-x64.json",
     "selection_id": "aidevbridge-windows-x64-2026-10-20",
-    "bytes": 1069860,
-    "sha256": "7d3465166a65ab2cc8890713f03ad7ca975ae23b0941b9eddce6e19ef10d177f"
+    "bytes": 1061881,
+    "sha256": "6d47b2654fdf465f62641e5ce968faa63c082169de4e8c18cbd43c9f37cadd31"
   },
   "method": [
     "Start from the reviewed Windows x64 selection. Every cargo package of the Android graph that the Windows selection covers keeps its decision, selected license and texts; only role, features and platform-specific wording change.",
@@ -410,32 +410,12 @@
         "android": "normal-runtime-candidate"
       },
       {
-        "id": "cargo:block-buffer@0.10.4",
-        "windows": "build-or-proc-macro-only-in-this-tree",
-        "android": "normal-runtime-candidate"
-      },
-      {
-        "id": "cargo:cpufeatures@0.2.17",
-        "windows": "build-or-proc-macro-only-in-this-tree",
-        "android": "normal-runtime-candidate"
-      },
-      {
-        "id": "cargo:crypto-common@0.1.7",
-        "windows": "build-or-proc-macro-only-in-this-tree",
-        "android": "normal-runtime-candidate"
-      },
-      {
         "id": "cargo:cssparser@0.37.0",
         "windows": "build-or-proc-macro-only-in-this-tree",
         "android": "normal-runtime-candidate"
       },
       {
         "id": "cargo:derive_more@2.1.1",
-        "windows": "build-or-proc-macro-only-in-this-tree",
-        "android": "normal-runtime-candidate"
-      },
-      {
-        "id": "cargo:digest@0.10.7",
         "windows": "build-or-proc-macro-only-in-this-tree",
         "android": "normal-runtime-candidate"
       },
@@ -460,7 +440,7 @@
         "android": "normal-runtime-candidate"
       },
       {
-        "id": "cargo:generic-array@0.14.7",
+        "id": "cargo:heck@0.5.0",
         "windows": "build-or-proc-macro-only-in-this-tree",
         "android": "normal-runtime-candidate"
       },
@@ -496,11 +476,6 @@
       },
       {
         "id": "cargo:servo_arc@0.4.3",
-        "windows": "build-or-proc-macro-only-in-this-tree",
-        "android": "normal-runtime-candidate"
-      },
-      {
-        "id": "cargo:sha2@0.10.9",
         "windows": "build-or-proc-macro-only-in-this-tree",
         "android": "normal-runtime-candidate"
       },
@@ -612,11 +587,6 @@
         "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 0.11.0-rc.6 to 0.11.0 on 2026-10-29; same declared license, role and byte-identical license files."
       },
       {
-        "id": "cargo:block-buffer@0.10.4",
-        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Role changed on 2026-11-05: Only digest 0.10.7 of the build tools uses it now; the runtime uses block-buffer 0.12. The conservative inclusion stays.",
-        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Used through digest 0.10.7 and sha2 0.10.9. On Android, wry 0.57.1 uses sha2 0.10 at run time ([target.'cfg(target_os = \"android\")'.dependencies.sha2] in its Cargo.toml); the app itself uses block-buffer 0.12."
-      },
-      {
         "id": "cargo:block-buffer@0.12.1",
         "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking.",
         "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking."
@@ -697,11 +667,6 @@
         "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking."
       },
       {
-        "id": "cargo:cpufeatures@0.2.17",
-        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Role changed on 2026-11-05: Only sha2 0.10.9 of the build tools uses it now; the runtime uses cpufeatures 0.3. The conservative inclusion stays.",
-        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Used through sha2 0.10.9. On Android, wry 0.57.1 uses sha2 0.10 at run time ([target.'cfg(target_os = \"android\")'.dependencies.sha2] in its Cargo.toml); the app itself uses cpufeatures 0.3."
-      },
-      {
         "id": "cargo:cpufeatures@0.3.1",
         "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 0.3.0 to 0.3.1 on 2026-10-29; MIT text: copyright years 2020-2025 -> 2020-2026, same terms; the new text ships.",
         "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 0.3.0 to 0.3.1 on 2026-10-29; MIT text: copyright years 2020-2025 -> 2020-2026, same terms; the new text ships."
@@ -725,11 +690,6 @@
         "id": "cargo:crypto-bigint@0.7.11",
         "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 0.7.5 to 0.7.10 on 2026-10-26 for RUSTSEC-2026-0387; same declared license and byte-identical license files. The in-source attribution lines of src/modular/safegcd.rs, src/modular/boxed_monty_form/mul.rs and src/uint/mul/schoolbook.rs are retained verbatim in crypto-bigint-0.7.10-SOURCE-NOTICES.txt (2026-11-05). Updated from 0.7.10 to 0.7.11 on 2026-11-23; The three attribution blocks of crypto-bigint-0.7.10-SOURCE-NOTICES.txt stand byte for byte at the same lines of the 0.7.11 archive (SHA-256 914c195c4d7fbc5ed7f88d14cbf85914d5c664967658d43404b263913a477e82, the Cargo.lock checksum): src/modular/safegcd.rs:4-8, src/modular/boxed_monty_form/mul.rs:3-6, src/uint/mul/schoolbook.rs:85-88; the set of copyright lines in src/ is the same as in 0.7.10. crypto-bigint-0.7.11-SOURCE-NOTICES.txt replaces the file, with the new version and archive checksum.",
         "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 0.7.5 to 0.7.10 on 2026-10-26 for RUSTSEC-2026-0387; same declared license and byte-identical license files. The in-source attribution lines of src/modular/safegcd.rs, src/modular/boxed_monty_form/mul.rs and src/uint/mul/schoolbook.rs are retained verbatim in crypto-bigint-0.7.10-SOURCE-NOTICES.txt (2026-11-05). Updated from 0.7.10 to 0.7.11 on 2026-11-23; The three attribution blocks of crypto-bigint-0.7.10-SOURCE-NOTICES.txt stand byte for byte at the same lines of the 0.7.11 archive (SHA-256 914c195c4d7fbc5ed7f88d14cbf85914d5c664967658d43404b263913a477e82, the Cargo.lock checksum): src/modular/safegcd.rs:4-8, src/modular/boxed_monty_form/mul.rs:3-6, src/uint/mul/schoolbook.rs:85-88; the set of copyright lines in src/ is the same as in 0.7.10. crypto-bigint-0.7.11-SOURCE-NOTICES.txt replaces the file, with the new version and archive checksum."
-      },
-      {
-        "id": "cargo:crypto-common@0.1.7",
-        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Role changed on 2026-11-05: Only digest 0.10.7 of the build tools uses it now; the runtime uses crypto-common 0.2. The conservative inclusion stays.",
-        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Used through digest 0.10.7 and sha2 0.10.9. On Android, wry 0.57.1 uses sha2 0.10 at run time ([target.'cfg(target_os = \"android\")'.dependencies.sha2] in its Cargo.toml); the app itself uses crypto-common 0.2."
       },
       {
         "id": "cargo:crypto-common@0.2.2",
@@ -767,9 +727,9 @@
         "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 0.4.2 to 0.4.6 on 2026-10-26 for RUSTSEC-2026-0385; same declared license and byte-identical license files. Updated from 0.4.6 to 0.4.7 on 2026-10-29; same declared license, role and byte-identical license files. Updated from 0.4.7 to 0.4.8 on 2026-11-23; same declared license, role and byte-identical license files."
       },
       {
-        "id": "cargo:curve25519-dalek@5.0.0",
-        "windows": "Explicit BSD-3-Clause selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. The in-source notices of src/backend/serial/scalar_mul/pippenger.rs and src/backend/vector/scalar_mul/pippenger.rs are retained verbatim in curve25519-dalek-5.0.0-SOURCE-NOTICES.txt (2026-11-06).",
-        "android": "Explicit BSD-3-Clause selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. The in-source notices of src/backend/serial/scalar_mul/pippenger.rs and src/backend/vector/scalar_mul/pippenger.rs are retained verbatim in curve25519-dalek-5.0.0-SOURCE-NOTICES.txt (2026-11-06)."
+        "id": "cargo:curve25519-dalek@5.1.0",
+        "windows": "Explicit BSD-3-Clause selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. The in-source notices of src/backend/serial/scalar_mul/pippenger.rs and src/backend/vector/scalar_mul/pippenger.rs are retained verbatim in curve25519-dalek-5.0.0-SOURCE-NOTICES.txt (2026-11-06). Updated from 5.0.0 to 5.1.0 on 2026-12-06; BSD-3-Clause text: one copyright line added (\"Copyright (c) 2025-2026 The Beneficial AI Foundation. All rights reserved.\"), same terms; the new text ships. The two attribution blocks of curve25519-dalek-5.0.0-SOURCE-NOTICES.txt stand byte for byte at the same lines of the 5.1.0 archive (SHA-256 94c1aa5a9b7626ed65ac0cf5ea9d4f1547af89017fbac20bd4de40022fff516f, the Cargo.lock checksum): src/backend/serial/scalar_mul/pippenger.rs:1-8 and src/backend/vector/scalar_mul/pippenger.rs:1-8; the set of copyright lines in src/ is the same as in 5.0.0 (the three new files carry the isis lovecruft and Henry de Valence lines that LICENSE names). curve25519-dalek-5.1.0-SOURCE-NOTICES.txt replaces the file, with the new version and archive checksum.",
+        "android": "Explicit BSD-3-Clause selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. The in-source notices of src/backend/serial/scalar_mul/pippenger.rs and src/backend/vector/scalar_mul/pippenger.rs are retained verbatim in curve25519-dalek-5.0.0-SOURCE-NOTICES.txt (2026-11-06). Updated from 5.0.0 to 5.1.0 on 2026-12-06; BSD-3-Clause text: one copyright line added (\"Copyright (c) 2025-2026 The Beneficial AI Foundation. All rights reserved.\"), same terms; the new text ships. The two attribution blocks of curve25519-dalek-5.0.0-SOURCE-NOTICES.txt stand byte for byte at the same lines of the 5.1.0 archive (SHA-256 94c1aa5a9b7626ed65ac0cf5ea9d4f1547af89017fbac20bd4de40022fff516f, the Cargo.lock checksum): src/backend/serial/scalar_mul/pippenger.rs:1-8 and src/backend/vector/scalar_mul/pippenger.rs:1-8; the set of copyright lines in src/ is the same as in 5.0.0 (the three new files carry the isis lovecruft and Henry de Valence lines that LICENSE names). curve25519-dalek-5.1.0-SOURCE-NOTICES.txt replaces the file, with the new version and archive checksum."
       },
       {
         "id": "cargo:data-encoding@2.11.1",
@@ -810,11 +770,6 @@
         "id": "cargo:des@0.9.0",
         "windows": "Outside the locked Windows release normal/build graph (development or other target). No source/code from this package is selected for the application payload.",
         "android": "Outside the locked Android release normal/build graph (development or other target). No source/code from this package is selected for the application payload."
-      },
-      {
-        "id": "cargo:digest@0.10.7",
-        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Role changed on 2026-11-05: Only sha2 0.10.9 of the build tools uses it now; the runtime uses digest 0.11. The conservative inclusion stays.",
-        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Used through sha2 0.10.9. On Android, wry 0.57.1 uses sha2 0.10 at run time ([target.'cfg(target_os = \"android\")'.dependencies.sha2] in its Cargo.toml); the app itself uses digest 0.11."
       },
       {
         "id": "cargo:digest@0.11.3",
@@ -942,11 +897,6 @@
         "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 0.3.33 to 0.3.34 on 2026-10-29; same declared license, role and byte-identical license files."
       },
       {
-        "id": "cargo:generic-array@0.14.7",
-        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Role changed on 2026-11-05: Only the digest 0.10 family of the build tools uses it now. The conservative inclusion stays.",
-        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Used through block-buffer 0.10.4 and crypto-common 0.1.7 of sha2 0.10.9. On Android, wry 0.57.1 uses sha2 0.10 at run time ([target.'cfg(target_os = \"android\")'.dependencies.sha2] in its Cargo.toml)."
-      },
-      {
         "id": "cargo:getrandom@0.2.17",
         "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking.",
         "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking."
@@ -983,8 +933,8 @@
       },
       {
         "id": "cargo:heck@0.5.0",
-        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking.",
-        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking."
+        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Role changed on 2026-12-06: tauri 2.12.7 depends on heck at run time only on Android and iOS, otherwise as a build dependency; on desktop targets only the tauri-macros proc macro and build scripts use it now. The conservative inclusion stays.",
+        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Role changed on 2026-12-06: tauri 2.12.7 depends on heck at run time only on Android and iOS, otherwise as a build dependency; on desktop targets only the tauri-macros proc macro and build scripts use it now. The conservative inclusion stays."
       },
       {
         "id": "cargo:hex-literal@1.1.0",
@@ -1137,14 +1087,19 @@
         "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 1.2.2 to 1.2.4 on 2026-10-29; same declared license, role and byte-identical license files."
       },
       {
+        "id": "cargo:ml-dsa@0.1.2",
+        "windows": "Outside the locked Windows release normal/build graph (development or other target). No source/code from this package is selected for the application payload.",
+        "android": "Outside the locked Android release normal/build graph (development or other target). No source/code from this package is selected for the application payload."
+      },
+      {
         "id": "cargo:ml-kem@0.3.3",
         "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 0.3.2 to 0.3.3 on 2026-10-29; same declared license, role and byte-identical license files.",
         "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 0.3.2 to 0.3.3 on 2026-10-29; same declared license, role and byte-identical license files."
       },
       {
-        "id": "cargo:module-lattice@0.2.3",
-        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking.",
-        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking."
+        "id": "cargo:module-lattice@0.2.4",
+        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 0.2.3 to 0.2.4 on 2026-12-06; same declared license, role and byte-identical license files.",
+        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 0.2.3 to 0.2.4 on 2026-12-06; same declared license, role and byte-identical license files."
       },
       {
         "id": "cargo:new_debug_unreachable@1.0.6",
@@ -1362,9 +1317,9 @@
         "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 0.10.0-rc.18 to 0.10.0 on 2026-11-23; same declared license, role and byte-identical license files."
       },
       {
-        "id": "cargo:russh@0.65.4",
-        "windows": "Explicit Apache-2.0 selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 0.63.2 to 0.65.0 on 2026-10-30; same declared license, role and byte-identical license files. Updated from 0.65.0 to 0.65.1 on 2026-11-05; same declared license, role and byte-identical license files. Updated from 0.65.1 to 0.65.4 on 2026-11-23; same declared license, role and byte-identical license files.",
-        "android": "Explicit Apache-2.0 selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 0.63.2 to 0.65.0 on 2026-10-30; same declared license, role and byte-identical license files. Updated from 0.65.0 to 0.65.1 on 2026-11-05; same declared license, role and byte-identical license files. Updated from 0.65.1 to 0.65.4 on 2026-11-23; same declared license, role and byte-identical license files."
+        "id": "cargo:russh@0.66.0",
+        "windows": "Explicit Apache-2.0 selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 0.63.2 to 0.65.0 on 2026-10-30; same declared license, role and byte-identical license files. Updated from 0.65.0 to 0.65.1 on 2026-11-05; same declared license, role and byte-identical license files. Updated from 0.65.1 to 0.65.4 on 2026-11-23; same declared license, role and byte-identical license files. Updated from 0.65.4 to 0.66.0 on 2026-12-06; same declared license, role and byte-identical license files.",
+        "android": "Explicit Apache-2.0 selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 0.63.2 to 0.65.0 on 2026-10-30; same declared license, role and byte-identical license files. Updated from 0.65.0 to 0.65.1 on 2026-11-05; same declared license, role and byte-identical license files. Updated from 0.65.1 to 0.65.4 on 2026-11-23; same declared license, role and byte-identical license files. Updated from 0.65.4 to 0.66.0 on 2026-12-06; same declared license, role and byte-identical license files."
       },
       {
         "id": "cargo:rustc-hash@2.1.3",
@@ -1467,11 +1422,6 @@
         "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking."
       },
       {
-        "id": "cargo:sha2@0.10.9",
-        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Role changed on 2026-11-05: Now used by build tools only (tauri-codegen); the app uses sha2 0.11.1 at runtime. The conservative inclusion stays.",
-        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. On Android, wry 0.57.1 uses sha2 0.10 at run time ([target.'cfg(target_os = \"android\")'.dependencies.sha2] in its Cargo.toml); the app itself uses sha2 0.11.1."
-      },
-      {
         "id": "cargo:sha2@0.11.1",
         "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 0.11.0 to 0.11.1 on 2026-10-29; same declared license, role and byte-identical license files.",
         "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 0.11.0 to 0.11.1 on 2026-10-29; same declared license, role and byte-identical license files."
@@ -1522,19 +1472,19 @@
         "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking."
       },
       {
-        "id": "cargo:ssh-cipher@0.3.0",
-        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking.",
-        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking."
+        "id": "cargo:ssh-cipher@0.4.0-rc.0",
+        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 0.3.0 to 0.4.0-rc.0 on 2026-12-06; same declared license, role and byte-identical license files.",
+        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 0.3.0 to 0.4.0-rc.0 on 2026-12-06; same declared license, role and byte-identical license files."
       },
       {
-        "id": "cargo:ssh-encoding@0.3.0",
-        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking.",
-        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking."
+        "id": "cargo:ssh-encoding@0.4.0-rc.2",
+        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 0.3.0 to 0.4.0-rc.2 on 2026-12-06; same declared license, role and byte-identical license files.",
+        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 0.3.0 to 0.4.0-rc.2 on 2026-12-06; same declared license, role and byte-identical license files."
       },
       {
-        "id": "cargo:ssh-key@0.7.0-rc.12",
-        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 0.7.0-rc.11 to 0.7.0-rc.12 on 2026-11-23; same declared license, role and byte-identical license files.",
-        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 0.7.0-rc.11 to 0.7.0-rc.12 on 2026-11-23; same declared license, role and byte-identical license files."
+        "id": "cargo:ssh-key@0.7.0-rc.13",
+        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 0.7.0-rc.11 to 0.7.0-rc.12 on 2026-11-23; same declared license, role and byte-identical license files. Updated from 0.7.0-rc.12 to 0.7.0-rc.13 on 2026-12-06; same declared license, role and byte-identical license files.",
+        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 0.7.0-rc.11 to 0.7.0-rc.12 on 2026-11-23; same declared license, role and byte-identical license files. Updated from 0.7.0-rc.12 to 0.7.0-rc.13 on 2026-12-06; same declared license, role and byte-identical license files."
       },
       {
         "id": "cargo:stable_deref_trait@1.2.1",
@@ -1572,24 +1522,24 @@
         "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 2.5.4 to 2.7.2 on 2026-10-29; same declared license, role and byte-identical license files."
       },
       {
-        "id": "cargo:tauri-runtime-wry@2.12.3",
-        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 2.11.4 to 2.12.3 on 2026-10-29; License files renamed with the same bytes.",
-        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 2.11.4 to 2.12.3 on 2026-10-29; License files renamed with the same bytes."
+        "id": "cargo:tauri-runtime-wry@2.12.5",
+        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 2.11.4 to 2.12.3 on 2026-10-29; License files renamed with the same bytes. Updated from 2.12.3 to 2.12.5 on 2026-12-06; same declared license, role and byte-identical license files.",
+        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 2.11.4 to 2.12.3 on 2026-10-29; License files renamed with the same bytes. Updated from 2.12.3 to 2.12.5 on 2026-12-06; same declared license, role and byte-identical license files."
       },
       {
-        "id": "cargo:tauri-runtime@2.12.2",
-        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 2.11.3 to 2.12.2 on 2026-10-29; License files renamed with the same bytes.",
-        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 2.11.3 to 2.12.2 on 2026-10-29; License files renamed with the same bytes."
+        "id": "cargo:tauri-runtime@2.12.4",
+        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 2.11.3 to 2.12.2 on 2026-10-29; License files renamed with the same bytes. Updated from 2.12.2 to 2.12.4 on 2026-12-06; same declared license, role and byte-identical license files.",
+        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 2.11.3 to 2.12.2 on 2026-10-29; License files renamed with the same bytes. Updated from 2.12.2 to 2.12.4 on 2026-12-06; same declared license, role and byte-identical license files."
       },
       {
-        "id": "cargo:tauri-utils@2.10.2",
-        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 2.9.3 to 2.10.2 on 2026-10-29; License files renamed with the same bytes; Cargo.toml.orig changed without license lines.",
-        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 2.9.3 to 2.10.2 on 2026-10-29; License files renamed with the same bytes; Cargo.toml.orig changed without license lines."
+        "id": "cargo:tauri-utils@2.10.4",
+        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 2.9.3 to 2.10.2 on 2026-10-29; License files renamed with the same bytes; Cargo.toml.orig changed without license lines. Updated from 2.10.2 to 2.10.4 on 2026-12-06; Cargo.toml.orig: only the version line changed; license.workspace = true as before.",
+        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 2.9.3 to 2.10.2 on 2026-10-29; License files renamed with the same bytes; Cargo.toml.orig changed without license lines. Updated from 2.10.2 to 2.10.4 on 2026-12-06; Cargo.toml.orig: only the version line changed; license.workspace = true as before."
       },
       {
-        "id": "cargo:tauri@2.12.5",
-        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 2.11.5 to 2.12.5 on 2026-10-29; License files renamed with the same bytes; Cargo.toml.orig and build.rs changed without license or notice lines. The in-source notices of src/resources/mod.rs are retained verbatim in tauri-2.12.5-SOURCE-NOTICES.txt (2026-11-06).",
-        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 2.11.5 to 2.12.5 on 2026-10-29; License files renamed with the same bytes; Cargo.toml.orig and build.rs changed without license or notice lines. The in-source notices of src/resources/mod.rs are retained verbatim in tauri-2.12.5-SOURCE-NOTICES.txt (2026-11-06)."
+        "id": "cargo:tauri@2.12.7",
+        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 2.11.5 to 2.12.5 on 2026-10-29; License files renamed with the same bytes; Cargo.toml.orig and build.rs changed without license or notice lines. The in-source notices of src/resources/mod.rs are retained verbatim in tauri-2.12.5-SOURCE-NOTICES.txt (2026-11-06). Updated from 2.12.5 to 2.12.7 on 2026-12-06; Cargo.toml.orig: the version; the cargo-udeps metadata is gone; heck is a dependency only on Android and iOS and a build dependency; tauri-build sits under a never-built target. license.workspace = true as before. The attribution block of tauri-2.12.5-SOURCE-NOTICES.txt stands byte for byte at src/resources/mod.rs:1-6 of the 2.12.7 archive (SHA-256 30fbfbb9dc9a2697b0e96d909ddc295fb18d2d82a58ed542ab8d9eba2edbe6da, the Cargo.lock checksum); the set of copyright and SPDX lines in src/ is the same as in 2.12.5. tauri-2.12.7-SOURCE-NOTICES.txt replaces the file, with the new version and archive checksum.",
+        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 2.11.5 to 2.12.5 on 2026-10-29; License files renamed with the same bytes; Cargo.toml.orig and build.rs changed without license or notice lines. The in-source notices of src/resources/mod.rs are retained verbatim in tauri-2.12.5-SOURCE-NOTICES.txt (2026-11-06). Updated from 2.12.5 to 2.12.7 on 2026-12-06; Cargo.toml.orig: the version; the cargo-udeps metadata is gone; heck is a dependency only on Android and iOS and a build dependency; tauri-build sits under a never-built target. license.workspace = true as before. The attribution block of tauri-2.12.5-SOURCE-NOTICES.txt stands byte for byte at src/resources/mod.rs:1-6 of the 2.12.7 archive (SHA-256 30fbfbb9dc9a2697b0e96d909ddc295fb18d2d82a58ed542ab8d9eba2edbe6da, the Cargo.lock checksum); the set of copyright and SPDX lines in src/ is the same as in 2.12.5. tauri-2.12.7-SOURCE-NOTICES.txt replaces the file, with the new version and archive checksum."
       },
       {
         "id": "cargo:tendril@0.5.1",
@@ -1822,9 +1772,14 @@
     "added": [
       "cargo:android_system_properties@0.1.6",
       "cargo:atomic-waker@1.1.2",
+      "cargo:block-buffer@0.10.4",
       "cargo:cesu8@1.1.0",
       "cargo:cfg_aliases@0.2.2",
       "cargo:combine@4.6.9",
+      "cargo:cpufeatures@0.2.17",
+      "cargo:crypto-common@0.1.7",
+      "cargo:digest@0.10.7",
+      "cargo:generic-array@0.14.7",
       "cargo:http-body-util@0.1.5",
       "cargo:http-body@1.1.0",
       "cargo:httparse@1.10.1",
@@ -1847,6 +1802,7 @@
       "cargo:proc-macro-crate@3.5.0",
       "cargo:reqwest@0.13.5",
       "cargo:rustversion@1.0.23",
+      "cargo:sha2@0.10.9",
       "cargo:sync_wrapper@1.0.2",
       "cargo:tao-macros@0.1.4",
       "cargo:thiserror-impl@1.0.69",

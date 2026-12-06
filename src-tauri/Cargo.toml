@@ -41,7 +41,14 @@ base64 = "0.22"
 # vendor/russh/AGENTBRIDGE-PATCH.md). Keep the exact version until a tested
 # upstream release includes all four; a broader range could silently select
 # an unpatched release during update.
-russh = { version = "=0.65.4", default-features = false, features = ["ring", "flate2", "rsa"] }
+# Since 0.66.0 russh puts its algorithms behind features, and without the
+# defaults each one must be named. The list keeps exactly the set of 0.65.4:
+# everything but the new post-quantum NIST hybrid key exchange
+# ("kex-mlkem-nistp") and ML-DSA keys ("key-mldsa"), which 0.66.0 adds to its
+# defaults, and the insecure or pre-release ones (3DES, DSA, sntrup), which it
+# leaves off. `transport::russh_transport` tests that russh's default lists
+# stay the same. One line: scripts/vendored-workflow.test.mjs reads it.
+russh = { version = "=0.66.0", default-features = false, features = ["ring", "flate2", "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "kex-mlkem", "key-ecdsa", "key-rsa", "key-encryption", "hash-sha1"] }
 # Use the already locked RSA implementation directly for blinded SSH signatures
 # ("pkcs1v15") and for reading encrypted PKCS#8 keys ("encoding"). Its SHA-2
 # reexport uses digest 0.11; the fingerprint dependency below is 0.10.

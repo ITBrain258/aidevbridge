@@ -1,6 +1,6 @@
-# AgentBridge local patch to russh 0.65.4
+# AgentBridge local patch to russh 0.66.0
 
-This directory preserves the published russh 0.65.4 source, with local
+This directory preserves the published russh 0.66.0 source, with local
 channel-close, channel-end observation, manual receive window and
 authentication reply changes. It
 is not a new upstream release. Original copyright notices and the Apache-2.0
@@ -14,14 +14,14 @@ license text, which the published crate does not include as a separate file.
 Upstream repository: <https://github.com/Eugeny/russh> (formerly
 warp-tech/russh, which redirects there).
 The published `.cargo_vcs_info.json` records commit
-`4977b1afba8802137ac93f3e2c8bf916c35f437c`, subdirectory `russh`.
-The published `.crate` archive (`https://static.crates.io/crates/russh/russh-0.65.4.crate`)
-has SHA-256 `569d8c45e20c123af2fc5ecb4803fde0a98572449ba4c24ed97741d7b02fedf7`,
-the checksum of the crates.io index. It holds 90 files, 1,369,953 bytes;
+`407355ec6e961934e35c0da37ba3a14cf3a40068`, subdirectory `russh`.
+The published `.crate` archive (`https://static.crates.io/crates/russh/russh-0.66.0.crate`)
+has SHA-256 `daed56b842057c1756c96e7149c7bdf2088aea1a6455ea08b68d4e4a4a24be37`,
+the checksum of the crates.io index. It holds 95 files, 1,443,722 bytes;
 all of them are in this directory, unchanged except the documented source
 modifications. `UPSTREAM-SHA256SUMS` records the unmodified archive files.
 The manifest itself has SHA-256
-`5e930b57ac2aa604aca0fb099e6d0103a55bd2355ee7790f2c38eded5abc8035`.
+`9a38d5dddb76d594ad15a542cd734572b9524aeb4b826a15e4bbb65c2062eb84`.
 The copied upstream `Cargo.lock` remains an upstream artifact; the workspace's
 root `Cargo.lock` controls AgentBridge builds.
 
@@ -106,6 +106,44 @@ CHANNEL_OPEN_FAILURE for an established channel and queues no reply for it,
 pending open, and a new case checks that the failure ends nothing on an
 established channel.
 
+On 2026-12-06 the patch moved from 0.65.4 to 0.66.0 the same way (this
+directory at 0.65.4, the published 0.65.4, verified against the earlier
+`UPSTREAM-SHA256SUMS`, and the published 0.66.0). Upstream changed 50 files
+and added 5; five of the changed ones are also locally changed
+(`src/client/encrypted.rs`, `src/client/mod.rs`, `src/lib_inner.rs`,
+`src/server/encrypted.rs`, `src/server/session.rs`), and all five merged
+without conflict. In all five, `Decode` reads from a `Decoder` instead of a
+byte slice (`ssh-encoding` 0.4.0-rc.2), and the RSA code is gated by
+`key-rsa` instead of `rsa`. Three of them change more, none of it at a local
+change: `src/server/encrypted.rs` carries the server half of the
+GHSA-x27v-4rm5-89m6 fix (a certificate login needs a user certificate) and
+computes a length with `remaining_len()` instead of `offset_from`;
+`src/client/mod.rs` adds `Handle::authenticate_publickey_direct`, and
+`authenticate_openssh_cert` takes a `PrivateKeyWithHashAlg`;
+`src/client/encrypted.rs` writes the new direct public key request and signs a
+certificate login with the key's hash algorithm. The new
+`authenticate_publickey_direct` waits through the locally patched
+`wait_recv_reply`, so it too reports a session that ends before the reply as
+`Error::RecvError`. russh 0.66.1 (2026-12-05) adds only a server API
+(`server::start_stream`) and changes tests; the app stays on 0.66.0.
+
+0.66.0 fixes two advisories (see SECURITY.md): GHSA-x27v-4rm5-89m6 (high;
+certificate roles were not checked, so a client could accept a user
+certificate as the server's host key, and a server a host certificate for a
+login) and GHSA-x28r-6p66-v6mv (agent server). Neither is reachable in the
+app: its `check_server_key` refuses every certificate, and it runs neither a
+server nor an agent server. 0.66.0 also puts the algorithms behind features
+(the app names the features it uses in `src-tauri/Cargo.toml` and keeps the
+algorithm set of 0.65.4, tested in `transport::russh_transport`), negotiates
+the cipher separately for each direction, lets certificate authentication take
+the hash algorithm, adds the post-quantum hybrid key exchanges
+`mlkem768nistp256-sha256`, `mlkem1024nistp384-sha384` and
+`sntrup761x25519-sha512` and ML-DSA hybrid keys (all behind features the app
+leaves off), lists `ssh-dss` only with the DSA feature, and takes `ssh-key`
+0.7.0-rc.13. russh and russh-util no longer enable Tokio's
+`rt-multi-thread`; the app enables it in its own `tokio` dependency. None of
+these changes makes a local change unnecessary.
+
 Validation on 2026-11-05 (Rust 1.97.1, Windows): a byte-identical copy of
 this directory in a temporary workspace, with the production features
 (`cargo test -p russh --lib --tests --no-default-features --features
@@ -133,15 +171,22 @@ acknowledgement of a local Close (`close_patch_local_close_ack_*`,
 `end_patch_close_requires_established_or_retained_ack_route` still check the
 local gate.
 
+Validation on 2026-12-06 (Rust 1.97.1, Windows), the same way, with the
+features of `src-tauri/Cargo.toml`: 247 library tests passed, among them the
+Close and end-observer cases of this patch, and all integration tests,
+among them upstream's new `tests/test_cert_role.rs` for GHSA-x27v. The app's
+799 tests passed against the patched 0.66.0 (`--test-threads=4`), including
+the loopback tests named below.
+
 The local change retains a one-bit expected-Close state in an existing
 `ChannelRef` after local Close. Only Close may use this state; ordinary channel
 messages still require an established encrypted channel. A received Close
 replies immediately when needed and removes channel state, including unsent
 outbound data, instead of waiting for further peer window space; since 0.65.4
 upstream's `close_from_peer` does that part, which was the local
-`remote_close` before. Local Close/EOF/flush behavior remains unchanged. No
-cryptographic code, algorithms, dependency versions or requested production
-features were changed.
+`remote_close` before. Local Close/EOF/flush behavior remains unchanged. The
+local change touches no cryptographic code, algorithm, dependency version or
+feature; the features the app requests are chosen in `src-tauri/Cargo.toml`.
 
 Packet-dispatch regressions are in `src/tests/channel_close_patch.rs`, included
 by both the client and server test modules. For the reason, exact scope,
@@ -227,7 +272,7 @@ AgentBridge's loopback test against a real russh server does, in
 
 ## Changed files
 
-Compared with the published 0.65.4 archive, these upstream files are modified;
+Compared with the published 0.66.0 archive, these upstream files are modified;
 each starts with the two-line notice:
 
 - `src/channels/channel_ref.rs`
