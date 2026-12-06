@@ -1718,8 +1718,8 @@
           },
           {
             "path": "vendor/russh/AGENTBRIDGE-PATCH.md",
-            "bytes": 17913,
-            "sha256": "1e7f4d031ab31a9938a0bbd999043376545b30a7b30ddceaeb0a7af731c8d89b"
+            "bytes": 18561,
+            "sha256": "7562f968775b2be667fc8f0d3f611ef82fd8a0e386981ac67b814e344a8cb734"
           },
           {
             "path": "vendor/russh/Cargo.lock",

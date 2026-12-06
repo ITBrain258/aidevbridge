@@ -8,7 +8,7 @@ dem Namen agentbridge.
 
 ### Changed
 
-- Abhaengigkeiten: Tauri 2.12.7 statt 2.12.5 (`tauri-runtime-wry` 2.12.5, `tauri-utils` 2.10.4). Die Korrekturen von 2.12.6 betreffen Linux, macOS, den Entwicklungsmodus auf Telefonen, das Ereignis-Tracing und den Rahmen fensterloser Fenster unter Windows; keine aendert, was die App tut.
+- Abhaengigkeiten: Tauri 2.12.7 statt 2.12.5 (`tauri-runtime-wry` 2.12.5, `tauri-utils` 2.10.4). Die Korrekturen von 2.12.6 betreffen Linux, macOS, den Entwicklungsmodus auf Telefonen, das Ereignis-Tracing, den Rahmen fensterloser Fenster unter Windows und absolute Pfade zu Ressourcen und Zusatzprogrammen unter Windows, die die App nicht nutzt; keine aendert, was die App tut.
 - Terminal: Bestaetigt tmux das Oeffnen einer Session nicht, obwohl noch Zeit war, nennt die Meldung als haeufigen Grund eine Shell, die Text schreibt, sobald sie ein Terminal hat (etwa `[ -t 1 ]` in `~/.bashrc`). Host-Pruefung und Sessionliste bemerken eine solche Shell nicht; bisher hiess es nur, die Session sei vielleicht beendet.
 
 ### Fixed

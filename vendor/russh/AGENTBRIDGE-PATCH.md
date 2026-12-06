@@ -112,12 +112,20 @@ directory at 0.65.4, the published 0.65.4, verified against the earlier
 and added 5; five of the changed ones are also locally changed
 (`src/client/encrypted.rs`, `src/client/mod.rs`, `src/lib_inner.rs`,
 `src/server/encrypted.rs`, `src/server/session.rs`), and all five merged
-without conflict. Upstream's changes there are mechanical: with
-`ssh-encoding` 0.4.0-rc.2 a `Decode` reads from a `Decoder` instead of a byte
-slice, and the RSA code is gated by `key-rsa` instead of `rsa`. The new
-`Handle::authenticate_publickey_direct` waits through the locally patched
+without conflict. In all five, `Decode` reads from a `Decoder` instead of a
+byte slice (`ssh-encoding` 0.4.0-rc.2), and the RSA code is gated by
+`key-rsa` instead of `rsa`. Three of them change more, none of it at a local
+change: `src/server/encrypted.rs` carries the server half of the
+GHSA-x27v-4rm5-89m6 fix (a certificate login needs a user certificate) and
+computes a length with `remaining_len()` instead of `offset_from`;
+`src/client/mod.rs` adds `Handle::authenticate_publickey_direct`, and
+`authenticate_openssh_cert` takes a `PrivateKeyWithHashAlg`;
+`src/client/encrypted.rs` writes the new direct public key request and signs a
+certificate login with the key's hash algorithm. The new
+`authenticate_publickey_direct` waits through the locally patched
 `wait_recv_reply`, so it too reports a session that ends before the reply as
-`Error::RecvError`.
+`Error::RecvError`. russh 0.66.1 (2026-12-05) adds only a server API
+(`server::start_stream`) and changes tests; the app stays on 0.66.0.
 
 0.66.0 fixes two advisories (see SECURITY.md): GHSA-x27v-4rm5-89m6 (high;
 certificate roles were not checked, so a client could accept a user
@@ -176,9 +184,9 @@ messages still require an established encrypted channel. A received Close
 replies immediately when needed and removes channel state, including unsent
 outbound data, instead of waiting for further peer window space; since 0.65.4
 upstream's `close_from_peer` does that part, which was the local
-`remote_close` before. Local Close/EOF/flush behavior remains unchanged. No
-cryptographic code, algorithms, dependency versions or requested production
-features were changed.
+`remote_close` before. Local Close/EOF/flush behavior remains unchanged. The
+local change touches no cryptographic code, algorithm, dependency version or
+feature; the features the app requests are chosen in `src-tauri/Cargo.toml`.
 
 Packet-dispatch regressions are in `src/tests/channel_close_patch.rs`, included
 by both the client and server test modules. For the reason, exact scope,
