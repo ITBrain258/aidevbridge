@@ -357,7 +357,7 @@ Prüfwerkzeug stehen in PR #81, der Pilot in PR #82 (beide Entwurf). Beides wart
 | Seitenleiste und Grundtöne | nach der [Spec vom 14.11.](specs/2026-11-14-seitenleiste-und-grundtoene-design.md), seit 0.3.5: Einklappknopf und Symbolleiste der eingeklappten Seitenleiste mit der Einstellung `sidebar_rail`, Marke im Fuß ohne Commit, vier weitere Grundtöne (42 Varianten) |
 | Statusanzeige und Knopfleiste | nach der [Spec vom 14.11.](specs/2026-11-14-statusanzeige-design.md), seit 0.3.5: Knopfleiste an jedem Host, ruhige Statuspillen (getönt nur Waiting, Ended, Failed; Busy blau, Idle grau), Wartet-Spur als Karte „Waiting for you“, Status-Zeichen an der Zeile der fokussierten Kachel |
 | Erststart | nach der [Spec vom 15.11.](specs/2026-11-15-erststart-design.md), seit 0.3.6: „Check again“ und „Save host“ an der Host-Prüfung, „Edit details“ an einem Vorschlag, „New session“ unter einer leeren Sessionliste, eigene Meldungen zu einem Schlüssel, den der Host nicht annimmt, Einstieg „Add your first host“ |
-| Dialog „New session“ | nach der [Spec vom 06.12.](specs/2026-12-06-sitzungsdialog-design.md), nach 0.3.9 und noch in keinem Release: Leiste mit „Home“, „New folder“ und „Show hidden entries“ über dem Baum, Ordnerzeichen, getönte Zeile für den Ordner im Feld, feste Höhe mit dem gewählten Ordner in der Mitte; „New folder“ legt mit dem Befehl `create_directory` genau einen Ordner auf dem Host an |
+| Dialog „New session“ | nach der [Spec vom 06.12.](specs/2026-12-06-sitzungsdialog-design.md), ausgeliefert mit 0.3.10: Leiste mit „Home“, „New folder“ und „Show hidden entries“ über dem Baum, Ordnerzeichen, getönte Zeile für den Ordner im Feld, feste Höhe mit dem gewählten Ordner in der Mitte; „New folder“ legt mit dem Befehl `create_directory` genau einen Ordner auf dem Host an |
 | Stabilität und Verbindung | Kontroll- und Terminalverbindung je Host, Fristen, Kontrollreparatur, Korrekturen an Hostschlüsseln, Erststart und Hostverwaltung, RSA-Blinding; Hostschlüssel-Algorithmen nach `known_hosts`, weitere Agent-Schlüssel nach einer verweigerten Signatur |
 | M1 Statuspunkt | Tor bestanden (automatisiert am 23.10., am Fenster gemeldet am 24.10.): numerische Sessionbindung (tmux 3.0, 3.3a, 3.4, 3.6), Statuspille, Aufmerksamkeit; Claude Code über `claude agents --json`, Codex und Grok über den Panetitel ([Messung](messungen/messung-2026-10-23-agentversionen.md)) |
 | UX-Überarbeitung | gebaut nach der [Spec vom 11.10.](specs/2026-10-11-ux-ueberarbeitung-design.md): Kopieren und Einfügen wie in Windows Terminal samt OSC 52, Terminalmenü, Links, Suchleiste, Schriftgröße; Selbstheilung für Schlüssel- und Agent-Hosts; Arbeitsplatz, Schnellöffnen, ziehbare Seitenleiste; fünf Einstellungsbereiche |
@@ -1182,29 +1182,44 @@ Die Nummern bleiben stabil, weil andere Dokumente sie nennen.
       Meldung „no server running“ an; für Leerzeilen trifft „text“ nicht
       ganz. Die Ordnerliste behebt PR #80 (gemergt am 06.12. als
       `a28e9c6`): Leerzeilen vor der Antwort werden übersprungen, auch bei
-      „New folder“ (Test gegen die gemessene Form; am echten Host nicht
-      erneut geprüft, dafür bräuchte es wieder ein Wegwerfkonto). Offen bleibt der leere Host: Dort verlangt
-      die Erkennung von „kein Server“ eine leere Standardausgabe, und das
-      mit Absicht; ob sie Leerzeilen dulden darf, ist eine eigene Frage.
+      „New folder“. Am 06.12. abends am echten Host bestätigt, mit einem
+      neuen Wegwerfkonto auf der VM mit tmux 3.3a (danach entfernt, ohne
+      Rest): Mit Leerzeilen auf der Standard- oder der Fehlerausgabe
+      klappen Ordnerliste, „New folder“, „exists“, ein versteckter Ordner
+      und die Liste eines Unterordners wie bei einer stillen Shell.
+    - **Offen, am selben Host gemessen, älter als 0.3.9:** Mit einer Shell,
+      die Leerzeilen schreibt (Standard- oder Fehlerausgabe), endet „New
+      session“ jedes Mal mit „outcome could not be confirmed“, obwohl die
+      Session entsteht (`incomplete tmux binding response: InvalidFrame`
+      bzw. `tmux binding query failed (exit 0)`); das Beenden der letzten
+      Session ebenso. Die Liste zeigt die Sessions als unbestätigt und nennt
+      die Shell als Grund. Am leeren Host sagt die Liste „prints text on
+      every SSH command“ und hängt die rohe Meldung „no server running“ an.
+      Die Erkennung von „kein Server“ verlangt eine leere Standardausgabe,
+      und das mit Absicht; ob die Bindung und diese Erkennung Leerzeilen
+      dulden dürfen, ist eine eigene Frage. Die Rohdaten liegen unter
+      `docs/lokal/`.
 22. **Dialog „New session“ (Spec vom 06.12.):** Variante A und „New folder“
     sind gebaut ([Spec](specs/2026-12-06-sitzungsdialog-design.md) §10),
-    nach 0.3.9 und in keinem Release, eingereicht als PR #79. Der
+    ausgeliefert mit 0.3.10 (PR #79 und #80). Der
     Maintainer hat den gebauten Dialog am 06.12. in einer Vorschau im
     Browser gesehen (das echte Frontend gegen Beispieldaten, Desktop und
     kompakte Ansicht) und so abgenommen, mit „New folder“. Offen:
-    - **Entscheidungen des Maintainers** (Spec §9): ob die Aussage
-      „installs nothing and changes no configuration“ in `guide/data.md`
-      und `guide/hosts.md` so stehen bleibt und `PRIVACY.md` das Anlegen
-      eines Ordners nennt; in welches Release die Änderung geht. Ein Name
-      mit Punkt am Anfang schaltet „Show hidden entries“ von selbst ein;
-      das war in der Vorschau zu sehen, eigens besprochen ist es nicht.
-    - **Nicht geprüft:** ein echter Host außerhalb der CI. Der Zweig
-      `denied` und der Weg über SSH laufen nur im Ubuntu-Job der CI
-      (`tests/integration_commands.rs`), gegen den sshd des Runners; im
-      Lauf von PR #79 liefen sie zum ersten Mal und waren grün. Ein Lauf
-      an den Test-VMs steht aus. Das echte Fenster, ein
-      Android-Gerät und ein Bildschirmleser: Gesehen ist der Dialog im
-      Headless-Browser gegen Beispieldaten.
+    - **Entschieden am 06.12.** (Spec §9): Die Aussage „installs nothing
+      and changes no configuration“ in `guide/data.md`, `guide/hosts.md`,
+      README und Store-Text bleibt; `PRIVACY.md` nennt die Ordnerliste und
+      das Anlegen eines Ordners; die Änderung geht in 0.3.10. Ein Name mit
+      Punkt am Anfang schaltet „Show hidden entries“ von selbst ein; das
+      war in der Vorschau zu sehen, eigens besprochen ist es nicht.
+    - **Am echten Host geprüft (06.12. abends):** Ordnerliste, „New
+      folder“, „exists“, ein versteckter Ordner und die Liste eines
+      Unterordners, mit einem Wegwerfkonto auf der VM mit tmux 3.3a
+      (Punkt 21). Der Zweig `denied` läuft weiter nur im Ubuntu-Job der CI
+      (`tests/integration_commands.rs`); unter Windows lässt sich das
+      fehlende Schreibrecht nicht herstellen.
+    - **Nicht geprüft:** das echte Fenster, ein Android-Gerät und ein
+      Bildschirmleser. Gesehen ist der Dialog im Headless-Browser gegen
+      Beispieldaten.
     - **Mit der Ordnerliste gemeinsam (Punkt 21):** Schreibt die Shell
       eines Hosts auf die Standardausgabe, ist auch die Antwort auf „New
       folder“ nicht zu lesen; der Dialog meldet dann, dass er das Anlegen

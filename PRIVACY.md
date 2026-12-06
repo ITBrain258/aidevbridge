@@ -46,9 +46,9 @@ that way either.
 
 - The app opens SSH connections only to hosts that you add. Everything it
   exchanges with them — your login, the terminal contents, the commands that
-  list tmux sessions, read the status of coding agents, list folders when you
-  choose a start folder and create a folder when you ask for one — is
-  encrypted by SSH between your device and your host. The developer receives none of it.
+  list tmux sessions, read the status of coding agents, list folders in the New session
+  dialog and create a folder when you ask for one — is encrypted by SSH
+  between your device and your host. The developer receives none of it.
 - When you open a link from the terminal, your browser opens it.
 - The app makes no other network connection. It does not check for updates;
   Google Play or you do that.
