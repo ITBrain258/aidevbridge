@@ -1,4 +1,4 @@
-// Changed by AgentBridge (now aidevbridge): local modifications to russh 0.65.4,
+// Changed by AgentBridge (now aidevbridge): local modifications to russh 0.66.0,
 // Apache-2.0 like russh. AGENTBRIDGE-PATCH.md in the crate root lists every changed file.
 use std::convert::TryFrom;
 use std::fmt::{Debug, Display, Formatter};
@@ -474,7 +474,7 @@ impl ChannelId {
 impl Decode for ChannelId {
     type Error = ssh_encoding::Error;
 
-    fn decode(reader: &mut impl ssh_encoding::Reader) -> Result<Self, Self::Error> {
+    fn decode(reader: &mut ssh_encoding::Decoder<impl ssh_encoding::Reader>) -> Result<Self, Self::Error> {
         Ok(Self(u32::decode(reader)?))
     }
 }

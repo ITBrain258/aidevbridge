@@ -268,7 +268,7 @@ impl client::Handler for Handler {
     /// Signaturpruefung ausgehandelte RSA-Hash und fuer die
     /// Host-Key-Entscheidung hier irrelevant.
     ///
-    /// russh 0.65.4 ruft diese Methode wie 0.63.2 nur beim ersten Schluesselaustausch
+    /// russh 0.66.0 ruft diese Methode wie 0.63.2 nur beim ersten Schluesselaustausch
     /// einer Verbindung. Bei einem Rekey prueft es den Hostschluessel nicht
     /// erneut; das ist eine bewusst hingenommene Grenze (siehe SECURITY.md).
     /// Ruft ein kuenftiges russh sie auch beim Rekey, muessen die Policy und
@@ -971,6 +971,61 @@ mod tests {
         assert_eq!(
             names(host_key_order(&["ssh-rsa".into(), "ssh-ed25519".into()]))[..3],
             ["ssh-ed25519", "rsa-sha2-512", "rsa-sha2-256"]
+        );
+    }
+
+    /// Since 0.66.0 russh builds an algorithm only if its feature is on, and
+    /// the app turns the defaults off (`src-tauri/Cargo.toml`). A feature
+    /// missing from the list would drop the algorithm without a compile
+    /// error, and a host that offers only it would no longer connect. The
+    /// lists are those of russh 0.65.4 with the app's features; the host key
+    /// list is pinned by `host_key_order_puts_known_types_first_and_keeps_sha1_last`.
+    #[test]
+    fn russh_default_algorithms_stay_those_the_app_negotiated_before() {
+        fn strings<T: AsRef<str>>(names: &[T]) -> Vec<&str> {
+            names.iter().map(AsRef::as_ref).collect()
+        }
+        let preferred = russh::Preferred::DEFAULT;
+        assert_eq!(
+            strings(&preferred.kex),
+            [
+                "mlkem768x25519-sha256",
+                "curve25519-sha256",
+                "curve25519-sha256@libssh.org",
+                "diffie-hellman-group-exchange-sha256",
+                "diffie-hellman-group18-sha512",
+                "diffie-hellman-group17-sha512",
+                "diffie-hellman-group16-sha512",
+                "diffie-hellman-group15-sha512",
+                "diffie-hellman-group14-sha256",
+                "ext-info-c",
+                "ext-info-s",
+                "kex-strict-c-v00@openssh.com",
+                "kex-strict-s-v00@openssh.com",
+            ]
+        );
+        assert_eq!(
+            strings(&preferred.cipher),
+            [
+                "chacha20-poly1305@openssh.com",
+                "aes256-gcm@openssh.com",
+                "aes256-ctr",
+                "aes192-ctr",
+                "aes128-ctr",
+            ]
+        );
+        assert_eq!(
+            strings(&preferred.mac),
+            [
+                "hmac-sha2-512-etm@openssh.com",
+                "hmac-sha2-256-etm@openssh.com",
+                "hmac-sha2-512",
+                "hmac-sha2-256",
+            ]
+        );
+        assert_eq!(
+            strings(&preferred.compression),
+            ["none", "zlib", "zlib@openssh.com"]
         );
     }
 }
