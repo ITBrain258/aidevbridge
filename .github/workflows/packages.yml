@@ -529,7 +529,11 @@ jobs:
             # release has now: the mark stays where it is, also in a repeated
             # run for a still incomplete release or in a run for an older tag,
             # and only the step after the upload decides about setting it.
-            if [ "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name 2> /dev/null || true)" = "$tag" ]; then keep=--latest; else keep=--latest=false; fi
+            # "HTTP 404" means no release is the latest one; any other error
+            # stops the step, as in the check below, instead of taking the
+            # mark away.
+            latest=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name 2> "$RUNNER_TEMP/latest-tag.err") || { grep -qF '(HTTP 404)' "$RUNNER_TEMP/latest-tag.err" || { cat "$RUNNER_TEMP/latest-tag.err" >&2; exit 1; }; latest=; }
+            if [ "$latest" = "$tag" ]; then keep=--latest; else keep=--latest=false; fi
             gh release edit "$tag" --notes-file "$RUNNER_TEMP/notes.md" "$keep"
           else
             node scripts/release-notes.mjs "$version" "${args[@]}" > "$RUNNER_TEMP/notes.md"

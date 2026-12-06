@@ -14,11 +14,21 @@ name: Android
 # build script and proc macro of the Rust tree. The signing key only reaches
 # the sign job, which gets the finished files and runs nothing but the SDK's
 # signing tools (SECURITY.md, the same rule as U2 for macOS).
+#
+# A push or pull request that changes only prose does not build, with the
+# same paths as packages.yml: the docs outside docs/release/ and the Markdown
+# files at the root, except THIRD_PARTY_LICENSES.md, which the license
+# selections bind. The store texts in fastlane/ still build. GitHub does not
+# apply path filters to tag pushes: a tag v* always builds. No required check
+# comes from this workflow, so a skipped run blocks no pull request.
+# scripts/release-workflows.test.mjs keeps the lists of both workflows equal.
 on:
   push:
     branches: [main]
     tags: ['v*']
+    paths: ['**', '!docs/**', 'docs/release/**', '!*.md', 'THIRD_PARTY_LICENSES.md']
   pull_request:
+    paths: ['**', '!docs/**', 'docs/release/**', '!*.md', 'THIRD_PARTY_LICENSES.md']
   workflow_dispatch:
     inputs:
       release:
@@ -408,8 +418,11 @@ jobs:
             # the API does not say what an update of a published release does
             # without it. So the edit names what the release has now: the mark
             # stays where it is, and only the step after the upload decides
-            # about setting it.
-            if [ "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name 2> /dev/null || true)" = "$tag" ]; then keep=--latest; else keep=--latest=false; fi
+            # about setting it. "HTTP 404" means no release is the latest
+            # one; any other error stops the step instead of taking the mark
+            # away.
+            latest=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name 2> "$RUNNER_TEMP/latest-tag.err") || { grep -qF '(HTTP 404)' "$RUNNER_TEMP/latest-tag.err" || { cat "$RUNNER_TEMP/latest-tag.err" >&2; exit 1; }; latest=; }
+            if [ "$latest" = "$tag" ]; then keep=--latest; else keep=--latest=false; fi
             gh release edit "$tag" --notes-file "$RUNNER_TEMP/notes.md" "$keep"
           else
             node scripts/release-notes.mjs "$version" --android signed/android-manifest.json > "$RUNNER_TEMP/notes.md"

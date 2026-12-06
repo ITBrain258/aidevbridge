@@ -28,9 +28,16 @@ const PUBLISHING = "if: env.PUBLISH_TAG != ''";
 const GATE = 'run: node scripts/release-on-main.mjs';
 const COMPLETE = "if: steps.complete.outputs.latest == 'true'";
 const MARK = 'run: gh release edit "$PUBLISH_TAG" --latest';
-// Die Zeile vor `gh release edit ... "$keep"`: Sie gibt dem Aufruf die Marke
-// mit, die das Release gerade hat.
-const KEEP = 'if [ "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name 2> /dev/null || true)" = "$tag" ]; then keep=--latest; else keep=--latest=false; fi';
+// Die zwei Zeilen vor `gh release edit ... "$keep"`: Sie geben dem Aufruf die
+// Marke mit, die das Release gerade hat. Nur "HTTP 404" heisst, dass kein
+// Release die Marke traegt; jeder andere Fehler bricht ab, statt sie zu nehmen.
+const KEEP = [
+  `latest=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name 2> "$RUNNER_TEMP/latest-tag.err") || { grep -qF '(HTTP 404)' "$RUNNER_TEMP/latest-tag.err" || { cat "$RUNNER_TEMP/latest-tag.err" >&2; exit 1; }; latest=; }`,
+  'if [ "$latest" = "$tag" ]; then keep=--latest; else keep=--latest=false; fi',
+];
+const KEEP_LINES = KEEP.join('\n            ');
+// Bis 0.3.8: Ein Fehler der Abfrage galt als "kein Release ist das neueste".
+const KEEP_BEFORE_0_3_9 = 'if [ "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name 2> /dev/null || true)" = "$tag" ]; then keep=--latest; else keep=--latest=false; fi';
 // Je Workflow: die Jobs, die fuer ein Release bauen, mit ihrem Baubefehl, der
 // Job, der veroeffentlicht, und die Jobs, die auf andere warten, mit genau
 // diesen.
@@ -190,11 +197,12 @@ function deviations(name, text, expected) {
   // gh sendet make_latest nur mit --latest, und was GitHub ohne das Feld mit
   // der Marke eines veroeffentlichten Release tut, ist nicht zugesagt. Darum
   // nennt jeder weitere Aufruf die Marke: --latest=false, oder "$keep" aus
-  // der Zeile davor, die nachsieht, welches Release sie gerade hat.
+  // den zwei Zeilen davor, die nachsehen, welches Release sie gerade hat.
   for (const step of all) {
     step.forEach((line, index) => {
       if (!line.includes('gh release edit') || /\s--latest(?:[\s=]|$)/.test(line)) return;
-      if (!/\s"\$keep"(\s|$)/.test(line) || step[index - 1]?.trim() !== KEEP) problems.push(`${name}: "gh release edit" must say what becomes of the mark: --latest=false, or "$keep" from the line before it that asks which release is the latest one now`);
+      const before = step.slice(Math.max(0, index - KEEP.length), index).map(entry => entry.trim());
+      if (!/\s"\$keep"(\s|$)/.test(line) || before.join('\n') !== KEEP.join('\n')) problems.push(`${name}: "gh release edit" must say what becomes of the mark: --latest=false, or "$keep" from the lines before it that ask which release is the latest one now`);
     });
   }
   return problems;
@@ -265,7 +273,7 @@ const workflow = ({
   gate = `      - name: The commit to publish is on main\n${gateIf}${gateRun}`,
   beforeBuild = gate, afterBuild = '',
   signNeeds = '    needs: build\n', publishNeeds = '    needs: sign\n', playNeeds = '    needs: [sign]\n',
-  edit = `${KEEP}\n            gh release edit "$tag" --notes-file notes.md "$keep"`,
+  edit = `${KEEP_LINES}\n            gh release edit "$tag" --notes-file notes.md "$keep"`,
   create = 'gh release create "$tag" "$apk" --verify-tag --latest=false --title "x"',
   written = '',
   check = `      - name: Check whether the release has every package\n        id: complete\n        run: |\n          node scripts/release-latest.mjs "\${PUBLISH_TAG#v}" --output "$GITHUB_OUTPUT"${written}\n`,
@@ -398,13 +406,19 @@ test('the check reports a release that would be created or marked as latest too 
 });
 
 test('the check reports a release text written without a word about the mark', () => {
-  const unsaid = 'android.yml: "gh release edit" must say what becomes of the mark: --latest=false, or "$keep" from the line before it that asks which release is the latest one now';
+  const unsaid = 'android.yml: "gh release edit" must say what becomes of the mark: --latest=false, or "$keep" from the lines before it that ask which release is the latest one now';
   assert.deepEqual(deviations('android.yml', workflow({ edit: 'gh release edit "$tag" --notes-file notes.md' }), expected), [unsaid]);
   // "$keep" zaehlt nur mit der Zeile, die nachsieht, direkt davor.
   assert.deepEqual(deviations('android.yml', workflow({ edit: 'gh release edit "$tag" --notes-file notes.md "$keep"' }), expected), [unsaid]);
   assert.deepEqual(deviations('android.yml', workflow({ edit: 'keep=--latest\n            gh release edit "$tag" --notes-file notes.md "$keep"' }), expected), [unsaid]);
-  assert.deepEqual(deviations('android.yml', workflow({ edit: `${KEEP}\n            keep=--latest\n            gh release edit "$tag" --notes-file notes.md "$keep"` }), expected), [unsaid]);
-  assert.deepEqual(deviations('android.yml', workflow({ edit: `${KEEP}\n            gh release edit "$tag" --notes-file notes.md $flag` }), expected), [unsaid]);
+  assert.deepEqual(deviations('android.yml', workflow({ edit: `${KEEP_LINES}\n            keep=--latest\n            gh release edit "$tag" --notes-file notes.md "$keep"` }), expected), [unsaid]);
+  assert.deepEqual(deviations('android.yml', workflow({ edit: `${KEEP_LINES}\n            gh release edit "$tag" --notes-file notes.md $flag` }), expected), [unsaid]);
+  // Ein Fehler der Abfrage nimmt die Marke nicht: weder die Form bis 0.3.8
+  // noch die Entscheidung ohne die Abfrage davor oder mit einer, die Fehler
+  // verschluckt.
+  assert.deepEqual(deviations('android.yml', workflow({ edit: `${KEEP_BEFORE_0_3_9}\n            gh release edit "$tag" --notes-file notes.md "$keep"` }), expected), [unsaid]);
+  assert.deepEqual(deviations('android.yml', workflow({ edit: `${KEEP[1]}\n            gh release edit "$tag" --notes-file notes.md "$keep"` }), expected), [unsaid]);
+  assert.deepEqual(deviations('android.yml', workflow({ edit: `latest=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name 2> /dev/null || true)\n            ${KEEP[1]}\n            gh release edit "$tag" --notes-file notes.md "$keep"` }), expected), [unsaid]);
 });
 
 test('the check reports a second writer of the result of the check for a complete release', () => {
@@ -419,10 +433,11 @@ test('the check reports a second writer of the result of the check for a complet
   assert.deepEqual(deviations('android.yml', workflow({ check: elsewhere }), expected), [writer]);
 });
 
-// packages.yml baut nicht, wenn ein Push oder Pull Request nur Prosa aendert.
-// Ausnahmen davon bleiben die Eingaben, die die Lizenzauswahlen binden
-// (docs/release/ und THIRD_PARTY_LICENSES.md). Push und Pull Request filtern
-// gleich; ein Tag baut immer, weil GitHub Pfadfilter bei Tags nicht anwendet.
+// packages.yml und android.yml bauen nicht, wenn ein Push oder Pull Request
+// nur Prosa aendert. Ausnahmen davon bleiben die Eingaben, die die
+// Lizenzauswahlen binden (docs/release/ und THIRD_PARTY_LICENSES.md). Push und
+// Pull Request filtern gleich, beide Workflows auch; ein Tag baut immer, weil
+// GitHub Pfadfilter bei Tags nicht anwendet.
 /** @param {string} text @param {string} event */
 const pathsOf = (text, event) => {
   const block = new RegExp(`^  ${event}:\n((?: {4}.*\n)*)`, 'm').exec(lines(text).join('\n') + '\n')?.[1] ?? '';
@@ -430,9 +445,10 @@ const pathsOf = (text, event) => {
   return list === undefined ? null : list.split(',').map(entry => entry.trim().replace(/^'(.*)'$/, '$1'));
 };
 
-test('packages.yml skips prose-only pushes and pull requests but never the bound release inputs', () => {
-  const text = read(`${WORKFLOWS}/packages.yml`);
+for (const name of ['packages.yml', 'android.yml']) test(`${name} skips prose-only pushes and pull requests but never the bound release inputs`, () => {
+  const text = read(`${WORKFLOWS}/${name}`);
   const push = pathsOf(text, 'push'), pullRequest = pathsOf(text, 'pull_request');
+  assert.deepEqual(push, pathsOf(read(`${WORKFLOWS}/packages.yml`), 'push'), 'both release workflows filter the same paths');
   assert.ok(push, 'push has a paths list');
   assert.deepEqual(pullRequest, push, 'push and pull_request filter the same paths');
   assert.equal(push[0], '**', 'everything builds unless excluded');

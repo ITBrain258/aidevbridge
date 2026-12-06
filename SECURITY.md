@@ -344,8 +344,8 @@ which aidevbridge never runs, and GHSA-xm3f-jwj9-3x8m concerns the crate
 `russh-config`, which aidevbridge doesn't use. The audit workflow accepted
 none of them.
 
-Two advisories published on 4 December 2026 cover russh 0.65.4, which
-aidevbridge 0.3.7 and 0.3.8 carry; 0.66.0 fixes both, and since
+Two advisories published on 4 December 2026 cover russh up to 0.65.4, and
+so every aidevbridge release up to 0.3.8; 0.66.0 fixes both, and since
 6 December 2026 the vendored russh is 0.66.0. Neither reaches aidevbridge:
 
 - [GHSA-x27v-4rm5-89m6](https://github.com/Eugeny/russh/security/advisories/GHSA-x27v-4rm5-89m6)
