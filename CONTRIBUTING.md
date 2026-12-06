@@ -260,13 +260,53 @@ AIDEVBRIDGE_TEST_HOST_KEY=<base64 key> AIDEVBRIDGE_TEST_SOCKET=abtest_20261020_r
 
 ## Language
 
-The user interface, the README, the guides under `docs/guide/` and the files
-for contributors are in English. The changelog, the other project documents
-under `docs/` and code comments are in German. Code comments, also in CSS
-(`src/source-hygiene.test.ts` checks `src/`), and the changelog write ä, ö,
-ü and ß as ae, oe, ue and ss.
-Identifiers are English. You may write issues and pull requests in English or
-German.
+Everything in the repository is written in English: code, comments, test
+titles, the guides and the project documents. You may write issues and pull
+requests in English or German.
+
+Two things stay German:
+- The specs, plans, measurement reports and reviews under `docs/specs/`,
+  `docs/plans/`, `docs/messungen/` and `docs/reviews/` written before
+  December 2026. They are dated records. New ones are written in English.
+- The German store texts under `fastlane/metadata/android/de-DE/`.
+
+The switch is under way (train 2 of the
+[roadmap](docs/plans/2026-11-23-fahrplan.md)):
+- A file that is not converted yet may still have German comments. Write new
+  and changed comments in English everywhere.
+- `scripts/comment-language.test.mjs` lists the converted paths and keeps
+  them English.
+- The changelog and `docs/stand.md` stay German until they are rewritten.
+  Until then, new entries follow the language of the file.
+
+## Comments
+
+A comment says what the code cannot say itself: why it is the way it is.
+
+Keep:
+- the reason for a decision that is not obvious, a constraint or an invariant
+- what a caller has to know: preconditions, units, ownership, ordering, what
+  an error means
+- security reasons, and quirks of a protocol or platform (tmux versions,
+  shells, Android, the WebView)
+- a pointer to a spec section or a measurement report, when a reader needs it
+  to trust a constant or a rule
+
+Leave out:
+- history: when or in which pull request something changed, what the code did
+  before, review rounds, findings, numbered tasks
+- comments that retell the code
+- pointers to documents that are gone, or to open points that are closed
+
+A comment that no longer matches the code is a bug. Before you fix either,
+check which of the two is wrong.
+
+Keep comments short; doc comments on public items stay.
+- `src/source-hygiene.test.ts` keeps umlauts and references to private work
+  steps out of the comments under `src/`.
+- A pull request that only rewrites comments runs
+  `node scripts/comment-only-diff.mjs`. It shows that no code changed, and in
+  test files nothing but the titles.
 
 ## License of contributions
 

@@ -1,0 +1,248 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { compareFile, commentsOf, jsDocTags, kindOf, rustCode } from './comment-only-diff.mjs';
+
+/** @param {string} file @param {string} before @param {string} after */
+const status = (file, before, after) => compareFile(file, before, after).status;
+
+// ---------------------------------------------------------------------------
+// Rust
+// ---------------------------------------------------------------------------
+
+const RUST = `//! Modul-Doku.
+use std::fmt; // Kommentar hinter Code
+
+/// Liest einen Wert.
+/// \`\`\`
+/// assert_eq!(1 + 1, 2);
+/// \`\`\`
+pub fn read<'a>(x: &'a str) -> &'a str {
+    /* aussen /* innen */ wieder aussen */
+    let s = r#"kein // Kommentar und kein /* Block */"#;
+    let t = br##"auch "# nicht"##;
+    let c = '"'; // ein Anfuehrungszeichen als Zeichen
+    let q = '\\''; let b = b'\\\\'; let u = '\\u{1F600}';
+    let r#type = c"c-string // bleibt";
+    let range = 1..2; let f = 1.5e-3; let h = 0xE-1;
+    'outer: loop { break 'outer; }
+    if a && b || !c { x } else { y }
+    s
+}
+`;
+
+const RUST_TRANSLATED = `//! Module docs.
+use std::fmt; // comment after code
+
+/// Reads a value.
+/// \`\`\`
+/// assert_eq!(1 + 1, 2);
+/// \`\`\`
+pub fn read<'a>(x: &'a str) -> &'a str {
+    /* outer /* inner */ outer again */
+    let s = r#"kein // Kommentar und kein /* Block */"#;
+    let t = br##"auch "# nicht"##;
+    let c = '"';
+    let q = '\\''; let b = b'\\\\'; let u = '\\u{1F600}';
+    let r#type = c"c-string // bleibt";
+    let range = 1..2; let f = 1.5e-3; let h = 0xE-1;
+    'outer: loop { break 'outer; }
+    if a && b || !c { x } else { y }
+    s
+}
+`;
+
+test('Rust: translated and removed comments are comments only', () => {
+  assert.equal(status('a.rs', RUST, RUST_TRANSLATED), 'ok');
+});
+
+test('Rust: a reflow by rustfmt is no code change', () => {
+  const after = RUST_TRANSLATED.replace('let range = 1..2; let f', 'let range = 1..2;\n    let f');
+  assert.equal(status('a.rs', RUST, after), 'ok');
+});
+
+test('Rust: every one-token change is caught', () => {
+  const mutations = [
+    ['1 + 1, 2', '1 + 1, 3'],
+    ['r#"kein // Kommentar', 'r#"kein  // Kommentar'],
+    ['"auch "# nicht"', '"auch "# Nicht"'],
+    ["let c = '\"';", "let c = '\\'';"],
+    ['c"c-string // bleibt"', 'c"c-string // geht"'],
+    ['a && b', 'a & &b'],
+    ["break 'outer;", 'break;'],
+    ['1..2', '1..=2'],
+    ['0xE-1', '0xE+1'],
+    ['1.5e-3', '1.5e-4'],
+    ['let r#type', 'let r#kind'],
+    ['-> &\'a str {', '-> &str {'],
+    ['    s\n}', '    s;\n}'],
+  ];
+  for (const [from, to] of mutations) {
+    assert.ok(RUST_TRANSLATED.includes(from), from);
+    const verdict = compareFile('a.rs', RUST, RUST_TRANSLATED.replace(from, to));
+    assert.equal(verdict.status, 'code', `${from} -> ${to}: ${verdict.detail}`);
+  }
+});
+
+test('Rust: a changed doctest is caught, a removed doc fence too', () => {
+  assert.equal(status('a.rs', RUST, RUST_TRANSLATED.replace('assert_eq!(1 + 1, 2);\n/// ```', 'assert_eq!(2, 2);\n/// ```')), 'code');
+  assert.equal(status('a.rs', RUST, RUST_TRANSLATED.replace('/// ```\n/// assert_eq!(1 + 1, 2);\n/// ```\n', '')), 'code');
+});
+
+test('Rust: code hidden in a comment by the rewrite is caught', () => {
+  assert.equal(status('a.rs', 'let a = 1; // x\nlet b = 2;\n', 'let a = 1; // x let b = 2;\n'), 'code');
+  assert.equal(status('a.rs', 'f(); /* a */ g();\n', 'f(); /* a g(); */\n'), 'code');
+});
+
+test('Rust: broken input fails closed', () => {
+  assert.equal(status('a.rs', 'let a = 1;\n', 'let a = 1; /* offen\n'), 'error');
+  assert.equal(status('a.rs', 'let a = "x";\n', 'let a = "x;\n'), 'error');
+  assert.equal(status('a.rs', 'let a = r#"x"#;\n', 'let a = r#"x"\n'), 'error');
+});
+
+test('Rust: the lexer keeps lifetimes, chars and byte literals apart', () => {
+  const { tokens } = rustCode("fn f<'a>(x: &'a u8) -> u8 { let c = 'x'; let b = b'y'; *x }");
+  assert.ok(tokens.includes("'a"));
+  assert.ok(tokens.includes("'x'"));
+  assert.ok(tokens.includes("b'y'"));
+});
+
+// ---------------------------------------------------------------------------
+// TypeScript and JavaScript
+// ---------------------------------------------------------------------------
+
+const TS = `// @ts-expect-error 'node:fs' ist ein Node-Global
+import { readFileSync } from "node:fs";
+/** Liest die Datei. */
+export function read(path: string): string {
+  const re = /\\/\\/ kein Kommentar/g; // regulaerer Ausdruck
+  const tpl = \`\${path}// auch kein Kommentar\`;
+  /* Block */ return readFileSync(path, "utf8") + re.source + tpl; /* danach */
+}
+`;
+
+test('TypeScript: translated comments and a translated directive reason are comments only', () => {
+  const after = TS.replace("ist ein Node-Global", 'is a Node global')
+    .replace('Liest die Datei.', 'Reads the file.')
+    .replace('// regulaerer Ausdruck', '')
+    .replace('/* Block */ ', '')
+    .replace(' /* danach */', '');
+  assert.equal(status('a.ts', TS, after), 'ok');
+});
+
+test('TypeScript: changes in strings, regular expressions and templates are caught', () => {
+  for (const [from, to] of [
+    ['kein Kommentar/g', 'kein Kommentar/gi'],
+    ['// auch kein Kommentar`', '// auch kein Kommentar!`'],
+    ['"utf8"', "'utf8'"],
+    ['+ tpl;', '+ tpl + "";'],
+  ]) {
+    assert.equal(status('a.ts', TS, TS.replace(from, to)), 'code', from);
+  }
+});
+
+test('TypeScript: a removed or moved directive is caught', () => {
+  assert.equal(status('a.ts', TS, TS.replace("// @ts-expect-error 'node:fs' ist ein Node-Global\n", '')), 'code');
+  assert.equal(status('a.ts', TS, TS.replace('@ts-expect-error', '@ts-ignore')), 'code');
+  const moved = TS.replace("// @ts-expect-error 'node:fs' ist ein Node-Global\n", '').replace('export function', "// @ts-expect-error moved\nexport function");
+  assert.equal(status('a.ts', TS, moved), 'code');
+  assert.equal(status('a.ts', 'f();\n/*! Lizenz */\n', 'f();\n/* Lizenz */\n'), 'code');
+});
+
+test('TypeScript: a syntax error fails closed', () => {
+  assert.equal(status('a.ts', 'f();\n', 'f(;\n'), 'error');
+  assert.equal(status('a.ts', 'f(); // a\n', 'f(); /* a\n'), 'error');
+});
+
+const TEST_FILE = `describe("Sitzungsdialog", () => {
+  it("zeigt den Ordner %s", () => {});
+  it.each([["a", 1]])("liest $0 und %s", (a, b) => {});
+  test.skipIf(process.env.CI)("nur lokal", () => {});
+  it(\`mit \${name} im Titel\`, () => {});
+  expect("bleibt").toBe("bleibt");
+});
+`;
+
+test('test titles may change in test files, with their placeholders and count', () => {
+  const after = TEST_FILE.replace('"Sitzungsdialog"', '"session dialog"')
+    .replace('"zeigt den Ordner %s"', '"shows the folder %s"')
+    .replace('"liest $0 und %s"', '"reads $0 and %s"')
+    .replace('"nur lokal"', '"local only"')
+    .replace('`mit ${name} im Titel`', '`with ${name} in the title`');
+  assert.equal(status('a.test.ts', TEST_FILE, after), 'ok');
+  assert.equal(status('a.ts', TEST_FILE, after), 'code', 'not in a file that is no test');
+  assert.equal(status('a.test.ts', TEST_FILE, TEST_FILE.replace('"zeigt den Ordner %s"', '"zeigt den Ordner"')), 'code');
+  assert.equal(status('a.test.ts', TEST_FILE, TEST_FILE.replace('[["a", 1]]', '[["b", 1]]')), 'code', 'the table is code');
+  assert.equal(status('a.test.ts', TEST_FILE, TEST_FILE.replace('process.env.CI', 'process.env.X')), 'code');
+  assert.equal(status('a.test.ts', TEST_FILE, TEST_FILE.replace('${name}', '${other}')), 'code');
+  assert.equal(status('a.test.ts', TEST_FILE, TEST_FILE.replace('expect("bleibt")', 'expect("geht")')), 'code', 'assertions are code');
+  assert.equal(status('a.test.ts', TEST_FILE, TEST_FILE.replace('  test.skipIf(process.env.CI)("nur lokal", () => {});\n', '')), 'code');
+});
+
+test('a string that is a condition or a table, not a title, stays code', () => {
+  const file = 'it.runIf("ja")("Titel", () => {});\nit.for("ab")("Titel %s", (x) => {});\n';
+  assert.equal(status('a.test.ts', file, file.replace('"ja"', '"nein"')), 'code');
+  assert.equal(status('a.test.ts', file, file.replace('"ab"', '"ac"')), 'code');
+  assert.equal(status('a.test.ts', file, file.replace('"Titel"', '"title"').replace('"Titel %s"', '"title %s"')), 'ok');
+});
+
+const MJS = `#!/usr/bin/env node
+// @ts-check
+/**
+ * Liest die Liste.
+ * @param {string[]} items Eintraege
+ * @param {{ strict?: boolean }} [options] Optionen
+ * @returns {number} Anzahl
+ */
+export function count(items, options) { return items.length; }
+`;
+
+test('checked JavaScript: JSDoc prose may change, tags, types and names may not', () => {
+  assert.equal(status('a.mjs', MJS, MJS.replace('Liest die Liste.', 'Reads the list.').replace('Eintraege', 'entries').replace('Optionen', 'options')), 'ok');
+  assert.equal(status('a.mjs', MJS, MJS.replace('{string[]}', '{unknown[]}')), 'code');
+  assert.equal(status('a.mjs', MJS, MJS.replace('[options]', 'options')), 'code');
+  assert.equal(status('a.mjs', MJS, MJS.replace(' * @returns {number} Anzahl\n', '')), 'code');
+  assert.equal(status('a.mjs', MJS, MJS.replace('#!/usr/bin/env node', '#!/usr/bin/node')), 'code');
+});
+
+test('JSDoc tags keep nested braces', () => {
+  assert.deepEqual(jsDocTags('/** @param {{ a: { b: string } }} x Text @returns {void} */'), ['@param{{ a: { b: string } }} x', '@returns{void}']);
+});
+
+// ---------------------------------------------------------------------------
+// CSS, HTML and the rest
+// ---------------------------------------------------------------------------
+
+const CSS = `/* Kopf */
+.a > .b, .c { content: "/* kein Kommentar */"; color: red; } /* hinten */
+.d:hover { margin: 0 auto }
+`;
+
+test('CSS: comments only, and code changes caught', () => {
+  assert.equal(status('a.css', CSS, CSS.replace('/* Kopf */\n', '').replace(' /* hinten */', ' /* back */')), 'ok');
+  assert.equal(status('a.css', CSS, CSS.replace('kein Kommentar', 'no comment')), 'code');
+  assert.equal(status('a.css', CSS, CSS.replace('.d:hover', '.d :hover')), 'code');
+  assert.equal(status('a.css', CSS, CSS.replace('0 auto', '0  auto')), 'ok');
+});
+
+test('HTML: comments only, and code changes caught', () => {
+  const html = '<!-- Kopf -->\n<div id="a">Text</div>\n';
+  assert.equal(status('a.html', html, html.replace('Kopf', 'head')), 'ok');
+  assert.equal(status('a.html', html, html.replace('Text', 'text')), 'code');
+});
+
+test('files the check cannot read, and added or removed files, fail closed', () => {
+  assert.equal(status('a.json', '{}', '{ }'), 'error');
+  assert.equal(status('.github/workflows/ci.yml', '# a\n', '# b\n'), 'error');
+  assert.equal(compareFile('.github/workflows/ci.yml', '# a\n', '# b\n', { manual: new Set(['.github/workflows/ci.yml']) }).status, 'manual');
+  assert.equal(compareFile('a.rs', undefined, 'fn a() {}').status, 'error');
+  assert.equal(compareFile('a.rs', 'fn a() {}', undefined).status, 'error');
+  assert.equal(status('vendor/russh/src/lib.rs', '// a\n', '// b\n'), 'error');
+  assert.equal(status('README.md', 'a', 'b'), 'prose');
+});
+
+test('the comments of a file are found in every language', () => {
+  assert.deepEqual(commentsOf('a.rs', 'let a = "//"; // eins\n/* zwei /* drei */ */'), ['// eins', '/* zwei /* drei */ */']);
+  assert.deepEqual(commentsOf('a.ts', 'const a = "//"; // eins\n/** zwei */ f();'), ['// eins', '/** zwei */']);
+  assert.deepEqual(commentsOf('a.css', 'a { b: "/*" } /* eins */'), ['/* eins */']);
+  assert.equal(kindOf('src/views/a.ts'), 'ts');
+});

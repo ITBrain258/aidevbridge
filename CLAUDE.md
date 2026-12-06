@@ -1,19 +1,27 @@
 # aidevbridge
 
-## Ablage der Doku
+## Where documents go
 
-Specs, Pläne und Messberichte liegen flach unter `docs/`. Das gilt auch für
-Skills, die `docs/superpowers/` vorschlagen:
+Specs, plans and measurement reports live flat under `docs/`. This also holds
+for skills that suggest `docs/superpowers/`:
 
-- Specs: `docs/specs/YYYY-MM-DD-<thema>-design.md`
-- Pläne: `docs/plans/YYYY-MM-DD-<thema>.md`
-- Messberichte: `docs/messungen/messung-YYYY-MM-DD-<thema>.md`, Rohdaten in
-  `docs/messungen/fixtures/`
-- Anleitungen für Nutzer, auf Englisch: `docs/guide/`
-- Bilder: `docs/images/`, erzeugt von `scripts/readme-images/render.mjs`
+- Specs: `docs/specs/YYYY-MM-DD-<topic>-design.md`
+- Plans: `docs/plans/YYYY-MM-DD-<topic>.md`
+- Measurement reports: `docs/messungen/messung-YYYY-MM-DD-<topic>.md`, raw
+  data in `docs/messungen/fixtures/`
+- User guides: `docs/guide/`
+- Images: `docs/images/`, made by `scripts/readme-images/render.mjs`
 
-Den aktuellen Stand und die offenen Punkte führt `docs/stand.md`.
+`docs/stand.md` holds the current state and the open points.
 
-Das Repository ist öffentlich. Angaben zu Rechner, Konten und Test-VMs gehören
-nicht hinein: Sie kommen nach `docs/lokal/`, das per `.gitignore` ausgeschlossen
-ist. Im Repository stehen Platzhalter.
+## Language
+
+New text in the repository is English: code comments, test titles and
+documents. CONTRIBUTING.md says under "Language" what stays German for now,
+and under "Comments" what a comment keeps and leaves out.
+
+## Public repository
+
+The repository is public. Details about the machine, accounts and test VMs
+don't belong in it: they go to `docs/lokal/`, which `.gitignore` excludes.
+The repository uses placeholders.
