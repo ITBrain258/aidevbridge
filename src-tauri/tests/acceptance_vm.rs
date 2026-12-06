@@ -322,6 +322,7 @@ fn app_with_state(state: Arc<commands::AppState>) -> tauri::App<MockRuntime> {
             commands::respond_host_key,
             commands::list_sessions,
             commands::list_directories,
+            commands::create_directory,
         ])
         .manage(state)
         .build(tauri::generate_context!())

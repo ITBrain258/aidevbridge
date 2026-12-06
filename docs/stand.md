@@ -324,6 +324,14 @@ die zwei russh-Meldungen vom 04.12. (Punkt 12). Der Maintainer hat gewählt:
 - **Release (E):** Bump, Tag und Release 0.3.9 nach grünen Probeläufen und
   dem Live-Lauf.
 
+Am selben Tag meldete der Maintainer aus dem eigenen Gebrauch drei Wünsche:
+einen neuen Ordner im Dialog „New session“ anlegen, den Schlüssel der App
+auf dem Host ablegen und aufgeräumtere Dialoge. Für den Dialog „New session“
+gibt es eine [Spec mit Mockup](specs/2026-12-06-sitzungsdialog-design.md);
+der Maintainer hat dort **Variante A** gewählt (der Baum bleibt), nur für
+diesen einen Dialog. Die übrigen Dialoge und das Ablegen des Schlüssels
+bleiben liegen. Was gebaut ist und was offen bleibt, steht unter Punkt 22.
+
 ## Gebaut
 
 | Bereich | Stand |
@@ -332,6 +340,7 @@ die zwei russh-Meldungen vom 04.12. (Punkt 12). Der Maintainer hat gewählt:
 | Seitenleiste und Grundtöne | nach der [Spec vom 14.11.](specs/2026-11-14-seitenleiste-und-grundtoene-design.md), seit 0.3.5: Einklappknopf und Symbolleiste der eingeklappten Seitenleiste mit der Einstellung `sidebar_rail`, Marke im Fuß ohne Commit, vier weitere Grundtöne (42 Varianten) |
 | Statusanzeige und Knopfleiste | nach der [Spec vom 14.11.](specs/2026-11-14-statusanzeige-design.md), seit 0.3.5: Knopfleiste an jedem Host, ruhige Statuspillen (getönt nur Waiting, Ended, Failed; Busy blau, Idle grau), Wartet-Spur als Karte „Waiting for you“, Status-Zeichen an der Zeile der fokussierten Kachel |
 | Erststart | nach der [Spec vom 15.11.](specs/2026-11-15-erststart-design.md), seit 0.3.6: „Check again“ und „Save host“ an der Host-Prüfung, „Edit details“ an einem Vorschlag, „New session“ unter einer leeren Sessionliste, eigene Meldungen zu einem Schlüssel, den der Host nicht annimmt, Einstieg „Add your first host“ |
+| Dialog „New session“ | nach der [Spec vom 06.12.](specs/2026-12-06-sitzungsdialog-design.md), nach 0.3.9 und noch in keinem Release: Leiste mit „Home“, „New folder“ und „Show hidden entries“ über dem Baum, Ordnerzeichen, getönte Zeile für den Ordner im Feld, feste Höhe mit dem gewählten Ordner in der Mitte; „New folder“ legt mit dem Befehl `create_directory` genau einen Ordner auf dem Host an |
 | Stabilität und Verbindung | Kontroll- und Terminalverbindung je Host, Fristen, Kontrollreparatur, Korrekturen an Hostschlüsseln, Erststart und Hostverwaltung, RSA-Blinding; Hostschlüssel-Algorithmen nach `known_hosts`, weitere Agent-Schlüssel nach einer verweigerten Signatur |
 | M1 Statuspunkt | Tor bestanden (automatisiert am 23.10., am Fenster gemeldet am 24.10.): numerische Sessionbindung (tmux 3.0, 3.3a, 3.4, 3.6), Statuspille, Aufmerksamkeit; Claude Code über `claude agents --json`, Codex und Grok über den Panetitel ([Messung](messungen/messung-2026-10-23-agentversionen.md)) |
 | UX-Überarbeitung | gebaut nach der [Spec vom 11.10.](specs/2026-10-11-ux-ueberarbeitung-design.md): Kopieren und Einfügen wie in Windows Terminal samt OSC 52, Terminalmenü, Links, Suchleiste, Schriftgröße; Selbstheilung für Schlüssel- und Agent-Hosts; Arbeitsplatz, Schnellöffnen, ziehbare Seitenleiste; fünf Einstellungsbereiche |
@@ -1155,6 +1164,31 @@ Die Nummern bleiben stabil, weil andere Dokumente sie nennen.
       sagt die Liste „prints text on every SSH command“ und hängt die rohe
       Meldung „no server running“ an; für Leerzeilen trifft „text“ nicht
       ganz. Beides ändert sich mit einem eigenen Pull Request.
+22. **Dialog „New session“ (Spec vom 06.12.):** Variante A und „New folder“
+    sind gebaut ([Spec](specs/2026-12-06-sitzungsdialog-design.md) §10),
+    nach 0.3.9 und in keinem Release, eingereicht als PR #79. Der
+    Maintainer hat den gebauten Dialog am 06.12. in einer Vorschau im
+    Browser gesehen (das echte Frontend gegen Beispieldaten, Desktop und
+    kompakte Ansicht) und so abgenommen, mit „New folder“. Offen:
+    - **Entscheidungen des Maintainers** (Spec §9): ob die Aussage
+      „installs nothing and changes no configuration“ in `guide/data.md`
+      und `guide/hosts.md` so stehen bleibt und `PRIVACY.md` das Anlegen
+      eines Ordners nennt; in welches Release die Änderung geht. Ein Name
+      mit Punkt am Anfang schaltet „Show hidden entries“ von selbst ein;
+      das war in der Vorschau zu sehen, eigens besprochen ist es nicht.
+    - **Nicht geprüft:** ein echter Host außerhalb der CI. Der Zweig
+      `denied` und der Weg über SSH laufen nur im Ubuntu-Job der CI
+      (`tests/integration_commands.rs`), gegen den sshd des Runners; im
+      Lauf von PR #79 liefen sie zum ersten Mal und waren grün. Ein Lauf
+      an den Test-VMs steht aus. Das echte Fenster, ein
+      Android-Gerät und ein Bildschirmleser: Gesehen ist der Dialog im
+      Headless-Browser gegen Beispieldaten.
+    - **Mit der Ordnerliste gemeinsam (Punkt 21):** Schreibt die Shell
+      eines Hosts auf die Standardausgabe, ist auch die Antwort auf „New
+      folder“ nicht zu lesen; der Dialog meldet dann, dass er das Anlegen
+      nicht bestätigen konnte (Spec §2.3).
+    - **Nicht gebaut:** Variante B (Pfadleiste und Liste), die übrigen
+      Dialoge, das Ablegen des Schlüssels auf dem Host (Spec §7).
 
 Push, Tag und Release entscheidet der Maintainer jeweils eigens.
 

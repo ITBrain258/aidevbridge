@@ -150,6 +150,7 @@ pub fn run() {
             commands::list_sessions,
             commands::poll_status,
             commands::list_directories,
+            commands::create_directory,
             commands::ui_settings,
             commands::open_link,
             // Android: Schluessel auf dem Geraet (Spec 2026-10-27 §5.3).

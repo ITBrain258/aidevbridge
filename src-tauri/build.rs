@@ -52,6 +52,7 @@ fn main() {
             "list_sessions",
             "poll_status",
             "list_directories",
+            "create_directory",
             "ui_settings",
             "open_link",
             "generate_ssh_key",

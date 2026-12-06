@@ -24,7 +24,9 @@ The short version is in the [privacy policy](../../PRIVACY.md): aidevbridge coll
   sessions on tmux's default socket, reads their status the same way and,
   when you open one, attaches to it as one more client; it sets nothing on
   that server
-  ([details](hosts.md#sessions-on-tmuxs-default-socket)). It installs
+  ([details](hosts.md#sessions-on-tmuxs-default-socket)). When you choose
+  **New folder** in the New session dialog, the app creates exactly the one
+  folder you name there, with `mkdir`, and no other file. It installs
   nothing and changes no configuration.
 - **On your PC or Mac** aidevbridge keeps:
   - `%APPDATA%\io.github.itbrain258.aidevbridge\settings.toml`: your hosts

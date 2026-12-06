@@ -150,7 +150,7 @@ sudo apt install tmux      # Debian, Ubuntu
    continue**. The app then checks the host's requirements and names what is
    missing; **Check again** repeats the check once you fixed it.
 3. Choose **Save host**, then **New session** under the host, and pick a working
-   directory.
+   directory, or create one there with **New folder**.
 4. Start your agent in that terminal, for example `claude` or `codex`. Its status
    appears next to the session.
 

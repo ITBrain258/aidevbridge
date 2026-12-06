@@ -10,9 +10,12 @@ describe("icons (Spec 13.1)", () => {
   // Seitenleiste.
   // 21 seit der Symbolleiste (Spec 2026-11-14 §2): "panel-left-close" klappt
   // die Seitenleiste ein, "panel-left-open" wieder aus.
-  it("kennt genau die 21 Namen", () => {
+  // 24 seit dem Baum im Dialog "New session" (Spec 2026-12-06 §4): "folder"
+  // steht an jeder Zeile, "folder-plus" an "New folder", "house" an "Home".
+  it("kennt genau die 24 Namen", () => {
     expect([...ICON_NAMES].sort()).toEqual([
       "case-sensitive", "check", "chevron-down", "chevron-right", "chevron-up", "copy",
+      "folder", "folder-plus", "house",
       "key-round", "lock", "maximize-2", "menu", "minimize-2", "panel-left-close", "panel-left-open",
       "plus", "refresh-cw", "search", "settings", "terminal", "trash-2", "triangle-alert", "x",
     ]);

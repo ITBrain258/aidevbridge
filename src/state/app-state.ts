@@ -85,8 +85,9 @@ export interface Host {
    * Nur die Aufrufe ins Backend, die eine LEBENDE VERBINDUNG meinen,
    * benutzen dieses Feld: `open_terminal`, `close_terminal`, `send_input`,
    * `ack_output`, `resize_terminal`, `list_sessions`, `create_session`,
-   * `list_directories`, `disconnect_host`. Die Aufrufe, die einen
-   * GESPEICHERTEN EINTRAG meinen (`remove_host`, `add_host`), nehmen `id`.
+   * `list_directories`, `create_directory`, `disconnect_host`. Die Aufrufe,
+   * die einen GESPEICHERTEN EINTRAG meinen (`remove_host`, `add_host`),
+   * nehmen `id`.
    *
    * Zwei getrennte Felder statt eines: truege `id` nach einem erfolgreichen
    * Verbinden die Laufzeit-ID, verschoebe ein blosses Verbinden die

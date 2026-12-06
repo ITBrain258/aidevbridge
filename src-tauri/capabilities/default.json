@@ -36,6 +36,7 @@
     "allow-list-sessions",
     "allow-poll-status",
     "allow-list-directories",
+    "allow-create-directory",
     "allow-ui-settings",
     "allow-open-link",
     "allow-generate-ssh-key",

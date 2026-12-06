@@ -338,6 +338,9 @@ export function mountSessionDialog(el: HTMLElement, opts: SessionDialogOptions):
       if (cwdEdited) return;
       cwdInput.value = path;
       clearFieldError();
+      // Der Baum weiss nicht, ob sein Vorschlag ins Feld kam; erst damit
+      // traegt die Zeile des Heimatverzeichnisses die Auswahlmarke.
+      tree.mark(path);
     },
     onSelect: (path) => {
       // Die Wurzelzeile steht schon vor der Antwort da; ein Klick dort (und
@@ -360,15 +363,18 @@ export function mountSessionDialog(el: HTMLElement, opts: SessionDialogOptions):
   // `clearDuplicateWarning`, hier fuer eine harte Ablehnung statt einer
   // Warnung.
   //
-  // Der Baum bleibt dabei UNBERUEHRT: fuehrte er dem
-  // Feld nach, kostete jedes Zeichen eine SSH-Runde. Er ist nicht die
-  // Anzeige des Feldwerts, sondern ein zweiter Weg zu einem.
+  // Der Baum klappt dabei NICHT nach: fuehrte er dem Feld nach, kostete jedes
+  // Zeichen eine SSH-Runde. Er ist nicht die Anzeige des Feldwerts, sondern
+  // ein zweiter Weg zu einem. Nur seine Auswahlmarke folgt (`mark`, ohne
+  // Aufruf zum Host): sie steht auf der Zeile, deren Pfad im Feld steht, und
+  // auf keiner, solange dort etwas anderes steht.
   cwdInput.addEventListener("input", () => {
     // Merkt sich, dass der Nutzer selbst Hand angelegt hat -- gelesen von
     // `onInitialPath` oben. Bewusst nirgends zurueckgenommen: einmal getippt
     // heisst getippt, auch wenn das Feld danach wieder leer ist.
     cwdEdited = true;
     clearFieldError();
+    tree.mark(cwdInput.value.trim());
     // Jede Eingabe ist eine Wahl; der Ordnername ist das letzte Glied.
     suggestFor(cwdInput.value.trim());
   });

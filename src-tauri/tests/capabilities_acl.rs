@@ -33,7 +33,7 @@ const TAURI_CONF_JSON: &str = include_str!("../tauri.conf.json");
 /// Als Zahl im Test, nicht abgeleitet: ein neuer Command macht diesen Test
 /// bewusst rot. Das ist der Zweck -- er soll jemanden zwingen, alle fuenf
 /// Listen anzufassen, nicht sich stillschweigend anpassen.
-const EXPECTED_COMMAND_COUNT: usize = 28;
+const EXPECTED_COMMAND_COUNT: usize = 29;
 
 /// Extrahiert die Commands aus `generate_handler![...]`.
 ///

@@ -188,6 +188,18 @@ const CONTRAST_PAIRS: ReadonlyArray<readonly [string, string, Tint, number]> = [
   ["--ab-focus-ring", "--ab-bg-canvas", null, 3.0],
   // Schnelloeffnen (UX-Spec §7.5): der Host auf der gewaehlten Zeile im Dialog.
   ["--ab-text-secondary", "--ab-bg-panel", "--ab-accent-soft", 4.5],
+  // Verzeichnisbaum (Spec vom 06.12.2026): die gewaehlte Zeile liegt in der
+  // Akzenttoenung ueber dem Kasten. Schrift sind der Name, der gedaempfte
+  // Zustandstext am Zeilenende ("Loading…") und der Fehler dort; das Dreieck
+  // traegt dieselbe gedaempfte Farbe. Das Ordnerzeichen ist Grafik (3:1).
+  ["--ab-text-primary", "--ab-bg-canvas", "--ab-accent-soft", 4.5],
+  ["--ab-text-muted", "--ab-bg-canvas", "--ab-accent-soft", 4.5],
+  ["--ab-danger", "--ab-bg-canvas", "--ab-accent-soft", 4.5],
+  ["--ab-accent", "--ab-bg-canvas", "--ab-accent-soft", 3.0],
+  // Die Eingabezeile von "New folder": ihre Meldung und ihr Zeichen auf dem
+  // Kasten.
+  ["--ab-danger", "--ab-bg-canvas", null, 4.5],
+  ["--ab-accent", "--ab-bg-canvas", null, 3.0],
 ];
 
 // Farbwahl (Spec 2026-09-14 §3): jede Variante ist `:root` + Grundtonblock +
@@ -1294,10 +1306,10 @@ describe("Barrierefreiheit und Optik (UX-Spec §11)", () => {
     // Der Browser zeichnet auch den Fokusring hier in Highlight und durchgezogen.
     // Fokus und Auswahl koennen auf verschiedenen Zeilen stehen (Zeiger der
     // Liste gegen `aria-current`); die Auswahl ist deshalb gestrichelt.
-    it("Auswahl von Tab, Session, Host der Symbolleiste, Schnelloeffnen-Zeile und Grundtonkarte als gestrichelte outline in Highlight", () => {
+    it("Auswahl von Tab, Session, Host der Symbolleiste, Schnelloeffnen-Zeile, Grundtonkarte und Ordnerzeile als gestrichelte outline in Highlight", () => {
       const chosen = blockRule(
         block(),
-        ':where(.settings-tab[aria-selected="true"], .row-session[aria-current="true"], .sb-rail-host[aria-current="true"], .quick-open-option[aria-selected="true"], .base-card:has(input:checked))',
+        ':where(.settings-tab[aria-selected="true"], .row-session[aria-current="true"], .sb-rail-host[aria-current="true"], .quick-open-option[aria-selected="true"], .base-card:has(input:checked), .dir-row[aria-current="true"])',
       );
       expect(chosen).toMatch(/outline:\s*var\(--ab-focus-w\) dashed Highlight;/);
       expect(chosen).toMatch(/outline-offset:\s*-2px;/);
@@ -1473,5 +1485,72 @@ describe("Statusanzeige (Spec vom 14.11.2026)", () => {
     const rules = [...code.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].includes(".host-action-btn"));
     for (const [, selector, body] of rules) expect(body, selector.trim()).not.toMatch(/--ab-accent/);
     expect(code).not.toMatch(/host-action-btn--connect\b(?!ed)/);
+  });
+});
+
+describe("Verzeichnisbaum im Sitzungsdialog (Spec vom 06.12.2026)", () => {
+  it("der Kasten ist fest hoch, zehn Zeilen, und rollt selbst", () => {
+    // Fest statt `max-height`: der Dialog springt nicht mehr, wenn ein Ordner
+    // auf- oder zuklappt. Die Zeilenhoehe ist die der Sessionzeile; das
+    // Zentrieren in `directory-tree.ts` misst beides und kennt keine Zahl.
+    const rows = ruleBody(".dir-tree-rows");
+    expect(rows).toMatch(/--dir-rows:\s*10;/);
+    expect(rows).toMatch(/[^-]height:\s*calc\(var\(--dir-rows\) \* var\(--ab-row-h-session\)\);/);
+    expect(rows).not.toMatch(/max-height/);
+    expect(rows).toMatch(/overflow-y:\s*auto;/);
+    expect(ruleBody(".dir-row")).toMatch(/height:\s*var\(--ab-row-h-session\);/);
+  });
+
+  it("was die Tastatur ins Bild holt, haelt den Abstand des Polsters", () => {
+    // Gleich gross wie das Polster: nur dann endet der Bildlauf nach einer
+    // Pfeiltaste auf einer Zeilengrenze.
+    const rows = ruleBody(".dir-tree-rows");
+    expect(rows).toMatch(/[^-]padding:\s*var\(--ab-space-2\) 0;/);
+    expect(rows).toMatch(/scroll-padding:\s*var\(--ab-space-2\) 0;/);
+  });
+
+  it("in einem niedrigen Fenster zeigt die Liste sieben Zeilen", () => {
+    const low = blockRule(atRuleBlock("@media (max-height: 720px) {"), ".dir-tree-rows");
+    expect(low).toMatch(/--dir-rows:\s*7;/);
+    expect(code.split("@media (max-height:").length - 1).toBe(1);
+  });
+
+  it("kompakt: fuenf Zeilen auf der Trefferflaeche; die Regel schlaegt die des niedrigen Fensters", () => {
+    // (0,2,1) gegen (0,1,0): ein Telefon im Querformat ist auch niedrig.
+    expect(ruleBody("html.compact .dir-tree-rows")).toMatch(/--dir-rows:\s*5;/);
+    expect(ruleBody("html.compact .session-dialog-view")).toMatch(/--ab-row-h-session:\s*var\(--ab-touch-target\);/);
+    expect(ruleBody("html.compact .dir-tree-tools .dir-tree-hidden")).toMatch(/min-height:\s*var\(--ab-touch-target\);/);
+    expect(ruleBody('html.compact .dir-new input[type="text"]')).toMatch(/[^-]height:\s*var\(--ab-touch-target\);/);
+  });
+
+  it("kompakt zeigt Home nur sein Zeichen; den Namen traegt der Knopf", () => {
+    // `aria-label` am Knopf prueft `directory-tree.test.ts`.
+    expect(ruleBody("html.compact .dir-tree-home .dir-tree-tool-label")).toMatch(/display:\s*none;/);
+  });
+
+  it("die Leiste bricht um, der Schalter steht rechts", () => {
+    const tools = ruleBody(".dir-tree-tools");
+    expect(tools).toMatch(/display:\s*flex;/);
+    expect(tools).toMatch(/flex-wrap:\s*wrap;/);
+    expect(ruleBody(".dir-tree-tools .dir-tree-hidden")).toMatch(/margin-left:\s*auto;/);
+  });
+
+  it("die gewaehlte Zeile traegt die Toenung der gewaehlten Sessionzeile, ihr Ordnerzeichen den Akzent", () => {
+    const chosen = ruleBody('.dir-row[aria-current="true"]');
+    expect(chosen).toMatch(/background-color:\s*var\(--ab-accent-soft\);/);
+    expect(chosen).toMatch(/[^-]color:\s*var\(--ab-text-primary\);/);
+    expect(ruleBody('.dir-row[aria-current="true"] .dir-row-icon')).toMatch(/color:\s*var\(--ab-accent\);/);
+    // Der Fokusring liegt in der Zeile: sonst schnitte ihn der Kasten ab.
+    expect(ruleBody(".dir-row:focus-visible")).toMatch(/outline-offset:\s*-2px;/);
+  });
+
+  it("die Meldung der Eingabezeile nimmt leer keinen Platz und bleibt fuer Bildschirmleser da", () => {
+    // Ein `status`, der mit `display: none` aus dem Baum der Bedienhilfen
+    // faellt, wird beim Fuellen oft nicht vorgelesen.
+    const empty = ruleBody(".dir-new-msg:empty");
+    expect(empty).toMatch(/margin:\s*0;/);
+    expect(empty).not.toMatch(/display|visibility/);
+    expect(ruleBody(".dir-new-msg")).toMatch(/[^-]color:\s*var\(--ab-danger\);/);
+    expect(ruleBody(".dir-new-msg--busy")).toMatch(/color:\s*var\(--ab-text-muted\);/);
   });
 });

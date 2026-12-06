@@ -3220,6 +3220,178 @@ async fn list_directories_lets_the_empty_home_path_past_the_boundary_check() {
     );
 }
 
+// --- create_directory (Spec 2026-12-06 §2) ---
+
+/// Elternordner und Name werden VOR dem Host-Lookup geprueft: mit einem
+/// unbekannten Host kommt ein gueltiger Auftrag als "host not connected"
+/// heraus, ein ungueltiger mit seiner Regel. Der leere Elternordner, den
+/// `list_directories` als Heimatverzeichnis liest, gilt hier nicht.
+#[tokio::test]
+async fn create_directory_checks_parent_and_name_before_the_host_lookup() {
+    let state = Arc::new(AppState::default());
+    let create = |parent: &str, name: &str| {
+        create_directory_impl(&state, "no-such-host".into(), parent.into(), name.into())
+    };
+
+    assert_eq!(
+        create("/srv", "neu").await.unwrap_err(),
+        "host not connected"
+    );
+    // Getrimmt vor der Pruefung: Randleerzeichen sind kein Fehler.
+    assert_eq!(
+        create("/srv", "  neu  ").await.unwrap_err(),
+        "host not connected"
+    );
+
+    for parent in ["", "relative", "~/x", "/srv\nx"] {
+        let error = create(parent, "neu").await.unwrap_err();
+        assert!(error.contains("absolute"), "{parent:?}: {error}");
+    }
+    for (name, part) in [
+        ("", "empty"),
+        ("   ", "empty"),
+        ("a/b", "slash"),
+        (".", "'.' or '..'"),
+        ("..", "'.' or '..'"),
+        ("a\tb", "control"),
+        ("x;", "semicolon"),
+    ] {
+        let error = create("/srv", name).await.unwrap_err();
+        assert!(error.contains(part), "{name:?}: {error}");
+    }
+    let error = create("/srv", &"x".repeat(256)).await.unwrap_err();
+    assert!(error.contains("255"), "{error}");
+}
+
+/// Antwortet genau einmal und nur auf `exec_mutation`.
+struct MkdirTransport {
+    answer: StdMutex<Option<Result<ExecResult, ExecError>>>,
+    mutations: StdMutex<Vec<Vec<String>>>,
+}
+
+impl MkdirTransport {
+    fn answering(stdout: &str) -> Self {
+        Self::with(Ok(ExecResult {
+            stdout: stdout.into(),
+            ..created()
+        }))
+    }
+
+    fn failing(reason: ExecReason, submission: Submission) -> Self {
+        Self::with(Err(ExecError {
+            phase: ExecPhase::Read,
+            reason,
+            submission,
+        }))
+    }
+
+    fn with(answer: Result<ExecResult, ExecError>) -> Self {
+        Self {
+            answer: StdMutex::new(Some(answer)),
+            mutations: StdMutex::new(Vec::new()),
+        }
+    }
+
+    fn mutations(&self) -> Vec<Vec<String>> {
+        self.mutations.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl Transport for MkdirTransport {
+    async fn exec_with_deadline(
+        &self,
+        _line: &str,
+        _timeout: std::time::Duration,
+    ) -> anyhow::Result<ExecResult> {
+        panic!("das Anlegen veraendert den Host und geht ueber exec_mutation")
+    }
+
+    async fn exec_mutation(&self, line: &str) -> anyhow::Result<ExecResult> {
+        self.mutations
+            .lock()
+            .unwrap()
+            .push(crate::remote::command::decoded_argv(line));
+        self.answer
+            .lock()
+            .unwrap()
+            .take()
+            .expect("das Anlegen fragt nie ein zweites Mal")
+            .map_err(Into::into)
+    }
+
+    async fn dispose(&self) {}
+}
+
+#[tokio::test]
+async fn create_directory_sends_parent_and_name_as_arguments_of_one_mutation() {
+    let t = MkdirTransport::answering("OK\n");
+    let path = create_directory_over(&t, "/home/u", "mit leer; $(id)")
+        .await
+        .unwrap();
+    assert_eq!(path, "/home/u/mit leer; $(id)");
+    assert_eq!(
+        t.mutations(),
+        vec![vec![
+            "sh".to_string(),
+            "-c".into(),
+            crate::remote::dirs::create_script().into(),
+            "sh".into(),
+            "/home/u".into(),
+            "mit leer; $(id)".into(),
+        ]],
+        "Elternordner und Name sind eigene Argumente, das Skript bleibt konstant"
+    );
+}
+
+#[tokio::test]
+async fn create_directory_composes_the_path_like_the_tree_also_under_the_root() {
+    let t = MkdirTransport::answering("OK\n");
+    assert_eq!(create_directory_over(&t, "/", "srv").await.unwrap(), "/srv");
+}
+
+#[tokio::test]
+async fn create_directory_passes_each_answer_of_the_host_on_as_its_code() {
+    for (stdout, code) in [
+        ("ERR exists\n", "exists"),
+        ("ERR denied\n", "denied"),
+        ("ERR notfound\n", "notfound"),
+        ("ERR notdir\n", "notdir"),
+        ("ERR failed\n", "failed"),
+        // Unlesbar: Text der Shell vor der Antwort, oder gar nichts.
+        ("Welcome back\nOK\n", "outcome_unknown"),
+        ("", "outcome_unknown"),
+    ] {
+        let t = MkdirTransport::answering(stdout);
+        assert_eq!(
+            create_directory_over(&t, "/srv", "neu").await.unwrap_err(),
+            code,
+            "{stdout:?}"
+        );
+        assert_eq!(t.mutations().len(), 1, "{stdout:?}: keine Wiederholung");
+    }
+}
+
+/// Ging der Aufruf vielleicht hinaus, ist der Ausgang offen und nicht die
+/// Prosa des Transportfehlers; ging nichts hinaus, bleibt die Prosa, denn
+/// dann ist sicher nichts entstanden.
+#[tokio::test]
+async fn create_directory_reports_an_unconfirmed_send_as_outcome_unknown() {
+    let t = MkdirTransport::failing(ExecReason::Timeout, Submission::PossiblySubmitted);
+    assert_eq!(
+        create_directory_over(&t, "/srv", "neu").await.unwrap_err(),
+        "outcome_unknown"
+    );
+    assert_eq!(t.mutations().len(), 1, "keine Wiederholung");
+
+    let t = MkdirTransport::failing(ExecReason::Unavailable, Submission::NotSubmitted);
+    let error = create_directory_over(&t, "/srv", "neu").await.unwrap_err();
+    assert!(
+        error.starts_with("The SSH command failed"),
+        "nicht gesendet behaelt die Prosa: {error}"
+    );
+}
+
 // --- `open_terminal_impl` und `kill_session_impl` pruefen den Sessionnamen
 // NICHT gegen die Allowlist aus `session_name_is_acceptable` -- die prueft nur
 // Namen, die in `create_session` eingetippt werden. Von Hand in tmux angelegte

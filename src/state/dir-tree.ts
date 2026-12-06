@@ -52,6 +52,61 @@ export function joinPath(parent: string, name: string): string {
   return parent.endsWith("/") ? `${parent}${name}` : `${parent}/${name}`;
 }
 
+/** Weshalb sich ein Ordner dieses Namens nicht anlegen laesst. */
+export type FolderNameProblem = "empty" | "slash" | "dots" | "control" | "long" | "semicolon";
+
+/** Laengster Ordnername in Bytes, wie `FOLDER_NAME_MAX_BYTES` im Backend. */
+export const FOLDER_NAME_MAX_BYTES = 255;
+
+/** Weshalb `name` kein Ordnername ist, oder `null`. Erwartet den schon
+ * getrimmten Namen.
+ *
+ * Dieselbe Regel wie `remote::dirs::folder_name_problem` im Backend, in
+ * derselben Reihenfolge, und beide Seiten pruefen dieselbe Tabelle von
+ * Faellen. Zweimal geschrieben, damit die Meldung am Feld steht, bevor etwas
+ * zum Host geht; das Backend prueft trotzdem, denn das Frontend ist kein
+ * Vertrauensanker.
+ *
+ * Abgelehnt wird nur, was kein einzelnes Glied ist oder nachweislich
+ * scheitert: ein `/`, die Namen `.` und `..`, Steuerzeichen (`\p{Cc}`, also
+ * auch U+0080 bis U+009F wie `char::is_control` in Rust), mehr als 255 Bytes
+ * und ein `;` am Ende. Ein solcher Ordner waere moeglich, tmux liest ein
+ * Startverzeichnis mit diesem Ende aber als Trenner; der Dialog legte einen
+ * Ordner an, in dem er danach keine Session startet. */
+export function folderNameProblem(name: string): FolderNameProblem | null {
+  if (name === "") return "empty";
+  if (name.includes("/")) return "slash";
+  if (name === "." || name === "..") return "dots";
+  if (/\p{Cc}/u.test(name)) return "control";
+  if (new TextEncoder().encode(name).length > FOLDER_NAME_MAX_BYTES) return "long";
+  if (name.endsWith(";")) return "semicolon";
+  return null;
+}
+
+/** Die Antworten von `create_directory`, die ein Kuerzel sind. */
+export type CreateErrorKind = "exists" | "denied" | "notfound" | "notdir" | "failed" | "outcome_unknown";
+
+/** Uebersetzt die rohe `Err(String)` von `create_directory`: eines der sechs
+ * Kuerzel von `remote::dirs::CreateError`, oder `null` fuer Prosa (die Regel
+ * des Backends, "host not connected", ein Transportfehler).
+ *
+ * Auf Gleichheit wie `errorKind`. Anders als dort gibt es fuer Prosa keinen
+ * Sammelgrund: der Dialog zeigt sie woertlich, denn sie nennt ihren Grund
+ * selbst. */
+export function createErrorKind(raw: string): CreateErrorKind | null {
+  switch (raw) {
+    case "exists":
+    case "denied":
+    case "notfound":
+    case "notdir":
+    case "failed":
+    case "outcome_unknown":
+      return raw;
+    default:
+      return null;
+  }
+}
+
 /** Die Kette von der Wurzel bis zum Pfad, beide eingeschlossen. Spec §5
  * klappt den Baum beim Oeffnen darauf auf -- ein Aufruf je Glied. */
 export function ancestry(path: string): string[] {
