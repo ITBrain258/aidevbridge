@@ -1332,8 +1332,8 @@
           },
           {
             "path": "src-tauri/src/ssh/rsa_signer/tests.rs",
-            "bytes": 25892,
-            "sha256": "8e32ddcb53e27dd5426022ebf86372bf8408b3a6f17c6e9e87e73aca85649c21"
+            "bytes": 25914,
+            "sha256": "926dbb38a55d63ff8d31a9486cc19f23c4d9dcbd97900628ffef76e280b8edd4"
           },
           {
             "path": "src-tauri/src/status.rs",
