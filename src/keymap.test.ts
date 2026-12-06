@@ -1,5 +1,5 @@
-// Gegenprobe fuer `src/keymap.ts`: reine Logik, kein Mock noetig -- jsdom
-// liefert ein echtes `KeyboardEvent`.
+// Tests for `src/keymap.ts`: pure logic, no mock needed -- jsdom provides a
+// real `KeyboardEvent`.
 
 import { describe, expect, it } from "vitest";
 import {
@@ -19,10 +19,10 @@ function key(
   return new KeyboardEvent(type, { bubbles: true, cancelable: true, ...init });
 }
 
-/** Ein echter Tastendruck zu einer Belegung aus `DEFAULT_KEYMAP`, wie ihn ein
- * Browser mit US-Layout schickt: eine Ziffer mit Umschalt traegt in `key` ihr
- * Sonderzeichen ("!" fuer 1) und nur in `code` die Ziffer, Buchstaben mit
- * Umschalt gross, Pfeil- und Bildtasten mit ihrem DOM-Namen. */
+/** A real key press for a binding from `DEFAULT_KEYMAP`, as a browser with
+ * the US layout sends it: a digit with Shift carries its symbol in `key` ("!"
+ * for 1) and the digit only in `code`, letters with Shift are upper case, and
+ * arrow and page keys have their DOM names. */
 function pressFor(binding: string): KeyboardEvent {
   const parts = binding.split("+");
   const name = parts[parts.length - 1];
@@ -38,19 +38,16 @@ function pressFor(binding: string): KeyboardEvent {
 }
 
 describe("DEFAULT_KEYMAP", () => {
-  it("vergibt keine Belegung doppelt", () => {
-    // Die Aktionen tile.maximize, sidebar.toggle und sidebar.focus duerfen mit
-    // keiner bestehenden Belegung kollidieren -- Designsystem §7.5 waehlte
-    // B/E/M bewusst unter den freien Buchstaben. Ein exakter Vergleich
-    // reicht, weil die Werte in kanonischer Schreibweise stehen.
-    const werte = Object.values(DEFAULT_KEYMAP);
-    expect(new Set(werte).size).toBe(werte.length);
+  it("assigns no binding twice", () => {
+    // The values are written in canonical form, so an exact comparison is
+    // enough.
+    const values = Object.values(DEFAULT_KEYMAP);
+    expect(new Set(values).size).toBe(values.length);
   });
 
-  // Jede Vorgabe gehoert der App (Ctrl+Shift-Akkord oder eine der vier Tasten
-  // der Ausnahmeliste) und loest genau ihre Aktion aus. Eine Belegung, die
-  // dem Terminal gehoert, faende nie zur App; sie waere tot.
-  it("jede Belegung gehoert der App und loest ihre Aktion aus", () => {
+  // A binding that belongs to the terminal would never reach the app; it would
+  // be dead.
+  it("every binding belongs to the app and triggers its action", () => {
     for (const [action, binding] of Object.entries(DEFAULT_KEYMAP)) {
       const event = pressFor(binding);
       expect(isAppChord(event) || isPlainCtrlAppKey(event), binding).toBe(true);
@@ -58,10 +55,10 @@ describe("DEFAULT_KEYMAP", () => {
     }
   });
 
-  // Eine Tabelle darf Tasten anders schreiben, als ein Tastendruck sie
-  // meldet: Gross- und Kleinschreibung, Reihenfolge der Modifikatoren und
-  // "ArrowUp" statt "Up" aendern nichts (`canonicalize`).
-  it("normalisiert die Schreibweise einer Belegung", () => {
+  // A table may write keys differently from how a key press reports them:
+  // case, the order of the modifiers and "ArrowUp" instead of "Up" change
+  // nothing (`canonicalize`).
+  it("normalizes how a binding is written", () => {
     const written = {
       "session.prev": "shift+CTRL+ArrowUp",
       "search.local": "ctrl+shift+f",
@@ -73,9 +70,9 @@ describe("DEFAULT_KEYMAP", () => {
     expect(matchAction(pressFor("Ctrl+Shift+Down"), written)).toBeNull();
   });
 
-  // Die Liste ist bewusst eng; die Nachbarn (`Ctrl+1`, `Ctrl+.`, `Ctrl+9`,
-  // `Ctrl+/` ...) brauchen jeweils einen eigenen Beleg.
-  it("die Ausnahme fuer Strg allein umfasst genau vier Tasten", () => {
+  // The list is narrow on purpose; each neighbour (`Ctrl+1`, `Ctrl+.`,
+  // `Ctrl+9`, `Ctrl+/` ...) would need a reason of its own.
+  it("the exception for Ctrl alone covers exactly four keys", () => {
     expect(PLAIN_CTRL_KEYS).toEqual([",", "=", "-", "0"]);
     for (let code = "!".charCodeAt(0); code <= "~".charCodeAt(0); code++) {
       const k = String.fromCharCode(code);
@@ -85,11 +82,11 @@ describe("DEFAULT_KEYMAP", () => {
 });
 
 describe("eventBinding", () => {
-  it("wandelt ein Ctrl+Umschalt+N-KeyboardEvent in 'Ctrl+Shift+N'", () => {
+  it("turns a Ctrl+Shift+N KeyboardEvent into 'Ctrl+Shift+N'", () => {
     expect(eventBinding(key({ key: "n", ctrlKey: true, shiftKey: true }))).toBe("Ctrl+Shift+N");
   });
 
-  it("wandelt Pfeiltasten in 'Up'/'Down' (Spec-Schreibweise)", () => {
+  it("turns arrow keys into 'Up'/'Down' (as the spec writes them)", () => {
     expect(eventBinding(key({ key: "ArrowUp", ctrlKey: true, shiftKey: true }))).toBe(
       "Ctrl+Shift+Up",
     );
@@ -99,64 +96,61 @@ describe("eventBinding", () => {
   });
 });
 
-describe("isAppChord: die Grenze, die der Terminal-KeyEventHandler durchsetzt", () => {
-  it("ist falsch fuer die klassischen Terminal-Belegungen -- die gehen roh ans Terminal", () => {
-    expect(isAppChord(key({ key: "c", ctrlKey: true }))).toBe(false); // Ctrl+C: Interrupt
-    expect(isAppChord(key({ key: "v", ctrlKey: true }))).toBe(false); // Ctrl+V: im Terminal oft Paste
-    expect(isAppChord(key({ key: "a", ctrlKey: true }))).toBe(false); // Ctrl+A: Zeilenanfang (readline)
-    expect(isAppChord(key({ key: "b", altKey: true }))).toBe(false); // Alt+B: Wort zurueck (readline)
+describe("isAppChord: the boundary the terminal's key event handler enforces", () => {
+  it("is false for the classic terminal keys -- they go to the terminal raw", () => {
+    expect(isAppChord(key({ key: "c", ctrlKey: true }))).toBe(false); // Ctrl+C: interrupt
+    expect(isAppChord(key({ key: "v", ctrlKey: true }))).toBe(false); // Ctrl+V: often paste in a terminal
+    expect(isAppChord(key({ key: "a", ctrlKey: true }))).toBe(false); // Ctrl+A: start of line (readline)
+    expect(isAppChord(key({ key: "b", altKey: true }))).toBe(false); // Alt+B: back one word (readline)
   });
 
-  it("ist wahr fuer JEDEN Ctrl+Shift-Akkord, auch einen (noch) unbelegten", () => {
+  it("is true for EVERY Ctrl+Shift chord, even an unbound one", () => {
     expect(isAppChord(key({ key: "f", ctrlKey: true, shiftKey: true }))).toBe(true);
-    // "Z" ist in DEFAULT_KEYMAP an keine Aktion gebunden -- trotzdem gehoert
-    // der Akkord der App, nicht dem Terminal (siehe Kommentar in keymap.ts).
+    // "Z" is bound to no action in DEFAULT_KEYMAP -- the chord still belongs
+    // to the app, not to the terminal (see the comment in keymap.ts).
     expect(isAppChord(key({ key: "z", ctrlKey: true, shiftKey: true }))).toBe(true);
   });
 
-  it("ist falsch, wenn zusaetzlich Alt oder Meta gedrueckt ist -- die Grenze verlangt EXAKT Ctrl+Shift", () => {
-    // Review-Befund (Task 12): die alte Fassung pruefte nur
-    // `ctrlKey && shiftKey` -- ein physischer Ctrl+Alt+Shift+F-Tastendruck
-    // (drei Tasten gleichzeitig, kein AltGr noetig) haette `true` geliefert,
-    // `preventDefault()` haette gefeuert, `matchAction` haette aber `null`
-    // geliefert ("Ctrl+Alt+Shift+F" ist an keine Aktion gebunden) -- das
-    // Zeichen waere ersatzlos verschwunden (siehe terminal.test.ts fuer die
-    // Ende-zu-Ende-Version ueber `attachCustomKeyEventHandler`).
+  it("is false when Alt or Meta is also pressed -- the boundary requires EXACTLY Ctrl+Shift", () => {
+    // If the check were only `ctrlKey && shiftKey`, it would return `true`
+    // for a physical Ctrl+Alt+Shift+F press (three modifiers at once, no AltGr
+    // needed), so `preventDefault()` would fire, while `matchAction` returns
+    // `null` ("Ctrl+Alt+Shift+F" is bound to no action) -- the character
+    // would be lost (terminal.test.ts has the end-to-end version through
+    // `attachCustomKeyEventHandler`).
     expect(isAppChord(key({ key: "f", ctrlKey: true, shiftKey: true, altKey: true }))).toBe(false);
     expect(isAppChord(key({ key: "f", ctrlKey: true, shiftKey: true, metaKey: true }))).toBe(false);
   });
 
   describe("AltGr (Windows): getModifierState('AltGraph')", () => {
-    // Recherche: AltGr wird unter Windows vom
-    // Tastaturtreiber seit jeher als Left-Ctrl+Right-Alt synthetisiert.
-    // Chromium spiegelte das bis ~2018 unveraendert in ctrlKey/altKey; ein
-    // Intent-to-Ship-Fix stellt seither auf die UI-Events-Spec-Empfehlung
-    // um: ctrlKey/altKey werden fuer AltGr-erzeugte druckbare Zeichen
-    // GELOESCHT, nur `getModifierState("AltGraph")` bleibt wahr. WebView2
-    // ist Chromium-basiert, daher ist das ALTE Verhalten (Fall unten) auf
-    // dem Zielsystem vermutlich nicht mehr beobachtbar -- aber nicht von
-    // hier aus geprueft (kein echtes WebView2 verfuegbar).
+    // On Windows the keyboard driver has always synthesized AltGr as Left
+    // Ctrl + Right Alt. Chromium passed that on in ctrlKey/altKey until about
+    // 2018; since then it follows the UI Events spec: for printable characters
+    // made with AltGr, ctrlKey/altKey are CLEARED and only
+    // `getModifierState("AltGraph")` stays true. WebView2 is based on
+    // Chromium, so the OLD behaviour (the case below) is probably no longer
+    // seen on the target system -- not checked, as no real WebView2 runs here.
 
-    it("altes Chromium-Verhalten (<2018): ctrlKey=true, altKey=true, shiftKey=true, AltGraph=true -> kein App-Akkord", () => {
+    it("old Chromium behaviour (<2018): ctrlKey=true, altKey=true, shiftKey=true, AltGraph=true -> no app chord", () => {
       const event = key({
         key: "†",
         ctrlKey: true,
         altKey: true,
         shiftKey: true,
-        // jsdom unterstuetzt `modifierAltGraph` in `KeyboardEventInit`
-        // (Teil der Standard-`EventModifierInit`-Dictionary) und spiegelt es
-        // korrekt in `getModifierState("AltGraph")` -- empirisch mit jsdom
-        // 29.1.1 geprueft.
+        // jsdom accepts `modifierAltGraph` in `KeyboardEventInit` (part of the
+        // standard `EventModifierInit` dictionary) and reflects it in
+        // `getModifierState("AltGraph")`. The "undocumented edge case" below
+        // and the AltGraph cases of `isPlainCtrlAppKey` and
+        // `fontSizeKeyChange` depend on it.
         modifierAltGraph: true,
       });
       expect(isAppChord(event)).toBe(false);
     });
 
-    it("aktuelles Chromium-Verhalten: ctrlKey=false, altKey=false, shiftKey=true, AltGraph=true -> kein App-Akkord", () => {
-      // Bereits durch die fehlende ctrlKey=true ausgeschlossen -- dieser
-      // Test dokumentiert lediglich, dass das AKTUELLE, dokumentierte
-      // Verhalten keine Regression ist, nicht dass die
-      // AltGraph-Pruefung hier greifen MUSSTE.
+    it("current Chromium behaviour: ctrlKey=false, altKey=false, shiftKey=true, AltGraph=true -> no app chord", () => {
+      // Already excluded by the missing ctrlKey -- this test only records
+      // that the CURRENT, documented behaviour does not regress, not that the
+      // AltGraph check HAS to apply here.
       const event = key({
         key: "†",
         ctrlKey: false,
@@ -167,14 +161,13 @@ describe("isAppChord: die Grenze, die der Terminal-KeyEventHandler durchsetzt", 
       expect(isAppChord(event)).toBe(false);
     });
 
-    it("undokumentierter Grenzfall: ctrlKey=true, altKey=false, shiftKey=true, AltGraph=true -> kein App-Akkord", () => {
-      // Weder das alte noch das aktuelle dokumentierte Chromium-Verhalten
-      // erzeugt diese exakte Kombination -- kein
-      // beobachteter Fall, nur ein zusaetzlicher Haertungs-Test fuer den
-      // expliziten `getModifierState("AltGraph")`-Zweig in `isAppChord`:
-      // OHNE ihn wuerde die reine Modifikator-Pruefung (ctrl && shift &&
-      // !alt && !meta) diese Kombination faelschlich als App-Akkord
-      // durchlassen, weil `altKey` hier bereits `false` ist.
+    it("undocumented edge case: ctrlKey=true, altKey=false, shiftKey=true, AltGraph=true -> no app chord", () => {
+      // Neither the old nor the current documented Chromium behaviour
+      // produces exactly this combination -- not an observed case, only a
+      // hardening test for the explicit `getModifierState("AltGraph")` branch
+      // in `isAppChord`: WITHOUT it, the plain modifier check (ctrl && shift
+      // && !alt && !meta) would wrongly let this combination through as an
+      // app chord, because `altKey` is already `false` here.
       const event = key({
         key: "f",
         ctrlKey: true,
@@ -185,7 +178,7 @@ describe("isAppChord: die Grenze, die der Terminal-KeyEventHandler durchsetzt", 
       expect(isAppChord(event)).toBe(false);
     });
 
-    it("AltGr ohne Umschalt (kein Shift) -- war nie ein Kandidat fuer einen App-Akkord", () => {
+    it("AltGr without Shift -- never a candidate for an app chord", () => {
       const event = key({
         key: "e",
         ctrlKey: true,
@@ -199,7 +192,7 @@ describe("isAppChord: die Grenze, die der Terminal-KeyEventHandler durchsetzt", 
 });
 
 describe("matchAction", () => {
-  it("findet die Aktion fuer einen konfigurierten Akkord", () => {
+  it("finds the action for a bound chord", () => {
     expect(matchAction(key({ key: "f", ctrlKey: true, shiftKey: true }))).toBe("search.local");
     expect(matchAction(key({ key: "n", ctrlKey: true, shiftKey: true }))).toBe("session.new");
     expect(matchAction(key({ key: "ArrowDown", ctrlKey: true, shiftKey: true }))).toBe(
@@ -207,35 +200,35 @@ describe("matchAction", () => {
     );
   });
 
-  it("liefert null fuer einen Akkord ohne Bindung", () => {
+  it("returns null for an unbound chord", () => {
     expect(matchAction(key({ key: "z", ctrlKey: true, shiftKey: true }))).toBeNull();
   });
 
-  it("findet session.nextWaiting auf Ctrl+Shift+A", () => {
+  it("finds session.nextWaiting on Ctrl+Shift+A", () => {
     expect(matchAction(key({ key: "a", ctrlKey: true, shiftKey: true }))).toBe("session.nextWaiting");
   });
 
-  it("findet die Task-12-Aktionen; Strg+Umschalt+G ist seit Spec 2026-10-19 §4.7 unbelegt", () => {
+  it("finds tile.maximize and the sidebar actions; Ctrl+Shift+G is unbound (spec 2026-10-19 §4.7)", () => {
     expect(matchAction(key({ key: "m", ctrlKey: true, shiftKey: true }))).toBe("tile.maximize");
     expect(matchAction(key({ key: "g", ctrlKey: true, shiftKey: true }))).toBeNull();
     expect(matchAction(key({ key: "b", ctrlKey: true, shiftKey: true }))).toBe("sidebar.toggle");
     expect(matchAction(key({ key: "e", ctrlKey: true, shiftKey: true }))).toBe("sidebar.focus");
   });
 
-  it("Strg+Umschalt+Bild auf/ab schieben die Kachel (Spec 2026-10-19 §5.4)", () => {
+  it("Ctrl+Shift+Page Up/Down move the tile (spec 2026-10-19 §5.4)", () => {
     expect(matchAction(key({ key: "PageUp", ctrlKey: true, shiftKey: true }))).toBe("tile.moveEarlier");
     expect(matchAction(key({ key: "PageDown", ctrlKey: true, shiftKey: true }))).toBe("tile.moveLater");
   });
 
-  it("findet die vorhandenen, jetzt verdrahteten session.select.N-Akkorde", () => {
+  it("finds the session.select.N chords", () => {
     expect(matchAction(key({ key: "3", ctrlKey: true, shiftKey: true }))).toBe("session.select.3");
     expect(matchAction(key({ key: "9", ctrlKey: true, shiftKey: true }))).toBe("session.select.9");
   });
 
   it.each([
-    ["DE", "!\"§$%&/()"],
+    ["German", "!\"§$%&/()"],
     ["US", "!@#$%^&*("],
-  ])("waehlt Sessions 1..9 mit den echten Shift-Zeichen des %s-Layouts", (_layout, shifted) => {
+  ])("selects sessions 1..9 with the real shifted characters of the %s layout", (_layout, shifted) => {
     for (let index = 0; index < shifted.length; index++) {
       expect(matchAction(key({
         key: shifted[index],
@@ -246,7 +239,7 @@ describe("matchAction", () => {
     }
   });
 
-  it("laesst Shift-Zeichen ohne App-Akkord und AltGr dem Terminal", () => {
+  it("leaves shifted characters without an app chord, and AltGr, to the terminal", () => {
     const shifted = key({ key: "!", code: "Digit1", shiftKey: true });
     const altGr = key({
       key: "{", code: "Digit7", ctrlKey: true, altKey: true,
@@ -259,7 +252,7 @@ describe("matchAction", () => {
     expect(isAppChord(altGr)).toBe(false);
   });
 
-  it("behaelt Buchstaben aus dem Layout bei und deutet Numpad-Navigation nicht als Sessionwahl", () => {
+  it("keeps the letter of the layout and does not take numpad navigation as a session choice", () => {
     expect(matchAction(key({
       key: "n", code: "KeyB", ctrlKey: true, shiftKey: true,
     }))).toBe("session.new");
@@ -268,43 +261,40 @@ describe("matchAction", () => {
     }))).toBeNull();
   });
 
-  it("liefert null fuer ein reines Terminal-Kuerzel", () => {
+  it("returns null for a plain terminal shortcut", () => {
     expect(matchAction(key({ key: "c", ctrlKey: true }))).toBeNull();
   });
 
-  // AltGr schliesst `isPlainCtrlAppKey` aus, bevor `matchAction` gefragt wird
-  // (wie `isAppChord` bei den Strg+Umschalt-Akkorden).
-  it("findet settings.open auf Strg+, (UX-Spec §8.3), nicht mit Umschalt oder Alt", () => {
+  // AltGr is excluded by `isPlainCtrlAppKey` before `matchAction` is asked
+  // (as `isAppChord` does for the Ctrl+Shift chords).
+  it("finds settings.open on Ctrl+, (UX spec §8.3), not with Shift or Alt", () => {
     expect(DEFAULT_KEYMAP["settings.open"]).toBe("Ctrl+,");
     expect(matchAction(key({ key: ",", code: "Comma", ctrlKey: true }))).toBe("settings.open");
     expect(matchAction(key({ key: ",", ctrlKey: true, shiftKey: true }))).toBeNull();
     expect(matchAction(key({ key: ",", ctrlKey: true, altKey: true }))).toBeNull();
   });
 
-  // UX-Spec §7.5, §8.3: Schnelloeffnen ist ein gewoehnlicher Strg+Umschalt-
-  // Akkord und braucht keine Ausnahme -- Strg+P allein bleibt beim Terminal.
-  it("findet quickOpen auf Strg+Umschalt+P, nicht auf Strg+P", () => {
+  // UX spec §7.5, §8.3: Quick open is an ordinary Ctrl+Shift chord and needs
+  // no exception -- Ctrl+P alone stays with the terminal.
+  it("finds quickOpen on Ctrl+Shift+P, not on Ctrl+P", () => {
     expect(DEFAULT_KEYMAP.quickOpen).toBe("Ctrl+Shift+P");
     expect(matchAction(key({ key: "P", code: "KeyP", ctrlKey: true, shiftKey: true }))).toBe("quickOpen");
     expect(matchAction(key({ key: "p", code: "KeyP", ctrlKey: true }))).toBeNull();
   });
 
-  it("die Schriftgroesse steht nicht in der Tabelle: Strg+= hat keine Aktion", () => {
+  it("the font size is not in the table: Ctrl+= has no action", () => {
     expect(matchAction(key({ key: "=", ctrlKey: true }))).toBeNull();
     expect(matchAction(key({ key: "0", code: "Digit0", ctrlKey: true }))).toBeNull();
   });
 
-  it("liefert null, wenn eine benutzerdefinierte Belegungstabelle einen unbekannten Aktionsnamen traegt (Tippfehler)", () => {
-    // Review-Befund (Task 12): `matchAction` erlaubt weiterhin eine
-    // beliebige `Record<string, string>` (Task 13 laedt `settings.toml`
-    // ohne feste Aktionsnamen-Menge) -- ein Tippfehler im Aktionsnamen
-    // selbst ("sesion.new" statt "session.new") ist damit kein Typfehler,
-    // sondern liefert zur Laufzeit `null`, statt eine unbekannte Zeichenkette
-    // als gueltige `KeymapAction` auszugeben. Die eigentliche Absicherung
-    // gegen Tippfehler ist der ENGERE Rueckgabetyp (`KeymapAction | null`
-    // statt `string | null`): ein `case "sesion.new":` in `terminal.ts`s
-    // `switch` waere damit ein Compile-Fehler (TS2678), nicht bloss ein
-    // nie erreichter Zweig.
+  it("returns null when a binding table carries an unknown action name (a typo)", () => {
+    // `matchAction` takes any `Record<string, string>` as its table, so a
+    // typo in the action name itself ("sesion.new" for "session.new") is no
+    // type error. It returns `null` at run time instead of passing an unknown
+    // string off as a valid `KeymapAction`. The real guard against typos is
+    // the NARROWER return type (`KeymapAction | null`, not `string | null`): a
+    // `case "sesion.new":` in the `switch` of `terminal.ts` is a compile error
+    // (TS2678), not just a branch that is never reached.
     expect(
       matchAction(key({ key: "n", ctrlKey: true, shiftKey: true }), {
         "sesion.new": "Ctrl+Shift+N",
@@ -313,22 +303,22 @@ describe("matchAction", () => {
   });
 });
 
-// UX-Spec §8.3: die Ausnahmeliste `PLAIN_CTRL_KEYS`, auf ein echtes
-// Ereignis angewandt. Damit erkennen `keyboard.ts` und `terminal.ts` Strg+, als
-// Taste der App; AltGr und Strg+Alt fallen heraus (Review Focus 1).
+// UX spec §8.3: the exception list `PLAIN_CTRL_KEYS`, applied to a real event.
+// With it, `keyboard.ts` and `terminal.ts` take Ctrl+, as a key of the app;
+// AltGr and Ctrl+Alt are excluded.
 describe("isPlainCtrlAppKey", () => {
-  it.each([",", "=", "-", "0"])("ist wahr fuer Strg+%s", (k) => {
+  it.each([",", "=", "-", "0"])("is true for Ctrl+%s", (k) => {
     expect(isPlainCtrlAppKey(key({ key: k, ctrlKey: true }))).toBe(true);
   });
 
-  it("ist falsch mit Umschalt, Alt, Meta oder AltGr", () => {
+  it("is false with Shift, Alt, Meta or AltGr", () => {
     expect(isPlainCtrlAppKey(key({ key: ",", ctrlKey: true, shiftKey: true }))).toBe(false);
     expect(isPlainCtrlAppKey(key({ key: "0", ctrlKey: true, altKey: true }))).toBe(false);
     expect(isPlainCtrlAppKey(key({ key: "0", ctrlKey: true, metaKey: true }))).toBe(false);
     expect(isPlainCtrlAppKey(key({ key: "0", ctrlKey: true, modifierAltGraph: true }))).toBe(false);
   });
 
-  it("ist falsch fuer andere Tasten und ohne Strg", () => {
+  it("is false for other keys and without Ctrl", () => {
     expect(isPlainCtrlAppKey(key({ key: "a", ctrlKey: true }))).toBe(false);
     expect(isPlainCtrlAppKey(key({ key: "+", ctrlKey: true }))).toBe(false);
     expect(isPlainCtrlAppKey(key({ key: "1", ctrlKey: true }))).toBe(false);
@@ -336,35 +326,35 @@ describe("isPlainCtrlAppKey", () => {
   });
 });
 
-// UX-Spec §6.7: die Tasten der Schriftgroesse stehen ausserhalb der Tabelle,
-// weil sie Aliasse brauchen. Massgeblich ist `event.key`, damit US- und
-// DE-Layout gehen; Umschalt zaehlt nicht (US: `+` ist Umschalt+=).
+// UX spec §6.7: the font size keys are outside the table because they need
+// aliases. `event.key` decides, so that the US and the German layout both
+// work; Shift does not count (US: `+` is Shift+=).
 describe("fontSizeKeyChange", () => {
   it.each([
-    ["Strg+=", { key: "=", code: "Equal", ctrlKey: true }, "larger"],
-    ["Strg++ (DE)", { key: "+", code: "BracketRight", ctrlKey: true }, "larger"],
-    ["Strg++ (US, mit Umschalt)", { key: "+", code: "Equal", ctrlKey: true, shiftKey: true }, "larger"],
-    ["Strg+Num+", { key: "+", code: "NumpadAdd", ctrlKey: true }, "larger"],
-    ["Strg+-", { key: "-", code: "Minus", ctrlKey: true }, "smaller"],
-    ["Strg+Num-", { key: "-", code: "NumpadSubtract", ctrlKey: true }, "smaller"],
-    ["Strg+0", { key: "0", code: "Digit0", ctrlKey: true }, "reset"],
-    ["Strg+Num0", { key: "0", code: "Numpad0", ctrlKey: true }, "reset"],
+    ["Ctrl+=", { key: "=", code: "Equal", ctrlKey: true }, "larger"],
+    ["Ctrl++ (German layout)", { key: "+", code: "BracketRight", ctrlKey: true }, "larger"],
+    ["Ctrl++ (US, with Shift)", { key: "+", code: "Equal", ctrlKey: true, shiftKey: true }, "larger"],
+    ["Ctrl+Num+", { key: "+", code: "NumpadAdd", ctrlKey: true }, "larger"],
+    ["Ctrl+-", { key: "-", code: "Minus", ctrlKey: true }, "smaller"],
+    ["Ctrl+Num-", { key: "-", code: "NumpadSubtract", ctrlKey: true }, "smaller"],
+    ["Ctrl+0", { key: "0", code: "Digit0", ctrlKey: true }, "reset"],
+    ["Ctrl+Num0", { key: "0", code: "Numpad0", ctrlKey: true }, "reset"],
   ] as const)("%s -> %s", (_name, init, change) => {
     expect(fontSizeKeyChange(key(init))).toBe(change);
   });
 
-  // AltGr+0 ist auf deutscher Tastatur `}`, Strg+Alt ist dort AltGr.
+  // On a German keyboard AltGr+0 is `}`, and Ctrl+Alt is AltGr there.
   it.each([
-    ["Strg+Alt+0", { key: "0", code: "Digit0", ctrlKey: true, altKey: true }],
-    ["AltGr+0 (Strg+Alt mit AltGraph)", { key: "}", code: "Digit0", ctrlKey: true, altKey: true, modifierAltGraph: true }],
-    ["Strg mit AltGraph", { key: "0", code: "Digit0", ctrlKey: true, modifierAltGraph: true }],
-    ["Strg+Meta+0", { key: "0", code: "Digit0", ctrlKey: true, metaKey: true }],
-    ["0 ohne Strg", { key: "0", code: "Digit0" }],
-    ["= ohne Strg", { key: "=", code: "Equal" }],
-    // Ohne NumLock meldet Num0 `Insert`: Strg+Einfg kopiert (Spec §6.1).
-    ["Strg+Num0 ohne NumLock", { key: "Insert", code: "Numpad0", ctrlKey: true }],
-    ["Strg+1", { key: "1", code: "Digit1", ctrlKey: true }],
-  ] as const)("%s ist keine Taste der Schriftgroesse", (_name, init) => {
+    ["Ctrl+Alt+0", { key: "0", code: "Digit0", ctrlKey: true, altKey: true }],
+    ["AltGr+0 (Ctrl+Alt with AltGraph)", { key: "}", code: "Digit0", ctrlKey: true, altKey: true, modifierAltGraph: true }],
+    ["Ctrl+0 with AltGraph", { key: "0", code: "Digit0", ctrlKey: true, modifierAltGraph: true }],
+    ["Ctrl+Meta+0", { key: "0", code: "Digit0", ctrlKey: true, metaKey: true }],
+    ["0 without Ctrl", { key: "0", code: "Digit0" }],
+    ["= without Ctrl", { key: "=", code: "Equal" }],
+    // Without NumLock, Num0 reports `Insert`: Ctrl+Insert copies (UX spec §6.1).
+    ["Ctrl+Num0 without NumLock", { key: "Insert", code: "Numpad0", ctrlKey: true }],
+    ["Ctrl+1", { key: "1", code: "Digit1", ctrlKey: true }],
+  ] as const)("%s is not a font size key", (_name, init) => {
     expect(fontSizeKeyChange(key(init))).toBeNull();
   });
 });

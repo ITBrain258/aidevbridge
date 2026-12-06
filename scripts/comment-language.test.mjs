@@ -12,6 +12,9 @@ const ENGLISH = [
   'scripts/comment-only-diff.mjs',
   'scripts/comment-only-diff.test.mjs',
   'scripts/comment-language.test.mjs',
+  'src-tauri/src/local_network.rs',
+  'src/keymap.test.ts',
+  'src/views/quick-open.ts',
 ];
 
 // Words that are common in German and do not occur in English prose.

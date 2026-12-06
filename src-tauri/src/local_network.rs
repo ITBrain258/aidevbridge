@@ -1,29 +1,29 @@
-//! Zugriff aufs lokale Netz unter Android 17 (Spec 2026-10-27 §7.3).
+//! Access to the local network on Android 17 (spec 2026-10-27 §7.3).
 //!
-//! Fuer Apps mit `targetSdk` 37 sperrt Android 17 jede Verbindung ins lokale
-//! Netz, bis der Nutzer `ACCESS_LOCAL_NETWORK` erlaubt. Die Sperre sitzt im
-//! Netzwerkstack und trifft auch die Sockets dieser Bibliothek; ein gesperrter
-//! TCP-Aufbau endet laut Google in einer Zeitueberschreitung. Den Grund
-//! nennt erst `android_getnetworkblockedreason` aus dem NDK von API 37, das
-//! diese App nicht aufruft.
+//! For apps with `targetSdk` 37, Android 17 blocks every connection into the
+//! local network until the user allows `ACCESS_LOCAL_NETWORK`. The block sits
+//! in the network stack and also hits the sockets of this library; according
+//! to Google, a blocked TCP connection attempt ends in a timeout. Only
+//! `android_getnetworkblockedreason` from the API 37 NDK names the reason, and
+//! this app does not call it.
 //!
-//! `prepare` fragt deshalb vor dem Aufbau nach der Berechtigung, wenn sie
-//! fehlt und das Ziel im lokalen Netz liegt. Lehnt der Nutzer ab, verbindet
-//! die App trotzdem: Welche Adressen Android sperrt, entscheidet allein das
-//! System, und Googles Doku zaehlt die Bereiche nicht auf. Eine Adresse, die
-//! hier als lokal gilt, ueber ein VPN aber erreichbar ist, bliebe sonst ohne
-//! Grund gesperrt. Scheitert der Aufbau dann am Netz, bevor der Host
-//! geantwortet hat, setzt `Gate::explain` den Grund an die Stelle der
-//! Zeitueberschreitung (`connect_host_core`). Der eigene Code
-//! `local_network_denied` haelt auch das Neuverbinden aus UX-Spec §5.4 an:
-//! ohne Erlaubnis scheiterte jeder weitere Versuch genauso.
+//! So `prepare` asks for the permission before connecting, when it is missing
+//! and the target is on the local network. If the user declines, the app
+//! connects anyway: only the system decides which addresses it blocks, and
+//! Google's documentation does not list the ranges. An address that counts as
+//! local here but is reachable over a VPN would otherwise stay blocked for no
+//! reason. If the attempt then fails on the network before the host answered,
+//! `Gate::explain` puts the reason in place of the network error
+//! (`connect_host_core`). The dedicated error code `local_network_denied` also
+//! stops the automatic reconnect (UX spec §5.4): without the permission, every
+//! further attempt would fail the same way.
 //!
-//! Android sperrt nur den Weg ueber WLAN und Ethernet, nicht ueber ein VPN
-//! oder das Mobilfunknetz. Erreicht die App einen Host trotz Ablehnung, merkt
-//! sie sich das bis zum Ende der App (`note_reached`): Fuer ihn fragt sie
-//! nicht mehr, und ein spaeterer Fehler gilt nicht als Sperre.
+//! Android blocks only the route over Wi-Fi and Ethernet, not over a VPN or the
+//! mobile network. When the app reaches a host despite a denial, it remembers
+//! that until it quits (`note_reached`): it no longer asks for that host, and a
+//! later failure does not count as the block.
 //!
-//! Auf dem Desktop und vor Android 17 ist `prepare` ohne Wirkung.
+//! On the desktop and before Android 17, `prepare` does nothing.
 
 use std::collections::BTreeSet;
 use std::future::Future;
@@ -32,28 +32,31 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use tokio::sync::oneshot;
-// Die Uhr von Tokio, damit die Tests mit angehaltener Zeit auch das Ende von
-// `RECENT_DENIAL` pruefen.
+// Tokio's clock, so that the tests with paused time also see `RECENT_DENIAL`
+// run out.
 use tokio::time::Instant;
 
 use crate::commands::ConnectError;
 
 pub const DENIED_CODE: &str = "local_network_denied";
 
-/// Der Text nennt den Weg in den Einstellungen, weil Android nach
-/// Ablehnungen den Dialog nicht bei jedem Versuch wieder zeigt.
+/// The text names the way through the settings, because after repeated
+/// denials Android does not show the dialog on every attempt.
 pub const DENIED_MESSAGE: &str = "The connection failed, and aidevbridge isn't allowed to reach \
      devices on your local network. Allow \"Nearby devices\" for aidevbridge in Android's \
      settings (Apps → aidevbridge → Permissions), then connect again.";
 
-/// Liegt die Adresse im lokalen Netz? Private IPv4-Bereiche, Link-local,
-/// Multicast und Broadcast, bei IPv6 Unique Local (`fc00::/7`), Link-local
-/// und Multicast, dazu IPv4 in IPv6 (`::ffff:192.168.1.2`). Loopback zaehlt
-/// nicht dazu: Es verlaesst das Geraet nicht. `100.64.0.0/10` (Carrier-NAT,
-/// auch Tailscale) ebenso wenig, der Weg dorthin fuehrt ueber den Anbieter
-/// oder ein VPN; ebenso Tailscales IPv6-Bereich `fd7a:115c:a1e0::/48`, der
-/// sonst als Unique Local zaehlte. Namen in Tailscale loesen meist auf beide
-/// Adressen auf und loesten sonst ueber die IPv6-Adresse den Dialog aus.
+/// Is the address on the local network? Private IPv4 ranges, link-local,
+/// multicast and broadcast; for IPv6 unique local (`fc00::/7`), link-local and
+/// multicast; and IPv4-mapped IPv6 (`::ffff:192.168.1.2`).
+///
+/// Not local:
+/// - loopback, which never leaves the device
+/// - `100.64.0.0/10` (carrier-grade NAT, also Tailscale), reached through the
+///   provider or a VPN
+/// - Tailscale's IPv6 range `fd7a:115c:a1e0::/48`, which would otherwise count
+///   as unique local. Tailscale names usually resolve to both addresses and
+///   would bring up the dialog through the IPv6 one.
 pub fn is_local_address(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(ip) => is_local_v4(ip),
@@ -74,14 +77,14 @@ fn is_local_v6(ip: Ipv6Addr) -> bool {
         || ip.is_multicast()
 }
 
-/// `fd7a:115c:a1e0::/48`, die IPv6-Adressen von Tailscale.
+/// `fd7a:115c:a1e0::/48`, Tailscale's IPv6 addresses.
 fn is_tailscale_v6(ip: Ipv6Addr) -> bool {
     let segments = ip.segments();
     segments[0] == 0xfd7a && segments[1] == 0x115c && segments[2] == 0xa1e0
 }
 
-/// Namen unter `.local` loest mDNS im lokalen Netz auf; auch dafuer verlangt
-/// Android 17 die Berechtigung.
+/// Names under `.local` are resolved by mDNS on the local network, and
+/// Android 17 requires the permission for them too.
 pub fn is_local_name(hostname: &str) -> bool {
     hostname
         .trim_end_matches('.')
@@ -89,8 +92,8 @@ pub fn is_local_name(hostname: &str) -> bool {
         .ends_with(".local")
 }
 
-/// Ergebnis von `prepare`: `Denied`, wenn das Ziel im lokalen Netz liegt und
-/// der Nutzer die Berechtigung nicht erteilt hat.
+/// The result of `prepare`: `Denied` when the target is on the local network
+/// and the user has not granted the permission.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Gate {
     Open,
@@ -98,12 +101,12 @@ pub enum Gate {
 }
 
 impl Gate {
-    /// Ersetzt einen Netzfehler durch den Grund, wenn die Berechtigung fehlt
-    /// und der Host nicht geantwortet hat. `reached`: Der TCP-Aufbau gelang,
-    /// ein Hostschluessel kam an, oder der Host wies den Aufbau ab
-    /// (`host_answered`). Dann stand der Weg offen, und auch eine
-    /// Zeitueberschreitung hat einen anderen Grund. Andere Fehler (Anmeldung,
-    /// Hostschluessel, Abbruch) bleiben, wie sie sind.
+    /// Replaces a network failure with the reason, when the permission is
+    /// missing and the host has not answered. `reached` means the TCP
+    /// connection was made, a host key arrived, or the host refused the
+    /// connection (`host_answered`): then the route was open, and even a
+    /// timeout has another cause. Other errors (sign-in, host key, cancel) stay as they
+    /// are.
     pub fn explain(self, error: ConnectError, reached: bool) -> ConnectError {
         match (self, error.code) {
             (Gate::Denied, "connect_timeout" | "host_unreachable") if !reached => ConnectError {
@@ -115,9 +118,9 @@ impl Gate {
     }
 }
 
-/// Hat der Host selbst auf den Aufbau geantwortet? Einen abgewiesenen oder
-/// zurueckgesetzten TCP-Aufbau meldet der Host; die Sperre von Android 17
-/// laesst den Aufbau dagegen ins Leere laufen.
+/// Did the host itself answer the connection attempt? A refused, reset or
+/// aborted TCP connection comes from the host; the block of Android 17 lets
+/// the attempt time out silently instead.
 pub fn host_answered(error: &anyhow::Error) -> bool {
     error.chain().any(|cause| {
         cause.downcast_ref::<std::io::Error>().is_some_and(|error| {
@@ -131,17 +134,16 @@ pub fn host_answered(error: &anyhow::Error) -> bool {
     })
 }
 
-/// Hosts, die die App trotz abgelehnter Berechtigung erreicht hat, mit Port.
-/// Die Liste lebt nur bis zum Ende der App: Ein Host, der heute ueber ein VPN
-/// erreichbar ist, kann morgen im WLAN liegen.
+/// Hosts the app reached despite a denied permission, with their port. The
+/// list lives only until the app quits: a host reachable over a VPN today can
+/// be on the Wi-Fi tomorrow.
 static REACHED: Mutex<BTreeSet<(String, u16)>> = Mutex::new(BTreeSet::new());
 
 fn reached_key(hostname: &str, port: u16) -> (String, u16) {
     (hostname.trim_end_matches('.').to_ascii_lowercase(), port)
 }
 
-/// `connect_host_core` meldet einen Host, den es trotz `Gate::Denied`
-/// erreicht hat.
+/// `connect_host_core` reports a host it reached despite `Gate::Denied`.
 pub fn note_reached(hostname: &str, port: u16) {
     REACHED
         .lock()
@@ -157,46 +159,50 @@ pub(crate) fn was_reached(hostname: &str, port: u16) -> bool {
         .contains(&reached_key(hostname, port))
 }
 
-/// Wer waehrend eines Dialogs gewartet hat und kurz nach einer Ablehnung
-/// drankommt, fragt nicht noch einmal: Die Hosts eines Starts bekaemen sonst
-/// einen Dialog nach dem anderen.
+/// For this long after a denial, the next attempts count as denied
+/// (`Gate::Denied`) without a dialog: the hosts of one start would otherwise
+/// get one dialog after another.
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 const RECENT_DENIAL: Duration = Duration::from_secs(10);
 
-/// Stand der Abfrage unter Android, ein Dialog zur Zeit (`android::LocalNetwork`).
+/// Where the question stands on Android; one dialog at a time
+/// (`android::LocalNetwork`).
 #[derive(Default)]
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 struct Asking {
-    /// Zeitpunkt der letzten Ablehnung.
+    /// When the user last denied.
     last_denial: Option<Instant>,
-    /// Die Antwort auf den Dialog, der gerade offen ist. Sie bleibt hier, bis
-    /// sie kommt oder die Anfrage ohne Antwort endet, auch wenn niemand mehr
-    /// auf sie wartet (Wartezeit vorbei, oder die Zukunft des Aufbaus wird
-    /// verworfen; `connect_host` tut das heute nicht). Solange fragt
-    /// kein Aufbau neu: Eine zweite Anfrage, waehrend der Dialog offen ist,
-    /// beantwortet Android sofort und leer, also als Ablehnung, und dem ersten
-    /// Dialog fehlte danach der Rueckruf (Review vom 09.11.; am Geraet nicht
-    /// nachgestellt). Darum hat die Anfrage auch keine eigene Frist: Ein Dialog,
-    /// der laenger offen bleibt, braechte sonst denselben Fehler zurueck. Ginge
-    /// ihre Antwort verloren, gaebe es bis zum Ende der App keinen Dialog mehr;
-    /// die Aufbauten liefen dann wie ohne diese Abfrage.
+    /// The answer to the dialog that is open now. It stays here until it
+    /// comes or the request ends without one, even if nobody waits for it any
+    /// more (the wait ran out, or the attempt's future was dropped;
+    /// `connect_host` does not drop it, so that case is defensive).
+    ///
+    /// Until then no attempt asks again. While the dialog is open, Android
+    /// answers a second request at once and empty, that is as a denial, and
+    /// the first dialog then loses its callback (not reproduced on a device).
+    /// For the same reason the request has no deadline of its own: a dialog
+    /// that stays open longer would bring the same failure back. If the answer
+    /// never came and the request never ended, there would be no dialog until
+    /// the app quits, and attempts would go on as if the app had not asked.
     pending: Option<oneshot::Receiver<Option<bool>>>,
 }
 
-/// Der Teil von `prepare` unter Android, der nach der Berechtigung fragt, ohne
-/// Tauri, damit die Tests ihn auf jedem System pruefen. `check` liest nur den
-/// Stand (`None`: kein Stand, etwa ein Fehler im Plugin). `request` zeigt den
-/// Systemdialog und liefert dessen Antwort; er laeuft weiter, auch wenn
-/// niemand mehr wartet. Jeder Aufbau wartet hier hoechstens `answer_wait`,
-/// gezaehlt ab seinem Eintritt, an der Sperre und auf den Dialog zusammen;
-/// dazu kommen die Abfrage des Stands jedes Aufbaus, der vor ihm die Sperre
-/// haelt, und seine eigene (`check`, unter Android je hoechstens 5 s). Wer
-/// waehrend des Wartens eines anderen beginnt, wartet so nur den Rest, auch
-/// wenn er danach selbst den Dialog oeffnet. Solange der Dialog offen ist,
-/// geht jeder Aufbau, sobald er die Sperre hat, ohne Antwort weiter, wie ohne
-/// diese Abfrage. Ein zweites Warten unter der Sperre stapelte sich sonst auf
-/// das erste und verbrauchte die Frist des Versuchs (240 s), der dann als
-/// abgebrochen endete.
+/// The part of `prepare` on Android that asks for the permission, without
+/// Tauri, so the tests can check it on any system. `check` only reads the
+/// state (`None`: no state, for example an error in the plugin). `request`
+/// shows the system dialog and returns its answer; the dialog stays open, and
+/// its answer still arrives, when nobody waits any more.
+///
+/// An attempt waits here at most `answer_wait`, counted from when it arrives,
+/// at the lock and on the dialog together. On top of that come the state
+/// checks of the attempts that hold the lock before it, and its own (`check`,
+/// at most 5 s each on Android). An attempt that starts while another one
+/// waits therefore waits only for the rest, even if it then opens the dialog
+/// itself. While the dialog is open, every attempt goes on without an answer
+/// as soon as it has the lock, as if the app had not asked. A second wait under
+/// the lock would otherwise add to the first and use up the total deadline of
+/// the attempt (240 s, `transport::connect_control`), which would then end as
+/// cancelled.
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 async fn ask_with<C, F, Q>(
     asking: &tokio::sync::Mutex<Asking>,
@@ -211,8 +217,7 @@ where
 {
     let started = Instant::now();
     let mut asking = asking.lock().await;
-    // Waehrend des Wartens kann ein anderer Aufbau die Erlaubnis geholt
-    // haben.
+    // Another attempt may have got the permission while this one waited.
     if check().await != Some(false) {
         return Gate::Open;
     }
@@ -225,15 +230,15 @@ where
     if let Some(pending) = asking.pending.as_mut() {
         match pending.try_recv() {
             Err(oneshot::error::TryRecvError::Empty) => return Gate::Open,
-            // Die Ablehnung kam, als niemand wartete: Sie gilt, ohne gleich
-            // den naechsten Dialog zu zeigen.
+            // The denial came while nobody waited: it counts, without showing
+            // the next dialog at once.
             Ok(Some(false)) => {
                 asking.pending = None;
                 asking.last_denial = Some(Instant::now());
                 return Gate::Denied;
             }
-            // Erlaubnis (die `check` widerspricht), Fehler im Plugin oder
-            // verlorene Anfrage: neu fragen.
+            // A grant (which `check` contradicts), an error in the plugin or
+            // a request that ended without an answer: ask again.
             Ok(_) | Err(oneshot::error::TryRecvError::Closed) => asking.pending = None,
         }
     }
@@ -251,8 +256,8 @@ where
     }
 }
 
-/// Vor dem Verbindungsaufbau: fragt nach der Berechtigung, wenn sie fehlt und
-/// `hostname` im lokalen Netz liegt.
+/// Before connecting: asks for the permission when it is missing and
+/// `hostname` is on the local network.
 pub async fn prepare<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     hostname: &str,
@@ -282,13 +287,13 @@ mod android {
 
     use super::{ask_with, is_local_address, is_local_name, was_reached, Asking, Gate};
 
-    /// Die Kotlin-Klasse `LocalNetworkPlugin` in `gen/android`.
+    /// The Kotlin class `LocalNetworkPlugin` in `gen/android`.
     struct LocalNetwork<R: Runtime> {
         handle: PluginHandle<R>,
-        /// Ein Dialog zur Zeit: Tauris `PluginManager` haelt nur einen
-        /// Rueckruf fuer Berechtigungsantworten, ein zweiter Dialog nahm dem
-        /// ersten die Antwort weg. Beim Start verbindet die App aber mehrere
-        /// Hosts zugleich.
+        /// One dialog at a time: Tauri's `PluginManager` keeps only one
+        /// callback for permission answers, so a second dialog would take the
+        /// first one's answer. At start, though, the app connects several
+        /// hosts at once.
         asking: tokio::sync::Mutex<Asking>,
     }
 
@@ -297,18 +302,16 @@ mod android {
         granted: bool,
     }
 
-    /// So lange wartet der Aufbau auf die Antwort im Systemdialog. Kommt
-    /// keine (der Dialog blieb so lange offen), geht er ohne Antwort weiter,
-    /// wie ohne diese Abfrage; der Dialog bleibt die offene Anfrage
+    /// How long an attempt waits for the answer in the system dialog. If none
+    /// comes (the dialog stayed open that long), it goes on without an answer,
+    /// as if the app had not asked; the dialog stays the open request
     /// (`Asking::pending`).
     const ANSWER_WAIT: Duration = Duration::from_secs(120);
-    /// Die Abfrage des Stands zeigt keinen Dialog und antwortet sofort; haengt
-    /// sie, haelt sie den Aufbau nicht lange auf (unter der Sperre auch die
-    /// anderen).
+    /// Reading the state shows no dialog and answers at once. If it hangs, it
+    /// does not hold up the attempt for long, nor, under the lock, the others.
     const CHECK_WAIT: Duration = Duration::from_secs(5);
-    /// Die Namensaufloesung nur fuer die Frage, ob das Ziel lokal ist. Sie
-    /// laeuft nur, solange die Berechtigung fehlt; DNS selbst sperrt Android
-    /// nicht.
+    /// Name resolution only to tell whether the target is local. It runs only
+    /// while the permission is missing; Android does not block DNS itself.
     const RESOLVE_WAIT: Duration = Duration::from_secs(10);
 
     pub fn init<R: Runtime>() -> TauriPlugin<R> {
@@ -343,13 +346,13 @@ mod android {
         let Some(plugin) = app.try_state::<LocalNetwork<R>>() else {
             return Gate::Open;
         };
-        // Schon einmal trotz Ablehnung erreicht: Der Weg fuehrt nicht durch
-        // die Sperre, etwa ueber ein VPN.
+        // Reached before despite a denial: the route does not lead through the
+        // block, for example over a VPN.
         if was_reached(hostname, port) {
             return Gate::Open;
         }
-        // Ein Fehler im Plugin zaehlt wie eine Erlaubnis: Dann entscheidet
-        // das System, wie ohne diese Abfrage.
+        // An error in the plugin counts as a grant: then the system decides,
+        // as if the app had not asked.
         if check(&plugin.handle).await != Some(false) {
             return Gate::Open;
         }
@@ -360,8 +363,8 @@ mod android {
             &plugin.asking,
             || check(&plugin.handle),
             || {
-                // In einer eigenen Aufgabe, damit die Antwort ankommt, auch
-                // wenn dieser Aufbau nicht mehr wartet (`Asking::pending`).
+                // In a task of its own, so that the answer arrives even when
+                // this attempt no longer waits (`Asking::pending`).
                 let (sender, answer) = tokio::sync::oneshot::channel();
                 let handle = plugin.handle.clone();
                 tauri::async_runtime::spawn(async move {
@@ -541,11 +544,7 @@ mod tests {
         assert!(!was_reached("other-host.example", 2222));
     }
 
-    // Review vom 09.11.: Blieb der Systemdialog laenger offen, als ein Aufbau
-    // wartet, fragte der naechste Aufbau neu. Android beantwortet eine zweite
-    // Anfrage bei offenem Dialog sofort und leer, also als Ablehnung, und das
-    // Neuverbinden hielt an. Jetzt fragt niemand neu, solange er offen ist,
-    // und nur der Aufbau, der ihn oeffnete, wartet auf ihn.
+    // `android::ANSWER_WAIT`, which exists only on Android.
     const WAIT: Duration = Duration::from_secs(120);
 
     async fn missing() -> Option<bool> {
@@ -575,7 +574,7 @@ mod tests {
         assert_eq!(start.elapsed(), Duration::ZERO);
         assert!(asking.lock().await.pending.is_some());
 
-        // Die spaete Ablehnung gilt, ohne einen weiteren Dialog.
+        // The late denial counts, without another dialog.
         dialog.send(Some(false)).unwrap();
         assert_eq!(
             ask_with(&asking, missing, no_request, WAIT).await,
@@ -586,9 +585,6 @@ mod tests {
         assert!(state.last_denial.is_some());
     }
 
-    // Befund der Pruefung des Branches: Wartete der zweite Aufbau unter der
-    // Sperre noch einmal, stapelten sich die Wartezeiten ueber die Frist des
-    // Versuchs (240 s).
     #[tokio::test(start_paused = true)]
     async fn the_waits_of_concurrent_attempts_do_not_add_up() {
         let asking = tokio::sync::Mutex::new(Asking::default());
@@ -603,9 +599,8 @@ mod tests {
         assert_eq!(start.elapsed(), WAIT);
     }
 
-    // Pruefung der dritten Runde: Endete die Anfrage des ersten Aufbaus kurz
-    // vor seiner Wartezeit ohne Antwort, wartete der naechste als neuer
-    // Oeffner noch einmal die volle Zeit, ueber die Frist des Versuchs hinaus.
+    // The first request ends without an answer a second before its wait runs
+    // out, and the queued attempt opens the next dialog.
     #[tokio::test(start_paused = true)]
     async fn a_queued_attempt_that_opens_the_next_dialog_waits_only_the_rest() {
         let asking = tokio::sync::Mutex::new(Asking::default());
