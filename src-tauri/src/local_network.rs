@@ -3,7 +3,7 @@
 //! For apps with `targetSdk` 37, Android 17 blocks every connection into the
 //! local network until the user allows `ACCESS_LOCAL_NETWORK`. The block sits
 //! in the network stack and also hits the sockets of this library; according
-//! to Google, a blocked TCP connect ends in a timeout. Only
+//! to Google, a blocked TCP connection attempt ends in a timeout. Only
 //! `android_getnetworkblockedreason` from the API 37 NDK names the reason, and
 //! this app does not call it.
 //!
@@ -12,13 +12,13 @@
 //! connects anyway: only the system decides which addresses it blocks, and
 //! Google's documentation does not list the ranges. An address that counts as
 //! local here but is reachable over a VPN would otherwise stay blocked for no
-//! reason. If the connect then fails on the network before the host answered,
-//! `Gate::explain` puts the reason in place of the timeout
-//! (`connect_host_core`). Its own code, `local_network_denied`, also stops the
-//! automatic reconnect: without the permission, every further attempt would
-//! fail the same way.
+//! reason. If the attempt then fails on the network before the host answered,
+//! `Gate::explain` puts the reason in place of the network error
+//! (`connect_host_core`). The dedicated error code `local_network_denied` also
+//! stops the automatic reconnect (UX spec §5.4): without the permission, every
+//! further attempt would fail the same way.
 //!
-//! Android blocks only the way over Wi-Fi and Ethernet, not over a VPN or the
+//! Android blocks only the route over Wi-Fi and Ethernet, not over a VPN or the
 //! mobile network. When the app reaches a host despite a denial, it remembers
 //! that until it quits (`note_reached`): it no longer asks for that host, and a
 //! later failure does not count as the block.
@@ -40,15 +40,15 @@ use crate::commands::ConnectError;
 
 pub const DENIED_CODE: &str = "local_network_denied";
 
-/// The text names the way through the settings, because after a denial
-/// Android does not show the dialog on every attempt.
+/// The text names the way through the settings, because after repeated
+/// denials Android does not show the dialog on every attempt.
 pub const DENIED_MESSAGE: &str = "The connection failed, and aidevbridge isn't allowed to reach \
      devices on your local network. Allow \"Nearby devices\" for aidevbridge in Android's \
      settings (Apps → aidevbridge → Permissions), then connect again.";
 
 /// Is the address on the local network? Private IPv4 ranges, link-local,
 /// multicast and broadcast; for IPv6 unique local (`fc00::/7`), link-local and
-/// multicast; and IPv4 in IPv6 (`::ffff:192.168.1.2`).
+/// multicast; and IPv4-mapped IPv6 (`::ffff:192.168.1.2`).
 ///
 /// Not local:
 /// - loopback, which never leaves the device
@@ -83,8 +83,8 @@ fn is_tailscale_v6(ip: Ipv6Addr) -> bool {
     segments[0] == 0xfd7a && segments[1] == 0x115c && segments[2] == 0xa1e0
 }
 
-/// Names under `.local` are resolved by mDNS on the local network, so Android
-/// 17 asks for the permission for them too.
+/// Names under `.local` are resolved by mDNS on the local network, and
+/// Android 17 requires the permission for them too.
 pub fn is_local_name(hostname: &str) -> bool {
     hostname
         .trim_end_matches('.')
@@ -102,10 +102,10 @@ pub enum Gate {
 
 impl Gate {
     /// Replaces a network failure with the reason, when the permission is
-    /// missing and the host has not answered. `reached` means the TCP connect
-    /// succeeded, a host key arrived, or the host refused the connect
-    /// (`host_answered`): then the way was open, and even a timeout has
-    /// another cause. Other errors (sign-in, host key, cancel) stay as they
+    /// missing and the host has not answered. `reached` means the TCP
+    /// connection was made, a host key arrived, or the host refused the
+    /// connection (`host_answered`): then the route was open, and even a
+    /// timeout has another cause. Other errors (sign-in, host key, cancel) stay as they
     /// are.
     pub fn explain(self, error: ConnectError, reached: bool) -> ConnectError {
         match (self, error.code) {
@@ -118,9 +118,9 @@ impl Gate {
     }
 }
 
-/// Did the host itself answer the connect? A refused or reset TCP connect
-/// comes from the host; the block of Android 17 lets the connect run into
-/// nothing instead.
+/// Did the host itself answer the connection attempt? A refused, reset or
+/// aborted TCP connection comes from the host; the block of Android 17 lets
+/// the attempt time out silently instead.
 pub fn host_answered(error: &anyhow::Error) -> bool {
     error.chain().any(|cause| {
         cause.downcast_ref::<std::io::Error>().is_some_and(|error| {
@@ -159,9 +159,9 @@ pub(crate) fn was_reached(hostname: &str, port: u16) -> bool {
         .contains(&reached_key(hostname, port))
 }
 
-/// For this long after a denial, the next attempts are denied without a
-/// dialog: the hosts of one start would otherwise get one dialog after
-/// another.
+/// For this long after a denial, the next attempts count as denied
+/// (`Gate::Denied`) without a dialog: the hosts of one start would otherwise
+/// get one dialog after another.
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 const RECENT_DENIAL: Duration = Duration::from_secs(10);
 
@@ -174,31 +174,32 @@ struct Asking {
     last_denial: Option<Instant>,
     /// The answer to the dialog that is open now. It stays here until it
     /// comes or the request ends without one, even if nobody waits for it any
-    /// more (the wait ran out, or the connect's future was dropped).
+    /// more (the wait ran out, or the attempt's future was dropped;
+    /// `connect_host` does not drop it, so that case is defensive).
     ///
-    /// Until then no connect asks again. While the dialog is open, Android
+    /// Until then no attempt asks again. While the dialog is open, Android
     /// answers a second request at once and empty, that is as a denial, and
     /// the first dialog then loses its callback (not reproduced on a device).
     /// For the same reason the request has no deadline of its own: a dialog
-    /// that stays open longer would bring the same failure back. If its answer
-    /// got lost, there would be no dialog until the app quits, and connects
-    /// would go on as without this question.
+    /// that stays open longer would bring the same failure back. If the answer
+    /// never came and the request never ended, there would be no dialog until
+    /// the app quits, and attempts would go on as if the app had not asked.
     pending: Option<oneshot::Receiver<Option<bool>>>,
 }
 
 /// The part of `prepare` on Android that asks for the permission, without
 /// Tauri, so the tests can check it on any system. `check` only reads the
 /// state (`None`: no state, for example an error in the plugin). `request`
-/// shows the system dialog and returns its answer; it keeps running even when
-/// nobody waits any more.
+/// shows the system dialog and returns its answer; the dialog stays open, and
+/// its answer still arrives, when nobody waits any more.
 ///
-/// A connect waits here at most `answer_wait`, counted from when it arrives,
+/// An attempt waits here at most `answer_wait`, counted from when it arrives,
 /// at the lock and on the dialog together. On top of that come the state
-/// checks of the connects that hold the lock before it, and its own (`check`,
-/// at most 5 s each on Android). A connect that starts while another one
+/// checks of the attempts that hold the lock before it, and its own (`check`,
+/// at most 5 s each on Android). An attempt that starts while another one
 /// waits therefore waits only for the rest, even if it then opens the dialog
-/// itself. While the dialog is open, every connect goes on without an answer
-/// as soon as it has the lock, as without this question. A second wait under
+/// itself. While the dialog is open, every attempt goes on without an answer
+/// as soon as it has the lock, as if the app had not asked. A second wait under
 /// the lock would otherwise add to the first and use up the total deadline of
 /// the attempt (240 s, `transport::connect_control`), which would then end as
 /// cancelled.
@@ -216,7 +217,7 @@ where
 {
     let started = Instant::now();
     let mut asking = asking.lock().await;
-    // Another connect may have got the permission while this one waited.
+    // Another attempt may have got the permission while this one waited.
     if check().await != Some(false) {
         return Gate::Open;
     }
@@ -237,7 +238,7 @@ where
                 return Gate::Denied;
             }
             // A grant (which `check` contradicts), an error in the plugin or
-            // a lost request: ask again.
+            // a request that ended without an answer: ask again.
             Ok(_) | Err(oneshot::error::TryRecvError::Closed) => asking.pending = None,
         }
     }
@@ -301,13 +302,13 @@ mod android {
         granted: bool,
     }
 
-    /// How long a connect waits for the answer in the system dialog. If none
+    /// How long an attempt waits for the answer in the system dialog. If none
     /// comes (the dialog stayed open that long), it goes on without an answer,
-    /// as without this question; the dialog stays the open request
+    /// as if the app had not asked; the dialog stays the open request
     /// (`Asking::pending`).
     const ANSWER_WAIT: Duration = Duration::from_secs(120);
     /// Reading the state shows no dialog and answers at once. If it hangs, it
-    /// does not hold up the connect for long, nor, under the lock, the others.
+    /// does not hold up the attempt for long, nor, under the lock, the others.
     const CHECK_WAIT: Duration = Duration::from_secs(5);
     /// Name resolution only to tell whether the target is local. It runs only
     /// while the permission is missing; Android does not block DNS itself.
@@ -345,13 +346,13 @@ mod android {
         let Some(plugin) = app.try_state::<LocalNetwork<R>>() else {
             return Gate::Open;
         };
-        // Reached before despite a denial: the way does not lead through the
+        // Reached before despite a denial: the route does not lead through the
         // block, for example over a VPN.
         if was_reached(hostname, port) {
             return Gate::Open;
         }
         // An error in the plugin counts as a grant: then the system decides,
-        // as without this question.
+        // as if the app had not asked.
         if check(&plugin.handle).await != Some(false) {
             return Gate::Open;
         }
@@ -363,7 +364,7 @@ mod android {
             || check(&plugin.handle),
             || {
                 // In a task of its own, so that the answer arrives even when
-                // this connect no longer waits (`Asking::pending`).
+                // this attempt no longer waits (`Asking::pending`).
                 let (sender, answer) = tokio::sync::oneshot::channel();
                 let handle = plugin.handle.clone();
                 tauri::async_runtime::spawn(async move {

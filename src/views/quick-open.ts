@@ -118,7 +118,7 @@ function itemText(item: QuickOpenItem): string {
 
 /** UX spec §7.5: case does not matter, and every term separated by whitespace
  * has to occur as a substring of the text or of the hostname. A term never
- * contains whitespace, so it cannot reach across the border between the two.
+ * contains whitespace, so it cannot reach across the boundary between the two.
  * An empty query lets everything through. At most `limit` items, in their
  * order. */
 export function filterQuickOpen(items: readonly QuickOpenItem[], query: string, limit = QUICK_OPEN_LIMIT): QuickOpenItem[] {
@@ -224,7 +224,7 @@ export function openQuickOpen(opts: QuickOpenOptions): void {
     // A status region (UX spec §11) that stays in the tree for the whole
     // dialog and only changes its text: screen readers often do not announce a
     // live region inserted together with its content. Empty, it takes no room
-    // (styles.css, `:empty`).
+    // (styles.css, `.quick-open-empty:not(:empty)`).
     const empty = document.createElement("p");
     empty.className = "quick-open-empty";
     empty.setAttribute("role", "status");
@@ -288,8 +288,8 @@ export function openQuickOpen(opts: QuickOpenOptions): void {
     });
     // The focus stays in the field: a press on a row, on "No matches" or in
     // the dialog's padding would otherwise move it to <body>, and typing and
-    // the arrow keys would go nowhere. Hence on the dialog's body, which holds
-    // `root` and the padding. Left out: the field itself (placing the caret,
+    // the arrow keys would go nowhere. So the handler sits on the dialog's
+    // body, which holds `root` and the padding. Left out: the field itself (placing the caret,
     // selecting text) and the list itself -- a press on its scrollbar targets
     // the list, and Blink passes it on to the scrollbar only when `mousedown`
     // is not prevented.

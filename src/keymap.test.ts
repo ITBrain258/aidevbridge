@@ -96,27 +96,27 @@ describe("eventBinding", () => {
   });
 });
 
-describe("isAppChord: the border the terminal's key event handler enforces", () => {
+describe("isAppChord: the boundary the terminal's key event handler enforces", () => {
   it("is false for the classic terminal keys -- they go to the terminal raw", () => {
     expect(isAppChord(key({ key: "c", ctrlKey: true }))).toBe(false); // Ctrl+C: interrupt
     expect(isAppChord(key({ key: "v", ctrlKey: true }))).toBe(false); // Ctrl+V: often paste in a terminal
     expect(isAppChord(key({ key: "a", ctrlKey: true }))).toBe(false); // Ctrl+A: start of line (readline)
-    expect(isAppChord(key({ key: "b", altKey: true }))).toBe(false); // Alt+B: word back (readline)
+    expect(isAppChord(key({ key: "b", altKey: true }))).toBe(false); // Alt+B: back one word (readline)
   });
 
-  it("is true for EVERY Ctrl+Shift chord, also an unbound one", () => {
+  it("is true for EVERY Ctrl+Shift chord, even an unbound one", () => {
     expect(isAppChord(key({ key: "f", ctrlKey: true, shiftKey: true }))).toBe(true);
     // "Z" is bound to no action in DEFAULT_KEYMAP -- the chord still belongs
     // to the app, not to the terminal (see the comment in keymap.ts).
     expect(isAppChord(key({ key: "z", ctrlKey: true, shiftKey: true }))).toBe(true);
   });
 
-  it("is false when Alt or Meta is also pressed -- the border requires EXACTLY Ctrl+Shift", () => {
-    // With only `ctrlKey && shiftKey`, a physical Ctrl+Alt+Shift+F press
-    // (three keys at once, no AltGr needed) would return `true`, so
-    // `preventDefault()` would fire, while `matchAction` returns `null`
-    // ("Ctrl+Alt+Shift+F" is bound to no action) -- the character would be
-    // lost (terminal.test.ts has the end-to-end version through
+  it("is false when Alt or Meta is also pressed -- the boundary requires EXACTLY Ctrl+Shift", () => {
+    // If the check were only `ctrlKey && shiftKey`, it would return `true`
+    // for a physical Ctrl+Alt+Shift+F press (three modifiers at once, no AltGr
+    // needed), so `preventDefault()` would fire, while `matchAction` returns
+    // `null` ("Ctrl+Alt+Shift+F" is bound to no action) -- the character
+    // would be lost (terminal.test.ts has the end-to-end version through
     // `attachCustomKeyEventHandler`).
     expect(isAppChord(key({ key: "f", ctrlKey: true, shiftKey: true, altKey: true }))).toBe(false);
     expect(isAppChord(key({ key: "f", ctrlKey: true, shiftKey: true, metaKey: true }))).toBe(false);
@@ -139,7 +139,9 @@ describe("isAppChord: the border the terminal's key event handler enforces", () 
         shiftKey: true,
         // jsdom accepts `modifierAltGraph` in `KeyboardEventInit` (part of the
         // standard `EventModifierInit` dictionary) and reflects it in
-        // `getModifierState("AltGraph")`; the third case below depends on it.
+        // `getModifierState("AltGraph")`. The "undocumented edge case" below
+        // and the AltGraph cases of `isPlainCtrlAppKey` and
+        // `fontSizeKeyChange` depend on it.
         modifierAltGraph: true,
       });
       expect(isAppChord(event)).toBe(false);
@@ -303,7 +305,7 @@ describe("matchAction", () => {
 
 // UX spec §8.3: the exception list `PLAIN_CTRL_KEYS`, applied to a real event.
 // With it, `keyboard.ts` and `terminal.ts` take Ctrl+, as a key of the app;
-// AltGr and Ctrl+Alt fall out.
+// AltGr and Ctrl+Alt are excluded.
 describe("isPlainCtrlAppKey", () => {
   it.each([",", "=", "-", "0"])("is true for Ctrl+%s", (k) => {
     expect(isPlainCtrlAppKey(key({ key: k, ctrlKey: true }))).toBe(true);
