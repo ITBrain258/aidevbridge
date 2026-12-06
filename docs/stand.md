@@ -1,7 +1,12 @@
 # aidevbridge: Stand und offene Punkte
 
-**Stand:** Version `0.3.8` vom 24.11.2026 (Tag `v0.3.8` auf dem Merge-Commit
+**Stand:** Version `0.3.9` vom 06.12.2026 (Tag `v0.3.9` auf dem Merge-Commit
 des Release-PR); beim Tag baut die CI alle Pakete und hängt sie an das Release.
+0.3.9 ist ein Sicherheits-Update mit kleinen Korrekturen (Entscheidungen vom
+28.11. und 06.12.): russh 0.66.0, `curve25519-dalek` 5.1.0 und Tauri 2.12.7
+(PR #77, Punkt 12); „New session“ fragt vor dem Anlegen selbst nach der Shell,
+das Öffnen nennt eine Shell, die nur mit Terminal schreibt, und die Rückfrage
+zu „Kill“ bleibt bei ihrer Session (PR #76).
 0.3.8 ist der erste Zug des [Fahrplans vom 23.11.](plans/2026-11-23-fahrplan.md):
 Eine Session, in der Claude läuft, nennt den Grund, wenn `claude agents
 --json` scheitert (PR #71), und „New session“ ist gesperrt, solange die

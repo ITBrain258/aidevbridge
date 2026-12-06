@@ -6,9 +6,14 @@ dem Namen agentbridge.
 
 ## [Unreleased]
 
+## [0.3.9] - 2026-12-06
+
+Ein Sicherheits-Update mit kleinen Korrekturen: russh 0.66.0 und `curve25519-dalek` 5.1.0 beheben drei veroeffentlichte Luecken, von denen keine die App erreicht. "New session" legt an einem Host, dessen Shell Text auf die Standardausgabe schreibt, auch direkt nach dem Verbinden nichts mehr an; scheitert das Oeffnen einer Session an einer Shell, die nur mit Terminal schreibt, nennt die Meldung diesen Grund; und die Rueckfrage zu "Kill" bleibt bei ihrer Session.
+
 ### Changed
 
 - Abhaengigkeiten: Tauri 2.12.7 statt 2.12.5 (`tauri-runtime-wry` 2.12.5, `tauri-utils` 2.10.4). Die Korrekturen von 2.12.6 betreffen Linux, macOS, den Entwicklungsmodus auf Telefonen, das Ereignis-Tracing, den Rahmen fensterloser Fenster unter Windows und absolute Pfade zu Ressourcen und Zusatzprogrammen unter Windows, die die App nicht nutzt; keine aendert, was die App tut.
+- CI: Vor dem Aendern des Release-Texts fragen beide Veroeffentlichungsschritte, welches Release die Marke "Latest" traegt. Ein Fehler dieser Abfrage galt bisher als "keines" und konnte dem aktuellen Release die Marke nehmen; jetzt heisst nur "HTTP 404" keines, jeder andere Fehler bricht den Schritt ab. `android.yml` baut, wie `packages.yml`, bei einem Push oder Pull Request nicht, der nur Prosa aendert; ein Tag baut immer.
 - Terminal: Bestaetigt tmux das Oeffnen einer Session nicht, obwohl noch Zeit war, nennt die Meldung als haeufigen Grund eine Shell, die Text schreibt, sobald sie ein Terminal hat (etwa `[ -t 1 ]` in `~/.bashrc`). Host-Pruefung und Sessionliste bemerken eine solche Shell nicht; bisher hiess es nur, die Session sei vielleicht beendet.
 
 ### Fixed
