@@ -226,7 +226,7 @@ describe("matchAction", () => {
   });
 
   it.each([
-    ["DE", "!\"§$%&/()"],
+    ["German", "!\"§$%&/()"],
     ["US", "!@#$%^&*("],
   ])("selects sessions 1..9 with the real shifted characters of the %s layout", (_layout, shifted) => {
     for (let index = 0; index < shifted.length; index++) {
@@ -332,7 +332,7 @@ describe("isPlainCtrlAppKey", () => {
 describe("fontSizeKeyChange", () => {
   it.each([
     ["Ctrl+=", { key: "=", code: "Equal", ctrlKey: true }, "larger"],
-    ["Ctrl++ (German)", { key: "+", code: "BracketRight", ctrlKey: true }, "larger"],
+    ["Ctrl++ (German layout)", { key: "+", code: "BracketRight", ctrlKey: true }, "larger"],
     ["Ctrl++ (US, with Shift)", { key: "+", code: "Equal", ctrlKey: true, shiftKey: true }, "larger"],
     ["Ctrl+Num+", { key: "+", code: "NumpadAdd", ctrlKey: true }, "larger"],
     ["Ctrl+-", { key: "-", code: "Minus", ctrlKey: true }, "smaller"],
@@ -347,7 +347,7 @@ describe("fontSizeKeyChange", () => {
   it.each([
     ["Ctrl+Alt+0", { key: "0", code: "Digit0", ctrlKey: true, altKey: true }],
     ["AltGr+0 (Ctrl+Alt with AltGraph)", { key: "}", code: "Digit0", ctrlKey: true, altKey: true, modifierAltGraph: true }],
-    ["Ctrl with AltGraph", { key: "0", code: "Digit0", ctrlKey: true, modifierAltGraph: true }],
+    ["Ctrl+0 with AltGraph", { key: "0", code: "Digit0", ctrlKey: true, modifierAltGraph: true }],
     ["Ctrl+Meta+0", { key: "0", code: "Digit0", ctrlKey: true, metaKey: true }],
     ["0 without Ctrl", { key: "0", code: "Digit0" }],
     ["= without Ctrl", { key: "=", code: "Equal" }],
