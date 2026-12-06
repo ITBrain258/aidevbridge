@@ -1166,20 +1166,21 @@ Die Nummern bleiben stabil, weil andere Dokumente sie nennen.
       ganz. Beides ändert sich mit einem eigenen Pull Request.
 22. **Dialog „New session“ (Spec vom 06.12.):** Variante A und „New folder“
     sind gebaut ([Spec](specs/2026-12-06-sitzungsdialog-design.md) §10),
-    nach 0.3.9 und in keinem Release. Der Maintainer hat den gebauten
-    Dialog am 06.12. in einer Vorschau im Browser gesehen (das echte
-    Frontend gegen Beispieldaten, Desktop und kompakte Ansicht) und so
-    abgenommen, mit „New folder“. Offen:
+    nach 0.3.9 und in keinem Release, eingereicht als PR #79. Der
+    Maintainer hat den gebauten Dialog am 06.12. in einer Vorschau im
+    Browser gesehen (das echte Frontend gegen Beispieldaten, Desktop und
+    kompakte Ansicht) und so abgenommen, mit „New folder“. Offen:
     - **Entscheidungen des Maintainers** (Spec §9): ob die Aussage
       „installs nothing and changes no configuration“ in `guide/data.md`
       und `guide/hosts.md` so stehen bleibt und `PRIVACY.md` das Anlegen
       eines Ordners nennt; in welches Release die Änderung geht. Ein Name
       mit Punkt am Anfang schaltet „Show hidden entries“ von selbst ein;
       das war in der Vorschau zu sehen, eigens besprochen ist es nicht.
-    - **Nicht geprüft:** ein echter Host. Der Zweig `denied` und der Weg
-      über SSH laufen nur im Ubuntu-Job der CI
-      (`tests/integration_commands.rs`) und sind dort noch nicht gelaufen;
-      ein Lauf an den Test-VMs steht aus. Das echte Fenster, ein
+    - **Nicht geprüft:** ein echter Host außerhalb der CI. Der Zweig
+      `denied` und der Weg über SSH laufen nur im Ubuntu-Job der CI
+      (`tests/integration_commands.rs`), gegen den sshd des Runners; im
+      Lauf von PR #79 liefen sie zum ersten Mal und waren grün. Ein Lauf
+      an den Test-VMs steht aus. Das echte Fenster, ein
       Android-Gerät und ein Bildschirmleser: Gesehen ist der Dialog im
       Headless-Browser gegen Beispieldaten.
     - **Mit der Ordnerliste gemeinsam (Punkt 21):** Schreibt die Shell
