@@ -94,7 +94,10 @@ fn verify_packet(signer: &LocalRsaSigner, original: &[u8], packet: &[u8]) -> ssh
     assert_eq!(&packet[..original.len()], original, "signed prefix changed");
     let mut tail = Decoder::new(&packet[original.len()..]).expect("outer reader");
     let blob = Vec::<u8>::decode(&mut tail).expect("outer SSH string");
-    assert!(tail.is_finished(), "unexpected bytes after outer SSH string");
+    assert!(
+        tail.is_finished(),
+        "unexpected bytes after outer SSH string"
+    );
     let mut inner = Decoder::new(blob.as_slice()).expect("inner reader");
     let signature = ssh_key::Signature::decode(&mut inner).expect("inner SSH signature");
     assert!(inner.is_finished(), "unexpected bytes after signature");
