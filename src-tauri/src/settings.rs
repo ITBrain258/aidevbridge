@@ -1,26 +1,25 @@
-//! Hostverwaltung und Voreinstellungen. KEIN Session-Zustand --
-//! Randbedingung des Projekts: `settings.toml` traegt Hosts und
-//! Voreinstellungen, niemals laufende Sessions (die leben ausschliesslich im
-//! Arbeitsspeicher der Anwendung bzw. auf dem entfernten `tmux`-Server).
+//! Saved hosts and presets. NO session state, by design: `settings.toml`
+//! holds hosts and presets, never running sessions (those live only in the
+//! app's memory and on the remote `tmux` server).
 //!
-//! Seit der UX-Ueberarbeitung (Spec §7.1, §9.2) kommen die Terminal-
-//! Voreinstellungen (`[ui]`) und der Arbeitsplatz (`[workspace]`) dazu: Layout,
-//! Kachelzuordnung (Host-Id und Sessionname), aufgeklappte und verbundene
-//! Hosts, Seitenleiste und je Host die letzten Verzeichnisse. Das sind
-//! Verweise auf Sessions, keine laufenden Sessions. Die Dateiversion bleibt 1:
-//! jedes neue Feld hat einen serde-Default und kein Abschnitt lehnt unbekannte
-//! Schluessel ab, damit eine alte App die Datei der neuen Version weiter liest
-//! (und beim naechsten Speichern die neuen Teile weglaesst, hingenommen).
+//! The terminal presets (`[ui]`) and the workspace (`[workspace]`) are saved
+//! here too (UX spec §7.1, §9.2): layout, tiles (host id and session name),
+//! expanded and connected hosts, the sidebar and, per host, the last
+//! directories. These are references to sessions, not running sessions. The
+//! file version stays 1: every new field has a serde default and no section
+//! refuses unknown keys, so that an older app keeps reading a file of a newer
+//! one (and leaves the new parts out on its next save, which is accepted).
 //!
-//! Bewusst Tauri-frei (kein `AppHandle`, kein `tauri::path`-Resolver): der
-//! Pfad kommt aus `paths::config_dir()` (auf dem Desktop `dirs::config_dir()`),
-//! demselben Mechanismus, den `commands::connect_host_impl` fuer
-//! `paths::home_dir()` verwendet -- dieses Modul bleibt damit ohne laufende
-//! Anwendung testbar (`load_from`/`save_to` nehmen den Pfad explizit
-//! entgegen, siehe Testmodul). Im Debug-Bau kann `AIDEVBRIDGE_SETTINGS_DIR`
-//! den Ordner ersetzen (Spec §9.3, siehe `settings_path`). Beim Start kopiert
-//! `migrate_legacy_settings` die `settings.toml` von 0.1.2 aus dem Ordner
-//! `agentbridge`, solange im neuen Ordner keine liegt (seit 0.2.0).
+//! Free of Tauri on purpose (no `AppHandle`, no `tauri::path` resolver): the
+//! path comes from `paths::config_dir()` (on the desktop
+//! `dirs::config_dir()`), the same module through which
+//! `commands::connect_host_impl` finds `~/.ssh`. So this module stays
+//! testable without a running app (`load_from`, `update_at` and the test
+//! helper `save_to` take the path explicitly, see the test module). In a
+//! debug build `AIDEVBRIDGE_SETTINGS_DIR` can replace the folder (UX spec
+//! §9.3, see `settings_path`). At start on the desktop,
+//! `migrate_legacy_settings` copies the `settings.toml` of 0.1.2 from the
+//! folder `agentbridge` while the new folder has none.
 
 use anyhow::Context;
 use serde::Deserializer;
@@ -35,46 +34,46 @@ use std::time::{Duration, SystemTime};
 
 pub const CURRENT_VERSION: u32 = 1;
 
-// --- Standards und Gueltigkeitsbereiche (UX-Ueberarbeitung, Spec §9.2) ---
+// --- Defaults and valid ranges (UX spec §9.2) ---
 //
-// Jeder Wert steht hier genau einmal; `Default`, die Klemmregeln und die
-// Tests lesen dieselben Konstanten.
+// Each value is defined here once; `Default`, the clamp rules and the tests
+// read the same constants.
 
-/// Schriftgroesse des Terminals in px.
+/// Font size of the terminal in px.
 pub const DEFAULT_TERMINAL_FONT_SIZE: u8 = 13;
 pub const TERMINAL_FONT_SIZE_RANGE: RangeInclusive<u8> = 10..=20;
-/// Breite der Seitenleiste in px.
+/// Width of the sidebar in px.
 pub const DEFAULT_SIDEBAR_WIDTH: u16 = 240;
 pub const SIDEBAR_WIDTH_RANGE: RangeInclusive<u16> = 200..=480;
-/// Rechtsklick im Terminal: Menue oder Einfuegen.
+/// Right click in the terminal: menu or paste.
 pub const DEFAULT_RIGHT_CLICK: &str = "menu";
 pub const RIGHT_CLICK_MODES: [&str; 2] = ["menu", "paste"];
-/// Anzahl der Kacheln im Raster. Seit Spec 2026-10-19 §4.6 schreibt das
-/// Frontend den Wert nur noch abgeleitet (4 ab vier Kacheln, 2 bei zwei oder
-/// drei, sonst 1), damit 0.1.2 die ersten vier Kacheln weiter zeigt.
+/// The number of tiles in the grid. The frontend writes it only as derived
+/// from the tile count (4 from four tiles on, 2 for two or three, else 1), so
+/// that 0.1.2 still shows the first four tiles (grid spec 2026-10-19 §4.6).
 pub const DEFAULT_LAYOUT: u8 = 1;
 pub const LAYOUTS: [u8; 3] = [1, 2, 4];
-/// Hoechstens neun Kacheln, Plaetze 0 bis 8 (Spec 2026-10-19 §4.6).
+/// At most nine tiles, slots 0 to 8 (grid spec 2026-10-19 §4.6).
 pub const MAX_TILES: usize = 9;
 pub const MAX_TILE_SLOT: u8 = 8;
-/// `[workspace] tiles_version`: 1 ist das alte Platzmodell (Plaetze hinter
-/// `layout` waren geparkt), 2 die Kachelliste. Die Dateiversion bleibt 1,
-/// sonst startete 0.1.2 schreibgeschuetzt (`parse_settings`).
+/// `[workspace] tiles_version`: 1 is the old slot model (slots beyond
+/// `layout` were parked), 2 the tile list. The file version stays 1, or 0.1.2
+/// would refuse the whole file (`parse_settings`).
 pub const TILES_VERSION_SLOTS: u8 = 1;
 pub const TILES_VERSION_LIST: u8 = 2;
-/// Je Host die letzten fuenf Verzeichnisse.
+/// The last five directories per host.
 pub const MAX_RECENT_DIRS: usize = 5;
 
-/// Eine Ganzzahl aus der Datei (oder dem Patch), die nicht in den Zieltyp
-/// passt -- negativ oder zu gross --, ist ein ungueltiger Wert wie jeder
-/// andere und klemmt auf den Standard. Ohne diesen Weg liesse `u8`/`u16` die
-/// ganze Datei als Parsefehler scheitern, und eine handbearbeitete
-/// `terminal_font_size = 300` machte die Hostliste unlesbar.
+/// An integer from the file (or from the patch) that does not fit the target
+/// type, negative or too large, is an invalid value like any other and falls
+/// back to the default. Without this path, `u8`/`u16` would fail the whole
+/// file as a parse error, and a hand-edited `terminal_font_size = 300` would
+/// make the host list unreadable.
 ///
-/// Der Wert wird zum Hoechstwert des Typs: der liegt in keinem der gueltigen
-/// Bereiche und kein Platz 0..=8, die Klemmregeln fangen ihn also wie jeden
-/// anderen ungueltigen Wert. (Saettigen auf 0 ginge nicht: ein negativer
-/// `slot` wuerde sonst zu Platz 0.)
+/// The value becomes the type's maximum: that lies in none of the valid
+/// ranges and is no slot in 0..=8, so the clamp rules catch it like any other
+/// invalid value. (Saturating to 0 would not work: a negative `slot` would
+/// then become slot 0.)
 pub(crate) trait Narrow: Sized {
     fn narrow(value: i64) -> Self;
 }
@@ -91,7 +90,7 @@ impl Narrow for u16 {
     }
 }
 
-/// `deserialize_with` fuer die Zahlenfelder, siehe [`Narrow`].
+/// `deserialize_with` for the number fields, see [`Narrow`].
 pub(crate) fn lenient_int<'de, D, T>(deserializer: D) -> Result<T, D::Error>
 where
     D: Deserializer<'de>,
@@ -101,7 +100,7 @@ where
     i64::deserialize(deserializer).map(T::narrow)
 }
 
-/// Wie [`lenient_int`] fuer optionale Felder (der Patch von `ui_settings`).
+/// Like [`lenient_int`], for optional fields (the patch of `ui_settings`).
 pub(crate) fn lenient_opt_int<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
 where
     D: Deserializer<'de>,
@@ -111,50 +110,49 @@ where
     Option::<i64>::deserialize(deserializer).map(|value| value.map(T::narrow))
 }
 
-/// Ein Pfad auf dem ENTFERNTEN Rechner ist ein POSIX-Pfad: absolut heisst, er
-/// beginnt mit `/`. `Path::is_absolute` waere hier falsch -- unter Windows
-/// gilt `/home/x` dort nicht als absolut. Dazu keine Steuerzeichen. Das ist
-/// die einzige Fassung dieser Regel: `commands::is_acceptable_remote_path`
-/// ruft sie auf (die Abhaengigkeit laeuft von `commands` zu `settings`, nicht
-/// umgekehrt).
+/// A path on the REMOTE machine is a POSIX path: absolute means it starts
+/// with `/`. `Path::is_absolute` would be wrong here: on Windows it does not
+/// take `/home/x` as absolute. No control characters either. This is the one
+/// version of the rule: `commands::is_acceptable_remote_path` calls it (the
+/// dependency runs from `commands` to `settings`, not the other way round).
 pub(crate) fn is_absolute_remote_path(path: &str) -> bool {
     path.starts_with('/') && !path.chars().any(|c| c.is_control())
 }
 
-/// `[ui]`-Abschnitt (UI-v2-Spec §12.3, UX-Ueberarbeitung §9.2). `theme` bleibt
-/// eine freie Zeichenkette: Rust prueft den Wert nicht, der Rueckfall auf
-/// "turquoise" liegt im Frontend (`src/theme.ts::normalizeTheme`), damit ein
-/// unbekannter Wert dort einen Hinweis erzeugen kann, statt hier still zu
-/// verschwinden. Alle anderen Felder klemmt [`UiSettings::clamp`] beim Laden
-/// und Speichern auf ihren Standard.
-/// Die Dateiversion bleibt 1: aeltere Builds ueberlesen den Abschnitt und
-/// lassen ihn beim naechsten Speichern weg (akzeptiert, §12.3).
+/// The `[ui]` section (UI v2 spec §12.3, UX spec §9.2). `theme` stays a free
+/// string: Rust does not check the value, and the fallback to "turquoise" is
+/// in the frontend (`normalizeTheme` in `src/theme.ts`), so that an unknown
+/// value can produce a hint there instead of vanishing silently here. The
+/// font size, the sidebar width and the right-click mode fall back to their
+/// defaults through [`UiSettings::clamp`] on load and save; the switches have
+/// no invalid value.
+/// The file version stays 1: older builds skip the section and leave it out
+/// on their next save (accepted, UI v2 spec §12.3).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct UiSettings {
     pub theme: String,
-    /// 10..=20, sonst 13.
+    /// 10..=20, else 13.
     #[serde(deserialize_with = "lenient_int")]
     pub terminal_font_size: u8,
     pub copy_on_select: bool,
-    /// Strg+C kopiert nur bei Markierung, Strg+V fuegt ein.
+    /// Ctrl+C copies only when text is selected, Ctrl+V pastes.
     pub ctrl_cv_clipboard: bool,
-    /// "menu" oder "paste", sonst "menu".
+    /// "menu" or "paste", else "menu".
     pub right_click: String,
-    /// "Restore hosts and terminals" beim Start.
+    /// "Restore hosts and terminals" at start.
     pub restore_workspace: bool,
-    /// 200..=480, sonst 240.
+    /// 200..=480, else 240.
     #[serde(deserialize_with = "lenient_int")]
     pub sidebar_width: u16,
-    /// "Screen reader support": der Inhalt der Terminals fuer Bildschirmleser
-    /// (`screenReaderMode` von xterm.js). Standard aus; fehlt das Feld, gilt
-    /// aus. Aeltere Builds lesen die Datei weiter und lassen es beim naechsten
-    /// Speichern weg.
+    /// "Screen reader support": the content of the terminals for screen
+    /// readers (`screenReaderMode` of xterm.js). Off by default and when the
+    /// field is missing. Older builds keep reading the file and leave the
+    /// field out on their next save.
     pub screen_reader_mode: bool,
-    /// "Icon rail when collapsed": die eingeklappte Seitenleiste laesst eine
-    /// Symbolleiste stehen. Standard an; fehlt das Feld, gilt an. Aeltere
-    /// Builds lesen die Datei weiter und lassen es beim naechsten Speichern
-    /// weg.
+    /// "Icon rail when collapsed": the collapsed sidebar keeps a bar of
+    /// icons. On by default and when the field is missing. Older builds keep
+    /// reading the file and leave the field out on their next save.
     pub sidebar_rail: bool,
 }
 
@@ -179,7 +177,8 @@ impl Default for UiSettings {
 }
 
 impl UiSettings {
-    /// Ungueltige Werte werden zum Standard (Spec §9.2). `theme` bleibt, wie es ist.
+    /// Invalid values become the default (UX spec §9.2). `theme` stays as it
+    /// is.
     pub fn clamp(&mut self) {
         if !TERMINAL_FONT_SIZE_RANGE.contains(&self.terminal_font_size) {
             self.terminal_font_size = DEFAULT_TERMINAL_FONT_SIZE;
@@ -193,47 +192,48 @@ impl UiSettings {
     }
 }
 
-/// Eine Kachel des Rasters: welche Session auf welchem Platz lag. Der
-/// Sessionname ist der Name auf dem entfernten tmux-Server.
+/// One tile of the grid: which session was in which slot. The session name
+/// is the name on the remote tmux server.
 ///
-/// Jedes Feld hat einen Default, damit ein von Hand beschaedigter
-/// `[[workspace.tiles]]`-Eintrag (Feld vergessen) die Datei nicht unlesbar
-/// macht und mit ihr die Hostliste. Der Default ist ein ungueltiger Wert,
-/// und `Workspace::clamp` verwirft die Kachel (siehe [`TileEntry::is_valid`]).
+/// Every field has a default, so that a `[[workspace.tiles]]` entry damaged
+/// by hand (a field left out) does not make the file unreadable, and the host
+/// list with it. The default is an invalid value, and `Workspace::clamp`
+/// drops the tile (see [`TileEntry::is_valid`]).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TileEntry {
-    /// Platz 0..=8; ein hoeherer Platz verwirft die Kachel, ein fehlender
-    /// ebenso (siehe [`missing_slot`]).
+    /// Slot 0..=8; a higher slot drops the tile, and so does a missing one
+    /// (see [`missing_slot`]).
     #[serde(default = "missing_slot", deserialize_with = "lenient_int")]
     pub slot: u8,
     #[serde(default)]
     pub host_id: String,
     #[serde(default)]
     pub session: String,
-    /// Name einer Session auf dem Standard-Socket (Spec 2026-10-25 §5). Dann
-    /// ist `session` leer und `socket` gleich `default`: 0.2.x verwirft so eine
-    /// Kachel, statt eine eigene Session gleichen Namens zu oeffnen.
+    /// The name of a session on the default socket (standard-socket spec
+    /// 2026-10-25 §5). `session` is then empty and `socket` is `default`:
+    /// 0.2.0 and 0.2.1 drop such a tile instead of opening an own session of
+    /// the same name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub foreign_session: Option<String>,
-    /// `default` fuer eine fremde Kachel, sonst fehlend. Als Text gelesen,
-    /// damit ein von Hand verdorbener Wert nur die Kachel verwirft.
+    /// `default` for a foreign tile, missing otherwise. Read as text, so that
+    /// a value spoiled by hand only drops the tile.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub socket: Option<String>,
 }
 
-/// Platz einer Kachel ohne `slot`: derselbe ungueltige Wert, den [`Narrow`] fuer
-/// eine unlesbare Zahl liefert. Ein Platz, den niemand angegeben hat, wird so
-/// wenig zu Platz 0 wie ein negativer.
+/// The slot of a tile without `slot`: the same invalid value that [`Narrow`]
+/// gives for a number that does not fit. Like a negative slot, a missing one
+/// never becomes slot 0.
 fn missing_slot() -> u8 {
     u8::MAX
 }
 
 impl TileEntry {
-    /// Platz 0..=8, und die Kachel nennt einen Host und eine Session: eine
-    /// eigene in `session` oder eine fremde in `foreign_session` mit `socket =
-    /// "default"`, nie beides. Mehr prueft das Laden nicht: ob der Host
-    /// existiert, weiss erst `Settings` (beim Speichern), ob die Session noch
-    /// laeuft, erst der Start.
+    /// Slot 0..=8, and the tile names a host and a session: an own one in
+    /// `session` or a foreign one in `foreign_session` with
+    /// `socket = "default"`, never both. Loading checks no more than that:
+    /// whether the host exists is known only to `Settings` (on save), whether
+    /// the session still runs only at start.
     fn is_valid(&self) -> bool {
         let names_a_session = match (&self.foreign_session, self.socket.as_deref()) {
             (None, None) => !self.session.is_empty(),
@@ -248,21 +248,21 @@ impl TileEntry {
     }
 }
 
-/// Verzeichnisse eines Hosts fuer "Neue Session" (Spec §7.1).
+/// The directories of a host for "New session" (UX spec §7.1).
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct HostDirs {
-    /// Zuletzt genutztes Verzeichnis; nur ein absoluter Pfad gilt.
+    /// The directory used last; only an absolute path counts.
     pub last: Option<String>,
-    /// Die letzten Verzeichnisse, neueste zuerst: hoechstens fuenf absolute Pfade.
+    /// The last directories, newest first: at most five absolute paths.
     pub recent: Vec<String>,
 }
 
 impl HostDirs {
     fn clamp(&mut self) {
-        // Erst filtern, dann kuerzen: fuenf gueltige Eintraege, nicht fuenf
-        // Eintraege, von denen einige ungueltig waren. Die Reihenfolge bleibt
-        // (neueste zuerst), gekuerzt wird also am alten Ende.
+        // Filter first, then truncate: five valid entries, not five entries
+        // of which some were invalid. The order stays (newest first), so the
+        // old end is cut.
         self.recent.retain(|dir| is_absolute_remote_path(dir));
         self.recent.truncate(MAX_RECENT_DIRS);
         if self
@@ -275,28 +275,28 @@ impl HostDirs {
     }
 }
 
-/// `[workspace]`-Abschnitt (Spec §7.1, §9.2): was beim naechsten Start
-/// wiederhergestellt werden kann. Die Felder stehen in der Reihenfolge der
-/// Datei: einfache Werte zuerst, die Tabellen `tiles` und `dirs` zuletzt.
+/// The `[workspace]` section (UX spec §7.1, §9.2): what can be restored at
+/// the next start. The fields are in the order of the file: simple values
+/// first, the tables `tiles` and `dirs` last.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Workspace {
-    /// 1, 2 oder 4 Kacheln, sonst 1.
+    /// 1, 2 or 4 tiles, else 1.
     #[serde(deserialize_with = "lenient_int")]
     pub layout: u8,
-    /// 1 (altes Platzmodell) oder 2 (Kachelliste), sonst 1. Fehlt der
-    /// Schluessel, stammt die Datei aus dem alten Modell (Spec 2026-10-19 §4.6).
+    /// 1 (old slot model) or 2 (tile list), else 1. A missing key means the
+    /// file comes from the old model (grid spec 2026-10-19 §4.6).
     #[serde(deserialize_with = "lenient_int")]
     pub tiles_version: u8,
     pub sidebar_collapsed: bool,
-    /// Aufgeklappte Hosts (Host-Ids).
+    /// Expanded hosts (host ids).
     pub expanded: Vec<String>,
-    /// Hosts, die der Nutzer verbunden haben will (Host-Ids).
+    /// Hosts the user wants connected (host ids).
     pub connected: Vec<String>,
-    /// Hoechstens neun Kacheln.
+    /// At most nine tiles.
     pub tiles: Vec<TileEntry>,
-    /// Je Host-Id die Verzeichnisse. Leer wird weggelassen: eine leere Tabelle
-    /// brauchte sonst eine eigene Kopfzeile.
+    /// The directories per host id. Left out when empty: an empty table
+    /// would otherwise need a header line of its own.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub dirs: BTreeMap<String, HostDirs>,
 }
@@ -316,8 +316,8 @@ impl Default for Workspace {
 }
 
 impl Workspace {
-    /// Ungueltige Werte werden zum Standard, ungueltige Kacheln und Pfade
-    /// fallen weg (Spec §9.2).
+    /// Invalid values become the default; invalid tiles and paths are
+    /// dropped (UX spec §9.2).
     pub fn clamp(&mut self) {
         if !LAYOUTS.contains(&self.layout) {
             self.layout = DEFAULT_LAYOUT;
@@ -325,9 +325,9 @@ impl Workspace {
         if ![TILES_VERSION_SLOTS, TILES_VERSION_LIST].contains(&self.tiles_version) {
             self.tiles_version = TILES_VERSION_SLOTS;
         }
-        // Ein Platz hinter dem letzten gibt es nicht, eine Kachel ohne Host
-        // oder Session verweist auf nichts; mehr als neun Kacheln auch nicht
-        // (die ersten neun gueltigen bleiben).
+        // There is no slot beyond the last one, and a tile without host or
+        // session points at nothing; nor are there more than nine tiles (the
+        // first nine valid ones stay).
         self.tiles.retain(TileEntry::is_valid);
         self.tiles.truncate(MAX_TILES);
         for dirs in self.dirs.values_mut() {
@@ -335,7 +335,7 @@ impl Workspace {
         }
     }
 
-    /// Behaelt nur Eintraege von Hosts, fuer die `keep` wahr ist.
+    /// Keeps only the entries of hosts for which `keep` is true.
     pub fn retain_hosts(&mut self, keep: impl Fn(&str) -> bool) {
         self.expanded.retain(|id| keep(id));
         self.connected.retain(|id| keep(id));
@@ -343,8 +343,8 @@ impl Workspace {
         self.dirs.retain(|id, _| keep(id));
     }
 
-    /// Entfernt einen Host aus `expanded`, `connected`, `tiles` und `dirs`
-    /// (Spec §7.1: `remove_host_impl`).
+    /// Removes a host from `expanded`, `connected`, `tiles` and `dirs`, when
+    /// the host itself is removed (UX spec §7.1, `remove_host_impl`).
     pub fn forget_host(&mut self, id: &str) {
         self.retain_hosts(|other| other != id);
     }
@@ -362,12 +362,12 @@ pub struct Settings {
 }
 
 impl Default for Settings {
-    /// Das Bild einer frischen Installation: aktuelle Version, keine Hosts.
-    /// Kein `#[derive(Default)]` -- `version: 0` waere ein KLEINERER Wert
-    /// als `CURRENT_VERSION` und damit unbemerkt eine falsche Behauptung
-    /// ueber das Dateiformat (siehe `missing_version_key_is_an_error...`-
-    /// Test unten: eine ECHTE Datei ohne `version`-Schluessel ist ein
-    /// Parsefehler, kein stillschweigendes `0`).
+    /// What a fresh install looks like: the current version, no hosts. No
+    /// `#[derive(Default)]`: `version: 0` would be a SMALLER value than
+    /// `CURRENT_VERSION` and so, unnoticed, a false claim about the file
+    /// format (see the test
+    /// `missing_version_key_is_a_parse_error_not_defaulted_to_zero` below: a
+    /// REAL file without a `version` key is a parse error, not a silent `0`).
     fn default() -> Self {
         Self {
             version: CURRENT_VERSION,
@@ -379,34 +379,37 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// Klemmt alle Werte (Laden UND Speichern, Spec §9.2).
+    /// Sets every invalid value back to its default and drops invalid tiles
+    /// and paths (on load AND on save, UX spec §9.2).
     pub fn clamp(&mut self) {
         self.ui.clamp();
         self.workspace.clamp();
     }
 
-    /// Verwirft Arbeitsplatz-Eintraege zu Hosts, die es nicht gibt (nur beim
-    /// Speichern, Spec §9.2: Lesen veraendert nichts).
+    /// Drops workspace entries of hosts that do not exist. Only on save (UX
+    /// spec §9.2): loading keeps them.
     pub fn prune_unknown_hosts(&mut self) {
         let known: HashSet<&str> = self.hosts.iter().map(|host| host.id.as_str()).collect();
         self.workspace.retain_hosts(|id| known.contains(id));
     }
 
-    /// Der Stand, der in die Datei gehoert: geklemmt, ohne Eintraege
-    /// unbekannter Hosts. Idempotent.
+    /// The state that belongs in the file: clamped, without entries of
+    /// unknown hosts. Idempotent.
     pub fn normalize_for_save(&mut self) {
         self.clamp();
         self.prune_unknown_hosts();
     }
 }
 
-/// Anmeldeart eines Hosts (Spec §4.8): welches Feld die Hinweisleiste bei
-/// einem fehlgeschlagenen Verbindungsversuch zeigt (Passphrase fuer `Key`,
-/// Passwort fuer `Password`, gar keins fuer `Agent`). `"lowercase"` --
-/// `key`/`agent`/`password` -- ist der Wortlaut, den `types.ts`s
-/// `HostEntry.auth_kind` und `host-form.ts`s `AuthChoice.kind` bereits
-/// verwenden; eine zweite Schreibweise nur auf der Rust-Seite waere eine
-/// stille Uebersetzungsstelle, die niemand pflegt.
+/// A host's kind of sign-in (MVP spec §4.8). The sidebar uses it to choose
+/// which field its notice shows after a failed sign-in: the passphrase for
+/// `Key` with a key path, the password for `Password` and also for `Agent`
+/// (see [`HostEntry::effective_auth_kind`] for why). At start only `Agent` and
+/// `Key` hosts reconnect (UX spec §7.2). `"lowercase"`
+/// (`key`/`agent`/`password`) is the spelling that `HostEntry.auth_kind` in
+/// `types.ts` and `AuthChoice.kind` in `host-form.ts` already use; a second
+/// spelling on the Rust side alone would be a silent translation point that
+/// nobody maintains.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AuthKind {
@@ -427,36 +430,33 @@ pub struct HostEntry {
     pub tmux_socket: String,
     #[serde(default = "default_history")]
     pub history_limit: u32,
-    // Spec §12.1 sieht `key_path` in `settings.toml` vor (siehe Beispiel
-    // dort). `#[serde(default)]` (-> `None`), NICHT ein Pflichtfeld: eine
-    // ECHTE, bereits existierende `settings.toml` eines Nutzers hat diesen
-    // Schluessel womoeglich nie geschrieben. Ohne den Default waere jede
-    // solche Installation ein Parsefehler (`list_hosts` schlaegt fehl, der
-    // Nutzer sieht die Fehler-Banner-Ansicht statt seiner gespeicherten Hosts)
-    // -- dasselbe Muster wie `port`/`tmux_socket`/`history_limit` oben. NUR
-    // ein Schluesselpfad wird gespeichert (kein Passwort, keine Passphrase --
-    // Geheimnisse gehoeren laut Spec §8.5 in `Secrets`/DPAPI, nicht in diese
-    // Klartextdatei, und v1 hat noch keinen `Secrets`-Speicher).
+    // Spec 2026-07-25 §12.1 puts `key_path` in `settings.toml` (see the
+    // example there). `#[serde(default)]` (`None`), NOT a required field: a
+    // REAL, existing `settings.toml` of a user may never have written this
+    // key. Without the default, every such install would be a parse error
+    // (`list_hosts` fails, and the user sees the error banner instead of the
+    // saved hosts), the same pattern as `port`/`tmux_socket`/`history_limit`
+    // above. ONLY a key path is saved, never a password or a passphrase:
+    // secrets do not belong in this plain-text file (spec 2026-07-25 §12.1,
+    // §8.5), and the app has no store for them.
     #[serde(default)]
     pub key_path: Option<String>,
-    // Spec §4.8: welche Anmeldeart der Nutzer fuer diesen Host GEWAEHLT hat --
-    // `key_path` allein sagt das nicht mehr eindeutig, seit ein Host auch per
-    // Passwort gespeichert werden kann (weder Schluessel noch
-    // Passphrase/Passwort selbst landen hier, siehe `key_path`s Kommentar
-    // oben: Geheimnisse gehoeren in `Secrets`/DPAPI, nicht in diese
-    // Klartextdatei). `#[serde(default)]` aus demselben Grund wie bei
-    // `key_path`: eine ECHTE, bereits existierende `settings.toml` hat dieses
-    // Feld womoeglich nie geschrieben, ohne den Default waere das ein
-    // Parsefehler. Ein serde-Default kann nicht vom Nachbarfeld `key_path`
-    // abhaengen (kein Zugriff auf Geschwisterfelder waehrend der
-    // Feld-Deserialisierung) -- deshalb bleibt dieses Feld bei einer alten
-    // Datei `None`, und `effective_auth_kind()` unten leitet die Anmeldeart in
-    // diesem Fall aus `key_path` ab, statt sie hier zu erraten.
+    // MVP spec §4.8: the kind of sign-in the user CHOSE for this host.
+    // `key_path` does not tell it: a password host has no key path, just
+    // like an agent host (neither the key nor a passphrase or password lands
+    // here, see the comment on `key_path`). `#[serde(default)]` for the same
+    // reason as `key_path`: a REAL, existing `settings.toml` may never have
+    // written this field, and without the default it would be a parse error.
+    // A serde default cannot depend on the sibling field `key_path` (no
+    // access to sibling fields while a field is deserialized), so this field
+    // stays `None` for an old file, and `effective_auth_kind()` below derives
+    // the kind from `key_path` instead of guessing it here.
     #[serde(default)]
     pub auth_kind: Option<AuthKind>,
-    /// Schalter "Show tmux sessions" (Spec 2026-10-25 §10.1): Ist er aus,
-    /// liest die App den Standard-Socket dieses Hosts gar nicht. Fehlt das
-    /// Feld, wie in jeder Datei von 0.2.x, gilt an.
+    /// The switch "Show tmux sessions" (standard-socket spec 2026-10-25 §10,
+    /// item 1): when it is off, the app does not read this host's default
+    /// socket at all. A missing field, as in every file written before
+    /// 0.2.2, means on.
     #[serde(default = "default_show_default_socket")]
     pub show_default_socket: bool,
 }
@@ -466,15 +466,17 @@ fn default_show_default_socket() -> bool {
 }
 
 impl HostEntry {
-    /// Liefert die Anmeldeart, die dieser Host TATSAECHLICH verwendet --
-    /// `auth_kind`, wenn gesetzt (jeder Schreibweg setzt es), sonst aus
-    /// `key_path` abgeleitet (aeltere Dateien ohne das Feld): gesetzt heisst
-    /// `Key`, sonst `Agent` (derselbe Rueckfall wie `resolve_auth_method` in
-    /// `commands.rs`). Ein per Passwort gespeicherter Host ist in einer
-    /// solchen Datei darueber nicht von einem Agent-Host zu unterscheiden --
-    /// Dateien ohne `auth_kind` stammen aus Versionen, die keine
-    /// Passwort-Hosts speichern konnten, und jeder neue Schreibvorgang setzt
-    /// das Feld.
+    /// Returns the kind of sign-in this host ACTUALLY uses: `auth_kind` when
+    /// it is set (adding and editing a host always set it), otherwise
+    /// derived from `key_path` (older files without the field): set means
+    /// `Key`, else `Agent` (the same fallback as `resolve_auth_method` in
+    /// `commands.rs` when no password is given).
+    ///
+    /// In such a file a host saved with a password cannot be told from an
+    /// agent host: versions before 0.1.1 saved password hosts without their
+    /// kind. Such a host reads as `Agent`, which is why the sidebar offers a
+    /// password field to `Agent` hosts too after a failed sign-in. Editing
+    /// the host and choosing Password stores the right kind for good.
     pub fn effective_auth_kind(&self) -> AuthKind {
         self.auth_kind.unwrap_or(if self.key_path.is_some() {
             AuthKind::Key
@@ -488,90 +490,92 @@ fn default_port() -> u16 {
     22
 }
 
-/// Vorgabe-Socket der App (Spec §6.0). `pub`, weil dies die EINZIGE
-/// Definition dieses Wertes im Projekt ist -- `commands.rs` hatte bis zum
-/// Haertungspaket ein zweites, unabhaengiges `"agentbridge"`-Literal
-/// (`TMUX_SOCKET`). Zwei Quellen fuer denselben Vorgabewert koennen
-/// auseinanderlaufen, ohne dass etwas es anzeigt.
+/// The app's own tmux socket, also the default of `HostEntry.tmux_socket`
+/// (spec 2026-07-25 §6.0). `pub` because this is the ONE definition of the
+/// value in the project: two sources of the same default can drift apart
+/// without anything showing it.
 ///
-/// Der Wert ist NICHT der Default-Socket von tmux -- dieser Socket ist auf
-/// der Referenz-VM rund 130 fremden Sockets aus anderen Projekten gehorig.
-/// Der App-eigene Socket ist zwingend noetig, um nicht in unverwandte
-/// Sessions anderer Projekte zu gelangen.
+/// It is NOT tmux's default socket. The app sets server options such as
+/// `history-limit` on its server; on the default socket they would change
+/// every session of the user. On its own socket the app is the sole owner of
+/// its server (spec 2026-07-25 §6.0, which counts about 130 foreign sockets
+/// of other tool chains on the reference VM). Commands that change a server
+/// go to this socket only, never to the default socket.
 ///
-/// Der Name bleibt `agentbridge`, auch seit die App aidevbridge heisst:
-/// unter einem anderen Socket saehe die App die laufenden Sessions auf den
-/// Hosts nicht mehr.
+/// The name stays `agentbridge` although the app is now called aidevbridge:
+/// under another socket the app would no longer see the sessions running on
+/// the hosts.
 pub fn default_socket() -> String {
     "agentbridge".into()
 }
 
-/// Vorgabe-`history-limit` (Spec §6.5 Schritt 1: deutlich ueber dem
-/// Capture-Fenster von 5000 Zeilen). `pub` aus demselben Grund wie
-/// `default_socket` -- `commands.rs` trug ein zweites `10_000`-Literal
-/// (`DEFAULT_HISTORY_LIMIT`).
+/// The `history-limit` the app sets on its server before a new session, also
+/// the default of `HostEntry.history_limit` (spec 2026-07-25 §6.5, item 1:
+/// well above the capture window of 5000 lines). `pub` for the same reason as
+/// `default_socket`.
 ///
-/// Der Verlauf beim Anhaengen (`tmux/history.rs`, UX-Spec §5.6) liest davon
-/// hoechstens die letzten 5000 Zeilen.
+/// The history on attach (`tmux/history.rs`, UX spec §5.6) reads at most the
+/// last 5000 lines of it.
 pub fn default_history() -> u32 {
     10_000
 }
 
-/// Eine neuere Version wird NICHT ueberschrieben -- die App startet dann
-/// schreibgeschuetzt (Spec §12.1). `version` traegt bewusst KEIN
-/// `#[serde(default)]`: eine Datei ganz ohne `version`-Schluessel ist ein
-/// Parsefehler (fehlendes Pflichtfeld), nicht stillschweigend Version 0 --
-/// eine echte `settings.toml` ohne dieses Feld ist kein gueltiges Dokument
-/// dieses Formats, kein frischer Zustand.
+/// A file from a newer version is NOT overwritten (spec 2026-07-25 §12.1):
+/// loading it fails with a message for the user, and since every save reads
+/// first ([`update_at`]), no save goes through either. `version` has NO
+/// `#[serde(default)]` on purpose: a file without any `version` key is a
+/// parse error (a missing required field), not silently version 0. A real
+/// `settings.toml` without this field is not a valid document of this
+/// format, and not a fresh state either.
 pub fn parse_settings(text: &str) -> anyhow::Result<Settings> {
     let mut s: Settings = toml::from_str(text).context("could not parse settings.toml")?;
     if s.version > CURRENT_VERSION {
-        // Der Text ist der, den der Nutzer liest (Spec §10): was los ist, was
-        // zu tun ist, und dass die Datei unberuehrt bleibt. Die Dateiversion
-        // nennt er nicht -- damit kann der Nutzer nichts anfangen.
+        // The user reads this text (UX spec §10): what happened, what to do,
+        // and that the file stays untouched. It does not name the file
+        // version: the user can do nothing with it.
         anyhow::bail!(
             "Your settings were saved by a newer aidevbridge. \
              Update aidevbridge to use them — the file was not changed."
         );
     }
-    // Ungueltige Werte klemmen schon beim Laden (Spec §9.2), damit der Rest
-    // der App nie einen Wert ausserhalb des Bereichs sieht. Unbekannte Hosts
-    // bleiben stehen: sie fallen erst beim Speichern weg.
+    // Invalid values fall back to their defaults on load already (UX spec
+    // §9.2), so that the rest of the app never sees a value out of range.
+    // Entries of unknown hosts stay: they are dropped only on save.
     s.clamp();
     Ok(s)
 }
 
-// --- Testisolation fuer die Fensterabnahme (UX-Ueberarbeitung, Spec §9.3) ---
+// --- Test isolation for the hand checks at the window (UX spec §9.3) ---
 //
-// Nur der Debug-Bau beachtet die drei Variablen, der Release-Bau
-// ueberliest sie. Die Pruefungen bleiben in beiden Bauarten uebersetzt;
-// `cfg!(debug_assertions)` schaltet nur ihre Wirkung, sodass im Release-Bau
-// kein toter Code entsteht.
+// Only a debug build heeds the four variables; a release build ignores them.
+// The checks are compiled in both kinds of build; `cfg!(debug_assertions)`
+// only switches their effect, so the release build has no dead code.
 
-/// Ersetzt im Debug-Bau den Socket `agentbridge`.
+/// Replaces the socket `agentbridge` in a debug build.
 pub const TMUX_SOCKET_ENV: &str = "AIDEVBRIDGE_TMUX_SOCKET";
-/// Ersetzt im Debug-Bau den Namen von tmux' Standard-Socket (Spec 2026-10-25
-/// §6.1): So prueft eine Testinstanz die Sessions des Standard-Sockets an
-/// einem Testsocket, ohne den echten zu beruehren. Die Regeln haengen an der
-/// Art, nicht am Namen.
+/// Replaces the name of tmux's default socket in a debug build
+/// (standard-socket spec 2026-10-25 §6.1). This lets a test instance check
+/// the default socket's sessions on a test socket without touching the real
+/// one. The rules go by the kind of socket, not by its name.
 pub const TMUX_DEFAULT_SOCKET_ENV: &str = "AIDEVBRIDGE_TMUX_DEFAULT_SOCKET";
-/// Ersetzt im Debug-Bau den Ordner von `settings.toml`.
+/// Replaces the folder of `settings.toml` in a debug build.
 pub const SETTINGS_DIR_ENV: &str = "AIDEVBRIDGE_SETTINGS_DIR";
-/// Nennt im Debug-Bau, zusammen mit `AIDEVBRIDGE_SETTINGS_DIR`, den alten
-/// Ordner, aus dem der Umzug beim Start kopiert (fuer die Fensterabnahme des
-/// Umzugs). Ohne ihn zieht eine Testinstanz nichts um.
+/// In a debug build, together with `AIDEVBRIDGE_SETTINGS_DIR`, names the old
+/// folder the migration copies from at start (for the hand check of the
+/// migration). Without it a test instance migrates nothing.
 pub const LEGACY_SETTINGS_DIR_ENV: &str = "AIDEVBRIDGE_LEGACY_SETTINGS_DIR";
 
-/// Rohwert einer der drei Variablen. Ein Wert, der kein gueltiges Unicode
-/// ist, zaehlt als gesetzt, aber ungueltig -- nicht als fehlend.
+/// The raw value of one of the four variables. A value that is not valid
+/// Unicode counts as set but invalid, not as missing.
 fn test_env(name: &str) -> Option<String> {
     std::env::var_os(name).map(|value| value.into_string().unwrap_or_default())
 }
 
-/// Ein Testsocket nach den Regeln aus `tests/common/mod.rs`: 1-48 Zeichen
-/// `[A-Za-z0-9_-]`, weder `default` noch der Produktionssocket. Im
-/// Release-Bau immer `None`. Die Zeichen prueft dieselbe Regel wie
-/// `OwnSocket::new`; die Laengengrenze gilt nur fuer diese Variable.
+/// A test socket under the rules of `validate_test_socket` in
+/// `tests/common/mod.rs`: 1-48 characters `[A-Za-z0-9_-]`, neither `default`
+/// nor the production socket. Always `None` in a release build. The
+/// characters are checked by the same rule as in `OwnSocket::new`; the length
+/// limit holds only for the two socket variables.
 pub fn socket_override(raw: Option<&str>) -> Option<String> {
     if !cfg!(debug_assertions) {
         return None;
@@ -584,9 +588,9 @@ pub fn socket_override(raw: Option<&str>) -> Option<String> {
     valid.then(|| raw.to_string())
 }
 
-/// Ein absoluter Ordner fuer `settings.toml`. Ein relativer Pfad hinge vom
-/// Arbeitsverzeichnis des Prozesses ab und gilt deshalb nicht. Im
-/// Release-Bau immer `None`.
+/// An absolute folder for `settings.toml`. A relative path would depend on
+/// the working directory of the process and so does not count. Always `None`
+/// in a release build.
 pub fn settings_dir_override(raw: Option<&str>) -> Option<PathBuf> {
     if !cfg!(debug_assertions) {
         return None;
@@ -595,21 +599,22 @@ pub fn settings_dir_override(raw: Option<&str>) -> Option<PathBuf> {
     dir.is_absolute().then(|| dir.to_path_buf())
 }
 
-/// Socket der laufenden App: `default_socket()`, im Debug-Bau ggf.
-/// `AIDEVBRIDGE_TMUX_SOCKET`. Gesetzt, aber ungueltig, ist ein Fehler.
+/// The socket of the running app: `default_socket()`, or in a debug build
+/// `AIDEVBRIDGE_TMUX_SOCKET` when it is set. Set but invalid is an error.
 pub fn app_socket() -> Result<String, String> {
     app_socket_from(test_env(TMUX_SOCKET_ENV).as_deref())
 }
 
-/// Der Name des Standard-Sockets: `default`, im Debug-Bau ggf. aus
-/// `AIDEVBRIDGE_TMUX_DEFAULT_SOCKET`. Gesetzt, aber ungueltig, ist ein Fehler.
+/// The name of the default socket: `default`, or in a debug build
+/// `AIDEVBRIDGE_TMUX_DEFAULT_SOCKET` when it is set. Set but invalid is an
+/// error.
 pub fn default_socket_name() -> Result<String, String> {
     default_socket_name_from(test_env(TMUX_DEFAULT_SOCKET_ENV).as_deref())
 }
 
-/// Testbarer Kern von `default_socket_name()`, mit denselben Regeln wie fuer
-/// den eigenen Socket: ein gesetzter, aber ungueltiger Wert faellt nicht still
-/// auf den echten Standard-Socket zurueck.
+/// The testable core of `default_socket_name()`, under the same rules as for
+/// the own socket: a value that is set but invalid does not fall back
+/// silently to the real default socket.
 fn default_socket_name_from(raw: Option<&str>) -> Result<String, String> {
     match (raw, socket_override(raw)) {
         (_, Some(socket)) => Ok(socket),
@@ -622,9 +627,9 @@ fn default_socket_name_from(raw: Option<&str>) -> Result<String, String> {
     }
 }
 
-/// Testbarer Kern von `app_socket()`. Ein gesetzter, aber ungueltiger Wert
-/// faellt im Debug-Bau nicht still auf den Produktionssocket zurueck -- dort
-/// liegen die echten Sessions des Nutzers.
+/// The testable core of `app_socket()`. In a debug build, a value that is
+/// set but invalid does not fall back silently to the production socket: the
+/// user's real sessions are there.
 fn app_socket_from(raw: Option<&str>) -> Result<String, String> {
     match (raw, socket_override(raw)) {
         (_, Some(socket)) => Ok(socket),
@@ -637,27 +642,31 @@ fn app_socket_from(raw: Option<&str>) -> Result<String, String> {
     }
 }
 
-/// Ordner von `settings.toml` im Konfigurationsverzeichnis: die Kennung aus
-/// `tauri.conf.json`, derselbe Ordner wie `.window-state.json` (lib.rs), den
-/// auch der Deinstaller kennt (Roadmap 2026-09-05 §2). Der Test
-/// `settings_folder_is_the_tauri_identifier` haelt beide Werte gleich.
+/// The folder of `settings.toml` in the configuration directory: the
+/// identifier from `tauri.conf.json`, a folder the uninstaller knows too;
+/// `.window-state.json` (lib.rs) is in it as well. The test
+/// `settings_folder_is_the_tauri_identifier` keeps both values equal.
 pub const SETTINGS_DIR_NAME: &str = "io.github.itbrain258.aidevbridge";
-/// Ordner von `settings.toml` bis 0.1.2, Quelle des Umzugs beim Start.
+/// The folder of `settings.toml` up to 0.1.2, the source of the migration at
+/// start.
 pub const LEGACY_SETTINGS_DIR_NAME: &str = "agentbridge";
-/// Die einzige Datei, die die App in diese Ordner schreibt.
+/// The name of the settings file, in the old folder and in the new one.
+/// Besides its temporary files it is the only file this module writes into
+/// the settings folder; `.window-state.json` beside it comes from the
+/// window-state plugin.
 const SETTINGS_FILE_NAME: &str = "settings.toml";
 
-/// Pfad zu `settings.toml` im Ordner [`SETTINGS_DIR_NAME`] des
-/// Konfigurationsverzeichnisses (unter Windows
-/// `%APPDATA%\io.github.itbrain258.aidevbridge\settings.toml`), im Debug-Bau
-/// ggf. `<AIDEVBRIDGE_SETTINGS_DIR>/settings.toml`.
+/// The path of `settings.toml` in the folder [`SETTINGS_DIR_NAME`] of the
+/// configuration directory (on Windows
+/// `%APPDATA%\io.github.itbrain258.aidevbridge\settings.toml`), or in a debug
+/// build `<AIDEVBRIDGE_SETTINGS_DIR>/settings.toml` when it is set.
 pub fn settings_path() -> anyhow::Result<PathBuf> {
     settings_path_from(test_env(SETTINGS_DIR_ENV).as_deref())
 }
 
-/// Testbarer Kern von `settings_path()`. Ein gesetzter, aber ungueltiger
-/// Ordner ist im Debug-Bau ein Fehler: still auf die echte Datei
-/// auszuweichen, hiesse, dass eine Testinstanz sie beschreibt.
+/// The testable core of `settings_path()`. In a debug build, a folder that
+/// is set but invalid is an error: falling back silently to the real file
+/// would mean that a test instance writes it.
 fn settings_path_from(raw_dir: Option<&str>) -> anyhow::Result<PathBuf> {
     let dir = match (raw_dir, settings_dir_override(raw_dir)) {
         (_, Some(dir)) => dir,
@@ -671,22 +680,24 @@ fn settings_path_from(raw_dir: Option<&str>) -> anyhow::Result<PathBuf> {
     Ok(dir.join(SETTINGS_FILE_NAME))
 }
 
-/// Ergebnis von [`copy_legacy_settings`].
+/// The result of [`copy_legacy_settings`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum Migration {
-    /// Im neuen Ordner liegt schon eine `settings.toml`; nichts wird kopiert.
+    /// The new folder already has a `settings.toml`, or its state cannot be
+    /// checked; nothing is copied.
     NotNeeded,
-    /// Der alte Ordner traegt keine `settings.toml`.
+    /// The old folder has no `settings.toml`.
     NoLegacy,
-    /// `settings.toml` liegt jetzt auch im neuen Ordner.
+    /// `settings.toml` is now in the new folder too.
     Copied,
 }
 
-/// Umzug beim Start (seit 0.2.0), aufgerufen aus `lib.rs::run()` vor dem
-/// ersten Laden. Scheitert er, startet die App wie ohne Datei (Erststart);
-/// der alte Ordner bleibt, und der naechste Start versucht es erneut. Die
-/// App hat kein Protokoll: Die eine Zeile auf stderr steht im Debug-Bau in
-/// der Konsole, der Release-Bau hat keine.
+/// The migration at start, called from `lib.rs::run()` before the first
+/// load, on the desktop only. If it fails, the app starts as without a file
+/// (first run); the old folder stays, and the next start without a new
+/// `settings.toml` tries again. The app keeps no log: the one line on stderr
+/// shows in the console of a debug build, and the Windows release build has
+/// no console.
 pub fn migrate_legacy_settings() {
     let Some((legacy_dir, new_dir)) = migration_dirs_from(
         cfg!(debug_assertions),
@@ -711,13 +722,13 @@ pub fn migrate_legacy_settings() {
     }
 }
 
-/// Testbarer Kern der Ordnerwahl: (alt, neu) oder `None` fuer keinen Umzug.
-/// Ohne `AIDEVBRIDGE_SETTINGS_DIR` (und immer im Release-Bau) die echten
-/// Ordner im Konfigurationsverzeichnis. Eine Testinstanz mit
-/// `AIDEVBRIDGE_SETTINGS_DIR` liest nie den echten alten Ordner des Nutzers:
-/// Sie zieht nur aus `AIDEVBRIDGE_LEGACY_SETTINGS_DIR` um, beide absolut.
-/// `debug` ist `cfg!(debug_assertions)` des Aufrufers; als Parameter, damit
-/// die Tests auch den Zweig des Release-Baus in jedem Bau pruefen.
+/// The testable core of the folder choice: (old, new), or `None` for no
+/// migration. Without `AIDEVBRIDGE_SETTINGS_DIR` (and always in a release
+/// build) the real folders in the configuration directory. A test instance
+/// with `AIDEVBRIDGE_SETTINGS_DIR` never reads the user's real old folder: it
+/// migrates only from `AIDEVBRIDGE_LEGACY_SETTINGS_DIR`, both absolute.
+/// `debug` is the caller's `cfg!(debug_assertions)`; it is a parameter so
+/// that the tests check the release build's branch in every build too.
 fn migration_dirs_from(
     debug: bool,
     raw_settings_dir: Option<&str>,
@@ -736,38 +747,38 @@ fn migration_dirs_from(
     ))
 }
 
-/// Kopiert `<alt>/settings.toml` nach `<neu>/settings.toml`, wenn es dort
-/// noch keine gibt. Ausloeser ist die fehlende Datei, nicht der fehlende
-/// Ordner: Den neuen Ordner legt `.window-state.json` schon beim ersten
-/// Beenden an, auch nach einem gescheiterten Umzug oder in einer Testinstanz.
+/// Copies `<old>/settings.toml` to `<new>/settings.toml` when there is none
+/// there yet. The trigger is the missing file, not the missing folder: the
+/// window-state plugin creates the new folder when it writes
+/// `.window-state.json` at the first exit, even after a failed migration or
+/// in a test instance.
 ///
-/// Nur `settings.toml` geht mit. Sonst legt die App im alten Ordner nichts
-/// an (known_hosts ist `~/.ssh/known_hosts`, die Fensterlage lag unter der
-/// alten Kennung); Reste wie die temporaere Datei `settings.toml.tmp` aelterer
-/// Versionen bleiben dort. Der alte Ordner wird nur gelesen. Die Kopie
-/// entsteht wie in [`update_at`] dauerhaft ueber eine eigene temporaere Datei
-/// und `rename` (siehe `replace_durably`), eine halbe `settings.toml` gibt es
-/// also nie. Legt eine gleichzeitig startende zweite Instanz die Datei
-/// unterdessen an, gewinnt deren Datei: Unmittelbar vor dem `rename` wird
-/// erneut geprueft, ob das Ziel noch fehlt.
+/// Only `settings.toml` moves. The app creates nothing else in the old folder
+/// (known_hosts is `~/.ssh/known_hosts`, the window state lived under the old
+/// identifier); leftovers such as the temporary file `settings.toml.tmp` of
+/// older versions stay there. The old folder is only read. As in
+/// [`update_at`], the copy is made durably through a temporary file of its
+/// own and `rename` (see `replace_durably`), so there is never half a
+/// `settings.toml`. If a second instance starting at the same time creates
+/// the file meanwhile, its file wins: right before the `rename` the code
+/// checks again that the target is still missing.
 pub fn copy_legacy_settings(legacy_dir: &Path, new_dir: &Path) -> anyhow::Result<Migration> {
     let target = new_dir.join(SETTINGS_FILE_NAME);
     if !is_missing(&target) {
-        // Vorhanden oder nicht pruefbar: nichts anfassen.
+        // Present or not checkable: touch nothing.
         return Ok(Migration::NotNeeded);
     }
     let source = legacy_dir.join(SETTINGS_FILE_NAME);
     match std::fs::metadata(&source) {
         Ok(metadata) if metadata.is_file() => {}
-        // Keine Datei dort (sie fehlt, oder ein Ordner liegt dort): nichts
-        // umzuziehen.
+        // No file there (it is missing, or a folder is in its place): nothing
+        // to migrate.
         Ok(_) => return Ok(Migration::NoLegacy),
         Err(error) if error.kind() == ErrorKind::NotFound => {
             return Ok(Migration::NoLegacy);
         }
-        // Nicht pruefbar heisst nicht fehlend: Der Fehler bringt seine Zeile
-        // auf stderr, kopiert wird nichts, der naechste Start versucht es
-        // erneut.
+        // Not checkable does not mean missing: the error brings its line to
+        // stderr, nothing is copied, and the next start tries again.
         Err(error) => {
             return Err(error).with_context(|| format!("could not read {}", source.display()));
         }
@@ -797,39 +808,37 @@ pub fn copy_legacy_settings(legacy_dir: &Path, new_dir: &Path) -> anyhow::Result
     })
 }
 
-/// `true` nur, wenn `path` sicher fehlt. Ein Pfad, der sich nicht pruefen
-/// laesst, zaehlt als vorhanden: Im Zweifel wird nichts ersetzt.
+/// `true` only when `path` is surely missing. A path that cannot be checked
+/// counts as present: when in doubt, nothing is replaced.
 fn is_missing(path: &Path) -> bool {
     matches!(std::fs::symlink_metadata(path), Err(error) if error.kind() == ErrorKind::NotFound)
 }
 
-/// Laedt `settings.toml` von `path` (in der App `settings_path()`).
+/// Loads `settings.toml` from `path` (in the app, `settings_path()`).
 ///
-/// Fehlt die Datei (frische Installation), ist das KEIN Fehler --
-/// `Settings::default()` (aktuelle Version, keine Hosts) kommt zurueck,
-/// genau das Bild eines Erststarts. JEDER andere Lese- oder Parsefehler
-/// (auch "Version ist neuer", siehe `parse_settings`) wird weitergereicht,
-/// NIEMALS mit `unwrap_or_default()` verschluckt -- ein Aufrufer, der einen
-/// Fehler hier stillschweigend durch einen frischen Default ersetzen und
-/// dann speichern wuerde, wuerde genau die Datei ueberschreiben, deren
-/// Nicht-Ueberschreiben `parse_settings`s ganzer Zweck ist (`update_at`
-/// reicht diesen Fehler deshalb an die Settings-Commands durch, statt ihn
-/// zu behandeln).
+/// A missing file (fresh install) is NOT an error: `Settings::default()`
+/// (current version, no hosts) comes back, exactly the picture of a first
+/// run. EVERY other read or parse error (including "the version is newer", see
+/// `parse_settings`) is passed on, NEVER swallowed with
+/// `unwrap_or_default()`. A caller that silently replaced an error here with
+/// a fresh default and then saved would overwrite exactly the file that
+/// `parse_settings` exists to keep from being overwritten (so `update_at`
+/// passes this error on to the settings commands instead of handling it).
 ///
-/// Jeder Fehler nennt den Pfad der Datei: `parse_settings` kennt ihn nicht,
-/// darum haengt der Kontext hier. Mit `{error:#}` gedruckt (wie die
-/// Settings-Commands es tun, Spec §9.2) steht dann Datei, Ursache sowie Zeile
-/// und Spalte aus `toml` in der Meldung; `error.to_string()` zeigt nur den
-/// aeussersten Kontext.
+/// Every error names the path of the file: `parse_settings` does not know
+/// it, so the context is added here. Printed with `{error:#}` (as the
+/// settings commands do, UX spec §9.2), the message then names the file, the
+/// cause and the line and column from `toml`; `error.to_string()` shows
+/// only the outermost context.
 pub fn load_from(path: &Path) -> anyhow::Result<Settings> {
     read_settings(path).map(|(settings, _)| settings)
 }
 
-/// SHA-256 des Dateiinhalts; `None` heisst: die Datei fehlt.
+/// SHA-256 of the file content; `None` means the file is missing.
 type Fingerprint = Option<[u8; 32]>;
 
-/// Kern von `load_from` und `update_at`: liest und prueft die Datei und
-/// liefert zusaetzlich den Fingerabdruck genau der gelesenen Bytes.
+/// The core of `load_from` and `update_at`: reads and checks the file, and
+/// also returns the fingerprint of exactly the bytes read.
 fn read_settings(path: &Path) -> anyhow::Result<(Settings, Fingerprint)> {
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
@@ -849,7 +858,7 @@ fn read_settings(path: &Path) -> anyhow::Result<(Settings, Fingerprint)> {
     Ok((settings, fingerprint))
 }
 
-/// Fingerabdruck der Datei, wie sie JETZT auf der Platte liegt.
+/// The fingerprint of the file as it is on disk NOW.
 fn current_fingerprint(path: &Path) -> anyhow::Result<Fingerprint> {
     match std::fs::read(path) {
         Ok(bytes) => Ok(Some(Sha256::digest(&bytes).into())),
@@ -858,20 +867,19 @@ fn current_fingerprint(path: &Path) -> anyhow::Result<Fingerprint> {
     }
 }
 
-/// Schreibt `s` blind nach `path`. Nur fuer Tests, die eine Datei vorbereiten:
-/// Die App schreibt `settings.toml` ausschliesslich ueber [`update_at`], das
-/// vorher neu liest und die eigene Aenderung auf den aktuellen Stand anwendet.
-/// `cfg(test)` haelt den blinden Schreiber aus dem Produktionscode heraus.
+/// Writes `s` to `path` blindly. Only for tests that prepare a file: the app
+/// writes `settings.toml` only through [`update_at`], which reads again
+/// first and applies its own change to the current state. `cfg(test)` keeps
+/// the blind writer out of production code.
 ///
-/// Schreibt nicht `s` selbst, sondern dessen geklemmten Stand
-/// (`Settings::normalize_for_save`): ungueltige Werte werden zum Standard, und
-/// Arbeitsplatz-Eintraege zu Hosts, die `s.hosts` nicht kennt, fallen weg.
-/// `load_from` liefert danach also nicht unbedingt `s` zurueck, und ein
-/// Aufrufer, der nach dem Speichern weiter mit `s` arbeitet, hat mehr als die
-/// Datei.
+/// Writes not `s` itself but its normalized state
+/// (`Settings::normalize_for_save`): invalid values become the default, and
+/// workspace entries of hosts that `s.hosts` does not know are dropped. So
+/// `load_from` afterwards does not necessarily return `s`, and a caller that
+/// keeps working with `s` after saving has more than the file does.
 ///
-/// Schreibt dauerhaft und atomar (siehe `replace_durably`), aber blind: Was
-/// eine andere Instanz inzwischen gespeichert hat, wird ersetzt.
+/// Writes durably and atomically (see `replace_durably`), but blindly:
+/// whatever another instance saved in the meantime is replaced.
 #[cfg(test)]
 pub fn save_to(path: &Path, s: &Settings) -> anyhow::Result<()> {
     let mut s = s.clone();
@@ -886,56 +894,53 @@ pub fn save_to(path: &Path, s: &Settings) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Wie oft [`update_at`] es versucht, wenn eine andere Instanz die Datei
-/// zwischen Lesen und Ersetzen jedes Mal erneut geaendert hat.
+/// How often [`update_at`] tries when another instance changed the file
+/// between read and replace every time.
 const UPDATE_ATTEMPTS: usize = 3;
 
-/// Reiht die [`update_at`]-Aufrufe eines Prozesses hintereinander.
+/// Runs the [`update_at`] calls of one process one after another.
 static UPDATE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Lesen-Aendern-Schreiben an `settings.toml`, sicher gegen eine zweite
-/// Instanz der App, die dieselbe Datei zur selben Zeit schreibt. Mehrere
-/// Instanzen bleiben bewusst moeglich; es gibt weder Dateisperre noch
-/// Einzelinstanz-Plugin.
+/// Read-modify-write on `settings.toml`, safe against a second instance of
+/// the app that writes the same file at the same time. Several instances
+/// stay possible on purpose; there is neither a file lock nor a
+/// single-instance plugin.
 ///
-/// Ablauf je Versuch: Datei lesen und den SHA-256 der gelesenen Bytes merken
-/// (fehlt sie, ist das ein Erststart mit `Settings::default()`), pruefen
-/// (eine Datei, die sich nicht lesen laesst, wird NIE ueberschrieben, siehe
-/// `load_from`), `change` anwenden, normalisieren
-/// (`Settings::normalize_for_save`) und
-/// dauerhaft in eine eigene temporaere Datei schreiben. Unmittelbar vor dem
-/// `rename` wird die Datei erneut gelesen. Hat sich ihr Fingerabdruck
-/// geaendert, hat eine andere Instanz dazwischen gespeichert: Die temporaere
-/// Datei faellt weg, und der naechste Versuch wendet `change` auf deren
-/// neuen Stand an. Nach [`UPDATE_ATTEMPTS`] Versuchen gibt die Funktion mit
-/// einer Meldung auf, statt die fremde Aenderung zu ueberschreiben.
+/// Each attempt: read the file and keep the SHA-256 of the bytes read (a
+/// missing file is a first run with `Settings::default()`), check it (a file
+/// that cannot be read is NEVER overwritten, see `load_from`), apply
+/// `change`, normalize (`Settings::normalize_for_save`) and write durably
+/// into a temporary file of its own. Right before the `rename` the file is
+/// read again. If its fingerprint changed, another instance saved in
+/// between: the temporary file is removed, and the next attempt applies
+/// `change` to that instance's new state. After [`UPDATE_ATTEMPTS`] attempts
+/// the function returns an error instead of overwriting the other change.
 ///
-/// `change` beschreibt deshalb nur die EIGENE Aenderung und kann mehrmals
-/// laufen; sein Ergebnis stammt aus dem Versuch, der geschrieben hat. Ein
-/// Fehler aus `change` bricht sofort ab, ohne zu schreiben.
+/// So `change` describes only the OWN change and may run more than once; its
+/// result comes from the attempt that wrote. An error from `change` aborts
+/// at once, without writing.
 ///
-/// Folge fuer mehrere Fenster: Ein Host, den eine andere Instanz
-/// hinzugefuegt hat, geht nie verloren, und ein dort entfernter Host kehrt
-/// nicht zurueck. Bearbeiten zwei Instanzen denselben Host, setzt das
-/// spaetere Speichern alle Felder des Formulars (`update_host_impl`). `[ui]`
-/// und `[workspace]` tragen die Werte, die die zuletzt speichernde Instanz
-/// geschrieben hat (ein Arbeitsplatz-Patch ersetzt den ganzen Arbeitsplatz).
-/// Zwischen der letzten Pruefung und dem `rename` bleibt ein sehr kurzes
-/// Fenster ohne Schutz: Ohne Sperre gibt es auf Dateiebene kein atomares
-/// Vergleichen-und-Ersetzen.
+/// What follows for several windows: a host that another instance added is
+/// never lost, and a host removed there does not come back. When two
+/// instances edit the same host, the later save sets every field its form
+/// sends (`update_host_impl`). Each field of `[ui]` carries the value of the
+/// instance that last saved it, and a workspace patch replaces the whole
+/// workspace. Between the last check and the `rename` a very short window
+/// stays unprotected: without a lock there is no atomic compare-and-replace
+/// at the file level.
 ///
-/// Innerhalb eines Prozesses laufen alle Aufrufe nacheinander
-/// (`UPDATE_LOCK`): Die Settings-Commands laufen auf Worker-Threads, und
-/// ohne diese Reihenfolge koennten sich zwei Speichervorgaenge desselben
-/// Fensters gegenseitig als fremde Instanz sehen, bis die Versuche
-/// aufgebraucht sind, oder einer den anderen im Fenster vor dem `rename`
-/// ueberschreiben.
+/// Within one process all calls run one after another (`UPDATE_LOCK`): the
+/// commands that write the settings run on the blocking thread pool
+/// (`off_main_thread` in `commands/hosts.rs`), and without this order two
+/// saves of the same window could take each other for another instance
+/// until the attempts run out, or one could overwrite the other in the
+/// window before the `rename`.
 pub fn update_at<T>(
     path: &Path,
     mut change: impl FnMut(&mut Settings) -> anyhow::Result<T>,
 ) -> anyhow::Result<T> {
-    // Der Mutex schuetzt keine Daten, nur die Reihenfolge; nach einer Panik in
-    // `change` ist er weiter brauchbar, die Datei prueft der Fingerabdruck.
+    // The mutex guards no data, only the order. After a panic in `change` it
+    // stays usable; the fingerprint checks the file.
     let _serial = UPDATE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -960,15 +965,15 @@ pub fn update_at<T>(
     .with_context(|| format!("could not save {}", path.display()))
 }
 
-/// Der Dateitext eines bereits normalisierten Stands.
+/// The file text of a state that is already normalized.
 fn file_text(s: &Settings, path: &Path) -> anyhow::Result<String> {
     toml::to_string_pretty(s)
         .with_context(|| format!("could not serialize settings for {}", path.display()))
 }
 
-/// Legt fehlende Ordner an, unter Unix nur fuer den Nutzer (0700): Die Datei
-/// nennt Hosts, Konten und Schluesselpfade. Bestehende Ordner behalten ihre
-/// Rechte.
+/// Creates missing folders, on Unix for the owner only (0700): the file
+/// names hosts, accounts and key paths. Existing folders keep their
+/// permissions.
 fn create_private_dir_all(dir: &Path) -> std::io::Result<()> {
     let mut builder = std::fs::DirBuilder::new();
     builder.recursive(true);
@@ -993,25 +998,25 @@ fn write_text(file: &mut File, tmp_path: &Path, text: &str) -> anyhow::Result<()
         .with_context(|| format!("could not write {}", tmp_path.display()))
 }
 
-/// Ersetzt `path` dauerhaft und atomar. Eine NEUE temporaere Datei neben
-/// `path` (siehe `create_temp_beside`) bekommt ihren Inhalt von `fill`, dann
-/// `sync_all`, erst danach das `rename`. Ohne `sync_all` koennte ein
-/// Stromausfall nach dem `rename`, aber vor dem Wegschreiben der Daten eine
-/// leere oder halbe `settings.toml` hinterlassen; `load_from` lehnt eine
-/// kaputte Datei ab, und der Nutzer stuende ohne Hosts da. Nach dem `rename`
-/// folgt `sync_parent_dir`.
+/// Replaces `path` durably and atomically. A NEW temporary file beside
+/// `path` (see `create_temp_beside`) gets its content from `fill`, then
+/// `sync_all`, and only then comes the `rename`. Without `sync_all`, a power
+/// cut after the `rename` but before the data reached the disk could leave
+/// an empty or half `settings.toml`; `load_from` refuses a broken file, and
+/// the user would be left without hosts. After the `rename` comes
+/// `sync_parent_dir`.
 ///
-/// `may_replace` laeuft unmittelbar vor dem `rename`. Liefert es `false`,
-/// bleibt `path` unberuehrt, und die Funktion liefert `Ok(false)`. Bei jedem
-/// Fehler und bei `false` faellt die eigene temporaere Datei weg.
+/// `may_replace` runs right before the `rename`. If it returns `false`,
+/// `path` stays untouched and the function returns `Ok(false)`. On every
+/// error and on `false` the function removes its own temporary file.
 ///
-/// Die temporaere Datei liegt im selben Verzeichnis, nicht im
-/// System-Temp-Verzeichnis: `rename` ueber Dateisystemgrenzen hinweg ist
-/// NICHT atomar (unter Windows ohne `MOVEFILE_COPY_ALLOWED` sogar ein harter
-/// Fehler). Innerhalb desselben Dateisystems ersetzt `std::fs::rename` ein
-/// bestehendes Ziel unter Windows wie unter POSIX atomar bezueglich Lesern.
+/// The temporary file is in the same directory, not in the system's temp
+/// directory: `rename` across file systems is NOT atomic (on Windows, without
+/// `MOVEFILE_COPY_ALLOWED`, it is even a hard error). Within one file system,
+/// `std::fs::rename` replaces an existing target atomically for readers, on
+/// Windows as on POSIX.
 ///
-/// Auch `known_hosts::forget_host` ersetzt `known_hosts` auf Android so.
+/// `known_hosts::forget_host` replaces `known_hosts` on Android this way too.
 pub(crate) fn replace_durably(
     path: &Path,
     fill: impl FnOnce(&mut File, &Path) -> anyhow::Result<()>,
@@ -1022,7 +1027,7 @@ pub(crate) fn replace_durably(
     if let Ok(true) = replaced {
         sync_parent_dir(path);
     } else {
-        // `create_new` garantiert, dass diese Datei die eigene ist.
+        // `create_new` guarantees that this file is our own.
         let _ = std::fs::remove_file(&tmp_path);
     }
     replaced
@@ -1045,8 +1050,7 @@ fn fill_and_rename(
     rename_when_allowed(tmp_path, path, may_replace).with_context(replace_context)
 }
 
-/// Wartezeiten zwischen den Versuchen von `rename_when_allowed`, zusammen
-/// 310 ms.
+/// The waits between the attempts of `rename_when_allowed`, 310 ms in all.
 const RENAME_RETRY_DELAYS: [std::time::Duration; 5] = [
     std::time::Duration::from_millis(10),
     std::time::Duration::from_millis(20),
@@ -1055,18 +1059,17 @@ const RENAME_RETRY_DELAYS: [std::time::Duration; 5] = [
     std::time::Duration::from_millis(160),
 ];
 
-/// Ersetzt `to` durch `from`, wenn `may_replace` es erlaubt; `Ok(false)`,
-/// wenn nicht. Unter Windows mit kurzen Wiederholungen: Haelt ein anderer
-/// Prozess eine der beiden Dateien kurz offen, etwa ein Virenscanner die eben
-/// geschriebene, scheitert das Ersetzen mit "used by another process"
-/// (ERROR_SHARING_VIOLATION) oder ERROR_ACCESS_DENIED. Nach hoechstens fuenf
-/// Wiederholungen bleibt der letzte Fehler stehen. Andere Fehler und andere
-/// Systeme gehen sofort durch.
+/// Replaces `to` with `from` if `may_replace` allows it; `Ok(false)` if not.
+/// On Windows with short retries: if another process holds one of the two
+/// files open for a moment, such as a virus scanner holding the file just
+/// written, the replace fails with "used by another process"
+/// (ERROR_SHARING_VIOLATION) or with ERROR_ACCESS_DENIED. After at most five
+/// retries the last error is returned. Other errors, and other systems,
+/// return at once.
 ///
-/// `may_replace` laeuft vor JEDEM Versuch, nicht nur vor dem ersten: Hat
-/// waehrend einer Wartezeit eine andere Instanz gespeichert, ersetzt dieser
-/// Stand ihre Datei nicht (bei `update_at` beginnt dann ein neuer Versuch auf
-/// ihrem Stand).
+/// `may_replace` runs before EVERY attempt, not only before the first: if
+/// another instance saved during a wait, this state does not replace its
+/// file (in `update_at` a new attempt then starts on its state).
 fn rename_when_allowed(
     from: &Path,
     to: &Path,
@@ -1099,17 +1102,17 @@ fn is_transient_lock(_error: &std::io::Error) -> bool {
     false
 }
 
-/// Zaehler fuer eindeutige temporaere Namen innerhalb dieses Prozesses.
+/// Counter for unique temporary names within this process.
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-/// Wie viele belegte Namen `create_temp_beside` hoechstens ueberspringt.
+/// How many taken names `create_temp_beside` skips at most.
 const TEMP_NAME_ATTEMPTS: u32 = 16;
 
-/// Legt neben `path` eine neue, leere Datei `<name>.<pid>.<zaehler>.tmp` an.
-/// Prozess-Id und Zaehler trennen gleichzeitig schreibende Instanzen und
-/// Aufrufe; `create_new` stellt zusaetzlich sicher, dass nie eine fremde
-/// Datei geoeffnet und geleert wird. Liegt der Name schon da (Rest eines
-/// abgebrochenen Laufs mit derselben Prozess-Id), kommt der naechste dran.
+/// Creates a new, empty file `<name>.<pid>.<counter>.tmp` beside `path`.
+/// Process id and counter keep instances and calls that write at the same
+/// time apart; `create_new` also makes sure that a foreign file is never
+/// opened and emptied. If the name is taken already (a leftover of an
+/// aborted run with the same process id), the next one is tried.
 fn create_temp_beside(path: &Path) -> anyhow::Result<(PathBuf, File)> {
     let name = path
         .file_name()
@@ -1123,9 +1126,9 @@ fn create_temp_beside(path: &Path) -> anyhow::Result<(PathBuf, File)> {
         let tmp_path = path.with_file_name(tmp_name);
         let mut options = OpenOptions::new();
         options.write(true).create_new(true);
-        // Unter Unix nur fuer den Nutzer (0600), wie die Schluesseldateien:
-        // Mit dem Umbenennen gelten diese Rechte fuer `settings.toml`, auch
-        // wenn eine aeltere Fassung offener angelegt war.
+        // On Unix for the owner only (0600), like the key files: with the
+        // rename these permissions hold for `settings.toml`, even if an older
+        // version had created it more open.
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
@@ -1146,20 +1149,20 @@ fn create_temp_beside(path: &Path) -> anyhow::Result<(PathBuf, File)> {
     }
 }
 
-/// Ab diesem Alter gilt eine temporaere Datei von `create_temp_beside` als
-/// Rest eines abgebrochenen Laufs. Eine Instanz haelt ihre temporaere Datei
-/// nur fuer einen Schreibvorgang (schreiben, `sync_all`, pruefen, `rename`),
-/// das dauert auch auf einem langsamen Datentraeger Sekunden, keine Minuten.
-/// Eine juengere Datei kann die einer gleichzeitig laufenden zweiten Instanz
-/// sein und bleibt deshalb liegen.
+/// From this age on, a temporary file of `create_temp_beside` counts as the
+/// leftover of an aborted run. An instance keeps its temporary file for one
+/// write only (write, `sync_all`, check, `rename`), which takes seconds even
+/// on a slow disk, not minutes. A younger file may belong to a second
+/// instance running at the same time, and so it stays.
 const STALE_TEMP_AGE: Duration = Duration::from_secs(10 * 60);
 
-/// Aufraeumen beim Start, aufgerufen aus `lib.rs::run()` nach dem Umzug.
-/// Endet die App oder der Rechner zwischen dem Anlegen der temporaeren Datei
-/// und dem `rename`, bleibt sie neben `settings.toml` liegen, und sonst
-/// entfernt sie niemand. Das Aufraeumen haelt den Start nie auf: Fehler
-/// kommen wie beim Umzug als Zeile auf stderr. Laesst sich der Pfad nicht
-/// bestimmen, bleibt es still; das erste Laden meldet denselben Fehler.
+/// The cleanup at start: on the desktop called from `lib.rs::run()` after
+/// the migration, on Android in `setup`. If the app or the machine stops
+/// between creating the temporary file and the `rename`, the file stays
+/// beside `settings.toml`, and nothing else removes it. The cleanup never
+/// holds up the start: errors come as a line on stderr, as for the
+/// migration. If the path cannot be determined, it stays silent; the first
+/// load reports the same error.
 pub fn remove_stale_temp_files() {
     let Ok(path) = settings_path() else {
         return;
@@ -1169,17 +1172,17 @@ pub fn remove_stale_temp_files() {
     }
 }
 
-/// Testbarer Kern von [`remove_stale_temp_files`]: entfernt neben `path`
-/// jede regulaere Datei, deren Name genau dem Muster von
-/// `create_temp_beside` folgt und deren Aenderungszeit mindestens
-/// [`STALE_TEMP_AGE`] vor `now` liegt. Alles andere bleibt, auch eine Datei
-/// mit einer Aenderungszeit in der Zukunft. Ein fehlender Ordner
-/// (Erststart) ist kein Fehler. Liefert die Fehler beim Lesen des Ordners,
-/// beim Pruefen und beim Entfernen.
+/// The testable core of [`remove_stale_temp_files`]: removes beside `path`
+/// every regular file whose name follows exactly the pattern of
+/// `create_temp_beside` and whose modification time lies at least
+/// [`STALE_TEMP_AGE`] before `now`. Everything else stays, even a file with
+/// a modification time in the future. A missing folder (first run) is not an
+/// error. Returns the errors from reading the folder, from checking and from
+/// removing.
 ///
-/// Zwischen Pruefen und Entfernen kann keine fremde, frische Datei an die
-/// Stelle des alten Rests treten: Solange er liegt, scheitert `create_new`
-/// an seinem Namen, und `create_temp_beside` nimmt den naechsten.
+/// Between checking and removing, no foreign, fresh file can take the place
+/// of the old leftover: while the leftover is there, `create_new` fails on
+/// its name, and `create_temp_beside` takes the next one.
 fn remove_stale_temp_files_beside(path: &Path, now: SystemTime) -> Vec<anyhow::Error> {
     let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {
         return Vec::new();
@@ -1221,7 +1224,8 @@ fn remove_stale_temp_files_beside(path: &Path, now: SystemTime) -> Vec<anyhow::E
         }
         match std::fs::remove_file(&tmp_path) {
             Ok(()) => {}
-            // Schon weg, etwa durch eine gleichzeitig startende Instanz.
+            // Already gone, for example through an instance starting at the
+            // same time.
             Err(error) if error.kind() == ErrorKind::NotFound => {}
             Err(error) => errors.push(
                 anyhow::Error::new(error)
@@ -1232,9 +1236,9 @@ fn remove_stale_temp_files_beside(path: &Path, now: SystemTime) -> Vec<anyhow::E
     errors
 }
 
-/// `true` genau fuer die Namen, die `create_temp_beside` neben `file_name`
-/// vergibt: `<file_name>.<pid>.<zaehler>.tmp`, beide Zahlen dezimal. Der
-/// feste Name `settings.toml.tmp` aelterer Versionen gehoert nicht dazu.
+/// `true` exactly for the names that `create_temp_beside` gives beside
+/// `file_name`: `<file_name>.<pid>.<counter>.tmp`, both numbers decimal. The
+/// fixed name `settings.toml.tmp` of older versions is not one of them.
 fn is_temp_name_of(name: &str, file_name: &str) -> bool {
     let Some(numbers) = name
         .strip_prefix(file_name)
@@ -1249,9 +1253,9 @@ fn is_temp_name_of(name: &str, file_name: &str) -> bool {
         .is_some_and(|(pid, counter)| is_number(pid) && is_number(counter))
 }
 
-/// Eine regulaere Datei, mindestens [`STALE_TEMP_AGE`] alt.
-/// `DirEntry::metadata` folgt keinem symbolischen Link: Ein Link oder Ordner
-/// unter diesem Namen stammt nie von `create_temp_beside` und bleibt.
+/// A regular file at least [`STALE_TEMP_AGE`] old. `DirEntry::metadata`
+/// follows no symbolic link: a link or folder under this name never comes
+/// from `create_temp_beside` and stays.
 fn is_stale_file(entry: &std::fs::DirEntry, now: SystemTime) -> std::io::Result<bool> {
     let metadata = entry.metadata()?;
     if !metadata.is_file() {
@@ -1263,7 +1267,7 @@ fn is_stale_file(entry: &std::fs::DirEntry, now: SystemTime) -> std::io::Result<
         .is_ok_and(|age| age >= STALE_TEMP_AGE))
 }
 
-/// Ordner von `path`; ein blosser Dateiname liegt im aktuellen Ordner.
+/// The folder of `path`; a bare file name is in the current folder.
 fn parent_dir(path: &Path) -> &Path {
     match path.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent,
@@ -1271,12 +1275,10 @@ fn parent_dir(path: &Path) -> &Path {
     }
 }
 
-/// Macht das `rename` selbst dauerhaft: Unter Unix steht der neue
-/// Verzeichniseintrag erst nach `fsync` auf das Verzeichnis sicher auf der
-/// Platte. Nur bestmoeglich, Fehler werden verworfen: Manche Dateisysteme
-/// lehnen das ab, und die Datei ist zu diesem Zeitpunkt bereits vollstaendig
-/// ersetzt. Windows kennt kein Gegenstueck, das sich ueber `std` erreichen
-/// laesst.
+/// Makes the `rename` itself durable: on Unix the new directory entry is
+/// safely on disk only after an `fsync` of the directory. Best effort only,
+/// errors are dropped: some file systems refuse it, and the file is already
+/// fully replaced at this point. On Windows, `std` offers no counterpart.
 #[cfg(unix)]
 fn sync_parent_dir(path: &Path) {
     if let Ok(dir) = File::open(parent_dir(path)) {
@@ -1287,13 +1289,13 @@ fn sync_parent_dir(path: &Path) {
 #[cfg(not(unix))]
 fn sync_parent_dir(_path: &Path) {}
 
-/// Stelle im Schreibablauf, an der Tests ueber `write_hook` eingreifen.
+/// A point in the write sequence where tests step in through `write_hook`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WriteStage {
-    /// Die temporaere Datei ist angelegt, aber noch leer.
+    /// The temporary file exists but is still empty.
     BeforeTempWrite,
-    /// Die temporaere Datei ist vollstaendig geschrieben; als Naechstes
-    /// folgen die Pruefung vor dem Ersetzen und das `rename`.
+    /// The temporary file is fully written; next come the check before the
+    /// replace and the `rename`.
     BeforeRename,
 }
 
@@ -1307,11 +1309,12 @@ fn write_stage(stage: WriteStage) -> std::io::Result<()> {
     write_hook::run(stage)
 }
 
-/// Eingriffspunkt fuer Tests: ein Fehler an einer Stelle des Schreibablaufs
-/// oder eine "zweite Instanz", die die Datei zwischen Lesen und Ersetzen
-/// schreibt. Ohne Rechte-Tricks, denn die Tests laufen auch als root. Je
-/// Thread, damit parallel laufende Tests einander nicht stoeren; die Tests
-/// rufen die `_impl`-Funktionen der Settings-Commands im eigenen Thread.
+/// The hook for tests: an error at one point of the write sequence, or a
+/// "second instance" that writes the file between read and replace. No
+/// tricks with permissions, since the tests also run as root. Per thread, so
+/// that tests running in parallel do not disturb each other; the tests call
+/// the `_impl` functions of the settings commands directly, on the thread
+/// that set the hook.
 #[cfg(test)]
 pub(crate) mod write_hook {
     use super::WriteStage;
@@ -1323,7 +1326,7 @@ pub(crate) mod write_hook {
         static HOOK: RefCell<Option<Hook>> = const { RefCell::new(None) };
     }
 
-    /// Haelt den Eingriff, bis der Waechter faellt.
+    /// Keeps the hook in place until the guard is dropped.
     #[must_use]
     pub(crate) struct Guard;
 
@@ -1338,8 +1341,8 @@ pub(crate) mod write_hook {
         Guard
     }
 
-    /// Waehrend des Aufrufs ist der Eingriff ausgehaengt: Schreibt er selbst
-    /// (als zweite Instanz), laeuft er nicht in sich selbst zurueck.
+    /// During the call the hook is removed: if it writes the file itself (as
+    /// a second instance), the write does not call the hook again.
     pub(super) fn run(stage: WriteStage) -> std::io::Result<()> {
         let Some(mut hook) = HOOK.with(|slot| slot.borrow_mut().take()) else {
             return Ok(());
@@ -1350,7 +1353,7 @@ pub(crate) mod write_hook {
     }
 }
 
-/// Temporaere Dateien, die neben `path` liegen geblieben sind.
+/// Temporary files left behind beside `path`.
 #[cfg(test)]
 pub(crate) fn temp_files_beside(path: &Path) -> Vec<PathBuf> {
     let prefix = format!("{}.", path.file_name().unwrap().to_string_lossy());
@@ -1372,10 +1375,10 @@ pub(crate) fn temp_files_beside(path: &Path) -> Vec<PathBuf> {
 mod tests {
     use super::*;
 
-    // --- Versionspruefung ---
+    // --- Version check ---
 
-    /// Der Text, den der Nutzer liest (UX-Ueberarbeitung, Spec §10). Die
-    /// Dateiversion steht nicht darin: der Nutzer kann mit ihr nichts tun.
+    /// The text the user reads (UX spec §10). It does not name the file
+    /// version: the user can do nothing with it.
     const NEWER_FILE_TEXT: &str = "Your settings were saved by a newer aidevbridge. \
          Update aidevbridge to use them — the file was not changed.";
 
@@ -1392,22 +1395,22 @@ mod tests {
         assert_eq!(parse_settings(toml).unwrap().version, 1);
     }
 
-    // --- Ein fehlendes `version`-Feld ist ein Parsefehler, keine
-    // stillschweigende Annahme von Version 0. Ohne diesen Test wuerde ein
-    // `#[serde(default)]` auf `version` (das eine spaetere Bearbeitung
-    // versehentlich ergaenzen koennte, z. B. um `toml::from_str` bei EINEM
-    // fehlenden Feld "grosszuegiger" zu machen) gruen bleiben, obwohl es genau
-    // die falsche Richtung waere: eine Datei ohne Versionsangabe wuerde dann
-    // als Version 0 (aeltestes Format) geparst, nicht als Fehler erkannt.
+    // --- A missing `version` field is a parse error, not a silent assumption
+    // of version 0. Without this test, a `#[serde(default)]` on `version`
+    // (which a later edit might add by mistake, say to make `toml::from_str`
+    // "more lenient" about ONE missing field) would stay green although it is
+    // exactly the wrong direction: a file without a version would then parse
+    // as version 0 (the oldest format) instead of being recognized as an
+    // error.
     #[test]
     fn missing_version_key_is_a_parse_error_not_defaulted_to_zero() {
         let toml = "hosts = []\n";
         let err = parse_settings(toml)
             .expect_err("eine Datei ganz ohne `version`-Schluessel muss ein Parsefehler sein");
-        // toml/serde formulieren das als "missing field" -- diese Meldung
-        // darf nicht mit der "saved by a newer aidevbridge"-Meldung
-        // verwechselt werden. `{err:#}`: die ganze Ursachenkette, denn
-        // `to_string()` zeigt nur den aeussersten Kontext.
+        // toml/serde word this as "missing field"; it must not be mistaken
+        // for the "saved by a newer aidevbridge" message. `{err:#}`: the
+        // whole cause chain, since `to_string()` shows only the outermost
+        // context.
         let chain = format!("{err:#}");
         assert!(chain.contains("missing field"), "{chain}");
         assert!(
@@ -1432,13 +1435,13 @@ user = \"u\"
         assert_eq!(h.port, 22);
         assert_eq!(h.tmux_socket, "agentbridge");
         assert_eq!(h.history_limit, 10_000);
-        // Eine ECHTE, bereits existierende settings.toml eines Nutzers
-        // hat `key_path` nie geschrieben -- ohne `#[serde(default)]` waere
-        // das oben bereits ein Parsefehler, nicht erst diese Assertion.
+        // A REAL, existing settings.toml of a user may never have written
+        // `key_path`: without `#[serde(default)]` the parse above would
+        // already fail, before this assertion.
         assert_eq!(h.key_path, None);
     }
 
-    // --- load_from/save_to (Datei-I/O, ohne echte Anwendung) ---
+    // --- load_from/save_to (file I/O, without a running app) ---
 
     fn unique_temp_path(tag: &str) -> PathBuf {
         let nanos = std::time::SystemTime::now()
@@ -1463,17 +1466,12 @@ user = \"u\"
         let s = Settings {
             version: CURRENT_VERSION,
             hosts: vec![
-                // Sonde: frueheren toml-Versionen wurde nachgesagt,
-                // `Option::None`-Feldwerte beim Serialisieren mit "unsupported
-                // None value" abzulehnen. Empirisch gegen die hier gepinnte
-                // toml 0.8.2 (Cargo.lock) WIDERLEGT: `save_to` laesst ein
-                // `None`-Feld schlicht aus der TOML-Ausgabe weg, kein
-                // `skip_serializing_if` noetig (per temporaerem Debug-Log
-                // gegen die tatsaechlich geschriebene Datei geprueft).
-                // `key_path: None` ist trotzdem der HAEUFIGERE Fall
-                // (ssh-agent/Passwort-Hosts) und bleibt deshalb im Test -- ein
-                // Test nur mit `Some(..)` haette diese Annahme nie geprueft,
-                // in welche Richtung auch immer sie ausgegangen waere.
+                // `key_path: None` is the MORE COMMON case (ssh-agent and
+                // password hosts) and stays in the test: `toml` leaves a
+                // `None` field out of its output, with no
+                // `skip_serializing_if`, instead of refusing it as an
+                // "unsupported None value". A test with `Some(..)` alone
+                // would never check that.
                 HostEntry {
                     id: "h1".into(),
                     label: "Dev VM".into(),
@@ -1523,9 +1521,9 @@ user = \"u\"
         let _ = std::fs::remove_dir(&dir);
     }
 
-    /// Die Datei nennt Hosts, Konten und Schluesselpfade: Unter Unix legt die
-    /// App sie und einen fehlenden Ordner nur fuer den Nutzer an. Andere
-    /// Konten des Rechners laesen sie sonst mit.
+    /// The file names hosts, accounts and key paths: on Unix the app creates
+    /// it, and a missing folder, for the owner only. Other accounts on the
+    /// machine could read it otherwise.
     #[cfg(unix)]
     #[test]
     fn save_to_creates_file_and_missing_directory_for_the_owner_only() {
@@ -1545,8 +1543,8 @@ user = \"u\"
         let _ = std::fs::remove_dir(&dir);
     }
 
-    /// Ein frischer, leerer Ordner im Temp-Verzeichnis, darin der Pfad einer
-    /// `settings.toml`, die noch fehlt.
+    /// A fresh, empty folder in the temp directory, and in it the path of a
+    /// `settings.toml` that does not exist yet.
     fn fresh_settings_dir(tag: &str) -> (PathBuf, PathBuf) {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -1593,8 +1591,8 @@ user = \"u\"
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// Scheitert das Schreiben der temporaeren Datei, bleibt die alte Datei
-    /// byte-gleich, und die eigene temporaere Datei faellt weg.
+    /// When writing the temporary file fails, the old file stays the same
+    /// byte for byte, and the save removes its own temporary file.
     #[test]
     fn a_failed_temp_write_keeps_the_file_and_leaves_no_temp_file() {
         let (dir, path) = fresh_settings_dir("temp_write_failure");
@@ -1624,8 +1622,8 @@ user = \"u\"
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// Scheitert das Ersetzen, gilt dasselbe: alte Datei unberuehrt, keine
-    /// temporaere Datei.
+    /// When the replace fails, the same holds: the old file is untouched, and
+    /// no temporary file is left.
     #[test]
     fn a_failed_replace_keeps_the_file_and_leaves_no_temp_file() {
         let (dir, path) = fresh_settings_dir("replace_failure");
@@ -1650,8 +1648,9 @@ user = \"u\"
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// Oeffnet `path` ohne jedes Teilen, wie es ein Virenscanner tun kann.
-    /// Haelt gerade ein anderer Prozess die frische Datei, wird kurz gewartet.
+    /// Opens `path` without any sharing, as a virus scanner may. While
+    /// another process holds the fresh file, it retries for up to about a
+    /// second.
     #[cfg(windows)]
     fn hold_exclusively(path: &Path) -> File {
         use std::os::windows::fs::OpenOptionsExt;
@@ -1667,10 +1666,11 @@ user = \"u\"
         panic!("{} stays held by another process", path.display())
     }
 
-    /// Haelt ein anderer Handle die Zieldatei ohne FILE_SHARE_DELETE offen,
-    /// scheitert das Ersetzen; gibt er sie vor dem naechsten Versuch frei,
-    /// gelingt es. Die Freigabe geschieht in `may_replace` vor dem zweiten
-    /// Versuch, ohne Thread und ohne Zeitannahme.
+    /// While another handle keeps the target file open without
+    /// FILE_SHARE_DELETE, the replace fails; once it lets go before the next
+    /// attempt, the replace succeeds. The handle is closed in `may_replace`
+    /// before the second attempt, without a thread and without an assumption
+    /// about timing.
     #[cfg(windows)]
     #[test]
     fn rename_retries_while_another_handle_holds_the_file() {
@@ -1695,9 +1695,8 @@ user = \"u\"
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// Bleibt die Datei gehalten, gibt das Ersetzen nach fuenf
-    /// Wiederholungen mit dem letzten Fehler auf; beide Dateien bleiben, wie
-    /// sie waren.
+    /// While the file stays held, the replace returns the last error after
+    /// five retries; both files stay as they were.
     #[cfg(windows)]
     #[test]
     fn rename_gives_up_on_a_file_that_stays_held() {
@@ -1721,8 +1720,8 @@ user = \"u\"
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// Speichert waehrend einer Wartezeit eine andere Instanz, verbietet die
-    /// erneute Pruefung das Ersetzen: Ihre Datei bleibt stehen.
+    /// If another instance saves during a wait, the check before the retry
+    /// forbids the replace: the other instance's file stays.
     #[cfg(windows)]
     #[test]
     fn rename_checks_again_before_each_retry() {
@@ -1747,8 +1746,8 @@ user = \"u\"
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// Ein Fehler aus der Aenderung selbst bricht ab, ohne zu schreiben; eine
-    /// Datei, die sich nicht lesen laesst, wird nie ueberschrieben.
+    /// An error from the change itself aborts without writing; a file that
+    /// cannot be read is never overwritten.
     #[test]
     fn update_at_writes_nothing_when_the_change_or_the_file_is_refused() {
         let (dir, path) = fresh_settings_dir("refused");
@@ -1773,11 +1772,11 @@ user = \"u\"
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// Die Settings-Commands laufen auf Worker-Threads, mehrere koennen also
-    /// gleichzeitig `update_at` rufen. Innerhalb eines Prozesses darf dabei
-    /// keine Aenderung verloren gehen und keiner den Konflikt "anderes
-    /// Fenster" melden. Die Pause in `change` laesst alle Aufrufe dieselbe
-    /// Datei lesen, bevor der erste schreibt.
+    /// The settings commands run on worker threads, so several can call
+    /// `update_at` at the same time. Within one process no change may get
+    /// lost then, and none may report the "another window" conflict. Without
+    /// `UPDATE_LOCK`, the pause in `change` would let every call read the
+    /// same file before the first one writes.
     #[test]
     fn update_at_keeps_every_change_of_concurrent_callers_in_one_process() {
         const CALLERS: usize = 8;
@@ -1817,37 +1816,36 @@ user = \"u\"
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// Gegenprobe zum "Version neuer -> nicht ueberschreiben"-Vertrag: ein
-    /// `load_from`, das (fehlerhaft) `unwrap_or_default()` verwenden wuerde,
-    /// wuerde diesen Fehler verschlucken -- dieser Test belegt, dass der
-    /// Fehler tatsaechlich bis zum Aufrufer durchkommt, statt irgendwo
-    /// stillschweigend in einen leeren `Settings::default()` verwandelt zu
-    /// werden.
+    /// The counter-check of the "newer version -> do not overwrite"
+    /// contract: a `load_from` that (wrongly) used `unwrap_or_default()`
+    /// would swallow this error. This test shows that the error really
+    /// reaches the caller instead of silently turning into an empty
+    /// `Settings::default()` somewhere.
     #[test]
     fn load_from_a_newer_version_file_propagates_the_error_instead_of_defaulting() {
         let path = unique_temp_path("newer_version");
         std::fs::write(&path, "version = 99\n").unwrap();
         let err =
             load_from(&path).expect_err("eine neuere Version darf NIE als Default durchgehen");
-        // `{err:#}`: die Ursachenkette, nicht nur der aeusserste Kontext (der
-        // nennt seit der UX-Ueberarbeitung den Pfad der Datei).
+        // `{err:#}`: the cause chain, not only the outermost context (which
+        // names the path of the file).
         let chain = format!("{err:#}");
         assert!(chain.contains(&path.display().to_string()), "{chain}");
         assert!(chain.ends_with(NEWER_FILE_TEXT), "{chain}");
         let _ = std::fs::remove_file(&path);
     }
 
-    // --- Spec §4.8: Anmeldeart speichern ---
+    // --- MVP spec §4.8: saving the kind of sign-in ---
 
-    /// Die Datei beginnt mit `version = 1`, nicht direkt mit `[[hosts]]`: ohne
-    /// `version`-Schluessel waere sie ohnehin ein Parsefehler ("missing field
-    /// version", siehe
-    /// `missing_version_key_is_a_parse_error_not_defaulted_to_zero` oben),
-    /// nicht spezifisch fuer das fehlende `auth_kind`. Mit `version = 1`
-    /// prueft der Test tatsaechlich das, was Spec §4.8 verlangt: eine ECHTE,
-    /// bereits existierende `settings.toml` (die `version` immer geschrieben
-    /// hat, aber `auth_kind` noch nie kannte) bleibt lesbar, und
-    /// `effective_auth_kind()` leitet die Anmeldeart aus `key_path` ab.
+    /// The file starts with `version = 1`, not straight with `[[hosts]]`:
+    /// without a `version` key it would be a parse error anyway ("missing
+    /// field version", see
+    /// `missing_version_key_is_a_parse_error_not_defaulted_to_zero` above),
+    /// not one about the missing `auth_kind`. With `version = 1` the test
+    /// checks what MVP spec §4.8 asks for: a REAL, existing `settings.toml`
+    /// (which always wrote `version` but never knew `auth_kind`) stays
+    /// readable, and `effective_auth_kind()` derives the kind from
+    /// `key_path`.
     #[test]
     fn old_settings_without_auth_kind_still_load_and_derive_the_kind() {
         let toml = r#"
@@ -1871,7 +1869,7 @@ user = "u"
         assert_eq!(s.hosts[1].effective_auth_kind(), AuthKind::Agent);
     }
 
-    // --- UI v2 (Spec §12.3, §16.3): [ui]-Abschnitt ---
+    // --- UI v2 spec §12.3, §16.3: the [ui] section ---
 
     #[test]
     fn ui_section_is_optional_and_defaults_to_turquoise() {
@@ -1893,16 +1891,15 @@ user = "u"
         s.ui.theme = "slate".to_string();
         save_to(&path, &s).unwrap();
         assert_eq!(load_from(&path).unwrap().ui.theme, "slate");
-        // Rust prueft den Wert NICHT (Spec §12.3): der Rueckfall liegt im
-        // Frontend, damit es den unbekannten Namen anzeigen kann.
+        // Rust does NOT check the value (UI v2 spec §12.3): the fallback is
+        // in the frontend, so that it can show the unknown name.
         s.ui.theme = "sepia".to_string();
         save_to(&path, &s).unwrap();
         assert_eq!(load_from(&path).unwrap().ui.theme, "sepia");
         let _ = std::fs::remove_file(&path);
     }
 
-    // --- UX-Ueberarbeitung (Spec §7.1, §9.2): Terminal-Voreinstellungen und
-    // Arbeitsplatz ---
+    // --- UX spec §7.1, §9.2: terminal presets and the workspace ---
 
     fn host_entry(id: &str) -> HostEntry {
         HostEntry {
@@ -1919,8 +1916,8 @@ user = "u"
         }
     }
 
-    /// Jedes neue Feld weicht vom Standard ab, und der Arbeitsplatz verweist
-    /// nur auf Hosts, die es gibt (sonst verwirft `save_to` die Eintraege).
+    /// Every new field differs from its default, and the workspace points
+    /// only at hosts that exist (`save_to` would drop the entries otherwise).
     fn full_settings() -> Settings {
         Settings {
             version: CURRENT_VERSION,
@@ -1978,8 +1975,9 @@ user = "u"
         }
     }
 
-    /// Eine `settings.toml`, wie sie ein bestehender Nutzer vor diesem Stand
-    /// hat: Hosts und `[ui] theme`, keiner der neuen Schluessel.
+    /// A `settings.toml` as an existing user has it from a build before the
+    /// terminal presets and the workspace: hosts and `[ui] theme`, none of
+    /// the newer keys.
     const OLD_FILE: &str = r#"
 version = 1
 
@@ -1997,9 +1995,9 @@ auth_kind = "agent"
 theme = "slate"
 "#;
 
-    /// Die Dateiform der Vorgaengerversion (ohne die neuen Felder): die
-    /// laufende alte App liest eine Datei der neuen Version mit genau diesen
-    /// Typen -- ohne `deny_unknown_fields`, wie der echte Vorgaenger.
+    /// The file shape of the build before (without the new fields): the old
+    /// app, still running, reads a file of the new version with exactly these
+    /// types, without `deny_unknown_fields`, like the real predecessor.
     mod previous_build {
         #[derive(Debug, serde::Deserialize)]
         pub struct Settings {
@@ -2027,13 +2025,14 @@ theme = "slate"
         }
     }
 
-    /// Die Dateiform von 0.1.2, mit `[workspace]` aber ohne `tiles_version`:
-    /// so liest die installierte Version eine Datei dieses Stands -- ohne
-    /// `deny_unknown_fields`, der Platz als `u8`. Ihre Klemmregel (Platz
-    /// hoechstens 3, hoechstens vier Kacheln) steht im Test, sie gehoert zum
-    /// Vorgaenger und nicht zum Typ.
-    // Die Felder stehen da, damit die ganze Form von 0.1.2 geparst wird; der
-    // Test liest nur einige davon (rustc zaehlt `Deserialize` nicht als Lesen).
+    /// The file shape of 0.1.2, with `[workspace]` but without
+    /// `tiles_version`: this is how 0.1.2 reads a file of the current
+    /// format, without `deny_unknown_fields` and with the slot as `u8`. Its
+    /// clamp rule (slot at most 3, at most four tiles) is in the test; it
+    /// belongs to the predecessor, not to the type.
+    // The fields are there so that the whole shape of 0.1.2 is parsed; the
+    // test reads only some of them (rustc does not count `Deserialize` as
+    // reading).
     #[allow(dead_code)]
     mod previous_release {
         use std::collections::BTreeMap;
@@ -2082,15 +2081,15 @@ theme = "slate"
             .workspace
     }
 
-    /// Richtung alt -> neu: die Datei eines bestehenden Nutzers (Hosts, `[ui]
-    /// theme`, nichts Neues) laedt mit allen Standards.
+    /// Old to new: an existing user's file (hosts, `[ui] theme`, nothing new)
+    /// loads with every default.
     #[test]
     fn old_file_without_the_new_fields_loads_with_every_default() {
         let s = parse_settings(OLD_FILE).unwrap();
         assert_eq!(s.hosts.len(), 1);
         assert_eq!(s.ui.theme, "slate", "der vorhandene Wert bleibt");
-        // Die Standards als Literale statt ueber `Default::default()`: so
-        // faellt auch ein verrutschter Standard auf.
+        // The defaults as literals instead of through `Default::default()`:
+        // this way a default that changed by mistake shows up too.
         assert_eq!(s.ui.terminal_font_size, 13);
         assert!(!s.ui.copy_on_select);
         assert!(s.ui.ctrl_cv_clipboard);
@@ -2125,9 +2124,9 @@ theme = "slate"
         );
     }
 
-    /// "Neue Felder fehlen": ein vorhandener Abschnitt, dem einzelne neue
-    /// Felder fehlen, faellt Feld fuer Feld auf den Standard zurueck -- eine
-    /// halb handbearbeitete Datei kippt nicht.
+    /// "New fields missing": a section that is there but lacks some of the
+    /// new fields falls back to the default field by field; a file edited
+    /// half by hand does not break.
     #[test]
     fn new_fields_missing_from_a_present_section_fall_back_one_by_one() {
         let s = parse_settings(
@@ -2159,7 +2158,7 @@ theme = "slate"
                 recent: vec!["/b".into()],
             }
         );
-        // Leere Abschnitte sind ebenso gueltig.
+        // Empty sections are valid as well.
         let empty = parse_settings("version = 1\n\n[ui]\n\n[workspace]\n").unwrap();
         assert_eq!(empty.ui, UiSettings::default());
         assert_eq!(empty.workspace, Workspace::default());
@@ -2191,8 +2190,8 @@ theme = "slate"
         let _ = std::fs::remove_file(&path);
     }
 
-    /// Richtung neu -> alt: die laufende alte App muss eine Datei der neuen
-    /// Version weiter lesen koennen.
+    /// New to old: the old app, still running, must keep reading a file of
+    /// the new version.
     #[test]
     fn a_file_of_the_new_version_stays_readable_for_the_previous_build() {
         let path = unique_temp_path("previous-reader");
@@ -2207,10 +2206,9 @@ theme = "slate"
         let _ = std::fs::remove_file(&path);
     }
 
-    /// Spec 2026-10-19 §4.6, Rueckweg: 0.1.2 liest eine Datei mit neun
-    /// Kacheln, uebergeht `tiles_version` und behaelt mit seiner Regel die
-    /// ersten vier -- in Platzreihenfolge, und das abgeleitete `layout` 4
-    /// zeigt sie alle.
+    /// Grid spec 2026-10-19 §4.6, the way back: 0.1.2 reads a file with nine
+    /// tiles, skips `tiles_version` and keeps the first four by its rule, in
+    /// slot order, and the derived `layout` 4 shows them all.
     #[test]
     fn the_previous_release_keeps_the_first_four_of_nine_tiles() {
         let path = unique_temp_path("previous-release");
@@ -2246,9 +2244,8 @@ theme = "slate"
         let _ = std::fs::remove_file(&path);
     }
 
-    /// Dieselbe Regel fuer kuenftige Felder: kein Abschnitt lehnt unbekannte
-    /// Schluessel ab. Der Test deckt auch die Inline-Form der Kacheln aus der
-    /// Spec (§9.2) ab.
+    /// The same rule for future fields: no section refuses unknown keys. The
+    /// test also covers the inline form of the tiles (UX spec §9.2).
     #[test]
     fn unknown_keys_in_every_section_are_ignored() {
         let s = parse_settings(
@@ -2273,12 +2270,13 @@ theme = "slate"
         assert!(s.workspace.dirs.contains_key("h"));
     }
 
-    // --- Klemmregeln beim Laden (Spec §9.2) ---
+    // --- Clamp rules on load (UX spec §9.2) ---
 
     #[test]
     fn terminal_font_size_outside_10_to_20_falls_back_to_13() {
-        // 256, 300, -1 und i64::MAX passen nicht in `u8`: sie klemmen wie jeder
-        // andere ungueltige Wert, statt die ganze Datei unlesbar zu machen.
+        // 256, 300, -1 and i64::MAX do not fit into `u8`: they fall back like
+        // any other invalid value instead of making the whole file
+        // unreadable.
         for (raw, want) in [
             (0, 13),
             (9, 13),
@@ -2349,9 +2347,9 @@ theme = "slate"
         }
     }
 
-    /// Spec 2026-10-19 §4.6: fehlt der Schluessel, stammt die Datei aus dem
-    /// alten Platzmodell -- auch nachdem 0.1.2 sie geschrieben hat, denn 0.1.2
-    /// kennt ihn nicht und laesst ihn weg.
+    /// Grid spec 2026-10-19 §4.6: a missing key means the file comes from the
+    /// old slot model, even after 0.1.2 wrote it, since 0.1.2 does not know
+    /// the key and leaves it out.
     #[test]
     fn tiles_version_is_1_when_missing_and_unknown_values_fall_back_to_1() {
         assert_eq!(parse_workspace("").tiles_version, TILES_VERSION_SLOTS);
@@ -2391,8 +2389,8 @@ theme = "slate"
         assert_eq!(sessions, ["a", "b", "c", "d", "e", "f", "g", "i", "j"]);
     }
 
-    /// Eine von Hand beschaedigte Kachel macht die Datei nicht unlesbar. Die
-    /// Hostliste bleibt, nur die Kachel faellt weg.
+    /// A tile damaged by hand does not make the file unreadable. The host
+    /// list stays, only the tile is dropped.
     #[test]
     fn a_tile_without_a_session_does_not_make_the_file_unreadable() {
         let s = parse_settings(
@@ -2420,8 +2418,8 @@ theme = "slate"
 
     #[test]
     fn tiles_missing_a_field_or_naming_nothing_are_dropped_and_valid_ones_stay() {
-        // Ein fehlender Platz ist so ungueltig wie ein Platz ausserhalb 0..=8
-        // und wird nicht zu Platz 0 (derselbe Grund wie bei `Narrow`).
+        // A missing slot is as invalid as a slot outside 0..=8 and does not
+        // become slot 0 (the same reason as for `Narrow`).
         let workspace = parse_workspace(
             r#"tiles = [
                 { slot = 0, host_id = "h", session = "keep-a" },
@@ -2440,8 +2438,8 @@ theme = "slate"
 
     #[test]
     fn damaged_tiles_do_not_take_one_of_the_nine_places() {
-        // Erst verwerfen, dann auf neun kuerzen: beschaedigte Kacheln vorn in
-        // der Liste verdraengen keine gueltigen dahinter.
+        // Drop first, then cut to nine: damaged tiles at the front of the
+        // list do not push out valid ones behind them.
         let workspace = parse_workspace(
             r#"tiles = [
                 { slot = 0, host_id = "h" },
@@ -2461,8 +2459,9 @@ theme = "slate"
         assert_eq!(sessions, ["a", "b", "c", "d", "e", "f", "g", "i", "j"]);
     }
 
-    /// Spec 2026-10-25 §10.1: Ein Host ohne das Feld, wie in jeder Datei von
-    /// 0.2.x, zeigt den Standard-Socket; ein ausgeschalteter bleibt aus.
+    /// Standard-socket spec 2026-10-25 §10, item 1: a host without the field,
+    /// as in every file written before 0.2.2, shows the default socket; a
+    /// host with the switch off keeps it off.
     #[test]
     fn the_default_socket_switch_is_on_unless_saved_off() {
         assert!(parse_settings(OLD_FILE).unwrap().hosts[0].show_default_socket);
@@ -2480,11 +2479,11 @@ theme = "slate"
         let _ = std::fs::remove_file(&path);
     }
 
-    /// Spec 2026-10-25 §5: Eine fremde Kachel hat ein leeres `session`, ihren
-    /// Namen in `foreign_session` und `socket = "default"`; jede gemischte
-    /// Form faellt beim Laden weg. Gespeichert behaelt sie das leere
-    /// `session`, an dem 0.2.x sie verwirft, und eigene Kacheln bleiben ohne
-    /// die neuen Schluessel.
+    /// Standard-socket spec 2026-10-25 §5: a foreign tile has an empty
+    /// `session`, its name in `foreign_session` and `socket = "default"`;
+    /// every mixed form is dropped on load. Saved, it keeps the empty
+    /// `session` by which 0.2.0 and 0.2.1 drop it, and own tiles stay without
+    /// the new keys.
     #[test]
     fn a_foreign_tile_survives_only_in_its_one_form() {
         let workspace = parse_workspace(
@@ -2551,8 +2550,8 @@ theme = "slate"
     fn saving_drops_a_tile_with_an_empty_session() {
         let path = unique_temp_path("save-drops-damaged-tiles");
         let mut s = full_settings();
-        // Ein bekannter Host, damit nicht schon das Verwerfen unbekannter
-        // Hosts die Kachel faengt.
+        // A known host, so that dropping unknown hosts does not catch the
+        // tile first.
         s.workspace.tiles.push(TileEntry {
             slot: 2,
             host_id: "host_a".into(),
@@ -2561,8 +2560,8 @@ theme = "slate"
             socket: None,
         });
         save_to(&path, &s).unwrap();
-        // Absichtlich ohne `parse_settings`: die Datei selbst haelt nur die
-        // gueltigen Kacheln, nicht erst der Leser.
+        // Without `parse_settings` on purpose: it is the file itself that
+        // holds only the valid tiles, not a filtering reader.
         let raw: Settings = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         let sessions: Vec<&str> = raw
             .workspace
@@ -2587,9 +2586,9 @@ last = "/x"
 "#,
         );
         let h = &workspace.dirs["h"];
-        // Erst filtern, dann kuerzen: fuenf gueltige Eintraege, nicht fuenf
-        // Eintraege, von denen einige ungueltig waren. Remote-Pfade sind
-        // POSIX-Pfade -- `Path::is_absolute` waere unter Windows falsch.
+        // Filter first, then truncate: five valid entries, not five entries
+        // of which some were invalid. Remote paths are POSIX paths:
+        // `Path::is_absolute` would be wrong on Windows.
         assert_eq!(h.recent, ["/a", "/b", "/c", "/d", "/e"]);
         assert_eq!(
             h.last, None,
@@ -2598,7 +2597,7 @@ last = "/x"
         assert_eq!(workspace.dirs["h2"].last.as_deref(), Some("/x"));
     }
 
-    // --- Klemmen und Verwerfen beim Speichern ---
+    // --- Clamping and dropping on save ---
 
     #[test]
     fn saving_clamps_out_of_range_values_in_the_written_file() {
@@ -2618,8 +2617,9 @@ last = "/x"
         s.workspace.dirs.get_mut("host_a").unwrap().recent =
             (0..8).map(|i| format!("/d{i}")).collect();
         save_to(&path, &s).unwrap();
-        // Absichtlich ohne `parse_settings`: die Datei selbst haelt die
-        // geklemmten Werte, nicht erst der Leser.
+        // Without `parse_settings` on purpose: it is the file itself that
+        // holds the values that fell back to their defaults, not a clamping
+        // reader.
         let raw: Settings = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(raw.ui.terminal_font_size, 13);
         assert_eq!(raw.ui.sidebar_width, 240);
@@ -2641,7 +2641,8 @@ last = "/x"
              [workspace.dirs.ghost]\nlast = \"/g\"\n\n\
              [workspace.dirs.h1]\nlast = \"/h\"\n";
         let loaded = parse_settings(text).unwrap();
-        // Lesen verwirft nichts (Spec §9.2: "beim Speichern").
+        // Loading drops no entry of an unknown host (UX spec §9.2: that
+        // happens only on save).
         assert_eq!(loaded.workspace.expanded, ["h1", "ghost"]);
         assert_eq!(loaded.workspace.connected, ["ghost", "h1"]);
         assert_eq!(loaded.workspace.tiles.len(), 2);
@@ -2684,12 +2685,12 @@ last = "/x"
                 .collect::<Vec<_>>(),
             ["host_b"]
         );
-        // Layout und Seitenleiste gehoeren keinem Host.
+        // Layout and sidebar belong to no host.
         assert_eq!(workspace.layout, 4);
         assert!(workspace.sidebar_collapsed);
     }
 
-    // --- Fehlertext einer kaputten Datei ---
+    // --- Error text of a broken file ---
 
     #[test]
     fn load_from_a_broken_file_names_the_path_and_the_toml_position() {
@@ -2701,8 +2702,8 @@ last = "/x"
         let _ = std::fs::remove_file(&path);
     }
 
-    /// `commands::is_acceptable_remote_path` ruft diese Regel auf (absolut,
-    /// ohne Steuerzeichen); hier steht ihr Test.
+    /// `commands::is_acceptable_remote_path` calls this rule (absolute,
+    /// without control characters); its test is here.
     #[test]
     fn remote_paths_are_posix_absolute_without_control_characters() {
         for ok in ["/", "/home/u/projekt", "/tmp/a b"] {
@@ -2723,7 +2724,7 @@ last = "/x"
         }
     }
 
-    // --- Testisolation (UX-Ueberarbeitung, Spec §9.3) ---
+    // --- Test isolation (UX spec §9.3) ---
 
     fn test_dir() -> PathBuf {
         std::env::temp_dir().join("abtest_ux_1")
@@ -2774,7 +2775,7 @@ last = "/x"
         assert_eq!(settings_dir_override(None), None);
     }
 
-    /// Seit 0.2.0 liegt `settings.toml` im Ordner der Kennung, wie
+    /// `settings.toml` is in the folder named after the identifier, like
     /// `.window-state.json` (lib.rs).
     #[test]
     fn settings_path_without_override_stays_in_the_config_directory() {
@@ -2783,10 +2784,10 @@ last = "/x"
         assert!(path.ends_with(folder.join("settings.toml")));
     }
 
-    /// Der Ordner ersetzt den Ordner der Kennung, `settings.toml` liegt
-    /// direkt darin. Ein gesetzter, aber ungueltiger Wert ist ein Fehler --
-    /// still auf die echte Datei des Nutzers auszuweichen, hiesse, dass eine
-    /// Testinstanz sie beschreibt.
+    /// The folder replaces the identifier's folder, and `settings.toml` is
+    /// right in it. A value that is set but invalid is an error: falling back
+    /// silently to the user's real file would mean that a test instance
+    /// writes it.
     #[test]
     #[cfg(debug_assertions)]
     fn settings_path_uses_the_override_and_refuses_an_invalid_one() {
@@ -2800,8 +2801,9 @@ last = "/x"
         assert!(error.contains(SETTINGS_DIR_ENV), "{error}");
     }
 
-    /// Spec 2026-10-25 §6.1: der Standard-Socket nach denselben Regeln; ein
-    /// ungueltiger Name faellt nicht still auf den echten zurueck.
+    /// Standard-socket spec 2026-10-25 §6.1: the default socket under the
+    /// same rules; an invalid name does not fall back silently to the real
+    /// one.
     #[test]
     #[cfg(debug_assertions)]
     fn default_socket_name_uses_the_override_and_refuses_an_invalid_one() {
@@ -2816,8 +2818,8 @@ last = "/x"
         }
     }
 
-    /// Wie oben: ein gesetzter, aber ungueltiger Socketname faellt nicht still
-    /// auf den Produktionssocket zurueck.
+    /// As above: a socket name that is set but invalid does not fall back
+    /// silently to the production socket.
     #[test]
     #[cfg(debug_assertions)]
     fn app_socket_uses_the_override_and_refuses_an_invalid_one() {
@@ -2832,8 +2834,7 @@ last = "/x"
         }
     }
 
-    /// Der Release-Bau ueberliest beide Variablen (Spec §9.3), gueltig oder
-    /// nicht.
+    /// A release build ignores both variables of UX spec §9.3, valid or not.
     #[test]
     #[cfg(not(debug_assertions))]
     fn release_builds_ignore_both_variables() {
@@ -2848,9 +2849,9 @@ last = "/x"
         }
     }
 
-    // --- Umzug aus dem Ordner von 0.1.2 ---
+    // --- Migration from the folder of 0.1.2 ---
 
-    /// Eine `settings.toml` aus 0.1.2 mit einem Host.
+    /// A `settings.toml` from 0.1.2 with one host.
     const LEGACY_SETTINGS: &str = r#"version = 1
 
 [[hosts]]
@@ -2860,8 +2861,8 @@ hostname = "192.0.2.10"
 user = "dev"
 "#;
 
-    /// Ein frischer Ordner im Temp-Verzeichnis, darin der alte und der neue
-    /// Ordner, beide noch nicht angelegt.
+    /// The paths of a fresh folder in the temp directory and of the old and
+    /// the new folder in it; none of them is created yet.
     fn migration_dirs(tag: &str) -> (PathBuf, PathBuf, PathBuf) {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -2873,8 +2874,7 @@ user = "dev"
         (base, legacy, new)
     }
 
-    /// Ein alter Ordner mit `settings.toml` und zwei Resten, die nicht
-    /// mitgehen.
+    /// An old folder with `settings.toml` and two leftovers that do not move.
     fn write_legacy_folder(legacy: &Path) {
         std::fs::create_dir_all(legacy).unwrap();
         std::fs::write(legacy.join("settings.toml"), LEGACY_SETTINGS).unwrap();
@@ -2882,7 +2882,7 @@ user = "dev"
         std::fs::write(legacy.join("notes.txt"), "vom Nutzer").unwrap();
     }
 
-    /// Name und Inhalt jeder Datei eines Ordners, sortiert.
+    /// The name and content of every file in a folder, sorted.
     fn folder_files(dir: &Path) -> Vec<(String, Vec<u8>)> {
         let mut files: Vec<(String, Vec<u8>)> = std::fs::read_dir(dir)
             .unwrap()
@@ -2917,8 +2917,8 @@ user = "dev"
         assert_eq!(loaded.hosts[0].hostname, "192.0.2.10");
         assert_eq!(loaded.hosts[0].tmux_socket, "agentbridge");
 
-        // Der naechste Start kopiert nicht noch einmal: die inzwischen
-        // geaenderte neue Datei bleibt, wie sie ist.
+        // The next start does not copy again: the new file, changed in the
+        // meantime, stays as it is.
         std::fs::write(new.join("settings.toml"), "version = 1\n").unwrap();
         assert_eq!(
             copy_legacy_settings(&legacy, &new).unwrap(),
@@ -2932,8 +2932,9 @@ user = "dev"
         std::fs::remove_dir_all(&base).unwrap();
     }
 
-    /// Ausloeser ist die fehlende Datei: Den Ordner legt `.window-state.json`
-    /// schon an, wenn die App einmal ohne Umzug lief.
+    /// The trigger is the missing file: the window-state plugin creates the
+    /// new folder when it writes `.window-state.json`, so the folder exists
+    /// once the app ran without a migration.
     #[test]
     fn a_folder_with_only_the_window_state_still_gets_the_settings() {
         let (base, legacy, new) = migration_dirs("window_state");
@@ -2969,7 +2970,7 @@ user = "dev"
             copy_legacy_settings(&legacy, &new).unwrap(),
             Migration::NoLegacy
         );
-        // Ein Ordner namens `settings.toml` ist keine alte Datei.
+        // A folder named `settings.toml` is not an old file.
         std::fs::create_dir_all(legacy.join("settings.toml")).unwrap();
         assert_eq!(
             copy_legacy_settings(&legacy, &new).unwrap(),
@@ -2979,12 +2980,12 @@ user = "dev"
         std::fs::remove_dir_all(&base).unwrap();
     }
 
-    /// Laesst sich die alte Datei nicht pruefen, ist das ein Fehler mit der
-    /// Zeile auf stderr, kein stilles `NoLegacy`; kopiert wird nichts. Ein
-    /// NUL-Zeichen im Pfad loest das portabel aus: `std::fs` lehnt es unter
-    /// Windows wie unter Unix ohne Dateizugriff mit `InvalidInput` ab. Ein
-    /// Pfad durch eine Datei taugt dafuer nicht, Windows meldet ihn als
-    /// `NotFound`.
+    /// If the old file cannot be checked, that is an error with its line on
+    /// stderr, not a silent `NoLegacy`; nothing is copied. A NUL character in
+    /// the path triggers this portably: `std::fs` refuses it with
+    /// `InvalidInput` on Windows as on Unix, without touching the file
+    /// system. A path through a file does not work for this: Windows reports
+    /// it as `NotFound`.
     #[test]
     fn an_old_settings_file_that_cannot_be_checked_is_reported_not_skipped() {
         let (base, _, new) = migration_dirs("unchecked");
@@ -2994,10 +2995,10 @@ user = "dev"
         assert!(!new.exists());
     }
 
-    /// Scheitert das Kopieren, bleibt keine `settings.toml` zurueck: Die App
-    /// startet mit den Vorgaben, und der naechste Start versucht es erneut.
-    /// Der Fehler kommt ueber `write_hook` in die temporaere Datei, auch die
-    /// faellt dabei weg.
+    /// If the copy fails, no `settings.toml` is left behind: the app starts
+    /// with the defaults, and the next start tries again. `write_hook`
+    /// injects the error before the temporary file is written; that file is
+    /// removed as well.
     #[test]
     fn a_failed_copy_starts_with_defaults_and_is_retried_on_the_next_start() {
         let (base, legacy, new) = migration_dirs("failure");
@@ -3028,9 +3029,9 @@ user = "dev"
         std::fs::remove_dir_all(&base).unwrap();
     }
 
-    /// Legt eine gleichzeitig startende zweite Instanz `settings.toml` an,
-    /// waehrend der Umzug kopiert, gewinnt ihre Datei: Der Umzug ersetzt sie
-    /// nicht und laesst keine temporaere Datei liegen.
+    /// If a second instance starting at the same time creates
+    /// `settings.toml` while the migration copies, its file wins: the
+    /// migration does not replace it and leaves no temporary file.
     #[test]
     fn a_settings_file_written_during_the_copy_is_not_replaced() {
         let (base, legacy, new) = migration_dirs("concurrent");
@@ -3053,9 +3054,9 @@ user = "dev"
         std::fs::remove_dir_all(&base).unwrap();
     }
 
-    // --- Aufraeumen liegen gebliebener temporaerer Dateien beim Start ---
+    // --- Removing leftover temporary files at start ---
 
-    /// Setzt die Aenderungszeit von `path` auf `age` vor `now`.
+    /// Sets the modification time of `path` to `age` before `now`.
     fn age_file(path: &Path, now: SystemTime, age: Duration) {
         OpenOptions::new()
             .write(true)
@@ -3065,10 +3066,10 @@ user = "dev"
             .unwrap();
     }
 
-    /// Ein Rest eines abgebrochenen Laufs, aelter als `STALE_TEMP_AGE`, faellt
-    /// beim Start weg, auch der einer anderen Prozess-Id. Ein Name kommt aus
-    /// `create_temp_beside` selbst, damit Muster und Erzeugung nicht
-    /// auseinanderlaufen.
+    /// A leftover of an aborted run, older than `STALE_TEMP_AGE`, is removed
+    /// at start, even one of another process id. One name comes from
+    /// `create_temp_beside` itself, so that the pattern and the creation
+    /// cannot drift apart.
     #[test]
     fn startup_cleanup_removes_an_old_leftover_temp_file() {
         let (dir, path) = fresh_settings_dir("stale_temp");
@@ -3089,11 +3090,11 @@ user = "dev"
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// Alles andere bleibt: eine junge temporaere Datei, wie sie eine
-    /// gleichzeitig laufende zweite Instanz gerade schreibt (auch knapp unter
-    /// der Altersgrenze), `settings.toml` selbst, Dateien mit anderen Namen
-    /// (darunter der feste Name aelterer Versionen) und der alte Ordner, aus
-    /// dem der Umzug liest. Ein fehlender Ordner ist kein Fehler.
+    /// Everything else stays: a young temporary file, as a second instance
+    /// running at the same time is writing it (even one just under the age
+    /// limit), `settings.toml` itself, files with other names (among them
+    /// the fixed name of older versions) and the old folder the migration
+    /// reads from. A missing folder is not an error.
     #[test]
     fn startup_cleanup_keeps_young_temp_files_and_every_other_file() {
         let (base, legacy, new) = migration_dirs("cleanup_keeps");
@@ -3122,7 +3123,7 @@ user = "dev"
         }
         let now = SystemTime::now();
         let day = Duration::from_secs(24 * 60 * 60);
-        // names[0] bleibt so jung, wie er gerade geschrieben wurde.
+        // names[0] stays as young as it was just written.
         age_file(
             &new.join(names[1]),
             now,
@@ -3145,8 +3146,9 @@ user = "dev"
         std::fs::remove_dir_all(&base).unwrap();
     }
 
-    /// `settings.toml` liegt im Ordner der Kennung wie `.window-state.json`;
-    /// aendert sich die Kennung, muss der Ordner mitgehen.
+    /// `settings.toml` is in the identifier's folder, like
+    /// `.window-state.json`; if the identifier changes, the folder has to
+    /// follow.
     #[test]
     fn settings_folder_is_the_tauri_identifier() {
         let conf: serde_json::Value =
@@ -3169,10 +3171,10 @@ user = "dev"
         }
     }
 
-    /// Wie im Release-Bau, der `migration_dirs_from` mit
-    /// `cfg!(debug_assertions)`, also `false`, ruft: gesetzte Testvariablen
-    /// aendern nichts, es bleiben die echten Ordner. Ein gewoehnlicher Test,
-    /// damit dieser Zweig in jedem Bau laeuft.
+    /// As in a release build, which calls `migration_dirs_from` with
+    /// `cfg!(debug_assertions)`, that is `false`: test variables that are set
+    /// change nothing, the real folders stay. An ordinary test, so that this
+    /// branch runs in every build.
     #[test]
     fn without_debug_the_migration_ignores_the_test_variables() {
         let config = test_dir().join("config");
@@ -3194,8 +3196,8 @@ user = "dev"
         }
     }
 
-    /// Eine Testinstanz liest nie den echten alten Ordner des Nutzers: Ohne
-    /// `AIDEVBRIDGE_LEGACY_SETTINGS_DIR` zieht sie nichts um.
+    /// A test instance never reads the user's real old folder: without
+    /// `AIDEVBRIDGE_LEGACY_SETTINGS_DIR` it migrates nothing.
     #[test]
     #[cfg(debug_assertions)]
     fn a_test_instance_migrates_only_from_its_own_old_folder() {
@@ -3220,10 +3222,10 @@ user = "dev"
         );
     }
 
-    /// Die Gegenrichtung: `AIDEVBRIDGE_LEGACY_SETTINGS_DIR` wirkt nur
-    /// zusammen mit `AIDEVBRIDGE_SETTINGS_DIR`. Allein gesetzt aendert es
-    /// auch im Debug-Bau nichts, es bleiben die echten Ordner wie ohne die
-    /// Variable.
+    /// The other direction: `AIDEVBRIDGE_LEGACY_SETTINGS_DIR` works only
+    /// together with `AIDEVBRIDGE_SETTINGS_DIR`. Set alone, it changes
+    /// nothing even in a debug build: the real folders stay, as without the
+    /// variable.
     #[test]
     fn the_legacy_variable_alone_keeps_the_real_folders() {
         let config = test_dir().join("config");
