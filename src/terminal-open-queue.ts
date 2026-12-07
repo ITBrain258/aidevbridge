@@ -71,7 +71,8 @@ export function createOpenQueue(limit = MAX_OPENS_PER_HOST): OpenQueue {
   }
 
   /** Grants free slots in order of entry. Each round reads the counters
-   * again: an `onGrant` that enters or releases itself may have changed them.
+   * again: an `onGrant` that itself enters or releases a ticket may have
+   * changed them.
    * The counter is raised BEFORE the callback, so it sees a consistent
    * state. */
   function grantWaiting(key: string, lane: Lane): void {

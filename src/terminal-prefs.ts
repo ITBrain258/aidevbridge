@@ -40,7 +40,8 @@ export const DEFAULT_TERMINAL_PREFS: Readonly<TerminalPrefs> = Object.freeze({
 
 /** Keeps a font size within 10 to 20 and makes it an integer: `ui_settings`
  * refuses a fraction (the field is an integer in Rust). A value that is not
- * finite (NaN, infinity) falls back to the default. */
+ * finite (NaN, infinity) falls back to the default, because neither bound is
+ * nearer. */
 export function clampFontSize(n: number): number {
   if (!Number.isFinite(n)) return DEFAULT_TERMINAL_FONT_SIZE;
   return Math.min(MAX_TERMINAL_FONT_SIZE, Math.max(MIN_TERMINAL_FONT_SIZE, Math.round(n)));

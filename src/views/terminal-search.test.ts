@@ -800,7 +800,7 @@ describe("the search bar against the shipped stylesheet", () => {
     body: m[2],
   }));
 
-  it("has rules for shell, field, counter, buttons and the pressed toggle", () => {
+  it("has rules for the bar, field, counter, buttons and the pressed toggle", () => {
     const selectors = rules.map((rule) => rule.selector);
 
     expect(selectors).toContain(".terminal-search-overlay");
@@ -837,7 +837,7 @@ describe("the search bar against the shipped stylesheet", () => {
     expect(minWidth - 2 * padding).toBeGreaterThanOrEqual(NO_RESULTS_PX * 1.15);
   });
 
-  it("gives the shell position: absolute by the shipped CSS", () => {
+  it("gives the bar position: absolute by the shipped CSS", () => {
     const style = document.createElement("style");
     style.textContent = css;
     document.head.appendChild(style);

@@ -108,7 +108,8 @@ describe("openTerminalMenu: structure", () => {
 
     expect(menu()?.parentElement).toBe(document.body);
     expect(menu()?.querySelectorAll('[role="menu"]')).toHaveLength(1);
-    // Shell and entries share their classes with the sidebar's host menu.
+    // The menu box and its entries share their classes with the sidebar's
+    // host menu.
     expect(menu()?.classList.contains("sb-menu")).toBe(true);
     for (const entry of items()) expect(entry.classList.contains("sb-menu-item")).toBe(true);
   });
@@ -207,8 +208,8 @@ describe("openTerminalMenu: focus and keyboard", () => {
 
   it("finds its way back with the arrows after a click on the hint line", () => {
     open({ hint: "hint" });
-    // A click on nothing focusable focuses the shell (tabindex -1); so the
-    // focus stays in the menu, and it does not close.
+    // A click on nothing focusable focuses the menu root (tabindex -1); so
+    // the focus stays in the menu, and it does not close.
     menu()?.focus();
     expect(menu()).not.toBeNull();
 
@@ -546,7 +547,7 @@ describe("placeTerminalMenu", () => {
     expect(placeTerminalMenu(pointer, size, viewport)).toEqual(expected);
   });
 
-  // This tall is the confirmation before a link with a long target: it fits
+  // The confirmation before a link with a long target gets this tall: it fits
   // neither below nor above the pointer, stays at top 0 and then lies under
   // it. That is why it chooses only after `armDelayMs`.
   it("keeps a menu that fits neither below nor above the pointer at top 0, even where it covers the pointer", () => {

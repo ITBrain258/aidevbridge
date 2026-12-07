@@ -5,8 +5,9 @@
 // wrapping, "Aa" without a jump, matches in the scrollback, quiet after
 // closing.
 //
-// jsdom knows neither `matchMedia` nor a canvas, and xterm uses both as soon
-// as it is loaded. So both stand-ins come BEFORE the imports (`vi.hoisted`).
+// jsdom knows neither `matchMedia` nor a canvas. xterm needs both when it
+// opens, and loading it already touches the canvas. So both stand-ins come
+// BEFORE the imports (`vi.hoisted`).
 // There is no picture and no measuring -- the columns and rows are fixed, and
 // nothing is rendered. That is enough for the buffer, the selection and the
 // matches that matter here.
@@ -241,7 +242,7 @@ describe("the search bar with the real SearchAddon", () => {
     expect(count(host)).toMatch(/^\d+\/4$/);
   });
 
-  it("keeps the selection after closing and stops searching again", async () => {
+  it("keeps the selection after closing and does not search again", async () => {
     const { host, term, addon, handle, onClose } = await rig(SAMPLE);
     type(host, "foo");
     const selected = term.getSelection();

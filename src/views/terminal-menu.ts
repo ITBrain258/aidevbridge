@@ -1,8 +1,8 @@
 // The terminal menu (UX spec §6.3): the menu a right click in the terminal
 // opens. A pure view -- it knows neither xterm nor the clipboard;
 // `terminal.ts` builds the entries ("Copy" enabled or greyed out) and carries
-// out what is chosen. Shell and entries look like the sidebar's host menu
-// (`.sb-menu`, `.sb-menu-item`).
+// out what is chosen. The menu box and its entries look like the sidebar's
+// host menu (`.sb-menu`, `.sb-menu-item`).
 //
 // The menu hangs on `body`, not on the terminal: `.tile-terminal` clips its
 // content, and a redraw of the tile must not remove the menu with it. Closed
@@ -30,8 +30,8 @@ export interface TerminalMenuItem {
 }
 
 /** The label (and shortcut) of each entry, and the hint line. They come from
- * the caller: `terminal.ts` has no i18n and does not read the shortcut
- * labels. */
+ * the caller (`grid.ts`): `terminal.ts` has no i18n and does not look
+ * shortcuts up in the keymap. */
 export interface TerminalMenuTexts {
   items: Record<TerminalMenuActionId, { label: string; shortcut?: string }>;
   /** The shortcuts of Copy and Paste while "Use Ctrl+C and Ctrl+V" is off:
@@ -39,8 +39,8 @@ export interface TerminalMenuTexts {
    * work then, only the fixed keys with Shift. A shortcut that does nothing
    * would be a lie. */
   fixedShortcuts: { copy: string; paste: string };
-  /** A line under the entries that cannot be chosen; `terminal.ts` shows it
-   * only while a program uses the mouse. */
+  /** A non-selectable line under the entries; `terminal.ts` shows it only
+   * while a program uses the mouse. */
   mouseHint: string;
 }
 
@@ -49,8 +49,8 @@ export interface TerminalMenuOptions {
   x: number;
   y: number;
   items: TerminalMenuItem[];
-  /** A line ABOVE the entries that cannot be chosen, also the list's name
-   * for assistive technology (in the confirmation before a link: its full
+  /** A non-selectable line ABOVE the entries, also the list's name for
+   * assistive technology (in the confirmation before a link: its full
    * target). */
   heading?: string;
   hint?: string;
@@ -174,8 +174,8 @@ export function openTerminalMenu(opts: TerminalMenuOptions): { close(): void } {
   }
 
   /** Moves to the next enabled entry, wrapping around. If the focus is on
-   * none (on the shell or a disabled entry), it starts at the start or the
-   * end of the list. */
+   * none (on the menu root or a disabled entry), it starts at the start or
+   * the end of the list. */
   function move(step: 1 | -1, from: Entry | undefined): void {
     if (enabled.length === 0) return;
     const index = from ? enabled.indexOf(from) : -1;
