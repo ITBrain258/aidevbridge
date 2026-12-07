@@ -323,7 +323,7 @@ Host jump
     }
 
     #[test]
-    fn liest_identity_file_und_loest_die_tilde_auf() {
+    fn reads_the_identity_file_and_resolves_the_tilde() {
         let hosts =
             parse("Host vm\n  HostName 192.0.2.20\n  User u\n  IdentityFile ~/.ssh/id_ed25519\n");
         let h = &hosts[0];
@@ -338,7 +338,7 @@ Host jump
     }
 
     #[test]
-    fn ohne_identity_file_bleibt_das_feld_leer() {
+    fn without_an_identity_file_the_field_stays_empty() {
         let hosts = parse("Host vm\n  HostName 192.0.2.20\n  User u\n");
         assert_eq!(hosts[0].identity_file, None);
     }
