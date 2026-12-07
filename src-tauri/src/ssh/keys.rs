@@ -3,7 +3,7 @@
 //! `Path::exists()` alone and never read: building a list is no reason to
 //! touch key material. The tests never touch the user's `~/.ssh/known_hosts`,
 //! and the product path holds itself to the same standard here. The test
-//! `ein_unlesbarer_privater_schluessel_laesst_die_liste_stehen` checks part of
+//! `an_unreadable_private_key_leaves_the_list_intact` checks part of
 //! this: the list does not depend on the private file's content.
 
 use std::path::Path;
@@ -130,7 +130,7 @@ mod tests {
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAD1+Ea/eX8XGszB1Ee5udPD85hQSr6XBZCh4YIzFLng u@test-pc\n";
 
     #[test]
-    fn liest_typ_und_kommentar_aus_der_pub_datei() {
+    fn reads_type_and_comment_from_the_pub_file() {
         let d = tmpdir("typ");
         write(&d, "id_ed25519.pub", PUB_ED);
         write(&d, "id_ed25519", "PRIVAT-DARF-NIE-GELESEN-WERDEN");
@@ -142,7 +142,7 @@ mod tests {
     }
 
     #[test]
-    fn eine_pub_datei_ohne_privaten_gegenpart_erscheint_nicht() {
+    fn a_pub_file_without_its_private_key_is_not_listed() {
         let d = tmpdir("verwaist");
         write(&d, "verwaist.pub", PUB_ED);
         assert!(
@@ -152,7 +152,7 @@ mod tests {
     }
 
     #[test]
-    fn ein_unlesbarer_privater_schluessel_laesst_die_liste_stehen() {
+    fn an_unreadable_private_key_leaves_the_list_intact() {
         // The private file is on purpose not a valid key: an implementation
         // that opened and parsed it, and dropped keys it cannot read, would
         // fail here. This test cannot show that the file is never opened.
@@ -169,7 +169,7 @@ mod tests {
     }
 
     #[test]
-    fn sortiert_ed25519_vor_ecdsa_vor_rsa() {
+    fn sorts_ed25519_before_ecdsa_before_rsa() {
         // On purpose NOT the order OpenSSH documents (see `type_rank`).
         let d = tmpdir("reihenfolge");
         for (n, t) in [
