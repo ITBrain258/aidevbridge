@@ -238,24 +238,86 @@ fn shell_output_error(
     line: &str,
     detail: Option<&anyhow::Error>,
 ) -> OperationErrorDto {
+    let noise = match code {
+        SHELL_STDOUT => ShellNoise::Text(line.to_string()),
+        _ => ShellNoise::Messages(line.to_string()),
+    };
     OperationErrorDto {
         code,
-        message: shell_output_message(line, detail),
+        message: shell_output_message(&noise, detail),
         control_generation: transport.generation,
     }
 }
 
-pub(super) fn shell_output_message(line: &str, detail: Option<&anyhow::Error>) -> String {
+/// What the host's shell prints on every SSH command, as `VersionAnswer`
+/// found it. Each variant carries the first quotable line, or nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum ShellNoise {
+    /// Text on standard output (`VersionAnswer::ShellOutput`).
+    Text(String),
+    /// Messages on standard error, or only empty lines on either output
+    /// (`VersionAnswer::ShellMessages`); empty when no line had text.
+    Messages(String),
+}
+
+impl ShellNoise {
+    pub(super) fn of(answer: &VersionAnswer) -> Option<Self> {
+        match answer {
+            VersionAnswer::ShellOutput(line) => Some(Self::Text(line.clone())),
+            VersionAnswer::ShellMessages(line) => Some(Self::Messages(line.clone())),
+            VersionAnswer::Measured(_) | VersionAnswer::Unmeasured => None,
+        }
+    }
+
+    /// "The host's shell …", completed: what it prints, and the quoted line.
+    fn prints(&self) -> String {
+        match self {
+            Self::Text(line) => {
+                format!("prints text on every SSH command{}", shell_line_note(line))
+            }
+            Self::Messages(line) if line.is_empty() => {
+                "prints empty lines on every SSH command".into()
+            }
+            Self::Messages(line) => {
+                format!(
+                    "prints messages on every SSH command{}",
+                    shell_line_note(line)
+                )
+            }
+        }
+    }
+}
+
+pub(super) fn shell_output_message(noise: &ShellNoise, detail: Option<&anyhow::Error>) -> String {
     let mut message = format!(
-        "The host's shell prints text on every SSH command{}, so the app cannot read exact \
-         answers. {}",
-        shell_line_note(line),
+        "The host's shell {}, so the app cannot read exact answers. {}",
+        noise.prints(),
         crate::preflight::SHELL_OUTPUT_REMEDY
     );
     if let Some(detail) = detail {
         message.push_str(&format!(" ({detail})"));
     }
     message
+}
+
+/// A create or an end whose check failed because the shell's output framed
+/// tmux's answer. On a real host the mutation itself took effect every time;
+/// only the check could not read it. Status and history stay off on such a
+/// host, so the message names the shell instead of only "may have taken
+/// effect". `what` opens the message; `detail` is the raw failure, for
+/// "Copy diagnostics".
+pub(super) fn unconfirmed_by_shell_message(
+    what: &str,
+    noise: &ShellNoise,
+    detail: &anyhow::Error,
+) -> String {
+    format!(
+        "{what}, but the app cannot read tmux's answer: the host's shell {}. {} Status and \
+         history need a shell that stays silent there. {} ({detail})",
+        noise.prints(),
+        super::REFRESH_SESSION_LIST,
+        crate::preflight::SHELL_OUTPUT_REMEDY
+    )
 }
 
 /// Der Grund an jeder Zeile einer Namensliste, die es wegen Meldungen der

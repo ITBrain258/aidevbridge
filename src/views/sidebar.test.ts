@@ -4127,22 +4127,24 @@ describe("mountSidebar: inventory freshness", () => {
     expect(writeText).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(`command_timeout\n${raw}`));
   });
 
-  // Schreibt die Shell des Hosts vor jedem SSH-Befehl Text, lehnt das Backend
-  // die Liste mit `shell_output` ab. "Retry" allein hilft dann nie; der Satz
-  // nennt, was auf dem Host zu tun ist, und der Rohtext mit der zitierten
-  // Zeile bleibt hinter "Details".
+  // A shell that writes into every answer makes the backend refuse the list.
+  // "Retry" alone never helps then: the sentence says what to do on the host,
+  // and the raw text with the quoted line stays behind "Details". Text on
+  // standard output and messages or empty lines get different sentences.
   it("names the shell startup file when the host's shell writes into the answers", () => {
     const raw = "The host's shell prints text on every SSH command (it starts with \"Welcome to build-box!\"), so the app cannot read exact answers.";
-    for (const code of ["shell_output", "shell_stdout"]) {
+    const sentences = {
+      shell_stdout: "This host's shell prints text on every SSH command, so the session list can't be read. Remove that output from the shell startup file (for example ~/.bashrc or ~/.zshenv), then retry.",
+      shell_output: "This host's shell prints messages or empty lines on every SSH command, so the session list can't be read. Remove that output from the shell startup file (for example ~/.bashrc or ~/.zshenv), then retry.",
+    };
+    for (const [code, sentence] of Object.entries(sentences)) {
       for (const socket of ["app", "default"] as const) {
         const state = new AppState();
         state.upsertHost(host("a"));
         state.setSessionListError("a", { code, message: raw }, socket);
         const { el } = mount(state);
         const notice = el.querySelector<HTMLElement>(".session-list-notice")!;
-        expect(notice.querySelector(".host-notice-message")!.textContent).toBe(
-          "This host's shell prints text on every SSH command, so the session list can't be read. Remove that output from the shell startup file (for example ~/.bashrc or ~/.zshenv), then retry.",
-        );
+        expect(notice.querySelector(".host-notice-message")!.textContent).toBe(sentence);
         expect(notice.querySelector<HTMLElement>(".host-notice-detail")!.textContent).toContain("Welcome to build-box!");
       }
     }

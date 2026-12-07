@@ -4079,7 +4079,7 @@ fn the_version_answer_tells_shell_text_from_an_unmeasured_tmux() {
 #[test]
 fn the_shell_output_error_names_the_line_the_remedy_and_the_raw_text() {
     assert_eq!(
-        shell_output_message("Welcome to build-box!", None),
+        shell_output_message(&ShellNoise::Text("Welcome to build-box!".into()), None),
         "The host's shell prints text on every SSH command (it starts with \"Welcome to \
          build-box!\"), so the app cannot read exact answers. Remove that output from the shell \
          startup file, for example ~/.bashrc or ~/.zshenv, or print it only in interactive \
@@ -4087,12 +4087,186 @@ fn the_shell_output_error_names_the_line_the_remedy_and_the_raw_text() {
     );
     let raw = anyhow::anyhow!("tmux list-sessions failed (exit 1): stty: x");
     assert_eq!(
-        shell_output_message("", Some(&raw)),
-        "The host's shell prints text on every SSH command, so the app cannot read exact \
+        shell_output_message(&ShellNoise::Messages("stty: x".into()), Some(&raw)),
+        "The host's shell prints messages on every SSH command (it starts with \"stty: x\"), so \
+         the app cannot read exact answers. Remove that output from the shell startup file, for \
+         example ~/.bashrc or ~/.zshenv, or print it only in interactive shells. (tmux \
+         list-sessions failed (exit 1): stty: x)"
+    );
+}
+
+/// A shell that prints only empty lines is named for what it prints, not as
+/// "text"; the empty host's list error is the case that showed it.
+#[test]
+fn the_shell_output_error_says_empty_lines_when_no_line_had_text() {
+    let raw = anyhow::anyhow!(
+        "tmux list-sessions failed (exit 1): no server running on /tmp/tmux-1000/sock"
+    );
+    assert_eq!(
+        shell_output_message(&ShellNoise::Messages(String::new()), Some(&raw)),
+        "The host's shell prints empty lines on every SSH command, so the app cannot read exact \
          answers. Remove that output from the shell startup file, for example ~/.bashrc or \
          ~/.zshenv, or print it only in interactive shells. (tmux list-sessions failed (exit 1): \
-         stty: x)"
+         no server running on /tmp/tmux-1000/sock)"
     );
+}
+
+#[test]
+fn shell_noise_follows_the_answer_to_tmux_version() {
+    assert_eq!(
+        ShellNoise::of(&version_answer("\ntmux 3.3a\n", "", 0)),
+        Some(ShellNoise::Messages(String::new()))
+    );
+    assert_eq!(
+        ShellNoise::of(&version_answer("tmux 3.3a\n", "\n", 0)),
+        Some(ShellNoise::Messages(String::new()))
+    );
+    assert_eq!(
+        ShellNoise::of(&version_answer(
+            "tmux 3.3a\n",
+            "stty: 'standard input': Inappropriate ioctl for device\n",
+            0
+        )),
+        Some(ShellNoise::Messages(
+            "stty: 'standard input': Inappropriate ioctl for device".into()
+        ))
+    );
+    assert_eq!(
+        ShellNoise::of(&version_answer("Welcome\ntmux 3.3a\n", "", 0)),
+        Some(ShellNoise::Text("Welcome".into()))
+    );
+    assert_eq!(ShellNoise::of(&version_answer("tmux 3.3a\n", "", 0)), None);
+    assert_eq!(ShellNoise::of(&version_answer("", "", 0)), None);
+}
+
+#[test]
+fn an_unconfirmed_create_or_end_names_the_shell_the_next_step_and_the_raw_text() {
+    let raw = anyhow::anyhow!("incomplete tmux binding response: InvalidFrame");
+    assert_eq!(
+        unconfirmed_by_shell_message(
+            "The session was probably created",
+            &ShellNoise::Messages(String::new()),
+            &raw
+        ),
+        "The session was probably created, but the app cannot read tmux's answer: the host's \
+         shell prints empty lines on every SSH command. Refresh the session list before trying \
+         again. Status and history need a shell that stays silent there. Remove that output from \
+         the shell startup file, for example ~/.bashrc or ~/.zshenv, or print it only in \
+         interactive shells. (incomplete tmux binding response: InvalidFrame)"
+    );
+}
+
+/// The two answers to a create that a real host gave with a shell that prints
+/// empty lines (on standard output, then on standard error). Both are binding
+/// parse errors, which is what lets the create name the shell.
+#[tokio::test]
+async fn a_create_answer_framed_by_empty_lines_is_a_binding_parse_error() {
+    for (stdout, stderr) in [
+        ("\nC|50|1000|$0|@0|%0|10\n", ""),
+        ("C|50|1000|$0|@0|%0|10\n", "\n"),
+    ] {
+        let t = ScriptedTransport::new(vec![ExecResult {
+            utf8_valid: true,
+            stdout: stdout.into(),
+            stderr: stderr.into(),
+            code: 0,
+        }]);
+        let error = OwnTmuxClient::new(&OwnSocket::new("sock").unwrap())
+            .create_session(&t, "dev", "/home/u")
+            .await
+            .unwrap_err();
+        assert!(
+            is_binding_parse_error(&error),
+            "{stdout:?} {stderr:?}: {error}"
+        );
+    }
+    assert!(!is_binding_parse_error(&anyhow::anyhow!(
+        "new-session failed: x"
+    )));
+}
+
+/// Ending the last session with a shell that prints empty lines, as a real
+/// host answered: tmux ends the session and the server, but "no server
+/// running" arrives with the shell's empty line, the check cannot read it and
+/// asks again. The message then names the shell. A silent shell, and a
+/// transport failure, keep the message they had.
+#[tokio::test]
+async fn a_failed_check_after_the_last_session_ended_names_a_shell_that_prints_empty_lines() {
+    let no_server = ExecResult {
+        utf8_valid: true,
+        stdout: "\n".into(),
+        stderr: "no server running on /tmp/tmux-1000/sock\n".into(),
+        code: 1,
+    };
+    let client = OwnTmuxClient::new(&OwnSocket::new("sock").unwrap());
+    let t = ScriptedTransport::new(vec![
+        ExecResult {
+            stdout: "\n".into(),
+            ..created()
+        },
+        no_server.clone(),
+        no_server,
+        ExecResult {
+            stdout: "\ntmux 3.3a\n".into(),
+            ..created()
+        },
+    ]);
+    let error = kill_session_and_verify(&client, &t, "dev")
+        .await
+        .unwrap_err();
+    let message = name_the_shell_after_kill(&client, &t, &error, "generic".into()).await;
+    assert!(
+        message.starts_with(
+            "It may already have ended, but the app cannot read tmux's answer: the host's shell \
+             prints empty lines on every SSH command."
+        ),
+        "{message}"
+    );
+    assert!(
+        message.ends_with(
+            "(tmux list-sessions failed (exit 1): no server running on /tmp/tmux-1000/sock)"
+        ),
+        "{message}"
+    );
+    assert_eq!(*t.calls.lock().unwrap(), 4);
+
+    let silent = ScriptedTransport::new(vec![ExecResult {
+        stdout: "tmux 3.3a\n".into(),
+        ..created()
+    }]);
+    assert_eq!(
+        name_the_shell_after_kill(&client, &silent, &error, "generic".into()).await,
+        "generic"
+    );
+
+    // The list was read and still shows the session: no shell question.
+    let still_running = ScriptedTransport::new(vec![
+        created(),
+        ExecResult {
+            stdout: "\ndev\n".into(),
+            ..created()
+        },
+    ]);
+    let listed = kill_session_and_verify(&client, &still_running, "dev")
+        .await
+        .unwrap_err();
+    assert_eq!(
+        name_the_shell_after_kill(&client, &still_running, &listed, "generic".into()).await,
+        "generic"
+    );
+    assert_eq!(*still_running.calls.lock().unwrap(), 2);
+
+    let unasked = ScriptedTransport::new(Vec::new());
+    let transport_failure = anyhow::Error::new(ExecError {
+        phase: ExecPhase::Read,
+        reason: ExecReason::Transport,
+        submission: Submission::PossiblySubmitted,
+    });
+    assert_eq!(
+        name_the_shell_after_kill(&client, &unasked, &transport_failure, "generic".into()).await,
+        "generic"
+    );
+    assert_eq!(*unasked.calls.lock().unwrap(), 0);
 }
 
 /// Namen ohne Bindung gibt es aus zwei Gruenden; jede Zeile nennt ihren.

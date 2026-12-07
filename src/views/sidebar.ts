@@ -1435,17 +1435,18 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
       ? t("sidebar.tmux.unavailable")
       : observation.status === "never_loaded" ? t("sidebar.sessions.unavailable") : t("sidebar.sessions.stale");
     notice.appendChild(heading);
-    // UX-Spec §10: der Satz traegt den Kasten, der Rohtext des Backends steht
-    // nur hinter "Details" und in "Copy diagnostics" -- wie am Steuerhinweis.
-    // Eine Ausnahme hat einen eigenen Satz: Schreibt die Shell des Hosts in
-    // die Antworten (`shell_stdout` auf der Standard-, `shell_output` auf der
-    // Fehlerausgabe, `commands/inventory.rs::VersionAnswer`), hilft "Retry"
-    // erst, wenn die Startdatei der Shell aufgeraeumt ist. Hinter "Details"
-    // faende das niemand.
+    // UX spec §10: the sentence carries the box; the backend's raw text sits
+    // behind "Details" and in "Copy diagnostics", as at the control notice.
+    // A shell that writes into the answers gets its own sentence, because
+    // "Retry" only helps once its startup file is cleaned up. `shell_stdout`
+    // is text on standard output; `shell_output` is messages on standard
+    // error or only empty lines (`commands/inventory.rs::VersionAnswer`).
     notice.appendChild(noticeMessage(t(
-      error.code === "shell_output" || error.code === "shell_stdout"
+      error.code === "shell_stdout"
         ? "sidebar.sessions.shellOutput"
-        : "sidebar.sessions.loadFailed",
+        : error.code === "shell_output"
+          ? "sidebar.sessions.shellMessages"
+          : "sidebar.sessions.loadFailed",
     )));
     if (observation.lastSuccessAt !== null) {
       const time = document.createElement("time");

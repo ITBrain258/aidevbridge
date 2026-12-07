@@ -1934,11 +1934,25 @@ pub async fn create_session_impl(
         .exec_with_deadline(&client.version_command(), COMMAND_TIMEOUT)
         .await
         .map_err(|e| SessionError::other(e.to_string()))?;
-    if let VersionAnswer::ShellOutput(line) = VersionAnswer::from_response(&answer) {
+    let noise = ShellNoise::of(&VersionAnswer::from_response(&answer));
+    if let Some(noise @ ShellNoise::Text(_)) = &noise {
         return Err(SessionError::shell_stdout(shell_output_message(
-            &line, None,
+            noise, None,
         )));
     }
+    // Messages or empty lines from the shell do not block a create: on an
+    // empty host it is the only way to a first session. They do keep tmux's
+    // confirmation unreadable, and the error then says why.
+    let create_error = |e: &anyhow::Error| {
+        let mut error = SessionError::operation(&transport, e);
+        if let Some(noise) = &noise {
+            if error.kind == "outcome_unknown" && is_binding_parse_error(e) {
+                error.message =
+                    unconfirmed_by_shell_message("The session was probably created", noise, e);
+            }
+        }
+        error
+    };
     // Jedes Mal, nicht einmalig gecacht: robuster gegen einen tmux-Server, der
     // zwischen zwei `create_session`-Aufrufen gestorben ist (V21b), auf Kosten
     // von drei zusaetzlichen Roundtrips je Aufruf. Kehrseite: das Fenster, in
@@ -1959,14 +1973,14 @@ pub async fn create_session_impl(
             let mut rng = seed_rng();
             create_session_with_retry(&client, &transport, &mut rng, &cwd, MAX_NAME_ATTEMPTS)
                 .await
-                .map_err(|e| SessionError::operation(&transport, &e))
+                .map_err(|e| create_error(&e))
         }
         Some(wanted) => match client.create_session(&transport, &wanted, &cwd).await {
             Ok(CreateOutcome::Created) => Ok(wanted),
             Ok(CreateOutcome::DuplicateName) => Err(SessionError::duplicate(format!(
                 "a session named {wanted:?} already exists on this host"
             ))),
-            Err(e) => Err(SessionError::operation(&transport, &e)),
+            Err(e) => Err(create_error(&e)),
         },
     };
 
@@ -2734,10 +2748,57 @@ pub async fn kill_session_impl(
             .await
             .map_err(|e| bound_kill_error(&transport, &e))
         }
-        _ => kill_session_and_verify(&client, &transport, &session)
-            .await
-            .map_err(|e| operation_error(&transport, &e).message),
+        _ => match kill_session_and_verify(&client, &transport, &session).await {
+            Ok(()) => Ok(()),
+            Err(e) => Err(unbound_kill_error(&client, &transport, &e).await),
+        },
     }
+}
+
+/// Whether tmux's answer arrived but could not be read as a binding frame,
+/// as opposed to a transport failure or a tmux error of its own.
+fn is_binding_parse_error(error: &anyhow::Error) -> bool {
+    error
+        .chain()
+        .any(|cause| cause.is::<crate::tmux::session_binding::ParseError>())
+}
+
+/// Message of an unbound end whose check failed. tmux answered, so the
+/// failure may be the shell's output around "no server running" after the
+/// last session: `tmux -V` is asked once more, only on this path, and a shell
+/// that prints there is named. A transport failure keeps its own message.
+async fn unbound_kill_error(
+    client: &OwnTmuxClient,
+    transport: &CommandTransport,
+    error: &anyhow::Error,
+) -> String {
+    let message = operation_error(transport, error).message;
+    name_the_shell_after_kill(client, transport, error, message).await
+}
+
+/// The part of `unbound_kill_error` that a scripted transport can drive.
+async fn name_the_shell_after_kill(
+    client: &OwnTmuxClient,
+    transport: &dyn Transport,
+    error: &anyhow::Error,
+    message: String,
+) -> String {
+    // A transport failure says nothing about the shell, and a list that was
+    // read and still shows the session must not be called "may have ended".
+    if error.downcast_ref::<ExecError>().is_some() || error.is::<StillRunning>() {
+        return message;
+    }
+    match shell_noise(client, transport).await {
+        Some(noise) => unconfirmed_by_shell_message("It may already have ended", &noise, error),
+        None => message,
+    }
+}
+
+/// What the host's shell prints on every SSH command, asked through
+/// `tmux -V`; `None` for a silent shell or when the question fails.
+async fn shell_noise(client: &OwnTmuxClient, transport: &dyn Transport) -> Option<ShellNoise> {
+    let answer = transport.exec(&client.version_command()).await.ok()?;
+    ShellNoise::of(&VersionAnswer::from_response(&answer))
 }
 
 /// Keep the mutation and its verification together, with an injectable
@@ -2756,12 +2817,15 @@ async fn kill_session_and_verify(
         listed => listed?,
     };
     if remaining.iter().any(|n| n == session) {
-        anyhow::bail!(
-            "the session {session:?} is still running on the host after the request to end it"
-        );
+        return Err(StillRunning(session.to_string()).into());
     }
     Ok(())
 }
+
+/// The check after an end read the list, and the session is in it.
+#[derive(Debug, thiserror::Error)]
+#[error("the session {0:?} is still running on the host after the request to end it")]
+struct StillRunning(String);
 
 /// Pause vor der zweiten Pruefliste nach einem Kill (`asks_again_after_kill`).
 const KILL_CHECK_PAUSE: Duration = Duration::from_millis(250);
