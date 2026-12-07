@@ -434,7 +434,8 @@ describe("mountGrid: hidden tiles keep their terminal (point 2, grid spec 2026-1
       state.toggleMaximize(state.tiles[0].id);
       expect(hoisted.mountTerminalSpy).toHaveBeenCalledTimes(3);
       expect(hoisted.disposeSpy).not.toHaveBeenCalled();
-      // The two others are hidden and do not measure; only the maximized one refits.
+      // The two others are hidden and do not measure; only the maximized one
+      // refits.
       expect(hoisted.setHiddenSpy).toHaveBeenCalledWith("s2", true);
       expect(hoisted.setHiddenSpy).toHaveBeenCalledWith("s3", true);
       expect(hoisted.setHiddenSpy).not.toHaveBeenCalledWith("s1", true);
@@ -501,7 +502,7 @@ describe("mountGrid: hidden tiles keep their terminal (point 2, grid spec 2026-1
   });
 
   // Say, waking from standby while a tile is maximized.
-  it("a hidden tile whose channel goes with a new connection waits without a lock and mounts only on restore", () => {
+  it("a hidden tile whose channel is lost to a new connection waits without a lock and mounts only on restore", () => {
     const state = stateWithTiles(["s1", "s2"]);
     mount(document.createElement("div"), state);
     state.toggleMaximize(state.tiles[0].id);
@@ -665,9 +666,10 @@ describe("mountGrid: one single debounced refit path (point 3)", () => {
   });
 });
 
-// Without unsubscribing, the disposed view would go on drawing at every
-// change of state; without disposing, every tile would leave a PTY channel
-// open (eight PTY slots per connection, `owned_operations.rs`).
+// Without unsubscribing, the disposed view would stay subscribed and run on
+// every change of state; only the `disposed` guard in `render` keeps it from
+// drawing. Without disposing, every tile would leave a PTY channel open (eight
+// PTY slots per connection, `owned_operations.rs`).
 describe("mountGrid: dispose", () => {
   it("unsubscribes from the state and disposes every mounted handle", () => {
     const state = new AppState();
@@ -726,7 +728,7 @@ describe("mountGrid: dispose", () => {
 // A hidden tile keeps its terminal (grid spec 2026-10-19 §8.1), so
 // maximizing and restoring mount nothing. A fresh terminal under a standing
 // lock comes above all with a host's new connection (UX spec §5.4): the old
-// channels go with the new runtime ID, and the tiles mount only on
+// channels die with the new runtime ID, and the tiles mount only on
 // "connected".
 describe("mountGrid: the input lock belongs to the channel", () => {
   it("lifts the lock when the tile gets a fresh terminal", () => {
@@ -901,11 +903,10 @@ describe("mountGrid: the input lock belongs to the channel", () => {
     expect(state.hosts[0].sessions[0].inputLocked).toBe(true);
   });
 
-  // The other direction: the lock goes with a fresh CHANNEL, not with every
-  // redraw. Clearing it on every render would pass the first test of this
-  // block just as well, and it would take the lock strip away from the user
-  // with the next session list that arrives, in the middle of the locked
-  // state.
+  // The other direction: the lock is lifted by a fresh CHANNEL, not by every
+  // redraw. Clearing it on every render would pass the first test of this block
+  // just as well, and it would take the lock strip away from the user with the
+  // next session list that arrives, in the middle of the locked state.
   it("keeps the lock on a mere redraw without a new mount", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
@@ -1116,7 +1117,7 @@ describe("mountGrid: place and number of the tiles (grid spec 2026-10-19 §4.1-�
     expect(hoisted.disposeSpy).toHaveBeenCalledTimes(1);
   });
 
-  it("a press on the tile header focuses; the header's buttons, the terminal and the right mouse button do not (grid spec 2026-10-19 §4.7)", () => {
+  it("a press on the tile header focuses its tile; the header's press handler ignores its buttons, the terminal and the right mouse button (grid spec 2026-10-19 §4.7)", () => {
     const state = stateWithTiles(["s1", "s2"]);
     const el = document.createElement("div");
     mount(el, state);
@@ -1509,8 +1510,8 @@ describe("mountGrid: swapping and moving (grid spec 2026-10-19 §5.4)", () => {
 
   // The press sets the focus in `state` before the terminal gets it, so the
   // terminal's `focusin` sees no change and would stay silent. That is why the
-  // press announces itself: once, and without lighting up, which is for
-  // choosing a tile (grid spec 2026-10-19 §6.2).
+  // press handler makes the announcement itself: once, and without lighting up,
+  // which is for choosing a tile (grid spec 2026-10-19 §6.2).
   it("a press on the header of a tile without the focus announces number and session once, without lighting up; on the focused tile it announces nothing (grid spec 2026-10-19 §4.3)", () => {
     hoisted.focusMovesDom = true;
     const el = document.createElement("div");
@@ -1522,7 +1523,7 @@ describe("mountGrid: swapping and moving (grid spec 2026-10-19 §5.4)", () => {
       const head = first.querySelector<HTMLElement>(".tile-head")!;
       const live = el.querySelector<HTMLElement>(".ab-visually-hidden[aria-live]")!;
       // Every setting of the text makes a record, even of the same text: so a
-      // double announcement shows that the text alone would not give away.
+      // second announcement shows up, which the text alone would not reveal.
       const writes = new MutationObserver(() => {});
       writes.observe(live, { childList: true });
       try {
@@ -1597,7 +1598,8 @@ describe("mountGrid: swapping and moving (grid spec 2026-10-19 §5.4)", () => {
       // Only s1 has a terminal: the host of s2 has failed.
       expect(hoisted.mountTerminalSpy).toHaveBeenCalledTimes(1);
       const [first, second] = tilesByPosition(el);
-      // Where xterm keeps the keyboard focus: its helper text field in the terminal of the first tile.
+      // Where xterm keeps the keyboard focus: its helper text field in the
+      // terminal of the first tile.
       const xtermInput = document.createElement("textarea");
       first.querySelector(".tile-terminal")!.appendChild(xtermInput);
       xtermInput.focus();
@@ -1732,7 +1734,8 @@ describe("mountGrid: swapping and moving (grid spec 2026-10-19 §5.4)", () => {
     const el = document.createElement("div");
     const state = stateWithTiles(["s1", "s2", "s3"]);
     mount(el, state);
-    // 3 tiles on 1662 x 997: s1 {0, 0, 827, 495}, s2 {835, 0, 827, 495}, s3 {0, 503, 1662, 494}.
+    // 3 tiles on 1662 x 997: s1 {0, 0, 827, 495}, s2 {835, 0, 827, 495},
+    // s3 {0, 503, 1662, 494}.
     const head = tilesByPosition(el)[2].querySelector<HTMLElement>(".tile-head")!;
     const dragTo = (x: number, y: number): void => {
       pointer(head, "pointerdown", 100, 510);
@@ -1761,7 +1764,8 @@ describe("mountGrid: swapping and moving (grid spec 2026-10-19 §5.4)", () => {
     });
     // From the second tile to a point that lies over the first in the grid
     // (x: 900 - 300 = 600 < 827, y: 520 - 40 = 480 < 495), but, without the
-    // offset, over the second (x: 900 >= 835) or the wide third (y: 520 >= 503).
+    // offset, over the second (x: 900 >= 835) or the wide third
+    // (y: 520 >= 503).
     const head = tilesByPosition(el)[1].querySelector<HTMLElement>(".tile-head")!;
     pointer(head, "pointerdown", 1200, 60);
     pointer(head, "pointermove", 900, 520);
@@ -1778,7 +1782,8 @@ describe("mountGrid: swapping and moving (grid spec 2026-10-19 §5.4)", () => {
 
     pointer(head, "pointerdown", 100, 10);
     pointer(head, "pointermove", 110, 10);
-    // Ctrl+Shift+M during the drag: only s3 can still be seen, and it fills the area.
+    // Ctrl+Shift+M during the drag: only s3 can still be seen, and it fills
+    // the area.
     state.toggleMaximize(state.tiles[2].id);
     pointer(head, "pointermove", 1000, 100);
     expect(second.classList.contains("tile--drop-target")).toBe(false);
@@ -1794,7 +1799,8 @@ describe("mountGrid: swapping and moving (grid spec 2026-10-19 §5.4)", () => {
     grid.moveFocusedTile(-1);
     expect(state.tiles.map((tile) => tile.sessionKey)).toEqual(["h1/s2", "h1/s1"]);
     expect(liveText(el)).toBe("s2 moved to position 1");
-    // A tile moved with the keyboard lights up as well (grid spec 2026-10-19 §6.2).
+    // A tile moved with the keyboard lights up as well (grid spec 2026-10-19
+    // §6.2).
     const [moved, other] = tilesByPosition(el);
     expect(moved.querySelector(".tile-title")?.textContent).toBe("s2");
     expect(moved.classList.contains("tile--flash")).toBe(true);
@@ -1815,7 +1821,7 @@ describe("mountGrid: swapping and moving (grid spec 2026-10-19 §5.4)", () => {
     expect(liveText(el)).toBe("");
   });
 
-  it("a swap sends every visible tile through the debounced path; resize_terminal only for a changed size (grid spec 2026-10-19 §4.5)", () => {
+  it("a swap sends every visible tile, also one whose place stays, through the debounced path once (grid spec 2026-10-19 §4.5)", () => {
     vi.useFakeTimers();
     try {
       const el = document.createElement("div");
@@ -1934,7 +1940,7 @@ describe("mountGrid: finding a tile again (grid spec 2026-10-19 §6.2, §6.3)", 
     }
   });
 
-  it("the timer of the lighting up goes with the tile and with the grid", () => {
+  it("the flash timer is cleared when the tile closes and when the grid is disposed", () => {
     vi.useFakeTimers();
     try {
       const state = stateWithTiles(["s1"]);
@@ -2028,7 +2034,8 @@ describe("mountGrid: finding a tile again (grid spec 2026-10-19 §6.2, §6.3)", 
 
       state.closeTile(state.tiles[1].id);
 
-      // s3 moves up from position 3 to 2, and the announcement names the new number.
+      // s3 moves up from position 3 to 2, and the announcement names the new
+      // number.
       const neighbour = tilesByPosition(el)[1];
       expect(neighbour.querySelector(".tile-title")?.textContent).toBe("s3");
       expect(neighbour.contains(document.activeElement)).toBe(true);
@@ -2206,7 +2213,7 @@ describe("mountGrid: the maximize button focuses its tile first (grid spec 2026-
     hoisted.focusSpy.mockClear();
     const live = el.querySelector<HTMLElement>('.tile-grid-view > .ab-visually-hidden[aria-live="polite"]')!;
     // Every setting of the text makes a record: so a second announcement
-    // shows that the text alone would not give away.
+    // shows up, which the text alone would not reveal.
     const writes = new MutationObserver(() => {});
     writes.observe(live, { childList: true });
     try {
@@ -2494,7 +2501,7 @@ describe("mountGrid: the lock and the real input state must not drift apart", ()
 });
 
 describe("mountGrid: connection loss", () => {
-  it("reports a connection loss to the caller instead of locking itself", () => {
+  it("reports a connection loss to the caller instead of setting the lock itself", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
     state.setSessions("h1", ["s1"]);
@@ -3054,18 +3061,17 @@ describe("mountGrid: silent reattach (UX spec §5.5)", () => {
   });
 });
 
-// At most four `open_terminal` calls per host run at once (grid spec
-// 2026-10-19 §8.1). The queue lives in `terminal-open-queue.ts`; the grid
-// makes one per `mountGrid` and passes it to every terminal. A terminal
-// reports itself whether it waits for its slot (`onQueued`); meanwhile the
-// quiet chip shows "Opening…", the tile carries `tile--opening`, and its
-// input is locked. The queue, and how a terminal joins it, have their own
-// tests; this block checks what the grid makes of the reports. For the
-// sessions in `hoisted.queuedSessions`, the mock above reports the waiting
-// while it mounts, as the real `mountTerminal` does with a full queue; the
-// test grants the slot through the recorded options. This block does not
-// need five tiles of one host: the queue sits in the real `mountTerminal`,
-// which is mocked here.
+// At most four `open_terminal` calls per host run at once (grid spec 2026-10-19
+// §8.1). The queue lives in `terminal-open-queue.ts`; the grid makes one per
+// `mountGrid` and passes it to every terminal. A terminal reports on its own
+// whether it waits for its slot (`onQueued`); meanwhile the quiet chip shows
+// "Opening…", the tile carries `tile--opening`, and its input is locked. The
+// queue, and how a terminal joins it, have their own tests; this block checks
+// what the grid makes of the reports. For the sessions in
+// `hoisted.queuedSessions`, the mock above reports the waiting while it mounts,
+// as the real `mountTerminal` does with a full queue; the test grants the slot
+// through the recorded options. This block does not need five tiles of one
+// host: the queue sits in the real `mountTerminal`, which is mocked here.
 describe("mountGrid: opening through the queue per host (grid spec 2026-10-19 §8.1)", () => {
   interface QueueOptions {
     openQueue: OpenQueue;
@@ -3369,13 +3375,13 @@ describe("mountGrid: opening through the queue per host (grid spec 2026-10-19 §
     }
   });
 
-  // Maximizing another tile hides a waiting one without disposing its
-  // terminal. It keeps its place in the queue and gets the slot also while
-  // hidden (`onQueued(false)`, outside any redraw). Its header follows at
-  // once, nothing is measured meanwhile, and the restore costs exactly one
-  // refit. `terminal.test.ts` (the hidden tile block) pins the size the
-  // terminal then opens with, and that at most one `resize_terminal` goes
-  // out afterwards.
+  // Maximizing another tile hides a waiting one without disposing its terminal.
+  // It keeps its place in the queue and gets the slot also while hidden
+  // (`onQueued(false)`, outside any redraw). Its header follows at once,
+  // nothing is measured meanwhile, and the restore costs exactly one refit.
+  // `terminal.test.ts` ("mountTerminal: a hidden tile") pins the size the
+  // terminal then opens with, and that at most one `resize_terminal` goes out
+  // afterwards.
   it("a waiting tile that becomes hidden loses Opening… with the grant, without measuring; after the restore it refits exactly once", () => {
     vi.useFakeTimers();
     try {
@@ -3683,9 +3689,10 @@ describe("mountGrid: the terminal's error texts per kind (UX spec §6.9, §10)",
     expect(onTerminalError).toHaveBeenCalledExactlyOnceWith(text, "raw backend text");
   });
 
-  // Measured: if the shell prints only when it has a terminal, opening fails
-  // with this raw text, and the host check and the list notice nothing. The
-  // sentence then names the shell instead of an ended session.
+  // Measured (shell output report 2026-11-16 in `docs/messungen/`, section 1):
+  // if the shell prints only when it has a terminal, opening fails with this
+  // raw text, and the host check and the list notice nothing. The sentence then
+  // names the shell instead of an ended session.
   it("an attach that was not confirmed names the shell as a possible cause", () => {
     const { onTerminalError, onError } = mountWithError();
     onError({ kind: "open", detail: "attach wrapper was not confirmed" });
