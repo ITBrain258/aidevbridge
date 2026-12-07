@@ -2135,8 +2135,9 @@ export function main(): void {
     const connection = sessionConnection(hostId);
     if (!connection) {
       // Reachable although `onNewSession` has checked the state already: the
-      // user may have disconnected the host between opening the dialog and
-      // submitting it. The same message as when opening a session; it says
+      // connection may have ended between opening the dialog and submitting
+      // it (not by the user's Disconnect: an open dialog makes `#app`
+      // inert). The same message as when opening a session; it says
       // what to do instead of passing on "host not connected" from the
       // backend.
       const label = state.hosts.find((h) => h.id === hostId)?.label ?? hostId;
@@ -2737,9 +2738,9 @@ export function main(): void {
     // it (a user pressing Ctrl+Shift+E clearly wants both).
     if (sidebarCollapsed) setSidebarCollapsed(false);
     // Ctrl+Shift+E means the host list, so `.sb-list` comes FIRST. The
-    // waiting lane is left out: spec 2026-10-19 §7 puts it above the hosts
-    // and otherwise keeps the list as it was, so the jump goes to the first
-    // row OUTSIDE it, and the list's tab stop does not move into the lane.
+    // waiting lane sits above the hosts (spec 2026-10-19 §7) and is left
+    // out: the jump goes to the first row OUTSIDE it, and the list's tab
+    // stop does not move into the lane.
     // The lane is reached with Arrow Up and Home. `focusableElements`
     // matches every `button` whatever its `tabindex`, so the jump lands on
     // the first host row wherever the list's roving tab stop was; the
