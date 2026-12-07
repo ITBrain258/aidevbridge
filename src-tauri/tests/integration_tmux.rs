@@ -116,12 +116,13 @@ async fn history_limit_is_set_before_sessions_exist() {
     c.kill_session(&t, "ab_cc22dd").await.unwrap();
 }
 
-/// A server that ends between the separate calls of `prepare_server` (the
-/// `exit-empty` gap, see there) takes every option set so far with it, not
-/// only `history-limit`: in a test run, none of the `prepare_server` commands
-/// had any effect. Only `history-limit` has a probe of its own above. Without
-/// this test a missing `remain-on-exit` (spec 2026-07-25 §2, V21) would go
-/// unnoticed: `#{pane_dead}` could never become 1.
+/// If the server ends between the separate calls of `prepare_server` (the
+/// `exit-empty` gap, see there), every later call finds no server and
+/// `new-session` starts a fresh one with tmux's defaults: in a test run none of
+/// the `prepare_server` commands had any effect, not only `history-limit`. Only
+/// `history-limit` has a probe of its own above. Without this test a missing
+/// `remain-on-exit` (spec 2026-07-25 §2, V21) would go unnoticed:
+/// `#{pane_dead}` could never become 1.
 #[tokio::test]
 async fn remain_on_exit_and_terminal_overrides_are_applied() {
     let Some(t) = common::connect_test_host().await else {

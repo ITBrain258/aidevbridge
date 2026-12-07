@@ -27,7 +27,7 @@ fn own(socket: &str) -> OwnTmuxClient {
 
 /// A `known_hosts` path for test connections that never reach `append_entry`.
 /// Every connect with it ends in the `Known` or `Mismatch` branch of
-/// `TofuPolicy::decide`, which never touch the path, except
+/// `TofuPolicy::decide`, which never touches the path, except
 /// `connect_rejects_a_host_missing_from_known_hosts`, whose `Unknown` prompt
 /// is never answered. The file never exists and is never created. That is
 /// enough for the rule that tests must not change `~/.ssh/known_hosts` on the
@@ -326,8 +326,10 @@ async fn connect_rejects_a_mismatched_key_with_a_distinct_message() {
 /// sink for the host key prompt and the connection events and first asks for
 /// Android's local network permission; `connect_host_with_known_hosts` takes
 /// the `known_hosts` text and a test sink instead and reaches the same core.
-/// `open_terminal_impl` opens by name, without a binding; the command goes
-/// through `open_terminal_tagged_impl`.
+/// The untagged forms used here (`open_terminal_impl`, `send_input_impl`,
+/// `ack_output_impl`, `close_terminal_impl`) pass the app socket and no open
+/// ID to the `*_tagged_impl` functions the commands call;
+/// `open_terminal_impl` also opens by name, without a binding.
 #[tokio::test]
 async fn full_round_trip_connect_create_open_write_echo_close() {
     let Some(spec) = dto() else { return };
@@ -727,7 +729,7 @@ async fn open_terminal_twice_for_the_same_key_closes_the_first_channel_instead_o
 /// client that fell behind, not because the ack window is closed; with
 /// endless output that cannot happen).
 ///
-/// The sharp check of this is in the hermetic unit tests
+/// The precise check is in the hermetic unit tests
 /// `wait_for_room_cancel_or_stall_*` in `src/commands/tests.rs`: they test
 /// exactly the function the pump calls, without depending on how tmux
 /// buffers. This test shows in addition that the whole chain
@@ -805,7 +807,7 @@ async fn closing_a_terminal_while_the_pump_task_is_blocked_on_the_ack_gate_unblo
 }
 
 /// The same as above through `disconnect_host_impl` instead of
-/// `close_terminal_impl`: the same fix needs its own proof on this path.
+/// `close_terminal_impl`: waking the pump needs its own proof on this path.
 ///
 /// `disconnect_host_impl` must not hold a registry lock (`state.hosts` or
 /// `state.terminals`) across an `.await`. While `terminals` is held, every
@@ -1094,7 +1096,7 @@ async fn disconnecting_a_host_deliberately_emits_no_connection_lost_event() {
     )
     .await;
 
-    // Clean up: the session itself lives on on the host (disconnect_host
+    // Clean up: the session itself keeps running on the host (disconnect_host
     // closes only the local connection, not the remote tmux session); end it
     // over a fresh connection, so that nothing of the test is left behind.
     let t = common::connect_test_host()
@@ -1108,12 +1110,14 @@ async fn disconnecting_a_host_deliberately_emits_no_connection_lost_event() {
 }
 
 /// The stall guard: a session whose output nobody acknowledges must not make
-/// the WHOLE host connection unusable.
+/// the host unusable.
 ///
 /// Measured with an earlier transport: after 1,047,425 unacknowledged bytes
 /// (window 1,048,576), a `create_session` that took 357 ms on the healthy
 /// connection ran into a 20-second timeout, because the stalled pump held up
-/// the whole SSH connection. Now every PTY channel has its own output queue
+/// the whole SSH connection: russh serves all channels of a connection from
+/// one session loop, so a consumer that waits there stalls every channel.
+/// Now every PTY channel has its own output queue
 /// (`transport/russh_transport/pty_output.rs`): adding to it never waits,
 /// and the channel's SSH window is credited back only as the pump takes the
 /// bytes, so a queue that nobody reads stalls only the other side of its own
@@ -1202,7 +1206,7 @@ async fn a_stalled_session_does_not_take_the_whole_connection_down() {
         "die Meldung muss GENAU die stillstehende Session nennen"
     );
 
-    // Assertion 2: the host is usable again; a NEW `create_session` succeeds.
+    // Assertion 2: the host still answers; a NEW `create_session` succeeds.
     // Like the control above, it runs on the host's control connection, while
     // the stalled channel is on its terminal connection (`connection.rs`).
     let recovered = tokio::time::timeout(
@@ -1214,13 +1218,13 @@ async fn a_stalled_session_does_not_take_the_whole_connection_down() {
     .expect("create_session muss nach der Erholung gelingen");
 
     // Disconnect with `unwrap()`, as in the connection-lost tests above, not
-    // `ok()`: assertion 2 has just shown that the host answers again, so an
+    // `ok()`: assertion 2 has just shown that the host answers, so an
     // error here would be a real signal about the teardown AFTER the guard
     // fired and must not be swallowed.
     disconnect_host_impl(&state, host_id).await.unwrap();
 
     // Clean up: the THREE tmux sessions of this test (`session`, `control`,
-    // `recovered`) live on on the host; neither the guard nor
+    // `recovered`) keep running on the host; neither the guard nor
     // `disconnect_host_impl` ever ends a REMOTE tmux session, they close only
     // local channels or the connection. That needs NO access to `AppState`: a
     // fresh, independent connection is enough, as in the tests above. A test
@@ -1477,8 +1481,9 @@ async fn killing_a_session_deliberately_emits_no_connection_lost_event() {
 ///
 /// The case: **the target is absent.** The user clicked twice, or a colleague
 /// was faster. tmux then answers with rc=1: `can't find session: <name>` on a
-/// running server, and on a socket without a server that it cannot reach one
-/// (`TmuxClient::server_absent` names both forms). By the exit code alone
+/// running server, and on a socket without a server `no server running on …`
+/// or `error connecting to … (No such file or directory)`, both matched by
+/// `TmuxClient::server_absent`. By the exit code alone
 /// that would be a failure, but the wanted result is there: the session is
 /// gone. An error here would send the user looking for a problem that does
 /// not exist. `OwnTmuxClient::kill_session` takes these answers as done, and
@@ -1889,8 +1894,8 @@ async fn a_bound_open_at_another_size_restores_every_line_exactly_once() {
             .concat();
         let clear = find(&stream, b"\x1b[2J").unwrap();
         // For this count the first redraw ends with line 50, the last
-        // numbered one: tmux draws from top to bottom. A second redraw can
-        // follow that overwrites in place with `ESC[H` and no `ESC[2J`
+        // numbered one: tmux draws from top to bottom. A second redraw, which
+        // overwrites in place with `ESC[H` and no `ESC[2J`, can follow
         // (measured with tmux 3.6 at 40 rows). It is often in the same event,
         // because what is already waiting at the open arrives merged; event
         // boundaries cannot be relied on.
