@@ -1,18 +1,17 @@
-//! Eine Ebene Unterverzeichnisse auf dem entfernten Rechner: das Fernskript
-//! und die Auswertung seiner Ausgabe. Beides ohne SSH, ohne Tauri und ohne
-//! Zustand -- deshalb hier und nicht in `commands.rs`.
+//! One level of subdirectories on the remote machine: the remote script and
+//! the parsing of its output. Both without SSH, Tauri or state, which is why
+//! they live here and not in `commands.rs`.
 
-/// Warum eine Ebene nicht gelesen werden konnte.
+/// Why a level could not be read.
 ///
-/// Drei unterschiedene Faelle statt eines: "kein Leserecht" ist auf einer
-/// fremden VM der Normalfall und darf den Baum nicht abbrechen, waehrend
-/// "gibt es nicht" den gespeicherten Pfad entwertet (Spec §6).
+/// Three separate cases instead of one: "no read permission" is normal on a
+/// foreign VM and must not break the tree, while "does not exist" makes the
+/// saved path worthless.
 ///
-/// [`ListError::Failed`] ist bewusst KEIN vierter Grund, sondern das
-/// Eingestaendnis, keinen zu kennen. Ohne ihn landete jede kuenftige,
-/// hier noch unbekannte Antwort des Skripts bei `PermissionDenied` -- der
-/// harmlosesten der drei Diagnosen, und damit derjenigen, die am
-/// gruendlichsten in die Irre fuehrt.
+/// [`ListError::Failed`] is on purpose NOT a fourth reason but the admission
+/// of knowing none. Without it, every future answer of the script that is
+/// unknown here would end up as `PermissionDenied`: the most harmless of the
+/// three diagnoses, and so the most misleading one.
 #[derive(Debug)]
 pub enum ListError {
     NotFound,
@@ -21,18 +20,16 @@ pub enum ListError {
     Failed,
 }
 
-/// Die Meldung ist ein MASCHINENLESBARES Kuerzel, keine Prosa: der
-/// `#[tauri::command]` gibt sie als `Err(String)` an den WebView, und der
-/// Baum muss die Faelle dort auseinanderhalten koennen, um den betroffenen
-/// Knoten zu beschriften, ohne den Rest abzubrechen. Genau diese vier
-/// Kuerzel sind die Werte, die `DirNode.error` im Frontend annimmt; die
-/// uebersetzte Anzeige entsteht dort aus `en.json`.
+/// The message is a MACHINE-READABLE code, not prose: the
+/// `#[tauri::command]` hands it to the WebView as `Err(String)`, and the tree
+/// there has to tell the cases apart to label the affected node without
+/// breaking the rest. Exactly these four codes are the values `DirNode.error`
+/// takes in the frontend; the translated text comes from `en.json` there.
 ///
-/// Warum die Trennung scharf sein MUSS: derselbe `Err(String)` traegt auch
-/// Prosa -- `"host not connected"` aus `list_directories_impl` und jeden
-/// beliebigen Transportfehler. Nur solange die bekannten Kuerzel
-/// ausschliesslich aus diesem `impl` stammen, kann das Frontend die beiden
-/// Kanaele auseinanderhalten.
+/// Why the split MUST be sharp: the same `Err(String)` also carries prose,
+/// `"host not connected"` from `list_directories_impl` and any transport
+/// error. Only while the known codes come from this `impl` alone can the
+/// frontend tell the two channels apart.
 impl std::fmt::Display for ListError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
@@ -44,39 +41,37 @@ impl std::fmt::Display for ListError {
     }
 }
 
-/// Eine gelesene Ebene: der tatsaechlich aufgeloeste Pfad und die Namen
-/// (nicht Pfade) der Untereintraege.
+/// A level that was read: the path as actually resolved, and the names (not
+/// paths) of the entries below it.
 #[derive(Debug)]
 pub struct Listing {
     pub path: String,
     pub entries: Vec<String>,
 }
 
-/// Das Fernskript. Der Pfad kommt als `$1` an -- als Positionsargument,
-/// niemals in die Kommandozeile eingesetzt. `remote::build` kodiert es
-/// zusaetzlich base64, ein Verzeichnisname kann also weder aus seinen
-/// Anfuehrungszeichen ausbrechen noch als Option gelesen werden.
+/// The remote script. The path arrives as `$1`, a positional argument, and is
+/// never put into the command line. `remote::build` also encodes it in
+/// base64, so a directory name can neither break out of its quotes nor be
+/// read as an option.
 ///
-/// Leeres `$1` bedeutet Heimatverzeichnis (Spec §3.3): dieses Projekt
-/// loest Tilden nirgends auf, und jeder andere Pfad muss absolut sein
-/// (Gesamtspec §8.2, an der Command-Grenze per `is_acceptable_remote_path`
-/// geprueft) -- ohne diese Aufloesung muesste der Baum bei `/` beginnen.
+/// An empty `$1` means the home directory: this project resolves a tilde
+/// nowhere, and every other path has to be absolute (spec 2026-07-25 §8.2,
+/// checked at the command boundary by `is_acceptable_remote_path`). Without
+/// this, the tree would have to start at `/`.
 ///
-/// Bewusst POSIX statt `find -printf` (GNU): der Preflight prueft GNU-find
-/// nicht, und ein Skript, das auf einer schlanken VM still nichts liefert,
-/// waere schlimmer als eines, das eine Schleife braucht.
+/// POSIX on purpose instead of `find -printf` (GNU): the preflight does not
+/// check for GNU find, and a script that silently returns nothing on a lean VM
+/// would be worse than one that needs a loop.
 ///
-/// Der Pfad steht AUSSCHLIESSLICH geklammert (`${d}`), nirgends als
-/// blankes `$d`. `das_skript_setzt_den_pfad_nie_in_die_kommandozeile_ein`
-/// besteht darauf (`!contains("$d")`) -- wer hier "vereinfacht", macht
-/// jenen Test rot. Die Klammern sind in POSIX bedeutungsgleich; sie sind
-/// eine SCHREIBREGEL, deren Nutzen darin liegt, dass jede Verwendung des
-/// Pfades an einer Stelle steht, die die Zusicherung sieht.
+/// The path appears ONLY in braces (`${d}`), never as a bare `$d`.
+/// `das_skript_setzt_den_pfad_nie_in_die_kommandozeile_ein` insists on it
+/// (`!contains("$d")`): whoever "simplifies" here turns that test red. The
+/// braces mean the same in POSIX; they are a WRITING RULE, and its use is
+/// that the test's assertion sees every use of the path.
 ///
-/// Bekannte Grenze: ein Verzeichnisname MIT ZEILENUMBRUCH bricht das
-/// zeilenweise Protokoll. Nicht abgefangen -- kein realer Fall bekannt,
-/// und ein laengenpraefigiertes Protokoll waere hier deutlich mehr
-/// Maschinerie als Nutzen.
+/// Known limit: a directory name WITH A LINE BREAK breaks the line protocol.
+/// Not caught: no real case is known, and a length-prefixed protocol would
+/// be far more machinery than it is worth here.
 pub fn script() -> &'static str {
     r#"d=$1
 [ -n "${d}" ] || d=$HOME
@@ -94,13 +89,13 @@ done
 "#
 }
 
-/// Wertet die Ausgabe von [`script`] aus.
+/// Parses the output of [`script`].
 ///
-/// Nur die drei BEKANNTEN Kuerzel werden einem Grund zugeordnet. Alles
-/// andere -- eine kuenftige `ERR`-Art ebenso wie eine Ausgabe ohne
-/// verwertbare Kopfzeile (leerer Datenstrom: das Skript ist gar nicht
-/// gelaufen) -- faellt auf [`ListError::Failed`]. Es waere nicht ehrlicher,
-/// sondern nur beruhigender, dafuer einen der drei Gruende zu behaupten.
+/// Only the three KNOWN codes are mapped to a reason. Everything else, a
+/// future kind of `ERR` as well as output without a usable head line (an
+/// empty stream: the script did not run at all), falls to
+/// [`ListError::Failed`]. Claiming one of the three reasons for it would not
+/// be more honest, only more reassuring.
 ///
 /// Blank lines before the head are skipped: a shell that prints empty lines
 /// on every SSH command puts them there, and they cannot be taken for an
@@ -122,13 +117,12 @@ pub fn parse(stdout: &str) -> Result<Listing, ListError> {
         .to_string();
     Ok(Listing {
         path,
-        // H6/H9: eine Zeile mit einem Steuerzeichen (NUL, ESC, ...)
-        // kann in diesem zeilenweisen Protokoll nur von einem manipulierten
-        // oder kaputten Fernaufruf stammen -- sie wird verworfen, statt roh
-        // an das Frontend (und von dort potenziell weiter in eine
-        // `remote::build`-Zeile, siehe `commands::list_directories_impl`)
-        // durchgereicht zu werden. Die uebrigen Zeilen bleiben erhalten: ein
-        // einzelner kaputter Eintrag darf die ganze Listung nicht verwerfen.
+        // In this line protocol, a line with a control character (NUL, ESC,
+        // ...) can only come from a manipulated or broken remote call or from
+        // a hostile directory name. It is dropped instead of being passed raw
+        // to the frontend (and from there possibly on into a `remote::build`
+        // line, see `commands::list_directories_impl`). The other lines stay:
+        // one broken entry must not throw away the whole listing.
         entries: lines
             .filter(|l| !l.is_empty() && !l.chars().any(|c| c.is_control()))
             .map(str::to_string)
@@ -137,20 +131,20 @@ pub fn parse(stdout: &str) -> Result<Listing, ListError> {
 }
 
 // ---------------------------------------------------------------------
-// Einen Ordner anlegen (Spec 2026-12-06 §2): Namensregel, Fernskript und
-// die Auswertung seiner einen Antwortzeile.
+// Creating a folder (spec 2026-12-06 §2): the name rule, the remote script
+// and the parsing of its one answer line.
 // ---------------------------------------------------------------------
 
-/// Warum ein Ordner nicht angelegt wurde.
+/// Why a folder was not created.
 ///
-/// Wie bei [`ListError`] ist die Meldung ein Kuerzel, keine Prosa: der
-/// Dialog haengt an jedes einen eigenen Satz und trennt sie so von der Prosa
-/// eines Transportfehlers, die durch dasselbe `Err(String)` reist.
+/// As with [`ListError`], the message is a code, not prose: the dialog gives
+/// each one its own sentence and so tells them apart from the prose of a
+/// transport error, which travels through the same `Err(String)`.
 ///
-/// [`CreateError::OutcomeUnknown`] steht fuer jede Antwort, die weder `OK`
-/// noch ein bekanntes `ERR` ist. Anders als beim Lesen waere "gescheitert"
-/// hier eine Behauptung: eine Shell, die vor dem Skript Text ausgibt, macht
-/// die Antwort unlesbar, auch wenn `mkdir` gelang.
+/// [`CreateError::OutcomeUnknown`] stands for every answer that is neither
+/// `OK` nor a known `ERR`. Unlike when reading, "failed" would be a claim
+/// here: a shell that prints text before the script makes the answer
+/// unreadable, even when `mkdir` succeeded.
 #[derive(Debug, PartialEq, Eq)]
 pub enum CreateError {
     Exists,
@@ -174,26 +168,26 @@ impl std::fmt::Display for CreateError {
     }
 }
 
-/// Laengster Ordnername in Bytes. Die Grenze der gaengigen Dateisysteme
-/// (`NAME_MAX`); ein laengerer Name scheiterte erst auf dem Host und kaeme
-/// als "failed" ohne Grund zurueck.
+/// The longest folder name in bytes. The limit of the common file systems
+/// (`NAME_MAX`); a longer name would only fail on the host and come back as
+/// "failed" without a reason.
 pub const FOLDER_NAME_MAX_BYTES: usize = 255;
 
-/// Weshalb `name` kein Ordnername fuer [`create_script`] ist, oder `None`.
+/// Why `name` is not a folder name for [`create_script`], or `None`.
 ///
-/// Erwartet den schon getrimmten Namen. Die Regel steht ein zweites Mal im
-/// Dialog (`folderNameProblem` in `src/state/dir-tree.ts`), damit die
-/// Meldung am Feld steht, bevor etwas zum Host geht; hier steht sie, weil
-/// das Frontend kein Vertrauensanker ist. Beide Seiten pruefen dieselbe
-/// Tabelle von Faellen.
+/// Expects the name already trimmed. The rule exists a second time for the
+/// dialog (`folderNameProblem` in `src/state/dir-tree.ts`), so that the
+/// message stands at the field before anything goes to the host; it is here
+/// because the frontend is no anchor of trust. Both sides check the same
+/// table of cases.
 ///
-/// Abgelehnt wird nur, was kein einzelnes Glied ist oder nachweislich
-/// scheitert. Alles andere bleibt erlaubt und wird nicht ersetzt:
-/// Leerzeichen, Umlaute, ein fuehrender Strich oder Punkt, `#`, `$`.
+/// Only what is not a single path segment or is known to fail is refused.
+/// Everything else stays allowed and is not replaced: spaces, umlauts, a
+/// leading dash or dot, `#`, `$`.
 ///
-/// Ein `;` am Ende waere als Ordner moeglich. tmux liest ein Argument, das
-/// so endet, aber als Trenner (`start_directory_ends_in_separator`): der
-/// Dialog legte einen Ordner an, in dem er danach keine Session startet.
+/// A `;` at the end would work as a folder name. But tmux reads an argument
+/// that ends like this as a separator (`start_directory_ends_in_separator`):
+/// the dialog would create a folder it could then not start a session in.
 pub fn folder_name_problem(name: &str) -> Option<&'static str> {
     if name.is_empty() {
         return Some("folder name must not be empty");
@@ -216,10 +210,10 @@ pub fn folder_name_problem(name: &str) -> Option<&'static str> {
     None
 }
 
-/// Der Pfad des neuen Ordners. Dieselbe Rechnung wie `joinPath` im Frontend:
-/// der Baum fuehrt seine Knoten nach genau ihr, ein vom Host aufgeloester
-/// Pfad (`pwd` hinter einem Verweis) koennte davon abweichen und faende im
-/// Baum keinen Knoten.
+/// The path of the new folder. The same computation as `joinPath` in the
+/// frontend: the tree keys its nodes by exactly this, and a path resolved by
+/// the host (`pwd` behind a symbolic link) could differ and find no node in
+/// the tree.
 pub fn child_path(parent: &str, name: &str) -> String {
     if parent.ends_with('/') {
         format!("{parent}{name}")
@@ -228,25 +222,24 @@ pub fn child_path(parent: &str, name: &str) -> String {
     }
 }
 
-/// Das Fernskript des Anlegens: `$1` ist der Elternordner, `$2` der Name.
-/// Beide kommen als Positionsargumente an und stehen wie in [`script`]
-/// ausschliesslich geklammert (`${p}`, `${n}`).
+/// The remote script for creating: `$1` is the parent folder, `$2` the name.
+/// Both arrive as positional arguments and, as in [`script`], appear only in
+/// braces (`${p}`, `${n}`).
 ///
-/// Genau EINE Ebene, `mkdir` ohne `-p`: "gibt es schon" bekommt so seine
-/// eigene Antwort, und ein Tippfehler legt keine Kette von Ordnern an. Das
-/// `./` vor dem Namen und `--` halten einen fuehrenden Strich davon ab, als
-/// Option gelesen zu werden. Die Rechte folgen der `umask` des Kontos wie
-/// bei einem `mkdir` im Terminal; das Skript setzt keine.
+/// Exactly ONE level, `mkdir` without `-p`: "already exists" gets its own
+/// answer that way, and a typo does not create a chain of folders. The `./`
+/// before the name and `--` keep a leading dash from being read as an
+/// option. The permissions follow the account's `umask`, as with a `mkdir` in
+/// the terminal; the script sets none.
 ///
-/// `-L` neben `-e`: ein Verweis ins Leere besteht `-e` nicht, belegt den
-/// Namen aber trotzdem. Die Pruefung auf Schreibrecht steht hinter der auf
-/// "gibt es schon", damit ein vorhandener Ordner in einem schreibgeschuetzten
-/// Elternordner nicht als "kein Recht" gemeldet wird. Scheitert `mkdir`
-/// selbst, entscheidet ein zweiter Blick: ist der Name jetzt belegt, kam
-/// jemand zuvor.
+/// `-L` next to `-e`: a dangling symbolic link fails `-e` but still takes the
+/// name. The check for write permission comes after the one for "already
+/// exists", so that an existing folder in a write-protected parent is not
+/// reported as "no permission". If `mkdir` itself fails, a second look
+/// decides: if the name is taken now, someone else came first.
 ///
-/// Jeder Zweig endet mit Status 0, wie in [`script`]: die Antwort steht in
-/// der Zeile, nicht im Status.
+/// Every branch ends with status 0, as in [`script`]: the answer is in the
+/// line, not in the status.
 pub fn create_script() -> &'static str {
     r#"p=$1
 n=$2
@@ -260,9 +253,9 @@ if [ -e "./${n}" ]; then printf 'ERR exists\n'; else printf 'ERR failed\n'; fi
 "#
 }
 
-/// Wertet die Antwort von [`create_script`] aus: die erste Zeile ist `OK`
-/// oder `ERR` mit einem der fuenf Kuerzel. Alles andere, auch eine leere
-/// Ausgabe oder Text davor, ist [`CreateError::OutcomeUnknown`]. Blank
+/// Parses the answer of [`create_script`]: the first line is `OK`, or `ERR`
+/// with one of the five codes. Everything else, an empty output or text
+/// before the answer included, is [`CreateError::OutcomeUnknown`]. Blank
 /// lines of the shell before the answer are skipped, as in [`parse`].
 pub fn parse_create(stdout: &str) -> Result<(), CreateError> {
     let head = stdout
@@ -296,9 +289,9 @@ mod tests {
 
     #[test]
     fn parse_unterscheidet_die_drei_fehlerarten() {
-        // Der Sinn der Unterscheidung: "kein Leserecht" ist auf einer
-        // fremden VM der Normalfall und darf den Baum nicht abbrechen,
-        // waehrend "gibt es nicht" den gespeicherten Pfad entwertet.
+        // Why they are told apart: "no read permission" is normal on a
+        // foreign VM and must not break the tree, while "does not exist"
+        // makes the saved path worthless.
         assert!(matches!(parse("ERR notfound\n"), Err(ListError::NotFound)));
         assert!(matches!(
             parse("ERR notdir\n"),
@@ -345,37 +338,36 @@ mod tests {
 
     #[test]
     fn das_skript_setzt_den_pfad_nie_in_die_kommandozeile_ein() {
-        // Der Pfad kommt als POSITIONSARGUMENT ($1), niemals interpoliert.
-        // Genau das macht einen Verzeichnisnamen mit `;` oder `$(...)`
-        // harmlos -- zusammen damit, dass `remote::build` jedes Argument
-        // base64 kodiert.
+        // The path arrives as a POSITIONAL ARGUMENT ($1), never interpolated.
+        // That, together with `remote::build` encoding every argument in
+        // base64, is what makes a directory name with `;` or `$(...)`
+        // harmless.
         assert!(script().contains("$1"), "der Pfad muss ueber $1 ankommen");
         assert!(
-            !script().contains("$d"), // ausschliesslich geklammert: ${d}
+            !script().contains("$d"), // only in braces: ${d}
             "Platzhalter deuten auf Interpolation hin"
         );
     }
 
     #[test]
     fn parse_behauptet_bei_einer_unbekannten_antwort_keinen_grund() {
-        // Eine kuenftige `ERR`-Art darf NICHT als "kein Leserecht"
-        // durchgehen: das ist die harmloseste der drei Diagnosen und
-        // fuehrt deshalb am gruendlichsten in die Irre.
+        // A future kind of `ERR` must NOT pass as "no read permission": that
+        // is the most harmless of the three diagnoses and so the most
+        // misleading one.
         assert!(matches!(parse("ERR irgendwas\n"), Err(ListError::Failed)));
-        // Dasselbe fuer eine Ausgabe ohne verwertbare Kopfzeile. Leer
-        // heisst "das Skript ist gar nicht gelaufen", nicht "den Pfad gibt
-        // es nicht" -- letzteres wuerde den Baum aufs Heimatverzeichnis
-        // zurueckfallen lassen und den Grund verschweigen (Spec §5).
+        // The same for output without a usable head line. Empty means "the
+        // script did not run at all", not "the path does not exist": the
+        // latter would make the tree fall back to the home directory and keep
+        // quiet about the reason.
         assert!(matches!(parse(""), Err(ListError::Failed)));
         assert!(matches!(parse("voellig anderes\n"), Err(ListError::Failed)));
     }
 
-    /// H6/H9: eine Zeile mit einem Steuerzeichen (hier NUL bzw.
-    /// ESC) kann nur von einem Verzeichnisnamen stammen, den ein fremder
-    /// Host oder ein manipuliertes Skript geliefert hat -- sie wird
-    /// verworfen, statt roh weiterzureichen. Die uebrigen, harmlosen
-    /// Zeilen bleiben erhalten: eine kaputte Zeile darf den Rest der
-    /// Listung nicht mit sich reissen.
+    /// A line with a control character (here NUL and ESC) can only come from
+    /// a directory name that a foreign host or a manipulated script supplied:
+    /// it is dropped instead of being passed on raw. The other, harmless
+    /// lines stay: one broken line must not take the rest of the listing
+    /// with it.
     #[test]
     fn eine_zeile_mit_steuerzeichen_wird_verworfen_die_uebrigen_bleiben() {
         let out = "OK /home/u\nrepo\nbo\0se\nprojekt\nesc\x1bape\ndotfiles\n";
@@ -385,10 +377,10 @@ mod tests {
 
     #[test]
     fn die_meldungen_sind_genau_die_kuerzel_auf_die_sich_der_baum_stuetzt() {
-        // `DirNode.error` in `src/state/dir-tree.ts` ist genau diese Union.
-        // Ein Prosasatz waere im Frontend nicht von einem Transportfehler oder
-        // von "host not connected" zu unterscheiden -- beide reisen durch
-        // dasselbe `Err(String)`.
+        // `DirNode.error` in `src/state/dir-tree.ts` is exactly this union.
+        // A prose sentence could not be told apart in the frontend from a
+        // transport error or from "host not connected": all of them travel
+        // through the same `Err(String)`.
         assert_eq!(ListError::NotFound.to_string(), "notfound");
         assert_eq!(ListError::NotADirectory.to_string(), "notdir");
         assert_eq!(ListError::PermissionDenied.to_string(), "denied");
@@ -396,12 +388,12 @@ mod tests {
     }
 
     // -----------------------------------------------------------------
-    // Schritt 4b: das Skript WIRKLICH ausfuehren.
+    // Running the script FOR REAL.
     //
-    // Die vier Tests oben belegen die Auswertung und dass der Pfad ueber
-    // `$1` ankommt. Sie sagen NICHTS darueber, ob das Skript tut, was es
-    // soll -- dort ist es nur ein `&'static str`. Ein Fehler DARIN bliebe
-    // unsichtbar, waehrend alle anderen Tests gruen stehen.
+    // The tests above cover the parsing and that the path arrives through
+    // `$1`. They say NOTHING about whether the script does what it should:
+    // there it is only a `&'static str`. A mistake IN it would stay
+    // invisible while all the other tests are green.
     // -----------------------------------------------------------------
 
     fn tmpdir(name: &str) -> std::path::PathBuf {
@@ -411,37 +403,35 @@ mod tests {
         d
     }
 
-    /// Wo eine POSIX-`sh` gesucht wird, in dieser Reihenfolge.
+    /// Where a POSIX `sh` is looked for, in this order.
     ///
-    /// Die beiden festen Pfade sind kein Luxus: Git fuer Windows legt
-    /// `sh.exe` unter `Git\usr\bin` bzw. `Git\bin` ab, in den PATH schreibt
-    /// sein Installer aber nur `Git\cmd` -- und dort liegt keine `sh`. Aus
-    /// einer PowerShell heraus gestartet findet `Command::new("sh")` also
-    /// nichts, aus einer Git-Bash heraus schon. Ohne diesen Rueckfall
-    /// haenge es an der Shell, aus der `cargo test` gestartet wurde, ob
-    /// dieser Block ueberhaupt laeuft -- und ein uebersprungener Test sieht
-    /// im Bericht aus wie ein bestandener.
+    /// The two fixed paths are no luxury: Git for Windows puts `sh.exe` in
+    /// `Git\usr\bin` and `Git\bin`, but its installer adds only `Git\cmd` to
+    /// the PATH, and there is no `sh` there. Started from a PowerShell,
+    /// `Command::new("sh")` finds nothing; from a Git Bash it does. Without
+    /// this fallback, whether this block runs at all would depend on the shell
+    /// `cargo test` was started from, and a skipped test looks like a passed
+    /// one in the report.
     const SH_KANDIDATEN: &[&str] = &[
         "sh",
         r"C:\Program Files\Git\usr\bin\sh.exe",
         r"C:\Program Files\Git\bin\sh.exe",
     ];
 
-    /// Fuehrt `script()` durch eine echte `sh` gegen `pfad` aus -- dieselbe
-    /// Aufrufform wie auf der VM (`sh -c <skript> sh <pfad>`), nur ohne SSH
-    /// dazwischen.
+    /// Runs `script()` through a real `sh` against `pfad`: the same call form
+    /// as on the VM (`sh -c <script> sh <path>`), only without SSH in
+    /// between.
     ///
-    /// `None` heisst: keine `sh` gefunden. Der Aufrufer ueberspringt dann
-    /// mit sichtbarem Grund, statt rot zu werden -- eine fehlende Git-Bash
-    /// ist kein Produktfehler. Jeder ANDERE Startfehler bricht ab: ein
-    /// vorhandenes, aber unstartbares `sh` stillschweigend zu ueberspringen
-    /// waere genau das Muster, gegen das dieser Block steht.
+    /// `None` means no `sh` was found. The caller then skips with a visible
+    /// reason instead of turning red: a missing Git Bash is no product
+    /// failure. Every OTHER start error panics: silently skipping an `sh`
+    /// that exists but cannot start would be exactly the pattern this block
+    /// stands against.
     fn run_sh(pfad: &str) -> Option<String> {
         run_sh_with(script(), &[pfad])
     }
 
-    /// Dasselbe fuer ein beliebiges Skript dieses Moduls und seine
-    /// Positionsargumente.
+    /// The same for any script of this module and its positional arguments.
     fn run_sh_with(skript: &str, argumente: &[&str]) -> Option<String> {
         for prog in SH_KANDIDATEN {
             match std::process::Command::new(prog)
@@ -510,7 +500,7 @@ mod tests {
     }
 
     // -----------------------------------------------------------------
-    // Einen Ordner anlegen (Spec 2026-12-06 §2).
+    // Creating a folder (spec 2026-12-06 §2).
     // -----------------------------------------------------------------
 
     #[test]
@@ -531,15 +521,15 @@ mod tests {
 
     #[test]
     fn parse_create_behauptet_bei_einer_unlesbaren_antwort_weder_erfolg_noch_scheitern() {
-        // Leer: das Skript lief nicht oder seine Antwort kam nicht an.
+        // Empty: the script did not run, or its answer did not arrive.
         assert_eq!(parse_create(""), Err(CreateError::OutcomeUnknown));
-        // Text der Shell VOR der Antwort: `mkdir` kann gelungen sein.
+        // Text of the shell BEFORE the answer: `mkdir` may have succeeded.
         assert_eq!(
             parse_create("Welcome back\nOK\n"),
             Err(CreateError::OutcomeUnknown)
         );
-        // Eine kuenftige Fehlerart und ein `OK` mit Anhang sind keine
-        // Antwort dieses Skripts.
+        // A future kind of error and an `OK` with something appended are no
+        // answer of this script.
         assert_eq!(
             parse_create("ERR irgendwas\n"),
             Err(CreateError::OutcomeUnknown)
@@ -553,8 +543,9 @@ mod tests {
 
     #[test]
     fn die_meldungen_des_anlegens_sind_genau_die_kuerzel_des_dialogs() {
-        // `createErrorKind` in `src/state/dir-tree.ts` kennt genau diese
-        // sechs; alles andere gilt dort als Prosa eines Transportfehlers.
+        // `createErrorKind` in `src/state/dir-tree.ts` knows exactly these
+        // six; everything else counts there as the prose of a transport
+        // error.
         assert_eq!(CreateError::Exists.to_string(), "exists");
         assert_eq!(CreateError::PermissionDenied.to_string(), "denied");
         assert_eq!(CreateError::NotFound.to_string(), "notfound");
@@ -571,20 +562,20 @@ mod tests {
             "der Elternordner muss ueber $1 ankommen"
         );
         assert!(s.contains("n=$2"), "der Name muss ueber $2 ankommen");
-        // Ausschliesslich geklammert: ${p}, ${n}.
+        // Only in braces: ${p}, ${n}.
         assert!(!s.contains("$p"), "blankes $p deutet auf Interpolation hin");
         assert!(!s.contains("$n"), "blankes $n deutet auf Interpolation hin");
-        // Eine Ebene: kein `-p`, das eine Kette von Ordnern anlegte.
+        // One level: no `-p`, which would create a chain of folders.
         assert!(!s.contains("mkdir -p"));
     }
 
-    /// Dieselbe Tabelle wie in `src/state/dir-tree.test.ts`
-    /// (`folderNameProblem`): was die eine Seite ablehnt, lehnt die andere ab.
+    /// The same table as in `src/state/dir-tree.test.ts`
+    /// (`folderNameProblem`): what one side refuses, the other refuses too.
     #[test]
     fn die_namensregel_lehnt_ab_was_kein_einzelnes_glied_ist_oder_scheitert() {
         for name in [
             "", "a/b", "/a", "a/", ".", "..", "a\nb", "a\tb", "a\u{0}b", "a\u{1b}b", "a\u{7f}b",
-            // C1: `char::is_control` zaehlt U+0080 bis U+009F mit.
+            // C1: `char::is_control` counts U+0080 to U+009F as well.
             "a\u{85}b", "a\u{9f}b", "x;", ";",
         ] {
             assert!(
@@ -592,7 +583,7 @@ mod tests {
                 "{name:?} muss abgelehnt werden"
             );
         }
-        // 255 Bytes gehen, 256 nicht; gezaehlt werden Bytes, nicht Zeichen.
+        // 255 bytes pass, 256 do not; bytes are counted, not characters.
         assert_eq!(folder_name_problem(&"x".repeat(255)), None);
         assert!(folder_name_problem(&"x".repeat(256)).is_some());
         assert_eq!(folder_name_problem(&"\u{e4}".repeat(127)), None);
@@ -660,16 +651,15 @@ mod tests {
 
     #[test]
     fn anlegeskript_nimmt_jeden_namen_woertlich() {
-        // Ein fuehrender Strich ist keine Option, ein Leerzeichen trennt
-        // nichts, und `$(...)` wird nicht ausgefuehrt: jeder Name entsteht
-        // als genau dieser eine Ordner.
+        // A leading dash is no option, a space separates nothing, and
+        // `$(...)` is not run: every name becomes exactly this one folder.
         //
-        // Ohne `~` in der Liste: aus einem Windows-Prozess gestartet, loest
-        // die Laufzeit der Git-Bash ein Argument `~` selbst zum
-        // Heimatverzeichnis auf, bevor `sh` es sieht (gemessen am
-        // 06.12.2026). Das ist eine Eigenheit dieses Testwegs, nicht des
-        // Skripts; ueber SSH kommt der Name base64-kodiert an, und
-        // `tests/integration_commands.rs` legt dort einen Ordner `~` an.
+        // `~` is not in the list: started from a Windows process, the Git
+        // Bash runtime itself resolves an argument `~` to the home directory
+        // before `sh` sees it (measured; spec 2026-12-06 §10.1). That is a
+        // quirk of this test path, not of the script; over SSH the name
+        // arrives base64-encoded, and `tests/integration_commands.rs` creates
+        // a folder `~` there.
         let d = tmpdir("anlegen_namen");
         let namen = ["-rf", "--", "mit leer", "a;b$(id)", ".hidden", "#1"];
         for name in namen {
@@ -704,15 +694,15 @@ mod tests {
         let out = run_create(&datei, "neu").expect("sh war eben noch da");
         assert_eq!(parse_create(&out), Err(CreateError::NotADirectory));
 
-        // Die Namensregel lehnt `a/b` vorher ab. Kaeme es doch an, legt das
-        // Skript keine zwei Ebenen an.
+        // The name rule refuses `a/b` before this. Should it arrive anyway,
+        // the script does not create two levels.
         let out = run_create(&d, "a/b").expect("sh war eben noch da");
         assert_eq!(parse_create(&out), Err(CreateError::Failed));
         assert!(!d.join("a").exists());
     }
 
-    /// Ein Verweis ins Leere besteht `-e` nicht, belegt den Namen aber. Nur
-    /// unter Unix: Windows legt Verweise nicht ohne besonderes Recht an.
+    /// A dangling symbolic link fails `-e` but takes the name. Unix only:
+    /// Windows does not create symbolic links without a special privilege.
     #[cfg(unix)]
     #[test]
     fn anlegeskript_meldet_einen_verweis_ins_leere_als_exists() {
@@ -724,11 +714,10 @@ mod tests {
         assert_eq!(parse_create(&out), Err(CreateError::Exists));
     }
 
-    /// "Kein Schreibrecht" laesst sich nur unter Unix herstellen: unter
-    /// Windows sperrt `chmod` der Git-Bash das Anlegen nicht (gemessen am
-    /// 06.12.2026, der Lauf ergab dort `OK`). Dort sagt der Test sichtbar,
-    /// dass er den Zweig nicht prueft; der Lauf unter Linux in der CI und der
-    /// Live-Test decken ihn.
+    /// "No write permission" can only be set up on Unix: on Windows, the Git
+    /// Bash `chmod` does not stop the create (measured: the run there gave
+    /// `OK`). There the test says visibly that it does not check the branch;
+    /// the Linux run in CI and the live test cover it.
     #[test]
     fn anlegeskript_meldet_fehlendes_schreibrecht_als_denied() {
         #[cfg(not(unix))]
@@ -739,7 +728,7 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            // Root darf ueberall schreiben; `-w` waere dort wahr.
+            // Root may write anywhere; `-w` would be true there.
             let Some(uid) = run_sh_with("id -u", &[]) else {
                 return;
             };
@@ -759,13 +748,13 @@ mod tests {
             let out = run_create(&zu, "neu").expect("sh war eben noch da");
             let vorhanden = run_create(&zu, "vorhanden").expect("sh war eben noch da");
 
-            // Vor den Zusicherungen zurueck, damit `tmpdir` den Ordner beim
-            // naechsten Lauf wieder loeschen kann.
+            // Restored before the assertions, so that `tmpdir` can delete the
+            // folder again on the next run.
             std::fs::set_permissions(&zu, std::fs::Permissions::from_mode(0o755)).unwrap();
 
             assert_eq!(parse_create(&out), Err(CreateError::PermissionDenied));
             assert!(!zu.join("neu").exists());
-            // "Gibt es schon" geht vor "kein Recht".
+            // "Already exists" comes before "no permission".
             assert_eq!(parse_create(&vorhanden), Err(CreateError::Exists));
         }
     }

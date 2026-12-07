@@ -1,23 +1,22 @@
-//! Verlauf beim Anhaengen (Spec §5.6): der eine tmux-Aufruf, der den
-//! Verlauf einer Pane liest, und die Aufbereitung seiner Antwort fuer
-//! xterm.js. Auslieferung und Frist liegen in `commands.rs`.
+//! History on attach (UX spec §5.6): the one tmux call that reads a pane's
+//! history, and the preparation of its answer for xterm.js. Delivery and
+//! deadline live in `commands.rs`.
 
 use super::socket::TmuxSocket;
 
-/// Erste Antwortzeile (Spec §5.6): `1` heisst "nichts wiederherzustellen",
-/// also Vollbildprogramm (`alternate_on`) ODER leerer Verlauf. Ohne die
-/// Pruefung von `history_size` klemmt tmux `-E -1` bei leerem Verlauf auf
-/// Zeile 0 des SICHTBAREN Bereichs (gemessen mit tmux 3.6 am 2026-10-11: eine
-/// frische Session lieferte `first visible\n`), und diese Zeile stuende nach
-/// dem Neuzeichnen doppelt im Verlauf.
+/// The first line of the answer (UX spec §5.6): `1` means "nothing to
+/// restore", that is a full-screen program (`alternate_on`) OR an empty
+/// history. Without the `history_size` check, tmux clamps `-E -1` on an empty
+/// history to line 0 of the VISIBLE area (measured with tmux 3.6: a fresh
+/// session returned `first visible\n`), and that line would stand twice in
+/// the history after the redraw.
 const FIRST_LINE_FORMAT: &str = "#{?history_size,#{alternate_on},1}";
 
-/// argv fuer `remote::build`: EIN tmux-Aufruf, `;` als eigenes Element wie
-/// in `prepare_server`. `-S -5000 -E -1` reicht bis zur letzten
-/// Verlaufszeile; den sichtbaren Bereich zeichnet tmux beim Attach selbst.
-/// `-J` fuegt umbrochene Zeilen zusammen, xterm.js bricht sie in der eigenen
-/// Breite neu um. Gebaut wie `query_command`: rein lesend, startet keinen
-/// Server, und `-u` laesst Nicht-ASCII-Text unangetastet.
+/// argv for `remote::build`: ONE tmux call, `;` as an element of its own as
+/// in `prepare_server`. `-S -5000 -E -1` reaches up to the last history line;
+/// tmux draws the visible area itself on attach. `-J` joins wrapped lines, and
+/// xterm.js wraps them again at its own width. Built like `query_command`:
+/// read-only, starts no server, and `-u` leaves non-ASCII text untouched.
 pub fn history_command(socket: &TmuxSocket, pane_id: u32) -> Vec<String> {
     let [flag, name] = socket.args();
     let pane = format!("%{pane_id}");
@@ -50,27 +49,27 @@ pub fn history_command(socket: &TmuxSocket, pane_id: u32) -> Vec<String> {
     .collect()
 }
 
-/// Bereitet die Antwort von [`history_command`] fuer xterm.js auf.
+/// Prepares the answer of [`history_command`] for xterm.js.
 ///
-/// `None`, wenn es nichts wiederherzustellen gibt: erste Zeile `1`, keine
-/// Verlaufszeile, oder eine Antwort, die nicht die Form der tmux-Ausgabe hat.
-/// Sonst, nach Spec §5.6:
-/// - `\n` wird `\r\n`; die Escape-Folgen aus `-e` bleiben unveraendert.
-/// - Hoechstens `max_bytes`, sonst fallen die aeltesten Zeilen weg. Immer
-///   ganze Zeilen, damit weder eine Escape-Folge noch ein Zeichen zerfaellt.
-/// - Enthaelt der ausgegebene Verlauf ein ESC, folgt `\e[m`: Die Attribute
-///   aus `-e` laufen sonst ueber das Zeilenende hinaus, und jede Vorschubzeile
-///   bekaeme die letzte Hintergrundfarbe.
-/// - Danach genau `rows - 1` x `\r\n`: Das Neuzeichnen beim Attach
-///   ueberschreibt den sichtbaren Bereich, und ED2 schiebt in xterm.js nichts
-///   in den Verlauf. Ohne diesen Vorschub verschwaenden die letzten Zeilen des
-///   Verlaufs; mit `rows` bliebe eine Leerzeile vor dem Bildschirm.
+/// `None` when there is nothing to restore: first line `1`, no history line,
+/// or an answer that does not have the shape of tmux's output. Otherwise, as
+/// in UX spec §5.6:
+/// - `\n` becomes `\r\n`; the escape sequences from `-e` stay unchanged.
+/// - At most `max_bytes`, otherwise the oldest lines are dropped. Always
+///   whole lines, so that neither an escape sequence nor a character breaks.
+/// - If the history put out contains an ESC, `\e[m` follows: otherwise the
+///   attributes from `-e` run past the end of the line, and every feed line
+///   would get the last background colour.
+/// - Then exactly `rows - 1` times `\r\n`: the redraw on attach overwrites
+///   the visible area, and ED2 pushes nothing into the history in xterm.js.
+///   Without these feeds the last history lines would disappear; with `rows`
+///   an empty line would stay between the history and the screen.
 pub fn prepare_history(raw: &str, rows: u16, max_bytes: usize) -> Option<Vec<u8>> {
     let (first, captured) = raw.split_once('\n')?;
     if first != "0" {
         return None;
     }
-    // `capture-pane -p` beendet seine Ausgabe immer mit genau einem `\n`.
+    // `capture-pane -p` always ends its output with exactly one `\n`.
     let lines: Vec<&str> = captured.strip_suffix('\n')?.split('\n').collect();
     let mut kept = 0;
     let mut size = 0;
@@ -119,9 +118,9 @@ mod tests {
         b"\r\n".repeat(rows)
     }
 
-    /// Spec §5.6: genau `rows - 1` Vorschuebe. Mit `rows` bliebe eine
-    /// Leerzeile zwischen Verlauf und neu gezeichnetem Bildschirm. Ohne
-    /// Escape-Folge im Verlauf folgt auch kein `\e[m`.
+    /// UX spec §5.6: exactly `rows - 1` feeds. With `rows`, an empty line
+    /// would stay between the history and the redrawn screen. Without an
+    /// escape sequence in the history, no `\e[m` follows either.
     #[test]
     fn history_then_rows_minus_one_line_feeds_and_no_reset_for_plain_text() {
         assert_eq!(
@@ -145,7 +144,7 @@ mod tests {
     fn a_full_screen_program_or_an_empty_history_restores_nothing() {
         assert_eq!(prepare_history("1\nline1\nline2\n", 3, TWO_MIB), None);
         assert_eq!(prepare_history("1\n", 3, TWO_MIB), None);
-        // Leerer Verlauf: kein Vorschub, also gar keine Ausgabe.
+        // An empty history: no feeds, so no output at all.
         assert_eq!(prepare_history("0\n", 3, TWO_MIB), None);
     }
 
@@ -158,15 +157,15 @@ mod tests {
             " 0\nline\n",
             "0\r\nline\n",
             "true\nline\n",
-            // capture-pane -p beendet seine Ausgabe immer mit `\n`.
+            // capture-pane -p always ends its output with `\n`.
             "0\nunterminated",
         ] {
             assert_eq!(prepare_history(raw, 3, TWO_MIB), None, "{raw:?}");
         }
     }
 
-    /// Escape-Folgen und Leerzeilen bleiben unveraendert; danach setzt `\e[m`
-    /// die Attribute zurueck, bevor die Vorschubzeilen kommen (Spec §5.6).
+    /// Escape sequences and empty lines stay unchanged; then `\e[m` resets
+    /// the attributes before the feed lines come (UX spec §5.6).
     #[test]
     fn escape_sequences_pass_through_and_end_with_an_sgr_reset_before_the_padding() {
         assert_eq!(
@@ -179,9 +178,9 @@ mod tests {
         );
     }
 
-    /// Massgeblich ist der ausgegebene Verlauf: fiel die einzige Escape-Folge
-    /// mit den aeltesten Zeilen weg, braucht es kein `\e[m`; steht sie in einer
-    /// behaltenen Zeile, schon.
+    /// What counts is the history put out: if the only escape sequence was
+    /// dropped with the oldest lines, no `\e[m` is needed; if it is in a kept
+    /// line, it is.
     #[test]
     fn the_reset_follows_the_lines_actually_kept() {
         let dropped = prepare_history("0\n\x1b[31mold\nnew\n", 2, 5).unwrap();
@@ -190,19 +189,19 @@ mod tests {
         assert_eq!(kept, b"\x1b[31mnew\r\n\x1b[m\r\n");
     }
 
-    /// Spec §5.6: hoechstens `max_bytes`, sonst fallen die aeltesten Zeilen
-    /// weg -- ganze Zeilen, die neuesten bleiben.
+    /// UX spec §5.6: at most `max_bytes`, otherwise the oldest lines are
+    /// dropped. Whole lines; the newest stay.
     #[test]
     fn an_oversized_history_drops_its_oldest_lines() {
         let lines: Vec<String> = (1..=100).map(|n| format!("line {n:03}")).collect();
         let raw = format!("0\n{}\n", lines.join("\n"));
-        // Jede Zeile kostet 8 + 2 Bytes; 95 Bytes fassen genau neun Zeilen.
+        // Each line costs 8 + 2 bytes; 95 bytes hold exactly nine lines.
         let rows = 4;
         let prepared = prepare_history(&raw, rows, 95).unwrap();
         let expected: String = lines[91..].iter().map(|l| format!("{l}\r\n")).collect();
         assert_eq!(prepared, [expected.as_bytes(), &pad(3)].concat());
         assert!(prepared.len() <= 95 + usize::from(rows) * 2);
-        // Genau an der Grenze bleibt die Zeile.
+        // A line exactly at the limit stays.
         let fits = prepare_history(&raw, rows, 100).unwrap();
         assert_eq!(fits.len(), 100 + 3 * 2);
         assert!(fits.starts_with(b"line 091\r\n"));
@@ -244,8 +243,8 @@ mod tests {
         );
     }
 
-    /// Die Zeile entsteht ausschliesslich ueber `remote::build`; das `%` des
-    /// Ziels und die Formatklammern kommen unveraendert an.
+    /// The line is built only through `remote::build`; the `%` of the target
+    /// and the format braces arrive unchanged.
     #[test]
     fn the_command_survives_remote_build_unchanged() {
         let argv = history_command(&own("own_socket"), 4_294_967_295);

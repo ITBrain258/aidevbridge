@@ -11,11 +11,12 @@ pub use names::{new_session_name, session_name_is_acceptable, SESSION_NAME_RULE}
 pub use session_binding::{start_directory_ends_in_separator, START_DIRECTORY_SEPARATOR_RULE};
 pub use socket::{OwnSocket, SocketKind, TmuxSocket, DEFAULT_SOCKET_NAME};
 
-/// Steht im selben tmux-Aufruf vor jedem Anhaengen: schaltet die
-/// Statuszeile auf dem App-Socket aus. Sessionname, Host und Status zeigt der
-/// Kachelkopf; tmux' eigene Zeile kostete jede Kachel eine Zeile und kuerzte
-/// den Namen auf zehn Zeichen. `-g` ist die globale Sessionoption: Sie gilt
-/// sofort fuer jede Session des Sockets ohne eigene Einstellung, auch fuer
-/// einen Client, der per Hand anhaengt. `;` ist tmux' Kommandotrenner als
-/// eigenes argv-Element wie in `prepare_server`.
+/// Turns the status line off on the app's own socket. It comes first in the
+/// same tmux call as every attach there; the attach on the user's default
+/// socket leaves the status line alone. The tile header shows session name,
+/// host and status; tmux's own line cost every tile a row and cut the name to
+/// ten characters (UX spec §6.8). `-g` is the global session option: it
+/// applies at once to every session of the socket without its own setting,
+/// also for a client that attaches by hand. `;` is tmux's command separator,
+/// as an argv element of its own as in `prepare_server`.
 pub const HIDE_STATUS: [&str; 5] = ["set", "-g", "status", "off", ";"];

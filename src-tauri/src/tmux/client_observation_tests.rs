@@ -5,13 +5,13 @@ use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::time::Duration;
 
-/// Ein lesender Client; die Art des Sockets spielt fuer diese Tests keine Rolle.
+/// A reading client; the kind of socket does not matter for these tests.
 fn reader(name: &str) -> TmuxClient {
     TmuxClient::new(&TmuxSocket::own(&OwnSocket::new(name).unwrap()))
 }
 
-/// Ein lesender Client mit einem Namen, den `OwnSocket::new` ablehnt: Die
-/// Tests damit pruefen das Quoting und die Ablehnung einer tieferen Schicht.
+/// A reading client with a name that `OwnSocket::new` refuses: the tests that
+/// use it check the quoting and the refusal by a lower layer.
 fn hostile_reader(name: &str) -> TmuxClient {
     TmuxClient::new(&TmuxSocket::own(&OwnSocket::unchecked_for_test(name)))
 }
@@ -135,8 +135,8 @@ fn sequence(count: u32) -> Vec<ExecResult> {
     results
 }
 
-/// Unter `DEFAULT_EXEC_DEADLINE`, damit die Tests unten den Rest des
-/// Budgets sehen und nicht die Obergrenze je Befehl.
+/// Below `DEFAULT_EXEC_DEADLINE`, so that the tests below see the rest of the
+/// budget and not the limit per command.
 fn end() -> Instant {
     Instant::now() + Duration::from_secs(10)
 }
@@ -398,9 +398,9 @@ fn predicted(path: &str) -> ExecResult {
     output(&format!("S|{path}\n"))
 }
 
-/// Both forms measured on 2026-09-15 with tmux 3.3a and 3.4 and again on
-/// 2026-10-11 with tmux 3.6: socket file missing, and socket file left behind
-/// by a server that has ended.
+/// Both forms measured with tmux 3.3a and 3.4 (MVP spec, addendum of
+/// 2026-09-15) and again with tmux 3.6 (messung-2026-10-11-tmux36.md): socket
+/// file missing, and socket file left behind by a server that has ended.
 const DIAGNOSES: [&str; 2] = [
     "error connecting to /tmp/tmux-1000/own (No such file or directory)\n",
     "no server running on /tmp/tmux-1000/own\n",
@@ -549,8 +549,8 @@ fn default_reader() -> TmuxClient {
     TmuxClient::new(&TmuxSocket::default_named("default"))
 }
 
-/// Spec 2026-10-25 §6.2: Die Version stammt vom laufenden Server und ist fuer
-/// alle Sessions dieselbe; `list-sessions` startet keinen Server.
+/// Spec 2026-10-25 §6.2: the version comes from the running server and is the
+/// same for all sessions; `list-sessions` starts no server.
 #[tokio::test(start_paused = true)]
 async fn the_server_version_comes_from_the_running_server() {
     let transport = ScriptedTransport::new(vec![output("3.6\n3.6\n")], Duration::ZERO);
@@ -595,8 +595,8 @@ async fn the_server_version_comes_from_the_running_server() {
     }
 }
 
-/// Ohne Server ist die Liste leer, bewiesen wie in `observe_sessions`: tmux
-/// nennt genau den vorhergesagten Pfad. Sonst bleibt es ein Fehler.
+/// Without a server the list is empty, proven as in `observe_sessions`: tmux
+/// names exactly the predicted path. Otherwise it stays an error.
 #[tokio::test(start_paused = true)]
 async fn a_missing_default_server_is_proven_like_a_missing_own_server() {
     let diagnosis = "no server running on /tmp/tmux-1000/default\n";
@@ -612,8 +612,9 @@ async fn a_missing_default_server_is_proven_like_a_missing_own_server() {
             .unwrap(),
         None
     );
-    // Ohne gemessene Vorhersage (tmux 3.0 oder ein ungemessenes tmux im PATH)
-    // beweist es die Diagnose wie in list_session_names, ohne weiteren Aufruf.
+    // Without a measured prediction (tmux 3.0 or an unmeasured tmux in the
+    // PATH), the diagnosis proves it as in list_session_names, without a
+    // further call.
     for installed in [None, Some(MeasuredVersion::V3_0)] {
         let transport = ScriptedTransport::new(vec![absent(diagnosis)], Duration::ZERO);
         assert_eq!(
@@ -644,10 +645,10 @@ async fn a_missing_default_server_is_proven_like_a_missing_own_server() {
     }
 }
 
-/// Zwanzig Sessions bei 350 ms je Befehl brauchen 15,05 s: mehr, als ein
-/// einzelner Befehl bekommt, weniger als das Budget des ganzen Gangs
-/// (`connection::SESSION_WALK_TIMEOUT`). Mit 15 s fuer alles zusammen
-/// scheiterte genau dieser Gang bei jedem Laden.
+/// Twenty sessions at 350 ms per command take 15.05 s: more than one command
+/// gets, less than the budget of the whole walk
+/// (`connection::SESSION_WALK_TIMEOUT`). With 15 s for all of it together,
+/// exactly this walk would fail on every load.
 #[tokio::test(start_paused = true)]
 async fn a_walk_may_outlast_one_command_but_no_command_gets_more_than_its_own_deadline() {
     let transport = ScriptedTransport::new(sequence(20), Duration::from_millis(350));
@@ -659,16 +660,16 @@ async fn a_walk_may_outlast_one_command_but_no_command_gets_more_than_its_own_de
     assert_eq!(observed.sessions.len(), 20);
     let calls = transport.calls.lock().unwrap();
     assert_eq!(calls.len(), 43);
-    // Vom Budget sind bei jedem Aufruf noch mehr als 44 s uebrig; weitergereicht
-    // werden trotzdem nie mehr als die 15 s eines Befehls.
+    // More than 44 s of the budget are left at every call; still no more than
+    // the 15 s of one command are passed on.
     for call in calls.iter() {
         assert_eq!(call.remaining, DEFAULT_EXEC_DEADLINE);
     }
 }
 
-/// Das Budget bleibt eine Grenze: Hundert Sessions bei 350 ms je Befehl
-/// braeuchten 71 s. Der 172. Befehl endet nach 60,2 s, sein Ergebnis wird
-/// verworfen, und es folgt keiner mehr.
+/// The budget stays a limit: a hundred sessions at 350 ms per command would
+/// take 71 s. The 172nd command ends after 60.2 s, its result is discarded,
+/// and no other command follows.
 #[tokio::test(start_paused = true)]
 async fn a_walk_that_outlasts_its_budget_ends_in_a_timeout_without_a_further_command() {
     let transport = ScriptedTransport::new(sequence(100), Duration::from_millis(350));
