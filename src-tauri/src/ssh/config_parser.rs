@@ -1,8 +1,8 @@
 use std::path::Path;
 
-// `serde::Serialize`: `suggest_hosts()` liefert diesen Typ direkt als
-// `#[tauri::command]`-Rueckgabe an den WebView -- Tauris IPC verlangt
-// `Serialize` fuer jeden Rueckgabetyp (`IpcResponse`).
+// `serde::Serialize`: `suggest_hosts()` returns this type to the WebView as
+// the result of a `#[tauri::command]`, and Tauri's IPC needs `Serialize` for
+// every return type (`IpcResponse`).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct SshConfigHost {
     pub alias: String,
@@ -12,71 +12,70 @@ pub struct SshConfigHost {
     pub identity_file: Option<String>,
 }
 
-/// Minimaler Parser fuer `~/.ssh/config`. Deckt `Host`, `HostName`, `User`,
-/// `Port` und `IdentityFile` ab -- die uebrigen rund achtzig Schluesselwoerter
-/// der echten `ssh_config` (u. a. `ProxyJump`, `Include`) sind bewusst nicht
-/// Gegenstand. Die Funktion liest nur den uebergebenen Text; Datei-I/O
-/// passiert beim Aufrufer. Eine Ausnahme: `IdentityFile` loest eine fuehrende
-/// Tilde gegen `dirs::home_dir()` auf (siehe `resolve_identity_file`) -- das
-/// ist ein LOKALER Pfad, den nur dieser Prozess selbst aufloesen kann, eine
-/// woertliche Tilde darf ihn nicht verlassen.
+/// A minimal parser for `~/.ssh/config`. It covers `Host`, `HostName`,
+/// `User`, `Port` and `IdentityFile`; the many other keywords of the real
+/// `ssh_config` (`ProxyJump` and `Include`, among others) are left out on
+/// purpose. The function reads only the text it is given; the caller does the
+/// file I/O. One exception: `IdentityFile` resolves a leading tilde against
+/// `crate::paths::home_dir()` (see `resolve_identity_file`). It is a LOCAL
+/// path that only this process can resolve, so a literal tilde must not leave
+/// it.
 ///
-/// Die Zeilen werden gelesen wie von OpenSSH, soweit es die Vorschlaege
-/// betrifft (jeder Vorschlag bietet beim ersten Start ein direktes Verbinden
-/// an, ein falsch gelesener Wert fuehrt also zu einem Fehlversuch):
+/// As far as the suggestions are concerned, lines are read as OpenSSH reads
+/// them: a suggestion can connect directly on the first start, so a value
+/// read wrong leads to a failed attempt.
 ///
-/// - Das Schluesselwort endet am ersten Leerraum oder `=`; `Key=Wert`,
-///   `Key = Wert` und `Key Wert` sind gleichwertig. Ein `=` im Wert selbst
-///   bleibt stehen.
-/// - Ein einzelner Wert (`HostName`, `User`, `Port`, `IdentityFile`) verliert
-///   ein umschliessendes Paar doppelter Anfuehrungszeichen. Backslashes werden
-///   NICHT als Escape gelesen, damit Windows-Pfade wie
-///   `"C:\Users\Max Muster\.ssh\id_ed25519"` unveraendert bleiben.
-/// - Ein `#` am Anfang eines Worts ausserhalb doppelter Anfuehrungszeichen
-///   beginnt einen Kommentar bis zum Zeilenende, wie bei OpenSSH:
-///   `Host web # prod` ergibt nur `web`, `HostName h # lab` den Namen `h`. Ein
-///   `#` mitten im Wort bleibt stehen (`web#1`). Als Anfuehrungszeichen gilt
-///   hier nur das doppelte, OpenSSH kennt auch das einfache. Bleibt nach dem
-///   Kommentar kein Wert, zaehlt die Zeile nicht.
-/// - Eine `Host`-Zeile kann mehrere Muster tragen (Anfuehrungszeichen
-///   gruppieren). Jedes konkrete Muster wird ein eigener Vorschlag; Muster
-///   mit `*` oder `?` und negierte Muster (`!x`) benennen keinen Zielrechner
-///   und werden uebersprungen. Die folgenden Schluesselwoerter gelten fuer
-///   ALLE Aliase der Zeile. Eine `Host`-Zeile ohne konkretes Muster beendet
-///   den vorherigen Block.
-/// - `Match` beendet den aktuellen Block ebenfalls; seine Bedingungen werden
-///   nicht ausgewertet, seine Schluesselwoerter landen bei keinem Vorschlag.
-/// - Innerhalb eines Blocks gilt der ERSTE Wert eines Schluesselworts, wie
-///   bei OpenSSH; spaetere Wiederholungen aendern nichts. Das gilt auch fuer
-///   einen ersten Wert, den dieser Parser nicht verwenden kann (ein `Port`,
-///   der keine Zahl ist, ein `~/`-Pfad ohne bekanntes Heimatverzeichnis):
-///   Der Vorschlag bekommt das Feld leer, ein spaeterer Wert fuellt es nicht.
-///   Auch OpenSSH nimmt keinen spaeteren Wert; es loest etwa einen
-///   Dienstnamen wie `ssh` als Port selbst auf oder bricht mit einem Fehler
-///   ab. Eine Zeile ganz ohne Wert (etwa `HostName # x`) ist dagegen kein
-///   erster Wert.
+/// - The keyword ends at the first whitespace or `=`; `Key=value`,
+///   `Key = value` and `Key value` are the same. An `=` in the value itself
+///   stays.
+/// - A single value (`HostName`, `User`, `Port`, `IdentityFile`) loses one
+///   enclosing pair of double quotes. Backslashes are NOT read as escapes, so
+///   that Windows paths like `"C:\Users\Max Muster\.ssh\id_ed25519"` stay as
+///   they are.
+/// - A `#` at the start of a word outside double quotes starts a comment up
+///   to the end of the line, as in OpenSSH: `Host web # prod` gives only
+///   `web`, `HostName h # lab` the name `h`. A `#` inside a word stays
+///   (`web#1`). Only the double quote counts as a quote here; OpenSSH also
+///   knows the single one. If no value is left after the comment, the line
+///   does not count.
+/// - A `Host` line can carry several patterns (quotes group them). Each
+///   concrete pattern becomes a suggestion of its own; patterns with `*` or
+///   `?` and negated patterns (`!x`) name no target host and are skipped. The
+///   keywords that follow apply to ALL aliases of the line. A `Host` line
+///   without a concrete pattern ends the previous block.
+/// - `Match` ends the current block too; its conditions are not evaluated,
+///   and its keywords reach no suggestion.
+/// - Within a block the FIRST value of a keyword applies, as in OpenSSH for
+///   `HostName`, `User` and `Port`; later repetitions change nothing.
+///   (OpenSSH tries every `IdentityFile`; this parser keeps the first.) This
+///   also holds for a first value this parser cannot use (a `Port` that is
+///   not a number, a `~/` path without a known home directory): the
+///   suggestion gets the field empty, and a later value does not fill it.
+///   OpenSSH takes no later `Port` either: it resolves a service name such as
+///   `ssh` itself or stops with an error. A line with no value at all (such
+///   as `HostName # x`) is not a first value.
 ///
-/// Schluesselwort-Zeilen, die vor dem ersten `Host` stehen, werden verworfen:
-/// In der echten `ssh_config` gelten sie als globale Defaults fuer alle
-/// nachfolgenden Hosts, aber dieser Parser erzeugt nur konkrete Vorschlaege
-/// pro Host und hat keinen Host, dem er sie zuordnen koennte. Ebenso
-/// unberuecksichtigt: `Include`, `%`-Tokens, das Zusammenfuehren mehrfach
-/// vorkommender `Host`-Bloecke und mehrere `IdentityFile`-Werte.
+/// Keyword lines before the first `Host` are dropped. In the real
+/// `ssh_config` they apply to every host, and as first values they win over
+/// the blocks below; but this parser only makes concrete suggestions per host
+/// and has no host to give them to. Also not handled: `Include`, `%` tokens,
+/// merging `Host` blocks that occur more than once, and several
+/// `IdentityFile` values.
 pub fn parse(text: &str) -> Vec<SshConfigHost> {
     parse_with_home(text, crate::paths::home_dir().as_deref())
 }
 
-/// Testbarer Kern von [`parse`]: `home` ist das Heimatverzeichnis, gegen das
-/// `resolve_identity_file` eine fuehrende Tilde aufloest.
+/// The testable core of [`parse`]: `home` is the home directory that
+/// `resolve_identity_file` resolves a leading tilde against.
 fn parse_with_home(text: &str, home: Option<&Path>) -> Vec<SshConfigHost> {
     let mut out: Vec<SshConfigHost> = Vec::new();
-    // Indizes in `out`, die zum aktuellen Host-Block gehoeren. `out` waechst
-    // nur bei einer `Host`-Zeile, darum bleibt der Bereich bis zur naechsten
-    // `Host`- oder `Match`-Zeile gueltig. Leer, solange kein Block mit
-    // konkretem Alias offen ist; die Schluesselwoerter gehen dann ins Leere.
+    // The indices in `out` that belong to the current host block. `out` grows
+    // only on a `Host` line, so the range stays valid until the next `Host`
+    // or `Match` line. Empty while no block with a concrete alias is open; the
+    // keywords then go nowhere.
     let mut block = 0..0;
-    // Gilt fuer alle Aliase von `block` gemeinsam, denn sie entstehen in
-    // derselben `Host`-Zeile und bekommen jede Zuweisung gemeinsam.
+    // Shared by all aliases of `block`: they come from the same `Host` line
+    // and get every assignment together.
     let mut seen = Seen::default();
 
     for raw in text.lines() {
@@ -86,10 +85,10 @@ fn parse_with_home(text: &str, home: Option<&Path>) -> Vec<SshConfigHost> {
         }
         let (key, value) = split_keyword(line);
         let value = strip_comment(value);
-        // Ohne Wert (etwa `HostName # x`) bricht OpenSSH mit einem Fehler ab
-        // ("missing argument"); hier zaehlt die Zeile nicht, damit kein leerer
-        // Name oder Benutzer in einen Vorschlag gelangt. `Host` und `Match`
-        // ohne Argument beenden wie bisher den Block.
+        // Without a value (such as `HostName # x`) OpenSSH stops with an error
+        // ("missing argument"); here the line does not count, so that no
+        // empty name or user gets into a suggestion. `Host` and `Match`
+        // without an argument end the block all the same.
         if value.is_empty() && !matches!(key.to_ascii_lowercase().as_str(), "host" | "match") {
             continue;
         }
@@ -115,8 +114,8 @@ fn parse_with_home(text: &str, home: Option<&Path>) -> Vec<SshConfigHost> {
                 block = out.len()..out.len();
                 seen = Seen::default();
             }
-            // Der Waechter markiert das Feld als gesehen; jede Wiederholung
-            // im selben Block faellt in den leeren Zweig unten.
+            // The guard marks the field as seen; every repetition in the same
+            // block falls through to the empty arm below.
             "hostname" if first(&mut seen.hostname) => {
                 let value = unquote(value);
                 for h in &mut out[block.clone()] {
@@ -147,11 +146,10 @@ fn parse_with_home(text: &str, home: Option<&Path>) -> Vec<SshConfigHost> {
     out
 }
 
-/// Welche Felder im aktuellen Block schon einen Wert hatten. Ein Feld zaehlt
-/// ab seinem ersten Schluesselwort als gesehen, auch wenn der Wert
-/// unbrauchbar war und das Feld deshalb leer blieb: Sonst fuellte ein
-/// spaeterer Wert es, und der erste gaelte nicht mehr. Eine Zeile ohne Wert
-/// erreicht `Seen` nicht.
+/// Which fields already had a value in the current block. A field counts as
+/// seen from its first keyword on, even if the value was unusable and the
+/// field stayed empty: otherwise a later value would fill it, and the first
+/// would no longer apply. A line without a value does not reach `Seen`.
 #[derive(Default)]
 struct Seen {
     hostname: bool,
@@ -160,15 +158,15 @@ struct Seen {
     identity_file: bool,
 }
 
-/// `true` nur beim ersten Aufruf fuer ein Feld des Blocks.
+/// `true` only on the first call for a field of the block.
 fn first(seen: &mut bool) -> bool {
     !std::mem::replace(seen, true)
 }
 
-/// Trennt eine (bereits getrimmte) Zeile in Schluesselwort und Wert wie
-/// OpenSSH: Das Schluesselwort endet am ersten Leerraum oder `=`; danach
-/// fallen Leerraum, hoechstens EIN `=` und weiterer Leerraum weg. Der Rest ist
-/// der Wert, ein darin enthaltenes `=` bleibt also erhalten.
+/// Splits an (already trimmed) line into keyword and value, as OpenSSH does:
+/// the keyword ends at the first whitespace or `=`; after it, whitespace, at
+/// most ONE `=` and more whitespace are dropped. The rest is the value, so an
+/// `=` inside it stays.
 fn split_keyword(line: &str) -> (&str, &str) {
     let end = line
         .find(|c: char| c.is_whitespace() || c == '=')
@@ -179,10 +177,10 @@ fn split_keyword(line: &str) -> (&str, &str) {
     (key, rest)
 }
 
-/// Schneidet einen Kommentar am Zeilenende ab: ab einem `#`, das ausserhalb
-/// doppelter Anfuehrungszeichen ein Wort beginnt (am Anfang des Werts oder
-/// nach Leerraum). Bis 0.3.0 wurden `#` und die Woerter danach zu weiteren
-/// Aliasen oder Teil des Werts.
+/// Cuts off a comment at the end of a line, from a `#` that starts a word
+/// outside double quotes (at the start of the value or after whitespace).
+/// Otherwise the `#` and the words after it would become more aliases or part
+/// of the value.
 fn strip_comment(value: &str) -> &str {
     let mut quoted = false;
     let mut word_start = true;
@@ -197,9 +195,9 @@ fn strip_comment(value: &str) -> &str {
     value
 }
 
-/// Entfernt ein umschliessendes Paar doppelter Anfuehrungszeichen. Bewusst
-/// ohne Escape-Verarbeitung: Ein Backslash bleibt ein Backslash, sonst
-/// zerfiele jeder Windows-Pfad.
+/// Removes one enclosing pair of double quotes. On purpose without escape
+/// handling: a backslash stays a backslash, or every Windows path would fall
+/// apart.
 fn unquote(value: &str) -> &str {
     value
         .strip_prefix('"')
@@ -207,10 +205,9 @@ fn unquote(value: &str) -> &str {
         .unwrap_or(value)
 }
 
-/// Zerlegt die Argumente einer `Host`-Zeile an Leerraum ausserhalb doppelter
-/// Anfuehrungszeichen; die Anfuehrungszeichen selbst fallen weg. Ein nicht
-/// geschlossenes Anfuehrungszeichen reicht bis zum Zeilenende. Leere Muster
-/// (etwa `""`) entfallen.
+/// Splits the arguments of a `Host` line at whitespace outside double quotes;
+/// the quotes themselves are dropped. An unclosed quote runs to the end of the
+/// line. Empty patterns (such as `""`) are dropped.
 fn split_patterns(value: &str) -> Vec<String> {
     let mut patterns = Vec::new();
     let mut current = String::new();
@@ -232,35 +229,31 @@ fn split_patterns(value: &str) -> Vec<String> {
     patterns
 }
 
-/// Ein Muster benennt nur dann einen konkreten Zielrechner, wenn es weder
-/// Platzhalter (`*`, `?`) enthaelt noch negiert ist (`!x` schliesst `x` aus,
-/// statt es zu benennen).
+/// A pattern names a concrete target host only if it has no wildcards (`*`,
+/// `?`) and is not negated (`!x` excludes `x` instead of naming it).
 fn is_concrete_pattern(pattern: &str) -> bool {
     !pattern.contains(['*', '?']) && !pattern.starts_with('!')
 }
 
-/// Loest eine fuehrende `~/`-Tilde in einem `IdentityFile`-Wert gegen
-/// `home` auf (in [`parse`] `dirs::home_dir()`). Anders als
-/// Arbeitsverzeichnisse auf dem ENTFERNTEN Rechner (dort MUSS der Pfad
-/// absolut sein und eine Tilde wird nie aufgeloest, siehe
-/// `settings::is_absolute_remote_path`) ist ein `IdentityFile` ein LOKALER
-/// Pfad: dieser Prozess kann und muss ihn selbst aufloesen, bevor er die
-/// SSH-Schicht erreicht -- eine woertlich weitergereichte Tilde waere dort
-/// schlicht ein nicht existierender Dateiname.
+/// Resolves a leading `~/` in an `IdentityFile` value against `home`
+/// (`crate::paths::home_dir()` in [`parse`]). Unlike working directories on
+/// the REMOTE host (there the path MUST be absolute and a tilde is never
+/// resolved, see `settings::is_absolute_remote_path`), an `IdentityFile` is a
+/// LOCAL path: this process can and must resolve it before it reaches the SSH
+/// layer, where a tilde passed on literally would just be a file name that
+/// does not exist.
 ///
-/// Liefert `None`, wenn das Heimatverzeichnis unbekannt ist
-/// (`dirs::home_dir()` kann es nicht ermitteln, z. B. `HOME`/`USERPROFILE`
-/// nicht gesetzt): ein fehlendes Feld faellt ueber den bestehenden
-/// `resolve_auth_method`-Pfad auf `AuthMethod::Agent` zurueck -- bekannt
-/// unbequem (Windows-Standarddienst aus), aber wenigstens ein EHRLICHER
-/// Zustand. Eine woertliche Tilde stumm durchzureichen waere die schlechtere
-/// Wahl: sie saehe wie ein gueltiger Pfad aus und schluege erst beim
-/// Verbindungsversuch mit einer irrefuehrenden "Datei nicht gefunden"-Meldung
-/// fehl.
+/// Returns `None` for a `~/` path when the home directory is unknown; any
+/// other value comes back unchanged. Without the field, a
+/// suggestion that connects directly uses the SSH agent (`AuthMethod::Agent`,
+/// see `resolve_auth_method`): known to be inconvenient (on Windows the agent
+/// service is off by default), but at least an HONEST state. Passing a
+/// literal tilde on silently would be the worse choice: it would look like a
+/// valid path and fail only on connecting, with a misleading "file not found".
 ///
-/// YAGNI: nur die fuehrende `~/`-Form wird behandelt (die einzige, die in
-/// echten `ssh_config`-Dateien fuer `IdentityFile` ueblich ist). Kein
-/// Globbing, keine Mehrfachwerte, kein `IdentitiesOnly`.
+/// Only the leading `~/` form is handled, the only one common for
+/// `IdentityFile` in real `ssh_config` files. No globbing, no multiple values,
+/// no `IdentitiesOnly`.
 fn resolve_identity_file(raw: &str, home: Option<&Path>) -> Option<String> {
     match raw.strip_prefix("~/") {
         Some(rest) => home.map(|home| home.join(rest).to_string_lossy().into_owned()),
@@ -377,9 +370,8 @@ Host jump
         assert_eq!(hosts[0].identity_file.as_deref(), Some("/k/one"));
     }
 
-    /// Auch ein unbrauchbarer erster Wert gilt: Ein spaeterer `Port` im
-    /// selben Block fuellt das Feld nicht, es bleibt leer. Der naechste Block
-    /// beginnt wieder frei.
+    /// An unusable first value counts too: a later `Port` in the same block
+    /// does not fill the field, it stays empty. The next block starts afresh.
     #[test]
     fn an_unparsable_first_port_is_not_replaced_by_a_later_one() {
         let hosts = parse("Host a\n  Port ssh\n  Port 2222\nHost b\n  Port 2200\n");
@@ -388,8 +380,8 @@ Host jump
         assert_eq!(hosts[1].port, Some(2200));
     }
 
-    /// Ein `~/`-Pfad ohne bekanntes Heimatverzeichnis ist ebenso der erste
-    /// Wert: Ein spaeteres `IdentityFile` fuellt das Feld nicht.
+    /// A `~/` path without a known home directory is the first value as well:
+    /// a later `IdentityFile` does not fill the field.
     #[test]
     fn a_tilde_identity_file_without_a_home_is_not_replaced_by_a_later_one() {
         let text = "Host a\n  IdentityFile ~/.ssh/id\n  IdentityFile /k/two\n\
@@ -436,7 +428,7 @@ Host "#quoted" web#1
         assert_eq!(hosts[0].port, Some(2222));
         assert_eq!(hosts[1].identity_file.as_deref(), Some(r"C:\keys #2\id"));
         assert_eq!(hosts[2].identity_file.as_deref(), Some(r"C:\keys #2\id"));
-        // Bleibt nach dem Kommentar kein Wert, zaehlt die Zeile nicht.
+        // If no value is left after the comment, the line does not count.
         let hosts = parse("Host a\n  HostName # x\n  User #\n  HostName h\n");
         assert_eq!(hosts[0].hostname.as_deref(), Some("h"));
         assert_eq!(hosts[0].user, None);
@@ -457,8 +449,8 @@ Host "#quoted" web#1
         assert_eq!(hosts[0].user.as_deref(), Some("u"));
         assert_eq!(hosts[0].identity_file.as_deref(), Some("C:\\x"));
 
-        // Ein Wert darf selbst ein '=' enthalten; nur das eine Trennzeichen
-        // nach dem Schluesselwort faellt weg.
+        // A value may itself contain an '='; only the one separator after the
+        // keyword is dropped.
         let hosts = parse("Host a\n  User = x=y\n");
         assert_eq!(hosts[0].user.as_deref(), Some("x=y"));
     }
