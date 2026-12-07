@@ -16,18 +16,18 @@ import androidx.webkit.WebViewCompat
 
 class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
-    // Helle Symbole in Status- und Navigationsleiste: die App ist dunkel.
+    // Light icons in the status and navigation bars: the app is dark.
     enableEdgeToEdge(
       statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
       navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
     )
     super.onCreate(savedInstanceState)
-    // Spec 2026-10-27 §4.6: Ab targetSdk 35 zeichnet jede App unter Status-
-    // und Navigationsleiste, und die Bildschirmtastatur verkleinert das Fenster
-    // nicht mehr von selbst. Der WebView bekommt deshalb genau die freie
-    // Flaeche: Leisten, Kamera-Aussparung und Tastatur werden zum Innenabstand
-    // seines Elternelements. Oeffnet sich die Tastatur, wird er niedriger, das
-    // Terminal passt Zeilen an, und die Touch-Leiste steht direkt darueber.
+    // Android spec 2026-10-27 §4.6: from targetSdk 35 on, every app draws
+    // under the status and navigation bars, and the on-screen keyboard no
+    // longer shrinks the window by itself. So the WebView gets exactly the
+    // free area: bars, camera cutout and keyboard become the padding of its
+    // parent. When the keyboard opens, the WebView gets shorter, the terminal
+    // adjusts its rows, and the touch bar sits right above the keyboard.
     val content = findViewById<View>(android.R.id.content)
     ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
       val bars = insets.getInsets(
@@ -40,15 +40,15 @@ class MainActivity : TauriActivity() {
     if (savedInstanceState == null) warnAboutOldWebView()
   }
 
-  // Die Oberflaeche braucht Android System WebView 105 oder neuer (CSS :has()
-  // und :focus-visible, das Attribut inert). Aelter ist sie nur noch auf einem
-  // Geraet, dessen Webansicht keine Updates bekommt: ohne Play Store, mit
-  // abgeschaltetem Update oder lange offline. Dann sagt ein Dialog, was fehlt,
-  // statt einer Oberflaeche ohne Fokusringe und mit durchlaessigen Dialogen;
-  // die App laeuft trotzdem weiter. Die Version kommt aus dem User-Agent
-  // (`Chrome/NNN`), also in der Zaehlung von Chromium, auch bei Anbietern,
-  // deren Paket eine eigene Versionsnummer traegt. Ohne lesbare Version kein
-  // Dialog.
+  // The interface needs Android System WebView 105 or newer (CSS :has() and
+  // :focus-visible, the inert attribute). An older one is left only on a
+  // device whose web view gets no updates: without the Play Store, with
+  // updates turned off or offline for a long time. Then a dialog says what is
+  // missing, instead of an interface without focus rings and with dialogs
+  // that do not shut off the page behind them; the app keeps running. The
+  // version comes from the user agent (`Chrome/NNN`), so it counts as
+  // Chromium does, also for vendors whose package has a version number of
+  // its own. No readable version, no dialog.
   private fun warnAboutOldWebView() {
     val userAgent = try {
       WebSettings.getDefaultUserAgent(this)
@@ -77,7 +77,7 @@ class MainActivity : TauriActivity() {
         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)))
         return
       } catch (ignored: ActivityNotFoundException) {
-        // Kein Play Store: dann die Seite im Browser, sonst nichts.
+        // No Play Store: then the page in the browser, else nothing.
       }
     }
   }

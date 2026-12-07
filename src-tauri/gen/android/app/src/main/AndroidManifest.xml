@@ -1,15 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- SSH zu den eigenen Hosts (Spec 2026-10-27 §7.3). Ab Android 17 braucht
-         jede Verbindung ins lokale Netz zusaetzlich ACCESS_LOCAL_NETWORK; die
-         App fragt danach erst, wenn ein Host im lokalen Netz liegt
-         (LocalNetworkPlugin.kt). Kein weiteres Recht. -->
+    <!-- SSH to the user's own hosts (Android spec 2026-10-27 §7.3). From
+         Android 17 on, every connection into the local network also needs
+         ACCESS_LOCAL_NETWORK; the app asks for it only when a host is in the
+         local network (src-tauri/src/local_network.rs, which shows the
+         dialog through LocalNetworkPlugin.kt). No other permission. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
-    <!-- Keine Sicherung in die Cloud und keine Uebertragung auf ein neues
-         Geraet: Im privaten Speicher liegen SSH-Schluessel, known_hosts und
-         die Hostliste (Spec 2026-10-27 §4.5). -->
+    <!-- No cloud backup and no transfer to a new device: the private storage
+         holds SSH keys, known_hosts and the host list (Android spec
+         2026-10-27 §4.5). -->
     <application
         android:allowBackup="false"
         android:fullBackupContent="false"
