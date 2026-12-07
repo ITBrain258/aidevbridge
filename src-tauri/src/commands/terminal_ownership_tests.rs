@@ -445,9 +445,9 @@ async fn a_bound_kill_answered_with_no_server_and_left_unverified_asks_for_a_ref
     finish(fixture, state).await;
 }
 
-/// Spec 2026-10-19 §8.1 (step 3), replacing at the limit: with eight open
-/// terminals all PTY slots are taken. Closing and opening at once waits
-/// until the old channel is closed, instead of failing at the channel limit.
+/// Spec 2026-10-19 §8.1, replacing at the limit: with eight open terminals
+/// all PTY slots are taken. Closing and opening at once waits until the old
+/// channel is closed, instead of failing at the channel limit.
 #[tokio::test]
 async fn replace_at_eight_open_waits_until_the_old_channel_is_closed() {
     let (fixture, state) = connected().await;
@@ -514,9 +514,9 @@ async fn replace_with_slow_close_reports_capacity_after_the_slot_wait() {
     finish(fixture, state).await;
 }
 
-/// Spec 2026-10-19 §8.1 (step 3): if the tile closes while its open waits
-/// for a channel, the open ends at once as cancelled and has sent nothing;
-/// the slot and the permit stay free for the next one.
+/// Spec 2026-10-19 §8.1: if the tile closes while its open waits for a
+/// channel, the open ends at once as cancelled and has sent nothing; the
+/// slot and the permit stay free for the next one.
 #[tokio::test]
 async fn close_ends_a_waiting_open_as_cancelled_without_open() {
     let (fixture, state) = connected().await;
@@ -565,9 +565,9 @@ async fn close_ends_a_waiting_open_as_cancelled_without_open() {
     finish(fixture, state).await;
 }
 
-/// Spec 2026-10-19 §8.1 (step 3): if the host disconnects while an open
-/// waits for a channel, the open ends at once with the transport, without
-/// late output and without a lost-connection report.
+/// Spec 2026-10-19 §8.1: if the host disconnects while an open waits for a
+/// channel, the open ends at once with the transport, without late output
+/// and without a lost-connection report.
 #[tokio::test]
 async fn disconnect_ends_a_waiting_open_at_once() {
     let (fixture, state) = connected().await;

@@ -158,7 +158,7 @@ pub(super) enum VersionAnswer {
     /// The exact answer of a measured version: the strict list.
     Measured(MeasuredVersion),
     /// Exactly the line `tmux …` of an unmeasured version, no text at all on
-    /// standard output, or a failed command: names only.
+    /// standard output, or an answer with a non-zero exit code: names only.
     Unmeasured,
     /// Exactly the line `tmux …`, plus text on standard error (such as `stty`
     /// without a terminal); it carries the first line of that text. The names
@@ -166,9 +166,10 @@ pub(super) enum VersionAnswer {
     /// only empty lines next to the `tmux` line, on standard output or
     /// standard error: the names stay exact then too.
     ShellMessages(String),
-    /// Standard output holds more than the one line `tmux …`; it carries the
-    /// first line that is not the `tmux` line. The shell's text cannot be
-    /// told apart from session names: there is no list.
+    /// Standard output holds anything other than exactly one line `tmux …`;
+    /// it carries the first line that is not a `tmux` line, or else the first
+    /// line. The shell's text cannot be told apart from session names: there
+    /// is no list.
     ShellOutput(String),
 }
 
@@ -368,9 +369,9 @@ pub async fn list_sessions_impl(
 
 /// Reads the own socket and, when asked for, the default socket; the own
 /// first, both under the same deadline: `SESSION_WALK_TIMEOUT` for all of it,
-/// at most 15 s for each single command. A missing host, a failed `tmux -V`
-/// and shell text on standard output fail the whole call; an error on one
-/// socket fails only that socket.
+/// at most 15 s for each single command. A missing host, a `tmux -V` that
+/// gets no answer and shell text on standard output fail the whole call; an
+/// error on one socket fails only that socket.
 pub async fn list_sockets_impl(
     state: &Arc<AppState>,
     host_id: String,
@@ -490,9 +491,10 @@ async fn list_own_socket(
     }
 }
 
-/// The default socket, with the version of its running server. On a version
-/// it does not support there, the app does not attach but only names the
-/// version (default socket spec 2026-10-25 §6.2).
+/// The default socket, with the version of its running server. If the app
+/// does not support that server version on the default socket
+/// (`MeasuredVersion::supports_default_socket`), it does not attach and only
+/// names the version (default socket spec 2026-10-25 §6.2).
 async fn list_default_socket(
     state: &Arc<AppState>,
     transport: &CommandTransport,
@@ -624,7 +626,7 @@ pub(super) const STATUS_POLL_TIMEOUT: Duration = Duration::from_secs(5);
 
 // Optional reads start only with enough time left: if a deadline runs out in
 // the middle of a channel open and the open's answer is still missing 2 s
-// later, the transport gives up the control connection
+// later, the transport aborts the control connection
 // (`owned_operations.rs`, the Open step).
 const OPTIONAL_READ_MIN_REMAINING: Duration = Duration::from_millis(500);
 const CLAUDE_MIN_REMAINING: Duration = Duration::from_millis(1500);
@@ -1048,8 +1050,8 @@ pub async fn list_directories_impl(
     // stays reachable without a connection. The one exception, on purpose,
     // is the EMPTY path: it is the dedicated case "home directory of the
     // login user" (`script()`'s `[ -n "${d}" ] || d=$HOME`) and the only way
-    // the frontend knows to it (`directory-tree.ts`). It has no control
-    // character and nothing to interpolate, so it is no danger to
+    // the frontend asks for it (`request("")` in `directory-tree.ts`). It has
+    // no control character and nothing to interpolate, so it is no danger to
     // `remote::build`. Every OTHER path that is not absolute or holds a
     // control character is refused.
     if !path.is_empty() && !is_acceptable_remote_path(&path) {

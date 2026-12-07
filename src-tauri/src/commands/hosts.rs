@@ -197,6 +197,9 @@ pub fn update_host_impl(
         if let Some(show) = entry.show_default_socket {
             host.show_default_socket = show;
         }
+        // MVP spec §4.8: as in `add_host_impl`, the answer carries a concrete
+        // `auth_kind`. `main.ts` takes this return value straight into its
+        // host state (`settingsFromEntry`), without a `list_hosts`.
         host.auth_kind = Some(host.effective_auth_kind());
         Ok(host.clone())
     })
