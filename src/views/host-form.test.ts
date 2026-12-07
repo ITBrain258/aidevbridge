@@ -104,19 +104,19 @@ describe("mountHostForm", () => {
 
   it("shows the passphrase field ONLY when a key is chosen", async () => {
     const { el, auth } = await mount();
-    const sichtbar = () => el.querySelector("input[name=passphrase]") !== null;
+    const passphraseShown = () => el.querySelector("input[name=passphrase]") !== null;
 
     auth.value = "key:C:\\Users\\U\\.ssh\\id_ed25519";
     auth.dispatchEvent(new Event("change"));
-    expect(sichtbar()).toBe(true);
+    expect(passphraseShown()).toBe(true);
 
     auth.value = "agent";
     auth.dispatchEvent(new Event("change"));
-    expect(sichtbar()).toBe(false);
+    expect(passphraseShown()).toBe(false);
 
     auth.value = "password";
     auth.dispatchEvent(new Event("change"));
-    expect(sichtbar()).toBe(false);
+    expect(passphraseShown()).toBe(false);
     expect(el.querySelector("input[name=password]")).not.toBeNull();
   });
 
