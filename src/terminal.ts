@@ -1,6 +1,8 @@
-// TerminalView: xterm.js im WebView, Flow Control und entprelltes
-// Resize. Siehe Spec §9.1 (Flow Control), §6.4 (Resize/V12), §11.1 (xterm 6:
-// kein Canvas-Renderer mehr, Fallback ist der DOM-Renderer).
+// The terminal of a tile: xterm.js in the WebView, wired to one tmux session
+// through the backend (open, output with flow control, input, resize), with
+// clipboard, search, links and screen reader support. Flow control: spec
+// 2026-07-25 §9.1; resizing: §6.4 and V12. xterm 6 has no canvas renderer;
+// without WebGL it draws with the DOM renderer (spec 2026-07-25 §11.1).
 
 import { Terminal, type IBufferRange, type ITheme } from "@xterm/xterm";
 import { WebglAddon } from "@xterm/addon-webgl";
@@ -28,28 +30,27 @@ import {
 } from "./views/terminal-search";
 import "@xterm/xterm/css/xterm.css";
 
-/** Debounce-Fenster fuer Resize (Spec V12): ein inline rendernder Agent
- * (Codex) sendet bei jedem Resize `ESC[3J` und loescht damit den
- * SERVERSEITIGEN tmux-Scrollback unwiderruflich. Umgestellt wird deshalb
- * nur bei einer echten Fenstergroessenaenderung, nie beim Wechsel zwischen
- * Terminals -- diese Datei haengt `scheduleRefit` bewusst nur an
- * `window.addEventListener('resize', ...)`, niemals an einen
- * `ResizeObserver` auf dem Container: Letzterer feuert genau beim
- * Terminalwechsel (Ein-/Ausblenden des Containers aendert dessen Groesse),
- * also bei dem Ausloeser, den V12 verbietet. */
+/** The debounce for resizing (spec 2026-07-25 §6.4, V12): an agent that
+ * renders inline (Codex) sends `ESC[3J` on every resize and so deletes the
+ * SERVER-SIDE tmux scrollback for good. So the size changes only when the
+ * tile's pixel size really changes, never because another terminal is shown:
+ * `scheduleRefit` runs on the window's `resize` event, `refit()` and
+ * `setFontSize`, never on a `ResizeObserver` on the container. That observer
+ * fires whenever the container is hidden or shown, the trigger V12 rules
+ * out. */
 const RESIZE_DEBOUNCE_MS = 300;
 
-/** UX-Spec §6.7: je 100 Einheiten Strg+Mausrad ein Schritt um 1 px. Eine
- * Rastung meldet in WebView2 100, ein Touchpad-Pinch kleine Deltas, die sich
- * aufsummieren. */
+/** UX spec §6.7: Ctrl+wheel changes the font size by 1 px per 100 units of
+ * delta. A wheel notch reports 100 in WebView2; a touchpad pinch reports
+ * small deltas that add up. */
 const WHEEL_UNITS_PER_STEP = 100;
 
-/** Groesser geht Eingabe in Teilen dieser Groesse hinaus, der Reihe nach
- * (`enqueueInput` unten). */
+/** Larger input goes out in parts of this size, one after the other
+ * (`enqueueInput` below). */
 export const INPUT_CHUNK_BYTES = 64 * 1024;
 
-/** Ein Aufruf von `send_input`, der noch wartet. `burst` teilen alle Teile
- * einer grossen Eingabe: scheitert einer, entfallen die uebrigen. */
+/** A `send_input` call that has not gone out yet. All parts of one large
+ * input share `burst`: if one fails, the rest are dropped. */
 interface InputJob {
   parts: Uint8Array[];
   size: number;
@@ -57,7 +58,7 @@ interface InputJob {
   mergeable: boolean;
 }
 
-/** Die Teile hintereinander in einem Feld der Laenge `size`. */
+/** The parts joined into one array of length `size`. */
 function joinBytes(parts: readonly Uint8Array[], size: number): Uint8Array {
   if (parts.length === 1) return parts[0];
   const bytes = new Uint8Array(size);
@@ -71,151 +72,139 @@ function joinBytes(parts: readonly Uint8Array[], size: number): Uint8Array {
 
 export interface TerminalHandle {
   dispose(): void;
-  /** Startet/verlaengert denselben entprellten
-   * `RESIZE_DEBOUNCE_MS`-Timer, den auch ein echtes `window`-Resize-Event
-   * ausloest -- derselbe Pfad, nicht ein zweiter (Designsystem §5.5). Der
-   * Kachelcontroller ruft dies nach jeder Aenderung auf, die die Pixelgroesse
-   * EINER sichtbaren Kachel veraendert (Layoutwechsel, Maximieren,
-   * Wiederherstellen, Seitenleisten-Ziehen) -- niemals `resize_terminal`
-   * direkt. */
+  /** Starts or extends the same debounced `RESIZE_DEBOUNCE_MS` timer as a
+   * real `resize` event of the window: the same path, not a second one
+   * (design system §5.5). The grid calls this after every change to the pixel
+   * size of a visible tile (layout, maximize, restore, the sidebar's width)
+   * and never calls `resize_terminal` itself. */
   refit(): void;
-  /** Legt den Tastaturfokus in dieses Terminal (Designsystem §7.5: "ist sie
-   * als Kachel sichtbar, folgt der Tastaturfokus dorthin"; §6.2: die drei
-   * Fokussignale heissen "hier landen meine Tastendruecke").
-   *
-   * Wird AUSSCHLIESSLICH aus einer Benutzeraktion heraus gerufen (siehe
-   * `GridHandle.focusActiveTile`) -- nie aus einem Neuzeichnen. Ein Terminal,
-   * das sich den Fokus bei jeder Benachrichtigung selbst nimmt, risse ihn dem
-   * Nutzer mitten im Tippen aus der Seitenleiste. */
+  /** Puts the keyboard focus into this terminal. Called only from a user
+   * action (see `GridHandle.focusActiveTile`), never from a redraw: a
+   * terminal that took the focus on every notification would pull it out of
+   * the sidebar while the user types there. */
   focus(): void;
-  /** Spec §5.5/§12.2: wechselt `term.options.theme` an der laufenden Kachel --
-   * ohne Neuanlage, ohne fit(), ohne resize_terminal. */
+  /** Changes `term.options.theme` of the running terminal (UI v2 spec §5.5,
+   * §12.2): no new terminal, no fit(), no `resize_terminal`. */
   setTheme(theme: ThemeId): void;
-  /** UX-Spec §6.7: setzt `term.options.fontSize` (geklemmt auf 10 bis 20) an
-   * der laufenden Kachel und passt sie ueber `scheduleRefit()` an, denselben
-   * entprellten Pfad wie `refit()`: ein `resize_terminal` je Geste, und nur,
-   * wenn sich Spalten oder Zeilen aendern. Dieselbe Groesse plant nichts. */
+  /** Sets `term.options.fontSize` (clamped to 10-20) on the running terminal
+   * and fits it through `scheduleRefit()`, the debounced path of `refit()`
+   * (UX spec §6.7): one `resize_terminal` per gesture, and only if the
+   * columns or rows change. The same size schedules nothing. */
   setFontSize(size: number): void;
-  /** UX-Spec §5.4, §5.5: der Aufrufer sperrt die Eingabe, solange die Kachel
-   * "Reconnecting…" oder die Sperrleiste zeigt -- auch dann, wenn der Kanal
-   * seinen Verlust noch gar nicht gemeldet hat. Freigeben hebt nur diese
-   * Sperre auf: ein verlorener Kanal bleibt gesperrt. */
+  /** The caller locks the input while the tile shows "Reconnecting…" or the
+   * lock strip (UX spec §5.4, §5.5), even before the channel has reported its
+   * loss. Unlocking lifts only this lock: a lost channel stays locked. */
   setInputLocked(locked: boolean): void;
-  /** Spec 2026-10-19 §8.1 (Schritt 3): die Kachel ist verborgen (eine andere
-   * ist maximiert). Solange verborgen, misst ein Refit nicht und sendet nichts;
-   * `setHidden(false)` plant selbst nichts, den Refit beim Zurueckholen loest
-   * das Raster aus. */
+  /** The tile is hidden because another one is maximized (spec 2026-10-19
+   * §8.1). While it is hidden, a refit measures nothing and sends nothing.
+   * `setHidden(false)` schedules nothing itself; the grid starts the refit
+   * when the tile is shown again. */
   setHidden(hidden: boolean): void;
-  /** Spec 2026-10-27 §5.2: eine Taste der Touch-Leiste, mit dem Merker fuer
-   * Strg und Alt. Geht ueber `term.input` denselben Weg wie getippte
-   * Eingabe, also auch durch Puffer und Sperre. */
+  /** A key of the touch bar, with the latch for Ctrl and Alt (Android spec
+   * 2026-10-27 §5.2). It goes through `term.input`, the path of typed input,
+   * so through the buffer and the input lock as well. */
   sendTouchKey(id: TouchKeyId): void;
 }
 
-/** UX-Spec §6.9: jeder Fehlerpfad des Terminals hat seinen eigenen Text --
- * Oeffnen, Kopieren, Einfuegen, Eingabe und Groesse. Den Text waehlt der
- * Aufrufer nach dieser Art, denn diese Datei kennt `en.json` nicht. Ack-Fehler
- * haben keine Art: sie gehen nur in die Konsole. */
+/** Each error path of the terminal has its own text (UX spec §6.9): open,
+ * copy, paste, input and resize. The caller picks the text by this kind,
+ * because this file does not know `en.json`. A failed ack has no kind: it
+ * goes only to the console. */
 export type TerminalErrorKind = "open" | "copy" | "paste" | "input" | "resize";
 
-/** Was `onError` meldet: die Art und den Rohtext der Ursache. Der Rohtext ist
- * nie der sichtbare Satz; er steht nur in "Copy details" am Banner (UX-Spec
- * §10). */
+/** What `onError` reports: the kind and the raw text of the cause. The raw
+ * text is never the visible sentence; it is only behind "Copy details" on the
+ * banner (UX spec §10). */
 export interface TerminalError {
   kind: TerminalErrorKind;
   detail: string;
 }
 
-/** `Keymap` (Spec §7.4): Aktionen fuer die drei Ctrl+Shift-Akkorde,
- * die keinen Griff auf `term`/das Suchaddon selbst brauchen und deshalb dem
- * Aufrufer gehoeren, nicht `terminal.ts`. Kopieren und Suchen bleiben
- * dagegen HIER verdrahtet (siehe `attachCustomKeyEventHandler` unten), weil
- * sie `term`/`SearchAddon`-Instanzen brauchen, die der Aufrufer nicht hat.
- * Einfuegen erledigt Chromium selbst (UX-Spec §6.1); nur das Menue und der
- * Rechtsklick lesen die Zwischenablage selbst (§6.3). */
+/** Options of `mountTerminal`. Of the app's chords, only Ctrl+Shift+W comes
+ * to the caller from here (`onCloseTerminal`). Copy and search are wired in
+ * this file (the key handler below), because they need `term` and the
+ * `SearchAddon`; `keyboard.ts` handles every other chord. Chromium pastes by
+ * itself (UX spec §6.1); only the menu and the right click read the
+ * clipboard here (UX spec §6.3). */
 export interface MountOptions {
-  /** Ctrl+Shift+W ("Terminal schliessen (Session laeuft weiter)", Spec
-   * §7.4). Ruft NICHT selbst `dispose()` auf `TerminalHandle` auf -- der
-   * Aufrufer haelt den `TerminalHandle` und entscheidet, was "geschlossen,
-   * Session laeuft weiter" sichtbar bedeutet (z. B. eine
-   * Wiedereroeffnen-Schaltflaeche zeigen). */
+  /** Ctrl+Shift+W, "close terminal (session keeps running)" (spec 2026-07-25
+   * §7.4). Does NOT call `dispose()` on the handle: the caller (`grid.ts`)
+   * passes it on to `main.ts`, which closes the tile, and the grid then
+   * disposes the handle. */
   onCloseTerminal?: () => void;
-  /** Spec 2026-10-19 §5.4: die zwei Eintraege des Terminalmenues, die die
-   * Kachel eine Position nach vorn (-1) oder hinten (1) schieben. Die Kachel
-   * gehoert dem Aufrufer; ohne Rueckruf fehlen die Eintraege. */
+  /** The two entries of the terminal menu that move the tile one position
+   * earlier (-1) or later (1) (spec 2026-10-19 §5.4). The tile belongs to the
+   * caller; without this callback the entries are missing. */
   onMoveTile?: (delta: 1 | -1) => void;
-  /** Ob es in diese Richtung eine Position gibt; sonst ist der Eintrag
-   * ausgegraut. */
+  /** Whether there is a position in that direction; if not, the entry is
+   * greyed out. */
   canMoveTile?: (delta: 1 | -1) => boolean;
-  /** UX-Spec §6.6: Beschriftungen der Suchleiste (Ctrl+Shift+F): Platzhalter,
-   * Zaehler, Namen und Tooltips der Knoepfe. Kommen vom Aufrufer statt hier
-   * literal zu stehen -- Spec §7.7: kein Text im Code, alle
-   * Zeichenketten in `en.json`. Ohne Texte geht die Leiste trotzdem auf, mit
-   * leeren Beschriftungen. */
+  /** The labels of the search bar (Ctrl+Shift+F, UX spec §6.6): placeholder,
+   * counter, and the buttons' names and tooltips. They come from the caller,
+   * because all strings live in `en.json` (spec 2026-07-25 §7.7). Without
+   * them the bar still opens, with empty labels. */
   searchTexts?: TerminalSearchTexts;
-  /** UX-Spec §6.5: der Tooltip ueber einem Link ("Ctrl+click to open"). Vom
-   * Aufrufer wie `searchTexts`; ohne Text gibt es keinen Tooltip. */
+  /** The tooltip over a link ("Ctrl+click to open", UX spec §6.5). From the
+   * caller like `searchTexts`; without it there is no tooltip. */
   linkHint?: string;
-  /** Die Rueckfrage vor einem OSC-8-Link, dessen sichtbarer Text nicht sein
-   * Ziel zeigt -- der Eintrag, der ihn oeffnet ("Open link"), und die Zeile
-   * darunter. Vom Aufrufer wie `linkHint`. Ohne Texte oeffnet so ein Link
-   * nicht: nie, bevor der Nutzer das Ziel sah. */
+  /** The confirmation before an OSC 8 link whose visible text does not show
+   * its target: the entry that opens it ("Open link") and the line below it.
+   * From the caller like `linkHint`. Without them such a link does not open:
+   * never before the user has seen the target. */
   linkConfirmTexts?: { open: string; note: string };
-  /** UX-Spec §6.1: nach jedem gelungenen Kopieren, ueber die Tasten oder
-   * OSC 52 (§6.2). Der Aufrufer zeigt damit den Chip "Copied" im Kachelkopf. */
+  /** After every successful copy: keys, menu, right click, copy on select and
+   * OSC 52 (UX spec §6.1, §6.2). The caller shows the "Copied" chip in the
+   * tile header. */
   onCopied?: () => void;
-  /** UX-Spec §6.3: Beschriftungen, Kuerzel und Hinweiszeile des
-   * Terminalmenues, das der Rechtsklick oeffnet. Vom Aufrufer wie
-   * `searchTexts`. Ohne Texte oeffnet der Rechtsklick kein Menue; das
-   * Browsermenue bleibt trotzdem aus. */
+  /** The labels, shortcuts and hint line of the terminal menu that a right
+   * click opens (UX spec §6.3). From the caller like `searchTexts`. Without
+   * them a right click opens no menu; the browser's menu stays off anyway. */
   menuTexts?: TerminalMenuTexts;
-  /** Die SSH-Verbindung dieser Session endete, OHNE
-   * dass diese Ansicht selbst geschlossen wurde (`terminal://connection-
-   * lost`, siehe Backend-Doc-Kommentar an `OutputSink::connection_lost`).
-   * `mountTerminal` sperrt die Eingabe selbst (`term.options.disableStdin =
-   * true`, braucht `term`); dieser Callback ist NUR fuer den sichtbaren
-   * Zustand gedacht (der Aufrufer haelt das dafuer noetige DOM), dasselbe
-   * Delegationsmuster wie `onError`. */
+  /** This view's channel ended without the view closing it
+   * (`terminal://connection-lost`; see `OutputSink::connection_lost` in
+   * `commands.rs`). `mountTerminal` locks the input itself
+   * (`term.options.disableStdin`, which needs `term`); this callback is ONLY
+   * for the visible state, whose DOM the caller holds. The same delegation as
+   * `onError`. */
   onConnectionLost?: () => void;
-  /** `open_terminal` wurde abgelehnt -- dieser Kanal ist gar nicht erst
-   * entstanden (Session inzwischen weg, Kanalgrenze erreicht, Spec §2.5).
+  /** `open_terminal` failed, so this channel never came into being (the
+   * session has ended meanwhile, or a channel limit was reached: spec
+   * 2026-10-19 §8.3). Also called when the event listeners cannot be
+   * registered.
    *
-   * Ein EIGENER Rueckruf, obwohl `onError` die Art `open` mitliefert: der
-   * Aufrufer sperrt daraufhin die Eingabe, und genau dieser eine Anlass soll
-   * das tun -- ein abgelehntes Kopieren sperrte sonst ein voellig gesundes
-   * Terminal.
+   * A callback of its own, although `onError` also reports the kind `open`:
+   * the caller locks the input on it, and only this event may do that. A
+   * failed copy would otherwise lock a healthy terminal.
    *
-   * `onError` feuert ZUSAETZLICH weiter: der Rueckruf beschreibt die Lage
-   * der Kachel, das Banner nennt den Grund. */
+   * `onError` fires as well: this callback is about the tile's state,
+   * `onError` about the message. */
   onOpenFailed?: () => void;
-  /** `open_terminal` hat angehaengt -- das Gegenstueck zu `onOpenFailed`.
-   * Die Kachel nimmt damit nach einem stillen Wiederanhaengen ihren Hinweis
-   * "Reconnecting…" zurueck (UX-Spec §5.5). */
+  /** `open_terminal` has attached: the counterpart of `onOpenFailed`. After a
+   * silent reattach, the tile takes its "Reconnecting…" notice back on it (UX
+   * spec §5.5). */
   onOpened?: () => void;
-  /** Spec 2026-10-19 §8.4: Spalten und Zeilen nach jedem Fit -- beim Bau und
-   * nach jedem entprellten Refit. Der Aufrufer zeigt damit, ob die Kachel zu
-   * schmal ist; verkleinert wird nie. */
+  /** Columns and rows after every fit: when mounting and after each debounced
+   * refit (spec 2026-10-19 §8.4). The caller shows from them whether the tile
+   * is too narrow; nothing is ever made smaller. */
   onSize?: (cols: number, rows: number) => void;
-  /** Spec 2026-10-19 §8.1 (Schritt 3): hoechstens 4 `open_terminal` je Host
-   * zugleich. Ohne Schlange oeffnet die Ansicht sofort. Schluessel
-   * ist das `hostId` dieses Aufrufs (die Laufzeit-ID). Die Ansicht reiht sich
-   * beim Mounten ein und sendet, sobald ihr Platz zugeteilt ist und beide
-   * Listener stehen; frei wird der Platz mit der Antwort auf `open_terminal`,
-   * auch nach dem Entsorgen. Wer vor dem Senden entsorgt, verlaesst die
-   * Schlange oder gibt seinen Platz gleich weiter. */
+  /** At most four `open_terminal` calls per host at once (spec 2026-10-19
+   * §8.1). Without a queue the view opens at once. The key is this call's
+   * `hostId` (the runtime ID). The view joins the queue when it mounts and
+   * sends once it has a slot and both listeners are registered; the answer to
+   * `open_terminal` frees the slot, also after `dispose()`. A view disposed
+   * before it sends leaves the queue or passes its slot on at once. */
   openQueue?: OpenQueue;
-  /** Meldet bei jedem Wechsel, ob die Ansicht auf einen Platz wartet: `true`
-   * noch im Mounten, wenn keiner frei ist; `false`, sobald einer zugeteilt
-   * ist (synchron im `release()` einer anderen Ansicht). Eine sofort
-   * zugeteilte Ansicht meldet nichts, eine entsorgte nichts mehr. Wirft der
-   * Rueckruf, landet der Fehler nur in der Konsole (`console.error`) und
-   * schadet niemandem: bei `false` weder der Ansicht, die den Platz
-   * freigibt, noch dem Oeffnen dieser Ansicht; bei `true` weder dem Mounten
-   * noch dem eingereihten Ticket. */
+  /** Reports each change of whether the view waits for a slot: `true` while
+   * mounting if none is free, `false` once one is granted (synchronously in
+   * another view's `release()`). A view granted a slot at once reports
+   * nothing, a disposed one nothing more. If the callback throws, the error
+   * goes only to the console (`console.error`) and harms nothing: with
+   * `false` neither the view that frees the slot nor the opening of this
+   * view, with `true` neither the mounting nor the queued ticket. */
   onQueued?: (queued: boolean) => void;
-  /** Spec 2026-10-25 §6.4: Sessions des Standard-Sockets haengen nur ueber
-   * die Bindung an. Fehlt der Socket, ist es der eigene; dann bleibt er auch
-   * aus jedem Aufruf heraus. */
+  /** Sessions on the default socket attach only through their binding
+   * (standard-socket spec 2026-10-25 §6.4). Without `socket` it is the app's
+   * own socket, and the field stays out of every call. */
   socket?: "app" | "default";
   sessionId?: number | null;
   serverPid?: number | null;
@@ -232,18 +221,18 @@ interface OutputEventPayload {
   bytes: number[];
 }
 
-/** Nutzlast von `terminal://connection-lost`. */
+/** The payload of `terminal://connection-lost`. */
 interface ConnectionLostEventPayload {
   host_id: string;
   session: string;
   open_id: string;
 }
 
-/** Vordergrund, Auswahlvordergrund und die 16 ANSI-Farben: in allen Themen
- * gleich (Spec §5.5). Die Flaeche dagegen
- * ist JE THEMA `--ab-term-bg` (siehe `TERMINAL_BASES` unten), nicht
- * identisch mit `--ab-bg-canvas` -- ohne gesetztes `theme.background` naehme
- * xterm sonst `#000` und die Kachel haette zwei verschiedene Schwarztoene. */
+/** Foreground, selection foreground and the 16 ANSI colours: the same in all
+ * themes (UI v2 spec §5.5). The background, however, is the `--ab-term-bg` of
+ * each base (see `TERMINAL_BASES` below), not `--ab-bg-canvas`, and it must
+ * be set: without `theme.background` xterm would take `#000`, and the tile
+ * would show two different blacks. */
 export const TERMINAL_ANSI = {
   foreground: "#C9D1D9",
   selectionForeground: "#F0F3F6",
@@ -272,8 +261,8 @@ type BaseSurfaces = Pick<
 >;
 type AccentSurfaces = Pick<ITheme, "cursor" | "selectionBackground">;
 
-/** Je Grundton (Farbwahl-Spec §5; Werte = Token in styles.css, der Test
- * "haengt an den Token" bindet beide). */
+/** Per base (colour spec §5). The values are the tokens in `styles.css`; a
+ * test in `terminal.test.ts` binds the two. */
 const TERMINAL_BASES: Record<BaseId, BaseSurfaces> = {
   graphite: {
     background: "#0F1115",
@@ -325,8 +314,9 @@ const TERMINAL_BASES: Record<BaseId, BaseSurfaces> = {
   },
 };
 
-/** Je Akzent: der Cursor ist der Akzent, die Auswahl ist getoent -- bei Rot
- * und Gruen fast neutral (Farbwahl-Spec §2.5). */
+/** Per accent: the cursor is the accent, the selection a tint of it. For red
+ * and green the tint is almost neutral, because agents' diffs show red and
+ * green backgrounds themselves (colour spec §2, rule 5). */
 const TERMINAL_ACCENTS: Record<AccentId, AccentSurfaces> = {
   turquoise: { cursor: "#2DD4BF", selectionBackground: "#2B4A52" },
   blue: { cursor: "#6FA8FF", selectionBackground: "#2B3E5C" },
@@ -342,16 +332,16 @@ export function terminalTheme(id: ThemeId): ITheme {
   return { ...TERMINAL_ANSI, ...TERMINAL_BASES[base], ...TERMINAL_ACCENTS[accent] };
 }
 
-/** Farben der Suchtreffer (UX-Spec §6.6) aus dem Terminalthema -- und damit aus
- * den Token von styles.css, an die `terminalTheme` gebunden ist. Es gibt hier
- * kein eigenes Farbliteral.
+/** The colours of search matches (UX spec §6.6), taken from the terminal
+ * theme and so from the tokens in `styles.css` that `terminalTheme` is bound
+ * to. There is no colour literal of its own here.
  *
- * Alle Treffer stehen auf der inaktiven Auswahlfarbe des Grundtons, der aktive
- * auf der Auswahlfarbe des Akzents, mit einem Rahmen im Akzent (dem Cursor).
- * Die Flaechen bleiben dunkel genug fuer den hellen Terminaltext; der Rahmen
- * traegt die Unterscheidung. Das Addon zeichnet nur `#RRGGBB`, und alle
- * Themenwerte, die hier eingehen, sind es. Die Randstreifen-Farben sind
- * Pflicht im Typ, auch wenn das Terminal keinen Randstreifen anzeigt. */
+ * All matches sit on the base's inactive selection colour, the active one on
+ * the accent's selection colour with a border in the accent (the cursor).
+ * The fills stay dark enough for the light terminal text; the border makes
+ * the difference. The addon draws only `#RRGGBB`, and every theme value used
+ * here is one. The type requires the overview ruler colours, although the
+ * terminal shows no overview ruler. */
 export function searchDecorations(theme: ITheme): SearchDecorations {
   const accent = theme.cursor ?? TERMINAL_ANSI.foreground;
   const active = theme.selectionBackground ?? accent;
@@ -365,29 +355,31 @@ export function searchDecorations(theme: ITheme): SearchDecorations {
   };
 }
 
-/** Spec 2026-10-19 §8.2: gibt den WebGL-Kontext des Terminals in `container`
- * frei. xterm tut das beim Entsorgen nicht (`WebglRenderer.ts:144-150`), und
- * Chromium haelt hoechstens 16 Kontexte -- mit neun Kacheln und jedem
- * Ersetzen, Reconnect oder Wiederanhaengen zaehlten tote bis zur
- * Speicherbereinigung mit (Maximieren verbirgt nach Schritt 3 nur und
- * entsorgt nichts, Spec 2026-10-19 §8.1). Das GL-Canvas
- * ist das Canvas ohne Klasse unter `.xterm-screen` (die Ebenen tragen
- * Klassen); ohne WebGL gibt es keins, und nichts geschieht. */
+/** Releases the WebGL context of the terminal in `container` (spec
+ * 2026-10-19 §8.2). xterm does not do that on dispose (the cleanup that the
+ * `WebglRenderer` constructor registers only removes the canvas), and
+ * Chromium keeps at most 16 contexts: with nine tiles, every replace,
+ * reconnect or reattach would leave dead ones that count until garbage
+ * collection (maximizing only hides tiles and disposes nothing, spec
+ * 2026-10-19 §8.1). The GL canvas is the canvas without a class under
+ * `.xterm-screen` (the render layers carry classes); without WebGL there is
+ * none, and nothing happens. */
 export function releaseWebglContext(container: HTMLElement): void {
   const canvas = container.querySelector<HTMLCanvasElement>(".xterm-screen canvas:not([class])");
   const gl = canvas?.getContext("webgl2") ?? null;
   gl?.getExtension("WEBGL_lose_context")?.loseContext();
 }
 
-/** Gibt dieses WebView WebGL2 her? Der WebGL-Addon wird vor `term.open()`
- * geladen und aktiviert sich erst darin. Scheitert er dort ("WebGL2 not
- * supported"), faengt das kein `try` beim Laden: xterm reicht den Wurf ueber
- * `setTimeout` weiter, und er stuende als unerwarteter Fehler im Banner,
- * obwohl das Terminal mit dem DOM-Renderer laeuft. Darum vorher fragen.
+/** Does this WebView offer WebGL2? The WebGL addon is loaded before
+ * `term.open()` and activates only inside it. If it fails there ("WebGL2 not
+ * supported"), no `try` around the loading catches it: xterm throws the
+ * error again from a `setTimeout`, and it would show as an unexpected error
+ * in the banner, although the terminal runs with the DOM renderer. So this
+ * is asked first.
  *
- * Je Terminal neu gefragt, nicht gemerkt: Chromium schaltet WebGL nach
- * Abstuerzen des GPU-Prozesses im Betrieb ab. Der Probekontext wird sofort
- * freigegeben, er zaehlte sonst zu den hoechstens 16 (siehe oben). */
+ * Asked anew for each terminal, not remembered: Chromium turns WebGL off at
+ * runtime after crashes of the GPU process. The probe context is released at
+ * once; it would otherwise count towards the 16 (see above). */
 export function webgl2Available(): boolean {
   try {
     const gl = document.createElement("canvas").getContext("webgl2");
@@ -400,48 +392,43 @@ export function webgl2Available(): boolean {
 }
 
 /**
- * Mountet ein xterm.js-Terminal in `el` und verdrahtet es mit der Session
- * `session` auf Host `hostId`.
+ * Mounts an xterm.js terminal in `el` and wires it to the session `session`
+ * on the host `hostId`.
  *
- * Reihenfolge beim Aufbau ist eine Korrektheitsbedingung, keine Politur:
- * `open_terminal` wird erst aufgerufen, NACHDEM das Backend den
- * `terminal://output`-Listener registriert hat (`await` auf das von
- * `listen()` zurueckgegebene Promise). Ohne diese Reihenfolge koennten
- * Bytes emittiert werden, bevor ein Listener existiert -- diese Bytes
- * werden dann NIE geackt, `in_flight` im rueckseitigen `AckGate` sinkt
- * folglich nie wieder, und die Pumpaufgabe haengt fuer den Rest der
- * Prozesslaufzeit in `wait_for_room` (Spec §9.1, `ACK_WINDOW_BYTES`). Ein
- * tmux-Attach-Repaint auf einem grossen Fenster ist schnell sechsstellig --
- * das reicht, um das 1-MiB-Fenster sofort zu verbrauchen. Sichtbar waere
- * das nicht als fehlender Bildschirm, sondern als dauerhaft totes
- * Terminal.
+ * The order of setup is a matter of correctness: `open_terminal` goes out
+ * only after both event listeners are registered (the promises that
+ * `listen()` returns have resolved). Output sent before a listener exists is
+ * lost and never acknowledged, so it stays counted in the backend's ack
+ * window (`ACK_WINDOW_BYTES`, 1 MiB; spec 2026-07-25 §9.1) for the life of
+ * the channel. The first output of an opening is the history, which may be
+ * up to 2 MiB alone (UX spec §5.6), and the attach repaint. Once the window
+ * is full, output stops, and after `STALL_TIMEOUT` without an ack the backend
+ * gives the channel up (`commands.rs`). The tile would show a dead terminal,
+ * not a missing screen.
  *
- * `dispose()` schliesst den PTY-Kanal per `close_terminal`, bewusst
- * abweichend von Spec §4.2/§6.8: dort bleiben Kanaele nach einem
- * Tab-Wechsel offen, damit ein Rueckwechsel sofort ist und kein Resize
- * ausgeloest wird. Diese Eigenschaft liefert ein offener Kanal hier aber
- * NICHT: ein Wiedereroeffnen mountet neu, `mountTerminal` ruft
- * `open_terminal`, und `open_terminal_impl` verdraengt den alten Eintrag
- * und schliesst ihn -- ein frisches `tmux attach` mit vollem Repaint findet
- * ohnehin statt. Das Offenhalten braechte also nichts und kostete den
- * Freeze: der abgemeldete `terminal://output`-Listener liesse die Ausgabe
- * unbestaetigt, das Ack-Fenster liefe voll, und ueber russhs GEMEINSAMEN
- * Dispatch-Loop stuende die ganze Host-Verbindung (gemessen).
+ * `dispose()` closes the channel with `close_terminal`, unlike spec
+ * 2026-07-25 §4.2 and §6.8, where channels stay open after a switch so that
+ * switching back is instant and resizes nothing. An open channel would not
+ * give that here: reopening mounts anew, `open_terminal` replaces the old
+ * entry and closes it (`TerminalAttempt::reserve` in `commands.rs`), and a
+ * fresh `tmux attach` with a full repaint happens anyway. Keeping it open
+ * would gain nothing and cost a freeze: with its listener gone, nobody
+ * acknowledges the output, the ack window fills, and as russh has one
+ * dispatch loop per connection, the whole host connection stalls until the
+ * backend gives the channel up (measured, see the test
+ * `a_stalled_session_does_not_take_the_whole_connection_down` in
+ * `src-tauri/tests/integration_commands.rs`). The history on reattaching
+ * comes from the `capture-pane` restore that `open_terminal` delivers (UX
+ * spec §5.6), not from an open channel.
  *
- * Den Verlauf beim Wiederanhaengen bringt nicht ein offener Kanal, sondern
- * der `capture-pane`-Restore nach Spec §6.2, den `open_terminal` mitliefert
- * (UX-Spec §5.6); diese Zeile bleibt deshalb, wie sie ist.
- *
- * `onError`, falls angegeben, wird mit der Art des Fehlers und seinem Rohtext
- * aufgerufen (`TerminalError`, UX-Spec §6.9), wenn einer der fire-and-forget
- * `invoke()`-Aufrufe fehlschlaegt: `open_terminal` (z. B. Kanal-Limit
- * erreicht, Session inzwischen verschwunden), `send_input` oder
- * `resize_terminal`. Dazu kommen ein gescheitertes Kopieren und ein
- * gescheitertes Lesen der Zwischenablage beim Einfuegen. Ohne diesen Weg
- * bliebe so ein Fehlschlag fuer den Aufrufer voellig unsichtbar -- am
- * gravierendsten bei `resize_terminal`: schlaegt der Aufruf fehl, bleibt das
- * entfernte PTY lautlos in falscher Groesse haengen. Ein abgelehntes
- * `ack_output` geht nur in die Konsole: der Nutzer kann damit nichts tun.
+ * `onError`, if given, gets the kind and the raw text of an error
+ * (`TerminalError`, UX spec §6.9) when a fire-and-forget `invoke()` fails:
+ * `open_terminal` (a channel limit, a session that has ended meanwhile),
+ * `send_input` or `resize_terminal`; also a failed copy and a failed
+ * clipboard read for a paste. Without it such a failure would stay invisible
+ * to the caller, worst for `resize_terminal`: the remote PTY would silently
+ * keep the wrong size. A failed `ack_output` goes only to the console: the
+ * user could do nothing about it.
  */
 export function mountTerminal(
   el: HTMLElement,
@@ -454,32 +441,29 @@ export function mountTerminal(
   const term = new Terminal({
     allowProposedApi: true,
     scrollback: 5000,
-    // Markieren trotz Mausmodus des Programms (tmux `mouse on`): unter
-    // Windows mit Umschalt+Ziehen, unter macOS nur mit Option+Ziehen und nur
-    // mit dieser Option. Ausserhalb von macOS wirkt sie nicht.
+    // Selecting while a program uses the mouse (tmux `mouse on`): outside
+    // macOS with Shift+drag; on macOS with Option+drag, and only with this
+    // option. Outside macOS it has no effect.
     macOptionClickForcesSelection: true,
-    // Terminal-Ausgabe ist angreiferbeeinflussbar
-    // (Repo-Inhalte, Werkzeug-Output, Spec §8.3). Ohne eigenen `linkHandler`
-    // faellt xterm.js bei OSC-8-Hyperlinks auf `defaultActivate` zurueck,
-    // das KEIN Schema filtert -- ein `file://`- oder `javascript:`-Link
-    // waere klickbar. Providing `linkHandler` ersetzt `defaultActivate`
-    // VOLLSTAENDIG (siehe `ILinkHandler`s Doc-Kommentar in `@xterm/xterm`),
-    // `activate` muss deshalb selbst oeffnen, nicht nur filtern.
-    // `allowNonHttpProtocols` bleibt bewusst weg (Default `false`): xterm.js'
-    // eigener Link-Provider soll non-http(s)-URLs schon gar nicht erst als
-    // klickbaren Link erkennen, nicht erst `activate` sie verwerfen lassen
-    // -- zwei unabhaengige Filterstufen statt einer. Dieselbe Regel gilt fuer
-    // die vom WebLinks-Addon erkannten Links (`openLink` unten).
-    // OSC-8-Links pruefen zusaetzlich, ob ihr Text das Ziel zeigt
-    // (`activateOscLink`).
+    // An attacker can shape terminal output (repository contents, tool
+    // output; spec 2026-07-25 §8.3). Without a `linkHandler`, xterm activates
+    // an OSC 8 link with its own `defaultActivate`: a `confirm()` and
+    // `window.open()` on any click. A `linkHandler` replaces that completely
+    // (`OscLinkProvider.provideLinks` in `@xterm/xterm`), so `activate` has to
+    // open the link itself, not only filter it. `allowNonHttpProtocols` stays
+    // off on purpose (default `false`): then xterm's OSC 8 link provider does
+    // not even create a link for a URL that is not http(s), and the check in
+    // `activate` is a second, independent filter. The same rule holds for the
+    // links the WebLinks addon finds (`openLink` below). OSC 8 links also
+    // check whether their text shows the target (`activateOscLink`).
     linkHandler: { activate: activateOscLink, hover: showOscLinkHint, leave: hideLinkHint },
     theme: terminalTheme(currentTheme()),
     fontFamily: '"Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace',
-    // UX-Spec §6.7: die Schriftgroesse gilt fuer alle Terminals, auch fuer
-    // eine Kachel, die erst nach der Aenderung aufgeht (Standard 13).
+    // UX spec §6.7: one font size for all terminals, also for a tile that
+    // opens after the change (default 13).
     fontSize: terminalPrefs().fontSize,
-    // "Screen reader support" (Terminal-Einstellungen): der Text des Terminals
-    // fuer Bildschirmleser. Aus, solange der Nutzer es nicht einschaltet.
+    // "Screen reader support" (terminal settings): the terminal's text for
+    // screen readers. Off until the user turns it on.
     screenReaderMode: terminalPrefs().screenReaderMode,
     lineHeight: 1.15,
     letterSpacing: 0,
@@ -489,54 +473,54 @@ export function mountTerminal(
     cursorStyle: "block",
   });
 
-  // UX-Spec §6.5: geoeffnet wird nur mit Strg+Klick; ein Klick ohne Strg tut
-  // nichts. Das gilt fuer beide Wege hierher: Links, die das WebLinks-Addon im
-  // Text erkennt (unten geladen), und OSC-8-Links (`linkHandler` oben, mit der
-  // Rueckfrage aus `activateOscLink`).
+  // UX spec §6.5: a link opens only on Ctrl+click; a click without Ctrl does
+  // nothing. That holds for both ways here: links the WebLinks addon finds in
+  // the text (loaded below), and OSC 8 links (`linkHandler` above, with the
+  // confirmation from `activateOscLink`).
   function openLink(event: MouseEvent, text: string): void {
     if (isHttpLinkClick(event, text)) sendOpenLink(text);
   }
 
-  /** Ein Strg+Klick der primaeren Taste auf eine http(s)-Adresse? */
+  /** Is this a Ctrl+click of the primary button on an http(s) address? */
   function isHttpLinkClick(event: MouseEvent, text: string): boolean {
-    // Nur die primaere Taste: xterm ruft `activate` bei jedem losgelassenen
-    // Knopf, auch dem mittleren.
+    // The primary button only: xterm calls `activate` for any button released
+    // on the link, the middle one too.
     if (disposed || !event.ctrlKey || event.button > 0) return false;
     let url: URL;
     try {
       url = new URL(text);
     } catch {
-      // Kein gueltiger URL-Text -- angreiferbeeinflusster Terminal-Inhalt darf
-      // den Klick nicht zum Absturz bringen.
+      // Not a valid URL: terminal content an attacker can shape must not make
+      // the click throw.
       return false;
     }
     return url.protocol === "http:" || url.protocol === "https:";
   }
 
   function sendOpenLink(text: string): void {
-    // Der Text geht unveraendert hinaus (`url.href` haengte einen Schraegstrich
-    // an). Rust prueft Schema, Zeichen und Laenge noch einmal und oeffnet den
-    // Standardbrowser; ein eigenes Fenster der Seite wuerde WebView2 schlucken.
+    // The text goes out unchanged (`url.href` would add a slash). Rust checks
+    // scheme, characters and length again and opens the default browser;
+    // WebView2 would swallow a window that the page opens itself.
     void invoke("open_link", { url: text }).catch((error: unknown) => {
-      // Eine abgelehnte URL ist kein Fehler des Nutzers und hat keine Wirkung:
-      // nur die Konsole, kein Banner.
+      // A refused URL is not the user's mistake and has no effect: console
+      // only, no banner.
       console.warn(`[link] open_link rejected: ${String(error)}`);
     });
   }
 
-  // Bei OSC 8 ist der sichtbare Text frei waehlbar, und Terminal-Ausgabe ist
-  // angreiferbeeinflussbar (Spec §8.3) -- "docs" kann auf eine fremde Seite
-  // zeigen. Zeigt der Text sein Ziel nicht, oeffnet der Strg+Klick noch
-  // nichts, sondern die Rueckfrage mit dem vollen Ziel (`confirmLink`).
+  // With OSC 8 the visible text is free, and an attacker can shape terminal
+  // output (spec 2026-07-25 §8.3): "docs" can point to a foreign page. If the
+  // text does not show its target, Ctrl+click opens nothing yet but the
+  // confirmation with the full target (`confirmLink`).
   function activateOscLink(event: MouseEvent, text: string, range: IBufferRange): void {
     if (!isHttpLinkClick(event, text)) return;
     if (linkShowsTarget(text, range)) sendOpenLink(text);
     else confirmLink(event.clientX, event.clientY, text);
   }
 
-  /** Zeigt der sichtbare Text des OSC-8-Links genau sein Ziel `text`? Dieselbe
-   * Adresse in anderer Schreibweise zaehlt mit (`new URL` vereinheitlicht Host
-   * und Pfad); jeder andere Text, auch einer, der keine Adresse ist, nicht. */
+  /** Does the visible text of the OSC 8 link show exactly its target `text`?
+   * The same address in another spelling counts (`new URL` normalizes host
+   * and path); any other text does not, nor does one that is no address. */
   function linkShowsTarget(text: string, range: IBufferRange): boolean {
     try {
       return new URL(visibleLinkText(range)).href === new URL(text).href;
@@ -545,9 +529,9 @@ export function mountTerminal(
     }
   }
 
-  /** Der sichtbare Text im Bereich eines OSC-8-Links. xterm meldet ihn
-   * 1-basiert und mit eingeschlossenem Ende; in xterm 6 liegt ein OSC-8-Link
-   * auf einer Zeile, mehrere Zeilen haengt die Schleife trotzdem aneinander. */
+  /** The visible text in the range of an OSC 8 link. xterm reports the range
+   * 1-based with an inclusive end. In xterm 6 an OSC 8 link lies on one line;
+   * the loop still joins several lines. */
   function visibleLinkText(range: IBufferRange): string {
     let visible = "";
     for (let y = range.start.y; y <= range.end.y; y++) {
@@ -560,15 +544,15 @@ export function mountTerminal(
     return visible.trim();
   }
 
-  // Der Tooltip ueber einem Link: ein `title` am Wurzelelement von xterm. Den
-  // zeigt der Browser nach kurzer Ruhe des Zeigers selbst, ohne ein eigenes
-  // Element im Terminal. Er steht nur, solange der Zeiger auf dem Link ist.
+  // The tooltip over a link: a `title` on xterm's root element. The browser
+  // shows it by itself once the pointer rests a moment, with no element of
+  // ours in the terminal. It is there only while the pointer is on the link.
   function showLinkHint(): void {
     if (options?.linkHint) (term.element ?? el).title = options.linkHint;
   }
 
-  // Zeigt ein OSC-8-Link sein Ziel nicht, nennt der Tooltip es vor dem
-  // Hinweis -- schon beim Ueberfahren, nicht erst beim Klick.
+  // If an OSC 8 link does not show its target, the tooltip names it before
+  // the hint: already on hover, not only on the click.
   function showOscLinkHint(_event: MouseEvent, text: string, range: IBufferRange): void {
     const hint = options?.linkHint;
     if (!hint) return;
@@ -579,44 +563,45 @@ export function mountTerminal(
     (term.element ?? el).removeAttribute("title");
   }
 
-  // Ohne Scrollbalken: die volle Breite fuer Spalten (`terminal-fit.ts`).
+  // No scrollbar: the full width goes to columns (`terminal-fit.ts`).
   const fit = new FitWithoutScrollbar();
   term.loadAddon(fit);
 
-  // Unicode Version 11 fuer korrekte Breiten von Breitzeichen/Emoji --
-  // Terminal-Treue (Spec A1) betrifft nicht nur Farbe und Maus, sondern
-  // auch, ob box-drawing- und Statuszeichen an der richtigen Spalte
-  // stehen.
+  // Unicode 11 for the right widths of wide characters and emoji. Terminal
+  // fidelity (requirement A1 of spec 2026-07-25) is not only colour and
+  // mouse, but also whether box drawing and status characters sit in the
+  // right column.
   term.loadAddon(new Unicode11Addon());
   term.unicode.activeVersion = "11";
 
-  // Der Linkprovider des Addons erkennt http(s)-Adressen im Text (xterm selbst
-  // kennt nur OSC 8). Sein Klick-Rueckruf ist derselbe `openLink`.
+  // The addon's link provider finds http(s) addresses in the text (xterm
+  // itself knows only OSC 8). Its click callback is the same `openLink`.
   term.loadAddon(new WebLinksAddon(openLink, { hover: showLinkHint, leave: hideLinkHint }));
 
-  // Das Such-Addon fuer die Suchleiste (Ctrl+Shift+F, unten).
+  // The search addon for the search bar (Ctrl+Shift+F, below).
   const search = new SearchAddon();
   term.loadAddon(search);
 
-  // Ohne WebGL2 gar nicht erst laden (`webgl2Available`): der Addon scheiterte
-  // erst in `term.open()` und damit an jedem `try` hier vorbei.
+  // Without WebGL2 the addon is not loaded at all (`webgl2Available`): it
+  // would fail only inside `term.open()`, past every `try` here.
   if (webgl2Available()) {
     try {
       const webgl = new WebglAddon();
-      // Ein spaeter verlorener WebGL-Kontext (GPU-Reset, Treiberwechsel)
-      // darf nicht in einem toten Canvas enden -- xterm 6 hat keinen
-      // Canvas-Renderer mehr, also disposen wir den Addon und xterm faellt
-      // von selbst auf den DOM-Renderer zurueck.
+      // A WebGL context lost later (GPU reset, driver change) must not leave
+      // a dead canvas. xterm 6 has no canvas renderer, and nothing disposes
+      // the addon on a context loss, so this callback does; disposing it
+      // puts the DOM renderer in its place.
       //
-      // Nach `releaseWebglContext` beim Entsorgen kommt der Verlust noch einmal
-      // an; dann ist das Terminal schon fort, und es gibt nichts zu tauschen.
+      // `releaseWebglContext` on dispose loses the context on purpose, and
+      // this callback runs then too; the terminal is gone by then, and there
+      // is nothing to replace.
       webgl.onContextLoss(() => {
         if (!disposed) webgl.dispose();
       });
       term.loadAddon(webgl);
     } catch {
-      // Kein WebGL verfuegbar: derselbe Fallback (DOM-Renderer). Das darf
-      // die Anwendung nicht zum Absturz bringen.
+      // The addon could not be created or loaded: the DOM renderer draws
+      // instead. That must not break the app.
     }
   }
 
@@ -624,62 +609,59 @@ export function mountTerminal(
   fit.fit();
   options?.onSize?.(term.cols, term.rows);
 
-  // `Keymap` (Spec §7.4) und UX-Spec §6.6: Ctrl+Shift+F oeffnet die
-  // Suchleiste oben rechts in der Kachel (`views/terminal-search.ts`). Sie
-  // entsteht mit jedem Oeffnen neu und haengt als Geschwister von xterms
-  // Element im Container -- kein statisches Markup in `index.html`, weil sie an
-  // `search`/`term` gebunden ist. Das Eingabefeld ist nicht xterm.js' eigenes
-  // Element: `attachCustomKeyEventHandler` unten sieht seine Tastendruecke
-  // nicht, die Leiste hat einen eigenen Tastaturpfad.
+  // Ctrl+Shift+F opens the search bar at the top right of the tile (spec
+  // 2026-07-25 §7.4, UX spec §6.6, `views/terminal-search.ts`). It is built
+  // anew on each opening and sits next to xterm's element in the container,
+  // not as static markup in `index.html`, because it is bound to `search` and
+  // `term`. Its input field is not xterm's own element: the key handler below
+  // never sees its keys, and the bar has a key path of its own.
   const searchUi = createTerminalSearch({
     host: el,
     search,
     texts: options?.searchTexts ?? EMPTY_SEARCH_TEXTS,
-    // Bei jeder Suche neu gelesen: `setTheme` ersetzt `term.options.theme` im
-    // Betrieb, die naechste Suche faerbt schon im neuen Thema.
+    // Read anew for each search: `setTheme` replaces `term.options.theme` at
+    // runtime, and the next search already colours in the new theme.
     decorations: () => searchDecorations(term.options.theme ?? terminalTheme(currentTheme())),
     onClose: () => {
-      // Das Schliessen der Leiste gibt dem Terminal den Fokus zurueck. Wie beim
-      // Terminalmenue gilt: ein entsorgtes bekommt keinen. (Die Leiste ruft
-      // diesen Rueckruf nach ihrem `dispose()` nie; das ist reine Absicherung.)
+      // Closing the bar gives the focus back to the terminal; as with the
+      // terminal menu, a disposed one gets none. (The bar never calls this
+      // after its `dispose()`; the check is only a safeguard.)
       if (!disposed) term.focus();
     },
   });
 
-  /** Ob die Markierung Text enthaelt, nicht bloss ob es eine gibt: xterm kappt
-   * Leerzeichen am Zeilenende, eine Markierung aus lauter Leerraum ist fuer
-   * `hasSelection()` eine Markierung und liefert trotzdem "". Strg+C schluckte
-   * darauf das ^C und kopierte nichts. `hasSelection()` steht vorn, weil es
-   * billig ist: `getSelection()` baut den Text der ganzen Markierung, und diese
-   * Frage geht durch jedes Tastenereignis. */
+  /** Whether the selection holds text, not just whether there is one: xterm
+   * trims the spaces at the end of each line, so a selection of blanks on one
+   * line is a selection for `hasSelection()` and still gives "". Ctrl+C would
+   * then swallow the ^C and copy nothing. `hasSelection()` comes first
+   * because it is cheap: `getSelection()` builds the text of the whole
+   * selection, and this question is asked for every key event. */
   function hasSelectedText(): boolean {
     return term.hasSelection() && term.getSelection() !== "";
   }
 
-  /** EIN Weg in die Zwischenablage fuer jedes Kopieren (Tasten, Menue,
-   * Rechtsklick, Copy on select, OSC 52): die Pruefung auf ein inzwischen
-   * entsorgtes Terminal und der Chip "Copied" stehen nur hier. Ein Fehler geht
-   * als Art `copy` an `onError`, ausser der Aufrufer verwirft ihn still
-   * (`reportFailure` aus, so bei OSC 52). */
+  /** The ONE way into the clipboard for every copy (keys, menu, right click,
+   * copy on select, OSC 52): the check for a terminal disposed meanwhile and
+   * the "Copied" chip are only here. A failure goes to `onError` as the kind
+   * `copy`, unless the caller drops it silently (`reportFailure` off, as for
+   * OSC 52). */
   function writeToClipboard(text: string, reportFailure: boolean): void {
     void navigator.clipboard.writeText(text).then(
       () => {
-        // Das Schreiben kann nach dem Entsorgen fertig werden; der Chip
-        // gehoerte dann zu einer Kachel, die diese Ansicht nicht mehr zeigt.
+        // The write can finish after `dispose()`; the chip would then belong
+        // to a tile this view no longer shows.
         if (!disposed) options?.onCopied?.();
       },
       (error: unknown) => {
-        // Aus demselben Grund kein Fehlerhinweis fuer eine Kachel, die es
-        // nicht mehr gibt.
+        // For the same reason, no error notice for a tile that is gone.
         if (reportFailure && !disposed) onError?.({ kind: "copy", detail: String(error) });
       },
     );
   }
 
-  // UX-Spec §6.1: kopiert die Markierung und hebt sie auf. Ohne Markierung
-  // wird nichts geschrieben -- ein leerer String ueberschriebe die
-  // Zwischenablage des Nutzers, obwohl "nichts ausgewaehlt" keine
-  // Kopieraktion ist.
+  // UX spec §6.1: copies the selection and clears it. Without a selection
+  // nothing is written: an empty string would overwrite the user's clipboard,
+  // although "nothing selected" is no copy.
   function copySelection(): void {
     const selection = term.getSelection();
     term.clearSelection();
@@ -687,24 +669,23 @@ export function mountTerminal(
     writeToClipboard(selection, true);
   }
 
-  /** Jede Einfuegung aus der Zwischenablage geht hier hinaus, die aus dem
-   * Menue wie die der Tasten und des Systemmenues. Nicht hier: Text, den eine
-   * Eingabemethode selbst einsetzt (etwa der Zwischenablage-Vorschlag einer
-   * Android-Tastatur); er kommt als getippte Eingabe ueber `term.onData`.
-   * Hier: ohne Steuerzeichen (`sanitizePaste`), dann per `term.paste`, das bei
-   * eingeschaltetem Bracketed Paste klammert. Leer nicht: bei Bracketed Paste
-   * schickte `term.paste("")` trotzdem die Klammern ans Programm. Vor dem
-   * Anhaengen auch nicht, aus dem Grund beim `paste`-Lauscher unter
-   * `term.onData`. */
+  /** Every paste from the clipboard goes out here: from the menu, the keys
+   * and the system menu's Paste alike. Not through here: text that an input
+   * method inserts itself (such as the clipboard suggestion of an Android
+   * keyboard); it comes as typed input through `term.onData`. Here the text
+   * loses its control characters (`sanitizePaste`) and goes through
+   * `term.paste`, which brackets it when bracketed paste is on. Nothing goes
+   * out when the text is empty: with bracketed paste, `term.paste("")` would
+   * still send the brackets to the program. Nor before attaching, for the
+   * reason given at the `paste` listener below `term.onData`. */
   function pasteText(text: string): void {
     if (disposed || !attached) return;
     const clean = sanitizePaste(text);
     if (clean === "") return;
-    // `term.paste` meldet die Einfuegung synchron ueber `term.onData`; dort
-    // gilt ein vorgemerktes Strg oder Alt der Touch-Leiste nicht fuer sie,
-    // sonst machte es aus dem ersten Zeichen des bereinigten Texts ein
-    // Steuerzeichen (aus "m" ein Enter). Der Merker bleibt fuer die naechste
-    // Taste.
+    // `term.paste` reports the paste synchronously through `term.onData`.
+    // There a pending Ctrl or Alt of the touch bar must not apply to it, or it
+    // would turn the first character of the cleaned text into a control
+    // character ("m" into Enter). The latch stays for the next key.
     pasting = true;
     try {
       term.paste(clean);
@@ -713,60 +694,60 @@ export function mountTerminal(
     }
   }
 
-  // UX-Spec §6.3: Einfuegen aus dem Menue und dem Rechtsklick liest die
-  // Zwischenablage selbst (`readText`; das Leserecht gibt der Fensteraufbau,
-  // UX-Spec §8.5). Die Tasten lesen nie, dort liefert Chromium den Text im
-  // `paste`-Ereignis (siehe den Lauscher unter `term.onData`).
+  // UX spec §6.3: a paste from the menu or the right click reads the
+  // clipboard itself (`readText`; the window setup grants the read
+  // permission, UX spec §8.5). The keys never read: for them Chromium puts
+  // the text into the `paste` event (see the listener below `term.onData`).
   function pasteFromClipboard(): void {
     void navigator.clipboard.readText().then(
       (text) => {
         pasteText(text);
       },
       (error: unknown) => {
-        // Wie beim Kopieren: kein Hinweis fuer eine entsorgte Kachel.
+        // As for copying: no notice for a disposed tile.
         if (!disposed) onError?.({ kind: "paste", detail: String(error) });
       },
     );
   }
 
-  // UX-Spec §6.2: tmux mit `mouse on` schickt die Kopie eines Ziehens per
-  // OSC 52 (`ESC]52;;<base64>BEL`, gemessen auf tmux 3.6), und xterm 6
-  // verwirft OSC 52 ohne eigenen Handler. Geschrieben wird nur, gelesen nie.
-  // Welche OSC 52 hier ankommen, entscheidet tmux' `set-clipboard`. Die App
-  // setzt die Option nicht, und tmux liest `~/.tmux.conf` auch auf dem
-  // eigenen Socket. Beim Standard `external` reicht tmux nur eigene Kopien
-  // weiter und verwirft OSC 52 aus der Programmausgabe; mit `on` kommt auch
-  // diese an. Mit `allow-passthrough on` oder `all` (Option ab tmux 3.3,
-  // Standard `off`, `all` ab 3.4) auch bei `external`: Ein Programm verpackt
-  // OSC 52 in `ESC Ptmux; ... ESC \`, und tmux reicht die innere Sequenz
-  // hierher durch. tmux vor 3.3 reicht sie immer durch, gleich bei welchem
-  // `set-clipboard` (SECURITY.md, Known limitations and accepted risks).
-  // Hat das Fenster keinen Fokus, lehnt der Browser das Schreiben ab --
-  // das bleibt still. `true` auch fuer Verworfenes: es gibt keinen weiteren
-  // Handler, und eine Antwort geht nie hinaus.
+  // UX spec §6.2: tmux with `mouse on` sends the copy of a drag as OSC 52
+  // (`ESC]52;;<base64>BEL`, measured on tmux 3.6, UX spec §2.2), and xterm 6
+  // drops OSC 52 without a handler of its own. This one only writes, never
+  // reads. Which OSC 52 sequences arrive is up to tmux's `set-clipboard`. The
+  // app does not set the option, and tmux reads `~/.tmux.conf` on the app's
+  // own socket as well. With the default `external`, tmux passes on only its
+  // own copies and drops OSC 52 from program output; with `on`, that output
+  // arrives too. With `allow-passthrough` at `on` or `all` (an option since
+  // tmux 3.3, default `off`, `all` since 3.4) it arrives with `external` as
+  // well: a program wraps OSC 52 in `ESC Ptmux; ... ESC \`, and tmux passes
+  // the inner sequence on to us. tmux before 3.3 always passes it on,
+  // whatever `set-clipboard` says (SECURITY.md, "Known limitations and
+  // accepted risks"). Without window focus the browser refuses the write,
+  // silently. `true` also for what is dropped: there is no other handler,
+  // and no answer ever goes out.
   term.parser.registerOscHandler(52, (data) => {
     const text = decodeOsc52(data);
     if (text !== null) writeToClipboard(text, false);
     return true;
   });
 
-  // Die eigentliche Grenze (Spec §7.4, UX-Spec §6.1). Zuerst die
-  // Zwischenablage: Kopieren bekommt `preventDefault` und `false`; Einfuegen
-  // nur `false`, OHNE `preventDefault` -- dann loest Chromium selbst ein
-  // `paste`-Ereignis mit dem Text aus, und der Lauscher unter `term.onData`
-  // fuegt ihn bereinigt ein (`pasteText`). Das braucht kein Leserecht, anders
-  // als `navigator.clipboard.readText()`.
+  // The border between app and terminal (spec 2026-07-25 §7.4, UX spec
+  // §6.1). Returning `false` is what keeps xterm from handling a key;
+  // `preventDefault()` only blocks the browser's default. The clipboard
+  // first: copy gets `preventDefault` and `false`; paste only `false`,
+  // WITHOUT `preventDefault`, so that Chromium itself raises a `paste` event
+  // with the text, and the listener below `term.onData` inserts it cleaned
+  // (`pasteText`). That needs no read permission, unlike
+  // `navigator.clipboard.readText()`.
   //
-  // Danach die App-Akkorde: xterm.js bekommt fuer jeden Ctrl+Shift-Akkord
-  // `false` (nicht verarbeiten, nicht als Terminal-Eingabe interpretieren),
-  // ebenso fuer Ctrl+, und die Tasten der Schriftgroesse (UX-Spec §8.3)
-  // -- jede andere Kombination, auch Ctrl+C ohne Markierung, Ctrl+A, Alt+B
-  // und jedes AltGr-Zeichen, bekommt `true` und geht unveraendert ans
-  // Terminal. `isAppChord` prueft NUR die Modifikatoren, nicht ob der Akkord
-  // an eine Aktion gebunden ist -- der gesamte Ctrl+Shift-Tastenraum gehoert
-  // der App, auch ein (noch) unbelegter Akkord (siehe `src/keymap.ts`). Ohne
-  // diese Unterscheidung wuerde entweder ein Terminal-Kuerzel von der App
-  // geschluckt, oder ein App-Akkord als rohe Eingabe beim Agenten landen.
+  // Then the app's keys: xterm gets `false` for every Ctrl+Shift chord, and
+  // for Ctrl+, and the font size keys (UX spec §8.3). Every other
+  // combination, Ctrl+C without a selection, Ctrl+A, Alt+B and every AltGr
+  // character included, gets `true` and goes to the terminal unchanged.
+  // `isAppChord` checks ONLY the modifiers, not whether the chord is bound:
+  // the whole Ctrl+Shift space belongs to the app, an unbound chord too (see
+  // `keymap.ts`). Without this rule, either the app would swallow a key of
+  // the terminal, or an app chord would reach the agent as raw input.
   term.attachCustomKeyEventHandler((event) => {
     switch (clipboardKeyAction(event, hasSelectedText(), terminalPrefs())) {
       case "copy":
@@ -778,12 +759,12 @@ export function mountTerminal(
       case "terminal":
         break;
     }
-    // UX-Spec §8.3: Strg+, und die Tasten der Schriftgroesse gehoeren der App,
-    // auch mit Fokus hier. xterm bekommt `false`, und das Ereignis laeuft ohne
-    // preventDefault und ohne stopPropagation weiter zum Dokument, wo
-    // `keyboard.ts` handelt. xterm 6 erzeugt fuer diese Tasten ohnehin keine
-    // Eingabe. Strg+Alt und AltGr fallen in beiden Pruefungen heraus, `}` auf
-    // AltGr+0 geht also weiter ans Terminal.
+    // UX spec §8.3: Ctrl+, and the font size keys belong to the app, also
+    // with the focus here. xterm gets `false`, and the event goes on to the
+    // document without `preventDefault` or `stopPropagation`; `keyboard.ts`
+    // acts there. xterm 6 produces no input for these keys anyway. Ctrl+Alt
+    // and AltGr drop out of both checks, so `}` on AltGr+0 still goes to the
+    // terminal.
     if (isPlainCtrlAppKey(event) || fontSizeKeyChange(event) !== null) return false;
     if (!isAppChord(event)) return true;
     if (event.type === "keydown") {
@@ -796,63 +777,56 @@ export function mountTerminal(
           options?.onCloseTerminal?.();
           break;
         default:
-          // "clipboard.copy"/"clipboard.paste" kommen hier nicht an:
-          // `clipboardKeyAction` nimmt Ctrl+Shift+C/V oben ab.
+          // Ctrl+Shift+C and V never get here: `clipboardKeyAction` takes
+          // them above.
           //
-          // "session.new" (siehe unten), "session.prev"/"session.next"/
-          // "session.select.N", "tile.maximize"/
-          // "sidebar.toggle"/"sidebar.focus", "quickOpen"
-          // und jeder unbelegte Ctrl+Shift-Akkord: kein Ziel HIER -- diese
-          // Aktionen brauchen `AppState`/DOM-Zugriff (Sidebar, Kachelraster),
-          // den dieses Modul bewusst nicht hat. `event.preventDefault()` oben
-          // verhindert nur, dass
-          // xterm.js die Taste als Terminal-Eingabe verarbeitet -- es
-          // stoppt NICHT die Ereignis-Ausbreitung (`stopPropagation()`
-          // faellt hier nirgends), das `keydown` erreicht darum trotzdem
-          // `document`, wo `keyboard.ts`s eigener Akkord-Handler
-          // dieselbe `matchAction`-Zuordnung ein zweites Mal auswertet und
-          // genau diese Aktionen tatsaechlich ausfuehrt. Trotzdem `false`
-          // oben, auch fuer einen unbelegten Akkord: der gesamte
-          // Ctrl+Shift-Raum gehoert der App, nie dem Terminal.
+          // Every other action, and every unbound Ctrl+Shift chord, has no
+          // target HERE: the actions need `AppState` or the sidebar and the
+          // grid, which this module has no access to on purpose. The `false`
+          // below keeps xterm from taking the key as input and
+          // `preventDefault()` blocks the browser's default, but nothing stops
+          // the propagation, so the `keydown` reaches `document`. There the
+          // chord handler of `keyboard.ts` looks the key up with
+          // `matchAction` a second time and runs the action. The `false`
+          // holds for an unbound chord too: the whole Ctrl+Shift space
+          // belongs to the app, never to the terminal.
           //
-          // `session.new` ist hier BEWUSST ohne eigenen Zweig, und
-          // `MountOptions` hat kein `onNewSession`. Der Akkord legt eine
-          // Session auf dem
-          // Zielhost aus UX-Spec §7.9 an (zuerst der Host der fokussierten
-          // Kachel, dann der zuletzt fokussierten belegten, der aktive Host
-          // der Seitenleiste, der einzige verbundene, sonst das
-          // Schnelloeffnen) -- das braucht `AppState` und die Seitenleiste,
-          // die dieses Modul nicht hat, und es gilt auch OHNE fokussiertes
-          // Terminal. Verdrahtet ist er deshalb allein in `keyboard.ts`s
-          // dokumentweitem Akkord-Handler (`main.ts`,
-          // `newSessionOnTargetHost`). Beides zu
-          // verdrahten waere ein Fehler, kein Guertel-und-Hosentraeger:
-          // hier faellt kein `stopPropagation()`, das `keydown` erreicht
-          // `document` also ZUSAETZLICH -- eine Session wuerde doppelt
-          // angelegt.
+          // `session.new` has no branch here on purpose, and `MountOptions`
+          // has no `onNewSession`. The chord creates a session on the target
+          // host of UX spec §7.9 (first the host of the focused tile, then
+          // that of the occupied tile focused last, the sidebar's active host
+          // if connected, the only connected host, else Quick open). That
+          // needs `AppState` and the sidebar, and it also works WITHOUT a
+          // focused terminal, so it is wired only in the document-wide chord
+          // handler of `keyboard.ts` (`newSessionOnTargetHost` in `main.ts`).
+          // Wiring it here as well would be a bug, not a safety net: the
+          // `keydown` reaches `document` anyway, so one press would create
+          // two sessions.
           break;
       }
     }
     return false;
   });
 
-  // --- Rechte Maustaste, Terminalmenue und Copy on select (UX-Spec §6.3, §6.4)
+  // --- Right button, terminal menu and copy on select (UX spec §6.3, §6.4)
   //
-  // Die Lauscher am Container `el` haengen in der CAPTURE-Phase, nicht an
-  // xterms Element: ein Stopp dort schneidet xterms eigene Lauscher ab, bevor
-  // sie das Ereignis sehen. Der eine am Dokument (Ziehen ueber den Rand, unten)
-  // ist die Ausnahme. Abgemeldet werden alle ueber `listeners` beim Entsorgen:
-  // `grid.ts` mountet dieselbe Kachel spaeter erneut in dasselbe Element, und
-  // am Dokument bliebe ein Lauscher samt altem Terminal sonst fuer immer.
+  // The listeners on the container `el` sit in the CAPTURE phase, not on
+  // xterm's element: a stop there cuts off xterm's own listeners before they
+  // see the event. The ones on the document and the window (dragging over
+  // the edge, below) are the exception. `dispose()` removes them all through
+  // `listeners`: `grid.ts` later mounts the same tile into the same element
+  // again, and a listener on the document would otherwise stay for good,
+  // with the old terminal.
   const listeners = new AbortController();
   const { signal } = listeners;
   let menu: { close(): void } | null = null;
 
-  /** Die Suchleiste samt Feld gehoert dem Browser: dort bleibt die rechte
-   * Taste beim nativen Bearbeitungsmenue (UX-Spec §8.1), und ein Druck darin
-   * ist keine Geste im Terminal. Der Selektor nennt die Leiste UND jedes Feld
-   * im Container, damit auch ihre Knoepfe kein Terminalmenue oeffnen. Die
-   * Klasse `terminal-search-overlay` setzt `views/terminal-search.ts`. */
+  /** The search bar and its field belong to the browser: there the right
+   * button keeps the native edit menu (UX spec §8.1), and a press there is no
+   * gesture in the terminal. The selector matches every input field in the
+   * container and the whole bar, so that its buttons open no terminal menu
+   * either. `views/terminal-search.ts` sets the class
+   * `terminal-search-overlay`. */
   function inSearchOverlay(event: Event): boolean {
     return event.target instanceof Element && event.target.closest("input, .terminal-search-overlay") !== null;
   }
@@ -870,8 +844,8 @@ export function mountTerminal(
         term.selectAll();
         break;
       case "find":
-        // Oeffnet die Leiste, oder holt den Fokus hinein, wenn sie schon offen
-        // ist -- der Umschalter der Taste schlosse sie.
+        // Opens the bar, or moves the focus into it if it is open already;
+        // the key's toggle would close it.
         searchUi.openOrFocus();
         break;
       case "moveEarlier":
@@ -887,7 +861,7 @@ export function mountTerminal(
     const texts = options?.menuTexts;
     if (!texts) return;
     menu?.close();
-    // Gelesen, wenn das Menue aufgeht: die Einstellung kann sich im Betrieb aendern.
+    // Read when the menu opens: the setting can change at runtime.
     const ctrlCv = terminalPrefs().ctrlCvClipboard;
     const { items } = texts;
     menu = openTerminalMenu({
@@ -897,9 +871,8 @@ export function mountTerminal(
         {
           id: "copy",
           label: items.copy.label,
-          // Strg+C und Strg+V gelten nur bei eingeschalteter Einstellung; sonst
-          // zeigt das Menue die festen Tasten (beide Fassungen kommen vom
-          // Aufrufer).
+          // Ctrl+C and Ctrl+V work only with the setting on; otherwise the
+          // menu shows the fixed keys (the caller passes both versions).
           shortcut: ctrlCv ? items.copy.shortcut : texts.fixedShortcuts.copy,
           disabled: !hasSelectedText(),
         },
@@ -927,8 +900,8 @@ export function mountTerminal(
             ]
           : []),
       ],
-      // Nur, solange ein Programm die Maus nutzt: dann markiert erst
-      // Umschalt+Ziehen lokal.
+      // Only while a program uses the mouse: then only Shift+drag (Option+drag
+      // on macOS) selects locally.
       hint: term.modes.mouseTrackingMode !== "none" ? texts.mouseHint : undefined,
       onSelect: runMenuAction,
       onClose: () => {
@@ -938,14 +911,15 @@ export function mountTerminal(
     });
   }
 
-  /** Die Rueckfrage vor einem OSC-8-Link, dessen Text nicht sein Ziel zeigt.
-   * Huelle und Schliessen wie das Terminalmenue (am Zeiger; Esc, Tab, Klick
-   * daneben, Mausrad, Groessenaenderung), oben das volle Ziel, darunter
-   * "Open link" und die Begruendung. Ein langes Ziel macht die Rueckfrage
-   * hoch; dann haelt `placeTerminalMenu` sie oben im Fenster, und "Open link"
-   * kann unter dem Zeiger liegen. Deshalb waehlen Klick, Enter und Leertaste
-   * erst nach 500 ms (`armDelayMs`): Der zweite Klick eines Strg+Doppelklicks
-   * und ein schnelles Enter oeffnen nichts. Ohne Texte oeffnet nichts. */
+  /** The confirmation before an OSC 8 link whose text does not show its
+   * target. Box and closing as for the terminal menu (at the pointer; Esc,
+   * Tab, a click outside, the mouse wheel, a resize); at the top the full
+   * target, below it "Open link" and the reason. A long target makes the
+   * confirmation tall; `placeTerminalMenu` then keeps it at the top of the
+   * window, and "Open link" can lie under the pointer. So click, Enter and
+   * Space choose only after 500 ms (`armDelayMs`): the second click of a
+   * Ctrl+double-click and a quick Enter open nothing. Without texts nothing
+   * opens. */
   function confirmLink(x: number, y: number, text: string): void {
     const texts = options?.linkConfirmTexts;
     if (!texts) return;
@@ -967,8 +941,8 @@ export function mountTerminal(
     });
   }
 
-  // Die rechte Taste sehen weder xterm noch tmux: auf Hosts mit `mouse on`
-  // oeffnete sonst tmux sein eigenes Menue unter unserem.
+  // Neither xterm nor tmux sees the right button: on hosts with `mouse on`,
+  // tmux would otherwise open its own menu under ours (UX spec §6.3).
   function swallowRightButton(event: MouseEvent): void {
     if (event.button === 2 && !inSearchOverlay(event)) event.stopPropagation();
   }
@@ -976,10 +950,10 @@ export function mountTerminal(
     el.addEventListener(type, swallowRightButton, { capture: true, signal });
   }
 
-  // `contextmenu` bekommt preventDefault (kein WebView2-Menue) UND endet hier:
-  // xterms eigener Handler schiebt sonst sein verstecktes Textfeld unter den
-  // Zeiger und fuellt es mit der Markierung, fuer ein Browsermenue, das es nie
-  // gibt.
+  // `contextmenu` gets `preventDefault` (no WebView2 menu) AND ends here:
+  // xterm's own handler would otherwise move its hidden textarea under the
+  // pointer and fill it with the selection, for a browser menu that never
+  // comes.
   el.addEventListener(
     "contextmenu",
     (event) => {
@@ -987,10 +961,11 @@ export function mountTerminal(
       event.preventDefault();
       event.stopPropagation();
       if (disposed) return;
-      // Die rechte Taste erreicht xterm nicht, also auch nicht dessen focus():
-      // ohne diesen Aufruf bliebe die Kachel unter dem Menue unfokussiert.
+      // The right button does not reach xterm, so neither does the focus()
+      // of its mousedown: without this call the tile under the menu would
+      // stay unfocused.
       term.focus();
-      // Bei jedem Rechtsklick gelesen, nicht beim Mounten.
+      // Read on every right click, not when mounting.
       if (terminalPrefs().rightClick === "paste") {
         if (hasSelectedText()) copySelection();
         else pasteFromClipboard();
@@ -1001,14 +976,15 @@ export function mountTerminal(
     { capture: true, signal },
   );
 
-  // Strg+Mausrad: Schriftgroesse aller Terminals (UX-Spec §6.7). Capture am
-  // Container wie die rechte Taste, und aus demselben Grund mit Stopp: xterm
-  // gaebe das Rad bei `mouse on` als Mausrad an tmux weiter (dieser Lauscher
-  // prueft `defaultPrevented` nicht) und blaetterte sonst im Verlauf.
-  // `passive: false`, sonst waere `preventDefault` wirkungslos. Geschrieben wird
-  // nur `terminal-prefs`; jede Kachel, auch diese, bekommt die neue Groesse
-  // ueber `main.ts` und das Raster (`setFontSize`). Das Menue schliesst sich am
-  // Rad schon vorher, sein Lauscher sitzt in der Capture-Phase am Dokument.
+  // Ctrl+wheel: the font size of all terminals (UX spec §6.7). In the capture
+  // phase on the container like the right button, and stopped for the same
+  // reason: with `mouse on`, xterm would pass the wheel on to tmux as wheel
+  // events, and without scrollback it would send arrow keys; neither of
+  // those listeners checks `defaultPrevented`. `passive: false`, or
+  // `preventDefault` would have no effect. Only `terminal-prefs` is written;
+  // every tile, this one too, gets the new size through `main.ts` and the
+  // grid (`setFontSize`). The menu has closed on the wheel already: its
+  // listener sits in the capture phase on the document.
   let wheelRest = 0;
   el.addEventListener(
     "wheel",
@@ -1017,28 +993,28 @@ export function mountTerminal(
       event.preventDefault();
       event.stopPropagation();
       if (event.deltaY === 0) return;
-      // Ein Richtungswechsel verwirft den Rest der anderen Richtung: sonst bliebe
-      // die erste Rastung zurueck wirkungslos.
+      // A change of direction drops the rest of the other direction; otherwise
+      // the first notch back could do nothing.
       if (Math.sign(event.deltaY) !== Math.sign(wheelRest)) wheelRest = 0;
       wheelRest += event.deltaY;
       const steps = Math.trunc(wheelRest / WHEEL_UNITS_PER_STEP);
       if (steps === 0) return;
       wheelRest -= steps * WHEEL_UNITS_PER_STEP;
-      // Nach oben (negatives Delta) groesser.
+      // Upwards (a negative delta) makes it larger.
       setTerminalPrefs({ fontSize: terminalPrefs().fontSize - steps });
     },
     { capture: true, passive: false, signal },
   );
 
-  // Wischen rollt das Terminal (Spec 2026-10-27 §5.5), nur auf Android:
-  // xterm.js 6 selbst reagiert auf keinen Finger.
+  // Swiping scrolls the terminal, on Android only (Android spec 2026-10-27
+  // §5.5): xterm.js 6 itself does not scroll with a finger.
   if (isAndroid()) {
     attachTouchScroll(el, { rowHeight: touchRowHeight, scroll: scrollByTouch }, signal);
   }
 
-  /** Hoehe einer Zeile in CSS-Pixeln. xterm macht `.xterm-screen` genau Zeilen
-   * mal Zeilenhoehe hoch; vor dem ersten Bild ist es 0, dann gilt die Schrift
-   * mal Zeilenabstand. */
+  /** The height of one row in CSS pixels. xterm makes `.xterm-screen` exactly
+   * rows times row height high; before the first frame that is 0, and the
+   * font size times the line height applies. */
   function touchRowHeight(): number {
     const screen = term.element?.querySelector(".xterm-screen");
     const height = screen ? screen.getBoundingClientRect().height : 0;
@@ -1046,13 +1022,13 @@ export function mountTerminal(
     return (term.options.fontSize ?? 13) * (term.options.lineHeight ?? 1);
   }
 
-  /** Eine gewischte Zeile. Im eigenen Verlauf des Terminals rollt sie genau
-   * eine Zeile mit dem Finger. Nutzt ein Programm die Maus (tmux mit
-   * `mouse on`) oder den zweiten Bildschirm, gibt es hier keinen Verlauf: Dann
-   * geht je Zeile ein Mausrad-Ereignis an xterm, das es wie am Desktop
-   * weitergibt, als Mausrad an tmux (das in seinem Verlauf blaettert) oder als
-   * Pfeiltaste. Es geht an die Stelle, an der der Finger aufsetzte, denn tmux
-   * waehlt daran den Bereich, der rollt. */
+  /** Rows swiped by a finger. In the terminal's own scrollback each row
+   * scrolls exactly one row. If a program uses the mouse (tmux with
+   * `mouse on`) or the alternate screen, there is no scrollback here: then
+   * each row sends one wheel event to xterm, which passes it on as on the
+   * desktop, as a mouse wheel to tmux (which scrolls its own history) or as
+   * an arrow key. The event goes to the point where the finger touched down,
+   * because tmux picks the pane to scroll by it. */
   function scrollByTouch(rows: number, origin: TouchOrigin): void {
     if (disposed) return;
     if (term.modes.mouseTrackingMode === "none" && term.buffer.active.type === "normal") {
@@ -1076,10 +1052,10 @@ export function mountTerminal(
     }
   }
 
-  // Copy on select (UX-Spec §6.4): kopiert wird beim Loslassen der linken
-  // Taste, NIE bei `onSelectionChange` -- auch die Suche setzt eine Markierung
-  // und ueberschriebe sonst die Zwischenablage des Nutzers. Die Markierung
-  // bleibt sichtbar (anders als bei Strg+C).
+  // Copy on select (UX spec §6.4): copies when the left button is released,
+  // NEVER on `onSelectionChange`: the search sets a selection too and would
+  // otherwise overwrite the user's clipboard. The selection stays visible
+  // (unlike with Ctrl+C).
   function copyOnSelect(): void {
     if (disposed || !terminalPrefs().copyOnSelect) return;
     const selection = term.getSelection();
@@ -1087,18 +1063,18 @@ export function mountTerminal(
     writeToClipboard(selection, true);
   }
 
-  // Entscheidend ist, wo der Druck war, nicht wo losgelassen wird: zieht der
-  // Nutzer die Markierung ueber den Rand, verfolgt xterm die Maus am Dokument,
-  // und das mouseup trifft ein Element ausserhalb des Containers oder die
-  // Nachbarkachel. Kopieren darf deshalb nur die Kachel, in der der Druck war
-  // (`pressedInside`), und sie tut es an EINER Stelle: dem mouseup am Dokument
-  // (Capture, damit kein Vorfahre es abfaengt). Ein zusaetzlicher Lauscher am
-  // Container kopierte bei jedem Loslassen ueber der Kachel, also auch deren
-  // alte, noch sichtbare Markierung ueber die der anderen Kachel.
+  // What counts is where the press was, not where the button is released:
+  // when the user drags the selection over the edge, xterm follows the mouse
+  // on the document, and the mouseup hits an element outside the container
+  // or the neighbouring tile. So only the tile where the press was may copy
+  // (`pressedInside`), and it does so in ONE place: the mouseup on the
+  // document (capture phase, so that no ancestor stops it). A second listener
+  // on the container would copy on every release over the tile, and so its
+  // old, still visible selection over the other tile's.
   //
-  // Jeder linke Druck entscheidet neu, ob diese Kachel scharf ist; ein mouseup,
-  // das nie ankam, kann so nichts auf Dauer scharf lassen. Dasselbe gilt fuer
-  // den Verlust des Fensterfokus (Alt+Tab mitten im Ziehen).
+  // Every left press decides anew whether this tile is armed, so a mouseup
+  // that never arrived cannot leave it armed for good. Losing the window
+  // focus (Alt+Tab in the middle of a drag) disarms it too.
   let pressedInside = false;
   document.addEventListener(
     "mousedown",
@@ -1126,85 +1102,78 @@ export function mountTerminal(
     { signal },
   );
 
-  // Die Groesse, die das Backend zuletzt bekommen hat -- Wachhund gegen
-  // einen Resize auf dieselbe Groesse (siehe `sendSizeIfChanged` unten).
-  // `open_terminal` setzt sie
-  // beim Absenden auf genau die Groesse, die es mitschickt: ein Refit
-  // zwischen dem Mounten und dem Absenden kann `term.cols`/`term.rows` schon
-  // veraendert haben. Bis dahin steht hier die beim Mounten gefittete Groesse;
-  // gelesen wird sie erst, wenn der Kanal angehaengt ist (`attached`).
-  // Damit ist schon der ERSTE `resize`-Event nach dem Anhaengen
-  // geschuetzt -- etwa "DevTools auf und zu" direkt
-  // nach dem Verbinden, auf einer frisch angehaengten Session mit vollem
-  // Scrollback.
+  // The size the backend got last: the guard against a resize to the same
+  // size (see `sendSizeIfChanged` below). `startOpen` sets it to exactly the
+  // size that `open_terminal` sends, because a refit between mounting and
+  // sending may have changed `term.cols`/`term.rows`. Until then it holds the
+  // size fitted at mount; it is read only once the channel is attached
+  // (`attached`). So even the FIRST `resize` event after attaching is
+  // guarded, such as DevTools opened and closed right after connecting, on a
+  // freshly attached session with a full scrollback.
   const openId = randomId();
   let lastSentCols = term.cols;
   let lastSentRows = term.rows;
   let attached = false;
-  /** Waehrend `pasteText` an `term.paste` uebergibt (siehe dort). */
+  /** While `pasteText` hands its text to `term.paste` (see there). */
   let pasting = false;
 
-  // Eingabe geht roh ans PTY -- keine Interpretation im Frontend.
+  // One `send_input` for a large paste would carry its bytes as a JSON array
+  // of numbers, several times their size. Converting it and the IPC call
+  // would hold the page for a long time, and with it the input, resizing and
+  // closing of every other terminal, although the backend serves the other
+  // channels on. So input larger than `INPUT_CHUNK_BYTES` goes out in parts,
+  // one after the other per terminal: the next part only once the previous
+  // one has arrived, and the page gets its turn in between. If a part fails,
+  // for example at the backend's deadline because the program does not read
+  // its input, the rest of that input is dropped, with one message instead of
+  // one per part.
   //
-  // Eine grosse Einfuegung ging als EIN `send_input` mit einem Zahlenfeld
-  // hinaus, bei 8 MB rund 33 MB JSON. Umwandeln und IPC-Aufruf hielten die
-  // Seite Sekunden lang an (gemessen am 24.10.: rund 0,8 s je MB), und mit
-  // ihr Eingabe, Groessenaenderung und Schliessen jedes anderen Terminals;
-  // das Backend selbst bediente die anderen Kanaele weiter. Deshalb geht
-  // Eingabe ueber `INPUT_CHUNK_BYTES` in Teilen hinaus, je Terminal der Reihe
-  // nach: der naechste Teil erst, wenn der vorige angekommen ist, dazwischen
-  // kommt die Seite zum Zug. Scheitert ein Teil -- etwa an der Frist des
-  // Backends, weil das Programm stdin nicht liest --, entfaellt der Rest
-  // dieser Eingabe, mit einer Meldung statt einer je Teil.
-  //
-  // Auch jede kleine Eingabe wartet, bis die vorige angekommen ist: Tauri
-  // fuehrt jeden `send_input` als eigene Aufgabe aus, und zwei gleichzeitig
-  // unterwegs koennten sich vor dem Schreiben ins PTY ueberholen -- ein Enter
-  // vor den letzten Zeichen fuehrte einen anderen Befehl aus. Ist nichts
-  // unterwegs, geht ein Tastendruck sofort hinaus. Was waehrenddessen getippt
-  // wird, sammelt der letzte wartende Auftrag und schickt es als ein Aufruf,
-  // bis `INPUT_CHUNK_BYTES`.
+  // Every small input waits for the previous one to arrive, too: Tauri runs
+  // each `send_input` as a task of its own, and two in flight at once could
+  // overtake each other before they reach the PTY. An Enter before the last
+  // characters would run a different command. With nothing in flight, a key
+  // goes out at once. What is typed meanwhile is collected by the last
+  // waiting job and sent as one call, up to `INPUT_CHUNK_BYTES`.
   const inputQueue: InputJob[] = [];
   let inputRunning = false;
 
-  /** Eingabe, die vor dem Anhaengen ankommt: Tastendruecke und die Antworten,
-   * die xterm selbst erzeugt (auf DA-, XTVERSION- oder OSC-10/11-Anfragen, die
-   * tmux beim Anhaengen schickt). Einfuegungen kommen gar nicht erst hierher
-   * (siehe der `paste`-Lauscher unter `term.onData`). Das Backend kennt
-   * diesen Kanal erst nach seiner Antwort auf `open_terminal`; ein
-   * `send_input` davor scheiterte, und die Eingabe waere still verloren. Nach
-   * dem Anhaengen geht der Puffer einmal hinaus, in Tipp-Reihenfolge und vor
-   * allem Spaeteren (`flushPendingInput`). Er lebt nur bis zur Antwort auf
-   * `open_terminal` oder bis zum Entsorgen; eine Obergrenze gibt es bewusst
-   * nicht, sie fuehrte nur einen Modus ein, in dem ein Teil verloren geht.
-   * Verworfen, ohne Senden und ohne Meldung, wird er bei abgelehntem Oeffnen,
-   * beim Entsorgen, bei einer Sperre des Aufrufers vor dem Anhaengen (auch die
-   * Antworten von xterm) und bei einem Kanalverlust vor der Antwort. `null`,
-   * sobald nichts mehr gepuffert wird: nach dem Anhaengen geht Eingabe direkt
-   * hinaus, nach einem gescheiterten Oeffnen nirgends hin. */
+  /** Input that arrives before attaching: keys, and the answers xterm itself
+   * gives (to the DA or OSC 10/11 queries that tmux sends when it attaches;
+   * xterm 6 does not answer XTVERSION). Pastes never come here (see the
+   * `paste` listener below `term.onData`). The backend knows this channel
+   * only after its answer to `open_terminal`; a `send_input` before that
+   * would fail, and the input would be lost silently. After attaching, the
+   * buffer goes out once, in typing order and before anything later
+   * (`flushPendingInput`). It lives only until the answer to `open_terminal`
+   * or until `dispose()`; it has no limit on purpose, since a limit would
+   * only add a way to lose part of it. It is dropped, unsent and without a
+   * message, when opening fails, on `dispose()`, when the caller locks the
+   * input before attaching (xterm's answers included) and when the channel
+   * is lost before the answer. `null` once nothing is buffered any more:
+   * after attaching, input goes out directly; after a failed opening,
+   * nowhere. */
   let pendingInput: Uint8Array[] | null = [];
 
-  /** Laeuft erst nach dem Anhaengen (`term.onData` puffert davor): das Backend
-   * kennt den Kanal dann, jeder Fehlschlag ist ein echter. */
+  /** Runs only after attaching (`term.onData` buffers before): the backend
+   * knows the channel then, so every failure is a real one. */
   function sendInput(bytes: Uint8Array, burst: { failed: boolean }): Promise<void> {
     if (burst.failed || disposed || channelClosed) return Promise.resolve();
     return invoke("send_input", { hostId, session, openId, bytes: Array.from(bytes), ...socketArg }).then(
       () => {},
       (error: unknown) => {
         burst.failed = true;
-        // Ohne diesen Pfad bliebe ein fehlgeschlagener Tastendruck
-        // unsichtbar verworfen -- kein Fehler, aber auch keine Wirkung.
+        // Without this, a failed key would be dropped unseen: no error, but
+        // no effect either.
         onError?.({ kind: "input", detail: String(error) });
       },
     );
   }
 
-  /** Reiht Eingabe ein, die ein angehaengter Kanal annimmt. Eine kleine
-   * Eingabe haengt sich an den letzten wartenden Auftrag, solange beide
-   * gesammelt werden duerfen und zusammen hineinpassen. `whole` haelt eine
-   * Eingabe fuer sich: der Puffer vor dem Anhaengen und jede Eingabe ueber
-   * `INPUT_CHUNK_BYTES` sammeln nichts Spaeteres ein, damit ihr Scheitern
-   * nicht auch das danach Getippte verwirft. */
+  /** Queues input for an attached channel. A small input joins the last
+   * waiting job as long as both may be merged and fit together. Input larger
+   * than `INPUT_CHUNK_BYTES` and input marked `whole` (the buffer from before
+   * attaching) take nothing later in, so that their failure does not also
+   * drop what is typed after them. */
   function enqueueInput(encoded: Uint8Array, whole: boolean): void {
     if (encoded.length === 0) return;
     const mergeable = !whole && encoded.length <= INPUT_CHUNK_BYTES;
@@ -1222,8 +1191,8 @@ export function mountTerminal(
     if (!inputRunning) void drainInput();
   }
 
-  /** Schickt die Auftraege der Reihe nach, jeden erst nach der Antwort auf
-   * den vorigen. Der erste geht noch im Aufruf von `enqueueInput` hinaus. */
+  /** Sends the jobs in order, each only after the answer to the previous one.
+   * The first goes out still within the call of `enqueueInput`. */
   async function drainInput(): Promise<void> {
     inputRunning = true;
     try {
@@ -1235,10 +1204,9 @@ export function mountTerminal(
     }
   }
 
-  /** Nach dem Anhaengen: der Puffer geht als eine Eingabe hinaus, in der
-   * Warteschlange, damit spaetere Tastendruecke sich dahinter einreihen.
-   * Danach puffert nichts mehr. Ist die Eingabe gesperrt oder der Kanal schon
-   * zu, wird er verworfen. */
+  /** After attaching: the buffer goes out as one input through the queue, so
+   * that later keys line up behind it. Nothing is buffered after that. If the
+   * input is locked or the channel already closed, the buffer is dropped. */
   function flushPendingInput(): void {
     const parts = pendingInput ?? [];
     pendingInput = null;
@@ -1246,11 +1214,12 @@ export function mountTerminal(
     enqueueInput(joinBytes(parts, parts.reduce((sum, part) => sum + part.length, 0)), true);
   }
 
-  // Jede Eingabe kommt hier an, auch `term.paste` und xterms eigene Antworten
-  // auf Anfragen des Programms. Ein vorgemerktes Strg oder Alt der
-  // Touch-Leiste (Spec 2026-10-27 §5.2) gilt fuer die naechste getippte
-  // Eingabe; ohne Merker, also immer auf dem Desktop, bleibt sie unveraendert.
-  // Eine Einfuegung (`pasting`, siehe `pasteText`) nimmt ihn nie.
+  // All input arrives here, also `term.paste` and xterm's own answers to the
+  // program's queries. A pending Ctrl or Alt of the touch bar (Android spec
+  // 2026-10-27 §5.2) applies to the next typed input; without a latch, so
+  // always on the desktop, input stays unchanged. A paste (`pasting`, see
+  // `pasteText`) never takes the latch, and `consumeModifiers` leaves escape
+  // sequences such as xterm's answers alone.
   term.onData((data) => {
     if (disposed || channelClosed) return;
     const encoded = new TextEncoder().encode(pasting ? data : consumeModifiers(data));
@@ -1261,17 +1230,15 @@ export function mountTerminal(
     enqueueInput(encoded, false);
   });
 
-  // Die native Einfuegung der Tasten: der Lauscher faengt sie in der
-  // Capture-Phase ab, bevor xterms eigener `paste`-Lauscher sie roh
-  // einfuegte, und fuegt sie bereinigt ein (`pasteText`). Die Suchleiste
-  // behaelt ihr eigenes Einfuegen.
+  // The native paste of the keys: this listener catches it in the capture
+  // phase, before xterm's own `paste` listener would insert it uncleaned,
+  // and inserts it cleaned (`pasteText`). The search bar keeps its own paste.
   //
-  // Vor dem Anhaengen verwirft die Kachel jede Einfuegung, statt sie zu
-  // puffern. xterm klammert eine Einfuegung nur, wenn das Programm Bracketed
-  // Paste eingeschaltet hat, und das erfaehrt eine frische Kachel erst mit der
-  // ersten Ausgabe von tmux. Gepuffert ginge mehrzeiliger Text ungeklammert
-  // hinaus, und die Shell fuehrte jede Zeile einzeln aus. Die Einfuegung aus
-  // dem Menue prueft dasselbe in `pasteText`.
+  // Before attaching, the tile drops every paste instead of buffering it.
+  // xterm brackets a paste only once the program has turned bracketed paste
+  // on, and a new tile learns that only from tmux's first output. Buffered,
+  // a multi-line text would go out unbracketed, and the shell would run each
+  // line on its own. The paste from the menu checks the same in `pasteText`.
   el.addEventListener(
     "paste",
     (event) => {
@@ -1284,74 +1251,65 @@ export function mountTerminal(
   );
 
   let disposed = false;
-  // MVP-Spec M0.1 (Banner bei Kanalende): sobald
-  // `terminal://connection-lost` fuer DIESE Kachel eintrifft, hat die
-  // Pumpaufgabe im Backend den Terminaleintrag bereits entfernt. Ein Ack aus
-  // dem `write()`-Callback, das gerade noch unterwegs war, oder ein
-  // `resize_terminal` aus einem entprellten Refit (Sperrleiste loest den
-  // Refit aus) traefe dann auf einen bereits entfernten Eintrag. Das Ack ist
-  // dort kein Fehler, aber ohne Wirkung (`ack_output_tagged_impl`); das
-  // `resize_terminal` scheiterte und braechte ein rotes Fehlerbanner fuer
-  // einen vollkommen normalen Kanalabbau. Dieses Flag haelt beide Aufrufe
-  // still.
+  // Once `terminal://connection-lost` arrives for THIS tile, the backend's
+  // pump has already removed the terminal entry. An ack from a `write()`
+  // callback still on its way, or a `resize_terminal` from a debounced refit
+  // (the lock strip triggers one), would then find no entry. The ack is no
+  // error there, just without effect (`ack_output_tagged_impl`); the
+  // `resize_terminal` would fail and put a red error banner up for a quite
+  // normal end of a channel. This flag holds both calls back, and
+  // `send_input` too.
   let channelClosed = false;
-  /** Sperre des Aufrufers (`setInputLocked`, UX-Spec §5.4/§5.5). */
+  /** The caller's lock (`setInputLocked`, UX spec §5.4, §5.5). */
   let inputLockedByCaller = false;
 
-  /** Die Eingabe ist gesperrt, solange der Kanal verloren ist ODER der
-   * Aufrufer sperrt -- zwei Gruende, die einander nicht aufheben. */
+  /** The input is locked while the channel is lost OR the caller locks it:
+   * two reasons that do not cancel each other. */
   function applyInputLock(): void {
     term.options.disableStdin = channelClosed || inputLockedByCaller;
   }
 
-  // Summe der Bytes, die bereits per `term.write()` an xterm.js uebergeben,
-  // aber deren Callback noch nicht gefeuert hat (siehe Kommentar in
-  // `dispose()` unten). Nur der `write()`-Callback selbst darf diesen
-  // Zaehler wieder verringern -- `dispose()` nullt ihn separat, sobald er
-  // die verbleibende Summe einmalig nachbestaetigt hat.
+  // The bytes already passed to xterm.js with `term.write()` whose callback
+  // has not fired yet (see the comment in `dispose()` below). Only the
+  // `write()` callback lowers this counter; `dispose()` resets it once it
+  // has acknowledged the rest in one call.
   let pendingAckBytes = 0;
 
-  // Ausgabe: Bytes werden NIE vor `term.write()` in einen String dekodiert --
-  // xterm.js hat einen zustandsbehafteten UTF-8-Dekoder, und ein Chunk, der
-  // mitten in einem Mehrbyte-Zeichen endet, erzeugt beim Einzeldekodieren
-  // Ersatzzeichen (Spec §9.1).
+  // Output: the bytes are NEVER decoded into a string before `term.write()`.
+  // xterm.js has a stateful UTF-8 decoder, and a chunk that ends in the
+  // middle of a multi-byte character would give replacement characters if
+  // decoded on its own (spec 2026-07-25 §9.1).
   const unlistenPromise = listen<OutputEventPayload>(
     "terminal://output",
     (event) => {
-      // `dispose()` unlistened erst NACH einem `await` (das von `listen()`
-      // zurueckgegebene Promise); ein Event, das genau in diesem Fenster
-      // ankommt, darf nicht mehr auf dem bereits disposten `term` landen.
+      // `dispose()` unlistens only AFTER an `await` (on the promise that
+      // `listen()` returned); an event that arrives in that window must not
+      // reach the disposed `term`.
       if (disposed) return;
-      // Zwei Hosts duerfen gleichnamige tmux-Sessions haben (Spec §4.3) --
-      // derselbe Grund, aus dem der connection-lost-Listener unten den
-      // Host vergleicht (MVP-Spec M0.1, Ausgabe-Host-ID:
-      // ohne diesen Vergleich landete Ausgabe eines fremden Hosts in dieser
-      // Kachel).
+      // Host, session and open ID must all match: two hosts may have tmux
+      // sessions of the same name (spec 2026-07-25 §4.3), and the open ID
+      // tells this view's channel from an earlier one of the same session.
       if (event.payload.host_id !== hostId) return;
       if (event.payload.session !== session || event.payload.open_id !== openId) return;
       const chunk = new Uint8Array(event.payload.bytes);
       pendingAckBytes += chunk.length;
       term.write(chunk, () => {
-        // `dispose()` kann zwischen diesem `write()`-Aufruf und dem
-        // Feuern seines Callbacks gelaufen sein UND den ausstehenden
-        // Betrag bereits in einer Sammel-Bestaetigung abgerechnet haben
-        // (siehe dortiger Kommentar). Feuert dieser Callback trotzdem
-        // noch nach, darf er NICHT ein zweites Mal fuer dieselben Bytes
-        // bestaetigen.
+        // `dispose()` may have run between this `write()` and its callback
+        // and already acknowledged the outstanding bytes in one call (see the
+        // comment there). If this callback fires after all, it must NOT
+        // acknowledge the same bytes a second time.
         if (disposed) return;
         pendingAckBytes -= chunk.length;
-        // MVP-Spec M0.1, Banner bei Kanalende (siehe
-        // `channelClosed`): nach connection-lost ist der Terminaleintrag im
-        // Backend bereits entfernt (Pumpaufgabe). Ein Ack waere dort kein
-        // Fehler, haette aber keine Wirkung -- er bleibt hier still.
+        // After connection-lost the backend's pump has removed the terminal
+        // entry (see `channelClosed`). An ack would be no error there but
+        // have no effect, so it is not sent.
         if (channelClosed) return;
-        // Ack ERST im write()-Callback, nicht davor: das ist die Bremse,
-        // die verhindert, dass xterm.js oberhalb von 50 MB Ausgabe still
-        // verwirft (Spec V31). `byteCount` ist die Groesse DIESES Pakets
-        // (inkrementell), nicht die kumulative Summe -- siehe
-        // `ack_output_impl` im Backend. Ausgabe kann schon vor der Antwort auf
-        // `open_terminal` eintreffen; ein Ack fuer einen Kanal, den das
-        // Backend nicht (mehr) kennt, ist dort kein Fehler
+        // The ack goes out only in the write() callback, not before: that is
+        // the brake that keeps xterm.js from silently dropping output above
+        // 50 MB (spec 2026-07-25, V31). `byteCount` is the size of THIS
+        // chunk, not a running total (see `ack_output_impl` in the backend).
+        // Output can arrive before the answer to `open_terminal`; an ack for
+        // a channel the backend does not know (any more) is no error there
         // (`ack_output_tagged_impl`).
         void invoke("ack_output", {
           hostId,
@@ -1360,61 +1318,57 @@ export function mountTerminal(
           byteCount: chunk.length,
           ...socketArg,
         }).catch((error: unknown) => {
-          // UX-Spec §6.9: nur die Konsole. Ein Ack betrifft die Flusskontrolle,
-          // der Nutzer koennte mit einem Hinweis darauf nichts anfangen.
+          // UX spec §6.9: console only. An ack is about flow control; the
+          // user could do nothing with a notice about it.
           console.warn(`[terminal] ack_output failed: ${String(error)}`);
         });
       });
     },
   );
 
-  // Zweiter Listener, registriert VOR `open_terminal`
-  // aus demselben Grund wie `unlistenPromise` oben -- sonst koennte ein
-  // Verbindungsverlust unmittelbar nach dem Attach eintreffen, bevor dieser
-  // Listener existiert, und bliebe fuer diese Ansicht unsichtbar (Status
-  // zeigte weiter "Connected", Eingabe bliebe frei).
+  // The second listener, registered BEFORE `open_terminal` for the same
+  // reason as the output listener: otherwise a loss right after attaching
+  // could arrive before this listener exists, and this view would never
+  // learn of it (its input would stay open).
   const unlistenLostPromise = listen<ConnectionLostEventPayload>(
     "terminal://connection-lost",
     (event) => {
       if (disposed) return;
-      // Zwei Hosts duerfen gleichnamige tmux-Sessions haben (Spec §4.3) --
-      // ohne den Host-Vergleich wuerde ein fremder Verbindungsverlust diese
-      // Ansicht faelschlich sperren.
+      // As for the output: host, session and open ID must all match.
       if (event.payload.host_id !== hostId) return;
       if (event.payload.session !== session || event.payload.open_id !== openId) return;
       channelClosed = true;
-      // Vor der Antwort auf `open_terminal`: der Kanal haengt nie an, der
-      // Puffer hat kein Ziel mehr.
+      // Before the answer to `open_terminal`: the channel will never attach,
+      // and the buffer has no target any more.
       pendingInput = null;
-      // Eingabe sperren gehoert HIER hin (nicht in `options.onConnectionLost`):
-      // nur `mountTerminal` haelt `term`. Der Aufrufer bekommt ueber den
-      // Callback lediglich Gelegenheit, den sichtbaren Zustand zu aendern
-      // (dasselbe Delegationsmuster wie `onError`).
+      // Locking the input belongs HERE (not in `options.onConnectionLost`):
+      // only `mountTerminal` holds `term`. The callback only gives the caller
+      // the chance to change the visible state (the same delegation as
+      // `onError`).
       applyInputLock();
       options?.onConnectionLost?.();
     },
   );
 
-  // Spec 2026-10-19 §8.1 (Schritt 3): mit Schlange (`MountOptions.openQueue`)
-  // geht `open_terminal` erst hinaus, wenn drei Dinge zusammenkommen: ein Platz
-  // in der Schlange dieses Hosts, beide Listener oben und eine noch nicht
-  // entsorgte Ansicht. Eingereiht wird hier, synchron beim Mounten: so ist die
-  // Reihenfolge der Schlange die des Aufrufers. Ohne Schlange gibt es kein
-  // Ticket, und das Oeffnen folgt im selben Mikrotask auf die Listener.
+  // With a queue (`MountOptions.openQueue`, spec 2026-10-19 §8.1),
+  // `open_terminal` goes out only when three things come together: a slot in
+  // this host's queue, both listeners above, and a view not yet disposed. The
+  // view joins here, synchronously while mounting, so the queue keeps the
+  // caller's order. Without a queue there is no ticket, and `open_terminal`
+  // goes out as soon as both listeners are registered.
   let listenersReady = false;
   let openSent = false;
   const ticket =
     options?.openQueue?.enter(hostId, () => {
-      // Synchron im `release()` einer anderen Ansicht dieses Hosts. Eine
-      // entsorgte Ansicht hat die Schlange da schon verlassen (`dispose()`).
-      // Wirft der Aufrufer in `onQueued`, bleibt der Fehler hier: er wird
-      // protokolliert, nicht weitergereicht. Das `release()`, in dem dieser
-      // Rueckruf laeuft, steht am Anfang der Antwort auf `open_terminal` und
-      // von `dispose()` der anderen Ansicht; ein Fehler im Aufrufer liesse
-      // diese Ansicht unangehaengt (`attached`, Nachholen der Groesse,
-      // `onOpened`) oder halb entsorgt zurueck. Das Oeffnen dieser Ansicht
-      // geht trotzdem hinaus: der Platz ist schon gezaehlt, und frei wird er
-      // nur mit der Antwort.
+      // Runs synchronously in the `release()` of another view of this host;
+      // a disposed view has left the queue by then (`dispose()`). If the
+      // caller throws in `onQueued`, the error stays here: it is logged, not
+      // passed on. That `release()` belongs to the other view's answer to
+      // `open_terminal` or to its `dispose()`, and an error from the caller
+      // would leave that view unattached (`attached`, the size catch-up,
+      // `onOpened`) or half disposed. This view's `open_terminal` goes out
+      // all the same: its slot is already counted, and only the answer frees
+      // it.
       try {
         options?.onQueued?.(false);
       } catch (error: unknown) {
@@ -1424,12 +1378,12 @@ export function mountTerminal(
       }
     }) ?? null;
   if (ticket !== null && !ticket.granted) {
-    // Wirft der Aufrufer schon hier, bleibt der Fehler auch hier: protokolliert,
-    // nicht weitergereicht. Sonst braeche `mountTerminal` mitten im Aufbau ab
-    // und lieferte keinen Handle: das eingereihte Ticket bliebe verwaist (es
-    // bekaeme spaeter einen Platz, sendete nie und gaebe ihn nie zurueck, ein
-    // Platz des Hosts waere verloren), und alles darunter -- das Abwarten der
-    // Listener, der Refit -- fehlte.
+    // If the caller throws already here, the error stays here too: logged,
+    // not passed on. Otherwise `mountTerminal` would stop halfway and return
+    // no handle. The queued ticket would be orphaned (it would get a slot
+    // later, never send and never give the slot back, so the host would lose
+    // one), and everything below would be missing: waiting for the
+    // listeners, the `resize` listener.
     try {
       options?.onQueued?.(true);
     } catch (error: unknown) {
@@ -1437,15 +1391,16 @@ export function mountTerminal(
     }
   }
 
-  /** Sendet `open_terminal` genau einmal, sobald Platz, Listener und Ansicht
-   * es erlauben. Gerufen, wenn die Listener stehen, und bei der Zuteilung. */
+  /** Sends `open_terminal` exactly once, as soon as slot, listeners and view
+   * allow it. Called when the listeners are registered and when a slot is
+   * granted. */
   function startOpen(): void {
     if (openSent || disposed || !listenersReady) return;
     if (ticket !== null && !ticket.granted) return;
     openSent = true;
-    // Mit dieser Groesse startet das PTY; gegen sie vergleicht das Nachholen
-    // nach dem Anhaengen. Gelesen beim Absenden, nicht beim
-    // Mounten: ein Refit in der Wartezeit hat nur gefittet und gemeldet.
+    // The PTY starts with this size, and the catch-up after attaching
+    // compares with it. Read when sending, not when mounting: a refit while
+    // waiting has only fitted and reported.
     lastSentCols = term.cols;
     lastSentRows = term.rows;
     void invoke("open_terminal", {
@@ -1463,40 +1418,40 @@ export function mountTerminal(
       panePid: options?.panePid ?? null,
     }).then(
       () => {
-        // Spec 2026-10-19 §8.1: der Platz wird mit der Antwort frei, auch fuer
-        // eine inzwischen entsorgte Ansicht. Das Backend nimmt seine offene
-        // Einrichtung vor der Antwort heraus (`TerminalAttempt`, commands.rs);
-        // nur so begrenzen die Plaetze hier auch seine Zahl.
+        // The answer frees the slot (spec 2026-10-19 §8.1), also for a view
+        // disposed meanwhile. The backend drops its pending setup before it
+        // answers (`TerminalAttempt` in `commands.rs`); that is why the slots
+        // here also limit the number of setups in the backend.
         ticket?.release();
         if (disposed) return;
         attached = true;
-        // Ein Refit waehrend des Oeffnens hat nur gefittet und
-        // gemeldet. Hat er die Groesse geaendert, geht sie jetzt hinaus, genau
-        // einmal. Steht noch ein Refit aus, bleibt das ihm: sein Fit misst
-        // gleich neu und vergleicht dann selbst -- hier zusaetzlich zu senden
-        // ergaebe zwei Aufrufe, sobald sein Fit die Groesse weiter aendert.
+        // A refit during the opening has only fitted and reported. If it
+        // changed the size, the size goes out now, exactly once. If a refit is
+        // still pending, the sending is left to it: its fit measures again
+        // and then makes the comparison itself, and sending here as well
+        // would make two calls as soon as its fit changes the size further.
         if (resizeTimer === undefined) sendSizeIfChanged();
         flushPendingInput();
         options?.onOpened?.();
       },
       (error: unknown) => {
-        // Wie oben: auch eine Ablehnung beendet die Einrichtung im Backend.
+        // As above: a refusal ends the setup in the backend as well.
         ticket?.release();
-        // Der Kanal entsteht nie; was vorher getippt wurde, hat kein Ziel. Die
-        // Meldung unten nennt das Oeffnen, nicht die Eingabe.
+        // The channel never comes into being; what was typed before has no
+        // target. The message below names the opening, not the input.
         pendingInput = null;
-        // Fire-and-forget bis hierher waere ein leeres Terminal ohne jede
-        // Erklaerung: Kanal-Limit, Session bereits verschwunden usw. bleiben
-        // sonst unsichtbar (siehe `onError`-Kommentar oben).
+        // Without the message the user would see an empty terminal and no
+        // reason: a channel limit or an ended session would stay invisible
+        // (see `onError` above). A view disposed meanwhile gets neither the
+        // message nor the lock. The check at the top of `startOpen` does not
+        // cover this: a network round trip lies between sending and the
+        // refusal, and a layout change right after opening disposes the
+        // handle in just that time. The caller would then lock a session
+        // that has no tile any more, and the sidebar (`sessionIndicator` in
+        // `views/sidebar.ts`), which checks `inputLocked` BEFORE `open`, would
+        // show the closed session as locked for good.
         if (disposed) return;
         onError?.({ kind: "open", detail: String(error) });
-        // Die `disposed`-Wache steht oben VOR dem `invoke` -- sie hilft hier
-        // nicht: zwischen Absenden und Ablehnung liegt eine Netzrunde, und ein
-        // Layoutwechsel unmittelbar nach dem Oeffnen entsorgt den Handle genau
-        // darin. Ohne diese zweite Pruefung sperrte der Aufrufer eine Session,
-        // die gar keine Kachel mehr hat -- `sessionIndicator` prueft
-        // `inputLocked` VOR `open` (`app-state.ts`), die Seitenleiste zeigte
-        // dann dauerhaft "Input locked" fuer eine geschlossene Session.
         if (disposed) return;
         options?.onOpenFailed?.();
       },
@@ -1509,9 +1464,9 @@ export function mountTerminal(
       startOpen();
     },
     (error: unknown) => {
-      // Ohne beide Listener geht `open_terminal` nie hinaus (siehe oben): die
-      // Kachel wartete sonst still fuer immer, und ihr Platz in der Schlange
-      // des Hosts bliebe belegt. Dieselbe Lage wie ein abgelehntes Oeffnen.
+      // Without both listeners `open_terminal` never goes out (see above):
+      // the tile would wait silently for ever, and its slot in the host's
+      // queue would stay taken. The same case as a failed opening.
       if (!openSent) ticket?.release();
       pendingInput = null;
       if (disposed) return;
@@ -1520,32 +1475,27 @@ export function mountTerminal(
     },
   );
 
-  // Ohne den Vergleich unten loest JEDER `resize`-Event (Pixel-Ruckler,
-  // Zoom hin und zurueck, DevTools auf/zu) nach der Entprellung einen
-  // SSH-`window_change` aus, selbst wenn `cols`/`rows` sich gar nicht
-  // geaendert haben -- `PtyHandle::resize` vergleicht selbst nicht gegen
-  // die aktuelle Groesse, sondern sendet unbedingt. Bei einem inline
-  // rendernden Agenten (Codex) loescht jeder Resize den SERVERSEITIGEN
-  // tmux-Scrollback (`ESC[3J`, siehe Kommentar zu `RESIZE_DEBOUNCE_MS`
-  // oben) -- ein Resize auf dieselbe Groesse darf deshalb keine Wirkung
-  // haben. `lastSentCols`/`lastSentRows` sind oben (bei `fit.fit()`)
-  // deklariert und geseedet.
+  // Without the comparison below, EVERY `resize` event (a pixel of jitter,
+  // zooming in and back, DevTools opened and closed) would send an SSH
+  // `window_change` after the debounce, even with `cols` and `rows`
+  // unchanged: `PtyHandle::resize` does not compare with the current size
+  // but always sends. With an agent that renders inline (Codex), every resize
+  // deletes the SERVER-SIDE tmux scrollback (`ESC[3J`, see
+  // `RESIZE_DEBOUNCE_MS`), so a resize to the same size must have no effect.
   //
-  // Der EINE Sendeweg fuer `resize_terminal`: nach dem entprellten Refit und
-  // beim Nachholen nach dem Anhaengen. Vor dem Anhaengen gibt es im Backend
-  // keinen Eintrag -- der Aufruf wuerde abgewiesen, und die Groesse galte
-  // trotzdem als gesendet; das PTY bliebe in der Zwischengroesse stehen.
-  // Ein gescheitertes Oeffnen haengt nie an und sendet darum nie.
+  // The ONE path that sends `resize_terminal`: after the debounced refit and
+  // in the catch-up after attaching. Before attaching the backend has no
+  // entry: the call would be refused, the size would still count as sent,
+  // and the PTY would keep the size it started with. A failed opening never
+  // attaches and so never sends.
   function sendSizeIfChanged(): void {
     if (!attached) return;
     if (term.cols === lastSentCols && term.rows === lastSentRows) return;
     lastSentCols = term.cols;
     lastSentRows = term.rows;
-    // MVP-Spec M0.1, Banner bei Kanalende (siehe
-    // `channelClosed`): die Sperrleiste loest nach connection-lost oft einen
-    // Refit aus (Layoutwechsel um die Sperranzeige herum) -- der
-    // Terminaleintrag im Backend ist dann schon weg, ein `resize_terminal`
-    // traefe also ohnehin ins Leere.
+    // After connection-lost the lock strip often triggers a refit (the layout
+    // changes around it). The backend's terminal entry is gone by then, so a
+    // `resize_terminal` could only fail (see `channelClosed`).
     if (channelClosed) return;
     void invoke("resize_terminal", {
       hostId,
@@ -1555,112 +1505,107 @@ export function mountTerminal(
       rows: term.rows,
       ...socketArg,
     }).catch((error: unknown) => {
-      // Ohne diesen Pfad bleibt das entfernte PTY lautlos in falscher
-      // Groesse haengen -- kein sichtbares Signal ausser einem
-      // verzerrten Redraw beim naechsten vollen Repaint.
+      // Without this, the remote PTY would silently keep the wrong size, with
+      // no sign but a garbled redraw at the next full repaint.
       onError?.({ kind: "resize", detail: String(error) });
     });
   }
 
   let resizeTimer: ReturnType<typeof window.setTimeout> | undefined;
-  /** Spec 2026-10-19 §8.1 (Schritt 3): eine andere Kachel ist maximiert, diese
-   * steht in `display: none` (`setHidden`). Dort gibt es nichts zu messen:
-   * FitAddon liest die berechnete Groesse des Containers, heute `auto` (dann
-   * tut `fit()` nichts), mit einer festen Hoehe im CSS kaeme 2 x 1 heraus.
-   * Darum die ausdrueckliche Marke statt eines Verlasses auf die Berechnung. */
+  /** Another tile is maximized, and this one has `display: none` (`setHidden`,
+   * spec 2026-10-19 §8.1). There is nothing to measure there: FitAddon reads
+   * the container's computed size, today `auto` (then `fit()` does nothing),
+   * and with other CSS it could shrink the terminal to its minimum of 2 x 1.
+   * So an explicit flag decides, not that computation. */
   let hidden = false;
-  // `scheduleRefit` ist das Ziel von `refit()` unten UND des
-  // `window`-Listeners. Beide Aufrufer teilen sich denselben Timer --
-  // genau die Bedingung aus Designsystem §5.5 ("laeuft durch denselben
-  // entprellten Pfad wie window.resize"). Gesendet wird ueber
+  // `scheduleRefit` is the target of the `window` listener, of `refit()` and
+  // of `setFontSize` below. All of them share one timer, which is the rule of
+  // design system §5.5: every change of a tile's pixel size goes through the
+  // same debounced path as `window.resize`. Sending goes through
   // `sendSizeIfChanged`.
   const scheduleRefit = () => {
     window.clearTimeout(resizeTimer);
     resizeTimer = window.setTimeout(() => {
-      // Ab hier steht kein Refit mehr aus (das Anhaengen oben fragt danach).
+      // From here on no refit is pending (attaching asks for that, above).
       resizeTimer = undefined;
-      // Erst NACH dem Leeren von `resizeTimer`: sonst unterbliebe das
-      // Nachholen beim Anhaengen fuer eine Groesse, die die
-      // Kachel noch sichtbar gemessen hat. Verborgen kein Fit, keine Meldung,
-      // kein `resize_terminal`; gemessen wird beim Zurueckholen, dessen Refit
-      // das Raster ausloest. Das deckt `refit()`, den `window`-Lauscher und
-      // `setFontSize` ab.
+      // Only AFTER clearing `resizeTimer`: otherwise attaching would skip the
+      // catch-up for a size that the tile measured while still visible.
+      // Hidden means no fit, no report and no `resize_terminal`; the tile
+      // measures when it is shown again, with the refit the grid triggers.
       if (hidden) return;
       fit.fit();
-      // Vor dem Senden: der Kopf zeigt die Groesse der Kachel, auch wenn kein
-      // `resize_terminal` noetig ist, der Kanal zu ist oder das Oeffnen noch
-      // aussteht.
+      // Before sending: the caller's narrow notice follows the size even when
+      // no `resize_terminal` is needed, the channel is closed or the opening
+      // is still pending.
       options?.onSize?.(term.cols, term.rows);
       sendSizeIfChanged();
     }, RESIZE_DEBOUNCE_MS);
   };
   window.addEventListener("resize", scheduleRefit);
 
-  // "Screen reader support" gilt sofort fuer jede offene Kachel, nicht erst
-  // fuer die naechste; ohne Neuanlage und ohne fit(). Erst hier, unmittelbar
-  // vor der Rueckgabe: scheitert der Bau vorher (etwa `term.open`), bliebe
-  // sonst ein Abonnent ohne Kachel stehen, der beim naechsten Wechsel an
-  // `disposed` wirft. `dispose()` meldet ab.
+  // "Screen reader support" applies at once to every open tile, not only to
+  // the next one, without rebuilding and without fit(). Registered only here,
+  // right before the return: if the construction failed earlier (in
+  // `term.open`, say), a subscriber without a tile would stay behind and
+  // could throw on the next change. `dispose()` unsubscribes.
   const offScreenReaderPref = onTerminalPrefsChanged((prefs) => {
     if (disposed || term.options.screenReaderMode === prefs.screenReaderMode) return;
     term.options.screenReaderMode = prefs.screenReaderMode;
   });
 
   return {
-    // Der Kachelcontroller darf Layoutwechsel,
-    // Maximieren und Seitenleisten-Ziehen NIE ueber einen eigenen zweiten
-    // Entpreller fuehren (Designsystem §5.5, "nie ein direkter
-    // resize_terminal-Aufruf aus dem Layout-Code") -- das wuerde das V12-
-    // Risiko (Codex loescht bei jedem Resize den serverseitigen Verlauf)
-    // verdoppeln und liesse sich nicht gemeinsam entprellen. `refit()` startet
-    // deshalb GENAU denselben Timer wie ein echtes `window`-Resize-Event,
-    // nicht eine Kopie davon.
+    // The grid must NEVER run layout changes, maximizing or dragging the
+    // sidebar through a second debouncer of its own (design system §5.5:
+    // never a direct `resize_terminal` call from layout code). That would
+    // double the V12 risk (Codex deletes the server-side history on every
+    // resize, spec 2026-07-25 §6.4), and the two could not be debounced
+    // together. So `refit()` starts EXACTLY the same timer as a real `window`
+    // resize event, not a copy of it.
     refit() {
       scheduleRefit();
     },
     focus() {
-      // Nach dem Entsorgen bewusst wirkungslos: `term.dispose()` hat das
-      // Hilfstextfeld aus dem Dokument genommen, ein `focus()` darauf waere
-      // ein Fokus ins Nichts (der Fokus fiele auf `<body>`) -- schlimmer als
-      // gar nichts zu tun.
+      // Does nothing after dispose, on purpose: `term.dispose()` has taken
+      // the helper textarea out of the document, and the disposed terminal
+      // must not be touched any more.
       if (disposed) return;
       term.focus();
     },
     setTheme(theme) {
-      // Wache wie bei `focus()`: nach `dispose()` ist `term` bereits
-      // entsorgt, ein Themenwechsel danach darf ihn nicht mehr anfassen.
+      // Guard as in `focus()`: after `dispose()` the terminal is disposed, and
+      // a theme change must not touch it.
       if (disposed) return;
       term.options.theme = terminalTheme(theme);
     },
     setFontSize(size) {
-      // Wache wie bei `setTheme`.
+      // Guard as in `setTheme`.
       if (disposed) return;
       const next = clampFontSize(size);
-      // Dieselbe Groesse plant nichts: kein fit() und kein verlaengerter Timer
-      // fuer eine Kachel, an der sich nichts aendert.
+      // The same size schedules nothing: no fit() and no prolonged timer for
+      // a tile where nothing changes.
       if (term.options.fontSize === next) return;
       term.options.fontSize = next;
       scheduleRefit();
     },
     setInputLocked(locked) {
-      // Wache wie bei `setTheme`.
+      // Guard as in `setTheme`.
       if (disposed) return;
       inputLockedByCaller = locked;
-      // Eine Sperre vor dem Anhaengen verwirft, was bis dahin gepuffert ist;
-      // das Freigeben laesst nur neue Eingabe durch.
+      // A lock before attaching drops what is buffered so far; unlocking only
+      // lets new input through.
       if (locked) pendingInput?.splice(0);
       applyInputLock();
     },
     setHidden(value) {
-      // Wache wie bei `setTheme`. Plant nichts: wann gemessen wird, entscheidet
-      // das Raster (es refittet jede wieder sichtbare Kachel genau einmal), und
-      // es ruft dies bei jeder Lage, auch waehrend die Seitenleiste gezogen wird.
+      // Guard as in `setTheme`. Schedules nothing: the grid decides when to
+      // measure (it refits every tile shown again exactly once), and it calls
+      // this on every layout, also while the sidebar is dragged.
       if (disposed) return;
       hidden = value;
     },
     sendTouchKey(id) {
-      // Wache wie bei `setTheme`. Strg und Alt liefern keine Bytes, sie
-      // schalten nur den Merker um.
+      // Guard as in `setTheme`. Ctrl and Alt send no bytes; they only toggle
+      // the latch.
       if (disposed) return;
       const sequence = takeKeySequence(id, term.modes.applicationCursorKeysMode);
       if (sequence) term.input(sequence, true);
@@ -1669,70 +1614,67 @@ export function mountTerminal(
       disposed = true;
       offScreenReaderPref();
       pendingInput = null;
-      // Spec 2026-10-19 §8.1: noch nicht gesendet, verlaesst die Ansicht die
-      // Schlange oder gibt ihren schon zugeteilten Platz sofort weiter; nach
-      // dem Senden gibt erst die Antwort ihn frei (`startOpen`). Zuerst: das
-      // Zuteilen laeuft synchron weiter in eine andere Ansicht und deren
-      // Aufrufer, und was der dabei an diesem Handle anstoesst (ein `refit()`
-      // plant einen Zeitgeber), raeumen die Zeilen darunter wieder ab.
+      // A view that has not sent `open_terminal` yet leaves the queue or
+      // passes its granted slot on at once; after sending, only the answer
+      // frees the slot (`startOpen`, spec 2026-10-19 §8.1). This comes first:
+      // the grant runs on synchronously into another view and its caller, and
+      // whatever that sets off on this handle (a `refit()` schedules a timer),
+      // the lines below clear again.
       if (!openSent) ticket?.release();
-      // Nach `disposed = true`: das Schliessen des Menues gibt dem entsorgten
-      // Terminal sonst den Fokus.
+      // After `disposed = true`: otherwise closing the menu would focus the
+      // disposed terminal.
       listeners.abort();
       menu?.close();
       window.removeEventListener("resize", scheduleRefit);
       window.clearTimeout(resizeTimer);
-      // `term.dispose()` unten entfernt nur xterm.js' EIGENE Elemente aus
-      // `el` -- die Suchleiste ist ein eigenstaendig angehaengtes
-      // Geschwisterelement, das sonst haengen bliebe. Ohne Rueckruf, ohne
-      // Fokus: das Terminal ist weg.
+      // `term.dispose()` below removes only xterm's OWN elements from `el`;
+      // the search bar is a sibling appended on its own and would stay
+      // behind. No callback and no focus: the terminal is gone.
       searchUi.dispose();
-      // Ein Listener, der nie stand, hat nichts abzumelden; seine Ablehnung hat
-      // das Oeffnen schon gemeldet.
+      // A listener that was never registered has nothing to remove; its
+      // failure has already reported the opening as failed.
       void unlistenPromise.then((unlisten) => unlisten()).catch(() => {});
       void unlistenLostPromise.then((unlisten) => unlisten()).catch(() => {});
-      // xterm.js' `WriteBuffer.write()` plant die Verarbeitung ueber
-      // `setTimeout`; `term.dispose()` storniert diese Timer NICHT und
-      // garantiert kein Nachfeuern haengender Callbacks. Ein `write()`,
-      // das kurz vor `dispose()` abgesetzt wurde, koennte seinen Callback
-      // also nie ausloesen -- dann wird `ack_output` fuer diese Bytes nie
-      // gesendet. Deshalb: die Summe der noch ausstehenden, nie bestaetigten
-      // Bytes hier einmalig nachbestaetigen. Ueberlebte der Eintrag das
-      // Schliessen unten, weil `close_terminal` wirklich scheitert (etwa an
-      // einem IPC-Fehler), bliebe sein `AckGate` so nicht mit ausstehenden
-      // Bytes haengen.
+      // xterm's `WriteBuffer.write()` usually schedules the processing with
+      // `setTimeout`; `term.dispose()` does NOT cancel those timers and does
+      // not promise that pending callbacks still run. A `write()` issued just
+      // before `dispose()` might never call its callback, and `ack_output`
+      // for those bytes would never be sent. So the sum of the bytes still
+      // unacknowledged is acknowledged here, once. If the entry survived the
+      // close below because `close_terminal` really fails (on an IPC error,
+      // say), its `AckGate` is then not left waiting for those bytes.
       if (pendingAckBytes > 0) {
         const byteCount = pendingAckBytes;
         pendingAckBytes = 0;
         void invoke("ack_output", { hostId, session, openId, byteCount, ...socketArg }).catch(() => {});
       }
-      // Erst nachbestaetigen (Block oben), dann schliessen: die
-      // Sammel-Bestaetigung gilt dem Eintrag, den `close_terminal` entfernt.
-      // Eine Reihenfolge im Backend folgt daraus nicht -- beide Aufrufe laufen
-      // dort als eigenstaendige Aufgaben, und nichts ordnet ihren Zugriff auf
-      // `state.terminals`. Kommt das Ack nach dem Schliessen an, findet es
-      // keinen Eintrag; das ist dort kein Fehler und bleibt ohne Wirkung
-      // (`ack_output_tagged_impl`), der Eintrag samt `AckGate` ist dann fort.
+      // Acknowledge first (the block above), then close: the batch ack is
+      // meant for the entry that `close_terminal` removes. No order in the
+      // backend follows from this: both calls run there as separate tasks,
+      // and nothing orders their access to `state.terminals`. An ack that
+      // arrives after the close finds no entry; that is no error there and
+      // has no effect (`ack_output_tagged_impl`), as the entry and its
+      // `AckGate` are gone.
       //
-      // BEIDE Aufrufe schlucken ihren Fehler, statt ihn an `onError` zu
-      // reichen: `onError` landet im globalen Hinweisbanner. Fuer einen schon
-      // fehlenden Eintrag melden beide Befehle Erfolg; scheitert einer
-      // wirklich (etwa an einem IPC-Fehler), stuende sonst beim blossen
-      // Schliessen einer Ansicht eine rote Meldung im Banner. Ein
-      // Fehlschlag auf DIESEM Weg ist gegenstandslos: die Ansicht ist bereits
-      // entsorgt, und der Kanal wird so oder so mit dem naechsten
-      // `disconnect_host` abgeraeumt. Fehler VOR dem Entsorgen gehen an
-      // `onError` -- `open_terminal`, `send_input` und `resize_terminal`; dort
-      // kann der Nutzer noch etwas damit anfangen. Das laufende `ack_output`
-      // aus dem Write-Callback oben geht nur in die Konsole (UX-Spec §6.9).
+      // BOTH calls swallow their error instead of passing it to `onError`,
+      // which ends up in the global error banner. For an entry already gone
+      // both commands report success; if one really fails (on an IPC error,
+      // say), merely closing a view would otherwise put a red message in the
+      // banner. A failure on THIS path does not matter: the view is disposed
+      // already, and the next `disconnect_host` clears the channel in any
+      // case. Errors BEFORE dispose go to `onError` (`open_terminal`,
+      // `send_input` and `resize_terminal`), where the user can still act on
+      // them. The running `ack_output` from the write callback above goes to
+      // the console only (UX spec §6.9).
       //
-      // Spec 2026-10-19 §8.1: das Backend lernt die openId erst mit dem
-      // `open_terminal` dieser Ansicht kennen und vergleicht sie beim
-      // Schliessen. Eine Ansicht, die nie gesendet hat -- etwa eine wartende,
-      // die vor ihrer Zuteilung entsorgt wird --, hat dort nichts zu schliessen.
-      // Nach dem Senden schliesst jede, auch solange die Antwort aussteht.
+      // The backend learns the open ID only with this view's `open_terminal`
+      // and compares it when closing (`invalidate_terminal` in `commands.rs`).
+      // A view that never sent, such as a waiting one disposed before its
+      // grant, has nothing to close there. Every view that has sent closes,
+      // also while the answer is still pending.
       if (openSent) void invoke("close_terminal", { hostId, session, openId, ...socketArg }).catch(() => {});
-      // Vor `term.dispose()`: der Renderer nimmt das Canvas dabei aus dem DOM.
+      // Before `term.dispose()`: the renderer takes the canvas out of the DOM
+      // then.
       releaseWebglContext(el);
       term.dispose();
     },
