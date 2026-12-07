@@ -10,32 +10,29 @@
   </head>
 
   <body>
-    <!-- Shell-Task 11 (Spec §4.2/§11.2): zwei staendige Bereiche, keine
-         statischen Kind-Elemente -- `sidebar.ts`/`grid.ts` bauen ihr DOM
-         jeweils selbst auf (dasselbe Muster wie schon `first-run.ts`/
-         `terminal.ts`s Such-Overlay), main.ts entscheidet nur noch, WANN
-         `#grid` das Raster (`mountGrid`) oder -- bei null gespeicherten
-         Hosts -- den Erststart (`mountFirstRun`) traegt. `#sidebar` bleibt
-         dabei in JEDEM Fall sichtbar (Spec §11.2: "nicht in einer eigenen
-         Vollbildansicht ... damit die Seitenleiste sichtbar bleibt"). -->
+    <!-- Two areas without static children: `views/sidebar.ts` and
+         `views/grid.ts` build their own DOM, and main.ts mounts the rest
+         under `#app` (the icon rail, the touch keys bar). main.ts decides
+         what `#grid` holds: the grid (`mountGrid`) or, with no saved host,
+         the first run (`mountFirstRun`), which leaves the sidebar visible
+         (UI v2 spec §9.1). -->
     <div id="app">
       <div id="sidebar"></div>
       <div id="grid"></div>
     </div>
 
-    <!-- TOFU-Rueckfrage (Task 13, Nachtrag): global gemountet, ausserhalb
-         von #app, weil sie unabhaengig davon erscheinen kann, welche
-         Ansicht gerade sichtbar ist -- ein `connect_host`-Aufruf kann aus
-         dem Erststart, der "Add host"-Ueberlagerung oder der Seitenleiste
-         selbst ausgehen (siehe `src/views/host-key-prompt.ts`). -->
+    <!-- The host key prompt (TOFU): mounted once, outside `#app`, because
+         it can appear whichever view is showing. A connection can start
+         from the first run, the "Add host" dialog, the sidebar and other
+         places (see `src/views/host-key-prompt.ts`). -->
     <div id="host-key-prompt-root"></div>
 
-    <!-- Generische Ueberlagerung (Shell-Task 11) fuer "Add host", "Edit
-         host" und "Neue Session" -- alle drei duerfen ein bereits
-         gemountetes Raster samt laufender Terminals NICHT verdraengen
-         (anders als der Erststart bei null Hosts, der in `#grid` selbst
-         mountet, siehe main.ts). Ebenfalls ausserhalb von `#app`, aus
-         demselben Grund wie `#host-key-prompt-root`. -->
+    <!-- The generic overlay of the dialog shell (`src/views/dialog.ts`)
+         for "Add host", "Edit host", "New session", the settings and quick
+         open. None of them may displace a mounted grid with its running
+         terminals (unlike the first run with no hosts, which mounts in
+         `#grid` itself, see main.ts). Outside `#app`, because `#app` is
+         inert while a dialog is open. -->
     <div id="dialog-root"></div>
   </body>
 </html>

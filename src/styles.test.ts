@@ -9,10 +9,11 @@ function ruleBody(selector: string): string {
   return css.slice(start, end);
 }
 
-describe("hidden-Gates fuer per `.hidden` geschaltete Elemente", () => {
-  // Die UA-Regel `[hidden] { display: none }` verliert gegen JEDE
-  // Autorenregel mit `display` -- deshalb darf `display` nur in der
-  // `:not([hidden])`-Variante stehen (dasselbe Muster wie
+describe("hidden gates (UI v2 spec §16.1) for elements switched through `.hidden`", () => {
+  // The UA rule `[hidden] { display: none }` loses against ANY author rule
+  // with `display`. The `[hidden]` rule with `!important` (tested below)
+  // restores it everywhere; these gates stay as a second safeguard: `display`
+  // stands only in the `:not([hidden])` variant (the same pattern as
   // `.global-error-banner:not([hidden])`).
   for (const selector of [
     ".tile-lock",
@@ -21,28 +22,28 @@ describe("hidden-Gates fuer per `.hidden` geschaltete Elemente", () => {
     ".tile-narrow",
     ".first-run-suggested-list",
   ]) {
-    it(`${selector} setzt display nur ohne hidden`, () => {
+    it(`${selector} sets display only without hidden`, () => {
       expect(ruleBody(selector)).not.toMatch(/display\s*:/);
       expect(ruleBody(`${selector}:not([hidden])`)).toMatch(/display:\s*flex/);
     });
   }
 });
 
-/** Kommentarfreie Fassung fuer dateiweite Regex-Zusicherungen: Kommentare
- * nennen Selektoren und Eigenschaften woertlich (z. B. ":focus-visible" im
- * Kommentar vor `.dir-tree-hidden input[type="checkbox"]`). `ruleBody()`
- * bleibt auf `css`, weil es Selektoren am Zeilenanfang sucht. */
+/** A version without comments for assertions over the whole file: comments
+ * name selectors and properties literally (for example ":focus-visible" in
+ * the comment before `.dir-tree-hidden input[type="checkbox"]`). `ruleBody()`
+ * stays on `css`, because it looks for selectors at the start of a line. */
 const code = css.replace(/\/\*[\s\S]*?\*\//g, "");
 
-describe("[hidden] gewinnt gegen jede Autorenregel", () => {
-  it("setzt display: none !important", () => {
+describe("[hidden] wins against every author rule", () => {
+  it("sets display: none !important", () => {
     expect(ruleBody("[hidden]")).toMatch(/display:\s*none\s*!important/);
   });
 });
 
-// --- Token lesen -----------------------------------------------------------
+// --- Reading tokens --------------------------------------------------------
 
-/** Alle `--ab-*`-Deklarationen eines Blocks als Name → Rohwert. */
+/** All `--ab-*` declarations of a block as name -> raw value. */
 function tokenBlock(selector: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const m of ruleBody(selector).matchAll(/(--ab-[a-z0-9-]+):\s*([^;]+);/g)) {
@@ -51,7 +52,7 @@ function tokenBlock(selector: string): Record<string, string> {
   return out;
 }
 
-/** Löst `var(--x)` bis zu drei Stufen tief auf. */
+/** Resolves `var(--x)` up to three levels deep. */
 function resolveVar(tokens: Record<string, string>, value: string): string {
   let v = value;
   for (let i = 0; i < 3 && /var\(/.test(v); i++) {
@@ -82,7 +83,7 @@ function parseColor(value: string): { rgb: Rgb; alpha: number } {
   throw new Error(`Farbe nicht lesbar: ${value}`);
 }
 
-/** Mischt eine (ggf. durchscheinende) Farbe über eine deckende Fläche. */
+/** Blends a colour (translucent or not) over an opaque surface. */
 function over(top: string, under: Rgb): Rgb {
   const { rgb, alpha } = parseColor(top);
   const mix = (a: number, b: number) => a * alpha + b * (1 - alpha);
@@ -104,20 +105,21 @@ function contrast(a: Rgb, b: Rgb): number {
 
 type Tint = string | readonly string[] | null;
 
-/** Die Tönungen in der Reihenfolge, in der sie übereinander liegen. */
+/** The tints in the order in which they lie on top of each other. */
 function tintLayers(tint: Tint): readonly string[] {
   if (tint === null) return [];
   return typeof tint === "string" ? [tint] : tint;
 }
 
-/** Kontrast von `fg` auf `bg`, optional mit einer oder mehreren Tönungen über `bg`. */
+/** The contrast of `fg` on `bg`, optionally with one or more tints over `bg`. */
 function contrastOf(tokens: Record<string, string>, fg: string, bg: string, tint: Tint): number {
   let surface = parseColor(resolveVar(tokens, tokens[bg])).rgb;
   for (const layer of tintLayers(tint)) surface = over(resolveVar(tokens, tokens[layer]), surface);
   return contrast(over(resolveVar(tokens, tokens[fg]), surface), surface);
 }
 
-// [Vordergrund, Fläche, Tönung über der Fläche, Mindestkontrast] -- Spec 5.4.
+// [foreground, surface, tint over the surface, minimum contrast], after UI v2
+// spec §5.4
 const CONTRAST_PAIRS: ReadonlyArray<readonly [string, string, Tint, number]> = [
   ["--ab-text-primary", "--ab-bg-panel", null, 4.5],
   ["--ab-text-primary", "--ab-bg-card", null, 4.5],
@@ -132,47 +134,50 @@ const CONTRAST_PAIRS: ReadonlyArray<readonly [string, string, Tint, number]> = [
   ["--ab-accent", "--ab-bg-card", null, 4.5],
   ["--ab-warn", "--ab-bg-card", "--ab-warn-bg", 4.5],
   ["--ab-danger", "--ab-bg-card", "--ab-danger-bg", 4.5],
-  // Statuspillen (M1.2) auch im fokussierten Kachelkopf.
+  // Status pills (the M1.2 addendum of the UI v2 spec) in the focused tile
+  // head too.
   ["--ab-warn", "--ab-bg-active", "--ab-warn-bg", 4.5],
   ["--ab-danger", "--ab-bg-active", "--ab-danger-bg", 4.5],
-  // Ruhige Pillen (Spec vom 14.11.2026, Statusanzeige §3): das Wort auf dem
-  // Schleier `--ab-chip-bg` ueber jeder Flaeche, auf der eine Pille steht --
-  // Karte, Panel und Kachelkopf, Zeile unter dem Zeiger, fokussierter
-  // Kachelkopf. Das gedaempfte Wort hielte dort keine 4,5:1; es traegt
-  // deshalb keine Pille.
+  // Quiet pills (status display spec 2026-11-14 §3.2): the word on the veil
+  // `--ab-chip-bg` over every surface a pill stands on: card, panel and tile
+  // head, the row under the pointer, the focused tile head. A muted word
+  // would not hold 4.5:1 there, so no pill carries one.
   ["--ab-text-secondary", "--ab-bg-card", "--ab-chip-bg", 4.5],
   ["--ab-text-secondary", "--ab-bg-panel", "--ab-chip-bg", 4.5],
   ["--ab-text-secondary", "--ab-bg-hover", "--ab-chip-bg", 4.5],
   ["--ab-text-secondary", "--ab-bg-active", "--ab-chip-bg", 4.5],
-  // Die Zeichen darin sind Grafik (3:1): der gruene Punkt von "Online", die
-  // blauen Punkte von "Busy", die graue Raute von "Idle" und der graue Ring
-  // von "Offline".
+  // The signs in them are graphics (3:1): the green dot of "Online", the blue
+  // dots of "Busy", the grey diamond of "Idle" and the grey ring of
+  // "Offline".
   ["--ab-text-muted", "--ab-bg-card", "--ab-chip-bg", 3.0],
   ["--ab-text-muted", "--ab-bg-panel", "--ab-chip-bg", 3.0],
   ["--ab-text-muted", "--ab-bg-hover", "--ab-chip-bg", 3.0],
   ["--ab-text-muted", "--ab-bg-active", "--ab-chip-bg", 3.0],
   ["--ab-ok", "--ab-bg-card", "--ab-chip-bg", 3.0],
   ["--ab-ok", "--ab-bg-hover", "--ab-chip-bg", 3.0],
-  // "Disconnect" an einem verbundenen Host (§2): das Wort in der Farbe von
-  // "Online" auf der Karte und auf der Flaeche unter dem Zeiger.
+  // "Disconnect" on a connected host (status display spec 2026-11-14 §2): the
+  // word in the colour of "Online" on the card and on the surface under the
+  // pointer.
   ["--ab-ok", "--ab-bg-card", null, 4.5],
   ["--ab-ok", "--ab-bg-hover", null, 4.5],
   ["--ab-busy", "--ab-bg-card", "--ab-chip-bg", 3.0],
   ["--ab-busy", "--ab-bg-panel", "--ab-chip-bg", 3.0],
   ["--ab-busy", "--ab-bg-hover", "--ab-chip-bg", 3.0],
   ["--ab-busy", "--ab-bg-active", "--ab-chip-bg", 3.0],
-  // Die gewaehlte Zeile liegt in der Akzenttoenung, die Pille darueber. In
-  // der Seitenleiste zeigt sie dort nur ihr Zeichen (§3.4, Grafik 3:1) ...
+  // The chosen row lies in the accent tint, the pill above it. In the sidebar
+  // the pill shows only its sign there (status display spec 2026-11-14 §3.4,
+  // graphics 3:1) ...
   ["--ab-busy", "--ab-bg-card", ["--ab-accent-soft", "--ab-chip-bg"], 3.0],
   ["--ab-text-muted", "--ab-bg-card", ["--ab-accent-soft", "--ab-chip-bg"], 3.0],
   ["--ab-text-secondary", "--ab-bg-card", ["--ab-accent-soft", "--ab-chip-bg"], 3.0],
   ["--ab-warn", "--ab-bg-card", ["--ab-accent-soft", "--ab-warn-bg"], 3.0],
   ["--ab-danger", "--ab-bg-card", ["--ab-accent-soft", "--ab-danger-bg"], 3.0],
-  // ... in der Schnellwahl (Panel) die ganze Pille mit ihrem Wort.
+  // ... in quick open (panel) the whole pill with its word.
   ["--ab-text-secondary", "--ab-bg-panel", ["--ab-accent-soft", "--ab-chip-bg"], 4.5],
   ["--ab-warn", "--ab-bg-panel", ["--ab-accent-soft", "--ab-warn-bg"], 4.5],
   ["--ab-danger", "--ab-bg-panel", ["--ab-accent-soft", "--ab-danger-bg"], 4.5],
-  // Wartet-Spur als Karte (§4): die Zahl auf der Marke in `--ab-warn`.
+  // The waiting lane as a card (status display spec 2026-11-14 §4): the count
+  // on its badge in `--ab-warn`.
   ["--ab-warn-ink", "--ab-warn", null, 4.5],
   ["--ab-text-secondary", "--ab-bg-active", null, 4.5],
   ["--ab-text-secondary", "--ab-bg-card", "--ab-danger-bg", 4.5],
@@ -181,29 +186,28 @@ const CONTRAST_PAIRS: ReadonlyArray<readonly [string, string, Tint, number]> = [
   ["--ab-focus-ring", "--ab-bg-panel", null, 3.0],
   ["--ab-scrollbar", "--ab-bg-panel", null, 3.0],
   ["--ab-scrollbar", "--ab-term-bg", null, 3.0],
-  // Einstellungen (Einstellungs-Spec §9): gewaehlter Tab, Einleitungssatz,
-  // Fokus auf dem Panel.
+  // Settings (settings framework spec 2026-09-14 §9): the chosen tab, the
+  // intro sentence, the focus on the panel.
   ["--ab-text-primary", "--ab-bg-panel", "--ab-accent-soft", 4.5],
   ["--ab-text-muted", "--ab-bg-canvas", null, 4.5],
   ["--ab-focus-ring", "--ab-bg-canvas", null, 3.0],
-  // Schnelloeffnen (UX-Spec §7.5): der Host auf der gewaehlten Zeile im Dialog.
+  // Quick open (UX spec §7.5): the host on the chosen row in the dialog.
   ["--ab-text-secondary", "--ab-bg-panel", "--ab-accent-soft", 4.5],
-  // Verzeichnisbaum (Spec vom 06.12.2026): die gewaehlte Zeile liegt in der
-  // Akzenttoenung ueber dem Kasten. Schrift sind der Name, der gedaempfte
-  // Zustandstext am Zeilenende ("Loading…") und der Fehler dort; das Dreieck
-  // traegt dieselbe gedaempfte Farbe. Das Ordnerzeichen ist Grafik (3:1).
+  // Directory tree (session dialog spec 2026-12-06 §3.2, §10.1): the chosen
+  // row lies in the accent tint over the box. Text are the name, the muted
+  // state text at the end of the row ("Loading…") and the error there; the
+  // triangle has the same muted colour. The folder icon is graphics (3:1).
   ["--ab-text-primary", "--ab-bg-canvas", "--ab-accent-soft", 4.5],
   ["--ab-text-muted", "--ab-bg-canvas", "--ab-accent-soft", 4.5],
   ["--ab-danger", "--ab-bg-canvas", "--ab-accent-soft", 4.5],
   ["--ab-accent", "--ab-bg-canvas", "--ab-accent-soft", 3.0],
-  // Die Eingabezeile von "New folder": ihre Meldung und ihr Zeichen auf dem
-  // Kasten.
+  // The input row of "New folder": its message and its icon on the box.
   ["--ab-danger", "--ab-bg-canvas", null, 4.5],
   ["--ab-accent", "--ab-bg-canvas", null, 3.0],
 ];
 
-// Farbwahl (Spec 2026-09-14 §3): jede Variante ist `:root` + Grundtonblock +
-// Akzentblock. Die Standardblöcke tragen `:root` im Selektor.
+// Colour choice spec 2026-09-14 §3: every variant is `:root` + a base block +
+// an accent block. The default blocks carry `:root` in their selector.
 const BASE_IDS = ["graphite", "slate", "midnight", "mocha", "plum", "pine"] as const;
 const ACCENT_IDS = ["turquoise", "blue", "violet", "pink", "red", "orange", "green"] as const;
 const baseBlock = (id: string) =>
@@ -216,14 +220,14 @@ const variantTokens = (accent: string, base: string) => ({
   ...accentBlock(accent),
 });
 
-// Connecting trägt eigene, feste Token (Farbwahl-Spec §2.2): Pille in der
-// Hostzeile auf Karte und Panel.
+// Connecting has fixed tokens of its own (colour choice spec 2026-09-14 §2,
+// rule 2): the pill in the host row on the card and on the panel.
 const CONNECTING_PAIRS: ReadonlyArray<readonly [string, string, Tint, number]> = [
   ["--ab-connecting", "--ab-bg-card", "--ab-connecting-bg", 4.5],
   ["--ab-connecting", "--ab-bg-panel", "--ab-connecting-bg", 4.5],
 ];
 
-describe("Kontrast aller 42 Farbvarianten (Spec 5.4, Farbwahl §3, Spec 2026-11-14 §4)", () => {
+describe("contrast of all 42 colour variants (UI v2 spec §5.4, colour choice spec 2026-09-14 §3, sidebar spec 2026-11-14 §4)", () => {
   for (const base of BASE_IDS) {
     for (const accent of ACCENT_IDS) {
       const tokens = variantTokens(accent, base);
@@ -234,25 +238,25 @@ describe("Kontrast aller 42 Farbvarianten (Spec 5.4, Farbwahl §3, Spec 2026-11-
       }
     }
   }
-  it("jeder Grundtonblock nennt dieselben Token, jeder Akzentblock ebenso", () => {
+  it("every base block names the same tokens, and so does every accent block", () => {
     const names = (block: Record<string, string>) => Object.keys(block).sort();
     for (const id of BASE_IDS) expect(names(baseBlock(id)), id).toEqual(names(baseBlock("graphite")));
     for (const id of ACCENT_IDS) expect(names(accentBlock(id)), id).toEqual(names(accentBlock("turquoise")));
   });
-  it("Grundton, Akzent und :root teilen sich kein Token", () => {
+  it("base, accent and :root share no token", () => {
     const root = Object.keys(tokenBlock(":root"));
     const base = Object.keys(baseBlock("graphite"));
     const accent = Object.keys(accentBlock("turquoise"));
     expect(base.filter((name) => accent.includes(name) || root.includes(name))).toEqual([]);
     expect(accent.filter((name) => root.includes(name))).toEqual([]);
   });
-  it("der Fokusring ist fest und neutral", () => {
+  it("the focus ring is fixed and neutral", () => {
     expect(tokenBlock(":root")["--ab-focus-ring"]).toBe("#E6EAF0");
   });
 });
 
-describe("Farbwahl: Zustand und Gefahr ohne Akzent (Spec 2026-09-14 §2)", () => {
-  it("Connecting nutzt die festen Token und nirgends den Akzent", () => {
+describe("colour choice: state and danger without the accent (colour choice spec 2026-09-14 §2)", () => {
+  it("Connecting uses the fixed tokens and the accent nowhere", () => {
     expect(ruleBody(".ind-connecting")).toMatch(/border:\s*1\.5px solid var\(--ab-connecting\)/);
     expect(ruleBody(".ind-connecting::after")).toMatch(/border-top-color:\s*var\(--ab-connecting\)/);
     expect(code).toMatch(
@@ -262,25 +266,25 @@ describe("Farbwahl: Zustand und Gefahr ohne Akzent (Spec 2026-09-14 §2)", () =>
       expect(m[2], m[1].trim()).not.toMatch(/--ab-accent/);
     }
   });
-  it("Gefahr-Knöpfe tragen das Warndreieck als Maske in currentColor", () => {
+  it("danger buttons carry the warning triangle as a mask in currentColor", () => {
     const body = ruleBody(".btn--danger::before");
     expect(body).toMatch(/content:\s*""/);
     expect(body).toMatch(/background-color:\s*currentColor/);
     expect(body).toMatch(/\bmask:\s*url\("data:image\/svg\+xml,[^"]+"\)/);
   });
-  it("native Bedienelemente folgen dem Akzent", () => {
+  it("native controls follow the accent", () => {
     expect(ruleBody(":root")).toMatch(/accent-color:\s*var\(--ab-accent\);/);
   });
 });
 
-describe("Bewegung (Spec 14)", () => {
+describe("motion (UI v2 spec §14)", () => {
   const ALLOWED = new Set(["color", "background-color", "border-color", "outline-color", "opacity"]);
-  it("transition nur auf erlaubten Eigenschaften, höchstens 120 ms", () => {
+  it("transition only on allowed properties, at most 120 ms", () => {
     const decls = [...code.matchAll(/\btransition:\s*([^;]+);/g)].map((m) => m[1].trim());
     expect(decls.length).toBeGreaterThan(0);
     for (const decl of decls) {
-      // `none !important` (an `#app` unter reduzierter Bewegung, Abnahme B3)
-      // heisst ebenso: kein Uebergang.
+      // `none !important` (on `#app` under reduced motion) means no transition
+      // as well.
       if (/^none(\s*!important)?$/.test(decl)) continue;
       for (const part of decl.split(",")) {
         const m = part
@@ -293,53 +297,53 @@ describe("Bewegung (Spec 14)", () => {
     }
     expect(code).not.toMatch(/\btransition-(property|delay|timing-function):/);
   });
-  it("--ab-motion-fast ist höchstens 120 ms", () => {
+  it("--ab-motion-fast is at most 120 ms", () => {
     expect(Number(tokenBlock(":root")["--ab-motion-fast"].replace("ms", ""))).toBeLessThanOrEqual(120);
   });
-  it("die einzige animation ist ab-sidebar-spin", () => {
+  it("the only animation is ab-sidebar-spin", () => {
     for (const m of code.matchAll(/\banimation(?:-name)?:\s*([^;]+);/g)) {
       expect(m[1].trim().split(/\s+/)[0]).toBe("ab-sidebar-spin");
     }
     expect([...code.matchAll(/@keyframes\s+([a-z-]+)/g)].map((m) => m[1])).toEqual(["ab-sidebar-spin"]);
   });
-  // Abnahme B3: der Reset unter reduzierter Bewegung gibt jedem Element einen
-  // 1-ms-Uebergang ueber `all` -- auch `#app` und damit der Spalte der
-  // Seitenleiste. Das Raster liest seine Flaeche synchron (Spec §4.5) und lag
-  // dann einen Schritt zurueck. `#app` nimmt sich deshalb aus, mit ID und
-  // `!important`, sonst gewinnt der Reset.
-  it("unter reduzierter Bewegung hat #app gar keinen Uebergang, auch nicht den 1-ms-Reset", () => {
+  // The reset under reduced motion gives every element a 1 ms transition over
+  // `all`, `#app` and so the sidebar column included. The grid reads its area
+  // synchronously (grid spec 2026-10-19 §4.5) and then lagged one step
+  // behind. So `#app` opts out, with its ID and `!important`; otherwise the
+  // reset wins.
+  it("under reduced motion #app has no transition at all, not even the 1 ms reset", () => {
     const block = mediaBlock("(prefers-reduced-motion: reduce)");
     expect(block).toMatch(/transition-duration:\s*1ms\s*!important;/);
     expect(blockRule(block, "#app")).toMatch(/transition:\s*none\s*!important;/);
   });
 });
 
-describe("Schrift (Spec 6.2)", () => {
+describe("type scale (UI v2 spec §6, item 2)", () => {
   const SCALE: Record<string, string> = {
     "10px": "12px", "11px": "14px", "12px": "16px", "13px": "18px", "15px": "20px", "18px": "24px",
   };
   const root = tokenBlock(":root");
   const afterTokens = code.slice(code.indexOf("\n}", code.indexOf("\n:root {")));
 
-  it("jede Tokenstufe ist ein Paar aus der Stufenliste", () => {
+  it("every token step is a pair from the step list", () => {
     for (const step of ["2xs", "xs", "sm", "md", "lg", "xl"]) {
       expect(SCALE[root[`--ab-fs-${step}`]], step).toBe(root[`--ab-lh-${step}`]);
     }
   });
-  it("außerhalb des Tokenblocks keine losen Schriftgrößen oder Zeilenhöhen in px/em/rem/%", () => {
+  it("no loose font sizes or line heights in px/em/rem/% outside the token block", () => {
     expect(afterTokens.match(/font-size:\s*[\d.]+(px|em|rem|%)/g) ?? []).toEqual([]);
     expect(afterTokens.match(/line-height:\s*[\d.]+px/g) ?? []).toEqual([]);
     expect(afterTokens.match(/\bfont:\s*[\d.]+(px|em|rem|%)/g) ?? []).toEqual([]);
   });
-  it("Gewichte nur über Token; 700 nur am Kürzelquadrat", () => {
-    // Lookahead direkt hinter dem Doppelpunkt, `\s*` INNERHALB -- sonst
-    // backtrackt die Engine auf null Leerzeichen und jede Deklaration passt.
+  it("weights only through tokens; 700 only on the initials square", () => {
+    // The lookahead directly after the colon, with `\s*` INSIDE it: otherwise
+    // the engine backtracks to zero spaces and every declaration matches.
     expect(afterTokens.match(/font-weight:(?!\s*var\(--ab-fw-)[^;]+;/g) ?? []).toEqual([]);
     for (const m of afterTokens.matchAll(/\n([^{}]+)\{[^}]*var\(--ab-fw-bold\)/g)) {
       expect(m[1], m[1]).toMatch(/avatar/);
     }
   });
-  it("jede Regel, die Schriftgröße UND Zeilenhöhe setzt, nimmt beide aus derselben Stufe", () => {
+  it("every rule that sets font size AND line height takes both from the same step", () => {
     for (const m of afterTokens.matchAll(/\n([^{}]+)\{([^}]*)\}/g)) {
       const fs = m[2].match(/font-size:\s*var\(--ab-fs-([a-z0-9]+)\)/);
       const lh = m[2].match(/line-height:\s*var\(--ab-lh-([a-z0-9]+)\)/);
@@ -348,9 +352,9 @@ describe("Schrift (Spec 6.2)", () => {
   });
 });
 
-// --- Optische Mitte (v2 §6.4) ------------------------------------------------
+// --- Optical centre (UI v2 spec §6, item 4) ----------------------------------
 
-/** Selektorliste an Kommas der obersten Ebene getrennt (`:where(a, b)` bleibt ganz). */
+/** A selector list split at top-level commas (`:where(a, b)` stays whole). */
 function splitSelectors(list: string): string[] {
   const out: string[] = [];
   let depth = 0;
@@ -367,7 +371,7 @@ function splitSelectors(list: string): string[] {
   return out;
 }
 
-/** Das Element, das ein Selektor meint: sein letzter Verbund hinter dem letzten Kombinator. */
+/** The element a selector means: its last compound after the last combinator. */
 function subjectOf(selector: string): string {
   let depth = 0;
   let last = 0;
@@ -380,7 +384,7 @@ function subjectOf(selector: string): string {
   return selector.slice(last);
 }
 
-/** Meint `selector` dasselbe Element wie ein Eintrag der Trimmliste? */
+/** Does `selector` mean the same element as an entry of the trim list? */
 function targetsTrimmed(selector: string, trimmed: string): boolean {
   const norm = (s: string) => s.replace(/\s*([>+~])\s*/g, " $1 ").replace(/\s+/g, " ").trim();
   if (/[\s>+~]/.test(trimmed)) return norm(selector).endsWith(norm(trimmed));
@@ -388,9 +392,9 @@ function targetsTrimmed(selector: string, trimmed: string): boolean {
   return new RegExp(`${trimmed.startsWith(".") ? "" : "^"}${escaped}(?![\\w-])`).test(subjectOf(selector));
 }
 
-describe("Optische Mitte: getrimmte Beschriftungen zeigen ganze Zeichen (v2 §6.4)", () => {
+describe("optical centre: trimmed labels show whole glyphs (UI v2 spec §6, item 4)", () => {
   const head = "@supports (text-box: trim-both cap alphabetic) {";
-  /** Die Elemente, deren Textkasten auf Versal- und Grundlinie getrimmt ist. */
+  /** The elements whose text box is trimmed to cap height and baseline. */
   function trimmed(): string[] {
     const start = code.indexOf(head);
     if (start < 0) throw new Error(`Block ${head} fehlt`);
@@ -398,15 +402,15 @@ describe("Optische Mitte: getrimmte Beschriftungen zeigen ganze Zeichen (v2 §6.
     return splitSelectors(list);
   }
 
-  it("die Trimmliste wird gelesen", () => {
+  it("the trim list is read", () => {
     expect(trimmed()).toEqual(expect.arrayContaining([".row-label", ".tile-title", ".tile-host", "kbd", ".settings-row > dt"]));
   });
 
-  it("die Kachelnummer in Liste und Spur steht in der Liste wie das Abzeichen im Kachelkopf", () => {
+  it("the tile number in the list and the lane is in the trim list like the badge in the tile head", () => {
     expect(trimmed()).toEqual(expect.arrayContaining([".badge", ".tile-number"]));
   });
 
-  it("die Beschriftungen der Wartet-Spur stehen in der Liste, der Grund kuerzt nur waagerecht (Spec 2026-10-19 §7)", () => {
+  it("the labels of the waiting lane are in the trim list; the reason is cut only horizontally (grid spec 2026-10-19 §7)", () => {
     expect(trimmed()).toEqual(
       expect.arrayContaining([".sb-lane-title", ".row-lane-time", ".row-lane-reason", ".row-lane-more"]),
     );
@@ -416,12 +420,12 @@ describe("Optische Mitte: getrimmte Beschriftungen zeigen ganze Zeichen (v2 §6.
     expect(reason).toMatch(/text-overflow:\s*ellipsis;/);
   });
 
-  // Der getrimmte Kasten endet an der Grundlinie: was senkrecht beschneidet,
-  // schneidet Unterlaengen und Klammern ab ("(accept)" liest sich "(accent)").
-  it("kein getrimmtes Element beschneidet senkrecht", () => {
-    // Ausgenommen der Rueckfall fuer WebKit ohne `overflow: clip` (vor Safari
-    // 16): wo er greift, gibt es auch kein `text-box` (erst Safari 18.2 und
-    // Chromium 133), also keinen getrimmten Kasten.
+  // The trimmed box ends at the baseline: whatever clips vertically cuts off
+  // descenders and brackets ("(accept)" reads as "(accent)").
+  it("no trimmed element clips vertically", () => {
+    // Except the fallback for WebKit without `overflow: clip` (before Safari
+    // 16): where it applies, there is no `text-box` either (only from Safari
+    // 18.2 and Chromium 133 on), so there is no trimmed box.
     const fallbackHead = "@supports not (overflow: clip) {";
     const fallbackStart = code.indexOf(fallbackHead);
     const fallbackEnd = fallbackStart + fallbackHead.length + atRuleBlock(fallbackHead).length;
@@ -429,8 +433,8 @@ describe("Optische Mitte: getrimmte Beschriftungen zeigen ganze Zeichen (v2 §6.
     for (const match of code.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
       const [, list, body] = match;
       if (match.index > fallbackStart && match.index < fallbackEnd) continue;
-      // `\w` nach `\s*`: sonst liesse das Zuruecksetzen ueber das Leerzeichen
-      // `overflow-y: visible` als Treffer durch.
+      // `\w` after `\s*`: otherwise backtracking over the space would let
+      // `overflow-y: visible` through as a match.
       const clips = /(?:^|[;\s])overflow\s*:\s*(?!visible\s*(?:;|$))\w/.test(body) ||
         /overflow-y\s*:\s*(?!visible\b)\w/.test(body);
       if (!clips) continue;
@@ -441,7 +445,7 @@ describe("Optische Mitte: getrimmte Beschriftungen zeigen ganze Zeichen (v2 §6.
     expect(offenders).toEqual([]);
   });
 
-  it("die gekuerzten Beschriftungen schneiden nur waagerecht ab und behalten die Ellipse", () => {
+  it("the shortened labels clip only horizontally and keep the ellipsis", () => {
     for (const selector of [".row-label", ".tile-title", ".tile-host", ".first-run-suggestion-alias", ".first-run-suggestion-detail"]) {
       const body = ruleBody(selector);
       expect(body, selector).toMatch(/overflow-x:\s*clip;/);
@@ -451,17 +455,18 @@ describe("Optische Mitte: getrimmte Beschriftungen zeigen ganze Zeichen (v2 §6.
     }
   });
 
-  // `clip` macht kein Rollelement: ohne `min-width: 0` waere die Mindestbreite
-  // eines Flex-Elements in der Zeile sein Inhalt, und die Ellipse kaeme nie.
-  it("Kachel- und Zeilenbeschriftungen duerfen in ihrer Flex-Zeile schrumpfen", () => {
+  // `clip` makes no scroll container: without `min-width: 0` the minimum
+  // width of a flex item in the row would be its content, and the ellipsis
+  // would never come.
+  it("tile and row labels may shrink in their flex row", () => {
     for (const selector of [".row-label", ".tile-title", ".tile-host"]) {
       expect(ruleBody(selector), selector).toMatch(/min-width:\s*0;/);
     }
   });
 });
 
-describe("Zielzeile der Link-Rueckfrage", () => {
-  it("zeigt das volle Ziel: bricht an jeder Stelle um, hoechstens 480 px breit, nichts abgeschnitten", () => {
+describe("target line of the link confirmation", () => {
+  it("shows the full target: wraps anywhere, at most 480 px wide, nothing cut off", () => {
     const body = ruleBody(".terminal-menu-heading");
     expect(body).toMatch(/overflow-wrap:\s*anywhere;/);
     expect(body).toMatch(/max-width:\s*480px;/);
@@ -469,71 +474,71 @@ describe("Zielzeile der Link-Rueckfrage", () => {
   });
 });
 
-describe("Fokus (Spec 6.9)", () => {
-  it("nirgends outline: none oder outline: 0", () => {
+describe("focus (UI v2 spec §6, item 9)", () => {
+  it("no outline: none or outline: 0 anywhere", () => {
     expect(code).not.toMatch(/outline:\s*(none|0)\s*[;!]/);
   });
-  it("jede :focus-visible-Regel setzt outline oder outline-offset", () => {
+  it("every :focus-visible rule sets outline or outline-offset", () => {
     const rules = [...code.matchAll(/\n([^{}]*:focus-visible[^{]*)\{([^}]*)\}/g)];
     expect(rules.length).toBeGreaterThan(0);
     for (const m of rules) expect(m[2], m[1]).toMatch(/\boutline(-color|-offset)?:/);
   });
 });
 
-// Seit 29.10.2026 hat das Terminal keinen Scrollbalken mehr (hebt Spec 13.3
-// auf); den Platz bekommen die Spalten (`terminal-fit.ts`).
-describe("viertes Gate: kein xterm-Scrollbalken im Terminal", () => {
-  it("blendet den Balken aus und holt ihn nirgends zurueck", () => {
+// The terminal has no scrollbar (this overrides UI v2 spec §13.3); the
+// columns get its space (`terminal-fit.ts`).
+describe("no xterm scrollbar in the terminal (the fourth gate of UI v2 spec §16.1, changed)", () => {
+  it("hides the scrollbar and brings it back nowhere", () => {
     expect(ruleBody(".tile-terminal .xterm .xterm-scrollable-element > .scrollbar")).toMatch(/display:\s*none;/);
     expect(css).not.toMatch(/xterm-scrollable-element > \.(invisible|visible)/);
   });
 });
 
-describe("Seitenleiste v2 (Spec 7)", () => {
-  it("die Hostkarte ist die Karte, die Hostzeile klebt mit Kartenflaeche", () => {
+describe("sidebar v2 (UI v2 spec §7)", () => {
+  it("the host card is the card; the host row sticks with the card surface", () => {
     expect(ruleBody(".sb-host-block")).toMatch(/background-color:\s*var\(--ab-bg-card\)/);
     expect(ruleBody(".sb-host-block")).toMatch(/border-radius:\s*var\(--ab-radius-md\)/);
-    expect(ruleBody(".sb-host-block")).not.toMatch(/overflow:/); // sticky braucht den Scrollbehaelter .sb-list
+    expect(ruleBody(".sb-host-block")).not.toMatch(/overflow:/); // sticky needs the scroll container .sb-list
     const row = ruleBody(".row-host");
     expect(row).toMatch(/position:\s*sticky/);
     expect(row).toMatch(/background-color:\s*var\(--ab-bg-card\)/);
     expect(row).toMatch(/height:\s*var\(--ab-row-h-host\)/);
     expect(ruleBody(".sb-list")).toMatch(/padding:\s*0;/);
   });
-  // Spec vom 14.11.2026 (Statusanzeige) §2: jede Hostkarte zeigt ihre
-  // Knopfleiste, auf- wie zugeklappt. Keine Regel darf sie verbergen -- auch
-  // nicht ueber die Markierung des aktiven Hosts oder waehrend eines Drucks,
-  // sonst rueckten die Zeilen wieder unter dem Zeiger weg.
-  it("keine Regel verbirgt die Knopfleiste eines Hosts", () => {
-    // Jede Regel, deren Selektor (oder ein Teil einer Selektorliste) auf
-    // `.host-actions` endet.
+  // Status display spec 2026-11-14 §2: every host card shows its host
+  // toolbar, expanded or collapsed. No rule may hide it, not through the mark
+  // of the active host or during a press either; otherwise the rows would
+  // move away under the pointer.
+  it("no rule hides the toolbar of a host", () => {
+    // Every rule whose selector (or a part of a selector list) ends in
+    // `.host-actions`.
     const hiding = [...code.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
       .filter((m) => m[1].split(",").some((part) => /\.host-actions$/.test(part.trim())))
       .filter((m) => /display:\s*none|visibility:\s*hidden/.test(m[2]))
       .map((m) => m[1].trim());
     expect(hiding).toEqual([]);
-    // Die Markierungen aus `views/sidebar.ts` tragen keine Darstellung mehr.
+    // The marks that `views/sidebar.ts` sets carry no styling.
     expect(code).not.toMatch(/sb-host-block--active|sb-host-block--held|sb-list--pressing/);
   });
-  it("Sessionzeile: 26 px, Einzug 34 px, Auswahl mit Akzent-Toenung", () => {
+  it("session row: 26 px, indent 34 px, selection in the accent tint", () => {
     const row = ruleBody(".row-session");
     expect(row).toMatch(/height:\s*var\(--ab-row-h-session\)/);
     expect(row).toMatch(/padding-left:\s*34px/);
     expect(ruleBody('.row-session[aria-current="true"]')).toMatch(/background-color:\s*var\(--ab-accent-soft\)/);
   });
-  it("gewaehlte Sessionzeile bleibt in Primaerfarbe (Spec 7.4) -- .sb-session-row setzt kein eigenes color mehr", () => {
-    // .sb-session-row .ab-row.row-session (0,3,0) schlug bisher
-    // .row-session[aria-current="true"] (0,2,0) und hielt die gewaehlte
-    // Zeile faelschlich in der sekundaeren Farbe. Die Sekundaerfarbe
-    // gehoert nur noch der Basisregel .row-session.
+  it("the chosen session row stays in the primary colour (UI v2 spec §7.4); .sb-session-row sets no color of its own", () => {
+    // With a color of its own, .sb-session-row .ab-row.row-session (0,3,0)
+    // would beat .row-session[aria-current="true"] (0,2,0) and keep the
+    // chosen row in the secondary colour. The secondary colour belongs only
+    // to the base rule .row-session.
     expect(ruleBody(".sb-session-row .ab-row.row-session")).not.toMatch(/color:/);
     expect(ruleBody(".row-session")).toMatch(/color:\s*var\(--ab-text-secondary\)/);
     expect(ruleBody('.row-session[aria-current="true"]')).toMatch(/color:\s*var\(--ab-text-primary\)/);
   });
-  // Task 16, Punkt A: die zwei Sessionaktionen liegen als Icon-Knoepfe rechts
-  // IN der Zeile und erscheinen nur bei Auswahl, Fokus oder Hover -- per
-  // `visibility`, damit die Zeile nicht springt.
-  it("Sessionaktionen liegen unsichtbar in der Zeile und erscheinen bei Auswahl, Fokus oder Hover", () => {
+  // The session actions (at most two) lie as icon buttons on the right INSIDE
+  // the row and appear only on selection, focus or hover, through
+  // `visibility`, so that the row does not jump.
+  it("session actions lie hidden in the row and appear on selection, focus or hover", () => {
     const acts = ruleBody(".session-acts");
     expect(acts).toMatch(/visibility:\s*hidden/);
     expect(acts).toMatch(/position:\s*absolute/);
@@ -544,12 +549,12 @@ describe("Seitenleiste v2 (Spec 7)", () => {
     ).toMatch(/visibility:\s*visible/);
   });
 
-  // Review Runde 1, Befund 2 (gering): ohne Aktionsknoepfe (getrennter Host,
-  // geschlossene Session) blieb `.session-acts` leer, aber die drei
-  // Hover/Fokus/Auswahl-Regeln versteckten `.row-meta` trotzdem -- das
-  // Zustandswort verschwand ohne Ersatz. `:has(.session-acts button)`
-  // beschraenkt das Verstecken auf Zeilen mit tatsaechlichen Knoepfen.
-  it("Zustandswort der Sessionzeile bleibt sichtbar, wenn keine Aktionsknoepfe vorhanden sind", () => {
+  // Without action buttons (a closed session of a disconnected host, for
+  // example) `.session-acts` is empty, but the three hover, focus and
+  // selection rules would still hide `.row-meta`, and the state word would
+  // vanish without a replacement. `:has(.session-acts button)` limits the
+  // hiding to rows that have buttons.
+  it("the state word of the session row stays visible when there are no action buttons", () => {
     expect(
       ruleBody(
         '.sb-session-row:hover:has(.session-acts button) .row-meta,\n.sb-session-row:focus-within:has(.session-acts button) .row-meta,\n.sb-session-row:has(.row-session[aria-current="true"]):has(.session-acts button) .row-meta',
@@ -557,18 +562,18 @@ describe("Seitenleiste v2 (Spec 7)", () => {
     ).toMatch(/visibility:\s*hidden/);
   });
 
-  // Review Runde 1, Befund 1 (wichtig): lange Sessionnamen liefen unter den
-  // durchsichtigen Aktionsknoepfen durch, weil `.session-acts` absolut gesetzt
-  // ist und `.row-label` dadurch keine Breite abzieht -- die Ellipse wurde nur
-  // gegen `.row-meta` berechnet. Das Zustandswort-Feld reserviert hier die
-  // Breite der zwei 26-px-Knoepfe, die Ellipse des Namens endet davor.
-  it("Zustandswort-Feld der Sessionzeile reserviert die Breite der Aktionsknoepfe", () => {
+  // Long session names would run under the transparent action buttons,
+  // because `.session-acts` is positioned absolutely and so takes no width
+  // from `.row-label`: the ellipsis would be computed only against
+  // `.row-meta`. The state word field reserves the width of the two 26 px
+  // buttons here, and the ellipsis of the name ends before it.
+  it("the state word field of the session row reserves the width of the action buttons", () => {
     const meta = ruleBody(".sb-session-row .row-meta");
     expect(meta).toMatch(/min-width:\s*calc\(2 \* var\(--ab-row-h-session\) \+ 2px\)/);
     expect(meta).toMatch(/justify-content:\s*flex-end/);
   });
 
-  it("Statuspille (M1.2): 18 px hoch, Pillenradius, Stufe 11/14 halbfett", () => {
+  it("status pill (M1.2 addendum of the UI v2 spec): 18 px high, pill radius, step 11/14 semibold", () => {
     const pill = ruleBody(".st");
     expect(pill).toMatch(/height:\s*18px/);
     expect(pill).toMatch(/border-radius:\s*var\(--ab-radius-pill\)/);
@@ -576,23 +581,23 @@ describe("Seitenleiste v2 (Spec 7)", () => {
     expect(pill).toMatch(/font-weight:\s*var\(--ab-fw-semibold\)/);
   });
 
-  it("Fokusring innen an Host- und Sessionzeile (Spec 6.9)", () => {
+  it("inner focus ring on host and session rows (UI v2 spec §6, item 9)", () => {
     expect(ruleBody(".row-host:focus-visible,\n.row-session:focus-visible")).toMatch(/outline-offset:\s*-2px/);
   });
-  it("Wartet-Spur (Spec 2026-10-19 §7): Zeile 38 px, Kopf und \"+n more\" so hoch wie eine Sessionzeile, Fokusring innen", () => {
+  it("waiting lane (grid spec 2026-10-19 §7): row 38 px, head and \"+n more\" as high as a session row, inner focus ring", () => {
     expect(tokenBlock(":root")["--ab-row-h-lane"]).toBe("38px");
     expect(ruleBody(".row-lane")).toMatch(/height:\s*var\(--ab-row-h-lane\)/);
     expect(ruleBody(".sb-lane-head")).toMatch(/height:\s*var\(--ab-row-h-session\)/);
     expect(ruleBody(".row-lane-more")).toMatch(/height:\s*var\(--ab-row-h-session\)/);
     expect(ruleBody(".row-lane:focus-visible,\n.row-lane-more:focus-visible")).toMatch(/outline-offset:\s*-2px/);
   });
-  it("Wartet-Spur: ihre Trennlinie liegt einen Hostkarten-Abstand ueber der ersten Karte, nicht auf deren Kante", () => {
+  it("waiting lane: its divider lies one host card gap above the first card, not on its edge", () => {
     const cardGap = ruleBody(".sb-host-block").match(/margin:\s*0 0 (var\(--ab-space-\d+\));/)?.[1];
     const laneGap = ruleBody(".sb-lane").match(/margin-bottom:\s*(var\(--ab-space-\d+\));/)?.[1];
     expect(cardGap).toBeDefined();
     expect(laneGap).toBe(cardGap);
   });
-  it("Titel, Wartezeit, Grund und \"+n more\" der Wartet-Spur tragen die Kleinschrift (Spec 6.1)", () => {
+  it("title, waiting time, reason and \"+n more\" of the waiting lane use the small UI font (UI v2 spec §6, item 1)", () => {
     const small = [...code.matchAll(/([^{}]+)\{\s*font-family:\s*var\(--ab-font-ui-small\);\s*\}/g)].flatMap((rule) =>
       splitSelectors(rule[1]),
     );
@@ -600,10 +605,10 @@ describe("Seitenleiste v2 (Spec 7)", () => {
       expect.arrayContaining([".sb-lane-title", ".row-lane-time", ".row-lane-reason", ".row-lane-more"]),
     );
   });
-  it("Feldbeschriftung in der Hinweisleiste ist sekundaer, nicht gedaempft (Kontrast auf danger-bg)", () => {
+  it("the field label in the notice bar is secondary, not muted (contrast on danger-bg)", () => {
     expect(ruleBody(".host-notice label,\n.host-notice .credential-field")).toMatch(/color:\s*var\(--ab-text-secondary\)/);
   });
-  it("Scrollbalken 8 px mit Token-Daumen an Liste, Dialogkoerper, Baum, Einstellungspanel und Erststart", () => {
+  it("8 px scrollbars with the token thumb on the list, dialog body, tree, settings panel and first run", () => {
     expect(
       ruleBody(".sb-list::-webkit-scrollbar, .dialog-body::-webkit-scrollbar, .dir-tree-rows::-webkit-scrollbar, .settings-panel::-webkit-scrollbar,\n.first-run-view::-webkit-scrollbar"),
     ).toMatch(/width:\s*8px/);
@@ -611,24 +616,24 @@ describe("Seitenleiste v2 (Spec 7)", () => {
       ruleBody(".sb-list::-webkit-scrollbar-thumb, .dialog-body::-webkit-scrollbar-thumb, .dir-tree-rows::-webkit-scrollbar-thumb, .settings-panel::-webkit-scrollbar-thumb,\n.first-run-view::-webkit-scrollbar-thumb"),
     ).toMatch(/background-color:\s*var\(--ab-scrollbar\)/);
   });
-  it("#app und .sidebar rechnen ihr Polster in die Kastengroesse ein (ohne globalen Reset in dieser Datei)", () => {
-    // #app: 100vh + 8px Rand-Polster (content-box) sprengte die Ansicht um
-    // 16px; .sidebar: height 100% + Polster/Rahmen (content-box) sprengte
-    // die Kartenhoehe um 10px und schnitt Fuss/Schatten am #sidebar-
-    // Elternteil ab. Diese Datei hat keinen globalen `box-sizing`-Reset,
-    // darum je Regel explizit.
+  it("#app and .sidebar count their padding into the box size (there is no global reset in this file)", () => {
+    // With content-box, #app at 100vh plus its padding would overflow the
+    // view, and .sidebar at height 100% plus padding and border overflowed
+    // the card height by 10px and cut off the footer and the shadow at its
+    // parent #sidebar. This file has no global `box-sizing` reset, so each
+    // rule sets it.
     expect(ruleBody("#app")).toMatch(/box-sizing:\s*border-box/);
     expect(ruleBody(".sidebar")).toMatch(/box-sizing:\s*border-box/);
   });
-  it("#sidebar beschneidet den Kartenschatten nicht mehr (min-width haelt die Grid-Spalte, kein overflow: hidden)", () => {
+  it("#sidebar does not clip the card shadow (min-width holds the grid column, no overflow: hidden)", () => {
     expect(ruleBody("#sidebar")).toMatch(/min-width:\s*0/);
     expect(ruleBody("#sidebar")).not.toMatch(/overflow:/);
   });
-  // Aufgabe 19, Fixrunde 3 (A): ohne `min-height: 0` wuchs die Zeile von
-  // `#app` mit dem Inhalt der Liste, `#app { overflow: hidden }` schnitt den
-  // Rest ab, und `.sb-list` rollte nie. Die Kette darunter ist schon richtig:
-  // `.sidebar` nimmt die volle Hoehe, `.sb-list` fuellt den Rest und rollt.
-  it("#sidebar haelt die Zeile von #app: min-height 0, damit die Liste rollt", () => {
+  // Without `min-height: 0` the row of `#app` grew with the content of the
+  // list, `#app { overflow: hidden }` cut off the rest, and `.sb-list` never
+  // scrolled. The chain below holds: `.sidebar` takes the full height,
+  // `.sb-list` fills the rest and scrolls.
+  it("#sidebar holds the row of #app: min-height 0, so that the list scrolls", () => {
     expect(ruleBody("#sidebar")).toMatch(/min-height:\s*0;/);
     expect(ruleBody("#app")).toMatch(/height:\s*100vh;/);
     expect(ruleBody(".sidebar")).toMatch(/height:\s*100%;/);
@@ -639,46 +644,46 @@ describe("Seitenleiste v2 (Spec 7)", () => {
   });
 });
 
-describe("Ziehgriff und Breite der Seitenleiste (UX-Spec §7.8)", () => {
-  it("die Spalte liest das Token --ab-sidebar-w; seine Vorgabe ist die des Griffs", () => {
+describe("resize handle and width of the sidebar (UX spec §7.8)", () => {
+  it("the column reads the token --ab-sidebar-w; its default is the handle's", () => {
     expect(tokenBlock(":root")["--ab-sidebar-w"]).toBe(`${SIDEBAR_WIDTH_DEFAULT}px`);
     expect(ruleBody("#app")).toMatch(/grid-template-columns:\s*var\(--ab-sidebar-w\) 1fr;/);
-    // Kein zweites Token daneben (Aufgabe 19).
+    // No second token beside it.
     expect(code).not.toMatch(/--ab-sidebar-width/);
   });
-  it("Griff: 6 px am rechten Rand von #sidebar, col-resize, ohne Bildlauf bei Beruehrung", () => {
+  it("handle: 6 px at the right edge of #sidebar, col-resize, no scrolling on touch", () => {
     const handle = ruleBody(".sb-resize");
     expect(handle).toMatch(/position:\s*absolute;/);
     expect(handle).toMatch(/left:\s*100%;/);
-    // Er fuellt genau den Spalt zwischen Leiste und Raster; der ist die 6 px
-    // breite Leinwandluecke (Fixrunde 1, I).
+    // It fills exactly the gap between the sidebar and the grid, which is the
+    // 6 px canvas gap.
     expect(handle).toMatch(/width:\s*var\(--ab-canvas-gap\);/);
     expect(tokenBlock(":root")["--ab-canvas-gap"]).toBe("6px");
     expect(handle).toMatch(/cursor:\s*col-resize;/);
     expect(handle).toMatch(/touch-action:\s*none;/);
     expect(ruleBody("#sidebar")).toMatch(/position:\s*relative;/);
   });
-  it("eingeklappt verschwindet der Griff mit #sidebar", () => {
+  it("collapsed, the handle disappears with #sidebar", () => {
     expect(ruleBody("#app.sidebar-collapsed #sidebar")).toMatch(/display:\s*none;/);
   });
-  it("eingeklappt bekommt #grid die ganze Breite (Spec 2026-10-19 §8.5)", () => {
-    // Mit `0 1fr` landete #grid als einziges Rasterelement per
-    // Auto-Platzierung in der 0-px-Spur, FitAddon klemmte auf 2 Spalten.
+  it("collapsed, #grid gets the full width (grid spec 2026-10-19 §8.5)", () => {
+    // With `0 1fr`, #grid as the only grid item landed in the 0 px track by
+    // auto-placement, and FitAddon clamped to 2 columns.
     const rule = ruleBody("#app.sidebar-collapsed");
     expect(rule).toMatch(/grid-template-columns:\s*1fr;/);
     expect(rule).not.toMatch(/grid-template-columns:\s*0\s+1fr/);
   });
-  // Spec 2026-11-14 §2: die Symbolleiste der eingeklappten Seitenleiste.
-  it("mit Symbolleiste bekommt #app zwei Spalten: die Leiste in ihrer Breite, das Raster den Rest", () => {
+  // Sidebar spec 2026-11-14 §2.2: the icon rail of the collapsed sidebar.
+  it("with the icon rail #app gets two columns: the rail at its width, the grid the rest", () => {
     expect(tokenBlock(":root")["--ab-rail-w"]).toBe("46px");
     expect(ruleBody("#app.sidebar-rail")).toMatch(/grid-template-columns:\s*var\(--ab-rail-w\) 1fr;/);
-    // Bei gleicher Spezifitaet gewinnt die spaetere Regel: die der
-    // Symbolleiste muss nach der einen Spalte von `sidebar-collapsed` stehen.
+    // At equal specificity the later rule wins: the icon rail's rule must
+    // come after the single column of `sidebar-collapsed`.
     expect(css.indexOf("\n#app.sidebar-rail {")).toBeGreaterThan(css.indexOf("\n#app.sidebar-collapsed {"));
-    // Die Seitenleiste selbst bleibt eingeklappt aus dem Boxbaum.
+    // The sidebar itself stays out of the box tree while collapsed.
     expect(ruleBody("#app.sidebar-collapsed #sidebar")).toMatch(/display:\s*none;/);
   });
-  it("die Symbolleiste ist eine Karte wie die Seitenleiste; ihre Hosts rollen ohne Balken", () => {
+  it("the icon rail is a card like the sidebar; its hosts scroll without a scrollbar", () => {
     const rail = ruleBody(".sb-rail");
     expect(rail).toMatch(/display:\s*flex;/);
     expect(rail).toMatch(/flex-direction:\s*column;/);
@@ -690,47 +695,49 @@ describe("Ziehgriff und Breite der Seitenleiste (UX-Spec §7.8)", () => {
     expect(hosts).toMatch(/min-height:\s*0;/);
     expect(hosts).toMatch(/overflow-y:\s*auto;/);
     expect(hosts).toMatch(/scrollbar-width:\s*none;/);
-    // WebKit vor Safari 18.2 (macOS ab 12.4) kennt nur das Pseudoelement.
+    // WebKit before Safari 18.2 (from macOS 12.4 on) knows only the
+    // pseudo-element.
     expect(ruleBody(".sb-rail-hosts::-webkit-scrollbar")).toMatch(/display:\s*none;/);
   });
-  it("die Knoepfe der Symbolleiste sind 32 px im Quadrat ohne Rahmen; die Kontur liegt innen", () => {
+  it("the icon rail buttons are 32 px squares without a border; the outline lies inside", () => {
     const button = ruleBody(".sb-rail-btn,\n.sb-rail-host,\n.sb-rail-waiting");
     expect(button).toMatch(/width:\s*32px;/);
     expect(button).toMatch(/height:\s*32px;/);
     expect(button).toMatch(/border:\s*0;/);
     expect(button).toMatch(/position:\s*relative;/);
-    // 32 px Knopf + je 6 px Polster + je 1 px Rahmen = die Breite der Leiste.
+    // A 32 px button + 6 px padding and a 1 px border on each side = the
+    // width of the rail.
     expect(ruleBody(".sb-rail")).toMatch(/padding:\s*var\(--ab-space-3\);/);
     expect(tokenBlock(":root")["--ab-space-3"]).toBe("6px");
     expect(
       ruleBody(".sb-rail-btn:focus-visible,\n.sb-rail-host:focus-visible,\n.sb-rail-waiting:focus-visible"),
     ).toMatch(/outline-offset:\s*-2px;/);
   });
-  it("Zustand und Wartemarke sitzen auf den rechten Ecken des Hostknopfs", () => {
+  it("the state and the waiting flag sit on the right corners of the host button", () => {
     const badge = ruleBody(".sb-rail-state,\n.sb-rail-flag");
     expect(badge).toMatch(/position:\s*absolute;/);
     expect(badge).toMatch(/right:\s*0;/);
     expect(badge).toMatch(/width:\s*12px;/);
     expect(badge).toMatch(/height:\s*12px;/);
-    // Die eigenen Regeln, nicht die gemeinsame darueber (`ruleBody` faende
-    // fuer `.sb-rail-flag` deren zweite Zeile).
+    // Their own rules, not the shared one above (for `.sb-rail-flag`,
+    // `ruleBody` would find the shared rule's second line).
     expect(css).toMatch(/\n\.sb-rail-state \{\s*bottom:\s*0;\s*\}/);
     expect(css).toMatch(/\n\.sb-rail-flag \{\s*top:\s*0;\s*\}/);
   });
-  it("mit der Touch-Leiste reicht die Symbolleiste wie die Seitenleiste ueber beide Zeilen", () => {
+  it("with the touch keys bar the icon rail spans both rows, like the sidebar", () => {
     expect(ruleBody("#app.has-touch-keys #sidebar,\n#app.has-touch-keys .sb-rail")).toMatch(/grid-row:\s*1 \/ -1;/);
   });
-  it("in der kompakten Ansicht gibt es weder Einklappknopf noch Symbolleiste, und es bleibt bei einer Spalte", () => {
+  it("the compact view has neither a collapse button nor an icon rail, and it keeps one column", () => {
     expect(ruleBody("#app.compact .sb-collapse,\n#app.compact .sb-rail")).toMatch(/display:\s*none;/);
     expect(ruleBody("#app.compact.sidebar-rail")).toMatch(/grid-template-columns:\s*1fr;/);
   });
-  // Ohne Symbolleiste fuehrt nur die Tastatur zurueck: kein Knopf, der die
-  // Seitenleiste per Klick oder Tipp wegnimmt.
-  it("ohne Symbolleiste steht der Einklappknopf nicht im Fuss", () => {
+  // Without the icon rail only the keyboard brings the sidebar back, so there
+  // is no button that takes it away with a click or a tap.
+  it("without the icon rail the collapse button is not in the footer", () => {
     expect(ruleBody("#app.sidebar-no-rail .sb-collapse")).toMatch(/display:\s*none;/);
   });
-  // Spec 2026-11-14 §3: die Marke im Fuss.
-  it("der Fuss ist eine Zeile hinter einer Haarlinie; die Marke ist ein Knopf ohne Rahmen in Zeilenhoehe", () => {
+  // Sidebar spec 2026-11-14 §3: the brand mark in the footer.
+  it("the footer is one row behind a hairline; the brand mark is a borderless button of row height", () => {
     const foot = ruleBody(".sb-foot");
     expect(foot).toMatch(/display:\s*flex;/);
     expect(foot).toMatch(/border-top:\s*var\(--ab-border-w\) solid var\(--ab-line\);/);
@@ -738,33 +745,33 @@ describe("Ziehgriff und Breite der Seitenleiste (UX-Spec §7.8)", () => {
     expect(brand).toMatch(/height:\s*var\(--ab-row-btn-h\);/);
     expect(brand).toMatch(/border:\s*0;/);
     expect(brand).toMatch(/min-width:\s*0;/);
-    // Der Name gibt zuerst nach, Zeichen und Version behalten ihre Breite.
+    // The name gives way first; the logo and the version keep their width.
     const name = ruleBody(".sb-brand-name");
     expect(name).toMatch(/min-width:\s*0;/);
     expect(name).toMatch(/text-overflow:\s*ellipsis;/);
     expect(ruleBody(".sb-brand-mark")).toMatch(/flex:\s*none;/);
     expect(ruleBody(".sb-version")).toMatch(/flex:\s*none;/);
   });
-  it("das Zeichen der Marke traegt den Akzent mit seiner Tinte", () => {
+  it("the logo of the brand mark carries the accent with its ink", () => {
     const mark = ruleBody(".sb-brand-mark");
     expect(mark).toMatch(/background-color:\s*var\(--ab-accent\);/);
     expect(mark).toMatch(/color:\s*var\(--ab-accent-ink\);/);
     expect(mark).toMatch(/width:\s*18px;/);
     expect(mark).toMatch(/height:\s*18px;/);
   });
-  it("sechs Grundtonkarten stehen in drei gleich breiten Spalten, auf dem schmalen Telefon in zweien", () => {
+  it("six base cards stand in three columns of equal width, in two on a narrow phone", () => {
     expect(ruleBody(".base-cards")).toMatch(/grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\);/);
     expect(css).toMatch(/html\.compact \.base-cards \{\s*grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\);/);
   });
-  it("Reload sessions ist ein quadratischer Zeilenknopf der Leiste", () => {
+  it("Reload sessions is a square row button of the toolbar", () => {
     const button = ruleBody(".host-icon-btn");
     expect(button).toMatch(/width:\s*var\(--ab-row-btn-h\);/);
     expect(button).toMatch(/padding:\s*0;/);
   });
-  // Fixrunde 3 (C): `.host-action-btn:hover` (0,2,0) schlug `button:disabled`
-  // (0,1,1) -- ein deaktiviertes "New session" oder "Reload sessions" hellte
-  // beim Zeigen auf und bekam die Hover-Flaeche.
-  it("ein deaktivierter Knopf der Hostleiste reagiert nicht auf Hover", () => {
+  // A plain `.host-action-btn:hover` (0,2,0) beats `button:disabled` (0,1,1):
+  // a disabled "New session" or "Reload sessions" lit up under the pointer
+  // and got the hover surface.
+  it("a disabled button of the host toolbar does not react to hover", () => {
     const hover = ruleBody(".host-action-btn:not(:disabled):hover");
     expect(hover).toMatch(/background-color:\s*var\(--ab-bg-hover\);/);
     expect(hover).toMatch(/color:\s*var\(--ab-text-primary\);/);
@@ -772,23 +779,23 @@ describe("Ziehgriff und Breite der Seitenleiste (UX-Spec §7.8)", () => {
   });
 });
 
-describe("Werkzeugleiste, Kacheln, Knopfsystem -- Nachbesserung Runde 1 (Spec 8, 10, 11)", () => {
-  it("feste Boxen mit moeglichem Rahmen rechnen ihn in die Kastengroesse ein (border-box), sonst rendern sie zu hoch/breit", () => {
-    // Ohne border-box rendert z. B. .btn 34px statt 32px (Rahmen 1px x2).
-    // `.tile-btn` und die Sperrleistenknoepfe (`.tile-lock-reconnect`,
-    // `.tile-lock-close`) tragen seit Aufgabe 17 additiv `.btn`/`.btn--*`
-    // und beziehen `box-sizing` von dort -- eigene Pins braeuchten sie nur,
-    // wenn sie ohne die Knopfklassen auskaemen.
+describe("tiles, grid and button system (UI v2 spec §8, §10, §11)", () => {
+  it("fixed boxes that may have a border count it into the box size (border-box); otherwise they render too high or too wide", () => {
+    // Without border-box, .btn for example renders 34px high instead of 32px
+    // (a 1px border x2). `.tile-btn` and the lock strip buttons
+    // (`.tile-lock-reconnect`, `.tile-lock-close`) also carry `.btn` and
+    // `.btn--*` and get `box-sizing` from there; they would only need pins of
+    // their own if they did without the button classes.
     for (const s of [".btn", ".tile-lock", ".badge", ".tile-number", "kbd", ".tile"]) {
       expect(ruleBody(s)).toMatch(/box-sizing:\s*border-box/);
     }
   });
 
-  it("Nummernchip bleibt auf gesperrtem, unfokussiertem Kopf sekundaer statt gedaempft (Spec 5.4)", () => {
+  it("the number chip stays secondary instead of muted on a locked, unfocused head (UI v2 spec §5.4)", () => {
     expect(ruleBody(".tile.locked .badge")).toMatch(/color:\s*var\(--ab-text-secondary\)/);
   });
 
-  it("die Kachelnummer in Liste und Spur ist 14 px und fokussiert gefuellt wie das Abzeichen im Kachelkopf (Spec 2026-10-19 §7)", () => {
+  it("the tile number in the list and the lane is 14 px and filled when focused, like the badge in the tile head (grid spec 2026-10-19 §7)", () => {
     const plain = ruleBody(".tile-number");
     expect(plain).toMatch(/width:\s*14px;/);
     expect(plain).toMatch(/height:\s*14px;/);
@@ -797,47 +804,47 @@ describe("Werkzeugleiste, Kacheln, Knopfsystem -- Nachbesserung Runde 1 (Spec 8,
     expect(focused).toMatch(/color:\s*var\(--ab-accent-ink\);/);
   });
 
-  it("deaktivierte Sekundaer- und Gefahrknoepfe bleiben als deaktiviert erkennbar (Rahmenfarbe UND Text gedaempft)", () => {
+  it("disabled secondary and danger buttons stay recognizable as disabled (border colour AND text dimmed)", () => {
     const disabled = ruleBody(".btn:disabled");
     expect(disabled).toMatch(/color:\s*var\(--ab-text-disabled\)/);
-    expect(disabled).not.toMatch(/opacity:/); // kein No-op mehr, button:disabled daempft ohnehin keine Deckkraft
+    expect(disabled).not.toMatch(/opacity:/); // the dimmed colours mark it, not an opacity
     expect(ruleBody(".btn--secondary:disabled,\n.btn--danger:disabled")).toMatch(
       /border-color:\s*var\(--ab-line\)/,
     );
   });
 
-  // Als blosses `:hover` (0,2,0) standen die drei Regeln nach `.btn:disabled`
-  // (0,2,0) und gewannen: ein deaktiviertes "Back", "Reject" oder "Copy
-  // diagnostics" hellte beim Zeigen auf und bekam die Hover-Flaeche.
-  it("deaktivierte Sekundaer-, Gefahr- und Textknoepfe reagieren nicht auf Hover", () => {
+  // As a plain `:hover` (0,2,0) after `.btn:disabled` (0,2,0), the three
+  // rules won: a disabled "Back", "Reject" or "Copy diagnostics" lit up under
+  // the pointer and got the hover surface.
+  it("disabled secondary, danger and text buttons do not react to hover", () => {
     const secondary = ruleBody(".btn--secondary:not(:disabled):hover");
     expect(secondary).toMatch(/background-color:\s*var\(--ab-bg-hover\);/);
     expect(secondary).toMatch(/color:\s*var\(--ab-text-primary\);/);
     expect(ruleBody(".btn--danger:not(:disabled):hover")).toMatch(/background-color:\s*var\(--ab-danger-bg\);/);
     expect(ruleBody(".btn--text:not(:disabled):hover")).toMatch(/color:\s*var\(--ab-text-primary\);/);
     expect(code).not.toMatch(/\n\.btn--(secondary|danger|text):hover\b/);
-    // Der Primaerknopf ist ueber die Reihenfolge geschuetzt: `:disabled` steht
-    // nach `:hover`, bei gleicher Spezifitaet.
+    // The primary button is protected by the order: `:disabled` comes after
+    // `:hover`, at equal specificity.
     expect(css.indexOf("\n.btn--primary:disabled {")).toBeGreaterThan(css.indexOf("\n.btn--primary:hover {"));
     expect(css.indexOf("\n.btn--primary:hover {")).toBeGreaterThan(0);
   });
 
-  it("#grid und .tile-grid-view beschneiden den Kartenschatten und die Fokuskontur nicht mehr", () => {
+  it("#grid and .tile-grid-view do not clip the card shadow and the focus outline", () => {
     for (const s of ["#grid", ".tile-grid-view"]) {
       expect(ruleBody(s)).not.toMatch(/overflow:/);
       expect(ruleBody(s)).toMatch(/min-height:\s*0/);
     }
   });
 
-  it("Fokuskontur der Kachel ist immer da (transparent im Ruhezustand), sonst kann outline-color nicht animieren", () => {
+  it("the tile's focus outline is always there (transparent at rest); otherwise outline-color cannot transition", () => {
     expect(ruleBody(".tile")).toMatch(/outline:\s*2px solid transparent/);
     expect(ruleBody(".tile")).toMatch(/outline-offset:\s*-2px/);
     const focused = ruleBody(".tile.focused");
     expect(focused).toMatch(/outline-color:\s*var\(--ab-accent\)/);
-    expect(focused).not.toMatch(/outline-offset/); // steht schon an .tile, nicht doppelt noetig
+    expect(focused).not.toMatch(/outline-offset/); // set on .tile already, not needed twice
   });
 
-  it("Kacheln liegen absolut im Raster, das ihr Bezugsrahmen ist (Spec 2026-10-19 §4.3)", () => {
+  it("tiles are positioned absolutely in the grid, their containing block (grid spec 2026-10-19 §4.3)", () => {
     expect(ruleBody(".grid")).toMatch(/position:\s*relative/);
     expect(ruleBody(".grid")).not.toMatch(/display:\s*grid/);
     expect(ruleBody(".tile")).toMatch(/position:\s*absolute/);
@@ -845,16 +852,16 @@ describe("Werkzeugleiste, Kacheln, Knopfsystem -- Nachbesserung Runde 1 (Spec 8,
   });
 });
 
-// Abnahme B4: bei 200 px Breite und sichtbarer Statuspille brauchte der Kopf
-// 261 px, und Maximieren und Schliessen lagen ueber der Nachbarkachel. Die
-// Reihenfolge des Nachgebens: zuerst Titel und Host, zuletzt die Chips (mit
-// Ellipse); Abzeichen und Knoepfe nie. Das Layout selbst prueft erst das
-// Fenster -- jsdom rechnet keine Boxen.
-describe("Kachelkopf in schmalen Kacheln (Abnahme B4)", () => {
-  // Grundmass 0: Titel und Host bekommen nur den Platz, der neben allem
-  // anderen frei bleibt, hoechstens ihren Inhalt -- sie nehmen der Knopfgruppe
-  // nichts weg, solange ihnen selbst noch etwas bleibt.
-  it("Titel und Host wachsen aus 0 bis zu ihrem Inhalt und geben zuerst nach", () => {
+// At 200 px of width with a visible status pill, the head needed 261 px, and
+// Maximize and Close lay over the neighbouring tile. The order of giving way:
+// title and host first, the chips last (with an ellipsis); the badge and the
+// buttons never. Only the window checks the layout itself: jsdom computes no
+// boxes.
+describe("tile head in narrow tiles", () => {
+  // Flex basis 0: title and host get only the space that stays free beside
+  // everything else, at most their content. While they still have space
+  // themselves, they take none from the button group.
+  it("title and host grow from 0 up to their content and give way first", () => {
     for (const selector of [".tile-title", ".tile-host"]) {
       const body = ruleBody(selector);
       expect(body, selector).toMatch(/flex:\s*1 1 0;/);
@@ -863,7 +870,7 @@ describe("Kachelkopf in schmalen Kacheln (Abnahme B4)", () => {
     }
   });
 
-  it("die Knopfgruppe schrumpft erst danach; Abzeichen und Kopfknoepfe behalten ihre Groesse", () => {
+  it("the button group shrinks only after that; the badge and the head buttons keep their size", () => {
     const acts = ruleBody(".tile-acts");
     expect(acts).toMatch(/flex:\s*0 1 auto;/);
     expect(acts).toMatch(/min-width:\s*0;/);
@@ -872,7 +879,7 @@ describe("Kachelkopf in schmalen Kacheln (Abnahme B4)", () => {
     expect(ruleBody(".tile-btn")).toMatch(/flex:\s*none;/);
   });
 
-  it("die Kopfchips duerfen schrumpfen, ihr Text kuerzt mit Ellipse", () => {
+  it("the head chips may shrink, and their text is cut with an ellipsis", () => {
     for (const selector of [".tile-narrow", ".tile-lock-chip", ".tile-quiet", ".tile-copied"]) {
       expect(ruleBody(selector), selector).toMatch(/min-width:\s*0;/);
     }
@@ -884,31 +891,30 @@ describe("Kachelkopf in schmalen Kacheln (Abnahme B4)", () => {
     expect(text).toMatch(/white-space:\s*nowrap;/);
   });
 
-  // Das letzte Netz sitzt am Kopf, nicht an der Kachel: deren Beschnitt
-  // rundete die Ecken des Terminals ab. Die Kopfknoepfe tragen ihren
-  // Fokusring innen, der Beschnitt erreicht ihn nicht.
-  it("der Kopf schneidet als letztes Netz ab, die Kachel nicht", () => {
+  // The last safety net sits on the head, not on the tile: clipping the tile
+  // rounded off the corners of the terminal. The head buttons carry their
+  // focus ring inside, so the clipping does not reach it.
+  it("the head clips as the last safety net, the tile does not", () => {
     expect(ruleBody(".tile-head")).toMatch(/overflow:\s*clip;/);
     expect(ruleBody(".tile-head :where(button):focus-visible")).toMatch(/outline-offset:\s*-2px;/);
     expect(ruleBody(".tile")).not.toMatch(/overflow/);
   });
 });
 
-// Abnahme B5: in einer 420 px breiten Kachel brach die Meldung der
-// Sperrleiste auf vier Zeilen um (56 px in 32 px), lag ueber dem Kopf und
-// wurde vom Terminal abgeschnitten.
-describe("Sperrleiste in schmalen Kacheln (Abnahme B5)", () => {
-  it("die Leiste bleibt 32 px hoch und schneidet nur waagerecht ab; ihre Knoepfe behalten die Groesse", () => {
+// In a tile 420 px wide, the message of the lock strip wrapped to four lines
+// (56 px in 32 px), lay over the head and was cut off by the terminal.
+describe("lock strip in narrow tiles", () => {
+  it("the strip stays 32 px high and clips only horizontally; its buttons keep their size", () => {
     const strip = ruleBody(".tile-lock");
     expect(strip).toMatch(/height:\s*32px;/);
     expect(strip).toMatch(/overflow-x:\s*clip;/);
-    // Senkrecht nicht: der Fokusring der Knoepfe ragt 4 px nach aussen, und
-    // ueber und unter dem 26-px-Knopf bleiben nur 2,5 px.
+    // Not vertically: the focus ring of the buttons reaches 4 px outwards, and
+    // only 2.5 px remain above and below the 26 px button.
     expect(strip).not.toMatch(/overflow(-y)?:\s*(clip|hidden)/);
     expect(ruleBody(".tile-lock-reconnect,\n.tile-lock-close")).toMatch(/flex:\s*none;/);
   });
 
-  it("die Meldung bleibt auf einer Zeile und gibt zuerst nach, mit Ellipse", () => {
+  it("the message stays on one line and gives way first, with an ellipsis", () => {
     const message = ruleBody(".tile-lock-message");
     expect(message).toMatch(/min-width:\s*0;/);
     expect(message).toMatch(/overflow-x:\s*clip;/);
@@ -918,15 +924,14 @@ describe("Sperrleiste in schmalen Kacheln (Abnahme B5)", () => {
   });
 });
 
-// Auf dem Telefon (360 px breit, am gerenderten Fenster gemessen) blieben den
-// Einstellungen neben 200 px Navigation 128 px fuers Panel, das globale Banner
-// schrumpfte auf 212 px, und die Sessionaktionen erschienen ohne Hover nur an
-// der Zeile der fokussierten Kachel. Der Abschnitt gibt beidem und den
-// Trefferflaechen ihre Form fuer die kompakte Ansicht; der Desktop sieht davon
-// nichts.
-describe("Kompakte Ansicht: Trefferflaechen, Dialoge und Banner", () => {
-  /** Der Abschnitt der Datei, ohne Kommentare. Erst im Fall gelesen: fehlt
-   * er, scheitern diese Faelle und nicht das Einsammeln der ganzen Datei. */
+// On a phone (360 px wide, measured in the rendered window) the settings left
+// 128 px for the panel beside 200 px of navigation, the global banner shrank
+// to 212 px, and without hover the session actions appeared only on the row of
+// the focused tile. This section gives all of these, and the hit areas, their
+// form for the compact view; the desktop sees none of it.
+describe("compact view: hit areas, dialogs and banner", () => {
+  /** This section of the file, without comments. Read only inside a case: if
+   * it is missing, these cases fail, not the collection of the whole file. */
   function section(): string {
     const start = css.indexOf("/* ===== Kompakte Ansicht: Trefferflaechen, Dialoge und Banner");
     const end = css.indexOf("/* Auf Android rollt ein Zug mit dem Finger", start);
@@ -934,7 +939,7 @@ describe("Kompakte Ansicht: Trefferflaechen, Dialoge und Banner", () => {
     return css.slice(start, end).replace(/\/\*[\s\S]*?\*\//g, "");
   }
 
-  it("jede Regel des Abschnitts greift nur unter #app.compact oder html.compact", () => {
+  it("every rule of the section applies only under #app.compact or html.compact", () => {
     const selectors = Array.from(section().matchAll(/([^{}]+)\{/g), (match) => match[1].trim()).filter(
       (selector) => !selector.startsWith("@media"),
     );
@@ -942,27 +947,28 @@ describe("Kompakte Ansicht: Trefferflaechen, Dialoge und Banner", () => {
     for (const selector of selectors.flatMap((list) => list.split(","))) {
       expect(selector.trim(), selector).toMatch(/^(#app\.compact|html\.compact) /);
     }
-    // Die Klasse steht in der ganzen Datei nur an diesen beiden Vorfahren.
+    // In the whole file the class appears only on these two ancestors.
     expect(code.match(/[^\s{},]*\.compact\b(?!-)/g)?.every((hit) => hit === "#app.compact" || hit === "html.compact")).toBe(true);
   });
 
-  it("die Einstellungen stapeln Navigation und Panel, nur kompakt und nur schmal", () => {
+  it("the settings stack navigation and panel, only when compact and narrow", () => {
     expect(section()).toMatch(
       /@media \(max-width: 720px\) \{\s*html\.compact \.settings-view \{\s*grid-template-columns:\s*minmax\(0, 1fr\);\s*grid-template-rows:\s*auto minmax\(0, 1fr\);\s*\}/,
     );
     expect(section()).toMatch(/html\.compact \.settings-nav \{\s*flex-direction:\s*row;\s*flex-wrap:\s*wrap;/);
-    // Ohne die Klasse bleiben die zwei Spalten.
+    // Without the class the two columns stay.
     expect(ruleBody(".settings-view")).toMatch(/grid-template-columns:\s*200px minmax\(0, 1fr\)/);
     expect(ruleBody(".settings-nav")).toMatch(/flex-direction:\s*column;/);
   });
 
-  it("das Banner reicht kompakt von Rand zu Rand, der Satz bekommt die erste Zeile", () => {
+  it("in the compact view the banner reaches from edge to edge, and the sentence gets the first line", () => {
     const banner = ruleBody("html.compact .global-error-banner");
     expect(banner).toMatch(/left:\s*var\(--ab-space-4\);/);
     expect(banner).toMatch(/right:\s*var\(--ab-space-4\);/);
     expect(banner).toMatch(/transform:\s*none;/);
     expect(banner).toMatch(/flex-wrap:\s*wrap;/);
-    // `display` bleibt allein bei `:not([hidden])`, sonst stuende es leer da.
+    // `display` stays only with `:not([hidden])`, as in the hidden gates at the
+    // top of this file.
     expect(banner).not.toMatch(/display\s*:/);
     expect(ruleBody("html.compact .global-error-banner > span")).toMatch(/flex:\s*1 1 100%;/);
     const base = ruleBody(".global-error-banner");
@@ -971,10 +977,10 @@ describe("Kompakte Ansicht: Trefferflaechen, Dialoge und Banner", () => {
     expect(base).toMatch(/max-width:\s*480px;/);
   });
 
-  it("Sessionaktionen stehen kompakt immer in der Zeile, hinter dem Zustandswort", () => {
+  it("in the compact view the session actions are always in the row, after the state word", () => {
     const row = ruleBody("#app.compact .sb-session-row");
     expect(row).toMatch(/display:\s*flex;/);
-    // Die Rueckfrage vor dem Beenden (volle Breite) bricht darunter um.
+    // The confirmation before ending a session (full width) wraps below.
     expect(row).toMatch(/flex-wrap:\s*wrap;/);
     const acts = ruleBody("#app.compact .sb-session-row .session-acts");
     expect(acts).toMatch(/position:\s*static;/);
@@ -984,7 +990,7 @@ describe("Kompakte Ansicht: Trefferflaechen, Dialoge und Banner", () => {
     expect(meta).toMatch(/min-width:\s*0;/);
   });
 
-  it("Trefferflaechen: 40 px in Schublade, Kopfleiste, Dialogkopf, Einstellungen und Banner; der Kachelkopf waechst nicht", () => {
+  it("hit areas: 40 px in the drawer, the head bar, the dialog head, the settings and the banner; the tile head does not grow", () => {
     expect(tokenBlock(":root")["--ab-touch-target"]).toBe("40px");
     const drawer = ruleBody("#app.compact .sidebar");
     expect(drawer).toMatch(/--ab-row-h-session:\s*var\(--ab-touch-target\);/);
@@ -1001,13 +1007,13 @@ describe("Kompakte Ansicht: Trefferflaechen, Dialoge und Banner", () => {
     ]) {
       expect(ruleBody(selector), selector).toMatch(/height:\s*var\(--ab-touch-target\);/);
     }
-    // Felder und Knoepfe in Dialogen und auf dem Erststart: ueber das Token,
-    // das ihre Regeln lesen; im Raster bleibt es bei 32 px.
+    // Fields and buttons in dialogs and on the first run: through the token
+    // their rules read; in the grid it stays at 32 px.
     expect(ruleBody("html.compact .dialog-panel,\nhtml.compact .first-run-card")).toMatch(
       /--ab-control-h:\s*var\(--ab-touch-target\);/,
     );
     expect(tokenBlock(":root")["--ab-control-h"]).toBe("32px");
-    // Zeilenknoepfe, Stepper und Segmentwahl lesen ein anderes Token.
+    // Row buttons, the stepper and the segmented choice read another token.
     expect(
       ruleBody(
         "html.compact .dialog-panel .btn--row,\nhtml.compact .first-run-card .btn--row,\nhtml.compact .settings-stepper,\nhtml.compact .settings-seg",
@@ -1023,7 +1029,7 @@ describe("Kompakte Ansicht: Trefferflaechen, Dialoge und Banner", () => {
     const tileButton = ruleBody("#app.compact .tile-btn");
     expect(tileButton).toMatch(/min-width:\s*var\(--ab-touch-target\);/);
     expect(tileButton).toMatch(/height:\s*var\(--ab-tile-head-h\);/);
-    // Die Masse fuer den Zeiger bleiben, wie sie sind.
+    // The sizes for the pointer stay as they are.
     expect(tokenBlock(":root")["--ab-row-h-session"]).toBe("26px");
     expect(tokenBlock(":root")["--ab-row-btn-h"]).toBe("26px");
     expect(tokenBlock(":root")["--ab-row-h-host"]).toBe("32px");
@@ -1033,52 +1039,51 @@ describe("Kompakte Ansicht: Trefferflaechen, Dialoge und Banner", () => {
   });
 });
 
-describe("Aliase entfernt (Spec 5.6, Anhang A Schritt 9)", () => {
+describe("aliases removed (UI v2 spec §5.6)", () => {
   const V1 = [
     "--ab-bg-chrome", "--ab-bg-raised", "--ab-bg-overlay", "--ab-border-subtle", "--ab-border-default",
     "--ab-border-strong", "--ab-accent-quiet", "--ab-neutral-off", "--ab-warn-border", "--ab-danger-border",
     "--ab-radius-tile", "--ab-tile-focus-w", "--ab-sidebar-min-w", "--ab-sidebar-max-w",
   ];
   for (const name of V1) {
-    it(`${name} kommt nicht mehr vor`, () => {
+    it(`${name} does not occur`, () => {
       expect(code.includes(name)).toBe(false);
     });
   }
 });
 
-describe("Dialoge, Felder, Knoepfe (Spec 11)", () => {
-  it("Huelle: Panel 480/520/440, Kopf 44 px, kein .primary mehr", () => {
+describe("dialogs, fields, buttons (UI v2 spec §11)", () => {
+  it("dialog shell: panel 480/520/440, head 44 px, no .primary", () => {
     expect(ruleBody(".dialog-panel")).toMatch(/width:\s*min\(480px/);
     expect(ruleBody(".dialog-panel--wide")).toMatch(/width:\s*min\(520px/);
     expect(ruleBody(".host-key-prompt")).toMatch(/width:\s*min\(440px/);
     expect(ruleBody(".dialog-head")).toMatch(/height:\s*var\(--ab-dialog-head-h\)/);
     expect(code).not.toMatch(/\n\.primary\s*\{/);
   });
-  it("Felder: 32 px, Radius 7, Canvas-Flaeche", () => {
+  it("fields: 32 px, radius 7, canvas surface", () => {
     const field = ruleBody('input:not([type="checkbox"]):not([type="radio"]), select');
     expect(field).toMatch(/height:\s*var\(--ab-control-h\)/);
     expect(field).toMatch(/border-radius:\s*var\(--ab-radius-sm\)/);
     expect(field).toMatch(/background-color:\s*var\(--ab-bg-canvas\)/);
   });
-  // B10 (Aufgabe 17): `.host-form-actions` (Aufgabe 14, Hostformular) hing
-  // bisher an keinem Test -- die rechtsbuendige Aktionenzeile teilt sich die
-  // Regel mit den beiden Dialogvarianten.
-  it("Aktionenzeilen (Hostformular, Schluesselabfrage, Sessiondialog) sind rechtsbuendig", () => {
+  // `.host-form-actions` (the host form) shares the rule for the
+  // right-aligned action row with the two dialog variants.
+  it("action rows (host form, host key prompt, session dialog) are right-aligned", () => {
     expect(ruleBody(".host-key-prompt-actions,\n.session-dialog-actions,\n.host-form-actions")).toMatch(
       /justify-content:\s*flex-end/,
     );
   });
 });
 
-describe("Einstellungen (Einstellungs-Spec §2, §6.3)", () => {
-  it("grosse Huelle: 760 breit, 540 fest hoch, Koerper ohne Polster und ohne eigenes Scrollen", () => {
+describe("settings (settings framework spec 2026-09-14 §2, §6.3)", () => {
+  it("large dialog shell: 760 wide, a fixed 540 high, the body without padding and without scrolling of its own", () => {
     expect(ruleBody(".dialog-panel--large")).toMatch(/width:\s*min\(760px/);
     expect(ruleBody(".dialog-panel--large")).toMatch(/height:\s*min\(540px/);
     const body = ruleBody(".dialog-panel--large .dialog-body");
     expect(body).toMatch(/padding:\s*0;/);
     expect(body).toMatch(/overflow:\s*hidden;/);
   });
-  it("Navigation 200 px; gewaehlter Tab wie die gewaehlte Session; Fokusring innen", () => {
+  it("navigation 200 px; the chosen tab looks like the chosen session; inner focus ring", () => {
     expect(ruleBody(".settings-view")).toMatch(/grid-template-columns:\s*200px minmax\(0, 1fr\)/);
     expect(ruleBody(".settings-view")).toMatch(/grid-template-rows:\s*minmax\(0, 1fr\)/);
     expect(ruleBody(".settings-tab")).toMatch(/height:\s*var\(--ab-control-h\)/);
@@ -1087,14 +1092,14 @@ describe("Einstellungen (Einstellungs-Spec §2, §6.3)", () => {
     expect(chosen).toMatch(/color:\s*var\(--ab-text-primary\)/);
     expect(ruleBody(".settings-tab:focus-visible,\n.settings-panel:focus-visible")).toMatch(/outline-offset:\s*-2px/);
   });
-  it("Panel auf Canvas und scrollbar; Karten auf Kartenflaeche", () => {
+  it("panel on the canvas and scrollable; cards on the card surface", () => {
     const panel = ruleBody(".settings-panel");
     expect(panel).toMatch(/background-color:\s*var\(--ab-bg-canvas\)/);
     expect(panel).toMatch(/overflow-y:\s*auto/);
     expect(ruleBody(".settings-card")).toMatch(/background-color:\s*var\(--ab-bg-card\)/);
     expect(ruleBody(".settings-card")).toMatch(/border-radius:\s*var\(--ab-radius-lg\)/);
   });
-  it("Tastenchip in den Einstellungen: 20 px, heller Grund, Unterkante 2 px", () => {
+  it("key chip in the settings: 20 px, light background, bottom edge 2 px", () => {
     const chip = ruleBody(".settings-keys kbd");
     expect(chip).toMatch(/height:\s*20px/);
     expect(chip).toMatch(/min-width:\s*20px/);
@@ -1103,41 +1108,42 @@ describe("Einstellungen (Einstellungs-Spec §2, §6.3)", () => {
   });
 });
 
-describe("Einstellungen mit Bedienelementen (UX-Spec §9.1)", () => {
-  it("Schalter: Pille auf der Hover-Flaeche, an im Akzent mit Tinte; der Knopf springt ohne Uebergang", () => {
+describe("settings with controls (UX spec §9.1)", () => {
+  it("switch: a pill on the hover surface, when on in the accent with its ink; the thumb jumps without a transition", () => {
     const off = ruleBody(".ab-switch");
     expect(off).toMatch(/border-radius:\s*var\(--ab-radius-pill\)/);
     expect(off).toMatch(/background-color:\s*var\(--ab-bg-hover\)/);
     expect(ruleBody(".ab-switch-thumb")).toMatch(/background-color:\s*var\(--ab-text-muted\)/);
-    // Nur Farbe wechselt weich; die Lage des Knopfs aendert sich ohne Bewegung.
+    // Only the colour changes smoothly; the thumb changes its position without
+    // motion.
     expect(ruleBody(".ab-switch-thumb")).toMatch(/transition:\s*background-color /);
     expect(ruleBody('.ab-switch[aria-checked="true"]')).toMatch(/background-color:\s*var\(--ab-accent\)/);
     expect(ruleBody('.ab-switch[aria-checked="true"] .ab-switch-thumb')).toMatch(
       /background-color:\s*var\(--ab-accent-ink\)/,
     );
   });
-  it("Segmentwahl: gewaehlt im Akzent mit Tinte und halbfett, der Fokusring sitzt am Segment", () => {
+  it("segmented choice: chosen in the accent with its ink and semibold; the focus ring sits on the segment", () => {
     const chosen = ruleBody(".settings-seg-option:has(input:checked)");
     expect(chosen).toMatch(/background-color:\s*var\(--ab-accent\)/);
     expect(chosen).toMatch(/color:\s*var\(--ab-accent-ink\)/);
     expect(chosen).toMatch(/font-weight:\s*var\(--ab-fw-semibold\)/);
     expect(ruleBody(".settings-seg-option:has(input:focus-visible)")).toMatch(/outline:\s*var\(--ab-focus-w\)/);
   });
-  it("Beschriftungen ersetzen die globale label-Regel: 13 px in Sekundaerfarbe", () => {
+  it("labels replace the global label rule: 13 px in the secondary colour", () => {
     const label = ruleBody(".settings-label");
     expect(label).toMatch(/display:\s*block/);
     expect(label).toMatch(/font-size:\s*var\(--ab-fs-md\)/);
     expect(label).toMatch(/color:\s*var\(--ab-text-secondary\)/);
   });
-  it("der Pfad der Einstellungsdatei ist markierbar und bricht um", () => {
+  it("the path of the settings file is selectable and wraps", () => {
     const path = ruleBody(".settings-value--path");
     expect(path).toMatch(/user-select:\s*text/);
     expect(path).toMatch(/overflow-wrap:\s*anywhere/);
   });
 });
 
-describe("Kompakte Hinweise und ruhige Zeile (UX-Spec §5.7)", () => {
-  it("die Meldung steht auf hoechstens zwei Zeilen, aufgeklappt ganz", () => {
+describe("compact notices and quiet row (UX spec §5.7)", () => {
+  it("the message takes at most two lines, all of it when expanded", () => {
     const message = ruleBody(".host-notice-message");
     expect(message).toMatch(/display:\s*-webkit-box;/);
     expect(message).toMatch(/-webkit-box-orient:\s*vertical;/);
@@ -1148,20 +1154,20 @@ describe("Kompakte Hinweise und ruhige Zeile (UX-Spec §5.7)", () => {
     expect(expanded).toMatch(/-webkit-line-clamp:\s*none;/);
     expect(expanded).toMatch(/overflow:\s*visible;/);
   });
-  it("die Knopfzeile eines Hinweises bricht um, statt die schmale Leiste zu sprengen", () => {
+  it("the button row of a notice wraps instead of overflowing the narrow sidebar", () => {
     const acts = ruleBody(".host-notice .acts");
     expect(acts).toMatch(/flex-wrap:\s*wrap;/);
-    // Zeilen- und Spaltenabstand: umgebrochene Knoepfe kleben nicht aneinander.
+    // A row gap and a column gap: wrapped buttons do not stick together.
     expect(acts).toMatch(/\bgap:\s*var\(--ab-space-2\)\s+var\(--ab-space-4\);/);
   });
-  it("die ruhige Zeile ist gedaempfter Text ohne Rahmen und Flaeche", () => {
+  it("the quiet row is muted text without a border or a surface", () => {
     const quiet = ruleBody(".control-quiet");
     expect(quiet).toMatch(/color:\s*var\(--ab-text-muted\);/);
     expect(quiet).not.toMatch(/border|background/);
   });
 
-  it("die Zeile des Neuverbindens und der Hinweis in der Kachel tragen dieselbe Form (§5.4, §5.5)", () => {
-    // Die Zeile der Seitenleiste teilt sich die Regel mit der Selbstreparatur.
+  it("the reconnect row and the notice in the tile have the same form (UX spec §5.4, §5.5)", () => {
+    // The sidebar's row shares the rule with the self-repair.
     expect(css).toMatch(/\n\.host-quiet,\n\.control-quiet \{/);
     const tile = ruleBody(".tile-quiet");
     expect(tile).toMatch(/color:\s*var\(--ab-text-muted\);/);
@@ -1169,13 +1175,13 @@ describe("Kompakte Hinweise und ruhige Zeile (UX-Spec §5.7)", () => {
   });
 });
 
-/** Inhalt eines `@media`-Blocks samt verschachtelter Regeln (ohne die
- * aeusseren Klammern), aus der kommentarfreien Fassung. */
+/** The content of an `@media` block with its nested rules (without the outer
+ * braces), from the version without comments. */
 function mediaBlock(query: string): string {
   return atRuleBlock(`@media ${query} {`);
 }
 
-/** Dasselbe fuer jede Gruppenregel mit Kopf `head` (etwa `@container`). */
+/** The same for any group rule with the head `head` (such as `@supports`). */
 function atRuleBlock(head: string): string {
   const start = code.indexOf(head);
   if (start < 0) throw new Error(`Block ${head} fehlt`);
@@ -1188,22 +1194,18 @@ function atRuleBlock(head: string): string {
   return code.slice(start + head.length, i - 1);
 }
 
-/** Die Deklarationen der Regel `selector` innerhalb eines Blocks. */
+/** The declarations of the rule `selector` inside a block. */
 function blockRule(block: string, selector: string): string {
   const start = block.indexOf(`${selector} {`);
   if (start < 0) throw new Error(`Regel ${selector} fehlt im Block`);
   return block.slice(start, block.indexOf("}", start));
 }
 
-// Optik-Runde vom 24.10.: unter 260 px weicht der Host, die Pille zeigt nur
-// ihren Punkt, der Groessenchip nur die Groesse. Die Klasse `tile--narrow`
-// setzt grid.ts aus der Kachelbreite; eine Container-Abfrage kennt WKWebView
-// erst ab Safari 16, die App laeuft ab macOS 12.4 (Safari 15.5).
-// `overflow: clip` kennt WebKit erst ab Safari 16; die App laeuft ab macOS
-// 12.4 (Safari 15.5). Jede Regel, die clip setzt, braucht dort `hidden`.
-describe("overflow: clip mit Rueckfall fuer WebKit vor Safari 16", () => {
-  /** Die Selektoren jeder Regel, die `overflow` oder `overflow-x` auf `clip`
-   * setzt, ohne die Bedingung von `@supports` selbst. */
+// WebKit knows `overflow: clip` only from Safari 16 on, and the app runs from
+// macOS 12.4 (Safari 15.5) on. Every rule that sets clip needs `hidden` there.
+describe("overflow: clip with a fallback for WebKit before Safari 16", () => {
+  /** The selectors of every rule that sets `overflow` or `overflow-x` to
+   * `clip`, without the condition of `@supports` itself. */
   function clippedSelectors(): string[] {
     const found: string[] = [];
     for (const match of code.matchAll(/(?<!\()overflow(?:-x)?:\s*clip\b/g)) {
@@ -1214,7 +1216,7 @@ describe("overflow: clip mit Rueckfall fuer WebKit vor Safari 16", () => {
     return found;
   }
 
-  it("jede solche Regel bekommt unter @supports not (overflow: clip) overflow: hidden", () => {
+  it("every such rule gets overflow: hidden under @supports not (overflow: clip)", () => {
     const block = atRuleBlock("@supports not (overflow: clip) {");
     const head = block.slice(0, block.indexOf("{"));
     const covered = new Set(head.split(",").map((selector) => selector.trim()));
@@ -1225,16 +1227,20 @@ describe("overflow: clip mit Rueckfall fuer WebKit vor Safari 16", () => {
   });
 });
 
-describe("schmaler Kachelkopf (Optik-Runde vom 24.10.)", () => {
-  it("unter der Klasse tile--narrow weicht der Host, ohne Container-Abfrage", () => {
+// Below 260 px of width the host gives way, the pill shows only its dot, and
+// the size chip only the size. grid.ts sets the class `tile--narrow` from the
+// tile width: WKWebView knows container queries only from Safari 16 on, and
+// the app runs from macOS 12.4 (Safari 15.5) on.
+describe("narrow tile head (grid spec 2026-10-19 §8.4)", () => {
+  it("under the class tile--narrow the host gives way, without a container query", () => {
     expect(ruleBody(".tile--narrow .tile-host")).toMatch(/display:\s*none/);
     expect(code).not.toMatch(/@container|\bcontainer(-type|-name)?\s*:/);
   });
 
-  it("Wort der Pille und Rest des Groessenchips bleiben fuer Bildschirmleser im Baum", () => {
+  it("the word of the pill and the rest of the size chip stay in the tree for screen readers", () => {
     const rule = ruleBody(".tile--narrow .tile-narrow-rest");
     expect(code).toContain(".tile--narrow .tile-head .st-word,");
-    // Spec 2026-10-25 §7: vom Kennzeichen tmux bleibt das Symbol.
+    // Standard-socket spec 2026-10-25 §7: of the tmux tag, the symbol stays.
     expect(code).toContain(".tile--narrow .tile-tmux-word,");
     expect(rule).toMatch(/position:\s*absolute/);
     expect(rule).toMatch(/clip:\s*rect\(0, 0, 0, 0\)/);
@@ -1242,21 +1248,21 @@ describe("schmaler Kachelkopf (Optik-Runde vom 24.10.)", () => {
   });
 });
 
-describe("Barrierefreiheit und Optik (UX-Spec §11)", () => {
-  it("die toten Token und `.ab-seg-item` sind fort", () => {
+describe("accessibility and look (UX spec §11)", () => {
+  it("the dead tokens and `.ab-seg-item` are gone", () => {
     for (const name of ["--ab-space-0", "--ab-space-9", "--ab-space-10", "--ab-term-font-size", "--ab-term-line-height"]) {
       expect(code.includes(name), name).toBe(false);
     }
     expect(code.includes(".ab-seg-item")).toBe(false);
   });
 
-  it("die globale Fokusregel erbt keinen Radius mehr", () => {
+  it("the global focus rule sets no radius", () => {
     const focus = ruleBody(":where(button, a, input, select, [tabindex], .ab-row):focus-visible");
     expect(focus).toMatch(/outline:\s*var\(--ab-focus-w\) solid var\(--ab-focus-ring\);/);
     expect(focus).not.toMatch(/border-radius/);
   });
 
-  it("die Grundtonkarte zeichnet die Auswahl als box-shadow, der Fokusring bleibt die outline", () => {
+  it("the base card draws the selection as a box-shadow; the focus ring stays the outline", () => {
     const chosen = ruleBody(".base-card:has(input:checked)");
     expect(chosen).toMatch(/box-shadow:\s*inset 0 0 0 1px var\(--ab-accent\);/);
     expect(chosen).toMatch(/border-color:\s*var\(--ab-accent\);/);
@@ -1264,49 +1270,51 @@ describe("Barrierefreiheit und Optik (UX-Spec §11)", () => {
     expect(ruleBody(".base-card:has(input:focus-visible)")).toMatch(/outline:\s*var\(--ab-focus-w\)/);
   });
 
-  it("der Erststart zentriert mit safe center, damit Ueberlauf oben erreichbar bleibt", () => {
+  it("the first run centres with safe center, so that an overflow at the top stays reachable", () => {
     expect(ruleBody(".first-run-view")).toMatch(/justify-content:\s*safe center;/);
   });
 
-  // UX-Spec §8.5: kein weisser Blitz beim Start. Das Fenster setzt
-  // `backgroundColor` (tauri.conf.json), index.html `color-scheme: dark`, und
-  // `html` (= `:root`) traegt die Flaeche -- ueber das Token, dessen
-  // Graphitwert genau der Startwert ist.
-  it("html traegt die Startflaeche #15171C ueber das Token", () => {
+  // UX spec §8.5: no white flash at start. The window sets `backgroundColor`
+  // (tauri.conf.json), index.html sets `color-scheme: dark`, and `html` (=
+  // `:root`) carries the surface through the token whose graphite value is
+  // exactly the start value.
+  it("html carries the start surface #15171C through the token", () => {
     expect(ruleBody(":root")).toMatch(/background-color:\s*var\(--ab-bg-canvas\);/);
     expect(baseBlock("graphite")["--ab-bg-canvas"]).toBe("#15171C");
   });
 
-  it("markieren laesst sich nur Text, der etwas bedeutet", () => {
+  it("only text that means something can be selected", () => {
     expect(ruleBody("html,\nbody")).toMatch(/user-select:\s*none;/);
-    // `.host-form-hint` nennt den Schluesselordner `%USERPROFILE%\.ssh` -- ein Pfad.
+    // `.host-form-hint` names the key folder (`%USERPROFILE%\.ssh` on
+    // Windows), a path.
     const text = ruleBody(
       'input,\ntextarea,\n.tile-terminal,\n[role="alert"],\n.host-notice-message,\n.host-notice-detail,\n.first-run-followup-message,\n.host-key-prompt-fingerprint-value,\n.dir-tree-notice,\n.host-form-hint',
     );
     expect(text).toMatch(/user-select:\s*text;/);
-    // Der Pfad der Einstellungsdatei hat seine eigene Regel (UX-Spec §9.1).
+    // The path of the settings file has a rule of its own (UX spec §9.1).
     expect(ruleBody(".settings-value--path")).toMatch(/user-select:\s*text;/);
   });
 
-  it("ein Feld mit aria-invalid zeigt den Gefahrrand, auch gegen die Feldregel", () => {
+  it("a field with aria-invalid shows the danger border, against the field rule too", () => {
     const invalid = ruleBody(
       'input[aria-invalid="true"]:not([type="checkbox"]):not([type="radio"]),\nselect[aria-invalid="true"]',
     );
     expect(invalid).toMatch(/border-color:\s*var\(--ab-danger\);/);
   });
 
-  describe("Kontrastmodus", () => {
-    // Erst im Test gelesen: fehlt der Block, scheitert der Test, nicht das Laden.
+  describe("contrast mode", () => {
+    // Read only inside a test: if the block is missing, the test fails, not
+    // the loading.
     const block = () => mediaBlock("(forced-colors: active)");
 
-    it("es gibt genau einen forced-colors-Block", () => {
+    it("there is exactly one forced-colors block", () => {
       expect(code.split("@media (forced-colors: active)").length - 1).toBe(1);
     });
 
-    // Der Browser zeichnet auch den Fokusring hier in Highlight und durchgezogen.
-    // Fokus und Auswahl koennen auf verschiedenen Zeilen stehen (Zeiger der
-    // Liste gegen `aria-current`); die Auswahl ist deshalb gestrichelt.
-    it("Auswahl von Tab, Session, Host der Symbolleiste, Schnelloeffnen-Zeile, Grundtonkarte und Ordnerzeile als gestrichelte outline in Highlight", () => {
+    // Here the browser draws the focus ring in Highlight and solid, too. Focus
+    // and selection can be on different rows (the pointer of the list against
+    // `aria-current`), so the selection is dashed.
+    it("the selection of tab, session, icon rail host, quick open row, base card and folder row as a dashed outline in Highlight", () => {
       const chosen = blockRule(
         block(),
         ':where(.settings-tab[aria-selected="true"], .row-session[aria-current="true"], .sb-rail-host[aria-current="true"], .quick-open-option[aria-selected="true"], .base-card:has(input:checked), .dir-row[aria-current="true"])',
@@ -1315,50 +1323,50 @@ describe("Barrierefreiheit und Optik (UX-Spec §11)", () => {
       expect(chosen).toMatch(/outline-offset:\s*-2px;/);
     });
 
-    it("Farbfelder behalten ihre Farbe, die Auswahl am Akzentfeld ist gestrichelt in Highlight", () => {
+    it("swatches keep their colour; the selection on the accent swatch is dashed in Highlight", () => {
       expect(blockRule(block(), ".accent-dot,\n  .base-swatch")).toMatch(/forced-color-adjust:\s*none;/);
       const dot = blockRule(block(), ".accent-option:has(input:checked) .accent-dot");
       expect(dot).toMatch(/outline-color:\s*Highlight;/);
       expect(dot).toMatch(/outline-style:\s*dashed;/);
     });
 
-    it("die Linie des Ziehgriffs bleibt sichtbar", () => {
+    it("the line of the resize handle stays visible", () => {
       expect(blockRule(block(), ".sb-resize:hover,\n  .sb-resize--dragging")).toMatch(/background-color:\s*Highlight;/);
     });
 
-    it("Systemfarben nur in diesem Block", () => {
+    it("system colours only in this block", () => {
       const outside = code.replace(block(), "");
       expect(outside).not.toMatch(/\b(Highlight|HighlightText|CanvasText|Canvas|ButtonText|ButtonFace|ButtonBorder|GrayText|LinkText|FieldText|SelectedItem|SelectedItemText|AccentColor|AccentColorText)\b/);
     });
   });
 });
 
-describe("Fehlerstreifen ueber der Ansicht", () => {
-  // `--ab-danger-bg` ist durchscheinend, und der Streifen liegt ueber
-  // Kachelkopf und Terminaltext: Ohne deckenden Grund darunter steht die
-  // Schrift der Ansicht in der Meldung.
-  it("ist deckend: der Kartenton liegt unter der Gefahrentoenung", () => {
+describe("error banner over the view", () => {
+  // `--ab-danger-bg` is translucent, and the banner lies over the tile head
+  // and the terminal text: without an opaque background beneath it, the text
+  // of the view shows through the message.
+  it("is opaque: the card tone lies under the danger tint", () => {
     const base = ruleBody(".global-error-banner");
     expect(base).toMatch(/background-color:\s*var\(--ab-bg-card\);/);
     expect(base).toMatch(/background-image:\s*linear-gradient\(var\(--ab-danger-bg\), var\(--ab-danger-bg\)\);/);
   });
 
-  it("die neutrale Form traegt keine Gefahrentoenung", () => {
+  it("the neutral form carries no danger tint", () => {
     const neutral = ruleBody(".global-error-banner--neutral");
     expect(neutral).toMatch(/background-color:\s*var\(--ab-bg-card\);/);
     expect(neutral).toMatch(/background-image:\s*none;/);
   });
 });
 
-// Spec vom 14.11.2026 (Statusanzeige): laut ist nur, was den Nutzer braucht.
-describe("Statusanzeige (Spec vom 14.11.2026)", () => {
+// Status display spec 2026-11-14: only what needs the user is loud.
+describe("status display (status display spec 2026-11-14)", () => {
   const root = () => tokenBlock(":root");
 
-  it("Gruen gehoert der Verbindung, Blau dem arbeitenden Agenten; die alten Token sind fort", () => {
+  it("green belongs to the connection, blue to the working agent; the old tokens are gone", () => {
     expect(root()["--ab-busy"]).toBe("#93C5FD");
     expect(root()["--ab-chip-bg"]).toMatch(/^rgba\(255, 255, 255, 0\.0\d+\)$/);
     expect(code).not.toMatch(/--ab-idle\b|--ab-idle-bg|--ab-ok-bg/);
-    // Die Punkte von "Busy" sind blau, kein Agentenzeichen ist gruen.
+    // The dots of "Busy" are blue; no agent sign is green.
     expect(ruleBody(".ag-busy")).toMatch(/background-color:\s*var\(--ab-busy\);/);
     expect(ruleBody(".ag-busy")).toMatch(/box-shadow:\s*-4px 0 0 var\(--ab-busy\), 4px 0 0 var\(--ab-busy\);/);
     for (const shape of [".ag-waiting", ".ag-busy", ".ag-idle", ".ag-ended", ".ag-unknown"]) {
@@ -1367,19 +1375,19 @@ describe("Statusanzeige (Spec vom 14.11.2026)", () => {
     expect(ruleBody(".ind-on")).toMatch(/background-color:\s*var\(--ab-ok\);/);
   });
 
-  it("getoent sind nur Waiting und Ended; Busy, Idle, Unknown und veraltet stehen auf dem Schleier", () => {
+  it("only Waiting and Ended are tinted; Busy, Idle, Unknown and stale stand on the veil", () => {
     expect(code).toMatch(/\.st-waiting\s*\{\s*background-color:\s*var\(--ab-warn-bg\);\s*color:\s*var\(--ab-warn\);\s*\}/);
     expect(code).toMatch(/\.st-ended\s*\{\s*background-color:\s*var\(--ab-danger-bg\);\s*color:\s*var\(--ab-danger\);\s*\}/);
     expect(code).toMatch(
       /\.st-busy,\s*\.st-idle,\s*\.st-unknown,\s*\.st-stale\s*\{\s*background-color:\s*var\(--ab-chip-bg\);\s*color:\s*var\(--ab-text-secondary\);\s*\}/,
     );
-    // "Idle" tritt zurueck: Zeichen grau, Wort nicht halbfett -- aber nicht
-    // gedaempft, das hielte auf dem Schleier keine 4,5:1.
+    // "Idle" steps back: a grey sign, the word not semibold. But not muted:
+    // that would not hold 4.5:1 on the veil.
     expect(code).toMatch(/\.st-idle\s*\{\s*font-weight:\s*var\(--ab-fw-regular\);\s*\}/);
     expect(ruleBody(".ag-idle")).toMatch(/border:\s*1\.5px solid var\(--ab-text-muted\);/);
   });
 
-  it("Hostpillen: Online und Offline ruhig, Connecting und Failed getoent", () => {
+  it("host pills: Online and Offline quiet, Connecting and Failed tinted", () => {
     expect(code).toMatch(
       /\.state-pill--connected\s*\{\s*background-color:\s*var\(--ab-chip-bg\);\s*color:\s*var\(--ab-text-secondary\);\s*\}/,
     );
@@ -1392,9 +1400,9 @@ describe("Statusanzeige (Spec vom 14.11.2026)", () => {
     );
   });
 
-  // Beide Regeln haben dieselbe Spezifitaet: stuende die graue vor der
-  // allgemeinen, zeichnete `currentColor` den Ring im Ton des Wortes.
-  it("der graue Ring von Offline steht nach der allgemeinen Ringregel der Pillen", () => {
+  // Both rules have the same specificity: if the grey one came before the
+  // general one, `currentColor` would draw the ring in the colour of the word.
+  it("the grey ring of Offline comes after the general ring rule of the pills", () => {
     const general = code.indexOf(".state-pill .ind-off {");
     const grey = code.indexOf(".state-pill--disconnected .ind-off {");
     expect(general).toBeGreaterThan(-1);
@@ -1402,9 +1410,10 @@ describe("Statusanzeige (Spec vom 14.11.2026)", () => {
     expect(ruleBody(".state-pill .ind-off")).toMatch(/border-color:\s*currentColor;/);
   });
 
-  // Vorher stand der Ring von "Offline" an jeder Session ohne Kachel.
-  it("eine Session ohne Kachel traegt einen kleinen Punkt, keinen Ring", () => {
-    // Ganz Rahmen, keine Flaeche: so bleibt er im Kontrastmodus sichtbar.
+  // Status display spec 2026-11-14 §3.3: the ring of "Offline" would suggest
+  // a disconnected host, though the session runs on a connected one.
+  it("a session without a tile carries a small dot, not a ring", () => {
+    // All border, no fill: so it stays visible in contrast mode.
     const closed = ruleBody(".ind-closed");
     expect(closed).toMatch(/width:\s*0;/);
     expect(closed).toMatch(/height:\s*0;/);
@@ -1414,7 +1423,7 @@ describe("Statusanzeige (Spec vom 14.11.2026)", () => {
     expect(tokenBlock(":root")["--ab-space-1"]).toBe("2px");
   });
 
-  it("die Zeile der fokussierten Kachel behaelt das Zeichen ihres Status neben den Knoepfen", () => {
+  it("the row of the focused tile keeps the sign of its status beside the buttons", () => {
     const current = '.sb-session-row:has(.row-session[aria-current="true"]):has(.session-acts button)';
     const meta = code.slice(code.lastIndexOf(`${current} .row-meta {`));
     expect(meta.slice(0, meta.indexOf("}"))).toMatch(/visibility:\s*visible;/);
@@ -1422,16 +1431,16 @@ describe("Statusanzeige (Spec vom 14.11.2026)", () => {
     expect(ruleBody(`${current.replace("button)", "button:nth-child(2))")} .row-meta`)).toMatch(
       /padding-right:\s*calc\(2 \* var\(--ab-row-h-session\) \+ var\(--ab-space-2\)\);/,
     );
-    // Das Wort bleibt fuer den Bildschirmleser, nur das Auge sieht es nicht.
+    // The word stays for the screen reader; only the eye does not see it.
     const word = ruleBody(`${current} .st-word`);
     expect(word).toMatch(/clip:\s*rect\(0, 0, 0, 0\);/);
     expect(word).not.toMatch(/display:\s*none/);
-    // Unter dem Zeiger gehoert der Platz weiter ganz den Knoepfen.
+    // Under the pointer the space still belongs entirely to the buttons.
     expect(code).toMatch(/\.sb-session-row:hover:has\(\.session-acts button\) \.row-meta,[^{]*\{\s*visibility:\s*hidden;/);
   });
 
-  // Kompakt stehen die Knoepfe hinter der Pille: sie behaelt ihr Wort.
-  it("in der kompakten Ansicht behaelt auch diese Zeile die ganze Pille", () => {
+  // In the compact view the buttons come after the pill, so it keeps its word.
+  it("in the compact view this row keeps the whole pill too", () => {
     expect(ruleBody("#app.compact .sb-session-row .row-meta")).toMatch(/padding-right:\s*0;/);
     const word = ruleBody("#app.compact .sb-session-row .st-word");
     expect(word).toMatch(/position:\s*static;/);
@@ -1440,12 +1449,12 @@ describe("Statusanzeige (Spec vom 14.11.2026)", () => {
     expect(ruleBody("#app.compact .sb-session-row .st")).toMatch(/padding:\s*0 var\(--ab-space-3\) 0 var\(--ab-space-1\);/);
   });
 
-  it("die Wartet-Spur ist eine Karte mit getoentem Kopf", () => {
+  it("the waiting lane is a card with a tinted head", () => {
     const lane = ruleBody(".sb-lane");
     expect(lane).toMatch(/background-color:\s*var\(--ab-bg-card\);/);
     expect(lane).toMatch(/border:\s*var\(--ab-border-w\) solid var\(--ab-line\);/);
     expect(lane).toMatch(/border-radius:\s*var\(--ab-radius-md\);/);
-    // Ohne overflow: der Fokusring der Zeilen darf nicht beschnitten werden.
+    // No overflow: the focus ring of the rows must not be clipped.
     expect(lane).not.toMatch(/overflow/);
     const head = ruleBody(".sb-lane-head");
     expect(head).toMatch(/background-color:\s*var\(--ab-warn-bg\);/);
@@ -1457,8 +1466,8 @@ describe("Statusanzeige (Spec vom 14.11.2026)", () => {
     expect(count).toMatch(/font-variant-numeric:\s*tabular-nums;/);
   });
 
-  // Bei schmaler Seitenleiste faellt das Kuerzel weg, nicht der Titel.
-  it("im Kopf der Spur bricht das Kuerzel um und wird abgeschnitten, Titel und Zahl bleiben", () => {
+  // In a narrow sidebar the shortcut drops out, not the title.
+  it("in the head of the lane the shortcut wraps and is cut off; title and count stay", () => {
     const head = ruleBody(".sb-lane-head");
     expect(head).toMatch(/flex-wrap:\s*wrap;/);
     expect(head).toMatch(/align-content:\s*flex-start;/);
@@ -1470,29 +1479,30 @@ describe("Statusanzeige (Spec vom 14.11.2026)", () => {
     expect(ruleBody(".sb-lane-head kbd")).toMatch(/margin-left:\s*auto;/);
   });
 
-  it("in der Knopfleiste ist nur der Umschalter gerahmt; verbunden leuchtet er in der Farbe von Online", () => {
+  it("in the host toolbar only the connection button has a border; when connected it shows the colour of Online", () => {
     expect(ruleBody(".host-icon-btn,\n.host-menu-btn")).toMatch(/border-color:\s*transparent;/);
     const connected = ruleBody(".host-action-btn--connected");
     expect(connected).toMatch(/border-color:\s*var\(--ab-ok\);/);
     expect(connected).toMatch(/color:\s*var\(--ab-ok\);/);
-    // Unter dem Zeiger bleibt das Wort gruen und die Flaeche die aller
-    // Leistenknoepfe: kein gefuellter gruener Knopf, der Terminals schliesst.
+    // Under the pointer the word stays green and the surface is that of all
+    // toolbar buttons: no filled green button that closes terminals.
     const hover = ruleBody(".host-action-btn--connected:not(:disabled):hover");
     expect(hover).toMatch(/color:\s*var\(--ab-ok\);/);
     expect(hover).not.toMatch(/background/);
     expect(ruleBody(".host-action-btn:not(:disabled):hover")).toMatch(/background-color:\s*var\(--ab-bg-hover\);/);
-    // Der Akzent traegt keinen Zustand (Farbwahl §2), und "Connect" ist ruhig.
+    // The accent carries no state (colour choice spec 2026-09-14 §2), and
+    // "Connect" is quiet.
     const rules = [...code.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].includes(".host-action-btn"));
     for (const [, selector, body] of rules) expect(body, selector.trim()).not.toMatch(/--ab-accent/);
     expect(code).not.toMatch(/host-action-btn--connect\b(?!ed)/);
   });
 });
 
-describe("Verzeichnisbaum im Sitzungsdialog (Spec vom 06.12.2026)", () => {
-  it("der Kasten ist fest hoch, zehn Zeilen, und rollt selbst", () => {
-    // Fest statt `max-height`: der Dialog springt nicht mehr, wenn ein Ordner
-    // auf- oder zuklappt. Die Zeilenhoehe ist die der Sessionzeile; das
-    // Zentrieren in `directory-tree.ts` misst beides und kennt keine Zahl.
+describe("directory tree in the session dialog (session dialog spec 2026-12-06)", () => {
+  it("the box has a fixed height of ten rows and scrolls itself", () => {
+    // Fixed instead of `max-height`, so that the dialog does not jump when a
+    // folder expands or collapses. The row height is that of the session row;
+    // the centring in `directory-tree.ts` measures both and knows no number.
     const rows = ruleBody(".dir-tree-rows");
     expect(rows).toMatch(/--dir-rows:\s*10;/);
     expect(rows).toMatch(/[^-]height:\s*calc\(var\(--dir-rows\) \* var\(--ab-row-h-session\)\);/);
@@ -1501,52 +1511,52 @@ describe("Verzeichnisbaum im Sitzungsdialog (Spec vom 06.12.2026)", () => {
     expect(ruleBody(".dir-row")).toMatch(/height:\s*var\(--ab-row-h-session\);/);
   });
 
-  it("was die Tastatur ins Bild holt, haelt den Abstand des Polsters", () => {
-    // Gleich gross wie das Polster: nur dann endet der Bildlauf nach einer
-    // Pfeiltaste auf einer Zeilengrenze.
+  it("what the keyboard scrolls into view keeps the distance of the padding", () => {
+    // As large as the padding: only then does scrolling after an arrow key end
+    // on a row boundary.
     const rows = ruleBody(".dir-tree-rows");
     expect(rows).toMatch(/[^-]padding:\s*var\(--ab-space-2\) 0;/);
     expect(rows).toMatch(/scroll-padding:\s*var\(--ab-space-2\) 0;/);
   });
 
-  it("in einem niedrigen Fenster zeigt die Liste sieben Zeilen", () => {
+  it("in a low window the list shows seven rows", () => {
     const low = blockRule(atRuleBlock("@media (max-height: 720px) {"), ".dir-tree-rows");
     expect(low).toMatch(/--dir-rows:\s*7;/);
     expect(code.split("@media (max-height:").length - 1).toBe(1);
   });
 
-  it("kompakt: fuenf Zeilen auf der Trefferflaeche; die Regel schlaegt die des niedrigen Fensters", () => {
-    // (0,2,1) gegen (0,1,0): ein Telefon im Querformat ist auch niedrig.
+  it("compact: five rows of hit area height; the rule beats the one for a low window", () => {
+    // (0,2,1) against (0,1,0): a phone in landscape is low too.
     expect(ruleBody("html.compact .dir-tree-rows")).toMatch(/--dir-rows:\s*5;/);
     expect(ruleBody("html.compact .session-dialog-view")).toMatch(/--ab-row-h-session:\s*var\(--ab-touch-target\);/);
     expect(ruleBody("html.compact .dir-tree-tools .dir-tree-hidden")).toMatch(/min-height:\s*var\(--ab-touch-target\);/);
     expect(ruleBody('html.compact .dir-new input[type="text"]')).toMatch(/[^-]height:\s*var\(--ab-touch-target\);/);
   });
 
-  it("kompakt zeigt Home nur sein Zeichen; den Namen traegt der Knopf", () => {
-    // `aria-label` am Knopf prueft `directory-tree.test.ts`.
+  it("compact, Home shows only its icon; the button carries the name", () => {
+    // `directory-tree.test.ts` checks the `aria-label` of the button.
     expect(ruleBody("html.compact .dir-tree-home .dir-tree-tool-label")).toMatch(/display:\s*none;/);
   });
 
-  it("die Leiste bricht um, der Schalter steht rechts", () => {
+  it("the bar wraps; the \"Show hidden entries\" checkbox stands on the right", () => {
     const tools = ruleBody(".dir-tree-tools");
     expect(tools).toMatch(/display:\s*flex;/);
     expect(tools).toMatch(/flex-wrap:\s*wrap;/);
     expect(ruleBody(".dir-tree-tools .dir-tree-hidden")).toMatch(/margin-left:\s*auto;/);
   });
 
-  it("die gewaehlte Zeile traegt die Toenung der gewaehlten Sessionzeile, ihr Ordnerzeichen den Akzent", () => {
+  it("the chosen row carries the tint of the chosen session row, and its folder icon the accent", () => {
     const chosen = ruleBody('.dir-row[aria-current="true"]');
     expect(chosen).toMatch(/background-color:\s*var\(--ab-accent-soft\);/);
     expect(chosen).toMatch(/[^-]color:\s*var\(--ab-text-primary\);/);
     expect(ruleBody('.dir-row[aria-current="true"] .dir-row-icon')).toMatch(/color:\s*var\(--ab-accent\);/);
-    // Der Fokusring liegt in der Zeile: sonst schnitte ihn der Kasten ab.
+    // The focus ring lies inside the row; otherwise the box would cut it off.
     expect(ruleBody(".dir-row:focus-visible")).toMatch(/outline-offset:\s*-2px;/);
   });
 
-  it("die Meldung der Eingabezeile nimmt leer keinen Platz und bleibt fuer Bildschirmleser da", () => {
-    // Ein `status`, der mit `display: none` aus dem Baum der Bedienhilfen
-    // faellt, wird beim Fuellen oft nicht vorgelesen.
+  it("the message of the input row takes no space when empty and stays there for screen readers", () => {
+    // A `status` that drops out of the accessibility tree through `display:
+    // none` is often not read out when it is filled.
     const empty = ruleBody(".dir-new-msg:empty");
     expect(empty).toMatch(/margin:\s*0;/);
     expect(empty).not.toMatch(/display|visibility/);

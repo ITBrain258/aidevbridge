@@ -1,13 +1,13 @@
-// Einstellungen, Bereich "Appearance" (Farbwahl-Spec §6, Einstellungs-Spec
-// §5): Karten mit nativen Radiogruppen -- Akzent als sieben runde
-// Farbfelder, Grundton als sechs Karten (Spec 2026-11-14 §4) --, darunter die
-// Karte "Sidebar" mit dem Schalter der Symbolleiste (§2). Native Radios, weil
-// sie Pfeiltasten, Home/End und "genau ein Tabstopp je Gruppe" ohne eigenes
-// Roving liefern.
-// Jedes Feld zeigt seine Farbe ueber `data-accent` bzw. `data-base` am
-// eigenen Element (styles.css) -- keine zweite Kopie der Farbwerte. Die
-// Karte ist ein `div` UM das fieldset: ein fieldset mit eigenem Rahmen
-// setzte die Legende auf die Rahmenlinie.
+// Settings, section "Appearance" (colour choice spec 2026-09-14 §6, settings
+// framework spec 2026-09-14 §5): cards with native radio groups (the accent
+// as seven round swatches, the base as six cards, sidebar spec 2026-11-14
+// §4), and below them the "Sidebar" card with the icon rail switch (sidebar
+// spec §2.3). Native radios, because they bring the arrow keys and "exactly
+// one tab stop per group" without a roving tab stop of our own.
+// Each swatch shows its colour through `data-accent` or `data-base` on its
+// own element (styles.css), so there is no second copy of the colour values.
+// The card is a `div` AROUND the fieldset: a fieldset with a border of its
+// own would put the legend on the border line.
 import { t } from "../i18n/t";
 import type { TranslationKey } from "../i18n/t";
 import { icon } from "../icons";
@@ -17,17 +17,20 @@ import { settingsCard, switchRow } from "./settings-rows";
 
 export interface AppearanceOptions {
   current: ThemeId;
-  /** Rohwert aus settings.toml, wenn er kein bekanntes Thema war; sonst null. */
+  /** The raw value from settings.toml when it was no known theme; otherwise
+   * null. */
   unknownStoredTheme: string | null;
-  /** Sofort bei `change` -- wendet das Thema an (applyTheme). */
+  /** At once on `change`: applies the theme (applyTheme). */
   onThemeChange: (theme: ThemeId) => void;
-  /** Nach 150 ms Ruhe (Pfeilrunden schreiben nicht mehrfach), spaetestens bei dispose(). */
+  /** After 150 ms without a change (moving through a group with the arrow
+   * keys does not write each step), at the latest on dispose(). */
   onPersist: (theme: ThemeId) => void;
-  /** "Icon rail when collapsed" (`ui.sidebar_rail`), wie in settings.toml gespeichert. */
+  /** "Icon rail when collapsed" (`ui.sidebar_rail`) as stored in
+   * settings.toml. */
   sidebarRail: boolean;
-  /** Bei jedem Umschalten, mit dem neuen Wert; main.ts schreibt entprellt. */
+  /** On every toggle, with the new value; main.ts writes it debounced. */
   onSidebarRailChange: (value: boolean) => void;
-  /** Belegung fuer das Kuerzel im Hinweis des Schalters. */
+  /** The key bindings for the shortcut in the hint of the switch. */
   keymap: Readonly<Record<KeymapAction, string>>;
 }
 
@@ -62,7 +65,7 @@ function radio(name: string, value: string, checked: boolean): HTMLInputElement 
   return input;
 }
 
-/** Karte mit einer Radiogruppe; die Legende ist der Kartentitel. */
+/** A card with a radio group; the legend is the card's title. */
 function cardGroup(legendKey: TranslationKey): { card: HTMLDivElement; group: HTMLFieldSetElement } {
   const card = document.createElement("div");
   card.className = "settings-card";
@@ -96,7 +99,8 @@ export function mountAppearanceSection(
     opts.onPersist(theme);
   }
 
-  /** Wendet die neue Kombination sofort an und schreibt sie nach 150 ms Ruhe. */
+  /** Applies the new combination at once and writes it after 150 ms without
+   * a change. */
   function select(next: { accent?: AccentId; base?: BaseId }): void {
     accent = next.accent ?? accent;
     base = next.base ?? base;
@@ -107,9 +111,9 @@ export function mountAppearanceSection(
     timer = setTimeout(flushPersist, PERSIST_DEBOUNCE_MS);
   }
 
-  // Akzent: runde Farbfelder ohne sichtbaren Text -- deshalb traegt jedes
-  // Feld seinen Namen als `aria-label` und `title` (v1 §9 Nr. 11), und der
-  // Name des gewaehlten steht daneben als Text.
+  // Accent: round swatches without visible text. So each swatch carries its
+  // name as `aria-label` and `title` (design system spec 2026-07-27 §9, item
+  // 11), and the name of the chosen one stands next to them as text.
   const accentCard = cardGroup("settings.accent");
   const accentRow = document.createElement("div");
   accentRow.className = "accent-row";
@@ -140,9 +144,9 @@ export function mountAppearanceSection(
   accentRow.append(swatches, currentName);
   accentCard.group.appendChild(accentRow);
 
-  // Grundton: `data-base` an der Karte laesst Karte und Quadrate in IHREM
-  // Grundton erscheinen; das vierte Quadrat zeigt den gewaehlten Akzent
-  // darauf -- die Karte ist die Vorschau der Kombination.
+  // Base: `data-base` on the card shows the card and its squares in ITS
+  // base; the fourth square shows the chosen accent on it, so the card
+  // previews the combination.
   const baseCard = cardGroup("settings.background");
   const cards = document.createElement("div");
   cards.className = "base-cards";
@@ -173,8 +177,9 @@ export function mountAppearanceSection(
   }
   baseCard.group.appendChild(cards);
 
-  // Seitenleiste (Spec 2026-11-14 §2): was vom Einklappen stehen bleibt. Der
-  // Hinweis nennt das Kuerzel, das eine ganz ausgeblendete zurueckholt.
+  // Sidebar (sidebar spec 2026-11-14 §2.3): what stays when it is collapsed.
+  // The hint names the shortcut that brings back a sidebar hidden
+  // completely.
   const sidebarCard = settingsCard(t("settings.sidebar"));
   const rail = switchRow(
     t("settings.sidebar.rail"),

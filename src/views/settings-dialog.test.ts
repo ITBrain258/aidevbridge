@@ -51,8 +51,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("settings-dialog: Rahmen mit senkrechten Tabs (Einstellungs-Spec §3, UX-Spec §9.1)", () => {
-  it("fuenf Tabs in fester Reihenfolge; der erste ist gewaehlt und zeigt General", () => {
+describe("settings-dialog: frame with vertical tabs (settings framework spec 2026-09-14 §3, UX spec §9.1)", () => {
+  it("five tabs in a fixed order; the first is chosen and shows General", () => {
     const { container } = mount();
     const list = container.querySelector<HTMLElement>('[role="tablist"]')!;
     expect(list.getAttribute("aria-orientation")).toBe("vertical");
@@ -63,8 +63,9 @@ describe("settings-dialog: Rahmen mit senkrechten Tabs (Einstellungs-Spec §3, U
     expect(panel(container).querySelector(".settings-card-title")?.textContent).toBe("Startup");
   });
 
-  // Spec 2026-11-14 §3: die Marke im Fuss der Seitenleiste oeffnet auf About.
-  it("ein genannter Bereich ist beim Oeffnen gewaehlt und gezeigt", () => {
+  // Sidebar spec 2026-11-14 §3: the brand mark in the sidebar footer opens
+  // the dialog on About.
+  it("a named section is chosen and shown when the dialog opens", () => {
     const { container } = mount({ initialSection: "about", settingsPath: () => "C:\\settings.toml" });
     expect(selected(container)).toEqual(only("About"));
     expect(tabs(container).map((t) => t.tabIndex)).toEqual([-1, -1, -1, -1, 0]);
@@ -72,12 +73,12 @@ describe("settings-dialog: Rahmen mit senkrechten Tabs (Einstellungs-Spec §3, U
     expect(panel(container).querySelector(".settings-general")).toBeNull();
   });
 
-  it("ein unbekannter Bereich faellt auf den ersten", () => {
+  it("an unknown section falls back to the first", () => {
     const { container } = mount({ initialSection: "nope" as never });
     expect(selected(container)).toEqual(only("General"));
   });
 
-  it("Tabs und Panel sind verdrahtet", () => {
+  it("tabs and panel are wired to each other", () => {
     const { container } = mount();
     const p = panel(container);
     expect(tabs(container).map((t) => t.getAttribute("aria-controls"))).toEqual(SECTIONS.map(() => p.id));
@@ -85,7 +86,7 @@ describe("settings-dialog: Rahmen mit senkrechten Tabs (Einstellungs-Spec §3, U
     expect(p.tabIndex).toBe(0);
   });
 
-  it("Klick wechselt den Bereich und entsorgt den alten; ein offener Themenwert wird sofort geschrieben", () => {
+  it("a click switches the section and disposes of the old one; a pending theme is written at once", () => {
     vi.useFakeTimers();
     const { container, onPersist } = mount();
     tab(container, "Appearance").click();
@@ -100,7 +101,7 @@ describe("settings-dialog: Rahmen mit senkrechten Tabs (Einstellungs-Spec §3, U
     expect(panel(container).querySelector(".settings-shortcuts")).not.toBeNull();
   });
 
-  it("Pfeiltasten wechseln mit Umlauf, Home/End springen an die Enden, der Fokus folgt", () => {
+  it("arrow keys switch with wrap-around, Home/End jump to the ends, the focus follows", () => {
     const { container } = mount();
     const all = tabs(container);
     const [first, second] = all;
@@ -121,7 +122,7 @@ describe("settings-dialog: Rahmen mit senkrechten Tabs (Einstellungs-Spec §3, U
     expect(selected(container)).toEqual(only("General"));
   });
 
-  it("andere Tasten auf einem Tab tun nichts", () => {
+  it("other keys on a tab do nothing", () => {
     const { container } = mount();
     const [first] = tabs(container);
     first.focus();
@@ -130,7 +131,7 @@ describe("settings-dialog: Rahmen mit senkrechten Tabs (Einstellungs-Spec §3, U
     expect(selected(container)).toEqual(only("General"));
   });
 
-  it("General zeigt den gespeicherten Schalter und meldet eine Aenderung", () => {
+  it("General shows the stored switch and reports a change", () => {
     const { container, onRestoreWorkspaceChange } = mount({ restoreWorkspace: () => false });
     const toggle = panel(container).querySelector<HTMLButtonElement>('button[role="switch"]')!;
     expect(toggle.getAttribute("aria-checked")).toBe("false");
@@ -140,8 +141,8 @@ describe("settings-dialog: Rahmen mit senkrechten Tabs (Einstellungs-Spec §3, U
     expect(onRestoreWorkspaceChange).toHaveBeenCalledWith(true);
   });
 
-  // Spec 2026-11-14 §2: der Schalter der Symbolleiste unter Appearance.
-  it("Appearance zeigt den gespeicherten Schalter der Symbolleiste und meldet eine Aenderung", () => {
+  // Sidebar spec 2026-11-14 §2.3: the icon rail switch under Appearance.
+  it("Appearance shows the stored icon rail switch and reports a change", () => {
     const { container, onSidebarRailChange } = mount({ sidebarRail: () => false });
     tab(container, "Appearance").click();
     const toggle = panel(container).querySelector<HTMLButtonElement>('button[role="switch"]')!;
@@ -152,13 +153,13 @@ describe("settings-dialog: Rahmen mit senkrechten Tabs (Einstellungs-Spec §3, U
     expect(onSidebarRailChange).toHaveBeenCalledWith(true);
   });
 
-  it("der Hinweis des Schalters nennt das Kuerzel aus der uebergebenen Belegung", () => {
+  it("the hint of the switch names the shortcut from the key bindings passed in", () => {
     const { container } = mount({ keymap: { ...DEFAULT_KEYMAP, "sidebar.toggle": "Ctrl+Alt+S" } });
     tab(container, "Appearance").click();
     expect(panel(container).querySelector(".settings-row-hint")?.textContent).toContain("Ctrl+Alt+S hides the sidebar and brings it back.");
   });
 
-  it("Appearance zeigt den Schalter nach einem Wechsel des Bereichs, wie er zuletzt gestellt wurde", () => {
+  it("after switching sections, Appearance shows the switch as last set", () => {
     let rail = true;
     const { container } = mount({
       sidebarRail: () => rail,
@@ -175,7 +176,7 @@ describe("settings-dialog: Rahmen mit senkrechten Tabs (Einstellungs-Spec §3, U
     expect(panel(container).querySelector('button[role="switch"]')!.getAttribute("aria-checked")).toBe("false");
   });
 
-  it("Terminal zeigt die Karten Text, Clipboard und Accessibility", () => {
+  it("Terminal shows the cards Text, Clipboard and Accessibility", () => {
     const { container } = mount();
     tab(container, "Terminal").click();
     expect(
@@ -183,7 +184,7 @@ describe("settings-dialog: Rahmen mit senkrechten Tabs (Einstellungs-Spec §3, U
     ).toEqual(["Text", "Clipboard", "Accessibility"]);
   });
 
-  it("eine uebergebene Belegung erreicht die Uebersicht", () => {
+  it("key bindings passed in reach the overview", () => {
     const { container } = mount({ keymap: { ...DEFAULT_KEYMAP, "session.new": "Ctrl+Shift+J" } });
     tab(container, "Shortcuts").click();
     const newSessionRow = Array.from(panel(container).querySelectorAll(".settings-row")).find(
@@ -192,17 +193,17 @@ describe("settings-dialog: Rahmen mit senkrechten Tabs (Einstellungs-Spec §3, U
     expect(Array.from(newSessionRow.querySelectorAll("kbd"), (k) => k.textContent)).toEqual(["Ctrl", "Shift", "J"]);
   });
 
-  it("About zeigt die Versionskarte mit der Einstellungsdatei", () => {
+  it("About shows the version card with the settings file", () => {
     const { container } = mount({ settingsPath: () => "C:\\settings.toml" });
     tab(container, "About").click();
     expect(panel(container).querySelector(".settings-card-title")?.textContent).toBe("aidevbridge");
     expect(panel(container).querySelector(".settings-value--path")?.textContent).toBe("C:\\settings.toml");
   });
 
-  // Review Fix-Runde 1: ein Wechsel des Bereichs entsorgt den alten und mountet
-  // den neuen. Jeder Bereich liest seinen Wert deshalb beim Mounten aus der
-  // Quelle, nicht aus einem Wert vom Oeffnen des Dialogs.
-  it("General steht nach einem Wechsel des Bereichs, wie er zuletzt gestellt wurde", () => {
+  // Switching sections disposes of the old one and mounts the new one, so
+  // each section reads its value from the source when it mounts, not from a
+  // value taken when the dialog opened.
+  it("after switching sections, General shows the switch as last set", () => {
     let restore = true;
     const { container } = mount({
       restoreWorkspace: () => restore,
@@ -218,7 +219,7 @@ describe("settings-dialog: Rahmen mit senkrechten Tabs (Einstellungs-Spec §3, U
     expect(panel(container).querySelector('button[role="switch"]')!.getAttribute("aria-checked")).toBe("false");
   });
 
-  it("Appearance zeigt nach einem Wechsel des Bereichs die zuletzt gewaehlte Farbe", () => {
+  it("after switching sections, Appearance shows the colour chosen last", () => {
     let theme: ThemeId = "turquoise";
     const { container } = mount({
       currentTheme: () => theme,
@@ -236,7 +237,7 @@ describe("settings-dialog: Rahmen mit senkrechten Tabs (Einstellungs-Spec §3, U
     expect(panel(container).querySelector<HTMLInputElement>('input[name="accent"][value="turquoise"]')!.checked).toBe(true);
   });
 
-  it("der Hinweis auf ein unbekanntes Thema folgt seiner Quelle", () => {
+  it("the hint about an unknown theme follows its source", () => {
     let unknown: string | null = "fancy";
     const { container } = mount({ unknownStoredTheme: () => unknown });
     tab(container, "Appearance").click();
@@ -249,7 +250,7 @@ describe("settings-dialog: Rahmen mit senkrechten Tabs (Einstellungs-Spec §3, U
     expect(panel(container).querySelector(".settings-hint")).toBeNull();
   });
 
-  it("About zeigt den Pfad, sobald er bekannt ist, beim naechsten Mounten", () => {
+  it("About shows the path at the next mount once it is known", () => {
     let path: string | null = null;
     const { container } = mount({ settingsPath: () => path });
     tab(container, "About").click();
@@ -262,7 +263,7 @@ describe("settings-dialog: Rahmen mit senkrechten Tabs (Einstellungs-Spec §3, U
     expect(panel(container).querySelector(".settings-value--path")?.textContent).toBe("C:\\settings.toml");
   });
 
-  it("dispose entsorgt den offenen Bereich und leert den Container", () => {
+  it("dispose disposes of the open section and empties the container", () => {
     vi.useFakeTimers();
     const { container, handle, onPersist } = mount();
     tab(container, "Appearance").click();

@@ -1,20 +1,21 @@
 // @vitest-environment node
 
-// Kommentare im Produktionscode sagen, was gilt und warum (CONTRIBUTING.md):
-// deutsch ohne Umlaute und ohne Verweise auf private Arbeitsschritte wie
-// nummerierte Aufgaben, Korrekturrunden oder Gutachten, die ein Leser des
-// Repositorys nirgends nachschlagen kann, auch "Befund N der Bewertung" (die
-// Bewertung liegt nicht im Repository; die MVP-Spec nennt die Themen selbst).
-// Oeffentliche Verweise bleiben erlaubt. Das Wort "Befund" allein ist ein
-// Fachwort der Vorabpruefung. Geprueft werden die TypeScript- und CSS-Dateien unter `src/`;
-// Testdateien sind ausgenommen.
+// Comments in the production code say what holds and why (CONTRIBUTING.md,
+// "Comments"). This test keeps umlauts out of them, and references to private
+// work steps that a reader of the repository cannot look up anywhere:
+// numbered tasks, fix rounds, expert reports, and the numbered findings of
+// the assessment (the assessment is not in the repository; the MVP spec names
+// the topics itself). Public references stay allowed. The bare German word
+// for a finding is not flagged: it also names a result of the host check
+// (`run_preflight`). The TypeScript and CSS files under `src/` are checked;
+// test files are left out.
 
-// `node:fs`/`node:path`/`process` sind Node-Globals ohne Typdeklaration in
-// diesem browserorientierten Projekt -- dasselbe Muster wie in
+// `node:fs`, `node:path` and `process` come from Node, and the type check of
+// `src/` (tsconfig.json) loads no Node types: the same pattern as in
 // `terminal.test.ts`.
-// @ts-expect-error 'node:fs' ist ein Node-Global, siehe Kommentar oben
+// @ts-expect-error 'node:fs' is a Node module without types here, see the comment above
 import { readdirSync, readFileSync } from "node:fs";
-// @ts-expect-error 'node:path' ist ein Node-Global, siehe Kommentar oben
+// @ts-expect-error 'node:path' is a Node module without types here, see the comment above
 import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
@@ -23,9 +24,9 @@ const UMLAUT = /[äöüÄÖÜß]/;
 const HISTORY_MARKER =
   /Shell-Task|\bTask \d+|Fix-?[Rr]unde|Gutachten|Paket \d+|Review-Befund|Aufgaben? \d+|Aufgabentext|Review[- ]Runde|Gesamtreview|Abschlussreview|Nachtrag [A-C]\b|Befund \d+ der Bewertung/;
 
-/** Alle Kommentare einer Quelldatei, auch die hinter Code auf derselben
- * Zeile. Ueber den Parser statt ueber Zeilenmuster, damit `//` in einem
- * String oder regulaeren Ausdruck nicht als Kommentar zaehlt. */
+/** All comments of a source file, also those after code on the same line.
+ * Through the parser instead of line patterns, so that `//` in a string or a
+ * regular expression does not count as a comment. */
 function comments(fileName: string, text: string): Array<{ line: number; text: string }> {
   const source = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const seen = new Set<number>();
@@ -49,9 +50,9 @@ function comments(fileName: string, text: string): Array<{ line: number; text: s
   return found.sort((a, b) => a.line - b.line);
 }
 
-/** Die Kommentare einer CSS-Datei mit ihrer Zeile. CSS kennt nur
- * Blockkommentare; die Datei traegt keine Strings mit deren Zeichen, darum
- * genuegt ein Muster. */
+/** The comments of a CSS file with their line. CSS has only block comments,
+ * and the file has no strings that contain their delimiters, so a pattern is
+ * enough. */
 function cssComments(text: string): Array<{ line: number; text: string }> {
   return Array.from(text.matchAll(/\/\*[\s\S]*?\*\//g), (match) => ({
     line: text.slice(0, match.index).split("\n").length,
@@ -59,8 +60,8 @@ function cssComments(text: string): Array<{ line: number; text: string }> {
   }));
 }
 
-/** Was an einem Kommentar zu beanstanden ist, mit der Zeile innerhalb des
- * Kommentars (0 fuer die erste). */
+/** What is wrong with a comment, with the line inside the comment (0 for
+ * the first). */
 function problems(comment: string): Array<{ offset: number; text: string }> {
   return comment.split("\n").flatMap((line, offset) => {
     const found: Array<{ offset: number; text: string }> = [];
@@ -72,10 +73,10 @@ function problems(comment: string): Array<{ offset: number; text: string }> {
   });
 }
 
-/** Produktionsquellen unter `src/`, `cwd`-relativ wie in `terminal.test.ts`;
- * `vitest run` laeuft aus dem Projekt-Wurzelverzeichnis. */
+/** The production sources under `src/`, relative to `cwd` as in
+ * `terminal.test.ts`; `vitest run` runs from the project root. */
 function productionSources(): Array<{ file: string; text: string }> {
-  // @ts-expect-error 'process' ist ein Node-Global, siehe Kommentar oben
+  // @ts-expect-error 'process' is a Node global without types here, see the comment above
   const root: string = path.resolve(process.cwd(), "src");
   return (readdirSync(root, { recursive: true }) as string[])
     .filter((file) => (file.endsWith(".ts") && !file.endsWith(".test.ts")) || file.endsWith(".css"))
@@ -83,7 +84,7 @@ function productionSources(): Array<{ file: string; text: string }> {
     .map((file) => ({ file, text: readFileSync(path.join(root, file), "utf-8") as string }));
 }
 
-describe("Kommentarhygiene der Produktionsquellen", () => {
+describe("comment hygiene of the production sources", () => {
   it.each([
     ["// Shell-Task 11: Umbau", 'Marker "Shell-Task"'],
     ["/** Task 16, Punkt B */", 'Marker "Task 16"'],
@@ -102,7 +103,7 @@ describe("Kommentarhygiene der Produktionsquellen", () => {
     ["// MVP-Spec M0.1, Befund 9 der Bewertung 2026-09-04", 'Marker "Befund 9 der Bewertung"'],
     ["// ein bloßes String(error)", 'Umlaut "ß"'],
     ["// Schnellöffnen", 'Umlaut "ö"'],
-  ])("beanstandet %s", (comment, expected) => {
+  ])("flags %s", (comment, expected) => {
     expect(problems(comment).map((problem) => problem.text)).toEqual([expected]);
   });
 
@@ -111,15 +112,15 @@ describe("Kommentarhygiene der Produktionsquellen", () => {
     "// ein blockierender Befund der Vorabpruefung",
     "// Spec 2026-10-19 §8.4, Nachtrag vom 24.10.",
     "// Waechter-Task der Pumpe",
-  ])("laesst %s stehen", (comment) => {
+  ])("lets %s pass", (comment) => {
     expect(problems(comment)).toEqual([]);
   });
 
-  it("meldet die Zeile innerhalb eines mehrzeiligen Kommentars", () => {
+  it("reports the line inside a comment of several lines", () => {
     expect(problems("/** Kopf\n * Paket 2 */")).toEqual([{ offset: 1, text: 'Marker "Paket 2"' }]);
   });
 
-  it("findet die Kommentare einer CSS-Datei mit ihrer Zeile", () => {
+  it("finds the comments of a CSS file with their line", () => {
     const text = ".a { color: red; } /* Task 1 */\n.b {\n  /* zwei\n     Zeilen */\n}\n";
     expect(cssComments(text)).toEqual([
       { line: 1, text: "/* Task 1 */" },
@@ -127,14 +128,14 @@ describe("Kommentarhygiene der Produktionsquellen", () => {
     ]);
   });
 
-  it("findet Kommentare hinter Code, aber nicht in Strings", () => {
+  it("finds comments after code, but not in strings", () => {
     const text = 'const a = "// Task 1"; // Schnellöffnen\nconst b = /\\/\\/ Paket 2/;\n';
     expect(comments("probe.ts", text)).toEqual([{ line: 1, text: "// Schnellöffnen" }]);
   });
 
   const sources = productionSources();
 
-  it("findet die Produktionsquellen", () => {
+  it("finds the production sources", () => {
     expect(sources.map((source) => source.file)).toContain("main.ts");
     expect(sources.map((source) => source.file)).toContain("styles.css");
     expect(sources.some((source) => source.file.endsWith(".test.ts"))).toBe(false);

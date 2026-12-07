@@ -1,12 +1,17 @@
-// Einstellungen, Bereich "Terminal" (UX-Spec §9.1): Karte "Text" mit der
-// Schriftgroesse (§6.7), Karte "Clipboard" mit "Copy on select" (§6.4),
-// "Use Ctrl+C and Ctrl+V" (§6.1) und "Right click" (§6.3) und Karte
-// "Accessibility" mit "Screen reader support" (Nachtrag vom 11.11.2026).
+// Settings, section "Terminal" (UX spec §9.1): the card "Text" with the font
+// size (UX spec §6.7), the card "Clipboard" with "Copy on select" (UX spec
+// §6.4), "Use Ctrl+C and Ctrl+V" (UX spec §6.1) and "Right click" (UX spec
+// §6.3), and the card "Accessibility" with "Screen reader support" (the
+// screen reader addendum in UX spec §9.1).
 //
-// Der Bereich ist eine Ansicht auf `terminal-prefs`: er liest den Stand, schreibt
-// jede Aenderung dorthin und folgt Aenderungen von aussen (Strg+Mausrad, Tasten,
-// das Laden beim Start). Was daraus folgt -- die Kacheln, settings.toml --,
-// erledigt main.ts fuer alle Schreiber gleich.
+// The section is a view of `terminal-prefs`: it reads the state, writes every
+// change there and follows changes made elsewhere. While the dialog is open,
+// that can only be the stored settings arriving from `ui_settings`: `#app` is
+// inert, so Ctrl+mouse wheel cannot reach a terminal, and the font size keys
+// do nothing while a dialog is open (keyboard.ts). What follows from a change
+// is the same for every writer: main.ts has it written to settings.toml and
+// passes a new font size to the tiles, and the terminals read the other
+// values themselves (`terminal.ts`).
 import { t } from "../i18n/t";
 import { isMacOS } from "../platform";
 import type { TranslationKey } from "../i18n/t";
@@ -27,10 +32,10 @@ const RIGHT_CLICK_LABEL: Record<RightClickMode, TranslationKey> = {
   paste: "settings.terminal.rightClickPaste",
 };
 
-/** Ein Knopf des Steppers. Das Zeichen ist Ornament (`aria-hidden`), der Name
- * steht in `aria-label` und `title`. An der Grenze bleibt er fokussierbar
- * (`aria-disabled` statt `disabled`): ein Knopf, der unter dem Fokus deaktiviert
- * wird, wirft den Fokus aus dem Dialog. */
+/** A button of the stepper. Its character is an ornament (`aria-hidden`);
+ * the name is in `aria-label` and `title`. At a bound it stays focusable
+ * (`aria-disabled` instead of `disabled`): a button disabled while it has the
+ * focus throws the focus out of the dialog. */
 function stepperButton(glyph: string, label: string, onClick: () => void): HTMLButtonElement {
   const button = document.createElement("button");
   button.type = "button";
@@ -50,9 +55,9 @@ export function mountTerminalSection(container: HTMLElement): { dispose(): void 
   root.className = "settings-terminal";
   const initial = terminalPrefs();
 
-  // --- Karte "Text": Schriftgroesse als Stepper (minus, Wert, plus) und
-  // "Reset" (13). Das Minus der Anzeige ist das Rechenzeichen U+2212.
-  // Geklemmt wird in `setTerminalPrefs`; an der Grenze aendert ein Klick nichts.
+  // --- Card "Text": the font size as a stepper (minus, value, plus) and
+  // "Reset" (13). The minus shown is the minus sign U+2212. `setTerminalPrefs`
+  // clamps the value; at a bound a click changes nothing.
   const text = settingsCard(t("settings.terminal.text"));
   const fontRow = controlRow(t("settings.terminal.fontSize"), t("settings.terminal.fontSizeHint"));
   const fontControls = document.createElement("span");
@@ -65,7 +70,7 @@ export function mountTerminalSection(container: HTMLElement): { dispose(): void 
   const decrease = stepperButton("−", t("settings.terminal.fontSizeDecrease"), () => {
     setTerminalPrefs({ fontSize: terminalPrefs().fontSize - 1 });
   });
-  // `output` ist eine hoefliche Live-Region: der neue Wert wird angesagt.
+  // `output` is a polite live region: the new value is announced.
   const value = document.createElement("output");
   value.className = "settings-stepper-value";
   const increase = stepperButton("+", t("settings.terminal.fontSizeIncrease"), () => {
@@ -83,7 +88,8 @@ export function mountTerminalSection(container: HTMLElement): { dispose(): void 
   fontRow.row.appendChild(fontControls);
   text.rows.appendChild(fontRow.row);
 
-  // --- Karte "Clipboard": zwei Schalter und die Segmentwahl fuer den Rechtsklick.
+  // --- Card "Clipboard": two switches and the segmented choice for the right
+  // click.
   const clipboard = settingsCard(t("settings.terminal.clipboard"));
   const copyOnSelect = switchRow(t("settings.terminal.copyOnSelect"), null, initial.copyOnSelect, (checked) => {
     setTerminalPrefs({ copyOnSelect: checked });
@@ -97,9 +103,9 @@ export function mountTerminalSection(container: HTMLElement): { dispose(): void 
     },
   );
 
-  // Native Radios wie in Appearance: Pfeiltasten und genau ein Tabstopp fuer
-  // die Gruppe ohne eigenes Roving. Das Radio selbst ist unsichtbar, das
-  // Segment zeigt die Wahl.
+  // Native radios as in Appearance: the arrow keys and exactly one tab stop
+  // for the group, without a roving tab stop of our own. The radio itself is
+  // visually hidden; the segment shows the choice.
   const rightClickRow = controlRow(t("settings.terminal.rightClick"), null);
   const segments = document.createElement("div");
   segments.className = "settings-seg";
@@ -132,7 +138,7 @@ export function mountTerminalSection(container: HTMLElement): { dispose(): void 
   mouseHint.textContent = t(isMacOS() ? "settings.terminal.mouseHintMac" : "settings.terminal.mouseHint");
   clipboard.card.appendChild(mouseHint);
 
-  // --- Karte "Accessibility": der Text der Terminals fuer Bildschirmleser.
+  // --- Card "Accessibility": the terminals' text for screen readers.
   const accessibility = settingsCard(t("settings.terminal.accessibility"));
   const screenReader = switchRow(
     t("settings.terminal.screenReader"),

@@ -1,5 +1,5 @@
-// Einstellungen, Bereich "General" (UX-Spec §9.1): eine Karte "Startup" mit dem
-// Schalter "Restore hosts and terminals".
+// Settings, section "General" (UX spec §9.1): a "Startup" card with the switch
+// "Restore hosts and terminals".
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mountGeneralSection } from "./settings-general";
 
@@ -12,7 +12,7 @@ function mount(restoreWorkspace = true) {
   return { container, handle, toggle, onRestoreWorkspaceChange };
 }
 
-/** Der Text des Elements, auf das `attribute` (eine Id) zeigt. */
+/** The text of the element that `attribute` (an id) points to. */
 function referencedText(el: Element, attribute: string): string | null {
   const id = el.getAttribute(attribute);
   return id ? (document.getElementById(id)?.textContent ?? null) : null;
@@ -22,8 +22,8 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-describe("settings-general (UX-Spec §9.1)", () => {
-  it("eine Karte Startup mit dem Schalter und seinem Hinweis", () => {
+describe("settings-general (UX spec §9.1)", () => {
+  it("one Startup card with the switch and its hint", () => {
     const { container, toggle } = mount();
 
     const cards = Array.from(container.querySelectorAll(".settings-card"));
@@ -35,13 +35,13 @@ describe("settings-general (UX-Spec §9.1)", () => {
     expect(toggle.getAttribute("aria-checked")).toBe("true");
   });
 
-  it("zeigt den gespeicherten Wert", () => {
+  it("shows the stored value", () => {
     const { toggle } = mount(false);
 
     expect(toggle.getAttribute("aria-checked")).toBe("false");
   });
 
-  it("Klick und Leertaste melden den neuen Wert", () => {
+  it("a click and the space bar report the new value", () => {
     const { toggle, onRestoreWorkspaceChange } = mount(true);
 
     toggle.click();
@@ -52,7 +52,7 @@ describe("settings-general (UX-Spec §9.1)", () => {
     expect(toggle.getAttribute("aria-checked")).toBe("true");
   });
 
-  it("ein Klick auf die Beschriftung schaltet ebenfalls um", () => {
+  it("a click on the label toggles it too", () => {
     const { container, onRestoreWorkspaceChange } = mount(true);
 
     container.querySelector<HTMLLabelElement>("label.settings-label")!.click();
@@ -60,7 +60,7 @@ describe("settings-general (UX-Spec §9.1)", () => {
     expect(onRestoreWorkspaceChange).toHaveBeenCalledWith(false);
   });
 
-  it("dispose entfernt den Bereich", () => {
+  it("dispose removes the section", () => {
     const { container, handle } = mount();
 
     handle.dispose();

@@ -1,8 +1,9 @@
-// Einstellungen, Bereich "About" (Einstellungs-Spec §7): Produktname,
-// Version, Commit, Lizenz und der Pfad von settings.toml (UX-Spec §9.1) in
-// einer Karte. "Copy version info" legt dieselbe Zeile in die Zwischenablage,
-// mit der auch "Copy diagnostics" beginnt (`appVersionLine`). Keine Liste der
-// Fremdlizenzen -- die waere nur vollstaendig, wenn sie erzeugt wird (Spec §12).
+// Settings, section "About" (settings framework spec 2026-09-14 §7): product
+// name, version, commit, license and the path of settings.toml (UX spec §9.1)
+// in one card. "Copy version info" puts the same line on the clipboard that
+// "Copy diagnostics" starts with (`appVersionLine`). No list of third-party
+// licenses: it would only be complete if generated (settings framework spec
+// §12).
 import { t } from "../i18n/t";
 import type { TranslationKey } from "../i18n/t";
 import { icon } from "../icons";
@@ -23,8 +24,9 @@ function row(labelKey: TranslationKey, value: string, modifiers: readonly string
 }
 
 export interface AboutOptions {
-  /** Pfad von settings.toml aus der ersten Antwort von `ui_settings`; `null`,
-   * solange er unbekannt ist -- dann fehlt die Zeile, statt leer dazustehen. */
+  /** The path of settings.toml from the first answer of `ui_settings`;
+   * `null` while it is unknown. Then the row is left out instead of standing
+   * there empty. */
   settingsPath: string | null;
 }
 
@@ -43,8 +45,8 @@ export function mountAboutSection(container: HTMLElement, opts: AboutOptions): {
     row("settings.about.commit", appCommit(), ["settings-value--mono"]),
     row("settings.about.license", t("settings.about.licenseValue")),
   );
-  // UX-Spec §9.1: markierbar und in Monospace -- wer die Datei sucht oder
-  // sichert, kopiert den Pfad von hier.
+  // UX spec §9.1: selectable and in monospace. Whoever looks for the file or
+  // backs it up copies the path from here.
   if (opts.settingsPath !== null) {
     rows.append(row("settings.about.settingsFile", opts.settingsPath, ["settings-value--mono", "settings-value--path"]));
   }
@@ -62,7 +64,7 @@ export function mountAboutSection(container: HTMLElement, opts: AboutOptions): {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
   copy.addEventListener("click", () => {
-    // Ein Fehler bleibt still wie bei "Copy diagnostics" (sidebar.ts).
+    // A failure stays silent, as with "Copy diagnostics" (sidebar.ts).
     void navigator.clipboard.writeText(appVersionLine()).then(
       () => {
         if (disposed) return;

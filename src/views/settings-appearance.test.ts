@@ -43,11 +43,11 @@ afterEach(() => {
 
 const BASE_IDS = ["graphite", "slate", "midnight", "mocha", "plum", "pine"];
 
-describe("settings-appearance (Farbwahl-Spec §6, Einstellungs-Spec §5)", () => {
-  it("zwei Farbkarten mit sieben Akzenten und sechs Grundtoenen; die Legende ist der Kartentitel", () => {
+describe("settings-appearance (colour choice spec 2026-09-14 §6, settings framework spec 2026-09-14 §5)", () => {
+  it("two colour cards with seven accents and six bases; the legend is the card title", () => {
     const { container } = mount("red-slate");
-    // Die Farbkarten tragen ihre Legende als Titel; eine Ueberschrift hat nur
-    // die Karte mit dem Schalter darunter.
+    // The colour cards carry their legend as the title; only the card with
+    // the switch below them has a heading.
     expect(Array.from(container.querySelectorAll("h3"), (h) => h.textContent)).toEqual(["Sidebar"]);
     expect(
       Array.from(
@@ -63,7 +63,7 @@ describe("settings-appearance (Farbwahl-Spec §6, Einstellungs-Spec §5)", () =>
     expect(radios(container, "base").filter((r) => r.checked).map((r) => r.value)).toEqual(["slate"]);
   });
 
-  it("jedes Farbfeld nennt seinen Namen als aria-label und title; daneben steht der gewaehlte als Text", () => {
+  it("each swatch names itself as aria-label and title; the chosen one stands next to them as text", () => {
     const { container } = mount("violet-graphite");
     const options = Array.from(container.querySelectorAll<HTMLElement>("label.accent-option"));
     expect(options.map((o) => o.title)).toEqual(ACCENT_NAMES);
@@ -77,7 +77,7 @@ describe("settings-appearance (Farbwahl-Spec §6, Einstellungs-Spec §5)", () =>
     expect(container.querySelector(".accent-current")?.textContent).toBe("Green");
   });
 
-  it("die Grundtonkarten tragen Namen und ihren Grundton als data-base", () => {
+  it("the base cards carry their names and their base as data-base", () => {
     const { container } = mount();
     const cards = Array.from(container.querySelectorAll<HTMLElement>("label.base-card"));
     expect(cards.map((c) => c.dataset.base)).toEqual(BASE_IDS);
@@ -92,8 +92,8 @@ describe("settings-appearance (Farbwahl-Spec §6, Einstellungs-Spec §5)", () =>
     expect(container.querySelectorAll(".base-swatches[aria-hidden='true']")).toHaveLength(6);
   });
 
-  // Spec 2026-11-14 §2: der Schalter der Symbolleiste.
-  it("die Karte Sidebar steht unter den Farben und traegt den Schalter der Symbolleiste mit dem Kuerzel im Hinweis", () => {
+  // Sidebar spec 2026-11-14 §2.3: the icon rail switch.
+  it("the Sidebar card stands below the colours and carries the icon rail switch with the shortcut in its hint", () => {
     const { container } = mount();
     const cards = Array.from(container.querySelectorAll(".settings-appearance > .settings-card"));
     expect(cards).toHaveLength(3);
@@ -107,7 +107,7 @@ describe("settings-appearance (Farbwahl-Spec §6, Einstellungs-Spec §5)", () =>
     );
   });
 
-  it("der Schalter zeigt den gespeicherten Wert und meldet jedes Umschalten", () => {
+  it("the switch shows the stored value and reports every toggle", () => {
     const { container, onSidebarRailChange, onPersist } = mount("turquoise", null, false);
     const toggle = container.querySelector<HTMLButtonElement>('.settings-card button[role="switch"]')!;
     expect(toggle.getAttribute("aria-checked")).toBe("false");
@@ -117,11 +117,11 @@ describe("settings-appearance (Farbwahl-Spec §6, Einstellungs-Spec §5)", () =>
     toggle.click();
     expect(onSidebarRailChange).toHaveBeenLastCalledWith(false);
     expect(toggle.getAttribute("aria-checked")).toBe("false");
-    // Der Schalter schreibt kein Thema.
+    // The switch writes no theme.
     expect(onPersist).not.toHaveBeenCalled();
   });
 
-  it("jeder Wechsel ruft onThemeChange sofort mit der Id aus beiden Gruppen", () => {
+  it("every change calls onThemeChange at once with the id from both groups", () => {
     const { container, onThemeChange } = mount("turquoise");
     choose(radio(container, "accent", "violet"));
     expect(onThemeChange).toHaveBeenLastCalledWith("violet-graphite");
@@ -133,7 +133,7 @@ describe("settings-appearance (Farbwahl-Spec §6, Einstellungs-Spec §5)", () =>
     expect(onThemeChange).toHaveBeenLastCalledWith("blue-graphite");
   });
 
-  it("onPersist einmal nach 150 ms Ruhe, mit dem letzten Stand", () => {
+  it("onPersist once after 150 ms without a change, with the latest state", () => {
     vi.useFakeTimers();
     const { container, onPersist } = mount("turquoise");
     choose(radio(container, "accent", "red"));
@@ -146,7 +146,7 @@ describe("settings-appearance (Farbwahl-Spec §6, Einstellungs-Spec §5)", () =>
     expect(onPersist).toHaveBeenCalledWith("red-slate");
   });
 
-  it("dispose schreibt einen noch offenen Wert sofort, genau einmal", () => {
+  it("dispose writes a pending value at once, exactly once", () => {
     vi.useFakeTimers();
     const { container, handle, onPersist } = mount("turquoise");
     choose(radio(container, "base", "slate"));
@@ -158,15 +158,15 @@ describe("settings-appearance (Farbwahl-Spec §6, Einstellungs-Spec §5)", () =>
     expect(container.childElementCount).toBe(0);
   });
 
-  // DOM-Haelfte der Zusage "ein Tabstopp je Gruppe": eine native Radiogruppe
-  // hat genau EINEN Tab-Halt, und zwar ueber ihr gewaehltes Mitglied -- das
-  // setzt voraus, dass nach dem Mount in jeder Gruppe genau eines gewaehlt
-  // ist. Die Fokusfallen-Haelfte steht in `main.test.ts`.
-  it("je Gruppe ist nach dem Mount genau ein Radio gewaehlt, und jede Gruppe teilt ihren Namen", () => {
+  // The DOM half of the promise "one tab stop per group": a native radio
+  // group has exactly ONE tab stop, on its chosen member. That requires
+  // exactly one chosen radio in each group after the mount. The focus trap
+  // half is in `main.test.ts`.
+  it("after the mount exactly one radio per group is chosen, and each group shares its name", () => {
     for (const current of THEMES) {
       const { container } = mount(current);
       const all = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="radio"]'));
-      // Sieben Akzente und sechs Grundtoene.
+      // Seven accents and six bases.
       expect(all).toHaveLength(13);
       expect(new Set(all.map((r) => r.name))).toEqual(new Set(["accent", "base"]));
       expect(all.filter((r) => r.checked).map((r) => r.name).sort(), current).toEqual(["accent", "base"]);
@@ -174,7 +174,7 @@ describe("settings-appearance (Farbwahl-Spec §6, Einstellungs-Spec §5)", () =>
     }
   });
 
-  it("zeigt den Hinweis nur bei unbekanntem gespeichertem Wert", () => {
+  it("shows the hint only for an unknown stored value", () => {
     expect(mount("turquoise", null).container.querySelector(".settings-hint")).toBeNull();
     const hint = mount("turquoise", "sepia").container.querySelector(".settings-hint");
     expect(hint?.textContent).toBe(
