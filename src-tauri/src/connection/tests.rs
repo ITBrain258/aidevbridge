@@ -306,8 +306,9 @@ impl Fixture {
 
     /// The key preparation pool is process-wide (8 places), and parallel
     /// tests share it. Only `PreparationBusy` is retried: the error comes
-    /// before any TCP connection and uses up no access of the test server.
-    /// Every other error is returned unchanged.
+    /// before any TCP connection and uses up none of the connections the
+    /// fixture accepts (`legs` in `Fixture::start`). Every other error is
+    /// returned unchanged.
     pub(crate) async fn connect(&self) -> anyhow::Result<Arc<HostConnection>> {
         let mut attempt = 1;
         loop {
@@ -682,8 +683,8 @@ async fn hung_exec_with_short_deadline_leaves_ready_and_emits_nothing() {
     let command = host.command(Instant::now() + Duration::from_millis(200));
     let error = command.exec("hang").await.unwrap_err();
     let error = error.downcast_ref::<ExecError>().unwrap();
-    // Read, not Open: on a loaded machine a slow channel open shows up here
-    // as a deadline in the Open phase.
+    // Read, not Open: on a loaded machine a slow channel open would show up
+    // as Open and fail this check.
     assert_eq!(
         (error.phase, error.reason),
         (ExecPhase::Read, ExecReason::Timeout)
@@ -939,7 +940,7 @@ async fn a_composed_command_cannot_start_a_fresh_budget_after_its_first_exec() {
     fixture.finish(2).await;
 }
 
-/// Spec 2026-10-19 §8.1 and §8.3: the pump limit is 16, twice the eight PTY
+/// Spec 2026-10-19 §3 and §8.3: the pump limit is 16, twice the eight PTY
 /// places of the terminal connection. The seventeenth pump fails with the raw
 /// text the frontend knows as a channel limit (`CAPACITY_ERRORS` in
 /// `src/views/grid.ts`).

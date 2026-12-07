@@ -167,7 +167,7 @@ pub async fn run(t: &dyn Transport) -> anyhow::Result<PreflightReport> {
         has_base64: b64.code == 0,
         socket_dir_writable: dir.code == 0,
         // The socket folder probe itself writes nothing to standard output,
-        // with any exit code; a host without base64 too speaks only on
+        // whatever its exit code; a host without base64 too speaks only on
         // standard error. Whatever is here comes from a shell startup file.
         shell_output: shell_line(&dir.stdout),
     })

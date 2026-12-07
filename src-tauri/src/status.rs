@@ -292,9 +292,9 @@ pub fn apply_title(previous: SessionStatus, details: Option<&title::PaneDetails>
     }
 }
 
-/// If Claude runs in the pane by its program path, but neither a title nor a
-/// row of `claude agents --json` has spoken, and that command failed (an exit
-/// code other than 0 or no readable answer), the status names this reason
+/// If the pane's program path shows Claude, but neither a title nor a row of
+/// `claude agents --json` has spoken, and that command failed (an exit code
+/// other than 0 or no readable answer), the status names this reason
 /// instead of "no agent source is attached yet" (UX spec §5.2, addendum of
 /// 2026-11-23). Other panes stay as they are: a missing `claude` is normal on
 /// many hosts.
@@ -987,8 +987,8 @@ mod tests {
         );
     }
 
-    /// A pane in which Claude runs by its program path. Claude does not speak
-    /// through its title, only through `claude agents --json`.
+    /// A pane whose program path shows Claude. Claude does not speak through
+    /// its title, only through `claude agents --json`.
     fn claude_pane() -> title::PaneDetails {
         title::PaneDetails {
             title: Some("Claude Code".into()),

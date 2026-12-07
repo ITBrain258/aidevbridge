@@ -260,7 +260,8 @@ impl client::Handler for Handler {
     /// The server may present an SSH certificate instead of a plain key. The
     /// app trusts no certificate authority and refuses every host certificate
     /// (SECURITY.md): that branch returns `Ok(false)`, never accept blindly
-    /// (V20). `hash_alg` does not matter for the host key decision.
+    /// (V20). The `..` skips `hash_alg`, the RSA hash negotiated for the
+    /// signature check; it does not matter for the host key decision.
     ///
     /// russh 0.66.0 calls this method only at the first key exchange of a
     /// connection. On a rekey it does not check the host key again; that is a
@@ -603,9 +604,10 @@ impl RusshTransport {
 }
 /// Builds the command line for `tmux attach`.
 ///
-/// Pulled out of `open_attach` on purpose: there it can only be reached with
-/// a real russh `Handle`, so only checked against a test host. In a run
-/// without one, the `=` below would have no guard at all.
+/// A function of its own on purpose: inside `open_attach_controlled` and
+/// `open_attach_pending_controlled` it can only be reached with a real russh
+/// `Handle`, so only checked against a test host. In a run without one, the
+/// `=` below would have no guard at all.
 ///
 /// The `=` forces an EXACT match. Without it, tmux resolves a `-t` target by
 /// prefix: `attach -t dev` attaches to `dev2` when `dev` does not exist. On
@@ -966,8 +968,8 @@ mod tests {
     /// russh 0.66.0 builds an algorithm only if its feature is on, and the
     /// app turns the defaults off (`src-tauri/Cargo.toml`). A feature missing
     /// from the list would drop the algorithm without a compile error, and a
-    /// host that offers only it could not connect. The
-    /// lists are those of russh 0.65.4 with the app's features; the host key
+    /// host that offers only it could not connect. The lists are those of
+    /// russh 0.65.4 with the app's features; the host key
     /// list is pinned by `host_key_order_puts_known_types_first_and_keeps_sha1_last`.
     #[test]
     fn russh_default_algorithms_stay_those_the_app_negotiated_before() {

@@ -77,10 +77,11 @@ pub fn run() {
             let _ = window;
             Ok(())
         })
-        // `commands::open_link` does not need this registration: it calls the
-        // free function `tauri_plugin_opener::open_url`. The WebView gets no
-        // `opener:` permission; links go only through `open_link` and its
-        // check in `commands::validate_link` (UX spec §6.5).
+        // No reason for this registration is known: `commands::open_link`
+        // calls the free function `tauri_plugin_opener::open_url`, which does
+        // not go through the plugin. The WebView gets no `opener:`
+        // permission; links go only through `open_link` and its check in
+        // `commands::validate_link` (UX spec §6.5).
         .plugin(tauri_plugin_opener::init())
         // The native "Choose file..." in the sign-in menu
         // (`src/views/host-form.ts`) needs the file dialog. Its permission

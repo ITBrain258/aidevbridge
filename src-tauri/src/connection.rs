@@ -24,14 +24,17 @@ pub(crate) const COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// The budget for one walk through the sessions of a host
 /// (`TmuxClient::observe_sessions`): 2N+3 commands in a row for N sessions.
-/// With 15 s for all of them, a host with 20 sessions at about 350 ms per
-/// command would never list, at every load alike (MVP spec §4.1). Every
-/// single command keeps its 15 s (`transport::DEFAULT_EXEC_DEADLINE`), so a
-/// stalled link still shows after 15 s. Only the list and the check after a
-/// bound kill take this walk; mutations stay at `COMMAND_TIMEOUT`.
+/// With 15 s for all of them, a host with 20 sessions could never load its
+/// list from about 350 ms per command on (43 commands), on every load. At the
+/// measured 0.77 s per command, 60 s carry about 35 sessions (report of
+/// 2026-11-16 on shell output and the list timeout, `docs/messungen/`; MVP
+/// spec §4.1). Every single command keeps its 15 s
+/// (`transport::DEFAULT_EXEC_DEADLINE`), so a stalled link still shows after
+/// 15 s. Only the list and the check after a bound kill take this walk;
+/// mutations stay at `COMMAND_TIMEOUT`.
 pub(crate) const SESSION_WALK_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// Spec 2026-10-19 §8.1: at most this many pump tasks per host, closing ones
+/// Spec 2026-10-19 §3: at most this many pump tasks per host, closing ones
 /// included. Twice the PTY slots of the terminal connection (8,
 /// `owned_operations.rs`): with eight live tiles there is room for pumps that
 /// are still running out after an end, so that a quick reattach does not fail

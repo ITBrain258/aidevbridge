@@ -1058,8 +1058,9 @@ async fn operation_cancelled_exec_open_without_late_ack_aborts_transport_after_c
 }
 
 /// A deadline that runs out during the channel open (a short network hang
-/// under a read with one second) reports at once and leaves the control
-/// connection standing: the actor closes the late channel as after a cancel.
+/// during a read with a one-second deadline) reports at once and leaves the
+/// control connection standing: the actor closes the late channel as after a
+/// cancel.
 #[tokio::test]
 async fn operation_timed_out_exec_open_accepts_late_ack_only_to_close_without_submission() {
     Peer::new(Scenario::HoldOpen)
@@ -1580,8 +1581,9 @@ async fn operation_exec_keeps_the_automatic_window() {
 /// flooded tile loses its channel about a second in (load measurement,
 /// `docs/messungen/messung-2026-10-21-acht-kacheln.md`). The peer floods here
 /// at loopback speed, and the reader takes about 1 MB/s (as fast as the
-/// frontend acknowledged a flooded tile: 0.9 MB in 1.1 s). The channel must
-/// stay alive, and every byte must arrive in order.
+/// frontend acknowledged a flooded tile: 0.9 MB in 1.1 s, derived from
+/// `docs/messungen/fixtures/acht-kacheln/vor-flusskontrolle/page.jsonl`).
+/// The channel must stay alive, and every byte must arrive in order.
 #[tokio::test]
 async fn operation_flooded_pty_with_a_slow_reader_keeps_its_channel_and_byte_order() {
     Peer::new(Scenario::Flood { total: None })
