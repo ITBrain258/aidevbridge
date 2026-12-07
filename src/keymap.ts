@@ -2,11 +2,11 @@
 // everything that belongs to the terminal (spec 2026-07-25 §7.4).
 //
 // Everything plain goes to the terminal, as an agent CLI expects. The table
-// holds Ctrl+Shift chords (the convention of Windows Terminal and VS Code:
-// claiming a plain Ctrl or Alt combination would break the terminal fidelity
-// this project promises, requirement A1 of spec 2026-07-25) and Ctrl alone on
-// exactly the four keys of the exception list `PLAIN_CTRL_KEYS` (UX spec
-// §8.3), for which xterm produces no terminal input. Outside the table are
+// admits only Ctrl+Shift chords (the convention of Windows Terminal and VS
+// Code: claiming a plain Ctrl or Alt combination would break the terminal
+// fidelity this project promises, requirement A1 of spec 2026-07-25) and
+// Ctrl alone on a key of the exception list `PLAIN_CTRL_KEYS` (UX spec §8.3),
+// for which xterm produces no terminal input. Outside the table are
 // the fixed keys of the clipboard (`terminal-clipboard.ts`, UX spec §6.1:
 // Ctrl+C copies there only with a selection, without one it stays ^C) and of
 // the font size (`fontSizeKeyChange`, UX spec §6.7), because both need
@@ -188,11 +188,12 @@ export function eventBinding(event: KeyboardEvent): string {
 /** `true` if `event` belongs to the app alone (a Ctrl+Shift chord, spec
  * 2026-07-25 §7.4), WHETHER OR NOT it is bound to an action. The key handler
  * of `terminal.ts` (`attachCustomKeyEventHandler`) uses exactly this
- * function: Ctrl+C, Ctrl+V, Ctrl+A, Alt+B and the like return `false` and go
- * to the terminal raw; every Ctrl+Shift chord returns `true`, and the app
- * decides, never xterm.js. Wider than "bound to an action" on purpose: an
- * unbound Ctrl+Shift chord must never slip through as terminal input either,
- * or the border would move with the table.
+ * function: Ctrl+C, Ctrl+V, Ctrl+A, Alt+B and the like return `false`: they
+ * are not app chords, and the terminal, or the clipboard rule in
+ * `terminal-clipboard.ts`, handles them. Every Ctrl+Shift chord returns
+ * `true`, and the app decides, never xterm.js. Wider than "bound to an
+ * action" on purpose: an unbound Ctrl+Shift chord must never slip through as
+ * terminal input either, or the border would move with the table.
  *
  * EXACTLY `ctrl && shift && !alt && !meta`, not just "has Ctrl and Shift"
  * (`ctrlKey && shiftKey`). Otherwise a physical Ctrl+Alt+Shift+F press (three
@@ -201,16 +202,18 @@ export function eventBinding(event: KeyboardEvent): string {
  * would be lost, neither in the terminal nor as an app action.
  *
  * `getModifierState("AltGraph")`: on AltGr keyboards (the German layout, for
- * example) Windows has always synthesized AltGr as Left Ctrl + Right Alt.
- * Chromium passed that on in `ctrlKey`/`altKey` until about 2018; since then
+ * example) Windows traditionally synthesizes AltGr as Left Ctrl + Right Alt.
+ * Chromium passed that on in `ctrlKey`/`altKey` until a fix of about 2018
+ * (Intent to Ship "modifier flags on AltGraph-shifted events"); since then
  * both are CLEARED for printable characters made with AltGr, and only
- * `getModifierState("AltGraph")` stays set (UI Events spec). The plain
- * modifier check alone already excludes the current behaviour (`ctrlKey` is
- * `false`) and the old one (`altKey` is `true`), but not a combination that
- * neither research nor the spec shows (`ctrlKey=true, altKey=false,
- * AltGraph=true`). This line hardens against exactly that case. It is not
- * measured on a real WebView2, but it is a one-line check, widely supported
- * by the spec, with no known downside. */
+ * `getModifierState("AltGraph")` stays set (UI Events spec,
+ * `KeyboardEvent.getModifierState`). The plain modifier check alone already
+ * excludes the current behaviour (`ctrlKey` is `false`) and the old one
+ * (`altKey` is `true`), but not a combination that neither research nor the
+ * spec shows (`ctrlKey=true, altKey=false, AltGraph=true`). This line hardens
+ * against exactly that case. It is not measured on a real WebView2, but it is
+ * a one-line check, using a method the spec defines and browsers widely
+ * support, with no known downside. */
 export function isAppChord(event: KeyboardEvent): boolean {
   return (
     event.ctrlKey &&

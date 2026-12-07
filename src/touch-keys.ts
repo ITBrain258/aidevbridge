@@ -83,9 +83,11 @@ const CHARACTER: Partial<Record<TouchKeyId, string>> = {
 
 /** The bytes of a bar key. Without a modifier they are what xterm.js sends
  * for the real key: arrows, Home and End in application cursor mode (DECCKM)
- * as SS3, otherwise as CSI. A modifier is encoded the xterm way, as
- * `CSI 1;<m>` (`CSI 5;<m>~` for Page Up/Down). Unlike xterm.js 6, Alt also
- * counts on Tab, and on Page Up/Down without Ctrl. For Ctrl and Alt
+ * as SS3, otherwise as CSI. On arrows, Home and End a modifier is encoded
+ * the xterm way as `CSI 1;<m>`, on Page Up/Down as `CSI 5;<m>~`/`CSI 6;<m>~`;
+ * Alt puts an ESC before Esc, Tab and the characters, and Ctrl turns a
+ * character into a control character (`ctrlChar`). Unlike xterm.js 6, Alt
+ * also counts on Tab, and on Page Up/Down without Ctrl. For Ctrl and Alt
  * themselves `""`: they send nothing. */
 export function keySequence(id: TouchKeyId, mods: Readonly<Record<Modifier, boolean>>, applicationCursor: boolean): string {
   const modifierParam = 1 + (mods.alt ? 2 : 0) + (mods.ctrl ? 4 : 0);

@@ -1,11 +1,11 @@
 // Does the UI run on Android (spec 2026-10-27 §5)? There it adds the compact
-// view, the touch bar and the keys stored on the device, and there is no
+// view, the touch bar and the SSH keys stored on the device, and there is no
 // ssh-agent. The desktop sees none of this.
 //
-// Told by the user agent of the WebView: Android's System WebView always
-// carries "Android", WebView2 on Windows and WKWebView on macOS never. Asking
-// the backend would need one more permission, and the answer would come only
-// after the first frame.
+// Detected from the user agent of the WebView: Android's System WebView
+// always carries "Android", WebView2 on Windows and WKWebView on macOS never.
+// Asking the backend would need one more permission, and the answer would
+// come only after the first frame.
 
 export function isAndroid(userAgent: string = navigator.userAgent): boolean {
   return /\bAndroid\b/.test(userAgent);

@@ -47,7 +47,7 @@ describe("colour choice: ids (colour spec 2026-09-14 §4)", () => {
   });
 });
 
-describe("theme (colour spec §5, UI v2 spec §12.5)", () => {
+describe("theme (colour spec §4-5, UI v2 spec §12.2, §12.5)", () => {
   it("applyTheme sets data-accent and data-base, stores the id locally and calls the callback", () => {
     const cb = vi.fn();
     const off = onThemeApplied(cb);

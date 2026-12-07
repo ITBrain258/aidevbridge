@@ -139,10 +139,10 @@ function isBrowserKey(event: KeyboardEvent): boolean {
 /** Attaches the listeners to `document` and `window` and returns the function
  * that removes them. */
 export function installKeyboard(deps: KeyboardDeps): () => void {
-  // Design system §7.5: a document-wide chord handler for the actions that
-  // need `AppState` or the sidebar and grid, which `terminal.ts` has no
-  // access to: every action with a branch in the `switch` below (the mapping
-  // is in `keymap.ts`).
+  // A document-wide chord handler for the actions that need `AppState` or the
+  // sidebar and grid, which `terminal.ts` has no access to: every action with
+  // a branch in the `switch` below. Design system §7.5 introduced it for the
+  // tile and sidebar actions; the bindings are in `keymap.ts`.
   //
   // It sees EVERY Ctrl+Shift chord a second time, also when a terminal tile
   // has the focus: the key handler of `terminal.ts` returns `false` to xterm
@@ -155,8 +155,8 @@ export function installKeyboard(deps: KeyboardDeps): () => void {
   // is wired only here: wired in `terminal.ts` too, one press would create
   // two sessions.
   //
-  // UX spec §8.3: besides the Ctrl+Shift space, Ctrl alone belongs to the app
-  // on the keys of the exception list, but only one of them has an action
+  // UX spec §8.3: besides all Ctrl+Shift chords, Ctrl alone belongs to the
+  // app on the keys of the exception list, but only one of them has an action
   // (Ctrl+,). Ctrl+=, Ctrl+- and Ctrl+0 have none; they are the fixed font
   // size keys (`onFontSizeKeydown` below) and are left alone here. With the
   // focus in the terminal, Ctrl+, arrives here too: `terminal.ts` returns
@@ -172,15 +172,15 @@ export function installKeyboard(deps: KeyboardDeps): () => void {
     // `onBrowserKeydown` below blocks the browser keys (Ctrl+Shift+R, P, ...)
     // regardless.
     if (action === null && isTextField(event.target)) return;
-    // Otherwise the whole Ctrl+Shift space belongs to the app (see
-    // keymap.ts), an unbound chord too: a browser default (such as Chromium's
-    // own Ctrl+Shift+B for the bookmarks bar) must never come through,
-    // whether or not an action runs below. The one exception is paste. In the
-    // terminal (UX spec §6.1) the default IS wanted: Chromium pastes into
-    // xterm's helper textarea without a clipboard read permission, and
-    // `terminal.ts` leaves the key unprevented for that too. In a text field
-    // (§8.2) Chromium pastes as plain text. Ctrl+Shift+C stays caught. The
-    // text field is checked only for this action.
+    // Otherwise all Ctrl+Shift chords belong to the app (see keymap.ts), an
+    // unbound chord too: a browser default (such as Chromium's own
+    // Ctrl+Shift+B for the bookmarks bar) must never come through, whether or
+    // not an action runs below. The one exception is paste. In the terminal
+    // (UX spec §6.1) the default IS wanted: Chromium pastes into xterm's
+    // helper textarea without a clipboard read permission, and `terminal.ts`
+    // leaves the key unprevented for that too. In a text field (§8.2)
+    // Chromium pastes as plain text. Ctrl+Shift+C stays caught. The text
+    // field is checked only for this action.
     const nativePaste =
       action === "clipboard.paste" && (inTerminal(event.target) || isTextField(event.target));
     if (!nativePaste) event.preventDefault();
@@ -269,9 +269,9 @@ export function installKeyboard(deps: KeyboardDeps): () => void {
   // is on `document` only while a dialog is open (`openDialog`/`closeDialog`
   // in `views/dialog.ts`); a tile can be maximized with no dialog open, so
   // this handler is always attached. With a dialog open AND a tile maximized,
-  // Escape closes the dialog and leaves the tile as it is:
-  // `if (deps.isDialogOpen()) return` below makes that hold whatever the
-  // order the two listeners were registered in.
+  // Escape closes the dialog and leaves the tile as it is (doing both at once
+  // would confuse): `if (deps.isDialogOpen()) return` below makes that hold
+  // whatever the order the two listeners were registered in.
   //
   // The guard against the `.xterm` subtree (design system §7.4 asks for it):
   // an Escape in the terminal is meant for the program, a running vim for
@@ -302,22 +302,22 @@ export function installKeyboard(deps: KeyboardDeps): () => void {
   //
   // In the terminal's helper textarea, xterm sends the Ctrl and Alt keys to
   // the program (Ctrl+R is the reverse search of the shell), so they are left
-  // alone there; only the function keys and Shift+Tab are held, see below. The
-  // media keys come first: they apply there too. The screen reader rows are
-  // inside the terminal but take no key (`isTerminalInput`); the rule from
-  // outside applies there.
+  // alone there; only F5, F3, F7 and Shift+Tab have their default prevented,
+  // see below. The media keys come first: they apply there too. The screen
+  // reader rows are inside the terminal but take no key (`isTerminalInput`);
+  // the rule from outside applies there.
   function onBrowserKeydown(event: KeyboardEvent): void {
     if (BROWSER_MEDIA_KEYS.has(event.key)) {
       event.preventDefault();
       return;
     }
     if (isTerminalInput(event.target)) {
-      // With "Screen reader support", xterm no longer prevents a key without
-      // Ctrl or Alt itself, so that the screen reader reads the helper
-      // textarea (`CoreBrowserTerminal._keyDown`). F5, F3 and F7 would then
-      // fall through to WebView2 (F5 would reload the app), and Shift+Tab
-      // would take the focus from the terminal. xterm does not look at
-      // `defaultPrevented`: the program still gets the key.
+      // With "Screen reader support", xterm does not prevent a key without
+      // Ctrl or Alt itself, except Tab, Enter and Escape, so that the screen
+      // reader reads the helper textarea (`CoreBrowserTerminal._keyDown`).
+      // F5, F3 and F7 would then fall through to WebView2 (F5 would reload
+      // the app), and Shift+Tab would take the focus from the terminal. xterm
+      // does not look at `defaultPrevented`: the program still gets the key.
       if (BROWSER_FUNCTION_KEYS.has(event.key) || (event.key === "Tab" && event.shiftKey)) event.preventDefault();
       return;
     }

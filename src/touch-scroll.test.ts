@@ -143,7 +143,7 @@ describe("attachTouchScroll (spec 2026-10-27 §5.5)", () => {
     expect(total() - duringDrag).toBeGreaterThanOrEqual(-40);
   });
 
-  it("throws nothing when the finger stopped before the release", () => {
+  it("does not coast when the finger stopped before the release", () => {
     drag(100, 20, 6);
     time.advance(150);
     touch(el, "touchend", []);
@@ -151,7 +151,7 @@ describe("attachTouchScroll (spec 2026-10-27 §5.5)", () => {
     expect(time.pending()).toBe(0);
   });
 
-  it("throws nothing on a slow drag", () => {
+  it("does not coast after a slow drag", () => {
     // 2 px every 10 ms: 0.2 px/ms.
     drag(100, 2, 20);
     touch(el, "touchend", []);

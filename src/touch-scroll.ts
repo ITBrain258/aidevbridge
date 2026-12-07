@@ -23,7 +23,7 @@ export const FLING_DECAY_MS = 325;
 const FLING_STOP_PX_PER_MS = 0.02;
 
 /** The speed at the release counts only the last this many ms of the drag:
- * a finger that stopped before it lifted throws nothing. */
+ * a finger that stopped before it lifted starts no coast. */
 const VELOCITY_WINDOW_MS = 100;
 
 /** Where the finger touched down. `terminal.ts` aims mouse wheel events

@@ -170,12 +170,12 @@ describe("keyboard: chords in input fields (UX spec §8.2)", () => {
 
   it("Ctrl+Shift+R in an <input> stays prevented: no hard reload from a field", () => {
     // Without an action, §8.2 would leave the chord to the field, and Chromium
-    // would reload the whole app. The listener for browser keys holds it
-    // anyway.
+    // would reload the whole app. The listener for browser keys still
+    // prevents its default.
     expect(chord("R", {}, textField()).defaultPrevented).toBe(true);
   });
 
-  it("outside a field the whole Ctrl+Shift space still belongs to the app", () => {
+  it("outside a field all Ctrl+Shift chords still belong to the app", () => {
     const event = chord("ArrowLeft");
 
     expect(event.defaultPrevented).toBe(true);
@@ -334,7 +334,7 @@ describe("keyboard: browser keys stay out of the app (UX spec §8.1)", () => {
     },
   );
 
-  // With "Screen reader support" xterm no longer prevents them; without the
+  // With "Screen reader support" xterm does not prevent them; without the
   // block, F5 would reload the app and Shift+Tab would take the focus from the
   // terminal. Only the default: xterm does not look at `defaultPrevented`, and
   // the event still goes on to the terminal.
@@ -651,7 +651,7 @@ describe("keyboard: font size (UX spec §6.7)", () => {
     ["Strg+Num0", { key: "0", code: "Numpad0", ctrlKey: true }, "reset"],
   ];
 
-  it.each(FONT_KEYS)("%s (%s) calls changeFontSize with its change and prevents the default", (_name, init, change) => {
+  it.each(FONT_KEYS)("%s (event %s) calls changeFontSize with its change and prevents the default", (_name, init, change) => {
     const event = keydown(document.body, init);
 
     expect(deps.changeFontSize).toHaveBeenCalledTimes(1);
