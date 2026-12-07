@@ -1,20 +1,18 @@
-// Gegenprobe fuer `host-key-prompt.ts` (TOFU-Nachtrag, Task 13, plus
-// Review-Nachtrag): belegt, dass die Rueckfrage NUR den Fingerabdruck zeigt
-// (nie den rohen Base64-Schluessel -- Eigenschaft 3), dass `respond_host_key`
-// NIEMALS von selbst aufgerufen wird (Eigenschaft 5: kein automatisches
-// Annehmen), dass ein Fehlschlag beim Antworten sichtbar bleibt (Review-
-// Befund 1a) und dass eine abgelaufene Rueckfrage sich selbst schliesst
-// (Review-Befund 1b) -- still, denn den einen Satz dazu zeigt der
-// Verbindungsfehler (UX-Spec §10) --, inklusive der verschaerfenden
-// Situation zweier gleichzeitiger Rueckfragen.
+// Tests for `host-key-prompt.ts`: the prompt shows ONLY the fingerprint (never
+// the raw base64 key), `respond_host_key` is NEVER called by itself (no
+// automatic accept), a failed answer stays visible, and an expired question
+// closes itself, silently, because the connection error carries the one
+// sentence for it (UX spec §10), also with two questions at once. Further:
+// close events from the backend, which response owns which request, the
+// persist failure banner and the listener registrations.
 
-// `node:fs`/`node:path`/`process` sind Node-Globals ohne Typdeklaration in
-// diesem browserorientierten Projekt (kein `@types/node` installiert, kein
-// `"node"`-Lib in `tsconfig.json`) -- dasselbe Muster wie in
-// `terminal.test.ts` (dort zuerst eingefuehrt, siehe dessen Kommentar).
-// @ts-expect-error 'node:fs' ist ein Node-Global, siehe Kommentar oben
+// `node:fs`, `node:path` and `process` are Node globals that `tsc` does not
+// know here: `tsconfig.json` loads no Node types (only `tsconfig.node.json`
+// does, for the scripts). Vitest runs the tests under Node, where they exist.
+// The same pattern as in `terminal.test.ts`.
+// @ts-expect-error 'node:fs' is a Node global, see the comment above
 import { readFileSync } from "node:fs";
-// @ts-expect-error 'node:path' ist ein Node-Global, siehe Kommentar oben
+// @ts-expect-error 'node:path' is a Node global, see the comment above
 import path from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -63,22 +61,20 @@ function samplePayload(overrides: Partial<Payload> = {}): Payload {
     port: 22,
     key_type: "ssh-ed25519",
     fingerprint: "SHA256:cd4xJCbJywoyJ+atpjT31411tIy9KUZajEpme8VfVOc",
-    // Standardmaessig komfortabel weit in der Zukunft -- Tests, die den
-    // Verfall pruefen wollen, ueberschreiben dieses Feld ausdruecklich.
+    // By default comfortably far in the future; tests that check the expiry
+    // set this field themselves.
     expires_at_unix_ms: Date.now() + 60_000,
-    // Standardmaessig leer (echter Erstkontakt, kein anderer Typ bereits
-    // bekannt) -- Tests fuer den Hinweis (H8-Nachtrag) ueberschreiben dies
-    // ausdruecklich.
+    // Empty by default (a real first contact, no other type known yet); the
+    // tests of the other-type hint set it themselves.
     known_key_types: [],
     ...overrides,
   };
 }
 
-// `mountHostKeyPrompt` registriert ZWEI `listen()`-Aufrufe
-// ("hostkey://request" und "hostkey://persist-failed", siehe Review-Befund
-// 3) -- eine einzelne "letzter Aufruf gewinnt"-Zuordnung wuerde den ersten
-// Handler stillschweigend ueberschreiben. Route stattdessen ueber den
-// Event-Namen, EINMAL zentral in `beforeEach`.
+// `mountHostKeyPrompt` registers THREE `listen()` calls ("hostkey://request",
+// "hostkey://request-closed" and "hostkey://persist-failed"): a single "last
+// call wins" mapping would silently overwrite the earlier handlers. So route
+// by event name instead, ONCE, in `beforeEach`.
 const listeners = new Map<string, (event: { payload: unknown }) => void>();
 
 function emitRequest(payload: Payload): void {
@@ -95,16 +91,16 @@ function emitPersistFailure(payload: PersistFailurePayload): void {
   )?.({ payload });
 }
 
-/** Tiefe von `flush()`: weit mehr Stufen, als eine await-Kette des
- * Produktivcodes je braucht. Eine feste Tiefe statt einer Zahl je Aufruf, damit
- * ein zusaetzliches `await` im Produktivcode keinen Test bricht und keine
- * Negativpruefung zu frueh durchlaesst. */
+/** Depth of `flush()`: far more steps than any await chain of the production
+ * code needs. A fixed depth instead of a number per call, so that an extra
+ * `await` in the production code breaks no test and lets no negative check
+ * pass too early. */
 const MICROTASK_DRAIN_DEPTH = 300;
 
-/** Laesst wartende Mikroaufgaben (Promise-Fortsetzungen) bis zur Tiefe
- * `MICROTASK_DRAIN_DEPTH` laufen. Timer und Makroaufgaben bleiben stehen: unter
- * falschen Timern rueckt sie nur `vi.advanceTimersByTimeAsync` vor, unter
- * echten laufen sie erst nach diesem Aufruf. */
+/** Runs pending microtasks (promise continuations) up to the depth
+ * `MICROTASK_DRAIN_DEPTH`. Timers and macrotasks stay put: under fake timers
+ * only `vi.advanceTimersByTimeAsync` moves them on, under real ones they run
+ * only after this call. */
 async function flush(): Promise<void> {
   for (let i = 0; i < MICROTASK_DRAIN_DEPTH; i++) {
     await Promise.resolve();
@@ -124,16 +120,15 @@ beforeEach(() => {
 
 afterEach(() => {
   activeHandles.splice(0).forEach((handle) => handle.dispose());
-  // Sicherheitsnetz: falls ein Test `vi.useFakeTimers()` aufgerufen und den
-  // eigenen `finally`-Block uebersprungen haette (z. B. durch einen
-  // fehlgeschlagenen `expect`), soll das keine nachfolgenden Tests in
-  // dieser Datei mit gefaelschten Timern infizieren. No-op, falls echte
-  // Timer bereits aktiv sind.
+  // Safety net: a test that switches to fake timers without switching back
+  // (the in-flight expiry test in "backend closure and response ownership"
+  // has no `finally`) must not leave them to the tests after it. A no-op when
+  // real timers are active already.
   vi.useRealTimers();
 });
 
-describe("mountHostKeyPrompt: zeigt den Fingerabdruck, niemals den rohen Schluessel", () => {
-  it("rendert den SHA256-Fingerabdruck aus der Nutzlast", () => {
+describe("mountHostKeyPrompt: shows the fingerprint, never the raw key", () => {
+  it("renders the SHA256 fingerprint from the payload", () => {
     const root = document.createElement("div");
     mount(root);
 
@@ -142,17 +137,13 @@ describe("mountHostKeyPrompt: zeigt den Fingerabdruck, niemals den rohen Schlues
     expect(root.textContent).toContain("SHA256:cd4xJCbJywoyJ+atpjT31411tIy9KUZajEpme8VfVOc");
   });
 
-  /// Strukturelle Garantie, nicht nur Disziplin: die Nutzlast
-  /// (`HostKeyRequest` in `commands.rs`) traegt gar kein Feld fuer den
-  /// rohen Base64-Schluessel -- dieser Test belegt trotzdem explizit, dass
-  /// der gerenderte Text keine Base64-aehnliche lange Zeichenkette ausser
-  /// dem Fingerabdruck selbst enthaelt (Gegenprobe: wuerde `render()`
-  /// versehentlich ein zusaetzliches Feld wie `key_b64` aus der Nutzlast
-  /// anzeigen, muesste dieser Test es erkennen -- deshalb eine involvierte
-  /// Beispiel-Payload, die zur Probe ein `key_b64`-Feld TRAEGT, das
-  /// `mountHostKeyPrompt` schlicht ignorieren muss, weil sein Typ es nicht
-  /// kennt).
-  it("zeigt niemals ein etwaiges rohes Schluesselfeld an, selbst wenn die Nutzlast eines mitbringt", () => {
+  // A structural guarantee, not only discipline: the payload
+  // (`HostKeyRequest` in `commands.rs`) has no field for the raw base64 key
+  // at all. This test still checks that a raw key does not show: its sample
+  // payload CARRIES a `key_b64` field, which `mountHostKeyPrompt` must ignore
+  // because its type does not know it. Were `render()` to show such an extra
+  // field by mistake, this test would catch it.
+  it("never shows a raw key field, even when the payload carries one", () => {
     const root = document.createElement("div");
     mount(root);
 
@@ -163,8 +154,8 @@ describe("mountHostKeyPrompt: zeigt den Fingerabdruck, niemals den rohen Schlues
   });
 });
 
-describe("mountHostKeyPrompt: kein automatisches Antworten (Eigenschaft 5)", () => {
-  it("ruft respond_host_key NICHT auf, solange kein Button geklickt wurde", () => {
+describe("mountHostKeyPrompt: no automatic answer", () => {
+  it("does NOT call respond_host_key while no button was clicked", () => {
     const root = document.createElement("div");
     mount(root);
     emitRequest(samplePayload());
@@ -174,7 +165,7 @@ describe("mountHostKeyPrompt: kein automatisches Antworten (Eigenschaft 5)", () 
     ).toBe(false);
   });
 
-  it("ruft respond_host_key mit accept:true auf, wenn 'Trust and continue' geklickt wird", () => {
+  it("calls respond_host_key with accept:true when 'Trust and continue' is clicked", () => {
     const root = document.createElement("div");
     mount(root);
     emitRequest(samplePayload({ request_id: 42 }));
@@ -189,7 +180,7 @@ describe("mountHostKeyPrompt: kein automatisches Antworten (Eigenschaft 5)", () 
     });
   });
 
-  it("ruft respond_host_key mit accept:false auf, wenn 'Reject' geklickt wird", () => {
+  it("calls respond_host_key with accept:false when 'Reject' is clicked", () => {
     const root = document.createElement("div");
     mount(root);
     emitRequest(samplePayload({ request_id: 7 }));
@@ -204,14 +195,14 @@ describe("mountHostKeyPrompt: kein automatisches Antworten (Eigenschaft 5)", () 
     });
   });
 
-  it("leert die Ansicht nach einer Antwort und zeigt eine zweite, spaeter eingegangene Anfrage danach", async () => {
+  it("clears the view after an answer and then shows a second request that arrived later", async () => {
     const root = document.createElement("div");
     mount(root);
     emitRequest(samplePayload({ request_id: 1, host: "host-a" }));
     emitRequest(samplePayload({ request_id: 2, host: "host-b" }));
 
-    // Nur die ERSTE Anfrage darf sichtbar sein, solange sie unbeantwortet
-    // ist -- eine zweite eintreffende Anfrage darf sie nicht verdraengen.
+    // Only the FIRST request may be visible while it is unanswered: a second
+    // arriving request must not push it out.
     expect(root.textContent).toContain("host-a");
     expect(root.textContent).not.toContain("host-b");
 
@@ -225,8 +216,8 @@ describe("mountHostKeyPrompt: kein automatisches Antworten (Eigenschaft 5)", () 
   });
 });
 
-describe("mountHostKeyPrompt: Hinweis auf einen bereits unter anderem Typ bekannten Host (H8-Nachtrag)", () => {
-  it("zeigt den Hinweis, wenn known_key_types nicht leer ist", () => {
+describe("mountHostKeyPrompt: the hint for a host already known under another key type", () => {
+  it("shows the hint when known_key_types is not empty", () => {
     const root = document.createElement("div");
     mount(root);
     emitRequest(samplePayload({ known_key_types: ["ecdsa-sha2-nistp256"] }));
@@ -234,7 +225,7 @@ describe("mountHostKeyPrompt: Hinweis auf einen bereits unter anderem Typ bekann
     expect(root.textContent).toContain("already trusted with a ecdsa-sha2-nistp256 key");
   });
 
-  it("zeigt den Hinweis NICHT, wenn known_key_types leer ist (echter Erstkontakt)", () => {
+  it("does NOT show the hint when known_key_types is empty (a real first contact)", () => {
     const root = document.createElement("div");
     mount(root);
     emitRequest(samplePayload({ known_key_types: [] }));
@@ -243,14 +234,15 @@ describe("mountHostKeyPrompt: Hinweis auf einen bereits unter anderem Typ bekann
   });
 });
 
-// Spec 2026-11-15 §6: beim echten Erstkontakt sagt ein Satz, dass die Frage
-// dazugehoert und womit der Fingerabdruck zu vergleichen ist. Beim anderen
-// Schluesseltyp steht er nicht -- dort ist die Frage gerade kein Normalfall.
-describe("mountHostKeyPrompt: der Satz zum Erstkontakt (Spec 2026-11-15 §6)", () => {
+// First-run spec 2026-11-15 §6: on a real first contact, one sentence says
+// that the question is expected and what to compare the fingerprint with. It
+// is missing for the other key type: there the question is not the usual
+// case.
+describe("mountHostKeyPrompt: the first-contact sentence (first-run spec 2026-11-15 §6)", () => {
   const SENTENCE =
     "This is expected the first time you connect — to be sure it is your host, compare the fingerprint with the one the host itself shows.";
 
-  it("steht beim echten Erstkontakt unter dem Fingerabdruck, vor der Frist", () => {
+  it("appears below the fingerprint and above the countdown on a real first contact", () => {
     const root = document.createElement("div");
     mount(root);
     emitRequest(samplePayload({ known_key_types: [] }));
@@ -263,7 +255,7 @@ describe("mountHostKeyPrompt: der Satz zum Erstkontakt (Spec 2026-11-15 §6)", (
     expect(sentence.compareDocumentPosition(countdown) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("fehlt, wenn der Host schon unter einem anderen Schluesseltyp bekannt ist", () => {
+  it("is missing when the host is already known under another key type", () => {
     const root = document.createElement("div");
     mount(root);
     emitRequest(samplePayload({ known_key_types: ["ecdsa-sha2-nistp256"] }));
@@ -273,8 +265,8 @@ describe("mountHostKeyPrompt: der Satz zum Erstkontakt (Spec 2026-11-15 §6)", (
   });
 });
 
-describe("mountHostKeyPrompt: modal fuer Tastatur und Hilfstechnik (H-Nachtrag)", () => {
-  it("traegt aria-modal und aria-labelledby auf den Ueberschrift-Knoten", () => {
+describe("mountHostKeyPrompt: modal for keyboard and assistive technology", () => {
+  it("carries aria-modal, and aria-labelledby pointing to the heading", () => {
     const root = document.createElement("div");
     mount(root);
     emitRequest(samplePayload());
@@ -286,7 +278,7 @@ describe("mountHostKeyPrompt: modal fuer Tastatur und Hilfstechnik (H-Nachtrag)"
     expect(dialog.getAttribute("aria-labelledby")).toBe(heading.id);
   });
 
-  it("UI v2: traegt die gemeinsame Dialoghuelle ohne Schliessen-Kreuz; Accept primaer, Reject gefaehrlich", async () => {
+  it("uses the shared dialog panel without a close button; accept is primary, reject is danger (UI v2 spec §11)", async () => {
     const root = document.createElement("div");
     document.body.appendChild(root);
     mount(root);
@@ -303,28 +295,28 @@ describe("mountHostKeyPrompt: modal fuer Tastatur und Hilfstechnik (H-Nachtrag)"
   });
 });
 
-describe("mountHostKeyPrompt: Restzeit-Anzeige (Review-Befund 1b)", () => {
-  it("zeigt beim Rendern eine Restzeit-Angabe im Overlay -- eine sicherheitsrelevante Frist bleibt sichtbar, statt unsichtbar zu verstreichen", () => {
+describe("mountHostKeyPrompt: countdown", () => {
+  it("shows the remaining time when rendered -- a security deadline stays visible instead of running out unseen", () => {
     const root = document.createElement("div");
     mount(root);
     emitRequest(samplePayload({ expires_at_unix_ms: Date.now() + 45_000 }));
 
     const countdown = root.querySelector(".host-key-prompt-countdown");
     expect(countdown).not.toBeNull();
-    // Bewusst KEIN exakter Sekundenwert (das wuerde nur `Math.ceil`
-    // pruefen, nicht das eigentliche Verhalten) -- nur, dass ueberhaupt
-    // eine Restzeit in Sekundenform angezeigt wird.
+    // Deliberately NO exact number of seconds (that would only test
+    // `Math.ceil`, not the behaviour), only that a remaining time in seconds
+    // is shown at all.
     expect(countdown?.textContent).toMatch(/\d+s/);
   });
 });
 
-// UX-Spec §10: fuer eine abgelaufene Frage sieht der Nutzer genau EINEN Text,
-// den des Backends ("The host key wasn't confirmed in time, so aidevbridge
-// didn't connect."). Er steht dort, wo jeder Verbindungsfehler steht
-// (Hinweis in der Seitenleiste, Zeile im Erststart). Die Rueckfrage schliesst
-// sich deshalb still, statt einen zweiten, anderen Satz zu zeigen.
-describe("mountHostKeyPrompt: Verfall (Review-Befund 1b, UX-Spec §10)", () => {
-  it("schliesst eine noch offene Rueckfrage automatisch und still, wenn ihre Frist ablaeuft, und ruft respond_host_key dabei NIEMALS auf", async () => {
+// UX spec §10: for an expired question the user sees exactly ONE text, the
+// backend's ("The host key wasn't confirmed in time, so aidevbridge didn't
+// connect."). It shows where every connection error shows (the notice in
+// the sidebar, the line in the first run). So the prompt closes silently
+// instead of showing a second, different sentence.
+describe("mountHostKeyPrompt: expiry (UX spec §10)", () => {
+  it("closes an open question by itself and silently when its deadline passes, and NEVER calls respond_host_key", async () => {
     vi.useFakeTimers();
     try {
       const root = document.createElement("div");
@@ -338,7 +330,7 @@ describe("mountHostKeyPrompt: Verfall (Review-Befund 1b, UX-Spec §10)", () => {
       await flush();
 
       expect(root.querySelector(".host-key-prompt")).toBeNull();
-      // Kein eigener Text: den einen Satz liefert der Verbindungsfehler.
+      // No text of its own: the connection error carries the one sentence.
       expect(root.childElementCount).toBe(0);
       expect(
         invokeMock.mock.calls.some(([command]) => command === "respond_host_key"),
@@ -348,12 +340,11 @@ describe("mountHostKeyPrompt: Verfall (Review-Befund 1b, UX-Spec §10)", () => {
     }
   });
 
-  it("uebergeht eine bereits VOR dem Rendern abgelaufene, wartende Anfrage still, ohne je einen interaktiven Dialog aufzubauen", async () => {
-    // Die verschaerfende Situation aus dem Befund: eine zweite Rueckfrage
-    // trifft ein, waehrend die erste noch offen ist -- ihre EIGENE
-    // 60-Sekunden-Frist im Backend lief aber unsichtbar weiter, waehrend sie
-    // in der Frontend-Warteschlange wartete, und ist bereits abgelaufen, bis
-    // sie an die Reihe kommt.
+  it("silently skips a waiting request that expired BEFORE it was rendered, without ever building an interactive dialog", async () => {
+    // The harder case: a second question arrives while the first is still
+    // open. Its OWN deadline in the backend (at most
+    // `HOST_KEY_PROMPT_TIMEOUT`, 60 s) ran on unseen while it waited in the
+    // frontend's queue, and has passed by the time its turn comes.
     vi.useFakeTimers();
     try {
       const root = document.createElement("div");
@@ -374,9 +365,9 @@ describe("mountHostKeyPrompt: Verfall (Review-Befund 1b, UX-Spec §10)", () => {
       acceptButton?.click();
       await flush();
 
-      // Die zweite Anfrage darf NIE als interaktiver Dialog erscheinen --
-      // sie ist beim Backend laengst vergessen (`forget_host_key_request`
-      // lief dort schon durch `decide()`s eigenen Zeitablauf).
+      // The second request must NEVER appear as an interactive dialog: the
+      // backend has already forgotten it (`forget_host_key_request` ran there
+      // when the wait in `decide()` timed out).
       expect(root.querySelector(".host-key-prompt")).toBeNull();
       expect(root.childElementCount).toBe(0);
       expect(
@@ -392,8 +383,8 @@ describe("mountHostKeyPrompt: Verfall (Review-Befund 1b, UX-Spec §10)", () => {
   });
 });
 
-describe("mountHostKeyPrompt: Fehlerpfad beim Antworten wird sichtbar (Review-Befund 1a)", () => {
-  it("zeigt die Fehlermeldung sichtbar an, statt sie im selben Durchlauf synchron wieder zu loeschen", async () => {
+describe("mountHostKeyPrompt: a failed answer is shown", () => {
+  it("shows the error message instead of removing it again in the same synchronous pass", async () => {
     invokeMock.mockImplementation((command: string) => {
       if (command === "respond_host_key") return Promise.reject(new Error("boom"));
       return Promise.resolve(undefined);
@@ -411,15 +402,15 @@ describe("mountHostKeyPrompt: Fehlerpfad beim Antworten wird sichtbar (Review-Be
 
     expect(root.textContent).toContain("Could not send the response");
     expect(root.textContent).toContain("boom");
-    // Der interaktive Dialog ist weg (die Entscheidung wurde getroffen),
-    // die Fehlermeldung bleibt aber stehen, bis der Nutzer sie wegklickt.
+    // The interactive dialog is gone (the decision was made), but the error
+    // message stays until the user clicks it away.
     expect(root.querySelector(".host-key-prompt")).toBeNull();
     expect(
       Array.from(root.querySelectorAll("button")).some((b) => b.textContent === "Dismiss"),
     ).toBe(true);
   });
 
-  it("schaltet erst nach einem Klick auf Dismiss zur naechsten wartenden Anfrage weiter", async () => {
+  it("moves on to the next waiting request only after a click on Dismiss", async () => {
     invokeMock.mockImplementation((command: string) => {
       if (command === "respond_host_key") return Promise.reject(new Error("boom"));
       return Promise.resolve(undefined);
@@ -435,8 +426,8 @@ describe("mountHostKeyPrompt: Fehlerpfad beim Antworten wird sichtbar (Review-Be
     acceptButton?.click();
     await flush();
 
-    // Eine zweite Anfrage trifft ein, waehrend die Fehlermeldung noch steht
-    // -- sie darf die Meldung nicht verdraengen.
+    // A second request arrives while the error message is still shown; it
+    // must not push the message out.
     emitRequest(samplePayload({ request_id: 6, host: "host-b" }));
     expect(root.textContent).not.toContain("host-b");
     expect(root.textContent).toContain("Could not send the response");
@@ -450,8 +441,8 @@ describe("mountHostKeyPrompt: Fehlerpfad beim Antworten wird sichtbar (Review-Be
   });
 });
 
-describe("mountHostKeyPrompt: Persistenzfehler-Hinweis (Review-Befund 3)", () => {
-  it("zeigt einen Hinweis in document.body, wenn hostkey://persist-failed eintrifft, OHNE den TOFU-Dialog selbst zu beruehren", () => {
+describe("mountHostKeyPrompt: the persist failure banner", () => {
+  it("shows a banner in document.body when hostkey://persist-failed arrives, WITHOUT touching the prompt itself", () => {
     const root = document.createElement("div");
     mount(root);
     emitRequest(samplePayload({ request_id: 3, host: "still-pending" }));
@@ -463,14 +454,13 @@ describe("mountHostKeyPrompt: Persistenzfehler-Hinweis (Review-Befund 3)", () =>
     expect(banner?.textContent).toContain("192.0.2.10:22");
     expect(banner?.textContent).toContain("permission denied");
 
-    // Die noch offene, unabhaengige Rueckfrage bleibt unangetastet -- der
-    // Hinweis haengt NICHT in `root`, sonst wuerde er die
-    // "gerade nichts angezeigt"-Pruefung fuer neu eintreffende Anfragen
-    // verfaelschen.
+    // The open, unrelated question stays untouched: the banner does NOT hang
+    // in `root`, or it would mislead the "nothing shown right now" check for
+    // newly arriving requests.
     expect(root.textContent).toContain("still-pending");
   });
 
-  it("versteckt den Hinweis nach einem Klick auf seinen Dismiss-Button", () => {
+  it("hides the banner after a click on its Dismiss button", () => {
     const root = document.createElement("div");
     mount(root);
     emitPersistFailure({ host: "192.0.2.10", port: 22, message: "permission denied" });
@@ -486,7 +476,7 @@ describe("mountHostKeyPrompt: Persistenzfehler-Hinweis (Review-Befund 3)", () =>
     expect(banner.hidden).toBe(true);
   });
 
-  it("entfernt den Hinweis-Banner aus document.body, wenn dispose() aufgerufen wird", () => {
+  it("removes the banner from document.body on dispose()", () => {
     const root = document.createElement("div");
     const handle = mount(root);
 
@@ -498,52 +488,48 @@ describe("mountHostKeyPrompt: Persistenzfehler-Hinweis (Review-Befund 3)", () =>
   });
 });
 
-describe("mountHostKeyPrompt: Persistenzfehler-Banner ist im Ausgangszustand nicht sichtbar (Nachtrag A)", () => {
-  // Befund: `hidden` ist NUR eine User-Agent-Regel (`[hidden] { display: none }`)
-  // -- eine Autoren-Regel mit `display` (frueher: ein INLINE `style.display =
-  // "flex"`) gewinnt dagegen IMMER, unabhaengig von
-  // Spezifitaet (Autoren-Herkunft schlaegt UA-Herkunft in der Kaskade, vor
-  // jedem Spezifitaetsvergleich). Der Banner stand deshalb ab dem ersten
-  // Programmstart sichtbar, leer und `position: fixed` ueber allem -- obwohl
-  // `persistFailureBanner.hidden` bereits `true` war. Das Attribut allein
-  // beweist deshalb nichts, nur die tatsaechliche Bildwirkung
-  // (`getComputedStyle`) zaehlt als Zusicherung.
+describe("mountHostKeyPrompt: the persist failure banner is not visible at the start", () => {
+  // `hidden` alone proves nothing: the UA rule `[hidden] { display: none }`
+  // loses to any author rule with `display`, whatever its specificity (author
+  // origin beats UA origin in the cascade, before specificity is compared).
+  // With such a rule the banner shows, empty and `position: fixed`, over
+  // everything although `persistFailureBanner.hidden` is `true`. Only
+  // the rendered effect (`getComputedStyle`) counts. Two rules in
+  // `src/styles.css` keep it hidden: the global rule
+  // `[hidden] { display: none !important }`, and the `:not([hidden])` gate
+  // on the banner's `display: flex`.
   //
-  // Laedt deshalb, wie `terminal.test.ts` (dort zuerst eingefuehrt, siehe
-  // dessen Kommentar), den ECHTEN Inhalt von `src/styles.css` -- keine
-  // Abschrift der Regel, die unbemerkt von der ausgelieferten Datei
-  // abdriften koennte.
+  // So, like `terminal.test.ts`, this loads the REAL content of
+  // `src/styles.css`, not a copy of the rule that could drift from the
+  // shipped file unnoticed.
   beforeAll(() => {
-    // Pfad `cwd`-relativ, nicht `import.meta.url` -- dasselbe empirisch
-    // gepruefte Vorgehen wie in `terminal.test.ts`.
-    // @ts-expect-error 'process' ist ein Node-Global, siehe Kommentar oben
+    // The path is relative to `cwd`, not to `import.meta.url`, as in
+    // `terminal.test.ts` (see the reason there).
+    // @ts-expect-error 'process' is a Node global, see the comment above
     const cssText = readFileSync(path.resolve(process.cwd(), "src/styles.css"), "utf-8");
     const styleEl = document.createElement("style");
     styleEl.textContent = cssText;
     document.head.appendChild(styleEl);
   });
 
-  it("hat computed display:none direkt nach dem Mounten, bevor je eine Anfrage eintraf", () => {
+  it("has a computed display:none right after mounting, before any request arrived", () => {
     const root = document.createElement("div");
     mount(root);
 
     const banner = document.body.querySelector(".host-key-persist-failure-banner") as HTMLElement;
-    // Vorbedingung: das Attribut war schon VOR diesem Nachtrag `true` --
-    // genau das taeuschte vor, der Banner sei versteckt (siehe Befund oben).
+    // Precondition: the attribute is `true`, which alone can pretend that the
+    // banner is hidden (see above).
     expect(banner.hidden).toBe(true);
-    // Die eigentliche Zusicherung: die sichtbare Wirkung, nicht das Attribut.
+    // The real assertion: the rendered effect, not the attribute.
     expect(getComputedStyle(banner).display).toBe("none");
   });
 
-  // Review-Minor (Nachtrag A): die Basisregel traegt seit der
-  // `:not([hidden])`-Umstellung flex-abhaengige Eigenschaften
-  // (`align-items`, `justify-content`, `gap`), die stillschweigend
-  // wirkungslos wuerden, sollte die `:not([hidden])`-Regel je verloren
-  // gehen (z. B. durch einen versehentlich falsch geschriebenen Selektor
-  // bei einer kuenftigen Aenderung) -- ohne diesen Test wuerde nur die
-  // ANDERE Haelfte (versteckt bleibt versteckt) automatisiert bewacht, nicht
-  // die hier eigentlich gewollte sichtbare Darstellung.
-  it("hat computed display:flex, sobald hostkey://persist-failed eintrifft und der Banner eingeblendet wird", () => {
+  // The base rule carries flex properties (`align-items`, `justify-content`,
+  // `gap`) that would silently do nothing if the `:not([hidden])` rule were
+  // ever lost (a mistyped selector in a later change, say). Without this test
+  // only the OTHER half (hidden stays hidden) would be guarded, not the
+  // visible layout that is wanted here.
+  it("has a computed display:flex once hostkey://persist-failed arrives and the banner shows", () => {
     const root = document.createElement("div");
     mount(root);
 
@@ -646,13 +632,13 @@ describe("mountHostKeyPrompt: backend closure and response ownership", () => {
       emitRequest(queued);
       emitRequest(cancelled);
 
-      // Die wartende Frage laeuft beim Backend ab, bevor sie je gezeigt wurde.
+      // The waiting question expires in the backend before it was ever shown.
       emitClosed(queued, "expired");
       expect(onExpired).toHaveBeenCalledExactlyOnceWith({ host: "queued.example", port: 2222 });
-      // Die gezeigte laeuft ueber die eigene Uhr ab.
+      // The shown one expires by its own clock.
       await vi.advanceTimersByTimeAsync(100);
       expect(onExpired).toHaveBeenLastCalledWith({ host: "shown.example", port: 22 });
-      // Ein anderer Grund ist kein Ablauf.
+      // Another reason is no expiry.
       emitClosed(cancelled, "cancelled");
       expect(onExpired).toHaveBeenCalledTimes(2);
     } finally {

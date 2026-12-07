@@ -1,55 +1,52 @@
-// TOFU-Rueckfrage (Nachtrag vom 2026-07-25): zeigt die vom Backend
-// per `hostkey://request` gemeldete Rueckfrage an und beantwortet sie ueber
-// `respond_host_key`. Wird EINMALIG, GLOBAL gemountet (siehe `main.ts`) --
-// unabhaengig davon, welche Ansicht (Erststart, Hostliste, Terminal) gerade
-// sichtbar ist, weil `connect_host` von JEDER dieser Ansichten aus
-// ausgeloest werden kann und die Rueckfrage mitten im SSH-Handshake auf der
-// Rust-Seite auf eine ausdrueckliche Entscheidung wartet (TofuPolicy).
+// The host key prompt (trust on first use): shows the question the backend
+// reports with `hostkey://request` and answers it with `respond_host_key`.
+// Mounted ONCE and GLOBALLY (see `main.ts`), whatever view is visible,
+// because a connect can start from many places (the first run, the sidebar, a
+// tile's "Reconnect", quick open, the app start, an automatic reconnect) and
+// the question waits in the middle of the SSH handshake on the Rust side for
+// an explicit decision (`TofuPolicy` in `commands.rs`).
 //
-// Zeigt AUSSCHLIESSLICH den Fingerabdruck (`SHA256:...`), NIEMALS einen
-// rohen Base64-Schluessel -- die Nutzlast von `hostkey://request`
-// (`HostKeyRequest` in `commands.rs`) traegt den rohen Schluessel gar nicht
-// erst, nur `fingerprint`. Diese Ansicht kann deshalb strukturell keinen
-// rohen Schluessel zeigen, nicht nur durch Disziplin (siehe Testmodul).
+// Shows ONLY the fingerprint (`SHA256:...`), NEVER a raw base64 key: the
+// payload of `hostkey://request` (`HostKeyRequest` in `commands.rs`) does not
+// even carry the raw key, only `fingerprint`. So this view cannot show a raw
+// key by its structure, not only by discipline (see the tests).
 //
-// Ruft `respond_host_key` NIEMALS von selbst auf -- nur ein Klick auf
-// "Trust and continue" oder "Reject" loest den Aufruf aus (siehe
-// Testmodul: kein invoke() vor einem Klick).
+// NEVER calls `respond_host_key` by itself: only a click on "Trust and
+// continue" or "Reject" sends it (see the tests: no invoke() before a click).
 //
-// Zwei Zusagen zum Ausgang einer Rueckfrage:
+// Two promises about how a question ends:
 //
-// (a) Ein Fehlschlag von `respond_host_key` (z. B. weil das Backend die
-// Anfrage inzwischen selbst per Zeitablauf aufgegeben hat) wird ueber
-// `showNotice` sichtbar gemacht UND bleibt sichtbar, bis der Nutzer
-// "Dismiss" klickt -- ein `finally { renderNext() }` im selben
-// Funktionsaufruf (synchron, ohne `await` dazwischen) entfernte die Meldung
-// sonst sofort wieder aus dem DOM, bevor der Browser sie je rendern konnte.
+// (a) A failed `respond_host_key` for the question still on screen (the
+// backend no longer knows it, say, and its close event has not arrived yet)
+// is shown through `showNotice` AND stays until the user clicks "Dismiss".
+// Hence no `finally { renderNext() }` in `respond`: in the same synchronous
+// pass it would remove the notice from the DOM before the browser ever
+// painted it. A failure that arrives after the question was closed or expired
+// shows nothing: by then the view has moved on, and the connection error says
+// what happened.
 //
-// (b) Jede Anfrage traegt `expires_at_unix_ms` (siehe
-// `HostKeyRequest`s Doc-Kommentar in `commands.rs`) -- eine absolute
-// Unix-Zeit, zu der das Backend das Warten fuer GENAU DIESE Anfrage
-// aufgibt. Diese Ansicht zeigt daraus eine live aktualisierte Restzeit an
-// (bewusste Entscheidung: eine unsichtbare Uhr ist eine
-// schlechte Eigenschaft bei einer sicherheitsrelevanten Entscheidung mit
-// Zeitlimit) UND schliesst sich selbst, sobald die Frist ablaeuft --
-// automatisch, ohne dass der Nutzer erst klicken muesste. Warum, sagt der
-// eine Satz aus UX-Spec §10, den das Backend mit dem Verbindungsfehler
-// (`connect_timeout`) liefert; er steht dort, wo jeder Verbindungsfehler
-// steht. Ein eigener Satz hier waere fuer dieselbe abgelaufene Frage ein
-// zweiter, anderer Text. Eine Anfrage, die schon VOR dem Rendern abgelaufen
-// ist (z. B. eine zweite, waehrend eine erste Rueckfrage noch offen war
-// eingegangene Anfrage, deren eigene 60-Sekunden-Frist im Backend die ganze
-// Wartezeit ueber weiterlief), wird gar nicht erst als interaktiver Dialog
-// aufgebaut -- ein `respond_host_key`-Aufruf fuer sie wuerde ohnehin nur den
-// Fehlerpfad treffen, weil das Backend ihren Eintrag laengst vergessen hat.
+// (b) Every request carries `expires_at_unix_ms`, a Unix time in ms that
+// mirrors the backend's deadline for THIS request (the backend itself decides
+// on a monotonic clock; see the doc comment of `HostKeyRequest`). This view
+// shows a live countdown from it (a hidden clock is a bad property for a
+// security decision with a time limit) AND closes itself once the deadline
+// passes, without the user having to click. Why it closed is said by the one
+// sentence of UX spec §10 that the backend sends with the connection error
+// (`connect_timeout`); it shows where every connection error shows. A
+// sentence of its own here would be a second, different text for the same
+// expired question. A request that expired BEFORE it was rendered (a second
+// one, say, whose own deadline ran on in the backend while it waited behind
+// an open first question) is never built as an interactive dialog: a
+// `respond_host_key` for it would only hit the error path, because the
+// backend has already forgotten it.
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { t } from "../i18n/t";
 
-/** Deckungsgleich mit `commands::HostKeyRequest` (`serde::Serialize`) --
- * `fingerprint` ist bereits der fertige `SHA256:...`-String, kein rohes
- * Schluesselmaterial. `expires_at_unix_ms`: siehe Modulkommentar (b). */
+/** Matches `commands::HostKeyRequest` (`serde::Serialize`). `fingerprint` is
+ * already the finished `SHA256:...` string, no raw key material.
+ * `expires_at_unix_ms`: see (b) in the comment at the top of this file. */
 interface HostKeyRequestPayload {
   request_id: number;
   host: string;
@@ -57,15 +54,14 @@ interface HostKeyRequestPayload {
   key_type: string;
   fingerprint: string;
   expires_at_unix_ms: number;
-  /** Schluesseltypen, unter denen dieser Host bereits bekannt ist (MVP-Spec
-   * M0.3, H8: `known_hosts::key_types_for`). Leer bei einem echten Erstkontakt
-   * -- nicht leer, wenn der Server einen ANDEREN Typ anbietet als den/die
-   * bereits hinterlegten (siehe `buildDialog`: nur dann erscheint der
-   * zusaetzliche Hinweis). */
+  /** The key types this host is already known by in `known_hosts`
+   * (`known_hosts::key_types_for`). Empty on a real first contact; not empty
+   * when the server offers ANOTHER type than the ones stored (see
+   * `buildDialog`: only then does the extra hint appear). */
   known_key_types: string[];
 }
 
-/** Deckungsgleich mit `commands::HostKeyPersistFailure`. */
+/** Matches `commands::HostKeyPersistFailure`. */
 interface HostKeyPersistFailurePayload {
   host: string;
   port: number;
@@ -84,48 +80,44 @@ export interface HostKeyPromptHandle {
 }
 
 export interface HostKeyPromptOptions {
-  /** Meldet JEDEN Wechsel zwischen "diese Ansicht zeigt gerade etwas" und
-   * "sie ist leer" -- und zwar NUR bei einem echten Wechsel, nicht bei
-   * jedem Neuaufbau des Inhalts (`renderNext` raeumt `root` erst leer und
-   * fuellt es im selben synchronen Durchlauf wieder; ein aus
-   * `root.childElementCount` an beiden Punkten abgeleitetes Signal wuerde
-   * dabei false/true flackern und den Aufrufer mitten in einem Uebergang
-   * handeln lassen).
+  /** Reports EVERY change between "this view shows something" and "it is
+   * empty", and ONLY a real change, not every rebuild of the content
+   * (`renderNext` first empties `root` and fills it again in the same
+   * synchronous pass; a signal derived from `root.childElementCount` at both
+   * points would flicker false/true and let the caller act in the middle of a
+   * transition).
    *
-   * Der Grund, warum es diesen Rueckruf gibt: die Rueckfrage kann VOR einer
-   * offenen Dialog-Ueberlagerung erscheinen (`dialog.ts::openDialog`, z. B.
-   * "Add host"). Sie liegt darueber (Stapelleiter in `styles.css`), aber die
-   * Ueberlagerung bringt zwei Dinge mit, die kein z-index aufhebt: ihre
-   * Fokus-Falle und ihre Tab-Erreichbarkeit. Beides muss der Aufrufer
-   * stilllegen, solange hier etwas steht -- und er kann das nur, wenn er es
-   * erfaehrt.
+   * Why this callback exists: the prompt can appear over an open overlay
+   * (`openDialog` in `dialog.ts`, "Add host" for example). It lies above it
+   * (stacking ladder in `styles.css`), but the overlay brings two things no
+   * z-index undoes: its focus trap and its reachability with Tab. The caller
+   * has to switch both off while the prompt shows something, and it can do
+   * that only if it is told.
    *
-   * Bewusst KEIN Zustand, den der Aufrufer selbst abfragen kann: eine
-   * `isOpen()`-Methode muesste er pollen, und genau der Moment des
-   * Wechsels ist das, worauf er reagieren muss. */
+   * Deliberately NO state the caller can query: an `isOpen()` method would
+   * have to be polled, and the moment of the change is exactly what the
+   * caller has to react to. */
   onOpenChange?(open: boolean): void;
-  /** Eine Frage ist abgelaufen und verschwindet still (UX-Spec §10). Den Satz
-   * dazu traegt der Verbindungsfehler; ob er angesagt werden muss, weiss nur
-   * der Weg, der verbunden hat -- darum meldet diese Ansicht nur Host und Port
-   * der Frage (`host` ist der Hostname, mit dem verbunden wurde). */
+  /** A question expired and disappears silently (UX spec §10). The sentence
+   * for it comes with the connection error; only the path that connected
+   * knows whether it has to be announced, so this view reports only the host
+   * and port of the question (`host` is the hostname the connect used). */
   onExpired?(request: { host: string; port: number }): void;
 }
 
 /**
- * Mountet die TOFU-Rueckfrage-Ansicht in `root`. `root` bleibt leer, solange
- * keine Rueckfrage ansteht -- eine Anfrage fuellt sie, eine Antwort
- * (Klick) leert sie wieder (oder zeigt die naechste wartende Anfrage, falls
- * inzwischen mehrere eingegangen sind -- Warteschlange statt Ueberschreiben,
- * damit keine Rueckfrage stillschweigend verloren geht).
+ * Mounts the host key prompt view into `root`. `root` stays empty while no
+ * question is pending: a request fills it, an answer (a click) empties it
+ * again, or shows the next waiting request if several arrived in the meantime
+ * (a queue instead of overwriting, so that no question is lost silently).
  *
- * Mountet zusaetzlich einen von `root` UNABHAENGIGEN Hinweis-Banner direkt in
- * `document.body` fuer `hostkey://persist-failed`: Der Anfrage-Dialog in `root`
- * nutzt `root.childElementCount === 0` als "gerade nichts angezeigt"-Signal, um
- * zu entscheiden, ob eine neu eintreffende Anfrage sofort gerendert werden darf
- * (siehe unten) -- ein Persistenzfehler-Hinweis, der stattdessen in `root`
- * selbst haengen wuerde, wuerde dieses Signal verfaelschen und eine WARTENDE,
- * echte Rueckfrage stillschweigend in der Warteschlange stecken lassen, obwohl
- * der Nutzer gerade nur einen unabhaengigen Hinweis sieht.
+ * Also mounts a notice banner INDEPENDENT of `root`, directly in
+ * `document.body`, for `hostkey://persist-failed`. The request dialog in
+ * `root` uses `root.childElementCount === 0` as its "nothing shown right now"
+ * signal, to decide whether a newly arriving request may be rendered at once
+ * (see below). A persist failure notice inside `root` would break that
+ * signal and leave a WAITING, real question stuck in the queue while the user
+ * sees only an unrelated notice.
  */
 export function mountHostKeyPrompt(
   root: HTMLElement,
@@ -159,15 +151,15 @@ export function mountHostKeyPrompt(
     pruneClosedRequests();
   }
 
-  // Zuletzt GEMELDETER Zustand (siehe `HostKeyPromptOptions.onOpenChange`)
-  // -- nicht der aktuelle Inhalt von `root`, der waehrend eines Uebergangs
-  // kurzzeitig leer ist, ohne dass die Ansicht deshalb zugeklappt waere.
+  // The state last REPORTED (see `HostKeyPromptOptions.onOpenChange`), not
+  // the current content of `root`, which is empty for a moment during a
+  // transition without the view having closed.
   let notifiedOpen = false;
-  // Wohin der Fokus zurueckgeht, wenn hier nichts mehr steht (WAI-ARIA-
-  // Dialog-Muster, dasselbe wie `dialog.ts::lastFocusedBeforeDialog`). Wird
-  // beim Uebergang leer -> gefuellt gemerkt, nicht bei jedem Neuaufbau:
-  // sonst stuende darin die Schaltflaeche der VORIGEN Rueckfrage, die es
-  // gleich nicht mehr gibt.
+  // Where the focus returns when nothing shows here any more (WAI-ARIA
+  // dialog pattern, the same as `lastFocusedBeforeDialog` in `dialog.ts`).
+  // Remembered on the change from empty to filled, not on every rebuild:
+  // otherwise it would hold the button of the PREVIOUS question, which is
+  // about to be gone.
   let focusBeforePrompt: HTMLElement | null = null;
 
   function rememberFocusIfClosed(): void {
@@ -175,19 +167,18 @@ export function mountHostKeyPrompt(
     focusBeforePrompt = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   }
 
-  /** Meldet einen ECHTEN Wechsel des Anzeigezustands und gibt beim
-   * Zuklappen den Fokus zurueck. Wird am ENDE jedes Uebergangs gerufen,
-   * nie zwischendrin. */
+  /** Reports a REAL change of the display state and returns the focus when
+   * the view closes. Called at the END of every transition, never in the
+   * middle of one. */
   function syncOpen(): void {
     const open = root.childElementCount > 0;
     if (open === notifiedOpen) return;
     notifiedOpen = open;
-    // Reihenfolge ist eine Korrektheitsbedingung, keine Politur: der
-    // Aufrufer setzt auf diese Meldung hin `#dialog-root.inert`
-    // (`dialog.ts::setHostKeyPromptOpen`).
-    // Ein `focus()` auf ein Element, das noch in einem inerten Teilbaum
-    // liegt, verpufft im Browser -- erst melden (der Teilbaum wird wieder
-    // bedienbar), dann den Fokus dorthin zurueckgeben.
+    // The order is a correctness condition, not polish: on this report the
+    // caller sets `inert` on `#dialog-root` and `#app` (`setHostKeyPromptOpen`
+    // in `dialog.ts`). A `focus()` on an element that is still inside an
+    // inert subtree does nothing in the browser, so report first (the subtree
+    // becomes usable again), then return the focus.
     opts.onOpenChange?.(open);
     if (open) return;
     if (focusBeforePrompt && document.contains(focusBeforePrompt)) {
@@ -196,12 +187,11 @@ export function mountHostKeyPrompt(
     focusBeforePrompt = null;
   }
 
-  // Timer, die an den GERADE angezeigten Dialog in `root` gebunden sind --
-  // eine laufende Restzeit-Anzeige (Intervall) und ein Zeitablauf-Timeout.
-  // `clear()` raeumt sie IMMER zuerst auf, bevor neuer Inhalt aufgebaut wird
-  // -- sonst wuerde ein stiller, aus einer frueheren Anzeige uebrig
-  // gebliebener Timer spaeter auf einen inzwischen laengst anderen Inhalt von
-  // `root` einwirken (z. B. eine naechste Anfrage vorzeitig wegraeumen).
+  // Timers bound to the dialog shown in `root` RIGHT NOW: a running countdown
+  // (interval) and an expiry timeout. `clear()` ALWAYS clears them first,
+  // before new content is built; otherwise a timer left over from an earlier
+  // display would later act on content of `root` that has changed since
+  // (remove a next request early, say).
   let expiryTimer: ReturnType<typeof setTimeout> | null = null;
   let countdownTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -227,20 +217,20 @@ export function mountHostKeyPrompt(
     clear();
     const next = queue.shift();
     if (!next) {
-      // Ende des Uebergangs: nichts steht mehr an. `render()` meldet den
-      // anderen Ausgang selbst (ueber `buildDialog`) -- deshalb
-      // hier NUR der leere Fall, sonst faellt zwischen `clear()` und dem
-      // erneuten Fuellen ein ueberfluessiges "zu"/"auf"-Paar an.
+      // End of the transition: nothing is pending any more. `render()`
+      // reports the other outcome itself (through `buildDialog`), so ONLY the
+      // empty case reports here; otherwise a needless "closed"/"open" pair
+      // would fall between `clear()` and the refill.
       syncOpen();
       return;
     }
     render(next);
   }
 
-  /** Zeigt eine persistente Fehlermeldung (a) mit einem "Dismiss"-Button, der
-   * zur naechsten wartenden Anfrage weiterschaltet. Die Meldung bleibt
-   * stehen, bis der Nutzer sie aktiv wegklickt, weil ein Fehlschlag beim
-   * Beantworten kein Zeitlimit hat, das ihn von selbst aufloesen wuerde. */
+  /** Shows a lasting error message (a) with a "Dismiss" button that moves on
+   * to the next waiting request. The message stays until the user clicks it
+   * away, because a failed answer has no time limit that would resolve it by
+   * itself. */
   function showNotice(message: string): void {
     rememberFocusIfClosed();
     clear();
@@ -262,10 +252,10 @@ export function mountHostKeyPrompt(
     syncOpen();
   }
 
-  /** Eine abgelaufene Frage verschwindet still (b), und die naechste wartende
-   * kommt dran. Den einen Satz dazu liefert das Backend mit dem
-   * Verbindungsfehler (UX-Spec §10, siehe Modulkommentar); `onExpired` laesst
-   * den Aufrufer ihn ansagen, wo kein Alert ihn ohnehin vorliest. */
+  /** An expired question disappears silently (b), and the next waiting one
+   * comes up. The one sentence for it comes from the backend with the
+   * connection error (UX spec §10, see the comment at the top); `onExpired`
+   * lets the caller announce it where no alert reads it out anyway. */
   function dropExpired(req: HostKeyRequestPayload): void {
     opts.onExpired?.({ host: req.host, port: req.port });
     renderNext();
@@ -290,43 +280,37 @@ export function mountHostKeyPrompt(
     } catch (error) {
       if (disposed || currentRequest !== req) return;
       rememberClosed(req);
-      // Die Rueckfrage selbst ist beim Backend ggf. schon per Zeitablauf
-      // aufgegeben worden (kein Antwort-Fenster nach `prompt_timeout`) -- ein
-      // Fehlschlag hier hat dann keine Wirkung mehr auf die laengst abgelehnte
-      // Verbindung, wird aber trotzdem sichtbar gemacht (und bleibt sichtbar,
-      // bis der Nutzer sie wegklickt), statt still zu verschwinden (siehe
-      // Kopfkommentar, Punkt (a)).
+      // The backend may no longer know the request (answered, timed out or
+      // cancelled) while its close event has not arrived yet; the answer then
+      // has no effect. The failure is shown anyway, and stays until the user
+      // clicks it away, instead of vanishing silently (see (a) at the top).
       showNotice(t("hostKeyPrompt.respondError", { message: String(error) }));
     }
   }
 
   function buildDialog(req: HostKeyRequestPayload, remainingMs: number): void {
     const dialog = document.createElement("div");
-    // Dieselbe Huelle wie die generischen Ueberlagerungen (Spec 11.1,
-    // `dialog.ts::openDialog`): Kopf mit Ueberschrift, scrollender Koerper,
-    // gleiche Flaeche/Radius/Schatten. `.host-key-prompt` bleibt daneben
-    // stehen -- sie traegt die eigene Breite (440 statt 480) UND ist der
-    // Selektor, an dem Tests und die Stapelleiter diesen Dialog erkennen.
-    // KEIN Schliessen-Kreuz im Kopf: dieser Dialog hat keinen dritten
-    // Ausgang neben "Reject" und "Trust and continue" (dieselbe
-    // Begruendung, aus der Escape hier wirkungslos bleibt).
+    // The same panel as the generic overlays (UI v2 spec §11.1, `openDialog`
+    // in `dialog.ts`): a head with the heading, a scrolling body, the same
+    // surface, radius and shadow. `.host-key-prompt` stays next to it: it
+    // carries the narrower width (440 instead of 480 px) and is the selector
+    // the tests find this dialog by. NO close button in the head: this dialog
+    // has no third way out next to "Reject" and "Trust and continue" (the
+    // same reason Escape does nothing here).
     dialog.className = "host-key-prompt dialog-panel";
     dialog.setAttribute("role", "alertdialog");
-    // Fokusziel beim Erscheinen (siehe `dialog.focus()` weiter unten):
-    // `-1` haelt den Knoten aus der Tab-Reihenfolge heraus, macht ihn aber
-    // programmatisch fokussierbar. Bewusst der BEHAELTER, nicht "Reject"
-    // oder "Trust and continue" -- eine vorbelegte Antwort waere auf eine
-    // Sicherheitsfrage genau die falsche Bequemlichkeit (ein reflexhaftes
-    // Enter beantwortete sie ungelesen). Von hier aus fuehrt Tab in die
-    // beiden Schaltflaechen.
+    // The focus target when it appears (see `dialog.focus()` below): `-1`
+    // keeps the node out of the tab order but makes it focusable from code.
+    // Deliberately the CONTAINER, not "Reject" or "Trust and continue": a
+    // preselected answer would be exactly the wrong convenience for a
+    // security question (a reflex Enter would answer it unread). From here,
+    // Tab leads into the two buttons.
     dialog.tabIndex = -1;
-    // Tastatur/Hilfstechnik: `role="alertdialog"` allein macht den Dialog fuer
-    // unterstuetzende Technologien noch nicht ausdruecklich MODAL, und ohne
-    // `aria-labelledby` fehlt ihm ein zugeordneter Name -- beides ergaenzt
-    // hier, `heading.id` erst NACH dem Anhaengen an `dialog` gesetzt, damit die
-    // ID sich nicht mit einer frueheren Anzeige ueberschneidet (`clear()`
-    // entfernt den vorigen Knoten vollstaendig, bevor `buildDialog` erneut
-    // laeuft).
+    // Keyboard and assistive technology: `role="alertdialog"` alone does not
+    // make the dialog explicitly MODAL for assistive technology, and without
+    // `aria-labelledby` it has no name; both are added here. The heading's id
+    // is fixed; it stays unique because `clear()` removes the previous dialog
+    // completely before `buildDialog` runs again.
     dialog.setAttribute("aria-modal", "true");
 
     const heading = document.createElement("h2");
@@ -338,9 +322,8 @@ export function mountHostKeyPrompt(
     heading.id = "host-key-prompt-title";
     dialog.setAttribute("aria-labelledby", heading.id);
 
-    // Alles Weitere in den scrollenden Koerper -- ein langer Fingerabdruck
-    // oder ein Hinweis auf mehrere bekannte Schluesseltypen darf den Kopf
-    // nicht wegschieben.
+    // Everything else goes into the scrolling body: a long fingerprint or a
+    // hint about several known key types must not push the head away.
     const body = document.createElement("div");
     body.className = "dialog-body";
     dialog.appendChild(body);
@@ -359,22 +342,20 @@ export function mountHostKeyPrompt(
     });
     body.appendChild(fingerprintLabel);
 
-    // Eigener Knoten mit eigener Klasse, damit ein Test gezielt DIESEN
-    // Textinhalt pruefen kann -- der Fingerabdruck selbst, nicht die
-    // umgebende Beschriftung.
+    // A node with a class of its own, so that a test can check THIS text: the
+    // fingerprint itself, not the label around it.
     const fingerprintValue = document.createElement("code");
     fingerprintValue.className = "host-key-prompt-fingerprint-value";
     fingerprintValue.textContent = req.fingerprint;
     body.appendChild(fingerprintValue);
 
-    // H8-Nachtrag: der Server bietet einen ANDEREN Schluesseltyp an als
-    // den/die bereits in `known_hosts` hinterlegten -- `lookup` liefert
-    // dafuer `Unknown`, nicht `Mismatch` (OpenSSH lehnt hier als geaenderten
-    // Schluessel ab; die App fragt vorerst, siehe SECURITY.md), aber ein
-    // Nutzer sollte das trotzdem sehen koennen, statt einen voelligen
-    // Erstkontakt zu vermuten. Nur gezeigt, wenn die Liste tatsaechlich etwas enthaelt --
-    // ein echter Erstkontakt (leere Liste) bekommt keinen irrefuehrenden
-    // Hinweis auf einen Typ, den es nie gab.
+    // The server offers ANOTHER key type than the ones in `known_hosts`:
+    // `lookup` gives `Unknown` for that, not `Mismatch`. OpenSSH refuses it
+    // as a changed key; the app asks for now (SECURITY.md, "A known host that
+    // presents a key of another type gets the first-contact question"), but
+    // the user should see it rather than assume a complete first contact.
+    // Shown only when the list holds something: a real first contact (empty
+    // list) gets no misleading hint about a type that never existed.
     if (req.known_key_types.length > 0) {
       const otherTypeNotice = document.createElement("p");
       otherTypeNotice.textContent = t("hostKey.otherTypeKnown", {
@@ -383,24 +364,23 @@ export function mountHostKeyPrompt(
       });
       body.appendChild(otherTypeNotice);
     } else {
-      // Spec 2026-11-15 §6: der echte Erstkontakt. Ein Satz sagt, dass die
-      // Frage hier dazugehoert und womit der Fingerabdruck zu vergleichen ist;
-      // ohne ihn bleibt einem neuen Nutzer nur blindes Vertrauen oder der
-      // Abbruch. Nicht beim anderen Schluesseltyp oben: dort ist die Frage
-      // gerade NICHT der Normalfall.
+      // First-run spec 2026-11-15 §6: the real first contact. One sentence
+      // says that the question is expected here and what to compare the
+      // fingerprint with; without it a new user is left with blind trust or
+      // rejecting. Not for the other key type above: there the question is
+      // NOT the usual case.
       const firstContact = document.createElement("p");
       firstContact.className = "host-key-prompt-first-contact";
       firstContact.textContent = t("hostKeyPrompt.firstContact");
       body.appendChild(firstContact);
     }
 
-    // Restzeit-Anzeige (Kopfkommentar, Punkt (b)): eine sicherheitsrele-
-    // vante Entscheidung mit Zeitlimit sollte das Limit nicht verstecken --
-    // sonst verschwindet der Dialog fuer den Nutzer scheinbar grundlos,
-    // sobald die Frist ablaeuft. Aktualisiert sich jede Sekunde aus
-    // `req.expires_at_unix_ms` neu (nicht herunterzaehlend aus einem
-    // gespeicherten Startwert), damit sie auch dann korrekt bleibt, wenn der
-    // Tab zwischenzeitlich im Hintergrund gedrosselt wurde.
+    // The countdown ((b) at the top): a security decision with a time limit
+    // should not hide the limit; otherwise the dialog seems to vanish for no
+    // reason once the deadline passes. Recomputed every second from
+    // `req.expires_at_unix_ms` (not counted down from a stored start value),
+    // so that it stays right when timers were throttled in the background
+    // meanwhile.
     const countdown = document.createElement("p");
     countdown.className = "host-key-prompt-countdown";
     body.appendChild(countdown);
@@ -418,8 +398,8 @@ export function mountHostKeyPrompt(
 
     const rejectButton = document.createElement("button");
     rejectButton.type = "button";
-    // Ablehnen ist der zerstoererische Ausgang (die Verbindung faellt), das
-    // Vertrauen der primaere -- Spec 11.4 vergibt die Rollen so herum.
+    // Rejecting is the destructive way out (the connection fails), trusting
+    // the primary one: UI v2 spec §11.4 gives the roles this way round.
     rejectButton.className = "btn btn--danger";
     rejectButton.textContent = t("hostKeyPrompt.reject");
     rejectButton.addEventListener("click", () => {
@@ -440,20 +420,18 @@ export function mountHostKeyPrompt(
 
     root.appendChild(dialog);
 
-    // Self-close bei Ablauf (Kopfkommentar, Punkt (b)): niemand muss
-    // klicken, damit ein abgelaufener Dialog verschwindet -- er schliesst
-    // sich selbst (siehe `dropExpired`).
+    // Closes itself on expiry ((b) at the top): nobody has to click for an
+    // expired dialog to go away (see `dropExpired`).
     expiryTimer = setTimeout(() => {
       dropExpired(req);
     }, remainingMs);
 
-    // Erst melden, dann fokussieren (siehe `syncOpen`s Kommentar zur
-    // Reihenfolge). Der Fokus MUSS hier hin: steht dahinter eine
-    // Dialog-Ueberlagerung offen, liegt der Fokus in DEREN Fokus-Falle -- ein
-    // blosses Ueberlagern per z-index machte die Rueckfrage sichtbar und
-    // anklickbar, aber nicht bedienbar, und die Vorgabe "die gesamte
-    // Oberflaeche ist mit der Tastatur allein bedienbar" gaelte ausgerechnet an
-    // einer Sicherheitsentscheidung nicht.
+    // Report first, then focus (see the comment on the order in `syncOpen`).
+    // The focus MUST go here: with an overlay open behind it, the focus is in
+    // THAT overlay's focus trap. Covering it by z-index alone would make the
+    // prompt visible and clickable but not usable, and the rule that the
+    // whole interface works with the keyboard alone would fail at a security
+    // decision of all places.
     syncOpen();
     dialog.focus();
   }
@@ -463,14 +441,13 @@ export function mountHostKeyPrompt(
     currentRequest = req;
     const remainingMs = req.expires_at_unix_ms - Date.now();
     if (remainingMs <= 0) {
-      // Die Frist ist bereits abgelaufen, WAEHREND diese Anfrage noch in
-      // der Warteschlange stand (etwa eine zweite Rueckfrage, deren eigene
-      // 60-Sekunden-Frist im Backend unsichtbar weiterlief, waehrend die
-      // erste noch offen war).
-      // Das Backend hat `decide()` fuer sie laengst per Zeitablauf beendet
-      // und den Eintrag vergessen -- ein `respond_host_key`-Aufruf fuer
-      // diese `request_id` wuerde nur noch den Fehlerpfad treffen. Gar
-      // nicht erst als interaktiven Dialog mit toten Buttons aufbauen.
+      // The deadline passed WHILE this request waited in the queue (a second
+      // question, say, whose own deadline in the backend ran on unseen while
+      // the first was open; at most `HOST_KEY_PROMPT_TIMEOUT`, 60 s, in
+      // `commands.rs`). The backend's `decide()` has already ended its wait
+      // and forgotten the entry, so a `respond_host_key` for this
+      // `request_id` would only hit the error path. Never build it as an
+      // interactive dialog with dead buttons.
       dropExpired(req);
       return;
     }
@@ -484,9 +461,9 @@ export function mountHostKeyPrompt(
       currentRequest?.request_id === event.payload.request_id ||
       queue.some((req) => req.request_id === event.payload.request_id)) return;
     queue.push(event.payload);
-    // Nur rendern, wenn gerade NICHTS angezeigt wird -- sonst wuerde eine
-    // zweite, waehrend die erste noch offen ist eintreffende Anfrage die
-    // erste unbeantwortet aus dem DOM verdraengen.
+    // Render only when NOTHING is shown right now; otherwise a second request
+    // arriving while the first is open would push the first out of the DOM
+    // unanswered.
     if (root.childElementCount === 0) {
       renderNext();
     }
@@ -498,31 +475,29 @@ export function mountHostKeyPrompt(
     rememberClosed(closed);
     const queuedIndex = queue.findIndex((req) => req.request_id === closed.request_id);
     const queued = queuedIndex >= 0 ? queue.splice(queuedIndex, 1)[0] : null;
-    // Auch eine wartende, nie gezeigte Frage kann ablaufen; ihr Verbindungsfehler
-    // braucht dieselbe Meldung wie der einer gezeigten.
+    // A waiting question that was never shown can expire too; its connection
+    // error needs the same report as that of a shown one.
     if (queued && closed.reason === "expired") opts.onExpired?.({ host: queued.host, port: queued.port });
     const current = currentRequest;
     if (current?.request_id !== closed.request_id) return;
-    // Jeder Grund schliesst still (siehe `dropExpired`).
+    // Every reason closes silently (see `dropExpired`).
     if (closed.reason === "expired") dropExpired(current);
     else renderNext();
   });
 
-  // Persistenzfehler-Hinweis: bewusst NICHT in `root` (siehe Doc-Kommentar
-  // oben), sondern ein eigener, unabhaengiger Knoten direkt in `document.body`.
-  // Ein solcher Hinweis kann eintreffen, NACHDEM die eigentliche Rueckfrage
-  // fuer diese Anfrage bereits beantwortet und aus `root` entfernt wurde
-  // (`decide()` ruft `sink.notify_persist_failed` erst NACH der Antwort auf,
-  // siehe `commands.rs`) -- oder waehrend `root` gerade eine VOELLIG ANDERE,
-  // noch offene Rueckfrage zeigt. Beides darf den Anfrage-Dialog nicht
-  // verdraengen.
-  // Aussehen und Position leben in `src/styles.css`
-  // (`.host-key-persist-failure-banner`) -- NICHT hier inline, siehe dessen
-  // Kommentar: eine Autoren-Regel mit `display` gewinnt gegen die
-  // `[hidden]`-UA-Regel. `display: flex` steht deshalb nur in
-  // `.host-key-persist-failure-banner:not([hidden])`; dazu stellt die globale
-  // Regel `[hidden] { display: none !important }` in styles.css `hidden`
-  // ueberall wieder her.
+  // The persist failure banner: deliberately NOT in `root` (see the doc
+  // comment above) but a node of its own directly in `document.body`. Such a
+  // notice can arrive AFTER the question for its request was answered and
+  // removed from `root` (`decide()` calls `sink.notify_persist_failed` only
+  // AFTER the answer, see `commands.rs`), or while `root` shows an ENTIRELY
+  // DIFFERENT open question. Neither may push the request dialog out.
+  // Look and position live in `src/styles.css`
+  // (`.host-key-persist-failure-banner`), NOT inline here, see the comment
+  // there: an author rule with `display` beats the `[hidden]` UA rule. So
+  // `display: flex` is set only in
+  // `.host-key-persist-failure-banner:not([hidden])`, and the global rule
+  // `[hidden] { display: none !important }` in styles.css restores `hidden`
+  // everywhere.
   const persistFailureBanner = document.createElement("div");
   persistFailureBanner.className = "host-key-persist-failure-banner";
   persistFailureBanner.setAttribute("role", "alert");
@@ -533,8 +508,8 @@ export function mountHostKeyPrompt(
 
   const persistFailureDismiss = document.createElement("button");
   persistFailureDismiss.type = "button";
-  // Zeilenknopf wie im globalen Fehlerbanner (Spec 11.2) -- beide sind
-  // schmale Streifen, kein Ort fuer einen 32er Knopf.
+  // A row button as in the global error banner (UI v2 spec §11.2): both are
+  // narrow strips, no place for a 32 px button.
   persistFailureDismiss.className = "btn btn--secondary btn--row";
   persistFailureDismiss.textContent = t("hostKeyPrompt.dismiss");
   persistFailureDismiss.addEventListener("click", () => {
@@ -575,10 +550,9 @@ export function mountHostKeyPrompt(
       if (closedRequestsTimer !== null) clearTimeout(closedRequestsTimer);
       closedRequestsTimer = null;
       clear();
-      // Auch das Abraeumen ist ein Uebergang: stand hier noch eine
-      // Rueckfrage, muss der Aufrufer erfahren, dass sie weg ist -- sonst
-      // bliebe `#dialog-root` inert zurueck
-      // (`dialog.ts::setHostKeyPromptOpen`).
+      // Tearing down is a transition too: if a question was still shown, the
+      // caller has to learn that it is gone; otherwise `#dialog-root` and
+      // `#app` would stay inert (`setHostKeyPromptOpen` in `dialog.ts`).
       syncOpen();
       persistFailureBanner.remove();
     },

@@ -1,5 +1,5 @@
-// Gegenprobe fuer `host-form.ts` (Shell-Task 8, Spec §9): ein Anmeldungsmenue
-// ersetzt Schluesselpfad/Passphrase/Passwort.
+// Tests for `host-form.ts`: one authentication menu instead of key path,
+// passphrase and password.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mountHostForm, storedAuthChoice, type HostFormValue } from "./host-form";
@@ -35,8 +35,8 @@ async function mount(
   document.body.appendChild(el);
   const onSubmit = vi.fn();
   mountHostForm(el, { existing, initial, onSubmit, mode });
-  // `list_ssh_keys` wird beim Mounten geholt -- eine Mikrotask abwarten,
-  // sonst ist das Menue beim Zugriff noch leer.
+  // `list_ssh_keys` is fetched at mount; two microtasks let its answer reach
+  // the menu before the test looks at it.
   await Promise.resolve();
   await Promise.resolve();
   return {
@@ -58,19 +58,19 @@ function submit(form: HTMLFormElement) {
 }
 
 describe("mountHostForm", () => {
-  it("waehlt ed25519 vor rsa vor -- die Reihenfolge aus list_ssh_keys", async () => {
+  it("preselects the first key list_ssh_keys returns (ed25519 before rsa)", async () => {
     const { auth } = await mount();
     expect(auth.value).toBe("key:C:\\Users\\U\\.ssh\\id_ed25519");
   });
 
-  it("bevorzugt eine IdentityFile-Angabe vor der Erkennungsreihenfolge", async () => {
+  it("prefers an IdentityFile over the detection order", async () => {
     const { auth } = await mount([], {
       auth: { kind: "key", path: "C:\\Users\\U\\.ssh\\id_rsa", passphrase: "" },
     });
     expect(auth.value).toBe("key:C:\\Users\\U\\.ssh\\id_rsa");
   });
 
-  it("sendet bei Schluesselwahl kein Passwort mit", async () => {
+  it("sends no password when a key is chosen", async () => {
     const { el, auth, form, onSubmit } = await mount();
     auth.value = "key:C:\\Users\\U\\.ssh\\id_ed25519";
     auth.dispatchEvent(new Event("change"));
@@ -82,15 +82,13 @@ describe("mountHostForm", () => {
     expect(v.auth).not.toHaveProperty("password");
   });
 
-  // Task 8 (Spec §4.8): der Rust-DTO mit auth_kind 'password' und ohne
-  // key_path entsteht nicht hier, sondern in
-  // `first-run.ts`/`session-dialog.ts` (siehe deren eigene Aenderungen);
-  // diese Datei liefert nur `HostFormValue.auth`. Das AEQUIVALENT
-  // an dieser Grenze: bei Passwortwahl traegt `auth.kind` genau `"password"`
-  // (die Uebersetzungsstelle nach `auth_kind` in den beiden Aufrufern), und
-  // `auth` traegt keinen Schluesselpfad -- symmetrisch zum Schluessel-Test
-  // oben.
-  it("sendet bei Passwortwahl keinen Schluesselpfad mit", async () => {
+  // The DTO with `auth_kind` "password" and no `key_path` (MVP spec §4.8) is
+  // not built here but in `first-run.ts` and in `editHost`
+  // (`session-dialog.ts`); this form only delivers `HostFormValue.auth`. The
+  // equivalent at this boundary: with Password chosen, `auth.kind` is exactly
+  // "password" (what those two places turn into `auth_kind`), and `auth`
+  // carries no key path, like the key test above.
+  it("sends no key path when Password is chosen", async () => {
     const { el, auth, form, onSubmit } = await mount();
     auth.value = "password";
     auth.dispatchEvent(new Event("change"));
@@ -104,7 +102,7 @@ describe("mountHostForm", () => {
     expect(v.auth).not.toHaveProperty("passphrase");
   });
 
-  it("zeigt das Passphrasenfeld NUR bei Schluesselwahl", async () => {
+  it("shows the passphrase field ONLY when a key is chosen", async () => {
     const { el, auth } = await mount();
     const sichtbar = () => el.querySelector("input[name=passphrase]") !== null;
 
@@ -122,7 +120,7 @@ describe("mountHostForm", () => {
     expect(el.querySelector("input[name=password]")).not.toBeNull();
   });
 
-  it("warnt bei gleichem (hostname, user, port), verbietet aber nicht", async () => {
+  it("warns about the same (hostname, user, port) but does not refuse", async () => {
     const { el, form, onSubmit } = await mount([
       { hostname: "192.0.2.10", user: "u", port: 22 },
     ]);
@@ -132,14 +130,14 @@ describe("mountHostForm", () => {
     expect(onSubmit).not.toHaveBeenCalled();
     expect(el.querySelector("[role=alert]")?.textContent ?? "").not.toBe("");
 
-    // Zweites Absenden geht durch -- Warnung, kein Verbot (Spec §9.4).
+    // The second submit goes through: a warning, not a refusal.
     submit(form);
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
-  it("warnt NICHT bei einem anderen Benutzer auf demselben Rechner", async () => {
-    // Verglichen wird das Tripel, nicht nur der Hostname: zwei Benutzer auf
-    // derselben Maschine sind legitim und haeufig (Spec §9.4).
+  it("does NOT warn about another user on the same machine", async () => {
+    // The triple is compared, not the hostname alone: two users on the same
+    // machine are legitimate and common.
     const { el, form, onSubmit } = await mount([
       { hostname: "192.0.2.10", user: "u", port: 22 },
     ]);
@@ -149,10 +147,9 @@ describe("mountHostForm", () => {
     expect(el.querySelector("[role=alert]")?.textContent ?? "").toBe("");
   });
 
-  it("raeumt das Passphrasenfeld nach erfolgreichem Absenden", async () => {
-    // Geheimnis-Disziplin (Spec §8.5): nach dem Absenden ist der Wert
-    // bereits im uebergebenen `auth`-Objekt gesichert, das Feld selbst soll
-    // ihn nicht laenger im DOM vorhalten als noetig.
+  it("clears the passphrase field after a successful submit", async () => {
+    // After the submit, the value is safe in the `auth` object passed on; the
+    // field should not keep it in the DOM longer than needed.
     const { el, auth, form } = await mount();
     auth.value = "key:C:\\Users\\U\\.ssh\\id_ed25519";
     auth.dispatchEvent(new Event("change"));
@@ -165,10 +162,10 @@ describe("mountHostForm", () => {
     expect(passphraseInput.value).toBe("");
   });
 
-  it("laesst das Menue auf einem Platzhalter, wenn weder identity_file noch ein Schluessel vorliegt", async () => {
-    // Review-Befund (Important): ohne Schluessel und ohne identity_file gibt
-    // es keine sinnvolle Vorauswahl -- `ssh-agent` still zu waehlen waere
-    // genau die Sackgasse, gegen die dieser Task existiert (Spec §9.2).
+  it("leaves the menu on a placeholder when there is neither an identity_file nor a key", async () => {
+    // Without a key and without an identity_file there is no sensible
+    // preselection: choosing `ssh-agent` silently would be the very dead end
+    // the menu is meant to prevent.
     invokeMock.mockImplementation((cmd: string) =>
       cmd === "list_ssh_keys" ? Promise.resolve([]) : Promise.resolve(null),
     );
@@ -183,15 +180,15 @@ describe("mountHostForm", () => {
 });
 
 
-// Die mitgegebene Anmeldeart (`initial.auth`: der gespeicherte Host beim
-// Bearbeiten, die IdentityFile eines Vorschlags) gilt ab dem Mounten. Bis
-// `list_ssh_keys` antwortet, stuende das Menue sonst auf ssh-agent, und ein
-// Absenden in dieser Zeit ersetzte den gespeicherten Schluessel still.
-describe("mountHostForm: die mitgegebene Anmeldeart gilt vor der Schluesselliste", () => {
+// The passed authentication (`initial.auth`: the saved host when editing, the
+// IdentityFile of a suggestion) applies from the mount on. Otherwise the menu
+// would show ssh-agent until `list_ssh_keys` answers, and a submit in that
+// time would silently replace the stored key.
+describe("mountHostForm: the passed authentication applies before the key list", () => {
   const RSA = "C:\\Users\\U\\.ssh\\id_rsa";
 
-  /** Mountet, waehrend `list_ssh_keys` noch aussteht; `answerKeys` liefert die
-   * Liste nach. */
+  /** Mounts while `list_ssh_keys` is still pending; `answerKeys` delivers the
+   * list later. */
   function mountBeforeKeys(initial: Partial<HostFormValue>): Parts & { answerKeys: (keys?: typeof KEYS) => Promise<void> } {
     let answer!: (keys: typeof KEYS) => void;
     invokeMock.mockImplementation((cmd: string) =>
@@ -214,7 +211,7 @@ describe("mountHostForm: die mitgegebene Anmeldeart gilt vor der Schluesselliste
     };
   }
 
-  /** Die Schluesseleintraege des Menues: alles vor der Trennlinie. */
+  /** The key entries of the menu: everything before the separator. */
   function keyOptions(auth: HTMLSelectElement): Array<{ value: string; text: string }> {
     const options = Array.from(auth.options);
     return options
@@ -224,7 +221,7 @@ describe("mountHostForm: die mitgegebene Anmeldeart gilt vor der Schluesselliste
 
   const SAVED = { label: "Build VM", hostname: "192.0.2.20", user: "m", port: 22 };
 
-  it("sendet den gespeicherten Schluessel, auch wenn die Schluesselliste noch aussteht", () => {
+  it("sends the stored key while the key list is still pending", () => {
     const { auth, form, onSubmit } = mountBeforeKeys({ ...SAVED, auth: { kind: "key", path: RSA, passphrase: "" } });
 
     expect(auth.value).toBe(`key:${RSA}`);
@@ -234,7 +231,7 @@ describe("mountHostForm: die mitgegebene Anmeldeart gilt vor der Schluesselliste
     expect((onSubmit.mock.calls[0][0] as HostFormValue).auth).toEqual({ kind: "key", path: RSA, passphrase: "" });
   });
 
-  it("zeigt fuer einen Passwort-Host sofort das Passwortfeld und sendet Password", () => {
+  it("shows the password field at once for a password host and sends Password", () => {
     const { el, auth, form, onSubmit } = mountBeforeKeys({ ...SAVED, auth: { kind: "password", password: "" } });
 
     expect(auth.value).toBe("password");
@@ -244,8 +241,8 @@ describe("mountHostForm: die mitgegebene Anmeldeart gilt vor der Schluesselliste
     expect((onSubmit.mock.calls[0][0] as HostFormValue).auth.kind).toBe("password");
   });
 
-  // Das Menue sieht danach aus, als waere die Liste zuerst gekommen.
-  it("mit der Liste steht der vorgewaehlte Schluessel an ihrem Platz, mit ihrer Beschriftung, und bleibt gewaehlt", async () => {
+  // Afterwards the menu looks as if the list had come first.
+  it("once the list arrives, the preselected key takes its place and label from the list and stays chosen", async () => {
     const { auth, answerKeys } = mountBeforeKeys({ ...SAVED, auth: { kind: "key", path: RSA, passphrase: "" } });
     await answerKeys();
 
@@ -256,7 +253,7 @@ describe("mountHostForm: die mitgegebene Anmeldeart gilt vor der Schluesselliste
     expect(auth.value).toBe(`key:${RSA}`);
   });
 
-  it("ein Schluessel ausserhalb der Liste steht hinter den gefundenen", async () => {
+  it("puts a key outside the list after the keys found", async () => {
     const outside = "D:\\keys\\deploy";
     const { auth, answerKeys } = mountBeforeKeys({ ...SAVED, auth: { kind: "key", path: outside, passphrase: "" } });
     await answerKeys();
@@ -270,7 +267,7 @@ describe("mountHostForm: die mitgegebene Anmeldeart gilt vor der Schluesselliste
     expect(auth.value).toBe(`key:${outside}`);
   });
 
-  it("eine Wahl des Nutzers vor der Liste ueberschreibt die Liste nicht", async () => {
+  it("keeps a choice the user made before the list arrived", async () => {
     const { auth, answerKeys } = mountBeforeKeys({ ...SAVED, auth: { kind: "key", path: RSA, passphrase: "" } });
     auth.value = "password";
     auth.dispatchEvent(new Event("change"));
@@ -284,9 +281,9 @@ describe("mountHostForm: die mitgegebene Anmeldeart gilt vor der Schluesselliste
   });
 });
 
-// UX-Spec §7.7 (Aufgabe 18): ein optionales Feld "Name" oben im Formular,
-// beim Anlegen wie beim Bearbeiten; im Bearbeiten-Modus heisst der Knopf "Save".
-describe("mountHostForm: Feld 'Name' (UX-Spec §7.7)", () => {
+// UX spec §7.7: an optional "Name" field at the top of the form, when adding
+// and when editing; in edit mode the button says "Save".
+describe("mountHostForm: the 'Name' field (UX spec §7.7)", () => {
   function nameInput(el: HTMLElement): HTMLInputElement {
     return el.querySelector("input[name=label]") as HTMLInputElement;
   }
@@ -299,7 +296,7 @@ describe("mountHostForm: Feld 'Name' (UX-Spec §7.7)", () => {
     return el.querySelector<HTMLButtonElement>('button[type="submit"]')?.textContent ?? "";
   }
 
-  it("steht oben, ist optional und zeigt den Hostnamen als Platzhalter", async () => {
+  it("is at the top, optional, and shows the hostname as its placeholder", async () => {
     const { el } = await mount();
     const first = el.querySelector("form input");
     expect(first).toBe(nameInput(el));
@@ -309,14 +306,14 @@ describe("mountHostForm: Feld 'Name' (UX-Spec §7.7)", () => {
     expect(nameInput(el).placeholder).toBe("192.0.2.20");
   });
 
-  it("ein leeres Feld ergibt den Hostnamen als Label", async () => {
+  it("an empty field makes the hostname the label", async () => {
     const { el, form, onSubmit } = await mount();
     fill(el, "192.0.2.20", "u", "22");
     submit(form);
     expect((onSubmit.mock.calls[0][0] as HostFormValue).label).toBe("192.0.2.20");
   });
 
-  it("ein eingetragener Name wird das Label, ohne Randleerzeichen", async () => {
+  it("an entered name becomes the label, trimmed", async () => {
     const { el, form, onSubmit } = await mount();
     nameInput(el).value = "  Build VM  ";
     fill(el, "192.0.2.20", "u", "22");
@@ -324,13 +321,13 @@ describe("mountHostForm: Feld 'Name' (UX-Spec §7.7)", () => {
     expect((onSubmit.mock.calls[0][0] as HostFormValue).label).toBe("Build VM");
   });
 
-  it("traegt beim Bearbeiten das gespeicherte Label; ist es nur der Hostname, bleibt das Feld leer", async () => {
+  it("holds the stored label when editing; a label that is only the hostname leaves the field empty", async () => {
     const named = await mount([], { label: "Build VM", hostname: "192.0.2.20", user: "m", port: 22 }, "edit");
     expect(nameInput(named.el).value).toBe("Build VM");
     expect(nameInput(named.el).placeholder).toBe("192.0.2.20");
 
-    // Sonst stuende der Hostname zweimal da, und ein spaeter geaenderter
-    // Hostname liesse das alte als Namen stehen.
+    // Otherwise the hostname would show twice, and a hostname changed later
+    // would leave the old one behind as the name.
     const plain = await mount([], { label: "192.0.2.20", hostname: "192.0.2.20", user: "m", port: 22 }, "edit");
     expect(nameInput(plain.el).value).toBe("");
     typeHostname(plain.el, "192.0.2.21");
@@ -338,7 +335,7 @@ describe("mountHostForm: Feld 'Name' (UX-Spec §7.7)", () => {
     expect((plain.onSubmit.mock.calls[0][0] as HostFormValue).label).toBe("192.0.2.21");
   });
 
-  it("der Knopf heisst beim Bearbeiten 'Save', beim Anlegen weiter 'Connect'", async () => {
+  it("the button says 'Save' when editing and 'Connect' when adding", async () => {
     const edit = await mount([], { label: "A", hostname: "a", user: "m", port: 22 }, "edit");
     expect(submitText(edit.el)).toBe("Save");
     const add = await mount();
@@ -377,10 +374,10 @@ it("control-repair mode hides the name field like the other endpoint fields", as
   handle.dispose();
 });
 
-// UX-Spec §11: ein Feldfehler markiert sein Feld fuer Hilfstechnik --
-// `aria-invalid` und `aria-describedby` auf die Meldung. Die Duplikat-Warnung
-// ist kein Feldfehler (ein zweites Absenden geht durch) und markiert nichts.
-describe("mountHostForm: Feldfehler (UX-Spec §11)", () => {
+// UX spec §11: a field error marks its field for assistive technology, with
+// `aria-invalid` and `aria-describedby` pointing to the message. The duplicate
+// warning is no field error (a second submit goes through) and marks nothing.
+describe("mountHostForm: field errors (UX spec §11)", () => {
   async function withoutKeys(): Promise<Parts> {
     invokeMock.mockImplementation((cmd: string) =>
       cmd === "list_ssh_keys" ? Promise.resolve([]) : Promise.resolve(null),
@@ -388,7 +385,7 @@ describe("mountHostForm: Feldfehler (UX-Spec §11)", () => {
     return mount();
   }
 
-  it("eine fehlende Anmeldeart markiert das Menue und verweist auf die Meldung", async () => {
+  it("a missing authentication method marks the menu and points to the message", async () => {
     const { el, auth, form } = await withoutKeys();
     fill(el, "192.0.2.30", "u", "22");
     expect(auth.hasAttribute("aria-invalid")).toBe(false);
@@ -403,7 +400,7 @@ describe("mountHostForm: Feldfehler (UX-Spec §11)", () => {
     );
   });
 
-  it("die Markierung faellt, sobald eine Anmeldeart gewaehlt ist", async () => {
+  it("clears the mark once an authentication method is chosen", async () => {
     const { el, auth, form } = await withoutKeys();
     fill(el, "192.0.2.30", "u", "22");
     submit(form);
@@ -417,7 +414,7 @@ describe("mountHostForm: Feldfehler (UX-Spec §11)", () => {
     expect(el.querySelector("[role=alert]")?.textContent ?? "").toBe("");
   });
 
-  it("die Duplikat-Warnung markiert kein Feld", async () => {
+  it("the duplicate warning marks no field", async () => {
     const { el, form } = await mount([{ hostname: "192.0.2.10", user: "u", port: 22 }]);
     fill(el, "192.0.2.10", "u", "22");
     submit(form);
@@ -426,10 +423,10 @@ describe("mountHostForm: Feldfehler (UX-Spec §11)", () => {
   });
 });
 
-describe("mountHostForm: Schalter Show tmux sessions (Spec 2026-10-25 §10.1)", () => {
+describe("mountHostForm: the 'Show tmux sessions' switch (standard socket spec 2026-10-25 §10)", () => {
   const box = (el: HTMLElement) => el.querySelector<HTMLInputElement>("input[name=showDefaultSocket]");
 
-  it("steht an, auch fuer einen Host ohne gespeicherten Wert, und geht mit dem Absenden", async () => {
+  it("is checked by default, also for a host without a stored value, and is sent on submit", async () => {
     const { el, form, onSubmit } = await mount();
     expect(box(el)?.checked).toBe(true);
     expect(box(el)?.parentElement?.textContent).toBe("Show tmux sessions");
@@ -438,7 +435,7 @@ describe("mountHostForm: Schalter Show tmux sessions (Spec 2026-10-25 §10.1)", 
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ showDefaultSocket: true }));
   });
 
-  it("uebernimmt einen ausgeschalteten Wert und gibt die Aenderung weiter", async () => {
+  it("starts unchecked for a host stored with it off, and sends the changed value", async () => {
     const { el, form, onSubmit } = await mount([], { label: "h", hostname: "10.0.0.9", user: "u", port: 22, showDefaultSocket: false }, "edit");
     expect(box(el)?.checked).toBe(false);
     box(el)!.checked = true;
@@ -446,7 +443,7 @@ describe("mountHostForm: Schalter Show tmux sessions (Spec 2026-10-25 §10.1)", 
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ showDefaultSocket: true }));
   });
 
-  it("fehlt bei der Reparatur der Steuerung", () => {
+  it("is missing in the control repair", () => {
     const el = document.createElement("div");
     document.body.appendChild(el);
     mountHostForm(el, { existing: [], initial: { hostname: "10.0.0.9", user: "u", port: 22 }, onSubmit: vi.fn(), mode: "control-repair" });
@@ -454,8 +451,9 @@ describe("mountHostForm: Schalter Show tmux sessions (Spec 2026-10-25 §10.1)", 
     expect(el.textContent).not.toContain("Also lists the sessions");
   });
 
-  // Spec 2026-11-15 §5.4: der Schalter sagte nicht, welche Sessions er meint.
-  it("traegt darunter einen Satz, der den Schalter beschreibt, und haengt ihn an das Kaestchen", async () => {
+  // First-run spec 2026-11-15 §5.4: the switch alone does not say which
+  // sessions it means.
+  it("has a sentence below it that describes the switch, tied to the checkbox", async () => {
     const { el } = await mount();
     const hint = el.querySelector<HTMLElement>(`#${box(el)!.getAttribute("aria-describedby")}`)!;
     expect(hint.classList.contains("host-form-hint")).toBe(true);
@@ -463,30 +461,30 @@ describe("mountHostForm: Schalter Show tmux sessions (Spec 2026-10-25 §10.1)", 
     expect(box(el)!.closest("label")!.nextElementSibling).toBe(hint);
   });
 
-  it("zwei Formulare zugleich tragen verschiedene Kennungen fuer den Satz", async () => {
+  it("two forms at once use different ids for the sentence", async () => {
     const first = await mount();
     const second = await mount();
     expect(box(first.el)!.getAttribute("aria-describedby")).not.toBe(box(second.el)!.getAttribute("aria-describedby"));
   });
 });
 
-// Spec 2026-11-15 §5.2 und §5.3: Beispiele in den Pflichtfeldern, und ein
-// Hinweis unter dem Anmeldungsmenue, der zum Fund passt.
-describe("mountHostForm: Beispiele und Schluesselhinweis (Spec 2026-11-15 §5)", () => {
+// First-run spec 2026-11-15 §5.2 and §5.3: examples in the required fields,
+// and a hint below the authentication menu that fits what was found.
+describe("mountHostForm: examples and the key hint (first-run spec 2026-11-15 §5)", () => {
   const authHint = (el: HTMLElement) => el.querySelector("select[name=auth]")!.closest("label")!.nextElementSibling;
 
-  it("Host name und User zeigen ein Beispiel als Platzhalter", async () => {
+  it("the hostname and user fields show an example as their placeholder", async () => {
     const { el } = await mount();
     expect(el.querySelector<HTMLInputElement>("input[name=hostname]")!.placeholder).toBe("devbox.example.com or 192.0.2.10");
     expect(el.querySelector<HTMLInputElement>("input[name=user]")!.placeholder).toBe("Your account on the host, for example ubuntu");
   });
 
-  it("mit gefundenen Schluesseln nennt der Hinweis den Ordner, aus dem sie kommen", async () => {
+  it("with keys found, the hint names the folder they come from", async () => {
     const { el } = await mount();
     expect(authHint(el)?.textContent).toBe("Found in %USERPROFILE%\\.ssh — only the .pub files are read to build this list.");
   });
 
-  it("ohne gefundene Schluessel sagt der Hinweis das und nennt die anderen Wege", async () => {
+  it("with no keys found, the hint says so and names the other ways", async () => {
     invokeMock.mockImplementation(() => Promise.resolve([]));
     const { el } = await mount();
     expect(authHint(el)?.textContent).toBe(
@@ -494,7 +492,7 @@ describe("mountHostForm: Beispiele und Schluesselhinweis (Spec 2026-11-15 §5)",
     );
   });
 
-  it("auf Android bleibt der Hinweis der zu den Schluesseln der App, auch ohne Schluessel", async () => {
+  it("on Android the hint stays the one about the app's keys, also without keys", async () => {
     invokeMock.mockImplementation(() => Promise.resolve([]));
     const el = document.createElement("div");
     document.body.appendChild(el);
@@ -505,8 +503,8 @@ describe("mountHostForm: Beispiele und Schluesselhinweis (Spec 2026-11-15 §5)",
   });
 });
 
-describe("mountHostForm: Reihenfolge der Felder (Spec 2026-10-25 §10.1)", () => {
-  it("setzt die Felder der Anmeldeart vor den Schalter", async () => {
+describe("mountHostForm: field order", () => {
+  it("puts the fields of the authentication method before the switch", async () => {
     const { el, auth } = await mount();
     auth.value = "password";
     auth.dispatchEvent(new Event("change", { bubbles: true }));
@@ -522,23 +520,22 @@ describe("mountHostForm: Reihenfolge der Felder (Spec 2026-10-25 §10.1)", () =>
   });
 });
 
-// Die gespeicherte Anmeldeart als Vorauswahl: das Bearbeiten-Formular
-// (`main.ts`) und die Reparatur der Steuerung (`sidebar.ts`) leiten sie
-// gleich ab.
+// The stored authentication as the preselection: the edit form (`main.ts`)
+// and the control repair (`sidebar.ts`) derive it the same way.
 describe("storedAuthChoice", () => {
-  it("ein Schluessel-Host mit Pfad waehlt den Schluessel, ohne Passphrase", () => {
+  it("a key host with a path chooses the key, without a passphrase", () => {
     expect(storedAuthChoice({ authKind: "key", keyPath: "/k" })).toEqual({ kind: "key", path: "/k", passphrase: "" });
   });
 
-  it.each([null, ""])("ein Schluessel-Host ohne Pfad (%j) faellt auf ssh-agent zurueck", (keyPath) => {
+  it.each([null, ""])("a key host without a path (%j) falls back to ssh-agent", (keyPath) => {
     expect(storedAuthChoice({ authKind: "key", keyPath })).toEqual({ kind: "agent" });
   });
 
-  it("ein Passwort-Host waehlt Password, ohne Passwort", () => {
+  it("a password host chooses Password, without a password", () => {
     expect(storedAuthChoice({ authKind: "password", keyPath: null })).toEqual({ kind: "password", password: "" });
   });
 
-  it("ein ssh-agent-Host waehlt ssh-agent", () => {
+  it("an ssh-agent host chooses ssh-agent", () => {
     expect(storedAuthChoice({ authKind: "agent", keyPath: null })).toEqual({ kind: "agent" });
   });
 });
