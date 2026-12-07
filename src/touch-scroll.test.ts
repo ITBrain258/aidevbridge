@@ -1,6 +1,7 @@
-// Spec 2026-10-27 §5.5: die Geste des Wischens -- Schwelle, Zeilen, Reste,
-// Auslauf. Was eine Zeile im Terminal bewirkt, prueft `terminal.test.ts`.
-// Uhr und Bildtakt sind eigene, damit der Auslauf Bild fuer Bild laeuft.
+// Spec 2026-10-27 §5.5: the swipe gesture -- threshold, rows, remainders,
+// coasting. What a row does in the terminal is tested in `terminal.test.ts`.
+// The clock and the frame timer are fakes, so that the coasting runs frame by
+// frame.
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SLOP_PX, attachTouchScroll, type TouchOrigin, type TouchScrollClock } from "./touch-scroll";
@@ -27,7 +28,7 @@ function fakeClock() {
     advance(ms: number) {
       time += ms;
     },
-    /** Ein Bild nach `ms`: jeder angemeldete Rueckruf laeuft einmal. */
+    /** A frame after `ms`: every registered callback runs once. */
     frame(ms = 16) {
       time += ms;
       const due = [...frames.values()];
@@ -38,8 +39,8 @@ function fakeClock() {
   };
 }
 
-/** Ein Touch-Ereignis; jsdom baut keine `Touch`-Objekte. `points` sind die
- * Finger, die danach noch auf dem Glas liegen. */
+/** A touch event; jsdom builds no `Touch` objects. `points` are the fingers
+ * still on the glass afterwards. */
 function touch(target: EventTarget, type: string, points: Array<{ y: number; x?: number }>): Event {
   const event = new Event(type, { bubbles: true, cancelable: true });
   Object.defineProperty(event, "touches", {
@@ -49,7 +50,7 @@ function touch(target: EventTarget, type: string, points: Array<{ y: number; x?:
   return event;
 }
 
-describe("attachTouchScroll (Spec 2026-10-27 §5.5)", () => {
+describe("attachTouchScroll (spec 2026-10-27 §5.5)", () => {
   let el: HTMLElement;
   let controller: AbortController;
   let time: ReturnType<typeof fakeClock>;
@@ -77,8 +78,7 @@ describe("attachTouchScroll (Spec 2026-10-27 §5.5)", () => {
   const rows = () => scrolled.map((entry) => entry.rows);
   const total = () => rows().reduce((sum, value) => sum + value, 0);
 
-  /** Ein Zug mit gleichmaessiger Geschwindigkeit: `steps` Schritte zu je
-   * `dy` px alle 10 ms. */
+  /** A drag at a steady speed: `steps` steps of `dy` px every 10 ms. */
   function drag(from: number, dy: number, steps: number): number {
     touch(el, "touchstart", [{ y: from }]);
     let y = from;
@@ -90,7 +90,7 @@ describe("attachTouchScroll (Spec 2026-10-27 §5.5)", () => {
     return y;
   }
 
-  it("laesst einen Tipp ein Tipp sein: unter der Schwelle rollt nichts und nichts wird angehalten", () => {
+  it("lets a tap be a tap: below the threshold nothing scrolls and nothing is prevented", () => {
     touch(el, "touchstart", [{ y: 100 }]);
     const move = touch(el, "touchmove", [{ y: 100 + SLOP_PX - 1 }]);
     touch(el, "touchend", []);
@@ -99,7 +99,7 @@ describe("attachTouchScroll (Spec 2026-10-27 §5.5)", () => {
     expect(move.defaultPrevented).toBe(false);
   });
 
-  it("holt mit dem Finger nach unten aeltere Zeilen, eine je Zeilenhoehe, ohne Sprung um die Schwelle", () => {
+  it("brings older rows with the finger moving down, one per row height, without a jump by the threshold", () => {
     touch(el, "touchstart", [{ y: 100 }]);
     const first = touch(el, "touchmove", [{ y: 100 + SLOP_PX + ROW }]);
     touch(el, "touchmove", [{ y: 100 + SLOP_PX + 3 * ROW }]);
@@ -108,9 +108,9 @@ describe("attachTouchScroll (Spec 2026-10-27 §5.5)", () => {
     expect(first.defaultPrevented).toBe(true);
   });
 
-  it("holt mit dem Finger nach oben neuere Zeilen und nimmt Reste unter einer Zeile mit", () => {
+  it("brings newer rows with the finger moving up and carries remainders below one row", () => {
     touch(el, "touchstart", [{ y: 300 }]);
-    // Nach der Schwelle 2, 11 und 8 px: erst zusammen eine Zeile.
+    // After the threshold 2, 11 and 8 px: only together do they make a row.
     touch(el, "touchmove", [{ y: 290 }]);
     touch(el, "touchmove", [{ y: 279 }]);
     expect(scrolled).toEqual([]);
@@ -119,15 +119,15 @@ describe("attachTouchScroll (Spec 2026-10-27 §5.5)", () => {
     expect(rows()).toEqual([1]);
   });
 
-  it("meldet die Stelle, an der der Finger aufsetzte, nicht die, an der er gerade ist", () => {
+  it("reports the point where the finger touched down, not where it is now", () => {
     touch(el, "touchstart", [{ y: 100, x: 42 }]);
     touch(el, "touchmove", [{ y: 160, x: 90 }]);
 
     expect(scrolled[0].origin).toEqual({ target: el, clientX: 42, clientY: 100 });
   });
 
-  it("laeuft nach schnellem Loslassen in dieselbe Richtung aus und kommt zum Stehen", () => {
-    // 20 px je 10 ms: 2 px/ms nach unten.
+  it("coasts on in the same direction after a fast release and comes to a stop", () => {
+    // 20 px every 10 ms: 2 px/ms downwards.
     const end = drag(100, 20, 6);
     touch(el, "touchend", []);
     const duringDrag = total();
@@ -138,12 +138,12 @@ describe("attachTouchScroll (Spec 2026-10-27 §5.5)", () => {
 
     expect(time.pending()).toBe(0);
     expect(rows().every((value) => value < 0)).toBe(true);
-    // Rund Geschwindigkeit mal Zeitkonstante: 2 px/ms x 325 ms = 650 px.
+    // About speed times time constant: 2 px/ms x 325 ms = 650 px.
     expect(total() - duringDrag).toBeLessThanOrEqual(-25);
     expect(total() - duringDrag).toBeGreaterThanOrEqual(-40);
   });
 
-  it("wirft nichts, wenn der Finger vor dem Loslassen stehen blieb", () => {
+  it("throws nothing when the finger stopped before the release", () => {
     drag(100, 20, 6);
     time.advance(150);
     touch(el, "touchend", []);
@@ -151,15 +151,15 @@ describe("attachTouchScroll (Spec 2026-10-27 §5.5)", () => {
     expect(time.pending()).toBe(0);
   });
 
-  it("wirft nichts bei langsamem Zug", () => {
-    // 2 px je 10 ms: 0,2 px/ms.
+  it("throws nothing on a slow drag", () => {
+    // 2 px every 10 ms: 0.2 px/ms.
     drag(100, 2, 20);
     touch(el, "touchend", []);
 
     expect(time.pending()).toBe(0);
   });
 
-  it("haelt einen Auslauf an, sobald ein Finger aufsetzt", () => {
+  it("stops a coast as soon as a finger touches down", () => {
     drag(100, 20, 6);
     touch(el, "touchend", []);
     time.frame();
@@ -172,14 +172,14 @@ describe("attachTouchScroll (Spec 2026-10-27 §5.5)", () => {
     expect(total()).toBe(before);
   });
 
-  it("rollt nicht mit zwei Fingern", () => {
+  it("does not scroll with two fingers", () => {
     touch(el, "touchstart", [{ y: 100 }, { y: 200 }]);
     touch(el, "touchmove", [{ y: 200 }, { y: 300 }]);
 
     expect(scrolled).toEqual([]);
   });
 
-  it("bricht den Zug ab, wenn ein zweiter Finger dazukommt", () => {
+  it("drops the drag when a second finger comes", () => {
     touch(el, "touchstart", [{ y: 100 }]);
     touch(el, "touchmove", [{ y: 140 }]);
     const before = total();
@@ -189,7 +189,7 @@ describe("attachTouchScroll (Spec 2026-10-27 §5.5)", () => {
     expect(total()).toBe(before);
   });
 
-  it("rollt nicht, nachdem langes Druecken das Menue geoeffnet hat", () => {
+  it("does not scroll after a long press opened the menu", () => {
     touch(el, "touchstart", [{ y: 100 }]);
     el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
     touch(el, "touchmove", [{ y: 200 }]);
@@ -197,7 +197,7 @@ describe("attachTouchScroll (Spec 2026-10-27 §5.5)", () => {
     expect(scrolled).toEqual([]);
   });
 
-  it("rollt nicht, solange die Zeilenhoehe unbekannt ist", () => {
+  it("does not scroll while the row height is unknown", () => {
     const other = document.createElement("div");
     const seen: number[] = [];
     attachTouchScroll(other, { rowHeight: () => 0, scroll: (count) => seen.push(count) }, controller.signal, time.clock);
@@ -208,7 +208,7 @@ describe("attachTouchScroll (Spec 2026-10-27 §5.5)", () => {
     expect(seen).toEqual([]);
   });
 
-  it("meldet sich ueber das Signal ab und haelt einen laufenden Auslauf an", () => {
+  it("detaches through the signal and stops a running coast", () => {
     drag(100, 20, 6);
     touch(el, "touchend", []);
     expect(time.pending()).toBe(1);

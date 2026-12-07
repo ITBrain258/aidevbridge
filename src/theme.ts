@@ -1,19 +1,19 @@
-// Farbwahl (Spec `2026-09-14-farbwahl-design.md`, UI-v2-Spec §12.5): Akzent
-// x Grundton, seit der Spec vom 14.11.2026 (§4) 7 x 6 = 42 Varianten. Ein
-// Grundton heisst mit EINEM Wort ohne Bindestrich: `themeParts` trennt die
-// Id an ihm. Die Attribute `data-accent` und
-// `data-base` an <html> waehlen die Tokenbloecke in styles.css;
-// `localStorage["ab.theme"]` ist nur der Vorlauf fuer den ersten Anstrich --
-// die Wahrheit liegt in settings.toml (`ui_settings`, main.ts).
+// Colour choice (colour spec `2026-09-14-farbwahl-design.md`, UI v2 spec
+// §12.5): accent x base tone, 7 x 6 = 42 themes (spec 2026-11-14 on the
+// sidebar and base tones, §4). A base tone is named with ONE word without a
+// hyphen: `themeParts` splits the id at the hyphen. The attributes
+// `data-accent` and `data-base` on <html> pick the token blocks in
+// styles.css; `localStorage["ab.theme"]` only gives the first paint a head
+// start -- the truth is in settings.toml (`ui_settings`, main.ts).
 
 export const ACCENTS = ["turquoise", "blue", "violet", "pink", "red", "orange", "green"] as const;
 export type AccentId = (typeof ACCENTS)[number];
 export const BASES = ["graphite", "slate", "midnight", "mocha", "plum", "pine"] as const;
 export type BaseId = (typeof BASES)[number];
 
-/** Die beiden Kombinationen aus UI v2 behalten ihre Namen -- auch beim
- * Schreiben, damit aeltere Builds sie weiter lesen (Farbwahl-Spec §4). Ihre
- * Langformen sind deshalb keine gueltigen Ids. */
+/** The two combinations from UI v2 keep their names, also when written, so
+ * that older builds still read them (colour spec §4). Their long forms are
+ * therefore not valid ids. */
 type LegacyLongForm = "turquoise-graphite" | "blue-slate";
 export type ThemeId = "turquoise" | "slate" | Exclude<`${AccentId}-${BaseId}`, LegacyLongForm>;
 
@@ -41,8 +41,8 @@ export function isThemeId(value: unknown): value is ThemeId {
   return typeof value === "string" && (THEMES as readonly string[]).includes(value);
 }
 
-/** Gueltiges Thema oder `turquoise`. Warnt nur bei einem GESETZTEN unbekannten
- * Wert -- `undefined`/`null`/`""` sind "kein Wert" (Erststart, Testmocks). */
+/** A valid theme, or `turquoise`. Warns only for an unknown value that is
+ * SET: `undefined`/`null`/`""` mean "no value" (first start, test mocks). */
 export function normalizeTheme(raw: unknown): ThemeId {
   if (isThemeId(raw)) return raw;
   if (raw !== undefined && raw !== null && raw !== "") {
@@ -74,7 +74,7 @@ export function applyTheme(theme: ThemeId): void {
   try {
     localStorage.setItem(THEME_STORAGE_KEY, theme);
   } catch {
-    // Speicher gesperrt oder voll: der Wert lebt dann nur in settings.toml.
+    // Storage blocked or full: the value then lives only in settings.toml.
   }
   for (const fn of listeners) fn(theme);
 }

@@ -10,8 +10,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("Farbwahl: Ids (Spec 2026-09-14 §4)", () => {
-  it("42 Ids aus 7 Akzenten und 6 Grundtoenen; die beiden UI-v2-Kombinationen heissen weiter turquoise und slate", () => {
+describe("colour choice: ids (colour spec 2026-09-14 §4)", () => {
+  it("42 ids from 7 accents and 6 base tones; the two UI v2 combinations keep the names turquoise and slate", () => {
     expect(BASES).toEqual(["graphite", "slate", "midnight", "mocha", "plum", "pine"]);
     expect(THEMES).toHaveLength(42);
     expect(new Set(THEMES).size).toBe(42);
@@ -22,7 +22,7 @@ describe("Farbwahl: Ids (Spec 2026-09-14 §4)", () => {
     expect(themeIdOf("red", "graphite")).toBe("red-graphite");
   });
 
-  it("themeParts kehrt themeIdOf fuer alle Kombinationen um", () => {
+  it("themeParts reverses themeIdOf for every combination", () => {
     for (const accent of ACCENTS) {
       for (const base of BASES) {
         expect(themeParts(themeIdOf(accent, base))).toEqual({ accent, base });
@@ -30,15 +30,15 @@ describe("Farbwahl: Ids (Spec 2026-09-14 §4)", () => {
     }
   });
 
-  it("die Langformen der alten Kombinationen sind keine gueltigen Ids", () => {
+  it("the long forms of the old combinations are not valid ids", () => {
     expect(isThemeId("turquoise-graphite")).toBe(false);
     expect(isThemeId("blue-slate")).toBe(false);
     expect(isThemeId("violet-slate")).toBe(true);
   });
 
-  // `themeParts` trennt die Id am Bindestrich: ein Grundton mit Bindestrich
-  // im Namen zerfiele dort.
-  it("jeder Grundton und jeder Akzent heisst mit einem Wort ohne Bindestrich", () => {
+  // `themeParts` splits the id at the hyphen: a base tone with a hyphen in its
+  // name would fall apart there.
+  it("every base tone and every accent is named with one word without a hyphen", () => {
     for (const id of [...ACCENTS, ...BASES]) expect(id, id).toMatch(/^[a-z]+$/);
     expect(isThemeId("turquoise-midnight")).toBe(true);
     expect(isThemeId("blue-mocha")).toBe(true);
@@ -47,8 +47,8 @@ describe("Farbwahl: Ids (Spec 2026-09-14 §4)", () => {
   });
 });
 
-describe("theme (Spec 12.2, 12.5)", () => {
-  it("applyTheme setzt data-accent und data-base, speichert die Id lokal und ruft den Callback", () => {
+describe("theme (colour spec §5, UI v2 spec §12.5)", () => {
+  it("applyTheme sets data-accent and data-base, stores the id locally and calls the callback", () => {
     const cb = vi.fn();
     const off = onThemeApplied(cb);
     applyTheme("red-slate");
@@ -62,7 +62,7 @@ describe("theme (Spec 12.2, 12.5)", () => {
     expect(cb).toHaveBeenCalledTimes(1);
   });
 
-  it("slate ist Blau auf Schiefer, turquoise Tuerkis auf Graphit; data-theme gibt es nicht mehr", () => {
+  it("slate is blue on slate, turquoise is turquoise on graphite; there is no data-theme", () => {
     applyTheme("slate");
     expect(document.documentElement.dataset.accent).toBe("blue");
     expect(document.documentElement.dataset.base).toBe("slate");
@@ -73,7 +73,7 @@ describe("theme (Spec 12.2, 12.5)", () => {
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe("turquoise");
   });
 
-  it("normalizeTheme: unbekannt → turquoise mit Warnung; leer → turquoise ohne Warnung", () => {
+  it("normalizeTheme: unknown → turquoise with a warning; empty → turquoise without one", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     expect(normalizeTheme("x")).toBe("turquoise");
     expect(normalizeTheme("blue-slate")).toBe("turquoise");
@@ -86,7 +86,7 @@ describe("theme (Spec 12.2, 12.5)", () => {
     expect(normalizeTheme("orange-graphite")).toBe("orange-graphite");
   });
 
-  it("readCachedTheme liest localStorage, normalisiert und faellt bei Fehlern auf turquoise", () => {
+  it("readCachedTheme reads localStorage, normalizes and falls back to turquoise on errors", () => {
     localStorage.setItem(THEME_STORAGE_KEY, "slate");
     expect(readCachedTheme()).toBe("slate");
     localStorage.setItem(THEME_STORAGE_KEY, "pink-slate");

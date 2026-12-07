@@ -1,21 +1,21 @@
-// `Keymap`: trennt Tastenkombinationen, die der App gehoeren, von
-// allem, was dem Terminal gehoert (Spec §7.4).
+// `Keymap`: separates the key combinations that belong to the app from
+// everything that belongs to the terminal (spec 2026-07-25 §7.4).
 //
-// Alles Einfache geht ans Terminal, wie ein Agent-CLI es erwartet. Die
-// Belegungstabelle kennt Ctrl+Shift+...-Akkorde (Windows-Terminal-/VS-Code-
-// Konvention: eine einzelne Ctrl- oder Alt-Kombination zu beanspruchen wuerde
-// die Terminal-Treue verletzen, die dieses Projekt garantiert -- Spec A1) und
-// Ctrl allein auf genau den vier Tasten der Ausnahmeliste `PLAIN_CTRL_KEYS`
-// (UX-Spec §8.3), fuer die xterm keine Terminaleingabe erzeugt. Ausserhalb der
-// Tabelle stehen die festen Tasten der Zwischenablage (`terminal-clipboard.ts`,
-// UX-Spec §6.1: Ctrl+C kopiert dort nur bei Markierung, ohne bleibt es ^C) und
-// der Schriftgroesse (`fontSizeKeyChange`, UX-Spec §6.7), weil beide Aliasse
-// brauchen.
+// Everything plain goes to the terminal, as an agent CLI expects. The table
+// holds Ctrl+Shift chords (the convention of Windows Terminal and VS Code:
+// claiming a plain Ctrl or Alt combination would break the terminal fidelity
+// this project promises, requirement A1 of spec 2026-07-25) and Ctrl alone on
+// exactly the four keys of the exception list `PLAIN_CTRL_KEYS` (UX spec
+// §8.3), for which xterm produces no terminal input. Outside the table are
+// the fixed keys of the clipboard (`terminal-clipboard.ts`, UX spec §6.1:
+// Ctrl+C copies there only with a selection, without one it stays ^C) and of
+// the font size (`fontSizeKeyChange`, UX spec §6.7), because both need
+// aliases.
 //
-// Keine Abhaengigkeiten: dieses Modul importiert absichtlich nichts
-// aus `@tauri-apps/*` oder `terminal.ts` -- reine String-/KeyboardEvent-
-// Logik, testbar mit einem echten `KeyboardEvent` aus jsdom, ohne jeden
-// Mock. `terminal.ts` konsumiert dieses Modul (nicht umgekehrt).
+// No dependencies: this module imports nothing from `@tauri-apps/*` or
+// `terminal.ts` on purpose. It is plain string and `KeyboardEvent` logic,
+// testable with a real `KeyboardEvent` from jsdom and no mock. `terminal.ts`
+// and `keyboard.ts` use this module, not the other way round.
 
 export type KeymapAction =
   | "clipboard.copy"
@@ -43,24 +43,24 @@ export type KeymapAction =
   | "settings.open"
   | "quickOpen";
 
-/** Vorgabebelegung aus Spec §7.4 und die einzige Quelle: Eine eigene Belegung
- * (`[keymap]` in `settings.toml`, Spec §12.1) ist mit dem Kuerzeleditor
- * aufgegeben (UX-Spec §14, Nachtrag vom 23.11.2026).
+/** The default bindings (spec 2026-07-25 §7.4 and the specs named below), and
+ * the only table: own bindings (`[keymap]` in `settings.toml`, spec 2026-07-25
+ * §12.1) were given up together with the shortcut editor (UX spec §14).
  *
- * `session.prev`/`.next` (Strg+Umschalt+Hoch/Runter) fuehren den Fokus zur
- * vorigen oder naechsten Kachel; die Namen stammen aus der Zeit, als sie die
- * Liste der Seitenleiste blaetterten (Spec 2026-10-19 §5.7). `session.select.N`
- * fokussiert die Kachel an Position N; dieselbe Ziffer steht im Kachelkopf.
+ * `session.prev`/`.next` (Ctrl+Shift+Up/Down) move the focus to the previous
+ * or next tile; the names are older, from when these keys moved through the
+ * sidebar list (spec 2026-10-19 §5.7). `session.select.N` focuses the tile at
+ * position N; the tile header shows the same digit.
  *
- * `tile.maximize`/`sidebar.toggle`/`sidebar.focus` stammen aus dem
- * Designsystem §7.5; Strg+Umschalt+G ist nach Spec 2026-10-19 §4.7 unbelegt.
- * `tile.moveEarlier`/`.moveLater` schieben die fokussierte Kachel eine Position
- * (Spec 2026-10-19 §5.4).
+ * `tile.maximize`/`sidebar.toggle`/`sidebar.focus` come from design system
+ * §7.5; Ctrl+Shift+G is unbound (spec 2026-10-19 §4.7).
+ * `tile.moveEarlier`/`.moveLater` move the focused tile one position (spec
+ * 2026-10-19 §5.4).
  *
- * `settings.open` (UX-Spec §8.3) ist die erste Belegung mit Ctrl allein, aus
- * der Ausnahmeliste `PLAIN_CTRL_KEYS`. `quickOpen` (UX-Spec §7.5, §8.3) ist ein
- * gewoehnlicher Ctrl+Shift-Akkord und braucht keine Ausnahme; der Name folgt der
- * Spec, ohne Punkt. */
+ * `settings.open` (UX spec §8.3) is the only binding with Ctrl alone, from the
+ * exception list `PLAIN_CTRL_KEYS`. `quickOpen` (UX spec §7.5, §8.3) is an
+ * ordinary Ctrl+Shift chord and needs no exception; its name follows the
+ * spec, without a dot. */
 export const DEFAULT_KEYMAP: Record<KeymapAction, string> = {
   "clipboard.copy": "Ctrl+Shift+C",
   "clipboard.paste": "Ctrl+Shift+V",
@@ -88,31 +88,29 @@ export const DEFAULT_KEYMAP: Record<KeymapAction, string> = {
   quickOpen: "Ctrl+Shift+P",
 };
 
-/** Bewusst keine Aliase ("control", "cmd", "meta") und kein eigener
- * Tastennamen-Validator -- das waere mehr Oberflaeche, als Spec §7.4
- * verlangt. */
+/** No aliases ("control", "cmd", "meta") and no key name validator, on
+ * purpose: that would be more surface than spec 2026-07-25 §7.4 asks for. */
 const MODIFIERS = new Set(["ctrl", "shift", "alt"]);
 
-/** Die Ausnahmeliste (UX-Spec §8.3): Ctrl ohne Umschalt und ohne Alt gehoert der
- * App genau fuer diese Tasten. xterm.js 6 erzeugt fuer sie keine
- * Terminaleingabe (`Keyboard.ts`), die App nimmt also keinem Programm etwas
- * weg: `Ctrl+,` (Einstellungen) und die Schriftgroesse (`Ctrl+=`, `Ctrl+-`,
- * `Ctrl+0`). Jede andere Taste hinter Ctrl bleibt dem Terminal (auch `Ctrl+1`
- * bis `Ctrl+9`), solange nicht belegt ist, dass xterm fuer sie nichts erzeugt.
+/** The exception list (UX spec §8.3): Ctrl without Shift and without Alt
+ * belongs to the app for exactly these keys. xterm.js 6 produces no terminal
+ * input for them (`Keyboard.ts`), so the app takes nothing away from a
+ * program: `Ctrl+,` (settings) and the font size (`Ctrl+=`, `Ctrl+-`,
+ * `Ctrl+0`). Every other key after Ctrl stays with the terminal (`Ctrl+1` to
+ * `Ctrl+9` too) until it is shown that xterm produces nothing for it.
  *
- * Kleinschreibung wie die Tasten nach `canonicalize`. `Ctrl++` ist keine
- * gueltige Belegung: der Plus traegt die Zerlegung. */
+ * Lower case, like the keys after `canonicalize`. `Ctrl++` is not a valid
+ * binding: the plus separates the parts. */
 export const PLAIN_CTRL_KEYS: readonly string[] = [",", "=", "-", "0"];
 
-/** DOM-`KeyboardEvent.key`-Schreibweise (links) -> Spec-Schreibweise aus
- * Spec §7.4/`DEFAULT_KEYMAP` (rechts). Einzige Quelle fuer beide Richtungen:
- * `normalizeKeyName` unten (echtes Event -> kanonischer String) UND
- * `canonicalize` (Konfigurationsstring -> kanonische Form) leiten sich
- * beide hieraus ab -- ohne das wuerde `canonicalize("Ctrl+Shift+ArrowUp")`
- * einen anderen Vergleichsschluessel liefern als `canonicalize("Ctrl+Shift+Up")`,
- * obwohl ein echter Tastendruck auf der Pfeiltaste-hoch IMMER "Up" erzeugt,
- * nie "ArrowUp" (eine Belegung "Ctrl+Shift+ArrowUp" loeste sonst durch keinen
- * echten Tastendruck je etwas aus). */
+/** The DOM name of `KeyboardEvent.key` (left) -> the name the spec and
+ * `DEFAULT_KEYMAP` use (right). The one source for both directions:
+ * `normalizeKeyName` below (real event -> canonical string) and
+ * `canonicalize` (binding string -> canonical form) both derive from it.
+ * Without it, `canonicalize("Ctrl+Shift+ArrowUp")` would give another
+ * comparison key than `canonicalize("Ctrl+Shift+Up")`, although a real press
+ * on the up arrow ALWAYS yields "Up", never "ArrowUp"; a binding
+ * "Ctrl+Shift+ArrowUp" would never fire. */
 const ARROW_KEY_NAMES: Record<string, string> = {
   ArrowUp: "Up",
   ArrowDown: "Down",
@@ -120,10 +118,9 @@ const ARROW_KEY_NAMES: Record<string, string> = {
   ArrowRight: "Right",
 };
 
-/** Lowercase-Variante von `ARROW_KEY_NAMES` fuer `canonicalize` unten, das
- * bereits alles lowercased hat, bevor es den Alias braucht. Aus
- * `ARROW_KEY_NAMES` abgeleitet statt ein zweites Mal von Hand aufgeschrieben
- * -- eine einzige Quelle, kein Drift-Risiko zwischen beiden Schreibweisen. */
+/** Lower-case form of `ARROW_KEY_NAMES` for `canonicalize` below, which has
+ * lower-cased everything by the time it needs the alias. Derived, not
+ * written out a second time, so that the two cannot drift apart. */
 const ARROW_KEY_ALIASES: Record<string, string> = Object.fromEntries(
   Object.entries(ARROW_KEY_NAMES).map(([domName, specName]) => [
     domName.toLowerCase(),
@@ -132,16 +129,16 @@ const ARROW_KEY_ALIASES: Record<string, string> = Object.fromEntries(
 );
 
 interface Canonical {
-  /** Sortiert und dedupliziert -- Reihenfolge/Wiederholung im Eingabetext
-   * duerfen keine Rolle spielen. */
+  /** Sorted and without duplicates: order and repetition in the text must
+   * not matter. */
   mods: string[];
   key: string;
 }
 
-/** Zerlegt eine Belegung in Modifikatoren und die eigentliche Taste. `null`,
- * wenn keine genau eine Nicht-Modifikator-Taste uebrig bleibt -- das deckt
- * sowohl den leeren String als auch eine reine Modifikator-Belegung wie
- * "Ctrl+Shift" (kein Ziel zum Draufdruecken) ab. */
+/** Splits a binding into its modifiers and the key itself. `null` unless
+ * exactly one key that is not a modifier remains: that covers the empty
+ * string and a binding of modifiers only, such as "Ctrl+Shift" (no key to
+ * press). */
 function canonicalize(binding: string): Canonical | null {
   const parts = binding
     .split("+")
@@ -157,13 +154,14 @@ function canonicalize(binding: string): Canonical | null {
   return { mods: sortedMods, key };
 }
 
-/** String-Form fuer den Duplikat-Vergleich, z. B. "ctrl+shift+f". */
+/** String form for comparing a key press with a binding, e.g.
+ * "ctrl+shift+f". */
 function comparisonKey(c: Canonical): string {
   return c.mods.length > 0 ? `${c.mods.join("+")}+${c.key}` : c.key;
 }
 
-/** Buchstaben und Pfeiltasten folgen dem Zeichen des Tastaturlayouts.
- * Die Ziffernreihe fuer Session-Akkorde behandelt `eventBinding` separat. */
+/** Letters and arrow keys follow the character of the keyboard layout.
+ * `eventBinding` handles the digit row for the session chords separately. */
 function normalizeKeyName(key: string): string {
   const arrow = ARROW_KEY_NAMES[key];
   if (arrow) return arrow;
@@ -171,55 +169,48 @@ function normalizeKeyName(key: string): string {
   return key;
 }
 
-/** Wandelt ein echtes `KeyboardEvent` in dieselbe kanonische Form wie
- * `DEFAULT_KEYMAP`s Werte, z. B. Ctrl+Umschalt+F -> "Ctrl+Shift+F". */
+/** Turns a real `KeyboardEvent` into the same form as the values of
+ * `DEFAULT_KEYMAP`, e.g. Ctrl+Shift+F -> "Ctrl+Shift+F". */
 export function eventBinding(event: KeyboardEvent): string {
   const parts: string[] = [];
   if (event.ctrlKey) parts.push("Ctrl");
   if (event.altKey) parts.push("Alt");
   if (event.shiftKey) parts.push("Shift");
   if (event.metaKey) parts.push("Meta");
-  // Shift+1 liefert z. B. "!", Shift+3 auf Deutsch "§". Die Sessionwahl
-  // meint die Zifferntasten 1..9; alle anderen Tasten bleiben zeichenbasiert.
+  // Shift+1 gives "!", for example, and Shift+3 on the German layout "§". The
+  // session choice means the digit keys 1..9; every other key goes by its
+  // character.
   const digit = isAppChord(event) ? /^Digit([1-9])$/.exec(event.code)?.[1] : undefined;
   parts.push(digit ?? normalizeKeyName(event.key));
   return parts.join("+");
 }
 
-/** `true`, wenn `event` ausschliesslich der App gehoert (Ctrl+Shift-Akkord,
- * Spec §7.4) -- UNABHAENGIG davon, ob er aktuell an eine Aktion gebunden
- * ist. `terminal.ts`s `attachCustomKeyEventHandler` nutzt genau diese
- * Funktion: Ctrl+C/Ctrl+V/Ctrl+A/Alt+B usw. liefern `false` -> gehen roh ans
- * Terminal; jeder Ctrl+Shift-Akkord liefert `true` -> die App entscheidet,
- * nie xterm.js. Bewusst weiter gefasst als "ist an eine Aktion gebunden":
- * auch ein (noch) unbelegter Ctrl+Shift-Akkord darf niemals als
- * Terminal-Eingabe durchrutschen -- sonst waere die Grenze von der
- * aktuellen Konfiguration abhaengig statt fest.
+/** `true` if `event` belongs to the app alone (a Ctrl+Shift chord, spec
+ * 2026-07-25 §7.4), WHETHER OR NOT it is bound to an action. The key handler
+ * of `terminal.ts` (`attachCustomKeyEventHandler`) uses exactly this
+ * function: Ctrl+C, Ctrl+V, Ctrl+A, Alt+B and the like return `false` and go
+ * to the terminal raw; every Ctrl+Shift chord returns `true`, and the app
+ * decides, never xterm.js. Wider than "bound to an action" on purpose: an
+ * unbound Ctrl+Shift chord must never slip through as terminal input either,
+ * or the border would move with the table.
  *
- * EXAKT `ctrl && shift && !alt && !meta` -- nicht bloss "enthaelt Ctrl UND
- * Shift" (`ctrlKey && shiftKey`). Sonst lieferte ein physischer
- * Ctrl+Alt+Shift+F-Tastendruck (drei Tasten, kein AltGr noetig) `true`:
- * `preventDefault()` feuerte, `matchAction` faende aber keine Bindung
- * (`null`) -- das erzeugte Zeichen verschwaende ersatzlos, weder im Terminal
- * noch als App-Aktion.
+ * EXACTLY `ctrl && shift && !alt && !meta`, not just "has Ctrl and Shift"
+ * (`ctrlKey && shiftKey`). Otherwise a physical Ctrl+Alt+Shift+F press (three
+ * modifiers, no AltGr needed) would return `true`: `preventDefault()` would
+ * fire, but `matchAction` would find no binding (`null`), and the character
+ * would be lost, neither in the terminal nor as an app action.
  *
- * `getModifierState("AltGraph")`: auf AltGr-Tastaturen (z. B. deutsches Layout)
- * synthetisiert Windows AltGr traditionell als Left-Ctrl+Right-Alt; Chromium
- * spiegelte das bis zu einem Fix (~2018, Intent-to-Ship "modifier flags on
- * AltGraph-shifted events") unveraendert in `ctrlKey`/`altKey` -- seitdem
- * werden beide fuer AltGr-erzeugte druckbare Zeichen GELOESCHT, nur
- * `getModifierState("AltGraph")` bleibt gesetzt (UI Events Spec,
- * `KeyboardEvent.getModifierState`). Damit ist die rein boolesche
- * Modifikator-Pruefung ohne diese Zeile fuer AltGr+Shift auf AKTUELLEM
- * Chromium/WebView2 schon "zufaellig" sicher (`ctrlKey` ist dort bereits
- * `false`) -- aber nicht auf dem HISTORISCHEN Chromium-Verhalten
- * (`ctrlKey=true, altKey=true`, dort bereits durch `!altKey` abgedeckt) UND
- * nicht fuer einen denkbaren, unbeobachteten Zwischenfall (`ctrlKey=true,
- * altKey=false, AltGraph=true`), den weder Recherche noch Spec belegen, den die
- * reine Modifikator-Pruefung aber auch nicht ausschliessen wuerde. Diese Zeile
- * haertet genau gegen diesen unbelegten Fall ab -- **nicht** auf echtem
- * WebView2 gemessen, aber ein einzeiliger, laut Spec breit unterstuetzter
- * Zusatz-Check ohne bekannten Nachteil. */
+ * `getModifierState("AltGraph")`: on AltGr keyboards (the German layout, for
+ * example) Windows has always synthesized AltGr as Left Ctrl + Right Alt.
+ * Chromium passed that on in `ctrlKey`/`altKey` until about 2018; since then
+ * both are CLEARED for printable characters made with AltGr, and only
+ * `getModifierState("AltGraph")` stays set (UI Events spec). The plain
+ * modifier check alone already excludes the current behaviour (`ctrlKey` is
+ * `false`) and the old one (`altKey` is `true`), but not a combination that
+ * neither research nor the spec shows (`ctrlKey=true, altKey=false,
+ * AltGraph=true`). This line hardens against exactly that case. It is not
+ * measured on a real WebView2, but it is a one-line check, widely supported
+ * by the spec, with no known downside. */
 export function isAppChord(event: KeyboardEvent): boolean {
   return (
     event.ctrlKey &&
@@ -230,10 +221,10 @@ export function isAppChord(event: KeyboardEvent): boolean {
   );
 }
 
-/** `true` fuer Ctrl allein auf einer Taste der Ausnahmeliste (UX-Spec §8.3),
- * das Gegenstueck zu `isAppChord` fuer `PLAIN_CTRL_KEYS`: dieselbe Pruefung auf
- * Alt, Meta und AltGr, dazu kein Umschalt. `Ctrl+Alt+0` ist auf deutscher
- * Tastatur AltGr+0, also `}`, und gehoert dem Terminal. */
+/** `true` for Ctrl alone on a key of the exception list (UX spec §8.3): the
+ * counterpart of `isAppChord` for `PLAIN_CTRL_KEYS`, with the same check of
+ * Alt, Meta and AltGr, and no Shift. `Ctrl+Alt+0` is AltGr+0 on a German
+ * keyboard, that is `}`, and belongs to the terminal. */
 export function isPlainCtrlAppKey(event: KeyboardEvent): boolean {
   return (
     event.ctrlKey &&
@@ -245,16 +236,16 @@ export function isPlainCtrlAppKey(event: KeyboardEvent): boolean {
   );
 }
 
-/** Wirkung einer Taste der Schriftgroesse (UX-Spec §6.7). */
+/** What a font size key does (UX spec §6.7). */
 export type FontSizeChange = "larger" | "smaller" | "reset";
 
-/** Die festen Tasten der Schriftgroesse (UX-Spec §6.7): Ctrl+= und Ctrl++
- * vergroessern, Ctrl+- verkleinert, Ctrl+0 setzt zurueck; der Ziffernblock
- * liefert dieselben Zeichen. Sie stehen ausserhalb der Tabelle, weil sie
- * Aliasse brauchen. Massgeblich ist `event.key`, damit US- und DE-Layout gehen,
- * und Umschalt zaehlt deshalb nicht: US erreicht `+` nur mit Umschalt. Alt,
- * Meta und AltGr schliessen aus wie bei `isPlainCtrlAppKey`. Ohne NumLock meldet
- * Num0 `Insert` -- das bleibt Strg+Einfg (Kopieren, UX-Spec §6.1). */
+/** The fixed font size keys (UX spec §6.7): Ctrl+= and Ctrl++ make the text
+ * larger, Ctrl+- smaller, and Ctrl+0 resets it; the numpad gives the same
+ * characters. They are outside the table because they need aliases.
+ * `event.key` decides, so that the US and the German layout both work, and so
+ * Shift does not count: the US layout reaches `+` only with Shift. Alt, Meta
+ * and AltGr exclude, as in `isPlainCtrlAppKey`. Without Num Lock, Num0 reports
+ * `Insert`; that stays Ctrl+Insert (copy, UX spec §6.1). */
 export function fontSizeKeyChange(event: KeyboardEvent): FontSizeChange | null {
   if (!event.ctrlKey || event.altKey || event.metaKey || event.getModifierState("AltGraph")) return null;
   switch (event.key) {
@@ -270,24 +261,24 @@ export function fontSizeKeyChange(event: KeyboardEvent): FontSizeChange | null {
   }
 }
 
-/** Die Aktionsnamen, die `matchAction` als `KeymapAction` erkennt -- aus
- * `DEFAULT_KEYMAP`s Schluesseln abgeleitet, keine zweite Aufzaehlung (kein
- * Drift-Risiko, falls `KeymapAction` um eine Aktion erweitert wird). */
+/** The action names that `matchAction` accepts as `KeymapAction`, derived
+ * from the keys of `DEFAULT_KEYMAP` rather than listed a second time, so that
+ * a new `KeymapAction` cannot be missed here. */
 const KNOWN_ACTIONS = new Set<string>(Object.keys(DEFAULT_KEYMAP));
 
 function isKnownAction(action: string): action is KeymapAction {
   return KNOWN_ACTIONS.has(action);
 }
 
-/** Liefert die Aktion, deren Bindung `event` entspricht, oder `null` --
- * unabhaengig von Gross-/Kleinschreibung und Modifikator-Reihenfolge in der
- * konfigurierten Belegung (Normalisierung ueber `canonicalize`).
+/** Returns the action whose binding matches `event`, or `null`, regardless of
+ * case and of the order of the modifiers in the binding (normalized by
+ * `canonicalize`).
  *
- * Die App ruft es nur mit `DEFAULT_KEYMAP`; `bindings` ist fuer Tests da,
- * die die Normalisierung pruefen. Der RUECKGABETYP ist `KeymapAction | null`:
- * ein unbekannter Aktionsname liefert `null`, und ein verschriebenes
- * `case`-Label im `switch` von `terminal.ts` ist ein Compile-Fehler (TS2678
- * "not comparable"), keine leise nie erreichte Verzweigung. */
+ * The app calls it only with `DEFAULT_KEYMAP`; `bindings` is for the tests
+ * of the normalization. The RETURN TYPE is `KeymapAction | null`: an unknown
+ * action name returns `null`, and a misspelt `case` label in the `switch` of
+ * `terminal.ts` or `keyboard.ts` is a compile error (TS2678 "not
+ * comparable"), not a branch that is silently never reached. */
 export function matchAction(
   event: KeyboardEvent,
   bindings: Record<string, string> = DEFAULT_KEYMAP,
