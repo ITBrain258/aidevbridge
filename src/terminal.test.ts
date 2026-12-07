@@ -2293,8 +2293,8 @@ describe("mountTerminal: opening through the queue of each host (spec 2026-10-19
   });
 
   it.each([
-    ["angenommen", (open: HeldOpen) => open.resolve()],
-    ["abgelehnt", (open: HeldOpen) => open.reject("tmux binding query failed (exit 1)")],
+    ["accepted", (open: HeldOpen) => open.resolve()],
+    ["refused", (open: HeldOpen) => open.reject("tmux binding query failed (exit 1)")],
   ])("each answer to open_terminal lets exactly one more go: %s", async (_name, settle) => {
     const held = holdOpens();
     const queue = createOpenQueue(4);
@@ -2438,8 +2438,8 @@ describe("mountTerminal: opening through the queue of each host (spec 2026-10-19
   });
 
   it.each([
-    ["angenommen", (open: HeldOpen) => open.resolve()],
-    ["abgelehnt", (open: HeldOpen) => open.reject("session not found")],
+    ["accepted", (open: HeldOpen) => open.resolve()],
+    ["refused", (open: HeldOpen) => open.reject("session not found")],
   ])("after sending, only the answer frees the slot, not dispose: %s", async (_name, settle) => {
     const held = holdOpens();
     const queue = createOpenQueue(1);
@@ -3437,13 +3437,13 @@ describe("mountTerminal: the keymap border (spec 2026-07-25 §7.4)", () => {
   // document without preventDefault or stopPropagation, and `keyboard.ts`
   // acts there. xterm 6 produces no input for these keys anyway.
   it.each([
-    ["Strg+,", { key: ",", code: "Comma", ctrlKey: true }],
-    ["Strg+=", { key: "=", code: "Equal", ctrlKey: true }],
-    ["Strg++", { key: "+", code: "BracketRight", ctrlKey: true }],
-    ["Strg+Num+", { key: "+", code: "NumpadAdd", ctrlKey: true }],
-    ["Strg+-", { key: "-", code: "Minus", ctrlKey: true }],
-    ["Strg+0", { key: "0", code: "Digit0", ctrlKey: true }],
-    ["Strg+Num0", { key: "0", code: "Numpad0", ctrlKey: true }],
+    ["Ctrl+,", { key: ",", code: "Comma", ctrlKey: true }],
+    ["Ctrl+=", { key: "=", code: "Equal", ctrlKey: true }],
+    ["Ctrl++", { key: "+", code: "BracketRight", ctrlKey: true }],
+    ["Ctrl+Num+", { key: "+", code: "NumpadAdd", ctrlKey: true }],
+    ["Ctrl+-", { key: "-", code: "Minus", ctrlKey: true }],
+    ["Ctrl+0", { key: "0", code: "Digit0", ctrlKey: true }],
+    ["Ctrl+Num0", { key: "0", code: "Numpad0", ctrlKey: true }],
   ] as [string, KeyboardEventInit & { key: string }][])(
     "lets %s through to the document: false for xterm, without preventDefault and stopPropagation",
     (_name, init) => {
@@ -3463,13 +3463,13 @@ describe("mountTerminal: the keymap border (spec 2026-07-25 §7.4)", () => {
   // layout (`}` on the 0, `@` on the Q, the tilde on the plus) still go to the
   // terminal, also with the exception for Ctrl+0 and Ctrl++.
   it.each([
-    ["Strg+Alt+0", { key: "0", code: "Digit0", ctrlKey: true, altKey: true }],
+    ["Ctrl+Alt+0", { key: "0", code: "Digit0", ctrlKey: true, altKey: true }],
     ["AltGr+0 (})", { key: "}", code: "Digit0", ctrlKey: true, altKey: true, modifierAltGraph: true }],
-    ["AltGr+0 (}) ohne Strg/Alt", { key: "}", code: "Digit0", modifierAltGraph: true }],
+    ["AltGr+0 (}) without Ctrl/Alt", { key: "}", code: "Digit0", modifierAltGraph: true }],
     ["AltGr++ (~)", { key: "~", code: "BracketRight", ctrlKey: true, altKey: true, modifierAltGraph: true }],
     ["AltGr+Q (@)", { key: "@", code: "KeyQ", ctrlKey: true, altKey: true, modifierAltGraph: true }],
-    ["Strg mit AltGraph auf der 0", { key: "0", code: "Digit0", ctrlKey: true, modifierAltGraph: true }],
-    ["Strg+1 (nicht in der Ausnahmeliste)", { key: "1", code: "Digit1", ctrlKey: true }],
+    ["Ctrl with AltGraph on the 0", { key: "0", code: "Digit0", ctrlKey: true, modifierAltGraph: true }],
+    ["Ctrl+1 (not in the exception list)", { key: "1", code: "Digit1", ctrlKey: true }],
   ] as [string, KeyboardEventInit & { key: string }][])("%s still goes to the terminal", (_name, init) => {
     mount(document.createElement("div"), "host-1", "sess-1");
 
@@ -4113,8 +4113,8 @@ describe("mountTerminal: the right mouse button (UX spec §6.3)", () => {
   it.each([
     ["Escape", () => pressInMenu("Escape")],
     ["Tab", () => pressInMenu("Tab")],
-    ["ein gewaehlter Eintrag", () => menuItem("Select all").click()],
-    ["ein Mausdruck ausserhalb", () => document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }))],
+    ["a chosen entry", () => menuItem("Select all").click()],
+    ["a mouse press outside", () => document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }))],
   ])("puts the focus back into the terminal: %s", (_name, closeMenu) => {
     const { container, xtermEl } = setupTile();
     rightClick(xtermEl);
@@ -4183,8 +4183,8 @@ describe("mountTerminal: the right mouse button (UX spec §6.3)", () => {
   });
 
   it.each([
-    ["einem Knopf", 'button[data-action="next"]'],
-    ["dem Zaehler", ".terminal-search-count"],
+    ["a button", 'button[data-action="next"]'],
+    ["the counter", ".terminal-search-count"],
   ])("leaves the right button on %s of the bar to the browser", (_name, selector) => {
     const { container } = setupTile();
     fireKey({ key: "f", ctrlKey: true, shiftKey: true });
@@ -4474,8 +4474,8 @@ describe("mountTerminal: menu entries and the Copy/Paste mode (UX spec §6.3)", 
   });
 
   it.each([
-    ["ohne Markierung", false],
-    ["bei einer Markierung aus lauter Leerraum", true],
+    ["without a selection", false],
+    ["with a selection of only whitespace", true],
   ])("Copy/Paste mode: pastes %s", async (_name, blank) => {
     setTerminalPrefs({ rightClick: "paste" });
     clipboardReadText.mockResolvedValue("from clipboard");
@@ -5122,13 +5122,13 @@ describe("mountTerminal: links only with Ctrl+click (UX spec §6.5)", () => {
     leave: () => LinkEvent;
   }> = [
     {
-      name: "WebLinks-Addon",
+      name: "WebLinks addon",
       activate: () => must(hoisted.webLinks.handler, "WebLinks-Addon"),
       hover: () => must(hoisted.webLinks.options?.hover, "hover des WebLinks-Addons"),
       leave: () => must(hoisted.webLinks.options?.leave, "leave des WebLinks-Addons"),
     },
     {
-      name: "OSC-8-Link (linkHandler)",
+      name: "OSC 8 link (linkHandler)",
       activate: () => mustShowingUri(hoisted.lastOptions?.linkHandler?.activate, "linkHandler.activate"),
       hover: () => mustShowingUri(hoisted.lastOptions?.linkHandler?.hover, "linkHandler.hover"),
       leave: () => mustShowingUri(hoisted.lastOptions?.linkHandler?.leave, "linkHandler.leave"),
