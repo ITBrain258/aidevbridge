@@ -1094,7 +1094,7 @@ describe("createWorkspaceSync: the saved workspace while the app runs", () => {
     expect(ws.dirs).toEqual({ a: { last: "/srv", recent: ["/srv"] } });
   });
 
-  it("connected: added on every connection, removed only when the user disconnects", async () => {
+  it("connected: a host is added once however often it connects, and removed when the user disconnects it", async () => {
     sync.start(workspace(), true);
     sync.hostConnected("c");
     sync.hostConnected("c");
@@ -1306,7 +1306,7 @@ describe("workspace: tiles of the default socket (standard-socket spec 2026-10-2
   });
 });
 
-describe("workspace: tiles of the default socket while the switch is off", () => {
+describe("workspace: tiles of the default socket while \"Show tmux sessions\" is off", () => {
   it("lets them wait instead of dropping them", () => {
     vi.useFakeTimers();
     const state = new AppState();

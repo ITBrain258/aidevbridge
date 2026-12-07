@@ -60,8 +60,9 @@ export const FOLDER_NAME_MAX_BYTES = 255;
 /** Why `name` is not a folder name, or `null`. Expects the name already
  * trimmed.
  *
- * The same rule as `remote::dirs::folder_name_problem` in the backend, in the
- * same order, and both sides check the same table of cases. Written twice so
+ * The rule of session-dialog spec 2026-12-06 §2.2, the same as
+ * `remote::dirs::folder_name_problem` in the backend, in the same order, and
+ * both sides check the same table of cases. Written twice so
  * that the message stands at the field before anything is sent to the host;
  * the backend checks anyway, because the frontend is no anchor of trust.
  *
@@ -85,8 +86,9 @@ export function folderNameProblem(name: string): FolderNameProblem | null {
 export type CreateErrorKind = "exists" | "denied" | "notfound" | "notdir" | "failed" | "outcome_unknown";
 
 /** Turns the raw `Err(String)` of `create_directory` into one of the six
- * codes of `remote::dirs::CreateError`, or `null` for prose (the backend's
- * name rule, "host not connected", a transport error).
+ * codes of `remote::dirs::CreateError` (session-dialog spec 2026-12-06
+ * §2.3, messages in §2.5), or `null` for prose (the backend's name rule,
+ * "host not connected", a transport error).
  *
  * Compared for equality, like `errorKind`. Unlike there, prose gets no
  * catch-all reason: the dialog shows it word for word, because it names its
@@ -166,7 +168,7 @@ export class DirTree {
     // into being only as children of their parent (further down); the
     // interface has no way to create one on its own.
     //
-    // A DUTY OF THE CALLER: the tree fetches the ancestor chain concurrently
+    // A DUTY OF THE CALLER: the view fetches the ancestor chain concurrently
     // (`openOn` in `views/directory-tree.ts`). The calls may RUN
     // concurrently, but their results must be applied from the ROOT DOWN. If
     // the answer for `/home/u` arrives before the one for `/home` and is
@@ -220,8 +222,9 @@ export class DirTree {
   expand(path: string): boolean {
     const node = this.nodes.get(path);
     // An unknown path reports "nothing to load". That has the SAME SHAPE as
-    // a `_ => PermissionDenied`, which the Rust side avoids: a state that
-    // cannot be shown falls back silently to the reassuring answer. It stays
+    // a `_ => PermissionDenied`, which the Rust side avoids: a state the
+    // return value cannot express falls back silently to the reassuring
+    // answer. It stays
     // because the interface has no way to create a node, and a node made up
     // here would know neither its depth nor its parent -- but the caller has
     // to know that `false` can mean TWO things here: "already loaded" and

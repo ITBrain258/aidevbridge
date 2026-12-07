@@ -2,8 +2,9 @@
 // with a key or ssh-agent whose terminal connection broke (standby, network
 // change, VPN) is connected again in full -- after 2, 5, 15, 30 and 60 s (each
 // +-20 %, `retryDelay`), at most five times per outage, and at once on window
-// focus or the `online` event (`wake`). Only network errors are retried; a
-// host key, login or passphrase error ends the series at once.
+// focus or the `online` event (`wake`). The same series starts when the
+// connect at startup fails on the network. Only network errors are retried;
+// a host key, login or passphrase error ends the series at once.
 //
 // This module only keeps the schedule. Which host is reconnected, what an
 // attempt is and how the series is shown come from `main.ts`. Per host at most

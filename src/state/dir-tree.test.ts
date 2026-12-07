@@ -64,7 +64,7 @@ describe("DirTree", () => {
     expect(t.visible().map((n) => n.path)).toEqual(["/"]);
   });
 
-  it("keeps an error at the node and leaves it collapsed", () => {
+  it("keeps an error at the node and collapses it", () => {
     const t = new DirTree("/");
     t.expand("/");
     t.setChildren("/", ["root"]);

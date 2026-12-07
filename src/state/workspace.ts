@@ -199,7 +199,9 @@ function storedSession(entry: Record<string, unknown>): { name: string; socket: 
 }
 
 /** Host and session behind a tile key -- compared through `sessionKey`, not
- * split up: this module treats the key as opaque. */
+ * split up: outside `app-state.ts` the key is opaque. (The one known
+ * exception: `main.ts` matches the `${hostId}/` prefix when it closes the
+ * tiles of a host.) */
 function tileOwner(
   hosts: readonly Host[],
   key: string,
@@ -463,9 +465,9 @@ export interface WorkspaceSync {
   changed(): void;
   /** A connection succeeded, by hand or automatically. */
   hostConnected(hostId: string): void;
-  /** The user disconnected the host. Of the ways a host is disconnected, only
-   * this one removes it from `connected` (removing the host is
-   * `hostRemoved`). */
+  /** The user disconnected the host. One of two ways a host leaves
+   * `connected`; the other is `hostRemoved`. A host that fails on the
+   * network stays in. */
   hostDisconnectedByUser(hostId: string): void;
   /** The host is removed: its entries in `connected`, in the waiting tiles
    * and in `dirs` are dropped. */
@@ -546,8 +548,8 @@ export function createWorkspaceSync(deps: WorkspaceSyncDeps): WorkspaceSync {
   function restoreHosts(hostIds: readonly string[]): void {
     // Standard-socket spec 2026-10-25 §7: a tile comes only when the list of
     // ITS socket is there; a tile of the default socket waits on otherwise,
-    // for example while the switch is off or after an error of the default
-    // socket alone.
+    // for example while "Show tmux sessions" is off for the host, or after an
+    // error of the default socket alone.
     const listed = (tile: TileEntryDto): boolean =>
       hostIds.includes(tile.host_id) &&
       state.sessionListForHost(tile.host_id, tileSession(tile).socket).status === "current";

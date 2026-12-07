@@ -10,8 +10,8 @@
 // last change, as a patch with only the fields that settings.toml does not
 // hold yet as far as we know (`stored`: from loading and from every successful
 // write). That keeps out the echo of loading and every change that is undone
-// in time, and without a loaded state no untouched field is included -- its
-// default would overwrite the file.
+// before the write, and without a loaded state no untouched field is
+// included -- its default would overwrite the file.
 import { clampFontSize, type TerminalPrefs } from "../terminal-prefs";
 import type { UiSettingsDto } from "../views/types";
 
