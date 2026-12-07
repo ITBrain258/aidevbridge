@@ -16,14 +16,7 @@ const ENGLISH = [
   'src-tauri/src/remote/',
   'src-tauri/src/tmux/',
   'src/keymap.test.ts',
-  'src/state/app-state.test.ts',
-  'src/state/app-state.ts',
-  'src/state/attention.test.ts',
-  'src/state/attention.ts',
-  'src/state/retry-schedule.test.ts',
-  'src/state/retry-schedule.ts',
-  'src/state/tile-assignment.test.ts',
-  'src/state/tile-assignment.ts',
+  'src/state/',
   'src/views/quick-open.ts',
 ];
 
