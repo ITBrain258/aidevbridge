@@ -1759,12 +1759,13 @@ vm_test!(
 
 // Disconnect a host ID the backend has not handed out yet.
 //
-// What this shows and what it does not: a disconnect during "connecting"
-// is handled in the frontend. `onDisconnectHost` in `src/main.ts` bumps
-// the connect generation and disconnects a reservation it already has; if
+// What this shows and what it does not: a disconnect during "connecting" is
+// handled in the frontend. `onDisconnectHost` in `src/main.ts` bumps the
+// connect generation and disconnects a reservation it already has; if
 // `begin_connect` answers later, the connect path disconnects the new
-// reservation. That interplay cannot be reproduced at the command level; `src/main.test.ts` checks it. No connect is in flight
-// here when the test disconnects.
+// reservation. That interplay cannot be reproduced at the command level;
+// `src/main.test.ts` checks it. No connect is in flight here when the test
+// disconnects.
 //
 // What this checks on the backend side is a state invariant:
 // `disconnect_host` for a `host_id` that does not exist yet is a no-op

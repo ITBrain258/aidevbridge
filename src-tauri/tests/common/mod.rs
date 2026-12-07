@@ -48,11 +48,10 @@ impl HostKeyPolicy for RecordingReject {
 }
 
 /// TOFU (spec 2026-07-25 §8.1): reports a host key question as delivered but
-/// never answers it. For tests that deliberately let an unanswered
-/// `Unknown` question time out (see `connect_rejects_a_host_missing_from_known_hosts` in
+/// never answers it. For tests that deliberately let an unanswered `Unknown`
+/// question time out (see `connect_rejects_a_host_missing_from_known_hosts` in
 /// `integration_commands.rs`, which goes through the `Unknown` branch itself
-/// and so needs a SHORT injected timeout instead of the full production
-/// wait).
+/// and so needs a SHORT injected timeout instead of the full production wait).
 pub struct NeverAnswersSink;
 impl HostKeyRequestSink for NeverAnswersSink {
     fn request(&self, _req: &HostKeyRequest) -> bool {

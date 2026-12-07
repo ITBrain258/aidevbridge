@@ -269,13 +269,13 @@ fn no_deny_entry_shadows_a_command() {
 /// the taskbar hint, the file picker and the Android back gesture
 /// (`src/main.ts`, `src/views/host-form.ts`, `src/views/compact-shell.ts`).
 ///
-/// More would silently allow too much: a permission set such as
-/// `core:default` or `dialog:default` gives the WebView commands it never
-/// calls (`emit`, menu, tray, path resolution, message and save dialogs). So
-/// the set is compared word for word; every extension turns this test red
-/// and so is a decision rather than a side effect. `tests/acl_runtime.rs`
-/// shows that at run time Tauri lets exactly these permissions through and denies
-/// a sample of the rest of `core:default`.
+/// More would silently allow too much: a permission set such as `core:default`
+/// or `dialog:default` gives the WebView commands it never calls (`emit`, menu,
+/// tray, path resolution, message and save dialogs). So the set is compared
+/// word for word; every extension turns this test red and so is a decision
+/// rather than a side effect. `tests/acl_runtime.rs` shows that at run time
+/// Tauri lets exactly these permissions through and denies a sample of the rest
+/// of `core:default`.
 ///
 /// `core:webview:allow-internal-toggle-devtools` belongs here because in a
 /// debug build Tauri injects a script that calls

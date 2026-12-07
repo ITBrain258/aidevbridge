@@ -278,10 +278,10 @@ fn the_frontends_core_and_plugin_commands_pass_the_real_acl_resolver() {
 /// calls, the ACL denies.
 ///
 /// The counterpart of the test above and of the word-for-word list in
-/// `tests/capabilities_acl.rs`: that list pins the entries, this test shows
-/// on the real resolver that nothing more follows from them. If the
-/// capability lists a permission set, these commands pass the ACL (`app|version`
-/// would even succeed), and the test turns red.
+/// `tests/capabilities_acl.rs`: that list pins the entries, this test shows on
+/// the real resolver that nothing more follows from them. If the capability
+/// lists a permission set, these commands pass the ACL (`app|version` would
+/// even succeed), and the test turns red.
 #[test]
 fn core_commands_the_frontend_never_uses_are_denied() {
     let app = app();
