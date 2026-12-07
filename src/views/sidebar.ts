@@ -1,26 +1,23 @@
-// Seitenleiste: Baum aus Hosts und ihren Sessions -- das zentrale
-// Navigationselement der Oberflaeche. "Entwurf §n" verweist auf den
-// Seitenleistenentwurf vom 31.07.2026; er liegt nicht in diesem Repository,
-// die Gruende stehen jeweils am Ort.
+// The sidebar: a tree of hosts and their sessions, the main navigation of the
+// UI.
 //
-// Zeichnet bei JEDER `state.subscribe`-Benachrichtigung komplett neu
-// (`list.replaceChildren()` + Neuaufbau) -- keine eigene Kopie des Baums,
-// `state.hosts` bleibt die einzige Quelle. Auch das Auf- und Zuklappen geht
-// ueber `AppState` (`setHostExpanded`): der Arbeitsplatz speichert die
-// aufgeklappten Hosts (UX-Spec §7.1), und das Neuzeichnen kommt aus derselben
-// Benachrichtigung wie bei jeder anderen Aenderung. Waehrend eines Drucks in der
-// Liste wartet ein solches Neuzeichnen bis nach dem Klick (`requestRender`):
-// Chromium schickt keinen Klick, wenn das gedrueckte Element vor dem Loslassen
-// aus dem Dokument faellt.
+// It redraws in full on EVERY `state.subscribe` notification
+// (`list.replaceChildren()` and a rebuild) and keeps no copy of the tree:
+// `state.hosts` stays the only source. Expanding and collapsing a host goes
+// through `AppState` too (`setHostExpanded`): the workspace stores the
+// expanded hosts (UX spec §7.1), and the redraw comes from the same
+// notification as for any other change. During a press in the list such a
+// redraw waits until after the click (`requestRender`): Chromium sends no
+// click when the pressed element leaves the document before the release.
 //
-// Aufbau und Klassennamen folgen
-// docs/specs/2026-07-27-agent-management-shell-mockup.html
-// (dort ist die Seitenleiste vollstaendig ausgefuehrt) -- mit EINER
-// bewussten Abweichung: die Hinweisleiste verwendet `<button>` statt der
-// dortigen `<a>` fuer "Retry"/"Copy diagnostics". Ein Link ohne `href` ist
-// kein Tab-Stopp und reagiert nicht auf Enter/Space -- das verstoesst gegen
-// die Tastaturpflicht. Gleiche Klasse (`host-notice-link`),
-// damit das Aussehen erhalten bleibt.
+// The basic structure and the class names come from
+// docs/specs/2026-07-27-agent-management-shell-mockup.html, with ONE
+// deliberate difference: the host notice uses `<button>` where the mockup has
+// `<a>` for "Retry" and "Copy diagnostics". A link without `href` is no tab
+// stop and does not react to Enter or Space, and everything here has to work
+// by keyboard. The buttons carry the class `host-notice-link`, which the
+// tests look for and which gives the text buttons their hover underline
+// (styles.css).
 
 import { AppState, isOpenable, sessionKeyOf, socketOf, type Host, type HostState, type Session, type SessionSocket } from "../state/app-state";
 import { waitingSessions } from "../state/attention";
@@ -39,8 +36,8 @@ import { createWaitingLane, openOptions } from "./waiting-lane";
 import { t } from "../i18n/t";
 import { isAndroid } from "../platform";
 
-/** Server und Session, die eine Rueckfrage zu "Kill" meint; ohne Bindung
- * alles `null`, dann bleibt nur der Name. */
+/** The server and session that a "Kill" question means. Without a binding
+ * all fields are `null`, and only the name is left. */
 export interface KillTarget {
   sessionId: number | null;
   serverPid: number | null;
@@ -55,9 +52,9 @@ export function killTargetOf(session: Session): KillTarget {
   };
 }
 
-/** Falsch nur, wenn ein Feld auf beiden Seiten bekannt ist und abweicht.
- * Eine Liste, die die Bindung einer Zeile gerade nicht lesen konnte, liefert
- * dort `null`; das spricht nicht fuer eine andere Session. */
+/** False only when a field is known on both sides and differs. A list that
+ * could not read the binding of a row gives `null` there; that does not point
+ * to another session. */
 export function maySameSession(a: KillTarget, b: KillTarget): boolean {
   return (["sessionId", "serverPid", "serverStartTime"] as const).every(
     (field) => a[field] === null || b[field] === null || a[field] === b[field],
@@ -65,13 +62,12 @@ export function maySameSession(a: KillTarget, b: KillTarget): boolean {
 }
 
 export interface SidebarOptions {
-  /** `secret.passphrase`/`secret.password` sind gesetzt, wenn der Nutzer in
-   * der Hinweisleiste eines fehlgeschlagenen Hosts das entsprechende Feld
-   * ausgefuellt hat (siehe `buildHostNotice`) -- ob ein Feld angeboten wird,
-   * entscheidet `host.errorCode` (nur nach Anmeldefehlern), welches,
-   * `host.authKind` (Spec §4.8). Ohne Eingabe bleibt `secret`
-   * `undefined`, wie beim Umschaltknopf (`buildConnectToggle`). Nur im
-   * Arbeitsspeicher, nie in `settings.toml`. */
+  /** `secret.passphrase` or `secret.password` is set when the user filled in
+   * that field in the notice of a failed host (see `buildHostNotice`).
+   * Whether a field is offered depends on `host.errorCode` (only after a
+   * sign-in error), which one on `host.authKind` (MVP spec §4.8). Without
+   * input `secret` stays `undefined`, as with the toggle button
+   * (`buildConnectToggle`). Kept in memory only, never in `settings.toml`. */
   onConnectHost: (hostId: string, secret?: { passphrase?: string; password?: string }) => void;
   onDisconnectHost: (hostId: string) => void;
   onEditHost: (hostId: string) => void;
@@ -80,71 +76,78 @@ export interface SidebarOptions {
   onRepairControl?: (hostId: string, auth: AuthChoice) => void;
   onCancelControlRepair?: (hostId: string) => void;
   onNewSession: (hostId: string) => void;
-  /** Klick auf eine Session: oeffnen nach Spec 2026-10-19 §5.1; mit Strg die
-   * fokussierte Kachel ersetzen (§5.2). */
+  /** A click on a session opens it; with Ctrl it replaces the focused tile
+   * (spec 2026-10-19 §5.1 and §5.2). */
   onOpenSession: (hostId: string, name: string, options: { replace: boolean; socket?: SessionSocket }) => void;
-  /** Wie alle Rueckrufe zu einer Session mit ihrem Socket (Spec 2026-10-25 §5). */
+  /** Like every callback about a session, with its socket (standard-socket
+   * spec 2026-10-25 §5). */
   onCloseSession: (hostId: string, name: string, socket: SessionSocket) => void;
-  /** Beendet die tmux-Session auf dem Host -- die Sitzung selbst und alles,
-   * was darin laeuft. Bewusst NICHT dasselbe wie `onCloseSession`, das
-   * ausdruecklich nur die Ansicht schliesst und die Sitzung weiterlaufen
-   * laesst. Diese Datei ruft ihn erst nach einer Rueckfrage. */
+  /** Ends the tmux session on the host: the session itself and everything
+   * running in it. On purpose NOT the same as `onCloseSession`, which only
+   * closes the view and leaves the session running. This file calls it only
+   * after a confirmation. */
   onKillSession: (hostId: string, name: string, socket: SessionSocket, target: KillTarget) => void;
   onAddHost: () => void;
-  /** UI v2 §7.2: Zahnrad im Kopf oeffnet den Einstellungsdialog (main.ts). Die
-   * Marke im Fuss oeffnet ihn auf About (Spec 2026-11-14 §3). */
+  /** The gear in the head opens the settings dialog (UI v2 spec §7.2,
+   * `main.ts`). The brand in the foot opens it on About (sidebar spec
+   * 2026-11-14 §3). */
   onOpenSettings: (section?: SettingsSectionId) => void;
-  /** Der Knopf im Fuss klappt die Seitenleiste ein (Spec 2026-11-14 §2);
-   * main.ts fuehrt das ueber denselben Weg wie Strg+Umschalt+B. */
+  /** The button in the foot collapses the sidebar (sidebar spec 2026-11-14
+   * §2.1); `main.ts` takes the same path as Ctrl+Shift+B. */
   onCollapse: () => void;
-  /** Spec 2026-10-19 §7: Beginn der Warte-Episode je `waitingKey` (main.ts
-   * fuehrt sie); ohne Angabe zaehlt jede wartende Session als "now". */
+  /** When the waiting episode of each `waitingKey` began (spec 2026-10-19 §7;
+   * `main.ts` keeps them). Without it every waiting session counts as
+   * "now". */
   waitingSince?: (key: string) => number | undefined;
 }
 
 export interface SidebarHandle {
   dispose(): void;
-  /** Schliesst ein offenes Hostmenue. `main.ts` ruft das beim Einklappen der
-   * Seitenleiste (`Ctrl+Shift+B`): die Seitenleiste kann das Einklappen
-   * nicht selbst bemerken -- es schaltet nur eine Klasse an `#app` und loest
-   * kein Zustandssignal aus. Idempotent. */
+  /** Closes an open host menu. `main.ts` calls it on every collapse or
+   * expand of the sidebar (`setSidebarCollapsed`) and before Ctrl+Shift+E
+   * moves the focus into the list. The sidebar cannot notice the collapse
+   * itself: the collapse only toggles a class on `#app` and sends no state
+   * notification. Idempotent. */
   closeMenu(): void;
-  /** Zeigt das Formular zur Reparatur der Steuerung, ohne den Fokus zu nehmen.
-   * `main.ts` ruft das, wenn die Selbstreparatur an `authentication_required`
-   * endet (UX-Spec §5.3: "das bisherige Formular erscheint"). */
+  /** Shows the form that repairs the control connection, without taking the
+   * focus. `main.ts` calls it when the self-repair ends at
+   * `authentication_required` (UX spec §5.3: the form appears as before). */
   openControlRepair(hostId: string): void;
-  /** Der aktive Host der Seitenleiste -- derselbe, dessen Karte markiert ist
-   * (`sb-host-block--active`) und dessen Knopfleiste den Tabstopp traegt,
-   * oder `null` ohne Hosts. Sichtbar ist die Leiste an jedem Host (Spec vom
-   * 14.11.2026, Statusanzeige §2). Nur waehrend eines Drucks in der Liste
-   * bleibt die Markierung bis nach dem Klick stehen; diese Antwort folgt dem
-   * Fokus sofort.
-   * Schritt 3 der Zielhost-Kette von Strg+Umschalt+N (UX-Spec §7.9). */
+  /** The sidebar's active host, the one whose card is marked
+   * (`sb-host-block--active`), or `null` without hosts. With the focus in
+   * the list it is also the host whose toolbar has the tab stop; with the
+   * focus elsewhere it can differ from that one. Every host shows its toolbar
+   * (status display spec 2026-11-14 §2). Only during a press in the list does
+   * the mark stay until after the click; this answer follows the focus at
+   * once.
+   * Step 3 of the chain that picks the target host of Ctrl+Shift+N (UX spec
+   * §7.9). */
   activeHostId(): string | null;
 }
 
-/** Stabiler Bezeichner EINES Bedienelements, der ein Neuzeichnen ueberlebt.
- * `render()` baut den ganzen Baum bei jeder
- * Benachrichtigung neu auf; das fokussierte Element wird dabei aus dem DOM
- * entfernt und der Fokus faellt auf `<body>` zurueck. Formal bliebe ohne ihn
- * alles erreichbar (jede Zeile ist ein echter `<button>`), praktisch begaenne
- * der Tab-Weg nach JEDER Aktion wieder ganz oben im Dokument -- hinter 5xN
- * Host-Schaltflaechen. Ueber diesen Bezeichner (bewusst ein WERT, keine
- * Elementreferenz -- die Referenz ist nach `replaceChildren()` tot) findet
- * `render()` das Gegenstueck im frisch gebauten Baum wieder.
+/** A stable identifier of ONE control that survives a redraw. `render()`
+ * rebuilds the whole tree on every notification; the focused element leaves
+ * the DOM, and the focus falls back to `<body>`. Without the identifier the
+ * keyboard user would start again at the top of the document after EVERY
+ * action. Through it (a VALUE on purpose, not an element reference, which is
+ * dead after `replaceChildren()`) `render()` finds the counterpart in the new
+ * tree.
  *
- * Traegt NIE die Beschriftung: der Umschaltknopf heisst je nach Zustand
- * "Connect" oder "Disconnect", und genau ueber diesen Wechsel (via
- * `setHostState(..., "connecting")`) muss der Fokus hinweg erhalten
- * bleiben. Deshalb `toggle`, nicht `connect`. */
+ * It NEVER contains the label: the toggle button says "Connect" or
+ * "Disconnect" depending on the state, and the focus has to survive exactly
+ * that change (through `setHostState(..., "connecting")`). Hence `toggle`,
+ * not `connect`. */
 function focusKey(scope: string, id: string, part: string): string {
   return `${scope}:${id}:${part}`;
 }
 
-/** Fehlercodes, nach denen die Hinweisleiste eines Hosts nach einem Geheimnis
- * fragt: eine fehlende oder falsche Passphrase, ein abgelehntes Passwort (auch
- * die lokale Pruefung in `main.ts`), ein abgelehnter Schluessel oder Agent.
- * Bei Netz-, Hostschluessel- und anderen Fehlern hilft kein Geheimnis. */
+/** The error codes after which a host's notice asks for a secret: a missing
+ * or wrong passphrase, a refused or missing password (also from the local
+ * check in `main.ts`), and `auth_rejected`, which covers a key or agent the
+ * host did not accept, a key or agent the app could not use, and a sign-in
+ * method the host does not offer or that needs a second factor
+ * (`commands.rs`). After a network, host key or other error no secret
+ * helps. */
 const SECRET_FAILURE_CODES: ReadonlySet<string> = new Set([
   "passphrase_required",
   "password_required",
@@ -155,16 +158,14 @@ function asksForSecret(host: Host): boolean {
   return host.errorCode != null && SECRET_FAILURE_CODES.has(host.errorCode);
 }
 
-/** Haengt Geometrie (Klasse) UND Text als eigenen Textknoten an `parent` --
- * die zwei sichtbaren Kanaele der Drei-Kanal-Regel (der dritte, Fuellung,
- * steckt in der Klasse selbst, siehe `styles.css`). NIE nur die Klasse ohne
- * diesen Text, sonst waere Form/Farbe die einzige Absicherung eines
- * Zustands -- genau das, was die Drei-Kanal-Regel ausschliesst.
+/** Appends the shape (the class) AND the label as a text node of its own to
+ * `parent`: two channels of the three-channel rule (design system §8.4); the
+ * third, the fill, comes with the class itself (see `styles.css`). NEVER the
+ * class without this text, or shape and colour would be the only sign of a
+ * state, which is exactly what the rule rules out.
  *
- * Gegenprobe-Marker: wird der `appendChild(text)`-Aufruf unten entfernt,
- * muss GENAU der Test "zeigt jeden Zustand mit Form UND Text, nie mit Farbe
- * allein" (`sidebar.test.ts`) rot werden -- die anderen vier duerfen das
- * nicht, sie pruefen diesen Text nicht. */
+ * Several tests in `sidebar.test.ts` fail without this text node, among them
+ * the one that checks every state for shape and text. */
 function appendIndicator(parent: HTMLElement, indClass: string, label: string): void {
   const ind = document.createElement("span");
   ind.className = indClass;
@@ -173,23 +174,23 @@ function appendIndicator(parent: HTMLElement, indClass: string, label: string): 
   parent.appendChild(text);
 }
 
-/** Haengt die Glyphe eines Icon-Knopfs an, im 16er-Kasten und `aria-hidden` --
- * den Namen traegt der Knopf selbst. */
+/** Appends the glyph of an icon button, in the 16 px box and `aria-hidden`;
+ * the button itself carries the name. */
 function appendIconBox(button: HTMLButtonElement, iconName: IconName): void {
   const box = document.createElement("span");
   box.className = "icon-box";
   box.setAttribute("aria-hidden", "true");
-  // Der Name steht zusaetzlich als Datenattribut da, wie am Chevron der
-  // Hostzeile: das SVG selbst traegt nur Pfade.
+  // The name is also kept in a data attribute, as on the chevron of the host
+  // row: the SVG itself carries only paths.
   box.dataset.icon = iconName;
   box.appendChild(icon(iconName));
   button.appendChild(box);
 }
 
-/** Beschriftet einen Icon-Knopf: Glyphe, Name in `title` UND -- visuell
- * versteckt -- als Text, damit `textContent` und die Ansage die Beschriftung
- * bleiben (v2 §13.2). Fuer die Icon-Knoepfe der Sessionzeile
- * (`buildActionButton`) und "Reload sessions" in der Hostleiste
+/** Labels an icon button: the glyph, and the name in `title` AND as visually
+ * hidden text, so that `textContent` and the screen reader still get the
+ * label (UI v2 spec §13.2). For the icon buttons of the session row
+ * (`buildActionButton`) and "Reload sessions" in the host toolbar
  * (`buildReloadButton`). */
 function appendIconLabel(button: HTMLButtonElement, label: string, iconName: IconName): void {
   button.title = label;
@@ -200,12 +201,11 @@ function appendIconLabel(button: HTMLButtonElement, label: string, iconName: Ico
   button.appendChild(text);
 }
 
-/** UI-v2-Spec, Sichtpruefung 2026-09-07, Punkt B: die Pille sagt
- * "Online"/"Offline" statt "Connected"/"Disconnected". Bei 240 px Leistenbreite
- * blieben dem Hostnamen neben der langen Fassung nur rund 40 px -- IP-Adressen
- * wurden abgeschnitten. `sidebar.pill.*` tragen die Pillenwoerter.
- * "Connecting…"/"Failed" sind schon kurz und behalten ihre eigenen
- * Schluessel. */
+/** The pill says "Online" and "Offline", not "Connected" and "Disconnected":
+ * next to the long words the host name would have too little room in a sidebar
+ * of 240 px, and IP addresses would be cut off (implementation addendum of the
+ * UI v2 spec). The keys `sidebar.pill.*` contain the pill words. "Connecting…"
+ * and "Failed" are short already and keep their own keys. */
 function hostIndicator(state: HostState): { cls: string; label: string } {
   switch (state) {
     case "connected":
@@ -219,25 +219,25 @@ function hostIndicator(state: HostState): { cls: string; label: string } {
   }
 }
 
-/** Designsystem §8.4: eine gesperrte Eingabe ist ein
- * EIGENER Zustand mit eigener Geometrie (Dreieck, 8x8 -- nicht das kleine
- * 6x6-Quadrat von offen/geschlossen), nicht nur eine gefaerbte Variante von
- * "offen". Sie ueberdeckt deshalb `session.open` in dieser Funktion: eine
- * Session, deren Kanal die Verbindung verlor, ist fuer den Nutzer weder
- * "offen" (sie nimmt keine Eingabe mehr an) noch "geschlossen" (sie laeuft
- * auf dem Host weiter) -- das eigene Formvokabular sagt genau das.
+/** A locked input is a state of its OWN with its own shape (a triangle, not
+ * the small dot of an open or a not opened session), not just a coloured
+ * variant of "open" (design system §8.4). That is why it wins over
+ * `session.open` here: for the user, a session whose channel lost the
+ * connection is neither "open" (it takes no more input) nor "not open" (it
+ * still has its tile), and a shape of its own says exactly that.
  *
- * Ausnahme UX-Spec §5.4: verbindet die App den Host gerade selbst neu, warnt
- * die Zeile nicht. Hostzeile und Kachel sagen dann ruhig "Reconnecting…", und
- * die offene Session bleibt "Open"; erst wenn die Reihe ohne Verbindung
- * endet, steht die Warnung wieder -- zugleich mit der Sperrleiste. */
+ * The exception (UX spec §5.4): while the app reconnects the host by itself,
+ * the row gives no warning. Host row and tile then say "Reconnecting…"
+ * quietly, and the open session stays "Open". Only when the series ends
+ * without a connection does the warning come back, together with the lock
+ * strip. */
 function sessionIndicator(session: Session, hostReconnecting = false): { cls: string; label: string } {
   if (session.inputLocked && !hostReconnecting) {
     return { cls: "ind ind-warn", label: t("sidebar.state.inputLocked") };
   }
-  // Nicht geoeffnet: ein eigenes Zeichen (`ind-closed`), nicht der Ring von
-  // "Offline" -- die Session laeuft auf einem verbundenen Host, sie hat nur
-  // keine Kachel (Spec vom 14.11.2026, Statusanzeige §3).
+  // Not open: a sign of its own (`ind-closed`), not the ring of "Offline",
+  // which would make a session of a connected host look disconnected. The
+  // session only has no tile (status display spec 2026-11-14 §3.3).
   return session.open
     ? { cls: "ind ind-sm ind-on", label: t("sidebar.state.sessionOpen") }
     : { cls: "ind ind-closed", label: t("sidebar.state.sessionClosed") };
@@ -256,28 +256,27 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
   heading.textContent = t("sidebar.heading");
   head.appendChild(heading);
 
-  // UI v2 §7.2: der Add-Knopf steht IM KOPF, zwischen
-  // Ueberschrift und Zahnrad -- der Fuss traegt die Marke.
+  // The Add button sits IN THE HEAD, between heading and gear (UI v2 spec
+  // §7.2); the brand is in the foot.
   const addButton = document.createElement("button");
   addButton.type = "button";
   addButton.className = "sb-btn";
-  // Das Plus ist ein Icon, kein Text: eigenes, `aria-hidden`-markiertes
-  // Element im 16er-Kasten (§13.1/§13.2), damit weder eine Uebersetzung noch
-  // eine Screenreader-Ansage dafuer noetig ist -- der Name steht daneben.
-  // 14 statt 16 Pixel: das Icon sitzt in einem Knopf in Textgroesse `sm`,
-  // ein 16er-Glyph ueberragte den Text darin sichtbar.
+  // The plus is an icon, not text: an element of its own, `aria-hidden`, in
+  // the icon box (UI v2 spec §13.1 and §13.2), so that it needs neither a
+  // translation nor a screen reader announcement; the name is next to
+  // it. 14 instead of 16 px: the icon sits in a button of text size `sm`, and
+  // a 16 px glyph would visibly stand out over the text.
   const addIcon = document.createElement("span");
   addIcon.className = "icon-box";
   addIcon.setAttribute("aria-hidden", "true");
   addIcon.appendChild(icon("plus", 14));
   addButton.appendChild(addIcon);
   addButton.appendChild(document.createTextNode(t("sidebar.addHost")));
-  // Bleibt "foot": Fokusschluessel sind Vertraege der Tests, kein Ortsname.
-  // (Spec 16.2 -- der Knopf ist nur umgezogen, nicht ersetzt.) Liegt
-  // ausserhalb von `list` und wird von `render()` gar nicht neu gebaut; der
-  // Bezeichner ist trotzdem gesetzt, damit die Wiederherstellung in
-  // `render()` keinen Sonderfall fuer "war auf einem nicht neu gebauten
-  // Element fokussiert" braucht.
+  // Stays "foot": focus keys are contracts of the tests, not place names
+  // (UI v2 spec §16.2: the button moved, it was not replaced). It is
+  // outside `list`, and `render()` never rebuilds it; the key is set all the
+  // same, so that the restore in `render()` needs no special case for "the
+  // focus was on an element that was not rebuilt".
   addButton.dataset.focusKey = focusKey("foot", "", "add");
   addButton.addEventListener("click", () => {
     if (!disposed) opts.onAddHost();
@@ -287,8 +286,9 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
   const settingsButton = document.createElement("button");
   settingsButton.type = "button";
   settingsButton.className = "sb-head-btn";
-  // Icon ohne Text: darum `title` UND `aria-label` (v1 §9 Nr. 11, v2 §13.2).
-  // Der Tooltip nennt das Kuerzel Strg+, aus der Tabelle (UX-Spec §8.4).
+  // An icon without text, hence `title` AND `aria-label` (design system §9,
+  // rule 11; UI v2 spec §13.2). The tooltip names the shortcut from the
+  // active table, Ctrl+, by default (UX spec §8.4).
   settingsButton.title = titleWithShortcut(t("sidebar.settings"), "settings.open");
   settingsButton.setAttribute("aria-label", t("sidebar.settings"));
   settingsButton.dataset.focusKey = focusKey("head", "", "settings");
@@ -303,13 +303,13 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
   list.className = "sb-list";
   root.appendChild(list);
 
-  /** Ein Neuzeichnen kam waehrend eines Drucks und wartet auf dessen Ende
-   * (`requestRender`). Hier oben, vor allem, was `render()` rufen kann. */
+  /** A redraw came during a press and waits for its end (`requestRender`).
+   * Declared up here, before everything that can call `render()`. */
   let renderPending = false;
   let pendingRenderTimer: ReturnType<typeof window.setTimeout> | undefined;
 
-  // Spec 2026-10-19 §7: die Wartet-Spur steht ueber den Hosts; `render()` holt
-  // sie bei jedem Neuzeichnen aus `lane.build`.
+  // The waiting lane sits above the hosts (spec 2026-10-19 §7); `render()`
+  // takes it from `lane.build` on every redraw.
   const lane = createWaitingLane(list, {
     state,
     isCurrent: (h, s) => state.isSessionStatusCurrent(h.id, s.name, socketOf(s)),
@@ -317,24 +317,24 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     onOpenSession: (hostId, name, options) => {
       if (!disposed) opts.onOpenSession(hostId, name, options);
     },
-    // Ueber `requestRender`, nicht `render`: die Spur sortiert neu, sobald der
-    // Fokus sie verlaesst -- beim Druck auf eine andere Zeile also mitten im
-    // Druck, und der Klick ginge verloren.
+    // Through `requestRender`, not `render`: the lane sorts anew as soon as
+    // the focus leaves it, so a press on another row would redraw in the
+    // middle of the press, and its click would be lost.
     requestRender: () => requestRender(),
   });
 
-  // Der Fuss traegt die Marke (Spec 2026-11-14 §3): Zeichen, Name und Version
-  // in EINEM Knopf, der die Einstellungen auf About oeffnet. Den Commit zeigt
-  // der Fuss nicht mehr; er steht unter About und weiter in jeder Zeile von
-  // "Copy diagnostics" (`appVersionLine()`). Der Knopf liegt ausserhalb von
-  // `list` und ueberlebt jedes Neuzeichnen.
+  // The foot shows the brand (sidebar spec 2026-11-14 §3): mark, name and
+  // version in ONE button that opens the settings on About. The commit is not
+  // in the foot; it appears under About and in every text that "Copy
+  // diagnostics" copies (`appVersionLine()`). The button is outside `list`
+  // and survives every redraw.
   const foot = document.createElement("div");
   foot.className = "sb-foot";
   const brand = document.createElement("button");
   brand.type = "button";
   brand.className = "sb-brand";
-  // Sichtbar stehen nur Name und Versionsnummer; was der Knopf tut, sagen
-  // `title` und `aria-label`.
+  // Only the name and the version number are visible; `title` and
+  // `aria-label` say what the button does.
   brand.title = t("sidebar.about");
   brand.setAttribute("aria-label", t("sidebar.aboutVersion", { version: appVersion() }));
   brand.dataset.focusKey = focusKey("foot", "", "brand");
@@ -348,10 +348,11 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
   brand.addEventListener("click", () => {
     if (!disposed) opts.onOpenSettings("about");
   });
-  // Einklappen mit der Maus (Spec 2026-11-14 §2), derselbe Weg wie das
-  // Kuerzel; zurueck fuehrt der Knopf der Symbolleiste. In der kompakten
-  // Ansicht ist die Seitenleiste eine Schublade mit eigenem Schalter in der
-  // Kopfleiste, der Knopf ist dort nicht zu sehen (styles.css).
+  // Collapsing by mouse (sidebar spec 2026-11-14 §2.1), the same path as the
+  // shortcut; the button of the icon rail leads back. `styles.css` hides this
+  // button in the compact view, where the sidebar is a drawer with its own
+  // switch in the top bar, and when the icon rail is turned off, since then
+  // no click could bring the sidebar back.
   const collapse = document.createElement("button");
   collapse.type = "button";
   collapse.className = "sb-head-btn sb-collapse";
@@ -368,19 +369,18 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
 
   el.appendChild(root);
 
-  // --- Das Hostmenue (Entwurf §1) -------------------------------------
+  // --- The host menu ------------------------------------------------------
   //
-  // Es haengt an `root`, NICHT an `list`: `render()` ersetzt allein die
-  // Kinder von `list`, also ueberlebt das Menue jedes Neuzeichnen -- und
-  // damit erledigen sich drei Sonderfaelle von selbst. `Ctrl+Shift+B`
-  // blendet `#sidebar` per `display: none` aus und nimmt es mit; `openDialog`
-  // setzt `#app.inert` und deckt es; `dispose()` raeumt `el` und damit auch
-  // dieses DOM.
+  // It is attached to `root`, NOT to `list`: `render()` replaces only the
+  // children of `list`, so the menu survives every redraw, and three special
+  // cases take care of themselves. Ctrl+Shift+B hides `#sidebar` with
+  // `display: none` and the menu with it; `openDialog` makes `#app` inert
+  // and so covers it; `dispose()` clears `el` and with it this DOM.
   //
-  // Geschlossen heisst NICHT IM DOM. Nicht "versteckt": `focusableElements`
-  // (dialog.ts) filtert allein ueber die `hidden`-Eigenschaft, ein per CSS
-  // verstecktes Menue mit einem `tabindex="0"`-Eintrag waere also ein
-  // vierter Tabulator-Halt und broeche das Versprechen aus §3.2.
+  // Closed means NOT IN THE DOM, not hidden by CSS: `focusableElements`
+  // (dialog.ts) skips only elements that are `hidden`, `inert` or disabled,
+  // so it would still count the items of a menu hidden by CSS, and one with
+  // `tabindex="0"` would be one more tab stop.
   let openMenuHostId: string | null = null;
   let menuEl: HTMLElement | null = null;
   const controlEditors = new Map<string, { runtimeId: string | null; root: HTMLElement; handle: HostFormHandle }>();
@@ -419,9 +419,9 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     return menuEl ? Array.from(menuEl.querySelectorAll<HTMLElement>('[role="menuitem"]')) : [];
   }
 
-  /** Einziger Schreiber von `tabindex="0"` im Menue -- die Eintraege selbst
-   * werden unbedingt mit `-1` gebaut. Zwei Schreiber desselben Attributs
-   * waeren eine Frage der Aufrufreihenfolge, und die verliert man. */
+  /** The only writer of `tabindex="0"` in the menu; the items themselves are
+   * always built with `-1`. With two writers of the same attribute the result
+   * would depend on the order of the calls, which is easy to get wrong. */
   function applyMenuRoving(index: number, takeFocus: boolean): void {
     const itemList = menuItems();
     itemList.forEach((item, i) => {
@@ -448,14 +448,15 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
       case "End": event.preventDefault(); moveMenuTo(itemList.length - 1); break;
       case "Escape":
         event.preventDefault();
-        // MUSS die Weitergabe stoppen: main.ts haengt einen dauerhaften
-        // Dokument-Horcher, der eine maximierte Kachel zurueckholt und
-        // weder auf Menues noch auf diese Leiste prueft.
+        // Escape closes only the menu: `onMaximizedEscapeKeydown`
+        // (keyboard.ts), which restores a maximized tile, skips an Escape
+        // whose default is prevented, and stopping it here keeps it from the
+        // bubble-phase listeners on the document as well.
         event.stopPropagation();
         closeMenu();
         break;
       case "Tab":
-        // KEIN preventDefault: der Tabulator soll weiterziehen.
+        // NO preventDefault: Tab should still move the focus on.
         closeMenu();
         break;
     }
@@ -465,26 +466,29 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     if (disposed || !menuEl) return;
     const target = event.target;
     if (!(target instanceof Element)) return;
-    // Gegen BEIDES geprueft -- gegen das Menue und gegen den Knopf. Ohne die
-    // zweite Haelfte schloesse der Klick, der oeffnet, sofort wieder: dieser
-    // Horcher wird in `openMenu` SYNCHRON angemeldet und faengt darum noch
-    // dasselbe Ereignis, wenn es weiter zum Dokument blubbert (nachgemessen,
-    // unter jsdom wie im Browser). Ein `queueMicrotask` um die Anmeldung
-    // waere KEINE Alternative: die Mikroaufgabe laeuft erst, wenn der
-    // Aufrufstapel leer ist -- also nach dem gesamten Ereignisversand --,
-    // sie machte diese Wachhaelfte zu totem Code und einen Test auf "Klick
-    // ausserhalb schliesst" (der ohne zwischenzeitliches `await` klickt)
-    // wirkungslos gruen.
+    // Checked against BOTH, the menu and the button. Without the second half
+    // the click that opens the menu would close it at once: `openMenu`
+    // registers this listener SYNCHRONOUSLY, so it still catches the same
+    // event when that bubbles on to the document (checked in jsdom and in the
+    // browser). Deferring the registration with `queueMicrotask` is no way
+    // around it: for a user's click the browser runs the microtasks after
+    // each listener, so the deferred listener would still be registered
+    // before the click reaches the document. For a click dispatched by
+    // script, as in the tests, the
+    // microtask runs only after the whole dispatch, so the tests would never
+    // run this half of the guard, and a test that clicks outside right after
+    // opening, without an `await` in between, would find no listener yet.
     if (target.closest('[role="menu"]') || target.closest(".host-menu-btn")) return;
     closeMenu();
   }
 
-  // Rechts- und Mittelklick erzeugen kein `click`: der Horcher darauf sieht sie
-  // nie. Ein Rechtsklick ins Terminal liesse dieses Menue sonst neben dem
-  // Terminalmenue offen (`terminal.ts` haelt die rechte Taste auch von
-  // `auxclick` fern). Eigener Horcher in der CAPTURE-Phase, weil das Terminal
-  // die rechte Taste an seinem Container stoppt. Die linke Taste bleibt beim
-  // `click`: dessen Weg samt Fokus zurueck an den ⋯-Knopf aendert sich nicht.
+  // A right or middle click produces no `click`, so the listener on `click`
+  // never sees it. A right click into the terminal would otherwise leave this
+  // menu open next to the terminal's menu (`terminal.ts` keeps the right
+  // button away from `auxclick` too). A listener of its own in the CAPTURE
+  // phase, because the terminal stops the right button at its element. The
+  // left button stays with `click`: its path, with the focus going back to
+  // the ⋯ button, does not change.
   function onDocumentAuxPointerDown(event: MouseEvent): void {
     if (event.button !== 0) onDocumentPointerDown(event);
   }
@@ -510,7 +514,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     if (!menuEl || openMenuHostId === null) return;
     const anchor = moreButtonFor(openMenuHostId);
     if (!anchor) {
-      // Der Host ist fort -- ein Menue ohne Host ist eine Sackgasse.
+      // The host is gone, and a menu without a host is a dead end.
       closeMenu(false);
       return;
     }
@@ -525,13 +529,12 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
   }
 
   function buildMenuItem(label: string, onActivate: () => void, extraClass?: string): HTMLElement {
-    // Eigener Bauer statt `buildActionButton`: ein Menueeintrag ist kein
-    // `.host-action-btn` mit anderer Klasse, er hat eine andere Rolle.
+    // A builder of its own instead of `buildActionButton`: a menu item is not
+    // a `.host-action-btn` with another class, it has another role.
     //
-    // Und bewusst OHNE `data-focus-key`: `render()`s Fokusrettung durchsucht
-    // ALLE `[data-focus-key]` unter `el` und nimmt den ersten Treffer -- ein
-    // Menueeintrag mit Bezeichner koennte den einer Zeile verdecken und eine
-    // Wiederherstellung an sich reissen.
+    // And WITHOUT `data-focus-key` on purpose: the focus restore in `render()`
+    // searches ALL `[data-focus-key]` under `el` and takes the first match, so
+    // a menu item with a key could take over a restore meant for a row.
     const item = document.createElement("button");
     item.type = "button";
     item.className = extraClass ? `sb-menu-item ${extraClass}` : "sb-menu-item";
@@ -540,10 +543,10 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     item.textContent = label;
     item.addEventListener("click", () => {
       if (disposed) return;
-      // ERST schliessen und den Fokus zurueckgeben, DANN handeln.
-      // `openDialog` merkt sich beim Oeffnen `document.activeElement` als
-      // Rueckkehrziel -- umgekehrt merkte es sich einen Menueeintrag, den es
-      // beim Schliessen nicht mehr gibt.
+      // FIRST close and give the focus back, THEN act. `openDialog` keeps
+      // `document.activeElement` as the place to return to; the other way
+      // round it would keep a menu item that is gone by the time the dialog
+      // closes.
       closeMenu();
       onActivate();
     });
@@ -560,8 +563,8 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     menuEl = document.createElement("div");
     menuEl.className = "sb-menu";
     menuEl.setAttribute("role", "menu");
-    // "Reload sessions" steht nach UX-Spec §7.8 als Icon-Knopf in der Leiste
-    // (`buildReloadButton`), nicht hier.
+    // "Reload sessions" is an icon button in the toolbar (`buildReloadButton`,
+    // UX spec §7.8), not an item here.
     menuEl.appendChild(
       buildMenuItem(t("sidebar.action.editEllipsis"), () => opts.onEditHost(hostId)),
     );
@@ -571,17 +574,16 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     menuEl.appendChild(separator);
     menuEl.appendChild(
       buildMenuItem(t("sidebar.action.removeEllipsis"), () => {
-        // Das Ellipsenzeichen im Namen ist ein Versprechen: der
-        // Eintrag fragt nach, statt sofort zu handeln. Hier wird es
-        // eingeloest -- er oeffnet die Leiste, `opts.onRemoveHost` ruft erst
-        // deren "Remove"-Knopf.
+        // The ellipsis in the name is a promise: the item asks before it
+        // acts. It is kept here: the item opens the confirmation bar, and
+        // only that bar's "Remove" button calls `opts.onRemoveHost`.
         pendingRemoveHostId = hostId;
         render();
-        // Fokus auf "Cancel" -- die eine Ausnahme von der Regel aus §1.6,
-        // dass ein schliessendes Menue den Fokus an den `⋯`-Knopf
-        // zurueckgibt. `buildMenuItem` hat ihn dorthin gestellt, BEVOR diese
-        // Funktion laeuft; ohne diesen Griff bliebe er dort, und die
-        // Rueckfrage waere mit der Tastatur unbeantwortbar.
+        // The focus goes to "Cancel", the one exception to the rule that a
+        // closing menu gives the focus back to the `⋯` button.
+        // `buildMenuItem` moved the focus to that button BEFORE this
+        // function runs; without this step it would stay on it, and the
+        // question could not be answered by keyboard.
         focusConfirmCancel(hostId);
       }, "sb-menu-item-danger"),
     );
@@ -590,24 +592,24 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
 
     moreButtonFor(hostId)?.setAttribute("aria-expanded", "true");
     positionMenu();
-    // `positionMenu()` kann bei fehlendem Anker bereits geschlossen haben --
-    // dann gibt es nichts mehr anzumelden, und die vier Horcher unten waeren
-    // heimatlos zurueckgeblieben.
+    // `positionMenu()` may have closed the menu already for lack of an
+    // anchor. Then there is nothing to register, and the four listeners below
+    // would be left behind with no menu.
     if (!menuEl) return;
     applyMenuRoving(focusWhich === "first" ? 0 : menuItems().length - 1, true);
 
     document.addEventListener("click", onDocumentPointerDown);
     document.addEventListener("mousedown", onDocumentAuxPointerDown, true);
     window.addEventListener("resize", onWindowResize);
-    // AN `.sb-list`, nicht an `window`: `scroll` blubbert nicht.
+    // ON `.sb-list`, not on `window`: `scroll` does not bubble.
     list.addEventListener("scroll", onListScroll);
   }
 
   function closeMenu(restoreFocus = true): void {
-    // VOR der Wache unten: das Abmelden muss auch dann laufen, wenn kein
-    // Menue (mehr) steht -- ein `removeEventListener` fuer einen nie
-    // angemeldeten Horcher ist folgenlos, ein zurueckgelassener Horcher am
-    // `window` dagegen ueberlebt jedes Aufraeumen des DOM.
+    // BEFORE the guard below: the listeners have to go even when no menu is
+    // open (any more). `removeEventListener` for a listener that was never
+    // registered does nothing, while a listener left on `window` outlives
+    // every cleanup of the DOM.
     document.removeEventListener("click", onDocumentPointerDown);
     document.removeEventListener("mousedown", onDocumentAuxPointerDown, true);
     window.removeEventListener("resize", onWindowResize);
@@ -622,43 +624,40 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     menuEl = null;
     openMenuHostId = null;
     if (hostId === null) return;
-    // Ueber den WERT, nie ueber eine Elementreferenz: der Knopf kann
-    // zwischenzeitlich neu gebaut worden sein, `.focus()` auf dem alten
-    // Knoten waere ein Nichts und der Fokus landete auf <body>.
+    // Through the VALUE, never through an element reference: the button may
+    // have been rebuilt in the meantime, `.focus()` on the old node would do
+    // nothing, and the focus would end up on <body>.
     const button = moreButtonFor(hostId);
-    // ERST fokussieren, DANN das Attribut zuruecksetzen. Die Knopfleiste steht
-    // an jedem Host (Spec vom 14.11.2026, Statusanzeige §2), der Knopf ist
-    // also in beiden Reihenfolgen fokussierbar; diese bleibt, damit der Fokus
-    // schon zurueck ist, wenn ein Bildschirmleser das zugeklappte Menue
-    // meldet.
+    // FIRST focus, THEN reset the attribute. Every host shows its toolbar
+    // (status display spec 2026-11-14 §2), so the button takes the focus in
+    // either order; this one makes sure the focus is back before a screen
+    // reader announces the collapsed menu.
     if (restoreFocus) button?.focus();
     button?.setAttribute("aria-expanded", "false");
   }
 
-  /** EIN Knopf, der zwischen "Connect" und "Disconnect" umschaltet, statt
-   * zweier gleichzeitig sichtbarer -- die Aktion ergibt sich eindeutig aus
-   * `host.state` (Spec §6.3: "Host, nicht verbunden -> Verbinden" /
-   * "Host, verbunden -> Trennen" sind einander ausschliessende Zeilen
-   * derselben Tabelle, kein Zustand erlaubt beides). */
+  /** ONE button that switches between "Connect" and "Disconnect" instead of
+   * two visible at once: `host.state` decides the action, and no state
+   * allows both. */
   function buildConnectToggle(host: Host): HTMLButtonElement {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "host-action-btn";
-    // UNBEDINGT `-1`; `applyToolbarRoving` ist der einzige Schreiber der `0`
-    // in den Knopfleisten (dieselbe Regel wie bei den Zeilen).
+    // ALWAYS `-1`; `applyToolbarRoving` is the only writer of the `0` in the
+    // toolbars (the same rule as for the rows).
     button.tabIndex = -1;
-    // `toggle`, NICHT `connect`/`disconnect` -- siehe `focusKey`: der
-    // Bezeichner muss den Beschriftungswechsel ueberleben.
+    // `toggle`, NOT `connect` or `disconnect` (see `focusKey`): the key has to
+    // survive the change of the label.
     button.dataset.focusKey = focusKey("host", host.id, "toggle");
     const connectedOrConnecting = host.state === "connected" || host.state === "connecting";
     button.textContent = connectedOrConnecting
       ? t("sidebar.action.disconnect")
       : t("sidebar.action.connect");
-    // Steht die Verbindung, traegt der Knopf Rand und Schrift in der Farbe
-    // von "Online" (Spec vom 14.11.2026, Statusanzeige §2): er leuchtet genau
-    // in dem Zustand, in dem `hostIndicator` den gruenen Punkt zeichnet.
-    // Waehrend des Verbindens heisst er schon "Disconnect", leuchtet aber
-    // noch nicht; "Connect" ist ein ruhiger Knopf.
+    // While the host is connected, the button has border and text in the
+    // colour of "Online" (status display spec 2026-11-14 §2): it lights up in
+    // exactly the state in which `hostIndicator` draws the green dot. While
+    // connecting it says "Disconnect" already but does not light up yet;
+    // "Connect" is a quiet button.
     if (host.state === "connected") button.classList.add("host-action-btn--connected");
     button.addEventListener("click", () => {
       if (disposed) return;
@@ -668,11 +667,11 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     return button;
   }
 
-  /** Ein Icon-Knopf der Sessionzeile (UI-v2-Spec, Sichtpruefung 2026-09-07,
-   * Punkt A), beschriftet ueber `appendIconLabel`. Er traegt die Klasse
-   * `host-action-btn` ausdruecklich NICHT -- er liegt in `.session-acts` und
-   * wird dort gesucht. Die Knoepfe der Hostleiste bauen `buildConnectToggle`,
-   * `buildNewSessionButton`, `buildReloadButton` und `buildMoreButton`. */
+  /** An icon button of the session row, labelled through `appendIconLabel`.
+   * It does NOT carry the class `host-action-btn`: it sits in
+   * `.session-acts` and is looked for there. The buttons of the host toolbar
+   * come from `buildConnectToggle`, `buildNewSessionButton`,
+   * `buildReloadButton` and `buildMoreButton`. */
   function buildActionButton(
     label: string,
     focusKeyValue: string,
@@ -691,15 +690,14 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     return button;
   }
 
-  /** Sichtbare Knoepfe plus ein Aufklappmenue (Entwurf §1.2): sichtbar
-   * bleibt, was man im Betrieb braucht -- der Verbindungsumschalter, "New
-   * session" und nach UX-Spec §7.8 "Reload sessions", die beiden letzten als
-   * Icon-Knoepfe --, hinter dem `⋯` liegt, was man selten tut (Bearbeiten,
-   * Entfernen).
+  /** Visible buttons plus a menu. What is needed in daily use stays visible:
+   * the connection toggle, "New session" and "Reload sessions" (UX spec
+   * §7.8), the last two as icon buttons. The `⋯` menu has what is used
+   * rarely (Edit, Remove).
    *
-   * Eigenes `<div>`, NEBEN der Host-Zeile, nie darin -- ein `<button>` im
-   * `<button>` waere ungueltig und fuer Tastaturfokus nicht sinnvoll
-   * ansteuerbar. */
+   * A `<div>` of its own NEXT TO the host row, never inside it: a `<button>`
+   * inside a `<button>` is invalid, and the keyboard focus could not reach it
+   * properly. */
   function buildHostActions(host: Host): HTMLElement {
     const actions = document.createElement("div");
     actions.className = "host-actions";
@@ -710,32 +708,32 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     return actions;
   }
 
-  /** "New session" ist ein Icon-Knopf `plus`: erst so passen Umschalter,
-   * "New session", "Reload sessions" und `⋯` bei 240 px in eine Zeile. Der
-   * Name steht in `aria-label`, der Tooltip nennt das Kuerzel aus der aktiven
-   * Tabelle (UX-Spec §8.4), auch wenn Strg+Umschalt+N zuerst den Host der
-   * fokussierten Kachel nimmt (§7.9).
+  /** "New session" is an icon button `plus`: only so do the toggle, "New
+   * session", "Reload sessions" and `⋯` fit in one line, from a sidebar of
+   * 208 px on (UX spec §7.8). The name is in `aria-label`; the tooltip
+   * names the shortcut from the active table (UX spec §8.4), even though
+   * Ctrl+Shift+N takes the host of the focused tile first (UX spec §7.9).
    *
-   * UI-v2-Spec, Sichtpruefung 2026-09-07, Punkt E (Spec 11.2, natives
-   * `disabled`): eine neue Session braucht eine lebende Verbindung. Die Absage
-   * gehoert an den Knopf, nicht als Fehlermeldung hinter ihn. Die Wache in
-   * `main.ts` (`onNewSession`) bleibt: der Tastaturweg `Ctrl+Shift+N` kommt
-   * nicht ueber diesen Knopf, und zwischen Oeffnen und Absenden des Dialogs
-   * kann die Verbindung fallen. */
+   * A new session needs a live connection, so the button is natively
+   * `disabled` without one (UI v2 spec §11.2): the refusal belongs on the
+   * button, not in an error message behind it. The guards in `main.ts` stay
+   * (`onNewSession`, and `createSession` at submit): Ctrl+Shift+N does not go
+   * through this button, and the connection can drop between opening the
+   * dialog and submitting it. */
   function buildNewSessionButton(host: Host): HTMLButtonElement {
     const label = t("sidebar.action.newSession");
     const button = document.createElement("button");
     button.type = "button";
     button.className = "host-action-btn host-icon-btn";
-    // UNBEDINGT `-1`, siehe `buildConnectToggle`.
+    // ALWAYS `-1`, see `buildConnectToggle`.
     button.tabIndex = -1;
     button.dataset.focusKey = focusKey("host", host.id, "newSession");
     button.setAttribute("aria-label", label);
     button.title = titleWithShortcut(label, "session.new");
     appendIconBox(button, "plus");
-    // Schreibt die Shell Text auf die Standardausgabe, liesse sich eine neue
-    // Session weder bestaetigen noch zeigen (`AppState.shellBlocksNewSession`).
-    // Der Kasten der Liste nennt die Abhilfe.
+    // If the shell writes text to standard output, a new session could be
+    // neither confirmed nor shown (`AppState.shellBlocksNewSession`). The box
+    // of the session list names the remedy.
     const shellPrints = state.shellBlocksNewSession(host.id);
     if (shellPrints) button.title = t("sidebar.action.newSessionShellOutput");
     button.disabled = host.state !== "connected" || shellPrints;
@@ -745,23 +743,23 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     return button;
   }
 
-  /** UX-Spec §7.8: "Reload sessions" ist ein Icon-Knopf `refresh-cw` der
-   * Leiste, vor dem `⋯`, kein Menueeintrag. Geometrie und Roving wie
-   * seine Nachbarn (`host-action-btn`, quadratisch ueber `host-icon-btn`),
-   * beschriftet wie die Icon-Knoepfe der Sessionzeile. Der Tooltip ist der
-   * blosse Name: die Aktion hat kein Kuerzel (§8.4).
+  /** "Reload sessions" is an icon button `refresh-cw` in the toolbar, before
+   * the `⋯`, not a menu item (UX spec §7.8). Shape and roving as its
+   * neighbours (`host-action-btn`, square through `host-icon-btn`), labelled
+   * like the icon buttons of the session row. The tooltip is the bare name:
+   * the action has no shortcut (UX spec §8.4).
    *
-   * Nur am verbundenen Host bedienbar, wie "New session" daneben:
-   * sonst taete der Klick nichts -- `refreshSessions` (main.ts) setzt an einem
-   * getrennten Host gar keinen Aufruf ab, und diese Wache bleibt als zweite
-   * Linie stehen. Ebenso gesperrt, solange die Steuerung nicht bereit ist
-   * (UX-Spec §5.3): das Neuladen scheiterte an ihr, und ihre ruhige Zeile bzw.
-   * ihr Kasten sagt schon, dass die Liste nicht nachkommt. */
+   * Usable only on a connected host, like "New session" next to it: the click
+   * would do nothing otherwise, since `refreshSessions` (main.ts) sends no
+   * request for a host without a connection; that check stays as a second
+   * guard. Also disabled while the control connection is not ready (UX spec
+   * §7.8): the reload would fail on it, and its quiet line or box already
+   * says that the list is not keeping up. */
   function buildReloadButton(host: Host): HTMLButtonElement {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "host-action-btn host-icon-btn";
-    // UNBEDINGT `-1`, siehe `buildConnectToggle`.
+    // ALWAYS `-1`, see `buildConnectToggle`.
     button.tabIndex = -1;
     button.dataset.focusKey = focusKey("host", host.id, "reload");
     appendIconLabel(button, t("sidebar.action.reload"), "refresh-cw");
@@ -772,14 +770,14 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     return button;
   }
 
-  /** Der `⋯`-Knopf. `⋯` ist ein Ornament, kein Text -- der zugaengliche Name
-   * kommt aus i18n, das Glyph traegt `aria-hidden` (dasselbe Muster wie das
-   * `+` am "Add host"-Knopf im Kopf). */
+  /** The `⋯` button. `⋯` is an ornament, not text: the accessible name comes
+   * from i18n, and the glyph is `aria-hidden` (the same pattern as the `+` of
+   * the "Add host" button in the head). */
   function buildMoreButton(host: Host): HTMLButtonElement {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "host-action-btn host-menu-btn";
-    // UNBEDINGT `-1`, siehe `buildConnectToggle`.
+    // ALWAYS `-1`, see `buildConnectToggle`.
     button.tabIndex = -1;
     button.dataset.focusKey = focusKey("host", host.id, "more");
     button.setAttribute("aria-label", t("sidebar.action.more"));
@@ -808,55 +806,51 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     return button;
   }
 
-  // --- Rueckfrage vor dem Entfernen (Entwurf §2.2) ---------------------
+  // --- Confirmation before Remove ------------------------------------------
 
-  /** Reiner Anzeigezustand dieser Leiste -- kein `AppState`-Mutator dafuer,
-   * nichts davon wird gespeichert. `string | null` und nicht eine Menge: genau
-   * EINE offene Rueckfrage. Zwei gleichzeitig waeren eine Einladung, die
-   * falsche zu bestaetigen. */
+  /** Display state of this sidebar only: no `AppState` mutator, nothing of it
+   * is saved. `string | null` and not a set: exactly ONE open question. Two
+   * at once would invite confirming the wrong one. */
   let pendingRemoveHostId: string | null = null;
   const removalsInFlight = new Set<string>();
-  /** Entfernungen, die fertig wurden, waehrend ein Druck das Neuzeichnen
-   * aufschob (`requestRender`). Das naechste `render()` braucht sie noch fuer
-   * die Fokusrettung auf "Add" und leert die Menge danach. */
+  /** Removals that finished while a press held back the redraw
+   * (`requestRender`). The next `render()` still needs them to move the focus
+   * to "Add host", and empties the set afterwards. */
   const removalsAwaitingRender = new Set<string>();
 
-  /** Der Sessionschluessel, dessen "Beenden"-Rueckfrage gerade offen steht.
-   * Hoechstens eine, aus demselben Grund wie oben. */
+  /** The session key whose "End session" question is open. At most one, for
+   * the same reason as above. */
   let pendingKillKey: string | null = null;
-  /** Die Session, der die offene Rueckfrage gilt. Der Schluessel allein ist
-   * nur der Name. */
+  /** The session the open question is about. The key alone is only the
+   * name. */
   let pendingKillTarget: KillTarget | null = null;
 
-  /** Fokussiert ein Element, das eine Sessionaktion sein KANN (UI-v2-Spec,
-   * Sichtpruefung 2026-09-07, Punkt A). Der Umweg ist noetig, weil
-   * `.session-acts` per `visibility: hidden` verborgen ist, solange die Zeile
-   * weder ausgewaehlt noch beruehrt ist noch den Fokus traegt -- und ein
-   * Browser fokussiert nichts unter `visibility: hidden`. Beide Wege, die einen
-   * dieser Knoepfe programmatisch ansteuern (`closeKillConfirm` und `render()`s
-   * Fokusrettung), kommen aus einem Zustand OHNE Fokus in der Zeile: das
-   * vorangegangene `render()` hat den alten Knoten entfernt, der Fokus liegt
-   * auf <body>. Der Ruf ginge ins Leere, und der Nutzer, der eben per Tastatur
-   * gearbeitet hat, staende auf <body> -- der naechste Tabulator begaenne ganz
-   * oben im Dokument.
+  /** Focuses an element that MAY be a session action. The detour is needed
+   * because `.session-acts` is hidden with `visibility: hidden` while the row
+   * is neither selected nor hovered nor has the focus (except in the compact
+   * view, where it is always visible), and a browser
+   * focuses nothing under `visibility: hidden`. Both paths that focus one of
+   * these buttons by script (`closeKillConfirm` and the focus restore in
+   * `render()`) start with NO focus in the row: the `render()` before them
+   * removed the old node, and the focus is on <body>. The call would do
+   * nothing, and the user who was just working by keyboard would be left on
+   * <body>, where the next Tab starts at the top of the document.
    *
-   * Erst die ZEILE fokussieren schaltet `:focus-within` und damit die
-   * Sichtbarkeit ein; der zweite Ruf trifft dann ein sichtbares Element.
-   * Scheitert er dennoch, bleibt der Fokus wenigstens auf der Zeile.
+   * Focusing the ROW first turns on `:focus-within` and with it the
+   * visibility; the second call then reaches a visible element. Should it
+   * fail anyway, the focus at least stays on the row.
    *
-   * jsdom wendet weder `:focus-within` noch die Fokussierbarkeitsregel an --
-   * dort waere schon der direkte Ruf erfolgreich, dieser Umweg ist also
-   * durch keinen Test dieses Baums gedeckt, sondern durch die Sichtpruefung
-   * am Fenster.
+   * jsdom applies neither `:focus-within` nor that focus rule, so the direct
+   * call would already work there: no test here covers this detour, only a
+   * check in the real window.
    *
-   * Die Knopfleiste eines Hosts ist immer sichtbar (Spec vom 14.11.2026,
-   * Statusanzeige §2) und braucht den Umweg nicht. Ihr Block wird trotzdem
-   * ZUERST markiert, damit die Markierung nicht einen Takt hinter dem Fokus
-   * liegt; `applyActiveHostClass()` leitet sie danach wieder ab (im
-   * `focusin`-Abgleich und am Ende von `render()`). Ueber die Hostzeile zu
-   * gehen wie bei der Sessionzeile hiesse, den Zeiger der Liste mitzuziehen
-   * -- er darf auf einer Sessionzeile stehen bleiben (siehe den
-   * `focusin`-Abgleich der Knopfleiste). */
+   * A host's toolbar is always visible (status display spec 2026-11-14 §2)
+   * and needs no detour. Its block is still marked FIRST, so that the mark
+   * does not lag one step behind the focus; `applyActiveHostClass()` derives
+   * it again afterwards (in the `focusin` sync and at the end of `render()`).
+   * Going through the host row, as for the session row, would drag the
+   * list's pointer along, and the pointer may stay on a session row (see the
+   * toolbar's `focusin` sync). */
   function focusSessionAction(node: HTMLElement): void {
     if (node.closest(".session-acts")) {
       node.closest(".sb-session-row")?.querySelector<HTMLElement>(".ab-row")?.focus();
@@ -867,43 +861,42 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     node.focus();
   }
 
-  /** Das Element mit diesem Bezeichner in der Liste, sonst `null`. */
+  /** The element with this key in the list, else `null`. */
   function findByKey(wanted: string): HTMLElement | null {
-    // Ueber die EIGENSCHAFT verglichen, nicht per Attributselektor -- dieselbe
-    // Regel wie in `render()`s Fokusrettung und in `moreButtonFor`: ein
-    // Sessionname stammt aus tmux und geht ungefiltert in den Bezeichner
-    // ein. Ein Selektorstring muesste dafuer maskiert werden, und ein
-    // `"`-Zeichen (eine fremde Session auf demselben Socket kann eines
-    // tragen) liesse `querySelector` mit einer DOMException werfen -- mitten
-    // im Klickbehandler, mit einer Rueckfrage, die dann ohne Fokus dasteht.
+    // Compared through the PROPERTY, not with an attribute selector, the same
+    // rule as in the focus restore of `render()` and in `moreButtonFor`: a
+    // session name comes from tmux and goes into the key unfiltered. A
+    // selector string would have to escape it, and a `"` (a session that
+    // another tmux client created on the same socket can have one) would make
+    // `querySelector` throw a DOMException, in the middle of the click
+    // handler, and the question would be left without focus.
     for (const node of list.querySelectorAll<HTMLElement>("[data-focus-key]")) {
       if (node.dataset.focusKey === wanted) return node;
     }
     return null;
   }
 
-  /** Fokus per WERT des Bezeichners, ueber die ganze Liste -- dasselbe
-   * Vokabular wie `focusConfirmCancel` unten, nur ohne dessen Festlegung auf
-   * `.host-confirm-remove`. Referenzen taugen hier grundsaetzlich nicht: das
-   * `render()` unmittelbar davor hat den Knoten gerade neu gebaut. */
+  /** Focus by the VALUE of the key, across the whole list: the same approach
+   * as `focusConfirmCancel` below, without its restriction to
+   * `.host-confirm-remove`. A reference is never any good here: the
+   * `render()` right before has just rebuilt the node. */
   function focusByKey(wanted: string): void {
     const node = findByKey(wanted);
     if (node) focusSessionAction(node);
   }
 
-  /** Rueckfrage schliessen, Fokus zurueck an den Knopf, von dem sie kam --
-   * dasselbe Muster wie `closeRemoveConfirm`. */
+  /** Closes the question and gives the focus back to the button it came
+   * from, the same pattern as `closeRemoveConfirm`. */
   function closeKillConfirm(key: string): void {
     pendingKillKey = null;
     render();
     focusByKey(focusKey("session", key, "kill"));
   }
 
-  /** Ueber den WERT des Bezeichners, wie `moreButtonFor` -- und ausdruecklich
-   * erst NACH dem `render()`, das die Leiste ueberhaupt baut: eine vorher
-   * gemerkte Referenz gaebe es zu diesem Zeitpunkt noch gar nicht, und nach
-   * dem naechsten `replaceChildren()` waere sie ein Knoten ausserhalb des
-   * Dokuments, auf dem `.focus()` folgenlos bliebe. */
+  /** Through the VALUE of the key, like `moreButtonFor`, and only AFTER the
+   * `render()` that builds the bar at all: a reference kept earlier would not
+   * exist yet, and after the next `replaceChildren()` it would be a node
+   * outside the document, where `.focus()` does nothing. */
   function focusConfirmCancel(hostId: string): void {
     const wanted = focusKey("confirm", hostId, "cancel");
     Array.from(list.querySelectorAll<HTMLButtonElement>(".host-confirm-remove button"))
@@ -911,49 +904,47 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
       ?.focus();
   }
 
-  /** Abbrechen: die Leiste geht, der Fokus kehrt an den `⋯`-Knopf zurueck --
-   * von dort kam sie. Ueber den WERT gesucht, nie ueber eine Referenz: das
-   * `render()` eine Zeile darueber hat den Knopf gerade neu gebaut. */
+  /** Cancel: the bar goes, and the focus returns to the `⋯` button it came
+   * from. Looked up by VALUE, never by reference: the `render()` one line
+   * above has just rebuilt the button. */
   function closeRemoveConfirm(hostId: string): void {
     pendingRemoveHostId = null;
     render();
     moreButtonFor(hostId)?.focus();
   }
 
-  /** Die Rueckfrage vor dem Entfernen -- eine schmale Leiste IM Block des
-   * Hosts, kein Dialog: sie gehoert zu genau einer Zeile, und eine
-   * Ueberlagerung risse den Blick aus der Liste, in der man gerade arbeitet.
+  /** The question before Remove: a narrow bar IN the host's block, not a
+   * dialog. It belongs to exactly one row, and an overlay would pull the eye
+   * away from the list the user is working in.
    *
-   * Der Satz ueber die weiterlaufenden Sessions ist Pflicht, nicht Zierde:
-   * "Remove" trennt die Verbindung und entfernt den Eintrag, es beendet
-   * KEINE tmux-Session. Das ist die eine nicht selbstverstaendliche Folge
-   * dieser Aktion -- und die einzige, wegen der jemand zoegern koennte.
+   * The sentence about the sessions that keep running is required, not
+   * decoration: "Remove" disconnects and removes the entry, it ends NO tmux
+   * session. That is the one consequence of this action that is not
+   * obvious, and the only one that could make someone hesitate.
    *
-   * Beide Knoepfe tragen `tabindex="-1"`: die Leiste ist NICHT Teil des
-   * Roving-Modells, ein vierter Tabulatorhalt braeche das Versprechen aus
-   * §3.2. Genau deshalb MUSS der Fokus beim Oeffnen auf "Cancel" springen --
-   * sonst waere die Rueckfrage sichtbar, aber mit der Tastatur
-   * unbeantwortbar. */
+   * Both buttons carry `tabindex="-1"`: the bar is NOT part of the roving
+   * model and adds no tab stop. That is exactly why the focus MUST jump to
+   * "Cancel" when it opens; otherwise the question would be visible but could
+   * not be answered by keyboard. */
   function buildRemoveConfirm(host: Host): HTMLElement {
-    // Frage und Erklaerung beschreiben beide Knoepfe (`aria-describedby`, siehe
-    // `buildConfirmBar`); dafuer braucht es keinen eigenen i18n-Schluessel,
-    // beschrieben wird der Text, der ohnehin dasteht. Die Kennungen sind ueber
-    // `host.id` vereindeutigt: das
-    // ist die `settings.toml`-ID aus `new_host_id` (`commands/hosts.rs`, Format
-    // `host_<hex>`). Entscheidend: das Format enthaelt kein Leerzeichen, das
-    // die Liste in `aria-describedby` zerteilen koennte. Gleichzeitig offen
-    // ist ohnehin nur EINE Rueckfrage.
+    // Question and explanation describe both buttons (`aria-describedby`, see
+    // `buildConfirmBar`); that needs no i18n key of its own, since the
+    // description is the text that is shown anyway. `host.id` makes the
+    // IDs unique: it is the `settings.toml` ID from `new_host_id`
+    // (`commands/hosts.rs`, format `host_<hex>`). What matters is that the
+    // format has no space that could split the list in `aria-describedby`.
+    // Only ONE question is open at a time anyway.
     return buildConfirmBar({
       className: "host-confirm-remove",
       questionId: `ab-confirm-q-${host.id}`,
       noteId: `ab-confirm-n-${host.id}`,
-      // Eingesetzt, NICHT zusammengesetzt: die Satzstellung gehoert der
-      // Uebersetzung, nicht dieser Datei.
+      // Filled in, NOT put together: the word order belongs to the
+      // translation, not to this file.
       question: t("sidebar.confirmRemove.question", { host: host.label }),
-      // Auf Android vergisst das Entfernen auch den Hostschluessel
-      // (`commands::remove_host_impl`): nur so kommt ein Host mit neuem
-      // Serverschluessel wieder an die Rueckfrage, denn `known_hosts` liegt dort
-      // im privaten Speicher der App.
+      // On Android, Remove also forgets the host key (`remove_host_impl` in
+      // `commands/hosts.rs`): only so can a host with a new server key reach
+      // the host key question again, because `known_hosts` is kept in the app's
+      // private storage there.
       note: isAndroid() ? t("sidebar.confirmRemove.noteAndroid") : t("sidebar.confirmRemove.note"),
       focusScope: host.id,
       cancelLabel: t("sidebar.confirmRemove.cancel"),
@@ -978,47 +969,47 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
         else addButton.focus();
       },
       onEscape: () => closeRemoveConfirm(host.id),
-      // Wer die Rueckfrage mit dem Tabulator verlaesst, hat sie beantwortet --
-      // mit "nein".
+      // Leaving the question with Tab answers it, with "no".
       onTab: () => closeRemoveConfirm(host.id),
     });
   }
 
-  /** Was eine Rueckfrage-Leiste traegt; der Rest ist fuer beide gleich. */
+  /** What differs between the two confirmation bars; the rest is the same
+   * for both. */
   interface ConfirmBarSpec {
     className: string;
     questionId: string;
     noteId: string;
     question: string;
     note: string;
-    /** Mittlerer Teil von `focusKey("confirm", ..., "cancel" | "confirm")`. */
+    /** The middle part of `focusKey("confirm", ..., "cancel" | "confirm")`. */
     focusScope: string;
     cancelLabel: string;
     confirmLabel: string;
     onCancel: () => void;
     onConfirm: () => void;
     onEscape: () => void;
-    /** Laeuft ohne `preventDefault`: der Tabulator soll weiterziehen. */
+    /** Runs without `preventDefault`: Tab should still move the focus on. */
     onTab: () => void;
   }
 
-  /** Die gemeinsame Rueckfrage-Leiste fuer "Remove" (Host) und "Kill"
-   * (Session): Satz, Erklaerung, "Cancel" und der rote Knopf.
+  /** The shared confirmation bar for "Remove" (host) and "Kill" (session):
+   * question, explanation, "Cancel" and the red button.
    *
-   * Beschreibung statt Beschriftung, und an BEIDEN Knoepfen: der Fokus
-   * springt beim Oeffnen programmatisch auf "Cancel" (§2.3), ein
-   * Screenreader liest dann nur "Cancel, Schaltflaeche" vor -- der Satz und
-   * die Erklaerung, die §2.1 "Pflicht, nicht Zierde" nennt, kaemen nie an.
-   * `aria-describedby` wird bei genau diesem Sprung mitgesprochen.
+   * A description, not a label, and on BOTH buttons: the focus jumps to
+   * "Cancel" by script when the bar opens, and a screen reader then reads
+   * only "Cancel, button"; the question and the required explanation would
+   * never be heard. `aria-describedby` is read out with exactly this jump.
    *
-   * NICHT `role="group"` + `aria-labelledby`: eine Gruppenbeschriftung
-   * wird bei programmatischem Fokuswechsel nicht verlaesslich angesagt,
-   * und die Ansage GENAU DANN ist der ganze Zweck.
+   * NOT `role="group"` with `aria-labelledby`: a group label is not announced
+   * reliably when the focus moves by script, and the announcement at exactly
+   * that moment is the whole point.
    *
-   * Die Pfeiltasten wechseln zwischen den beiden Knoepfen und bleiben am Ende
-   * stehen, wie in Liste und Knopfleiste. Escape schliesst und MUSS die
-   * Weitergabe stoppen: main.ts haengt einen dauerhaften Dokument-Horcher,
-   * der eine maximierte Kachel zurueckholt und diese Leiste nicht kennt. */
+   * The arrow keys move between the two buttons and stop at the ends, as in
+   * the list and the toolbar. Escape closes the bar:
+   * `onMaximizedEscapeKeydown` (keyboard.ts), which restores a maximized
+   * tile, skips an Escape whose default is prevented, and the bar stops its
+   * propagation as well. */
   function buildConfirmBar(spec: ConfirmBarSpec): HTMLElement {
     const bar = document.createElement("div");
     bar.className = spec.className;
@@ -1027,9 +1018,9 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     question.id = spec.questionId;
     question.textContent = spec.question;
     bar.appendChild(question);
-    // Ein `<span>` statt eines blossen Textknotens, damit der Satz
-    // eine Kennung tragen kann. Inline und ohne eigene Regel in `styles.css`
-    // -- am Umbruch aendert sich nichts.
+    // A `<span>` instead of a bare text node, so that the sentence can carry
+    // an ID. Inline and without a rule of its own in `styles.css`, so the
+    // line breaks do not change.
     const note = document.createElement("span");
     note.id = spec.noteId;
     note.textContent = spec.note;
@@ -1041,8 +1032,9 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
 
     const cancelButton = document.createElement("button");
     cancelButton.type = "button";
-    // Additiv wie bei den Hinweisknoepfen: die Rolle aus dem Knopfsystem
-    // (Spec 11.2), die eigene Klasse bleibt Vertrag.
+    // Added on top, as on the notice buttons: the role comes from the button
+    // system (UI v2 spec §11.2), and the class of its own stays because the
+    // tests look for it.
     cancelButton.className = "host-confirm-btn btn btn--secondary btn--row";
     cancelButton.tabIndex = -1;
     cancelButton.dataset.focusKey = focusKey("confirm", spec.focusScope, "cancel");
@@ -1067,9 +1059,9 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
 
     bar.appendChild(acts);
 
-    // Am Streifen, nicht je Knopf. Er wird bei jedem Neuzeichnen mit
-    // `list.replaceChildren()` verworfen -- anders als beim Menue (das
-    // ausserhalb von `list` haengt) braucht es dafuer kein Abmelden.
+    // On the bar, not on each button. The bar is thrown away with
+    // `list.replaceChildren()` on every redraw, so unlike the menu (which
+    // is attached outside `list`) the listener needs no removal.
     bar.addEventListener("keydown", (event) => {
       if (disposed) return;
       const buttons = Array.from(bar.querySelectorAll<HTMLElement>("button"));
@@ -1077,9 +1069,9 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
       switch (event.key) {
         case "ArrowLeft":
         case "ArrowRight": {
-          // Nur die zwei Nachbarn, kein Roving-Modell dahinter: die Leiste
-          // traegt keinen eigenen Tabstopp, es gibt also auch keine `0` zu
-          // vergeben (anders als in Liste, Knopfleiste und Menue).
+          // Only the two neighbours, no roving model behind it: the bar has
+          // no tab stop of its own, so there is no `0` to assign (unlike
+          // the list, the toolbar and the menu).
           if (current === -1) return;
           event.preventDefault();
           const next = event.key === "ArrowRight" ? current + 1 : current - 1;
@@ -1092,7 +1084,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
           spec.onEscape();
           return;
         case "Tab":
-          // KEIN preventDefault: der Tabulator soll weiterziehen.
+          // NO preventDefault: Tab should still move the focus on.
           spec.onTab();
           return;
       }
@@ -1101,22 +1093,22 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     return bar;
   }
 
-  // --- Kompakte Hinweise (UX-Spec §5.7) ---------------------------------
+  // --- Compact notices (UX spec §5.7) --------------------------------------
   //
-  // Jeder Hinweisblock (Verbindung, Sessionliste, Steuerung) zeigt Titel,
-  // hoechstens zwei Zeilen Meldung und seine Knoepfe; "Details" klappt die
-  // volle Meldung und "Copy diagnostics" auf. Aufgeklappt ist reiner
-  // Anzeigezustand wie `pendingKillKey` und muss das Neuzeichnen bei jeder
-  // Zustandsaenderung ueberleben. Ein Hinweis, der verschwindet, faengt beim
-  // naechsten Mal wieder zugeklappt an (`render()` raeumt auf).
+  // Each notice (connection, session list, control) shows a title, at most
+  // two lines of message and its buttons; "Details" expands the full message
+  // and "Copy diagnostics". Expanded is display state only, like
+  // `pendingKillKey`, and has to survive the redraw on every change of state.
+  // A notice that disappears starts collapsed again the next time (`render()`
+  // cleans up).
   const expandedNotices = new Set<string>();
   const renderedNotices = new Set<string>();
 
-  // Was in das Passwort- oder Passphrasefeld einer Hinweisleiste getippt ist,
-  // je Host und Art, bis zum Verbindungsversuch: "Retry" oder Enter nimmt es
-  // heraus und gibt es an `onConnectHost`. Verschwindet die Leiste ohne
-  // Versuch, faellt es beim naechsten `render()` weg, ebenso beim Entsorgen.
-  // Nie im `AppState` und nie ueber einen Versuch hinaus.
+  // What is typed into the password or passphrase field of a notice, per host
+  // and kind, until the connection attempt: "Retry" or Enter takes it out and
+  // passes it to `onConnectHost`. If the notice goes away without an attempt,
+  // the next `render()` drops it, and so does `dispose()`. Never in
+  // `AppState`, and never kept beyond one attempt.
   const credentialDrafts = new Map<string, string>();
   const renderedCredentials = new Set<string>();
 
@@ -1127,12 +1119,12 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     return message;
   }
 
-  /** Haengt "Details" und das zunaechst verborgene "Copy diagnostics" HINTER
-   * die Knoepfe des Hinweises: der erste Knopf bleibt dessen Hauptaktion.
-   * `detail` ist Text, der erst aufgeklappt erscheint (der Rohtext des
-   * Backends am Steuer- und am Listenhinweis, UX-Spec §10); er steht vor der
-   * Knopfzeile.
-   * Alles bleibt im DOM, nur `hidden` und die Klasse am Hinweis wechseln. */
+  /** Appends "Details" and "Copy diagnostics", hidden at first, AFTER the
+   * notice's buttons: the first button stays its main action. `detail` is
+   * text that appears only when expanded (the backend's raw text on the
+   * control and the session list notice, UX spec §10); it comes before the
+   * row of buttons. Everything stays in the DOM; only `hidden` and the class
+   * on the notice change. */
   function appendNoticeDetails(
     notice: HTMLElement,
     acts: HTMLElement,
@@ -1154,8 +1146,8 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
 
     const details = document.createElement("button");
     details.type = "button";
-    // `host-notice-link` wie bei "Copy diagnostics": dieselbe Textrolle samt
-    // Unterstreichung bei Hover.
+    // `host-notice-link` as on "Copy diagnostics": the same text role,
+    // underlined on hover.
     details.className = "host-notice-link host-notice-details btn btn--text btn--row";
     details.dataset.focusKey = focusKey("host", spec.host.id, `${spec.kind}Details`);
     details.setAttribute("aria-expanded", String(expanded));
@@ -1168,14 +1160,14 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     copy.textContent = t("sidebar.notice.copyDiagnostics");
     copy.hidden = !expanded;
     copy.addEventListener("click", () => {
-      // Best effort: jsdom (und manche echten Umgebungen) kennen
-      // `navigator.clipboard` nicht von sich aus (siehe terminal.test.ts).
+      // Best effort: jsdom (and some real environments) have no
+      // `navigator.clipboard` of their own (see terminal.test.ts).
       if (disposed || !navigator.clipboard) return;
       void navigator.clipboard.writeText(spec.diagnostics()).catch(() => {});
     });
 
-    // Am lebenden Knoten umgeschaltet statt neu gezeichnet: der Fokus bleibt
-    // auf "Details", und die Menge traegt den Zustand ins naechste Neuzeichnen.
+    // Toggled on the live node instead of a redraw: the focus stays on
+    // "Details", and the set keeps the state for the next redraw.
     details.addEventListener("click", () => {
       if (disposed) return;
       const open = !expandedNotices.has(key);
@@ -1189,13 +1181,13 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     acts.append(details, copy);
   }
 
-  /** §11.2: Hinweisleiste bei nicht verbindbarem Host, mit `error`, "Retry"
-   * (ruft denselben `onConnectHost`-Weg wie der Umschaltknopf auf) und
-   * "Copy diagnostics". Der Fehlertext bleibt stehen, bis der Nutzer
-   * handelt -- kein automatisches Ausblenden, kein `role=alert` (die
-   * Seitenleiste zeichnet bei JEDER Zustandsaenderung neu, auch
-   * Kachelfokus-Wechseln ausserhalb dieses Hosts; ein neu erzeugter
-   * `role=alert`-Knoten wuerde bei jedem Neuzeichnen erneut vorgelesen). */
+  /** The notice under a host that could not connect (UX spec §5.7): `error`,
+   * "Retry" (the same `onConnectHost` path as the toggle) and, behind
+   * "Details", "Copy diagnostics". The error text stays until the user acts:
+   * it does not fade out, and it has no `role=alert`. The sidebar redraws on
+   * EVERY change of state, a change of the focused tile outside this host
+   * included, and a `role=alert` node created anew would be read out again
+   * on every redraw. */
   function buildHostNotice(host: Host): HTMLElement {
     const notice = document.createElement("div");
     notice.className = "host-notice";
@@ -1205,50 +1197,46 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     notice.appendChild(title);
     notice.appendChild(noticeMessage(host.error ?? ""));
 
-    // OHNE dieses Feld waere jeder erneute Verbindungsversuch auf einen
-    // gespeicherten, PASSPHRASEGESCHUETZTEN Schluessel eine Sackgasse: das
-    // Backend meldete jedes Mal `AuthError::PassphraseRequired` ohne jede
-    // Eingabemoeglichkeit. Unter Windows 11 ist das der NORMALFALL, nicht der
-    // Sonderfall: der ssh-agent-Dienst ist dort ab Werk deaktiviert.
+    // WITHOUT this field every new attempt with a saved key PROTECTED BY A
+    // PASSPHRASE would be a dead end: the backend would report
+    // `AuthError::PassphraseRequired` each time, with no way to enter one. On
+    // Windows 11 that is the usual case, not the exception: the ssh-agent
+    // service is disabled there by default.
     //
-    // Spec §4.8: welches Feld angeboten wird, entscheidet `host.authKind`
-    // statt nur `host.keyPath` -- auch ein per Passwort gespeicherter Host
-    // bekommt sein Feld, sonst stuende er vor `AuthError::PasswordWrong` ohne
-    // jede Eingabemoeglichkeit.
+    // `host.authKind` decides which field is offered, not `host.keyPath`
+    // alone (MVP spec §4.8): a host saved with a password gets its field too,
+    // otherwise it would face `AuthError::PasswordWrong` with no way to enter
+    // anything.
     //
-    // Das Passwortfeld gilt auch fuer
-    // `authKind === "agent"`. Ein Host ohne gespeicherte Anmeldeart UND ohne
-    // `key_path` wird von `effective_auth_kind()` (Rust) als "agent"
-    // gemeldet -- das trifft jeden Host, der per Passwort angelegt wurde, als
-    // `settings.toml` die Anmeldeart noch nicht speicherte: `auth_kind`
-    // existiert in seiner `settings.toml` schlicht nicht. Ohne dieses Feld
-    // liefe sein erneuter Verbindungsversuch in dieselbe Sackgasse wie oben:
-    // nur die Agent-Fehlermeldung
-    // ("ssh-agent not reachable ... Set-Service ssh-agent ..."), kein Weg
-    // zum Passwort. Das Feld steht bewusst nur in der Hinweisleiste eines
-    // GESCHEITERTEN Hosts, nicht dauerhaft an der Hostzeile: ein
-    // echter ssh-agent-Host braucht hier weiterhin keine Eingabe, und
-    // "Retry" ohne Eingabe versucht deshalb weiterhin zuerst den Agent
-    // (siehe `onConnectHost` in main.ts). Dauerhaft behoben wird es durch
-    // Bearbeiten des Hosts mit Auswahl "Passwort".
+    // The password field also serves `authKind === "agent"`.
+    // `effective_auth_kind()` (settings.rs) reports a host with no saved auth
+    // kind AND no `key_path` as "agent". That covers every host created with
+    // a password before `settings.toml` stored the auth kind: its entry has
+    // no `auth_kind` at all. Without this field its next attempt would run
+    // into the same dead end as above: only the agent's error message
+    // ("ssh-agent not reachable ... Set-Service ssh-agent ..."), and no way
+    // to the password. The field appears on purpose only in the notice of a
+    // FAILED host, not always at the host row: a real ssh-agent host still
+    // needs no input here, and "Retry" with an empty field connects with the
+    // agent (`resolve_auth_method` in commands.rs). Editing the host and
+    // choosing "Password" fixes it for good.
     //
-    // Der getippte Wert ueberlebt ein Neuzeichnen, auch ohne Fokus im Feld
-    // (`credentialDrafts`): der Weg "tippen, Tab auf Retry, Enter" laesst das
-    // Feld ohne Fokus, und eine Zustandsaenderung an einem ANDEREN Host
-    // dazwischen baute es sonst leer wieder auf (MVP-Spec M0.4, Eingabefelder
-    // der Hinweisleiste, dort fuer den Fall mit Fokus). Er lebt nur bis zum
-    // Verbindungsversuch: `onConnectHost` setzt den Zustand auf
-    // "connecting", die Leiste verschwindet samt Feld, und ein erneuter
-    // Fehlschlag baut sie LEER wieder auf (dieselbe Abwaegung wie
-    // `host-form.ts`s Raeumen vor dem Verbindungsversuch). Enter im Feld
-    // versucht es wie "Retry".
+    // The typed value survives a redraw even without focus in the field
+    // (`credentialDrafts`): "type, Tab to Retry, Enter" leaves the field
+    // without focus, and a change of state on ANOTHER host in between would
+    // otherwise rebuild it empty (MVP spec §3.3, step M0.4; the case with
+    // focus is the `inputToRestore` block in `render()`). It lives only until
+    // the attempt: "Retry" takes it out of `credentialDrafts`, so after
+    // another failure the field is built EMPTY again (the same trade-off as
+    // `host-form.ts`, which clears its secret fields before the attempt).
+    // Enter in the field acts like "Retry".
     //
-    // Das Feld steht nur nach einem Anmeldefehler (`asksForSecret`, gelesen
-    // aus `host.errorCode`). Bei einem Netz-, Hostschluessel- oder sonstigen
-    // Fehler hilft kein Geheimnis, und ein Feld daneben legte die Ursache
-    // falsch nahe ("SSH connection timed out." mit Passphrasefeld). Dort
-    // bleiben "Retry" und "Details", und `focusHostNotice` (main.ts) landet
-    // auf "Retry".
+    // The field appears only after a sign-in failure (`asksForSecret`, read
+    // from `host.errorCode`). For a network, host key or other error no
+    // secret helps, and a field next to it would suggest the wrong cause
+    // ("SSH connection timed out." with a passphrase field). There "Retry"
+    // and "Details" remain, and `focusHostNotice` (main.ts) lands on
+    // "Retry".
     let credential: CredentialField | null = null;
     if (asksForSecret(host)) {
       if (host.authKind === "key" && host.keyPath) {
@@ -1284,19 +1272,18 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
 
     const retryButton = document.createElement("button");
     retryButton.type = "button";
-    // Knopfsystem ADDITIV zur eigenen Klasse (Spec 11.2): `.btn`-Rolle
-    // fuer die Optik, `host-notice-link` bleibt als Vertrag der Tests und
-    // fuer die Geometrie der Hinweisleiste stehen.
+    // The button system is ADDED to the class of its own (UI v2 spec
+    // §11.2): the `.btn` role gives the look, and `host-notice-link` stays
+    // because the tests look for it; on this button it styles nothing.
     retryButton.className = "host-notice-link btn btn--secondary btn--row";
     retryButton.dataset.focusKey = focusKey("host", host.id, "retry");
     retryButton.textContent = t("sidebar.notice.retry");
     retryButton.addEventListener("click", () => {
       if (disposed) return;
-      // Leeres Feld -> `undefined`, nicht `""`: ein leerer String waere auf
-      // der Rust-Seite eine ANGEGEBENE (leere) Passphrase/Passwort, kein
-      // Weglassen. Hoechstens EINES der beiden Felder existiert je Host
-      // (siehe Verzweigung oben), die beiden Zweige schliessen sich deshalb
-      // gegenseitig aus.
+      // An empty field gives `undefined`, not `""`: on the Rust side an
+      // empty string would be a GIVEN (empty) passphrase or password, not a
+      // missing one. At most ONE of the two fields exists per host (see the
+      // branch above), so the two cases exclude each other.
       const typed = credential?.value();
       if (draftKey !== null) credentialDrafts.delete(draftKey);
       if (credential && typed !== undefined) {
@@ -1318,14 +1305,13 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     return notice;
   }
 
-  /** UX-Spec §5.3, §5.4, §5.7: waehrend der Selbstreparatur und waehrend des
-   * Neuverbindens steht unter der Hostzeile nur eine ruhige Zeile --
-   * gedaempfter Text mit Drehsymbol, ohne Rahmen und ohne Knopf; Kacheln und
-   * Statuspillen ("As of") sagen den Rest. Kein `role=status`, aus demselben
-   * Grund wie in `buildHostNotice`:
-   * ein bei jedem Neuzeichnen neu erzeugter Live-Bereich wuerde jedes Mal
-   * erneut angesagt. Das Drehsymbol ist die Form von "Connecting" in der
-   * Farbe der Zeile, samt ihrer Fassung fuer reduzierte Bewegung. */
+  /** UX spec §5.3, §5.4, §5.7: during self-repair and while reconnecting,
+   * only a quiet line appears under the host row: muted text with a spinner,
+   * no border and no button; the tiles and status pills ("As of") say the
+   * rest. No `role=status`, for the same reason as in `buildHostNotice`: a
+   * live region created anew on every redraw would be announced every time.
+   * The spinner is the shape of "Connecting" in the colour of the line, with
+   * its version for reduced motion. */
   function buildQuietLine(className: string, text: string): HTMLElement {
     const line = document.createElement("p");
     line.className = className;
@@ -1349,10 +1335,11 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     const title = document.createElement("strong");
     title.textContent = t(control.state === "reconnecting" ? "control.reconnecting" : "control.unavailable");
     notice.appendChild(title);
-    // UX-Spec §10: "Was ist passiert. Was tun." traegt den Kasten; der Rohtext
-    // des Backends steht nur hinter "Details" und in "Copy diagnostics".
+    // UX spec §10: the box says "What happened. What to do."; the
+    // backend's raw text is only behind "Details" and in "Copy
+    // diagnostics".
     notice.appendChild(noticeMessage(t("control.explanation")));
-    // Ein offenes Formular bringt Absenden und Abbrechen selbst mit.
+    // An open form brings its own Submit and Cancel.
     const editor = controlEditors.get(host.id);
     if (editor) notice.appendChild(editor.root);
     const acts = document.createElement("div");
@@ -1382,25 +1369,26 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     return notice;
   }
 
-  /** Der Listenzustand und sein Kasten gelten je (Host, Socket) (Spec
-   * 2026-10-25 §7). Fuer den Standard-Socket nur der Kasten eines Fehlers:
-   * seine Gruppe steht nur da, wenn es Sessions gibt. */
+  /** The list state and its box apply per (host, socket)
+   * (standard-socket spec 2026-10-25 §7). For the default socket only the box
+   * of an error: its group appears only when it has sessions. */
   function buildSessionListNotice(host: Host, socket: SessionSocket = "app"): HTMLElement | null {
     const observation = state.sessionListForHost(host.id, socket);
     if (host.state !== "connected") return null;
-    // UX-Spec §5.3, §5.7: solange die Steuerung nicht bereit ist, sagt ihre
-    // ruhige Zeile bzw. ihr Kasten schon, dass die Liste nicht nachkommt. Ein
-    // Listenfehler, der nur das meldet, bekommt keinen eigenen Kasten; es gilt,
-    // was ohne Fehler gaelte.
+    // UX spec §5.3, §5.7: while the control connection is not ready, its
+    // quiet line or its box already says that the list is not keeping up. A
+    // list error that reports only that gets no box of its own; what would
+    // apply without an error applies.
     const error = observation.error?.code === "control_unavailable" &&
       state.controlForHost(host.id).state !== "ready" ? null : observation.error;
     if (!error) {
       if (socket === "default") return null;
       const own = host.sessions.some((session) => socketOf(session) === "app");
       if (!host.expanded || (observation.status === "current" && own)) return null;
-      // Waehrend der Selbstreparatur und einer laufenden Reparatur traegt die
-      // Steuerzeile den Zustand allein. Der Satz "...for this connection" passte
-      // ohnehin nicht: die Verbindung ist dieselbe, nur die Steuerung fehlt.
+      // During self-repair and a running repair the control line alone
+      // shows the state. The sentence "...for this connection" would not fit
+      // anyway: the connection is the same, only the control connection is
+      // missing.
       if (state.isControlSelfRepairing(host.id) || state.controlForHost(host.id).state === "reconnecting") return null;
       const hint = document.createElement("p");
       hint.className = "sb-empty-hint session-list-hint";
@@ -1408,11 +1396,11 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
         ? t("sidebar.sessions.notLoaded")
         : observation.status === "stale" ? t("sidebar.sessions.notRefreshed") : t("sidebar.sessions.empty");
       if (observation.status !== "current") return hint;
-      // Spec 2026-11-15 §2: die Liste ist aktuell und leer. Darunter steht der
-      // naechste Schritt mit seinem Wort, nicht nur als "+" in der Knopfleiste.
-      // Auf dem Telefon ueberdeckt die Schublade den Knopf "New session" des
-      // leeren Rasters, solange keine Kachel offen ist (`compact-shell.ts`);
-      // ein frisch verbundener Host liesse dort sonst nur drei Symbole sehen.
+      // First-run spec 2026-11-15 §2: the list is current and empty. Below it
+      // the next step appears in words, not only as "+" in the toolbar. On the
+      // phone the drawer covers the "New session" button of the empty grid
+      // while no tile is open (`compact-shell.ts`); a freshly connected host
+      // would otherwise show only three icons there.
       const empty = document.createElement("div");
       empty.className = "session-list-empty";
       empty.appendChild(hint);
@@ -1435,7 +1423,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
       ? t("sidebar.tmux.unavailable")
       : observation.status === "never_loaded" ? t("sidebar.sessions.unavailable") : t("sidebar.sessions.stale");
     notice.appendChild(heading);
-    // UX spec §10: the sentence carries the box; the backend's raw text sits
+    // UX spec §10: the sentence is the message of the box; the raw text sits
     // behind "Details" and in "Copy diagnostics", as at the control notice.
     // A shell that writes into the answers gets its own sentence, because
     // "Retry" only helps once its startup file is cleaned up. `shell_stdout`
@@ -1475,9 +1463,9 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     return notice;
   }
 
-  /** Host-qualifiziert ueber `sessionKey()` (nicht per Namensvergleich):
-   * zwei Hosts duerfen gleichnamige Sessions tragen, ein Klick muss den
-   * EIGENEN Host melden. */
+  /** Keyed per host through `sessionKeyOf()` (not by comparing names): two
+   * hosts may have sessions of the same name, and a click has to report its
+   * OWN host. */
   function buildSessionRow(host: Host, session: Session): HTMLElement {
     const wrap = document.createElement("div");
     wrap.className = "sb-session-row";
@@ -1485,24 +1473,24 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     const row = document.createElement("button");
     row.type = "button";
     row.className = "ab-row row-session";
-    // UNBEDINGT `-1`; `applyListRoving` ist der einzige Schreiber der `0`.
-    // Zwei Schreiber desselben Attributs waeren eine Frage der
-    // Aufrufreihenfolge, und die verliert man.
+    // ALWAYS `-1`; `applyListRoving` is the only writer of the `0`. With two
+    // writers of the same attribute the result would depend on the order of
+    // the calls, which is easy to get wrong.
     row.tabIndex = -1;
     const key = sessionKeyOf(session);
     row.dataset.sessionKey = key;
     row.dataset.focusKey = focusKey("session", key, "row");
 
-    // Form links im 14er-Kasten (rechtsbuendig unter dem
-    // Kuerzelquadrat, Spec 7.4), Wort rechts im Meta-Feld als zweiter Platz
-    // nach dem Agentenplatz (Spec 7.6, bis M1 nicht gerendert).
+    // The shape on the left in the 14 px box (right-aligned under the
+    // initials square, UI v2 spec §7.4), the word on the right in the meta
+    // field, in the slot after the agent's (UI v2 spec §7.6).
     const { cls, label: stateLabel } = sessionIndicator(session, isReconnecting(host));
     const indBox = document.createElement("span");
     indBox.className = "ind-box icon-box icon-box--sm";
     indBox.setAttribute("aria-hidden", "true");
-    // Spec 2026-10-19 §7: steht die Session in einer Kachel, zeigt der Kasten
-    // deren Nummer statt des Punkts. Das Warndreieck eines gesperrten Kanals
-    // geht vor -- es sagt, was zu tun ist.
+    // Spec 2026-10-19 §7: if the session is in a tile, the box shows the
+    // tile's number instead of the dot. The warning triangle of a locked
+    // channel comes first: it says what to do.
     const tile = state.tileForSession(key);
     const position = tile ? state.tilePosition(tile.id) : null;
     if (tile && position !== null && !cls.includes("ind-warn")) {
@@ -1514,9 +1502,10 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     }
     row.appendChild(indBox);
 
-    // Spec 2026-10-19 §5.2: der Tooltip sagt, was Klick und Strg+Klick tun.
-    // Spec 2026-10-25 §7: eine fremde Session sagt dazu, woher sie kommt; ohne
-    // Bindung ist sie nicht waehlbar und nennt den Grund.
+    // Spec 2026-10-19 §5.2: the tooltip says what click and Ctrl+click do.
+    // Standard-socket spec 2026-10-25 §7: a foreign session also says where
+    // it comes from; without a binding it cannot be chosen, and the tooltip
+    // names the reason.
     const foreign = socketOf(session) === "default";
     const openable = isOpenable(session);
     const action = t(tile ? "sidebar.session.hintOpen" : "sidebar.session.hintClosed");
@@ -1530,21 +1519,21 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     const label = document.createElement("span");
     label.className = "row-label";
     label.textContent = session.name;
-    // UI-v2-Spec, Sichtpruefung 2026-09-07, Punkt B: die Leiste ist schmal,
-    // `.row-label` kuerzt mit Ellipse -- der native Tooltip macht den vollen
-    // Namen wieder lesbar (v1 §9 Nr. 11 erlaubt `title` ausdruecklich). Der
-    // Name deckt den groessten Teil der Zeile, und sein eigener `title`
-    // verdeckt den der Zeile: darum steht der Hinweis auch hier, hinter dem
-    // vollen Namen.
+    // The sidebar is narrow and `.row-label` cuts the name off with an
+    // ellipsis; the native tooltip makes the full name readable again
+    // (design system §9, rule 11 allows `title` explicitly). The name covers
+    // most of the row, and its own `title` hides the row's: that is why the
+    // hint is repeated here, after the full name.
     label.title = `${session.name}\n${hint}`;
     row.appendChild(label);
 
     const meta = document.createElement("span");
     meta.className = "row-meta";
-    // UI v2 7.6, M1.2: der Agentenplatz. Mit Statusdaten traegt die Pille die
-    // Aussage; das Kanalwort bleibt fuer Screenreader im Text und wandert fuer
-    // die Maus in den Tooltip der Zeile -- in 240 px blieben dem Sessionnamen
-    // neben Pille UND Kanalwort sonst rund sieben Zeichen.
+    // The agent slot (UI v2 spec §7.6 and its M1.2 addendum). With status
+    // data the pill says it; the channel word stays in the text
+    // for screen readers and moves into the row's tooltip for the mouse. At
+    // 240 px the session name would otherwise keep only about seven
+    // characters next to the pill AND the channel word.
     const view = agentStatusView(
       session.status,
       session.statusReason,
@@ -1556,31 +1545,32 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     word.className = view ? "row-state-word ab-visually-hidden" : "row-state-word";
     word.textContent = stateLabel;
     meta.appendChild(word);
-    // Mit Statuspille steht vor dem Hinweis das Kanalwort, das dann nur hier steht.
+    // With a status pill the channel word, which then appears only here, comes
+    // before the hint.
     row.title = view ? `${stateLabel}\n${hint}` : hint;
     row.appendChild(meta);
 
-    // Spec 7.4: die Session der fokussierten Kachel ist "ausgewaehlt" --
-    // dasselbe Attribut, das grid.ts an der Kachel setzt.
+    // UI v2 spec §7.4: the session of the focused tile is "selected", with
+    // the same attribute that grid.ts sets on the tile.
     const focusedKey = state.focusedSessionKey();
     if (focusedKey === key) row.setAttribute("aria-current", "true");
 
-    // Ein Klick oeffnet ODER holt in den Fokus; mit Strg ersetzt er die
-    // fokussierte Kachel (Spec 2026-10-19 §5.1, §5.2). Beides laeuft ueber
-    // denselben Aufruf -- `AppState` (nicht Teil dieser Datei) entscheidet
-    // ueber die Kachelzuordnung, ob das eine neue Zuweisung, ein Ersetzen oder
-    // ein blosser Fokuswechsel ist.
+    // A click opens OR brings into focus; with Ctrl it replaces the focused
+    // tile (spec 2026-10-19 §5.1, §5.2). Both go through the same call:
+    // `AppState` (not part of this file) decides from the tile assignment
+    // whether that is a new assignment, a replacement or only a change of
+    // focus.
     row.addEventListener("click", (event) => {
       if (!disposed && openable) opts.onOpenSession(host.id, session.name, openOptions(event.ctrlKey, session));
     });
     wrap.appendChild(row);
 
-    // UI-v2-Spec, Sichtpruefung 2026-09-07, Punkt A: die zwei Aktionen liegen
-    // in EINEM Behaelter rechts IN der Zeile (absolut gesetzt, siehe
-    // styles.css) statt als Geschwister neben ihr. Unbedingt angehaengt, auch
-    // wenn er leer bleibt (getrennter Host, geschlossene Session): eine
-    // Bedingung mehr spart hier ein leeres, unsichtbares `<span>` und kostet
-    // eine Sonderregel in jeder Suche darunter.
+    // The two actions are in ONE container on the right, over the row
+    // (positioned absolutely, see styles.css; in the compact view it stands
+    // in the row's flow), not next to it. Always
+    // appended, even when it stays empty (a closed session of a disconnected
+    // host, for example): one more condition would save an empty, invisible
+    // `<span>` here and cost a special case in every lookup below.
     const acts = document.createElement("span");
     acts.className = "session-acts";
     wrap.appendChild(acts);
@@ -1590,40 +1580,39 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
         t("sidebar.action.closeSession"),
         focusKey("session", key, "close"),
         () => opts.onCloseSession(host.id, session.name, socketOf(session)),
-        // `session-close-btn` bleibt der Vertrag der Tastaturverdrahtung und
-        // der Tests; die Rolle aus dem Knopfsystem setzt `buildActionButton`
-        // fuer Icon-Knoepfe selbst (`btn btn--text btn--row`).
+        // `session-close-btn` stays because the tests look for it; the role
+        // from the button system (`btn btn--text btn--row`) comes from
+        // `buildActionButton` itself.
         "session-close-btn",
         "x",
       );
-      // Entwurf §3.2: er bleibt mit der Tastatur bedienbar, aber NICHT als
-      // eigener Tabulatorhalt -- je offener Session waere das sonst einer
-      // mehr. Erreichbar mit `→` auf der Sessionzeile, `←` fuehrt zurueck.
+      // It stays usable by keyboard, but NOT as a tab stop of its own: that
+      // would add one per open session. Reached with `→` on the session row;
+      // `←` leads back.
       closeButton.tabIndex = -1;
-      // Der Tooltip bleibt der blosse Name (`buildActionButton`): Strg+Umschalt+W
-      // schliesst die fokussierte Kachel, nicht die Session dieser Zeile (UX-Spec
-      // §8.4).
+      // The tooltip stays the bare name (`buildActionButton`): Ctrl+Shift+W
+      // closes the focused tile, not the session of this row (UX spec §8.4).
       acts.appendChild(closeButton);
     }
 
-    // UNABHAENGIG von `session.open`, und das ist der Punkt: die verwaisten
-    // Sessions, um die es hier geht, sind nie offen -- genau sie soll man
-    // loswerden koennen.
+    // INDEPENDENT of `session.open`, and that is the point: the orphaned
+    // sessions this is about are never open, and they are exactly the ones
+    // the user has to be able to get rid of.
     //
-    // ABER NUR bei verbundenem Host: `kill_session` braucht die Laufzeit-ID.
-    // Ohne diese Wache stuende der Knopf auch an einer Sessionzeile eines
-    // GETRENNTEN Hosts (`onDisconnectHost` leert `host.sessions` nicht) --
-    // der Nutzer laese dort "This cannot be undone", bestaetigte, und
-    // bekaeme als Antwort einen Satz ueber das OEFFNEN einer Session
-    // (`session.hostNotConnected`). Er wuesste danach nicht, ob die Sitzung
-    // noch laeuft.
+    // BUT ONLY on a connected host: `kill_session` needs the runtime ID.
+    // Without this guard the button would also appear on a session row of a
+    // DISCONNECTED host (`onDisconnectHost` does not clear `host.sessions`).
+    // The user would read "This cannot be undone" there, confirm, and get a
+    // sentence about OPENING a session as the answer
+    // (`session.hostNotConnected`), without knowing afterwards whether the
+    // session still runs.
     //
-    // HINTEN, nach dem Schliessknopf: `→` von der Zeile aus darf nicht
-    // zuerst auf dem zerstoererischen Knopf landen. (Bei einer geschlossenen
-    // Session ist er der einzige und damit unvermeidlich der erste -- die
-    // Rueckfrage traegt dort die ganze Last.)
-    // Spec 2026-10-25 §3: eine Session des Standard-Sockets beendet die App
-    // nie, also gibt es dort keinen Knopf (der Tooltip der Zeile sagt, wo).
+    // AFTER the close button: `→` from the row must not land on the
+    // destructive button first. (On a closed session it is the only one and
+    // so has to be the first; there the question alone protects the user.)
+    // Standard-socket spec 2026-10-25 §3: the app never ends a session on
+    // the default socket, so there is no button there (on a bound session
+    // the row's tooltip says to end it in tmux).
     if (host.state !== "connected" || foreign) return wrap;
 
     const killButton = buildActionButton(
@@ -1631,9 +1620,8 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
       focusKey("session", key, "kill"),
       () => {
         if (disposed) return;
-        // Nur die Rueckfrage oeffnen. Das Beenden selbst haengt an ihrem
-        // Bestaetigungsknopf -- dieselbe Zurueckhaltung wie beim Entfernen
-        // eines Hosts.
+        // Only open the question. Only its confirm button ends the session,
+        // the same caution as for removing a host.
         pendingKillKey = key;
         pendingKillTarget = killTargetOf(session);
         render();
@@ -1652,29 +1640,28 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     return wrap;
   }
 
-  /** Rueckfrage vor dem Beenden -- gebaut mit `buildConfirmBar` wie
-   * `buildRemoveConfirm`; die Begruendung fuer `aria-describedby` steht bei
-   * `buildConfirmBar`, die fuer `tabindex="-1"` bei `buildRemoveConfirm`.
+  /** The question before ending a session, built with `buildConfirmBar` like
+   * `buildRemoveConfirm`; the reason for `aria-describedby` is at
+   * `buildConfirmBar`, the one for `tabindex="-1"` at `buildRemoveConfirm`.
    *
-   * Der Satz muss sagen, was WIRKLICH passiert: die Sitzung und alles, was
-   * darin laeuft, wird beendet. "Close terminal" daneben schliesst
-   * ausdruecklich nur die Ansicht -- stuenden beide Aktionen mit aehnlichem
-   * Text nebeneinander, waere die zerstoererische die missverstaendliche. */
+   * The sentence has to say what REALLY happens: the session and everything
+   * running in it ends. "Close terminal" next to it closes only the view;
+   * with both actions side by side in similar words, the destructive one
+   * would be the one to misread. */
   function buildKillConfirm(host: Host, session: Session): HTMLElement {
     const key = sessionKeyOf(session);
-    // FESTE Kennungen, ohne den Schluessel darin -- und das ist kein Stil,
-    // sondern der Unterschied zwischen wirksam und wirkungslos:
-    // `aria-describedby` ist eine LEERZEICHENGETRENNTE ID-Liste, und ein
-    // Sessionname DARF Leerzeichen enthalten. Mit `ab-kill-q-h1/deploy
-    // log 2` zerfiele die Liste in sechs Bruchstuecke, von denen keines
-    // aufloest -- der Screenreader saegte beim Fokussprung nur "Cancel,
-    // Schaltflaeche", und der Satz "This cannot be undone" kaeme nie an.
+    // FIXED IDs without the key in them, and that is not style but the
+    // difference between working and not working: `aria-describedby` is a
+    // SPACE-SEPARATED list of IDs, and a session name MAY contain spaces.
+    // With `ab-kill-q-h1/deploy log 2` the list would fall apart into six
+    // fragments, none of which resolves; on the focus jump the screen reader
+    // would say only "Cancel, button", and "This cannot be undone" would
+    // never be heard.
     //
-    // `buildRemoveConfirm` daneben darf `host.id` einsetzen, weil dessen
-    // Format (`host_<hex>`) kein Leerzeichen enthalten KANN -- die dortige
-    // Begruendung traegt hier gerade nicht. Feste Kennungen gehen, weil
-    // gleichzeitig ohnehin nur EINE Rueckfrage offen steht (`pendingKillKey`
-    // ist ein einzelner Wert).
+    // `buildRemoveConfirm` may use `host.id`, because its format
+    // (`host_<hex>`) CANNOT contain a space; that reason does not hold here.
+    // Fixed IDs work because only ONE such question is open at a time anyway
+    // (`pendingKillKey` is a single value).
     return buildConfirmBar({
       className: "host-confirm-remove session-confirm-kill",
       questionId: "ab-kill-q",
@@ -1687,24 +1674,24 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
       onCancel: () => closeKillConfirm(key),
       onConfirm: () => {
         pendingKillKey = null;
-        // Mit der Kennung, die diese Leiste zeigt: Der Nutzer hat DIESE
-        // Session bestaetigt, nicht die, die bis zum Kill unter dem Namen
-        // steht (`killSession` in main.ts kann hinter einer anderen Aenderung
-        // warten).
+        // With the identity of the session this bar shows: the user confirmed
+        // THIS session, not whichever one has the name by the time of the
+        // kill (`killSession` in main.ts may wait behind another change).
         opts.onKillSession(host.id, session.name, socketOf(session), killTargetOf(session));
-        // Der Fokus geht gleich auf die HOSTZEILE, nicht auf die Sessionzeile.
-        // Die waere zwar im Moment der Rueckkehr noch da -- `onKillSession` ist
-        // asynchron --, verschwindet aber, sobald die frische Sessionliste
-        // eintrifft; erst dann fiele `render()`s Fokusrettung auf die Hostzeile
-        // zurueck. Die Hostzeile ueberlebt beide Schritte.
+        // The focus goes straight to the HOST ROW, not to the session row.
+        // That one would still be there when the call returns
+        // (`onKillSession` is asynchronous), but it disappears as soon as the
+        // fresh session list arrives, and only then would the focus restore
+        // of `render()` fall back to the host row. The host row survives both
+        // steps.
         render();
         focusByKey(focusKey("host", host.id, "row"));
       },
       onEscape: () => closeKillConfirm(key),
-      // Wer die Rueckfrage verlaesst, hat sie beantwortet -- mit "nein". Ohne
-      // diesen Zweig bliebe sie stehen, waere aber unbeantwortbar: beide
-      // Knoepfe tragen `tabindex="-1"`, der Fokus kaeme nicht zurueck, und
-      // der Escape-Horcher haengt an dieser Leiste.
+      // Leaving the question answers it, with "no". Without this branch it
+      // would stay but could not be answered: both buttons carry
+      // `tabindex="-1"`, the focus would not come back, and the Escape
+      // listener is on this bar.
       onTab: () => {
         pendingKillKey = null;
         render();
@@ -1712,7 +1699,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     });
   }
 
-  /** UX-Spec §5.4: verbindet die App diesen Host gerade selbst neu? */
+  /** UX spec §5.4: is the app reconnecting this host by itself? */
   function isReconnecting(host: Host): boolean {
     return host.state !== "connected" && state.isHostReconnecting(host.id);
   }
@@ -1724,32 +1711,31 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     const row = document.createElement("button");
     row.type = "button";
     row.className = "ab-row row-host";
-    // UNBEDINGT `-1`, siehe `buildSessionRow`.
+    // ALWAYS `-1`, see `buildSessionRow`.
     row.tabIndex = -1;
     row.dataset.hostId = host.id;
     row.dataset.focusKey = focusKey("host", host.id, "row");
     row.setAttribute("aria-expanded", String(host.expanded));
-    // Spec 7.3: der Zustand steht als Datenattribut an der ZEILE, damit
-    // `styles.css` die Zeile als Ganzes danach faerben kann -- die Pille
-    // unten traegt denselben Zustand ein zweites Mal, weil sie ihn als Wort
-    // ausspricht. Kein dritter Speicherort: beide lesen `host.state`.
+    // The state is set as a data attribute on the ROW, where the tests read
+    // it; `styles.css` has no rule for it. The pill below shows the same
+    // state a second time, because it says it as a word. No third place to
+    // store it: both read `host.state`.
     row.dataset.state = host.state;
 
     const chev = document.createElement("span");
     chev.className = "chev icon-box";
     chev.setAttribute("aria-hidden", "true");
-    // Der Name steht zusaetzlich als Datenattribut da: das SVG selbst traegt
-    // keinen lesbaren Hinweis darauf, welches Icon es ist (nur Pfade), und
-    // der Aufklappzustand soll pruefbar bleiben, ohne Pfaddaten zu
-    // vergleichen.
+    // The name is also kept in a data attribute: the SVG itself has no
+    // readable sign of which icon it is (only paths), and the expanded state
+    // should stay testable without comparing path data.
     const chevName = host.expanded ? "chevron-down" : "chevron-right";
     chev.dataset.icon = chevName;
     chev.appendChild(icon(chevName));
     row.appendChild(chev);
 
-    // Kuerzelquadrat: nur Identitaet, in allen Zustaenden gleich (Spec 7.3).
-    // `aria-hidden`, weil es den Namen daneben bloss abkuerzt -- vorgelesen
-    // waere es eine zweite, kryptische Ansage desselben Hosts.
+    // The initials square: identity only, the same in every state (UI v2 spec
+    // §7.3). `aria-hidden`, because it only abbreviates the name next to it;
+    // read out, it would be a second, cryptic announcement of the same host.
     const avatar = document.createElement("span");
     avatar.className = "sb-avatar";
     avatar.setAttribute("aria-hidden", "true");
@@ -1759,34 +1745,34 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     const label = document.createElement("span");
     label.className = "row-label";
     label.textContent = host.label;
-    // UI-v2-Spec, Sichtpruefung 2026-09-07, Punkt B, wie an der Sessionzeile:
-    // gerade IP-Adressen wuerden neben der Zustandspille abgeschnitten.
+    // As on the session row: IP addresses in particular would be cut off next
+    // to the state pill.
     label.title = host.label;
     row.appendChild(label);
 
     const meta = document.createElement("span");
     meta.className = "row-meta";
-    // Designsystem 5.2: "Eine zugeklappte Gruppe zeigt rechts `7 sessions`".
-    // NUR zugeklappt -- aufgeklappt stehen die Sessions darunter, die Zahl
-    // waere dort Rauschen. Und nicht bei null: "0 sessions" fuellt eine
-    // Stelle mit einem Wort, ohne etwas zu sagen; ein Host ohne Sessions
-    // zeigt schlicht nichts.
+    // Design system §5.2: a collapsed group shows "7 sessions" on the right.
+    // ONLY when collapsed: expanded, the sessions are listed below, and the
+    // number would be noise there. And not at zero: "0 sessions" fills a
+    // place with a word without saying anything; a host without sessions
+    // shows nothing.
     //
-    // UX-Spec §7.8: wartet dort jemand, steht statt der Zahl eine Waiting-Pille
-    // mit der Zahl der Wartenden, gebaut wie die Statuspille. Gezaehlt nach der
-    // Regel von Fenstertitel und Schnelloeffnen (`waitingSessions`, nur ein
-    // aktueller, nicht veralteter `waiting`-Status) -- keine zweite Zaehlweise.
+    // UX spec §7.8: if a session there is waiting, a Waiting pill with the
+    // number of waiting sessions appears instead of the number, built like
+    // the status pill. Counted with `waitingSessions`, like the window title
+    // (only a current, not a stale `waiting` status): no second way of
+    // counting.
     const count = host.sessions.length;
     const waiting = host.expanded
       ? 0
       : waitingSessions([host], (h, s) => state.isSessionStatusCurrent(h.id, s.name, socketOf(s))).length;
     const reconnecting = isReconnecting(host);
     if (waiting > 0) {
-      // Die Waiting-Pille tritt
-      // auch an die Stelle der Zustandspille. Ein aktueller Wartestatus setzt
-      // eine lebende Verbindung voraus ("Online"), und neben beiden Pillen
-      // bliebe dem Hostnamen bei 240 px kaum Platz. Den Zustand traegt die
-      // Zeile weiter in `data-state`.
+      // The Waiting pill also takes the place of the state pill. A current
+      // waiting status requires a live connection ("Online"), and next to
+      // both pills the host name would have hardly any room at 240 px. The
+      // row still has the state in `data-state`.
       const word = t("sidebar.host.waitingCount", { count: String(waiting) });
       meta.appendChild(buildStatusPill({ kind: "waiting", shape: "waiting", word, title: word }));
     } else {
@@ -1799,15 +1785,14 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
             : t("sidebar.host.sessionCount", { count: String(count) });
         meta.appendChild(countEl);
       }
-      // Spec 7.3: Form und Wort stehen nach UI v2 zusammen in einer Pille --
-      // zwei Kanaele (`appendIndicator` schreibt beide),
-      // nur mit einer eigenen Flaeche darum. Die Klasse traegt den Zustand
-      // mit, damit die Fuellung der Pille ohne einen zweiten Schalter in
-      // `styles.css` je Zustand anders ausfallen kann.
+      // UI v2 spec §7.3: shape and word sit together in a pill, two
+      // channels (`appendIndicator` writes both) with a surface of their own
+      // around them. The class names the state too, so that `styles.css`
+      // can fill the pill differently per state without a second switch.
       //
-      // UX-Spec §5.4: waehrend des Neuverbindens steht zwischen zwei Versuchen
-      // "Offline" statt des roten "Failed" -- die ruhige Zeile darunter sagt,
-      // dass die App es selbst wieder versucht.
+      // UX spec §5.4: while reconnecting, the pill shows "Offline" between
+      // two attempts instead of the red "Failed"; the quiet line below says
+      // that the app tries again by itself.
       const pillState: HostState = reconnecting && host.state === "failed" ? "disconnected" : host.state;
       const { cls, label: stateLabel } = hostIndicator(pillState);
       const pill = document.createElement("span");
@@ -1818,26 +1803,25 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     row.appendChild(meta);
 
     row.addEventListener("click", () => {
-      // Ueber AppState, siehe Kopfkommentar; neu gezeichnet wird aus der
-      // Benachrichtigung.
+      // Through AppState, see the header comment; the redraw comes from the
+      // notification.
       state.setHostExpanded(host.id, !host.expanded);
     });
     block.appendChild(row);
 
     block.appendChild(buildHostActions(host));
 
-    // ZWISCHEN Knopfleiste und Hinweisleiste: die Rueckfrage gehoert zu der
-    // Aktion, die man gerade ausgeloest hat, die Hinweisleiste zum Zustand
-    // des Hosts. Ein fehlgeschlagener Host ist ein plausibler Kandidat fuers
-    // Entfernen -- beide koennen also gleichzeitig stehen, und dann steht
-    // die Frage oben.
+    // BETWEEN the toolbar and the notice: the question belongs to the action
+    // just triggered, the notice to the host's state. A failed host is a
+    // likely candidate for removal, so both can be shown at once, and then the
+    // question comes first.
     if (pendingRemoveHostId === host.id) {
       block.appendChild(buildRemoveConfirm(host));
     }
 
-    // UX-Spec §5.4, §5.7: waehrend der Reihe nur die ruhige Zeile, kein
-    // Kasten. Nach ihrem Ende (fuenfter Fehlschlag, Anmelde- oder
-    // Hostschluesselfehler) steht wieder der Kasten mit "Retry".
+    // UX spec §5.4, §5.7: during the series of attempts only the quiet line,
+    // no box. When the series ends (after the fifth failure, or at once on an
+    // error that is not retried) the box with "Retry" is back.
     if (reconnecting) {
       block.appendChild(buildQuietLine("host-quiet", t("sidebar.state.reconnecting")));
     } else if (host.state === "failed") {
@@ -1852,9 +1836,10 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
       for (const session of host.sessions) {
         if (socketOf(session) === "app") block.appendChild(buildSessionRow(host, session));
       }
-      // Spec 2026-10-25 §6.2, §7: darunter die Sessions des Standard-Sockets,
-      // nur wenn es welche gibt, sein Fehlerkasten, und eine Serverversion,
-      // an der die App nicht anhaengt, als Grund einer leeren Gruppe.
+      // Standard-socket spec 2026-10-25 §6.2, §7: below them the sessions of
+      // the default socket, only if there are any, its error box, and a
+      // server version the app does not attach to, as the reason for an
+      // empty group.
       const foreign = host.sessions.filter((session) => socketOf(session) === "default");
       const unsupported = host.state === "connected" ? state.unsupportedDefaultVersion(host.id) : null;
       const tmuxNotice = buildSessionListNotice(host, "default");
@@ -1877,64 +1862,63 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     return block;
   }
 
-  // --- Roving in der Liste (Entwurf §3) --------------------------------
+  // --- Roving in the list ---------------------------------------------------
   //
-  // Der ZEIGER ist ein `data-focus-key`-WERT, keine Elementreferenz -- die
-  // ueberlebt `list.replaceChildren()` nicht.
+  // The POINTER is a `data-focus-key` VALUE, not an element reference, which
+  // would not survive `list.replaceChildren()`.
   //
-  // Zeiger und Fokusrettung sind ZWEI Dinge mit VERSCHIEDENER Regel, wenn
-  // ihr Ziel verschwindet: die Rettung faellt dann nur auf die Hostzeile
-  // DESSELBEN Hosts zurueck und fokussiert sonst NICHTS (ein geratener
-  // Nachbar waere eine stille Fehlbedienungsquelle, mit "Remove" in
-  // Reichweite), der Zeiger MUSS dagegen auf irgendeinen Ueberlebenden
-  // fallen, sonst hat die Liste gar keinen Tabstopp mehr. Wer beide zu einer
-  // Variablen zusammenzieht, bricht genau eine der zwei Zusicherungen.
+  // Pointer and focus restore are TWO things with DIFFERENT rules when their
+  // target disappears. The restore falls back only to the host row of the
+  // SAME host (for a row of the waiting lane, its owner host); after a
+  // confirmed removal of that host through this sidebar it goes to "Add
+  // host", and otherwise it focuses NOTHING (a guessed neighbour would
+  // quietly invite a wrong action, with "Remove" within reach). The pointer,
+  // by contrast, MUST fall on some survivor, or the list has no tab stop at
+  // all. Merging both into one variable breaks one of the two promises.
   let rovingKey: string | null = null;
 
-  /** Einziger Schreiber von `rovingKey` -- und damit die eine Stelle, an der
-   * ein Wechsel des BESITZENDEN Hosts ueberhaupt bemerkbar ist. Ein
-   * Vorher/Nachher-Vergleich innerhalb von `applyListRoving` taete es nicht:
-   * `moveListTo` und der `focusin`-Abgleich setzen den Zeiger, BEVOR sie
-   * dorthin verzweigen -- gerade in den zwei Wegen, die den Host wirklich
-   * wechseln, saehe der Vergleich also keinen Unterschied. */
+  /** The only writer of `rovingKey`, and so the one place where a change of
+   * the OWNING host can be noticed at all. A before-and-after comparison
+   * inside `applyListRoving` would not do: `moveListTo` and the `focusin`
+   * sync set the pointer BEFORE they call it, so in exactly the two paths
+   * that really change the host the comparison would see no difference. */
   function setRovingKey(next: string | null): void {
     const previousHostId = owningHostId();
     rovingKey = next;
-    // Die Markierung des aktiven Hosts haengt am Zeiger, also hier neu
-    // gesetzt: ein `render()` allein genuegte nicht -- Pfeiltasten und der
-    // `focusin`-Abgleich bewegen den Zeiger OHNE Neuzeichnen, die Markierung
-    // bliebe dann am vorigen Host stehen.
+    // The mark of the active host depends on the pointer, so it is set again
+    // here: a `render()` alone would not be enough, because the arrow keys
+    // and the `focusin` sync move the pointer WITHOUT a redraw, and the mark
+    // would stay on the previous host.
     applyActiveHostClass();
-    // Gemerkt wird nur der Platz INNERHALB einer Leiste, nie der Host (den
-    // leitet `owningHostId()` jedes Mal neu ab). Wechselt er, faengt die
-    // neue Leiste wieder beim ersten Knopf an -- ihre Knoepfe sind andere.
+    // Only the place WITHIN a toolbar is kept, never the host (`owningHostId()`
+    // derives it anew each time). If the host changes, the new toolbar starts
+    // at the first button again: its buttons are different ones.
     if (owningHostId() !== previousHostId) toolbarIndex = 0;
   }
 
-  /** Die navigierbaren Eintraege der Liste in Dokumentreihenfolge: Hostzeilen
-   * und, bei aufgeklapptem Host, dessen Sessionzeilen. AUS DEM DOM abgeleitet
-   * und nicht aus `state.hosts` nachgebaut -- `buildHostBlock` entscheidet
-   * bereits, welche Zeilen gezeichnet werden, und eine zweite Definition
-   * derselben Regel muesste man synchron halten. */
+  /** The navigable entries of the list in document order: the rows of the
+   * waiting lane with its "+n more", the host rows and, for an expanded host,
+   * its session rows. Derived FROM THE DOM, not rebuilt from `state.hosts`:
+   * `buildHostBlock` already decides which rows are drawn, and a second
+   * definition of the same rule would have to be kept in sync. */
   function listEntries(): HTMLElement[] {
     return Array.from(list.querySelectorAll<HTMLElement>(".ab-row"));
   }
 
-  /** Einziger Schreiber von `tabindex="0"` in der Liste -- die Zeilen selbst
-   * werden unbedingt mit `-1` gebaut (dieselbe Regel wie im Menue). */
+  /** The only writer of `tabindex="0"` in the list; the rows themselves are
+   * always built with `-1` (the same rule as in the menu). */
   function applyListRoving(takeFocus: boolean): void {
     const entries = listEntries();
     if (entries.length === 0) { setRovingKey(null); return; }
     let index = entries.findIndex((e) => e.dataset.focusKey === rovingKey);
-    // Unbekannter Zeiger: die erste Hostzeile, nicht die erste Zeile der
-    // Wartet-Spur -- sonst laege der Halt der Knopfleiste in der Spur.
+    // Unknown pointer: the first host row, not the first row of the waiting
+    // lane; otherwise the list's tab stop would be in the lane.
     if (index === -1) index = Math.max(0, entries.findIndex((e) => e.classList.contains("row-host")));
     entries.forEach((e, i) => { e.tabIndex = i === index ? 0 : -1; });
     setRovingKey(entries[index].dataset.focusKey ?? null);
-    // Der Halt der Knopfleiste ist ABGELEITET, also wird er bei JEDER
-    // Zeigerbewegung neu vergeben. Hier statt an den drei Aufrufstellen:
-    // `moveListTo`, der `focusin`-Abgleich und `render()` laufen alle hier
-    // durch -- drei Aufrufe waeren dieselbe Regel dreimal.
+    // The toolbar's tab stop is DERIVED, so it is assigned again on EVERY
+    // move of the pointer. Here rather than at each caller: `moveListTo`, the
+    // two `focusin` syncs and `render()` all pass through here.
     applyToolbarRoving(false);
     if (takeFocus) entries[index].focus();
   }
@@ -1947,17 +1931,17 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     applyListRoving(true);
   }
 
-  /** Der Host zu einer HOSTZEILE, `null` bei einer Sessionzeile. Ueber
-   * `data-host-id` unterschieden, das allein `buildHostBlock` setzt. */
+  /** The host of a HOST ROW, `null` for any other row. Told apart by
+   * `data-host-id`, which only `buildHostBlock` sets. */
   function hostOfRow(row: HTMLElement): Host | null {
     const hostId = row.dataset.hostId;
     if (hostId === undefined) return null;
     return state.hosts.find((h) => h.id === hostId) ?? null;
   }
 
-  // EINMAL an `list`, nicht je Zeile: `list` ueberlebt jedes Neuzeichnen
-  // (nur seine Kinder werden ersetzt), also braucht es kein Abraeumen je
-  // Zeile. Navigiert ueber die Eintraegeliste, nie ueber `event.target`.
+  // ONCE on `list`, not per row: `list` survives every redraw (only its
+  // children are replaced), so nothing needs removing per row. Navigates
+  // through the list of entries, never through `event.target`.
   list.addEventListener("keydown", (event) => {
     if (disposed) return;
     const entries = listEntries();
@@ -1965,22 +1949,20 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
 
     const current = active instanceof HTMLElement ? entries.indexOf(active) : -1;
     if (current === -1) {
-      // Der Fokus steckt in einem Knopf, nicht in einer Zeile. Die Knoepfe
-      // der Sessionzeile gehoeren trotzdem hierher: `→` von der Zeile aus
-      // erreicht sie, und ohne Rueckweg waeren sie eine Sackgasse.
-      // Knopfleiste und Hinweisleiste gehen die Liste nichts an.
+      // The focus is in a button, not in a row. The buttons of the session
+      // row still belong here: `→` from the row reaches them, and without a
+      // way back they would be a dead end. The toolbar and the notices are
+      // none of the list's business.
       //
-      // Es sind ZWEI Knoepfe (Schliessen und Beenden), und bei einer
-      // geschlossenen Session nur einer -- deshalb ein Modell statt einer
-      // festen Verdrahtung auf `.session-close-btn`: `→` geht zum naechsten
-      // Knopf, `←` zum vorigen und vom ersten zurueck in die Zeile.
+      // There are up to TWO buttons (close and kill), and sometimes only
+      // one, hence a model rather than fixed wiring to `.session-close-btn`:
+      // `→` goes to the next button, `←` to the previous one and from the
+      // first back into the row.
       //
-      // Ueber `.session-acts` abgegrenzt, nicht ueber die Klasse
-      // `host-action-btn`: die Icon-Knoepfe tragen sie nicht (siehe
-      // `buildActionButton`). Die Abgrenzung MUSS bleiben: die
-      // Beenden-Rueckfrage ist
-      // ebenfalls ein Kind von `.sb-session-row` und bringt zwei eigene
-      // Knoepfe mit, die ihr eigenes Zwei-Nachbarn-Modell haben.
+      // Bounded by `.session-acts`, not by the class `host-action-btn`: the
+      // icon buttons do not carry it (see `buildActionButton`). The bound
+      // MUST stay: the kill question is a child of `.sb-session-row` too and
+      // brings two buttons of its own, with their own two-neighbour model.
       if (!(active instanceof HTMLElement)) return;
       const rowWrap = active.closest(".sb-session-row");
       const actsWrap = active.closest(".session-acts");
@@ -2010,29 +1992,28 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
         event.preventDefault();
         const host = hostOfRow(row);
         if (host === null) {
-          // Sessionzeile: hinein heisst in den ERSTEN Knopf.
+          // A session row: going in means into the FIRST button.
           //
-          // Bei einer OFFENEN Session ist das "Close terminal": der
-          // zerstoererische steht hinter ihm, `→` landet nicht zuerst auf
-          // ihm. Bei einer geschlossenen ist "End session…" der einzige und
-          // damit unvermeidlich der erste -- die Reihenfolge kann dort
-          // nichts ausrichten, die Last traegt allein die Rueckfrage.
-          // Hier braucht es KEINEN Umweg ueber `focusSessionAction`: die
-          // Zeile hat den Fokus, `:focus-within` steht also schon, und die
-          // Aktionen sind sichtbar.
+          // On an OPEN session that is "Close terminal": the destructive
+          // button comes after it, so `→` does not land on that one first.
+          // On a closed session "End session…" is the only one and so has to
+          // be the first; the order cannot help there, and only the question
+          // protects the user. NO detour through `focusSessionAction` is
+          // needed here: the row has the focus, so `:focus-within` already
+          // applies, and the actions are visible.
           row.closest(".sb-session-row")
             ?.querySelector<HTMLElement>(".session-acts button")
             ?.focus();
         } else if (!host.expanded) {
-          // Wie im Klickbehandler: ueber AppState, neu gezeichnet wird aus
-          // der Benachrichtigung.
+          // As in the click handler: through AppState; the redraw comes from
+          // the notification.
           state.setHostExpanded(host.id, true);
         } else if (entries[current + 1]?.classList.contains("row-session")) {
-          // Die Dokumentreihenfolge buergt fuer die Zugehoerigkeit: der
-          // Eintrag direkt nach einer Hostzeile ist deren erste Session.
-          // Ein aufgeklappter Host OHNE Sessions faellt damit von selbst
-          // auf "nichts tun" -- der naechste Eintrag ist dann eine
-          // Hostzeile, und dorthin steigt man nicht "hinein".
+          // The document order guarantees that it belongs to this host: the
+          // entry right after a host row is that host's first session. An
+          // expanded host WITHOUT sessions so ends up doing nothing by
+          // itself: the next entry is then a host row, and that is not a
+          // step "into" this one.
           moveListTo(current + 1);
         }
         return;
@@ -2040,127 +2021,124 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
       case "ArrowLeft": {
         event.preventDefault();
         const host = hostOfRow(row);
-        // Auf einer SESSIONZEILE tut `←` nichts: die Tastentabelle in
-        // Entwurf §3.2 fuehrt fuer sie allein den Rueckweg AUS dem
-        // Schliessknopf (oben behandelt), und `↑` erreicht die Hostzeile
-        // ohnehin. Auf einer bereits zugeklappten Hostzeile ebenso.
+        // On a SESSION ROW `←` does nothing: the way back from the row's
+        // buttons is handled above, and `↑` reaches the host row anyway. The
+        // same on a host row that is already collapsed.
         if (host === null || !host.expanded) return;
         state.setHostExpanded(host.id, false);
         return;
       }
     }
 
-    // Der Sprung per Erstbuchstabe (Entwurf §3.2, Designsystem 5.2): GENAU
-    // EIN Zeichen, kein Puffer. Eine Mehrzeichenfolge braeuchte einen
-    // Zeitgeber, der sie wieder leert, und dieses Projekt laesst genau
-    // EINEN entprellten Pfad zu (Designsystem 5.5) -- diesen nicht.
+    // The jump by first letter (design system §5.2): EXACTLY ONE character,
+    // no buffer. A run of characters would need a timer to clear it again.
     //
-    // Die Leertaste ist ausgenommen: die Zeilen sind `<button>`, dort
-    // betaetigt sie (Entwurf §3.2, "Space wie Enter"). Und der
-    // Strg/Alt/Meta-Raum gehoert `keyboard.ts` (`isAppChord`) -- ohne diese
-    // Wache waere `Ctrl+Shift+E` zugleich ein Sprung nach "e".
+    // Space is left out: the rows are `<button>`, and there it activates the
+    // row. Keys with Ctrl, Alt or Meta are left alone too: Ctrl+Shift
+    // belongs to the app's shortcuts (`isAppChord` in keymap.ts), and without
+    // this guard Ctrl+Shift+E would also jump to "e"; other modifier keys are
+    // not letters to jump by.
     if (event.key.length !== 1 || event.key === " ") return;
     if (event.ctrlKey || event.altKey || event.metaKey) return;
     const wanted = event.key.toLowerCase();
-    // Ab dem Eintrag NACH dem aktuellen und umlaufend -- ab dem aktuellen
-    // bliebe der Zeiger bei mehreren gleich beginnenden Namen auf dem
-    // ersten Treffer kleben, und ein zweiter Tastendruck taete nichts.
+    // From the entry AFTER the current one, wrapping around: starting at the
+    // current one, the pointer would stick to the first match when several
+    // names begin alike, and a second key press would do nothing.
     for (let step = 1; step <= entries.length; step += 1) {
       const index = (current + step) % entries.length;
-      // Gegen `.row-label`, nicht gegen die Zeile: deren `textContent`
-      // traegt am Ende noch das Zustandswort und bei Hostzeilen vorn das
-      // Chevron -- "b" faende dort nie ein "beta".
+      // Against `.row-label`, not the row: the row's `textContent` contains
+      // more text, on a host row the initials at the front and the state
+      // word at the end, so "v" would never find "vm-build-01" (initials
+      // "B1") there.
       const label = entries[index].querySelector(".row-label")?.textContent ?? "";
       if (!label.toLowerCase().startsWith(wanted)) continue;
       event.preventDefault();
       moveListTo(index);
       return;
     }
-    // Nichts passt -- der Zeiger bleibt stehen (Entwurf §3.2).
+    // Nothing matches: the pointer stays where it is.
   });
 
-  // Ebenfalls EINMAL an `list`: der Abgleich beim Betreten von aussen.
+  // Also ONCE on `list`: the sync for a row that takes the focus by another
+  // path, such as entering the list from outside.
   list.addEventListener("focusin", (event) => {
     if (disposed) return;
     const target = event.target;
     if (!(target instanceof HTMLElement)) return;
     const row = target.closest<HTMLElement>(".ab-row");
     if (row === null || !list.contains(row)) return;
-    // `focusSidebar()` (Ctrl+Shift+E) nimmt das erste `focusableElements(...)`
-    // der Liste AUSSERHALB der Wartet-Spur, und dessen Selektor matcht `button`
-    // unabhaengig vom `tabindex` -- der Fokus landet also auf der ersten
-    // Hostzeile, gleich ob sie den Zeiger traegt. Ohne diesen Abgleich
-    // spraenge die naechste Pfeiltaste an eine ganz andere Stelle.
+    // `focusSidebar()` (Ctrl+Shift+E) takes the first of
+    // `focusableElements(...)` in the list OUTSIDE the waiting lane, and its
+    // selector matches `button` whatever the `tabindex`, so the focus lands
+    // on the first host row whether or not the pointer is on it. Without this
+    // sync the next arrow key would jump to a different place.
     setRovingKey(row.dataset.focusKey ?? null);
     applyListRoving(false);
   });
 
-  // --- Roving in der Knopfleiste (Entwurf §3.2 Punkt 2, §3.3) -----------
+  // --- Roving in the toolbar ------------------------------------------------
   //
-  // Dieselbe Form zum dritten Mal (Menue, Liste, Leiste): ein `apply…` als
-  // einziger Schreiber der `0`, ein `move…To`, ein Tastaturhorcher.
+  // The same shape for the third time (menu, list, toolbar): an `apply…` as
+  // the only writer of the `0`, a `move…To`, a keyboard listener.
   //
-  // KEIN `role="toolbar"`: §3.2s "als Werkzeugleiste" beschreibt das
-  // Halte-Modell, nicht die ARIA-Rolle. Eine echte Rolle verlangte einen
-  // zugaenglichen Namen, also einen achten i18n-Schluessel -- §6 des
-  // Entwurfs nennt sieben.
+  // NO `role="toolbar"`: the toolbar follows the tab stop model of one, not
+  // the ARIA role. A real role would need an accessible name, and with it
+  // another i18n key.
 
-  /** Welcher Host besitzt den Werkzeugleisten-Halt? ABGELEITET aus dem Zeiger
-   * der Liste, nie eigens gespeichert: eine zweite Variable daneben hiesse
-   * zwei Besitzer fuer dieselbe Frage, und sie liefen beim ersten
-   * Zeilenwechsel auseinander. Eine SESSIONzeile zaehlt zu ihrem Host.
+  /** Which host owns the toolbar's tab stop? DERIVED from the list's
+   * pointer, never stored on its own: a second variable next to it would
+   * mean two owners of the same question, and they would drift apart at the
+   * first change of row. A SESSION row counts toward its host.
    *
-   * Ueber `closest`, NICHT durch Zerlegen von `rovingKey`: dessen Sessionform
-   * lautet `session:<hostId>/<name>:row`, und `<name>` kommt ungefiltert aus
-   * tmux -- er darf `:` und `/` tragen. Der Wert wird hier nur VERGLICHEN,
-   * wie ueberall sonst in dieser Datei. Eine Zeile der Wartet-Spur zaehlt zu
-   * dem Host, den sie in `data-owner-host-id` traegt. */
+   * Through `closest`, NOT by taking `rovingKey` apart: its session form is
+   * `session:<hostId>/<name>:row`, and `<name>` comes from tmux unfiltered and
+   * may contain `:` and `/`. The value is only COMPARED here, as everywhere
+   * else in this file. A row of the waiting lane counts toward the host named
+   * in its `data-owner-host-id`. */
   function owningHostId(): string | null {
     const entries = listEntries();
     const current = entries.find((e) => e.dataset.focusKey === rovingKey);
     if (!current) return null;
     const block = current.closest(".sb-host-block");
-    // Spec 2026-10-19 §7: eine Zeile der Wartet-Spur steht in keinem
-    // Hostblock und nennt ihren Host selbst (`data-owner-host-id`).
+    // Spec 2026-10-19 §7: a row of the waiting lane is in no host block
+    // and names its host itself (`data-owner-host-id`).
     if (!block) return current.dataset.ownerHostId ?? null;
     const row = block.querySelector<HTMLElement>(".row-host");
     return row?.dataset.hostId ?? null;
   }
 
-  /** Host der Session in der fokussierten Kachel, sonst null. */
+  /** The host of the session in the focused tile, else null. */
   function hostOfFocusedTile(): string | null {
     const key = state.focusedSessionKey();
     if (key === null) return null;
     return state.hosts.find((h) => h.sessions.some((s) => sessionKeyOf(s) === key))?.id ?? null;
   }
 
-  /** Spec 7.3: der aktive Host. Steht der Fokus im offenen `⋯`-Menue, ist das
-   * dessen Host; steht er in der Liste, der Host des Roving-Zeigers; sonst der
-   * Host der fokussierten Kachel; sonst der Host des Roving-Zeigers (der zeigt
-   * IMMER auf einen Eintrag, `applyListRoving`). Eine Ableitung fuer beide
-   * Leser: die Markierung unten und `main.ts` (`SidebarHandle.activeHostId`,
-   * UX-Spec §7.9). */
+  /** The active host. With the focus in the open `⋯` menu it is the menu's
+   * host; with the focus in the list, the host of the roving pointer; else
+   * the host of the focused tile; else the host of the roving pointer (which
+   * points at an entry whenever the list has one, `applyListRoving`). One
+   * derivation for both readers: the mark below and `main.ts`
+   * (`SidebarHandle.activeHostId`, UX spec §7.9). */
   function activeHostId(): string | null {
     const active = document.activeElement;
-    // Das Menue haengt an `root`, nicht an `list`. Ohne
-    // diese Zeile fiele die Ableitung bei Fokus darin auf die fokussierte
-    // Kachel zurueck, und deren Leiste erschiene unter dem offenen Menue --
-    // nach dem Aufholen eines Klicks auf `⋯` und bei jedem Neuzeichnen.
+    // The menu is attached to `root`, not to `list`. Without this line, focus
+    // in the menu would make the host of the focused tile the active one
+    // instead of the menu's host.
     if (menuEl !== null && active instanceof Node && menuEl.contains(active)) return openMenuHostId;
     const focusInList = active instanceof HTMLElement && list.contains(active);
     return focusInList ? owningHostId() : (hostOfFocusedTile() ?? owningHostId());
   }
 
-  /** Markiert den aktiven Host (Spec 7.3). Die Knopfleiste steht an jedem
-   * Host (Spec vom 14.11.2026, Statusanzeige §2): styles.css haengt an dieser
-   * Klasse keine Sichtbarkeit mehr, und die Dichte-Rechnung aus Spec 7.8 gilt
-   * mit einer Leiste je Host. Die Markierung bleibt als Zustand am Block
-   * (welcher Host den Tabstopp der Leiste haelt); die Roving-Logik ist
-   * unveraendert. */
+  /** Marks the active host on its block, and the held block during a press.
+   * Every host shows its toolbar (status display spec 2026-11-14 §2), and
+   * styles.css has no rule for either class. The mark is read by the tests
+   * and by the `pointerdown` handler below, which freezes it. Removing the
+   * two classes is open in docs/stand.md, point 18. */
   function applyActiveHostClass(): void {
-    // Waehrend eines Drucks gilt die eingefrorene Markierung (siehe "Ein
-    // Druck in der Liste" unten), auch fuer Bloecke, die ein Neuzeichnen eben
-    // neu gebaut hat -- ebenso der gehaltene Block.
+    // During a press the frozen mark applies (see "A press in the list"
+    // below), also to blocks a redraw has just rebuilt; the same goes for the
+    // held block.
     const active = frozenHostId !== undefined ? frozenHostId : activeHostId();
     for (const block of list.querySelectorAll<HTMLElement>(".sb-host-block")) {
       const hostId = blockHostId(block);
@@ -2169,50 +2147,46 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     }
   }
 
-  /** Der Host des Hostblocks, in dem `node` steht, sonst `null`. */
+  /** The host of the host block that contains `node`, else `null`. */
   function blockHostId(node: Element | null): string | null {
     return node?.closest(".sb-host-block")?.querySelector<HTMLElement>(".row-host")?.dataset.hostId ?? null;
   }
 
-  // --- Ein Druck in der Liste ---------------------------------------------
+  // --- A press in the list --------------------------------------------------
   //
-  // Ein Druck der primaeren Taste haelt das Neuzeichnen zurueck, bis sein
-  // Klick da ist (`requestRender`): fiele die gedrueckte Zeile vor dem
-  // Loslassen aus dem Dokument, ginge der Klick verloren.
+  // A press of the primary button delays the redraw until its click has
+  // arrived (`requestRender`): if the pressed row left the document before
+  // the release, the click would be lost.
   //
-  // Solange der Druck laeuft, bleibt auch die Markierung des aktiven Hosts
-  // stehen, wie sie beim Druck war (`frozenHostId`), und der Block, in dem
-  // der Fokus stand, ist als gehalten vermerkt (`--held`). Beides stammt aus
-  // der Zeit, als nur der aktive Host seine Knopfleiste zeigte: der
-  // Fokuswechsel des Drucks blendete sonst eine Leiste ein und eine aus, die
-  // Zeilen rueckten vor dem Loslassen um eine Leistenhoehe, und der Klick
-  // traf eine andere Zeile. Seit jede Hostkarte ihre Leiste zeigt (Spec vom
-  // 14.11.2026, Statusanzeige §2), verschiebt die Markierung keine Zeile
-  // mehr, und styles.css haengt an keiner der drei Klassen eine Regel.
-  // `frozenHostId` bleibt das Kennzeichen "ein Druck laeuft", an dem das
-  // zurueckgehaltene Neuzeichnen haengt. Fokus und Roving-Zeiger bewegen sich
-  // wie immer, der Druck wird nicht abgefangen.
+  // While the press lasts, the mark of the active host also stays as it was
+  // at the press (`frozenHostId`), and the block that held the focus is
+  // noted as held (`--held`). Every host card shows its toolbar (status
+  // display spec 2026-11-14 §2), so the mark moves no row, and styles.css has
+  // no rule for `sb-host-block--active`, `--held` or `sb-list--pressing`;
+  // their removal is open in docs/stand.md, point 18. `frozenHostId` stays
+  // the flag "a press is running", which the held-back redraw depends on.
+  // Focus and roving pointer move as always; the press is not intercepted.
 
-  /** Der beim Druck markierte Host; `undefined`, solange kein Druck laeuft. */
+  /** The host marked at the press; `undefined` while no press is running. */
   let frozenHostId: string | null | undefined;
-  /** Der Host des Blocks, in dem beim Druck der Fokus stand; `null` ohne
-   * solchen Block oder ohne Druck. */
+  /** The host of the block that held the focus at the press; `null` without
+   * such a block or without a press. */
   let heldHostId: string | null = null;
   let pressEndTimer: ReturnType<typeof window.setTimeout> | undefined;
 
   list.addEventListener("pointerdown", (event) => {
     if (disposed || event.button !== 0) return;
-    // Ein Druck auf die Liste selbst (ihren Rollbalken) oder in ein `select`
-    // liefert sein Loslassen nicht verlaesslich ans Fenster; die Markierung
-    // bliebe dann eingefroren. Er verschiebt auch keine Zeile.
+    // A press on the list itself (its scrollbar) or in a `select` does not
+    // reliably deliver its release to the window; the press would then never
+    // end, and every redraw would wait `PENDING_RENDER_MAX_MS`.
     const target = event.target;
     if (target === list || (target instanceof Element && target.closest("select"))) return;
     window.clearTimeout(pressEndTimer);
-    // Ein neuer Druck, bevor der vorige aufgeholt hat: er haelt, was zu sehen
-    // ist, und das Aufholen wartet auf SEIN Ende.
+    // A new press before the previous one has caught up keeps what is shown,
+    // and the catch-up waits for ITS end.
     if (frozenHostId === undefined) {
       frozenHostId = blockHostId(list.querySelector(".sb-host-block--active"));
-      // Vor dem Fokuswechsel des Drucks: der Fokus steht noch, wo er stand.
+      // Before the press moves the focus: the focus is still where it was.
       const focused = document.activeElement;
       heldHostId = focused instanceof Element && list.contains(focused) ? blockHostId(focused) : null;
     }
@@ -2220,11 +2194,11 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     applyActiveHostClass();
   });
 
-  // Zwischen den zwei Klicks eines Doppelklicks holt die Markierung auf, die
-  // Zeilen ruecken, und der zweite Klick traefe eine Nachbarzeile. In der
-  // Liste tut ein zweiter Klick (`detail` > 1) deshalb nichts; ein Klick von
-  // der Tastatur hat `detail` 0 und bleibt. In der Capture-Phase, vor jedem
-  // Lauscher einer Zeile.
+  // Between the two clicks of a double click the redraw held back by the
+  // first press catches up and can move the rows, so the second click could
+  // hit a neighbouring row. In the list a second click (`detail` > 1)
+  // therefore does nothing; a click from the keyboard has `detail` 0 and
+  // stays. In the capture phase, before any listener of a row.
   list.addEventListener(
     "click",
     (event) => {
@@ -2235,14 +2209,14 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     true,
   );
 
-  /** Der zweite Druck eines Doppelklicks nimmt keinen Fokus. Sein Klick tut
-   * nichts (oben), sein `mousedown` aber zoege den
-   * Fokus auf das Element darunter -- nach dem Aufholen oft die Nachbarzeile
-   * oder "New session" -- statt ihn dort zu lassen, wo der erste Klick ihn
-   * hinsetzte, meist im Terminal der gewaehlten Kachel. Getippte Buchstaben
-   * bewegten dann den Zeiger der Liste, und Enter handelte auf jener Zeile. Ein
-   * Feld und markierbarer Text behalten ihren zweiten Druck: dort markiert er
-   * ein Wort, der dritte eine Zeile. */
+  /** The second press of a double click takes no focus. Its click does
+   * nothing (above), but its `mousedown` would pull the focus to the element
+   * below it (after the catch-up often the neighbouring row or "New
+   * session") instead of leaving it where the first click put it, mostly in
+   * the terminal of the chosen tile. Typed letters would then move the
+   * list's pointer, and Enter would act on that row. A field and selectable
+   * text keep their second press: there it selects a word, and the third a
+   * line. */
   function onListMouseDown(event: MouseEvent): void {
     if (event.detail <= 1) return;
     const target = event.target;
@@ -2250,12 +2224,12 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     event.preventDefault();
   }
 
-  /** Haelt styles.css den Text unter `target` markierbar? Die Antwort steht
-   * allein dort (`user-select`, die Liste nach `html, body`), nicht als zweite
-   * Selektorliste hier. Von `target` aufwaerts bis zur Liste entscheidet der
-   * erste Wert, der nicht `auto` ist: `auto` heisst "wie das Elternelement".
-   * Ob eine Engine den Wert vererbt (Chromium) oder nicht (die Spec, jsdom),
-   * der erste andere Wert ist derselbe. */
+  /** Does styles.css keep the text under `target` selectable? The answer
+   * lives only there (`user-select`, the list after `html, body`), not as a
+   * second list of selectors here. From `target` up to the list, the first
+   * value that is not `auto` decides: `auto` means "as the parent". Whether
+   * an engine inherits the value (Chromium) or not (the CSS spec, jsdom),
+   * the first other value is the same. */
   function inSelectableText(target: Element): boolean {
     for (let node: Element | null = target; node !== null; node = node.parentElement) {
       const value = getComputedStyle(node).getPropertyValue("user-select");
@@ -2266,23 +2240,23 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
   }
   list.addEventListener("mousedown", onListMouseDown, true);
 
-  /** Ein Tipp per Touch oder Stift wartet nach dem Loslassen auf seinen Klick
-   * (`onPressEnd`); so lange hoechstens, falls keiner kommt. */
+  /** After the release, a tap by touch or pen waits for its click
+   * (`onPressEnd`); at most this long, in case none comes. */
   const TAP_CLICK_WAIT_MS = 500;
-  /** Ein Tipp ist losgelassen, sein Klick steht noch aus. */
+  /** A tap is released, and its click is still to come. */
   let awaitingTapClick = false;
 
-  /** Am Fenster, damit auch ein Loslassen ausserhalb der Liste zaehlt. Bei
-   * der Maus folgt der Klick dem `pointerup` in derselben Aufgabe; erst
-   * danach, im naechsten Zeitgeber, holt die Markierung auf. Bei Touch und
-   * Stift liefert Chromium `mousedown`, den Fokuswechsel und den Klick erst
-   * aus der Tippgeste, nach dem `pointerup`: holte die Markierung schon dort
-   * auf, verschoebe der Fokuswechsel die Zeilen vor dem Klick, und der Tipp
-   * auf eine Zeile eines anderen Hosts ginge verloren. Ein solcher Druck endet
-   * deshalb erst mit seinem Klick (`onTapClick`), ohne Klick -- gezogen oder
-   * lange gehalten -- nach `TAP_CLICK_WAIT_MS`. Ebenso endet der Druck, wenn
-   * das Fenster den Fokus verliert: ein Loslassen nach Alt+Tab kommt hier nie
-   * an, und die Markierung bliebe bis zum naechsten eingefroren. */
+  /** On the window, so that a release outside the list counts too. With the
+   * mouse the click follows `pointerup` in the same task; only after it, in the
+   * next timer, does the held-back redraw catch up. With touch and pen Chromium
+   * delivers `mousedown`, the focus change and the click only from the tap
+   * gesture, after `pointerup`: ending the press there would run the held-back
+   * redraw before the click, and it could remove or move the tapped row, so the
+   * tap could land on another row or be lost. Such a press therefore ends only
+   * with its click (`onTapClick`), or, without a click (dragged or held long),
+   * after `TAP_CLICK_WAIT_MS`. The press also ends when the window loses focus:
+   * a release after Alt+Tab never arrives here, and the press would otherwise
+   * last until the next one ends. */
   function onPressEnd(event: Event): void {
     if (frozenHostId === undefined) return;
     const tap = event.type === "pointerup" && event instanceof PointerEvent &&
@@ -2305,29 +2279,29 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
       heldHostId = null;
       list.classList.remove("sb-list--pressing");
       if (disposed) return;
-      // Das Neuzeichnen, das waehrend des Drucks ankam, holt jetzt auf; es
-      // setzt die Markierung am Ende selbst.
+      // The redraw that arrived during the press catches up now; it sets the
+      // mark itself at its end.
       if (renderPending) render();
       else applyActiveHostClass();
     }, ms);
   }
 
-  /** So lange wartet ein Neuzeichnen hoechstens auf das Ende eines Drucks. Ein
-   * Druck, dessen Loslassen nie ankommt, hielte die Liste sonst bis zum
-   * naechsten Klick irgendwo im Fenster auf dem alten Stand. */
+  /** The longest a redraw waits for the end of a press. A press whose release
+   * never arrives would otherwise keep the list out of date until the next
+   * click anywhere in the window. */
   const PENDING_RENDER_MAX_MS = 2000;
 
-  /** Neuzeichnen auf eine Benachrichtigung hin (`state.subscribe`, die
-   * Wartet-Spur). Waehrend eines Drucks in der Liste wartet es bis nach dessen
-   * Klick (`endPressAfter`): fiele die gedrueckte Zeile vor dem Loslassen aus
-   * dem Dokument, schickte Chromium gar keinen Klick -- weder an die alte noch
-   * an die neue Zeile noch an die Liste --, und der Klick ginge still verloren
-   * (gemessen am 13.11.2026 mit Edge 157). Auch dieselben Knoten neu
-   * einzuhaengen hilft nicht. Wo ein Lauscher selbst `render()` ruft (Knoepfe
-   * der Rueckfragen, Hinweise), zeichnet er weiter sofort neu: dann ist der
-   * Klick schon da. Was ueber den Zustand oder die Spur geht (Auf- und
-   * Zuklappen eines Hosts, "+n more"), folgt nach einem Druck im naechsten
-   * Zeitgeber. */
+  /** A redraw on a notification (`state.subscribe`, the waiting lane). During
+   * a press in the list it waits until after the press's click
+   * (`endPressAfter`): if the pressed row left the document before the
+   * release, Chromium would send no click at all, neither to the old row nor
+   * to the new one nor to the list, and the click would be lost without a
+   * trace (measured, see sidebar spec 2026-11-14 §2.2). Putting the same
+   * nodes back in does not help either. Where a listener calls `render()`
+   * itself (the buttons of the questions, the notices), it still redraws at
+   * once: the click has arrived by then. What goes through the state or the
+   * lane (expanding or collapsing a host, "+n more") follows a press in the
+   * next timer. */
   function requestRender(): void {
     if (disposed) return;
     if (frozenHostId === undefined) {
@@ -2342,41 +2316,40 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
   }
   window.addEventListener("pointerup", onPressEnd);
   window.addEventListener("pointercancel", onPressEnd);
-  // Ohne Capture: `blur` blubbert nicht, dieser Horcher sieht also nur den
-  // Fokusverlust des Fensters, nicht den eines Elements beim Druck selbst.
+  // Without capture: `blur` does not bubble, so this listener sees only the
+  // window losing focus, not an element losing it during the press itself.
   window.addEventListener("blur", onPressEnd);
   window.addEventListener("click", onTapClick);
 
-  /** Merkt sich nur, WELCHER Knopf innerhalb der Leiste -- der Host kommt aus
-   * `owningHostId()`. Wechselt der Host, faellt der Index auf 0 zurueck
+  /** Keeps only WHICH button within the toolbar; the host comes from
+   * `owningHostId()`. If the host changes, the index falls back to 0
    * (`setRovingKey`). */
   let toolbarIndex = 0;
 
-  /** Die BEDIENBAREN Knoepfe EINER Knopfleiste -- die eine Definition, an die
-   * sich Roving, Tastaturhorcher und `focusin`-Abgleich gleichermassen halten
-   * (UI-v2-Spec, Sichtpruefung 2026-09-07, Punkt E). Weil "New session" an
-   * einem getrennten Host `disabled` ist, gibt es zwei Mengen; wuerde eine der
-   * drei Stellen ueber die volle Menge zaehlen und eine andere ueber diese,
-   * liefen ihre Indizes auseinander und `←` bliebe am `⋯`-Knopf haengen. Ein
-   * deaktivierter Knopf nimmt keinen Fokus an -- ein Halt auf ihm waere eine
-   * Sackgasse. */
+  /** The USABLE buttons of ONE toolbar: the one definition that the roving,
+   * the keyboard listener and the `focusin` sync all follow. "New session"
+   * and "Reload sessions" can be `disabled`, so there are two sets; if one
+   * of the three places counted over the full set and another over this
+   * one, their indices would drift apart, and `←` would get stuck at the `⋯`
+   * button. A disabled button takes no focus, so a tab stop on it would be a
+   * dead end. */
   function toolbarButtonsOf(actions: HTMLElement): HTMLElement[] {
     return Array.from(actions.querySelectorAll<HTMLButtonElement>("button")).filter(
       (b) => !b.disabled,
     );
   }
 
-  /** Einziger Schreiber von `tabindex="0"` in den Knopfleisten -- die Knoepfe
-   * selbst werden unbedingt mit `-1` gebaut (dieselbe Regel wie im Menue und
-   * in der Liste). */
+  /** The only writer of `tabindex="0"` in the toolbars; the buttons
+   * themselves are always built with `-1` (the same rule as in the menu and
+   * the list). */
   function applyToolbarRoving(takeFocus: boolean): void {
     const hostId = owningHostId();
     for (const actions of list.querySelectorAll<HTMLElement>(".host-actions")) {
       const block = actions.closest(".sb-host-block");
       const owns = block?.querySelector<HTMLElement>(".row-host")?.dataset.hostId === hostId;
-      // ZUERST alle auf `-1`, dann der Halt: ein deaktivierter Knopf steht
-      // nicht in `buttons` und behielte sonst eine `0` aus einem frueheren
-      // Durchgang -- ein Tabstopp, den niemand mehr betreten kann.
+      // FIRST all to `-1`, then the tab stop: a disabled button is not in
+      // `buttons` and would otherwise keep a `0` from an earlier pass, a tab
+      // stop that nobody can reach.
       for (const b of actions.querySelectorAll<HTMLElement>("button")) b.tabIndex = -1;
       const buttons = toolbarButtonsOf(actions);
       const index = Math.max(0, Math.min(buttons.length - 1, toolbarIndex));
@@ -2385,13 +2358,12 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     }
   }
 
-  /** Die Knoepfe der Leiste des BESITZENDEN Hosts -- abgeleitet wie
-   * `menuItems()` und `listEntries()`, nicht von aussen hereingereicht. Als
-   * Parameter begrenzte `moveToolbarTo` gegen die FOKUSSIERTE Leiste,
-   * waehrend `applyToolbarRoving` die des besitzenden Hosts fokussiert --
-   * zwei Quellen fuer dieselbe Frage. Der `focusin`-Abgleich unten sorgt
-   * dafuer, dass beide dasselbe bedeuten; diese Ableitung sorgt dafuer, dass
-   * es nur eine gibt. */
+  /** The buttons of the OWNING host's toolbar, derived like `menuItems()` and
+   * `listEntries()`, not passed in from outside. As a parameter,
+   * `moveToolbarTo` would bound against the FOCUSED toolbar while
+   * `applyToolbarRoving` focuses the owning host's: two sources for the same
+   * question. The `focusin` sync below makes sure that both mean the same;
+   * this derivation makes sure that there is only one. */
   function toolbarButtons(): HTMLElement[] {
     const hostId = owningHostId();
     if (hostId === null) return [];
@@ -2404,8 +2376,8 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     return [];
   }
 
-  /** Begrenzt statt umlaufend -- wie `moveListTo`, anders als das Menue:
-   * `Home`/`End` erreichen die Enden dieser kurzen Reihe unmittelbar. */
+  /** Bounded instead of wrapping, like `moveListTo` and unlike the menu:
+   * `Home` and `End` reach the ends of this short row directly. */
   function moveToolbarTo(index: number): void {
     const buttons = toolbarButtons();
     if (buttons.length === 0) return;
@@ -2413,64 +2385,63 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     applyToolbarRoving(true);
   }
 
-  // Der Gegenpart zum `focusin`-Abgleich der Liste, eine Ebene tiefer -- und
-  // der Grund, warum es ihn braucht: der Abgleich der Liste kann diese Menge
-  // NICHT mitbedienen, ein Knopf der Leiste liegt nicht in einer `.ab-row`,
-  // sein `closest(".ab-row")` ist `null`.
+  // The counterpart of the list's `focusin` sync, one level deeper, and the
+  // reason it is needed: the list's sync can NOT serve this set as well,
+  // because a toolbar button is not inside an `.ab-row`, and its
+  // `closest(".ab-row")` is `null`.
   //
-  // Ohne ihn liefen Zeiger und Fokus auseinander, sobald der Fokus eine
-  // Leiste betritt, ohne dass die Liste dabei bewegt wurde -- der Weg dahin
-  // ist alltaeglich: `closeMenu()` gibt den Fokus an den `⋯`-Knopf zurueck,
-  // der Zeiger stand derweil unveraendert bei einem ANDEREN Host. Die
-  // naechste Pfeiltaste sprang dann in dessen Leiste, mit Connect/Disconnect
-  // einen Knopf daneben.
+  // Without it, pointer and focus would drift apart as soon as the focus
+  // enters a toolbar without the list moving, and that is an everyday path:
+  // `closeMenu()` gives the focus back to the `⋯` button while the pointer
+  // has stayed at ANOTHER host. The next arrow key would then jump into that
+  // host's toolbar, one button away from Connect/Disconnect.
   list.addEventListener("focusin", (event) => {
     if (disposed) return;
     const target = event.target;
     if (!(target instanceof HTMLElement)) return;
     const actions = target.closest<HTMLElement>(".host-actions");
     if (actions === null || !list.contains(actions)) return;
-    // Ueber `toolbarButtonsOf`, wie das Roving selbst: `toolbarIndex` zaehlt
-    // in DIESER Menge (siehe `toolbarButtonsOf`).
+    // Through `toolbarButtonsOf`, like the roving itself: `toolbarIndex`
+    // counts in THIS set (see `toolbarButtonsOf`).
     const index = toolbarButtonsOf(actions).indexOf(target);
     if (index === -1) return;
     const hostRow = actions.closest(".sb-host-block")?.querySelector<HTMLElement>(".row-host");
     if (!hostRow) return;
-    // NUR bei echtem Hostwechsel, und darum ueber `owningHostId()` statt
-    // unbedingt: gehoert der Zeiger schon diesem Host, steht er
-    // moeglicherweise auf einer SESSIONzeile (die zaehlt zu ihrem Host,
-    // §3.3). Ihn dann auf die Hostzeile zu ziehen naehme dem Nutzer seinen
-    // Platz in der Liste -- wer mit dem Tabulator kurz in die Knopfleiste
-    // und zurueckgeht, landete eine Zeile hoeher als er losging.
+    // ONLY on a real change of host, and so through `owningHostId()` rather
+    // than always: if the pointer already belongs to this host, it may be
+    // on a SESSION row (which counts toward its host). Pulling it to the host
+    // row would then take the user's place in the list: whoever tabs into
+    // the toolbar briefly and back would land on the host row instead of
+    // where they started.
     //
-    // ERST der Zeiger, DANN der Platz: `setRovingKey` setzt `toolbarIndex`
-    // auf 0 zurueck, wenn der besitzende Host wechselt -- in umgekehrter
-    // Reihenfolge loeschte es genau den Platz, den es hier zu uebernehmen
-    // gilt.
+    // FIRST the pointer, THEN the place: `setRovingKey` resets
+    // `toolbarIndex` to 0 when the owning host changes, so the reverse order
+    // would erase exactly the place to be taken over here.
     if (owningHostId() !== hostRow.dataset.hostId) {
       setRovingKey(hostRow.dataset.focusKey ?? null);
     }
     toolbarIndex = index;
-    // `false`: NUR die Halte neu vergeben. Der Fokus steht bereits dort, wo
-    // er hingehoert -- ein `true` machte daraus einen Selbstaufruf.
+    // `false`: ONLY assign the tab stops again. The focus already is where
+    // it belongs; `true` would move it to the list's row.
     applyListRoving(false);
   });
 
-  // Der ZWEITE Tastaturhorcher an `list`, neben dem der Liste -- und
-  // ausdruecklich gegen ihn abgegrenzt: jener greift auf den Zeilen und, fuer
-  // `←`, auf dem Schliessknopf einer Sessionzeile; dieser NUR innerhalb einer
-  // `.host-actions`. Die zwei Mengen schneiden sich nicht (ein Schliessknopf
-  // liegt in `.sb-session-row`, nie in einer Knopfleiste), keine Taste wird
-  // doppelt verbraucht. Am FOKUS entschieden, nicht an `event.target`: der
-  // Zeiger dieser Leiste ist der Fokus.
+  // The SECOND keyboard listener on `list`, next to the list's own, and
+  // bounded against it on purpose: that one acts on the rows and on the
+  // buttons in a session row's `.session-acts`; this one ONLY within a
+  // `.host-actions`. The two sets do not overlap (those buttons are in
+  // `.sb-session-row`, never in a toolbar), so no key is used twice. Decided
+  // by the FOCUS, not by `event.target`: the pointer of this toolbar is the
+  // focus.
   list.addEventListener("keydown", (event) => {
     if (disposed) return;
     const active = document.activeElement;
     if (!(active instanceof HTMLElement)) return;
     const actions = active.closest<HTMLElement>(".host-actions");
     if (actions === null) return;
-    // Dieselbe Menge wie `moveToolbarTo` gleich darunter zaehlt (siehe
-    // `toolbarButtonsOf`) -- sonst zeigte `current + 1` in eine andere Reihe.
+    // The same set that `moveToolbarTo` below counts in (see
+    // `toolbarButtonsOf`); otherwise `current + 1` would count in another
+    // sequence.
     const buttons = toolbarButtonsOf(actions);
     const current = buttons.indexOf(active);
     if (current === -1) return;
@@ -2478,33 +2449,33 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
       case "ArrowRight": event.preventDefault(); moveToolbarTo(current + 1); break;
       case "ArrowLeft": event.preventDefault(); moveToolbarTo(current - 1); break;
       case "Home": event.preventDefault(); moveToolbarTo(0); break;
-      // `Number.MAX_SAFE_INTEGER` statt `buttons.length - 1`: die Laenge
-      // gehoert der Menge, gegen die `moveToolbarTo` begrenzt, und die leitet
-      // es selbst ab. Die Begrenzung dort macht daraus den letzten Knopf.
+      // `Number.MAX_SAFE_INTEGER` instead of `buttons.length - 1`: the length
+      // belongs to the set that `moveToolbarTo` bounds against, and that
+      // function derives the set itself. The bound there turns this into the
+      // last button.
       case "End": event.preventDefault(); moveToolbarTo(Number.MAX_SAFE_INTEGER); break;
     }
   });
 
-  /** Rettet den Tastaturfokus ueber das
-   * vollstaendige Neuzeichnen hinweg. Gemerkt wird der stabile BEZEICHNER
-   * (`data-focus-key`, siehe `focusKey`), nicht die Elementreferenz -- die
-   * ist nach `replaceChildren()` aus dem Dokument entfernt und `.focus()`
-   * darauf bliebe wirkungslos.
+  /** Keeps the keyboard focus across the full redraw. What is kept is the
+   * stable KEY (`data-focus-key`, see `focusKey`), not the element
+   * reference: `replaceChildren()` removes that element from the document,
+   * and `.focus()` on it would do nothing.
    *
-   * Nur, wenn der Fokus VORHER in dieser Seitenleiste stand: `render()`
-   * laeuft bei JEDER Zustandsaenderung, auch waehrend ein Dialog offen ist
-   * oder ein Terminal den Fokus haelt. Ohne diese Wache waere die Korrektur
-   * schlimmer als der Fehler -- die Seitenleiste risse den Fokus dann aus
-   * einem laufenden Terminal an sich.
+   * Only if the focus was in this sidebar BEFORE: `render()` runs on EVERY
+   * change of state, also while a dialog is open or a terminal has the
+   * focus. Without this guard the fix would be worse than the bug: the
+   * sidebar would pull the focus out of a running terminal.
    *
-   * Ist das Gegenstueck deaktiviert oder findet sich der Bezeichner nicht
-   * wieder, faengt die Hostzeile desselben Hosts den Fokus auf -- sie ist
-   * kein zerstoererisches Ziel. Ist auch sie fort (der
-   * Host wurde gerade entfernt), wird NICHTS fokussiert: ein geratener Nachbar
-   * waere eine stille Fehlbedienungsquelle -- der Nutzer haette den Fokus auf
-   * einem Element, das er nicht angesteuert hat, mit "Remove" in Reichweite. */
+   * If the counterpart is disabled or the key is not found again, the host
+   * row of the same host takes the focus (for a row of the waiting lane, its
+   * owner host); it is not a destructive target. If that row is gone too,
+   * the focus goes to "Add host" when the host was just removed through this
+   * sidebar; otherwise NOTHING is focused. A guessed neighbour would quietly
+   * invite a wrong action: the focus on an element the user did not choose,
+   * with "Remove" within reach. */
   function render(): void {
-    // Ein aufgeschobenes Neuzeichnen ist hiermit erledigt, gleich wer rendert.
+    // This settles a deferred redraw, whoever renders.
     renderPending = false;
     window.clearTimeout(pendingRenderTimer);
     for (const [hostId, editor] of controlEditors) {
@@ -2520,25 +2491,23 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     }
     if (disposed) return;
 
-    // Gehoert die Rueckfrage zu einem Host, den es nicht mehr gibt, wird sie
-    // verworfen -- sonst baute `buildHostBlock` sie zwar nie wieder auf, der
-    // Zustand bliebe aber stehen und schluege beim naechsten gleichnamigen
-    // Host wieder durch.
+    // A question that belongs to a host that no longer exists is dropped:
+    // `buildHostBlock` would never build it again, but the state would stay
+    // behind and show up again if a host with the same ID came back.
     if (pendingRemoveHostId !== null && !state.hosts.some((h) => h.id === pendingRemoveHostId)) {
       pendingRemoveHostId = null;
     }
 
-    // Dasselbe fuer die Beenden-Rueckfrage, und aus demselben Grund: die
-    // Session kann verschwinden, waehrend die Frage offen steht (ein
-    // "Reload sessions", oder ein Kollege war schneller). Bliebe
-    // `pendingKillKey` stehen, erschiene die Rueckfrage spaeter unaufgefordert
-    // an einer NEUEN, gleichnamigen Session -- eine offene Frage
-    // "This cannot be undone", nach der niemand gefragt hat.
+    // The same for the kill question, and for the same reason: the session
+    // can disappear while the question is open (a "Reload sessions", or
+    // someone else ended it first). If `pendingKillKey` stayed, the question
+    // would later appear unasked at a NEW session of the same name: an open
+    // "This cannot be undone" nobody asked for.
     //
-    // Dasselbe, wenn unter dem Namen eine andere gebundene Session steht
-    // (beendet und gleichnamig neu angelegt, zwischen zwei Listen), und
-    // wenn der Host nicht verbunden ist: Dann steht die Leiste nicht da (der
-    // Knopf fehlt), und nach dem Neuverbinden erschiene sie von selbst wieder.
+    // The same when another bound session has the name (ended and
+    // created again with the same name between two lists), and when the host
+    // is not connected: then the bar is not shown (the button is missing),
+    // and after reconnecting it would come back by itself.
     if (
       pendingKillKey !== null &&
       !state.hosts.some(
@@ -2556,8 +2525,8 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     }
 
     const active = document.activeElement;
-    // Zeilen der Wartet-Spur und "+n more" stehen in keinem Hostblock; ihren
-    // Host tragen sie selbst (`data-owner-host-id`, waiting-lane.ts).
+    // Rows of the waiting lane and "+n more" are in no host block; they
+    // name their host themselves (`data-owner-host-id`, waiting-lane.ts).
     const focusedHostId = active instanceof HTMLElement && list.contains(active)
       ? active.closest(".sb-host-block")?.querySelector<HTMLElement>(".row-host")?.dataset.hostId ??
         active.dataset.ownerHostId
@@ -2565,22 +2534,21 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     const keyToRestore =
       active instanceof HTMLElement && el.contains(active) ? (active.dataset.focusKey ?? null) : null;
 
-    // MVP-Spec M0.4 (Eingabefelder der Hinweisleiste): ein getippter Wert
-    // (Passphrase/Passwort in der
-    // Hinweisleiste, siehe `buildHostNotice`) ueberlebt ein Neuzeichnen NUR,
-    // solange das Feld fokussiert ist -- derselbe Wachhund wie `keyToRestore`
-    // oben (dieselbe `active`-Quelle), zusaetzlich auf `HTMLInputElement`
-    // eingeschraenkt. `value`/`selectionStart`/`selectionEnd` MUESSEN VOR
-    // `list.replaceChildren()` gelesen werden: das entfernte Element behaelt
-    // zwar seine Eigenschaften, aber `document.activeElement` waere danach
-    // nicht mehr dieses Element.
+    // MVP spec §3.3, step M0.4: this block keeps the value and the selection
+    // of a FOCUSED input across the redraw, such as the passphrase or
+    // password field of a notice (see `buildHostNotice`; `credentialDrafts`
+    // keeps that value even without focus). The same guard as `keyToRestore`
+    // above (the same `active` source), narrowed to `HTMLInputElement`.
+    // `value`, `selectionStart` and `selectionEnd` MUST be read BEFORE
+    // `list.replaceChildren()`: the removed element keeps its properties, but
+    // `document.activeElement` would no longer be this element afterwards.
     const activeInput = active instanceof HTMLInputElement && el.contains(active) ? active : null;
     const inputToRestore = activeInput
       ? { value: activeInput.value, start: activeInput.selectionStart, end: activeInput.selectionEnd }
       : null;
 
     list.replaceChildren();
-    // Spec 2026-10-19 §7: die Wartet-Spur steht ueber den Hosts.
+    // Spec 2026-10-19 §7: the waiting lane sits above the hosts.
     const laneEl = lane.build(keyToRestore?.startsWith("lane:") ?? false);
     if (laneEl) list.appendChild(laneEl);
     renderedNotices.clear();
@@ -2595,10 +2563,10 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
       if (!renderedCredentials.has(key)) credentialDrafts.delete(key);
     }
 
-    // Spec 7.8: eine leere Liste sagt, was hier stehen wird und wo es
-    // herkommt -- statt einer leeren Flaeche neben einem ebenso leeren
-    // Raster. Im Fluss der Liste (kein eigenes Bedienelement): der Weg dahin
-    // ist der Add-Knopf im Kopf, der ohnehin schon ein Tabstopp ist.
+    // UI v2 spec §9.1: an empty list says what will appear here and points to
+    // the first-run view on the right.
+    // In the flow of the list (no control of its own): the way there is the
+    // "Add host" button in the head, which is a tab stop anyway.
     if (state.hosts.length === 0) {
       const hint = document.createElement("p");
       hint.className = "sb-empty-hint";
@@ -2606,29 +2574,29 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
       list.appendChild(hint);
     }
 
-    // Ein `if`-Block statt einer fruehen Rueckkehr: der Menueabschnitt unten
-    // muss AUCH laufen, wenn es nichts wiederherzustellen gibt -- und das
-    // ist der Normalfall, denn der Fokus steht meist ausserhalb dieser
-    // Leiste (im Terminal). Mit der fruehen Rueckkehr bliebe das Menue in
-    // genau diesen Faellen an der alten Stelle stehen.
+    // An `if` block instead of an early return: the menu section below has
+    // to run ALSO when there is nothing to restore, and that is the usual
+    // case, because the focus is mostly outside this sidebar (in the
+    // terminal). With an early return the menu would stay at its old place
+    // in exactly these cases.
     if (keyToRestore !== null) {
-      // Ueber die Eigenschaft verglichen statt per Attributselektor: ein
-      // Sessionname stammt aus tmux und geht ungefiltert in den Bezeichner
-      // ein -- ein Selektorstring muesste dafuer maskiert werden, dieser
-      // Vergleich braucht das nicht.
+      // Compared through the property rather than with an attribute
+      // selector: a session name comes from tmux and goes into the key
+      // unfiltered; a selector string would have to escape it, and this
+      // comparison does not need to.
       const target = Array.from(el.querySelectorAll<HTMLElement>("[data-focus-key]")).find(
         (node) => node.dataset.focusKey === keyToRestore,
       );
-      // Ueber `focusSessionAction`, nicht direkt: eine Sessionaktion steht
-      // unter `visibility: hidden`, solange die Zeile nichts davon traegt.
-      // Fuer jedes andere Ziel ist es ein blosses `focus()`; am Knopf einer
-      // Hostleiste markiert es vorher noch dessen Block (siehe dort).
+      // Through `focusSessionAction`, not directly: a session action is under
+      // `visibility: hidden` while the row is neither selected nor hovered
+      // nor focused. For any other target it is a plain `focus()`; on a
+      // toolbar button it first marks the button's block (see there).
       //
-      // `focus()` auf einem deaktivierten Gegenstueck taete nichts
-      // (der Host trennte, waehrend "New session" den Fokus hatte), und ein
-      // fehlendes (sein Hinweis, seine Session ist fort) gibt es nicht -- in
-      // beiden Faellen fiele der Fokus auf <body>. Dann nimmt ihn die Hostzeile
-      // desselben Hosts.
+      // `focus()` on a disabled counterpart would do nothing (the host
+      // disconnected while "New session" had the focus), and a missing one
+      // (its notice or its session is gone) cannot take it; in both cases
+      // the focus would fall to <body>. Then the host row of the same host
+      // takes it, or "Add host" after a removal (see the doc comment).
       const usable = target && !target.matches(":disabled") ? target : null;
       const hostRow = !usable && focusedHostId ? findByKey(focusKey("host", focusedHostId, "row")) : null;
       if (usable) focusSessionAction(usable);
@@ -2637,12 +2605,11 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
         focusedHostId && (removalsInFlight.has(focusedHostId) || removalsAwaitingRender.has(focusedHostId)) &&
         !state.hosts.some((host) => host.id === focusedHostId)
       ) addButton.focus();
-      // `inputToRestore` ist nur gesetzt, wenn `active` (dieselbe Quelle wie
-      // `keyToRestore`) ein `HTMLInputElement` war -- `target` traegt in
-      // diesem Fall also denselben Bezeichner UND ist selbst ein frisch
-      // gebautes `HTMLInputElement` (Passphrase- oder Passwortfeld), sofern
-      // `buildHostNotice` fuer den (unveraendert gebliebenen) `authKind`
-      // dasselbe Feld wieder aufbaut.
+      // `inputToRestore` is set only if `active` (the same source as
+      // `keyToRestore`) was an `HTMLInputElement`, so `target` has the
+      // same key; for a notice it is the freshly built passphrase or
+      // password field, as long as `buildHostNotice` builds the same field
+      // again for the unchanged `authKind`.
       if (inputToRestore && target instanceof HTMLInputElement) {
         target.value = inputToRestore.value;
         if (inputToRestore.start !== null && inputToRestore.end !== null) {
@@ -2650,14 +2617,14 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
         }
       }
     }
-    // Die Fokusrettung oben hat sie gebraucht; danach zaehlt nur noch
-    // `removalsInFlight`.
+    // The focus restore above needed it; from here on only
+    // `removalsInFlight` counts.
     removalsAwaitingRender.clear();
 
-    // Das Menue ueberlebt das Neuzeichnen (§1.1), sein Knopf nicht --
-    // `render()` baut ihn neu. Also nachmessen, `aria-expanded` am NEUEN
-    // Knopf erneut setzen, und schliessen, wenn der Knopf nicht mehr
-    // auffindbar ist (der Host ist dann fort).
+    // The menu survives the redraw, its button does not: `render()` builds
+    // it anew. So measure again, set `aria-expanded` on the NEW button again,
+    // and close the menu if the button can no longer be found (the host is
+    // gone then).
     if (menuEl && openMenuHostId !== null) {
       const anchor = moreButtonFor(openMenuHostId);
       if (!anchor) closeMenu(false);
@@ -2667,19 +2634,18 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
       }
     }
 
-    // `false`: NUR den Tabstopp neu vergeben, NICHT fokussieren. Der Zeiger
-    // faellt notfalls auf einen Ueberlebenden (sonst haette die Liste gar
-    // keinen Tabstopp mehr), der Fokus folgt ihm ausdruecklich nicht --
-    // darueber entscheidet allein der Rettungsblock oben. Vergibt zugleich
-    // den Halt der Knopfleiste neu (er haengt am selben Zeiger), darum steht
-    // hier kein zweiter Aufruf dafuer.
+    // `false`: ONLY assign the tab stop again, do NOT focus. The pointer
+    // falls on a survivor if need be (otherwise the list would have no tab
+    // stop at all); the focus does not follow it, which is for the restore
+    // block above alone to decide. This also assigns the toolbar's tab stop
+    // again (it depends on the same pointer), so there is no second call for
+    // it here.
     applyListRoving(false);
 
-    // ZULETZT, nach `applyListRoving`: der Zeiger kann eben erst auf einen
-    // Ueberlebenden gefallen sein, und die Markierung liest ihn. Nicht schon
-    // durch `setRovingKey` erledigt -- der laeuft nur, wenn der Zeiger sich
-    // bewegt; die fokussierte KACHEL kann sich aber aendern, ohne dass er
-    // das tut.
+    // LAST, after `applyListRoving`: the pointer may only just have fallen on
+    // a survivor, and the mark reads it. `setRovingKey` does not cover this:
+    // it runs only when the pointer moves, but the focused TILE can change
+    // without that.
     applyActiveHostClass();
   }
 
@@ -2693,8 +2659,8 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
       for (const hostId of controlEditors.keys()) closeControlEditor(hostId);
       unsubscribe();
       lane.dispose();
-      // Zuerst: die Horcher an `document`, `window` und `.sb-list` liegen
-      // NICHT in `el` und ueberleben das Raeumen sonst.
+      // First: the listeners on `document` and `window` are NOT inside `el`
+      // and would otherwise outlive the cleanup.
       closeMenu(false);
       window.removeEventListener("pointerup", onPressEnd);
       window.removeEventListener("pointercancel", onPressEnd);
