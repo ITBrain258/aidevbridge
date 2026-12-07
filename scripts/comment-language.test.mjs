@@ -14,6 +14,7 @@ const ENGLISH = [
   'scripts/comment-language.test.mjs',
   'src-tauri/src/local_network.rs',
   'src-tauri/src/remote/',
+  'src-tauri/src/ssh/',
   'src-tauri/src/tmux/',
   'src/keymap.test.ts',
   'src/views/quick-open.ts',
