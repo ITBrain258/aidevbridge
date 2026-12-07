@@ -1,10 +1,12 @@
-// Lage der Kacheln (Spec 2026-10-19 §4.2, §4.4): reine Funktionen ohne DOM,
-// pruefbar mit blossen Zahlen -- jsdom misst keine Groessen. `grid.ts` misst
-// die Flaeche einmal je Neuzeichnen und legt die Rechtecke absolut an.
+// The placement of the tiles (spec 2026-10-19 §4.2, §4.4): pure functions
+// without the DOM, testable with plain numbers -- jsdom measures no sizes.
+// `grid.ts` measures the area each time it lays out the tiles and places the
+// rectangles absolutely.
 
-/** Abstand zwischen zwei Kacheln, 8 px (Spec 2026-10-19 §4.2). */
+/** The gap between two tiles, 8 px (spec 2026-10-19 §4.2). */
 export const TILE_GAP = 8;
-/** Mindestmass einer Kachel beim Ziehen am Spalt (Startwert, Spec §4.4). */
+/** The minimum size of a tile when a split is dragged (a starting value,
+ * spec 2026-10-19 §4.4). */
 export const MIN_TILE_WIDTH = 200;
 export const MIN_TILE_HEIGHT = 120;
 
@@ -15,9 +17,9 @@ export interface Rect {
   height: number;
 }
 
-/** Ein Spalt zwischen zwei Kacheln einer Reihe (`col`) oder zwischen zwei
- * Reihen (`row`). `index` ist die Grenze zwischen Anteil `index - 1` und
- * `index`; `row` nennt bei `col` die Reihe, bei `row` ist es `null`. */
+/** A split between two tiles of a row (`col`) or between two rows (`row`).
+ * `index` is the boundary between share `index - 1` and share `index`; for
+ * `col`, `row` names the row, for `row` it is `null`. */
 export interface Split {
   kind: "col" | "row";
   row: number | null;
@@ -25,8 +27,9 @@ export interface Split {
   rect: Rect;
 }
 
-/** Vom Nutzer gesetzte Anteile; `null` heisst gleich verteilt. Gilt nur,
- * solange die Kachelzahl gleich bleibt (Spec §4.4) -- das haelt `grid.ts`. */
+/** Shares set by the user; `null` means evenly spread. They apply only
+ * while the number of tiles stays the same (spec 2026-10-19 §4.4); `grid.ts`
+ * resets them when it changes. */
 export interface TileFractions {
   rows: number[] | null;
   cols: Array<number[] | null>;
@@ -34,8 +37,9 @@ export interface TileFractions {
 
 export const EQUAL_FRACTIONS: TileFractions = Object.freeze({ rows: null, cols: [] }) as TileFractions;
 
-/** Kacheln je Reihe: 1-2 eine Reihe, 3-6 zwei, 7-9 drei; geht die Zahl nicht
- * auf, bekommen die oberen Reihen eine mehr (3 = 2 + 1, 7 = 3 + 2 + 2). */
+/** Tiles per row: 1-2 tiles make one row, 3-6 two, 7-9 three; if the number
+ * does not divide evenly, the upper rows get one more (3 = 2 + 1,
+ * 7 = 3 + 2 + 2). */
 export function rowCounts(count: number): number[] {
   if (count <= 0) return [];
   const rows = count <= 2 ? 1 : count <= 6 ? 2 : 3;
@@ -44,12 +48,12 @@ export function rowCounts(count: number): number[] {
   return Array.from({ length: rows }, (_, row) => base + (row < extra ? 1 : 0));
 }
 
-/** Verfuegbare Laenge fuer `parts` Teile ohne die Luecken dazwischen. */
+/** The length available to `parts` parts, without the gaps between them. */
 export function spaceFor(total: number, parts: number): number {
   return Math.max(0, total - TILE_GAP * Math.max(0, parts - 1));
 }
 
-/** Gleiche Anteile fuer `parts` Teile. */
+/** Equal shares for `parts` parts. */
 export function equalShares(parts: number): number[] {
   return Array.from({ length: parts }, () => 1 / parts);
 }
@@ -58,8 +62,8 @@ function sharesFor(fractions: readonly number[] | null | undefined, parts: numbe
   return fractions && fractions.length === parts ? fractions : equalShares(parts);
 }
 
-/** Anfang und Groesse je Teil in ganzen Pixeln: gerundet werden die Kanten,
- * nicht die Groessen -- so summieren sich Teile und Luecken genau auf `total`. */
+/** Start and size of each part in whole pixels: the edges are rounded, not
+ * the sizes -- so parts and gaps add up to exactly `total`. */
 function spans(total: number, shares: readonly number[]): Array<{ start: number; size: number }> {
   const space = spaceFor(total, shares.length);
   const out: Array<{ start: number; size: number }> = [];
@@ -73,8 +77,8 @@ function spans(total: number, shares: readonly number[]): Array<{ start: number;
   return out;
 }
 
-/** Rechtecke je Position (Reihen von oben, in der Reihe von links) und die
- * Spalte dazwischen, alles relativ zur Rasterflaeche. */
+/** A rectangle per position (rows from the top, left to right within a row)
+ * and the splits between them, all relative to the grid area. */
 export function layoutTiles(
   count: number,
   width: number,
@@ -102,15 +106,16 @@ export function layoutTiles(
       rects.push({ x, y, width: tileWidth, height: rowHeight });
     });
   });
-  // Spalte in fester Reihenfolge: erst alle Spalten-Spalte je Reihe, dann
-  // die Reihen-Spalte -- das ist die Reihenfolge der Tests und des DOM.
+  // The splits in a fixed order: first the splits within each row, then the
+  // splits between rows -- the order the tests expect and the order of the
+  // split elements in the DOM.
   splits.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "col" ? -1 : 1));
   return { rects, splits };
 }
 
-/** Verschiebt die Grenze `index` (zwischen Anteil `index - 1` und `index`)
- * um `deltaPx`. Beide Seiten behalten mindestens `minPx`, solange die beiden
- * zusammen dafuer reichen; die uebrigen Anteile bleiben unberuehrt. */
+/** Moves the boundary `index` (between share `index - 1` and share `index`)
+ * by `deltaPx`. Both sides keep at least `minPx` as long as the two together
+ * have room for it; the other shares stay untouched. */
 export function moveBoundary(
   shares: readonly number[],
   index: number,

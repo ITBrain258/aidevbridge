@@ -1,16 +1,18 @@
-// Gemeinsame DTO-Typen fuer die Hostverwaltungs-Ansichten.
-// Deckungsgleich mit den `serde::Serialize`-Typen auf der Rust-Seite --
-// `ssh::config_parser::SshConfigHost` bzw. `settings::HostEntry`.
+// The DTO types of the backend commands and events, shared by the frontend.
+// Each mirrors a serde type of the Rust side, such as
+// `ssh::config_parser::SshConfigHost`, `settings::HostEntry` and the DTOs in
+// `commands`.
 
 export interface SshConfigHost {
   alias: string;
   hostname: string | null;
   user: string | null;
   port: number | null;
-  /** Aus der `IdentityFile`-Direktive, Tilde bereits aufgeloest. `null`,
-   * wenn die Direktive fehlt. Ohne dieses Feld verloere jeder angeklickte
-   * Vorschlag seinen Schluessel und landete still auf ssh-agent -- unter
-   * Windows 11 ein ab Werk DEAKTIVIERTER Dienst (Spec §9.1). */
+  /** From the `IdentityFile` directive, with a leading `~/` already
+   * resolved. `null` when the directive is missing (or its `~/` cannot be
+   * resolved). Without this field every chosen suggestion would lose its key
+   * and silently fall back to ssh-agent -- a service that is DISABLED by
+   * default on Windows 11 (spec 2026-07-25 §8.4). */
   identity_file: string | null;
 }
 
@@ -22,82 +24,85 @@ export interface HostEntry {
   port: number;
   tmux_socket: string;
   history_limit: number;
-  // Der gespeicherte Schluesselpfad, den das Verbinden weiterreicht -- ein
-  // fest gesetztes `key_path: null` verbaende einen Schluessel-Host ohne
-  // seine Schluesseldatei. `null`, nicht optional/fehlend: Rust-Seite
-  // serialisiert `Option<String>` als JSON `null` bei Abwesenheit
-  // (serde_json-Standardverhalten), niemals als fehlendes Feld.
+  // The stored key path that connecting passes on -- a hard-coded
+  // `key_path: null` would connect a key host without its key file. `null`,
+  // not optional or missing: the Rust side serializes an absent
+  // `Option<String>` as JSON `null` (serde_json's default), never as a
+  // missing field.
   key_path: string | null;
-  /** Anmeldeart (Spec §4.8) -- NIE `null`/fehlend, wenn dieses Objekt
-   * von `list_hosts` oder `add_host` kommt: `list_hosts_impl` liefert
-   * `HostEntry::effective_auth_kind()` statt des rohen, moeglicherweise
-   * `None`-Feldes (eine aeltere `settings.toml` hat `auth_kind` nie
-   * geschrieben), `add_host_impl` speichert ebenfalls immer
-   * ein konkretes `Some(..)`. Deckungsgleich mit `AuthKind`
-   * (`settings.rs`, `#[serde(rename_all = "lowercase")]`) und mit
-   * `AuthChoice.kind` (`host-form.ts`). */
+  /** The authentication kind (MVP spec §4.8) -- NEVER `null` or missing when
+   * this object comes from `list_hosts`, `add_host` or `update_host`: each
+   * sets it to `HostEntry::effective_auth_kind()` instead of passing on the
+   * raw field, which may be `None` (an older `settings.toml` never wrote
+   * `auth_kind`). Matches `AuthKind` (`settings.rs`,
+   * `#[serde(rename_all = "lowercase")]`) and `AuthChoice.kind`
+   * (`host-form.ts`). */
   auth_kind: "key" | "agent" | "password";
-  /** Schalter "Show tmux sessions" (Spec 2026-10-25 §10.1); fehlt er, gilt
-   * an. */
+  /** The switch "Show tmux sessions" (standard-socket spec 2026-10-25 §10,
+   * item 1); missing means on. */
   show_default_socket?: boolean;
 }
 
-/** Ein belegter Kachelplatz im gespeicherten Arbeitsplatz (UX-Spec §7.1);
- * `slot` 0 bis 8. Rust `commands::TileEntryDto`. */
+/** An occupied tile slot in the saved workspace (UX spec §7.1); `slot` 0 to
+ * 8. Rust `commands::TileEntryDto`. */
 export interface TileEntryDto {
   slot: number;
   host_id: string;
   session: string;
-  /** Eine Kachel des Standard-Sockets (Spec 2026-10-25 §5): `session` ist
-   * leer, der Name steht hier, `socket` ist "default". 0.2.x verwirft sie. */
+  /** A tile of the default socket (standard-socket spec 2026-10-25 §5):
+   * `session` is empty, the name is here, and `socket` is "default". A 0.2.x
+   * build drops such a tile when it loads the file. */
   foreign_session?: string;
   socket?: "default";
 }
 
-/** Die Verzeichnisse eines Hosts (UX-Spec §7.6): das zuletzt genutzte und die
- * letzten fuenf, neueste zuerst, nur absolute Pfade. Rust `HostDirsDto`. */
+/** The directories of a host (UX spec §7.6): the last one used and the last
+ * five, newest first, absolute paths only. Rust `commands::HostDirsDto`. */
 export interface HostDirsDto {
   last: string | null;
   recent: string[];
 }
 
-/** `[workspace]` aus settings.toml (UX-Spec §7.1, §9.2). In einem Patch nur als
- * vollstaendiger Schnappschuss: Rust ersetzt den Arbeitsplatz als Ganzes und
- * lehnt ein unvollstaendiges Objekt ab. Der Lesepfad liefert auch Eintraege
- * unbekannter Hosts (erst das Speichern verwirft sie). Rust `WorkspaceDto`. */
+/** `[workspace]` from settings.toml (UX spec §7.1, §9.2). In a patch only as
+ * a complete snapshot: Rust replaces the workspace as a whole and rejects an
+ * incomplete object. The read path also returns entries of unknown hosts
+ * (only saving drops them). Rust `commands::WorkspaceDto`. */
 export interface WorkspaceDto {
   layout: 1 | 2 | 4;
-  /** 2: die Kachelliste (Spec 2026-10-19 §4.6). Fehlt der Schluessel in der
-   * Datei, liefert Rust 1 (altes Platzmodell); das Frontend schreibt immer 2. */
+  /** 2: the tile list (spec 2026-10-19 §4.6). If the key is missing from the
+   * file, Rust returns 1 (the old slot model); the frontend always writes 2. */
   tiles_version: number;
   sidebar_collapsed: boolean;
-  /** Host-Ids. */
+  /** Host IDs. */
   expanded: string[];
-  /** Host-Ids. */
+  /** Host IDs. */
   connected: string[];
   tiles: TileEntryDto[];
-  /** Schluessel ist die Host-Id. */
+  /** The key is the host ID. */
   dirs: Record<string, HostDirsDto>;
 }
 
-/** Antwort von `ui_settings` (UX-Spec §9.2): alle Felder aus `[ui]`, dazu der
- * Arbeitsplatz und der Pfad der Datei. Rust klemmt ungueltige Werte, die
- * Antwort zeigt also immer den gespeicherten Stand. Rust `UiSettingsDto`. */
+/** The answer of `ui_settings` (UX spec §9.2): all fields of `[ui]`, plus the
+ * workspace and the path of the file. Rust resets an invalid value to its
+ * default when it loads or saves, so no value in the answer is out of range.
+ * The exception is `theme`: an unknown theme stays as stored. Rust
+ * `commands::UiSettingsDto`. */
 export interface UiSettingsDto {
   theme: string;
-  /** Ganzzahlig 10 bis 20. */
+  /** An integer from 10 to 20. */
   terminal_font_size: number;
   copy_on_select: boolean;
   ctrl_cv_clipboard: boolean;
   right_click: "menu" | "paste";
   restore_workspace: boolean;
-  /** 200 bis 480, wie Rust klemmt; die Seitenleiste zeigt einen Wert unter 208
-   * als 208 (`views/sidebar-resize.ts`). */
+  /** 200 to 480, as Rust enforces; the sidebar shows a value below 208 as 208
+   * (`views/sidebar-resize.ts`). */
   sidebar_width: number;
-  /** "Screen reader support" (`screenReaderMode` von xterm.js), Standard aus. */
+  /** "Screen reader support" (xterm.js's `screenReaderMode`), off by
+   * default. */
   screen_reader_mode: boolean;
-  /** "Icon rail when collapsed": die eingeklappte Seitenleiste laesst eine
-   * Symbolleiste stehen (Spec 2026-11-14 §2), Standard an. */
+  /** "Icon rail when collapsed": the collapsed sidebar leaves an icon rail
+   * (sidebar spec 2026-11-14 §2), on by default. */
   sidebar_rail: boolean;
   workspace: WorkspaceDto;
   settings_path: string;
@@ -115,7 +120,8 @@ export interface SessionListItemDto {
   unverified: string | null;
   status: string | null;
   status_reason: string | null;
-  /** Angehaengte Clients laut Inventar; fehlt ohne Inventar. */
+  /** Attached clients according to the inventory; `null` without an
+   * inventory. */
   session_attached?: number | null;
 }
 
@@ -126,46 +132,49 @@ export interface StatusPollDto {
   server_pid: number | null;
   server_start_time: number | null;
   sessions: Array<{ session_id: number; status: string; status_reason: string }>;
-  /** `false`, wenn der claude-Befehl uebersprungen wurde oder ohne Antwort
-   * scheiterte; jede Antwort zaehlt, auch Exitcode 127. Nennt claude Agenten,
-   * gilt dasselbe fuer die Lesung ihrer Elternprozesse. */
+  /** `false` when the claude command was skipped or failed without an
+   * answer; any answer counts, exit code 127 included. If claude names
+   * agents, the same holds for reading their parent processes. */
   agents_ok: boolean;
-  /** `false`, wenn der Titelbefehl uebersprungen wurde oder ohne Antwort
-   * scheiterte; jede Antwort zaehlt. */
+  /** `false` when the title command was skipped or failed without an answer;
+   * any answer counts. */
   titles_ok: boolean;
 }
 
-/** Structured failure from list_sessions. No generation is inferred for legacy
- * string errors; only authoritative control state may advance that generation. */
+/** Structured failure from list_sessions and poll_status (Rust
+ * `commands::OperationErrorDto`). No generation is inferred for legacy string
+ * errors; only authoritative control state may advance that generation. */
 export interface SessionListErrorDto {
   code: string;
   message: string;
   control_generation: number;
 }
 
-/** Ein Socket aus `list_sessions` (Spec 2026-10-25 §6.2): seine Zeilen, sein
- * Fehler oder die Version eines Servers, an dem die App nicht anhaengt.
- * Rust `commands::SocketSessionsDto`. */
+/** One socket from `list_sessions` (standard-socket spec 2026-10-25 §6.2):
+ * its rows, its error, or the version of a server the app does not attach
+ * to. Rust `commands::SocketSessionsDto`. */
 export interface SocketSessionsDto {
   sessions: SessionListItemDto[];
   error: SessionListErrorDto | null;
   unsupported_version: string | null;
 }
 
-/** `list_sessions` je Socket; `default` fehlt, wenn er nicht verlangt war.
- * Rust `commands::SessionListDto`. */
+/** `list_sessions` per socket; `default` is `null` when it was not asked for
+ * (the host's switch is off). Rust `commands::SessionListDto`. */
 export interface SessionListDto {
   own: SocketSessionsDto;
   default: SocketSessionsDto | null;
 }
 
-/** Ein Socket aus `poll_status`: sein Ergebnis oder sein Fehler. */
+/** One socket from `poll_status`: its result or its error. Rust
+ * `commands::SocketPollDto`. */
 export interface SocketPollDto {
   poll: StatusPollDto | null;
   error: SessionListErrorDto | null;
 }
 
-/** `poll_status` je Socket (Spec 2026-10-25 §6.3). Rust
+/** `poll_status` per socket (standard-socket spec 2026-10-25 §6.3);
+ * `default` is `null` when it was not asked for. Rust
  * `commands::StatusPollsDto`. */
 export interface StatusPollsDto {
   own: SocketPollDto;

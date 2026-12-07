@@ -1,62 +1,62 @@
 // @vitest-environment node
 
-// Spec 2026-10-19 §8.3: `CAPACITY_ERRORS` (grid.ts) erkennt die Kanalgrenzen
-// an den Rohtexten des Backends. Deren Wortlaut legen Rust-Tests fest
-// (`terminal_ownership_tests.rs`, `connection/tests.rs`,
-// `operation_control.rs`, `operation_tests.rs`). Dieser Test prueft die
-// Gegenseite: jeder Eintrag steht woertlich als Zeichenkettenliteral in den
-// Rust-Quellen. Aendert sich ein Text nur auf einer Seite, faellt das hier
-// auf, statt dass die Meldung still auf den allgemeinen Satz zurueckfaellt.
-// Die Kopplung laeuft bewusst nur in diese Richtung: Rust bindet keine
-// TS-Dateien ein.
+// Spec 2026-10-19 §8.3: `CAPACITY_ERRORS` (grid.ts) recognizes the channel
+// limits by the backend's raw texts. Rust tests pin their wording
+// (`commands/terminal_ownership_tests.rs`, `connection/tests.rs`,
+// `transport/operation_control.rs`,
+// `transport/russh_transport/operation_tests.rs`). This test checks the other
+// side: every entry appears verbatim as a string literal in the Rust sources.
+// If a text changes on one side only, it shows here, instead of the message
+// silently falling back to the general sentence. The coupling runs in this
+// direction only, on purpose: Rust includes no TS files.
 
-// `node:fs`/`node:path`/`process` sind Node-Globals ohne Typdeklaration in
-// diesem browserorientierten Projekt -- dasselbe Muster wie in
-// `terminal.test.ts` (dort zuerst eingefuehrt, siehe dessen Kommentar).
-// @ts-expect-error 'node:fs' ist ein Node-Global, siehe Kommentar oben
+// `node:fs`/`node:path`/`process` are Node globals without type declarations
+// in this browser-oriented project -- the same pattern as in
+// `terminal.test.ts` (see its comment).
+// @ts-expect-error 'node:fs' is a Node global, see the comment above
 import { readdirSync, readFileSync } from "node:fs";
-// @ts-expect-error 'node:path' ist ein Node-Global, siehe Kommentar oben
+// @ts-expect-error 'node:path' is a Node global, see the comment above
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { CAPACITY_ERRORS, SHELL_TERMINAL_ERRORS } from "./grid";
 
-/** Alle Rust-Quellen unter `src-tauri/src`, Tests eingeschlossen: dort steht
- * der erzeugte Text, gegen den die Rust-Tests vergleichen. Der Pfad ist
- * `cwd`-relativ wie in `terminal.test.ts`; `vitest run` laeuft aus dem
- * Projekt-Wurzelverzeichnis. */
+/** All Rust sources under `src-tauri/src`, tests included: they hold the
+ * generated text the Rust tests compare against. The path is relative to
+ * `cwd` as in `terminal.test.ts`; `vitest run` runs from the project root. */
 function rustSources(): Array<{ file: string; text: string }> {
-  // @ts-expect-error 'process' ist ein Node-Global, siehe Kommentar oben
+  // @ts-expect-error 'process' is a Node global, see the comment above
   const root: string = path.resolve(process.cwd(), "src-tauri/src");
   const files = (readdirSync(root, { recursive: true }) as string[]).filter((file) => file.endsWith(".rs"));
   return files.map((file) => ({ file, text: readFileSync(path.join(root, file), "utf-8") as string }));
 }
 
-/** Der Eintrag als Rust-Literal in doppelten Anfuehrungszeichen. */
+/** The entry as a Rust literal in double quotes. */
 function rustLiteral(text: string): string {
   return `"${text.replace(/[\\"]/g, "\\$&")}"`;
 }
 
-describe("CAPACITY_ERRORS gegen die Rust-Quellen", () => {
+describe("CAPACITY_ERRORS against the Rust sources", () => {
   const sources = rustSources();
 
-  it("findet die Rust-Quellen", () => {
+  it("finds the Rust sources", () => {
     expect(sources.length).toBeGreaterThan(0);
     expect(CAPACITY_ERRORS.length).toBeGreaterThan(0);
   });
 
-  it.each(CAPACITY_ERRORS)("%s steht woertlich in src-tauri/src", (text) => {
+  it.each(CAPACITY_ERRORS)("%s appears verbatim in src-tauri/src", (text) => {
     const literal = rustLiteral(text);
     const files = sources.filter((source) => source.text.includes(literal)).map((source) => source.file);
     expect(files, `${literal} in src-tauri/src/**/*.rs`).not.toEqual([]);
   });
 });
 
-// Dieselbe Kopplung fuer die Rohtexte, an denen der Satz beim Oeffnen die
-// Shell als moeglichen Grund nennt (`SHELL_TERMINAL_ERRORS`, grid.ts).
-describe("SHELL_TERMINAL_ERRORS gegen die Rust-Quellen", () => {
+// The same coupling for the raw texts on which the message for a failed open
+// names the host's shell as a possible cause (`SHELL_TERMINAL_ERRORS`,
+// grid.ts).
+describe("SHELL_TERMINAL_ERRORS against the Rust sources", () => {
   const sources = rustSources();
 
-  it.each(SHELL_TERMINAL_ERRORS)("%s steht woertlich in src-tauri/src", (text) => {
+  it.each(SHELL_TERMINAL_ERRORS)("%s appears verbatim in src-tauri/src", (text) => {
     const literal = rustLiteral(text);
     const files = sources.filter((source) => source.text.includes(literal)).map((source) => source.file);
     expect(files, `${literal} in src-tauri/src/**/*.rs`).not.toEqual([]);

@@ -1,25 +1,25 @@
-// Zeigerzug fuer Spalt und Kachelkopf (Spec 2026-10-19 §4.4, §5.4): dasselbe
-// Muster wie der Ziehgriff der Seitenleiste (`sidebar-resize.ts`) --
-// `setPointerCapture`, Ende ueber `pointerup`, Abbruch ueber `pointercancel`,
-// den Verlust der Erfassung, eine losgelassene Taste oder Esc. Kein
-// HTML5-Drag-and-drop. Das Modul weiss nichts von Kacheln: es meldet Beginn,
-// Bewegung und Ende, und den Weg seit dem Druecken.
+// A pointer drag for a split and a tile head (spec 2026-10-19 §4.4, §5.4).
+// Like the sidebar's resize handle (`sidebar-resize.ts`), it works through
+// `setPointerCapture` and ends with `pointerup`. A drag is aborted by
+// `pointercancel`, a loss of the capture, a released button or Esc. No HTML5
+// drag and drop. The module knows nothing of tiles: it reports start, move
+// and end, with the distance since the press.
 
 export interface PointerDragHandlers {
-  /** Die Bewegung hat die Schwelle erreicht. */
+  /** The movement has reached the threshold. */
   start(event: PointerEvent): void;
-  /** Jede Bewegung nach dem Start; `dx`/`dy` seit dem Druecken. */
+  /** Every move after the start; `dx`/`dy` since the press. */
   move(event: PointerEvent, dx: number, dy: number): void;
-  /** Losgelassen nach dem Start. */
+  /** Released after the start. */
   end(event: PointerEvent, dx: number, dy: number): void;
-  /** Abgebrochen nach dem Start. */
+  /** Aborted after the start. */
   cancel(): void;
 }
 
-/** Verfolgt den Zeiger von `down` an am Element `handle`. Bis die Bewegung
- * `threshold` Pixel erreicht, geschieht nichts -- ein Klick bleibt ein Klick,
- * und ein Doppelklick kommt durch. Liefert eine Funktion, die den Zug
- * abbricht. */
+/** Tracks the pointer from `down` on, at the element `handle`. Until the
+ * movement reaches `threshold` pixels nothing happens -- a click stays a
+ * click, and a double click gets through. Returns a function that aborts the
+ * drag. */
 export function trackPointerDrag(
   handle: HTMLElement,
   down: PointerEvent,
@@ -29,8 +29,8 @@ export function trackPointerDrag(
   const { pointerId, clientX: startX, clientY: startY } = down;
   let started = false;
   let done = false;
-  // Die Erfassung leitet jedes weitere Ereignis dieses Zeigers an `handle`,
-  // auch wenn er es laengst verlassen hat. Ohne sie gibt es keinen Zug.
+  // The capture sends every further event of this pointer to `handle`, even
+  // long after the pointer has left it. Without it there is no drag.
   try {
     handle.setPointerCapture(pointerId);
   } catch {
@@ -54,15 +54,15 @@ export function trackPointerDrag(
     try {
       handle.releasePointerCapture(pointerId);
     } catch {
-      // Schon frei, oder der Zeiger ist fort.
+      // Already released, or the pointer is gone.
     }
     if (wasStarted) handlers.cancel();
   }
 
   function onMove(event: PointerEvent): void {
     if (event.pointerId !== pointerId) return;
-    // Ist die Haupttaste nicht mehr gedrueckt, kam ihr `pointerup` nie an:
-    // der Zug ist vorbei, und diese Bewegung gehoert nicht mehr dazu.
+    // If the main button is no longer down, its `pointerup` never arrived:
+    // the drag is over, and this move no longer belongs to it.
     if ((event.buttons & 1) === 0) {
       abort();
       return;
@@ -80,7 +80,7 @@ export function trackPointerDrag(
   function onUp(event: PointerEvent): void {
     if (event.pointerId !== pointerId) return;
     const wasStarted = started;
-    // Erst abmelden: das folgende `lostpointercapture` findet keinen Zug mehr.
+    // Unsubscribe first: the `lostpointercapture` that follows finds no drag.
     finish();
     if (wasStarted) handlers.end(event, event.clientX - startX, event.clientY - startY);
   }
@@ -89,9 +89,9 @@ export function trackPointerDrag(
     if (event.pointerId === pointerId) abort();
   }
 
-  // In der Fangphase und nur waehrend eines laufenden Zugs: dann gehoert Esc
-  // ihm und holt keine maximierte Kachel zurueck (`keyboard.ts` uebergeht ein
-  // Ereignis mit `defaultPrevented`). Vor dem Start bleibt Esc frei.
+  // In the capture phase, and only while a drag is running: then Esc belongs
+  // to the drag and does not restore a maximized tile (`keyboard.ts` skips an
+  // event with `defaultPrevented`). Before the start, Esc is left alone.
   function onKey(event: KeyboardEvent): void {
     if (event.key !== "Escape" || !started) return;
     event.preventDefault();
@@ -103,13 +103,13 @@ export function trackPointerDrag(
   handle.addEventListener("pointerup", onUp);
   handle.addEventListener("pointercancel", onLost);
   handle.addEventListener("lostpointercapture", onLost);
-  // Verschwindet `handle` mitten im Zug (die Kachel schliesst: Strg+Umschalt+W,
-  // eine verschwundene Session, ein entfernter Host), schickt der Browser
-  // `lostpointercapture` an das Dokument, und am Griff kommt nichts mehr an.
-  // Ohne diesen Lauscher bliebe der Zug haengen: die Zielkontur stuende, und
-  // das naechste Esc gehoerte weiter ihm. Fangphase, damit auch ein Ereignis
-  // am Griff selbst hier ankommt; `onLost` prueft die `pointerId`, `abort` ist
-  // nach dem ersten Aufruf wirkungslos (`done`).
+  // If `handle` disappears mid-drag (the tile closes: Ctrl+Shift+W, a session
+  // that is gone, a removed host), the browser sends `lostpointercapture` to
+  // the document, and nothing more arrives at the handle. Without this
+  // listener the drag would hang: the target outline would stay, and the next
+  // Esc would still belong to the drag. Capture phase, so that an event at the
+  // handle itself arrives here too; `onLost` checks the `pointerId`, and
+  // `abort` does nothing after its first call (`done`).
   document.addEventListener("lostpointercapture", onLost, true);
   document.addEventListener("keydown", onKey, true);
   return abort;

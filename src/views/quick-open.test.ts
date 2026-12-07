@@ -1,7 +1,7 @@
-// Gegenprobe fuer `src/views/quick-open.ts` (UX-Spec §7.5): die Eintraege aus
-// `AppState`, der Filter und der Dialog in der echten Dialoghuelle
-// (`mountDialogShell`, kein Nachbau) -- Fokus, Pfeiltasten, Enter, Klick,
-// Escape und die ARIA-Verweise. Was eine Aktion danach bewirkt, prueft
+// Tests for `src/views/quick-open.ts` (UX spec §7.5): the items from
+// `AppState`, the filter, and the dialog in the real dialog shell
+// (`mountDialogShell`, not a stand-in) -- focus, arrow keys, Enter, click,
+// Escape and the ARIA references. What an action does afterwards is tested in
 // `main.test.ts`.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppState, type Host, type HostState } from "../state/app-state";
@@ -27,9 +27,9 @@ function makeHost(id: string, label: string, state: HostState, hostname = `${id}
   };
 }
 
-/** Drei Hosts in Seitenleistenreihenfolge: alpha verbunden ("db" wartet),
- * beta getrennt (seine wartende Session darf NICHT erscheinen), gamma
- * verbunden (eine wartende Session). */
+/** Three hosts in sidebar order: alpha connected ("db" is waiting), beta
+ * disconnected (its waiting session must NOT appear), gamma connected (one
+ * waiting session). */
 function world(): AppState {
   const state = new AppState();
   state.upsertHost(makeHost("a", "alpha", "connected", "192.0.2.20"));
@@ -45,7 +45,7 @@ function world(): AppState {
   return state;
 }
 
-/** Kurzform eines Eintrags fuer lesbare Zusicherungen ueber die Reihenfolge. */
+/** A short form of an item, for readable assertions about the order. */
 function summary(item: QuickOpenItem): string {
   switch (item.kind) {
     case "session":
@@ -61,8 +61,8 @@ function summary(item: QuickOpenItem): string {
 
 const ACTIONS = ["action settings", "action toggleSidebar"];
 
-describe("quickOpenItems (UX-Spec §7.5)", () => {
-  it("wartende Sessions zuerst, dann die uebrigen verbundener Hosts, dann Hosts, dann Aktionen", () => {
+describe("quickOpenItems (UX spec §7.5)", () => {
+  it("waiting sessions first, then the other sessions of connected hosts, then hosts, then actions", () => {
     const items = quickOpenItems(world(), quickOpenLabels());
     expect(items.map(summary)).toEqual([
       "session alpha/db",
@@ -76,7 +76,7 @@ describe("quickOpenItems (UX-Spec §7.5)", () => {
     ]);
   });
 
-  it("ein festgehaltenes 'waiting' ist Geschichte: kein Platz vorn, die Pille sagt es", () => {
+  it("a stale 'waiting' is not current: no place at the front, and the pill says so", () => {
     const state = world();
     state.markStatusStale("g");
     const items = quickOpenItems(state, quickOpenLabels());
@@ -89,11 +89,11 @@ describe("quickOpenItems (UX-Spec §7.5)", () => {
     const agent = items[3];
     if (agent.kind !== "session") throw new Error("expected a session");
     expect(agent.status).toBe("waiting");
-    // Dieselbe Regel wie Seitenleiste und Kachel (`agentStatusView`).
+    // The same rule as in the sidebar and the tile (`agentStatusView`).
     expect(agent.pill?.kind).toBe("stale");
   });
 
-  it("Host offline oder fehlgeschlagen: 'Connect', verbunden: 'New session', waehrend des Verbindens nichts", () => {
+  it("host offline or failed: 'Connect'; connected: 'New session'; while connecting: nothing", () => {
     const state = world();
     state.upsertHost(makeHost("c", "delta", "connecting"));
     state.upsertHost(makeHost("f", "epsilon", "failed"));
@@ -103,7 +103,7 @@ describe("quickOpenItems (UX-Spec §7.5)", () => {
     expect(hosts).toEqual(["new alpha", "connect beta", "new gamma", "connect epsilon"]);
   });
 
-  it("Aktionen mit Beschriftung, Kuerzel nur fuer Settings und Toggle sidebar", () => {
+  it("actions with their label, a shortcut only for Settings and Toggle sidebar", () => {
     const actions = quickOpenItems(new AppState(), quickOpenLabels());
     expect(actions).toEqual([
       { kind: "action", id: "settings", label: "Settings", shortcut: "Ctrl+," },
@@ -111,24 +111,24 @@ describe("quickOpenItems (UX-Spec §7.5)", () => {
     ]);
   });
 
-  it("die Kuerzel kommen aus der uebergebenen Tabelle, nicht aus einem Literal", () => {
+  it("the shortcuts come from the table passed in, not from a literal", () => {
     const labels = quickOpenLabels({ ...DEFAULT_KEYMAP, "settings.open": "Ctrl+Shift+O", "sidebar.toggle": "Ctrl+Shift+J" });
     const shortcuts = quickOpenItems(new AppState(), labels).map((item) => (item.kind === "action" ? item.shortcut : null));
     expect(shortcuts).toEqual(["Ctrl+Shift+O", "Ctrl+Shift+J"]);
   });
 });
 
-describe("filterQuickOpen (UX-Spec §7.5)", () => {
+describe("filterQuickOpen (UX spec §7.5)", () => {
   const items = quickOpenItems(world(), quickOpenLabels());
 
-  it("jeder Begriff muss vorkommen, Gross/Klein egal", () => {
+  it("every term must occur, ignoring case", () => {
     expect(filterQuickOpen(items, "WEB ui").map(summary)).toEqual(["session alpha/web-ui"]);
     expect(filterQuickOpen(items, "web").map(summary)).toEqual(["session alpha/web-api", "session alpha/web-ui"]);
     expect(filterQuickOpen(items, "web zzz")).toEqual([]);
     expect(filterQuickOpen(items, "TOGGLE SIDE").map(summary)).toEqual(["action toggleSidebar"]);
   });
 
-  it("prueft den Text samt Host daneben und den Hostnamen, nicht nur das Label", () => {
+  it("checks the text with the host next to it and the hostname, not only the label", () => {
     expect(filterQuickOpen(items, "gamma agent").map(summary)).toEqual(["session gamma/agent"]);
     expect(filterQuickOpen(items, "192.0.2.22").map(summary)).toEqual(["session gamma/agent", "new gamma"]);
     expect(filterQuickOpen(items, "connect").map(summary)).toEqual(["connect beta"]);
@@ -136,11 +136,11 @@ describe("filterQuickOpen (UX-Spec §7.5)", () => {
     expect(filterQuickOpen(items, "new session").map(summary)).toEqual(["new alpha", "new gamma"]);
   });
 
-  it("eine leere Anfrage liefert alles in der Reihenfolge der Eintraege", () => {
+  it("an empty query returns everything in the order of the items", () => {
     expect(filterQuickOpen(items, "   ")).toEqual(items);
   });
 
-  it("hoechstens 50 Eintraege, wenn nichts anderes verlangt ist", () => {
+  it("at most 50 items unless another limit is asked for", () => {
     const state = new AppState();
     state.upsertHost(makeHost("a", "alpha", "connected"));
     state.setSessions("a", Array.from({ length: 60 }, (_, i) => `s${i}`));
@@ -153,7 +153,7 @@ describe("filterQuickOpen (UX-Spec §7.5)", () => {
   });
 });
 
-describe("openQuickOpen (UX-Spec §7.5, §11)", () => {
+describe("openQuickOpen (UX spec §7.5, §11)", () => {
   let shell: DialogShell;
   let opener: HTMLButtonElement;
 
@@ -168,8 +168,8 @@ describe("openQuickOpen (UX-Spec §7.5, §11)", () => {
   });
 
   afterEach(() => {
-    // Eine offen gebliebene Ueberlagerung naehme ihren Escape-Horcher sonst
-    // nicht vom `document`.
+    // An overlay left open would otherwise keep its Escape listener on
+    // `document`.
     shell.closeDialog();
     document.body.replaceChildren();
   });
@@ -213,7 +213,7 @@ describe("openQuickOpen (UX-Spec §7.5, §11)", () => {
     input().dispatchEvent(new Event("input", { bubbles: true }));
   }
 
-  /** Genau ein Eintrag ist gewaehlt, und das Feld verweist auf ihn. */
+  /** Exactly one item is selected, and the field points to it. */
   function expectSelected(label: string): void {
     const chosen = selected();
     expect(chosen).toHaveLength(1);
@@ -222,9 +222,9 @@ describe("openQuickOpen (UX-Spec §7.5, §11)", () => {
     expect(input().getAttribute("aria-activedescendant")).toBe(chosen[0].id);
   }
 
-  // Spec 2026-10-25 §7: eine Session des Standard-Sockets traegt "tmux" und
-  // nennt ihren Socket, wenn sie gewaehlt wird.
-  it("kennzeichnet eine Session des Standard-Sockets und fuehrt sie mit ihrem Socket aus", () => {
+  // Standard-socket spec 2026-10-25 §7: a session of the default socket
+  // carries "tmux" and names its socket when it is chosen.
+  it("marks a session of the default socket and runs it with its socket", () => {
     const base = { kind: "session" as const, hostId: "h1", hostLabel: "vm", hostname: "vm.example", status: null, pill: null };
     const onRun = open([
       { ...base, name: "main" },
@@ -237,7 +237,7 @@ describe("openQuickOpen (UX-Spec §7.5, §11)", () => {
     expect(onRun).toHaveBeenCalledWith(expect.objectContaining({ name: "main", socket: "default" }), expect.anything());
   });
 
-  it("oeffnet 'Quick open' ueber die Dialoghuelle: Fokus im Feld, listbox mit option, erster Eintrag gewaehlt", () => {
+  it("opens 'Quick open' through the dialog shell: focus in the field, a listbox with options, the first item selected", () => {
     const items = quickOpenItems(world(), quickOpenLabels());
     open(items);
 
@@ -248,15 +248,15 @@ describe("openQuickOpen (UX-Spec §7.5, §11)", () => {
     expect(listbox().id).not.toBe("");
     expect(options()).toHaveLength(items.length);
     expectSelected("db");
-    // Die Eintraege sind keine Tab-Halte: in der Fokus-Falle stehen nur das
-    // Schliessen-Kreuz und das Feld.
+    // The items are not tab stops: the focus trap contains only the close button
+    // and the field.
     const panel = document.querySelector<HTMLElement>(".dialog-panel")!;
     expect(focusableElements(panel)).toEqual([panel.querySelector(".dialog-close-btn"), input()]);
-    // Jede Option hat ihre eigene ID.
+    // Every option has its own ID.
     expect(new Set(options().map((option) => option.id)).size).toBe(items.length);
   });
 
-  it("Pfeil runter und hoch bewegen die Auswahl mit Umlauf, aria-activedescendant folgt", () => {
+  it("arrow down and up move the selection and wrap around; aria-activedescendant follows", () => {
     open(quickOpenItems(world(), quickOpenLabels()));
 
     expect(press("ArrowDown").defaultPrevented).toBe(true);
@@ -269,7 +269,7 @@ describe("openQuickOpen (UX-Spec §7.5, §11)", () => {
     expectSelected("db");
   });
 
-  it("Enter schliesst den Dialog und fuehrt dann den gewaehlten Eintrag aus", () => {
+  it("Enter closes the dialog and then runs the selected item", () => {
     const items = quickOpenItems(world(), quickOpenLabels());
     const onRun = open(items);
     const seen: Array<{ open: boolean; focus: Element | null }> = [];
@@ -282,13 +282,13 @@ describe("openQuickOpen (UX-Spec §7.5, §11)", () => {
 
     expect(onRun).toHaveBeenCalledTimes(1);
     expect(onRun).toHaveBeenCalledWith(items[1], { replace: false });
-    // Erst zu, dann die Aktion: sie laeuft in der App, nicht hinter dem Scrim,
-    // und der Fokus steht schon wieder dort, woher der Dialog kam.
+    // First close, then the action: it runs in the app, not behind the scrim,
+    // and the focus is already back where the dialog came from.
     expect(seen).toEqual([{ open: false, focus: opener }]);
     expect(document.getElementById("app")!.inert).toBe(false);
   });
 
-  it("ein Klick auf einen Eintrag fuehrt ihn aus", () => {
+  it("a click on an item runs it", () => {
     const items = quickOpenItems(world(), quickOpenLabels());
     const onRun = open(items);
 
@@ -299,7 +299,7 @@ describe("openQuickOpen (UX-Spec §7.5, §11)", () => {
     expect(document.querySelector(".dialog-panel")).toBeNull();
   });
 
-  it("Strg+Enter und Strg+Klick bitten um Ersetzen, Enter und Klick nicht (Spec 2026-10-19 §5.2)", () => {
+  it("Ctrl+Enter and Ctrl+click ask to replace, Enter and click do not (spec 2026-10-19 §5.2)", () => {
     const items = quickOpenItems(world(), quickOpenLabels());
     let onRun = open(items);
     input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true }));
@@ -310,11 +310,11 @@ describe("openQuickOpen (UX-Spec §7.5, §11)", () => {
     expect(onRun).toHaveBeenCalledExactlyOnceWith(items[1], { replace: true });
   });
 
-  // Ein `mousedown` ausserhalb eines fokussierbaren Elements legt den Fokus auf
-  // <body>, danach liefen Tippen und Pfeiltasten ins Leere. jsdom bewegt den
-  // Fokus bei `mousedown` nicht selbst; geprueft wird deshalb, welcher Druck
-  // verhindert wird -- genau das haelt am Fenster den Fokus im Feld.
-  it("ein Druck neben das Feld laesst den Fokus darin; nur Feld und Liste selbst (Scrollbalken) behalten ihren Druck", () => {
+  // A `mousedown` outside a focusable element moves the focus to <body>, and
+  // typing and the arrow keys would then go nowhere. jsdom does not move the
+  // focus on `mousedown` itself, so the test checks which press is prevented
+  // -- that is what keeps the focus in the field in the real app.
+  it("a press beside the field leaves the focus in it; only the field and the list itself (scrollbar) keep their press", () => {
     open(quickOpenItems(world(), quickOpenLabels()));
     const prevented = (target: Element): boolean => {
       const event = new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 });
@@ -324,14 +324,14 @@ describe("openQuickOpen (UX-Spec §7.5, §11)", () => {
     const body = document.querySelector<HTMLElement>(".dialog-panel .dialog-body")!;
     const root = document.querySelector<HTMLElement>(".dialog-panel .quick-open")!;
 
-    // Das Polster des Dialogs, die Luecke zwischen Feld und Liste, eine Zeile.
+    // The dialog's padding, the gap between field and list, a row.
     expect(prevented(body)).toBe(true);
     expect(prevented(root)).toBe(true);
     expect(prevented(options()[2].querySelector(".quick-open-label")!)).toBe(true);
-    // Ein Druck auf den Scrollbalken trifft die Liste selbst; Blink reicht ihn
-    // nur bei unverhindertem `mousedown` an den Scrollbalken weiter.
+    // A press on the scrollbar targets the list itself; Blink passes it on to
+    // the scrollbar only when `mousedown` is not prevented.
     expect(prevented(listbox())).toBe(false);
-    // Im Feld setzt der Druck die Schreibmarke und markiert Text.
+    // In the field, the press places the caret and selects text.
     expect(prevented(input())).toBe(false);
 
     type("zzz");
@@ -339,7 +339,7 @@ describe("openQuickOpen (UX-Spec §7.5, §11)", () => {
     expect(document.activeElement).toBe(input());
   });
 
-  it("Escape schliesst, ohne etwas auszufuehren", () => {
+  it("Escape closes without running anything", () => {
     const onRun = open(quickOpenItems(world(), quickOpenLabels()));
 
     press("Escape");
@@ -349,7 +349,7 @@ describe("openQuickOpen (UX-Spec §7.5, §11)", () => {
     expect(document.activeElement).toBe(opener);
   });
 
-  it("Tippen filtert; ohne Treffer steht 'No matches', nichts ist gewaehlt und Enter tut nichts", () => {
+  it("typing filters; without a match 'No matches' shows, nothing is selected and Enter does nothing", () => {
     const onRun = open(quickOpenItems(world(), quickOpenLabels()));
     const empty = document.querySelector<HTMLElement>(".dialog-panel .quick-open-empty")!;
     expect(empty.textContent).toBe("");
@@ -368,18 +368,17 @@ describe("openQuickOpen (UX-Spec §7.5, §11)", () => {
     expect(onRun).not.toHaveBeenCalled();
     expect(document.querySelector(".dialog-panel")).not.toBeNull();
 
-    // Eine neue Eingabe faengt wieder beim ersten Treffer an.
+    // A new input starts again at the first match.
     type("");
     expect(empty.textContent).toBe("");
     expect(listbox().hidden).toBe(false);
     expectSelected("db");
   });
 
-  // Review zu Task 15: eine Live-Region, die mitsamt ihrem Inhalt eingefuegt
-  // wird, sagen Screenreader oft nicht an. "No matches" steht deshalb in einer
-  // Statusregion, die den ganzen Dialog ueber im Baum bleibt und nur ihren Text
-  // wechselt.
-  it("'No matches' steht in einer bleibenden Statusregion, die nur ihren Text wechselt", () => {
+  // Screen readers often do not announce a live region that is inserted
+  // together with its content. So "No matches" sits in a status region that
+  // stays in the tree for the whole dialog and only changes its text.
+  it("'No matches' sits in a lasting status region that only changes its text", () => {
     open(quickOpenItems(world(), quickOpenLabels()));
     const status = (): HTMLElement | null => document.querySelector<HTMLElement>('.dialog-panel [role="status"]');
     const region = status()!;
@@ -396,7 +395,7 @@ describe("openQuickOpen (UX-Spec §7.5, §11)", () => {
     expect(region.textContent).toBe("");
   });
 
-  it("die Vorgabe steht im Feld und filtert sofort", () => {
+  it("the initial query is in the field and filters at once", () => {
     open(quickOpenItems(world(), quickOpenLabels()), "New session");
 
     expect(input().value).toBe("New session");
@@ -404,7 +403,7 @@ describe("openQuickOpen (UX-Spec §7.5, §11)", () => {
     expectSelected("New session on alpha");
   });
 
-  it("zeigt hoechstens 50 Eintraege", () => {
+  it("shows at most 50 items", () => {
     const state = new AppState();
     state.upsertHost(makeHost("a", "alpha", "connected"));
     state.setSessions("a", Array.from({ length: 60 }, (_, i) => `s${i}`));
@@ -413,7 +412,7 @@ describe("openQuickOpen (UX-Spec §7.5, §11)", () => {
     expect(options()).toHaveLength(50);
   });
 
-  it("Session: Name, daneben der Host gedaempft und die Statuspille; Hosts und Aktionen mit ihrem Text", () => {
+  it("session: the name, next to it the muted host and the status pill; hosts and actions with their text", () => {
     open(quickOpenItems(world(), quickOpenLabels()));
     const byLabel = (label: string) => options().find((o) => o.querySelector(".quick-open-label")?.textContent === label)!;
 

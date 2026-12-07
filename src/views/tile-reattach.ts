@@ -1,55 +1,56 @@
-// Stilles Wiederanhaengen einer Kachel (UX-Spec §5.5): verliert eine Kachel
-// ihren Terminalkanal, waehrend die Verbindung ihres Hosts lebt (typisch der
-// 30-s-Waechter des Backends bei minimiertem Fenster), haengt sie sich bis zu
-// dreimal selbst neu an -- nach 0,5, 2 und 5 s. Ist das Fenster oder die
-// Kachel verborgen (eine andere ist maximiert, Spec 2026-10-19 §8.1), wartet
-// der faellige Versuch, bis beide wieder zu sehen sind, und laeuft dann sofort.
+// Silent reattach of a tile (UX spec §5.5): when a tile loses its terminal
+// channel while its host's connection is alive (typically through the
+// backend's 30 s watchdog while the window is minimized), it reattaches
+// itself up to three times -- after 0.5, 2 and 5 s. While the window or the
+// tile is hidden (another one is maximized, spec 2026-10-19 §8.1), the due
+// attempt waits until both can be seen again, and then runs at once.
 //
-// Nur der Zeitplan einer Kachel, ohne DOM und ohne `AppState`: was ein Versuch
-// ist (frisches `open_terminal` in derselben Kachel), ob er noch darf und was
-// die Kachel dabei zeigt, entscheidet `grid.ts`.
+// Only the schedule of one tile, without the DOM and without `AppState`:
+// `grid.ts` decides what an attempt is (a fresh `open_terminal` in the same
+// tile), whether it may still run, and what the tile shows meanwhile.
 
 export const REATTACH_DELAYS_MS: readonly number[] = [500, 2000, 5000];
 
-/** So lange muss ein wieder angehaengter Kanal halten, bevor ein neuer
- * Verlust wieder von vorn zaehlt. Stirbt er frueher (etwa eine Pane, die
- * waehrend der Verlaufserfassung den Kanalpuffer flutet), geht die Reihe
- * weiter, statt sich endlos neu anzuhaengen. */
+/** How long a reattached channel has to stay up before a new loss counts from
+ * the start again. If it dies sooner (say, a pane that floods the channel
+ * buffer while its history is captured), the series goes on instead of
+ * reattaching endlessly. */
 export const REATTACH_STABLE_MS = 10_000;
 
 export interface TileReattachDeps {
-  /** Haengt die Kachel neu an. Antwortet spaeter mit `opened` oder `failed`. */
+  /** Reattaches the tile. Answers later with `opened` or `failed`. */
   attach: () => void;
   setTimer: (callback: () => void, ms: number) => unknown;
   clearTimer: (handle: unknown) => void;
-  /** Ist das Fenster (`document.hidden`) oder die Kachel verborgen? */
+  /** Is the window (`document.hidden`) or the tile hidden? */
   isHidden: () => boolean;
-  /** Ruft `callback` beim naechsten Sichtbarwerden; liefert die Abmeldung. */
+  /** Calls `callback` the next time it becomes visible; returns the
+   * unsubscribe function. */
   onVisible: (callback: () => void) => () => void;
 }
 
 export interface TileReattach {
-  /** Der Kanal ging verloren. `false`: alle drei Versuche sind verbraucht. */
+  /** The channel was lost. `false`: all three attempts are used up. */
   lost(): boolean;
-  /** Der laufende Versuch ist gescheitert. `false`: alle drei sind verbraucht. */
+  /** The running attempt failed. `false`: all three are used up. */
   failed(): boolean;
-  /** Der laufende Versuch hat angehaengt. */
+  /** The running attempt has attached. */
   opened(): void;
-  /** Beendet die Reihe ohne weiteren Versuch. */
+  /** Ends the series without another attempt. */
   cancel(): void;
-  /** Zeigt die Kachel "Reconnecting…"? Waehrend der Wartezeit, des Wartens
-   * auf Sichtbarkeit und des laufenden Versuchs. */
+  /** Does the tile show "Reconnecting…"? During the delay, while waiting for
+   * visibility, and during the running attempt. */
   readonly active: boolean;
-  /** Ist gerade ein Versuch unterwegs? */
+  /** Is an attempt under way right now? */
   readonly attaching: boolean;
 }
 
 export function createTileReattach(deps: TileReattachDeps): TileReattach {
-  /** Gestartete Versuche der laufenden Reihe. */
+  /** The attempts started in the running series. */
   let attempts = 0;
-  /** idle: keine Reihe; waiting: Zeitgeber laeuft; hidden: wartet auf
-   * Sichtbarkeit; attaching: Versuch unterwegs; attached: angehaengt, die
-   * Reihe zaehlt bis `REATTACH_STABLE_MS` weiter. */
+  /** idle: no series; waiting: the timer runs; hidden: waits for
+   * visibility; attaching: an attempt is under way; attached: attached, and
+   * the series keeps counting until `REATTACH_STABLE_MS` has passed. */
   let phase: "idle" | "waiting" | "hidden" | "attaching" | "attached" = "idle";
   let timer: unknown = null;
   let unwatch: (() => void) | null = null;
@@ -67,7 +68,7 @@ export function createTileReattach(deps: TileReattachDeps): TileReattach {
     attempts = 0;
   }
 
-  /** Plant den naechsten Versuch; `false`, wenn alle drei verbraucht sind. */
+  /** Schedules the next attempt; `false` when all three are used up. */
   function schedule(): boolean {
     clear();
     const delay = REATTACH_DELAYS_MS[attempts];
@@ -103,9 +104,9 @@ export function createTileReattach(deps: TileReattachDeps): TileReattach {
 
   return {
     lost() {
-      // Eine zweite Meldung waehrend der Wartezeit aendert nichts.
+      // A second report during the delay changes nothing.
       if (phase === "waiting" || phase === "hidden") return true;
-      // Ein Verlust waehrend des Versuchs oder kurz nach ihm zaehlt weiter.
+      // A loss during an attempt or shortly after it continues the count.
       if (phase === "idle") attempts = 0;
       return schedule();
     },

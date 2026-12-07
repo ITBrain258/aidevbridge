@@ -1,24 +1,24 @@
-// Schalter (UX-Spec §9.1): `button[role="switch"][aria-checked]` im Stil der
-// Token. Ein Knopf statt eines Kontrollkaestchens, weil "an/aus mit sofortiger
-// Wirkung" genau die Rolle `switch` ist. Die Beschriftung steht daneben in der
-// Zeile (`labelledBy`), ein Hinweis darunter (`describedBy`) -- beide liefert der
-// Aufrufer, dieses Modul kennt keinen Text.
+// A switch (UX spec §9.1): `button[role="switch"][aria-checked]` in the style
+// of the tokens. A button rather than a checkbox, because "on/off with
+// immediate effect" is exactly the role `switch`. The label sits next to it
+// in the row (`labelledBy`), a hint below (`describedBy`) -- the caller
+// supplies both; this module knows no text.
 
 export interface SwitchOptions {
   checked: boolean;
-  /** Nach jedem Umschalten durch den Nutzer, mit dem neuen Wert. */
+  /** After every toggle by the user, with the new value. */
   onChange: (checked: boolean) => void;
-  /** Id des Elements, das den Schalter benennt. */
+  /** The ID of the element that names the switch. */
   labelledBy: string;
-  /** Id eines Hinweises zum Schalter, falls es einen gibt. */
+  /** The ID of a hint for the switch, if there is one. */
   describedBy?: string;
-  /** Fuer `<label for>`: ein Klick auf die Beschriftung schaltet dann ebenfalls. */
+  /** For `<label for>`: a click on the label then toggles as well. */
   id?: string;
 }
 
 export interface SwitchHandle {
   readonly element: HTMLButtonElement;
-  /** Zeigt einen Wert von aussen (etwa nach dem Laden), ohne `onChange`. */
+  /** Shows a value from outside (after loading, say), without `onChange`. */
   setChecked(checked: boolean): void;
 }
 
@@ -47,12 +47,12 @@ export function createSwitch(opts: SwitchOptions): SwitchHandle {
     opts.onChange(checked);
   }
 
-  // Maus, Beschriftung (`<label for>`) und Hilfstechnik kommen als Klick.
+  // The mouse, the label (`<label for>`) and assistive technology arrive as
+  // a click.
   element.addEventListener("click", toggle);
-  // Leertaste und Enter schalten selbst um und verhindern den Klick, den der
-  // Browser sonst nachschiebt (Enter beim Druecken, die Leertaste beim
-  // Loslassen) -- der Schalter spraenge sonst gleich wieder zurueck. Eine
-  // gehaltene Taste schaltet nur einmal.
+  // Space and Enter toggle by themselves and prevent the click the browser
+  // would add (Enter on press, Space on release) -- otherwise the switch would
+  // flip right back. A held key toggles only once.
   element.addEventListener("keydown", (event) => {
     if (event.key !== " " && event.key !== "Enter") return;
     event.preventDefault();

@@ -16,8 +16,8 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-describe("Touch-Leiste (Spec 2026-10-27 §5.2)", () => {
-  it("ist eine benannte Werkzeugleiste mit einem Knopf je Taste", () => {
+describe("touch keys bar (Android spec 2026-10-27 §5.2)", () => {
+  it("is a named toolbar with one button per key", () => {
     const { parent } = setup();
     const bar = parent.querySelector("#touch-keys")!;
     expect(bar.getAttribute("role")).toBe("toolbar");
@@ -26,7 +26,7 @@ describe("Touch-Leiste (Spec 2026-10-27 §5.2)", () => {
     expect(parent.classList.contains("has-touch-keys")).toBe(true);
   });
 
-  it("reicht eine Taste weiter und nimmt beim Druecken keinen Fokus", () => {
+  it("passes a key on and takes no focus when pressed", () => {
     const { onKey, button } = setup();
     const down = new PointerEvent("pointerdown", { bubbles: true, cancelable: true });
     button("esc").dispatchEvent(down);
@@ -35,7 +35,7 @@ describe("Touch-Leiste (Spec 2026-10-27 §5.2)", () => {
     expect(onKey).toHaveBeenCalledWith("esc");
   });
 
-  it("Strg und Alt schalten den Merker selbst und zeigen ihn an", () => {
+  it("Ctrl and Alt toggle the latch themselves and show it", () => {
     const { onKey, button } = setup();
     expect(button("ctrl").getAttribute("aria-pressed")).toBe("false");
     button("ctrl").click();
@@ -46,7 +46,7 @@ describe("Touch-Leiste (Spec 2026-10-27 §5.2)", () => {
     expect(button("ctrl").getAttribute("aria-pressed")).toBe("false");
   });
 
-  it("raeumt beim Entsorgen Leiste, Klasse und Merker ab", () => {
+  it("removes the bar, the class and the latch on dispose", () => {
     const { parent, bar, button } = setup();
     button("alt").click();
     bar.dispose();

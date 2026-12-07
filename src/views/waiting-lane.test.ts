@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { formatWaitTime } from "./waiting-lane";
 
-describe("formatWaitTime (Spec 2026-10-19 §7)", () => {
-  it("now unter einer Minute, Minuten unter einer Stunde, sonst Stunden -- an den Grenzen", () => {
+describe("formatWaitTime (spec 2026-10-19 §7)", () => {
+  it("now under a minute, minutes under an hour, else hours -- at the boundaries", () => {
     expect(formatWaitTime(0)).toBe("now");
     expect(formatWaitTime(59_999)).toBe("now");
     expect(formatWaitTime(60_000)).toBe("1m");
@@ -13,7 +13,7 @@ describe("formatWaitTime (Spec 2026-10-19 §7)", () => {
     expect(formatWaitTime(30 * 3_600_000)).toBe("30h");
   });
 
-  it("eine Uhr, die zurueckspringt, ergibt now statt einer negativen Zeit", () => {
+  it("a clock that jumps back gives now instead of a negative time", () => {
     expect(formatWaitTime(-5_000)).toBe("now");
   });
 });

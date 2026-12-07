@@ -11,7 +11,7 @@ function host(id: string, sessions: string[] = []): Host {
   };
 }
 
-/** Eine Medienabfrage, deren Ergebnis der Test umschaltet. */
+/** A media query whose result the test switches. */
 function fakeQuery(initial: boolean) {
   const listeners = new Set<() => void>();
   const query = {
@@ -55,39 +55,39 @@ function setup(options: { compact?: boolean; sessions?: string[]; noHost?: boole
 
 afterEach(() => {
   document.body.replaceChildren();
-  // Die Faelle entsorgen ihre Ansicht nicht; die Klasse an <html> bliebe sonst
-  // fuer den naechsten stehen.
+  // The cases do not dispose of their view; the class on <html> would
+  // otherwise stay for the next one.
   document.documentElement.classList.remove("compact");
 });
 
-describe("kompakte Ansicht (Spec 2026-10-27 §5.1)", () => {
-  it("setzt die Kopfleiste vor alles andere in #app", () => {
+describe("compact view (Android spec 2026-10-27 §5.1)", () => {
+  it("puts the header bar before everything else in #app", () => {
     const { app } = setup();
     expect(app.firstElementChild?.id).toBe("compact-bar");
     expect(app.classList.contains("compact")).toBe(true);
   });
 
-  it("zeigt ohne Kachel die Seitenleiste und laesst sie nicht schliessen", () => {
+  it("without a tile, shows the sidebar and does not let it close", () => {
     const { app, shell } = setup();
     expect(app.classList.contains("compact-sessions-open")).toBe(true);
     shell.setSessionsOpen(false);
     expect(shell.sessionsOpen()).toBe(true);
   });
 
-  it("laesst ohne Host die Schublade zu, damit der Erststart im Raster sichtbar ist", () => {
+  it("keeps the drawer closed without a host, so that the first run in the grid is visible", () => {
     const { app, state } = setup({ noHost: true });
     expect(app.classList.contains("compact-sessions-open")).toBe(false);
     state.upsertHost(host("h1", ["a"]));
     expect(app.classList.contains("compact-sessions-open")).toBe(true);
   });
 
-  it("schliesst die Schublade, sobald eine Session aufgeht", () => {
+  it("closes the drawer as soon as a session opens", () => {
     const { app, state } = setup();
     state.openSession("h1", "a");
     expect(app.classList.contains("compact-sessions-open")).toBe(false);
   });
 
-  it("zeigt genau eine Kachel: die fokussierte ist maximiert", () => {
+  it("shows exactly one tile: the focused one is maximized", () => {
     const { state } = setup();
     state.openSession("h1", "a");
     state.openSession("h1", "b");
@@ -98,13 +98,13 @@ describe("kompakte Ansicht (Spec 2026-10-27 §5.1)", () => {
     expect(state.maximizedTile).toBe(first);
   });
 
-  it("maximiert bei einer einzigen Kachel nichts", () => {
+  it("maximizes nothing with a single tile", () => {
     const { state } = setup();
     state.openSession("h1", "a");
     expect(state.maximizedTile).toBeNull();
   });
 
-  it("gibt beim Wechsel in die breite Ansicht nur das eigene Maximieren frei", () => {
+  it("releases its own maximize in the wide view and sets it again in the compact one", () => {
     const { app, state, media } = setup();
     state.openSession("h1", "a");
     state.openSession("h1", "b");
@@ -115,7 +115,7 @@ describe("kompakte Ansicht (Spec 2026-10-27 §5.1)", () => {
     expect(state.maximizedTile).toBe(state.focusedTile);
   });
 
-  it("aendert in der breiten Ansicht nichts", () => {
+  it("changes nothing in the wide view", () => {
     const { app, state } = setup({ compact: false });
     state.openSession("h1", "a");
     state.openSession("h1", "b");
@@ -124,7 +124,7 @@ describe("kompakte Ansicht (Spec 2026-10-27 §5.1)", () => {
     expect(app.classList.contains("compact-sessions-open")).toBe(false);
   });
 
-  it("der Knopf oeffnet und schliesst die Schublade", () => {
+  it("the button opens and closes the drawer", () => {
     const { app, state } = setup();
     state.openSession("h1", "a");
     const toggle = app.querySelector<HTMLButtonElement>(".compact-bar-toggle")!;
@@ -135,9 +135,9 @@ describe("kompakte Ansicht (Spec 2026-10-27 §5.1)", () => {
     expect(app.classList.contains("compact-sessions-open")).toBe(false);
   });
 
-  it("die Zurueck-Geste schliesst die offene Schublade, sonst hoert niemand zu", async () => {
+  it("the back gesture closes the open drawer; otherwise nothing listens", async () => {
     const { app, state, onBackButton, unregister, back } = setup();
-    // Ohne Kachel bleibt die Geste bei Android: die App geht in den Hintergrund.
+    // Without a tile the gesture keeps its default and leaves the app.
     expect(onBackButton).not.toHaveBeenCalled();
     state.openSession("h1", "a");
     app.querySelector<HTMLButtonElement>(".compact-bar-toggle")!.click();
@@ -148,22 +148,22 @@ describe("kompakte Ansicht (Spec 2026-10-27 §5.1)", () => {
     expect(unregister).toHaveBeenCalledTimes(1);
   });
 
-  it("nennt die fokussierte Session in der Kopfleiste", () => {
+  it("names the focused session in the header bar", () => {
     const { app, state } = setup();
     state.openSession("h1", "b");
     expect(app.querySelector(".compact-bar-title")?.textContent).toBe("h1/b");
   });
 
-  it("raeumt beim Entsorgen Leiste und Klassen ab", () => {
+  it("removes the bar and the classes on dispose", () => {
     const { app, shell } = setup();
     shell.dispose();
     expect(app.querySelector("#compact-bar")).toBeNull();
     expect(app.className).toBe("");
   });
 
-  // Dialoge, die Rueckfrage zum Hostschluessel und das globale Banner liegen
-  // ausserhalb von #app; ihre Regeln fuer schmale Bildschirme haengen an <html>.
-  it("traegt die Klasse compact auch an <html>, genau solange die Ansicht kompakt ist", () => {
+  // Dialogs, the host key prompt and the global banner sit outside #app; their
+  // rules for narrow screens hang on <html>.
+  it("sets the class compact on <html> too, exactly while the view is compact", () => {
     const { media, shell } = setup();
     const html = document.documentElement;
     expect(html.classList.contains("compact")).toBe(true);
@@ -177,7 +177,7 @@ describe("kompakte Ansicht (Spec 2026-10-27 §5.1)", () => {
     expect(html.classList.contains("compact")).toBe(false);
   });
 
-  it("laesst <html> in der breiten Ansicht ohne die Klasse", () => {
+  it("leaves <html> without the class in the wide view", () => {
     setup({ compact: false });
     expect(document.documentElement.classList.contains("compact")).toBe(false);
   });
