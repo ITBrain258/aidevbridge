@@ -1,8 +1,8 @@
-// Titelquelle gegen einen echten Host mit Attrappen-Agents: eine Kopie von
-// `sleep` unter dem Namen `codex`, der Titel per OSC 2 gesetzt. Prueft das
-// Lese-Skript selbst (tmux, /proc/<pid>/exe, awk-Filter der
-// Codex-Einstellungen), nicht nur seinen Parser. Eigener Socket, nichts
-// ausserhalb eines eigenen Temp-Verzeichnisses wird geschrieben.
+// The title source against a real host with dummy agents: a copy of the
+// shell under the name `codex`, the title set with OSC 2. Checks the read
+// script itself (tmux, /proc/<pid>/exe, the awk filter of the Codex
+// settings), not only its parser. A socket of its own; nothing is written
+// outside a temporary folder of its own.
 use aidevbridge_lib::remote;
 use aidevbridge_lib::status::title::{details_command, pane_status, parse_details, CodexTitle};
 use aidevbridge_lib::status::StatusKind;
@@ -11,8 +11,8 @@ use aidevbridge_lib::tmux::{OwnSocket, TmuxSocket};
 use aidevbridge_lib::transport::Transport;
 mod common;
 
-/// Startet in einer neuen Session `sh -c <body>`; `$1` ist ein eigenes
-/// Temp-Verzeichnis, das beim Ende der Pane wieder verschwindet.
+/// Starts `sh -c <body>` in a new session; `$1` is a temporary folder of its
+/// own, removed again when the pane ends.
 async fn start(t: &dyn Transport, socket: &str, name: &str, dir: &str, body: &str) {
     let script = format!("trap 'rm -rf \"$1\"' EXIT HUP TERM\n{body}\nwait");
     let r = t
@@ -45,14 +45,14 @@ async fn sh(t: &dyn Transport, script: &str) -> String {
     r.stdout
 }
 
-/// Pane und Startprozess der Session, sobald unter ihrer Shell `want`
-/// Prozesse laufen (Kinder und Enkel zusammen).
+/// The session's pane and start process, once `want` processes run below its
+/// shell (children and grandchildren together).
 async fn pane_of(t: &dyn Transport, socket: &str, name: &str, want: usize) -> (PaneId, u32) {
     for _ in 0..50 {
         let out = sh(
             t,
             &format!(
-                // `=name` allein trifft keine Pane, erst `=name:` (3.3a, 3.6).
+                // `=name` alone matches no pane; `=name:` does (3.3a, 3.6).
                 "set -- $(tmux -L '{socket}' display-message -p -t '={name}:' '#{{pane_id}} #{{pane_pid}}')\n\
                  n=0\n\
                  for c in $(cat /proc/$2/task/*/children 2>/dev/null); do\n\
@@ -85,7 +85,7 @@ async fn the_title_counts_only_below_an_agent_executable_and_within_codex_settin
         return;
     };
     let socket = common::test_socket_for("title");
-    // Reste eines abgebrochenen Laufs auf dem eigenen Socket.
+    // Leftovers of an aborted run on the own socket.
     sh(
         &t,
         &format!("tmux -L '{socket}' kill-server 2>/dev/null; true"),
@@ -96,13 +96,14 @@ async fn the_title_counts_only_below_an_agent_executable_and_within_codex_settin
     let dirs: Vec<String> = (1..=5).map(|i| format!("{base}/s{i}")).collect();
     sh(&t, &format!("mkdir {}", dirs.join(" "))).await;
     let title = |text: &str| format!("printf '\\033]2;%s\\033\\\\' '{text}'");
-    // Die Attrappe ist eine Kopie der Shell: `sleep` taugt nicht, unter
-    // Ubuntu 26.04 ist es ein Name des Multicall-Programms `coreutils`, das
-    // unter dem Namen `codex` abbricht. `; :` haelt die Shell am Leben.
+    // The dummy is a copy of the shell. `sleep` does not work: on Ubuntu
+    // 26.04 it is a name of the multicall program `coreutils`, which aborts
+    // when called as `codex`. `; :` keeps the shell itself alive while
+    // `sleep` runs, so the process named `codex` stays.
     let agent = |name: &str| format!("cp \"$(command -v sh)\" \"$1/{name}\"");
     let run_codex = "\"$1/codex\" -c 'sleep 120; :' &";
 
-    // 1: Codex direkt unter der Shell, arbeitend.
+    // 1: Codex right below the shell, working.
     start(
         &t,
         &socket,
@@ -115,7 +116,8 @@ async fn the_title_counts_only_below_an_agent_executable_and_within_codex_settin
         ),
     )
     .await;
-    // 2: Codex wie von npm: `node` mit `codex` darunter, Freigabe offen.
+    // 2: Codex as npm installs it: `node` with `codex` below it, waiting for
+    // an approval.
     start(
         &t,
         &socket,
@@ -129,7 +131,7 @@ async fn the_title_counts_only_below_an_agent_executable_and_within_codex_settin
         ),
     )
     .await;
-    // 3: derselbe Titel ohne Agent darunter zaehlt nicht.
+    // 3: the same title without an agent below it does not count.
     start(
         &t,
         &socket,
@@ -138,7 +140,7 @@ async fn the_title_counts_only_below_an_agent_executable_and_within_codex_settin
         &format!("{}\nsleep 120 &", title("⠸ m1-thread | m1-project")),
     )
     .await;
-    // 4: Codex, dessen Titel laenger ist als gelesen wird.
+    // 4: Codex with a title longer than the app reads.
     let long = format!("{} | m1-project", "x".repeat(1100));
     start(
         &t,
@@ -148,8 +150,8 @@ async fn the_title_counts_only_below_an_agent_executable_and_within_codex_settin
         &format!("{}\n{}\n{run_codex}", agent("codex"), title(&long)),
     )
     .await;
-    // 5: ein Shellskript namens `codex`. Sein comm ist `codex`, sein exe die
-    // Shell: kein Codex, auch mit Codex-Titel.
+    // 5: a shell script named `codex`. Its comm is `codex`, its exe the
+    // shell: not Codex, even with a Codex title.
     start(
         &t,
         &socket,
@@ -183,9 +185,10 @@ async fn the_title_counts_only_below_an_agent_executable_and_within_codex_settin
         }
     };
 
-    // Ohne eigene Einstellungen: die Voreinstellung, sofern der Host keine
-    // /etc/codex/config.toml und keine ~/.codex/config.toml mit tui-Schluesseln
-    // fuer den Titel hat (auf den Test-VMs so).
+    // Without settings of its own (`CODEX_HOME` is an empty folder, so
+    // `~/.codex/config.toml` is not read): the default, as long as the host
+    // has no /etc/codex/config.toml with `tui` keys for the title (true on
+    // the test VMs).
     let codex_home = format!("{base}/codex-home");
     sh(&t, &format!("mkdir {codex_home}")).await;
     let stdout = read(format!("export CODEX_HOME={codex_home}; ")).await;
@@ -206,8 +209,8 @@ async fn the_title_counts_only_below_an_agent_executable_and_within_codex_settin
     assert!(!details[&panes[4].0].children[0].ends_with("/codex"));
     assert!(details[&panes[0].0].children[0].ends_with("/s1/codex"));
 
-    // Mit Einstellungen: der awk-Filter laesst nur die tui-Schluessel durch,
-    // nichts aus anderen Tabellen.
+    // With settings: the awk filter lets only the `tui` keys through, nothing
+    // from other tables.
     sh(
         &t,
         &format!(

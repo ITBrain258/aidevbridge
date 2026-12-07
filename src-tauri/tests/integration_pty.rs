@@ -1,5 +1,5 @@
-// Crate-Name `aidevbridge_lib` statt `aidevbridge` (siehe common/mod.rs,
-// [lib] name = "aidevbridge_lib" in Cargo.toml).
+// Crate name `aidevbridge_lib`, not `aidevbridge` (see common/mod.rs and
+// `[lib] name = "aidevbridge_lib"` in Cargo.toml).
 use aidevbridge_lib::remote;
 use aidevbridge_lib::tmux::{OwnSocket, OwnTmuxClient};
 use aidevbridge_lib::transport::Transport;
@@ -18,11 +18,10 @@ async fn attach_yields_a_working_terminal() {
 
     let mut h = t.open_attach(&own, "ab_dd33ee", 120, 30).await.unwrap();
 
-    // Der Attach-Strom beginnt mit einem absoluten Repaint (Spec V7). Erste
-    // paar Chunks einsammeln statt nur den allerersten zu pruefen: die
-    // ESC[?1049h-Abwesenheit (naechste Assertion) darf nicht blind fuer eine
-    // Sequenz sein, die erst im zweiten oder dritten Chunk ankommt
-    // (Gegenprobe zur Chunk-Granularitaet).
+    // The attach stream starts with an absolute repaint (spec 2026-07-25 §2,
+    // V7). Collect the first few chunks instead of checking only the very
+    // first: the check that ESC[?1049h is absent must not be blind to a
+    // sequence that arrives only in the second or third chunk.
     let mut collected = Vec::new();
     for _ in 0..5 {
         match tokio::time::timeout(std::time::Duration::from_millis(800), h.data.recv()).await {
@@ -31,16 +30,13 @@ async fn attach_yields_a_working_terminal() {
         }
     }
     let s = String::from_utf8_lossy(&collected);
-    // V7 (Spec Zeile 63): der Attach-Strom ist ein vollstaendiger ABSOLUTER
-    // Repaint -- "ESC[?1h ESC= ESC[H ESC[2J ...", OHNE ESC[3J. Nur auf
-    // irgendeine CSI-Sequenz zu pruefen (`s.contains("\x1b[")`, die vorherige
-    // Fassung dieser Assertion) waere von jeder beliebigen Escape-Sequenz
-    // erfuellt -- z. B. einem einzelnen Farbcode -- und wuerde damit nicht
-    // das behaupten, was dieser Kommentar zitiert. Stattdessen die beiden
-    // von V7 namentlich genannten Repaint-Marker pruefen (empirisch gegen
-    // die VM bestaetigt: der erste Chunk beginnt exakt mit
-    // "\x1b[?1h\x1b=\x1b[H\x1b[2J...") sowie die von V7
-    // explizit ausgeschlossene Sequenz.
+    // V7: the attach stream is a complete ABSOLUTE repaint, "ESC[?1h ESC=
+    // ESC[H ESC[2J ...", WITHOUT ESC[3J. A check for any CSI sequence
+    // (`s.contains("\x1b[")`) would be met by any escape sequence, a single
+    // colour code say, and would not prove V7. So the test checks the two
+    // repaint markers V7 names (on a test host the first chunk started
+    // exactly with "\x1b[?1h\x1b=\x1b[H\x1b[2J...") and the sequence V7
+    // rules out.
     assert!(
         s.contains("\x1b[H"),
         "erwartet Cursor-Home (ESC[H) als Teil des absoluten Repaints (Spec V7), bekam: {s:?}"
@@ -54,15 +50,15 @@ async fn attach_yields_a_working_terminal() {
         "ESC[3J (Scrollback-Loeschen) widerspricht V7 (\"absoluter Repaint ... ohne ESC[3J\"), bekam: {s:?}"
     );
 
-    // Ohne terminal-overrides wuerde hier ESC[?1049h stehen (Spec V5/V18) --
-    // `prepare_server` setzt `terminal-overrides ',*:smcup@:rmcup@'`, dieser
-    // Test ist der Beleg, dass die Option tatsaechlich wirkt.
+    // Without terminal-overrides, ESC[?1049h would be here (spec 2026-07-25
+    // §2, V5 and V18). `prepare_server` sets `terminal-overrides
+    // ',*:smcup@:rmcup@'`; this test proves that the option takes effect.
     assert!(
         !s.contains("\x1b[?1049h"),
         "Alternate Screen darf nicht aktiviert werden, bekam: {s:?}"
     );
 
-    // Eingabe kommt an
+    // Input arrives.
     h.write(b"echo MARKER_XYZ\n").await.unwrap();
     let mut seen = String::new();
     for _ in 0..40 {
@@ -94,9 +90,9 @@ async fn resize_reaches_the_remote_pane() {
     let h = t.open_attach(&own, "ab_ff44aa", 80, 24).await.unwrap();
     h.resize(200, 50).await.unwrap();
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-    // Ueber remote::build statt eines rohen String-Literals -- jede
-    // Kommandozeile fuer die entfernte Shell muss ausschliesslich
-    // darueber entstehen (Spec §8.2).
+    // Through `remote::build`, not a raw string literal: every command line
+    // for the remote shell must be built there and nowhere else (spec
+    // 2026-07-25 §8.2).
     let r = t
         .exec(&remote::build(&[
             "tmux",
@@ -115,26 +111,25 @@ async fn resize_reaches_the_remote_pane() {
     c.kill_session(&t, "ab_ff44aa").await.unwrap();
 }
 
-/// Der wichtigste Kanaltest (Spec V1/V2): oeffnet und schliesst viele
-/// Kanaele; danach muss noch ein weiterer gehen.
+/// The most important channel test (spec 2026-07-25 §2, V1 and V2): opens and
+/// closes many channels; one more must still open afterwards.
 ///
-/// `CYCLES = 20` statt zehn:
-/// `MaxSessions` auf der VM ist 10, zehn Zyklen feuern also nur, wenn
-/// praktisch JEDER Kanal leckt. Ein Bug, der nur jeden zweiten Kanal
-/// beeintraechtigt, wuerde bei zehn Zyklen fuenf Slots freigeben und der
-/// Test bliebe gruen. Mit 20 Zyklen deckt selbst ein Leck bei jedem zweiten
-/// Kanal (10 geleckte von 20) die volle `MaxSessions`-Grenze ab.
+/// `CYCLES = 20`, not ten: sshd's default `MaxSessions` is 10 (V1), so ten
+/// cycles fail only if practically EVERY channel leaks. A bug that leaks
+/// only every second channel would leave five slots free after ten cycles,
+/// and the test would stay green. With 20 cycles even a leak on every second
+/// channel (10 leaked of 20) fills the whole `MaxSessions` limit. This holds
+/// only against a host with that default; the CI runner's sshd allows 100
+/// sessions (`.github/workflows/ci.yml`).
 ///
-/// Nicht in jedem Zyklus eine NEUE Session anlegen und sofort danach
-/// wieder killen: Das killt auch den
-/// `tmux attach`-Prozess auf dem Server, der den SSH-Kanal traegt -- der
-/// Server raeumt den Kanal serverseitig auf, WEIL der Prozess stirbt, nicht
-/// weil unser Client `close()` gesendet hat. Ein `close()`, das durch ein
-/// wirkungsloses `eof()`/No-Op ersetzt wird, waere dadurch nicht von einem
-/// echten `close()` zu unterscheiden -- der Test bliebe in beiden Faellen
-/// gruen (Gegenprobe). Deshalb hier: EINE Session bleibt ueber
-/// alle Zyklen am Leben; nur der SSH-Kanal wird pro Zyklus geoeffnet und
-/// wieder geschlossen. Erst danach wird die Session beendet.
+/// Do not create a NEW session in each cycle and kill it right after: that
+/// also kills the `tmux attach` process that carries the SSH channel on the
+/// server. The server then cleans up the channel BECAUSE the process dies,
+/// not because our client sent `close()`. A `close()` replaced by an
+/// ineffective `eof()` or a no-op could then not be told from a real
+/// `close()`; the test would be green either way. So ONE session stays alive
+/// through all cycles; only the SSH channel is opened and closed in each
+/// cycle. The session is ended after that.
 #[tokio::test]
 async fn closing_frees_the_channel_slot() {
     const CYCLES: u32 = 20;
@@ -154,17 +149,16 @@ async fn closing_frees_the_channel_slot() {
         h.close().await;
     }
 
-    // Ein weiterer Kanal muss noch gehen -- sowohl ein exec- als auch ein
-    // weiterer PTY-Kanal (beide sind SSH-"session"-Kanaele und teilen sich
-    // denselben `MaxSessions`-Zaehler des sshd).
+    // One more channel must still open, both an exec channel and another PTY
+    // channel (both are SSH "session" channels and share sshd's
+    // `MaxSessions` count).
     //
-    // Bewusst NICHT `.unwrap()` auf dem `exec`-Ergebnis: im Leckfall schlaegt
-    // bereits dieser Aufruf fehl, ein `.unwrap()` wuerde den Test dort mit
-    // einer generischen Panic-Meldung beenden -- BEVOR die zweite Pruefung
-    // (`open_attach`) je laeuft und BEVOR die aussagekraeftige
-    // "Spec V2"-Meldung unten je erreicht wird. Stattdessen beide Ergebnisse
-    // zuerst vollstaendig einsammeln (beide Anfragen laufen so in jedem Fall
-    // durch), dann mit der aussagekraeftigen Meldung asserten.
+    // NO `.unwrap()` on the `exec` result, on purpose: with a leak this call
+    // already fails, and an `.unwrap()` would end the test there with a
+    // generic panic message, BEFORE the second check (`open_attach`) runs and
+    // BEFORE the telling "Spec V2" message below is reached. Instead both
+    // results are collected first (so both requests run in any case), then
+    // asserted with the telling message.
     let exec_outcome = t.exec(&remote::build(&["echo", "still_alive"])).await;
     let reattach_outcome = t.open_attach(&own, name, 80, 24).await;
 
@@ -189,18 +183,18 @@ async fn closing_frees_the_channel_slot() {
     c.kill_session(&t, name).await.unwrap();
 }
 
-/// Gegenstueck zu `kill_session_does_not_hit_a_prefix_sibling`:
-/// `open_attach` darf sich nicht an ein Praefixgeschwister haengen.
+/// The counterpart of `kill_session_does_not_hit_a_prefix_sibling` (in
+/// `tests/integration_tmux.rs`): `open_attach` must not attach to a prefix
+/// sibling.
 ///
-/// Zugesichert wird das ueber `#{session_attached}` des Geschwisters, NICHT
-/// ueber das Ausbleiben von Ausgabe oder einen Fehler aus `open_attach`:
-/// die Funktion startet den Befehl nur, tmux meldet den fehlenden Treffer
-/// erst auf dem Kanal. Ein Test auf `is_err()` waere hier gruen, ohne
-/// irgendetwas ueber das Ziel zu wissen.
+/// The check is the sibling's `#{session_attached}`, NOT missing output or an
+/// error from `open_attach`: the function only starts the command, and tmux
+/// reports the missing match on the channel later. A test on `is_err()` would
+/// be green here without knowing anything about the target.
 ///
-/// Die Positivkontrolle am Ende ist Pflicht: ohne sie waere der Test auch
-/// dann gruen, wenn die Sonde grundsaetzlich 0 liefert (falscher
-/// Formatstring, falscher Socket) -- also genau dann, wenn er nichts misst.
+/// The positive control at the end is required: without it the test would
+/// also be green if the probe always gave 0 (wrong format string, wrong
+/// socket), which is exactly when it measures nothing.
 #[tokio::test]
 async fn open_attach_does_not_hit_a_prefix_sibling() {
     let Some(t) = common::connect_test_host().await else {
@@ -211,8 +205,8 @@ async fn open_attach_does_not_hit_a_prefix_sibling() {
     let c = OwnTmuxClient::new(&own);
     c.prepare_server(&t, 10000).await.unwrap();
 
-    // `zz_b0attach` (ohne die 2) entsteht absichtlich NIE -- der Schaden
-    // tritt nur bei "Ziel abwesend, Geschwister anwesend" auf.
+    // `zz_b0attach` (without the 2) is NEVER created, on purpose: the harm
+    // happens only with "target absent, sibling present".
     let sibling = "zz_b0attach2".to_string();
     c.create_session(&t, &sibling, "/tmp").await.unwrap();
     assert!(
@@ -220,11 +214,11 @@ async fn open_attach_does_not_hit_a_prefix_sibling() {
         "Vorbedingung: das Praefixgeschwister muss existieren"
     );
 
-    // Bewusst OHNE `=` -- an der VM gemessen (tmux 3.4): `display -t` nimmt
-    // ein target-PANE, und dafuer wird das `=` nicht ausgewertet. Der Aufruf
-    // meldet dann Exit 0 und druckt eine LEERE Zeile, statt zu scheitern.
-    // Hier ist der Praefix ungefaehrlich: `zz_b0attach2` ist der einzige
-    // Name auf diesem Socket, der so beginnt.
+    // WITHOUT `=`, on purpose. Measured with tmux 3.4: `display -t` takes a
+    // target PANE, for which the `=` is not evaluated; the call then exits 0
+    // and prints an EMPTY line instead of failing. Prefix matching is
+    // harmless here: no other name on this socket starts with
+    // `zz_b0attach2`.
     async fn attached_count(t: &impl Transport, socket: &str, session: &str) -> u32 {
         let out = t
             .exec(&remote::build(&[
@@ -264,7 +258,7 @@ async fn open_attach_does_not_hit_a_prefix_sibling() {
         h.close().await;
     }
 
-    // Positivkontrolle: dieselbe Sonde MUSS 1 sehen koennen.
+    // Positive control: the same probe MUST be able to see 1.
     let real = t
         .open_attach(&own, &sibling, 80, 24)
         .await

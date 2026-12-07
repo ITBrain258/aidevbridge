@@ -1,4 +1,4 @@
-// Crate-Name `aidevbridge_lib` statt `aidevbridge` (siehe common/mod.rs).
+// Crate name `aidevbridge_lib`, not `aidevbridge` (see common/mod.rs).
 use aidevbridge_lib::ssh::AuthError;
 use aidevbridge_lib::ssh::AuthMethod;
 use aidevbridge_lib::transport::{RusshTransport, Transport};
@@ -45,13 +45,12 @@ async fn rejected_host_key_fails_the_connection() {
     );
 }
 
-/// Verschaerfte Fassung des Tests oben: `assert!(res.is_err())` allein wird
-/// von JEDEM Verbindungsfehler erfuellt, nicht nur von einer echten
-/// Policy-Ablehnung -- ein unerreichbarer Host oder ein fehlender Schluessel
-/// waeren ebenso `Err` und wuerden den Test unbemerkt gruen halten, selbst
-/// wenn `check_server_key` die Policy nie befragt (z. B. faelschlich fest
-/// verdrahtetes `Ok(true)`). Dieser Test belegt zusaetzlich, dass die
-/// Ablehnung tatsaechlich aus der Policy-Konsultation stammt.
+/// A stricter form of the test above: `assert!(res.is_err())` alone is met by
+/// ANY connection error, not only by a real refusal of the policy. An
+/// unreachable host or a missing key would be an `Err` as well and keep the
+/// test green unnoticed, even if `check_server_key` never asked the policy
+/// (a wrongly hard-wired `Ok(true)`, say). This test also shows that the
+/// refusal really comes from asking the policy.
 #[tokio::test]
 async fn rejected_host_key_is_actually_consulted_before_failing() {
     let Some(s) = common::spec() else {
@@ -76,12 +75,12 @@ async fn rejected_host_key_is_actually_consulted_before_failing() {
     );
 }
 
-/// Nach erfolgreichem `ch.exec()` muss `ch.eof()` folgen. Ein Kommando, das
-/// von stdin liest (`cat`), blockierte sonst unbegrenzt -- der Server sendet
-/// dafuer weder `Eof` noch `ExitStatus` noch `Close`, das Keepalive sieht das
-/// nicht, und `ch.wait()` liefert nie `None`. Der `timeout` stellt sicher,
-/// dass DIESER Test bei einem Ruecksturz des Fixes nicht selbst unbegrenzt
-/// haengt, sondern kontrolliert rot wird.
+/// After the exec request, the channel's stdin must be closed with EOF.
+/// Otherwise a command that reads stdin (`cat`) blocks: the server sends
+/// neither `Eof` nor `ExitStatus` nor `Close`, and the keepalive sees nothing
+/// wrong. Only the exec deadline (`DEFAULT_EXEC_DEADLINE`, 15 s) would end
+/// it, as an error. The 10 s `timeout` makes such a regression fail here
+/// first, with a message that names the cause.
 #[tokio::test]
 async fn exec_sends_eof_so_stdin_reading_commands_do_not_hang() {
     let Some(t) = common::connect_test_host().await else {
@@ -95,19 +94,16 @@ async fn exec_sends_eof_so_stdin_reading_commands_do_not_hang() {
     t.dispose().await;
 }
 
-/// Ein per Signal getoeteter Remote-Prozess sendet laut RFC 4254 KEIN
-/// `ExitStatus`, sondern `ChannelMsg::ExitSignal` -- ohne diesen Arm in der
-/// `exec()`-Schleife bliebe `code` auf 0 stehen, was als Erfolg gilt. Gegen
-/// die echte VM verifiziert (per temporaerem Debug-Log): `sh -c 'kill -TERM
-/// $$'` liefert `ExitSignal { signal_name: TERM, .. }` und GAR KEIN
-/// `ExitStatus`. Erwartet wird die POSIX-Konvention `128 + Signalnummer` (TERM
-/// = 15 unter Linux), dieselbe, die `$?` in bash nach einem signalbedingten
-/// Tod zeigt.
+/// A remote process killed by a signal sends NO `ExitStatus` (RFC 4254), only
+/// `ChannelMsg::ExitSignal`. Seen against a test VM: `sh -c 'kill -TERM $$'`
+/// gives `ExitSignal { signal_name: TERM, .. }` and no `ExitStatus` at all.
+/// Expected is the POSIX convention `128 + signal number` (TERM = 15 on
+/// Linux), the same that `$?` shows in bash after a death by signal.
 ///
-/// Warum das mehr als Kosmetik ist: `TmuxClient::create_session` entscheidet
-/// ausschliesslich an `r.code == 0` auf `CreateOutcome::Created` -- ein per
-/// Signal getoetetes `new-session` meldete sonst faelschlich "erstellt",
-/// obwohl keine Session existiert.
+/// Without the `ExitSignal` arm in `ExecOutput::record`, the command would
+/// have no exit status, and `exec` would fail with an unknown outcome
+/// (`ExecReason::MissingExitStatus`) although the process is known to have
+/// died without success.
 #[tokio::test]
 async fn exec_reports_a_nonzero_code_when_the_remote_process_dies_by_signal() {
     let Some(t) = common::connect_test_host().await else {
@@ -121,11 +117,9 @@ async fn exec_reports_a_nonzero_code_when_the_remote_process_dies_by_signal() {
     t.dispose().await;
 }
 
-/// Belegt, dass die praezise `AuthError`-Variante ueber die
-/// `anyhow`-Fehlergrenze von `RusshTransport::connect` hinweg erhalten
-/// bleibt (siehe Kommentar an `connect()`, warum die Funktion bei
-/// `anyhow::Result` bleibt statt auf `Result<Self, AuthError>`
-/// umzustellen).
+/// Shows that the exact `AuthError` variant survives the `anyhow` error of
+/// `RusshTransport::connect`: `auth_error_message` in `commands.rs` finds it
+/// there with `downcast_ref` and shows the user its message.
 #[tokio::test]
 async fn key_auth_error_survives_the_anyhow_boundary() {
     let Some(mut s) = common::spec() else {
@@ -136,9 +130,9 @@ async fn key_auth_error_survives_the_anyhow_boundary() {
         path: std::path::PathBuf::from("/nonexistent/path/id_ed25519"),
         passphrase: None,
     };
-    // `RusshTransport` implementiert kein `Debug` (der Handle-Typ aus russh
-    // tut das nicht), deshalb kein `.expect_err(...)` -- das wuerde `T: Debug`
-    // fuer den (hier nie eintretenden) Ok-Fall verlangen.
+    // `RusshTransport` does not implement `Debug`, hence no
+    // `.expect_err(...)`: that would need `T: Debug` for the `Ok` case, which
+    // never happens here.
     let err = match RusshTransport::connect(&s, Arc::new(common::AcceptAll), &bad_method).await {
         Ok(_) => panic!("nicht vorhandener Schluesselpfad muss fehlschlagen"),
         Err(e) => e,
@@ -152,12 +146,11 @@ async fn key_auth_error_survives_the_anyhow_boundary() {
     );
 }
 
-/// Befund 3 der Bewertung 2026-09-04: Mit `hash_alg = None` ginge jeder
-/// RSA-Schluessel als `ssh-rsa`/SHA-1 raus -- das lehnt OpenSSH ab 8.8 ab
-/// (die Testvorlage 192.0.2.20 laeuft OpenSSH 9.6). Ohne `choose_rsa_hash`
-/// im Auth-Weg ist dieser Test rot: die Verbindung scheitert mit einer
-/// Auth-Ablehnung. Siehe `tests/common::rsa_key_path` fuer die Einrichtung
-/// des Testschluessels.
+/// With `hash_alg = None`, every RSA key would sign as `ssh-rsa`/SHA-1, which
+/// OpenSSH refuses from 8.8 on; the test means something only against such a
+/// host. Without `choose_rsa_hash` in the sign-in path this test fails: the
+/// server refuses the sign-in. See `common::rsa_key_path` for setting up the
+/// test key.
 #[tokio::test]
 async fn rsa_key_authenticates_against_openssh_8_8_or_newer() {
     let Some(spec) = common::spec() else {

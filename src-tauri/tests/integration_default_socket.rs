@@ -1,8 +1,8 @@
-// Spec 2026-10-25 §8: Sessions des Standard-Sockets, gegen einen Testsocket
-// anstelle von `default`. Den "fremden" Server legt der Test selbst an, wie
-// ein Nutzer es taete, und vergleicht Optionen, Hooks und Umgebung vorher und
-// nachher. Den echten Standard-Socket beruehrt kein Test: Die Regeln haengen
-// an der Art des Sockets, nicht an seinem Namen.
+// Standard-socket spec 2026-10-25 §8: sessions of the default socket, with a
+// test socket in place of `default`. The test starts the "foreign" server
+// itself, as a user would, and compares options, hooks and environment before
+// and after. No test touches the real default socket: the rules follow the
+// kind of the socket, not its name.
 use aidevbridge_lib::commands::{
     ack_output_tagged_impl, close_terminal_tagged_impl, connect_host_with_known_hosts,
     disconnect_host_impl, kill_session_impl, list_sockets_impl, open_terminal_tagged_impl,
@@ -51,8 +51,9 @@ async fn sh(t: &dyn Transport, script: &str, args: &[&str]) -> String {
     r.stdout
 }
 
-/// Was die App am Server des Nutzers nicht aendern darf: globale Optionen
-/// samt Hooks (`-H`), Fensteroptionen, Optionen und Umgebung der Sessions.
+/// What the app must not change on the user's server: the global options
+/// with hooks (`-H`), the global window options, the global environment, and
+/// each session's options and environment.
 const STATE: &str = r#"S=$1
 tmux -L "$S" show-options -gH
 echo ---
@@ -69,8 +70,8 @@ async fn server_state(t: &dyn Transport, socket: &str) -> String {
     sh(t, STATE, &[socket]).await
 }
 
-/// Ein Server, wie ihn ein Nutzer startet: ohne Konfiguration, mit eigener
-/// Umgebung, eine Session allein und eine Sitzungsgruppe.
+/// A server as a user starts it: without a configuration, with an environment
+/// of its own, one session on its own and one session group.
 const FOREIGN_SERVER: &str = r#"S=$1
 tmux -L "$S" kill-server 2>/dev/null
 while tmux -L "$S" list-sessions >/dev/null 2>&1; do sleep 0.1; done
@@ -156,8 +157,8 @@ async fn sessions_of_the_default_socket_are_listed_attached_and_left_unchanged()
     .await
     .unwrap();
 
-    // Liste: der eigene Socket ohne Server leer, der fremde mit Bindung fuer
-    // die allein stehende Session und ohne fuer die Gruppe.
+    // The list: the own socket, without a server, is empty; the foreign one
+    // has a binding for the session on its own and none for the group.
     let listed = list_sockets_impl(&state, host_id.clone(), true)
         .await
         .unwrap();
@@ -166,9 +167,10 @@ async fn sessions_of_the_default_socket_are_listed_attached_and_left_unchanged()
         "{listed:?}"
     );
     let default = listed.default.expect("default socket was asked for");
-    // Am Standard-Socket haengt die App nur unter tmux 3.3a und 3.6 an (Spec
-    // 2026-10-25 §6.2). Unter einer anderen Version des Testhosts gibt es
-    // nichts anzuhaengen: ein sichtbarer SKIP samt Aufraeumen, kein Bestehen.
+    // On the default socket the app attaches only under tmux 3.3a and 3.6
+    // (standard-socket spec 2026-10-25 §6.2). With another server version on
+    // the test host there is nothing to attach: a visible SKIP with cleanup,
+    // which proves nothing about attaching.
     if let Some(version) = &default.unsupported_version {
         assert!(
             default.error.is_none() && default.sessions.is_empty(),
@@ -206,7 +208,8 @@ async fn sessions_of_the_default_socket_are_listed_attached_and_left_unchanged()
         );
     }
 
-    // Ohne Bindung und beim Beenden lehnt das Backend ab, ohne etwas zu tun.
+    // The backend refuses an open without a binding, and every kill, without
+    // doing anything.
     let (tx, mut rx) = mpsc::unbounded_channel();
     assert_eq!(
         open_terminal_tagged_impl(
@@ -237,7 +240,7 @@ async fn sessions_of_the_default_socket_are_listed_attached_and_left_unchanged()
         Err(FOREIGN_SESSION.to_string())
     );
 
-    // Gebunden ueber den Waechter mit -E: Ein- und Ausgabe laufen.
+    // Bound, through the guard with `-E`: input and output get through.
     open_terminal_tagged_impl(
         &state,
         ChannelSink(tx),
@@ -268,7 +271,8 @@ async fn sessions_of_the_default_socket_are_listed_attached_and_left_unchanged()
         "angehaengt: keine Option, kein Hook, keine Umgebung geaendert"
     );
 
-    // Abfrage: der fremde Socket vollstaendig, die Gruppe als unbekannt.
+    // The poll: the foreign socket is complete, the group's sessions are
+    // there with the status unknown.
     let polled = poll_sockets_impl(&state, host_id.clone(), true)
         .await
         .unwrap();
@@ -300,8 +304,8 @@ async fn sessions_of_the_default_socket_are_listed_attached_and_left_unchanged()
     t.dispose().await;
 }
 
-/// Ohne Server ist der Standard-Socket eine leere Liste und eine vollstaendige,
-/// leere Abfrage; weder das eine noch das andere startet einen Server.
+/// Without a server, the default socket gives an empty list and a complete,
+/// empty poll; neither of them starts a server.
 #[tokio::test]
 async fn a_default_socket_without_a_server_is_empty_and_stays_without_one() {
     let Some(spec) = dto() else { return };
