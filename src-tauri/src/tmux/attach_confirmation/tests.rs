@@ -32,7 +32,7 @@ fn pane() -> PaneIdentity {
     }
 }
 
-/// Die PID des eigenen Wrappers in `j_line` und `w_line`.
+/// The own wrapper's PID in `j_line` and `w_line`.
 const OWN_PID: u32 = 10;
 
 fn j_line(flags: &str, uid: &str) -> String {
@@ -203,8 +203,8 @@ fn mismatched_uid_pid_or_mode_is_changed_or_client_mode() {
         Unverified::ClientMode
     );
     let missing = parse_clients(&exec(&j_line("attached", "1000")), OWN_PID).unwrap();
-    // Ohne `client_uid` in der Zeile belegt allein die gepruefte
-    // `/proc`-Antwort die UID des Wrappers.
+    // Without `client_uid` in the row, the checked `/proc` answer alone
+    // proves the wrapper's UID.
     let no_uid = parse_clients(&exec(&j_line("attached", "")), OWN_PID).unwrap();
     let row = registered_with_process(&no_uid, &w, pane(), &process)
         .unwrap()
@@ -224,10 +224,10 @@ fn mismatched_uid_pid_or_mode_is_changed_or_client_mode() {
     );
 }
 
-/// `list-clients` nennt alle Clients des Servers, auch fremde. tmux 3.6 zeigt
-/// das Flag `no-detach-on-destroy` (nur auf ausdrueckliche Anforderung, etwa
-/// `attach -f`). Ein fremder Client damit darf die Auswertung nicht kippen;
-/// der eigene Wrapper setzt das Flag nie, seine Registrierung bleibt gleich.
+/// `list-clients` names all clients of the server, foreign ones too. tmux 3.6
+/// shows the flag `no-detach-on-destroy` (only on explicit request, such as
+/// `attach -f`). A foreign client with it must not overturn the evaluation;
+/// the own wrapper never sets the flag, and its registration stays the same.
 #[test]
 fn a_foreign_client_with_no_detach_on_destroy_does_not_break_the_listing() {
     let w = WrapperIdentity {
@@ -250,16 +250,16 @@ fn a_foreign_client_with_no_detach_on_destroy_does_not_break_the_listing() {
             Some(10)
         );
     }
-    // Die gemessene tmux-3.6-Zeile des eigenen Clients bleibt unveraendert.
+    // The measured tmux 3.6 row of the own client is still accepted as it is.
     let rows = parse_clients(&exec(&j_line("attached,focused,UTF-8", "1000")), OWN_PID).unwrap();
     assert!(registered_with_process(&rows, &w, pane(), &process)
         .unwrap()
         .is_some());
 }
 
-/// Spec 2026-10-25 §6.2: Auf dem Standard-Socket haengen fremde Clients jeder
-/// Art. Keiner davon laesst die Bestaetigung scheitern; die eigene Zeile
-/// bleibt streng und darf nur einmal vorkommen.
+/// Spec 2026-10-25 §6.2: on the default socket, foreign clients of every kind
+/// are attached. None of them makes the confirmation fail; the own row stays
+/// strict and may occur only once.
 #[test]
 fn foreign_clients_of_any_kind_leave_the_own_row_standing() {
     let own = j_line("attached,focused,UTF-8", "1000");
@@ -321,8 +321,9 @@ fn foreign_clients_of_any_kind_leave_the_own_row_standing() {
     );
 }
 
-/// Die Erlaubnisliste wird nur um dieses eine Flag laenger: andere unbekannte
-/// Flags und ein doppeltes Flag lassen die ganze Ausgabe weiter scheitern.
+/// The allowlist admits exactly this flag and nothing like it: in the own row,
+/// other unknown flags, another spelling and a repeated flag still fail the
+/// whole listing.
 #[test]
 fn other_unknown_or_repeated_client_flags_still_fail_the_listing() {
     for flags in [
@@ -390,8 +391,8 @@ fn socket_binding_requires_matching_named_and_absolute_responses() {
     );
 }
 
-/// Auf dem Standard-Socket haengt die Bindung mit `-E` an und laesst die
-/// Statuszeile des Nutzers stehen (Spec 2026-10-25 §6.4).
+/// On the default socket the binding attaches with `-E` and leaves the user's
+/// status line alone (spec 2026-10-25 §6.4).
 #[test]
 fn a_binding_on_the_default_socket_attaches_with_e_and_keeps_the_status_line() {
     let selected = pane();
@@ -406,7 +407,7 @@ fn a_binding_on_the_default_socket_attaches_with_e_and_keeps_the_status_line() {
     );
     assert_eq!(tmux[6], "if-shell");
     assert!(!tmux.iter().any(|a| a == "status"));
-    // Auch die Pruefung nach dem Anhaengen duldet Sitzungsgruppen.
+    // The check after attaching tolerates session groups as well.
     let strict = crate::tmux::inventory::InventoryQuery::conservatively_guarded_absolute(
         "/tmp/ab/tmux.sock",
     )

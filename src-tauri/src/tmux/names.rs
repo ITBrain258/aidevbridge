@@ -1,51 +1,47 @@
-// rand 0.10 hat `random_range` von `Rng` in den Blanket-Trait `RngExt`
-// verschoben (fuer jedes `R: Rng` automatisch implementiert, aber ohne
-// expliziten Import nicht aufrufbar). Die oeffentliche Signatur bleibt
-// `impl rand::Rng` -- exakt wie in der Vorgabe -- dieser Import bringt nur
-// die Methode in den Scope.
+// In rand 0.10, `random_range` lives in the blanket trait `RngExt`: it is
+// implemented for every `R: Rng`, but cannot be called without importing the
+// trait. This import only brings the method into scope; the public signature
+// stays `impl rand::Rng`.
 use rand::RngExt as _;
 
-/// Erzeugt `ab_<6-hex>`. Nur `[a-z0-9_]`, damit tmux' stille Zeichenersetzung
-/// (Spec V13) nie greifen kann.
+/// Creates `ab_<6-hex>`. Only `[a-z0-9_]`, so that tmux's silent replacement
+/// of characters (spec 2026-07-25, V13) can never apply.
 pub fn new_session_name(rng: &mut impl rand::Rng) -> String {
     let n: u32 = rng.random_range(0..0x100_0000);
     format!("ab_{n:06x}")
 }
 
-/// Die erlaubten Zeichen fuer einen SELBST GEWAEHLTEN Sessionnamen:
-/// `A-Z`, `a-z`, `0-9`, Leerzeichen, `_` und `-`.
+/// The characters allowed in a session name the user CHOOSES: `A-Z`, `a-z`,
+/// `0-9`, space, `_` and `-`.
 ///
-/// Eine ALLOWLIST, und das ist die ganze Pointe. Eine Denylist aus Spec V13
-/// ("`.` und `:` werden ersetzt, `#{…}` wird abgelehnt") traegt nicht -- an
-/// der VM gemessen (tmux 3.4, jeweils angelegt und per `#{session_name}`
-/// zurueckgelesen):
+/// An ALLOWLIST, and that is the whole point. A denylist built from spec
+/// 2026-07-25, V13 ("`.` and `:` are replaced, `#{…}` is refused") does not
+/// hold. Measured on the VM (tmux 3.4, each name created and read back with
+/// `#{session_name}`):
 ///
-/// | eingetippt | gespeichert |
+/// | typed | stored |
 /// |---|---|
-/// | `zzr2#H` | `zzr2test-vm` -- der Hostname der VM |
+/// | `zzr2#H` | `zzr2test-vm`, the VM's host name |
 /// | `zzr4##` | `zzr4#` |
 /// | `zzqa#{x}` | `zzqa` |
-/// | `zzs1#(touch /tmp/…)` | `zzs1` -- **und die Datei existierte danach** |
+/// | `zzs1#(touch /tmp/…)` | `zzs1`, **and the file existed afterwards** |
 ///
-/// Also: `#{…}` wird auf 3.4 NICHT abgelehnt, sondern still expandiert;
-/// `#S`/`#H`/`#W`/`##` sind weitere Formatsyntaxen, die eine Denylist mit
-/// `#{` nicht kennt; und `#(…)` fuehrt ein Kommando auf dem Host aus. Das
-/// verletzt `remote::build` nicht (der Transport haelt, Spec §8.2) -- tmux
-/// expandiert selbst. Es hebt aber die Zusicherung auf, dass ein
-/// Sessionname nur ein Name ist.
+/// So on 3.4, `#{…}` is NOT refused but silently expanded; `#S`, `#H`, `#W`
+/// and `##` are further format syntax that a denylist with `#{` does not
+/// know; and `#(…)` runs a command on the host. That does not break
+/// `remote::build` (the transport holds, spec 2026-07-25 §8.2): tmux expands
+/// the name itself. But it ends the promise that a session name is only a
+/// name.
 ///
-/// Zweiter Messwert, der die Liste so eng macht: ein `$` erzeugt eine
-/// Session, die diese Anwendung weder oeffnen noch beenden kann. tmux
-/// speichert `$zznew` als `\$zznew`; weder `attach -t '$zznew'` noch die
-/// `=`-Form findet sie. Erreichbar waere sie nur ueber die interne
-/// Session-ID, die diese Anwendung nie erfaehrt.
+/// A second measurement makes the list this narrow: tmux stores `$zznew` as
+/// `\$zznew`, so the name the user typed no longer addresses the session;
+/// neither `attach -t '$zznew'` nor `=$zznew` finds it.
 ///
-/// **Umlaute und Nicht-ASCII sind bewusst draussen**, obwohl sie auf 3.4
-/// ueberleben: der Preflight laesst tmux >= 3.0 zu, und auf 3.3a werden sie
-/// verstuemmelt. Ein Name, der je nach Serverversion anders heisst, ist
-/// genau die stille Ueberraschung, die diese Pruefung verhindern soll.
-/// Dass ein Name wie "buero-deploy" ohne Umlaut geschrieben werden muss, ist
-/// der Preis, und er ist bewusst bezahlt.
+/// **Umlauts and other non-ASCII characters are left out on purpose**, even
+/// though they survive on 3.4: the preflight accepts tmux >= 3.0, and 3.3a
+/// mangles them. A name that differs with the server version is exactly the
+/// silent surprise this check is there to prevent. The price, paid on
+/// purpose: a name with an umlaut or an accent has to be spelled in ASCII.
 pub fn session_name_is_acceptable(name: &str) -> bool {
     !name.is_empty()
         && name
@@ -53,9 +49,9 @@ pub fn session_name_is_acceptable(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == ' ' || c == '_' || c == '-')
 }
 
-/// Der Satz, der die Regel NENNT, statt nur abzulehnen. Steht hier und nicht
-/// in `commands.rs`, damit Regel und Erklaerung nicht auseinanderlaufen
-/// koennen.
+/// The sentence that NAMES the rule instead of only refusing. It lives here
+/// and not in `commands.rs`, so that the rule and its explanation cannot
+/// drift apart.
 pub const SESSION_NAME_RULE: &str =
     "a session name may only contain letters A-Z a-z, digits, spaces, '_' and '-'";
 
@@ -79,8 +75,8 @@ mod tests {
 
     #[test]
     fn generated_names_pass_the_rule_for_typed_names() {
-        // Sonst gaebe es zwei Namensbegriffe im selben System: einen, den
-        // die Anwendung erzeugt, und einen, den sie akzeptiert.
+        // Otherwise one system would have two ideas of a name: the one the
+        // application creates and the one it accepts.
         let mut rng = rand::rngs::StdRng::seed_from_u64(3);
         for _ in 0..100 {
             assert!(session_name_is_acceptable(&new_session_name(&mut rng)));
@@ -89,17 +85,19 @@ mod tests {
 
     #[test]
     fn the_rule_rejects_every_measured_hostile_form() {
-        // Jeder Eintrag ist an der VM gemessen worden (siehe Doc-Kommentar).
+        // The `#` and `$` forms were measured on the VM (see the doc
+        // comment), the `.`, `:` and non-ASCII forms are spec 2026-07-25,
+        // V13; an empty string is no name at all.
         for hostile in [
-            "zzr2#H",                   // -> Hostname der VM
+            "zzr2#H",                   // -> the VM's host name
             "zzr4##",                   // -> "zzr4#"
             "zzqa#{x}",                 // -> "zzqa"
-            "zzs1#(touch /tmp/beweis)", // -> fuehrt ein Kommando aus
-            "$zznew",                   // -> nicht mehr adressierbar
-            "mit.punkt",                // -> tmux ersetzt still (V13)
-            "mit:doppelpunkt",          // -> dito
-            "b\u{00fc}ro",              // -> je nach Serverversion anders
-            "",                         // -> leer ist kein Name
+            "zzs1#(touch /tmp/beweis)", // -> runs a command
+            "$zznew",                   // -> can no longer be addressed
+            "mit.punkt",                // -> tmux replaces it silently (V13)
+            "mit:doppelpunkt",          // -> the same
+            "b\u{00fc}ro",              // -> differs with the server version
+            "",                         // -> empty is no name
         ] {
             assert!(
                 !session_name_is_acceptable(hostile),
@@ -123,7 +121,7 @@ mod tests {
         let mut rng = rand::rngs::StdRng::seed_from_u64(7);
         for _ in 0..100 {
             let n = new_session_name(&mut rng);
-            // tmux ersetzt '.' und ':' still durch '_' (Spec V13)
+            // tmux silently replaces '.' and ':' with '_' (spec 2026-07-25, V13)
             assert!(!n.contains('.') && !n.contains(':'));
         }
     }

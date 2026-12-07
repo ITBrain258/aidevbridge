@@ -18,9 +18,9 @@ pub const RESOLVE_FORMAT: &str = "R|#{pid}|#{start_time}|#{session_id}|#{window_
 pub const CREATE_FORMAT: &str =
     "C|#{pid}|#{start_time}|#{session_id}|#{window_id}|#{pane_id}|#{pane_pid}";
 
-// Keep the measured, target-independent false branch: display-message needs a
-// pane in tmux 3.0. This must remain inside if-shell, since invoking
-// list-commands directly could start an absent server in that version.
+// Keep the measured, target-independent false branch: in tmux 3.0
+// display-message needs a pane. This must remain inside if-shell, since
+// invoking list-commands directly could start an absent server in that version.
 const GUARD_REJECT: &str =
     "list-commands -F '#{?#{==:#{command_list_name},display-message},AB_M1_REJECT,}'";
 
@@ -75,7 +75,8 @@ impl BindingQuery {
     /// Adds the selected window/pane/process and active/live flags to the
     /// measured guard. No detach, selection repair or name fallback occurs.
     /// An exec ACK is not attachment evidence; W/J confirmation and the final
-    /// PTY publication gate are separate obligations of the future caller.
+    /// PTY publication gate are separate obligations of the caller (W/J lives
+    /// in `attach_confirmation`).
     #[cfg(test)]
     pub(in crate::tmux) fn guarded_attach_command(
         &self,
@@ -84,11 +85,11 @@ impl BindingQuery {
         self.attach_guard(&[], binding, "attach-session")
     }
 
-    /// Wie [`Self::guarded_attach_command`], nur schaltet derselbe tmux-Aufruf
-    /// vorher die Statuszeile aus ([`super::HIDE_STATUS`]). Der Waechter
-    /// dahinter bleibt Byte fuer Byte der gemessene; die Option beruehrt keine
-    /// der Identitaeten, die er prueft. Lehnt er ab, ist die Zeile trotzdem
-    /// aus, sonst geschieht nichts.
+    /// Like [`Self::guarded_attach_command`], except that the same tmux call
+    /// first turns the status line off ([`super::HIDE_STATUS`]). The guard
+    /// after it stays the measured one byte for byte; the option touches none
+    /// of the identities it checks. If the guard refuses, the status line is
+    /// off all the same, and nothing else happens.
     pub(in crate::tmux) fn guarded_attach_command_without_status(
         &self,
         binding: PaneIdentity,
@@ -96,13 +97,13 @@ impl BindingQuery {
         self.attach_guard(&super::HIDE_STATUS, binding, "attach-session")
     }
 
-    /// Der Waechter fuer eine Session auf dem Standard-Socket des Nutzers
-    /// (Spec 2026-10-25 §3, §6.4): derselbe gemessene Test, aber
-    /// `attach-session -E`, damit das Anhaengen `update-environment` nicht
-    /// anwendet, und ohne `set -g status off` davor. Gemessen am 25.10. auf
-    /// 3.3a und 3.6 (`messung-2026-10-25-standard-socket.md`): haengt bei
-    /// passender Bindung an, lehnt sonst ab, startet ohne Server nichts und
-    /// laesst die Umgebung der Session unveraendert.
+    /// The guard for a session on the user's default socket (spec 2026-10-25
+    /// §3, §6.4): the same measured test, but `attach-session -E`, so that
+    /// attaching does not apply `update-environment`, and without
+    /// `set -g status off` before it. Measured on 3.3a and 3.6
+    /// (`messung-2026-10-25-standard-socket.md`): it attaches when the binding
+    /// matches, refuses otherwise, starts nothing without a server and leaves
+    /// the session's environment unchanged.
     pub(in crate::tmux) fn guarded_attach_command_foreign(
         &self,
         binding: PaneIdentity,
@@ -181,26 +182,26 @@ impl BindingQuery {
     }
 }
 
-/// Schreibt den Startordner so, dass tmux ihn als Format zum woertlichen
-/// Ordner auswertet. tmux wertet das rohe Argument von `new-session -c`
-/// zweimal unabhaengig voneinander als Format aus: fuer den Ordner der
-/// Session (`cmd-new-session.c`) und fuer den der ersten Pane (`spawn.c`,
-/// wieder aus dem rohen Argument). Deshalb ist genau eine Verdopplung
-/// richtig, nie zwei. Unverdoppelt fuehrt ein Ordner `#(befehl)` den Befehl
-/// auf dem Host aus, und `C#Project` startet still in einem anderen Ordner.
+/// Writes the start directory so that tmux expands it, as a format, to the
+/// literal directory. tmux expands the raw argument of `new-session -c` as a
+/// format twice, independently: for the session's directory
+/// (`cmd-new-session.c`) and for the first pane's (`spawn.c`, again from the
+/// raw argument). That is why exactly one doubling is right, never two.
+/// Without doubling, a directory `#(command)` runs the command on the host,
+/// and `C#Project` silently starts in another directory.
 ///
-/// `##` ergibt ein `#` (gemessen auf 3.0a, 3.3a, 3.4 und 3.6). Ausnahme ab
-/// 3.3a: Eine Folge aus mindestens zwei `#` direkt vor `[` ist eine
-/// Stilmarke und bleibt woertlich stehen; ein einzelnes `#` vor `[` bleibt in
-/// allen Versionen ein `#`. Eine `#`-Folge direkt vor `[` bleibt deshalb
-/// unveraendert. Von den gemessenen Versionen halbiert nur 3.0a eine solche
-/// Folge aus mindestens zwei `#`; die Pane startet dann in einem anderen
-/// Ordner, meist im Home-Ordner, wie ohne Verdopplung auch.
+/// `##` gives one `#` (measured on 3.0a, 3.3a, 3.4 and 3.6). The exception
+/// from 3.3a on: a run of at least two `#` directly before `[` is a style
+/// marker and stays literal; a single `#` before `[` stays a `#` in all
+/// versions. So a `#` run directly before `[` is left unchanged. Of the
+/// measured versions only 3.0a halves such a run of at least two `#`; the
+/// pane then starts in another directory, mostly the home directory, just as
+/// without doubling.
 ///
-/// Ausgefuehrt wird so in keiner Version etwas: Jede andere `#`-Folge hat
-/// danach gerade Laenge und ergibt nur `#`, und eine Folge vor `[` bildet
-/// nie `#(`, `#{` oder eine Ein-Buchstaben-Variable. `#` abzulehnen
-/// verweigerte dagegen legitime Ordner wie `C#Project`.
+/// This way no version runs anything: every other `#` run then has even
+/// length and gives only `#`, and a run before `[` never forms `#(`, `#{` or
+/// a one-letter variable. Refusing `#`, on the other hand, would refuse
+/// legitimate directories such as `C#Project`.
 fn escape_cwd_format(cwd: &str) -> String {
     let mut escaped = String::with_capacity(cwd.len() * 2);
     let mut rest = cwd;
@@ -219,21 +220,21 @@ fn escape_cwd_format(cwd: &str) -> String {
     escaped
 }
 
-/// Ein Startordner, der auf `;` endet. tmux liest ein Argument mit `;` am
-/// Ende als Befehlstrenner und nimmt das Zeichen weg: `-c /srv/job;` startete
-/// still in `/srv/job`, bei `two;;` und `back\;` die Pane im Home-Ordner
-/// (gemessen auf 3.3a und 3.6,
-/// docs/messungen/messung-2026-11-16-tmux-cwd-semikolon.md). Ein `;` mitten
-/// im Namen stoert nicht. Die App lehnt einen solchen Ordner ab, statt im
-/// falschen zu starten. Ein `\` vor dem letzten `;` ergab auf beiden
-/// Versionen den Ordner woertlich; auf 3.0a und 3.4 ist das ungemessen,
-/// deshalb schreibt die App es nicht.
+/// A start directory that ends in `;`. tmux reads an argument with a `;` at
+/// the end as a command separator and drops the character: `-c /srv/job;`
+/// silently started in `/srv/job`, and with `two;;` and `back\;` the pane
+/// started in the home directory (measured on 3.3a and 3.6,
+/// docs/messungen/messung-2026-11-16-tmux-cwd-semikolon.md). A `;` in the
+/// middle of the name does no harm. The app refuses such a directory instead
+/// of starting in the wrong one. A `\` before the last `;` gave the literal
+/// directory on both versions; on 3.0a and 3.4 that is unmeasured, so the app
+/// does not write it.
 pub fn start_directory_ends_in_separator(cwd: &str) -> bool {
     cwd.ends_with(';')
 }
 
-/// Die Meldung zu [`start_directory_ends_in_separator`], wie sie der Nutzer
-/// im Dialog "New session" liest.
+/// The message for [`start_directory_ends_in_separator`], as the user reads
+/// it in the "New session" dialog.
 pub const START_DIRECTORY_SEPARATOR_RULE: &str =
     "The working directory must not end with a semicolon (;): tmux would drop it and start \
      the session somewhere else. Pick another directory, or rename this one on the host.";
@@ -502,8 +503,8 @@ pub fn confirm_listed_inventory(
     if before != after {
         return Err(UnverifiedReason::ListingChanged);
     }
-    // Sessions einer Sitzungsgruppe stehen nur in `linked`, nie zugleich im
-    // Inventar; zusammen ergeben beide genau die Liste.
+    // Sessions of a session group stand only in `linked`, never in the
+    // inventory as well; together the two give exactly the list.
     let inventory_ids: BTreeSet<_> = inventory.sessions.iter().map(|s| s.id).collect();
     let linked: BTreeSet<_> = inventory.linked.iter().copied().collect();
     if inventory_ids.len() != inventory.sessions.len()
@@ -585,7 +586,7 @@ mod tests {
     use serde_json::Value;
     use sha2::{Digest, Sha256};
 
-    /// sha2 0.11 gibt ein `hybrid_array::Array` zurueck, das `{:x}` nicht kennt.
+    /// sha2 0.11 returns a `hybrid_array::Array`, which does not support `{:x}`.
     fn sha256_hex(bytes: &[u8]) -> String {
         Sha256::digest(bytes)
             .iter()
@@ -712,16 +713,16 @@ mod tests {
         }
     }
 
-    /// Links der Ordner, rechts das `-c`-Argument, das tmux zu genau diesem
-    /// Ordner auswertet, gemessen auf tmux 3.3a, 3.4 und 3.6; auf 3.0a gilt
-    /// das bis auf die Faelle mit `##[`
-    /// (docs/messungen/messung-2026-10-26-tmux-cwd-format.md). Ein Ordner
-    /// ohne `#` geht unveraendert durch.
+    /// On the left the directory, on the right the `-c` argument that tmux
+    /// expands to exactly this directory, measured on tmux 3.3a, 3.4 and 3.6;
+    /// on 3.0a this holds except for the cases with `##[`
+    /// (docs/messungen/messung-2026-10-26-tmux-cwd-format.md). A directory
+    /// without `#` goes through unchanged.
     ///
-    /// Nicht aus jener Messung stammen `F3###[x]` und `semi;colon`: Die Form
-    /// `###[` und ein `;` im Namen prueft der Live-Test
-    /// `a_hash_in_the_start_directory_stays_literal` an einem echten tmux
-    /// (am 16.11. auf 3.3a und 3.6, in der CI auf deren Version).
+    /// `F3###[x]` and `semi;colon` do not come from that measurement: the
+    /// live test `a_hash_in_the_start_directory_stays_literal` checks the
+    /// form `###[` and a `;` in the name against a real tmux (run on test
+    /// hosts with 3.3a and 3.6, and in CI on the runner's version).
     #[test]
     fn create_command_keeps_hash_in_the_start_directory_literal() {
         let q = BindingQuery::new(query());
@@ -949,9 +950,9 @@ mod tests {
         );
     }
 
-    /// Spec 2026-10-25 §6.2: Eine Session der Gruppe bindet nicht und nennt den
-    /// Grund; eine Session ausserhalb bindet wie sonst. Die Liste muss die
-    /// Gruppe trotzdem vollstaendig enthalten.
+    /// Spec 2026-10-25 §6.2: a session of the group does not bind and names
+    /// the reason; a session outside it binds as usual. The list still has to
+    /// contain the whole group.
     #[test]
     fn linked_sessions_stay_unbound_while_the_rest_of_the_list_binds() {
         let l = parse_list(&output(
@@ -1055,8 +1056,9 @@ L|100|1000|$2|solo
 
     #[test]
     fn action_guards_match_the_executed_30_and_34_commands() {
-        // Bytegleiche Kopien der Guard-Laeufe vom 2026-09-12 (tmux 3.0 und 3.4); die
-        // Hashes unten binden sie. Die Rohdaten der Messung liegen nicht im Repository.
+        // Byte-identical copies of the guard runs of 2026-09-12 (tmux 3.0 and
+        // 3.4); the hashes below bind them. The raw data of that measurement
+        // are not in the repository.
         for (source, hash, version) in [
             (
                 include_str!("../../tests/fixtures/tmux-guard/guard-tmux30.jsonl"),
@@ -1202,9 +1204,8 @@ L|100|1000|$2|solo
         assert!(q.guarded_attach_command(identity).is_ok());
     }
 
-    /// Die Statuszeile geht im selben tmux-Aufruf aus; dahinter steht der
-    /// gemessene Waechter unveraendert, und ungueltige Identitaeten bleiben
-    /// abgelehnt.
+    /// The status line goes off in the same tmux call; after it stands the
+    /// measured guard unchanged, and invalid identities stay refused.
     #[test]
     fn attach_without_status_prefixes_the_unchanged_measured_guard() {
         let q = BindingQuery::new(query());
@@ -1223,10 +1224,10 @@ L|100|1000|$2|solo
         );
     }
 
-    /// Auf dem Standard-Socket haengt derselbe gemessene Waechter an, nur mit
-    /// `attach-session -E` und ohne Befehl davor: Vorne steht `if-shell`,
-    /// das ohne Server keinen startet; nichts setzt eine Option oder
-    /// Umgebung, beendet oder trennt einen anderen Client ab (Spec 2026-10-25
+    /// On the default socket the same measured guard attaches, only with
+    /// `attach-session -E` and no command before it: `if-shell` comes first,
+    /// and it starts no server when there is none; nothing sets an option or
+    /// the environment, or ends or detaches another client (spec 2026-10-25
     /// §3, §6.4).
     #[test]
     fn foreign_attach_is_the_measured_guard_with_e_and_nothing_before_it() {
@@ -1269,9 +1270,9 @@ L|100|1000|$2|solo
 
     #[test]
     fn accepted_30_and_34_originals_replay_parsers_bindings_and_observed_races() {
-        // Bytegleiche Kopien der L/ID-Bindungslaeufe vom 2026-09-12 (tmux 3.0 und 3.4);
-        // die Hashes unten binden sie. Die Rohdaten der Messung liegen nicht im
-        // Repository.
+        // Byte-identical copies of the L/ID binding runs of 2026-09-12 (tmux 3.0
+        // and 3.4); the hashes below bind them. The raw data of that
+        // measurement are not in the repository.
         for (source, hash, version, positives) in [
             (
                 include_str!("../../tests/fixtures/tmux-session-binding/binding-tmux30.jsonl"),
@@ -1344,7 +1345,7 @@ L|100|1000|$2|solo
                                 parse_list(&command(&format!("{label}_names_before"))).unwrap();
                             let after =
                                 parse_list(&command(&format!("{label}_names_after"))).unwrap();
-                            // C nennt die ID, die danach und nur danach in L steht.
+                            // C names the ID that is in L afterwards, and only then.
                             let sid = created.identity().session_id;
                             assert!(!before.sessions().contains_key(&sid));
                             assert!(after.sessions().contains_key(&sid));
@@ -1435,8 +1436,8 @@ L|100|1000|$2|solo
                 let fresh =
                     parse_resolved(&command(&format!("replacement_{trial}_r_after_new_id")))
                         .unwrap();
-                // Der Ersatz unter gleichem Namen bekommt eine neue
-                // Session-ID; die alte ist abgewiesen (oben).
+                // The replacement under the same name gets a new session
+                // ID; the old one is refused (above).
                 assert_ne!(fresh.session_id, old.session_id);
             }
         }

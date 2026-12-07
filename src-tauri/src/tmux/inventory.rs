@@ -1,8 +1,9 @@
 //! Read-only numeric inventory basis for the measured tmux versions.
 //!
 //! This module neither polls nor owns the session list. A Snapshot is complete
-//! numeric evidence; only a future identity-aware reducer can infer the end of
-//! a previously bound object. Transport errors stay outside this classifier.
+//! numeric evidence; only an identity-aware consumer can infer from it the end
+//! of a previously bound object. Transport errors stay outside this
+//! classifier.
 
 use crate::{remote, transport::ExecResult};
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,8 +19,8 @@ pub enum MeasuredVersion {
 }
 
 impl MeasuredVersion {
-    /// Die Version eines laufenden Servers aus `#{version}` (ohne `tmux `),
-    /// gleich streng wie [`Self::from_response`].
+    /// The version of a running server from `#{version}` (without `tmux `),
+    /// as strict as [`Self::from_response`].
     pub fn from_server_version(text: &str) -> Option<Self> {
         match text {
             "3.0" => Some(Self::V3_0),
@@ -30,11 +31,10 @@ impl MeasuredVersion {
         }
     }
 
-    /// Ob die App auf dem Standard-Socket eines Servers dieser Version
-    /// anhaengt (Spec 2026-10-25 §6.2): nur dort, wo Bindung, Bestaetigung und
-    /// der Waechter mit `-E` gemessen sind. 3.4 erst nach einer Messung an
-    /// einem Host mit 3.4; 3.0 kann einen fehlenden Server nicht beweisen und
-    /// hat keine Bestaetigung.
+    /// Whether the app attaches on the default socket of a server of this
+    /// version (spec 2026-10-25 §6.2): only where binding, confirmation and the
+    /// guard with `-E` are measured. 3.4 only after a measurement on a host
+    /// with 3.4; 3.0 cannot prove a missing server and has no confirmation.
     pub fn supports_default_socket(self) -> bool {
         // Exhaustive on purpose: a newly measured version needs its own decision.
         match self {
@@ -46,8 +46,9 @@ impl MeasuredVersion {
     /// Accept the complete measured `tmux -V` response, not a version prefix.
     ///
     /// `tmux 3.6\n` is the exact answer of the Ubuntu 26.04 package
-    /// `tmux 3.6a-2ubuntu0.1`, measured on 2026-10-11. An unmodified upstream
-    /// 3.6a build answers `tmux 3.6a\n`; that, 3.5 and 3.5a stay unmeasured.
+    /// `tmux 3.6a-2ubuntu0.1` (messung-2026-10-11-tmux36.md). An unmodified
+    /// upstream 3.6a build answers `tmux 3.6a\n`; that, 3.5 and 3.5a stay
+    /// unmeasured.
     pub fn from_response(result: &ExecResult) -> Option<Self> {
         if result.code != 0 || !result.stderr.is_empty() {
             return None;
@@ -94,10 +95,10 @@ impl MeasuredVersion {
 pub struct InventoryQuery {
     envelope: CommandEnvelope,
     socket: Socket,
-    /// Sessions, die Fenster teilen (Sitzungsgruppen, `new -t`), lassen das
-    /// Inventar nicht scheitern, sondern fallen aus ihm heraus
-    /// ([`InventorySnapshot::linked`]). Nur fuer den Standard-Socket
-    /// (Spec 2026-10-25 §6.2); der eigene Socket bleibt streng.
+    /// Sessions that share windows (session groups, `new -t`) do not make the
+    /// inventory fail but drop out of it ([`InventorySnapshot::linked`]).
+    /// Only for the default socket (spec 2026-10-25 §6.2); the own socket
+    /// stays strict.
     tolerate_linked_windows: bool,
 }
 
@@ -136,9 +137,9 @@ impl InventoryQuery {
         })
     }
 
-    /// Dieselbe Abfrage, deren Antwort Sitzungsgruppen duldet: Sessions mit
-    /// geteilten Fenstern stehen danach in [`InventorySnapshot::linked`],
-    /// nicht in `sessions` und `panes`. Der Befehl bleibt bytegleich.
+    /// The same query, with an answer that tolerates session groups: sessions
+    /// with shared windows then stand in [`InventorySnapshot::linked`], not in
+    /// `sessions` and `panes`. The command stays byte-identical.
     pub fn tolerating_linked_windows(self) -> Self {
         Self {
             tolerate_linked_windows: true,
@@ -147,7 +148,8 @@ impl InventoryQuery {
     }
 
     /// Conservatively guarded B/E envelope (`if-shell` + list-commands).
-    /// This is a command style, not evidence that the host is tmux 3.0.
+    /// This is a command style, not evidence that the host runs tmux 3.0
+    /// rather than a later version.
     pub fn conservatively_guarded_named(name: &str) -> Result<Self, InvalidSocket> {
         if !bounded_address(name) || name.contains('/') || matches!(name, "." | "..") {
             return Err(InvalidSocket);
@@ -242,7 +244,7 @@ const BEGIN: &str = "B|#{pid}|#{start_time}";
 const END: &str = "E|#{pid}|#{start_time}";
 const SESSIONS: &str = "Q|#{session_id}|#{session_windows}";
 const PANES_COMMAND: &str = "list-panes -a -F 'P|#{session_id}|#{window_id}|#{pane_id}|#{pane_pid}|#{window_active}|#{pane_active}|#{pane_dead}|#{alternate_on}|#{session_attached}|#{window_activity}|#{window_bell_flag}|#{window_panes}'";
-// Direct list-commands has CMD_STARTSERVER in 3.0. Its enclosing constant
+// In 3.0 a direct list-commands has CMD_STARTSERVER. Its enclosing constant
 // if-shell -F is essential, including when the addressed socket is absent.
 const BEGIN_3_0: &str =
     "list-commands -F '#{?#{==:#{command_list_name},display-message},B|#{pid}|#{start_time},}'";
@@ -292,9 +294,9 @@ pub struct InventorySnapshot {
     pub server: ServerIdentity,
     pub sessions: Vec<SessionInventory>,
     pub panes: Vec<PaneInventory>,
-    /// Sessions, die mit einer anderen Session Fenster teilen, aufsteigend;
-    /// weder sie noch ihre Panes stehen in `sessions` und `panes`. Leer,
-    /// ausser die Abfrage duldet Sitzungsgruppen
+    /// Sessions that share windows with another session, in ascending order;
+    /// neither they nor their panes stand in `sessions` and `panes`. Empty
+    /// unless the query tolerates session groups
     /// ([`InventoryQuery::tolerating_linked_windows`]).
     pub linked: Vec<SessionId>,
 }
@@ -414,8 +416,8 @@ fn parse_numeric(data: &str, tolerate_linked: bool) -> Result<InventorySnapshot,
                         if !tolerate_linked {
                             return Err(IncompleteReason::UnsupportedLinkedWindows);
                         }
-                        // Dieselbe Pane erscheint unter jeder Session der
-                        // Gruppe; die Zeile wird geprueft und verworfen.
+                        // The same pane appears under every session of the
+                        // group; the line is checked and discarded.
                         window_owners.insert(window_id, owner);
                         linked.insert(owner);
                         linked.insert(session_id);

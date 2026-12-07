@@ -93,24 +93,22 @@ async fn observation_exec(
     Ok(result)
 }
 
-/// Ergebnis von `create_session`. Bewusst kein `bool` oder `Result<(), _>` --
-/// eine Namenskollision ist kein technischer Fehler (die Verbindung war
-/// intakt, der Befehl lief), sondern ein erwartbarer, vom Aufrufer zu
-/// behandelnder Fall: bei Zufallsnamen bedeutet er "neu wuerfeln", niemals
-/// "existiert bereits, also anhaengen" (Spec §5.1 -- an eine fremde Session
-/// mit gleichem Namen anzuhaengen waere Datenverlust in einem fremden
-/// Projekt). Deshalb wird hier auch bewusst NICHT `new-session -A`
-/// verwendet, das wuerde attach und create unwiderruflich verschmelzen.
+/// The result of `create_session`. On purpose no `bool` or `Result<(), _>`:
+/// a name collision is no technical failure (the connection was intact, the
+/// command ran) but an expected case for the caller to handle. With random
+/// names it means "roll again", never "already exists, so attach" (spec
+/// 2026-07-25 §5.1: attaching to a foreign session with the same name would
+/// be data loss in a foreign project). That is also why `new-session -A` is
+/// on purpose NOT used here: it would merge attach and create for good.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CreateOutcome {
     Created,
     DuplicateName,
 }
 
-/// Liest einen tmux-Socket (siehe `-L`): den eigenen oder den
-/// Standard-Socket. Mehrere `TmuxClient`s mit unterschiedlichem Socketnamen
-/// teilen sich weder Server noch Sessions. Befehle, die einen Server
-/// veraendern, hat nur [`OwnTmuxClient`].
+/// Reads one tmux socket (see `-L`): the own one or the default socket.
+/// `TmuxClient`s with different socket names share neither server nor
+/// sessions. Only [`OwnTmuxClient`] has commands that change a server.
 pub struct TmuxClient {
     socket: TmuxSocket,
 }
@@ -219,9 +217,9 @@ impl TmuxClient {
         })
     }
 
-    /// Die Inventarabfrage dieses Sockets. Auf dem Standard-Socket duldet sie
-    /// Sitzungsgruppen (Spec 2026-10-25 §6.2): Deren Sessions bleiben
-    /// ungebunden, das uebrige Inventar gilt.
+    /// The inventory query of this socket. On the default socket it tolerates
+    /// session groups (spec 2026-10-25 §6.2): their sessions stay unbound,
+    /// and the rest of the inventory counts.
     pub fn inventory_query(
         &self,
         version: MeasuredVersion,
@@ -296,9 +294,9 @@ impl TmuxClient {
                 .is_some_and(|dir| dir.ends_with('/'))
     }
 
-    /// Baut `["tmux", "-L", <socket>, ...args]`. Jede von hier erzeugte
-    /// Kommandozeile geht danach durch `remote::build` -- kein `format!`
-    /// auf einen SSH-Befehl (Spec §8.2).
+    /// Builds `["tmux", "-L", <socket>, ...args]`. Every command line made
+    /// from this then goes through `remote::build`; no `format!` on an SSH
+    /// command (spec 2026-07-25 §8.2).
     fn tmux<'a>(&'a self, args: &[&'a str]) -> Vec<&'a str> {
         let mut v = vec!["tmux"];
         v.extend_from_slice(&self.socket.args());
@@ -322,7 +320,7 @@ impl TmuxClient {
     /// Only the documented connection failures prove that no server is
     /// listening. A failed command with empty stdout is otherwise an error.
     /// Error forms: tmux 3.0a/3.4 client.c, client_main (ECONNREFUSED/ENOENT);
-    /// the same two texts were measured on 3.6 (2026-10-11).
+    /// the same two texts were measured on 3.6 (messung-2026-10-11-tmux36.md).
     /// https://github.com/tmux/tmux/blob/3.0a/client.c
     fn server_absent(&self, r: &ExecResult) -> bool {
         if r.code != 1 || !r.stdout.is_empty() {
@@ -342,10 +340,10 @@ impl TmuxClient {
     }
 }
 
-/// Der Client des eigenen Sockets: liest wie [`TmuxClient`] und darf als
-/// einziger einen Server veraendern -- Optionen setzen, Sessions anlegen und
-/// beenden (Spec 2026-10-25 §3, §6.1). Es gibt ihn nur fuer einen
-/// [`OwnSocket`]; der Standard-Socket des Nutzers bekommt nie einen.
+/// The client of the own socket: reads like [`TmuxClient`] and is the only
+/// one that may change a server: set options, create and end sessions (spec
+/// 2026-10-25 §3, §6.1). It exists only for an [`OwnSocket`]; the user's
+/// default socket never gets one.
 pub struct OwnTmuxClient {
     reader: TmuxClient,
 }
@@ -381,38 +379,37 @@ impl OwnTmuxClient {
         Ok(())
     }
 
-    /// Serveroptionen setzen, bevor irgendeine Session existiert.
+    /// Sets the server options before any session exists.
     ///
-    /// Reihenfolge ist kein Stil, sondern Bedingung:
-    /// - `history-limit` wirkt nur auf Panes, die NACH dem Setzen erzeugt
-    ///   werden (gemessen, nicht dokumentiert -- siehe
-    ///   `history_limit_is_set_before_sessions_exist`). Deshalb `start-server`
-    ///   + `set -g history-limit` fest VOR `create_session`, nie danach.
-    /// - `remain-on-exit` MUSS ueber `setw -g`, nicht `set -g`: mit `set -g`
-    ///   stirbt der tmux-Server beim Start (gemessen). Ohne diese
-    ///   Option kann `#{pane_dead}` nie 1 werden -- der Zustand "beendet"
-    ///   waere unerreichbar.
+    /// The order is not style but a condition:
+    /// - `history-limit` applies only to panes created AFTER it is set
+    ///   (measured, not documented; see
+    ///   `history_limit_is_set_before_sessions_exist`). Hence `start-server`
+    ///   and `set -g history-limit` always BEFORE `create_session`, never
+    ///   after.
+    /// - `remain-on-exit` MUST go through `setw -g`, not `set -g`: with
+    ///   `set -g` the tmux server dies at start (measured). Without this
+    ///   option `#{pane_dead}` can never become 1, and the state "ended"
+    ///   would be unreachable.
     ///
-    /// Ebenfalls selbst gemessen: ein per `start-server` gestarteter Server
-    /// hat null Sessions. tmux' eigene Serveroption `exit-empty` steht per
-    /// Default auf "on" -- ein Server ohne Sessions beendet sich selbst,
-    /// sobald der ihn startende Client (dieser Aufruf, ein eigener SSH-Exec)
-    /// die Verbindung trennt. Der naechste, GETRENNTE Aufruf (`set -g
-    /// history-limit`, wieder ein eigener SSH-Exec) trifft dann schon auf "no
-    /// server running"; ohne Pruefung von `r.code` (nur Transportfehler mit
-    /// `?`) bliebe sein Fehler unbemerkt. Der darauffolgende
-    /// `new-session`-Aufruf (der einzige Befehl, der von sich aus einen
-    /// fehlenden Server neu startet) laeuft dann gegen einen BRANDNEUEN Server
-    /// mit lauter Voreinstellungen -- `history-limit` zeigte im ersten
-    /// Testlauf "2000" (tmux-Default) statt "12345". `exit-empty off` muss
-    /// deshalb in DERSELBEN tmux-Verbindung wie `start-server` gesetzt werden
-    /// (`;` als eigenes argv-Element -- `remote::build` transportiert es als
-    /// Rohwert, keine Shell-Interpretation noetig, tmux liest es als sein
-    /// eigenes Kommando-Trennzeichen). Sonst existiert genau die Luecke, in
-    /// der der Server zwischen den beiden separaten SSH-Execs schon wieder weg
-    /// ist. Gegenstueck steht in `create_session`: sobald eine Session
-    /// existiert, muss `exit-empty` wieder auf "on", sonst wuerde der Server
-    /// nach `kill_session` nicht mehr von selbst verschwinden.
+    /// Also measured: a server started by `start-server` has no sessions.
+    /// tmux's own server option `exit-empty` is "on" by default: a server
+    /// without sessions ends itself as soon as the client that started it
+    /// (this call, an SSH exec of its own) disconnects. The next, SEPARATE
+    /// call (`set -g history-limit`, again an SSH exec of its own) then meets
+    /// "no server running"; without checking `r.code` (`?` catches only
+    /// transport errors) its failure would go unnoticed. The `new-session`
+    /// call after it (unlike `set`, it starts a missing server by itself)
+    /// then runs against a BRAND-NEW server with all
+    /// defaults: in a test run `history-limit` showed "2000" (tmux's default)
+    /// instead of "12345". So `exit-empty off` has to be set in the SAME tmux
+    /// connection as `start-server` (`;` as an argv element of its own:
+    /// `remote::build` carries it as a raw value, no shell interpretation is
+    /// needed, and tmux reads it as its own command separator). Otherwise
+    /// there is exactly the gap in which the server is already gone between
+    /// the two separate SSH execs. The counterpart is in `create_session`: as
+    /// soon as a session exists, `exit-empty` has to go back to "on", or the
+    /// server would no longer disappear by itself after `kill_session`.
     pub async fn prepare_server(
         &self,
         t: &dyn Transport,
@@ -426,9 +423,9 @@ impl OwnTmuxClient {
                 .await?;
             self.run_checked(t, &["setw", "-g", "remain-on-exit", "on"])
                 .await?;
-            // `-ga` haengt an, statt die Standardliste zu ersetzen (Spec
-            // §6.8): tmux 3.0/3.1 fuehren dort `Ms` (OSC 52) fuer `xterm*`.
-            // Erneutes Anhaengen bei jeder neuen Session ist harmlos.
+            // `-ga` appends instead of replacing the default list (UX spec
+            // §6.8): tmux 3.0 and 3.1 carry `Ms` (OSC 52) for `xterm*` there.
+            // Appending again for every new session is harmless.
             self.run_checked(t, &["set", "-ga", "terminal-overrides", ",*:smcup@:rmcup@"])
                 .await
         }
@@ -441,27 +438,26 @@ impl OwnTmuxClient {
         result
     }
 
-    /// Legt eine neue, entkoppelte (`-d`) Session an.
+    /// Creates a new, detached (`-d`) session.
     ///
-    /// Bewusst `new-session` OHNE `-A`: `-A` wuerde attach und create in
-    /// einem Aufruf verschmelzen -- der Aufrufer koennte dann nicht mehr
-    /// unterscheiden, ob eine neue Session entstanden ist (in der spaeter
-    /// ein Agent gestartet werden darf) oder ob an eine vorhandene,
-    /// moeglicherweise fremde Session angehaengt wurde (Spec §5.1). Bei
-    /// Namen, die zufaellig aus `new_session_name` stammen, ist ein
-    /// `duplicate session`-Fehler ausschliesslich als Kollision zu lesen --
-    /// nie als "existiert schon, also anhaengen".
+    /// On purpose `new-session` WITHOUT `-A`: `-A` would merge attach and
+    /// create in one call, and the caller could no longer tell whether a new
+    /// session came into being (in which an agent may later be started) or
+    /// whether it attached to an existing, possibly foreign session (spec
+    /// 2026-07-25 §5.1). With names that come at random from
+    /// `new_session_name`, a `duplicate session` error can only be read as a
+    /// collision, never as "already exists, so attach".
     ///
-    /// `; set -g exit-empty on` haengt bewusst am selben tmux-Aufruf wie
-    /// `new-session` (siehe `prepare_server` fuer die Gegenrichtung): nur
-    /// wenn `new-session` erfolgreich war, existiert jetzt eine Session,
-    /// und erst dann darf der Server wieder von selbst beenden duerfen,
-    /// sobald sie irgendwann geloescht wird (das erwartet `kill_session`
-    /// -- "no server running" danach, ohne dass diese Klasse je
-    /// `kill-server` aufruft). Schlaegt `new-session` fehl (Kollision),
-    /// bricht tmux die Kommandokette VOR dem zweiten Teil ab -- die
-    /// Sessionzahl auf dem Socket hat sich dann nicht geaendert, `exit-empty`
-    /// bleibt unangetastet richtig.
+    /// `; set -g exit-empty on` is on purpose part of the same tmux call as
+    /// `new-session` (see `prepare_server` for the other direction): only when
+    /// `new-session` succeeded is there a session created by this call, and
+    /// only then may the server end by itself again once that session is
+    /// deleted (`kill_session` expects this: "no server running" afterwards,
+    /// without this type ever calling `kill-server`). If `new-session` fails
+    /// (a collision), tmux stops the command chain BEFORE the second part: the
+    /// number of sessions on the socket has not changed, and `exit-empty`
+    /// keeps its value (after `prepare_server`, "off"). Putting it back is
+    /// then the caller's job ([`Self::restore_exit_empty`]).
     pub async fn create_session(
         &self,
         t: &dyn Transport,
@@ -485,14 +481,14 @@ impl OwnTmuxClient {
         Err(anyhow::anyhow!("new-session failed: {}", r.stderr.trim()))
     }
 
-    /// Setzt `exit-empty` wieder auf "on".
+    /// Sets `exit-empty` back to "on".
     ///
-    /// Gegenstueck zu `prepare_server`s `exit-empty off` fuer den Fall, dass
-    /// `create_session` NICHT erfolgreich war: dessen eigene Kommandokette
-    /// (`; set -g exit-empty on`) erreicht ihren zweiten Teil nur bei
-    /// gelungenem `new-session`. Ohne diesen Weg bliebe ein Server, dessen
-    /// einziger Anlegeversuch fehlschlug, dauerhaft stehen -- gegen die
-    /// Zusage in `prepare_server`s Kommentar.
+    /// The counterpart of `prepare_server`'s `exit-empty off` for the case
+    /// that `create_session` did NOT succeed: its own command chain
+    /// (`; set -g exit-empty on`) reaches its second part only after a
+    /// successful `new-session`. Without this way back, a server whose only
+    /// create attempt failed would stay up for good, against the promise in
+    /// `prepare_server`'s comment.
     ///
     /// Called after failed preparation and creation. Callers retain their
     /// original error if this best-effort cleanup also fails.
@@ -507,35 +503,33 @@ impl OwnTmuxClient {
         Ok(())
     }
 
-    /// Beendet die Session mit GENAU diesem Namen.
+    /// Ends the session with EXACTLY this name.
     ///
-    /// Das `=` vor dem Namen ist der ganze Punkt. Ohne es loest tmux ein
-    /// `-t`-Ziel per PRAEFIX auf: `kill-session -t dev` beendet `dev2`, wenn
-    /// `dev` nicht existiert -- und meldet Exit 0. An der VM gemessen
-    /// (tmux 3.4, eigener Socket). Die Folge waere, dass diese Anwendung die
-    /// laufende Sitzung eines fremden Projekts abraeumt und Erfolg anzeigt.
+    /// The `=` before the name is the whole point. Without it, tmux resolves
+    /// a `-t` target by PREFIX: `kill-session -t dev` ends `dev2` when `dev`
+    /// does not exist, and reports exit 0. Measured on the VM (tmux 3.4, own
+    /// socket). This application would then clear away the running session of
+    /// a foreign project and report success.
     ///
-    /// `remote::build` transportiert jedes Argument base64-kodiert und setzt
-    /// es als `"$A<n>"` ein -- das fuehrende `=` kann von der entfernten
-    /// Shell nicht umgedeutet werden (in zsh waere `=wort` sonst eine
-    /// Pfadexpansion). An der VM bestaetigt.
+    /// `remote::build` carries every argument base64-encoded and inserts it as
+    /// `"$A<n>"`, so the remote shell cannot reinterpret the leading `=` (in
+    /// zsh, `=word` would otherwise be a path expansion). Confirmed on the VM.
     ///
-    /// **Kein Preis bei escapten Namen.** Naheliegend waere die Annahme, eine
-    /// Session, die tmux escapt speichert, sei unter ihrem GELISTETEN Namen
-    /// mit `=` nicht mehr adressierbar. Nachgemessen (Testhost 192.0.2.10,
-    /// tmux **3.3a** -- die uebrigen Messungen dieses Pakets stammen von
-    /// 192.0.2.20 mit 3.4, deshalb hier ausdruecklich) und widerlegt:
+    /// **No price for escaped names.** One might assume that a session tmux
+    /// stores escaped can no longer be addressed with `=` under its LISTED
+    /// name. Measured on a test host with tmux **3.3a** (the other measurements
+    /// here are from tmux 3.4, hence stated explicitly) and disproved:
     ///
     /// ```text
     /// $ tmux -L zzb3 new-session -d -s 'zz_b3$esc'
     /// $ tmux -L zzb3 list-sessions -F '#{session_name}'
     /// zz_b3\$esc
     /// $ tmux -L zzb3 kill-session -t '=zz_b3\$esc'
-    /// exit=0        # und die Session ist weg
+    /// exit=0        # and the session is gone
     /// ```
     ///
-    /// Der gelistete Name traegt die Maskierung, und mit ihr findet `=` die
-    /// Session.
+    /// The listed name carries the escaping, and with it `=` finds the
+    /// session.
     pub async fn kill_session(&self, t: &dyn Transport, name: &str) -> anyhow::Result<()> {
         let target = format!("={name}");
         let r = t
@@ -584,16 +578,16 @@ impl OwnTmuxClient {
 }
 
 impl TmuxClient {
-    /// Die Version des laufenden Servers dieses Sockets (`#{version}`), nicht
-    /// die des `tmux` im `PATH`: Den Standard-Socket kann ein anderes tmux
-    /// gestartet haben (Spec 2026-10-25 §6.2). `list-sessions` startet keinen
-    /// Server (Messung vom 25.10., §1). `Ok(None)` heisst kein Server oder ein
-    /// Server ohne Session. Bewiesen wird das Fehlen wie in
-    /// [`Self::observe_sessions`], wenn `installed` (das `tmux -V` des `PATH`,
-    /// das der Aufrufer schon hat) eine Vorhersage des Pfads hat; sonst, bei
-    /// 3.0 und ungemessenen Versionen, mit derselben Diagnose wie
-    /// [`Self::list_session_names`]: tmux nennt einen fehlenden Socket dieses
-    /// Namens. Sonst bliebe die Gruppe dort fuer immer ein Fehler.
+    /// The version of this socket's running server (`#{version}`), not that
+    /// of the `tmux` in the `PATH`: another tmux may have started the default
+    /// socket (spec 2026-10-25 §6.2). `list-sessions` starts no server
+    /// (messung-2026-10-25-standard-socket.md, §1). `Ok(None)` means no server,
+    /// or a server without a session. The absence is proven as in
+    /// [`Self::observe_sessions`] when `installed` (the `tmux -V` of the
+    /// `PATH`, which the caller already has) has a path prediction; otherwise,
+    /// for 3.0 and unmeasured versions, by the same diagnosis as in
+    /// [`Self::list_session_names`]: tmux names a missing socket of this name.
+    /// Without that, the group would stay an error for good on those versions.
     pub async fn server_version(
         &self,
         transport: &dyn Transport,
@@ -671,8 +665,8 @@ impl TmuxClient {
 #[path = "client_observation_tests.rs"]
 mod observation_tests;
 
-/// VM-freie Tests ueber einen abgespielten `Transport` -- Muster aus
-/// `preflight.rs::run_tests` uebernommen.
+/// Tests without a VM, over a scripted `Transport`; the same pattern as
+/// `preflight.rs::run_tests`.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -681,14 +675,15 @@ mod tests {
     use std::collections::VecDeque;
     use std::sync::Mutex;
 
-    /// Die Tests dieses Moduls pruefen lesende und veraendernde Befehle des
-    /// eigenen Sockets; ein `OwnTmuxClient` liest ueber `Deref` wie ein
-    /// `TmuxClient`.
+    /// The tests of this module check reading and changing commands of the
+    /// own socket; an `OwnTmuxClient` reads like a `TmuxClient` through
+    /// `Deref`.
     fn own_client(name: &str) -> OwnTmuxClient {
         OwnTmuxClient::new(&OwnSocket::new(name).unwrap())
     }
 
-    /// Nur der Standard-Socket duldet Sitzungsgruppen (Spec 2026-10-25 §6.2).
+    /// Only the default socket tolerates session groups (spec 2026-10-25
+    /// §6.2).
     #[test]
     fn only_the_default_socket_tolerates_linked_windows() {
         let strict = InventoryQuery::named(MeasuredVersion::V3_6, "sock").unwrap();
@@ -765,14 +760,14 @@ mod tests {
         }
     }
 
-    /// Belegt, dass `run_checked` greift: ohne es liefe ein fehlgeschlagenes
-    /// Serveroptions-Kommando unter `?` (das nur Transportfehler abfaengt)
-    /// einfach durch, `prepare_server` gaebe `Ok(())` zurueck, obwohl z. B.
-    /// `history-limit` nie gesetzt wurde.
+    /// Shows that `run_checked` takes effect: without it, a failed server
+    /// option command would just run through under `?` (which catches only
+    /// transport errors), and `prepare_server` would return `Ok(())` although
+    /// `history-limit`, say, was never set.
     #[tokio::test]
     async fn prepare_server_fails_when_a_server_option_command_fails() {
-        // start-server ok, aber "set -g history-limit" (zweiter Aufruf)
-        // schlaegt fehl.
+        // start-server succeeds, but "set -g history-limit" (the second call)
+        // fails.
         let t = ScriptedTransport::new(vec![ok(), failed("history-limit failed"), ok()]);
         let c = own_client("irrelevant");
         let err = c
@@ -937,9 +932,9 @@ mod tests {
             &["start-server", ";", "set", "-g", "exit-empty", "off"][..],
             &["set", "-g", "history-limit", "12345"],
             &["setw", "-g", "remain-on-exit", "on"],
-            // Spec §6.8: anhaengen statt ersetzen. tmux 3.0/3.1 tragen `Ms`
-            // (OSC 52) fuer `xterm*` in der Standardliste; ein `set -g`
-            // wuerfe diesen Eintrag weg.
+            // UX spec §6.8: append instead of replace. tmux 3.0 and 3.1 carry
+            // `Ms` (OSC 52) for `xterm*` in the default list; a `set -g`
+            // would throw that entry away.
             &["set", "-ga", "terminal-overrides", ",*:smcup@:rmcup@"],
         ]
         .iter()
@@ -948,13 +943,13 @@ mod tests {
         assert_eq!(argv, expected);
     }
 
-    /// Globale Randbedingung (Spec §8.2): jede Kommandozeile fuer die
-    /// entfernte Shell entsteht ausschliesslich ueber `remote::build`, nie
-    /// ueber `format!` auf einen SSH-Befehl. `remote::build` stellt seiner
-    /// Ausgabe immer `set -eu;` voran (siehe `remote::command::build`) --
-    /// ein struktureller Marker, der nur bei tatsaechlicher Nutzung
-    /// auftaucht. Deckt `prepare_server`, `create_session`, `kill_session`
-    /// und `list_session_names` in einem Lauf ab.
+    /// A global constraint (spec 2026-07-25 §8.2): every command line for the
+    /// remote shell is built only through `remote::build`, never through
+    /// `format!` on an SSH command. `remote::build` always puts `set -eu;` in
+    /// front of its output (see `remote::command::build`), a structural
+    /// marker that appears only when it was actually used. Covers
+    /// `prepare_server`, `create_session`, `kill_session` and
+    /// `list_session_names` in one run.
     #[tokio::test]
     async fn every_emitted_line_is_built_via_remote_build() {
         let t = ScriptedTransport::new(vec![ok(), ok(), ok(), ok(), created(), ok(), ok()]);
@@ -973,11 +968,11 @@ mod tests {
         }
     }
 
-    /// VM-frei, aus demselben Grund wie der Waechter darunter: VM-Tests kehren
-    /// ohne `AIDEVBRIDGE_TEST_HOST` STILL zurueck -- sie sind dann gruen, ohne
-    /// etwas geprueft zu haben (nachgemessen: 17 Tests "passed" in 0,07 s),
-    /// und fuer diesen Fehlerausgang gibt es keinen (siehe
-    /// `create_session_impl`). Dieser hier laeuft immer.
+    /// Without a VM, for the same reason as the guard below: VM tests return
+    /// SILENTLY without `AIDEVBRIDGE_TEST_HOST` and are then green without
+    /// having checked anything (measured: 17 tests "passed" in 0.07 s), and
+    /// there is no VM test for this failure exit anyway (see
+    /// `create_session_impl`). This one always runs.
     #[tokio::test]
     async fn restore_exit_empty_sets_the_option_back_to_on() {
         let t = ScriptedTransport::new(vec![ok()]);
@@ -1044,8 +1039,8 @@ mod tests {
         );
     }
 
-    /// Der Ordner geht mit verdoppeltem `#` an `-c`, sonst unveraendert; die
-    /// Regel selbst pinnt `session_binding.rs`.
+    /// The folder goes to `-c` with its `#` doubled and otherwise unchanged;
+    /// `session_binding.rs` pins the rule itself.
     #[tokio::test]
     async fn create_session_keeps_hash_in_the_start_directory_literal() {
         let t = ScriptedTransport::new(vec![created()]);
@@ -1073,15 +1068,15 @@ mod tests {
         );
     }
 
-    /// Der billige Waechter gegen Praefixtreffer. Bewusst VM-frei und bewusst
-    /// hier: `integration_tmux.rs` kehrt ohne gesetztes
-    /// `AIDEVBRIDGE_TEST_HOST` still zurueck und ist dann GRUEN, ohne etwas
-    /// geprueft zu haben -- der VM-Test allein waere in einem Lauf ohne VM ein
-    /// leerer Waechter.
+    /// The cheap guard against prefix matches. On purpose without a VM and on
+    /// purpose here: `integration_tmux.rs` returns silently without
+    /// `AIDEVBRIDGE_TEST_HOST` and is then GREEN without having checked
+    /// anything, so in a run without a VM the VM test alone would be an empty
+    /// guard.
     ///
-    /// Geprueft wird das dekodierte `argv`, nicht die Zeile: nach
-    /// `remote::build` steht der Name nur noch base64-kodiert darin, ein
-    /// `assert!(line.contains("=zz_x"))` waere immer falsch.
+    /// The decoded `argv` is checked, not the line: after `remote::build` the
+    /// name is in it only base64-encoded, and an
+    /// `assert!(line.contains("=zz_x"))` would always fail.
     #[tokio::test]
     async fn kill_session_targets_the_name_exactly_and_not_by_prefix() {
         let t = ScriptedTransport::new(vec![ok()]);

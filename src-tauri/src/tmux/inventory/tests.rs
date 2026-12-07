@@ -3,7 +3,7 @@ use crate::remote::command::decoded_argv;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-/// sha2 0.11 gibt ein `hybrid_array::Array` zurueck, das `{:x}` nicht kennt.
+/// sha2 0.11 returns a `hybrid_array::Array`, which does not support `{:x}`.
 fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
@@ -145,9 +145,9 @@ fn version_selection_rejects_unmeasured_or_incomplete_responses() {
         "tmux 3.4",
         "tmux 3.4\r\n",
         "tmux 3.4\nextra\n",
-        // Nur die gemessene Ausgabe `tmux 3.6\n` (Ubuntu-Paket 3.6a-2ubuntu0.1)
-        // gilt. Das unveraendert gebaute Upstream-Release meldet `3.6a`, 3.5 und
-        // 3.5a sind nicht gemessen, und `\r\n` ist eine andere Antwort.
+        // Only the measured output `tmux 3.6\n` (Ubuntu package
+        // 3.6a-2ubuntu0.1) counts. The unmodified upstream release reports
+        // `3.6a`, 3.5 and 3.5a are not measured, and `\r\n` is another answer.
         "tmux 3.6a\n",
         "tmux 3.5a\n",
         "tmux 3.5\n",
@@ -226,8 +226,9 @@ fn v3_3a_is_a_measured_direct_display_version_not_an_alias_of_3_4() {
     assert_eq!(snapshot.panes[0].pane_pid, 11097);
 }
 
-/// Gemessen am 2026-10-11 auf Ubuntu 26.04.1 (Paket 3.6a-2ubuntu0.1, meldet
-/// `tmux 3.6\n`): Befehl, Klassen und Abwesenheitsdiagnosen wie unter 3.4.
+/// Measured on Ubuntu 26.04 with package 3.6a-2ubuntu0.1, which reports
+/// `tmux 3.6\n` (messung-2026-10-11-tmux36.md): the command, the classes and
+/// the absence diagnoses are the same as under 3.4, yet it is its own version.
 #[test]
 fn v3_6_is_a_measured_direct_display_version_not_an_alias_of_3_4() {
     assert_eq!(
@@ -268,7 +269,8 @@ fn v3_6_is_a_measured_direct_display_version_not_an_alias_of_3_4() {
     );
     assert!(args.iter().any(|s| s == "display-message"));
     assert!(!args.iter().any(|s| s == "list-commands"));
-    // Beide gemessenen Abwesenheitsdiagnosen fuer den eigenen Socket.
+    // Both measured absence diagnoses, for an own socket addressed by its
+    // absolute path.
     let query =
         InventoryQuery::absolute(MeasuredVersion::V3_6, "/tmp/tmux-1000/abtest_ux36_5").unwrap();
     for message in [
@@ -281,7 +283,7 @@ fn v3_6_is_a_measured_direct_display_version_not_an_alias_of_3_4() {
             "{message:?}"
         );
     }
-    // Gemessener Snapshot (`first_named` der 3.6-Matrix).
+    // A measured snapshot (`first_named` of the 3.6 matrix).
     let InventoryOutcome::Snapshot(snapshot) = query.classify(&output(
         0,
         "B|684702|1791713377\nQ|$0|1\nP|$0|@0|%0|684709|1|1|0|0|0|1791713377|0|1\nE|684702|1791713377\n",
@@ -293,7 +295,7 @@ fn v3_6_is_a_measured_direct_display_version_not_an_alias_of_3_4() {
     assert_eq!(snapshot.server.start_time, 1791713377);
     assert_eq!(snapshot.sessions.len(), 1);
     assert_eq!(snapshot.panes[0].pane_pid, 684709);
-    // Gemessen: ein Teilfehler bleibt ein Fehler, kein leerer Snapshot.
+    // Measured: a partial failure stays an error, not an empty snapshot.
     assert!(matches!(
         query.classify(&output(
             1,
@@ -533,9 +535,9 @@ fn linked_windows_are_explicitly_unsupported_not_absent() {
     );
 }
 
-/// Spec 2026-10-25 §6.2: Auf dem Standard-Socket fallen nur die Sessions
-/// einer Gruppe heraus; die uebrigen bleiben ein vollstaendiges Inventar. Die
-/// verworfenen Zeilen werden trotzdem geprueft, und der Befehl bleibt gleich.
+/// Spec 2026-10-25 §6.2: on the default socket only the sessions of a group
+/// drop out; the others stay a complete inventory. The discarded lines are
+/// still checked, and the command stays the same.
 #[test]
 fn a_tolerant_query_drops_only_the_sessions_that_share_windows() {
     let data = "B|100|1000
@@ -586,9 +588,9 @@ fn multiple_sessions_windows_and_dead_panes_are_numeric_evidence_only() {
     incomplete(&data.replace("11|0|1|0|1|2", "11|0|1|0|1|3"));
 }
 
-/// Spec 2026-10-25 §6.2: Die Serverversion gilt genau wie `tmux -V`, und auf
-/// dem Standard-Socket nur dort, wo Bindung, Bestaetigung und Waechter mit
-/// `-E` gemessen sind.
+/// Spec 2026-10-25 §6.2: the server version is matched exactly like
+/// `tmux -V`, and on the default socket it counts only where binding,
+/// confirmation and the guard with `-E` are measured.
 #[test]
 fn server_versions_are_exact_and_only_measured_ones_serve_the_default_socket() {
     assert_eq!(

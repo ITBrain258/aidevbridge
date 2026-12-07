@@ -186,12 +186,11 @@ pub(crate) struct ClientRecord {
     uid: Option<u32>,
     flags: BTreeSet<String>,
 }
-/// Streng nur die Zeile des eigenen Wrappers (`own_pid`): `list-clients` nennt
-/// alle Clients des Servers, und fremde (Kontrollmodus mit `pause-after`, eine
-/// Konsole ohne `/dev/pts/N`, Flags spaeterer Versionen) lassen die
-/// Bestaetigung nicht scheitern (Spec 2026-10-25 §6.2). Die ganze Ausgabe
-/// bleibt druckbares ASCII in Zeilen; die eigene Zeile kommt hoechstens
-/// einmal vor.
+/// Strict about the own wrapper's row (`own_pid`) only: `list-clients` names
+/// all clients of the server, and foreign ones (control mode with
+/// `pause-after`, a console without `/dev/pts/N`, flags of later versions) do
+/// not make the confirmation fail (spec 2026-10-25 §6.2). The whole output has
+/// to be printable ASCII in lines; the own row occurs at most once.
 pub(crate) fn parse_clients(
     result: &ExecResult,
     own_pid: u32,
@@ -402,9 +401,9 @@ pub(crate) fn verify_process(result: &ExecResult, w: &WrapperIdentity) -> Result
 pub(crate) struct SocketBinding {
     query: BindingQuery,
     selected: PaneIdentity,
-    /// Welcher Waechter anhaengt: auf dem eigenen Socket mit ausgeschalteter
-    /// Statuszeile, auf dem Standard-Socket mit `-E` und ohne Option
-    /// (Spec 2026-10-25 §6.4).
+    /// Which guard attaches: on the own socket with the status line turned
+    /// off, on the default socket with `-E` and without an option (spec
+    /// 2026-10-25 §6.4).
     kind: SocketKind,
 }
 pub(crate) fn named_probe(socket: &str, selected: PaneIdentity) -> Result<String, Unverified> {

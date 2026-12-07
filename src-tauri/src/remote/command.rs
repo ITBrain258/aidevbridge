@@ -1,20 +1,20 @@
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 
-/// Bricht ab, wenn `argv` leer ist.
+/// Panics when `argv` is empty.
 ///
-/// `exec` ohne Argumente ist in der POSIX-Shell ein No-Op: Die Zeile waere
-/// syntaktisch gueltig und liefe mit Exit 0 durch, ohne irgendetwas
-/// auszufuehren. Ein Aufruferfehler (z. B. ein leerer Kommandovektor) bliebe
-/// damit unsichtbar. Deshalb `assert!` statt `debug_assert!` -- die Pruefung
-/// muss auch im Release-Profil bestehen bleiben.
+/// `exec` without arguments is a no-op in the POSIX shell: the line would be
+/// valid syntax and run through with exit 0 without running anything. A
+/// caller's mistake (an empty command vector, say) would stay invisible. Hence
+/// `assert!` instead of `debug_assert!`: the check has to stay in the release
+/// profile too.
 ///
-/// Diese und die uebrigen `assert!`s in dieser Datei sind Programmier-
-/// Invarianten fuer die fest verdrahteten Literale ihrer Aufrufer (`"git"`,
-/// `"tmux"`, ...), keine Eingabevalidierung mehr: Hostdaten, die ein Nutzer
-/// oder ein fremder tmux liefern kann (`cwd`, `path`, Sessionnamen), werden an
-/// der Command-Grenze in `commands.rs` geprueft (H6/H9), BEVOR sie hierher
-/// gelangen -- ein Panic hier wuerde den Tauri-`invoke` haengen lassen, statt
-/// dem WebView ein `Err(...)` zu liefern.
+/// This and the other `assert!`s in this file are programming invariants for
+/// the hard-wired literals of their callers (`"git"`, `"tmux"`, ...), not
+/// input validation. Host data that a user or a foreign tmux can supply
+/// (`cwd`, `path`, session names) is checked at the command boundary in the
+/// `commands` module (`commands.rs`, `commands/inventory.rs`) BEFORE it gets
+/// here: a panic here would leave the Tauri `invoke` hanging instead of giving
+/// the WebView an `Err(...)`.
 #[track_caller]
 fn assert_argv_not_empty(argv: &[&str]) {
     assert!(
@@ -24,10 +24,9 @@ fn assert_argv_not_empty(argv: &[&str]) {
     );
 }
 
-/// Baut den Praeludium-Teil: Zuweisungen `A<n>=...`, die jedes Argument
-/// base64-dekodiert in eine Shell-Variable schreiben. `offset` verschiebt
-/// die Nummerierung, damit `build_in_dir` `A0` fuer das Verzeichnis belegen
-/// kann.
+/// Builds the prelude: assignments `A<n>=...` that write each argument,
+/// base64-decoded, into a shell variable. `offset` shifts the numbering, so
+/// that `build_in_dir` can use `A0` for the directory.
 fn encode_prelude(argv: &[&str], offset: usize) -> String {
     let mut prelude = String::new();
     for (i, arg) in argv.iter().enumerate() {
@@ -47,8 +46,8 @@ fn encode_prelude(argv: &[&str], offset: usize) -> String {
     prelude
 }
 
-/// Baut den Aufrufteil `"$A<offset>" "$A<offset+1>" ...` fuer `count`
-/// Argumente.
+/// Builds the call part `"$A<offset>" "$A<offset+1>" ...` for `count`
+/// arguments.
 fn call_args(count: usize, offset: usize) -> String {
     let mut call = String::new();
     for i in 0..count {
@@ -57,11 +56,11 @@ fn call_args(count: usize, offset: usize) -> String {
     call
 }
 
-/// Baut eine Shell-Zeile, in der jedes Argument base64-transportiert wird.
+/// Builds a shell line in which every argument travels base64-encoded.
 ///
-/// Das Base64-Alphabet (A–Z a–z 0–9 + / =) enthaelt kein Shell-Metazeichen.
-/// Ein kodierter Wert kann die einfachen Anfuehrungszeichen, in denen er
-/// steht, deshalb per Konstruktion nicht verlassen. Siehe Spec §8.2.
+/// The base64 alphabet (A–Z a–z 0–9 + / =) holds no shell metacharacter, so
+/// by construction an encoded value cannot leave the single quotes it stands
+/// in (spec 2026-07-25 §8.2).
 pub fn build(argv: &[&str]) -> String {
     assert_argv_not_empty(argv);
     let prelude = encode_prelude(argv, 0);
@@ -69,14 +68,14 @@ pub fn build(argv: &[&str]) -> String {
     format!("set -eu;{prelude} exec{call}")
 }
 
-/// Wie [`build`], wechselt aber vorher in ein absolutes Verzeichnis.
-/// Das Verzeichnis liegt in `A0`, die Argumente beginnen bei `A1`.
+/// Like [`build`], but first changes into an absolute directory. The
+/// directory is in `A0`, the arguments start at `A1`.
 ///
-/// Vorgesehen fuer `cd -- "$REPO" && git worktree add` (Gesamtspec §8.2,
-/// Anforderung A5) und noch ohne Produktaufrufer. Das Arbeitsverzeichnis
-/// einer Session laeuft NICHT hierueber, sondern als Argument von
-/// `tmux new-session -c` durch [`build`]; dessen Regel "absoluter Pfad"
-/// prueft die Command-Grenze in `commands.rs`.
+/// Meant for `cd -- "$REPO" && git worktree add` (spec 2026-07-25 §8.2,
+/// requirement A5); the product does not call it yet. A session's working
+/// directory does NOT go through here but through [`build`], as the argument
+/// of `tmux new-session -c`; its "absolute path" rule is checked at the
+/// command boundary in `commands.rs`.
 pub fn build_in_dir(cwd: &str, argv: &[&str]) -> String {
     assert!(
         cwd.starts_with('/'),
@@ -89,16 +88,15 @@ pub fn build_in_dir(cwd: &str, argv: &[&str]) -> String {
     format!("set -eu;{dir_prelude} cd -- \"$A0\";{prelude} exec{call}")
 }
 
-/// Dekodiert eine von [`build`] erzeugte Zeile zurueck in ihr `argv`.
+/// Decodes a line made by [`build`] back into its `argv`.
 ///
-/// Nur fuer Tests, und bewusst hier statt in jedem Testmodul erneut: der
-/// ganze Sinn von [`build`] ist, dass an der fertigen Zeile nicht mehr
-/// abzulesen ist, WELCHES Argument abgeschickt wird. Genau das muessen aber
-/// mehrere Testmodule pruefen (`tmux::client`, `transport::russh_transport`),
-/// seit das Zielargument ein `=` traegt, das ein Tippfehler still wieder
-/// entfernen koennte.
+/// Only for tests, and here on purpose rather than once more in every test
+/// module: the whole point of [`build`] is that the finished line no longer
+/// shows WHICH argument is sent. Yet many test modules have to check exactly
+/// that, for example that a target argument keeps the `=` a typo could
+/// silently drop.
 ///
-/// Fuer [`build_in_dir`] steht das Verzeichnis als erstes Element mit drin.
+/// For [`build_in_dir`] the directory is included as the first element.
 #[cfg(test)]
 pub fn decoded_argv(line: &str) -> Vec<String> {
     line.split("printf %s '")
@@ -113,7 +111,7 @@ mod tests {
     use super::*;
     use base64::engine::general_purpose::STANDARD;
 
-    /// Zieht die base64-Nutzlasten aus einer erzeugten Kommandozeile.
+    /// Pulls the base64 payloads out of a built command line.
     fn payloads(line: &str) -> Vec<String> {
         line.split("printf %s '")
             .skip(1)
@@ -137,7 +135,7 @@ mod tests {
         let evil = "a';touch /tmp/pwned;'";
         let line = build(&["git", "checkout", evil]);
 
-        // 1. Der Rohwert taucht nirgends in der Kommandozeile auf.
+        // 1. The raw value appears nowhere in the command line.
         assert!(
             !line.contains(evil),
             "Rohwert steht unmaskiert in der Zeile"
@@ -147,7 +145,7 @@ mod tests {
             "Nutzlast erscheint als Kommandotext"
         );
 
-        // 2. Er kommt beim Dekodieren trotzdem unveraendert wieder heraus.
+        // 2. Decoding still gives it back unchanged.
         let p = payloads(&line);
         assert_eq!(p.len(), 3, "drei Argumente, drei Nutzlasten");
         let decoded = String::from_utf8(STANDARD.decode(&p[2]).unwrap()).unwrap();
