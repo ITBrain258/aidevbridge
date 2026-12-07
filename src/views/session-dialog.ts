@@ -14,11 +14,12 @@
 // `onSubmit`. Both are up to the caller (`main.ts`).
 //
 // The working directory has to be an absolute path: it reaches tmux on the
-// host as the argument of `new-session -c`. The backend refuses anything else
-// before it contacts the host (`create_session_impl` in `commands.rs`), but by
-// then the dialog has closed, and the message appears in the general error
-// banner. This view refuses it at the field, before the value ever reaches
-// the backend.
+// host as the argument of `new-session -c`, and an absolute path can never
+// start with `-` and be read as an option (spec 2026-07-25 §8.2). The backend
+// refuses anything else before it contacts the host (`create_session_impl`
+// in `commands.rs`), but by then the dialog has closed, and the message
+// appears in the general error banner. This view refuses it at the field,
+// before the value ever reaches the backend.
 //
 // A tilde is refused as well, but through NO rule of its own: arguments
 // travel base64-encoded (spec 2026-07-25 §8.2), so `~` would arrive literally
@@ -58,9 +59,9 @@ export interface SessionDialogOptions {
    *
    * Explicitly BEST EFFORT: the list is what the app knew when the dialog
    * opened, and another tmux client can create a session of the same name at
-   * any time. The check saves the round trip to the host; it does not
-   * replace it. The binding check is the backend's, which answers with the
-   * `duplicate` error kind. */
+   * any time. It saves a round trip to the host in the common case; it does
+   * not replace the host's own check. The binding check is the backend's,
+   * which answers with the `duplicate` error kind. */
   existingSessions: string[];
   /** More names known on this host that do NOT count as taken: the sessions
    * on tmux's default socket. The suggestion avoids them too, so that it never
@@ -315,8 +316,8 @@ export function mountSessionDialog(el: HTMLElement, opts: SessionDialogOptions):
     initialPath: cwdInput.value,
     // The tree resolves an EMPTY start path to the home directory and
     // reports it here. Without this the field would stay empty while the tree
-    // stands right, and the submit check (`isAcceptableRemotePath`) would
-    // block "Create session".
+    // already shows the right folder, and the submit check
+    // (`isAcceptableRemotePath`) would block "Create session".
     //
     // Adopted CONDITIONALLY, unlike `onSelect`: the report arrives only
     // after a round trip to the host. A user who typed or chose in the tree in
@@ -349,9 +350,9 @@ export function mountSessionDialog(el: HTMLElement, opts: SessionDialogOptions):
     // paths check `disposed`.
   });
 
-  // An earlier refusal is moot as soon as the user changes the value: the
-  // same fresh decision as `clearDuplicateWarning` in `host-form.ts`, here
-  // for a hard refusal instead of a warning.
+  // Changing the value clears an earlier refusal: the same rule as
+  // `clearDuplicateWarning` in `host-form.ts`, here for a hard refusal instead
+  // of a warning.
   //
   // The tree does NOT follow: if it tracked the field, every character would
   // cost an SSH round trip (session dialog spec 2026-12-06 §4). It is not a
@@ -370,9 +371,9 @@ export function mountSessionDialog(el: HTMLElement, opts: SessionDialogOptions):
     suggestFor(cwdInput.value.trim());
   });
 
-  // The same fresh decision for the name field: a user who changes the name
-  // has answered its refusal. An error of the directory field stays: it
-  // concerns another field.
+  // The same rule for the name field: a user who changes the name has
+  // answered its refusal, so the input clears it. An error of the directory
+  // field stays: it concerns another field.
   nameInput.addEventListener("input", () => {
     if (nameInput.getAttribute("aria-invalid") === "true") clearFieldError();
   });

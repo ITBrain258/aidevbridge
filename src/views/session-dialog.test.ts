@@ -39,10 +39,10 @@ const FS: Record<string, string[]> = {
 
 /** What `list_directories` resolves an empty path to: the home directory.
  *
- * On purpose NOT the field value of any test: otherwise a tree that wrongly
- * starts with an empty `initialPath` would happen to land in the same place,
- * and the check of the ancestor chain would catch it only by the one extra
- * request. */
+ * On purpose NOT the start path (`initialCwd`) of any test: otherwise a tree
+ * that wrongly starts with an empty `initialPath` would happen to land in the
+ * same place, and the check of the ancestor chain would catch it only by the
+ * one extra request. */
 const HOME = "/srv/projekt";
 
 interface Call {
@@ -267,9 +267,9 @@ describe("mountSessionDialog", () => {
 
   it("clears the refusal when the tree replaces the path", async () => {
     // The second half of `onSelect`: the tree writes PAST the `input` event
-    // (assigning `.value` fires none), so the field's fresh decision does not
-    // act by itself here. Without that line the red refusal would stay above
-    // a path the user has just replaced with a valid one.
+    // (assigning `.value` fires none), so the field's own clearing on `input`
+    // does not run here. Without that line the red refusal would stay above a
+    // path the user has just replaced with a valid one.
     const { el } = await mountDialog({ initialCwd: "/home/u" });
     cwdInput(el).value = "repo/unterordner";
     submit(el);
@@ -404,11 +404,11 @@ describe("mountSessionDialog", () => {
   });
 
   it("disposes of the tree with the dialog", async () => {
-    // The tree's `dispose()` stops the requests still pending (see its doc
-    // comment). The EMPTY start path is the longest way there: at mount only
-    // `list_directories("")` is pending, and only its answer starts the whole
-    // ancestor chain. With "/tmp" both requests would already be out before
-    // the dispose, and the test would have no teeth.
+    // The tree's `dispose()` stops the requests a late answer would still
+    // start (see its doc comment). The EMPTY start path is the longest way
+    // there: at mount only `list_directories("")` is pending, and only its
+    // answer starts the whole ancestor chain. With "/tmp" both requests would
+    // already be out before the dispose, and the test would have no teeth.
     //
     // In `main.ts` EVERY way out of the dialog ("Cancel", Escape, the close
     // button in the head, a submit that passes the form's checks) leads
@@ -579,7 +579,8 @@ describe("reconnectSecret", () => {
 // does not know. To the tree and the remote script empty means "home
 // directory", but the text field knows nothing of it, and the submit check
 // needs a path with a leading `/`. Without the report of the resolved path,
-// the tree would stand right while "Create session" stayed blocked.
+// the tree would already show the right folder while "Create session" stayed
+// blocked.
 describe("mountSessionDialog: empty start path", () => {
   it("fills the resolved home directory into the field", async () => {
     const { el } = await mountDialog({ initialCwd: "" });
@@ -643,8 +644,8 @@ describe("mountSessionDialog: empty start path", () => {
     expect(cwdInput(el).value).not.toBe(HOME);
   });
 
-  // Here the tree itself holds: `reveal` ends its start, and the report of
-  // the home directory never comes.
+  // Here the tree itself is the guard: `reveal` ends its start, and the
+  // report of the home directory never comes.
   it("does not overwrite a choice in 'Recent' that came before the resolution", async () => {
     const answerHome = holdHomeAnswer();
     const { el } = openDialog({ initialCwd: "", recentDirs: ["/home/u/repo"] });
@@ -697,7 +698,7 @@ describe("suggestSessionName", () => {
     expect(suggestSessionName("/srv/...", new Set())).toBe("");
   });
 
-  it("merges runs and drops '-' and spaces at the edges", () => {
+  it("merges runs of '-' and drops '-' and spaces at the edges", () => {
     expect(suggestSessionName("/srv/--my..app--", new Set())).toBe("my-app");
     expect(suggestSessionName("/srv/ (draft) ", new Set())).toBe("draft");
     // A trailing slash is not part of the folder name.

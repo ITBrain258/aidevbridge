@@ -71,8 +71,8 @@ export interface DialogOptions {
   title: string;
   /** A wide shell (UI v2 spec §11.1), see `openDialog`. */
   wide?: boolean;
-  /** A large shell with a fixed height (settings dialog spec 2026-09-14 §2),
-   * see `openDialog`. */
+  /** A large shell with a fixed height (settings framework spec 2026-09-14
+   * §2), see `openDialog`. */
   large?: boolean;
   /** Where the focus returns when the element that opened the overlay is no
    * longer in the document at close time (or was `document.body`). */
@@ -153,10 +153,10 @@ export function mountDialogShell(dialogRoot: HTMLElement, app: HTMLElement): Dia
   function onDialogKeydown(event: KeyboardEvent): void {
     // While a host key prompt is open, the keyboard belongs to IT (see
     // `hostKeyPromptOpen` above), Escape included: Escape would otherwise
-    // close the overlay and be the only, entirely unlabelled way to a usable
-    // prompt. An Escape that throws away the connection behind it in the
-    // middle of the decision is a worse way out than none; the prompt has a
-    // named one, "Reject".
+    // close the overlay behind the prompt and throw away the connection the
+    // user is deciding about, in the middle of the decision. The prompt has
+    // named ways out, "Reject" and "Trust and continue", and Escape does
+    // nothing there either (`host-key-prompt.ts`).
     if (hostKeyPromptOpen) return;
     if (event.key === "Escape") {
       // During an IME composition, Escape cancels the composition; it
@@ -205,7 +205,7 @@ export function mountDialogShell(dialogRoot: HTMLElement, app: HTMLElement): Dia
    * the shell, not the content, hence a switch here instead of a rule in
    * `session-dialog.ts`.
    *
-   * `options.large` (settings dialog spec 2026-09-14 §2): 760 x 540 with a
+   * `options.large` (settings framework spec 2026-09-14 §2): 760 x 540 with a
    * fixed height for the settings dialog with its navigation. Switching
    * sections does not make the dialog jump; the settings panel inside scrolls
    * by itself. */
