@@ -128,7 +128,7 @@ export interface TerminalError {
  * clipboard here (UX spec §6.3). */
 export interface MountOptions {
   /** Ctrl+Shift+W, "close terminal (session keeps running)" (spec 2026-07-25
-   * §7.4). Does NOT call `dispose()` on the handle: the caller (`grid.ts`)
+   * §7.4). Does NOT call `dispose()` on the handle: the caller (`views/grid.ts`)
    * passes it on to `main.ts`, which closes the tile, and the grid then
    * disposes the handle. */
   onCloseTerminal?: () => void;
@@ -167,9 +167,9 @@ export interface MountOptions {
    * for the visible state, whose DOM the caller holds. The same delegation as
    * `onError`. */
   onConnectionLost?: () => void;
-  /** `open_terminal` failed, so this channel never came into being (the
-   * session has ended meanwhile, or a channel limit was reached: spec
-   * 2026-10-19 §8.3). Also called when the event listeners cannot be
+  /** `open_terminal` failed, so this channel never came into being (a
+   * session that has ended meanwhile, or a channel limit, spec 2026-10-19
+   * §8.3). Also called when the event listeners cannot be
    * registered.
    *
    * A callback of its own, although `onError` also reports the kind `open`:
@@ -180,12 +180,13 @@ export interface MountOptions {
    * `onError` about the message. */
   onOpenFailed?: () => void;
   /** `open_terminal` has attached: the counterpart of `onOpenFailed`. After a
-   * silent reattach, the tile takes its "Reconnecting…" notice back on it (UX
-   * spec §5.5). */
+   * silent reattach, the tile removes its "Reconnecting…" notice when this
+   * fires (UX spec §5.5). */
   onOpened?: () => void;
   /** Columns and rows after every fit: when mounting and after each debounced
    * refit (spec 2026-10-19 §8.4). The caller shows from them whether the tile
-   * is too narrow; nothing is ever made smaller. */
+   * is too narrow; the app never changes the layout or closes a tile to make
+   * room. */
   onSize?: (cols: number, rows: number) => void;
   /** At most four `open_terminal` calls per host at once (spec 2026-10-19
    * §8.1). Without a queue the view opens at once. The key is this call's
@@ -510,8 +511,8 @@ export function mountTerminal(
 
   // With OSC 8 the visible text is free, and an attacker can shape terminal
   // output (spec 2026-07-25 §8.3): "docs" can point to a foreign page. If the
-  // text does not show its target, Ctrl+click opens nothing yet but the
-  // confirmation with the full target (`confirmLink`).
+  // text does not show its target, Ctrl+click does not open the link yet; it
+  // opens the confirmation with the full target (`confirmLink`).
   function activateOscLink(event: MouseEvent, text: string, range: IBufferRange): void {
     if (!isHttpLinkClick(event, text)) return;
     if (linkShowsTarget(text, range)) sendOpenLink(text);
@@ -592,9 +593,11 @@ export function mountTerminal(
       // the addon on a context loss, so this callback does; disposing it
       // puts the DOM renderer in its place.
       //
-      // `releaseWebglContext` on dispose loses the context on purpose, and
-      // this callback runs then too; the terminal is gone by then, and there
-      // is nothing to replace.
+      // The `disposed` check is only a safeguard: the loss that
+      // `releaseWebglContext` causes on dispose reaches no listener, because
+      // `term.dispose()` right after it disposes the addon with its renderer,
+      // and the renderer reports a loss only after waiting 3 s for a
+      // restoration.
       webgl.onContextLoss(() => {
         if (!disposed) webgl.dispose();
       });
@@ -723,7 +726,7 @@ export function mountTerminal(
   // the inner sequence on to us. tmux before 3.3 always passes it on,
   // whatever `set-clipboard` says (SECURITY.md, "Known limitations and
   // accepted risks"). Without window focus the browser refuses the write,
-  // silently. `true` also for what is dropped: there is no other handler,
+  // and the app reports nothing. `true` also for what is dropped: there is no other handler,
   // and no answer ever goes out.
   term.parser.registerOscHandler(52, (data) => {
     const text = decodeOsc52(data);
@@ -814,7 +817,7 @@ export function mountTerminal(
   // xterm's element: a stop there cuts off xterm's own listeners before they
   // see the event. The ones on the document and the window (dragging over
   // the edge, below) are the exception. `dispose()` removes them all through
-  // `listeners`: `grid.ts` later mounts the same tile into the same element
+  // `listeners`: `views/grid.ts` later mounts the same tile into the same element
   // again, and a listener on the document would otherwise stay for good,
   // with the old terminal.
   const listeners = new AbortController();
@@ -1069,8 +1072,9 @@ export function mountTerminal(
   // or the neighbouring tile. So only the tile where the press was may copy
   // (`pressedInside`), and it does so in ONE place: the mouseup on the
   // document (capture phase, so that no ancestor stops it). A second listener
-  // on the container would copy on every release over the tile, and so its
-  // old, still visible selection over the other tile's.
+  // on the container would copy on every release over the tile, and so
+  // overwrite the other tile's copy with this tile's old, still visible
+  // selection.
   //
   // Every left press decides anew whether this tile is armed, so a mouseup
   // that never arrived cannot leave it armed for good. Losing the window
@@ -1118,10 +1122,11 @@ export function mountTerminal(
   let pasting = false;
 
   // One `send_input` for a large paste would carry its bytes as a JSON array
-  // of numbers, several times their size. Converting it and the IPC call
-  // would hold the page for a long time, and with it the input, resizing and
-  // closing of every other terminal, although the backend serves the other
-  // channels on. So input larger than `INPUT_CHUNK_BYTES` goes out in parts,
+  // of numbers, several times their size (8 MB of input became about 33 MB
+  // of JSON). Converting it and the IPC call held the page for seconds
+  // (measured: about 0.8 s per MB), and with it the input, resizing and
+  // closing of every other terminal, although the backend keeps serving the
+  // other channels. So input larger than `INPUT_CHUNK_BYTES` goes out in parts,
   // one after the other per terminal: the next part only once the previous
   // one has arrived, and the page gets its turn in between. If a part fails,
   // for example at the backend's deadline because the program does not read
@@ -1172,7 +1177,7 @@ export function mountTerminal(
   /** Queues input for an attached channel. A small input joins the last
    * waiting job as long as both may be merged and fit together. Input larger
    * than `INPUT_CHUNK_BYTES` and input marked `whole` (the buffer from before
-   * attaching) take nothing later in, so that their failure does not also
+   * attaching) never absorb later input, so that their failure does not also
    * drop what is typed after them. */
   function enqueueInput(encoded: Uint8Array, whole: boolean): void {
     if (encoded.length === 0) return;
@@ -1363,9 +1368,9 @@ export function mountTerminal(
       // Runs synchronously in the `release()` of another view of this host;
       // a disposed view has left the queue by then (`dispose()`). If the
       // caller throws in `onQueued`, the error stays here: it is logged, not
-      // passed on. That `release()` belongs to the other view's answer to
-      // `open_terminal` or to its `dispose()`, and an error from the caller
-      // would leave that view unattached (`attached`, the size catch-up,
+      // passed on. That `release()` is the first step of the other view's
+      // answer to `open_terminal` and of its `dispose()`; an error from the
+      // caller would skip the rest and leave that view unattached (`attached`, the size catch-up,
       // `onOpened`) or half disposed. This view's `open_terminal` goes out
       // all the same: its slot is already counted, and only the answer frees
       // it.
@@ -1547,7 +1552,8 @@ export function mountTerminal(
   // the next one, without rebuilding and without fit(). Registered only here,
   // right before the return: if the construction failed earlier (in
   // `term.open`, say), a subscriber without a tile would stay behind and
-  // could throw on the next change. `dispose()` unsubscribes.
+  // throw on the next change: `disposed` is declared further down and would
+  // never be initialized. `dispose()` unsubscribes.
   const offScreenReaderPref = onTerminalPrefsChanged((prefs) => {
     if (disposed || term.options.screenReaderMode === prefs.screenReaderMode) return;
     term.options.screenReaderMode = prefs.screenReaderMode;
