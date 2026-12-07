@@ -82,9 +82,9 @@ export interface HostFormOptions {
 export interface HostFormHandle {
   dispose(): void;
   /** The caller (`first-run.ts`) disables the submit button with this while
-   * its `connect_host` runs. Without the lock, an ordinary double click or a
-   * second Enter on "Connect" would start a SECOND `connect_host` before the
-   * first one had settled. */
+   * a connect runs, so the button looks unavailable and a second submit does
+   * not reach `opts.onSubmit`. A second guard: `connectInFlight` in
+   * `first-run.ts` already stops a second connect before the first `await`. */
   setSubmitDisabled(disabled: boolean): void;
 }
 
@@ -182,7 +182,6 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
   hostnameLabel.appendChild(hostnameInput);
   form.appendChild(hostnameLabel);
 
-  // The name field's placeholder follows the hostname as it is typed.
   function syncNamePlaceholder(): void {
     nameInput.placeholder = hostnameInput.value.trim();
   }
@@ -319,8 +318,8 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
   if (android) form.appendChild(publicKeyBox);
 
   // The passphrase and password fields are inserted and removed as needed,
-  // never disabled: a disabled field is noise in keyboard navigation (design
-  // system spec 2026-07-27 §8.6).
+  // never disabled: Tab skips a disabled field, but a screen reader's browse
+  // mode still reads it out as noise (design system spec 2026-07-27 §8.6).
   const passphraseLabel = document.createElement("label");
   passphraseLabel.textContent = t("hostForm.passphrase.label");
   const passphraseInput = document.createElement("input");
@@ -407,7 +406,6 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
    * holds only until the next choice in the menu (`clearAuthRequired`). */
   let keyFailureShown = false;
 
-  /** Empties the message and takes the mark off the menu. */
   function clearWarning(): void {
     keyFailureShown = false;
     warningEl.textContent = "";
@@ -435,7 +433,6 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
     }
   }
 
-  /** Labels the option of a key from `list_ssh_keys`. */
   function describeKeyOption(option: HTMLOptionElement, key: SshKeyDto): void {
     option.title = key.path;
     option.textContent = key.comment
@@ -487,8 +484,8 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
   /** Did the user choose in the menu before `list_ssh_keys` answered? Then
    * the preselection no longer overrides that choice. */
   let userChose = false;
-  /** The option of a key passed in `initial.auth`, which is in the menu before
-   * `list_ssh_keys` answers; otherwise `null`. */
+  /** The option of a key passed in `initial.auth`; that option is in the menu
+   * before `list_ssh_keys` answers. Otherwise `null`. */
   let presetKeyOption: HTMLOptionElement | null = null;
 
   // Preselection: an `initial.auth` (see the comment at the top of this file)
@@ -625,8 +622,8 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
     updateVisibleFields(authSelect.value);
   }
 
-  /** Selects a new key of the app in the menu, or else the previous entry;
-   * the error then goes into the form's one message. */
+  /** Selects a new key of the app in the menu, or else the previous entry,
+   * and puts `failure`, if any, into the form's one message. */
   function selectNewKey(key: SshKeyDto | null, previous: string, failure: string | null): void {
     if (disposed) return;
     if (key) {

@@ -6,13 +6,13 @@
 // close events from the backend, which response owns which request, the
 // persist failure banner and the listener registrations.
 
-// `node:fs`, `node:path` and `process` are Node globals that `tsc` does not
-// know here: `tsconfig.json` loads no Node types (only `tsconfig.node.json`
-// does, for the scripts). Vitest runs the tests under Node, where they exist.
-// The same pattern as in `terminal.test.ts`.
-// @ts-expect-error 'node:fs' is a Node global, see the comment above
+// `node:fs` and `node:path` are Node built-in modules and `process` is a Node
+// global; `tsc` does not know them here: `tsconfig.json` loads no Node types
+// (only `tsconfig.node.json` does, for the scripts). Vitest runs the tests under Node, where they exist.
+// The same pattern as in `src/terminal.test.ts`.
+// @ts-expect-error 'node:fs' is a Node built-in module, see the comment above
 import { readFileSync } from "node:fs";
-// @ts-expect-error 'node:path' is a Node global, see the comment above
+// @ts-expect-error 'node:path' is a Node built-in module, see the comment above
 import path from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -99,8 +99,8 @@ const MICROTASK_DRAIN_DEPTH = 300;
 
 /** Runs pending microtasks (promise continuations) up to the depth
  * `MICROTASK_DRAIN_DEPTH`. Timers and macrotasks stay put: under fake timers
- * only `vi.advanceTimersByTimeAsync` moves them on, under real ones they run
- * only after this call. */
+ * only advancing the fake clock (`vi.advanceTimersByTime[Async]`) moves them
+ * on, under real ones they run only after this call. */
 async function flush(): Promise<void> {
   for (let i = 0; i < MICROTASK_DRAIN_DEPTH; i++) {
     await Promise.resolve();
@@ -499,13 +499,13 @@ describe("mountHostKeyPrompt: the persist failure banner is not visible at the s
   // `[hidden] { display: none !important }`, and the `:not([hidden])` gate
   // on the banner's `display: flex`.
   //
-  // So, like `terminal.test.ts`, this loads the REAL content of
+  // So, like `src/terminal.test.ts`, this loads the REAL content of
   // `src/styles.css`, not a copy of the rule that could drift from the
   // shipped file unnoticed.
   beforeAll(() => {
     // The path is relative to `cwd`, not to `import.meta.url`, as in
-    // `terminal.test.ts` (see the reason there).
-    // @ts-expect-error 'process' is a Node global, see the comment above
+    // `src/terminal.test.ts` (see the reason there).
+    // @ts-expect-error 'process' is a Node global, see the comment at the imports
     const cssText = readFileSync(path.resolve(process.cwd(), "src/styles.css"), "utf-8");
     const styleEl = document.createElement("style");
     styleEl.textContent = cssText;

@@ -1,10 +1,11 @@
 // The host key prompt (trust on first use): shows the question the backend
 // reports with `hostkey://request` and answers it with `respond_host_key`.
 // Mounted ONCE and GLOBALLY (see `main.ts`), whatever view is visible,
-// because a connect can start from many places (the first run, the sidebar, a
-// tile's "Reconnect", quick open, the app start, an automatic reconnect) and
-// the question waits in the middle of the SSH handshake on the Rust side for
-// an explicit decision (`TofuPolicy` in `commands.rs`).
+// because a connect can start from many places (for example the first run,
+// "Add host", the sidebar, a tile's "Reconnect", "Save" in "Edit host", quick
+// open, the app start, an automatic reconnect) and the question waits in the
+// middle of the SSH handshake on the Rust side for an explicit decision
+// (`TofuPolicy` in `commands.rs`).
 //
 // Shows ONLY the fingerprint (`SHA256:...`), NEVER a raw base64 key: the
 // payload of `hostkey://request` (`HostKeyRequest` in `commands.rs`) does not
@@ -22,8 +23,8 @@
 // Hence no `finally { renderNext() }` in `respond`: in the same synchronous
 // pass it would remove the notice from the DOM before the browser ever
 // painted it. A failure that arrives after the question was closed or expired
-// shows nothing: by then the view has moved on, and the connection error says
-// what happened.
+// shows nothing: by then the view has moved on, and for an expired question
+// the connection error says what happened.
 //
 // (b) Every request carries `expires_at_unix_ms`, a Unix time in ms that
 // mirrors the backend's deadline for THIS request (the backend itself decides
@@ -220,7 +221,7 @@ export function mountHostKeyPrompt(
       // End of the transition: nothing is pending any more. `render()`
       // reports the other outcome itself (through `buildDialog`), so ONLY the
       // empty case reports here; otherwise a needless "closed"/"open" pair
-      // would fall between `clear()` and the refill.
+      // would be reported between `clear()` and the refill.
       syncOpen();
       return;
     }
@@ -299,8 +300,9 @@ export function mountHostKeyPrompt(
     // same reason Escape does nothing here).
     dialog.className = "host-key-prompt dialog-panel";
     dialog.setAttribute("role", "alertdialog");
-    // The focus target when it appears (see `dialog.focus()` below): `-1`
-    // keeps the node out of the tab order but makes it focusable from code.
+    // The dialog itself is the focus target when it appears (see
+    // `dialog.focus()` below): `-1` keeps the node out of the tab order but
+    // makes it focusable from code.
     // Deliberately the CONTAINER, not "Reject" or "Trust and continue": a
     // preselected answer would be exactly the wrong convenience for a
     // security question (a reflex Enter would answer it unread). From here,
