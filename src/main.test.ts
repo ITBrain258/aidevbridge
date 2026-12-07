@@ -2426,10 +2426,10 @@ describe("main: replacing, the limits and finding the tile again (grid spec 2026
   // Ctrl+Shift+N, the sidebar's button and "New session on …" in quick open.
   // The button in the empty grid exists only while there is no tile.
   it.each<[string, () => void]>([
-    ["Strg+Umschalt+N", () => chord("n")],
-    ["den Knopf der Seitenleiste", () => hostActionButton("h1", "New session").click()],
+    ["Ctrl+Shift+N", () => chord("n")],
+    ["the sidebar's button", () => hostActionButton("h1", "New session").click()],
     [
-      "das Schnelloeffnen",
+      "quick open",
       () => {
         chord("p");
         const input = document.querySelector<HTMLInputElement>(".dialog-panel .quick-open-input")!;
@@ -2466,9 +2466,9 @@ describe("main: replacing, the limits and finding the tile again (grid spec 2026
   // `create_session`. The sidebar's button is disabled; after a successful
   // list it works again.
   it.each<[string, () => void]>([
-    ["Strg+Umschalt+N", () => chord("n")],
+    ["Ctrl+Shift+N", () => chord("n")],
     [
-      "das Schnelloeffnen",
+      "quick open",
       () => {
         chord("p");
         const input = document.querySelector<HTMLInputElement>(".dialog-panel .quick-open-input")!;
