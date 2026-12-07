@@ -25,7 +25,7 @@ use owned_operations::Operations;
 pub use owned_operations::{PendingPty, PtyHandle};
 pub use pty_output::PtyOutputReceiver;
 
-/// Fuer Tests, die das Warten auf einen Kanalplatz messen (auch in `commands`).
+/// For tests that measure the wait for a PTY slot (also in `commands`).
 #[cfg(test)]
 pub(crate) use owned_operations::SLOT_WAIT;
 
@@ -43,7 +43,7 @@ static RESOLVER_POOL: LazyLock<BlockingPool> = LazyLock::new(|| BlockingPool::ne
 /// How long a key preparation or name resolution waits for an admitted place
 /// before it fails as busy. Without it the ninth of more than eight hosts
 /// connecting at once (a restored workspace, a reconnect after standby)
-/// failed at once. Waiting holds no blocking thread, so the bound on queued
+/// would fail at once. Waiting holds no blocking thread, so the bound on queued
 /// and detached work stays; cancel and the attempt's budgets end the wait.
 const ADMISSION_GRACE: Duration = Duration::from_secs(5);
 
@@ -124,8 +124,8 @@ impl BlockingPool {
     }
 }
 
-/// RFC 8305 §5 (Happy Eyeballs): so lange hat ein Verbindungsversuch
-/// Vorsprung, bevor der zur naechsten Adresse daneben startet.
+/// RFC 8305 §5 (Happy Eyeballs): the head start a connection attempt gets
+/// before the one to the next address starts beside it.
 const CONNECTION_ATTEMPT_DELAY: Duration = Duration::from_millis(250);
 
 /// DNS runs only in a retained-capacity worker; that closure never owns a TCP
@@ -133,7 +133,7 @@ const CONNECTION_ATTEMPT_DELAY: Duration = Duration::from_millis(250);
 /// IPv6 first). A failed attempt starts the next address at once; one still
 /// pending after `CONNECTION_ATTEMPT_DELAY` gets the next address beside it
 /// (RFC 8305), so a silently dropped first address (broken IPv6, a VPN route)
-/// no longer spends the whole budget. The first stream wins and the other
+/// does not spend the whole budget. The first stream wins and the other
 /// attempts are dropped. Every new attempt checks the budget first. The caller
 /// includes this entire function in the single network budget.
 async fn resolve_and_connect<R, C, CF>(
@@ -253,29 +253,24 @@ impl Drop for Handler {
 impl client::Handler for Handler {
     type Error = russh::Error;
 
-    /// russh lehnt in der Standardimplementierung ALLE Keys ab (Spec V20).
-    /// Wir ueberschreiben bewusst und delegieren an die Policy — niemals
-    /// bedingungslos `Ok(true)` zurueckgeben.
+    /// russh's default implementation rejects ALL keys (spec 2026-07-25,
+    /// V20). This override delegates to the policy on purpose; never return
+    /// `Ok(true)` unconditionally.
     ///
-    /// Seit russh 0.63 uebergibt der Trait `&PublicKeyOrCertificate` statt
-    /// `&PublicKey` -- der Server koennte statt eines blossen Schluessels ein
-    /// SSH-Zertifikat vorweisen. Zertifikate sind kein Auth-Weg dieser App
-    /// (Spec 8.4): der Zweig liefert `Ok(false)`, niemals blind akzeptieren
-    /// (V20). Der `PublicKey`-Variantenname ist unveraendert, nur ihre Form
-    /// wechselte von einer Tupel-Variante `PublicKey(key)` (0.62) zu einer
-    /// Struct-Variante `PublicKey { key, hash_alg }` (0.63, siehe
-    /// russh-0.63.2/src/cert.rs) -- `hash_alg` ist der fuer die
-    /// Signaturpruefung ausgehandelte RSA-Hash und fuer die
-    /// Host-Key-Entscheidung hier irrelevant.
+    /// The server may present an SSH certificate instead of a plain key. The
+    /// app trusts no certificate authority and refuses every host certificate
+    /// (SECURITY.md): that branch returns `Ok(false)`, never accept blindly
+    /// (V20). The `..` skips `hash_alg`, the RSA hash negotiated for the
+    /// signature check; it does not matter for the host key decision.
     ///
-    /// russh 0.66.0 ruft diese Methode wie 0.63.2 nur beim ersten Schluesselaustausch
-    /// einer Verbindung. Bei einem Rekey prueft es den Hostschluessel nicht
-    /// erneut; das ist eine bewusst hingenommene Grenze (siehe SECURITY.md).
-    /// Ruft ein kuenftiges russh sie auch beim Rekey, muessen die Policy und
-    /// das Zeitbudget aus `wait_total` neu entworfen werden: beide gehoeren
-    /// zum Verbindungsversuch, dessen Frist dann laengst abgelaufen ist, und
-    /// jede lange Sitzung endete bei ihrem ersten Rekey. Der Rekey-Test in
-    /// `russh_transport/connect_tests.rs` faellt in diesem Fall auf.
+    /// russh 0.66.0 calls this method only at the first key exchange of a
+    /// connection. On a rekey it does not check the host key again; that is a
+    /// limit accepted on purpose (see SECURITY.md). Should a future russh
+    /// call it on a rekey too, the policy and the time budget of `wait_total`
+    /// have to be redesigned: both belong to the connection attempt, whose
+    /// deadline has long passed by then, and every long session would end at
+    /// its first rekey. The rekey test in `russh_transport/connect_tests.rs`
+    /// catches that case.
     async fn check_server_key(
         &mut self,
         server_public_key: &russh::keys::PublicKeyOrCertificate,
@@ -299,13 +294,13 @@ pub struct RusshTransport {
     operations: Operations,
 }
 
-/// Die Hostschluessel-Algorithmen fuer die Aushandlung: russhs Reihenfolge,
-/// die Algorithmen der schon bekannten Schluesseltypen (`known_types`, aus
-/// `HostKeyPolicy::known_key_types`) vorn, untereinander in russhs
-/// Reihenfolge. So macht es OpenSSH (`order_hostkeyalgs`). Ein bekannter
-/// RSA-Schluessel (`ssh-rsa` in `known_hosts`) zieht nur `rsa-sha2-512` und
-/// `rsa-sha2-256` nach vorn; `ssh-rsa` mit SHA-1 bleibt der letzte Rueckfall
-/// fuer Server, die nichts anderes koennen (SECURITY.md).
+/// The host key algorithms for the negotiation: russh's order, with the
+/// algorithms of the key types already known (`known_types`, from
+/// `HostKeyPolicy::known_key_types`) first, in russh's order among
+/// themselves. OpenSSH does the same (`order_hostkeyalgs`). A known RSA key
+/// (`ssh-rsa` in `known_hosts`) moves only `rsa-sha2-512` and `rsa-sha2-256`
+/// to the front; `ssh-rsa` with SHA-1 stays the last resort for servers that
+/// can do nothing else (SECURITY.md).
 fn host_key_order(known_types: &[String]) -> Vec<russh::keys::Algorithm> {
     use russh::keys::Algorithm;
     let known = |algorithm: &Algorithm| match algorithm {
@@ -355,7 +350,8 @@ impl RusshTransport {
         .await
     }
     /// Compatibility entry point. Production reservations pass owned credentials
-    /// and their already-started control to connect_controlled instead.
+    /// and their already-started control to `connect_prepared_controlled` (a
+    /// pair) or `connect_controlled` (a repair) instead.
     pub async fn connect(
         spec: &HostSpec,
         policy: Arc<dyn HostKeyPolicy>,
@@ -458,14 +454,14 @@ impl RusshTransport {
                         .await
                         .map_err(Into::into)
                         .context(AuthError::HostUnreachable)?;
-                    // Der Weg zum Host steht; was jetzt scheitert, war keine
-                    // Sperre des lokalen Netzes (`local_network`).
+                    // The way to the host is up; whatever fails now was no
+                    // block of the local network (`local_network`).
                     control.mark_tcp_connected();
-                    // Wie OpenSSH fuer interaktive Sitzungen: kein Nagle, sonst
-                    // warten Tastendruecke und Fensteranpassungen auf das ACK
-                    // des vorigen Pakets. `client::Config::nodelay` wirkt nur in
-                    // `client::connect`, nicht in `connect_stream`. Scheitert
-                    // das Setzen, laeuft die Verbindung mit Nagle weiter.
+                    // As OpenSSH does for interactive sessions: no Nagle, or
+                    // keystrokes and window resizes wait for the ACK of the
+                    // previous packet. `client::Config::nodelay` applies only
+                    // in `client::connect`, not in `connect_stream`. If setting
+                    // it fails, the connection goes on with Nagle.
                     let _ = tcp.set_nodelay(true);
                     let (io, owner) =
                         AbortableIo::from_tcp_stream(tcp).context(AuthError::HostUnreachable)?;
@@ -519,11 +515,11 @@ impl RusshTransport {
         .await
     }
 
-    /// Haengt sich mit fester 15-s-Frist an `session` an. Nur fuer Tests
-    /// (`tests/integration_pty.rs`, `connection/tests.rs`); die App selbst
-    /// geht in `open_terminal_with_history` (`commands.rs`) ueber
-    /// `open_attach_pending` (gebundener Attach) oder `open_attach_controlled`.
-    /// Kein `#[cfg(test)]`: Integrationstests bauen die Bibliothek ohne
+    /// Attaches to `session` with a fixed 15 s deadline. Only for tests
+    /// (`tests/integration_pty.rs`, `connection/tests.rs`); the app itself
+    /// goes, in `open_terminal_with_history` (`commands.rs`), through
+    /// `open_attach_pending` (a bound attach) or `open_attach_controlled`.
+    /// No `#[cfg(test)]`: integration tests build the library without
     /// `cfg(test)`.
     pub async fn open_attach(
         &self,
@@ -606,26 +602,26 @@ impl RusshTransport {
         self.operations.closed().await;
     }
 }
-/// Baut die Kommandozeile fuer `tmux attach`.
+/// Builds the command line for `tmux attach`.
 ///
-/// Bewusst aus `open_attach` herausgezogen: dort ist sie nur mit einem
-/// echten russh-`Handle` erreichbar, also nur gegen die VM pruefbar. In
-/// einem Lauf ohne VM waere das `=` unten damit voellig ungeschuetzt.
+/// A function of its own on purpose: inside `open_attach_controlled` and
+/// `open_attach_pending_controlled` it can only be reached with a real russh
+/// `Handle`, so only checked against a test host. In a run without one, the
+/// `=` below would have no guard at all.
 ///
-/// Das `=` erzwingt einen EXAKTEN Treffer. Ohne es loest tmux ein `-t`-Ziel
-/// per Praefix auf -- `attach -t dev` haengt sich an `dev2`, wenn `dev`
-/// nicht existiert. Beim Anhaengen ist der Schaden noch groesser als beim
-/// Beenden: der Nutzer tippt dann in die Sitzung eines fremden Projekts,
-/// waehrend die Oberflaeche den von ihm gewaehlten Namen anzeigt. Siehe
-/// `TmuxClient::kill_session` fuer die Messung und fuer den Preis.
+/// The `=` forces an EXACT match. Without it, tmux resolves a `-t` target by
+/// prefix: `attach -t dev` attaches to `dev2` when `dev` does not exist. On
+/// attach the damage is even greater than on kill: the user then types into
+/// the session of a foreign project while the interface shows the name they
+/// chose. See `OwnTmuxClient::kill_session` for the measurement.
 ///
-/// Davor schaltet derselbe tmux-Aufruf die Statuszeile aus
+/// Before that, the same tmux call turns the status line off
 /// (`crate::tmux::HIDE_STATUS`).
 ///
-/// `-u` sagt dem Client, dass das Terminal UTF-8 kann, wie bei den Abfragen.
-/// Die App schickt kein `LANG`; ohne UTF-8-Locale in einem
-/// nicht-interaktiven SSH-Befehl (schlanke Images, Alpine, BusyBox) zeigte
-/// tmux sonst jedes Nicht-ASCII-Zeichen als `_`, auch die Rahmen der Agenten.
+/// `-u` tells the client that the terminal can do UTF-8, as for the queries.
+/// The app sends no `LANG`; without a UTF-8 locale in a non-interactive SSH
+/// command (slim images, Alpine, BusyBox), tmux would otherwise show every
+/// non-ASCII character as `_`, the agents' frames too.
 fn attach_command_line(socket: &OwnSocket, session: &str) -> String {
     let target = format!("={session}");
     let mut argv = vec!["tmux", "-u"];
@@ -701,21 +697,19 @@ impl ExecOutput {
     }
 }
 
-/// Bildet ein SSH-Signal (`ChannelMsg::ExitSignal`) auf seine POSIX-Nummer
-/// unter Linux ab -- die einzige Zielplattform der Remote-VMs (Spec §1).
-/// Genutzt fuer die `128 + Signalnummer`-Konvention in `Transport::exec`:
-/// dieselbe, die `$?` in bash nach einem signalbedingten Tod zeigt.
+/// Maps an SSH signal (`ChannelMsg::ExitSignal`) to its POSIX number on
+/// Linux, the only target platform of the remote hosts (spec 2026-07-25 §1).
+/// Used for the `128 + signal number` convention in `ExecOutput::record`: the
+/// same one `$?` shows in bash after a death by signal.
 ///
-/// `Sig::name()`/`Sig::from_name()` sind in russh 0.62 crate-privat
-/// (`lib_inner.rs`) -- deshalb bilden wir hier selbst ab, statt sie
-/// wiederzuverwenden.
+/// `Sig::name()` and `Sig::from_name()` are private in russh
+/// (`lib_inner.rs`), so this maps by itself instead of reusing them.
 ///
-/// `Sig::Custom` deckt RFC-4254-Signalnamen ab, die russh nicht als eigene
-/// Variante kennt (z. B. Realtime-Signale). Dafuer gibt es keine
-/// verlaessliche Nummer -- der Rueckgabewert 0 sorgt trotzdem fuer einen von
-/// 0 verschiedenen `code` (128 + 0 = 128), was fuer alle Aufrufer reicht,
-/// die nur "kein Erfolg" pruefen (`TmuxClient::create_session`,
-/// `TmuxClient::run_checked`).
+/// `Sig::Custom` covers RFC 4254 signal names that russh has no variant for
+/// (real-time signals, for example). There is no reliable number for them;
+/// the return value 0 still gives a `code` other than 0 (128 + 0 = 128),
+/// which is enough for every caller that only checks for "no success"
+/// (`OwnTmuxClient::create_session`, `OwnTmuxClient::run_checked`).
 fn posix_signal_number(sig: &Sig) -> u32 {
     match sig {
         Sig::HUP => 1,
@@ -734,13 +728,13 @@ fn posix_signal_number(sig: &Sig) -> u32 {
     }
 }
 
-/// Die tatsaechlich in `Transport::exec` verwendete Funktion: `128 +
-/// posix_signal_number(sig)`. Eigene Funktion statt der Ausdruck inline im
-/// Match-Arm: ein Test, der `128 + posix_signal_number(..)` selbst
-/// nachrechnet, statt gegen den in `exec()` tatsaechlich verwendeten Wert zu
-/// pruefen, bleibt gruen, selbst wenn `exec()`s Match-Arm die Konvention
-/// aendert oder ganz entfernt. Mit dieser Funktion pruefen die Tests unten
-/// denselben Code, der auch in `exec()` laeuft.
+/// The function `ExecOutput::record` actually uses: `128 +
+/// posix_signal_number(sig)`. A function of its own instead of the
+/// expression inline in the match arm: a test that computes `128 +
+/// posix_signal_number(..)` itself, instead of checking the value the exec
+/// path really uses, stays green even when the `ExitSignal` arm changes the
+/// convention or drops it. With this function the tests below check the same
+/// code the exec path runs.
 fn signal_exit_code(sig: &Sig) -> u32 {
     128 + posix_signal_number(sig)
 }
@@ -802,11 +796,11 @@ mod tests {
         assert_eq!(output.finish().unwrap().code, 143);
     }
 
-    /// Der zweite billige Waechter gegen Praefixtreffer, Gegenstueck zu
-    /// `kill_session_targets_the_name_exactly_and_not_by_prefix`. Der VM-Test
-    /// dazu (`integration_pty.rs`) kehrt ohne gesetztes
-    /// `AIDEVBRIDGE_TEST_HOST` still zurueck und ist dann gruen, ohne etwas
-    /// geprueft zu haben -- dieser hier laeuft immer.
+    /// The second cheap guard against prefix matches, counterpart of
+    /// `kill_session_targets_the_name_exactly_and_not_by_prefix`. The live
+    /// test for it (`integration_pty.rs`) returns early without
+    /// `AIDEVBRIDGE_TEST_HOST`, leaving only a SKIP note, and is then green
+    /// without having checked anything; this one always runs.
     #[test]
     fn attach_targets_the_session_exactly_and_not_by_prefix() {
         assert_eq!(
@@ -822,24 +816,21 @@ mod tests {
         );
     }
 
-    /// Gegenprobe zum haeufigsten Fehlerfall ueberhaupt: ein
-    /// Verbindungsversuch, der schon VOR jeder Authentifizierung scheitert
-    /// (falscher Hostname, ausgeschaltete VM, totes Netz), muss
-    /// `AuthError::HostUnreachable` in der Fehlerkette tragen -- sonst faellt
-    /// `auth_error_message` (commands.rs) auf `e.to_string()` zurueck und der
-    /// Nutzer liest deutschen Text in einer verbindlich englischen
-    /// Oberflaeche.
+    /// Checks the most common failure of all: a connection attempt that fails
+    /// BEFORE any authentication (wrong hostname, host switched off, dead
+    /// network) must carry `AuthError::HostUnreachable` in the error chain.
+    /// Otherwise `auth_error_message` (commands.rs) falls back to
+    /// `e.to_string()`, and the user reads a raw, possibly localized system
+    /// error in an interface that is English throughout.
     ///
-    /// Hermetisch: `127.0.0.1:1` ist auf jeder Maschine unbelegt und
-    /// antwortet sofort mit RST (Connection refused) -- kein Netz, keine VM,
-    /// kein `AIDEVBRIDGE_VM_HOST`. Der Timeout ist nur ein Netz, falls eine
-    /// lokale Firewall das Paket doch stillschweigend verwirft, statt
-    /// abzulehnen.
+    /// Hermetic: `127.0.0.1:1` is unused on every machine and answers at once
+    /// with RST (connection refused): no network, no test host, no
+    /// environment variable. The timeout is only a safety net in case a local
+    /// firewall silently drops the packet instead of refusing it.
     ///
-    /// Prueft ZUSAETZLICH, dass `anyhow` tatsaechlich auf den KONTEXTWERT
-    /// downcastet (nicht nur auf die Ursache) -- daran haengt die ganze
-    /// Zuordnung, und es ist eine Eigenschaft von `anyhow`, keine unserer
-    /// eigenen.
+    /// ALSO checks that `anyhow` really downcasts to the CONTEXT value (not
+    /// only to the cause): the whole mapping depends on it, and it is a
+    /// property of `anyhow`, not of this code.
     #[tokio::test]
     async fn a_failed_tcp_connect_carries_host_unreachable_in_the_error_chain() {
         struct AcceptAll;
@@ -875,18 +866,19 @@ mod tests {
             matches!(auth, AuthError::HostUnreachable),
             "erwartet HostUnreachable, war {auth:?}"
         );
-        // Die eigentliche Zusicherung fuer den Nutzer: KEIN deutscher Text.
+        // The actual promise to the user: the English message, not the raw
+        // error.
         assert_eq!(
             auth.user_message(),
             "Host not reachable. Check hostname, port and network."
         );
     }
 
-    /// Verankert die Zuordnungstabelle selbst -- ohne I/O, unabhaengig vom
-    /// VM-Test. Deckt Spec §13 Ebene 1 ("Unit, ohne I/O") ab, waehrend
+    /// Pins the mapping table itself, without I/O and independent of the live
+    /// test. Covers level 1 of spec 2026-07-25 §13 (unit, without I/O), while
     /// `exec_reports_a_nonzero_code_when_the_remote_process_dies_by_signal`
-    /// (tests/integration_transport.rs) den End-zu-Ende-Pfad gegen die echte
-    /// VM belegt.
+    /// (tests/integration_transport.rs) shows the end-to-end path against a
+    /// real host.
     #[test]
     fn posix_signal_number_matches_linux_signal_numbers() {
         assert_eq!(posix_signal_number(&Sig::HUP), 1);
@@ -897,23 +889,22 @@ mod tests {
         assert_eq!(posix_signal_number(&Sig::TERM), 15);
     }
 
-    /// Prueft `signal_exit_code` -- dieselbe Funktion, die `exec()`s
-    /// `ExitSignal`-Arm tatsaechlich aufruft, nicht eine im Test nachgebaute
-    /// Kopie der `128 +`-Arithmetik (siehe Doc-Kommentar an
-    /// `signal_exit_code`). Ein SIGTERM-Tod muss exakt 143 ergeben --
-    /// dieselbe Zahl, die `exec_reports_a_nonzero_code_when_the_remote_
-    /// process_dies_by_signal` gegen die echte VM belegt.
+    /// Checks `signal_exit_code`, the same function the `ExitSignal` arm of
+    /// `ExecOutput::record` calls, not a copy of the `128 +` arithmetic built
+    /// in the test (see the doc comment on `signal_exit_code`). A death by
+    /// SIGTERM must give exactly 143, the same number
+    /// `exec_reports_a_nonzero_code_when_the_remote_process_dies_by_signal`
+    /// shows against a real host.
     #[test]
     fn signal_exit_code_matches_bash_convention_for_a_known_signal() {
         assert_eq!(signal_exit_code(&Sig::TERM), 143);
         assert_eq!(signal_exit_code(&Sig::KILL), 137);
     }
 
-    /// Ein Signal, das russh nicht als eigene Variante kennt, darf trotzdem
-    /// keinen Erfolg (0) vortaeuschen. Ruft `signal_exit_code` auf, nicht
-    /// `posix_signal_number` plus einer im Test wiederholten `128 +` --
-    /// sonst wuerde diese Assertion gruen bleiben, selbst wenn `exec()`s
-    /// Match-Arm den `128 +`-Offset verliert.
+    /// A signal russh has no variant for must still not fake success (0).
+    /// Calls `signal_exit_code`, not `posix_signal_number` plus a `128 +`
+    /// repeated in the test; otherwise this assertion would stay green even
+    /// if the match arm in `ExecOutput::record` lost the `128 +` offset.
     #[test]
     fn signal_exit_code_falls_back_to_a_nonzero_value_for_unknown_custom_signals() {
         assert_eq!(
@@ -974,11 +965,11 @@ mod tests {
         );
     }
 
-    /// Since 0.66.0 russh builds an algorithm only if its feature is on, and
-    /// the app turns the defaults off (`src-tauri/Cargo.toml`). A feature
-    /// missing from the list would drop the algorithm without a compile
-    /// error, and a host that offers only it would no longer connect. The
-    /// lists are those of russh 0.65.4 with the app's features; the host key
+    /// russh 0.66.0 builds an algorithm only if its feature is on, and the
+    /// app turns the defaults off (`src-tauri/Cargo.toml`). A feature missing
+    /// from the list would drop the algorithm without a compile error, and a
+    /// host that offers only it could not connect. The lists are those of
+    /// russh 0.65.4 with the app's features; the host key
     /// list is pinned by `host_key_order_puts_known_types_first_and_keeps_sha1_last`.
     #[test]
     fn russh_default_algorithms_stay_those_the_app_negotiated_before() {

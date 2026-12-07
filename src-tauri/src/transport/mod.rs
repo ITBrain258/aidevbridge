@@ -22,10 +22,9 @@ pub struct ExecResult {
     pub code: u32,
 }
 
-/// Beschreibt nur das "Wo" (Host, Port, Login-Name). Das "Wie"
-/// (Schluessel/Agent/Passwort) ist eigenstaendig in
-/// `crate::ssh::auth::AuthMethod` -- ein fester `key_path` hier reichte fuer
-/// drei Auth-Wege nicht aus.
+/// Describes only the "where" (host, port, login name). The "how" (key,
+/// agent, password) is separate, in `crate::ssh::auth::AuthMethod`: a fixed
+/// `key_path` here would not cover three ways to sign in.
 #[derive(Debug, Clone)]
 pub struct HostSpec {
     pub hostname: String,
@@ -33,29 +32,29 @@ pub struct HostSpec {
     pub user: String,
 }
 
-/// Entscheidet ueber einen Host-Key. Bewusst ein eigener Trait, damit
-/// `RusshTransport` ohne Entscheider gar nicht gebaut werden kann (Spec §4.3).
+/// Decides on a host key. A trait of its own on purpose, so that a
+/// `RusshTransport` cannot be built without one (spec 2026-07-25 §4.3).
 #[async_trait]
 pub trait HostKeyPolicy: Send + Sync {
     async fn decide(&self, host: &str, port: u16, key_type: &str, key_b64: &str) -> bool;
 
-    /// Schluesseltypen (wie in `known_hosts`: `ssh-ed25519`, `ssh-rsa`,
-    /// `ecdsa-sha2-nistp256` ...), unter denen diese Policy den Host schon
-    /// kennt. Die Verbindung stellt deren Algorithmen in der Aushandlung nach
-    /// vorn, wie OpenSSH: Steht ein Host nur mit ECDSA in `known_hosts`, bietet
-    /// der Server seinen ECDSA-Schluessel an statt eines neuen ed25519, und
-    /// niemand muss nachfragen. Der zweite Zweig eines Paars und die Reparatur
-    /// nennen den Typ ihres Pins, damit sie denselben Schluessel aushandeln.
-    /// Ohne Angabe bleibt russhs Reihenfolge.
+    /// The key types (as in `known_hosts`: `ssh-ed25519`, `ssh-rsa`,
+    /// `ecdsa-sha2-nistp256` ...) under which this policy already knows the
+    /// host. The connection puts their algorithms first in the negotiation,
+    /// as OpenSSH does: if a host is in `known_hosts` with ECDSA only, the
+    /// server offers its ECDSA key instead of a new ed25519 one, and nobody
+    /// has to be asked. The second leg of a pair and the repair name the type
+    /// of their pin, so that they negotiate the same key. Without types,
+    /// russh's order stays.
     fn known_key_types(&self, _host: &str, _port: u16) -> Vec<String> {
         Vec::new()
     }
 }
 
-/// Die Frist eines einzelnen exec-Aufrufs (Gesamtspec §4.2; MVP-Spec 4.1,
-/// Absatz "Deadline"): Kanal oeffnen, exec, EOF. Eine Folge von Aufrufen darf
-/// insgesamt laenger dauern (`connection::SESSION_WALK_TIMEOUT`), ein
-/// einzelner nie.
+/// The deadline of a single exec call (spec 2026-07-25 §4.2; MVP spec §4.1,
+/// paragraph "Deadline"): opening the channel, exec, EOF and reading the
+/// result. A series of calls may take longer in total
+/// (`connection::SESSION_WALK_TIMEOUT`), a single one never.
 pub const DEFAULT_EXEC_DEADLINE: std::time::Duration = std::time::Duration::from_secs(15);
 
 #[async_trait]
@@ -74,9 +73,9 @@ pub trait Transport: Send + Sync {
     async fn dispose(&self);
 }
 
-// Kein PTY-Kanal im `Transport`-Trait: `open_attach` ist bewusst eine
-// INHAERENTE Methode von `RusshTransport`. Der Trait bleibt auf
-// exec/dispose beschraenkt, damit ein spaeteres zweites Backend ihn
-// erfuellen kann, ohne PTY-Semantik nachzubauen -- deshalb hier nur ein
-// Re-Export von `PtyHandle`, keine Trait-Erweiterung.
+// No PTY channel in the `Transport` trait: `open_attach` is on purpose an
+// INHERENT method of `RusshTransport`. The trait stays limited to
+// exec/dispose, so that a second backend can implement it without
+// rebuilding PTY semantics; hence only a re-export of `PtyHandle` here, no
+// trait extension.
 pub use russh_transport::{PendingPty, PtyHandle, RusshTransport};

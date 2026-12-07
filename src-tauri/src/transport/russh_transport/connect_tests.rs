@@ -734,7 +734,7 @@ async fn controlled_resolver_fallback_cannot_reset_an_exhausted_network_budget()
     assert_eq!(calls, 1);
 }
 
-/// Vertraut jedem Schluessel und zaehlt, wie oft russh die Policy fragt.
+/// Trusts every key and counts how often russh asks the policy.
 struct CountingPolicy(Arc<AtomicUsize>);
 
 #[async_trait]
@@ -745,21 +745,21 @@ impl HostKeyPolicy for CountingPolicy {
     }
 }
 
-/// Hat der Server so viele Bytes geschrieben, beginnt er einen neuen
-/// Schluesselaustausch mit demselben Hostschluessel.
+/// Once the server has written this many bytes, it starts a new key exchange
+/// with the same host key.
 const REKEY_WRITE_LIMIT: usize = 32 * 1024;
 const LARGE_OUTPUT: usize = REKEY_WRITE_LIMIT + REKEY_WRITE_LIMIT / 2;
 
-/// Jeder Austausch rechnet auf beiden Seiten in einer 3072-Bit-Gruppe; im
-/// Debug-Build dauert der Test so einige Sekunden. Die Frist faengt nur ein
-/// Haengen ab und darf auf einem belasteten CI-Runner nicht vorher greifen.
+/// Each exchange computes in a 3072-bit group on both sides; in a debug build
+/// the test takes some seconds. The deadline only catches a hang and must not
+/// strike earlier on a loaded CI runner.
 const REKEY_TEST_END: Duration = Duration::from_secs(60);
 
-/// Nimmt jedes Passwort an und beantwortet den Exec "large" mit mehr Bytes
-/// als `REKEY_WRITE_LIMIT`, jeden anderen mit "small". `exchanges` zaehlt die
-/// Schluesselaustausche: der Server bietet nur den
-/// Diffie-Hellman-Gruppenaustausch an, und dessen Gruppe holt russh bei jedem
-/// Austausch, dem ersten wie jedem Rekey, beim Handler.
+/// Accepts every password and answers the exec "large" with more bytes than
+/// `REKEY_WRITE_LIMIT`, every other one with "small". `exchanges` counts the
+/// key exchanges: the server offers only the Diffie-Hellman group exchange,
+/// and russh asks the handler for its group at every exchange, the first one
+/// as well as every rekey.
 struct RekeyServer {
     exchanges: Arc<AtomicUsize>,
 }
@@ -808,16 +808,16 @@ impl russh::server::Handler for RekeyServer {
         _: &russh::client::GexParams,
     ) -> Result<Option<russh::kex::dh::groups::DhGroup>, Self::Error> {
         self.exchanges.fetch_add(1, Ordering::SeqCst);
-        // Die kleinste Gruppe, die der Client annimmt (mindestens 3072 Bit).
+        // The smallest group the client accepts (at least 3072 bits).
         Ok(Some(russh::kex::dh::groups::DH_GROUP15))
     }
 }
 
-/// russh 0.66.0 ruft `check_server_key` wie 0.63.2 nur beim ersten
-/// Schluesselaustausch. Ein Rekey mit demselben Hostschluessel laesst die
-/// Sitzung nutzbar und fragt die Policy nicht erneut. Ruft ein kuenftiges
-/// russh sie auch beim Rekey, faellt dieser Test auf; dann muessen Policy und
-/// Zeitbudget neu entworfen werden (siehe `Handler::check_server_key`).
+/// russh 0.66.0 calls `check_server_key` only at the first key exchange. A
+/// rekey with the same host key leaves the session usable and does not ask
+/// the policy again. If a future russh calls it at a rekey too, this test
+/// fails; then the policy and the time budget need a new design (see
+/// `Handler::check_server_key`).
 #[tokio::test]
 async fn a_same_key_rekey_keeps_the_session_usable_and_asks_the_policy_once() {
     let (listener, spec) = listener().await;
@@ -866,8 +866,8 @@ async fn a_same_key_rekey_keeps_the_session_usable_and_asks_the_policy_once() {
     .unwrap()
     .unwrap();
     assert_eq!((large.code, large.stdout.len()), (0, LARGE_OUTPUT));
-    // Der Rekey beginnt nach der grossen Ausgabe. Die Antwort auf diesen Exec
-    // haelt der Server zurueck, bis der Austausch abgeschlossen ist.
+    // The rekey starts after the large output. The server holds back the
+    // answer to this exec until the exchange is complete.
     let small = timeout(
         REKEY_TEST_END,
         transport.exec_controlled("small", OperationControl::new(REKEY_TEST_END)),
@@ -889,9 +889,9 @@ async fn a_same_key_rekey_keeps_the_session_usable_and_asks_the_policy_once() {
 
 #[tokio::test]
 async fn ssh_socket_disables_nagle() {
-    // Die Sonde ist ein `try_clone` des Sockets, den die Verbindung bekommt,
-    // und sieht deshalb dieselbe Option. Der Server schliesst sofort; dass der
-    // Handshake daran scheitert, spielt hier keine Rolle.
+    // The probe is a `try_clone` of the socket the connection gets, so it
+    // sees the same option. The server closes at once; that the handshake
+    // fails on it does not matter here.
     let (listener, spec) = listener().await;
     let address = listener.local_addr().unwrap();
     let server = tokio::spawn(async move {
@@ -914,8 +914,8 @@ async fn ssh_socket_disables_nagle() {
     timeout(TEST_END, server).await.unwrap().unwrap();
 }
 
-/// Nimmt jeden Schluessel an, zeichnet den angebotenen Typ auf und nennt
-/// feste bekannte Typen.
+/// Accepts every key, records the presented type and names fixed known
+/// types.
 struct KnownTypesPolicy {
     known: Vec<String>,
     presented: Arc<std::sync::Mutex<Option<String>>>,
@@ -932,9 +932,9 @@ impl HostKeyPolicy for KnownTypesPolicy {
     }
 }
 
-/// Gegen einen Server mit einem ed25519- und einem RSA-Schluessel: Ohne
-/// bekannten Typ handelt die App ed25519 aus, wie bisher; steht der Host nur
-/// mit RSA in `known_hosts`, bietet der Server seinen RSA-Schluessel an.
+/// Against a server with an ed25519 and an RSA key: without a known type the
+/// app negotiates ed25519; if the host is in `known_hosts` only with RSA, the
+/// server presents its RSA key.
 #[tokio::test]
 async fn known_host_key_types_decide_which_key_the_server_presents() {
     for (known, expected) in [
@@ -970,10 +970,10 @@ async fn known_host_key_types_decide_which_key_the_server_presents() {
     }
 }
 
-/// RFC 8305: Antwortet die erste Adresse nie (ein still verworfenes IPv6, eine
-/// VPN-Route), startet nach `CONNECTION_ATTEMPT_DELAY` die naechste daneben.
-/// Sie gewinnt, lange bevor das Netzbudget ablaeuft; frueher wartete die App
-/// das ganze Budget auf die erste.
+/// RFC 8305: if the first address never answers (a silently dropped IPv6, a
+/// VPN route), the next one starts beside it after
+/// `CONNECTION_ATTEMPT_DELAY`. It wins long before the network budget runs
+/// out.
 #[tokio::test]
 async fn a_silent_first_address_gets_the_next_one_beside_it_after_the_attempt_delay() {
     let silent: SocketAddr = "[2001:db8::1]:22".parse().unwrap();
@@ -1024,8 +1024,8 @@ async fn a_silent_first_address_gets_the_next_one_beside_it_after_the_attempt_de
     let _ = timeout(TEST_END, listener.accept()).await.unwrap().unwrap();
 }
 
-/// Scheitert ein Versuch, kommt die naechste Adresse sofort dran, ohne den
-/// Vorsprung abzuwarten.
+/// If an attempt fails, the next address goes at once, without waiting out
+/// the head start.
 #[tokio::test]
 async fn a_failed_attempt_starts_the_next_address_at_once() {
     let (listener, mut spec) = listener().await;
@@ -1038,8 +1038,8 @@ async fn a_failed_attempt_starts_the_next_address_at_once() {
         ..limits()
     });
     let pool = BlockingPool::new(1, 1);
-    // Gemessen ab dem ersten Versuch, nicht ab dem Start: der Resolver laeuft
-    // vorher in einem Worker, dessen Anlauf nicht zur Frist zaehlt.
+    // Measured from the first attempt, not from the start: the resolver runs
+    // before it in a worker whose start-up does not count towards the limit.
     let first_at = Arc::new(std::sync::Mutex::new(None));
     let second_at = Arc::new(std::sync::Mutex::new(None));
     let (first_seen, seen) = (first_at.clone(), second_at.clone());
@@ -1076,11 +1076,10 @@ async fn a_failed_attempt_starts_the_next_address_at_once() {
     let _ = timeout(TEST_END, listener.accept()).await.unwrap().unwrap();
 }
 
-/// Scheitern alle Adressen, gilt der Fehler der letzten Adresse in der
-/// Reihenfolge des Resolvers, nicht der, der zuletzt kam: Die Pruefung fuers
-/// lokale Netz unter Android liest ihn (`local_network::host_answered`). Hier
-/// laeuft die erste Adresse ins Leere und scheitert erst nach der zweiten, die
-/// der Host abweist (Review vom 09.11.).
+/// If all addresses fail, the error of the last address in the resolver's
+/// order counts, not the one that came last: the local network check on
+/// Android reads it (`local_network::host_answered`). Here the first address
+/// gets no answer and fails only after the second, which the host refuses.
 #[tokio::test]
 async fn the_error_of_the_last_address_wins_when_all_addresses_fail() {
     let (listener, mut spec) = listener().await;
@@ -1096,8 +1095,8 @@ async fn the_error_of_the_last_address_wins_when_all_addresses_fail() {
     let pool = BlockingPool::new(1, 1);
     let order = Arc::new(std::sync::Mutex::new(Vec::new()));
     let seen = order.clone();
-    // Die erste Adresse scheitert erst, wenn die zweite gescheitert ist; die
-    // Reihenfolge haengt so nicht vom Takt des Rechners ab.
+    // The first address fails only once the second has failed, so the order
+    // does not depend on the machine's timing.
     let refused = Arc::new(Notify::new());
     let error = control
         .wait_network(resolve_and_connect(
@@ -1138,8 +1137,8 @@ async fn the_error_of_the_last_address_wins_when_all_addresses_fail() {
 const ADMISSION_TEST_GRACE: Duration = Duration::from_millis(50);
 
 /// A job that finds every place taken waits for one instead of failing at
-/// once: the ninth of more than eight hosts connecting together got
-/// `PreparationBusy` or `NetworkCapacity` before.
+/// once: otherwise the ninth of more than eight hosts connecting together
+/// would get `PreparationBusy` or `NetworkCapacity`.
 #[tokio::test]
 async fn a_full_admission_admits_a_job_whose_place_frees_within_the_grace() {
     let pool = BlockingPool::new(1, 1);
@@ -1195,8 +1194,8 @@ async fn cancel_ends_the_wait_for_an_admitted_place() {
     assert_eq!(pool.admitted.available_permits(), 1);
 }
 
-/// Without a free place within the grace the job fails as before, with the
-/// pool's busy reason.
+/// Without a free place within the grace the job fails with the pool's busy
+/// reason.
 #[tokio::test]
 async fn a_full_admission_fails_as_busy_after_the_grace() {
     let pool = BlockingPool::new(1, 1).with_grace(ADMISSION_TEST_GRACE);

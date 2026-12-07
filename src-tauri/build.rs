@@ -1,30 +1,29 @@
-// Die ACL ist scharf: `try_build` mit `AppManifest::commands(..)` erzeugt
-// das App-ACL-Manifest, und ERST DANN prueft Tauri die selbst registrierten
-// `#[tauri::command]`-Funktionen ueberhaupt gegen `capabilities/default.json`
-// (im Tauri-Quelltext verifiziert: `tauri-2.12.5/src/webview/mod.rs`,
-// `has_app_acl_manifest` -- ohne Manifest ist es falsch und der Waechter
-// uebersprungen). Spec §8.3 verlangt genau das.
+// The ACL is enforced: `try_build` with `AppManifest::commands(..)` makes the
+// app ACL manifest, and ONLY THEN does Tauri check the app's own
+// `#[tauri::command]` functions against `capabilities/default.json` at all
+// (verified in the Tauri source, `tauri-2.12.7/src/webview/mod.rs`,
+// `has_app_acl_manifest`: without a manifest it is false, and the check is
+// skipped for the app's own commands from the local origin). Spec 2026-07-25
+// §8.3 asks for exactly that.
 //
-// DIE LISTE UNTEN STEHT IM PRODUKTIONSCODE DREIMAL und muss dreimal
-// gepflegt werden: hier (Strings), in `src/lib.rs`s `generate_handler!`
-// (Identifier) und in `capabilities/default.json` (`allow-<kebab-case>`).
-// Das ist unvermeidbar -- `generate_handler!` braucht Identifier, die ACL
-// braucht Namen. Ein neuer Command gehoert ausserdem in die `COMMANDS`-Liste
-// von `tests/acl_runtime.rs`. `tests/capabilities_acl.rs` haelt diese vier
-// und das Fenster-Label in `tauri.conf.json` zusammen (fuenf Listen) und
-// wird rot, sobald eine abweicht. Diesen Kommentar NICHT als Checkliste
-// benutzen: der Test ist die verbindliche Absicherung, ein Kommentar
-// veraltet.
+// THE LIST BELOW EXISTS THREE TIMES IN THE PRODUCTION CODE and has to be kept
+// three times: here (strings), in the `generate_handler!` of `src/lib.rs`
+// (identifiers) and in `capabilities/default.json` (`allow-<kebab-case>`).
+// That cannot be avoided: `generate_handler!` needs identifiers, the ACL
+// needs names. A new command also belongs in the `COMMANDS` list of
+// `tests/acl_runtime.rs`. `tests/capabilities_acl.rs` keeps these four and
+// the window label in `tauri.conf.json` together (five lists) and fails as
+// soon as one differs. Do NOT use this comment as a checklist: the test is
+// what holds, a comment goes stale.
 //
-// Schreibweise in `default.json` ist KEBAB-CASE (`allow-connect-host`):
-// `autogenerate_command_permissions` slugifiziert mit
-// `command.replace('_', "-")`. Tauris eigener Doc-Kommentar an
-// `AppManifest::commands` sagt "snake_case" und meint damit
-// `commands.allow`, nicht den Identifier -- verbindlich ist der Generator.
+// The spelling in `default.json` is KEBAB-CASE (`allow-connect-host`):
+// `autogenerate_command_permissions` slugifies with
+// `command.replace('_', "-")`. Tauri's own doc comment on
+// `AppManifest::commands` says "snake_case"; the generator is what counts.
 //
-// Ein FALSCHER oder UEBERZAEHLIGER Eintrag in `default.json` bricht den
-// Build (`validate_capabilities`). Still ist nur die andere Richtung: ein
-// Command, der hier und in `lib.rs` steht, aber nicht in `default.json`.
+// A WRONG or SURPLUS entry in `default.json` breaks the build
+// (`validate_capabilities`). Only the other direction is silent: a command
+// that is here and in `lib.rs` but not in `default.json`.
 fn main() {
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
@@ -61,19 +60,18 @@ fn main() {
     ))
     .expect("tauri_build::try_build ist fehlgeschlagen");
 
-    // `tests/acl_runtime.rs` baut eine echte `tauri::App`. Sobald die
-    // instanziiert wird, zieht der Linker tao/wry mit hinein, und damit
-    // Importe auf comctl32-Version-6-Exporte (`TaskDialogIndirect`,
-    // `SetWindowSubclass`, `DefSubclassProc`, `RemoveWindowSubclass`).
-    // Version 6 gibt es nur ueber ein Side-by-Side-Manifest -- `tauri_build`
-    // bettet eines ein, aber nur in BINAERZIELE. Testbinaere bekommen es
-    // nicht, laden comctl32 v5 und sterben beim Prozessstart mit
-    // STATUS_ENTRYPOINT_NOT_FOUND (0xC0000139), noch bevor eine Testzeile
-    // laeuft. Nachgewiesen mit `dumpbin /imports` an genau diesen vier
-    // Namen.
+    // `tests/acl_runtime.rs` builds a real `tauri::App`. As soon as one is
+    // instantiated, the linker pulls in tao/wry, and with them imports of
+    // comctl32 version 6 exports (`TaskDialogIndirect`, `SetWindowSubclass`,
+    // `DefSubclassProc`, `RemoveWindowSubclass`). Version 6 comes only through
+    // a side-by-side manifest: `tauri_build` embeds one, but only in BINARY
+    // TARGETS. Test binaries do not get it, load comctl32 v5 and die at
+    // process start with STATUS_ENTRYPOINT_NOT_FOUND (0xC0000139), before a
+    // single test line runs. Confirmed with `dumpbin /imports` on exactly
+    // these four names.
     //
-    // `-tests` statt `-bins`: das Binaerziel hat sein Manifest bereits, und
-    // der Release-Bau bleibt dadurch unangetastet.
+    // `-tests` instead of `-bins`: the binary target already has its manifest,
+    // and the release build stays untouched.
     #[cfg(target_os = "windows")]
     println!(
         "cargo::rustc-link-arg-tests=/MANIFESTDEPENDENCY:type='win32' \

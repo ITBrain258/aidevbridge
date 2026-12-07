@@ -1,7 +1,7 @@
-// `clippy::significant_drop_in_scrutinee` ist ein Nursery-Lint (per Default
-// aus). Er erkennt einen `MutexGuard` aus einem `if let`-Scrutinee, der bis
-// zum Blockende lebt, ueber ein `.await` hinweg. Dauerhaft aktiviert, damit
-// diese Fehlerklasse nicht unbemerkt bleibt.
+// `clippy::significant_drop_in_scrutinee` is a nursery lint (off by default).
+// It catches a `MutexGuard` from an `if let` scrutinee that lives until the
+// end of the block, across an `.await`. On for good, so that this class of
+// bug does not go unnoticed.
 #![warn(clippy::significant_drop_in_scrutinee)]
 
 pub mod commands;
@@ -18,38 +18,38 @@ pub mod transport;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // Umzug der `settings.toml` aus 0.1.2: vor allem anderen, damit das
-    // erste Laden die umgezogene Datei schon sieht. Auf Android gibt es
-    // keinen alten Ordner, und die Ordner der App kennt erst `setup`.
+    // Moves `settings.toml` out of the folder older versions used, before
+    // anything else, so that the first load already sees the moved file.
+    // Android has no old folder, and the app's folders are known only in
+    // `setup`.
     #[cfg(desktop)]
     settings::migrate_legacy_settings();
-    // Reste abgebrochener Schreibvorgaenge neben `settings.toml`; ein Fehler
-    // dabei haelt den Start nicht auf. Auf Android im `setup`.
+    // Leftovers of aborted writes beside `settings.toml`; a failure here does
+    // not hold up the start. On Android this runs in `setup`.
     #[cfg(desktop)]
     settings::remove_stale_temp_files();
     let builder = tauri::Builder::default()
-        // Das Fenster `main` entsteht hier statt automatisch aus
-        // tauri.conf.json (dort `"create": false`, Spec §8.5): nur der Builder
-        // kennt `enable_clipboard_access`. Ohne sie erteilt wry WebView2 die
-        // Leseberechtigung fuer die Zwischenablage nicht, und
-        // `navigator.clipboard.readText()` loest beim ersten Einfuegen eine
-        // Abfrage aus. `from_config(..).build()` ist derselbe Aufruf, mit dem
-        // Tauri das Fenster sonst selbst baut (tauri-2.12.5/src/app.rs:2692);
-        // window-state stellt Lage und Groesse weiter her, weil sein
-        // `on_window_ready` an jedem gebauten Fenster haengt und das Plugin
-        // schon in `Builder::build` initialisiert ist, vor `setup`.
+        // The window `main` is built here instead of automatically from
+        // tauri.conf.json (`"create": false` there, UX spec §8.5): only the
+        // builder knows `enable_clipboard_access`. Without it, wry does not
+        // grant WebView2 the clipboard read permission, and
+        // `navigator.clipboard.readText()` brings up a prompt at the first
+        // paste. `from_config(..).build()` is the same call Tauri otherwise
+        // builds the window with (tauri-2.12.7/src/app.rs:2692); window-state
+        // still restores position and size, because its `on_window_ready`
+        // hooks into every built window and the plugin is already set up in
+        // `Builder::build`, before `setup`.
         //
-        // Nur im Debug-Bau: Entwicklerwerkzeuge sofort oeffnen, erst nach
-        // `build()`. `index.html` traegt KEINE statischen Kindelemente --
-        // jedes Pixel baut `main.ts`. Faellt der Start aus, bleibt deshalb ein
-        // leeres Fenster zurueck, und die Ursache steht ausschliesslich in
-        // einer Konsole, die erst jemand aufklappen muss. Genau daran ist die
-        // Fehlersuche am 2026-07-29 dreimal gescheitert.
+        // Debug build only: open the developer tools at once, after
+        // `build()`. `index.html` carries NO static child elements; `main.ts`
+        // builds every pixel. If the start fails, an empty window is all that
+        // is left, and the cause shows only in a console someone first has
+        // to open.
         .setup(|app| {
-            // Android (Spec 2026-10-27 §4.2): `~/.ssh` und `settings.toml`
-            // liegen im privaten Datenordner der App, den erst der
-            // Pfadaufloeser kennt. Vor dem Fenster, denn dessen erste
-            // Befehle lesen schon die Hosts.
+            // On Android (spec 2026-10-27 §4.2), `~/.ssh` and `settings.toml`
+            // live in the app's private data folder, which only the path
+            // resolver knows. Before the window, because its first commands
+            // already read the hosts.
             #[cfg(mobile)]
             {
                 use tauri::Manager;
@@ -60,10 +60,9 @@ pub fn run() {
             let window = tauri::WebviewWindowBuilder::from_config(app, config)?
                 .enable_clipboard_access()
                 .build()?;
-            // `build()` hat die gespeicherte Lage schon hergestellt (das
-            // `on_window_ready` von window-state, siehe oben); erst danach
-            // laesst sich die Groesse pruefen. Ein maximiertes Fenster fuellt
-            // den Bildschirm ohnehin, ein mobiles immer.
+            // `build()` has already restored the saved position (window-state's
+            // `on_window_ready`, see above); only then can the size be checked.
+            // A maximized window fills the screen anyway, a mobile one always.
             #[cfg(desktop)]
             if !window.is_maximized()? {
                 let size = window
@@ -78,41 +77,39 @@ pub fn run() {
             let _ = window;
             Ok(())
         })
-        // Bestand seit dem Projektgeruest. `commands::open_link` braucht diese
-        // Registrierung nicht: es ruft die freie Funktion
-        // `tauri_plugin_opener::open_url`. Der WebView bekommt kein
-        // `opener:`-Recht; Links laufen ausschliesslich ueber `open_link` und
-        // dessen Pruefung in `commands::validate_link` (Spec §6.5).
+        // No reason for this registration is known: `commands::open_link`
+        // calls the free function `tauri_plugin_opener::open_url`, which does
+        // not go through the plugin. The WebView gets no `opener:`
+        // permission; links go only through `open_link` and its check in
+        // `commands::validate_link` (UX spec §6.5).
         .plugin(tauri_plugin_opener::init())
-        // Natives "Choose file..." im Anmeldungsmenue
-        // (`src/views/host-form.ts`) braucht den Dateiauswahldialog. Das
-        // zugehoerige Recht (`dialog:allow-open`, siehe capabilities/
-        // default.json) faellt NICHT in die Command-Zaehlung
-        // (`EXPECTED_COMMAND_COUNT` in tests/capabilities_acl.rs) -- es ist
-        // kein `#[tauri::command]` dieser App, sondern ein Plugin-Recht.
+        // The native "Choose file..." in the sign-in menu
+        // (`src/views/host-form.ts`) needs the file dialog. Its permission
+        // (`dialog:allow-open`, see capabilities/default.json) does NOT count
+        // as a command (`EXPECTED_COMMAND_COUNT` in
+        // tests/capabilities_acl.rs): it is no `#[tauri::command]` of this
+        // app but a plugin permission.
         .plugin(tauri_plugin_dialog::init());
-    // Fensterlage, -groesse und der maximierte Zustand ueberleben den Neustart
-    // (Roadmap S3.2), nur auf dem Desktop. Das Plugin haengt sich an die
-    // Fensterereignisse und schreibt beim Beenden nach
-    // `app_config_dir()/.window-state.json` -- unter Windows
-    // `%APPDATA%\io.github.itbrain258.aidevbridge\.window-state.json`, nach dem
-    // Identifier aus tauri.conf.json. Seit der Umbenennung liegt
-    // `settings.toml` im selben Ordner (`settings::SETTINGS_DIR_NAME`), den
-    // auch der Deinstaller kennt. Die Werte aus `tauri.conf.json` gelten damit
-    // nur noch beim ALLERERSTEN Start. Rein serverseitig -- der WebView ruft
-    // davon nichts auf, deshalb braucht die ACL keinen Eintrag (siehe
-    // capabilities/default.json). Plugins starten in `Builder::build`, vor
-    // `setup`, gleich wo sie in der Kette stehen.
+    // Window position, size and the maximized state survive a restart, on the
+    // desktop only. The plugin hooks into the window events and writes on
+    // exit to `app_config_dir()/.window-state.json`: on Windows
+    // `%APPDATA%\io.github.itbrain258.aidevbridge\.window-state.json`, named
+    // after the identifier in tauri.conf.json. So the values in
+    // `tauri.conf.json` apply only at the VERY FIRST start. `settings.toml`
+    // lives in the same folder (`settings::SETTINGS_DIR_NAME`), which the
+    // uninstaller knows too. Rust side only: the WebView calls none of it, so
+    // the ACL needs no entry (see capabilities/default.json). Plugins start in
+    // `Builder::build`, before `setup`, wherever they stand in the chain.
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_window_state::Builder::default().build());
-    // Android: liest die `content://`-URI der Dateiauswahl beim Import eines
-    // Schluessels (`ssh::key_files`). Nur serverseitig; die ACL gibt dem
-    // WebView kein `fs:`-Recht.
+    // Android: reads the `content://` URI from the file picker when a key is
+    // imported (`import_ssh_key` in `commands/hosts.rs`). Rust side only; the
+    // ACL gives the WebView no `fs:` permission.
     #[cfg(target_os = "android")]
     let builder = builder.plugin(tauri_plugin_fs::init());
-    // Android 17: fragt vor dem Verbinden nach dem Zugriff aufs lokale Netz
-    // (`local_network`). Nur serverseitig wie das fs-Plugin; der WebView ruft
-    // die Befehle der Kotlin-Klasse nicht auf.
+    // Android 17: asks for access to the local network before connecting
+    // (`local_network`). Rust side only, like the fs plugin; the WebView does
+    // not call the commands of the Kotlin class.
     #[cfg(target_os = "android")]
     let builder = builder.plugin(local_network::init());
     builder
@@ -131,14 +128,13 @@ pub fn run() {
             commands::close_terminal,
             commands::kill_session,
             commands::disconnect_host,
-            // Hostverwaltung, Erststart, TOFU. Die ACL ist scharf: `build.rs`
-            // erzeugt per `tauri_build::try_build` ein App-ACL-Manifest, also
-            // braucht JEDER Command dieser Liste auch einen
-            // `allow-<kebab-case>`-Eintrag in `capabilities/default.json`,
-            // sonst lehnt Tauri ihn zur Laufzeit ab.
-            // `tests/capabilities_acl.rs` haelt alle FUENF Listen zusammen
-            // (diese, `build.rs`, `capabilities/default.json`, das
-            // Fenster-Label und `tests/acl_runtime.rs`).
+            // The ACL is enforced: `build.rs` makes an app ACL manifest with
+            // `tauri_build::try_build`, so EVERY command in this list also
+            // needs an `allow-<kebab-case>` entry in
+            // `capabilities/default.json`, or Tauri refuses it at run time.
+            // `tests/capabilities_acl.rs` keeps all FIVE lists together
+            // (this one, `build.rs`, `capabilities/default.json`, the window
+            // label and `tests/acl_runtime.rs`).
             commands::suggest_hosts,
             commands::list_hosts,
             commands::add_host,
@@ -153,7 +149,7 @@ pub fn run() {
             commands::create_directory,
             commands::ui_settings,
             commands::open_link,
-            // Android: Schluessel auf dem Geraet (Spec 2026-10-27 §5.3).
+            // Android: keys on the device (spec 2026-10-27 §5.3).
             commands::generate_ssh_key,
             commands::import_ssh_key,
         ])
@@ -161,12 +157,11 @@ pub fn run() {
         .expect("error while running tauri application");
 }
 
-/// Fensterlage (Roadmap S3.2): window-state stellt die gespeicherte Groesse
-/// in physischen Pixeln her und prueft dabei die Mindestgroesse aus
-/// tauri.conf.json nicht, die Windows nur beim Ziehen erzwingt. Gespeichert
-/// bei 100 % und hergestellt bei 150 % laege das Fenster darunter. Liefert
-/// die angehobene logische Groesse, `None`, wenn sie schon reicht. Nur auf
-/// dem Desktop gerufen.
+/// window-state restores the saved size in physical pixels and does not check
+/// the minimum size from tauri.conf.json, which Windows enforces only while
+/// dragging. Saved at 100 % and restored at 150 %, the window would end up
+/// below it. Returns the raised logical size, or `None` when it is big
+/// enough. Called on the desktop only.
 #[cfg_attr(mobile, allow(dead_code))]
 fn raised_to_minimum(
     size: tauri::LogicalSize<f64>,

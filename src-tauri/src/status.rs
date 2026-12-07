@@ -16,8 +16,8 @@ use std::collections::BTreeSet;
 pub mod title;
 
 /// `waitingFor` values. Claude Code 2.1.309 adds "goal proposal" and counts
-/// it as a permission, like "permission prompt" (read from its bundle on
-/// 2026-10-23, `docs/messungen/messung-2026-10-23-agentversionen.md`).
+/// it as a permission, like "permission prompt" (read from its bundle,
+/// `docs/messungen/messung-2026-10-23-agentversionen.md`).
 const WAITING: &[&str] = &[
     "permission prompt",
     "input needed",
@@ -96,7 +96,7 @@ pub fn from_listing(row: &ListedSessionObservation) -> SessionStatus {
 }
 
 /// Only a complete current inventory may mark a previously bound id ended.
-/// Nur fuer Tests: der Poll setzt "ended" allein ueber die tote aktive Pane
+/// For tests only: the poll sets "ended" through the dead active pane alone
 /// (`statuses_from_inventory`).
 #[cfg(test)]
 pub fn after_complete_inventory(
@@ -292,12 +292,12 @@ pub fn apply_title(previous: SessionStatus, details: Option<&title::PaneDetails>
     }
 }
 
-/// Laeuft in der Pane laut Programmpfad Claude, hat aber weder ein Titel noch
-/// eine Zeile von `claude agents --json` gesprochen, und ist dieser Befehl
-/// gescheitert (Exitcode ungleich 0 oder keine lesbare Antwort), nennt der
-/// Status diesen Grund statt "no agent source is attached yet" (UX-Spec §5.2,
-/// Nachtrag vom 23.11.2026). Andere Panes bleiben, wie sie sind: Ein fehlendes
-/// `claude` ist auf vielen Hosts normal.
+/// If the pane's program path shows Claude, but neither a title nor a row of
+/// `claude agents --json` has spoken, and that command failed (an exit code
+/// other than 0 or no readable answer), the status names this reason
+/// instead of "no agent source is attached yet" (UX spec §5.2, addendum of
+/// 2026-11-23). Other panes stay as they are: a missing `claude` is normal on
+/// many hosts.
 fn explain_claude_failure(
     status: SessionStatus,
     details: Option<&title::PaneDetails>,
@@ -360,8 +360,9 @@ pub fn listed_title_panes(rows: &[ListedSessionObservation]) -> Vec<(PaneId, u32
 /// refresh does not undo it: a dead active pane is ended as in the poll, else
 /// its selected pane's title, then a bound CLI row, then a failed
 /// `claude agents --json` in a Claude pane. Without the first rule a
-/// restored tile of an ended session saw Unknown and tried to attach;
-/// without the last, every list load reset the reason until the next poll.
+/// restored tile of an ended session would see Unknown and try to attach;
+/// without the last, every list load would reset the reason until the next
+/// poll.
 pub fn listed_status(
     row: &ListedSessionObservation,
     inventory: &InventorySnapshot,
@@ -393,8 +394,8 @@ pub fn listed_status(
 
 /// One complete inventory, one CLI snapshot and the active panes' titles.
 /// Each session is judged by its single active pane; hidden panes never speak
-/// for it. A dead active pane is ended (spec 4.4 step 2), and neither a CLI
-/// row nor a title revives it.
+/// for it. A dead active pane is ended (MVP spec §4.4, step 2), and neither a
+/// CLI row nor a title revives it.
 pub fn statuses_from_inventory(
     inventory: &InventorySnapshot,
     agents: &[AgentRow],
@@ -435,9 +436,9 @@ pub fn statuses_from_inventory(
                 reason: status.reason,
             }
         })
-        // Sessions einer Gruppe stehen nicht im Inventar, leben aber: Fehlten
-        // sie in einer vollstaendigen Abfrage, hielte das Frontend sie fuer
-        // beendet (Spec 2026-10-25 §6.2).
+        // Sessions of a group are not in the inventory but are alive: if they
+        // were missing from a complete poll, the frontend would take them for
+        // ended (standard-socket spec 2026-10-25 §6.2).
         .chain(inventory.linked.iter().map(|&id| PolledStatus {
             session_id: id,
             kind: StatusKind::Unknown,
@@ -574,9 +575,9 @@ mod tests {
         assert_eq!(parse_agents("{}"), Err(AgentsParse::NotArray));
     }
 
-    /// Claude Code 2.1.309 on 2026-10-23: a permission prompt and an open
-    /// AskUserQuestion dialog were measured; "goal proposal" is read from its
-    /// bundle, where it counts as a permission.
+    /// Claude Code 2.1.309: a permission prompt and an open AskUserQuestion
+    /// dialog were measured; "goal proposal" is read from its bundle, where it
+    /// counts as a permission (messung-2026-10-23-agentversionen.md).
     #[test]
     fn every_waiting_reason_of_claude_2_1_309_is_waiting() {
         for reason in [
@@ -596,8 +597,9 @@ mod tests {
         }
     }
 
-    /// Measured right after start on 2026-10-23: for one read the row has no
-    /// `status` yet. That row is unknown, the next read has its status.
+    /// Measured right after start (messung-2026-10-23-agentversionen.md): for
+    /// one read the row has no `status` yet. That row is unknown, the next
+    /// read has its status.
     #[test]
     fn a_freshly_started_row_without_status_is_unknown() {
         let agents = parse_agents(
@@ -917,7 +919,8 @@ mod tests {
         );
     }
 
-    /// Spec 2026-10-25 §6.2: Eine Session der Gruppe fehlt nie in der Abfrage.
+    /// Standard-socket spec 2026-10-25 §6.2: a session of a group is never
+    /// missing from the poll.
     #[test]
     fn a_linked_session_is_polled_as_unknown_not_left_out() {
         let mut snapshot = inventory(&[0], vec![pane(0, 0, 0, 10, true, false)]);
@@ -984,8 +987,8 @@ mod tests {
         );
     }
 
-    /// Eine Pane, in der laut Programmpfad Claude laeuft. Claude spricht nicht
-    /// ueber seinen Titel, nur ueber `claude agents --json`.
+    /// A pane whose program path shows Claude. Claude does not speak through
+    /// its title, only through `claude agents --json`.
     fn claude_pane() -> title::PaneDetails {
         title::PaneDetails {
             title: Some("Claude Code".into()),
@@ -995,10 +998,10 @@ mod tests {
         }
     }
 
-    /// UX-Spec §5.2, Nachtrag vom 23.11.2026: Scheitert `claude agents --json`
-    /// mit einer Antwort, nennt nur eine Claude-Pane den Grund. Eine Pane ohne
-    /// Agent und eine Codex-Pane bleiben, wie sie sind; ohne Fehler bleibt auch
-    /// die Claude-Pane beim allgemeinen Grund.
+    /// UX spec §5.2, addendum of 2026-11-23: if `claude agents --json` fails
+    /// with an answer, only a Claude pane names the reason. A pane without an
+    /// agent and a Codex pane stay as they are; without a failure the Claude
+    /// pane too keeps the general reason.
     #[test]
     fn a_failed_claude_answer_is_the_reason_only_where_claude_runs() {
         let snapshot = inventory(
@@ -1050,10 +1053,10 @@ mod tests {
         );
     }
 
-    /// Die Liste nennt denselben Grund wie der Poll. Sonst setzte jedes Laden
-    /// der Liste (Verbinden, Retry, Anlegen) den Hinweis der Claude-Pane bis
-    /// zum naechsten Poll auf den allgemeinen Satz zurueck. Eine Zeile ohne
-    /// gepruefte Bindung nennt keine Pane und behaelt ihren Grund.
+    /// The list names the same reason as the poll. Otherwise every list load
+    /// (connect, retry, create) would reset the Claude pane's note to the
+    /// general sentence until the next poll. A row without a verified binding
+    /// names no pane and keeps its reason.
     #[test]
     fn a_listed_claude_pane_names_the_failure_like_the_poll() {
         let rows = [row(0, true), row(1, false)];

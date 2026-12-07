@@ -1,39 +1,41 @@
-//! Terminalausgabe eines PTY-Kanals, auch die vor der Uebergabe des Handles,
-//! unter SSH-Flusskontrolle: Der Kanal kuendigt `WINDOW` an und bekommt Bytes
-//! erst zurueck, wenn sein Leser sie entnimmt; liest niemand, steht die
-//! Gegenseite. Jeder Kanal hat seine eigene Warteschlange.
+//! Terminal output of a PTY channel, also the output before the handle is
+//! handed over, under SSH flow control: the channel announces `WINDOW` and
+//! gets the bytes credited back only when its reader takes them; if nobody
+//! reads, the other side stalls. Every channel has its own queue.
 //!
-//! Faellt der Empfaenger weg, verwirft die Warteschlange, was noch anliegt,
-//! ohne es dem Fenster gutzuschreiben. Steht die Gegenseite dann schon an der
-//! Fenstergrenze, kommt kein Paket mehr, und der Besitzer erfaehrt vom Wegfall
-//! nur ueber `request_close`. Wer den Empfaenger fallen laesst, muss den Kanal
-//! deshalb immer schliessen; alle Produktionspfade tun das.
+//! If the receiver goes away, the queue drops what is still waiting without
+//! crediting it to the window. If the other side is already at the window
+//! limit by then, no packet comes any more, and the owner learns of the loss
+//! only through `request_close`. So whoever drops the receiver must always
+//! close the channel; all production paths do.
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use tokio::sync::Notify;
 
-/// Empfangsfenster jedes Terminalkanals (manuelles Fenster im lokalen
-/// russh-Patch, `vendor/russh/AGENTBRIDGE-PATCH.md`). Obergrenze: acht
-/// Terminals einer Verbindung mal Fenster bleiben unter dem, was russh bei
-/// einem selbst begonnenen Schluesselwechsel an Daten unterwegs duldet
-/// (`2 * client::Config::window_size` = 4 MiB, sonst `Error::Pending` und die
-/// ganze Verbindung endet). Untergrenze: das Frontend bestaetigte eine
-/// geflutete Kachel mit etwa 0,8 MB/s (Lastmessung 21.10.); 384 KiB tragen
-/// das bis rund 480 ms Umlaufzeit. Kleiner ist besser fuer die Wartezeit
-/// nach Ctrl+C: hoechstens ein Fenster liegt hier noch an.
+/// The receive window of every terminal channel (the manual window of the
+/// local russh patch, `vendor/russh/AGENTBRIDGE-PATCH.md`). Upper bound: eight
+/// terminals of one connection times the window stay below the data russh
+/// tolerates in flight during a key exchange it started itself
+/// (`2 * client::Config::window_size` = 4 MiB; beyond it `Error::Pending`
+/// ends the whole connection). Lower bound: the frontend acknowledged a
+/// flooded tile at about 0.8 MB/s (derived from the raw data of the load
+/// measurement: 912393 bytes acknowledged in about 1.1 s,
+/// `docs/messungen/fixtures/acht-kacheln/vor-flusskontrolle/page.jsonl`);
+/// 384 KiB carry that up to a round trip of about 480 ms. Smaller is better for the wait after Ctrl+C: at
+/// most one window is still queued here.
 pub(super) const WINDOW: u32 = 384 * 1024;
-/// Groesste Nutzlast eines Pakets: die `maximum_packet_size`, die dieser
-/// Client ankuendigt (russh-Vorgabe).
+/// The largest payload of a packet: the `maximum_packet_size` this client
+/// announces (russh's default).
 pub(super) const MAX_PACKET: usize = 32 * 1024;
-/// Platz je Kanal: das ganze Fenster und ein Paket. Eine Gegenseite, die ihr
-/// Fenster einhaelt, fuellt ihn nie; nur eine, die es bricht, beendet den
-/// Kanal mit `OutputLimit`.
+/// Room per channel: the whole window and one packet. A peer that keeps to
+/// its window never fills it; only one that breaks it ends the channel with
+/// `OutputLimit`.
 pub(super) const OUTPUT_LIMIT: usize = WINDOW as usize + MAX_PACKET;
-/// Kleine Pakete wachsen in das letzte wartende Stueck hinein, bis es so gross
-/// ist; groesser als ein Paket wird so kein Ereignis an das Frontend.
+/// Small packets grow into the last waiting chunk until it is this big; so
+/// no event to the frontend gets bigger than one packet.
 const CHUNK: usize = MAX_PACKET;
-/// Zwei benachbarte Stuecke halten zusammen mehr als `CHUNK` Bytes, also
-/// passen `OUTPUT_LIMIT` Bytes immer in so viele Stuecke.
+/// Two neighbouring chunks together hold more than `CHUNK` bytes, so
+/// `OUTPUT_LIMIT` bytes always fit into this many chunks.
 pub(super) const FORWARD_CAPACITY: usize = 2 * OUTPUT_LIMIT / CHUNK + 1;
 
 struct Queue {
@@ -46,12 +48,12 @@ struct Queue {
 struct Shared {
     queue: Mutex<Queue>,
     ready: Notify,
-    /// Gibt verbrauchte Bytes an das Kanalfenster zurueck; blockiert nie.
+    /// Returns consumed bytes to the channel window; never blocks.
     credit: Box<dyn Fn(usize) + Send + Sync>,
 }
 
-/// Ausgabe Byte fuer Byte. Bytes gehen beim tatsaechlichen Entnehmen an das
-/// Kanalfenster zurueck, nicht beim Eintreffen.
+/// Output byte for byte. Bytes go back to the channel window when they are
+/// actually taken, not when they arrive.
 pub struct PtyOutputReceiver(Arc<Shared>);
 
 impl PtyOutputReceiver {
@@ -124,8 +126,8 @@ pub(super) fn channel(
 }
 
 impl Output {
-    /// Wartet nie. Unter Flusskontrolle ist die Warteschlange nur voll, wenn
-    /// die Gegenseite ihr Fenster gebrochen hat; dann `Limit`.
+    /// Never waits. Under flow control the queue is full only when the peer
+    /// has broken its window; then `Limit`.
     pub(super) fn push(&self, data: &[u8]) -> Result<(), PushError> {
         let mut queue = self.0.queue.lock().unwrap();
         if !queue.receiver {
@@ -152,8 +154,8 @@ impl Output {
         Ok(())
     }
 
-    /// Bytes, die der Besitzer selbst verbraucht, ohne sie einzureihen (die
-    /// W-Zeile des Attach-Wrappers), gehen sofort an das Kanalfenster zurueck.
+    /// Bytes the owner consumes itself without queueing them (the W line of
+    /// the attach wrapper) go back to the channel window at once.
     pub(super) fn consumed(&self, bytes: usize) {
         (self.0.credit)(bytes);
     }
@@ -248,10 +250,9 @@ mod tests {
         output.push(&[1]).unwrap();
     }
 
-    /// Die Slots reichen fuer jede Paketfolge, die das Byte-Budget einhaelt:
-    /// `Limit` kommt nur, wenn das naechste Paket mehr als `OUTPUT_LIMIT`
-    /// Bytes ergaebe, auch im unguenstigsten Wechsel aus vollen und winzigen
-    /// Paketen.
+    /// The slots suffice for every packet sequence that keeps to the byte
+    /// budget: `Limit` comes only when the next packet would make more than
+    /// `OUTPUT_LIMIT` bytes, also in the worst mix of full and tiny packets.
     #[test]
     fn slots_never_run_out_before_the_byte_limit() {
         let half = CHUNK / 2 + 1;

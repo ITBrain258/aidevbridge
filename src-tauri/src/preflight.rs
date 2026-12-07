@@ -6,21 +6,21 @@ pub struct PreflightReport {
     pub tmux_version: Option<String>,
     pub has_base64: bool,
     pub socket_dir_writable: bool,
-    /// Die erste Zeile, die die Shell des Hosts vor einem SSH-Befehl auf die
-    /// Standardausgabe schreibt, gekuerzt wie von `shell_line`. `None`, wenn
-    /// sie dort nichts ausgibt.
+    /// The first line the host's shell writes to standard output before an
+    /// SSH command, cut as by `shell_line`. `None` when it prints nothing
+    /// there.
     pub shell_output: Option<String>,
 }
 
-/// Wie viele Zeichen einer fremden Zeile eine Meldung hoechstens zitiert.
+/// How many characters of a foreign line a message quotes at most.
 const SHELL_LINE_MAX: usize = 80;
 
-/// Die erste nicht leere Zeile aus `text`, so wie eine Meldung sie zitieren
-/// darf: ohne Steuerzeichen und auf `SHELL_LINE_MAX` Zeichen gekuerzt. Der
-/// Text kommt aus einer Startdatei der Shell auf dem Host; er darf weder die
-/// Meldung umbrechen noch beliebig lang werden. Gekuerzt wird nach Zeichen,
-/// nicht nach Bytes: Ein Schnitt mitten in einem Zeichen waere ein Panic,
-/// und der liesse den `invoke` haengen.
+/// The first non-empty line of `text`, as a message may quote it: without
+/// control characters and cut to `SHELL_LINE_MAX` characters. The text comes
+/// from a shell startup file on the host; it must neither break the message
+/// nor grow without limit. The cut counts characters, not bytes: a cut in the
+/// middle of a character would panic, and that would leave the `invoke`
+/// hanging.
 pub(crate) fn shell_line(text: &str) -> Option<String> {
     let clean = text
         .lines()
@@ -35,25 +35,23 @@ pub(crate) fn shell_line(text: &str) -> Option<String> {
     })
 }
 
-/// Was gegen Ausgabe der Shell zu tun ist; derselbe Satz in der Host-Pruefung
-/// und in der Sessionliste (`commands/inventory.rs`).
+/// What to do about output of the shell; the same sentence in the host check
+/// and in the session list (`commands/inventory.rs`).
 pub(crate) const SHELL_OUTPUT_REMEDY: &str =
     "Remove that output from the shell startup file, for example ~/.bashrc or ~/.zshenv, \
      or print it only in interactive shells.";
 
-/// Extrahiert die Hauptversion aus `tmux -V`-Text.
+/// Extracts the major version from `tmux -V` text.
 ///
-/// Ein naives `v.split('.').next().parse()` (der naheliegende Ansatz)
-/// scheitert an real vorkommenden Formaten: Debian/Ubuntu haengen einen
-/// Buchstaben an (`3.3a` -- funktioniert zufaellig, weil "3" vor dem
-/// Buchstaben steht), Git-`master`-Builds melden sich als `next-3.5` (die
-/// Ziffer steht NICHT am Anfang -- "next-3" laesst sich nicht parsen), und
-/// eine leere oder kaputte Ausgabe enthaelt gar keine Ziffer. Diese
-/// Funktion sucht die erste Ziffernfolge irgendwo im String, unabhaengig
-/// von Praefixen wie `next-`. Liefert `None`, wenn der String ueberhaupt
-/// keine Ziffer enthaelt -- das ist ein anderer Fall als "Version zu alt"
-/// und wird von `blocking_problem` auch unterschiedlich gemeldet (siehe
-/// dort).
+/// A naive `v.split('.').next().parse()` (the obvious approach) fails on
+/// formats that really occur: Debian and Ubuntu append a letter (`3.3a`,
+/// which works by chance because "3" comes before the letter), Git `master`
+/// builds report themselves as `next-3.5` (the digit is NOT at the start, and
+/// "next-3" does not parse), and an empty or broken output has no digit at
+/// all. This function looks for the first run of digits anywhere in the
+/// string, whatever the prefix. It returns `None` when the string has no
+/// digit at all: that is a different case from "version too old", and
+/// `blocking_problem` reports it differently (see there).
 fn parse_major_version(v: &str) -> Option<u32> {
     let start = v.find(|c: char| c.is_ascii_digit())?;
     let digits: String = v[start..]
@@ -65,23 +63,23 @@ fn parse_major_version(v: &str) -> Option<u32> {
 
 impl PreflightReport {
     pub fn blocking_problem(&self) -> Option<String> {
-        // base64 zuerst, nicht tmux: JEDE Kommandozeile aus `remote::build`
-        // (auch die tmux- und die Socket-Verzeichnis-Sonde selbst) braucht
-        // `base64 -d` im eigenen Praeludium, um ihre Argumente zu dekodieren
-        // (siehe `remote::command::build`). Fehlt `base64` wirklich, schlagen
-        // deshalb ALLE DREI Sonden fehl, nicht nur die base64-Sonde --
-        // `tmux_version: None` waere dann kein Beleg fuer "tmux fehlt",
-        // sondern nur ein Symptom des kaputten Transportmechanismus. Erst wenn
-        // `has_base64` bestaetigt, dass das Praeludium funktioniert, ist ein
-        // `None` bei `tmux_version` ein verlaessliches Signal, siehe
+        // base64 first, not tmux: EVERY command line from `remote::build`
+        // (the tmux and socket folder probes too) needs `base64 -d` in its
+        // own prelude to decode its arguments (see `remote::command::build`).
+        // If `base64` is really missing, ALL THREE probes fail, not only the
+        // base64 probe, and `tmux_version: None` is then no evidence that
+        // tmux is missing, only a symptom of the broken transport mechanism.
+        // Only once `has_base64` confirms that the prelude works is a `None`
+        // in `tmux_version` a reliable signal; see
         // `run_reports_base64_not_tmux_as_the_problem_on_a_base64_less_host`.
         if !self.has_base64 {
             return Some("base64 is not available on this host".into());
         }
-        // Vor tmux und dem Socket-Ordner: Gibt die Shell vor jedem Befehl
-        // Text aus, liest die App keine Antwort mehr genau. Die Version unten
-        // kaeme dann nur noch zufaellig richtig an, und die Sessionliste
-        // lehnte denselben Host ohnehin ab (`commands::VersionAnswer`).
+        // Before tmux and the socket folder: if the shell prints text before
+        // every command, the app cannot read any answer exactly. The version
+        // below would then come out right only by chance, and the session
+        // list would refuse the same host anyway (`VersionAnswer` in
+        // `commands/inventory.rs`).
         if let Some(line) = &self.shell_output {
             return Some(format!(
                 "this host's shell prints text before every SSH command (it starts with \
@@ -97,12 +95,12 @@ impl PreflightReport {
                 )
             }
             Some(v) => match parse_major_version(v) {
-                // Bewusst "im Zweifel ablehnen": wir wissen nicht, ob >= 3.0
-                // erfuellt ist, und Preflight soll konkrete Ursachen nennen,
-                // keine vage Vermutung. Die Meldung behauptet aber NICHT
-                // "zu alt" -- das waere bei einem taeuschend echten
-                // Zukunftsformat wie `next-3.5` schlicht falsch und wuerde
-                // den Nutzer zu einem sinnlosen Upgrade schicken.
+                // "Refuse when in doubt" on purpose: it is unknown whether
+                // >= 3.0 holds, and the preflight should name concrete
+                // causes, not a vague guess. But the message does NOT claim
+                // "too old": for a future format such as `next-3.5` that
+                // would simply be wrong and send the user to a pointless
+                // upgrade.
                 None => {
                     return Some(format!(
                         "could not determine the tmux version from \"{v}\" (need >= 3.0)"
@@ -124,21 +122,19 @@ impl PreflightReport {
     }
 }
 
-/// Prueft die drei abbrechenden Voraussetzungen aus Spec §6.9 (`tmux`,
-/// `base64`, beschreibbares Socket-Verzeichnis). Die beiden restlichen Zeilen
-/// der Tabelle (`#{@x}`-Aufloesung, `git --version`) sind bewusst NICHT Teil
-/// dieses Reports -- sie sind Warnungen fuer Funktionen, die die App noch
-/// nicht hat; sie darf nicht an Voraussetzungen scheitern, die sie gar nicht
-/// benutzt.
+/// Checks the three blocking requirements of spec 2026-07-25 §6.9 (`tmux`,
+/// `base64`, a writable socket folder). The other two rows of the table
+/// (`#{@x}` resolution, `git --version`) are on purpose NOT part of this
+/// report: they are warnings for features the app does not have; it must not
+/// fail on requirements it does not even use.
 ///
-/// Jede Kommandozeile entsteht ueber `remote::build` -- kein `format!` auf
-/// einen SSH-Befehl (siehe `run_builds_every_command_via_remote_build`
-/// unten).
+/// Every command line is made by `remote::build`; no `format!` on an SSH
+/// command (see `run_builds_every_command_via_remote_build` below).
 pub async fn run(t: &dyn Transport) -> anyhow::Result<PreflightReport> {
     let tmux = t.exec(&remote::build(&["tmux", "-V"])).await?;
-    // Die letzte Zeile: Text, den die Shell vor dem Befehl ausgibt, steht
-    // davor. Aus "Server 1 ready\ntmux 3.4" laese die Pruefung sonst die 1 und
-    // nennte tmux zu alt.
+    // The last line: text the shell prints before the command comes first.
+    // From "Server 1 ready\ntmux 3.4" the check would otherwise read the 1
+    // and call tmux too old.
     let tmux_version = (tmux.code == 0).then(|| {
         let line = tmux
             .stdout
@@ -153,13 +149,12 @@ pub async fn run(t: &dyn Transport) -> anyhow::Result<PreflightReport> {
     let b64 = t
         .exec(&remote::build(&["sh", "-c", "command -v base64"]))
         .await?;
-    // `TMUX_TMPDIR` geht `TMPDIR` vor (H7, Kritikrunde): tmux selbst legt
-    // seinen Socket unter `TMUX_TMPDIR` an, falls gesetzt, und faellt erst
-    // dann auf `TMPDIR`/`/tmp` zurueck (siehe `tmux(1)`, Abschnitt
-    // "FILES"). Eine Sonde, die nur `TMPDIR` prueft, koennte ein
-    // beschreibbares `TMPDIR` melden, waehrend das tatsaechlich von tmux
-    // benutzte `TMUX_TMPDIR` unbeschreibbar ist -- Preflight wuerde dann
-    // faelschlich "alles in Ordnung" melden.
+    // `TMUX_TMPDIR` before `TMPDIR`: tmux itself puts its socket under
+    // `TMUX_TMPDIR` if set, and only then falls back to `TMPDIR` and `/tmp`
+    // (see `tmux(1)`, section "FILES"). A probe that checks only `TMPDIR`
+    // could report a writable `TMPDIR` while the `TMUX_TMPDIR` tmux really
+    // uses is not writable, and the preflight would wrongly report that all
+    // is well.
     let dir = t
         .exec(&remote::build(&[
             "sh",
@@ -171,10 +166,9 @@ pub async fn run(t: &dyn Transport) -> anyhow::Result<PreflightReport> {
         tmux_version,
         has_base64: b64.code == 0,
         socket_dir_writable: dir.code == 0,
-        // Die Sonde des Socket-Ordners schreibt selbst nichts auf die
-        // Standardausgabe, mit keinem Exitcode; auch ein Host ohne base64
-        // meldet sich nur auf der Fehlerausgabe. Was hier steht, kommt aus
-        // einer Startdatei der Shell.
+        // The socket folder probe itself writes nothing to standard output,
+        // whatever its exit code; a host without base64 too speaks only on
+        // standard error. Whatever is here comes from a shell startup file.
         shell_output: shell_line(&dir.stdout),
     })
 }
@@ -205,9 +199,8 @@ mod tests {
         assert!(r.blocking_problem().is_some());
     }
 
-    /// Nutzer einer heruntergeladenen Fassung lesen das README womoeglich
-    /// nie; die Meldung selbst muss den naechsten Schritt nennen. Die App
-    /// installiert nichts.
+    /// Users of a downloaded build may never read the README; the message
+    /// itself has to name the next step. The app installs nothing.
     #[test]
     fn missing_tmux_names_how_to_install_it() {
         let r = PreflightReport {
@@ -271,11 +264,11 @@ mod tests {
         );
     }
 
-    /// tmux-Builds direkt aus dem Git-`master`-Zweig melden sich als
-    /// `next-<zukuenftige Version>` statt einer regulaeren Versionsnummer
-    /// (real beobachtetes Format, kein Konstrukt). Ein solcher Build ist
-    /// NEUER als jede veroeffentlichte Version, keine "alte" Installation
-    /// -- er darf nicht als "zu alt" abgelehnt werden.
+    /// tmux builds straight from the Git `master` branch report themselves as
+    /// `next-<future version>` instead of a regular version number (a format
+    /// really seen, not made up). Such a build is NEWER than every released
+    /// version, not an "old" installation, and must not be refused as too
+    /// old.
     #[test]
     fn tmux_git_master_build_is_accepted() {
         let r = PreflightReport {
@@ -301,12 +294,11 @@ mod tests {
         assert!(r.blocking_problem().is_none());
     }
 
-    /// Eine Versionsangabe, aus der sich gar keine Ziffer extrahieren
-    /// laesst (leere Ausgabe, kaputte Installation, o.ae.), ist nicht
-    /// dasselbe Problem wie eine zu alte Version -- die Abhilfe ist eine
-    /// andere ("tmux neu installieren/pruefen" statt "tmux aktualisieren").
-    /// Blockiert im Zweifel trotzdem (konservativ), aber mit einer
-    /// ehrlichen Meldung statt einer falschen "zu alt"-Behauptung.
+    /// A version from which no digit can be extracted at all (empty output, a
+    /// broken installation and the like) is not the same problem as a version
+    /// that is too old: the remedy differs ("reinstall or check tmux" instead
+    /// of "update tmux"). It still blocks when in doubt (conservative), but
+    /// with an honest message instead of a false "too old" claim.
     #[test]
     fn unparsable_empty_version_blocks_with_honest_message_not_too_old() {
         let r = PreflightReport {
@@ -341,15 +333,14 @@ mod tests {
         );
     }
 
-    /// Belegt die Staffelung innerhalb der drei abbrechenden Pruefungen:
-    /// wenn mehrere Probleme gleichzeitig vorliegen, wird das zuerst
-    /// genannte gemeldet -- der Nutzer bekommt EINE konkrete Ursache statt
-    /// einer Liste. base64 kommt zuerst, nicht tmux: `remote::build`
-    /// braucht `base64` fuer JEDE Sonde (auch die tmux- und die
-    /// Socket-Verzeichnis-Sonde selbst), ein fehlendes `base64` macht
-    /// deren Ergebnisse unzuverlaessig (siehe
-    /// `run_reports_base64_not_tmux_as_the_problem_on_a_base64_less_host`
-    /// fuer den End-zu-End-Beleg ueber `run()`).
+    /// Shows the order among the three blocking checks: when several problems
+    /// occur at once, the first one is reported, and the user gets ONE
+    /// concrete cause instead of a list. base64 comes first, not tmux:
+    /// `remote::build` needs `base64` for EVERY probe (the tmux and socket
+    /// folder probes too), and a missing `base64` makes their results
+    /// unreliable (see
+    /// `run_reports_base64_not_tmux_as_the_problem_on_a_base64_less_host` for
+    /// the end-to-end evidence through `run()`).
     #[test]
     fn base64_problem_is_reported_before_tmux_problem() {
         let r = PreflightReport {
@@ -366,9 +357,8 @@ mod tests {
         );
     }
 
-    /// Gegenstueck: bestaetigt, dass die Umstellung die normale Diagnose
-    /// nicht kaputt macht -- funktioniert base64 nachweislich, bleibt eine
-    /// fehlende tmux-Installation weiterhin als tmux-Problem erkennbar.
+    /// Counterpart: when base64 is shown to work, a missing tmux is still
+    /// reported as a tmux problem.
     #[test]
     fn tmux_problem_is_still_reported_when_base64_works() {
         let r = PreflightReport {
@@ -382,9 +372,9 @@ mod tests {
     }
 }
 
-/// Tests fuer `run()`: prueft, wie `ExecResult`s aus drei `exec`-Aufrufen
-/// (tmux, base64, Socket-Verzeichnis) in einen `PreflightReport` uebersetzt
-/// werden -- ohne echte VM, ueber einen abgespielten `Transport`.
+/// Tests for `run()`: how the `ExecResult`s of three `exec` calls (tmux,
+/// base64, socket folder) turn into a `PreflightReport`, without a real host,
+/// through a scripted `Transport`.
 #[cfg(test)]
 mod run_tests {
     use super::*;
@@ -393,10 +383,9 @@ mod run_tests {
     use std::collections::VecDeque;
     use std::sync::Mutex;
 
-    /// Liefert vorgefertigte `ExecResult`s in Aufrufreihenfolge und
-    /// zeichnet jede ausgefuehrte Kommandozeile auf. `run()`s Aufrufreihenfolge
-    /// ist fest (tmux, dann base64, dann Socket-Verzeichnis) -- die Tests
-    /// unten nutzen das aus.
+    /// Returns prepared `ExecResult`s in call order and records every command
+    /// line it runs. The call order of `run()` is fixed (tmux, then base64,
+    /// then the socket folder); the tests below rely on it.
     struct ScriptedTransport {
         responses: Mutex<VecDeque<ExecResult>>,
         calls: Mutex<Vec<String>>,
@@ -457,11 +446,11 @@ mod run_tests {
         assert!(report.blocking_problem().is_none());
     }
 
-    /// Jede von `run()` ausgefuehrte Zeile muss aus `remote::build` stammen,
-    /// nicht aus einem rohen `format!` auf einen SSH-Befehl (Spec §8.2).
-    /// `remote::build` stellt seiner Ausgabe immer `set -eu;` voran (siehe
-    /// `remote::command::build`) -- das ist ein struktureller Marker, der nur
-    /// bei tatsaechlicher Nutzung von `remote::build` auftaucht.
+    /// Every line `run()` runs must come from `remote::build`, not from a raw
+    /// `format!` on an SSH command (spec 2026-07-25 §8.2). `remote::build`
+    /// always puts `set -eu;` in front of its output (see
+    /// `remote::command::build`): a structural marker that shows up only when
+    /// `remote::build` is really used.
     #[tokio::test]
     async fn run_builds_every_command_via_remote_build() {
         let t = ScriptedTransport::new(vec![ok("tmux 3.3a\n"), ok(""), ok("")]);
@@ -504,19 +493,17 @@ mod run_tests {
         assert!(!report.socket_dir_writable);
     }
 
-    /// H7 (Kritikrunde): tmux nimmt `TMUX_TMPDIR` vor `TMPDIR` (siehe
-    /// `tmux(1)`, Abschnitt "FILES") -- die Sonde fuer das
-    /// Socket-Verzeichnis muss deshalb genau in dieser Reihenfolge pruefen,
-    /// sonst meldet Preflight ein beschreibbares `TMPDIR`, waehrend das
-    /// tatsaechlich von tmux benutzte `TMUX_TMPDIR` unbeschreibbar ist.
+    /// tmux takes `TMUX_TMPDIR` before `TMPDIR` (see `tmux(1)`, section
+    /// "FILES"), so the socket folder probe has to check in exactly this
+    /// order, or the preflight reports a writable `TMPDIR` while the
+    /// `TMUX_TMPDIR` tmux really uses is not writable.
     ///
-    /// Jede von `remote::build` erzeugte Zeile transportiert ihre Argumente
-    /// base64-kodiert (siehe `remote::command::build`) -- ein simpler
-    /// `str::contains` auf der rohen Zeile faende "TMUX_TMPDIR" deshalb
-    /// nie, selbst wenn die Sonde es tatsaechlich prueft. Erst
-    /// `decoded_argv` (derselbe Testhelfer wie in `tmux::client` und
-    /// `transport::russh_transport`) macht das eigentliche Kommando wieder
-    /// lesbar.
+    /// Every line made by `remote::build` carries its arguments base64
+    /// encoded (see `remote::command::build`), so a plain `str::contains` on
+    /// the raw line would never find "TMUX_TMPDIR", even when the probe does
+    /// check it. Only `decoded_argv` (the same test helper as in
+    /// `tmux::client` and `transport::russh_transport`) makes the actual
+    /// command readable again.
     #[tokio::test]
     async fn socket_dir_probe_checks_tmux_tmpdir_before_tmpdir() {
         let t = ScriptedTransport::new(vec![ok("tmux 3.3a\n"), ok(""), ok("")]);
@@ -531,18 +518,16 @@ mod run_tests {
         );
     }
 
-    /// JEDE von `remote::build` erzeugte Zeile braucht `base64 -d` im eigenen
-    /// Praeludium, um ihre Argumente ueberhaupt zu dekodieren (siehe
-    /// `remote::command::build`). Fehlt `base64` auf dem Host wirklich,
-    /// schlagen deshalb NICHT nur die base64-Sonde, sondern alle drei Sonden
-    /// fehl (das Praeludium selbst bricht unter `set -eu` ab, bevor die
-    /// eigentliche Nutzlast je laeuft) -- exakt das Bild, das
-    /// `ScriptedTransport::new(vec![failed(); 3])` simuliert.
-    /// `blocking_problem()` darf in diesem Fall NICHT "tmux is not installed"
-    /// melden: `tmux_version: None` ist nur dann ein verlaessliches Signal
-    /// fuer "tmux fehlt", wenn `base64` nachweislich funktioniert hat. Der
-    /// Nutzer wuerde sonst angewiesen, tmux zu installieren, obwohl das
-    /// eigentliche (und einzig sichere) Problem coreutils/base64 ist.
+    /// EVERY line made by `remote::build` needs `base64 -d` in its own prelude
+    /// to decode its arguments at all (see `remote::command::build`). If
+    /// `base64` is really missing on the host, NOT only the base64 probe but
+    /// all three probes fail (the prelude itself aborts under `set -eu`
+    /// before the actual payload ever runs): exactly the picture the three
+    /// `failed()` answers below simulate. `blocking_problem()` must NOT
+    /// report "tmux is not installed" in that case: `tmux_version: None` is a
+    /// reliable signal for a missing tmux only when `base64` has been shown to
+    /// work. Otherwise the user would be told to install tmux, although the
+    /// actual (and only certain) problem is coreutils/base64.
     #[tokio::test]
     async fn run_reports_base64_not_tmux_as_the_problem_on_a_base64_less_host() {
         let t = ScriptedTransport::new(vec![failed(), failed(), failed()]);
@@ -567,10 +552,10 @@ mod run_tests {
         }
     }
 
-    /// Eine Startdatei der Shell, die vor jedem SSH-Befehl Text ausgibt
-    /// (ein echo am Anfang der ~/.bashrc). Bisher las die Pruefung aus
-    /// "Server 1 ready" vor "tmux 3.4" die 1 und nannte tmux zu alt; bei
-    /// anderem Text fiel gar nichts auf, und erst die Sessionliste war falsch.
+    /// A shell startup file that prints text before every SSH command (an
+    /// echo at the top of ~/.bashrc). Read naively, "Server 1 ready" before
+    /// "tmux 3.4" gives the 1 and calls tmux too old; other text goes
+    /// unnoticed until the session list is wrong.
     #[tokio::test]
     async fn shell_output_on_stdout_blocks_and_is_named_with_its_first_line() {
         for (noise, quoted) in [
@@ -601,9 +586,9 @@ mod run_tests {
         }
     }
 
-    /// Meldungen nur auf der Fehlerausgabe (etwa stty ohne Terminal) lassen
-    /// die drei Antworten genau: kein Hindernis fuer die Host-Pruefung. Was
-    /// sie fuer Status und Verlauf bedeuten, sagt die Sessionliste.
+    /// Messages on standard error alone (stty without a terminal, say) leave
+    /// the three answers exact: no obstacle for the host check. What they
+    /// mean for status and history, the session list says.
     #[tokio::test]
     async fn shell_messages_on_stderr_alone_do_not_block() {
         let stty = "stty: 'standard input': Inappropriate ioctl for device\n";
@@ -617,9 +602,9 @@ mod run_tests {
         assert_eq!(report.blocking_problem(), None);
     }
 
-    /// Fehlt base64, scheitert schon das Praeludium jeder Zeile; die Ausgabe
-    /// der Shell steht trotzdem da. Gemeldet wird base64: Ohne es liefe auch
-    /// nach dem Aufraeumen der Startdatei kein Befehl.
+    /// Without base64 the prelude of every line already fails; the shell's
+    /// output is there all the same. base64 is what gets reported: without
+    /// it, no command would run even after the startup file is cleaned up.
     #[tokio::test]
     async fn missing_base64_is_reported_before_shell_output() {
         let noise = "Welcome to build-box!\n";
@@ -640,8 +625,8 @@ mod run_tests {
         );
     }
 
-    /// Die zitierte Zeile kommt vom Host: keine Steuerzeichen, hoechstens 80
-    /// Zeichen, und der Schnitt liegt zwischen Zeichen, nicht zwischen Bytes.
+    /// The quoted line comes from the host: no control characters, at most 80
+    /// characters, and the cut falls between characters, not between bytes.
     #[test]
     fn shell_line_drops_control_characters_and_cuts_between_characters() {
         assert_eq!(shell_line(""), None);

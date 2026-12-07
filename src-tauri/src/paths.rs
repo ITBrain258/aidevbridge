@@ -1,49 +1,47 @@
-//! Heimat- und Konfigurationsordner der App (Spec 2026-10-27 §4.2).
+//! The app's home and configuration folders (spec 2026-10-27 §4.2).
 //!
-//! Auf dem Desktop die des Nutzers ueber `dirs`, unveraendert seit 0.1:
-//! `~/.ssh` fuer `known_hosts`, `config` und die Schluessel, das
-//! Konfigurationsverzeichnis fuer `settings.toml`.
+//! On the desktop, the user's own through `dirs`: `~/.ssh` for
+//! `known_hosts`, `config` and the keys, the configuration folder for
+//! `settings.toml`.
 //!
-//! Auf Android gibt es kein Heimatverzeichnis, das die App beschreiben darf:
-//! `dirs::home_dir()` liest dort nur `HOME`, und das zeigt, wenn es ueberhaupt
-//! gesetzt ist, nicht in den privaten Speicher der App. Beide Ordner sind dort
-//! der private Datenordner, den erst Tauris Pfadaufloeser im `setup` kennt
-//! (`lib.rs`); bis dahin liefern beide `None`. `~/.ssh` liegt damit unter
-//! `<Datenordner>/.ssh`, `settings.toml` unter
-//! `<Datenordner>/io.github.itbrain258.aidevbridge/`.
+//! On Android there is no home folder the app may write to: `dirs::home_dir()`
+//! reads only `HOME` there, and that, if it is set at all, does not point into
+//! the app's private storage. Both folders are the private data folder there,
+//! which only Tauri's path resolver in `setup` knows (`lib.rs`); until then
+//! both return `None`. So `~/.ssh` lies at `<data folder>/.ssh`, and
+//! `settings.toml` in `<data folder>/io.github.itbrain258.aidevbridge/`.
 
 use std::path::PathBuf;
 
 #[cfg(mobile)]
 static MOBILE_BASE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
-/// Legt den privaten Datenordner fest, einmal im `setup`. Ein zweiter Aufruf
-/// aendert nichts.
+/// Sets the private data folder, once in `setup`. A second call changes
+/// nothing.
 #[cfg(mobile)]
 pub fn init_mobile(base: PathBuf) {
     let _ = MOBILE_BASE.set(base);
 }
 
-/// Das Heimatverzeichnis, unter dem `.ssh` liegt.
+/// The home folder that holds `.ssh`.
 #[cfg(not(mobile))]
 pub fn home_dir() -> Option<PathBuf> {
     dirs::home_dir()
 }
 
-/// Das Konfigurationsverzeichnis, unter dem der Ordner von `settings.toml`
-/// liegt.
+/// The configuration folder that holds the folder of `settings.toml`.
 #[cfg(not(mobile))]
 pub fn config_dir() -> Option<PathBuf> {
     dirs::config_dir()
 }
 
-/// Auf Android der private Datenordner, vor dem `setup` `None`.
+/// On Android the private data folder, `None` before `setup`.
 #[cfg(mobile)]
 pub fn home_dir() -> Option<PathBuf> {
     MOBILE_BASE.get().cloned()
 }
 
-/// Auf Android derselbe Ordner wie `home_dir`.
+/// On Android the same folder as `home_dir`.
 #[cfg(mobile)]
 pub fn config_dir() -> Option<PathBuf> {
     MOBILE_BASE.get().cloned()
