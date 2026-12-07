@@ -1,46 +1,43 @@
-// Automatisierte Gegenprobe fuer die drei Eigenschaften, die
-// sich ueberhaupt ohne echtes WebView pruefen lassen:
-//   1. Bytes werden nie vor `term.write()` dekodiert (Spec §9.1).
-//   2. `ack_output` feuert nur im `write()`-Callback, mit der Groesse DIESES
-//      Pakets -- nicht kumulativ (Spec V31, `ack_output_impl`-Kommentar).
-//   3. `open_terminal` wird erst aufgerufen, nachdem der Backend-Listener
-//      registriert ist -- sonst verhungert die Ack-Bremse von Anfang an
-//      (siehe Kommentar in `terminal.ts`).
-// Terminal-Treue selbst (Alternate Screen, Maus, Truecolor) und Flow
-// Control unter echter Last lassen sich damit NICHT pruefen -- das bleibt
-// dem manuellen Durchlauf am echten Fenster vorbehalten.
-//
-// xterm.js, seine Addons und die Tauri-API werden komplett gemockt: uns
-// interessiert hier ausschliesslich die Verdrahtung in `mountTerminal`,
-// nicht xterm.js' eigenes Rendering (das kann kein Mock pruefen).
+// Tests of `mountTerminal`. xterm.js, its addons and the Tauri API are
+// mocked completely: what counts here is only the wiring in `mountTerminal`,
+// not xterm.js's own rendering, which no mock can check. Among them, the
+// three properties of flow control (spec 2026-07-25 §9.1):
+//   1. Bytes are never decoded before `term.write()`.
+//   2. `ack_output` fires only in the `write()` callback, with the size of
+//      THIS chunk, not a running total (spec 2026-07-25 V31; the comment on
+//      `ack_output_impl` in `commands.rs`).
+//   3. `open_terminal` goes out only after the event listeners are
+//      registered; otherwise output sent before would never be acknowledged
+//      and the ack window would fill from the start (see `mountTerminal` in
+//      `terminal.ts`).
+// Terminal fidelity itself (alternate screen, mouse, truecolor) and flow
+// control under real load can NOT be checked here: that needs a run in a
+// real window.
 
-// `node:fs`/`node:path`/`process` sind Node-Globals ohne Typdeklaration in
-// diesem browserorientierten Projekt (kein `@types/node` installiert, kein
-// `"node"`-Lib in `tsconfig.json`) -- Vitest fuehrt Tests unter Node aus
-// (Typen egal zur Laufzeit), `tsc` (via `npm run build`) kennt sie aber
-// nicht. Gleiches Muster wie `process.env` in `vite.config.ts`
-// ("@ts-expect-error process is a nodejs global").
-// @ts-expect-error 'node:fs' ist ein Node-Global, siehe Kommentar oben
+// `node:fs` and `node:path` are Node built-in modules and `process` is a Node
+// global; `tsc` does not know them here: `tsconfig.json` loads no Node types
+// (only `tsconfig.node.json` does, for the scripts). Vitest runs the tests
+// under Node, where they exist. Hence the `@ts-expect-error` on each use.
+// @ts-expect-error 'node:fs' is a Node built-in module, see the comment above
 import { readFileSync } from "node:fs";
-// @ts-expect-error 'node:path' ist ein Node-Global, siehe Kommentar oben
+// @ts-expect-error 'node:path' is a Node built-in module, see the comment above
 import path from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { THEMES, themeParts, type AccentId, type BaseId } from "./theme";
 
-/** `@xterm/xterm`s `IBufferRange`: 1-basiert, das Ende eingeschlossen. */
+/** `IBufferRange` of `@xterm/xterm`: 1-based, with an inclusive end. */
 interface MockBufferRange {
   start: { x: number; y: number };
   end: { x: number; y: number };
 }
 
-// M-Doc-2 (Abschlussreview): Form des `linkHandler`, den `terminal.ts` an
-// den echten `Terminal`-Konstruktor uebergibt (`@xterm/xterm`s
-// `ILinkHandler`). Bei OSC 8 reicht xterm immer den Bereich des sichtbaren
-// Texts mit.
+// The shape of the `linkHandler` that `terminal.ts` passes to the
+// `Terminal` constructor (`ILinkHandler` of `@xterm/xterm`). For OSC 8, xterm
+// always passes the range of the visible text as well.
 interface MockTerminalOptions {
   disableStdin: boolean;
-  /** Das Thema, mit dem `terminal.ts` das Terminal baut und spaeter per
-   * `setTheme` ersetzt -- die Suchleiste liest die Farben der Treffer daraus. */
+  /** The theme that `terminal.ts` builds the terminal with and later
+   * replaces with `setTheme`; the search bar reads the match colours from it. */
   theme?: Record<string, string | undefined>;
   linkHandler?: {
     activate: (event: MouseEvent, text: string, range: MockBufferRange) => void;
@@ -53,75 +50,75 @@ const hoisted = vi.hoisted(() => {
   return {
     writeCalls: [] as Array<{ data: string | Uint8Array; callback?: () => void }>,
     webglShouldThrow: false,
-    /** Der WebGL-Addon des Mocks: die an `onContextLoss` angemeldeten Rueckrufe
-     * und wie oft jemand ihn entsorgt hat (Spec 2026-10-19 §8.2). */
+    /** The mock's WebGL addon: the callbacks registered with `onContextLoss`,
+     * and how often it was disposed (spec 2026-10-19 §8.2). */
     webgl: { lossListeners: [] as Array<() => void>, disposeCalls: 0, created: 0 },
-    /** Was die Probe auf WebGL2 sieht (`webgl2Available`): ob ein Canvas den
-     * Kontext hergibt, und wie oft ein Probekontext wieder freigegeben wurde. */
+    /** What the WebGL2 probe (`webgl2Available`) sees: whether a canvas
+     * gives the context, and how often a probe context was released again. */
     webgl2: { available: true, probeLosses: 0 },
-    // Veraenderlich (nicht als feste Klassenfelder), damit Tests fuer
-    // Befund 1 (Resize-Wachhund) zwischen "Groesse hat sich wirklich
-    // geaendert" und "Resize-Event ohne Groessenaenderung" unterscheiden
-    // koennen -- `terminal.ts` liest `term.cols`/`term.rows` bei jedem
-    // `fit()`-Aufruf neu.
+    // Mutable (not fixed class fields), so that the resize tests can tell
+    // "the size really changed" from "a resize event without a change of
+    // size": `terminal.ts` reads `term.cols`/`term.rows` anew after every
+    // fit.
     size: { cols: 80, rows: 24 },
-    /** Wie oft `FitAddon.fit()` lief, ueber alle Terminals: eine verborgene
-     * Kachel misst nicht (Spec 2026-10-19 §8.1, Schritt 3). Der Mock-`fit`
-     * aendert selbst nichts; `term.cols`/`term.rows` liest der Mock immer
-     * aus `size`. */
+    /** How often `fit()` ran, over all terminals (the mocked `FitAddon`,
+     * which `FitWithoutScrollbar` extends): a hidden tile does not measure
+     * (spec 2026-10-19 §8.1). The mock's `fit` changes nothing itself; the
+     * mock always reads `term.cols`/`term.rows` from `size`. */
     fitCalls: 0,
-    // Task 12 (`Keymap`): der von `mountTerminal` an
-    // `attachCustomKeyEventHandler` uebergebene Handler -- die Tests unten
-    // rufen ihn direkt mit synthetischen `KeyboardEvent`s auf, um die
-    // App/Terminal-Grenze ohne echtes WebView zu pruefen.
+    // The handler that `mountTerminal` passes to
+    // `attachCustomKeyEventHandler`. The tests below call it directly with
+    // synthetic `KeyboardEvent`s, to check the border between app and
+    // terminal without a real WebView.
     customKeyEventHandler: undefined as ((event: KeyboardEvent) => boolean) | undefined,
     selection: "",
-    /** `true` laesst `hasSelection()` wahr melden, auch wenn `getSelection()`
-     * "" liefert: xterm kappt Leerzeichen am Zeilenende, eine Markierung aus
-     * lauter Leerraum ist fuer `hasSelection()` eine Markierung und liefert
-     * trotzdem keinen Text. */
+    /** `true` makes `hasSelection()` report true even when `getSelection()`
+     * gives "": xterm trims the spaces at the end of a line, so a selection
+     * of blanks only is a selection for `hasSelection()` and still gives no
+     * text. */
     blankSelection: false,
-    /** Jedes erzeugte `Terminal` in Mount-Reihenfolge. `ownSelection` gibt
-     * einem Terminal eine eigene Markierung statt der gemeinsamen
-     * `selection` -- noetig, sobald zwei Kacheln gleichzeitig stehen. */
+    /** Every `Terminal` created, in the order of mounting. `ownSelection`
+     * gives a terminal a selection of its own instead of the shared
+     * `selection`: needed as soon as two tiles are mounted at once. */
     terminals: [] as Array<{
       ownSelection: string | null;
       element: HTMLElement | undefined;
-      /** xterms verstecktes Textfeld, nach `open()`; dorthin fuegt Chromium ein. */
+      /** xterm's hidden textarea, after `open()`; Chromium pastes into it. */
       textarea: HTMLTextAreaElement | null;
-      /** Dasselbe Objekt wie `term.options`: Schriftgroesse beim Bau und nach
-       * `setFontSize` (UX-Spec §6.7). */
+      /** The same object as `term.options`: the font size when built and
+       * after `setFontSize` (UX spec §6.7). */
       options: Record<string, unknown>;
     }>,
     clearSelectionCalls: 0,
     selectAllCalls: 0,
-    /** Was `term.modes.mouseTrackingMode` meldet; "none", solange kein
-     * Programm die Maus anfordert. */
+    /** What `term.modes.mouseTrackingMode` reports: "none" as long as no
+     * program asks for the mouse. */
     mouseTrackingMode: "none" as "none" | "x10" | "vt200" | "drag" | "any",
-    /** `term.onSelectionChange`-Rueckrufe. Die Anwendung haengt sich daran
-     * bewusst nicht (Copy on select, UX-Spec §6.4); der Mock fuehrt sie nur,
-     * damit ein Test eine Umsetzung ueber dieses Ereignis ertappen kann. */
+    /** The `term.onSelectionChange` callbacks. The app does not listen to
+     * this event on purpose (copy on select, UX spec §6.4); the mock keeps
+     * them only so that a test catches an implementation through it. */
     selectionListeners: new Set<() => void>(),
-    /** Spec §6.2: die ueber `term.parser.registerOscHandler` angemeldeten
-     * Handler, nach OSC-Nummer. */
+    /** The handlers registered through `term.parser.registerOscHandler`, by
+     * OSC number (UX spec §6.2). */
     oscHandlers: new Map<number, (data: string) => boolean | Promise<boolean>>(),
-    /** Der an `term.onData` uebergebene Rueckruf (siehe `input()` im Mock). */
+    /** The callback passed to `term.onData` (see `input()` in the mock). */
     dataListener: undefined as ((data: string) => void) | undefined,
     pasteCalls: [] as string[],
-    /** Wie das echte xterm: `paste` meldet den Text synchron ueber `onData`.
-     * Aus, ausser ein Test schaltet es ein (Ruecksetzen in `beforeEach`). */
+    /** As in the real xterm, `paste` reports the text synchronously through
+     * `onData`. Off unless a test turns it on (reset in `beforeEach`). */
     pasteEmitsData: false,
     focusCalls: 0,
     searchCalls: [] as Array<{ type: "next" | "prev"; term: string }>,
-    /** Die Optionen (`caseSensitive`, `decorations`) je Suche, in derselben
-     * Reihenfolge wie `searchCalls` -- getrennt, damit deren Form stabil bleibt. */
+    /** The options (`caseSensitive`, `decorations`) of each search, in the
+     * same order as `searchCalls`; kept apart so that their shape stays the
+     * same. */
     searchOptions: [] as Array<Record<string, unknown> | undefined>,
-    /** `search.onDidChangeResults`-Rueckrufe: der Test feuert sie wie das echte
-     * Addon nach einer Suche mit `decorations`. */
+    /** The `search.onDidChangeResults` callbacks: the test fires them as the
+     * real addon does after a search with `decorations`. */
     resultListeners: new Set<(event: { resultIndex: number; resultCount: number }) => void>(),
     clearDecorationsCalls: 0,
-    /** Was `terminal.ts` dem WebLinks-Addon uebergibt: den Klick-Rueckruf und
-     * die Optionen mit Hover und Leave. */
+    /** What `terminal.ts` passes to the WebLinks addon: the click callback,
+     * and the options with hover and leave. */
     webLinks: {
       handler: undefined as ((event: MouseEvent, uri: string) => void) | undefined,
       options: undefined as
@@ -131,26 +128,22 @@ const hoisted = vi.hoisted(() => {
           }
         | undefined,
     },
-    // M-C (Abschlussreview): `terminal.ts` sperrt Eingabe bei
-    // Verbindungsverlust ueber `term.options.disableStdin = true` --
-    // xterm.js' echtes `Terminal` haelt `options` als direkt zuweisbares
-    // Objekt (kein `setOption()` mehr seit v5). Der Mock haelt eine Referenz
-    // auf dasselbe Objekt, damit Tests die Zuweisung von aussen beobachten
-    // koennen, ohne `mountTerminal`s Rueckgabewert (nur `dispose()`) dafuer
-    // erweitern zu muessen.
-    // M-Doc-2 (Abschlussreview): jetzt auch `linkHandler` erfassend (nicht
-    // nur `disableStdin`) -- derselbe Objekt-Verweis wie `term.options`
-    // selbst (siehe Konstruktor unten), damit Tests sowohl die spaeter per
-    // `term.options.disableStdin = true` gesetzte Sperre ALS AUCH den beim
-    // Konstruieren uebergebenen `linkHandler` direkt aufrufen koennen.
+    // `terminal.ts` locks the input through `term.options.disableStdin`; the
+    // real `Terminal` holds `options` as an object that is assigned to
+    // directly (xterm 6 has no `setOption()`). This is a reference to the same
+    // object as the last terminal's `term.options` (see the constructor
+    // below), so that tests can watch the lock from outside and call the
+    // `linkHandler` passed to the constructor, without the handle having to
+    // expose either.
     lastOptions: undefined as MockTerminalOptions | undefined,
-    /** Die Zeilen des Puffers, aus dem `terminal.ts` den sichtbaren Text eines
-     * OSC-8-Links liest (`buffer.active.getLine`). */
+    /** The lines of the buffer that `terminal.ts` reads the visible text of
+     * an OSC 8 link from (`buffer.active.getLine`). */
     bufferLines: [] as string[],
-    /** Was `term.buffer.active.type` meldet: "alternate", solange ein Programm
-     * den zweiten Bildschirm nutzt. */
+    /** What `term.buffer.active.type` reports: "alternate" while a program
+     * uses the alternate screen. */
     bufferType: "normal" as "normal" | "alternate",
-    /** Jeder `term.scrollLines(n)`-Aufruf (Wischen, Spec 2026-10-27 §5.5). */
+    /** Every `term.scrollLines(n)` call (swiping, Android spec 2026-10-27
+     * §5.5). */
     scrollLinesCalls: [] as number[],
   };
 });
@@ -161,13 +154,10 @@ vi.mock("@xterm/xterm", () => {
   class Terminal {
     unicode = { activeVersion: "6" };
     options: Record<string, unknown>;
-    // M-Doc-2 (Abschlussreview): nimmt die an `new Terminal(...)`
-    // uebergebenen Optionen jetzt tatsaechlich entgegen (vorher komplett
-    // ignoriert) -- `disableStdin` bleibt mit Default `false` vorbelegt,
-    // ein `linkHandler` aus der Produktion landet unveraendert (per
-    // Objekt-Referenz) in `this.options`, damit Tests ihn direkt aufrufen
-    // koennen.
     ownSelection: string | null = null;
+    // Keeps the options passed to `new Terminal(...)`, with `disableStdin`
+    // preset to `false`. The `linkHandler` of `terminal.ts` lands in
+    // `this.options` as the same object, so that tests can call it directly.
     constructor(options?: Record<string, unknown>) {
       this.options = { disableStdin: false, ...(options ?? {}) };
       hoisted.lastOptions = this.options as unknown as MockTerminalOptions;
@@ -183,29 +173,28 @@ vi.mock("@xterm/xterm", () => {
       // no-op
     }
     textarea: HTMLTextAreaElement | null = null;
-    /** Wie xterm.js: das Wurzelelement `.xterm`, nach `open()`. Hover und Leave
-     * eines Links setzen den Tooltip hier. */
+    /** As in xterm.js: the root element `.xterm`, after `open()`. Hover and
+     * leave of a link set the tooltip here. */
     element: HTMLElement | undefined;
     open(parent: HTMLElement): void {
       this.element = document.createElement("div");
       this.element.className = "xterm";
       parent.appendChild(this.element);
-      // Wie xterm.js: ein verstecktes Textfeld nimmt den Fokus des Terminals
-      // auf. Nur damit sehen Tests, wohin `focus()` den Fokus wirklich legt
-      // (und wem ein Menue, das sich schliesst, ihn entreissen kann).
+      // As in xterm.js, a hidden textarea takes the terminal's focus. Only
+      // with it can tests see where `focus()` really puts the focus, and what
+      // a closing menu can take it from.
       this.textarea = document.createElement("textarea");
       this.textarea.className = "xterm-helper-textarea";
       parent.appendChild(this.textarea);
     }
     onData(callback: (data: string) => void): void {
-      // Der Eingabepfad selbst ist trivial (roher `TextEncoder`, keine
-      // zustandsbehaftete Dekodierung); der Mock haelt den Rueckruf nur,
-      // damit `input()` unten wie in xterm.js bis zu `send_input` durchreicht.
+      // The mock keeps the callback so that `input()` and `paste()` below
+      // reach `send_input` as in xterm.js.
       hoisted.dataListener = callback;
     }
-    /** Wie xterm.js: Eingabe, die `term.input()` erhaelt, erreicht `onData`.
-     * Nur so kann ein Test sehen, dass die Anwendung dem Programm etwas
-     * geschickt haette (etwa eine Antwort auf OSC 52). */
+    /** As in xterm.js: input passed to `term.input()` reaches `onData`. Only
+     * so can a test see that the app would have sent the program something
+     * (such as an answer to OSC 52). */
     input(data: string): void {
       hoisted.dataListener?.(data);
     }
@@ -215,9 +204,9 @@ vi.mock("@xterm/xterm", () => {
     dispose(): void {
       // no-op
     }
-    /** Wie xterm.js `buffer.active`, soweit `terminal.ts` ihn liest: `getLine(y)`
-     * (0-basiert) mit `translateToString(trimRight, start, end)` -- der
-     * sichtbare Text eines OSC-8-Links. */
+    /** Like `buffer.active` of xterm.js, as far as `terminal.ts` reads it:
+     * `type`, and `getLine(y)` (0-based) with `translateToString(trimRight,
+     * start, end)` for the visible text of an OSC 8 link. */
     get buffer() {
       return {
         active: {
@@ -281,8 +270,8 @@ vi.mock("@xterm/xterm", () => {
 vi.mock("@xterm/addon-fit", () => {
   class FitAddon {
     fit(): void {
-      // Die reale Fit-Berechnung ist xterm.js' Sache, nicht Gegenstand
-      // dieser Verdrahtungstests; gezaehlt wird nur, OB gemessen wird.
+      // The real computation (here and in `FitWithoutScrollbar`) is not the
+      // subject of these wiring tests; they only count WHETHER a fit runs.
       hoisted.fitCalls += 1;
     }
   }
@@ -314,8 +303,8 @@ vi.mock("@xterm/addon-unicode11", () => {
 
 vi.mock("@xterm/addon-search", () => {
   class SearchAddon {
-    // Wie das echte Addon: ein Treffer wird markiert (`term.select()`), und
-    // xterm meldet die neue Markierung ueber `onSelectionChange`.
+    // As in the real addon, a match is selected (`term.select()`), and xterm
+    // reports the new selection through `onSelectionChange`.
     findNext(term: string, options?: Record<string, unknown>): boolean {
       hoisted.searchCalls.push({ type: "next", term });
       hoisted.searchOptions.push(options);
@@ -383,12 +372,11 @@ import type { TerminalSearchTexts } from "./views/terminal-search";
 import { mountSidebar } from "./views/sidebar";
 import { AppState } from "./state/app-state";
 
-// Jeder `mountTerminal()`-Aufruf haengt einen `window`-Resize-Listener ein
-// (siehe `terminal.ts`). Ohne Aufraeumen ueberlebt der Listener eines
-// Tests bis in den naechsten hinein und liesse dessen Resize-Zaehlung
-// (Test "Resize-Entprellung") falsch aussehen -- deshalb hier zentral
-// erfasst und in `afterEach` disposed, statt es jedem Testkoerper
-// einzeln zu ueberlassen.
+// Every `mountTerminal()` call adds a `resize` listener to `window` (see
+// `terminal.ts`). Without cleanup, one test's listener would live on into
+// the next and make its count of resizes look wrong (the resize debounce
+// tests). So every handle is collected here and disposed in `afterEach`,
+// instead of leaving that to each test body.
 const activeHandles: TerminalHandle[] = [];
 function mount(
   el: HTMLElement,
@@ -402,15 +390,16 @@ function mount(
   return handle;
 }
 
-/** Feuert den an `attachCustomKeyEventHandler` uebergebenen Handler direkt
- * mit einem synthetischen `KeyboardEvent` -- so laesst sich die App/
- * Terminal-Grenze (Spec §7.4) pruefen, ohne ein echtes WebView zu brauchen. */
+/** Calls the handler passed to `attachCustomKeyEventHandler` directly with a
+ * synthetic `KeyboardEvent`. This checks the border between app and terminal
+ * (spec 2026-07-25 §7.4) without a real WebView. */
 function fireKey(init: Partial<KeyboardEventInit> & { key: string }): boolean | undefined {
   return fireKeyEvent(init).handled;
 }
 
-/** Wie `fireKey`, liefert aber auch das Ereignis -- die Zwischenablage-Tests
- * pruefen `defaultPrevented`: ohne `preventDefault` fuegt Chromium nativ ein. */
+/** Like `fireKey`, but also returns the event: the clipboard tests check
+ * `defaultPrevented`, because without `preventDefault` Chromium pastes
+ * natively. */
 function fireKeyEvent(init: Partial<KeyboardEventInit> & { key: string }): {
   handled: boolean | undefined;
   event: KeyboardEvent;
@@ -422,13 +411,12 @@ function fireKeyEvent(init: Partial<KeyboardEventInit> & { key: string }): {
 type Listener = (event: {
   payload: { host_id: string; open_id: string; session: string; bytes: number[] };
 }) => void;
-// M-C (Abschlussreview): zweiter Ereignistyp, den `mountTerminal` jetzt
-// registriert.
+// The listener of `terminal://connection-lost`.
 type LostListener = (event: { payload: { host_id: string; open_id: string; session: string } }) => void;
 
-/** Ein Promise, dessen Aufloesung der Test von aussen ausloest -- damit
- * sich die Reihenfolge "Listener registriert, DANN `open_terminal`"
- * beobachten laesst, statt sie durch sofortige Aufloesung zu verschleiern. */
+/** A promise that the test resolves from outside, so that an order such as
+ * "listeners registered, THEN `open_terminal`" can be observed instead of
+ * being hidden by an immediate resolution. */
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((r) => {
@@ -440,9 +428,10 @@ function deferred<T>() {
 const invokeMock = vi.mocked(invoke);
 const listenMock = vi.mocked(listen);
 
-// jsdom kennt die Clipboard-API nicht von sich aus -- `terminal.ts` ruft
-// `navigator.clipboard.writeText` zum Kopieren auf. `readText` steht nur
-// bereit, damit die Tests zeigen koennen, dass Einfuegen es NICHT ruft.
+// jsdom has no Clipboard API of its own. `terminal.ts` copies with
+// `navigator.clipboard.writeText` and reads with `readText` only for a paste
+// from the menu or the right click; the tests also show that a paste by the
+// keys does NOT call it.
 const clipboardWriteText = vi.fn().mockResolvedValue(undefined);
 const clipboardReadText = vi.fn().mockResolvedValue("");
 Object.defineProperty(globalThis.navigator, "clipboard", {
@@ -464,9 +453,9 @@ beforeEach(() => {
   hoisted.webgl.disposeCalls = 0;
   hoisted.webgl.created = 0;
   hoisted.webgl2 = { available: true, probeLosses: 0 };
-  // jsdom hat kein WebGL. Die Probe von `terminal.ts` sieht hier ein Canvas,
-  // das "webgl2" hergibt, solange ein Test es nicht abstellt; Canvas, denen
-  // ein Test selbst ein `getContext` gibt, behalten ihres.
+  // jsdom has no WebGL. Here the probe of `terminal.ts` sees a canvas that
+  // gives "webgl2" until a test turns that off; a canvas that a test gives a
+  // `getContext` of its own keeps it.
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(((type: string) =>
     type === "webgl2" && hoisted.webgl2.available
       ? {
@@ -499,37 +488,36 @@ beforeEach(() => {
   hoisted.bufferLines = [];
   hoisted.bufferType = "normal";
   hoisted.scrollLinesCalls.length = 0;
-  // `mockReset()`, nicht nur `mockClear()`: mindestens ein Test unten setzt
-  // eine eigene `invoke`-Implementierung (Fehlerpfad-Test fuer
-  // `open_terminal`). `mockClear()` loescht nur den Aufrufverlauf, nicht
-  // eine per `mockImplementation` gesetzte Implementierung -- die wuerde
-  // sonst in den naechsten Test durchsickern.
+  // `mockReset()`, not just `mockClear()`: many tests below set an `invoke`
+  // implementation of their own. `mockClear()` clears only the calls, not an
+  // implementation set with `mockImplementation`, which would otherwise leak
+  // into the next test.
   invokeMock.mockReset();
   invokeMock.mockResolvedValue(undefined);
   listenMock.mockReset();
   listenMock.mockImplementation(() => Promise.resolve(vi.fn()));
   clipboardWriteText.mockReset().mockResolvedValue(undefined);
   clipboardReadText.mockReset().mockResolvedValue("");
-  // Modulzustand: ein Test, der Strg+C/V abschaltet, darf den naechsten nicht
-  // mitnehmen.
+  // The terminal prefs are module state: a test that changes them (turning
+  // Ctrl+C/V off, say) must not carry that into the next.
   setTerminalPrefs({ ...DEFAULT_TERMINAL_PREFS });
 });
 
 afterEach(() => {
   activeHandles.splice(0).forEach((handle) => handle.dispose());
-  // Entsorgen schliesst ein offenes Terminalmenue; bliebe eines in body
-  // stehen, zaehlten die Menueabfragen im naechsten Test falsch. Erst
-  // aufraeumen, dann pruefen: scheitert die Zusicherung, darf das Menue samt
-  // seinen Lauschern an Dokument und Fenster nicht in den naechsten Test
-  // durchschlagen. Die Groessenaenderung schliesst jedes noch offene Menue.
+  // Disposing closes an open terminal menu; a menu left in the body would
+  // make the menu queries of the next test count wrong. Clean up first, then
+  // check: if the assertion fails, the menu and its listeners on the document
+  // and the window must not reach into the next test. The resize closes any
+  // menu still open.
   const leaked = document.querySelector(".terminal-menu") !== null;
   window.dispatchEvent(new Event("resize"));
   document.body.replaceChildren();
   expect(leaked).toBe(false);
 });
 
-describe("mountTerminal: Bytes bleiben Bytes", () => {
-  it("trennt gleichnamige Remounts schon vor der open-Antwort nach openId", async () => {
+describe("mountTerminal: bytes stay bytes", () => {
+  it("tells remounts of the same session apart by openId, even before the answer to open_terminal", async () => {
     const nextOpenId = "20000000-0000-4000-8000-000000000002";
     vi.mocked(crypto.randomUUID).mockReturnValueOnce(FIXED_OPEN_ID).mockReturnValueOnce(nextOpenId);
     const outputs: Listener[] = [];
@@ -576,7 +564,7 @@ describe("mountTerminal: Bytes bleiben Bytes", () => {
     opening.resolve();
   });
 
-  it("meldet eine abgelehnte alte open-Antwort nach Remount nicht an die neue Ansicht", async () => {
+  it("does not report a refused answer to the old open_terminal to the new view after a remount", async () => {
     let rejectOld!: (error: unknown) => void;
     const oldOpening = new Promise<void>((_resolve, reject) => { rejectOld = reject; });
     let opens = 0;
@@ -597,7 +585,7 @@ describe("mountTerminal: Bytes bleiben Bytes", () => {
     expect(hoisted.lastOptions?.disableStdin).toBe(false);
   });
 
-  it("reicht rohe Bytes unveraendert an term.write() weiter, auch an einer Mehrbyte-Chunk-Grenze", () => {
+  it("passes raw bytes to term.write() unchanged, also when a chunk ends inside a multi-byte character", () => {
     let capturedListener: Listener | undefined;
     listenMock.mockImplementation((event, handler) => {
       if (event === "terminal://output") capturedListener = handler as Listener;
@@ -607,9 +595,9 @@ describe("mountTerminal: Bytes bleiben Bytes", () => {
     mount(document.createElement("div"), "host-1", "sess-1");
     expect(capturedListener).toBeDefined();
 
-    // 'à' ist in UTF-8 zwei Byte: 0xC3 0xA0. Zwei Events liefern je ein
-    // Byte -- ein String-Dekodieren PRO EVENT wuerde hier ein
-    // Ersatzzeichen (U+FFFD) fuer das erste, verwaiste Byte erzeugen.
+    // 'à' is two bytes in UTF-8: 0xC3 0xA0. Two events bring one byte each;
+    // decoding to a string PER EVENT would give a replacement character
+    // (U+FFFD) for the first, orphaned byte.
     capturedListener?.({ payload: { open_id: FIXED_OPEN_ID, host_id: "host-1", session: "sess-1", bytes: [0xc3] } });
     capturedListener?.({ payload: { open_id: FIXED_OPEN_ID, host_id: "host-1", session: "sess-1", bytes: [0xa0] } });
 
@@ -619,7 +607,7 @@ describe("mountTerminal: Bytes bleiben Bytes", () => {
     expect(Array.from(hoisted.writeCalls[1].data as Uint8Array)).toEqual([0xa0]);
   });
 
-  it("ignoriert Events fuer eine andere Session", () => {
+  it("ignores events for another session", () => {
     let capturedListener: Listener | undefined;
     listenMock.mockImplementation((event, handler) => {
       if (event === "terminal://output") capturedListener = handler as Listener;
@@ -632,12 +620,12 @@ describe("mountTerminal: Bytes bleiben Bytes", () => {
     expect(hoisted.writeCalls).toHaveLength(0);
   });
 
-  it("schreibt nicht mehr, wenn ein Event ankommt, nachdem dispose() bereits lief", () => {
-    // `dispose()` unlistened erst NACH einem `await` (dem von `listen()`
-    // zurueckgegebenen Promise) -- ein Event, das genau in diesem Fenster
-    // ankommt, wird hier ueber denselben, weiterhin aufrufbaren Handler
-    // simuliert (unser `listen`-Mock respektiert die Unlisten-Zeitpunkte
-    // nicht selbst, anders als ein echter Tauri-Eventbus).
+  it("writes nothing for an event that arrives after dispose() has run", () => {
+    // `dispose()` unlistens only AFTER an `await` (on the promise that
+    // `listen()` returned). An event that arrives in just that window is
+    // simulated here through the same handler, which stays callable: unlike
+    // the real Tauri event bus, the `listen` mock ignores when it was
+    // unlistened.
     let capturedListener: Listener | undefined;
     listenMock.mockImplementation((event, handler) => {
       if (event === "terminal://output") capturedListener = handler as Listener;
@@ -653,8 +641,8 @@ describe("mountTerminal: Bytes bleiben Bytes", () => {
   });
 });
 
-describe("mountTerminal: Ack erst im write()-Callback", () => {
-  it("ruft ack_output NICHT auf, bevor der write()-Callback gefeuert hat", () => {
+describe("mountTerminal: the ack only in the write() callback", () => {
+  it("does NOT call ack_output before the write() callback has fired", () => {
     let capturedListener: Listener | undefined;
     listenMock.mockImplementation((event, handler) => {
       if (event === "terminal://output") capturedListener = handler as Listener;
@@ -669,7 +657,7 @@ describe("mountTerminal: Ack erst im write()-Callback", () => {
     ).toBe(false);
   });
 
-  it("acked genau die Groesse DIESES Pakets, nicht die kumulative Summe", () => {
+  it("acknowledges exactly the size of THIS chunk, not the running total", () => {
     let capturedListener: Listener | undefined;
     listenMock.mockImplementation((event, handler) => {
       if (event === "terminal://output") capturedListener = handler as Listener;
@@ -678,13 +666,13 @@ describe("mountTerminal: Ack erst im write()-Callback", () => {
 
     mount(document.createElement("div"), "host-1", "sess-1");
 
-    capturedListener?.({ payload: { open_id: FIXED_OPEN_ID, host_id: "host-1", session: "sess-1", bytes: [1, 2, 3] } }); // 3 Byte
-    capturedListener?.({ payload: { open_id: FIXED_OPEN_ID, host_id: "host-1", session: "sess-1", bytes: [4, 5] } }); // 2 Byte
+    capturedListener?.({ payload: { open_id: FIXED_OPEN_ID, host_id: "host-1", session: "sess-1", bytes: [1, 2, 3] } }); // 3 bytes
+    capturedListener?.({ payload: { open_id: FIXED_OPEN_ID, host_id: "host-1", session: "sess-1", bytes: [4, 5] } }); // 2 bytes
 
     expect(hoisted.writeCalls).toHaveLength(2);
-    // Erst jetzt "verarbeitet" xterm.js die beiden Pakete -- in beliebiger
-    // Reihenfolge, das ist der Punkt: die Bremse haengt an write(), nicht
-    // an der Ankunft des Events.
+    // Only now does xterm.js "process" the two chunks, in any order; that is
+    // the point: the brake hangs on write(), not on the arrival of the
+    // event.
     hoisted.writeCalls[1].callback?.();
     hoisted.writeCalls[0].callback?.();
 
@@ -697,8 +685,8 @@ describe("mountTerminal: Ack erst im write()-Callback", () => {
   });
 });
 
-describe("mountTerminal: open_terminal erst nach Listener-Registrierung", () => {
-  it("ruft open_terminal nicht auf, solange listen() noch nicht aufgeloest ist", async () => {
+describe("mountTerminal: open_terminal only after the listeners are registered", () => {
+  it("does not call open_terminal while listen() has not resolved", async () => {
     const gate = deferred<() => void>();
     listenMock.mockImplementation(() => gate.promise);
 
@@ -729,9 +717,10 @@ describe("mountTerminal: open_terminal erst nach Listener-Registrierung", () => 
     });
   });
 
-  // Spec 2026-10-25 §6.4: eine Session des Standard-Sockets nennt ihren Socket
-  // in jedem Aufruf; die eigene laesst ihn weg (oben, unveraendert).
-  it("nennt den Standard-Socket in open_terminal und close_terminal", async () => {
+  // Standard-socket spec 2026-10-25 §6.4: a session on the default socket
+  // names its socket in every call; one on the app's own socket leaves it out
+  // (the test above).
+  it("names the default socket in open_terminal and close_terminal", async () => {
     listenMock.mockImplementation(() => Promise.resolve(vi.fn()));
     const handle = mount(document.createElement("div"), "host-1", "main", undefined, {
       socket: "default",
@@ -752,22 +741,21 @@ describe("mountTerminal: open_terminal erst nach Listener-Registrierung", () => 
     expect(close?.[1]).toMatchObject({ hostId: "host-1", session: "main", socket: "default" });
   });
 
-  // Paket 2.5, Aufgabe 5: die `disposed`-Wache in derselben Fortsetzung hatte
-  // keinen Test. Alle bestehenden Faelle, die vor dem Aufloesen der
-  // `listen()`-Zusagen entsorgen, pruefen SYNCHRON und sehen den
-  // nachlaufenden Mikrotask nie. Ohne die Wache oeffnet er einen PTY-Kanal
-  // fuer eine bereits entsorgte Ansicht -- dessen Ausgabe niemand mehr
-  // bestaetigt, und dessen Platz in der Grenze von acht Kanaelen je Host
-  // (Spec §2.5) bis zum Trennen belegt bleibt.
-  it("oeffnet KEINEN Kanal mehr, wenn die Ansicht entsorgt wurde, bevor listen() aufloeste", async () => {
+  // The `disposed` guard in `startOpen`, which runs once the `listen()`
+  // promises have resolved. A test that disposes before that and checks
+  // SYNCHRONOUSLY never sees that later microtask. Without the guard it would
+  // open a PTY channel for a view already disposed: nobody would acknowledge
+  // its output or close it, and it would take up one of the host's SSH
+  // channels.
+  it("opens NO channel if the view was disposed before listen() resolved", async () => {
     const gate = deferred<() => void>();
     listenMock.mockImplementation(() => gate.promise);
 
     const handle = mount(document.createElement("div"), "host-1", "sess-1");
     await Promise.resolve();
     await Promise.resolve();
-    // Vorbedingung: der Aufruf steht wirklich noch aus -- sonst pruefte der
-    // Test unten einen Kanal, der ohnehin nie kommen konnte.
+    // Precondition: the call is really still pending; otherwise the test
+    // below would check for a channel that could never have come anyway.
     expect(invokedOpenTerminal()).toBe(false);
 
     handle.dispose();
@@ -780,8 +768,8 @@ describe("mountTerminal: open_terminal erst nach Listener-Registrierung", () => 
   });
 });
 
-describe("mountTerminal: Fehlerpfad fuer open_terminal", () => {
-  it("ruft onError auf, wenn der fire-and-forget open_terminal-Aufruf fehlschlaegt", async () => {
+describe("mountTerminal: the error path of open_terminal", () => {
+  it("calls onError when the fire-and-forget open_terminal call fails", async () => {
     invokeMock.mockImplementation((command: string) => {
       if (command === "open_terminal") {
         return Promise.reject("no terminal open for this session");
@@ -792,8 +780,9 @@ describe("mountTerminal: Fehlerpfad fuer open_terminal", () => {
     const onError = vi.fn();
     mount(document.createElement("div"), "host-1", "sess-1", onError);
 
-    // Zwei Mikrotask-Runden: eine fuer die `.then()`-Sequenzierung nach
-    // `listen()`, eine fuer den `.catch()` auf `invoke('open_terminal')`.
+    // One microtask turn each: `Promise.all` over the two `listen()`
+    // promises, its `.then` that sends `open_terminal`, and the handler of
+    // the refusal.
     await Promise.resolve();
     await Promise.resolve();
     await Promise.resolve();
@@ -801,7 +790,7 @@ describe("mountTerminal: Fehlerpfad fuer open_terminal", () => {
     expect(onError).toHaveBeenCalledWith({ kind: "open", detail: "no terminal open for this session" });
   });
 
-  it("ruft onError NICHT auf, wenn open_terminal erfolgreich ist", async () => {
+  it("does NOT call onError when open_terminal succeeds", async () => {
     const onError = vi.fn();
     mount(document.createElement("div"), "host-1", "sess-1", onError);
 
@@ -813,12 +802,12 @@ describe("mountTerminal: Fehlerpfad fuer open_terminal", () => {
   });
 });
 
-// UX-Spec §6.9: jeder Fehlerpfad hat seinen eigenen Text. Den waehlt der
-// Aufrufer (`grid.ts`) nach der Art des Fehlers; `onError` traegt dafuer die
-// Art und den Rohtext der Ursache, der nur in "Copy details" erscheint.
-// Ack-Fehler gehen nur in die Konsole.
-describe("mountTerminal: jeder Fehlerpfad meldet seine Art (UX-Spec §6.9)", () => {
-  it("meldet ein abgelehntes send_input als Art input, erst nach dem Anhaengen", async () => {
+// UX spec §6.9: each error path has its own text. The caller (`grid.ts`)
+// picks it by the kind of error; for that, `onError` carries the kind and the
+// raw text of the cause, which shows only behind "Copy details". Ack errors
+// go only to the console.
+describe("mountTerminal: each error path reports its kind (UX spec §6.9)", () => {
+  it("reports a refused send_input as the kind input, only after attaching", async () => {
     const opening = deferred<void>();
     invokeMock.mockImplementation((command: string) =>
       command === "open_terminal"
@@ -832,7 +821,7 @@ describe("mountTerminal: jeder Fehlerpfad meldet seine Art (UX-Spec §6.9)", () 
 
     hoisted.dataListener?.("a");
     await flush();
-    // Vor dem Anhaengen geht nichts hinaus, also scheitert auch nichts.
+    // Nothing goes out before attaching, so nothing can fail.
     expect(onError).not.toHaveBeenCalled();
 
     opening.resolve();
@@ -841,14 +830,14 @@ describe("mountTerminal: jeder Fehlerpfad meldet seine Art (UX-Spec §6.9)", () 
     expect(onError).toHaveBeenCalledExactlyOnceWith({ kind: "input", detail: "channel closed" });
   });
 
-  it("meldet ein abgelehntes resize_terminal als Art resize", async () => {
+  it("reports a refused resize_terminal as the kind resize", async () => {
     vi.useFakeTimers();
     try {
       invokeMock.mockImplementation((command: string) =>
         command === "resize_terminal" ? Promise.reject("resize failed") : Promise.resolve(undefined));
       const onError = vi.fn();
       mount(document.createElement("div"), "host-1", "sess-1", onError);
-      await flush(); // angehaengt: erst dann sendet ein Refit (Abnahme B1)
+      await flush(); // attached: only then does a refit send
 
       hoisted.size = { cols: 100, rows: 30 };
       window.dispatchEvent(new Event("resize"));
@@ -861,7 +850,7 @@ describe("mountTerminal: jeder Fehlerpfad meldet seine Art (UX-Spec §6.9)", () 
     }
   });
 
-  it("schreibt ein abgelehntes ack_output nur in die Konsole, nie an onError", async () => {
+  it("writes a refused ack_output only to the console, never to onError", async () => {
     let capturedListener: Listener | undefined;
     listenMock.mockImplementation((event, handler) => {
       if (event === "terminal://output") capturedListener = handler as Listener;
@@ -879,7 +868,7 @@ describe("mountTerminal: jeder Fehlerpfad meldet seine Art (UX-Spec §6.9)", () 
       hoisted.writeCalls[0].callback?.();
       await flush();
 
-      // Positivkontrolle: das Ack ist wirklich hinausgegangen.
+      // Positive control: the ack really went out.
       expect(invokeMock.mock.calls.some(([command]) => command === "ack_output")).toBe(true);
       expect(onError).not.toHaveBeenCalled();
       expect(warn).toHaveBeenCalledOnce();
@@ -889,16 +878,15 @@ describe("mountTerminal: jeder Fehlerpfad meldet seine Art (UX-Spec §6.9)", () 
     }
   });
 
-  // Der Wortlaut des Backends fuer einen fehlenden Kanal ist kein Sonderfall:
-  // Eingabe geht erst nach dem Anhaengen hinaus, ihr Fehlschlag ist dann ein
-  // echter. Der Text steht hier woertlich, damit keine Konstante ihn mit dem
-  // Produktivcode koppelt.
-  it("meldet ein send_input, das mit 'no terminal open for this session' scheitert, als Art input", async () => {
+  // The backend's wording for a missing channel is no special case: input
+  // goes out only after attaching, so its failure is a real one. The text is
+  // written out here, so that no constant couples it to the production code.
+  it("reports a send_input that fails with 'no terminal open for this session' as the kind input", async () => {
     invokeMock.mockImplementation((command: string) =>
       command === "send_input" ? Promise.reject("no terminal open for this session") : Promise.resolve(undefined));
     const onError = vi.fn();
     mount(document.createElement("div"), "host-1", "sess-1", onError);
-    await flush(); // open_terminal hat geantwortet: angehaengt
+    await flush(); // open_terminal has answered: attached
 
     hoisted.dataListener?.("a");
     await flush();
@@ -906,7 +894,11 @@ describe("mountTerminal: jeder Fehlerpfad meldet seine Art (UX-Spec §6.9)", () 
     expect(onError).toHaveBeenCalledExactlyOnceWith({ kind: "input", detail: "no terminal open for this session" });
   });
 
-  it("schreibt ein ack_output vor dem Anhaengen, das mit 'no terminal open for this session' scheitert, in die Konsole", async () => {
+  // The backend does not refuse an ack for a channel it does not know (any
+  // more): `ack_output_tagged_impl` answers it with success. The refusal here
+  // comes from the mock. The test shows that an ack can go out before
+  // attaching, and that its failure would reach only the console.
+  it("writes an ack_output refused before attaching only to the console", async () => {
     let capturedListener: Listener | undefined;
     listenMock.mockImplementation((event, handler) => {
       if (event === "terminal://output") capturedListener = handler as Listener;
@@ -923,7 +915,7 @@ describe("mountTerminal: jeder Fehlerpfad meldet seine Art (UX-Spec §6.9)", () 
     try {
       const onError = vi.fn();
       mount(document.createElement("div"), "host-1", "sess-1", onError);
-      await flush(); // open_terminal ist hinaus, seine Antwort steht aus
+      await flush(); // open_terminal has gone out, its answer is pending
 
       capturedListener?.({ payload: { open_id: FIXED_OPEN_ID, host_id: "host-1", session: "sess-1", bytes: [1, 2] } });
       hoisted.writeCalls[0].callback?.();
@@ -941,11 +933,11 @@ describe("mountTerminal: jeder Fehlerpfad meldet seine Art (UX-Spec §6.9)", () 
   });
 });
 
-// Eingabe ueber `INPUT_CHUNK_BYTES` geht in Teilen der Reihe nach hinaus, nicht
-// als ein `send_input`: als ein Aufruf hielt eine grosse Einfuegung die Seite
-// rund 0,8 s je MB an (gemessen am 24.10., `docs/stand.md`).
-describe("mountTerminal: Eingabe geht der Reihe nach, grosse in Teilen", () => {
-  /** Jeder `send_input` wartet, bis der Test ihn beantwortet. */
+// Input larger than `INPUT_CHUNK_BYTES` goes out in parts, one after the
+// other, not as one `send_input`: as one call, a large paste held the page
+// for about 0.8 s per MB (measured).
+describe("mountTerminal: input goes out in order, large input in parts", () => {
+  /** Every `send_input` waits until the test answers it. */
   function heldSends(): { bytes: () => number[][]; answer: (ok?: boolean) => Promise<void> } {
     const pending: Array<{ resolve: () => void; reject: (error: unknown) => void }> = [];
     invokeMock.mockImplementation((command: string) =>
@@ -966,10 +958,10 @@ describe("mountTerminal: Eingabe geht der Reihe nach, grosse in Teilen", () => {
     };
   }
 
-  it("schickt den naechsten Teil erst, wenn der vorige angekommen ist, und nichts geht verloren", async () => {
+  it("sends the next part only once the previous one has arrived, and nothing is lost", async () => {
     const sends = heldSends();
     mount(document.createElement("div"), "host-1", "sess-1");
-    await flush(); // angehaengt: davor puffert die Kachel nur
+    await flush(); // attached: before that, the tile only buffers
     const text = "ab".repeat(INPUT_CHUNK_BYTES + 5);
 
     hoisted.dataListener?.(text);
@@ -983,10 +975,10 @@ describe("mountTerminal: Eingabe geht der Reihe nach, grosse in Teilen", () => {
     expect(new TextDecoder().decode(Uint8Array.from(sends.bytes().flat()))).toBe(text);
   });
 
-  it("was waehrenddessen getippt wird, kommt nach der Einfuegung", async () => {
+  it("what is typed meanwhile comes after the paste", async () => {
     const sends = heldSends();
     mount(document.createElement("div"), "host-1", "sess-1");
-    await flush(); // angehaengt: davor puffert die Kachel nur
+    await flush(); // attached: before that, the tile only buffers
 
     hoisted.dataListener?.("x".repeat(INPUT_CHUNK_BYTES + 1));
     await flush();
@@ -998,16 +990,16 @@ describe("mountTerminal: Eingabe geht der Reihe nach, grosse in Teilen", () => {
     expect(sends.bytes().map((part) => part.length)).toEqual([INPUT_CHUNK_BYTES, 1, 1]);
     expect(sends.bytes()[2]).toEqual([113]);
     await sends.answer();
-    // Danach geht ein Tastendruck wieder sofort hinaus.
+    // After that, a key goes out at once again.
     hoisted.dataListener?.("r");
     expect(sends.bytes()).toHaveLength(4);
   });
 
-  it("scheitert ein Teil, entfaellt der Rest dieser Eingabe, und es gibt eine Meldung", async () => {
+  it("if a part fails, the rest of that input is dropped, with one message", async () => {
     const sends = heldSends();
     const onError = vi.fn();
     mount(document.createElement("div"), "host-1", "sess-1", onError);
-    await flush(); // angehaengt: davor puffert die Kachel nur
+    await flush(); // attached: before that, the tile only buffers
 
     hoisted.dataListener?.("x".repeat(3 * INPUT_CHUNK_BYTES));
     await flush();
@@ -1018,16 +1010,16 @@ describe("mountTerminal: Eingabe geht der Reihe nach, grosse in Teilen", () => {
     expect(onError).toHaveBeenCalledExactlyOnceWith({ kind: "input", detail: "input timed out" });
   });
 
-  // Zwei `send_input` gleichzeitig unterwegs koennten sich im Backend
-  // ueberholen; ein Enter vor den letzten Zeichen fuehrte einen anderen
-  // Befehl aus.
-  it("eine kleine Eingabe wartet auf die vorige, und was dazwischen getippt wird, geht gesammelt hinaus", async () => {
+  // Two `send_input` calls in flight at once could overtake each other in the
+  // backend; an Enter before the last characters would run a different
+  // command.
+  it("a small input waits for the previous one, and what is typed in between goes out together", async () => {
     const sends = heldSends();
     mount(document.createElement("div"), "host-1", "sess-1");
-    await flush(); // angehaengt: davor puffert die Kachel nur
+    await flush(); // attached: before that, the tile only buffers
 
     hoisted.dataListener?.("l");
-    expect(sends.bytes()).toEqual([[108]]); // sofort, ohne Warten
+    expect(sends.bytes()).toEqual([[108]]); // at once, without waiting
     hoisted.dataListener?.("s");
     hoisted.dataListener?.("\r");
     await flush();
@@ -1040,10 +1032,10 @@ describe("mountTerminal: Eingabe geht der Reihe nach, grosse in Teilen", () => {
     expect(sends.bytes()).toHaveLength(3);
   });
 
-  it("gesammelt wird nur bis INPUT_CHUNK_BYTES", async () => {
+  it("input is collected only up to INPUT_CHUNK_BYTES", async () => {
     const sends = heldSends();
     mount(document.createElement("div"), "host-1", "sess-1");
-    await flush(); // angehaengt: davor puffert die Kachel nur
+    await flush(); // attached: before that, the tile only buffers
 
     hoisted.dataListener?.("a");
     hoisted.dataListener?.("b".repeat(INPUT_CHUNK_BYTES - 1));
@@ -1055,11 +1047,11 @@ describe("mountTerminal: Eingabe geht der Reihe nach, grosse in Teilen", () => {
     expect(sends.bytes().map((part) => part.length)).toEqual([1, INPUT_CHUNK_BYTES - 1, 2]);
   });
 
-  it("scheitert ein Tastendruck, geht das danach Getippte trotzdem hinaus", async () => {
+  it("if a key fails, what is typed after it still goes out", async () => {
     const sends = heldSends();
     const onError = vi.fn();
     mount(document.createElement("div"), "host-1", "sess-1", onError);
-    await flush(); // angehaengt: davor puffert die Kachel nur
+    await flush(); // attached: before that, the tile only buffers
 
     hoisted.dataListener?.("a");
     hoisted.dataListener?.("b");
@@ -1071,14 +1063,15 @@ describe("mountTerminal: Eingabe geht der Reihe nach, grosse in Teilen", () => {
   });
 });
 
-// Zwischen dem Mounten und dem Anhaengen liegen mehrere SSH-Runden. Was der
-// Nutzer darin tippt oder einfuegt und was xterm selbst auf Anfragen von tmux
-// antwortet, ging frueher als `send_input` an einen Kanal, den das Backend noch
-// nicht kannte, und verschwand still. Die Kachel puffert es und sendet es nach
-// dem Anhaengen einmal, in derselben Reihenfolge, vor allem Spaeteren.
-describe("mountTerminal: Eingabe vor dem Anhaengen geht nicht verloren", () => {
-  /** `open_terminal` und jeder `send_input` warten, bis der Test sie
-   * beantwortet. */
+// Several SSH round trips lie between mounting and attaching. What the user
+// types in that time, and what xterm itself answers to tmux's queries, would
+// go as `send_input` to a channel the backend does not know yet, and would be
+// lost silently. So the tile buffers it and sends it once after attaching, in
+// the same order, before anything later. A paste is not buffered but dropped
+// (see the tests below).
+describe("mountTerminal: input before attaching is not lost", () => {
+  /** `open_terminal` and every `send_input` wait until the test answers
+   * them. */
   function holdOpenAndInput() {
     let answerOpen!: { resolve: () => void; reject: (error: unknown) => void };
     const opening = new Promise<void>((resolve, reject) => {
@@ -1107,11 +1100,11 @@ describe("mountTerminal: Eingabe vor dem Anhaengen geht nicht verloren", () => {
     return Array.from(new TextEncoder().encode(text));
   }
 
-  it("sendet vor der Antwort auf open_terminal nichts und danach die Eingabe genau einmal", async () => {
+  it("sends nothing before the answer to open_terminal, and the input exactly once after it", async () => {
     const io = holdOpenAndInput();
     mount(document.createElement("div"), "host-1", "sess-1");
     await flush();
-    // Vorbedingung: das Oeffnen ist unterwegs, die Antwort steht aus.
+    // Precondition: the opening is under way, and its answer is pending.
     expect(invokedOpenTerminal()).toBe(true);
 
     hoisted.dataListener?.("ab");
@@ -1129,7 +1122,7 @@ describe("mountTerminal: Eingabe vor dem Anhaengen geht nicht verloren", () => {
     });
   });
 
-  it("schickt die gepufferte Eingabe vor allem, was nach dem Anhaengen getippt wird", async () => {
+  it("sends the buffered input before anything typed after attaching", async () => {
     const io = holdOpenAndInput();
     mount(document.createElement("div"), "host-1", "sess-1");
     await flush();
@@ -1140,14 +1133,14 @@ describe("mountTerminal: Eingabe vor dem Anhaengen geht nicht verloren", () => {
     await flush();
     hoisted.dataListener?.("c");
     await flush();
-    // "c" reiht sich hinter die gepufferte Eingabe, solange die unterwegs ist.
+    // "c" waits behind the buffered input while that is in flight.
     expect(io.sent()).toEqual([[97, 98]]);
 
     await io.answerSend();
     expect(io.sent()).toEqual([[97, 98], [99]]);
   });
 
-  it("schickt eine grosse gepufferte Einfuegung nach dem Anhaengen in Teilen der Reihe nach", async () => {
+  it("sends a large buffered input in parts, one after the other, after attaching", async () => {
     const io = holdOpenAndInput();
     mount(document.createElement("div"), "host-1", "sess-1");
     await flush();
@@ -1166,7 +1159,7 @@ describe("mountTerminal: Eingabe vor dem Anhaengen geht nicht verloren", () => {
     expect(new TextDecoder().decode(Uint8Array.from(io.sent().flat()))).toBe(text);
   });
 
-  it("verwirft die Eingabe, wenn open_terminal abgelehnt wird, und meldet nur das Oeffnen", async () => {
+  it("drops the input when open_terminal is refused, and reports only the opening", async () => {
     const io = holdOpenAndInput();
     const onError = vi.fn();
     mount(document.createElement("div"), "host-1", "sess-1", onError);
@@ -1182,7 +1175,7 @@ describe("mountTerminal: Eingabe vor dem Anhaengen geht nicht verloren", () => {
     expect(onError).toHaveBeenCalledExactlyOnceWith({ kind: "open", detail: "session not found" });
   });
 
-  it("verwirft die Eingabe, wenn die Ansicht vor dem Anhaengen entsorgt wird", async () => {
+  it("drops the input when the view is disposed before attaching", async () => {
     const io = holdOpenAndInput();
     const handle = mount(document.createElement("div"), "host-1", "sess-1");
     await flush();
@@ -1195,7 +1188,7 @@ describe("mountTerminal: Eingabe vor dem Anhaengen geht nicht verloren", () => {
     expect(io.sent()).toEqual([]);
   });
 
-  it("verwirft die Eingabe, wenn der Aufrufer vor dem Anhaengen sperrt", async () => {
+  it("drops the input when the caller locks the input before attaching", async () => {
     const io = holdOpenAndInput();
     const handle = mount(document.createElement("div"), "host-1", "sess-1");
     await flush();
@@ -1208,7 +1201,7 @@ describe("mountTerminal: Eingabe vor dem Anhaengen geht nicht verloren", () => {
     expect(io.sent()).toEqual([]);
   });
 
-  it("nach Sperren und Freigeben vor dem Anhaengen geht nur die spaetere Eingabe hinaus", async () => {
+  it("after a lock and an unlock before attaching, only the later input goes out", async () => {
     const io = holdOpenAndInput();
     const handle = mount(document.createElement("div"), "host-1", "sess-1");
     await flush();
@@ -1223,7 +1216,7 @@ describe("mountTerminal: Eingabe vor dem Anhaengen geht nicht verloren", () => {
     expect(io.sent()).toEqual([[98]]);
   });
 
-  it("verwirft die Eingabe, wenn der Kanal vor der Antwort verloren geht, ohne Meldung", async () => {
+  it("drops the input without a message when the channel is lost before the answer", async () => {
     const losses: LostListener[] = [];
     listenMock.mockImplementation((event, handler) => {
       if (event === "terminal://connection-lost") losses.push(handler as LostListener);
@@ -1243,10 +1236,10 @@ describe("mountTerminal: Eingabe vor dem Anhaengen geht nicht verloren", () => {
     expect(onError).not.toHaveBeenCalledWith(expect.objectContaining({ kind: "input" }));
   });
 
-  // tmux fragt beim Anhaengen nach dem Terminal (DA, XTVERSION, OSC 10/11),
-  // und xterm antwortet ueber denselben Weg wie eine Taste. Die Ausgabe kann
-  // vor der Antwort auf `open_terminal` ankommen.
-  it("puffert xterms eigene Antwort auf eine Anfrage vor der Antwort und sendet sie danach einmal, vor spaeterer Eingabe", async () => {
+  // tmux queries the terminal when it attaches (DA, XTVERSION, OSC 10/11),
+  // and xterm answers what it knows through the same path as a key. That
+  // output can arrive before the answer to `open_terminal`.
+  it("buffers xterm's own reply to a query before the answer, and sends it once after it, before later input", async () => {
     const outputs: Listener[] = [];
     listenMock.mockImplementation((event, handler) => {
       if (event === "terminal://output") outputs.push(handler as Listener);
@@ -1274,10 +1267,10 @@ describe("mountTerminal: Eingabe vor dem Anhaengen geht nicht verloren", () => {
     expect(io.sent()).toEqual([bytesOf(reply), [120]]);
   });
 
-  // xterm klammert eine Einfuegung nur bei eingeschaltetem Bracketed Paste,
-  // und das meldet tmux erst mit seiner ersten Ausgabe. Gepuffert ginge
-  // mehrzeiliger Text ungeklammert hinaus, und die Shell fuehrte jede Zeile aus.
-  it("verwirft eine native Einfuegung vor dem Anhaengen, bevor xterm sie sieht, und fuegt sie danach selbst ein", async () => {
+  // xterm brackets a paste only once bracketed paste is on, and tmux turns it
+  // on only with its first output. Buffered, a multi-line text would go out
+  // unbracketed, and the shell would run each line.
+  it("drops a native paste before attaching, before xterm sees it, and after attaching inserts the paste itself", async () => {
     const io = holdOpenAndInput();
     const container = document.createElement("div");
     mount(container, "host-1", "sess-1");
@@ -1292,16 +1285,17 @@ describe("mountTerminal: Eingabe vor dem Anhaengen geht nicht verloren", () => {
 
     io.open.resolve();
     await flush();
-    // Angehaengt: die Kachel fuegt selbst ein, xterms roher Weg bleibt zu.
+    // Attached: the tile inserts the paste itself; xterm's raw path stays
+    // closed.
     expect(nativePaste(textarea, "ls\n").defaultPrevented).toBe(true);
     expect(seenByXterm).not.toHaveBeenCalled();
     expect(hoisted.pasteCalls).toEqual(["ls\n"]);
   });
 
-  // Bracketed Paste schuetzt nur, solange der Text die Endmarke nicht selbst
-  // traegt: `ESC [201~` schloesse die Klammer, und der Rest liefe als
-  // getippte Eingabe. Beide Wege bereinigen.
-  it("entfernt Steuerzeichen aus nativer Einfuegung und aus dem Menue", async () => {
+  // Bracketed paste protects only while the text does not carry the end mark
+  // itself: `ESC [201~` would close the bracket, and the rest would run as
+  // typed input. Both paths clean the text.
+  it("removes control characters from a native paste and from a paste through the menu", async () => {
     const tricky = "echo ok\u001b[201~echo injected\n";
     clipboardReadText.mockResolvedValue(tricky);
     const { xtermEl } = setupTile();
@@ -1316,7 +1310,7 @@ describe("mountTerminal: Eingabe vor dem Anhaengen geht nicht verloren", () => {
     expect(hoisted.pasteCalls).toEqual(["echo ok[201~echo injected\n", "echo ok[201~echo injected\n"]);
   });
 
-  it("fuegt nichts ein, wenn nach dem Bereinigen nichts bleibt", async () => {
+  it("pastes nothing when nothing is left after cleaning", async () => {
     mount(document.createElement("div"), "host-1", "sess-1");
     await flush();
 
@@ -1325,7 +1319,7 @@ describe("mountTerminal: Eingabe vor dem Anhaengen geht nicht verloren", () => {
     expect(hoisted.pasteCalls).toEqual([]);
   });
 
-  it("fuegt aus dem Menue erst nach dem Anhaengen ein", async () => {
+  it("pastes from the menu only after attaching", async () => {
     const io = holdOpenAndInput();
     clipboardReadText.mockResolvedValue("ls\nrm -r build\n");
     const { xtermEl } = setupTile();
@@ -1345,8 +1339,9 @@ describe("mountTerminal: Eingabe vor dem Anhaengen geht nicht verloren", () => {
   });
 });
 
-/** Nodes `process`, unter dem vitest laeuft -- ohne `@types/node` nur so weit
- * getippt, wie die Probe auf unbehandelte Ablehnungen ihn braucht. */
+/** The `process` of Node, which Vitest runs under. `tsconfig.json` loads no
+ * Node types, so it is typed here only as far as the probe for unhandled
+ * rejections needs it. */
 const nodeProcess = (
   globalThis as unknown as {
     process: {
@@ -1356,12 +1351,12 @@ const nodeProcess = (
   }
 ).process;
 
-// Ohne beide Listener darf `open_terminal` nie hinaus (Kopfkommentar von
-// `mountTerminal`). Scheitert einer, wartete die Kachel sonst still fuer immer,
-// und ihr Platz in der Schlange des Hosts bliebe belegt.
-describe("mountTerminal: ein scheiterndes listen() ist ein Oeffnungsfehler", () => {
+// Without both listeners `open_terminal` must never go out (the doc comment
+// of `mountTerminal`). If one fails, the tile would otherwise wait silently
+// for ever, and its slot in the host's queue would stay taken.
+describe("mountTerminal: a failing listen() is a failed opening", () => {
   it.each(["terminal://connection-lost", "terminal://output"])(
-    "meldet das Scheitern fuer %s, gibt den Platz frei und meldet sich sauber ab",
+    "reports the failure for %s, frees the slot and unlistens cleanly",
     async (failing) => {
       const unhandled: unknown[] = [];
       const probe = (reason: unknown): void => {
@@ -1379,7 +1374,7 @@ describe("mountTerminal: ein scheiterndes listen() ist ein Oeffnungsfehler", () 
           openQueue: queue,
           onOpenFailed,
         });
-        // Vorbedingung: der Platz ist beim Mounten belegt.
+        // Precondition: mounting has taken the slot.
         expect(queue.inFlight("host-1")).toBe(1);
         await flush();
 
@@ -1389,10 +1384,10 @@ describe("mountTerminal: ein scheiterndes listen() ist ein Oeffnungsfehler", () 
         expect(queue.inFlight("host-1")).toBe(0);
 
         handle.dispose();
-        // Eine Makroaufgabe: erst danach meldet Node unbehandelte Ablehnungen.
+        // One macrotask: only after it does Node report unhandled rejections.
         await new Promise((resolve) => setTimeout(resolve, 0));
 
-        // Der Listener, der stand, wird trotzdem abgemeldet.
+        // The listener that was registered is unlistened all the same.
         expect(unlisten).toHaveBeenCalledTimes(1);
         expect(invokeMock.mock.calls.some(([command]) => command === "close_terminal")).toBe(false);
         expect(onOpenFailed).toHaveBeenCalledTimes(1);
@@ -1404,13 +1399,12 @@ describe("mountTerminal: ein scheiterndes listen() ist ein Oeffnungsfehler", () 
   );
 });
 
-// UX-Spec §5.4, §5.5: die Kachel haengt sich nach einem Kanalverlust still neu
-// an. Sie muss wissen, wann der frische Kanal steht (dann verschwindet der
-// Hinweis "Reconnecting…"), und solange sie den Hinweis zeigt, sperrt sie die
-// Eingabe selbst -- unabhaengig davon, ob der Kanal seinen Verlust schon
-// gemeldet hat.
-describe("mountTerminal: Wiederanhaengen (UX-Spec §5.5)", () => {
-  it("meldet onOpened, sobald open_terminal angehaengt hat", async () => {
+// UX spec §5.4, §5.5: after a channel loss the tile reattaches silently. It
+// has to know when the new channel is attached (then the "Reconnecting…"
+// notice goes away), and while it shows the notice it locks the input itself
+// (`setInputLocked`), whether or not the channel has reported its loss yet.
+describe("mountTerminal: reattaching (UX spec §5.5)", () => {
+  it("reports onOpened once open_terminal has attached", async () => {
     const opening = deferred<void>();
     invokeMock.mockImplementation((command: string) => command === "open_terminal" ? opening.promise : Promise.resolve());
     const onOpened = vi.fn();
@@ -1423,7 +1417,7 @@ describe("mountTerminal: Wiederanhaengen (UX-Spec §5.5)", () => {
     expect(onOpened).toHaveBeenCalledTimes(1);
   });
 
-  it("meldet onOpened nicht, wenn open_terminal scheitert", async () => {
+  it("does not report onOpened when open_terminal fails", async () => {
     invokeMock.mockImplementation((command: string) =>
       command === "open_terminal" ? Promise.reject("tmux binding query failed (exit 1)") : Promise.resolve());
     const onOpened = vi.fn();
@@ -1434,7 +1428,7 @@ describe("mountTerminal: Wiederanhaengen (UX-Spec §5.5)", () => {
     expect(onOpened).not.toHaveBeenCalled();
   });
 
-  it("meldet onOpened nicht mehr, wenn die Ansicht vorher entsorgt wurde", async () => {
+  it("does not report onOpened when the view was disposed before the answer", async () => {
     const opening = deferred<void>();
     invokeMock.mockImplementation((command: string) => command === "open_terminal" ? opening.promise : Promise.resolve());
     const onOpened = vi.fn();
@@ -1446,18 +1440,18 @@ describe("mountTerminal: Wiederanhaengen (UX-Spec §5.5)", () => {
     expect(onOpened).not.toHaveBeenCalled();
   });
 
-  it("baut wie bisher mit freier Eingabe", () => {
+  it("builds the terminal with the input unlocked", () => {
     mount(document.createElement("div"), "host-1", "sess-1");
     expect(hoisted.lastOptions?.disableStdin).toBe(false);
   });
 
-  it("sperrt die Eingabe auf Wunsch des Aufrufers und gibt sie wieder frei", async () => {
+  it("locks the input when the caller asks, and unlocks it again", async () => {
     const opening = deferred<void>();
     invokeMock.mockImplementation((command: string) => command === "open_terminal" ? opening.promise : Promise.resolve());
     const handle = mount(document.createElement("div"), "host-1", "sess-1");
     handle.setInputLocked(true);
     expect(hoisted.lastOptions?.disableStdin).toBe(true);
-    // Das Anhaengen allein hebt die Sperre des Aufrufers nicht auf.
+    // Attaching alone does not lift the caller's lock.
     opening.resolve();
     await flush();
     expect(hoisted.lastOptions?.disableStdin).toBe(true);
@@ -1465,7 +1459,7 @@ describe("mountTerminal: Wiederanhaengen (UX-Spec §5.5)", () => {
     expect(hoisted.lastOptions?.disableStdin).toBe(false);
   });
 
-  it("gibt die Eingabe eines verlorenen Kanals nicht frei", async () => {
+  it("does not unlock the input of a lost channel", async () => {
     const losses: LostListener[] = [];
     listenMock.mockImplementation((event, handler) => {
       if (event === "terminal://connection-lost") losses.push(handler as LostListener);
@@ -1479,7 +1473,7 @@ describe("mountTerminal: Wiederanhaengen (UX-Spec §5.5)", () => {
     expect(hoisted.lastOptions?.disableStdin).toBe(true);
   });
 
-  it("ist nach dem Entsorgen wirkungslos", () => {
+  it("has no effect after dispose", () => {
     const handle = mount(document.createElement("div"), "host-1", "sess-1");
     handle.dispose();
     handle.setInputLocked(true);
@@ -1487,18 +1481,16 @@ describe("mountTerminal: Wiederanhaengen (UX-Spec §5.5)", () => {
   });
 });
 
-// B1, Teil 3. Der Aufrufer sperrt auf `onOpenFailed` hin die Eingabe --
-// deshalb muss dieser Rueckruf GENAU einen Anlass haben. `onError` feuert an
-// mehreren Stellen in `terminal.ts`; eine blosse Kennung daran unterschiede
-// "der Kanal ist tot" nicht von "die Zwischenablage nahm nichts an", und
-// ein abgelehntes Kopieren sperrte ein voellig gesundes Terminal.
+// The caller locks the input on `onOpenFailed`, so this callback must have
+// EXACTLY one cause: a failed opening. `onError` fires in several places in
+// `terminal.ts`; a lock hung on it would let a refused copy lock a healthy
+// terminal.
 //
-// Diese Unterscheidung ist NUR hier pruefbar: `grid.test.ts` und
-// `main.test.ts` mocken `terminal` vollstaendig, dort entscheidet der Mock,
-// welcher Rueckruf feuert -- ein Test dort bewiese nur, dass er sich selbst
-// richtig aufgerufen hat.
-describe("mountTerminal: onOpenFailed hat genau einen Anlass", () => {
-  it("feuert, wenn open_terminal abgelehnt wird", async () => {
+// This can be checked ONLY here: `grid.test.ts` and `main.test.ts` mock
+// `terminal` completely, so there the mock decides which callback fires, and
+// a test there would only prove that the mock called itself correctly.
+describe("mountTerminal: onOpenFailed has exactly one cause", () => {
+  it("fires when open_terminal is refused", async () => {
     invokeMock.mockImplementation((command: string) => {
       if (command === "open_terminal") return Promise.reject("channel limit reached");
       return Promise.resolve(undefined);
@@ -1514,7 +1506,7 @@ describe("mountTerminal: onOpenFailed hat genau einen Anlass", () => {
     expect(onOpenFailed).toHaveBeenCalledTimes(1);
   });
 
-  it("feuert NICHT, wenn nur das Kopieren in die Zwischenablage scheitert", async () => {
+  it("does NOT fire when only the copy to the clipboard fails", async () => {
     clipboardWriteText.mockRejectedValue(new Error("clipboard denied"));
 
     const onError = vi.fn();
@@ -1530,13 +1522,13 @@ describe("mountTerminal: onOpenFailed hat genau einen Anlass", () => {
     await Promise.resolve();
     await Promise.resolve();
 
-    // Positivkontrolle: der Fehler ist wirklich passiert -- ohne sie waere
-    // dieser Test auch dann gruen, wenn Ctrl+Shift+C gar nicht ankam.
+    // Positive control: the error really happened. Without it, this test
+    // would also pass if Ctrl+Shift+C never arrived.
     expect(onError).toHaveBeenCalled();
     expect(onOpenFailed).not.toHaveBeenCalled();
   });
 
-  it("zeigt no terminal open von resize nicht, solange open_terminal noch laeuft", async () => {
+  it("shows no 'no terminal open' error of a resize while open_terminal is still pending", async () => {
     vi.useFakeTimers();
     try {
       const opening = deferred<void>();
@@ -1564,7 +1556,7 @@ describe("mountTerminal: onOpenFailed hat genau einen Anlass", () => {
     }
   });
 
-  it("feuert NICHT, wenn resize_terminal scheitert", async () => {
+  it("does NOT fire when resize_terminal fails", async () => {
     vi.useFakeTimers();
     try {
       invokeMock.mockImplementation((command: string) => {
@@ -1575,13 +1567,13 @@ describe("mountTerminal: onOpenFailed hat genau einen Anlass", () => {
       const onError = vi.fn();
       const onOpenFailed = vi.fn();
       mount(document.createElement("div"), "host-1", "sess-1", onError, { onOpenFailed });
-      await flush(); // angehaengt: erst dann sendet ein Refit (Abnahme B1)
+      await flush(); // attached: only then does a refit send
 
       hoisted.size = { cols: 100, rows: 30 };
       window.dispatchEvent(new Event("resize"));
       vi.advanceTimersByTime(300);
 
-      // Positivkontrolle wie oben: der Aufruf ist wirklich rausgegangen.
+      // Positive control as above: the call really went out.
       expect(
         invokeMock.mock.calls.some(([command]) => command === "resize_terminal"),
       ).toBe(true);
@@ -1591,15 +1583,15 @@ describe("mountTerminal: onOpenFailed hat genau einen Anlass", () => {
     }
   });
 
-  // Die `disposed`-Wache VOR dem `invoke` hilft hier nicht: zwischen
-  // Absenden und Ablehnung liegt eine Netzrunde, und ein Layoutwechsel
-  // unmittelbar nach dem Oeffnen entsorgt den Handle genau darin. Ohne die
-  // zweite Pruefung im `.catch` sperrte der Aufrufer eine Session, die gar
-  // keine Kachel mehr hat -- die Seitenleiste zeigte dann dauerhaft
-  // "Input locked" fuer eine geschlossene Session.
-  it("feuert NICHT, wenn der Handle vor der Ablehnung entsorgt wurde", async () => {
-    // `deferred()` oben kann nur aufloesen; hier wird die ABLEHNUNG von
-    // aussen ausgeloest, nachdem der Handle entsorgt ist.
+  // The `disposed` guard BEFORE the `invoke` does not help here: a network
+  // round trip lies between sending and the refusal, and closing the tile
+  // right after opening disposes the handle in just that time. Without the
+  // second check in the refusal handler, the caller would lock a session that
+  // has no tile any more, and the sidebar would show the closed session as
+  // locked ("Disconnected", the warning triangle) for good.
+  it("does NOT fire when the handle was disposed before the refusal", async () => {
+    // `deferred()` above can only resolve; here the test triggers the
+    // REFUSAL from outside, after the handle is disposed.
     let rejectOpen!: (reason: unknown) => void;
     const pending = new Promise<never>((_, reject) => {
       rejectOpen = reject;
@@ -1626,14 +1618,13 @@ describe("mountTerminal: onOpenFailed hat genau einen Anlass", () => {
   });
 });
 
-describe("mountTerminal: Ack-Nachbestaetigung bei dispose()", () => {
-  it("bestaetigt beim dispose() die Summe der noch ausstehenden, nie gefeuerten write()-Callbacks in einem Aufruf", () => {
-    // Gegenprobe zu Befund 2: xterm.js' WriteBuffer plant `write()` per
-    // `setTimeout`; `term.dispose()` storniert diesen Timer nicht und
-    // garantiert kein Nachfeuern. Ohne die Nachbestaetigung in
-    // `dispose()` bliebe `ack_output` fuer diese Bytes fuer immer aus --
-    // dieser Test simuliert genau das, indem der Callback absichtlich NIE
-    // aufgerufen wird.
+describe("mountTerminal: the trailing ack on dispose()", () => {
+  it("acknowledges on dispose() the sum of the write() callbacks that never fired, in one call", () => {
+    // xterm's `WriteBuffer` usually processes a `write()` in a `setTimeout`;
+    // `term.dispose()` does not cancel that timer and does not promise that
+    // the callback still runs. Without the trailing ack in `dispose()`,
+    // `ack_output` for these bytes would never come. This test simulates
+    // exactly that: it NEVER calls the callback.
     let capturedListener: Listener | undefined;
     listenMock.mockImplementation((event, handler) => {
       if (event === "terminal://output") capturedListener = handler as Listener;
@@ -1641,8 +1632,8 @@ describe("mountTerminal: Ack-Nachbestaetigung bei dispose()", () => {
     });
 
     const handle = mount(document.createElement("div"), "host-1", "sess-1");
-    capturedListener?.({ payload: { open_id: FIXED_OPEN_ID, host_id: "host-1", session: "sess-1", bytes: [1, 2, 3] } }); // 3 Byte
-    capturedListener?.({ payload: { open_id: FIXED_OPEN_ID, host_id: "host-1", session: "sess-1", bytes: [4, 5] } }); // 2 Byte
+    capturedListener?.({ payload: { open_id: FIXED_OPEN_ID, host_id: "host-1", session: "sess-1", bytes: [1, 2, 3] } }); // 3 bytes
+    capturedListener?.({ payload: { open_id: FIXED_OPEN_ID, host_id: "host-1", session: "sess-1", bytes: [4, 5] } }); // 2 bytes
 
     expect(hoisted.writeCalls).toHaveLength(2);
     expect(
@@ -1656,7 +1647,7 @@ describe("mountTerminal: Ack-Nachbestaetigung bei dispose()", () => {
     expect((ackCalls[0][1] as { byteCount: number }).byteCount).toBe(5);
   });
 
-  it("bestaetigt nicht doppelt, wenn ein write()-Callback nach dispose() doch noch feuert", () => {
+  it("does not acknowledge twice when a write() callback fires after dispose() after all", () => {
     let capturedListener: Listener | undefined;
     listenMock.mockImplementation((event, handler) => {
       if (event === "terminal://output") capturedListener = handler as Listener;
@@ -1664,12 +1655,11 @@ describe("mountTerminal: Ack-Nachbestaetigung bei dispose()", () => {
     });
 
     const handle = mount(document.createElement("div"), "host-1", "sess-1");
-    capturedListener?.({ payload: { open_id: FIXED_OPEN_ID, host_id: "host-1", session: "sess-1", bytes: [1, 2, 3] } }); // 3 Byte
+    capturedListener?.({ payload: { open_id: FIXED_OPEN_ID, host_id: "host-1", session: "sess-1", bytes: [1, 2, 3] } }); // 3 bytes
 
     handle.dispose();
-    // dispose() hat die 3 Byte bereits nachbestaetigt. xterm.js' Timer
-    // koennte trotzdem noch nachfeuern -- simuliert durch expliziten
-    // Aufruf des gespeicherten Callbacks.
+    // dispose() has acknowledged the 3 bytes already. xterm's timer could
+    // still fire; the test simulates that by calling the stored callback.
     hoisted.writeCalls[0].callback?.();
 
     const ackCalls = invokeMock.mock.calls.filter(([command]) => command === "ack_output");
@@ -1677,7 +1667,7 @@ describe("mountTerminal: Ack-Nachbestaetigung bei dispose()", () => {
     expect((ackCalls[0][1] as { byteCount: number }).byteCount).toBe(3);
   });
 
-  it("bestaetigt beim dispose() nichts, wenn keine Bytes ausstehen", () => {
+  it("acknowledges nothing on dispose() when no bytes are outstanding", () => {
     let capturedListener: Listener | undefined;
     listenMock.mockImplementation((event, handler) => {
       if (event === "terminal://output") capturedListener = handler as Listener;
@@ -1686,7 +1676,7 @@ describe("mountTerminal: Ack-Nachbestaetigung bei dispose()", () => {
 
     const handle = mount(document.createElement("div"), "host-1", "sess-1");
     capturedListener?.({ payload: { open_id: FIXED_OPEN_ID, host_id: "host-1", session: "sess-1", bytes: [1, 2, 3] } });
-    hoisted.writeCalls[0].callback?.(); // regulaer bestaetigt, bevor dispose() laeuft
+    hoisted.writeCalls[0].callback?.(); // acknowledged as usual, before dispose() runs
 
     invokeMock.mockClear();
     handle.dispose();
@@ -1696,7 +1686,7 @@ describe("mountTerminal: Ack-Nachbestaetigung bei dispose()", () => {
     ).toBe(false);
   });
 
-  it("schliesst beim dispose() den PTY-Kanal per close_terminal", async () => {
+  it("closes the PTY channel with close_terminal on dispose()", async () => {
     let capturedListener: Listener | undefined;
     listenMock.mockImplementation((event, handler) => {
       if (event === "terminal://output") capturedListener = handler as Listener;
@@ -1704,11 +1694,11 @@ describe("mountTerminal: Ack-Nachbestaetigung bei dispose()", () => {
     });
 
     const handle = mount(document.createElement("div"), "host-1", "sess-1");
-    // Nur eine Ansicht, die ihr `open_terminal` gesendet hat, schliesst beim
-    // Entsorgen (das Backend kennt ihre openId erst damit).
+    // Only a view that has sent its `open_terminal` closes on dispose (the
+    // backend learns its openId only from that call).
     await flush();
     capturedListener?.({ payload: { open_id: FIXED_OPEN_ID, host_id: "host-1", session: "sess-1", bytes: [1, 2, 3] } });
-    hoisted.writeCalls[0].callback?.(); // regulaer bestaetigt
+    hoisted.writeCalls[0].callback?.(); // acknowledged as usual
 
     invokeMock.mockClear();
     handle.dispose();
@@ -1720,12 +1710,12 @@ describe("mountTerminal: Ack-Nachbestaetigung bei dispose()", () => {
     });
   });
 
-  // Die Reihenfolge ist Teil der Zusicherung, nicht nur der Aufruf: die
-  // Sammel-Bestaetigung gilt dem Eintrag, den `close_terminal` entfernt.
-  // Kaeme `close_terminal` ZUERST, faende sie keinen Eintrag mehr. Ein Test,
-  // der nur "close_terminal wurde gerufen" prueft, bliebe bei genau dieser
-  // Vertauschung gruen.
-  it("bestaetigt ausstehende Bytes VOR dem close_terminal", async () => {
+  // The order is part of the assertion, not only the call: the batch ack is
+  // meant for the entry that `close_terminal` removes, and after the close it
+  // would find no entry. A test that only checks "close_terminal was called"
+  // would pass with exactly these two swapped. (The backend runs both calls
+  // as separate tasks; only the order of sending is up to `terminal.ts`.)
+  it("acknowledges outstanding bytes BEFORE close_terminal", async () => {
     let capturedListener: Listener | undefined;
     listenMock.mockImplementation((event, handler) => {
       if (event === "terminal://output") capturedListener = handler as Listener;
@@ -1733,8 +1723,8 @@ describe("mountTerminal: Ack-Nachbestaetigung bei dispose()", () => {
     });
 
     const handle = mount(document.createElement("div"), "host-1", "sess-1");
-    await flush(); // open_terminal ist hinaus: erst dann schliesst das Entsorgen
-    // Bytes ankommen lassen, Callback NICHT feuern -> sie bleiben ausstehend
+    await flush(); // open_terminal has gone out: only then does dispose close
+    // Bytes arrive and the callback does NOT fire, so they stay outstanding.
     capturedListener?.({ payload: { open_id: FIXED_OPEN_ID, host_id: "host-1", session: "sess-1", bytes: [1, 2, 3, 4] } });
 
     invokeMock.mockClear();
@@ -1746,35 +1736,31 @@ describe("mountTerminal: Ack-Nachbestaetigung bei dispose()", () => {
     expect(order).toEqual(["ack_output", "close_terminal"]);
   });
 
-  // Paket 2.5, Aufgabe 2: das letzte Glied der Fokuskette. `grid.test.ts` und
-  // `main.test.ts` mocken `./terminal` dateiweit -- sie pruefen, DASS
-  // `focus()` gerufen wird, nie, dass es etwas tut. Ohne diesen Test liess
-  // sich der Rumpf durch `focus() {}` ersetzen, ohne dass ein einziger der
-  // 383 Tests es merkte (Gutachten zu diesem Paket).
-  it("reicht focus() an das Terminal weiter -- und nach dem Entsorgen nicht mehr", () => {
+  // The last link of the focus chain. `grid.test.ts` and `main.test.ts` mock
+  // the terminal module for the whole file: they check THAT `focus()` is
+  // called, never that it does anything. Only this test notices a body
+  // replaced by `focus() {}`.
+  it("passes focus() on to the terminal, and no longer after dispose", () => {
     const handle = mount(document.createElement("div"), "host-1", "sess-1");
-    // Vorbedingung: das Montieren allein fokussiert nicht (der Fokuswunsch
-    // reist mit der Aktion, siehe `GridHandle.focusActiveTile`).
+    // Precondition: mounting alone does not focus (the wish for focus comes
+    // with the user's action, see `GridHandle.focusActiveTile`).
     expect(hoisted.focusCalls).toBe(0);
 
     handle.focus();
     expect(hoisted.focusCalls).toBe(1);
 
-    // Nach dem Entsorgen hat xterm sein Hilfstextfeld aus dem Dokument
-    // genommen -- ein `focus()` darauf waere ein Fokus ins Nichts, der
-    // Fokus fiele auf `<body>`.
+    // After dispose, xterm has taken its helper textarea out of the document:
+    // a `focus()` on it would go nowhere, and the focus would fall to
+    // `<body>`.
     handle.dispose();
     handle.focus();
     expect(hoisted.focusCalls).toBe(1);
   });
 
-  // Paket 2.5, Aufgabe 6, Punkt 1: die Begruendung fuer das Weiterreichen an
-  // `onError` stuetzte sich auf `closeTerminalView` (main.ts), das es seit
-  // Shell-Task 11 nicht mehr gibt. Heute landet `onError` im globalen
-  // Hinweisbanner -- ein voellig gewoehnliches Schliessen erzeugte dort ein
-  // rot stehen bleibendes "Could not open the terminal: no terminal open for
-  // this session".
-  it("meldet einen Fehlschlag auf dem Entsorgungsweg NICHT als Terminalfehler", async () => {
+  // `onError` ends up in the global error banner. If the calls on the dispose
+  // path passed their failure on, merely closing a view would put a red
+  // message there that stays.
+  it("does NOT report a failure on the dispose path as a terminal error", async () => {
     let capturedListener: Listener | undefined;
     listenMock.mockImplementation((event, handler) => {
       if (event === "terminal://output") capturedListener = handler as Listener;
@@ -1782,8 +1768,8 @@ describe("mountTerminal: Ack-Nachbestaetigung bei dispose()", () => {
     });
     const onError = vi.fn();
     const handle = mount(document.createElement("div"), "host-1", "sess-1", onError);
-    await flush(); // open_terminal ist hinaus: erst dann schliesst das Entsorgen
-    // Ausstehende Bytes, damit BEIDE Aufrufe des Entsorgungswegs fallen.
+    await flush(); // open_terminal has gone out: only then does dispose close
+    // Outstanding bytes, so that dispose makes BOTH calls.
     capturedListener?.({ payload: { open_id: FIXED_OPEN_ID, host_id: "host-1", session: "sess-1", bytes: [1, 2, 3] } });
 
     invokeMock.mockImplementation((command: string) => {
@@ -1797,8 +1783,8 @@ describe("mountTerminal: Ack-Nachbestaetigung bei dispose()", () => {
     await Promise.resolve();
     await Promise.resolve();
 
-    // Vorbedingung: die beiden Aufrufe sind wirklich gefallen (und
-    // gescheitert) -- sonst pruefte die Zusicherung darunter nichts.
+    // Precondition: both calls were really made (and failed); otherwise the
+    // assertion below would check nothing.
     const attempted = invokeMock.mock.calls
       .map(([command]) => command)
       .filter((command) => command === "ack_output" || command === "close_terminal");
@@ -1807,20 +1793,20 @@ describe("mountTerminal: Ack-Nachbestaetigung bei dispose()", () => {
   });
 });
 
-describe("mountTerminal: Resize-Entprellung", () => {
-  it("loest resize_terminal nicht beim Mounten aus und buendelt mehrere Resize-Events bei einer echten Groessenaenderung in einen einzigen Aufruf nach 300 ms", async () => {
+describe("mountTerminal: resize debounce", () => {
+  it("sends no resize_terminal on mounting, and bundles several resize events of a real change of size into one call after 300 ms", async () => {
     vi.useFakeTimers();
     try {
       mount(document.createElement("div"), "host-1", "sess-1");
-      await flush(); // angehaengt: erst dann sendet ein Refit (Abnahme B1)
+      await flush(); // attached: only then does a refit send
       expect(
         invokeMock.mock.calls.some(([command]) => command === "resize_terminal"),
       ).toBe(false);
 
-      // Echte Groessenaenderung simulieren -- ohne sie waere jeder der
-      // folgenden `resize`-Events vom Wachhund (Befund 1) zu Recht
-      // verschluckt, weil `fit()` dieselbe Groesse liefern wuerde, die
-      // bereits per `open_terminal` gemeldet wurde (siehe Testfall unten).
+      // A real change of size. Without it, the guard against a resize to the
+      // same size would rightly swallow each of the `resize` events below,
+      // because `fit()` would give the size that `open_terminal` has sent
+      // already (see the test below).
       hoisted.size = { cols: 100, rows: 30 };
 
       window.dispatchEvent(new Event("resize"));
@@ -1851,22 +1837,20 @@ describe("mountTerminal: Resize-Entprellung", () => {
     }
   });
 
-  it("ruft resize_terminal NICHT auf, wenn ein Resize-Event ankommt, ohne dass sich die Groesse gegenueber der beim Mounten gefitteten (= an open_terminal gemeldeten) Groesse geaendert hat", async () => {
-    // Konkretes Szenario: DevTools auf und zu (oder ein
-    // Pixel-Ruckler) loest ein `resize`-Event aus, direkt nach dem
-    // Verbinden -- `fit()` liefert danach aber dieselbe Groesse wie beim
-    // Mounten (`hoisted.size` bleibt unveraendert). Das ist der Test, der
-    // den Wachhund am haertesten prueft: der `lastSentCols`/
-    // `lastSentRows`-Wachhund muss bereits VOR dem allerersten
-    // `resize`-Event geseedet sein (mit der gefitteten Groesse aus dem
-    // Mounten, nicht erst beim ersten tatsaechlichen
-    // `resize_terminal`-Aufruf) -- sonst waere ausgerechnet dieser erste
-    // Event ungeschuetzt.
+  it("does NOT call resize_terminal when a resize event arrives without a change from the size that open_terminal sent", async () => {
+    // The case: DevTools opened and closed (or a pixel of jitter) fires a
+    // `resize` event right after connecting, but `fit()` then gives the same
+    // size as at mounting (`hoisted.size` stays the same). This is the
+    // hardest test of the guard: `lastSentCols`/`lastSentRows` must hold a
+    // size BEFORE the very first `resize` event (the size that
+    // `open_terminal` sent, not only that of the first real
+    // `resize_terminal` call); otherwise this first event of all would be
+    // unguarded.
     vi.useFakeTimers();
     try {
       mount(document.createElement("div"), "host-1", "sess-1");
-      // Angehaengt: vorher sendet ein Refit ohnehin nichts (Abnahme B1), der
-      // Test bewiese dann nichts ueber den Wachhund.
+      // Attached: before that, a refit sends nothing anyway, and the test
+      // would prove nothing about the guard.
       await flush();
 
       window.dispatchEvent(new Event("resize"));
@@ -1880,18 +1864,17 @@ describe("mountTerminal: Resize-Entprellung", () => {
     }
   });
 
-  it("ruft resize_terminal kein zweites Mal auf, wenn cols/rows gegenueber dem zuletzt gesendeten Wert unveraendert sind", async () => {
-    // Gegenprobe zum Wachhund (Befund 1): nach einer echten
-    // Groessenaenderung (die den ersten Aufruf ausloest) bleibt die
-    // Groesse fuer ein zweites, unabhaengiges Entprellungsfenster
-    // unveraendert -- das darf keinen zweiten Aufruf ausloesen. Ohne den
-    // `lastSentCols`/`lastSentRows`-Vergleich in `terminal.ts` wuerde
-    // dieser Test rot: zwei separate 300-ms-Fenster ergaeben zwei
-    // Aufrufe statt einem.
+  it("does not call resize_terminal a second time when cols/rows are unchanged from the size last sent", async () => {
+    // The other side of the guard: after a real change of size (which makes
+    // the first call), the size stays the same for a second, separate
+    // debounce window, and that must not make a second call. Without the
+    // `lastSentCols`/`lastSentRows` comparison in `terminal.ts` this test
+    // would fail: two separate 300 ms windows would make two calls instead
+    // of one.
     vi.useFakeTimers();
     try {
       mount(document.createElement("div"), "host-1", "sess-1");
-      await flush(); // angehaengt: erst dann sendet ein Refit (Abnahme B1)
+      await flush(); // attached: only then does a refit send
 
       hoisted.size = { cols: 100, rows: 30 };
       window.dispatchEvent(new Event("resize"));
@@ -1900,7 +1883,7 @@ describe("mountTerminal: Resize-Entprellung", () => {
         invokeMock.mock.calls.filter(([command]) => command === "resize_terminal"),
       ).toHaveLength(1);
 
-      // Zweites, unabhaengiges Entprellungsfenster -- keine neue Groesse.
+      // A second, separate debounce window, with no new size.
       window.dispatchEvent(new Event("resize"));
       vi.advanceTimersByTime(300);
 
@@ -1914,18 +1897,18 @@ describe("mountTerminal: Resize-Entprellung", () => {
   });
 });
 
-// Task 10 (Kachelraster): `TerminalHandle.refit()` ist der Weg, ueber den der
-// Kachelcontroller Layoutwechsel/Maximieren/Seitenleisten-Ziehen entprellt --
-// OHNE einen zweiten, eigenen Timer zu fuehren (Designsystem §5.5). Diese
-// beiden Tests pruefen genau die Eigenschaft, auf die sich `grid.ts` verlaesst:
-// `refit()` startet/verlaengert DENSELBEN Timer wie `window`-Resize, statt
-// sofort zu senden oder einen unabhaengigen zweiten Pfad zu eroeffnen.
-describe("mountTerminal: refit() (Task 10, Kachelraster)", () => {
-  it("sendet resize_terminal nicht sofort, sondern erst nach 300 ms, und buendelt mehrere refit()-Aufrufe in einen einzigen", async () => {
+// `TerminalHandle.refit()` is the way the grid debounces layout changes,
+// maximizing and dragging the sidebar, WITHOUT a second timer of its own
+// (design system §5.5). These two tests check exactly the property that
+// `grid.ts` relies on: `refit()` starts or extends THE SAME timer as the
+// `resize` event of the window, instead of sending at once or opening a
+// second, separate path.
+describe("mountTerminal: refit() for the tile grid", () => {
+  it("sends resize_terminal not at once but after 300 ms, and bundles several refit() calls into one", async () => {
     vi.useFakeTimers();
     try {
       const handle = mount(document.createElement("div"), "host-1", "sess-1");
-      await flush(); // angehaengt: erst dann sendet ein Refit (Abnahme B1)
+      await flush(); // attached: only then does a refit send
       hoisted.size = { cols: 120, rows: 40 };
 
       handle.refit();
@@ -1958,15 +1941,15 @@ describe("mountTerminal: refit() (Task 10, Kachelraster)", () => {
     }
   });
 
-  it("teilt sich den Timer mit einem echten window-Resize-Event -- kein zweiter, unabhaengiger Aufruf", async () => {
-    // Gegenprobe zur "ein einziger Pfad"-Anforderung: ruft `refit()` UND
-    // dispatcht kurz danach ein echtes `resize`-Event, muss das EINE
-    // Entprellungsfenster ergeben, nicht zwei. Waere `refit()` ein
-    // eigenstaendiger zweiter Timer, kaeme hier zweimal `resize_terminal`.
+  it("shares the timer with a real resize event of the window: no second, separate call", async () => {
+    // The other side of the "one path" rule: `refit()` AND a real `resize`
+    // event shortly after must give ONE debounce window, not two. Were
+    // `refit()` a second timer of its own, `resize_terminal` would come
+    // twice here.
     vi.useFakeTimers();
     try {
       const handle = mount(document.createElement("div"), "host-1", "sess-1");
-      await flush(); // angehaengt: erst dann sendet ein Refit (Abnahme B1)
+      await flush(); // attached: only then does a refit send
       hoisted.size = { cols: 90, rows: 26 };
 
       handle.refit();
@@ -1984,13 +1967,13 @@ describe("mountTerminal: refit() (Task 10, Kachelraster)", () => {
   });
 });
 
-// Spec 2026-10-19 §8.4: `onSize` meldet Spalten und Zeilen nach jedem Fit; der
-// Aufrufer zeigt damit, ob die Kachel schmaler als 80 x 20 ist. Die Meldung
-// steht im Refit VOR beiden vorzeitigen Ausgaengen (gleiche Groesse, Kanal
-// zu): der Kopf zeigt die Groesse der Kachel, nicht ob ein `resize_terminal`
-// noetig war.
-describe("mountTerminal: Groesse nach dem Fit (Spec 2026-10-19 §8.4)", () => {
-  it("meldet Spalten und Zeilen nach dem ersten Fit und nach jedem Refit", () => {
+// Spec 2026-10-19 §8.4: `onSize` reports columns and rows after every fit;
+// from them the caller shows whether the tile has fewer than 80 columns or
+// 20 rows. In the refit the report comes BEFORE the early exits of sending
+// (not attached, the same size, the channel closed): the header shows the
+// size of the tile, not whether a `resize_terminal` was needed.
+describe("mountTerminal: the size after a fit (spec 2026-10-19 §8.4)", () => {
+  it("reports columns and rows after the first fit and after every refit", () => {
     vi.useFakeTimers();
     try {
       const onSize = vi.fn();
@@ -2005,7 +1988,7 @@ describe("mountTerminal: Groesse nach dem Fit (Spec 2026-10-19 §8.4)", () => {
     }
   });
 
-  it("meldet auch einen Refit, der die Groesse nicht aendert", () => {
+  it("also reports a refit that does not change the size", () => {
     vi.useFakeTimers();
     try {
       const onSize = vi.fn();
@@ -2020,7 +2003,7 @@ describe("mountTerminal: Groesse nach dem Fit (Spec 2026-10-19 §8.4)", () => {
     }
   });
 
-  it("meldet auch nach connection-lost: die Sperrleiste aendert die Groesse der Kachel", () => {
+  it("also reports after connection-lost: the lock strip changes the size of the tile", () => {
     vi.useFakeTimers();
     try {
       let lost: LostListener | undefined;
@@ -2041,11 +2024,13 @@ describe("mountTerminal: Groesse nach dem Fit (Spec 2026-10-19 §8.4)", () => {
   });
 });
 
-// Abnahme B1 (Spec 2026-10-19 §4.5, §10.2): solange `open_terminal` aussteht,
-// kennt das Backend den Kanal nicht -- ein `resize_terminal` aus diesem Fenster
-// wurde abgewiesen und verschluckt, die neue Groesse galt aber als gesendet.
-// Neun Kacheln nach einem Neustart blieben so in der Zwischengroesse stehen.
-describe("mountTerminal: Groesse waehrend open_terminal (Abnahme B1)", () => {
+// Spec 2026-10-19 §4.5, §10.2: exactly one `resize_terminal` for each tile
+// whose size changes. While `open_terminal` is pending, the backend does not
+// know the channel: a `resize_terminal` in that time would be refused, the
+// new size would still count as sent, and the PTY would keep a size the tile
+// no longer has. So a refit before attaching only fits and reports, and the
+// size goes out after attaching.
+describe("mountTerminal: the size while open_terminal is pending", () => {
   function resizeCalls(): unknown[][] {
     return invokeMock.mock.calls.filter(([command]) => command === "resize_terminal");
   }
@@ -2054,7 +2039,8 @@ describe("mountTerminal: Groesse waehrend open_terminal (Abnahme B1)", () => {
     return ["resize_terminal", { hostId: "host-1", session: "sess-1", openId: FIXED_OPEN_ID, cols, rows }];
   }
 
-  /** `open_terminal` haengt, bis der Test es aufloest; alles andere gelingt. */
+  /** `open_terminal` waits until the test resolves it; everything else
+   * succeeds. */
   function holdOpen(): { resolve: () => void } {
     const opening = deferred<void>();
     invokeMock.mockImplementation((command: string) =>
@@ -2062,7 +2048,7 @@ describe("mountTerminal: Groesse waehrend open_terminal (Abnahme B1)", () => {
     return { resolve: () => opening.resolve() };
   }
 
-  it("ein Refit vor dem Anhaengen fittet und meldet die Groesse, sendet aber nichts; danach geht sie genau einmal hinaus", async () => {
+  it("a refit before attaching fits and reports the size but sends nothing; after attaching the size goes out exactly once", async () => {
     vi.useFakeTimers();
     try {
       const opening = holdOpen();
@@ -2081,7 +2067,7 @@ describe("mountTerminal: Groesse waehrend open_terminal (Abnahme B1)", () => {
       await flush();
       expect(resizeCalls()).toEqual([resizeTo(100, 30)]);
 
-      // Dieselbe Groesse geht kein zweites Mal hinaus.
+      // The same size does not go out a second time.
       handle.refit();
       vi.advanceTimersByTime(1000);
       expect(resizeCalls()).toHaveLength(1);
@@ -2090,7 +2076,7 @@ describe("mountTerminal: Groesse waehrend open_terminal (Abnahme B1)", () => {
     }
   });
 
-  it("kehrt die Groesse vor dem Anhaengen zur geoeffneten zurueck, geht nichts hinaus", async () => {
+  it("if the size returns to the opened size before attaching, nothing goes out", async () => {
     vi.useFakeTimers();
     try {
       const opening = holdOpen();
@@ -2113,7 +2099,7 @@ describe("mountTerminal: Groesse waehrend open_terminal (Abnahme B1)", () => {
     }
   });
 
-  it("open_terminal traegt die Groesse zum Zeitpunkt des Absendens; ein Refit davor sendet nichts und holt nichts nach", async () => {
+  it("open_terminal carries the size at the time of sending; a refit before that sends nothing and leaves nothing to catch up", async () => {
     vi.useFakeTimers();
     try {
       const gate = deferred<() => void>();
@@ -2136,22 +2122,22 @@ describe("mountTerminal: Groesse waehrend open_terminal (Abnahme B1)", () => {
     }
   });
 
-  it("steht beim Anhaengen noch ein Refit aus, geht genau ein resize_terminal hinaus, mit der Groesse nach dessen Fit", async () => {
+  it("if a refit is still pending on attaching, exactly one resize_terminal goes out, with the size after its fit", async () => {
     vi.useFakeTimers();
     try {
       const opening = holdOpen();
       const handle = mount(document.createElement("div"), "host-1", "sess-1");
       await flush();
 
-      // Ein erster Refit fittet waehrend des Oeffnens (Zwischenlage) ...
+      // A first refit fits during the opening (an intermediate layout) ...
       hoisted.size = { cols: 100, rows: 30 };
       handle.refit();
       vi.advanceTimersByTime(300);
-      // ... die Flaeche aendert sich erneut, ihr Refit steht noch aus.
+      // ... the area changes again, and its refit is still pending.
       handle.refit();
       opening.resolve();
       await flush();
-      // Was der ausstehende Fit misst (der Mock liest `hoisted.size`).
+      // What the pending fit measures (the mock reads `hoisted.size`).
       hoisted.size = { cols: 120, rows: 40 };
       vi.advanceTimersByTime(300);
 
@@ -2161,7 +2147,7 @@ describe("mountTerminal: Groesse waehrend open_terminal (Abnahme B1)", () => {
     }
   });
 
-  it("ein abgelehntes open_terminal sendet nie ein resize_terminal, auch nicht bei spaeteren Refits", async () => {
+  it("a refused open_terminal never sends a resize_terminal, not even on later refits", async () => {
     vi.useFakeTimers();
     try {
       let rejectOpen!: (reason: unknown) => void;
@@ -2193,7 +2179,7 @@ describe("mountTerminal: Groesse waehrend open_terminal (Abnahme B1)", () => {
     }
   });
 
-  it("eine vor dem Anhaengen entsorgte Ansicht sendet kein resize_terminal", async () => {
+  it("a view disposed before attaching sends no resize_terminal", async () => {
     vi.useFakeTimers();
     try {
       const opening = holdOpen();
@@ -2203,8 +2189,8 @@ describe("mountTerminal: Groesse waehrend open_terminal (Abnahme B1)", () => {
       hoisted.size = { cols: 100, rows: 30 };
       handle.refit();
       vi.advanceTimersByTime(300);
-      // Kein Refit steht mehr aus: sonst liesse schon dessen Zeitgeber-Kennung
-      // das Nachholen aus, und die Wache gegen das Entsorgen bliebe ungeprueft.
+      // No refit is pending any more: otherwise its timer alone would skip
+      // the catch-up, and the guard against dispose would go untested.
       handle.dispose();
       opening.resolve();
       await flush();
@@ -2217,20 +2203,20 @@ describe("mountTerminal: Groesse waehrend open_terminal (Abnahme B1)", () => {
   });
 });
 
-// Spec 2026-10-19 §8.1 (Schritt 3): bei bis zu acht Kacheln je Host gehen
-// hoechstens vier `open_terminal` zugleich hinaus. Die Schlange reicht der
-// Aufrufer herein (`MountOptions.openQueue`); ohne sie bleibt alles wie oben,
-// und die Tests dort zaehlen weiter Mikroaufgaben. Jeder Test baut seine
-// eigene Schlange: ein gesendetes, nie beantwortetes Oeffnen haelt seinen
-// Platz auch ueber das Entsorgen in `afterEach` hinaus.
-describe("mountTerminal: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8.1)", () => {
+// Spec 2026-10-19 §8.1: with up to eight tiles per host, at most four
+// `open_terminal` calls go out at once. The caller passes the queue in
+// (`MountOptions.openQueue`); without it everything stays as above, and the
+// tests there still count microtasks. Each test builds its own queue: an
+// opening that was sent and never answered keeps its slot even past the
+// dispose in `afterEach`.
+describe("mountTerminal: opening through the queue of each host (spec 2026-10-19 §8.1)", () => {
   interface HeldOpen {
     resolve: () => void;
     reject: (reason: unknown) => void;
   }
 
-  /** Jedes `open_terminal` haengt, bis der Test es aufloest oder ablehnt;
-   * alles andere gelingt sofort. Schluessel ist "hostId/session". */
+  /** Every `open_terminal` waits until the test resolves or refuses it;
+   * everything else succeeds at once. The key is "hostId/session". */
   function holdOpens(): Map<string, HeldOpen> {
     const held = new Map<string, HeldOpen>();
     invokeMock.mockImplementation((command: string, args?: unknown) => {
@@ -2243,7 +2229,8 @@ describe("mountTerminal: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8
     return held;
   }
 
-  /** Die gesendeten `open_terminal` als "hostId/session", in Sendereihenfolge. */
+  /** The `open_terminal` calls sent, as "hostId/session", in the order of
+   * sending. */
   function opened(): string[] {
     return invokeMock.mock.calls
       .filter(([command]) => command === "open_terminal")
@@ -2253,7 +2240,8 @@ describe("mountTerminal: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8
       });
   }
 
-  /** Die gesendeten `close_terminal` als "hostId/session", in Sendereihenfolge. */
+  /** The `close_terminal` calls sent, as "hostId/session", in the order of
+   * sending. */
   function closed(): string[] {
     return invokeMock.mock.calls
       .filter(([command]) => command === "close_terminal")
@@ -2263,7 +2251,8 @@ describe("mountTerminal: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8
       });
   }
 
-  /** Die gesendeten `resize_terminal` mit Sitzung und Groesse, in Sendereihenfolge. */
+  /** The `resize_terminal` calls sent, with session and size, in the order of
+   * sending. */
   function resized(): Array<{ session: string; cols: number; rows: number }> {
     return invokeMock.mock.calls
       .filter(([command]) => command === "resize_terminal")
@@ -2282,14 +2271,14 @@ describe("mountTerminal: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8
     return mount(document.createElement("div"), hostId, session, undefined, { openQueue: queue, ...extra });
   }
 
-  it("mit freiem Platz geht open_terminal so frueh hinaus wie ohne Schlange", async () => {
+  it("with a free slot, open_terminal goes out as early as without a queue", async () => {
     mountOnQueue(createOpenQueue(), "host-1", "sess-1");
     await Promise.resolve();
     await Promise.resolve();
     expect(invokedOpenTerminal()).toBe(true);
   });
 
-  it("acht Kacheln eines Hosts senden genau vier open_terminal, in der Reihenfolge des Mountens (Review Focus 1)", async () => {
+  it("eight tiles of one host send exactly four open_terminal calls, in the order of mounting", async () => {
     holdOpens();
     const queue = createOpenQueue(4);
     for (let i = 1; i <= 8; i++) mountOnQueue(queue, "host-1", `sess-${i}`);
@@ -2302,7 +2291,7 @@ describe("mountTerminal: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8
   it.each([
     ["angenommen", (open: HeldOpen) => open.resolve()],
     ["abgelehnt", (open: HeldOpen) => open.reject("tmux binding query failed (exit 1)")],
-  ])("jede Antwort auf open_terminal laesst genau ein weiteres los: %s", async (_name, settle) => {
+  ])("each answer to open_terminal lets exactly one more go: %s", async (_name, settle) => {
     const held = holdOpens();
     const queue = createOpenQueue(4);
     for (let i = 1; i <= 8; i++) mountOnQueue(queue, "host-1", `sess-${i}`);
@@ -2329,7 +2318,7 @@ describe("mountTerminal: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8
     expect(queue.waiting("host-1")).toBe(0);
   });
 
-  it("ein wartendes Oeffnen traegt die Groesse beim Absenden; ein Refit in der Wartezeit fittet und meldet nur (Abnahme B1)", async () => {
+  it("a waiting opening carries the size at the time of sending; a refit while waiting only fits and reports", async () => {
     vi.useFakeTimers();
     try {
       const held = holdOpens();
@@ -2345,9 +2334,9 @@ describe("mountTerminal: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8
       vi.advanceTimersByTime(300);
       expect(onSize).toHaveBeenLastCalledWith(100, 30);
 
-      // Der Mock kennt nur eine Groesse fuer alle Terminals; ein angehaengtes
-      // erstes Terminal holte sie per B1 nach. Darum macht hier ein
-      // abgelehntes Oeffnen den Platz frei.
+      // The mock has one size for all terminals; an attached first terminal
+      // would send it in its catch-up after attaching. So here a refused
+      // opening frees the slot.
       held.get("host-1/sess-1")!.reject("session not found");
       await flush();
       const open = invokeMock.mock.calls.find(
@@ -2358,14 +2347,14 @@ describe("mountTerminal: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8
       held.get("host-1/sess-2")!.resolve();
       await flush();
       vi.advanceTimersByTime(1000);
-      // Mit dieser Groesse angehaengt: nichts nachzuholen.
+      // Attached with this size: nothing to catch up.
       expect(invokeMock.mock.calls.filter(([command]) => command === "resize_terminal")).toEqual([]);
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it("eine zugeteilte Ansicht holt eine Groesse, die sich nach dem Senden aendert, nach der Antwort genau einmal nach (Abnahme B1)", async () => {
+  it("a granted view sends a size that changed after sending exactly once, after the answer", async () => {
     vi.useFakeTimers();
     try {
       const held = holdOpens();
@@ -2375,16 +2364,16 @@ describe("mountTerminal: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8
       await flush();
       expect(opened()).toEqual(["host-1/sess-1"]);
 
-      // Die Antwort der ersten Ansicht teilt der zweiten ihren Platz zu; sie
-      // sendet mit der Groesse von jetzt. Die erste ist angehaengt, bevor sich
-      // die gemeinsame Groesse des Mocks aendert, und holt darum nichts nach.
+      // The first view's answer grants its slot to the second, which sends
+      // with the size of now. The first is attached before the mock's shared
+      // size changes, so it has nothing to catch up.
       held.get("host-1/sess-1")!.resolve();
       await flush();
       expect(opened()).toEqual(["host-1/sess-1", "host-1/sess-2"]);
       expect(resized()).toEqual([]);
 
-      // Waehrend ihr Oeffnen laeuft, aendert sich die Groesse: der Refit fittet
-      // und meldet nur, vor der Antwort geht nichts hinaus.
+      // The size changes while its opening is pending: the refit only fits
+      // and reports, and nothing goes out before the answer.
       hoisted.size = { cols: 100, rows: 30 };
       granted.refit();
       vi.advanceTimersByTime(300);
@@ -2393,7 +2382,7 @@ describe("mountTerminal: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8
       held.get("host-1/sess-2")!.resolve();
       await flush();
       expect(resized()).toEqual([{ session: "sess-2", cols: 100, rows: 30 }]);
-      // Dieselbe Groesse geht kein zweites Mal hinaus.
+      // The same size does not go out a second time.
       vi.advanceTimersByTime(1000);
       expect(resized()).toHaveLength(1);
     } finally {
@@ -2401,7 +2390,7 @@ describe("mountTerminal: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8
     }
   });
 
-  it("eine wartende Ansicht, die entsorgt wird, sendet nie ein open_terminal und gibt keinen Platz frei (Review Focus 2)", async () => {
+  it("a waiting view that is disposed never sends open_terminal and frees no slot", async () => {
     const held = holdOpens();
     const queue = createOpenQueue(1);
     mountOnQueue(queue, "host-1", "sess-1");
@@ -2417,19 +2406,18 @@ describe("mountTerminal: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8
     await flush();
     expect(opened()).toEqual(["host-1/sess-1"]);
 
-    // Der naechste freie Platz geht an die naechste wartende Ansicht.
+    // The next free slot goes to the next waiting view.
     held.get("host-1/sess-1")!.resolve();
     await flush();
     expect(opened()).toEqual(["host-1/sess-1", "host-1/sess-3"]);
     expect(onQueued.mock.calls).toEqual([[true]]);
   });
 
-  // Das Backend lernt die openId einer Ansicht erst mit ihrem `open_terminal`
-  // kennen und vergleicht sie beim Schliessen; ein `close_terminal` fuer eine
-  // Ansicht, die nie gesendet hat, traefe nichts und kostete nur einen Aufruf.
-  // Der zweite Teil haelt fest, dass eine gesendete weiter schliesst, auch
-  // solange ihre Antwort aussteht.
-  it("eine wartende Ansicht, die vor ihrer Zuteilung entsorgt wird, sendet kein close_terminal; eine Ansicht mit gesendetem open_terminal schliesst beim Entsorgen", async () => {
+  // The backend learns a view's openId only with its `open_terminal` and
+  // compares it when closing; a `close_terminal` for a view that never sent
+  // would hit nothing and only cost a call. The second part pins that a view
+  // that has sent still closes, also while its answer is pending.
+  it("a waiting view disposed before its grant sends no close_terminal; a view that has sent open_terminal closes on dispose", async () => {
     holdOpens();
     const queue = createOpenQueue(1);
     const sent = mountOnQueue(queue, "host-1", "sess-1");
@@ -2448,7 +2436,7 @@ describe("mountTerminal: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8
   it.each([
     ["angenommen", (open: HeldOpen) => open.resolve()],
     ["abgelehnt", (open: HeldOpen) => open.reject("session not found")],
-  ])("nach dem Absenden gibt erst die Antwort den Platz frei, nicht das Entsorgen: %s", async (_name, settle) => {
+  ])("after sending, only the answer frees the slot, not dispose: %s", async (_name, settle) => {
     const held = holdOpens();
     const queue = createOpenQueue(1);
     const onOpened = vi.fn();
@@ -2458,7 +2446,7 @@ describe("mountTerminal: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8
     await flush();
     expect(opened()).toEqual(["host-1/sess-1"]);
 
-    // Das Backend haelt die Einrichtung, bis es antwortet: der Platz bleibt belegt.
+    // The backend keeps the setup until it answers, so the slot stays taken.
     sent.dispose();
     expect(queue.inFlight("host-1")).toBe(1);
     expect(queue.waiting("host-1")).toBe(1);
@@ -2468,12 +2456,12 @@ describe("mountTerminal: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8
     settle(held.get("host-1/sess-1")!);
     await flush();
     expect(opened()).toEqual(["host-1/sess-1", "host-1/sess-2"]);
-    // Die entsorgte Ansicht meldet nichts mehr.
+    // The disposed view reports nothing any more.
     expect(onOpened).not.toHaveBeenCalled();
     expect(onOpenFailed).not.toHaveBeenCalled();
   });
 
-  it("ein anderer Host wartet nicht auf die volle Schlange des ersten", async () => {
+  it("another host does not wait for the full queue of the first", async () => {
     holdOpens();
     const queue = createOpenQueue(4);
     for (let i = 1; i <= 5; i++) mountOnQueue(queue, "host-1", `sess-${i}`);
@@ -2486,12 +2474,12 @@ describe("mountTerminal: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8
     expect(queue.inFlight("host-2")).toBe(1);
   });
 
-  it("nach dem Neuverbinden reihen sich die Ansichten unter der neuen Laufzeit-ID ein; spaete Antworten der alten geben nur deren Plaetze frei (Review Focus 2)", async () => {
+  it("after a reconnect the views queue under the new runtime ID; late answers for the old one free only its slots", async () => {
     const held = holdOpens();
     const queue = createOpenQueue(4);
     const before = [1, 2, 3, 4, 5].map((i) => mountOnQueue(queue, "rt-1", `sess-${i}`));
     await flush();
-    // Die Verbindung stirbt; das Raster entsorgt alle Ansichten des Hosts.
+    // The connection dies; the grid disposes all views of the host.
     for (const handle of before) handle.dispose();
     expect(queue.inFlight("rt-1")).toBe(4);
     expect(queue.waiting("rt-1")).toBe(0);
@@ -2505,7 +2493,7 @@ describe("mountTerminal: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8
       "rt-2/sess-4",
     ]);
 
-    // Die alten Oeffnungen scheitern spaet an der toten Verbindung.
+    // The old openings fail late on the dead connection.
     for (let i = 1; i <= 4; i++) held.get(`rt-1/sess-${i}`)!.reject("host disconnected during terminal setup");
     await flush();
     expect(queue.inFlight("rt-1")).toBe(0);
@@ -2514,14 +2502,14 @@ describe("mountTerminal: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8
     expect(opened()).not.toContain("rt-1/sess-5");
   });
 
-  it("onQueued meldet true noch im Mounten und false bei der Zuteilung; eine sofort zugeteilte Ansicht meldet nichts", async () => {
+  it("onQueued reports true while mounting and false on the grant; a view granted at once reports nothing", async () => {
     const held = holdOpens();
     const queue = createOpenQueue(1);
     const firstQueued = vi.fn();
     mountOnQueue(queue, "host-1", "sess-1", { onQueued: firstQueued });
     const onQueued = vi.fn();
     mountOnQueue(queue, "host-1", "sess-2", { onQueued });
-    // Synchron, noch vor dem ersten Mikrotask.
+    // Synchronously, before the first microtask.
     expect(onQueued.mock.calls).toEqual([[true]]);
     await flush();
     expect(onQueued.mock.calls).toEqual([[true]]);
@@ -2531,19 +2519,19 @@ describe("mountTerminal: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8
     expect(onQueued.mock.calls).toEqual([[true], [false]]);
     expect(opened()).toEqual(["host-1/sess-1", "host-1/sess-2"]);
 
-    // Das Anhaengen selbst meldet nichts mehr.
+    // Attaching itself reports nothing more.
     held.get("host-1/sess-2")!.resolve();
     await flush();
     expect(onQueued.mock.calls).toEqual([[true], [false]]);
     expect(firstQueued).not.toHaveBeenCalled();
   });
 
-  it("onQueued(false) laeuft vor dem Senden: entsorgt der Aufrufer die Ansicht darin, sendet sie nie und gibt ihren Platz weiter", async () => {
+  it("onQueued(false) runs before sending: if the caller disposes the view in it, the view never sends and passes its slot on", async () => {
     const held = holdOpens();
     const queue = createOpenQueue(1);
     mountOnQueue(queue, "host-1", "sess-1");
-    // Die zweite Ansicht entsorgt sich selbst, sobald ihr Platz zugeteilt ist --
-    // wie ein Raster, das beim Zuteilen neu zeichnet und sie dabei verwirft.
+    // The second view disposes itself as soon as its slot is granted, like a
+    // grid that redraws on the grant and drops the view.
     const second: TerminalHandle = mountOnQueue(queue, "host-1", "sess-2", {
       onQueued: (queued) => {
         if (!queued) second.dispose();
@@ -2556,14 +2544,14 @@ describe("mountTerminal: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8
 
     held.get("host-1/sess-1")!.resolve();
     await flush();
-    // Liefe das Senden vor dem Rueckruf, ginge sess-2 hinaus, und ihr Platz
-    // bliebe bis zu einer Antwort belegt, die nie kommt.
+    // Were the call sent before the callback, sess-2 would go out, and its
+    // slot would stay taken until its answer came (here: never).
     expect(opened()).toEqual(["host-1/sess-1", "host-1/sess-3"]);
     expect(queue.inFlight("host-1")).toBe(1);
     expect(queue.waiting("host-1")).toBe(0);
   });
 
-  it("eine zugeteilte Ansicht sendet erst, wenn beide Listener stehen; entsorgt vor dem Senden gibt sie ihren Platz sofort weiter", async () => {
+  it("a granted view sends only once both listeners are registered; disposed before sending, it passes its slot on at once", async () => {
     const gate = deferred<() => void>();
     listenMock.mockImplementation(() => gate.promise);
     const queue = createOpenQueue(1);
@@ -2573,13 +2561,13 @@ describe("mountTerminal: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8
     await flush();
     expect(invokedOpenTerminal()).toBe(false);
 
-    // Die erste Ansicht hat ihren Platz, aber noch nichts gesendet.
+    // The first view has its slot but has sent nothing yet.
     first.dispose();
     expect(onQueued.mock.calls).toEqual([[true], [false]]);
     expect(queue.inFlight("host-1")).toBe(1);
     expect(queue.waiting("host-1")).toBe(0);
     await flush();
-    // Zugeteilt, aber ohne Listener: noch kein Kanal.
+    // Granted, but without listeners: no channel yet.
     expect(invokedOpenTerminal()).toBe(false);
 
     gate.resolve(vi.fn());
@@ -2587,20 +2575,20 @@ describe("mountTerminal: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8
     expect(opened()).toEqual(["host-1/sess-2"]);
   });
 
-  it("wirft der Aufrufer in onQueued(false), landet das in der Konsole: die freigebende Ansicht wird ganz entsorgt, die zugeteilte oeffnet trotzdem", async () => {
+  it("if the caller throws in onQueued(false), the error goes to the console: the view that frees the slot is disposed completely, and the granted one opens all the same", async () => {
     holdOpens();
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      // Nur die zwei listen()-Aufrufe der ersten Ansicht haengen, die der zweiten
-      // loesen sofort auf. So wartet die zweite mit stehenden Listenern auf den
-      // Platz der ersten: beim Zuteilen bleibt ihr als einziger Ausloeser der
-      // Rueckruf der Schlange selbst.
+      // Only the two listen() calls of the first view wait; those of the
+      // second resolve at once. So the second waits for the first's slot with
+      // its listeners registered, and on the grant the queue's callback is the
+      // only thing left that can make it send.
       const gate = deferred<() => void>();
       listenMock.mockImplementationOnce(() => gate.promise).mockImplementationOnce(() => gate.promise);
       const queue = createOpenQueue(1);
       const first = mountOnQueue(queue, "host-1", "sess-1");
-      // Das Ende des Entsorgens: das Terminal von sess-1 (`close_terminal`
-      // sendet eine Ansicht ohne gesendetes `open_terminal` nicht).
+      // The last step of dispose: the terminal of sess-1 (a view that has not
+      // sent `open_terminal` sends no `close_terminal`).
       const firstTermDispose = vi.fn();
       (hoisted.terminals[0] as unknown as { dispose: () => void }).dispose = firstTermDispose;
       const failure = new Error("onQueued wirft");
@@ -2612,10 +2600,10 @@ describe("mountTerminal: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8
       expect(opened()).toEqual([]);
       expect(queue.waiting("host-1")).toBe(1);
 
-      // Das Entsorgen der ersten Ansicht (noch nichts gesendet) gibt ihren Platz
-      // weiter. Der Fehler des Aufrufers bleibt bei ihm: das Entsorgen laeuft
-      // bis zum Ende (`term.dispose` ist gerufen), und das Oeffnen der
-      // zweiten Ansicht geht noch in diesem Aufruf hinaus.
+      // Disposing the first view (nothing sent yet) passes its slot on. The
+      // caller's error stays with the caller: dispose runs to the end
+      // (`term.dispose` is called), and the second view's opening goes out
+      // still within this call.
       expect(() => first.dispose()).not.toThrow();
       expect(firstTermDispose).toHaveBeenCalledOnce();
       expect(closed()).toEqual([]);
@@ -2630,7 +2618,7 @@ describe("mountTerminal: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8
     }
   });
 
-  it("wirft der Aufrufer in onQueued(false) mitten in der Antwort einer anderen Ansicht, haengt sich diese trotzdem an, und die zugeteilte oeffnet", async () => {
+  it("if the caller throws in onQueued(false) in the middle of another view's answer, that view still attaches, and the granted one opens", async () => {
     const held = holdOpens();
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
@@ -2646,10 +2634,10 @@ describe("mountTerminal: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8
       await flush();
       expect(opened()).toEqual(["host-1/sess-1"]);
 
-      // Die Antwort gibt den Platz frei, und der Rueckruf der zweiten Ansicht
-      // wirft mitten darin. An der ersten darf davon nichts haengen bleiben:
-      // `release()` steht am Anfang ihrer Antwort, vor `attached = true`, dem
-      // Nachholen der Groesse und `onOpened`.
+      // The answer frees the slot, and the second view's callback throws in
+      // the middle of it. None of that may stick to the first view:
+      // `release()` comes at the start of its answer, before
+      // `attached = true`, the catch-up of the size and `onOpened`.
       held.get("host-1/sess-1")!.resolve();
       await flush();
       expect(onOpened).toHaveBeenCalledOnce();
@@ -2661,7 +2649,7 @@ describe("mountTerminal: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8
     }
   });
 
-  it("wirft der Aufrufer in onQueued(true), landet das in der Konsole: mountTerminal liefert den Handle, und das Ticket oeffnet und gibt seinen Platz zurueck", async () => {
+  it("if the caller throws in onQueued(true), the error goes to the console: mountTerminal returns the handle, and the ticket opens and gives its slot back", async () => {
     const held = holdOpens();
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
@@ -2671,9 +2659,9 @@ describe("mountTerminal: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8
       const onQueued = vi.fn((queued: boolean) => {
         if (queued) throw failure;
       });
-      // Der Rueckruf wirft schon beim Mounten, mitten in `mountTerminal`. Das
-      // bricht das Mounten nicht ab, und das eingereihte Ticket bleibt in der
-      // Schlange.
+      // The callback throws while mounting, in the middle of `mountTerminal`.
+      // That does not stop the mounting, and the queued ticket stays in the
+      // queue.
       expect(() => mountOnQueue(queue, "host-1", "sess-2", { onQueued })).not.toThrow();
       await flush();
       expect(opened()).toEqual(["host-1/sess-1"]);
@@ -2681,8 +2669,8 @@ describe("mountTerminal: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8
       expect(consoleError).toHaveBeenCalledOnce();
       expect(consoleError).toHaveBeenCalledWith(expect.stringContaining("onQueued"), failure);
 
-      // Frei wird der Platz mit der Antwort der ersten Ansicht: die zweite
-      // oeffnet, und erst ihre eigene Antwort gibt den Platz zurueck.
+      // The first view's answer frees the slot: the second opens, and only
+      // its own answer gives the slot back.
       held.get("host-1/sess-1")!.resolve();
       await flush();
       expect(opened()).toEqual(["host-1/sess-1", "host-1/sess-2"]);
@@ -2700,13 +2688,13 @@ describe("mountTerminal: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8
   });
 });
 
-// Spec 2026-10-19 §8.1 (Schritt 3): Maximieren verbirgt die anderen Kacheln
-// (`display: none`), statt sie zu entsorgen. Eine verborgene Kachel misst
-// nicht, meldet keine Groesse und sendet kein `resize_terminal`; den Refit beim
-// Zurueckholen loest das Raster aus. Der Mock liest `term.cols`/`term.rows`
-// immer aus `hoisted.size`, auch ohne Fit -- eine neue Fenstergroesse setzen
-// die Tests darum erst dort, wo das echte xterm sie messen wuerde.
-describe("mountTerminal: verborgene Kachel (Spec 2026-10-19 §8.1, Schritt 3)", () => {
+// Spec 2026-10-19 §8.1: maximizing hides the other tiles (`display: none`)
+// instead of disposing them. A hidden tile does not measure, reports no size
+// and sends no `resize_terminal`; the grid triggers the refit when the tile is
+// shown again. The mock always reads `term.cols`/`term.rows` from
+// `hoisted.size`, even without a fit, so the tests set a new window size only
+// where the real xterm would measure it.
+describe("mountTerminal: a hidden tile (spec 2026-10-19 §8.1)", () => {
   function resizeCalls(): unknown[][] {
     return invokeMock.mock.calls.filter(([command]) => command === "resize_terminal");
   }
@@ -2715,7 +2703,8 @@ describe("mountTerminal: verborgene Kachel (Spec 2026-10-19 §8.1, Schritt 3)", 
     return ["resize_terminal", { hostId: "host-1", session: "sess-1", openId: FIXED_OPEN_ID, cols, rows }];
   }
 
-  /** `open_terminal` haengt, bis der Test es aufloest; alles andere gelingt. */
+  /** `open_terminal` waits until the test resolves it; everything else
+   * succeeds. */
   function holdOpen(): { resolve: () => void } {
     const opening = deferred<void>();
     invokeMock.mockImplementation((command: string) =>
@@ -2723,17 +2712,17 @@ describe("mountTerminal: verborgene Kachel (Spec 2026-10-19 §8.1, Schritt 3)", 
     return { resolve: () => opening.resolve() };
   }
 
-  it("ein Fenster-Resize und eine neue Schriftgroesse messen verborgen nicht und senden nichts; setHidden(false) plant nichts", async () => {
+  it("while hidden, a resize of the window and a new font size measure nothing and send nothing; setHidden(false) schedules nothing", async () => {
     vi.useFakeTimers();
     try {
       const onSize = vi.fn();
       const handle = mount(document.createElement("div"), "host-1", "sess-1", undefined, { onSize });
-      await flush(); // angehaengt: sichtbar sendete ein Refit jetzt (Abnahme B1)
+      await flush(); // attached: a visible tile's refit would send now
       const fits = hoisted.fitCalls;
       onSize.mockClear();
 
       handle.setHidden(true);
-      // Das Fenster aendert seine Groesse, waehrend eine andere Kachel maximiert ist.
+      // The window changes its size while another tile is maximized.
       hoisted.size = { cols: 100, rows: 30 };
       window.dispatchEvent(new Event("resize"));
       vi.advanceTimersByTime(300);
@@ -2743,11 +2732,12 @@ describe("mountTerminal: verborgene Kachel (Spec 2026-10-19 §8.1, Schritt 3)", 
       expect(onSize).not.toHaveBeenCalled();
       expect(resizeCalls()).toEqual([]);
 
-      // Wieder sichtbar: das allein misst nichts ...
+      // Visible again: that alone measures nothing ...
       handle.setHidden(false);
       vi.advanceTimersByTime(1000);
       expect(hoisted.fitCalls).toBe(fits);
-      // ... den Refit beim Zurueckholen loest das Raster aus: ein Fit, ein resize_terminal.
+      // ... the grid triggers the refit when the tile is shown again: one fit,
+      // one resize_terminal.
       handle.refit();
       vi.advanceTimersByTime(300);
       expect(hoisted.fitCalls).toBe(fits + 1);
@@ -2758,7 +2748,7 @@ describe("mountTerminal: verborgene Kachel (Spec 2026-10-19 §8.1, Schritt 3)", 
     }
   });
 
-  it("verborgen waehrend open_terminal: der uebersprungene Refit sendet beim Anhaengen nichts, nach dem Zurueckholen geht genau ein resize_terminal hinaus (Review Focus 3)", async () => {
+  it("hidden while open_terminal is pending: the skipped refit sends nothing on attaching, and once the tile is shown again exactly one resize_terminal goes out", async () => {
     vi.useFakeTimers();
     try {
       const opening = holdOpen();
@@ -2777,7 +2767,7 @@ describe("mountTerminal: verborgene Kachel (Spec 2026-10-19 §8.1, Schritt 3)", 
       vi.advanceTimersByTime(1000);
       expect(resizeCalls()).toEqual([]);
 
-      // Zurueckholen: erst jetzt misst die Kachel die Flaeche, die sie inzwischen hat.
+      // Shown again: only now does the tile measure the area it has by now.
       hoisted.size = { cols: 100, rows: 30 };
       handle.setHidden(false);
       handle.refit();
@@ -2790,21 +2780,21 @@ describe("mountTerminal: verborgene Kachel (Spec 2026-10-19 §8.1, Schritt 3)", 
     }
   });
 
-  it("ein verborgen uebersprungener Refit laesst das Nachholen beim Anhaengen stehen: die vorher sichtbar gemessene Groesse geht genau einmal hinaus (Abnahme B1)", async () => {
+  it("a refit skipped while hidden keeps the catch-up on attaching: the size measured while visible goes out exactly once", async () => {
     vi.useFakeTimers();
     try {
       const opening = holdOpen();
       const handle = mount(document.createElement("div"), "host-1", "sess-1");
       await flush();
 
-      // Sichtbar gemessen, waehrend open_terminal aussteht: nur gefittet.
+      // Measured while visible and open_terminal is pending: only fitted.
       hoisted.size = { cols: 100, rows: 30 };
       handle.refit();
       vi.advanceTimersByTime(300);
       expect(resizeCalls()).toEqual([]);
 
-      // Dann verborgen; ein Fenster-Resize laeuft ins Leere. Steht danach noch
-      // ein Zeitgeber im Weg, unterbliebe das Nachholen.
+      // Then hidden; a resize of the window comes to nothing. Were a timer
+      // still pending after that, the catch-up would not happen.
       handle.setHidden(true);
       window.dispatchEvent(new Event("resize"));
       vi.advanceTimersByTime(300);
@@ -2819,11 +2809,11 @@ describe("mountTerminal: verborgene Kachel (Spec 2026-10-19 §8.1, Schritt 3)", 
     }
   });
 
-  it("eine wartende Kachel, die verborgen wird, misst nicht, oeffnet nach der Zuteilung, und nach dem Zurueckholen geht genau ein resize_terminal hinaus (Review Focus 3)", async () => {
+  it("a waiting tile that is hidden does not measure, opens after the grant, and once it is shown again exactly one resize_terminal goes out", async () => {
     vi.useFakeTimers();
     try {
       const queue = createOpenQueue(1);
-      // Ein anderes Oeffnen desselben Hosts haelt den einzigen Platz.
+      // Another opening of the same host holds the only slot.
       const blocker = queue.enter("host-1", () => {});
       const onSize = vi.fn();
       const handle = mount(document.createElement("div"), "host-1", "sess-1", undefined, { openQueue: queue, onSize });
@@ -2838,17 +2828,17 @@ describe("mountTerminal: verborgene Kachel (Spec 2026-10-19 §8.1, Schritt 3)", 
       expect(hoisted.fitCalls).toBe(fits);
       expect(onSize).not.toHaveBeenCalled();
 
-      // Der Platz wird frei: die verborgene Kachel oeffnet, ohne zu messen. Die
-      // Groesse beim Absenden pinnt der Test "ein wartendes Oeffnen traegt die
-      // Groesse beim Absenden ..." im Block der Schlange oben; dieser Mock liest
-      // sie live.
+      // The slot comes free: the hidden tile opens without measuring. The size
+      // at the time of sending is pinned by the test "a waiting opening
+      // carries the size at the time of sending ..." in the queue block above;
+      // this mock reads it live.
       blocker.release();
       await flush();
       const open = invokeMock.mock.calls.find(([command]) => command === "open_terminal");
       expect(open?.[1]).toEqual(expect.objectContaining({ cols: 80, rows: 24 }));
       expect(resizeCalls()).toEqual([]);
 
-      // Zurueckholen: ein Fit, hoechstens ein resize_terminal.
+      // Shown again: one fit, at most one resize_terminal.
       hoisted.size = { cols: 100, rows: 30 };
       handle.setHidden(false);
       handle.refit();
@@ -2860,11 +2850,11 @@ describe("mountTerminal: verborgene Kachel (Spec 2026-10-19 §8.1, Schritt 3)", 
   });
 });
 
-// UX-Spec §6.7: eine Schriftgroesse fuer alle Terminals. Strg+Mausrad ueber
-// einem Terminal schreibt sie in `terminal-prefs`; `main.ts` reicht sie ueber
-// das Raster an jede Kachel (`setFontSize`), und die passt sich ueber den
-// bestehenden entprellten Pfad an -- ein `resize_terminal` je Kachel und Geste.
-describe("mountTerminal: Schriftgroesse (UX-Spec §6.7)", () => {
+// UX spec §6.7: one font size for all terminals. Ctrl+wheel over a terminal
+// writes it to `terminal-prefs`; `main.ts` passes it through the grid to
+// every tile (`setFontSize`), and each tile fits through the same debounced
+// path as a resize: one `resize_terminal` per tile and gesture.
+describe("mountTerminal: font size (UX spec §6.7)", () => {
   function wheel(target: EventTarget, init: WheelEventInit): WheelEvent {
     const event = new WheelEvent("wheel", { bubbles: true, cancelable: true, ...init });
     target.dispatchEvent(event);
@@ -2875,7 +2865,7 @@ describe("mountTerminal: Schriftgroesse (UX-Spec §6.7)", () => {
     return invokeMock.mock.calls.filter(([command]) => command === "resize_terminal");
   }
 
-  it("baut das Terminal mit der eingestellten Schriftgroesse, ohne Einstellung mit 13", () => {
+  it("builds the terminal with the font size set, and with 13 without a setting", () => {
     mount(document.createElement("div"), "host-1", "sess-1");
     expect(hoisted.terminals[0].options.fontSize).toBe(13);
 
@@ -2884,7 +2874,7 @@ describe("mountTerminal: Schriftgroesse (UX-Spec §6.7)", () => {
     expect(hoisted.terminals[1].options.fontSize).toBe(16);
   });
 
-  it("Strg+Mausrad nach oben (-100) macht die Schrift groesser, nach unten (+100) kleiner", () => {
+  it("Ctrl+wheel up (-100) makes the font larger, down (+100) smaller", () => {
     mount(document.createElement("div"), "host-1", "sess-1");
     const xtermEl = hoisted.terminals[0].element!;
 
@@ -2897,9 +2887,10 @@ describe("mountTerminal: Schriftgroesse (UX-Spec §6.7)", () => {
     expect(terminalPrefs().fontSize).toBe(12);
   });
 
-  // xterm gaebe das Rad sonst weiter: bei `mouse on` als Mausrad an tmux (der
-  // Lauscher prueft `defaultPrevented` nicht), sonst blaetterte es im Verlauf.
-  it("haelt das Ereignis vor xterm an: Lauscher im Terminal und am Dokument sehen es nicht", () => {
+  // Otherwise xterm would pass the wheel on: with `mouse on` as a wheel to
+  // tmux (its listener does not check `defaultPrevented`), else it would
+  // scroll the scrollback.
+  it("stops the event before xterm: listeners in the terminal and on the document do not see it", () => {
     const container = document.createElement("div");
     document.body.appendChild(container);
     mount(container, "host-1", "sess-1");
@@ -2913,7 +2904,7 @@ describe("mountTerminal: Schriftgroesse (UX-Spec §6.7)", () => {
       expect(inXterm).not.toHaveBeenCalled();
       expect(atDocument).not.toHaveBeenCalled();
 
-      // Kontrolle: ohne Strg kommt das Rad bei beiden an.
+      // Control: without Ctrl the wheel reaches both.
       wheel(xtermEl, { deltaY: -100 });
       expect(inXterm).toHaveBeenCalledTimes(1);
       expect(atDocument).toHaveBeenCalledTimes(1);
@@ -2922,7 +2913,7 @@ describe("mountTerminal: Schriftgroesse (UX-Spec §6.7)", () => {
     }
   });
 
-  it("laesst das Rad ohne Strg unberuehrt: kein preventDefault, Schrift bleibt", () => {
+  it("leaves the wheel without Ctrl alone: no preventDefault, and the font stays", () => {
     mount(document.createElement("div"), "host-1", "sess-1");
 
     const plain = wheel(hoisted.terminals[0].element!, { deltaY: -300 });
@@ -2931,8 +2922,8 @@ describe("mountTerminal: Schriftgroesse (UX-Spec §6.7)", () => {
     expect(terminalPrefs().fontSize).toBe(13);
   });
 
-  // Touchpad-Pinch kommt als Strg+Rad mit kleinen Deltas (Spec §6.7).
-  it("summiert kleine Deltas: je volle 100 Einheiten ein Schritt", () => {
+  // A touchpad pinch comes as Ctrl+wheel with small deltas (UX spec §6.7).
+  it("adds up small deltas: one step for every full 100 units", () => {
     mount(document.createElement("div"), "host-1", "sess-1");
     const xtermEl = hoisted.terminals[0].element!;
 
@@ -2941,22 +2932,24 @@ describe("mountTerminal: Schriftgroesse (UX-Spec §6.7)", () => {
     expect(terminalPrefs().fontSize).toBe(13);
     wheel(xtermEl, { ctrlKey: true, deltaY: -40 });
     expect(terminalPrefs().fontSize).toBe(14);
-    // Ein grosser Schub zaehlt mehrfach: -230 plus Rest -20 sind zwei Schritte.
+    // A large push counts more than once: -230 plus the rest of -20 are two
+    // steps.
     wheel(xtermEl, { ctrlKey: true, deltaY: -230 });
     expect(terminalPrefs().fontSize).toBe(16);
   });
 
-  it("ein Richtungswechsel verwirft den Rest der anderen Richtung", () => {
+  it("a change of direction drops the rest of the other direction", () => {
     mount(document.createElement("div"), "host-1", "sess-1");
     const xtermEl = hoisted.terminals[0].element!;
 
     wheel(xtermEl, { ctrlKey: true, deltaY: -60 });
-    // Ohne Verwerfen bliebe die erste Rastung nach unten wirkungslos (-60 + 100 = 40).
+    // Without dropping it, the first notch down would do nothing
+    // (-60 + 100 = 40).
     wheel(xtermEl, { ctrlKey: true, deltaY: 100 });
     expect(terminalPrefs().fontSize).toBe(12);
   });
 
-  it("haelt die Grenzen 10 und 20", () => {
+  it("keeps to the limits 10 and 20", () => {
     mount(document.createElement("div"), "host-1", "sess-1");
     const xtermEl = hoisted.terminals[0].element!;
 
@@ -2967,20 +2960,21 @@ describe("mountTerminal: Schriftgroesse (UX-Spec §6.7)", () => {
     setTerminalPrefs({ fontSize: 10 });
     const down = wheel(xtermEl, { ctrlKey: true, deltaY: 100 });
     expect(terminalPrefs().fontSize).toBe(10);
-    // Auch an der Grenze gehoert das Rad der Schrift, nicht dem Verlauf.
+    // At the limit, too, the wheel belongs to the font, not to the
+    // scrollback.
     expect(down.defaultPrevented).toBe(true);
   });
 
-  it("setFontSize setzt die Schrift und passt das Terminal einmal nach der Entprellung an", async () => {
+  it("setFontSize sets the font and fits the terminal once after the debounce", async () => {
     vi.useFakeTimers();
     try {
       const handle = mount(document.createElement("div"), "host-1", "sess-1");
-      await flush(); // angehaengt: erst dann sendet ein Refit (Abnahme B1)
+      await flush(); // attached: only then does a refit send
 
       handle.setFontSize(16);
       expect(hoisted.terminals[0].options.fontSize).toBe(16);
-      // Die neue Zellgroesse ergibt weniger Spalten und Zeilen (der Mock-`fit`
-      // liest `hoisted.size`).
+      // The new cell size gives fewer columns and rows (the mock reads them
+      // from `hoisted.size`).
       hoisted.size = { cols: 66, rows: 20 };
       expect(resizeCalls()).toHaveLength(0);
 
@@ -2993,12 +2987,12 @@ describe("mountTerminal: Schriftgroesse (UX-Spec §6.7)", () => {
     }
   });
 
-  it("setFontSize mit der aktuellen Groesse plant keine Anpassung", async () => {
+  it("setFontSize with the current size schedules no fit", async () => {
     vi.useFakeTimers();
     try {
       const handle = mount(document.createElement("div"), "host-1", "sess-1");
-      // Angehaengt: vorher sendet ein Refit ohnehin nichts (Abnahme B1), der
-      // Test bewiese dann nichts ueber das ausbleibende Planen.
+      // Attached: before that, a refit sends nothing anyway, and the test
+      // would prove nothing about the missing schedule.
       await flush();
       hoisted.size = { cols: 66, rows: 20 };
 
@@ -3011,7 +3005,7 @@ describe("mountTerminal: Schriftgroesse (UX-Spec §6.7)", () => {
     }
   });
 
-  it("setFontSize klemmt auf 10 bis 20 und ist nach dispose() wirkungslos", () => {
+  it("setFontSize clamps to 10 to 20 and has no effect after dispose()", () => {
     const handle = mount(document.createElement("div"), "host-1", "sess-1");
 
     handle.setFontSize(30);
@@ -3022,7 +3016,7 @@ describe("mountTerminal: Schriftgroesse (UX-Spec §6.7)", () => {
     expect(hoisted.terminals[0].options.fontSize).toBe(20);
   });
 
-  it("nach dispose() ist das Rad nicht mehr belegt", () => {
+  it("after dispose() the wheel is no longer taken", () => {
     const handle = mount(document.createElement("div"), "host-1", "sess-1");
     const xtermEl = hoisted.terminals[0].element!;
     handle.dispose();
@@ -3033,9 +3027,9 @@ describe("mountTerminal: Schriftgroesse (UX-Spec §6.7)", () => {
     expect(terminalPrefs().fontSize).toBe(13);
   });
 
-  // Die Kette aus der Spec, ohne main.ts: der Abonnent unten steht fuer
-  // `main.ts` und `GridHandle.applyTerminalFontSize`.
-  it("eine Geste aus drei Rastungen ergibt genau ein resize_terminal je Kachel", async () => {
+  // The chain of the spec, without main.ts: the subscriber below stands for
+  // `main.ts` and `GridHandle.applyTerminalFontSize`.
+  it("a gesture of three notches makes exactly one resize_terminal per tile", async () => {
     vi.useFakeTimers();
     const handles: TerminalHandle[] = [];
     const off = onTerminalPrefsChanged((prefs) => {
@@ -3044,7 +3038,7 @@ describe("mountTerminal: Schriftgroesse (UX-Spec §6.7)", () => {
     try {
       handles.push(mount(document.createElement("div"), "host-1", "left"));
       handles.push(mount(document.createElement("div"), "host-1", "right"));
-      await flush(); // angehaengt: erst dann sendet ein Refit (Abnahme B1)
+      await flush(); // attached: only then does a refit send
       const xtermEl = hoisted.terminals[0].element!;
 
       for (let notch = 0; notch < 3; notch++) {
@@ -3066,11 +3060,11 @@ describe("mountTerminal: Schriftgroesse (UX-Spec §6.7)", () => {
   });
 });
 
-// "Screen reader support" (Terminal-Einstellungen, Nachtrag vom 11.11.2026):
-// xterm.js' `screenReaderMode` beim Bau aus `terminal-prefs`, danach folgt
-// jede offene Kachel der Einstellung, bis sie entsorgt ist.
+// "Screen reader support" (terminal settings): xterm.js's `screenReaderMode`
+// comes from `terminal-prefs` when the terminal is built; after that every
+// open tile follows the setting until it is disposed.
 describe("mountTerminal: Screen reader support", () => {
-  it("baut mit dem Stand der Einstellung, Standard aus", () => {
+  it("builds with the current setting", () => {
     mount(document.createElement("div"), "host-1", "off");
     setTerminalPrefs({ screenReaderMode: true });
     mount(document.createElement("div"), "host-1", "on");
@@ -3079,7 +3073,7 @@ describe("mountTerminal: Screen reader support", () => {
     expect(hoisted.terminals[1].options.screenReaderMode).toBe(true);
   });
 
-  it("jede offene Kachel folgt der Einstellung, eine entsorgte nicht mehr", () => {
+  it("every open tile follows the setting, a disposed one no longer", () => {
     const kept = mount(document.createElement("div"), "host-1", "kept");
     const gone = mount(document.createElement("div"), "host-1", "gone");
     expect(hoisted.terminals.map((terminal) => terminal.options.screenReaderMode)).toEqual([false, false]);
@@ -3093,10 +3087,10 @@ describe("mountTerminal: Screen reader support", () => {
     kept.dispose();
   });
 
-  // Ein Abonnent aus einem gescheiterten Bau warf beim naechsten Wechsel an
-  // `disposed` (noch nicht deklariert) und brach die Schleife der Abonnenten
-  // ab: spaetere Kacheln und die offenen Einstellungen erfuhren nichts.
-  it("ein Bau, der an term.open scheitert, hinterlaesst kein Abonnement", () => {
+  // A subscriber left behind by a failed build would throw on the next change
+  // (at `disposed`, not yet initialized) and stop the loop of subscribers:
+  // later tiles and the open settings would learn nothing.
+  it("a build that fails in term.open leaves no subscription behind", () => {
     const kept = mount(document.createElement("div"), "host-1", "kept");
     const open = vi.spyOn(Object.getPrototypeOf(hoisted.terminals[0]) as { open(parent: HTMLElement): void }, "open");
     open.mockImplementationOnce(() => {
@@ -3111,11 +3105,12 @@ describe("mountTerminal: Screen reader support", () => {
   });
 });
 
-// Spec 2026-10-27 §5.5: Wischen rollt das Terminal, nur auf Android. Die Geste
-// selbst (Schwelle, Reste, Auslauf) prueft `touch-scroll.test.ts`; hier geht
-// es darum, was eine gewischte Zeile bewirkt. Ohne Layout misst jsdom keine
-// Zeile, die Hoehe ist deshalb Schrift mal Zeilenabstand: 13 x 1,15 = 14,95 px.
-describe("mountTerminal: Wischen auf Android (Spec 2026-10-27 §5.5)", () => {
+// Android spec 2026-10-27 §5.5: swiping scrolls the terminal, on Android
+// only. `touch-scroll.test.ts` checks the gesture itself (slop, rests,
+// coasting); here it is about what a swiped row does. Without layout, jsdom
+// measures no row, so its height is the font size times the line height:
+// 13 x 1.15 = 14.95 px.
+describe("mountTerminal: swiping on Android (Android spec 2026-10-27 §5.5)", () => {
   const ANDROID_UA =
     "Mozilla/5.0 (Linux; Android 16; Pixel 7; wv) AppleWebKit/537.36 Chrome/141.0.0.0 Mobile Safari/537.36";
   let agent: MockInstance<() => string> | undefined;
@@ -3132,7 +3127,7 @@ describe("mountTerminal: Wischen auf Android (Spec 2026-10-27 §5.5)", () => {
     container.remove();
   });
 
-  /** Ein Touch-Ereignis mit einem Finger; jsdom baut keine `Touch`-Objekte. */
+  /** A touch event with one finger; jsdom builds no `Touch` objects. */
   function touch(target: EventTarget, type: string, y: number, x = 30): Event {
     const event = new Event(type, { bubbles: true, cancelable: true });
     Object.defineProperty(event, "touches", { value: type === "touchend" ? [] : [{ clientX: x, clientY: y }] });
@@ -3152,11 +3147,11 @@ describe("mountTerminal: Wischen auf Android (Spec 2026-10-27 §5.5)", () => {
     return seen;
   }
 
-  it("rollt im eigenen Verlauf mit dem Finger: nach unten aeltere Zeilen, eine je Zeilenhoehe", () => {
+  it("scrolls its own scrollback with the finger: down for older rows, one per row height", () => {
     const { xtermEl } = mountOnAndroid();
 
     touch(xtermEl, "touchstart", 100);
-    // 8 px Schwelle, dann 30 px: zwei ganze Zeilen.
+    // 8 px of slop, then 30 px: two whole rows.
     const move = touch(xtermEl, "touchmove", 138);
     touch(xtermEl, "touchend", 138);
 
@@ -3164,7 +3159,7 @@ describe("mountTerminal: Wischen auf Android (Spec 2026-10-27 §5.5)", () => {
     expect(move.defaultPrevented).toBe(true);
   });
 
-  it("schickt bei `mouse on` je Zeile ein Mausrad-Ereignis an die Stelle, an der der Finger aufsetzte", () => {
+  it("with `mouse on`, sends one wheel event per row to the point where the finger touched down", () => {
     hoisted.mouseTrackingMode = "vt200";
     const { xtermEl } = mountOnAndroid();
     const wheels = wheelsAt(xtermEl);
@@ -3179,8 +3174,8 @@ describe("mountTerminal: Wischen auf Android (Spec 2026-10-27 §5.5)", () => {
     ]);
   });
 
-  // xterm macht daraus Pfeiltasten, wie beim Mausrad am Desktop.
-  it("schickt im zweiten Bildschirm ebenso Mausrad-Ereignisse, nach oben gewischt mit positivem Delta", () => {
+  // xterm turns them into arrow keys, as with the mouse wheel on the desktop.
+  it("sends wheel events on the alternate screen as well, with a positive delta when swiped up", () => {
     hoisted.bufferType = "alternate";
     const { xtermEl } = mountOnAndroid();
     const wheels = wheelsAt(xtermEl);
@@ -3192,7 +3187,7 @@ describe("mountTerminal: Wischen auf Android (Spec 2026-10-27 §5.5)", () => {
     expect(wheels.map((event) => event.deltaY)).toEqual([1]);
   });
 
-  it("rollt auf dem Desktop nicht und laesst das Ereignis unberuehrt", () => {
+  it("does not scroll on the desktop and leaves the event alone", () => {
     mount(container, "host-1", "sess-1");
     const xtermEl = hoisted.terminals[0].element!;
 
@@ -3203,7 +3198,7 @@ describe("mountTerminal: Wischen auf Android (Spec 2026-10-27 §5.5)", () => {
     expect(move.defaultPrevented).toBe(false);
   });
 
-  it("rollt nach dem Entsorgen nicht mehr", () => {
+  it("no longer scrolls after dispose", () => {
     const { handle, xtermEl } = mountOnAndroid();
     handle.dispose();
 
@@ -3214,10 +3209,10 @@ describe("mountTerminal: Wischen auf Android (Spec 2026-10-27 §5.5)", () => {
   });
 });
 
-// Spec 2026-10-27 §5.2, Befund der Durchsicht vom 29.10.: Die reinen
-// Funktionen prueft `touch-keys.test.ts`; hier, dass `terminal.ts` sie
-// verdrahtet: Tasten der Leiste und der Merker fuer getippte Eingabe.
-describe("mountTerminal: Touch-Leiste (Spec 2026-10-27 §5.2)", () => {
+// The touch bar of Android spec 2026-10-27 §5.2: `touch-keys.test.ts` checks
+// the pure functions; this checks that `terminal.ts` wires them: the keys of
+// the bar, and the latch for typed input.
+describe("mountTerminal: touch bar (Android spec 2026-10-27 §5.2)", () => {
   afterEach(() => {
     clearModifiers();
   });
@@ -3228,7 +3223,7 @@ describe("mountTerminal: Touch-Leiste (Spec 2026-10-27 §5.2)", () => {
       .map(([, args]) => (args as { bytes: number[] }).bytes);
   }
 
-  it("schickt eine Taste der Leiste denselben Weg wie getippte Eingabe", async () => {
+  it("sends a key of the bar the same way as typed input", async () => {
     const handle = mount(document.createElement("div"), "host-1", "sess-1");
     await flush();
 
@@ -3238,7 +3233,7 @@ describe("mountTerminal: Touch-Leiste (Spec 2026-10-27 §5.2)", () => {
     expect(sentBytes()).toEqual([[0x1b, 0x5b, 0x41]]);
   });
 
-  it("wendet ein vorgemerktes Strg auf das naechste getippte Zeichen an und loest es dann", async () => {
+  it("applies a pending Ctrl to the next typed character and then releases it", async () => {
     const handle = mount(document.createElement("div"), "host-1", "sess-1");
     await flush();
 
@@ -3250,10 +3245,10 @@ describe("mountTerminal: Touch-Leiste (Spec 2026-10-27 §5.2)", () => {
     expect(sentBytes()).toEqual([[0x03], [0x63]]);
   });
 
-  // Befund vom 09.11.: `term.paste` meldet die Einfuegung synchron ueber
-  // `term.onData`. Ein vorgemerktes Strg machte dort aus dem ersten Zeichen
-  // des bereinigten Texts ein Steuerzeichen, aus "m" ein Enter.
-  it("wendet ein vorgemerktes Strg nicht auf eine Einfuegung an und behaelt es fuer die naechste Taste", async () => {
+  // `term.paste` reports the paste synchronously through `term.onData`. A
+  // pending Ctrl would turn the first character of the cleaned text into a
+  // control character there, "m" into Enter.
+  it("does not apply a pending Ctrl to a paste, and keeps it for the next key", async () => {
     hoisted.pasteEmitsData = true;
     const handle = mount(document.createElement("div"), "host-1", "sess-1");
     await flush();
@@ -3268,7 +3263,7 @@ describe("mountTerminal: Touch-Leiste (Spec 2026-10-27 §5.2)", () => {
     expect(sentBytes()).toEqual([Array.from(new TextEncoder().encode("make\n")), [0x03]]);
   });
 
-  it("schickt nach dem Entsorgen nichts mehr", async () => {
+  it("sends nothing after dispose", async () => {
     const handle = mount(document.createElement("div"), "host-1", "sess-1");
     await flush();
     handle.dispose();
@@ -3280,31 +3275,32 @@ describe("mountTerminal: Touch-Leiste (Spec 2026-10-27 §5.2)", () => {
   });
 });
 
-describe("mountTerminal: WebGL-Fallback", () => {
-  it("wirft nicht, wenn WebglAddon im Konstruktor scheitert (Fallback: DOM-Renderer)", () => {
+describe("mountTerminal: WebGL fallback", () => {
+  it("does not throw when WebglAddon fails in its constructor (fallback: the DOM renderer)", () => {
     hoisted.webglShouldThrow = true;
     expect(() =>
       mount(document.createElement("div"), "host-1", "sess-1"),
     ).not.toThrow();
   });
 
-  // Der echte Addon scheitert ohne WebGL2 nicht beim Laden, sondern erst in
-  // `term.open()`, und xterm wirft das ueber `setTimeout` weiter: Der Fehler
-  // stuende im Banner, obwohl das Terminal mit dem DOM-Renderer laeuft.
-  it("laedt den WebGL-Addon gar nicht, wenn das WebView kein WebGL2 hergibt", () => {
+  // Without WebGL2 the real addon fails not when it is loaded but only in
+  // `term.open()`, and xterm throws that again from a `setTimeout`: the error
+  // would show in the banner, although the terminal runs with the DOM
+  // renderer.
+  it("does not load the WebGL addon at all when the WebView offers no WebGL2", () => {
     hoisted.webgl2.available = false;
     mount(document.createElement("div"), "host-1", "sess-1");
     expect(hoisted.webgl.created).toBe(0);
     expect(hoisted.webgl.lossListeners).toHaveLength(0);
   });
 
-  it("laedt ihn mit WebGL2 und gibt den Probekontext sofort wieder frei", () => {
+  it("loads it with WebGL2 and releases the probe context at once", () => {
     mount(document.createElement("div"), "host-1", "sess-1");
     expect(hoisted.webgl.created).toBe(1);
     expect(hoisted.webgl2.probeLosses).toBe(1);
   });
 
-  it("fragt je Terminal neu: WebGL kann im Betrieb wegfallen", () => {
+  it("asks anew for each terminal: WebGL can go away at runtime", () => {
     mount(document.createElement("div"), "host-1", "sess-1");
     hoisted.webgl2.available = false;
     mount(document.createElement("div"), "host-1", "sess-2");
@@ -3312,8 +3308,8 @@ describe("mountTerminal: WebGL-Fallback", () => {
   });
 });
 
-describe("mountTerminal: WebGL-Kontext beim Entsorgen (Spec 2026-10-19 §8.2)", () => {
-  it("gibt den Kontext des GL-Canvas frei; Ebenen-Canvas mit Klasse bleiben unberuehrt", () => {
+describe("mountTerminal: the WebGL context on dispose (spec 2026-10-19 §8.2)", () => {
+  it("releases the context of the GL canvas; layer canvases with a class stay untouched", () => {
     const el = document.createElement("div");
     const handle = mount(el, "host-1", "sess-1");
     const screen = document.createElement("div");
@@ -3333,22 +3329,23 @@ describe("mountTerminal: WebGL-Kontext beim Entsorgen (Spec 2026-10-19 §8.2)", 
     expect(layer.getContext).not.toHaveBeenCalled();
   });
 
-  it("tut ohne WebGL-Canvas nichts", () => {
+  it("does nothing without a WebGL canvas", () => {
     const handle = mount(document.createElement("div"), "host-1", "sess-1");
     expect(() => handle.dispose()).not.toThrow();
   });
 
-  it("gibt den webgl2-Kontext ueber WEBGL_lose_context frei, bevor xterm entsorgt wird", () => {
-    // Der Renderer nimmt sein Canvas beim Entsorgen aus dem DOM; danach faende
-    // die Suche nichts mehr, und der Kontext lebte bis zur Speicherbereinigung.
+  it("releases the webgl2 context through WEBGL_lose_context before xterm is disposed", () => {
+    // The renderer takes its canvas out of the DOM on dispose; after that the
+    // lookup would find nothing, and the context would live until garbage
+    // collection.
     const el = document.createElement("div");
     const handle = mount(el, "host-1", "sess-1");
     const order: string[] = [];
     const screen = document.createElement("div");
     screen.className = "xterm-screen";
     const glCanvas = document.createElement("canvas");
-    // Wie ein echtes Canvas: xterm erzeugt "webgl2", und nur diese Art liefert
-    // den Kontext zurueck; die Erweiterung hat genau diesen Namen.
+    // As with a real canvas: xterm creates "webgl2", and only that type gives
+    // the context back; the extension has exactly this name.
     const gl = {
       getExtension: (name: string) =>
         name === "WEBGL_lose_context" ? { loseContext: () => order.push("loseContext") } : null,
@@ -3364,17 +3361,21 @@ describe("mountTerminal: WebGL-Kontext beim Entsorgen (Spec 2026-10-19 §8.2)", 
   });
 });
 
-describe("mountTerminal: Kontextverlust des WebGL-Renderers (Spec 2026-10-19 §8.2)", () => {
-  it("entsorgt den Addon bei einem Verlust im Betrieb, xterm faellt auf den DOM-Renderer zurueck", () => {
+describe("mountTerminal: context loss of the WebGL renderer", () => {
+  it("disposes the addon on a loss at runtime, and xterm falls back to the DOM renderer", () => {
     mount(document.createElement("div"), "host-1", "sess-1");
     expect(hoisted.webgl.lossListeners).toHaveLength(1);
     hoisted.webgl.lossListeners[0]();
     expect(hoisted.webgl.disposeCalls).toBe(1);
   });
 
-  it("ein Verlust nach dem Entsorgen des Terminals tauscht nichts mehr", () => {
-    // `releaseWebglContext` loest den Verlust beim Entsorgen selbst aus; er kommt
-    // zurueck, wenn das Terminal schon fort ist.
+  it("a loss reported after the terminal is disposed replaces nothing (the safeguard)", () => {
+    // The `disposed` check in the loss callback is only a safeguard. The loss
+    // that `releaseWebglContext` causes on dispose reaches no listener:
+    // `term.dispose()` right after it disposes the addon, and xterm reports a
+    // loss only after waiting 3 s for a restoration. The mock's listener
+    // stays callable after dispose, so this test proves only that the
+    // safeguard holds, not that such a loss ever arrives.
     const handle = mount(document.createElement("div"), "host-1", "sess-1");
     handle.dispose();
     hoisted.webgl.lossListeners[0]();
@@ -3382,58 +3383,54 @@ describe("mountTerminal: Kontextverlust des WebGL-Renderers (Spec 2026-10-19 §8
   });
 });
 
-describe("mountTerminal: Keymap-Grenze (Task 12, Spec §7.4)", () => {
-  it("registriert einen attachCustomKeyEventHandler beim Mounten", () => {
+describe("mountTerminal: the keymap border (spec 2026-07-25 §7.4)", () => {
+  it("registers an attachCustomKeyEventHandler on mounting", () => {
     mount(document.createElement("div"), "host-1", "sess-1");
     expect(hoisted.customKeyEventHandler).toBeTypeOf("function");
   });
 
-  it("laesst klassische Terminal-Kuerzel unveraendert durch (liefert true, xterm.js verarbeitet sie)", () => {
+  it("lets classic terminal keys through unchanged (returns true, xterm.js handles them)", () => {
     mount(document.createElement("div"), "host-1", "sess-1");
 
-    // Ctrl+V fehlt hier mit Absicht: es fuegt seit Spec §6.1 ein (siehe
-    // "Zwischenablage wie Windows Terminal" unten).
-    expect(fireKey({ key: "c", ctrlKey: true })).toBe(true); // Ctrl+C ohne Markierung: Interrupt
-    expect(fireKey({ key: "a", ctrlKey: true })).toBe(true); // Ctrl+A: Zeilenanfang (readline)
-    expect(fireKey({ key: "b", altKey: true })).toBe(true); // Alt+B: Wort zurueck (readline)
+    // Ctrl+V is left out on purpose: with the default setting it pastes (UX
+    // spec §6.1; see "the clipboard as in Windows Terminal" below).
+    expect(fireKey({ key: "c", ctrlKey: true })).toBe(true); // Ctrl+C without a selection: interrupt
+    expect(fireKey({ key: "a", ctrlKey: true })).toBe(true); // Ctrl+A: start of line (readline)
+    expect(fireKey({ key: "b", altKey: true })).toBe(true); // Alt+B: one word back (readline)
   });
 
-  it("schluckt jeden Ctrl+Shift-Akkord (liefert false, xterm.js bekommt ihn NICHT)", () => {
+  it("swallows every Ctrl+Shift chord (returns false, xterm.js does NOT get it)", () => {
     mount(document.createElement("div"), "host-1", "sess-1");
 
     expect(fireKey({ key: "f", ctrlKey: true, shiftKey: true })).toBe(false);
-    // Auch ein (noch) unbelegter Ctrl+Shift-Akkord gehoert der App, nicht
-    // dem Terminal -- siehe Kommentar in `src/keymap.ts::isAppChord`.
+    // An unbound Ctrl+Shift chord belongs to the app too, not to the
+    // terminal; see the comment on `isAppChord` in `src/keymap.ts`.
     expect(fireKey({ key: "z", ctrlKey: true, shiftKey: true })).toBe(false);
   });
 
-  it("laesst Ctrl+Alt+Shift (drei Modifikatoren gleichzeitig) unveraendert ans Terminal durch, statt es als App-Akkord zu schlucken", () => {
-    // Review-Befund (Task 12): die alte `isAppChord`-Fassung pruefte nur
-    // "enthaelt Ctrl UND Shift" -- ein Ctrl+Alt+Shift+F-Tastendruck (drei
-    // Tasten gleichzeitig; oder auf einer AltGr-Tastatur ein AltGr+Shift-
-    // Akkord auf AELTEREN Chromium-Versionen, siehe Forschungsnotiz in
-    // `keymap.ts::isAppChord`) haette `false` von
-    // `attachCustomKeyEventHandler` zurueckbekommen (App uebernimmt),
-    // `matchAction` haette aber `null` geliefert ("Ctrl+Alt+Shift+F" ist an
-    // keine Aktion gebunden) -- das erzeugte Zeichen waere ersatzlos
-    // verschwunden: weder im Terminal (xterm.js bekam es nie) noch als
-    // App-Aktion (keine gefunden). Jetzt liefert `isAppChord` fuer diese
-    // Kombination `false` -> der Handler gibt `true` zurueck -> xterm.js
-    // bekommt das Event unveraendert, wie jedes andere Terminal-Kuerzel.
+  it("lets Ctrl+Alt+Shift (three modifiers at once) through to the terminal unchanged, instead of swallowing it as an app chord", () => {
+    // `isAppChord` is EXACTLY Ctrl+Shift without Alt or Meta. Were it only
+    // "has Ctrl AND Shift", a Ctrl+Alt+Shift+F press (three modifiers; or an
+    // AltGr+Shift chord on an AltGr keyboard in older Chromium versions, see
+    // the comment on `isAppChord` in `keymap.ts`) would get `false` from the
+    // key handler (the app takes it), but `matchAction` would find no action:
+    // the character would be lost, neither in the terminal nor as an app
+    // action. For this combination `isAppChord` gives `false`, so the handler
+    // returns `true`, and xterm.js gets the event unchanged, like any other
+    // terminal key.
     const container = document.createElement("div");
     mount(container, "host-1", "sess-1");
 
     expect(fireKey({ key: "f", ctrlKey: true, shiftKey: true, altKey: true })).toBe(true);
     expect(clipboardWriteText).not.toHaveBeenCalled();
     expect(hoisted.pasteCalls).toEqual([]);
-    expect(container.querySelector("input")).toBeNull(); // Such-Overlay NICHT geoeffnet
+    expect(container.querySelector("input")).toBeNull(); // the search bar is NOT open
   });
 
-  // UX-Spec §8.3: Strg+, und die Tasten der Schriftgroesse gehoeren der App,
-  // auch mit Fokus im Terminal. xterm bekommt `false`; das Ereignis laeuft ohne
-  // preventDefault und ohne stopPropagation weiter zum Dokument, wo
-  // `keyboard.ts` handelt. xterm 6 erzeugt fuer diese Tasten ohnehin keine
-  // Eingabe.
+  // UX spec §8.3: Ctrl+, and the font size keys belong to the app, also with
+  // the focus in the terminal. xterm gets `false`; the event goes on to the
+  // document without preventDefault or stopPropagation, and `keyboard.ts`
+  // acts there. xterm 6 produces no input for these keys anyway.
   it.each([
     ["Strg+,", { key: ",", code: "Comma", ctrlKey: true }],
     ["Strg+=", { key: "=", code: "Equal", ctrlKey: true }],
@@ -3443,7 +3440,7 @@ describe("mountTerminal: Keymap-Grenze (Task 12, Spec §7.4)", () => {
     ["Strg+0", { key: "0", code: "Digit0", ctrlKey: true }],
     ["Strg+Num0", { key: "0", code: "Numpad0", ctrlKey: true }],
   ] as [string, KeyboardEventInit & { key: string }][])(
-    "laesst %s zum Dokument durch: false fuer xterm, ohne preventDefault und stopPropagation",
+    "lets %s through to the document: false for xterm, without preventDefault and stopPropagation",
     (_name, init) => {
       mount(document.createElement("div"), "host-1", "sess-1");
 
@@ -3457,9 +3454,9 @@ describe("mountTerminal: Keymap-Grenze (Task 12, Spec §7.4)", () => {
     },
   );
 
-  // Review Focus 1: AltGr unter Windows ist Strg+Alt. Die deutschen Zeichen
-  // darauf -- `}` auf der 0, `@` auf dem Q, die Tilde auf dem Plus -- gehen
-  // weiter ans Terminal, auch nach der Ausnahme fuer Strg+0 und Strg++.
+  // On Windows, AltGr is Ctrl+Alt. The characters it types on the German
+  // layout (`}` on the 0, `@` on the Q, the tilde on the plus) still go to the
+  // terminal, also with the exception for Ctrl+0 and Ctrl++.
   it.each([
     ["Strg+Alt+0", { key: "0", code: "Digit0", ctrlKey: true, altKey: true }],
     ["AltGr+0 (})", { key: "}", code: "Digit0", ctrlKey: true, altKey: true, modifierAltGraph: true }],
@@ -3468,7 +3465,7 @@ describe("mountTerminal: Keymap-Grenze (Task 12, Spec §7.4)", () => {
     ["AltGr+Q (@)", { key: "@", code: "KeyQ", ctrlKey: true, altKey: true, modifierAltGraph: true }],
     ["Strg mit AltGraph auf der 0", { key: "0", code: "Digit0", ctrlKey: true, modifierAltGraph: true }],
     ["Strg+1 (nicht in der Ausnahmeliste)", { key: "1", code: "Digit1", ctrlKey: true }],
-  ] as [string, KeyboardEventInit & { key: string }][])("%s geht weiter ans Terminal", (_name, init) => {
+  ] as [string, KeyboardEventInit & { key: string }][])("%s still goes to the terminal", (_name, init) => {
     mount(document.createElement("div"), "host-1", "sess-1");
 
     const { handled, event } = fireKeyEvent(init);
@@ -3477,16 +3474,16 @@ describe("mountTerminal: Keymap-Grenze (Task 12, Spec §7.4)", () => {
     expect(event.defaultPrevented).toBe(false);
   });
 
-  it("laesst Ctrl+Shift+Meta (Windows-Taste zusaetzlich zu Ctrl+Shift) unveraendert ans Terminal durch", () => {
-    // Dieselbe Eigenschaft wie oben, fuer den zweiten in `isAppChord`
-    // ausgeschlossenen Modifikator (`metaKey`) statt `altKey`.
+  it("lets Ctrl+Shift+Meta (the Windows key on top of Ctrl+Shift) through to the terminal unchanged", () => {
+    // The same property as above, for the other modifier that `isAppChord`
+    // excludes (`metaKey` instead of `altKey`).
     mount(document.createElement("div"), "host-1", "sess-1");
 
     expect(fireKey({ key: "f", ctrlKey: true, shiftKey: true, metaKey: true })).toBe(true);
     expect(clipboardWriteText).not.toHaveBeenCalled();
   });
 
-  it("kopiert die aktuelle Selektion bei Ctrl+Shift+C in die Zwischenablage", () => {
+  it("copies the current selection to the clipboard on Ctrl+Shift+C", () => {
     mount(document.createElement("div"), "host-1", "sess-1");
     hoisted.selection = "hello world";
 
@@ -3495,7 +3492,7 @@ describe("mountTerminal: Keymap-Grenze (Task 12, Spec §7.4)", () => {
     expect(clipboardWriteText).toHaveBeenCalledWith("hello world");
   });
 
-  it("kopiert NICHT, wenn keine Selektion besteht -- sonst wuerde eine leere Selektion die Zwischenablage des Nutzers ueberschreiben", () => {
+  it("does NOT copy without a selection; an empty one would overwrite the user's clipboard", () => {
     mount(document.createElement("div"), "host-1", "sess-1");
     hoisted.selection = "";
 
@@ -3504,7 +3501,7 @@ describe("mountTerminal: Keymap-Grenze (Task 12, Spec §7.4)", () => {
     expect(clipboardWriteText).not.toHaveBeenCalled();
   });
 
-  it("oeffnet und schliesst den Such-Overlay bei Ctrl+Shift+F (toggle) und fokussiert das Terminal beim Schliessen", () => {
+  it("opens and closes the search bar on Ctrl+Shift+F (toggle), and focuses the terminal on closing", () => {
     const container = document.createElement("div");
     mount(container, "host-1", "sess-1");
 
@@ -3517,7 +3514,7 @@ describe("mountTerminal: Keymap-Grenze (Task 12, Spec §7.4)", () => {
     expect(hoisted.focusCalls).toBeGreaterThan(0);
   });
 
-  it("Escape im Sucheingabefeld schliesst den Overlay", () => {
+  it("Escape in the search field closes the bar", () => {
     const container = document.createElement("div");
     mount(container, "host-1", "sess-1");
     fireKey({ key: "f", ctrlKey: true, shiftKey: true });
@@ -3529,7 +3526,7 @@ describe("mountTerminal: Keymap-Grenze (Task 12, Spec §7.4)", () => {
     expect(container.querySelector("input")).toBeNull();
   });
 
-  it("Enter im Sucheingabefeld sucht vorwaerts, Shift+Enter rueckwaerts", () => {
+  it("Enter in the search field searches forward, Shift+Enter backward", () => {
     const container = document.createElement("div");
     mount(container, "host-1", "sess-1");
     fireKey({ key: "f", ctrlKey: true, shiftKey: true });
@@ -3547,16 +3544,15 @@ describe("mountTerminal: Keymap-Grenze (Task 12, Spec §7.4)", () => {
     ]);
   });
 
-  it("schluckt Ctrl+Shift+N (false), verdrahtet es aber NICHT selbst", () => {
-    // Abschlussreview (Important 5): `MountOptions.onNewSession` ist
-    // entfallen. Design §10 gibt dem Akkord die Bedeutung "Session auf dem
-    // Host der FOKUSSIERTEN KACHEL anlegen" -- das braucht `AppState` und
-    // gilt auch ohne fokussiertes Terminal, verdrahtet ist er deshalb
-    // allein in `main.ts` (`newSessionOnFocusedTile`). Hier darf er nur
-    // eines: nicht als Terminaleingabe durchgehen. Waere er ZUSAETZLICH
-    // hier verdrahtet, entstuende die Session doppelt -- dieses Modul ruft
-    // nirgends `stopPropagation()`, das `keydown` erreicht `document` also
-    // ohnehin.
+  it("swallows Ctrl+Shift+N (false) but does NOT wire it itself", () => {
+    // `MountOptions` has no `onNewSession`. The chord creates a session on
+    // the target host of UX spec §7.9 (first the host of the focused tile);
+    // that needs `AppState` and also works without a focused terminal, so it
+    // is wired only in the document-wide chord handler of `keyboard.ts`
+    // (`newSessionOnTargetHost` in `main.ts`). Here it must only not pass as
+    // terminal input. Wired here AS WELL, it would create the session twice:
+    // nothing stops the propagation of this `keydown`, so it reaches
+    // `document` anyway.
     mount(document.createElement("div"), "host-1", "sess-1");
 
     expect(fireKey({ key: "n", ctrlKey: true, shiftKey: true })).toBe(false);
@@ -3564,11 +3560,11 @@ describe("mountTerminal: Keymap-Grenze (Task 12, Spec §7.4)", () => {
     expect(invokeMock.mock.calls.some(([command]) => command === "create_session")).toBe(false);
   });
 
-  it("ruft options.onCloseTerminal bei Ctrl+Shift+W auf, OHNE selbst dispose() oder close_terminal auszuloesen", () => {
-    // Spec §7.4: "Terminal schliessen (Session laeuft weiter)". Der
-    // Aufrufer (main.ts) entscheidet, was das sichtbar bedeutet --
-    // `mountTerminal` selbst darf hier weder den PTY-Kanal schliessen noch
-    // sich selbst disposen.
+  it("calls options.onCloseTerminal on Ctrl+Shift+W, WITHOUT calling dispose() or close_terminal itself", () => {
+    // Spec 2026-07-25 §7.4: "close terminal (session keeps running)". The
+    // caller (`views/grid.ts`, which passes it on to `main.ts`) decides what
+    // that means on screen; `mountTerminal` itself must neither close the
+    // PTY channel here nor dispose itself.
     const onCloseTerminal = vi.fn();
     mount(document.createElement("div"), "host-1", "sess-1", undefined, { onCloseTerminal });
 
@@ -3580,11 +3576,11 @@ describe("mountTerminal: Keymap-Grenze (Task 12, Spec §7.4)", () => {
     ).toBe(false);
   });
 
-  it("Ctrl+Shift+Up/Down/1..9 werden geschluckt (false), aber loesen keine der verdrahteten Aktionen aus", () => {
-    // Spec §14: Plan 1 hat keine Sidebar, also kein Ziel fuer
-    // session.prev/next/select.N -- sie bleiben in DEFAULT_KEYMAP
-    // validiert, aber ohne Wirkung. Wichtig ist nur, dass sie NICHT ans
-    // Terminal durchgereicht werden.
+  it("Ctrl+Shift+Up/Down/1..9 are swallowed (false) but set off none of the actions wired here", () => {
+    // `session.prev`, `session.next` and `session.select.N` move the focus
+    // between tiles; `keyboard.ts` runs them on the document, and this module
+    // has no target for them. What counts here is that they do NOT reach the
+    // terminal.
     const onCloseTerminal = vi.fn();
     mount(document.createElement("div"), "host-1", "sess-1", undefined, {
       onCloseTerminal,
@@ -3600,20 +3596,22 @@ describe("mountTerminal: Keymap-Grenze (Task 12, Spec §7.4)", () => {
   });
 });
 
-// Spec §6.1/§6.2. Einfuegen laeuft nativ: der Tastenhandler gibt `false`
-// zurueck, OHNE `preventDefault`, dann fuegt Chromium selbst in xterms
-// Textfeld ein, und xterms eigener `paste`-Lauscher klammert per Bracketed
-// Paste. Das braucht kein Leserecht -- `readText` faellt deshalb nie.
-describe("mountTerminal: Zwischenablage wie Windows Terminal (Spec §6.1, §6.2)", () => {
+// UX spec §6.1 and §6.2: a paste by the keys runs natively. The key handler
+// returns `false` WITHOUT `preventDefault`, so Chromium raises a `paste` event
+// with the text. The tile's own `paste` listener catches it in the capture
+// phase, before xterm's, and inserts it cleaned through `term.paste`, which
+// brackets it when bracketed paste is on. That needs no read permission, so
+// the keys never call `readText`.
+describe("mountTerminal: the clipboard as in Windows Terminal (UX spec §6.1, §6.2)", () => {
   function sentInput(): boolean {
     return invokeMock.mock.calls.some(([command]) => command === "send_input");
   }
 
-  // Kontrolle fuer jede Zusicherung "nichts gesendet" in diesem Block: ohne
-  // sie koennte `sentInput()` gar nicht wahr werden.
-  it("Eingabe, die xterm meldet, geht roh als send_input ans PTY", async () => {
+  // The control for every "nothing sent" assertion in this block: it shows
+  // that `sentInput()` can become true at all.
+  it("input that xterm reports goes to the PTY raw, as send_input", async () => {
     mount(document.createElement("div"), "host-1", "sess-1");
-    await flush(); // angehaengt: davor puffert die Kachel nur
+    await flush(); // attached: before that, the tile only buffers
 
     hoisted.dataListener?.("ab");
 
@@ -3625,21 +3623,21 @@ describe("mountTerminal: Zwischenablage wie Windows Terminal (Spec §6.1, §6.2)
     });
   });
 
-  it("Strg+C mit Markierung kopiert, hebt die Markierung auf und geht nicht ans Terminal", () => {
+  it("Ctrl+C with a selection copies, clears the selection and does not reach the terminal", () => {
     mount(document.createElement("div"), "host-1", "sess-1");
     hoisted.selection = "selected text";
 
     const { handled, event } = fireKeyEvent({ key: "c", ctrlKey: true });
 
-    // `false` ist der Vertrag mit xterm: Tasten, die der Handler ablehnt,
-    // werden nicht zu Terminaleingabe -- das ^C erreicht das Programm nicht.
+    // `false` is the contract with xterm: keys the handler turns down do not
+    // become terminal input, so the ^C does not reach the program.
     expect(handled).toBe(false);
     expect(event.defaultPrevented).toBe(true);
     expect(clipboardWriteText).toHaveBeenCalledWith("selected text");
     expect(hoisted.clearSelectionCalls).toBe(1);
   });
 
-  it("Strg+C ohne Markierung bleibt ^C: xterm bekommt die Taste", () => {
+  it("Ctrl+C without a selection stays ^C: xterm gets the key", () => {
     mount(document.createElement("div"), "host-1", "sess-1");
 
     const { handled, event } = fireKeyEvent({ key: "c", ctrlKey: true });
@@ -3649,11 +3647,11 @@ describe("mountTerminal: Zwischenablage wie Windows Terminal (Spec §6.1, §6.2)
     expect(clipboardWriteText).not.toHaveBeenCalled();
   });
 
-  it("Strg+C bei einer Markierung aus lauter Leerraum bleibt ^C: sie liefert keinen Text, also gibt es nichts zu kopieren", () => {
+  it("Ctrl+C with a selection of blanks only stays ^C: it gives no text, so there is nothing to copy", () => {
     mount(document.createElement("div"), "host-1", "sess-1");
-    // xterm kappt Leerzeichen am Zeilenende: `hasSelection()` ist wahr, der
-    // markierte Text leer. Entschiede der Handler auf `hasSelection()`, ginge
-    // das ^C verloren und die Zwischenablage bliebe unberuehrt.
+    // xterm trims the spaces at the end of a line: `hasSelection()` is true,
+    // and the selected text is empty. Were the handler to go by
+    // `hasSelection()`, the ^C would be lost and the clipboard untouched.
     hoisted.blankSelection = true;
 
     const { handled, event } = fireKeyEvent({ key: "c", ctrlKey: true });
@@ -3664,7 +3662,7 @@ describe("mountTerminal: Zwischenablage wie Windows Terminal (Spec §6.1, §6.2)
     expect(hoisted.clearSelectionCalls).toBe(0);
   });
 
-  it("Strg+C mit Markierung bleibt ^C, wenn \"Use Ctrl+C and Ctrl+V\" aus ist", () => {
+  it("Ctrl+C with a selection stays ^C when \"Use Ctrl+C and Ctrl+V\" is off", () => {
     setTerminalPrefs({ ctrlCvClipboard: false });
     mount(document.createElement("div"), "host-1", "sess-1");
     hoisted.selection = "selected text";
@@ -3674,7 +3672,7 @@ describe("mountTerminal: Zwischenablage wie Windows Terminal (Spec §6.1, §6.2)
     expect(hoisted.clearSelectionCalls).toBe(0);
   });
 
-  it("Strg+V fuegt nativ ein: false fuer xterm, kein preventDefault, kein readText", () => {
+  it("Ctrl+V pastes natively: false for xterm, no preventDefault, no readText", () => {
     mount(document.createElement("div"), "host-1", "sess-1");
 
     const { handled, event } = fireKeyEvent({ key: "v", ctrlKey: true });
@@ -3685,16 +3683,16 @@ describe("mountTerminal: Zwischenablage wie Windows Terminal (Spec §6.1, §6.2)
     expect(hoisted.pasteCalls).toEqual([]);
   });
 
-  it("Strg+V geht als ^V ans Terminal, wenn \"Use Ctrl+C and Ctrl+V\" aus ist", () => {
+  it("Ctrl+V goes to the terminal as ^V when \"Use Ctrl+C and Ctrl+V\" is off", () => {
     setTerminalPrefs({ ctrlCvClipboard: false });
     mount(document.createElement("div"), "host-1", "sess-1");
 
     expect(fireKey({ key: "v", ctrlKey: true })).toBe(true);
   });
 
-  // Die Einstellung kann sich im laufenden Betrieb aendern (Einstellungsdialog);
-  // ein beim Mounten gemerkter Wert wirkte erst in neuen Kacheln.
-  it("liest \"Use Ctrl+C and Ctrl+V\" bei jedem Tastendruck, auch nach dem Mounten", () => {
+  // The setting can change at runtime (in the settings dialog); a value kept
+  // from mounting would only take effect in new tiles.
+  it("reads \"Use Ctrl+C and Ctrl+V\" on every key press, also after mounting", () => {
     mount(document.createElement("div"), "host-1", "sess-1");
     hoisted.selection = "selected text";
 
@@ -3710,7 +3708,7 @@ describe("mountTerminal: Zwischenablage wie Windows Terminal (Spec §6.1, §6.2)
     expect(fireKey({ key: "v", ctrlKey: true })).toBe(false);
   });
 
-  it("Strg+Umschalt+V und Umschalt+Einfg fuegen nativ ein, ohne preventDefault und ohne readText", () => {
+  it("Ctrl+Shift+V and Shift+Insert paste natively, without preventDefault and without readText", () => {
     mount(document.createElement("div"), "host-1", "sess-1");
 
     for (const init of [
@@ -3725,7 +3723,7 @@ describe("mountTerminal: Zwischenablage wie Windows Terminal (Spec §6.1, §6.2)
     expect(hoisted.pasteCalls).toEqual([]);
   });
 
-  it("Strg+Einfg kopiert die Markierung", () => {
+  it("Ctrl+Insert copies the selection", () => {
     mount(document.createElement("div"), "host-1", "sess-1");
     hoisted.selection = "selected text";
 
@@ -3736,7 +3734,7 @@ describe("mountTerminal: Zwischenablage wie Windows Terminal (Spec §6.1, §6.2)
     expect(clipboardWriteText).toHaveBeenCalledWith("selected text");
   });
 
-  it("Strg+Umschalt+C ohne Markierung schluckt den Akkord, schreibt aber nichts", () => {
+  it("Ctrl+Shift+C without a selection swallows the chord but writes nothing", () => {
     mount(document.createElement("div"), "host-1", "sess-1");
 
     const { handled, event } = fireKeyEvent({ key: "C", ctrlKey: true, shiftKey: true });
@@ -3746,10 +3744,10 @@ describe("mountTerminal: Zwischenablage wie Windows Terminal (Spec §6.1, §6.2)
     expect(clipboardWriteText).not.toHaveBeenCalled();
   });
 
-  // AltGr+Q ergibt auf deutscher Tastatur @, Windows meldet das als Strg+Alt.
-  // Mit einer Markierung im Terminal darf daraus weder ein Kopieren noch ein
-  // verschlucktes Zeichen werden.
-  it("Strg+Alt+Q (AltGr+Q, @) wird nicht abgefangen, auch nicht bei Markierung", () => {
+  // AltGr+Q gives @ on a German keyboard, and Windows reports it as Ctrl+Alt.
+  // With a selection in the terminal it must turn into neither a copy nor a
+  // swallowed character.
+  it("Ctrl+Alt+Q (AltGr+Q, @) is not intercepted, not even with a selection", () => {
     mount(document.createElement("div"), "host-1", "sess-1");
     hoisted.selection = "selected text";
 
@@ -3761,7 +3759,7 @@ describe("mountTerminal: Zwischenablage wie Windows Terminal (Spec §6.1, §6.2)
     expect(hoisted.clearSelectionCalls).toBe(0);
   });
 
-  it("meldet ein gelungenes Kopieren ueber onCopied", async () => {
+  it("reports a successful copy through onCopied", async () => {
     const onCopied = vi.fn();
     mount(document.createElement("div"), "host-1", "sess-1", vi.fn(), { onCopied });
     hoisted.selection = "selected text";
@@ -3773,7 +3771,7 @@ describe("mountTerminal: Zwischenablage wie Windows Terminal (Spec §6.1, §6.2)
     expect(onCopied).toHaveBeenCalledTimes(1);
   });
 
-  it("meldet einen Kopierfehler ueber onError als Art copy, nicht als Fehler beim Oeffnen", async () => {
+  it("reports a failed copy through onError as the kind copy, not as a failed opening", async () => {
     clipboardWriteText.mockRejectedValue(new Error("Document is not focused."));
     const onError = vi.fn();
     const onCopied = vi.fn();
@@ -3788,7 +3786,7 @@ describe("mountTerminal: Zwischenablage wie Windows Terminal (Spec §6.1, §6.2)
     expect(onCopied).not.toHaveBeenCalled();
   });
 
-  it("meldet kein onCopied mehr, wenn die Ansicht vor dem Abschluss entsorgt wurde", async () => {
+  it("reports no onCopied when the view was disposed before the copy finished", async () => {
     const onCopied = vi.fn();
     const handle = mount(document.createElement("div"), "host-1", "sess-1", vi.fn(), { onCopied });
     hoisted.selection = "selected text";
@@ -3802,8 +3800,8 @@ describe("mountTerminal: Zwischenablage wie Windows Terminal (Spec §6.1, §6.2)
     expect(onCopied).not.toHaveBeenCalled();
   });
 
-  it("meldet keinen Kopierfehler mehr, wenn die Ansicht vor dem Abschluss entsorgt wurde", async () => {
-    // Kein Fehlerbanner fuer eine Kachel, die es nicht mehr gibt.
+  it("reports no failed copy when the view was disposed before the copy finished", async () => {
+    // No error banner for a tile that is gone.
     let rejectWrite!: (reason: Error) => void;
     clipboardWriteText.mockReturnValue(
       new Promise<void>((_, reject) => {
@@ -3823,7 +3821,7 @@ describe("mountTerminal: Zwischenablage wie Windows Terminal (Spec §6.1, §6.2)
     expect(onError).not.toHaveBeenCalled();
   });
 
-  it("OSC 52 meldet kein onCopied mehr, wenn die Ansicht vor dem Abschluss entsorgt wurde", async () => {
+  it("OSC 52 reports no onCopied when the view was disposed before the write finished", async () => {
     const onCopied = vi.fn();
     const handle = mount(document.createElement("div"), "host-1", "sess-1", vi.fn(), { onCopied });
 
@@ -3836,7 +3834,7 @@ describe("mountTerminal: Zwischenablage wie Windows Terminal (Spec §6.1, §6.2)
     expect(onCopied).not.toHaveBeenCalled();
   });
 
-  it("OSC 52 von tmux (leeres Pc) schreibt in die Zwischenablage und meldet onCopied einmal", async () => {
+  it("OSC 52 from tmux (an empty Pc) writes to the clipboard and reports onCopied once", async () => {
     const onCopied = vi.fn();
     mount(document.createElement("div"), "host-1", "sess-1", vi.fn(), { onCopied });
     const osc52 = hoisted.oscHandlers.get(52);
@@ -3850,11 +3848,11 @@ describe("mountTerminal: Zwischenablage wie Windows Terminal (Spec §6.1, §6.2)
     expect(onCopied).toHaveBeenCalledTimes(1);
   });
 
-  it("OSC 52 mit ? wird nie beantwortet: nichts geschrieben, nichts gesendet", async () => {
+  it("OSC 52 with ? is never answered: nothing written, nothing sent", async () => {
     const onCopied = vi.fn();
     mount(document.createElement("div"), "host-1", "sess-1", vi.fn(), { onCopied });
-    // Erst angehaengt: davor ginge auch eine Antwort noch nicht hinaus, und
-    // `sentInput()` bliebe aus dem falschen Grund falsch.
+    // Attached first: before that, even an answer would not go out yet, and
+    // `sentInput()` would stay false for the wrong reason.
     await flush();
 
     expect(hoisted.oscHandlers.get(52)?.("c;?")).toBe(true);
@@ -3867,7 +3865,7 @@ describe("mountTerminal: Zwischenablage wie Windows Terminal (Spec §6.1, §6.2)
     expect(onCopied).not.toHaveBeenCalled();
   });
 
-  it("verwirft einen Schreibfehler aus OSC 52 still", async () => {
+  it("drops a failed write from OSC 52 silently", async () => {
     clipboardWriteText.mockRejectedValue(new Error("Document is not focused."));
     const onError = vi.fn();
     const onCopied = vi.fn();
@@ -3883,8 +3881,8 @@ describe("mountTerminal: Zwischenablage wie Windows Terminal (Spec §6.1, §6.2)
   });
 });
 
-// UX-Spec §6.3: die rechte Taste gehoert der App -- Terminalmenue oder
-// Kopieren/Einfuegen, nie das WebView2-Menue und nie ein Menue von tmux.
+// UX spec §6.3: the right button belongs to the app: the terminal menu, or
+// copy and paste, never the WebView2 menu and never a menu of tmux.
 const MENU_TEXTS: TerminalMenuTexts = {
   items: {
     copy: { label: en["terminalMenu.copy"], shortcut: "Ctrl+C" },
@@ -3898,23 +3896,23 @@ const MENU_TEXTS: TerminalMenuTexts = {
   mouseHint: en["terminalMenu.mouseHint"],
 };
 
-/** Tiefe von `flush()`: weit mehr Stufen, als eine await-Kette des
- * Produktivcodes je braucht. Eine feste Tiefe statt einer knapp abgezaehlten,
- * damit ein zusaetzliches `await` im Produktivcode keinen Test bricht und keine
- * Negativpruefung zu frueh durchlaesst. */
+/** The depth of `flush()`: far more steps than an await chain of the
+ * production code ever needs. A fixed depth instead of a tightly counted one,
+ * so that one more `await` in the production code breaks no test and lets no
+ * negative check pass too early. */
 const MICROTASK_DRAIN_DEPTH = 300;
 
-/** Laesst wartende Mikroaufgaben (Promise-Fortsetzungen) bis zur Tiefe
- * `MICROTASK_DRAIN_DEPTH` laufen. Timer und Makroaufgaben bleiben stehen: unter
- * falschen Timern rueckt sie nur `vi.advanceTimersByTimeAsync` vor, unter
- * echten laufen sie erst nach diesem Aufruf. */
+/** Runs pending microtasks (promise continuations) up to the depth
+ * `MICROTASK_DRAIN_DEPTH`. Timers and macrotasks stay pending: with fake
+ * timers only advancing the timers runs them, with real ones they run only
+ * after this call. */
 async function flush(): Promise<void> {
   for (let i = 0; i < MICROTASK_DRAIN_DEPTH; i++) await Promise.resolve();
 }
 
-/** Ein eingehaengter Container mit einem Platzhalter fuer das Element, das
- * xterm hineinsetzt -- das Ziel der Mausereignisse. Eingehaengt, weil Fokus
- * und `document`-Lauscher nur im Dokument wirken. */
+/** A container in the document, with a stand-in for the element that xterm
+ * puts into it: the target of the mouse events. In the document, because
+ * focus and the listeners on `document` work only there. */
 function setupTile(extra: Partial<MountOptions> = {}) {
   const container = document.createElement("div");
   document.body.appendChild(container);
@@ -3931,9 +3929,9 @@ function setupTile(extra: Partial<MountOptions> = {}) {
   return { container, xtermEl, onError, onCopied, handle };
 }
 
-/** Ein natives `paste` wie das von Chromium nach Strg+V: jsdom kennt weder
- * `ClipboardEvent` mit Daten noch `DataTransfer`, also ein schlichtes Event
- * mit `clipboardData.getData`. */
+/** A native `paste` like Chromium's after Ctrl+V. jsdom knows neither a
+ * `ClipboardEvent` with data nor `DataTransfer`, so this is a plain event with
+ * `clipboardData.getData`. */
 function nativePaste(target: Element, text: string): Event {
   const event = new Event("paste", { bubbles: true, cancelable: true });
   Object.defineProperty(event, "clipboardData", {
@@ -3967,9 +3965,9 @@ function pressInMenu(key: string): void {
   document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
 }
 
-describe("mountTerminal: rechte Maustaste (UX-Spec §6.3)", () => {
+describe("mountTerminal: the right mouse button (UX spec §6.3)", () => {
   it.each(["mousedown", "mouseup", "auxclick"] as const)(
-    "%s der rechten Taste erreicht xterm nicht, die der anderen Tasten schon",
+    "%s of the right button does not reach xterm, that of the other buttons does",
     (type) => {
       const { xtermEl } = setupTile();
       const bubbled: number[] = [];
@@ -3981,14 +3979,14 @@ describe("mountTerminal: rechte Maustaste (UX-Spec §6.3)", () => {
         xtermEl.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button }));
       }
 
-      // Ein Stopp am Container schneidet beide Phasen am Ziel ab. Dass 0 und 1
-      // ankommen, haelt den Stopp auf die rechte Taste beschraenkt.
+      // A stop at the container cuts off both phases at the target. That 0 and
+      // 1 arrive shows that the stop is limited to the right button.
       expect(bubbled).toEqual([0, 1]);
       expect(captured).toEqual([0, 1]);
     },
   );
 
-  it("verhindert das Browsermenue und laesst xterms eigenen contextmenu-Handler nicht laufen", () => {
+  it("prevents the browser menu and does not let xterm's own contextmenu handler run", () => {
     const { xtermEl } = setupTile();
     const atXterm = vi.fn();
     xtermEl.addEventListener("contextmenu", atXterm);
@@ -3996,12 +3994,12 @@ describe("mountTerminal: rechte Maustaste (UX-Spec §6.3)", () => {
     const event = rightClick(xtermEl);
 
     expect(event.defaultPrevented).toBe(true);
-    // xterms Handler schiebt sein verstecktes Textfeld unter den Zeiger und
-    // fuellt es mit der Markierung -- fuer das Browsermenue, das es hier nicht gibt.
+    // xterm's handler moves its hidden textarea under the pointer and fills it
+    // with the selection, for a browser menu that does not come here.
     expect(atXterm).not.toHaveBeenCalled();
   });
 
-  it("oeffnet das Menue am Zeiger, mit vier Eintraegen samt Kuerzeln", () => {
+  it("opens the menu at the pointer, with four entries and their shortcuts", () => {
     const { xtermEl } = setupTile();
 
     rightClick(xtermEl, { clientX: 140, clientY: 90 });
@@ -4020,7 +4018,7 @@ describe("mountTerminal: rechte Maustaste (UX-Spec §6.3)", () => {
     ]);
   });
 
-  it("zeigt Copy nur mit markiertem Text aktiv: ohne Markierung und bei lauter Leerraum ausgegraut", () => {
+  it("shows Copy enabled only with selected text: greyed out without a selection and with blanks only", () => {
     const { xtermEl } = setupTile();
     const copyDisabled = () => menuItem("Copy").getAttribute("aria-disabled");
 
@@ -4028,7 +4026,7 @@ describe("mountTerminal: rechte Maustaste (UX-Spec §6.3)", () => {
     expect(copyDisabled()).toBe("true");
     pressInMenu("Escape");
 
-    // `hasSelection()` ist hier wahr, der Text leer (siehe Strg+C weiter oben).
+    // `hasSelection()` is true here and the text empty (see Ctrl+C above).
     hoisted.blankSelection = true;
     rightClick(xtermEl);
     expect(copyDisabled()).toBe("true");
@@ -4040,16 +4038,16 @@ describe("mountTerminal: rechte Maustaste (UX-Spec §6.3)", () => {
     expect(copyDisabled()).toBeNull();
   });
 
-  // Strg+C kopiert bei ausgeschalteter Einstellung nicht mehr; ein Kuerzel,
-  // das nichts tut, waere gelogen. Beide Fassungen kommen aus den Menuetexten
-  // (hier bewusst unverwechselbar), nicht aus einer Tabelle in dieser Datei.
+  // With the setting off, Ctrl+C no longer copies, and a shortcut that does
+  // nothing would be a lie. Both versions come from the menu texts (here made
+  // unmistakable on purpose), not from a table in `terminal.ts`.
   const TEXTS_WITH_OWN_FIXED_KEYS: TerminalMenuTexts = {
     ...MENU_TEXTS,
     fixedShortcuts: { copy: "fixed-copy", paste: "fixed-paste" },
   };
   const shortcutOf = (label: string) => menuItem(label).querySelector(".terminal-menu-shortcut")?.textContent;
 
-  it("zeigt bei ausgeschaltetem Strg+C/V die festen Kuerzel aus den Menuetexten", () => {
+  it("with Ctrl+C/V off, shows the fixed shortcuts from the menu texts", () => {
     setTerminalPrefs({ ctrlCvClipboard: false });
     const { xtermEl } = setupTile({ menuTexts: TEXTS_WITH_OWN_FIXED_KEYS });
 
@@ -4060,7 +4058,7 @@ describe("mountTerminal: rechte Maustaste (UX-Spec §6.3)", () => {
     expect(shortcutOf("Find…")).toBe("Ctrl+Shift+F");
   });
 
-  it("zeigt bei eingeschaltetem Strg+C/V deren Kuerzel, nicht die festen", () => {
+  it("with Ctrl+C/V on, shows those shortcuts, not the fixed ones", () => {
     const { xtermEl } = setupTile({ menuTexts: TEXTS_WITH_OWN_FIXED_KEYS });
 
     rightClick(xtermEl);
@@ -4069,7 +4067,7 @@ describe("mountTerminal: rechte Maustaste (UX-Spec §6.3)", () => {
     expect(shortcutOf("Paste")).toBe("Ctrl+V");
   });
 
-  it("zeigt die Hinweiszeile nicht, solange kein Programm die Maus nutzt", () => {
+  it("shows no hint line while no program uses the mouse", () => {
     const { xtermEl } = setupTile();
 
     rightClick(xtermEl);
@@ -4078,7 +4076,7 @@ describe("mountTerminal: rechte Maustaste (UX-Spec §6.3)", () => {
   });
 
   it.each(["x10", "vt200", "drag", "any"] as const)(
-    "zeigt die Hinweiszeile, solange ein Programm die Maus nutzt (%s)",
+    "shows the hint line while a program uses the mouse (%s)",
     (mode) => {
       hoisted.mouseTrackingMode = mode;
       const { xtermEl } = setupTile();
@@ -4091,12 +4089,12 @@ describe("mountTerminal: rechte Maustaste (UX-Spec §6.3)", () => {
     },
   );
 
-  it("fokussiert das Terminal beim Rechtsklick und gibt ihm den Fokus beim Schliessen zurueck", () => {
+  it("focuses the terminal on a right click and gives the focus back to it on closing", () => {
     const { xtermEl } = setupTile();
 
     rightClick(xtermEl);
-    // Die rechte Taste erreicht xterm nicht, also auch nicht dessen focus() --
-    // ohne diesen Aufruf bliebe die Kachel unter dem Menue unfokussiert.
+    // The right button does not reach xterm, so neither does its focus();
+    // without this call the tile under the menu would stay unfocused.
     expect(hoisted.focusCalls).toBe(1);
 
     pressInMenu("Escape");
@@ -4104,18 +4102,18 @@ describe("mountTerminal: rechte Maustaste (UX-Spec §6.3)", () => {
     expect(hoisted.focusCalls).toBe(2);
   });
 
-  // Ohne diese Rueckgabe landete der naechste Tastendruck auf <body>. Die
-  // Eintraege "Find…" (Fokus ins Suchfeld) und "Paste" lesen den Fokus anders
-  // und haben eigene Tests.
+  // Without this, the next key press would land on <body>. The entries
+  // "Find…" (the focus goes into the search field) and "Paste" handle the
+  // focus differently and have tests of their own.
   it.each([
     ["Escape", () => pressInMenu("Escape")],
     ["Tab", () => pressInMenu("Tab")],
     ["ein gewaehlter Eintrag", () => menuItem("Select all").click()],
     ["ein Mausdruck ausserhalb", () => document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }))],
-  ])("legt den Fokus ins Terminal zurueck: %s", (_name, closeMenu) => {
+  ])("puts the focus back into the terminal: %s", (_name, closeMenu) => {
     const { container, xtermEl } = setupTile();
     rightClick(xtermEl);
-    expect(container.contains(document.activeElement)).toBe(false); // im Menue
+    expect(container.contains(document.activeElement)).toBe(false); // in the menu
 
     closeMenu();
 
@@ -4123,7 +4121,7 @@ describe("mountTerminal: rechte Maustaste (UX-Spec §6.3)", () => {
     expect(document.activeElement).toBe(container.querySelector(".xterm-helper-textarea"));
   });
 
-  it("schliesst ein offenes Menue beim Entsorgen und gibt dem entsorgten Terminal keinen Fokus", () => {
+  it("closes an open menu on dispose and gives the disposed terminal no focus", () => {
     const { xtermEl, handle } = setupTile();
     rightClick(xtermEl);
     const focusBefore = hoisted.focusCalls;
@@ -4134,7 +4132,7 @@ describe("mountTerminal: rechte Maustaste (UX-Spec §6.3)", () => {
     expect(hoisted.focusCalls).toBe(focusBefore);
   });
 
-  it("oeffnet ohne Menuetexte kein Menue, verhindert aber das Browsermenue", () => {
+  it("opens no menu without menu texts, but still prevents the browser menu", () => {
     const { xtermEl } = setupTile({ menuTexts: undefined });
 
     const event = rightClick(xtermEl);
@@ -4143,7 +4141,7 @@ describe("mountTerminal: rechte Maustaste (UX-Spec §6.3)", () => {
     expect(terminalMenu()).toBeNull();
   });
 
-  it("laesst die rechte Taste in der Sucheingabe beim Browser (natives Bearbeitungsmenue)", () => {
+  it("leaves the right button in the search field to the browser (the native edit menu)", () => {
     const { container } = setupTile();
     fireKey({ key: "f", ctrlKey: true, shiftKey: true });
     const input = container.querySelector("input") as HTMLInputElement;
@@ -4160,9 +4158,9 @@ describe("mountTerminal: rechte Maustaste (UX-Spec §6.3)", () => {
     expect(mouseDownReached).toBe(true);
   });
 
-  // Die Leiste hat neben dem Feld Knoepfe und einen Zaehler; ein Rechtsklick darauf
-  // oeffnet das Terminalmenue so wenig wie einer ins Feld.
-  it("laesst die rechte Taste im ganzen Such-Overlay beim Browser, nicht nur im Feld", () => {
+  // Besides the field, the bar has buttons and a counter; a right click on
+  // them opens the terminal menu as little as one into the field.
+  it("leaves the right button on the whole search bar to the browser, not only in the field", () => {
     const { container } = setupTile();
     fireKey({ key: "f", ctrlKey: true, shiftKey: true });
     const overlay = container.querySelector(".terminal-search-overlay") as HTMLElement;
@@ -4182,7 +4180,7 @@ describe("mountTerminal: rechte Maustaste (UX-Spec §6.3)", () => {
   it.each([
     ["einem Knopf", 'button[data-action="next"]'],
     ["dem Zaehler", ".terminal-search-count"],
-  ])("laesst die rechte Taste auf %s der Leiste beim Browser", (_name, selector) => {
+  ])("leaves the right button on %s of the bar to the browser", (_name, selector) => {
     const { container } = setupTile();
     fireKey({ key: "f", ctrlKey: true, shiftKey: true });
     const target = container.querySelector(selector) as HTMLElement;
@@ -4199,11 +4197,12 @@ describe("mountTerminal: rechte Maustaste (UX-Spec §6.3)", () => {
     expect(mouseDownReached).toBe(true);
   });
 
-  // Vertrag der beiden Module: `terminal.ts` haelt die rechte Taste samt
-  // `auxclick` von allem darueber fern, ein Rechtsklick erzeugt also kein
-  // `click`, auf das das Hostmenue der Seitenleiste wartet. Mit dem echten
-  // Terminal und der echten Seitenleiste geprueft, nicht mit Attrappen beider.
-  it("schliesst ein offenes Hostmenue der Seitenleiste, wenn im Terminal rechts geklickt wird", () => {
+  // The contract between the two modules: `terminal.ts` keeps the right
+  // button, `auxclick` included, away from everything above the tile, and a
+  // right click produces no `click`; so the sidebar closes its host menu from
+  // a `mousedown` listener of its own in the capture phase. Checked with the
+  // real terminal and the real sidebar, not with stand-ins for either.
+  it("closes an open host menu of the sidebar on a right click in the terminal", () => {
     const state = new AppState();
     state.upsertHost({
       id: "h1", runtimeId: "r-h1", label: "h1", hostname: "10.0.0.1", user: "u", port: 22,
@@ -4223,7 +4222,7 @@ describe("mountTerminal: rechte Maustaste (UX-Spec §6.3)", () => {
       const hostMenu = () => document.querySelector(".sb-menu:not(.terminal-menu)");
       expect(hostMenu()).not.toBeNull();
 
-      // Die echte Folge eines Rechtsklicks, ohne `click`.
+      // The real sequence of a right click, without `click`.
       xtermEl.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 2 }));
       xtermEl.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true, button: 2 }));
       rightClick(xtermEl);
@@ -4235,27 +4234,30 @@ describe("mountTerminal: rechte Maustaste (UX-Spec §6.3)", () => {
     }
   });
 
-  it("ein zweiter Rechtsklick bei offenem Menue ersetzt es: genau ein Menue, am neuen Zeiger, mit dem Fokus darin", () => {
+  it("a second right click with the menu open replaces it: exactly one menu, at the new pointer, with the focus in it", () => {
     const { xtermEl } = setupTile();
     rightClick(xtermEl, { clientX: 120, clientY: 60 });
     const first = terminalMenu();
 
-    // Ohne vorherigen Mausdruck, wie bei einem Rechtsklick per Tastatur.
+    // Without a mouse press before it, as with a right click from the
+    // keyboard.
     rightClick(xtermEl, { clientX: 300, clientY: 200 });
 
     expect(document.querySelectorAll(".terminal-menu")).toHaveLength(1);
     expect(first?.isConnected).toBe(false);
     expect(terminalMenu()?.style.left).toBe("300px");
     expect(terminalMenu()?.style.top).toBe("200px");
-    // Schlosse das alte Menue erst NACH dem Aufbau des neuen, risse sein
-    // onClose den Fokus ins Terminal, und das neue schlosse sich selbst.
+    // Were the old menu closed only AFTER the new one is built, its onClose
+    // would pull the focus into the terminal, and the new one would close
+    // itself.
     expect(terminalMenu()?.contains(document.activeElement)).toBe(true);
   });
 
-  // `grid.ts` mountet dieselbe Kachel nach einem Layoutwechsel erneut in
-  // dasselbe Element. Ein Lauscher des entsorgten Handles bliebe mit seinem
-  // Terminal im Speicher haengen und hielte weiter die rechte Taste auf.
-  it("gibt dem Element beim Entsorgen die rechte Taste zurueck", () => {
+  // `grid.ts` mounts a fresh terminal of the same session into the same
+  // element again (when the tile reattaches, or its host has a new
+  // connection). A listener of the disposed handle would stay in memory with
+  // its terminal and keep stopping the right button.
+  it("gives the right button back to the element on dispose", () => {
     const { xtermEl, handle } = setupTile();
     const reached: number[] = [];
     xtermEl.addEventListener("mousedown", (e) => reached.push((e as MouseEvent).button));
@@ -4268,11 +4270,11 @@ describe("mountTerminal: rechte Maustaste (UX-Spec §6.3)", () => {
     expect(reached).toEqual([2]);
   });
 
-  // Die Lauscher am Dokument und am Fenster sind die, die sich nicht von selbst
-  // erledigen: ein Element wird irgendwann mit entsorgt, `document` und
-  // `window` nie. Von aussen sichtbar ist nur, dass jeder an ein Signal
-  // gebunden ist, das `dispose()` abbricht.
-  it("bindet jeden Lauscher an Dokument und Fenster an ein Signal, das das Entsorgen abbricht", () => {
+  // The listeners on the document and the window are the ones that do not go
+  // away by themselves: an element is discarded at some point, `document` and
+  // `window` never. All that shows from outside is that each one is bound to a
+  // signal that `dispose()` aborts.
+  it("binds every listener on the document and the window to a signal that dispose aborts", () => {
     const atDocument = vi.spyOn(document, "addEventListener");
     const atWindow = vi.spyOn(window, "addEventListener");
     try {
@@ -4281,7 +4283,7 @@ describe("mountTerminal: rechte Maustaste (UX-Spec §6.3)", () => {
         ...atDocument.mock.calls.filter(([type]) => type === "mousedown" || type === "mouseup"),
         ...atWindow.mock.calls.filter(([type]) => type === "blur"),
       ];
-      // Druck und Loslassen am Dokument, Fokusverlust am Fenster.
+      // Press and release on the document, loss of focus on the window.
       expect(added.map(([type]) => type).sort()).toEqual(["blur", "mousedown", "mouseup"]);
       const signals = added.map(([, , options]) => (options as AddEventListenerOptions).signal);
       expect(signals.every((signal) => signal?.aborted === false)).toBe(true);
@@ -4296,8 +4298,8 @@ describe("mountTerminal: rechte Maustaste (UX-Spec §6.3)", () => {
   });
 });
 
-describe("mountTerminal: Menueeintraege und Modus Copy/Paste (UX-Spec §6.3)", () => {
-  it("Copy kopiert die Markierung, hebt sie auf und meldet onCopied", async () => {
+describe("mountTerminal: menu entries and the Copy/Paste mode (UX spec §6.3)", () => {
+  it("Copy copies the selection, clears it and reports onCopied", async () => {
     const { xtermEl, onCopied } = setupTile();
     hoisted.selection = "selected text";
     rightClick(xtermEl);
@@ -4311,7 +4313,7 @@ describe("mountTerminal: Menueeintraege und Modus Copy/Paste (UX-Spec §6.3)", (
     expect(terminalMenu()).toBeNull();
   });
 
-  it("ein ausgegrautes Copy kopiert nichts und laesst das Menue offen", () => {
+  it("a greyed-out Copy copies nothing and leaves the menu open", () => {
     const { xtermEl } = setupTile();
     rightClick(xtermEl);
 
@@ -4321,10 +4323,10 @@ describe("mountTerminal: Menueeintraege und Modus Copy/Paste (UX-Spec §6.3)", (
     expect(terminalMenu()).not.toBeNull();
   });
 
-  it("Paste liest die Zwischenablage und fuegt sie per term.paste ein", async () => {
+  it("Paste reads the clipboard and inserts it through term.paste", async () => {
     clipboardReadText.mockResolvedValue("from clipboard");
     const { xtermEl } = setupTile();
-    // Erst angehaengt: davor fuegt die Kachel nichts ein.
+    // Attached first: before that, the tile inserts nothing.
     await flush();
     rightClick(xtermEl);
 
@@ -4335,7 +4337,7 @@ describe("mountTerminal: Menueeintraege und Modus Copy/Paste (UX-Spec §6.3)", (
     expect(hoisted.pasteCalls).toEqual(["from clipboard"]);
   });
 
-  it("Paste meldet einen Lesefehler als Art paste und fuegt nichts ein", async () => {
+  it("Paste reports a failed read as the kind paste and inserts nothing", async () => {
     clipboardReadText.mockRejectedValue(new Error("Read permission denied."));
     const { xtermEl, onError } = setupTile();
     rightClick(xtermEl);
@@ -4347,7 +4349,7 @@ describe("mountTerminal: Menueeintraege und Modus Copy/Paste (UX-Spec §6.3)", (
     expect(hoisted.pasteCalls).toEqual([]);
   });
 
-  it("Paste fuegt eine leere Zwischenablage nicht ein (sonst gingen leere Bracketed-Paste-Marken ans Programm)", async () => {
+  it("Paste does not insert an empty clipboard (else empty bracketed-paste markers would go to the program)", async () => {
     clipboardReadText.mockResolvedValue("");
     const { xtermEl } = setupTile();
     rightClick(xtermEl);
@@ -4358,7 +4360,7 @@ describe("mountTerminal: Menueeintraege und Modus Copy/Paste (UX-Spec §6.3)", (
     expect(hoisted.pasteCalls).toEqual([]);
   });
 
-  it("Paste meldet nach dem Entsorgen keinen Lesefehler mehr", async () => {
+  it("Paste reports no failed read after dispose", async () => {
     let rejectRead!: (reason: Error) => void;
     clipboardReadText.mockReturnValue(
       new Promise<string>((_, reject) => {
@@ -4377,7 +4379,7 @@ describe("mountTerminal: Menueeintraege und Modus Copy/Paste (UX-Spec §6.3)", (
     expect(onError).not.toHaveBeenCalled();
   });
 
-  it("Paste fuegt nach dem Entsorgen nichts mehr ein", async () => {
+  it("Paste inserts nothing after dispose", async () => {
     const reading = deferred<string>();
     clipboardReadText.mockReturnValue(reading.promise);
     const { xtermEl, handle } = setupTile();
@@ -4391,7 +4393,7 @@ describe("mountTerminal: Menueeintraege und Modus Copy/Paste (UX-Spec §6.3)", (
     expect(hoisted.pasteCalls).toEqual([]);
   });
 
-  it("Select all markiert den ganzen Puffer", () => {
+  it("Select all selects the whole buffer", () => {
     const { xtermEl } = setupTile();
     rightClick(xtermEl);
 
@@ -4400,7 +4402,7 @@ describe("mountTerminal: Menueeintraege und Modus Copy/Paste (UX-Spec §6.3)", (
     expect(hoisted.selectAllCalls).toBe(1);
   });
 
-  it("Find… oeffnet das Suchfeld mit dem Fokus darin; ein offenes Feld bleibt offen", () => {
+  it("Find… opens the search field with the focus in it; an open field stays open", () => {
     const { container, xtermEl } = setupTile();
     rightClick(xtermEl);
 
@@ -4410,7 +4412,7 @@ describe("mountTerminal: Menueeintraege und Modus Copy/Paste (UX-Spec §6.3)", (
     expect(input).not.toBeNull();
     expect(document.activeElement).toBe(input);
 
-    // Zweiter Anlauf bei offenem Feld: ein Umschalter schlosse es.
+    // A second go with the field open: a toggle would close it.
     const elsewhere = document.createElement("input");
     document.body.appendChild(elsewhere);
     elsewhere.focus();
@@ -4421,7 +4423,7 @@ describe("mountTerminal: Menueeintraege und Modus Copy/Paste (UX-Spec §6.3)", (
     expect(document.activeElement).toBe(input);
   });
 
-  it("zeigt mit onMoveTile zwei Eintraege zum Verschieben, am Rand ausgegraut (Spec 2026-10-19 §5.4)", () => {
+  it("with onMoveTile shows two entries for moving, greyed out at the edge (spec 2026-10-19 §5.4)", () => {
     const onMoveTile = vi.fn();
     const { xtermEl } = setupTile({ onMoveTile, canMoveTile: (delta) => delta === 1 });
     rightClick(xtermEl);
@@ -4431,13 +4433,13 @@ describe("mountTerminal: Menueeintraege und Modus Copy/Paste (UX-Spec §6.3)", (
     expect(onMoveTile).toHaveBeenCalledExactlyOnceWith(1);
   });
 
-  it("ohne onMoveTile bleibt es bei den vier Eintraegen", () => {
+  it("without onMoveTile there are still the four entries", () => {
     const { xtermEl } = setupTile();
     rightClick(xtermEl);
     expect(document.querySelectorAll('[role="menuitem"]')).toHaveLength(4);
   });
 
-  it("Move to previous position ruft onMoveTile mit -1; ohne canMoveTile sind beide Eintraege aktiv", () => {
+  it("Move to previous position calls onMoveTile with -1; without canMoveTile both entries are enabled", () => {
     const onMoveTile = vi.fn();
     const { xtermEl } = setupTile({ onMoveTile });
     rightClick(xtermEl);
@@ -4450,7 +4452,7 @@ describe("mountTerminal: Menueeintraege und Modus Copy/Paste (UX-Spec §6.3)", (
     expect(onMoveTile).toHaveBeenCalledExactlyOnceWith(-1);
   });
 
-  it("Modus Copy/Paste: mit Markierung kopieren und die Markierung aufheben, ohne Menue", async () => {
+  it("Copy/Paste mode: with a selection, copies and clears the selection, without a menu", async () => {
     setTerminalPrefs({ rightClick: "paste" });
     const { xtermEl, onCopied } = setupTile();
     hoisted.selection = "selected text";
@@ -4469,7 +4471,7 @@ describe("mountTerminal: Menueeintraege und Modus Copy/Paste (UX-Spec §6.3)", (
   it.each([
     ["ohne Markierung", false],
     ["bei einer Markierung aus lauter Leerraum", true],
-  ])("Modus Copy/Paste: %s einfuegen", async (_name, blank) => {
+  ])("Copy/Paste mode: pastes %s", async (_name, blank) => {
     setTerminalPrefs({ rightClick: "paste" });
     clipboardReadText.mockResolvedValue("from clipboard");
     const { xtermEl } = setupTile();
@@ -4485,7 +4487,7 @@ describe("mountTerminal: Menueeintraege und Modus Copy/Paste (UX-Spec §6.3)", (
     expect(hoisted.pasteCalls).toEqual(["from clipboard"]);
   });
 
-  it("Modus Copy/Paste: ein Lesefehler geht als Art paste an onError", async () => {
+  it("Copy/Paste mode: a failed read goes to onError as the kind paste", async () => {
     setTerminalPrefs({ rightClick: "paste" });
     clipboardReadText.mockRejectedValue(new Error("Read permission denied."));
     const { xtermEl, onError } = setupTile();
@@ -4496,7 +4498,7 @@ describe("mountTerminal: Menueeintraege und Modus Copy/Paste (UX-Spec §6.3)", (
     expect(onError).toHaveBeenCalledExactlyOnceWith({ kind: "paste", detail: "Error: Read permission denied." });
   });
 
-  it("liest die Einstellung \"Right click\" bei jedem Rechtsklick, auch nach dem Mounten", async () => {
+  it("reads the setting \"Right click\" on every right click, also after mounting", async () => {
     const { xtermEl } = setupTile();
     clipboardReadText.mockResolvedValue("from clipboard");
     await flush();
@@ -4517,10 +4519,10 @@ describe("mountTerminal: Menueeintraege und Modus Copy/Paste (UX-Spec §6.3)", (
   });
 });
 
-describe("mountTerminal: Copy on select (UX-Spec §6.4)", () => {
-  // Kopiert wird nach einem Druck IN DIESER Kachel, nie nach einem bloss
-  // eintreffenden mouseup: eine zweite Kachel mit noch sichtbarer Markierung
-  // wuerde sonst bei jedem Loslassen ueber ihr die Zwischenablage ueberschreiben.
+describe("mountTerminal: Copy on select (UX spec §6.4)", () => {
+  // Copying follows a press IN THIS tile, never a mouseup that merely
+  // arrives: otherwise a second tile with a selection still showing would
+  // overwrite the clipboard on every release over it.
   function press(target: EventTarget, init: MouseEventInit = {}): void {
     target.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, ...init }));
   }
@@ -4529,13 +4531,13 @@ describe("mountTerminal: Copy on select (UX-Spec §6.4)", () => {
     target.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true, button: 0, ...init }));
   }
 
-  /** Ein Klick oder Ziehen innerhalb einer Kachel: Druck und Loslassen am selben Element. */
+  /** A click or drag within a tile: press and release on the same element. */
   function click(target: EventTarget, init: MouseEventInit = {}): void {
     press(target, init);
     mouseUp(target, init);
   }
 
-  it.each([1, 2, 3])("kopiert beim Loslassen der linken Taste (Klick %i), laesst die Markierung stehen und meldet onCopied", async (detail) => {
+  it.each([1, 2, 3])("copies on releasing the left button (click %i), keeps the selection and reports onCopied", async (detail) => {
     setTerminalPrefs({ copyOnSelect: true });
     const { xtermEl, onCopied } = setupTile();
     hoisted.selection = "selected text";
@@ -4544,12 +4546,12 @@ describe("mountTerminal: Copy on select (UX-Spec §6.4)", () => {
     await flush();
 
     expect(clipboardWriteText).toHaveBeenCalledExactlyOnceWith("selected text");
-    // Anders als Strg+C: die Markierung bleibt sichtbar (Spec §6.4).
+    // Unlike Ctrl+C: the selection stays visible (UX spec §6.4).
     expect(hoisted.clearSelectionCalls).toBe(0);
     expect(onCopied).toHaveBeenCalledOnce();
   });
 
-  it("kopiert nichts ohne markierten Text, auch nicht bei einer Markierung aus lauter Leerraum", () => {
+  it("copies nothing without selected text, not even with a selection of blanks only", () => {
     setTerminalPrefs({ copyOnSelect: true });
     const { xtermEl } = setupTile();
 
@@ -4560,7 +4562,7 @@ describe("mountTerminal: Copy on select (UX-Spec §6.4)", () => {
     expect(clipboardWriteText).not.toHaveBeenCalled();
   });
 
-  it("kopiert in der Voreinstellung (aus) nie", () => {
+  it("never copies with the default setting (off)", () => {
     const { xtermEl } = setupTile();
     hoisted.selection = "selected text";
 
@@ -4569,7 +4571,7 @@ describe("mountTerminal: Copy on select (UX-Spec §6.4)", () => {
     expect(clipboardWriteText).not.toHaveBeenCalled();
   });
 
-  it("liest die Einstellung bei jedem Loslassen, auch nach dem Mounten", () => {
+  it("reads the setting on every release, also after mounting", () => {
     const { xtermEl } = setupTile();
     hoisted.selection = "selected text";
 
@@ -4585,7 +4587,7 @@ describe("mountTerminal: Copy on select (UX-Spec §6.4)", () => {
     expect(clipboardWriteText).toHaveBeenCalledOnce();
   });
 
-  it("kopiert nur beim Loslassen der LINKEN Taste", () => {
+  it("copies only on releasing the LEFT button", () => {
     setTerminalPrefs({ copyOnSelect: true });
     const { xtermEl } = setupTile();
     hoisted.selection = "selected text";
@@ -4595,12 +4597,12 @@ describe("mountTerminal: Copy on select (UX-Spec §6.4)", () => {
     mouseUp(xtermEl, { button: 2 });
     expect(clipboardWriteText).not.toHaveBeenCalled();
 
-    // Die fremden Tasten verbrauchen den Druck nicht.
+    // The other buttons do not use up the press.
     mouseUp(xtermEl);
     expect(clipboardWriteText).toHaveBeenCalledOnce();
   });
 
-  it("kopiert nicht, wenn die Suche eine Markierung setzt: kopiert wird nur beim Loslassen", () => {
+  it("does not copy when the search sets a selection: copying happens only on release", () => {
     setTerminalPrefs({ copyOnSelect: true });
     const { container, xtermEl } = setupTile();
     fireKey({ key: "f", ctrlKey: true, shiftKey: true });
@@ -4609,17 +4611,17 @@ describe("mountTerminal: Copy on select (UX-Spec §6.4)", () => {
 
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
 
-    // Die Suche hat den Treffer markiert und onSelectionChange gefeuert.
+    // The search has selected the match and fired onSelectionChange.
     expect(hoisted.searchCalls).toEqual([{ type: "next", term: "needle" }]);
     expect(hoisted.selection).toBe("needle");
     expect(clipboardWriteText).not.toHaveBeenCalled();
 
-    // Kontrolle: dieselbe Markierung kopiert ein Klick im Terminal sehr wohl.
+    // Control: a click in the terminal does copy the same selection.
     click(xtermEl);
     expect(clipboardWriteText).toHaveBeenCalledExactlyOnceWith("needle");
   });
 
-  it("kopiert nicht nach einem Druck in der Suche", () => {
+  it("does not copy after a press in the search bar", () => {
     setTerminalPrefs({ copyOnSelect: true });
     const { container, xtermEl } = setupTile();
     hoisted.selection = "selected text";
@@ -4635,7 +4637,7 @@ describe("mountTerminal: Copy on select (UX-Spec §6.4)", () => {
     expect(clipboardWriteText).not.toHaveBeenCalled();
   });
 
-  it("kopiert, wenn die Maus nach einem Druck im Terminal ueber der Suche losgelassen wird", () => {
+  it("copies when the button is released over the search bar after a press in the terminal", () => {
     setTerminalPrefs({ copyOnSelect: true });
     const { container, xtermEl } = setupTile();
     hoisted.selection = "dragged text";
@@ -4644,11 +4646,11 @@ describe("mountTerminal: Copy on select (UX-Spec §6.4)", () => {
     press(xtermEl);
     mouseUp(container.querySelector("input") as HTMLInputElement);
 
-    // Ueber das Ziel entscheidet, wo der Druck war, nicht das Loslassen.
+    // Where the press was decides the target, not the release.
     expect(clipboardWriteText).toHaveBeenCalledExactlyOnceWith("dragged text");
   });
 
-  it("meldet einen Schreibfehler als Art copy", async () => {
+  it("reports a failed write as the kind copy", async () => {
     setTerminalPrefs({ copyOnSelect: true });
     clipboardWriteText.mockRejectedValue(new Error("Document is not focused."));
     const { xtermEl, onError, onCopied } = setupTile();
@@ -4661,7 +4663,7 @@ describe("mountTerminal: Copy on select (UX-Spec §6.4)", () => {
     expect(onCopied).not.toHaveBeenCalled();
   });
 
-  it("meldet kein onCopied mehr, wenn die Ansicht vor dem Abschluss entsorgt wurde", async () => {
+  it("reports no onCopied when the view was disposed before the copy finished", async () => {
     setTerminalPrefs({ copyOnSelect: true });
     const { xtermEl, onCopied, handle } = setupTile();
     hoisted.selection = "selected text";
@@ -4674,10 +4676,10 @@ describe("mountTerminal: Copy on select (UX-Spec §6.4)", () => {
     expect(onCopied).not.toHaveBeenCalled();
   });
 
-  // Ziehen ueber den Rand: xterm verfolgt die Maus dann am Dokument, das
-  // mouseup trifft ein Element AUSSERHALB des Containers.
-  describe("Loslassen ausserhalb des Terminals", () => {
-    it("kopiert, wenn der Druck im Terminal war", () => {
+  // Dragging over the edge: xterm then follows the mouse on the document,
+  // and the mouseup hits an element OUTSIDE the container.
+  describe("release outside the terminal", () => {
+    it("copies when the press was in the terminal", () => {
       setTerminalPrefs({ copyOnSelect: true });
       const { xtermEl } = setupTile();
       hoisted.selection = "dragged text";
@@ -4688,7 +4690,7 @@ describe("mountTerminal: Copy on select (UX-Spec §6.4)", () => {
       expect(clipboardWriteText).toHaveBeenCalledExactlyOnceWith("dragged text");
     });
 
-    it("kopiert nicht, wenn der Druck nicht im Terminal war", () => {
+    it("does not copy when the press was not in the terminal", () => {
       setTerminalPrefs({ copyOnSelect: true });
       setupTile();
       hoisted.selection = "old selection";
@@ -4698,7 +4700,7 @@ describe("mountTerminal: Copy on select (UX-Spec §6.4)", () => {
       expect(clipboardWriteText).not.toHaveBeenCalled();
     });
 
-    it("gilt nur fuer EIN Loslassen: das naechste ausserhalb kopiert nichts", () => {
+    it("holds for ONE release only: the next one outside copies nothing", () => {
       setTerminalPrefs({ copyOnSelect: true });
       const { xtermEl } = setupTile();
       hoisted.selection = "dragged text";
@@ -4710,7 +4712,7 @@ describe("mountTerminal: Copy on select (UX-Spec §6.4)", () => {
       expect(clipboardWriteText).toHaveBeenCalledOnce();
     });
 
-    it("kopiert beim Loslassen im selben Terminal genau einmal", () => {
+    it("copies exactly once on a release in the same terminal", () => {
       setTerminalPrefs({ copyOnSelect: true });
       const { xtermEl } = setupTile();
       hoisted.selection = "selected text";
@@ -4721,10 +4723,10 @@ describe("mountTerminal: Copy on select (UX-Spec §6.4)", () => {
       expect(clipboardWriteText).toHaveBeenCalledOnce();
     });
 
-    it("kopiert nicht, wenn die Maus ausserhalb gedrueckt und im Terminal losgelassen wird", () => {
+    it("does not copy when the button is pressed outside and released in the terminal", () => {
       setTerminalPrefs({ copyOnSelect: true });
       const { xtermEl } = setupTile();
-      // Die noch sichtbare Markierung gehoert nicht zu dieser Geste.
+      // The selection still showing does not belong to this gesture.
       hoisted.selection = "old selection";
 
       press(document.body);
@@ -4734,10 +4736,10 @@ describe("mountTerminal: Copy on select (UX-Spec §6.4)", () => {
     });
   });
 
-  // Mehrere Kacheln stehen gleichzeitig im Dokument, jede mit eigener,
-  // womoeglich noch sichtbarer Markierung. Jede hoert am Dokument mit -- die
-  // Kachel, in der der Druck war, kopiert, keine andere.
-  describe("zwei Kacheln nebeneinander", () => {
+  // Several tiles are in the document at once, each with a selection of its
+  // own that may still show. Each one listens on the document; the tile in
+  // which the press was copies, no other.
+  describe("two tiles side by side", () => {
     function twoTiles() {
       setTerminalPrefs({ copyOnSelect: true });
       const a = setupTile();
@@ -4747,20 +4749,20 @@ describe("mountTerminal: Copy on select (UX-Spec §6.4)", () => {
       return { a, b };
     }
 
-    it("Druck in A, Loslassen ueber B: kopiert nur A, und nur A meldet Copied", async () => {
+    it("press in A, release over B: copies only A, and only A reports Copied", async () => {
       const { a, b } = twoTiles();
 
       press(a.xtermEl);
       mouseUp(b.xtermEl);
       await flush();
 
-      // Die alte Markierung von B darf die Kopie von A nicht ueberschreiben.
+      // B's old selection must not overwrite A's copy.
       expect(clipboardWriteText).toHaveBeenCalledExactlyOnceWith("text of A");
       expect(a.onCopied).toHaveBeenCalledOnce();
       expect(b.onCopied).not.toHaveBeenCalled();
     });
 
-    it("Druck und Loslassen in B: kopiert nur B", async () => {
+    it("press and release in B: copies only B", async () => {
       const { a, b } = twoTiles();
 
       click(b.xtermEl);
@@ -4771,7 +4773,7 @@ describe("mountTerminal: Copy on select (UX-Spec §6.4)", () => {
       expect(b.onCopied).toHaveBeenCalledOnce();
     });
 
-    it("Druck ausserhalb jeder Kachel, Loslassen ueber B: kopiert nichts", () => {
+    it("press outside every tile, release over B: copies nothing", () => {
       const { b } = twoTiles();
 
       press(document.body);
@@ -4781,11 +4783,11 @@ describe("mountTerminal: Copy on select (UX-Spec §6.4)", () => {
     });
   });
 
-  // Ein mouseup, das nie ankommt (Alt+Tab mitten im Ziehen), darf keine
-  // Kachel auf Dauer scharf lassen: sonst kopierte das naechste Loslassen
-  // irgendwo ihre alte Markierung.
-  describe("verlorenes Loslassen", () => {
-    it("der Verlust des Fensterfokus stellt nichts mehr scharf", () => {
+  // A mouseup that never arrives (Alt+Tab in the middle of a drag) must not
+  // leave a tile armed for good: otherwise the next release anywhere would
+  // copy its old selection.
+  describe("a lost release", () => {
+    it("losing the window focus disarms", () => {
       setTerminalPrefs({ copyOnSelect: true });
       const { xtermEl } = setupTile();
       hoisted.selection = "dragged text";
@@ -4797,14 +4799,14 @@ describe("mountTerminal: Copy on select (UX-Spec §6.4)", () => {
       expect(clipboardWriteText).not.toHaveBeenCalled();
     });
 
-    it("der naechste Druck anderswo entscheidet neu: dann kopiert nur die Kachel, in der er war", () => {
+    it("the next press elsewhere decides anew: then only the tile it was in copies", () => {
       setTerminalPrefs({ copyOnSelect: true });
       const a = setupTile();
       const b = setupTile();
       hoisted.terminals[0].ownSelection = "text of A";
       hoisted.terminals[1].ownSelection = "text of B";
 
-      press(a.xtermEl); // das mouseup dazu kommt nie an
+      press(a.xtermEl); // its mouseup never arrives
       click(b.xtermEl);
 
       expect(clipboardWriteText).toHaveBeenCalledExactlyOnceWith("text of B");
@@ -4812,48 +4814,41 @@ describe("mountTerminal: Copy on select (UX-Spec §6.4)", () => {
   });
 });
 
-describe("mountTerminal: Such-Overlay darf die von FitAddon gemessene Box nicht veraendern (Review-Befund)", () => {
-  // Befund: die Suchleiste (`views/terminal-search.ts`) haengt sich in `el` (das Element,
-  // in das der Aufrufer mountet -- in Produktion `.tile-terminal`,
-  // `grid.ts`s Kachel-Mountpunkt seit Shell-Task 10/11, dasselbe Element,
-  // dessen `clientWidth`/`clientHeight` `FitAddon.fit()` beim naechsten
-  // Resize abliest -- siehe Kommentar in `terminal.ts::mountTerminal`). NUR
-  // `position: absolute`
-  // (die Regel `.terminal-search-overlay` in `src/styles.css`) haelt den
-  // Overlay aus dem normalen Layoutfluss; ohne sie wuerde ein statisch
-  // positionierter Block-Kindknoten `el`s eigene Inhaltsbox beeinflussen
-  // koennen, ein nachfolgender Resize haette eine andere gemessene Groesse
-  // zur Grundlage, und `resize_terminal` wuerde ausgeloest -- genau das
-  // ESC[3J-Risiko (Spec V12), um das es in Task 12 geht.
+describe("mountTerminal: the search bar must not change the box FitAddon measures", () => {
+  // The search bar (`views/terminal-search.ts`) appends itself to `el`, the
+  // element the caller mounts into: in production `.tile-terminal`, the mount
+  // point of a tile in `grid.ts`. That is `term.element.parentElement`, whose
+  // computed width and height `FitAddon` (and `FitWithoutScrollbar` in
+  // `terminal-fit.ts`) reads on every fit. Only `position: absolute` (the
+  // rule `.terminal-search-overlay` in `src/styles.css`) keeps the bar out of
+  // the normal layout flow. Without it, a block child in the flow could
+  // change the measured box, the next fit would go by another size, and
+  // `resize_terminal` would go out: the ESC[3J risk V12 of spec 2026-07-25.
   //
-  // jsdom berechnet KEIN echtes Boxlayout (`getBoundingClientRect`/
-  // `clientWidth`/`clientHeight` sind fuer jedes Element immer 0,
-  // unabhaengig vom CSS -- empirisch mit jsdom 29.1.1 geprueft) -- ein
-  // Test, der die "gemessene Groesse" selbst vergleicht,
-  // waere deshalb vor UND nach einer Regression identisch (immer 0) und
-  // koennte nichts beweisen. jsdom LOEST aber `getComputedStyle` korrekt
-  // gegen ein echtes, per `<style>` eingehaengtes Stylesheet auf (ebenfalls
-  // empirisch geprueft) -- dieser Test laedt deshalb den ECHTEN Inhalt von
-  // `src/styles.css` (nicht eine Kopie/Abschrift der Regel) und prueft den
-  // ursaechlichen Mechanismus selbst: dass die ausgelieferte Regel den
-  // Overlay tatsaechlich auf `position: absolute` setzt. Das faengt BEIDE
-  // Regressionsrichtungen -- die Regel wird aus dem Stylesheet entfernt,
-  // ODER `terminal.ts` vergibt eine andere `className` -- weil in beiden
-  // Faellen die Regel nicht mehr greift und `getComputedStyle(...).position`
-  // auf den Default (`"static"`) zurueckfaellt.
+  // jsdom computes no box layout: `getBoundingClientRect`, `clientWidth` and
+  // `clientHeight` are 0 for every element, whatever the CSS (tried out). A
+  // test that compared the measured size itself would be the same before and
+  // after a regression (always 0) and could prove nothing. But jsdom does
+  // resolve `getComputedStyle` against a real style sheet attached with
+  // `<style>` (also tried out). So this test loads the REAL content of
+  // `src/styles.css` (not a copy of the rule) and checks the cause itself:
+  // that the shipped rule does set the bar to `position: absolute`. That
+  // catches both ways to regress, the rule removed from the style sheet or
+  // `views/terminal-search.ts` giving the bar another class name, because in
+  // both cases the rule no longer applies and `getComputedStyle(...).position`
+  // falls back to the default (`"static"`).
   beforeAll(() => {
-    // Pfad ist bewusst `cwd`-relativ (nicht `import.meta.url` -- das lieferte
-    // unter diesem Vitest-Setup keine gueltige `file:`-URL, empirisch
-    // geprueft) und `npm test`/`vitest run` laeuft immer aus dem
-    // Projekt-Wurzelverzeichnis (siehe `package.json`).
-    // @ts-expect-error 'process' ist ein Node-Global, siehe Kommentar beim Import oben
+    // The path is relative to `cwd` on purpose: `import.meta.url` gave no
+    // valid `file:` URL under this Vitest setup (tried out), and the tests run
+    // from the project root (`npm test`, see `package.json`).
+    // @ts-expect-error 'process' is a Node global, see the comment at the imports
     const cssText = readFileSync(path.resolve(process.cwd(), "src/styles.css"), "utf-8");
     const styleEl = document.createElement("style");
     styleEl.textContent = cssText;
     document.head.appendChild(styleEl);
   });
 
-  it("setzt .terminal-search-overlay auf position: absolute -- die eigentliche Resize-Sicherheits-Invariante", () => {
+  it("sets .terminal-search-overlay to position: absolute, the invariant that actually keeps resizes safe", () => {
     const container = document.createElement("div");
     mount(container, "host-1", "sess-1");
 
@@ -4863,21 +4858,17 @@ describe("mountTerminal: Such-Overlay darf die von FitAddon gemessene Box nicht 
     expect(getComputedStyle(overlay as Element).position).toBe("absolute");
   });
 
-  it("setzt .tile-terminal auf position: relative -- nur der visuelle Anker, KEINE eigene Resize-Sicherheits-Eigenschaft", () => {
-    // Getrennt von der Assertion oben: `position: relative` auf dem
-    // Container legt nur fest, WOHIN sich `position: absolute` auf dem
-    // Overlay bezieht (oben rechts IM Container statt im naechsten
-    // positionierten Vorfahren). Ginge diese Regel verloren, veraenderte
-    // sich nur die Bildschirmposition des Overlays -- NICHT die von
-    // `FitAddon` gemessene Box, weil `absolute` allein schon aus dem
-    // Layoutfluss heraustritt.
+  it("sets .tile-terminal to position: relative, only the visual anchor and NOT a resize safeguard of its own", () => {
+    // Apart from the assertion above: `position: relative` on the container
+    // only decides WHAT `position: absolute` on the bar refers to (the top
+    // right IN the container instead of the nearest positioned ancestor).
+    // Were this rule lost, only the bar's place on the screen would change,
+    // NOT the box `FitAddon` measures, because `absolute` alone already takes
+    // the bar out of the layout flow.
     //
-    // `.tile-terminal`, nicht die vor Shell-Task 11 entfernte `#terminal-
-    // container`-ID (die gehoerte main.ts' altem Einzel-Terminal-Markup,
-    // das mit diesem Task entfallen ist): `grid.ts` mountet seit Shell-Task
-    // 10 jede Kachel in ein Element dieser Klasse, das ist seither der
-    // tatsaechliche Produktions-Mountpunkt, dessen CSS-Regel dieser Test
-    // pruefen soll.
+    // `.tile-terminal`, because `grid.ts` mounts every tile into an element of
+    // this class: the mount point in production, whose CSS rule this test
+    // checks.
     const container = document.createElement("div");
     container.className = "tile-terminal";
     document.body.appendChild(container);
@@ -4889,14 +4880,13 @@ describe("mountTerminal: Such-Overlay darf die von FitAddon gemessene Box nicht 
   });
 });
 
-describe("mountTerminal: kein Resize beim Wechsel (dispose() + erneutes mounten derselben Session)", () => {
-  it("loest beim erneuten Mounten derselben Session nach dispose() keinen resize_terminal-Aufruf aus", async () => {
-    // Genau dieses Szenario: Ctrl+Shift+W disposed die Ansicht
-    // (ohne close_terminal), main.ts mountet dieselbe Session spaeter erneut
-    // (Wiedereroeffnen-Schaltflaeche). `open_terminal` beim Remount traegt
-    // die Groesse bereits im PTY-Request -- ein zusaetzlicher
-    // `resize_terminal`-Aufruf allein durch den Wechsel waere ein
-    // ESC[3J-Risiko (V12) ohne jeden Nutzen.
+describe("mountTerminal: no resize on a switch (dispose() and mounting the same session again)", () => {
+  it("sends no resize_terminal when the same session is mounted again after dispose()", async () => {
+    // The case: a view is disposed and the same session is mounted again
+    // later (`grid.ts` does so when a tile reattaches or its host has a new
+    // connection). `open_terminal` on the new mount already carries the size
+    // in the PTY request; an extra `resize_terminal` just for the switch would
+    // be an ESC[3J risk (V12) of no use at all.
     const container = document.createElement("div");
     const first = mount(container, "host-1", "sess-1");
     await Promise.resolve();
@@ -4915,12 +4905,10 @@ describe("mountTerminal: kein Resize beim Wechsel (dispose() + erneutes mounten 
     ).toHaveLength(2);
   });
 
-  it("bestaetigt beim Wechsel (dispose waehrend Bytes ausstehen) und schliesst den Kanal", async () => {
-    // Wiederholt (nicht ersetzt) die bestehende Ack-Nachbestaetigungs-
-    // Pruefung aus Task 11 explizit im Rahmen des in Task 12 zum
-    // Normalfall werdenden Tab-Wechsel-Szenarios -- die Nachbestaetigung muss
-    // beim Wechsel tatsaechlich greifen, nicht nur bestehen. Task 3
-    // vervollstaendigt das: dispose() schliesst nun auch den PTY-Kanal.
+  it("acknowledges on a switch (dispose while bytes are pending) and closes the channel", async () => {
+    // The trailing ack (see "the trailing ack on dispose()" above) in the
+    // case of a switch: it must take effect when the view goes, not only
+    // exist. And `dispose()` closes the PTY channel too.
     let capturedListener: Listener | undefined;
     listenMock.mockImplementation((event, handler) => {
       if (event === "terminal://output") capturedListener = handler as Listener;
@@ -4928,7 +4916,7 @@ describe("mountTerminal: kein Resize beim Wechsel (dispose() + erneutes mounten 
     });
 
     const handle = mount(document.createElement("div"), "host-1", "sess-1");
-    await flush(); // open_terminal ist hinaus: erst dann schliesst das Entsorgen
+    await flush(); // open_terminal has gone out: only then does dispose close
     capturedListener?.({ payload: { open_id: FIXED_OPEN_ID, host_id: "host-1", session: "sess-1", bytes: [1, 2, 3] } });
 
     handle.dispose();
@@ -4942,14 +4930,13 @@ describe("mountTerminal: kein Resize beim Wechsel (dispose() + erneutes mounten 
   });
 });
 
-// M-C (Abschlussreview): Rust emittiert `terminal://connection-lost`, wenn
-// die Pumpaufgabe beim Aufraeumen feststellt, dass niemand sonst den Eintrag
-// zuvor entfernt hat (siehe commands.rs' `OutputSink::connection_lost`).
-// Diese Tests pruefen ausschliesslich die Verdrahtung im WebView: Eingabe
-// sperren (`term.options.disableStdin = true`) und `onConnectionLost`
-// aufrufen -- fuer die RICHTIGE Session, nicht fuer jede.
-describe("mountTerminal: terminal://connection-lost (M-C, Abschlussreview)", () => {
-  it("sperrt die Eingabe und ruft onConnectionLost auf, wenn ein Verbindungsverlust fuer diese Session ankommt", () => {
+// Rust emits `terminal://connection-lost` when the pump task, on cleaning
+// up, finds that nobody else has removed the terminal entry before it (see
+// `OutputSink::connection_lost` in `commands.rs`). These tests check only the
+// wiring in the WebView: lock the input (`term.options.disableStdin = true`)
+// and call `onConnectionLost`, for the RIGHT session, not for every one.
+describe("mountTerminal: terminal://connection-lost", () => {
+  it("locks the input and calls onConnectionLost when a connection loss arrives for this session", () => {
     let capturedLostListener: LostListener | undefined;
     listenMock.mockImplementation((event, handler) => {
       if (event === "terminal://connection-lost") capturedLostListener = handler as LostListener;
@@ -4967,7 +4954,7 @@ describe("mountTerminal: terminal://connection-lost (M-C, Abschlussreview)", () 
     expect(onConnectionLost).toHaveBeenCalledTimes(1);
   });
 
-  it("ignoriert ein Verbindungsverlust-Ereignis fuer eine andere Session", () => {
+  it("ignores a connection loss for another session", () => {
     let capturedLostListener: LostListener | undefined;
     listenMock.mockImplementation((event, handler) => {
       if (event === "terminal://connection-lost") capturedLostListener = handler as LostListener;
@@ -4983,17 +4970,13 @@ describe("mountTerminal: terminal://connection-lost (M-C, Abschlussreview)", () 
     expect(onConnectionLost).not.toHaveBeenCalled();
   });
 
-  /// Der dritte Pfad (Ctrl+Shift+W): der Aufrufer entsorgt
-  /// den `TerminalHandle` (heute `grid.ts::reconcile`, damals ein
-  /// `closeTerminalView` in main.ts, das es seit Shell-Task 11 nicht mehr
-  /// gibt). Stirbt die
-  /// Verbindung ECHT, waehrend die View bereits disposed ist (z. B. der
-  /// Nutzer hat kurz vorher Ctrl+Shift+W gedrueckt), darf das spaeter
-  /// ankommende Ereignis weder auf das bereits entsorgte `term` zugreifen
-  /// noch `onConnectionLost` aufrufen -- dasselbe Guard-Muster wie beim
-  /// bestehenden Test "schreibt nicht mehr, wenn ein Event ankommt, nachdem
-  /// dispose() bereits lief" fuer `terminal://output`.
-  it("reagiert nicht mehr auf ein Verbindungsverlust-Ereignis, das ankommt, nachdem dispose() bereits lief", () => {
+  // Closing a tile (Ctrl+Shift+W) has `grid.ts` dispose its
+  // `TerminalHandle`. If the connection really dies after the view is
+  // disposed (say, the user pressed Ctrl+Shift+W just before), the late event
+  // must neither touch the disposed `term` nor call `onConnectionLost`: the
+  // same guard as in the test "writes nothing for an event that arrives after
+  // dispose() has run" for `terminal://output`.
+  it("no longer reacts to a connection loss that arrives after dispose() has run", () => {
     let capturedLostListener: LostListener | undefined;
     listenMock.mockImplementation((event, handler) => {
       if (event === "terminal://connection-lost") capturedLostListener = handler as LostListener;
@@ -5012,7 +4995,7 @@ describe("mountTerminal: terminal://connection-lost (M-C, Abschlussreview)", () 
     expect(onConnectionLost).not.toHaveBeenCalled();
   });
 
-  it("sperrt die Eingabe NICHT, wenn der Verbindungsverlust einen anderen Host betrifft", () => {
+  it("does NOT lock the input when the connection loss concerns another host", () => {
     let capturedLostListener: LostListener | undefined;
     listenMock.mockImplementation((event, handler) => {
       if (event === "terminal://connection-lost") capturedLostListener = handler as LostListener;
@@ -5021,24 +5004,21 @@ describe("mountTerminal: terminal://connection-lost (M-C, Abschlussreview)", () 
 
     const handle = mount(document.createElement("div"), "host-2", "gleich", undefined, {});
 
-    // Zwei Hosts duerfen gleichnamige tmux-Sessions haben (Spec §4.3). Ein
-    // Filter, der nur `session` vergleicht, wuerde dieses Ereignis
-    // faelschlich auch auf das Terminal von "host-2" anwenden -- genau der
-    // Fehler, den Shell-Task 7 behoben hat: `terminal.ts` vergleicht seither
-    // `event.payload.host_id` mit dem eigenen `hostId`. Der Satz stand hier
-    // im Praesens und beschrieb damit einen laengst vergangenen Zustand.
+    // Two hosts may have tmux sessions of the same name. A filter that
+    // compared only `session` would apply this event to the terminal of
+    // "host-2" as well; so `terminal.ts` also compares `event.payload.host_id`
+    // with its own `hostId`.
     capturedLostListener?.({ payload: { open_id: FIXED_OPEN_ID, host_id: "host-1", session: "gleich" } });
 
     expect(hoisted.lastOptions?.disableStdin).not.toBe(true);
     handle.dispose();
   });
 
-  // Befund 9 (Abschlussbewertung 2026-09-04): der Refit, den die Sperrleiste
-  // nach einem Verbindungsverlust ausloest (Layoutwechsel um die Anzeige
-  // herum), trifft im Backend auf einen bereits entfernten Terminaleintrag --
-  // `resize_terminal` darf danach fuer DIESE Kachel gar nicht mehr gesendet
-  // werden.
-  it("sendet nach connection-lost kein resize_terminal mehr", async () => {
+  // The refit that the lock strip triggers after a connection loss (the
+  // layout around the display changes) would meet a terminal entry in the
+  // backend that is already removed. So `resize_terminal` must no longer go
+  // out for THIS tile at all.
+  it("sends no resize_terminal after connection-lost", async () => {
     vi.useFakeTimers();
     let lost: LostListener | undefined;
     listenMock.mockImplementation((event, handler) => {
@@ -5046,17 +5026,16 @@ describe("mountTerminal: terminal://connection-lost (M-C, Abschlussreview)", () 
       return Promise.resolve(vi.fn());
     });
     const handle = mount(document.createElement("div"), "host-1", "sess-1", undefined, {});
-    // Angehaengt: vorher sendet ein Refit ohnehin nichts (Abnahme B1), und
-    // der Test waere auch ohne das `channelClosed`-Flag gruen.
+    // Attached: before that, a refit sends nothing anyway, and the test would
+    // pass even without the `channelClosed` flag.
     await flush();
     lost?.({ payload: { open_id: FIXED_OPEN_ID, host_id: "host-1", session: "sess-1" } });
     invokeMock.mockClear();
-    // Die Zeile `hoisted.size = ...` unten ist noetig: ohne eine ECHTE
-    // Groessenaenderung greift bereits der
-    // bestehende Wachhund (`lastSentCols`/`lastSentRows`, Befund 1) und
-    // verhindert den `resize_terminal`-Aufruf -- der Test waere dann auch
-    // OHNE das `channelClosed`-Flag gruen, also kein echter Beleg fuer den
-    // Fix. Gleiche Werte wie die anderen Resize-Tests oben (Zeile ~767/834).
+    // The line `hoisted.size = ...` below is needed: without a REAL change of
+    // size, the same-size guard (`lastSentCols`/`lastSentRows`) already holds
+    // the `resize_terminal` back, and the test would pass even WITHOUT the
+    // `channelClosed` flag, so it would prove nothing about it. The same
+    // values as in the other resize tests above.
     hoisted.size = { cols: 100, rows: 30 };
     handle.refit();
     vi.advanceTimersByTime(1000);
@@ -5066,12 +5045,12 @@ describe("mountTerminal: terminal://connection-lost (M-C, Abschlussreview)", () 
   });
 });
 
-// Befund 2 (Bewertung 2026-09-04): `terminal://connection-lost` vergleicht
-// den Host bereits (Test oben), `terminal://output` tat es nicht -- zwei
-// Hosts duerfen gleichnamige tmux-Sessions haben (Spec §4.3), ein Filter,
-// der nur `session` prueft, schriebe fremde Ausgabe in diese Kachel.
-describe("mountTerminal: terminal://output vergleicht auch den Host (Befund 2)", () => {
-  it("schreibt Ausgabe eines anderen Hosts mit gleichnamiger Session NICHT ins Terminal", () => {
+// `terminal://output` compares the host too, as `terminal://connection-lost`
+// does (test above): two hosts may have tmux sessions of the same name, and a
+// filter that checked only `session` would write another host's output into
+// this tile.
+describe("mountTerminal: terminal://output compares the host too", () => {
+  it("does NOT write output of another host with a session of the same name into the terminal", () => {
     type OutputListener = (event: {
       payload: { host_id: string; open_id: string; session: string; bytes: number[] };
     }) => void;
@@ -5093,39 +5072,39 @@ describe("mountTerminal: terminal://output vergleicht auch den Host (Befund 2)",
   });
 });
 
-/** Legt `visible` als einzige Pufferzeile ab und liefert den Bereich, den xterm
- * fuer einen OSC-8-Link ueber genau diesen Text meldet (1-basiert, Ende
- * eingeschlossen). */
+/** Puts `visible` as the only line into the buffer and returns the range
+ * xterm reports for an OSC 8 link over exactly this text (1-based, end
+ * included). */
 function showInBuffer(visible: string): MockBufferRange {
   hoisted.bufferLines = [visible];
   return { start: { x: 1, y: 1 }, end: { x: visible.length, y: 1 } };
 }
 
-// UX-Spec §6.5: Links oeffnen nur mit Strg+Klick, ueber den Command `open_link`
-// (Rust prueft Schema, Zeichen und Laenge noch einmal). Zwei Wege fuehren
-// dorthin: das WebLinks-Addon fuer Text, der wie eine URL aussieht, und der
-// `linkHandler` fuer OSC-8-Links (`ESC]8;;url`). Beide folgen derselben Regel.
-// Ein Klick ohne Strg tut nichts, und der Browser wird nie ueber ein eigenes
-// Fenster geoeffnet: WebView2 schluckt das.
+// UX spec §6.5: links open only with Ctrl+click, through the command
+// `open_link` (Rust checks the scheme, the characters and the length once
+// more). Two ways lead there: the WebLinks addon for text that looks like a
+// URL, and the `linkHandler` for OSC 8 links (`ESC]8;;url`). Both follow the
+// same rule. A click without Ctrl does nothing, and the browser is never
+// opened through a window of its own: WebView2 swallows that.
 //
-// Terminal-Ausgabe ist angreiferbeeinflussbar (Spec §8.3). Der `linkHandler`
-// ersetzt `defaultActivate` von xterm VOLLSTAENDIG (siehe `ILinkHandler` in
-// `@xterm/xterm`) -- deshalb pruefen die Tests sowohl die Ablehnung unsicherer
-// Schemata ALS AUCH, dass http/https tatsaechlich ankommt.
-describe("mountTerminal: Links nur mit Strg+Klick (UX-Spec §6.5)", () => {
+// An attacker can steer terminal output (spec 2026-07-25 §8.3). The
+// `linkHandler` replaces xterm's `defaultActivate` COMPLETELY (see
+// `OscLinkProvider` in `@xterm/xterm`), so the tests check both that unsafe
+// schemes are turned down AND that http and https do arrive.
+describe("mountTerminal: links only with Ctrl+click (UX spec §6.5)", () => {
   type LinkEvent = (event: MouseEvent, uri: string) => void;
   type OscLinkEvent = (event: MouseEvent, uri: string, range: MockBufferRange) => void;
 
-  /** Der Rueckruf, oder ein lauter Fehler: ein nicht angemeldeter Rueckruf liesse
-   * jede Zusicherung "tut nichts" unten von selbst bestehen. */
+  /** The callback, or a loud error: a callback that was never registered
+   * would let every "does nothing" assertion below pass by itself. */
   function must(callback: LinkEvent | undefined, what: string): LinkEvent {
     if (!callback) throw new Error(`${what} ist nicht angemeldet`);
     return callback;
   }
 
-  /** Wie `must`, fuer den `linkHandler`: xterm ruft ihn bei OSC 8 mit dem
-   * Bereich des sichtbaren Texts. Hier zeigt der Text genau das Ziel -- der
-   * Fall, in dem dieselbe Regel gilt wie beim Addon. */
+  /** Like `must`, for the `linkHandler`: for OSC 8, xterm calls it with the
+   * range of the visible text. Here the text shows exactly the target, the
+   * case in which the same rule holds as for the addon. */
   function mustShowingUri(callback: OscLinkEvent | undefined, what: string): LinkEvent {
     if (!callback) throw new Error(`${what} ist nicht angemeldet`);
     return (event, uri) => callback(event, uri, showInBuffer(uri));
@@ -5155,7 +5134,7 @@ describe("mountTerminal: Links nur mit Strg+Klick (UX-Spec §6.5)", () => {
     new MouseEvent("mouseup", { bubbles: true, cancelable: true, ...init });
   const openLinkCalls = () => invokeMock.mock.calls.filter(([command]) => command === "open_link");
 
-  /** `window.open` darf nie gerufen werden; der Spion steht in jedem Test. */
+  /** `window.open` must never be called; the spy is there in every test. */
   let windowOpen: MockInstance<typeof window.open>;
   beforeEach(() => {
     windowOpen = vi.spyOn(window, "open").mockImplementation(() => null);
@@ -5165,14 +5144,14 @@ describe("mountTerminal: Links nur mit Strg+Klick (UX-Spec §6.5)", () => {
     windowOpen.mockRestore();
   });
 
-  it("laedt das WebLinks-Addon und den linkHandler", () => {
+  it("loads the WebLinks addon and the linkHandler", () => {
     mount(document.createElement("div"), "host-1", "sess-1");
 
     for (const way of ways) expect(way.activate(), way.name).toBeTypeOf("function");
   });
 
   describe.each(ways)("$name", (way) => {
-    it("ein Klick ohne Strg tut nichts", () => {
+    it("a click without Ctrl does nothing", () => {
       mount(document.createElement("div"), "host-1", "sess-1");
 
       way.activate()(mouseUp(), "https://example.com");
@@ -5180,17 +5159,17 @@ describe("mountTerminal: Links nur mit Strg+Klick (UX-Spec §6.5)", () => {
       expect(openLinkCalls()).toEqual([]);
     });
 
-    it("Strg+Klick oeffnet die URL ueber open_link, unveraendert", () => {
+    it("Ctrl+click opens the URL through open_link, unchanged", () => {
       mount(document.createElement("div"), "host-1", "sess-1");
 
       way.activate()(mouseUp({ ctrlKey: true }), "https://example.com");
 
-      // Ohne abschliessenden Schraegstrich: `new URL(...).href` haette ihn
-      // angehaengt, gesendet wird der Text, wie er im Terminal steht.
+      // Without a trailing slash: `new URL(...).href` would have added one;
+      // what goes out is the text as it stands in the terminal.
       expect(openLinkCalls()).toEqual([["open_link", { url: "https://example.com" }]]);
     });
 
-    it("Strg+Klick oeffnet auch http mit Pfad, Abfrage und Anker", () => {
+    it("Ctrl+click opens http with a path, a query and a fragment too", () => {
       mount(document.createElement("div"), "host-1", "sess-1");
 
       way.activate()(mouseUp({ ctrlKey: true }), "http://localhost:3000/a/b?x=1&y=2#frag");
@@ -5198,7 +5177,7 @@ describe("mountTerminal: Links nur mit Strg+Klick (UX-Spec §6.5)", () => {
       expect(openLinkCalls()).toEqual([["open_link", { url: "http://localhost:3000/a/b?x=1&y=2#frag" }]]);
     });
 
-    it("Strg+Mittelklick oder Strg+Rechtsklick oeffnet nichts: nur die primaere Taste klickt", () => {
+    it("Ctrl+middle click or Ctrl+right click opens nothing: only the primary button clicks", () => {
       mount(document.createElement("div"), "host-1", "sess-1");
 
       way.activate()(mouseUp({ ctrlKey: true, button: 1 }), "https://example.com");
@@ -5214,7 +5193,7 @@ describe("mountTerminal: Links nur mit Strg+Klick (UX-Spec §6.5)", () => {
       "ftp://example.com/file",
       "not a url at all",
       "",
-    ])("Strg+Klick auf %j oeffnet nichts und wirft nicht", (text) => {
+    ])("Ctrl+click on %j opens nothing and does not throw", (text) => {
       mount(document.createElement("div"), "host-1", "sess-1");
 
       expect(() => way.activate()(mouseUp({ ctrlKey: true }), text)).not.toThrow();
@@ -5222,7 +5201,7 @@ describe("mountTerminal: Links nur mit Strg+Klick (UX-Spec §6.5)", () => {
       expect(openLinkCalls()).toEqual([]);
     });
 
-    it("eine abgelehnte Anfrage bleibt still: nur die Konsole, kein Fehlerbanner", async () => {
+    it("a refused request stays quiet: only the console, no error banner", async () => {
       invokeMock.mockImplementation((command: string) =>
         command === "open_link" ? Promise.reject("invalid link") : Promise.resolve(undefined),
       );
@@ -5242,7 +5221,7 @@ describe("mountTerminal: Links nur mit Strg+Klick (UX-Spec §6.5)", () => {
       }
     });
 
-    it("nach dem Entsorgen oeffnet ein spaeter Klick nichts mehr", () => {
+    it("after dispose a late click opens nothing", () => {
       const handle = mount(document.createElement("div"), "host-1", "sess-1");
       const activate = way.activate();
       handle.dispose();
@@ -5252,7 +5231,7 @@ describe("mountTerminal: Links nur mit Strg+Klick (UX-Spec §6.5)", () => {
       expect(openLinkCalls()).toEqual([]);
     });
 
-    it("zeigt beim Ueberfahren den Hinweis als Tooltip am Terminalelement und nimmt ihn beim Verlassen weg", () => {
+    it("shows the hint as a tooltip on the terminal element on hover and removes it on leave", () => {
       mount(document.createElement("div"), "host-1", "sess-1", undefined, {
         linkHint: en["terminal.link.hint"],
       });
@@ -5267,7 +5246,7 @@ describe("mountTerminal: Links nur mit Strg+Klick (UX-Spec §6.5)", () => {
       expect(element?.hasAttribute("title")).toBe(false);
     });
 
-    it("setzt ohne Hinweistext keinen Tooltip", () => {
+    it("sets no tooltip without a hint text", () => {
       mount(document.createElement("div"), "host-1", "sess-1");
 
       way.hover()(new MouseEvent("mousemove"), "https://example.com");
@@ -5277,24 +5256,24 @@ describe("mountTerminal: Links nur mit Strg+Klick (UX-Spec §6.5)", () => {
   });
 });
 
-// Bei OSC 8 ist der sichtbare Text frei waehlbar, und Terminal-Ausgabe ist
-// angreiferbeeinflussbar. Zeigt der Text das Ziel nicht, oeffnet Strg+Klick
-// noch nichts: am Zeiger erscheint die Rueckfrage mit dem vollen Ziel (Huelle
-// des Terminalmenues, `views/terminal-menu.ts`). Sie waehlt erst nach 500 ms
-// aus (`armDelayMs`).
+// With OSC 8 the visible text is free to choose, and an attacker can steer
+// terminal output. If the text does not show the target, Ctrl+click opens
+// nothing yet: a confirmation with the full target appears at the pointer
+// (in the frame of the terminal menu, `views/terminal-menu.ts`). It chooses
+// nothing before 500 ms have passed (`armDelayMs`).
 const LINK_CONFIRM_TEXTS = {
   open: en["terminal.link.open"],
   note: en["terminal.link.differs"],
 };
 
-describe("mountTerminal: OSC-8-Link, dessen Text nicht sein Ziel zeigt", () => {
+describe("mountTerminal: an OSC 8 link whose text does not show its target", () => {
   const TARGET = "https://evil.example/login";
   const mouseUp = (init: MouseEventInit = {}) =>
     new MouseEvent("mouseup", { bubbles: true, cancelable: true, ...init });
   const openLinkCalls = () => invokeMock.mock.calls.filter(([command]) => command === "open_link");
 
-  /** Wie xterm bei einem Klick auf einen OSC-8-Link: Ziel und Bereich des
-   * sichtbaren Texts. */
+  /** As xterm does on a click on an OSC 8 link: the target and the range of
+   * the visible text. */
   function activate(event: MouseEvent, uri: string, range: MockBufferRange): void {
     const callback = hoisted.lastOptions?.linkHandler?.activate;
     if (!callback) throw new Error("linkHandler.activate ist nicht angemeldet");
@@ -5305,7 +5284,7 @@ describe("mountTerminal: OSC-8-Link, dessen Text nicht sein Ziel zeigt", () => {
     return terminalMenu()?.querySelector(".terminal-menu-heading")?.textContent;
   }
 
-  it("Strg+Klick oeffnet nichts, sondern zeigt am Zeiger das volle Ziel und Open link", () => {
+  it("Ctrl+click opens nothing but shows the full target and Open link at the pointer", () => {
     setupTile({ linkConfirmTexts: LINK_CONFIRM_TEXTS });
 
     activate(mouseUp({ ctrlKey: true, clientX: 150, clientY: 70 }), TARGET, showInBuffer("Click here"));
@@ -5323,7 +5302,7 @@ describe("mountTerminal: OSC-8-Link, dessen Text nicht sein Ziel zeigt", () => {
     expect(document.activeElement).toBe(menuItem("Open link"));
   });
 
-  it("Open link oeffnet genau das Ziel ueber open_link und gibt den Fokus ans Terminal zurueck", () => {
+  it("Open link opens exactly the target through open_link and gives the focus back to the terminal", () => {
     setupTile({ linkConfirmTexts: LINK_CONFIRM_TEXTS });
     vi.useFakeTimers();
     try {
@@ -5340,11 +5319,11 @@ describe("mountTerminal: OSC-8-Link, dessen Text nicht sein Ziel zeigt", () => {
     }
   });
 
-  // Ein langes Ziel macht die Rueckfrage hoch, `placeTerminalMenu` haelt sie
-  // dann oben im Fenster, und "Open link" kann unter dem Zeiger liegen: Der
-  // zweite Klick eines Strg+Doppelklicks oder ein schnelles Enter gehoeren
-  // noch zur Geste, die die Rueckfrage oeffnete.
-  it("ein Klick oder Enter direkt nach dem Oeffnen oeffnet nichts, erst nach 500 ms", () => {
+  // A long target makes the confirmation tall, `placeTerminalMenu` then keeps
+  // it at the top of the window, and "Open link" can lie under the pointer.
+  // The second click of a Ctrl+double click, or a quick Enter, still belongs
+  // to the gesture that opened the confirmation.
+  it("a click or Enter right after opening opens nothing, only after 500 ms", () => {
     setupTile({ linkConfirmTexts: LINK_CONFIRM_TEXTS });
     vi.useFakeTimers();
     try {
@@ -5367,7 +5346,7 @@ describe("mountTerminal: OSC-8-Link, dessen Text nicht sein Ziel zeigt", () => {
     }
   });
 
-  it("Escape schliesst die Rueckfrage, ohne zu oeffnen", () => {
+  it("Escape closes the confirmation without opening", () => {
     setupTile({ linkConfirmTexts: LINK_CONFIRM_TEXTS });
     activate(mouseUp({ ctrlKey: true }), TARGET, showInBuffer("Click here"));
 
@@ -5377,15 +5356,16 @@ describe("mountTerminal: OSC-8-Link, dessen Text nicht sein Ziel zeigt", () => {
     expect(openLinkCalls()).toEqual([]);
   });
 
-  // Ein spaeteres Vereinfachen (etwa nur den Host vergleichen) darf weder
-  // http statt https noch eine Adresse ohne Schema oder mit Anker durchlassen.
+  // A later simplification (say, comparing only the host) must let through
+  // neither http instead of https nor an address without a scheme or with a
+  // fragment.
   it.each([
     "Click here",
     "https://example.com",
     "http://evil.example/login",
     "evil.example/login",
     "https://evil.example/login#x",
-  ])("ein Text, der nicht genau das Ziel zeigt, gilt als abweichend: %s", (visible) => {
+  ])("a text that does not show exactly the target counts as differing: %s", (visible) => {
     setupTile({ linkConfirmTexts: LINK_CONFIRM_TEXTS });
 
     activate(mouseUp({ ctrlKey: true }), TARGET, showInBuffer(visible));
@@ -5394,18 +5374,18 @@ describe("mountTerminal: OSC-8-Link, dessen Text nicht sein Ziel zeigt", () => {
     expect(heading()).toBe(TARGET);
   });
 
-  it("liest den Text aus dem gemeldeten Bereich: dieselbe Adresse mitten in der Zeile oeffnet sofort", () => {
+  it("reads the text from the reported range: the same address in the middle of a line opens at once", () => {
     setupTile({ linkConfirmTexts: LINK_CONFIRM_TEXTS });
     hoisted.bufferLines = ["go https://example.com now"];
 
-    // Spalten 4 bis 22 (1-basiert, eingeschlossen) sind genau die Adresse.
+    // Columns 4 to 22 (1-based, inclusive) are exactly the address.
     activate(mouseUp({ ctrlKey: true }), "https://example.com", { start: { x: 4, y: 1 }, end: { x: 22, y: 1 } });
 
     expect(terminalMenu()).toBeNull();
     expect(openLinkCalls()).toEqual([["open_link", { url: "https://example.com" }]]);
   });
 
-  it("zaehlt dieselbe Adresse in anderer Schreibweise als ihr Ziel", () => {
+  it("counts the same address in another spelling as its target", () => {
     setupTile({ linkConfirmTexts: LINK_CONFIRM_TEXTS });
 
     activate(mouseUp({ ctrlKey: true }), "https://example.com/", showInBuffer("https://EXAMPLE.com"));
@@ -5414,7 +5394,7 @@ describe("mountTerminal: OSC-8-Link, dessen Text nicht sein Ziel zeigt", () => {
     expect(openLinkCalls()).toEqual([["open_link", { url: "https://example.com/" }]]);
   });
 
-  it("ohne Strg zeigt auch ein abweichender Link keine Rueckfrage", () => {
+  it("without Ctrl, a differing link shows no confirmation either", () => {
     setupTile({ linkConfirmTexts: LINK_CONFIRM_TEXTS });
 
     activate(mouseUp(), TARGET, showInBuffer("Click here"));
@@ -5423,7 +5403,7 @@ describe("mountTerminal: OSC-8-Link, dessen Text nicht sein Ziel zeigt", () => {
     expect(openLinkCalls()).toEqual([]);
   });
 
-  it("ohne Texte oeffnet ein abweichender Link gar nicht, auch nicht ungefragt", () => {
+  it("without texts, a differing link does not open at all, not even without asking", () => {
     setupTile();
 
     activate(mouseUp({ ctrlKey: true }), TARGET, showInBuffer("Click here"));
@@ -5432,7 +5412,7 @@ describe("mountTerminal: OSC-8-Link, dessen Text nicht sein Ziel zeigt", () => {
     expect(openLinkCalls()).toEqual([]);
   });
 
-  it("Entsorgen schliesst eine offene Rueckfrage, ohne zu oeffnen", () => {
+  it("dispose closes an open confirmation without opening", () => {
     const { handle } = setupTile({ linkConfirmTexts: LINK_CONFIRM_TEXTS });
     activate(mouseUp({ ctrlKey: true }), TARGET, showInBuffer("Click here"));
 
@@ -5442,7 +5422,7 @@ describe("mountTerminal: OSC-8-Link, dessen Text nicht sein Ziel zeigt", () => {
     expect(openLinkCalls()).toEqual([]);
   });
 
-  it("nennt das Ziel schon im Tooltip, vor dem Hinweis", () => {
+  it("names the target in the tooltip already, before the hint", () => {
     setupTile({ linkHint: en["terminal.link.hint"] });
     const hover = hoisted.lastOptions?.linkHandler?.hover;
     if (!hover) throw new Error("linkHandler.hover ist nicht angemeldet");
@@ -5453,11 +5433,11 @@ describe("mountTerminal: OSC-8-Link, dessen Text nicht sein Ziel zeigt", () => {
   });
 });
 
-// UX-Spec §6.6: die Suchleiste (`views/terminal-search.ts`) ist hier an das
-// Terminal gehaengt. Ihr eigenes Verhalten pruefen `terminal-search.test.ts`
-// (gegen eine Attrappe) und `terminal-search.addon.test.ts` (gegen das echte
-// Addon); hier geht es um die Verdrahtung in `mountTerminal`: Texte, Farben aus
-// dem Thema, Fokus, Entsorgen und die Tasten.
+// UX spec §6.6: the search bar (`views/terminal-search.ts`) attached to the
+// terminal. Its own behaviour is checked by `terminal-search.test.ts`
+// (against a stand-in) and `terminal-search.addon.test.ts` (against the real
+// addon); here it is about the wiring in `mountTerminal`: texts, colours from
+// the theme, focus, dispose and the keys.
 const SEARCH_TEXTS: TerminalSearchTexts = {
   placeholder: en["terminal.search.placeholder"],
   count: (current, total) =>
@@ -5469,7 +5449,7 @@ const SEARCH_TEXTS: TerminalSearchTexts = {
   close: en["terminal.search.close"],
 };
 
-describe("mountTerminal: Suchleiste (UX-Spec §6.6)", () => {
+describe("mountTerminal: search bar (UX spec §6.6)", () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
@@ -5499,11 +5479,11 @@ describe("mountTerminal: Suchleiste (UX-Spec §6.6)", () => {
     return event;
   }
 
-  // Der Lauscher fuer native Einfuegungen faengt nach dem Anhaengen jedes
-  // paste ab, ausser in der Suchleiste.
-  it("ein Einfuegen in die Suchleiste bleibt beim Browser und geht nicht ans Terminal", async () => {
+  // After attaching, the listener for native pastes catches every paste,
+  // except in the search bar.
+  it("a paste into the search bar stays with the browser and does not go to the terminal", async () => {
     const { input } = openSearch();
-    await flush(); // angehaengt
+    await flush(); // attached
 
     const event = nativePaste(input, "needle");
 
@@ -5511,7 +5491,7 @@ describe("mountTerminal: Suchleiste (UX-Spec §6.6)", () => {
     expect(hoisted.pasteCalls).toEqual([]);
   });
 
-  it("haengt die Leiste in den Kachelcontainer und gibt ihr die Texte aus MountOptions", () => {
+  it("appends the bar to the tile container and gives it the texts from MountOptions", () => {
     const { container, input } = openSearch();
 
     const overlay = container.querySelector(".terminal-search-overlay");
@@ -5521,7 +5501,7 @@ describe("mountTerminal: Suchleiste (UX-Spec §6.6)", () => {
     expect(labels).toEqual(["Previous match", "Next match", "Match case", "Close"]);
   });
 
-  it("sucht beim Tippen nach 150 ms, mit den Farben aus dem Thema und ohne Groesse/Kleinschreibung", () => {
+  it("searches 150 ms after typing, with the colours from the theme and ignoring case", () => {
     const { input } = openSearch();
 
     typeInto(input, "needle");
@@ -5530,9 +5510,9 @@ describe("mountTerminal: Suchleiste (UX-Spec §6.6)", () => {
     vi.advanceTimersByTime(1);
 
     expect(hoisted.searchCalls).toEqual([{ type: "next", term: "needle" }]);
-    // Tuerkis auf Graphit: Treffer in der Farbe der inaktiven Auswahl, der aktive
-    // in der Auswahlfarbe des Akzents mit Rahmen im Akzent (`cursor`). Alles
-    // `#RRGGBB`, wie das Addon es verlangt.
+    // Turquoise on graphite: the matches in the colour of the inactive
+    // selection, the active one in the accent's selection colour with a
+    // border in the accent (`cursor`). All `#RRGGBB`, as the addon requires.
     expect(hoisted.searchOptions).toEqual([
       {
         caseSensitive: false,
@@ -5547,7 +5527,7 @@ describe("mountTerminal: Suchleiste (UX-Spec §6.6)", () => {
     ]);
   });
 
-  it("liest die Farben bei jeder Suche vom gerade gueltigen Thema, auch nach setTheme()", () => {
+  it("reads the colours from the current theme on every search, also after setTheme()", () => {
     const { input, handle } = openSearch();
     typeInto(input, "needle");
     vi.advanceTimersByTime(150);
@@ -5568,7 +5548,7 @@ describe("mountTerminal: Suchleiste (UX-Spec §6.6)", () => {
     expect(decorations[1]).not.toEqual(decorations[0]);
   });
 
-  it("zeigt den Zaehler aus onDidChangeResults: 3/17 und No results", () => {
+  it("shows the counter from onDidChangeResults: 3/17 and No results", () => {
     const { container, input } = openSearch();
     typeInto(input, "needle");
     vi.advanceTimersByTime(150);
@@ -5580,7 +5560,7 @@ describe("mountTerminal: Suchleiste (UX-Spec §6.6)", () => {
     expect(counterText(container)).toBe("No results");
   });
 
-  it("Enter und Umschalt+Enter springen zum naechsten und zum vorigen Treffer", () => {
+  it("Enter and Shift+Enter jump to the next and the previous match", () => {
     const { input } = openSearch();
     typeInto(input, "needle");
     vi.advanceTimersByTime(150);
@@ -5595,9 +5575,9 @@ describe("mountTerminal: Suchleiste (UX-Spec §6.6)", () => {
     ]);
   });
 
-  // Review Focus 5: die Suche setzt Markierungen, kopiert wird nur beim
-  // Loslassen der Maus.
-  it("Treffer beim Tippen markieren, ohne die Zwischenablage zu beruehren", () => {
+  // The search sets selections; copying happens only when the mouse button
+  // is released.
+  it("matches are selected while typing, without touching the clipboard", () => {
     setTerminalPrefs({ copyOnSelect: true });
     const { input } = openSearch();
 
@@ -5609,7 +5589,7 @@ describe("mountTerminal: Suchleiste (UX-Spec §6.6)", () => {
     expect(clipboardWriteText).not.toHaveBeenCalled();
   });
 
-  it("der Knopf ✕ schliesst, raeumt die Hervorhebung weg und legt den Fokus ins Terminal", () => {
+  it("the ✕ button closes, clears the highlighting and puts the focus into the terminal", () => {
     const { container } = openSearch();
     const focusBefore = hoisted.focusCalls;
 
@@ -5621,7 +5601,7 @@ describe("mountTerminal: Suchleiste (UX-Spec §6.6)", () => {
     expect(document.activeElement).toBe(container.querySelector(".xterm-helper-textarea"));
   });
 
-  it("Esc im Feld schliesst die Leiste und haelt das Ereignis an", () => {
+  it("Esc in the field closes the bar and stops the event", () => {
     const { container, input } = openSearch();
     const atDocument = vi.fn();
     document.addEventListener("keydown", atDocument);
@@ -5637,8 +5617,9 @@ describe("mountTerminal: Suchleiste (UX-Spec §6.6)", () => {
     }
   });
 
-  // Der Tastenlauscher fuer die maximierte Kachel (keyboard.ts) ist hier echt.
-  it("Esc im Feld laesst eine maximierte Kachel maximiert", () => {
+  // The key listener for the maximized tile (keyboard.ts) is the real one
+  // here.
+  it("Esc in the field leaves a maximized tile maximized", () => {
     const restoreMaximized = vi.fn(() => true);
     const uninstall = installKeyboard({
       newSession: vi.fn(),
@@ -5663,8 +5644,8 @@ describe("mountTerminal: Suchleiste (UX-Spec §6.6)", () => {
 
       expect(restoreMaximized).not.toHaveBeenCalled();
 
-      // Kontrolle: derselbe Lauscher stellt bei einem Escape ausserhalb wieder
-      // her -- ohne sie bewiese die Zusicherung oben nichts.
+      // Control: the same listener restores on an Escape elsewhere; without
+      // this, the assertion above would prove nothing.
       const elsewhere = document.createElement("input");
       document.body.appendChild(elsewhere);
       press(elsewhere, { key: "Escape" });
@@ -5674,7 +5655,7 @@ describe("mountTerminal: Suchleiste (UX-Spec §6.6)", () => {
     }
   });
 
-  it("Strg+Umschalt+F im Feld schliesst ebenfalls", () => {
+  it("Ctrl+Shift+F in the field closes it too", () => {
     const { container, input } = openSearch();
 
     press(input, { key: "F", ctrlKey: true, shiftKey: true });
@@ -5683,7 +5664,7 @@ describe("mountTerminal: Suchleiste (UX-Spec §6.6)", () => {
     expect(hoisted.clearDecorationsCalls).toBe(1);
   });
 
-  it("dispose() baut die offene Leiste ab, ohne dem entsorgten Terminal den Fokus zu geben, und verwirft die ausstehende Suche", () => {
+  it("dispose() removes the open bar without giving the disposed terminal the focus, and drops the pending search", () => {
     const { container, input, handle } = openSearch();
     typeInto(input, "needle");
     vi.advanceTimersByTime(50);
@@ -5699,11 +5680,11 @@ describe("mountTerminal: Suchleiste (UX-Spec §6.6)", () => {
   });
 });
 
-// Das Addon verlangt `#RRGGBB` fuer die Hintergruende und wuerde jeden anderen
-// Wert nicht zeichnen. Neue Farbliterale gibt es hier nicht: alles stammt aus
-// dem Terminalthema, das seinerseits an die Token aus styles.css gebunden ist.
-describe("searchDecorations (UX-Spec §6.6)", () => {
-  it("Treffer in der inaktiven Auswahlfarbe, der aktive in der Auswahlfarbe mit Akzentrahmen", () => {
+// The addon requires `#RRGGBB` for the backgrounds and would not draw any
+// other value. There are no new colour literals here: everything comes from
+// the terminal theme, which in turn is bound to the tokens in styles.css.
+describe("searchDecorations (UX spec §6.6)", () => {
+  it("matches in the inactive selection colour, the active one in the selection colour with an accent border", () => {
     expect(searchDecorations(terminalTheme("turquoise"))).toEqual({
       matchBackground: "#2A323D",
       matchOverviewRuler: "#2DD4BF",
@@ -5721,7 +5702,7 @@ describe("searchDecorations (UX-Spec §6.6)", () => {
   });
 
   for (const id of THEMES) {
-    it(`${id}: nur #RRGGBB und nur Farben, die das Thema schon hat`, () => {
+    it(`${id}: only #RRGGBB and only colours the theme already has`, () => {
       const theme = terminalTheme(id);
       const decorations = searchDecorations(theme);
       const own = new Set(Object.values(theme).map((value) => value?.toLowerCase()));
@@ -5734,8 +5715,8 @@ describe("searchDecorations (UX-Spec §6.6)", () => {
   }
 });
 
-describe("terminalTheme (Spec 5.5)", () => {
-  it("wechselt je Thema nur Flaechen, Cursor, Auswahl und Daumen; ANSI und Vordergrund bleiben", async () => {
+describe("terminalTheme (UI v2 spec §5.5)", () => {
+  it("changes only surfaces, cursor, selection and thumb per theme; ANSI and foreground stay", async () => {
     const { terminalTheme, TERMINAL_ANSI } = await import("./terminal");
     const t = terminalTheme("turquoise");
     const s = terminalTheme("slate");
@@ -5755,7 +5736,7 @@ describe("terminalTheme (Spec 5.5)", () => {
     expect(t.scrollbarSliderBackground).toBe("rgba(255, 255, 255, 0.34)");
   });
 
-  it("setzt neue Kombinationen aus Grundton und Akzent zusammen (Farbwahl §5)", async () => {
+  it("puts new combinations of base and accent together (colour spec §5)", async () => {
     const { terminalTheme } = await import("./terminal");
     const red = terminalTheme("red-graphite");
     expect(red.cursor).toBe("#F66C69");
@@ -5768,21 +5749,21 @@ describe("terminalTheme (Spec 5.5)", () => {
   });
 });
 
-// Gesamt-Review, Important 2: `TERMINAL_SURFACES` in `terminal.ts` ist eine
-// DRITTE Kopie der Palette -- xterm zeichnet seine Flaeche selbst und liest
-// keine CSS-Variablen, also muessen die Werte doppelt gepflegt werden. Der
-// Literaltest darueber pinnt nur Kopie gegen Kopie: eine Tokenaenderung in
-// `styles.css` liesse beide Suiten gruen, waehrend die Kachel weiter in der
-// alten Farbe rendert. Diese Zusicherung bindet die Kopie an die Quelle und
-// faellt genau dann um, wenn die beiden auseinanderlaufen.
-describe("terminalTheme haengt an den Token aus styles.css (Spec 5.5)", () => {
-  // Gleicher Pfadausdruck wie oben im Overlay-Block (cwd-relativ, siehe
-  // dessen Begruendung).
-  // @ts-expect-error 'process' ist ein Node-Global, siehe Kommentar beim Import oben
+// `TERMINAL_BASES` and `TERMINAL_ACCENTS` in `terminal.ts` are a copy of the
+// palette: xterm draws its surface itself and reads no CSS variables, so the
+// values have to be kept in two places. The literal test above only pins one
+// copy against another: a token change in `styles.css` would leave both
+// suites green while the tile still renders in the old colour. This
+// assertion binds the copy to the source and fails exactly when the two
+// drift apart.
+describe("terminalTheme is bound to the tokens in styles.css (UI v2 spec §5.5)", () => {
+  // The same path expression as in the search bar block above (relative to
+  // `cwd`, see the reason there).
+  // @ts-expect-error 'process' is a Node global, see the comment at the imports
   const cssText: string = readFileSync(path.resolve(process.cwd(), "src/styles.css"), "utf-8");
 
-  /** Rumpf einer Regel, die am Zeilenanfang beginnt -- dasselbe Verfahren
-   * wie in `styles.test.ts`. */
+  /** The body of a rule that starts at the beginning of a line, the same
+   * method as in `styles.test.ts`. */
   function ruleBody(selector: string): string {
     const start = cssText.indexOf(`\n${selector} {`);
     if (start < 0) throw new Error(`Regel ${selector} fehlt`);
@@ -5797,8 +5778,8 @@ describe("terminalTheme haengt an den Token aus styles.css (Spec 5.5)", () => {
     return out;
   }
 
-  /** Loest EINE Stufe `var(--ab-…)` auf; mehr braucht die Palette nicht
-   * (`--ab-scrollbar-hover: var(--ab-text-muted)` ist der einzige Fall). */
+  /** Resolves ONE level of `var(--ab-…)`; the palette needs no more
+   * (`--ab-scrollbar-hover: var(--ab-text-muted)` is the only case). */
   function resolveOnce(tokens: Record<string, string>, value: string): string {
     return value.replace(/var\((--ab-[a-z0-9-]+)\)/g, (_, name: string) => {
       const token = tokens[name];
@@ -5807,19 +5788,20 @@ describe("terminalTheme haengt an den Token aus styles.css (Spec 5.5)", () => {
     });
   }
 
-  /** `rgba(255, 255, 255, 0.34)` und `rgba(255,255,255,0.34)` sind dieselbe
-   * Farbe -- verglichen wird ohne Leerraum. */
+  /** `rgba(255, 255, 255, 0.34)` and `rgba(255,255,255,0.34)` are the same
+   * colour, so the comparison ignores white space. */
   const norm = (value: string): string => value.replace(/\s+/g, "");
 
-  // Farbwahl-Spec §5: jede der 42 Varianten ist `:root` + Grundton + Akzent
-  // (`--ab-scrollbar` und `--ab-scrollbar-hover` stehen nur in `:root`).
+  // Colour spec §5, with the six bases of spec 2026-11-14 §4: each of the 42
+  // variants is `:root` + base + accent (`--ab-scrollbar` and
+  // `--ab-scrollbar-hover` are only in `:root`).
   const baseBlock = (id: BaseId) =>
     tokenBlock(id === "graphite" ? ':root, [data-base="graphite"]' : `[data-base="${id}"]`);
   const accentBlock = (id: AccentId) =>
     tokenBlock(id === "turquoise" ? ':root, [data-accent="turquoise"]' : `[data-accent="${id}"]`);
 
   for (const id of THEMES) {
-    it(`${id}: Flaeche, Cursor, Auswahl und Daumen tragen die Tokenwerte`, async () => {
+    it(`${id}: surface, cursor, selection and thumb carry the token values`, async () => {
       const { terminalTheme } = await import("./terminal");
       const { accent, base } = themeParts(id);
       const tokens = { ...tokenBlock(":root"), ...baseBlock(base), ...accentBlock(accent) };
