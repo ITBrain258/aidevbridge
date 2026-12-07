@@ -20,12 +20,11 @@ use tokio::task::JoinSet;
 use tokio::time::{timeout, timeout_at, Instant};
 
 const CLEANUP: Duration = Duration::from_secs(2);
-/// Spec 2026-10-19 §8.1 (Schritt 3): so lange wartet ein Oeffnen hoechstens auf
-/// einen PTY-Platz und eine Erlaubnis fuer unveroeffentlichte Kanaele, bevor es
-/// mit dem bisherigen Kapazitaetsfehler scheitert; dieselbe Geduld wie
-/// `CLEANUP`. Ein Platz wird erst mit dem Close der Gegenseite frei
-/// (`close_channel`), so wartet ein Ersetzen an der Grenze, bis der alte Kanal
-/// zu ist.
+/// Spec 2026-10-19 §8.1: how long an open waits at most for a PTY slot and a
+/// permit for unpublished channels before it fails with the capacity error;
+/// the same patience as `CLEANUP`. A slot is freed only by the peer's Close
+/// (`close_channel`), so replacing a tile at the limit waits until the old
+/// channel is closed.
 pub(crate) const SLOT_WAIT: Duration = Duration::from_secs(2);
 const OUTPUT_LIMIT: usize = 4 * 1024 * 1024;
 
@@ -186,10 +185,10 @@ impl Operations {
         result
     }
 
-    /// Ungebundener Attach: `open_attach_pending` ohne Nonce, sofort
-    /// bestaetigt. Ohne Nonce gibt es keinen Wrapper-Strom, und `confirm` gibt
-    /// die Erlaubnis fuer unveroeffentlichte Kanaele ohne Await-Punkt nach dem
-    /// Entschaerfen der Lease frei.
+    /// An unbound attach: `open_attach_pending` without a nonce, confirmed at
+    /// once. Without a nonce there is no wrapper stream, and `confirm`
+    /// releases the permit for unpublished channels with no await point after
+    /// the lease is disarmed.
     pub(super) async fn open_attach(
         &self,
         line: String,
@@ -267,13 +266,12 @@ impl Operations {
         result
     }
 
-    /// Spec 2026-10-19 §8.1 (Schritt 3): erst ein PTY-Platz, dann eine
-    /// Erlaubnis fuer unveroeffentlichte Kanaele, zusammen hoechstens
-    /// `SLOT_WAIT`, statt sofort abzuweisen; bis dahin geht nichts zur
-    /// Gegenseite. Nach der Frist kommt der bisherige Fehler (`Admission`,
-    /// `Capacity`), dessen Text das Frontend als Kanalgrenze erkennt. Ein
-    /// Kreislauf ist ausgeschlossen: Wer eine Erlaubnis haelt, wartet nur noch
-    /// auf die Gegenseite.
+    /// Spec 2026-10-19 §8.1: first a PTY slot, then a permit for unpublished
+    /// channels, together at most `SLOT_WAIT`, instead of refusing at once;
+    /// until then nothing goes to the peer. After the deadline comes the
+    /// error (`Admission`, `Capacity`) whose text the frontend recognizes as
+    /// the channel limit. A cycle is ruled out: whoever holds a permit waits
+    /// only for the peer.
     async fn admit_pty(
         &self,
         control: &OperationControl,
@@ -353,12 +351,12 @@ async fn step<T>(
     }
 }
 
-/// Eine Erlaubnis aus `permits`, sobald eine frei ist, spaetestens bis `until`
-/// (dann `Capacity`). Abbruch und Frist der Operation beenden das Warten mit
-/// ihrem Grund, das Ende des Transports mit `Unavailable`, wie bei einem
-/// Oeffnen, das schon ohne Transport ankommt (`Operations::spawn`). Der
-/// Semaphor bedient Wartende der Reihe nach; ein beendetes Warten verlaesst
-/// die Reihe.
+/// A permit from `permits` as soon as one is free, until `until` at the
+/// latest (then `Capacity`). Cancellation and the operation's deadline end
+/// the wait with their reason, the end of the transport with `Unavailable`,
+/// as for an open that arrives when the transport is already gone
+/// (`Operations::spawn`). The semaphore serves waiters in turn; a wait that
+/// ends leaves the queue.
 async fn admit(
     core: &Core,
     permits: &Arc<Semaphore>,
@@ -369,8 +367,8 @@ async fn admit(
         biased;
         _ = core.stopped() => Err(PtyReason::Unavailable),
         stopped = control.wait(std::future::pending::<()>()) => Err(stopped.unwrap_err().into()),
-        // Vor der Frist: Ist beides zugleich bereit, gilt die Erlaubnis.
-        // Geschlossen wird keiner der Semaphore dieses Moduls.
+        // Before the deadline: if both are ready at once, the permit wins.
+        // None of this module's semaphores is ever closed.
         permit = permits.clone().acquire_owned() => permit.map_err(|_| PtyReason::Unavailable),
         _ = tokio::time::sleep_until(until) => Err(PtyReason::Capacity),
     }
@@ -562,8 +560,8 @@ struct PtyHandoff {
     wrapper: watch::Receiver<Option<WrapperIdentity>>,
 }
 
-/// Unpublished attach: no UI receiver, no input/resize, 4-permit held until
-/// confirm() or drop. Drop aborts the owner.
+/// Unpublished attach: no UI receiver, no input/resize; it holds one of the
+/// four unpublished permits until confirm() or drop. Drop aborts the owner.
 #[must_use]
 pub struct PendingPty {
     handle: Option<PtyHandle>,
@@ -970,8 +968,8 @@ async fn pty_work(
         control
             .with_active(|| ())
             .map_err(|_| russh::Error::Disconnect)?;
-        // Flusskontrolle: Der Kanal kuendigt `WINDOW` an und bekommt Bytes
-        // erst zurueck, wenn der Leser sie der Warteschlange entnimmt.
+        // Flow control: the channel announces `WINDOW` and gets bytes
+        // credited back only when the reader takes them from the queue.
         core.handle
             .channel_open_session_manual_window(pty_output::WINDOW)
             .await
@@ -1020,9 +1018,9 @@ async fn pty_work(
     // The withheld receiver is also the early-output buffer. There is no
     // second queue whose credits or final bytes could escape the common limit.
     //
-    // Flusskontrolle: Bytes gehen erst beim Entnehmen an das Kanalfenster
-    // zurueck; bis der Empfaenger uebergeben ist und gelesen wird, steht die
-    // Gegenseite nach einem Fenster.
+    // Flow control: bytes go back to the channel window only when they are
+    // taken; until the receiver is handed over and read, the peer stalls
+    // after one window.
     let (output, data) = pty_output::channel(move |bytes| credit.credit(bytes));
     let mut remote_closed = false;
     let result = async {
@@ -1086,8 +1084,8 @@ async fn pty_work(
         ended: end_receiver,
         core: core.clone(),
     });
-    // No new W/J/publication promise: this is the existing transport handoff,
-    // now ordered with operation cancellation, local abort and decoded end.
+    // No new W/J/publication promise: this is only the transport handoff,
+    // ordered with operation cancellation, local abort and decoded end.
     #[allow(clippy::result_large_err)]
     let handed = setup_gate(&core, &control, &observer, || {
         reply.take().unwrap().send(Ok(PtyHandoff {
@@ -1191,8 +1189,8 @@ fn push_channel_bytes(
     let stripped = stream
         .ingest(data, extended)
         .map_err(|_| PtyReason::Rejected)?;
-    // Die W-Zeile verbraucht der Wrapper selbst: Sie kommt nie in die
-    // Warteschlange und geht sofort an das Kanalfenster zurueck.
+    // The wrapper consumes the W line itself: it never enters the queue and
+    // goes back to the channel window at once.
     output.consumed(stripped);
     if let Some(identity) = stream.identity() {
         let _ = seen.send(Some(identity.clone()));

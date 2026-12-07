@@ -28,8 +28,8 @@ use tokio::task::JoinHandle;
 use tokio::time::{sleep, timeout, Instant};
 use zeroize::Zeroizing;
 
-/// Statisch, weil die Zukunft eines Anhaengens den Socket fuer ihre ganze
-/// Laufzeit leiht.
+/// Static, because an attach future borrows the socket for its whole
+/// lifetime.
 fn fixture_socket() -> &'static OwnSocket {
     static SOCKET: std::sync::LazyLock<OwnSocket> =
         std::sync::LazyLock::new(|| OwnSocket::new("fixture").unwrap());
@@ -70,37 +70,37 @@ enum Scenario {
     WrapperFirst,
     /// Accepts PTY and exec, then sends nothing and keeps the channel open.
     SilentAttach,
-    /// Jedes Anhaengen flutet `flood_byte`s, so schnell sein Fenster es
-    /// zulaesst: endlos oder `total` Bytes, danach Exit 0, EOF und Close.
+    /// Every attach floods `flood_byte`s as fast as its window allows:
+    /// endlessly or `total` bytes, then exit 0, EOF and Close.
     Flood {
         total: Option<usize>,
     },
-    /// Ein Anhaengen, dessen Befehl "flood" nennt, flutet endlos; jedes
-    /// andere meldet "attached\n" und gibt Eingaben zurueck.
+    /// An attach whose command names "flood" floods endlessly; every other
+    /// one reports "attached\n" and echoes its input.
     FloodBesideEcho,
-    /// Ein Exec antwortet mit `EXEC_FLOOD` Bytes `exec_byte`, dann Exit 0.
+    /// An exec answers with `EXEC_FLOOD` bytes of `exec_byte`, then exit 0.
     LargeExec,
 }
 
-/// Ein Schreibaufruf der Flut. Weder eine Stueck- noch eine Paketgroesse
-/// teilt ihn, so liegen Zusammenlegen und Aufteilen an wechselnden Stellen.
+/// One write call of the flood. Neither a chunk nor a packet size divides it,
+/// so joining and splitting fall at changing places.
 const FLOOD_CHUNK: usize = 7 * 1024 + 3;
 
-/// Mehr als das anfaengliche Fenster eines Execs (russh-Vorgabe 2 MiB) und
-/// weniger als dessen Ausgabegrenze (4 MiB).
+/// More than the initial window of an exec (russh default 2 MiB) and less
+/// than its output limit (4 MiB).
 const EXEC_FLOOD: usize = 3 * 1024 * 1024;
 
-/// Das Byte jeder Flut an der Stromposition `offset`.
+/// The byte of every flood at stream position `offset`.
 fn flood_byte(offset: usize) -> u8 {
     (offset % 251) as u8
 }
 
-/// Wie `flood_byte`, aber ASCII: Exec-Ausgabe kommt als Text an.
+/// Like `flood_byte`, but ASCII: exec output arrives as text.
 fn exec_byte(offset: usize) -> u8 {
     b'a' + (offset % 26) as u8
 }
 
-/// Prueft, dass `chunk` die Flut an `offset` fortsetzt, und rueckt vor.
+/// Checks that `chunk` continues the flood at `offset`, and moves on.
 fn expect_flood(chunk: &[u8], offset: &mut usize) {
     for byte in chunk {
         assert_eq!(
@@ -153,14 +153,14 @@ struct Observations {
     close_gate: Semaphore,
     stop: watch::Sender<bool>,
     producers: Mutex<Vec<JoinHandle<()>>>,
-    /// Je Kanal das groesste `new_size` aus `window_adjusted`: das Fenster,
-    /// das dem russh-Server nach einem `WINDOW_ADJUST` des Clients bleibt,
-    /// nachdem er zurueckgehaltene Bytes nachgesendet hat, nicht das
-    /// gewaehrte. Also nur eine grobe Gegenprobe: Liegt es ueber einem
-    /// Fenster, war schon das gewaehrte zu gross. Dass nie mehr als ein
-    /// Fenster aussteht, belegen die Bytezaehlungen der Tests: Liest niemand,
-    /// kommt genau ein Fenster an und bleibt, und nach jedem Lesen liegt
-    /// hoechstens ein Fenster ungelesen an (`queued_bytes()`).
+    /// Per channel the largest `new_size` from `window_adjusted`: the window
+    /// the russh server has left after a client `WINDOW_ADJUST`, once it has
+    /// sent the bytes it held back, not the window granted. So only a rough
+    /// cross-check: if it is above one window, the granted one was already
+    /// too large. That never more than one window is outstanding is shown by
+    /// the tests' byte counts: if nobody reads, exactly one window arrives and
+    /// stays, and after every read at most one window lies unread
+    /// (`queued_bytes()`).
     windows: Mutex<HashMap<ChannelId, u32>>,
 }
 
@@ -586,8 +586,8 @@ impl russh::server::Handler for FixtureServer {
         new_size: u32,
         _: &mut Session,
     ) -> Result<(), Self::Error> {
-        // `new_size` ist schon um nachgesendete, zurueckgehaltene Bytes
-        // verringert (`server/encrypted.rs`): das Restfenster.
+        // `new_size` is already reduced by the held-back bytes just sent
+        // (`vendor/russh/src/server/encrypted.rs`): the remaining window.
         let mut windows = self.seen.windows.lock().unwrap();
         let largest = windows.entry(channel).or_insert(0);
         *largest = (*largest).max(new_size);
@@ -800,8 +800,8 @@ async fn observed(counter: &AtomicUsize, minimum: usize) {
     .unwrap();
 }
 
-/// Liest genau `len` Bytes: Pakete, die vor dem Lesen anliegen, kommen
-/// zusammengelegt an, ihre Grenzen bedeuten nichts.
+/// Reads exactly `len` bytes: packets that are queued before the read
+/// arrive joined, and their boundaries mean nothing.
 async fn read_bytes(output: &mut PtyOutputReceiver, len: usize) -> Vec<u8> {
     let mut bytes = Vec::new();
     while bytes.len() < len {
@@ -812,7 +812,7 @@ async fn read_bytes(output: &mut PtyOutputReceiver, len: usize) -> Vec<u8> {
     bytes
 }
 
-/// Wartet, bis genau `bytes` Bytes ungelesen anliegen.
+/// Waits until exactly `bytes` bytes are queued unread.
 async fn queued(pty: &PtyHandle, bytes: usize) {
     timeout(END, async {
         while pty.data.queued_bytes() != bytes {
@@ -823,7 +823,7 @@ async fn queued(pty: &PtyHandle, bytes: usize) {
     .unwrap_or_else(|_| panic!("{} bytes queued, not {bytes}", pty.data.queued_bytes()));
 }
 
-/// Wartet, bis die Gegenseite steht: 100 ms lang kommt nichts mehr an.
+/// Waits until the peer stands still: nothing more arrives for 100 ms.
 async fn settled(pty: &PtyHandle) -> usize {
     timeout(END, async {
         let mut last = pty.data.queued_bytes();
@@ -991,9 +991,9 @@ async fn operation_exec_missing_exit_or_excess_output_never_returns_success() {
     }
 }
 
-/// Eine Kachel, die waehrend ihres Oeffnens geschlossen wird, bricht ihre
-/// Steuerbefehle ab. Steht einer davon gerade im Kanaloeffnen, schliesst der
-/// Actor den spaeten Kanal, statt die Steuerverbindung des Hosts zu opfern.
+/// A tile that is closed while it opens cancels its control commands. If one
+/// of them is in the channel open just then, the actor closes the late
+/// channel instead of sacrificing the host's control connection.
 #[tokio::test]
 async fn operation_cancelled_exec_open_accepts_late_ack_only_to_close_without_submission() {
     for drop_caller in [false, true] {
@@ -1019,8 +1019,8 @@ async fn operation_cancelled_exec_open_accepts_late_ack_only_to_close_without_su
             held.accept().await;
             observed(&seen.closes, 1).await;
             assert_eq!(seen.execs.load(Ordering::SeqCst), 0);
-            // Ein Abbruch kaeme spaetestens nach CLEANUP (2 s): erst danach ist
-            // sicher, dass der Spaetpfad die Verbindung stehen laesst.
+            // An abort would come at most after CLEANUP (2 s): only after that
+            // is it certain that the late path leaves the connection standing.
             sleep(Duration::from_millis(2300)).await;
             assert!(transport.is_usable());
         })
@@ -1028,9 +1028,9 @@ async fn operation_cancelled_exec_open_accepts_late_ack_only_to_close_without_su
     }
 }
 
-/// Bleibt die Antwort auf ein abgebrochenes Open auch nach `CLEANUP` aus,
-/// ist die Kanalnummer verloren; erst dann opfert der Actor die
-/// Steuerverbindung.
+/// If the answer to a cancelled open stays away even after `CLEANUP`, the
+/// channel number is lost; only then does the actor sacrifice the control
+/// connection.
 #[tokio::test]
 async fn operation_cancelled_exec_open_without_late_ack_aborts_transport_after_cleanup() {
     Peer::new(Scenario::HoldOpen)
@@ -1057,16 +1057,15 @@ async fn operation_cancelled_exec_open_without_late_ack_aborts_transport_after_c
         .await;
 }
 
-/// Eine Frist, die waehrend des Kanaloeffnens ablaeuft (ein kurzer Haenger im
-/// Netz unter einer Lesung mit einer Sekunde), meldet sich sofort und laesst
-/// die Steuerverbindung stehen: Der Actor schliesst den spaeten Kanal wie nach
-/// einem Abbruch.
+/// A deadline that runs out during the channel open (a short network hang
+/// under a read with one second) reports at once and leaves the control
+/// connection standing: the actor closes the late channel as after a cancel.
 #[tokio::test]
 async fn operation_timed_out_exec_open_accepts_late_ack_only_to_close_without_submission() {
     Peer::new(Scenario::HoldOpen)
         .await
         .check(move |transport, seen, mut delayed| async move {
-            // Lang genug, dass das Open sicher beim Server ankommt.
+            // Long enough for the open to reach the server for sure.
             let control = OperationControl::new(Duration::from_millis(1500));
             let mut query =
                 Box::pin(transport.exec_controlled("must-not-be-submitted", control.clone()));
@@ -1087,17 +1086,17 @@ async fn operation_timed_out_exec_open_accepts_late_ack_only_to_close_without_su
             held.accept().await;
             observed(&seen.closes, 1).await;
             assert_eq!(seen.execs.load(Ordering::SeqCst), 0);
-            // Ein Abbruch kaeme spaetestens nach CLEANUP (2 s): erst danach ist
-            // sicher, dass der Spaetpfad die Verbindung stehen laesst.
+            // An abort would come at most after CLEANUP (2 s): only after that
+            // is it certain that the late path leaves the connection standing.
             sleep(Duration::from_millis(2300)).await;
             assert!(transport.is_usable());
         })
         .await;
 }
 
-/// Bleibt die Antwort auf das Open auch `CLEANUP` nach der Frist aus, ist die
-/// Kanalnummer verloren; erst dann opfert der Actor die Steuerverbindung. So
-/// faellt ein toter Pfad weiter auf, nur `CLEANUP` spaeter.
+/// If the answer to the open stays away `CLEANUP` after the deadline too,
+/// the channel number is lost; only then does the actor sacrifice the control
+/// connection. So a dead path is still noticed, only `CLEANUP` later.
 #[tokio::test]
 async fn operation_timed_out_exec_open_without_late_ack_aborts_transport_after_cleanup() {
     Peer::new(Scenario::HoldOpen)
@@ -1114,8 +1113,8 @@ async fn operation_timed_out_exec_open_without_late_ack_aborts_transport_after_c
             let timed_out = Instant::now();
             assert!(transport.is_usable());
             timeout(END, transport.closed()).await.unwrap();
-            // Knapp unter CLEANUP: Der Actor und der Aufrufer sehen die Frist
-            // nicht im selben Augenblick.
+            // Just under CLEANUP: the actor and the caller do not see the
+            // deadline at the same instant.
             assert!(timed_out.elapsed() >= Duration::from_millis(1900));
             assert!(!transport.is_usable());
             assert_eq!(seen.execs.load(Ordering::SeqCst), 0);
@@ -1215,9 +1214,9 @@ async fn operation_stalled_pty_closes_retain_eight_slots_without_aborting_termin
             observed(&seen.closes, 1).await;
             sleep(Duration::from_millis(2200)).await; // cross the real 2s cleanup deadline
             assert!(transport.is_usable());
-            // Spec 2026-10-19 §8.1 (Schritt 3): Das neunte Oeffnen wartet auf
-            // einen Platz, hoechstens SLOT_WAIT, und scheitert dann mit dem
-            // bisherigen Fehler, ohne ein Open zu senden.
+            // Spec 2026-10-19 §8.1: the ninth open waits for a place, at most
+            // SLOT_WAIT, and then fails with the capacity error without
+            // sending an open.
             let start = Instant::now();
             let error = pty_error(
                 transport
@@ -1238,8 +1237,8 @@ async fn operation_stalled_pty_closes_retain_eight_slots_without_aborting_termin
                 (error.phase, error.reason),
                 (PtyPhase::Admission, PtyReason::Capacity)
             );
-            // Spec 2026-10-19 §8.3: diesen Rohtext erkennt das Frontend als
-            // Kanalgrenze (`CAPACITY_ERRORS` in `src/views/grid.ts`).
+            // Spec 2026-10-19 §8.3: the frontend knows this raw text as a
+            // channel limit (`CAPACITY_ERRORS` in `src/views/grid.ts`).
             assert_eq!(
                 error.to_string(),
                 "Terminal operation failed during Admission: Capacity"
@@ -1251,8 +1250,8 @@ async fn operation_stalled_pty_closes_retain_eight_slots_without_aborting_termin
                 timeout(END, pty.closed()).await.unwrap();
             }
             drop(ptys);
-            // Die Gegenseite stand still; erst ein weiteres Oeffnen zeigt, dass
-            // das abgewiesene kein Open gesendet hat: acht plus dieses eine.
+            // The peer stood still; only one more open shows that the refused
+            // one sent no open: eight plus this one.
             let after = transport
                 .open_attach_controlled(
                     fixture_socket(),
@@ -1273,11 +1272,11 @@ async fn operation_stalled_pty_closes_retain_eight_slots_without_aborting_termin
         .await;
 }
 
-/// Flusskontrolle statt Ueberlauf: Liest niemand, sendet die Gegenseite genau
-/// ein Fenster und wartet dann; der Kanal endet nicht. Was der Leser
-/// entnimmt, geht an das Fenster zurueck, nie steht mehr als ein Fenster aus.
-/// Schliessen wartet weiterhin nicht auf den Leser, und die ungelesenen Bytes
-/// bleiben in Reihenfolge lesbar.
+/// Flow control instead of overflow: if nobody reads, the peer sends exactly
+/// one window and then waits; the channel does not end. What the reader
+/// takes goes back to the window, and never is more than one window
+/// outstanding. Closing does not wait for the reader, and the unread bytes
+/// stay readable in order.
 #[tokio::test]
 async fn operation_unread_flood_stops_the_peer_at_one_window_and_closes_without_the_reader() {
     Peer::new(Scenario::Flood { total: None })
@@ -1294,7 +1293,8 @@ async fn operation_unread_flood_stops_the_peer_at_one_window_and_closes_without_
                 .await
                 .unwrap();
             let window = WINDOW as usize;
-            // Ohne Leser kommt genau ein Fenster an, dann steht die Gegenseite.
+            // Without a reader exactly one window arrives, then the peer stands
+            // still.
             queued(&pty, window).await;
             sleep(Duration::from_millis(200)).await;
             assert_eq!(
@@ -1304,8 +1304,8 @@ async fn operation_unread_flood_stops_the_peer_at_one_window_and_closes_without_
             );
             assert_eq!(pty.end_snapshot().0, None);
             assert!(seen.windows().is_empty(), "nothing read, nothing returned");
-            // Ein halbes Fenster lesen: so viel kommt nach, bis auf einen noch
-            // nicht gemeldeten Rest unter 32 KiB.
+            // Read half a window: that much comes after it, except for a rest
+            // under 32 KiB not yet reported.
             let mut offset = 0;
             while offset < window / 2 {
                 let chunk = timeout(END, pty.data.recv()).await.unwrap().unwrap();
@@ -1323,7 +1323,8 @@ async fn operation_unread_flood_stops_the_peer_at_one_window_and_closes_without_
                 windows.values().all(|largest| *largest <= WINDOW),
                 "the peer got more than one window: {windows:?}"
             );
-            // Schliessen wartet nicht auf den Leser; was anliegt, bleibt lesbar.
+            // Closing does not wait for the reader; what is queued stays
+            // readable.
             pty.request_close();
             observed(&seen.closes, 1).await;
             timeout(END, pty.closed()).await.unwrap();
@@ -1336,8 +1337,8 @@ async fn operation_unread_flood_stops_the_peer_at_one_window_and_closes_without_
         .await;
 }
 
-/// Eine endliche Flut, die erst niemand liest: Sobald der Leser alles
-/// abnimmt, kommt jedes Byte in Reihenfolge an, danach das natuerliche Ende.
+/// A finite flood that nobody reads at first: as soon as the reader takes
+/// everything, every byte arrives in order, then the natural end.
 #[tokio::test]
 async fn operation_finite_flood_arrives_complete_and_in_order_once_the_reader_drains() {
     const TOTAL: usize = 4 * 1024 * 1024 + 5;
@@ -1371,9 +1372,9 @@ async fn operation_finite_flood_arrives_complete_and_in_order_once_the_reader_dr
         .await;
 }
 
-/// Ein zweites Terminal derselben Verbindung antwortet zuegig, waehrend das
-/// erste flutet und sein Leser so schnell abnimmt, wie er kann: beide teilen
-/// sich Verbindung und Sitzungsschleife, das Fenster begrenzt den Vorlauf.
+/// A second terminal of the same connection answers promptly while the
+/// first floods and its reader takes as fast as it can: both share the
+/// connection and the session loop, and the window bounds the lead.
 #[tokio::test]
 async fn operation_second_pty_round_trips_promptly_while_a_sibling_floods() {
     Peer::new(Scenario::FloodBesideEcho)
@@ -1410,8 +1411,8 @@ async fn operation_second_pty_round_trips_promptly_while_a_sibling_floods() {
                     progress.store(offset, Ordering::SeqCst);
                 }
             });
-            // Erst den Rueckstau von einem Fenster abnehmen: Danach kommt nur
-            // noch an, was die Gegenseite waehrend der Runden neu sendet.
+            // First take the backlog of one window: after that only what the
+            // peer sends anew during the rounds arrives.
             timeout(END, async {
                 while flooded.load(Ordering::SeqCst) < WINDOW as usize {
                     sleep(Duration::from_millis(5)).await;
@@ -1422,8 +1423,8 @@ async fn operation_second_pty_round_trips_promptly_while_a_sibling_floods() {
             let start = flooded.load(Ordering::SeqCst);
             let mut slowest = Duration::ZERO;
             let mut rounds = 0;
-            // Mindestens 20 Runden, und solange, bis die Flut waehrenddessen
-            // ein weiteres Fenster weit gelaufen ist.
+            // At least 20 rounds, and until the flood has meanwhile run one
+            // more window.
             while rounds < 20 || flooded.load(Ordering::SeqCst) < start + WINDOW as usize {
                 assert!(rounds < 5000, "the flood stalled");
                 let line = format!("ping-{rounds}\n");
@@ -1452,9 +1453,9 @@ async fn operation_second_pty_round_trips_promptly_while_a_sibling_floods() {
         .await;
 }
 
-/// Acht flutende Terminals auf einer Verbindung: keines endet mit
-/// `OutputLimit`, keine Warteschlange haelt mehr als ein Fenster, und jedes
-/// liefert seine Bytes in Reihenfolge.
+/// Eight flooding terminals on one connection: none ends with
+/// `OutputLimit`, no queue holds more than one window, and each delivers its
+/// bytes in order.
 #[tokio::test]
 async fn operation_eight_flooding_ptys_on_one_connection_never_hit_the_output_limit() {
     Peer::new(Scenario::Flood { total: None })
@@ -1476,7 +1477,8 @@ async fn operation_eight_flooding_ptys_on_one_connection_never_hit_the_output_li
                         .unwrap(),
                 );
             }
-            // Ohne Leser steht jede Gegenseite nach genau einem Fenster.
+            // Without a reader every peer stands still after exactly one
+            // window.
             for pty in &ptys {
                 queued(pty, window).await;
             }
@@ -1485,11 +1487,11 @@ async fn operation_eight_flooding_ptys_on_one_connection_never_hit_the_output_li
                 assert_eq!(pty.data.queued_bytes(), window);
                 assert_eq!(pty.end_snapshot().0, None);
             }
-            // Jedes Terminal liest fuer sich und ohne Pause, wie seine Pumpe,
-            // bis alle acht drei Fenster weit sind. Die russh-Gegenseite
-            // dieser Tests nimmt keine Ausgabe mehr an, solange ein Kanal
-            // ungesendete Daten hat (`vendor/russh/src/server/session.rs`):
-            // Ein Leser, der wartet oder aufhoert, hielte alle anderen auf.
+            // Each terminal reads on its own and without a pause, like its
+            // pump, until all eight are three windows along. The russh peer of
+            // these tests takes no more output while any channel has unsent
+            // data (`vendor/russh/src/server/session.rs`): a reader that waits
+            // or stops would hold up all the others.
             let (stop, stopped) = watch::channel(false);
             let passed = Arc::new(AtomicUsize::new(0));
             let readers: Vec<_> = ptys
@@ -1512,7 +1514,7 @@ async fn operation_eight_flooding_ptys_on_one_connection_never_hit_the_output_li
                                 passed.fetch_add(1, Ordering::SeqCst);
                             }
                         }
-                        // Ein fallengelassener Leser beendete den Kanal.
+                        // A dropped reader would end the channel.
                         output
                     })
                 })
@@ -1547,9 +1549,9 @@ async fn operation_eight_flooding_ptys_on_one_connection_never_hit_the_output_li
         .await;
 }
 
-/// Exec-Kanaele behalten das selbsttaetige russh-Fenster: 3 MiB passen nicht
-/// in das anfaengliche Fenster, kommen aber ohne jede Rueckgabe durch den
-/// Leser an, und die Gegenseite bekommt mehr als ein Terminalfenster.
+/// Exec channels keep russh's automatic window: 3 MiB do not fit into the
+/// initial window but arrive without any credit from the reader, and the peer
+/// gets more than one terminal window.
 #[tokio::test]
 async fn operation_exec_keeps_the_automatic_window() {
     Peer::new(Scenario::LargeExec)
@@ -1574,11 +1576,12 @@ async fn operation_exec_keeps_the_automatic_window() {
         .await;
 }
 
-/// Abnahmefund der Lastmessung vom 21.10.: `yes` in einer Kachel trennte den
-/// Terminalkanal nach gut einer Sekunde. Die Gegenseite flutet hier mit
-/// Loopback-Tempo, der Leser nimmt etwa 1 MB/s ab (so schnell hat das
-/// Frontend eine geflutete Kachel bestaetigt: 0,9 MB in 1,1 s). Der Kanal muss
-/// leben bleiben, und jedes Byte muss in Reihenfolge ankommen.
+/// `yes` in a tile must not end the terminal channel; without flow control a
+/// flooded tile loses its channel about a second in (load measurement,
+/// `docs/messungen/messung-2026-10-21-acht-kacheln.md`). The peer floods here
+/// at loopback speed, and the reader takes about 1 MB/s (as fast as the
+/// frontend acknowledged a flooded tile: 0.9 MB in 1.1 s). The channel must
+/// stay alive, and every byte must arrive in order.
 #[tokio::test]
 async fn operation_flooded_pty_with_a_slow_reader_keeps_its_channel_and_byte_order() {
     Peer::new(Scenario::Flood { total: None })
@@ -1640,9 +1643,9 @@ async fn operation_control_open_failure_preserves_independent_terminal_io_and_re
             Peer::new(Scenario::HoldOpen)
                 .await
                 .check(move |control, seen, mut delayed| async move {
-                    // Ein gesendetes Open, dessen Antwort auch `CLEANUP` nach
-                    // der Frist ausbleibt, opfert die Steuerverbindung.
-                    // Lang genug, dass das Open sicher beim Server ankommt.
+                    // A sent open whose answer stays away `CLEANUP` after the
+                    // deadline too sacrifices the control connection.
+                    // Long enough for the open to reach the server for sure.
                     let budget = OperationControl::new(Duration::from_millis(1500));
                     let query = control.exec_controlled("control-read", budget.clone());
                     tokio::pin!(query);
@@ -1733,8 +1736,8 @@ async fn operation_early_data_and_extended_data_keep_original_order_across_both_
                 )
                 .await
                 .unwrap();
-            // Die fruehen Pakete liegen schon vor dem Lesen an und kommen
-            // zusammengelegt, aber in Reihenfolge an.
+            // The early packets are queued before the read and arrive
+            // joined, but in order.
             assert_eq!(
                 read_bytes(&mut pty.data, 4 * tail(0).len()).await,
                 (0..4).flat_map(tail).collect::<Vec<_>>()
@@ -1774,8 +1777,8 @@ async fn operation_unread_binary_tail_outlives_the_owner_but_input_stops_at_deco
                 assert!(pty.resize(99, 33).await.is_err());
                 let tails: Vec<u8> = (0..64).flat_map(tail).collect();
                 queued(&pty, tails.len()).await;
-                // Besitzer und Close enden, waehrend der Empfaenger noch jedes
-                // ungelesene Byte haelt.
+                // Owner and Close end while the receiver still holds every
+                // unread byte.
                 timeout(END, pty.closed()).await.unwrap();
                 assert_eq!(read_bytes(&mut pty.data, tails.len()).await, tails);
                 assert_eq!(timeout(END, pty.data.recv()).await.unwrap(), None);
@@ -1806,7 +1809,7 @@ async fn operation_natural_transport_end_keeps_preceding_binary_output() {
             timeout(END, pty.end_changed()).await.unwrap();
             timeout(END, pty.closed()).await.unwrap();
             assert!(pty.write(b"late").await.is_err());
-            // Beide Pakete lagen vor dem Lesen an: ein Stueck, in Reihenfolge.
+            // Both packets were queued before the read: one chunk, in order.
             assert_eq!(pty.data.recv().await, Some([tail(0), tail(1)].concat()));
             assert_eq!(pty.data.recv().await, None);
             assert!(!pty.end_snapshot().2);
@@ -2115,9 +2118,9 @@ async fn operation_four_unpublished_late_opens_keep_capacity_until_owned_cleanup
                 control.cancel();
                 assert_eq!(pty_error(opening.await).reason, PtyReason::Cancelled);
             }
-            // Spec 2026-10-19 §8.1 (Schritt 3): Das fuenfte wartet auf eine
-            // Erlaubnis, hoechstens SLOT_WAIT; die vier spaeten Kanaele halten
-            // sie weiter, also Capacity, ohne ein Open zu senden.
+            // Spec 2026-10-19 §8.1: the fifth waits for a permit, at most
+            // SLOT_WAIT; the four late channels keep holding theirs, so
+            // Capacity, without sending an open.
             let start = Instant::now();
             let fifth = pty_error(
                 transport
@@ -2134,9 +2137,9 @@ async fn operation_four_unpublished_late_opens_keep_capacity_until_owned_cleanup
             );
             assert_eq!(seen.opens.load(Ordering::SeqCst), 4);
             assert_eq!(seen.ptys.load(Ordering::SeqCst), 0);
-            // Ein weiteres Oeffnen wartet ebenso. Erst das Close der spaeten
-            // Kanaele gibt die Erlaubnisse frei; dann sendet es sein Open,
-            // ohne neuen Versuch.
+            // One more open waits the same way. Only the Close of the late
+            // channels frees the permits; then it sends its open, without a
+            // new attempt.
             let mut opening = Box::pin(transport.open_attach_controlled(
                 fixture_socket(),
                 "after-cleanup",
@@ -2187,9 +2190,9 @@ async fn operation_pending_pty_holds_unpublished_permit_until_drop() {
                         .unwrap(),
                 );
             }
-            // Spec 2026-10-19 §8.1 (Schritt 3): Das fuenfte wartet auf eine
-            // Erlaubnis, statt abgewiesen zu werden. Fallenlassen eines
-            // unveroeffentlichten gibt seine sofort frei, vor dem Close.
+            // Spec 2026-10-19 §8.1: the fifth waits for a permit instead of
+            // being refused. Dropping an unpublished one frees its permit at
+            // once, before the Close.
             let mut fifth = Box::pin(transport.open_attach_pending_controlled(
                 fixture_socket(),
                 "fifth",
@@ -2215,9 +2218,9 @@ async fn operation_pending_pty_holds_unpublished_permit_until_drop() {
         .await;
 }
 
-/// Spec 2026-10-19 §8.1 (Schritt 3): Ein Oeffnen, das auf einen Platz wartet,
-/// endet sofort mit dem Abbruch seiner Operation (so wirkt `close_terminal`)
-/// oder mit dem Ende des Transports, und es hat bis dahin nichts gesendet.
+/// Spec 2026-10-19 §8.1: an open that waits for a place ends at once with
+/// the cancel of its operation (which is what `close_terminal` does) or with
+/// the end of the transport, and it has sent nothing by then.
 #[tokio::test]
 async fn operation_waiting_open_ends_on_cancel_or_transport_end_without_open() {
     for end_transport in [false, true] {
@@ -2240,8 +2243,8 @@ async fn operation_waiting_open_ends_on_cancel_or_transport_end_without_open() {
                     );
                 }
                 let control = OperationControl::new(END);
-                // Ab dem Oeffnen gemessen: endete das Warten erst mit
-                // `SLOT_WAIT`, laege `elapsed` darueber.
+                // Measured from the open: if the wait ended only with
+                // `SLOT_WAIT`, `elapsed` would be above it.
                 let start = Instant::now();
                 let mut ninth = Box::pin(transport.open_attach_controlled(
                     fixture_socket(),
@@ -2271,12 +2274,12 @@ async fn operation_waiting_open_ends_on_cancel_or_transport_end_without_open() {
                 };
                 assert_eq!((error.phase, error.reason), (PtyPhase::Admission, expected));
                 if end_transport {
-                    // Erst wenn die Gegenseite zu Ende ist, steht ihre Zaehlung fest.
+                    // Only once the peer has ended is its count final.
                     assert_peer_ended_before_fixture_cleanup(&seen).await;
                     assert_eq!(seen.opens.load(Ordering::SeqCst), 8);
                 } else {
-                    // Ein Platz wird frei; das naechste Oeffnen ist das neunte
-                    // Open, das die Gegenseite sieht.
+                    // A place becomes free; the next open is the ninth Open
+                    // the peer sees.
                     drop(ptys.pop());
                     let tenth = transport
                         .open_attach_controlled(

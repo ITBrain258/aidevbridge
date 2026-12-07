@@ -35,8 +35,8 @@ pub enum ConnectError {
     NetworkTimeout,
     #[error("Authentication timed out.")]
     AuthTimeout,
-    // Text und Form wie bei der abgelehnten Rueckfrage (`commands.rs`,
-    // `classify_connect_error`), mit "in time" (Spec §10).
+    // Text and form as for the declined prompt (`commands.rs`,
+    // `classify_connect_error`), with "in time" (UX spec §10).
     #[error("The host key wasn't confirmed in time, so aidevbridge didn't connect.")]
     TofuTimeout,
     #[error("Too many key preparations are already pending.")]
@@ -154,8 +154,9 @@ impl ConnectControl {
     }
 
     /// A short, synchronous decision gate shared with cancel. Never await or do
-    /// file/network IO here. Application lock order is HostSlotMutex -> Control
-    /// -> PendingPromptMap; never acquire HostSlotMutex from this gate.
+    /// file/network IO here. The app's lock order is `AppState::hosts` -> this
+    /// control's state -> `AppState::pending_host_key`; never take
+    /// `AppState::hosts` from inside this gate.
     pub fn with_active<T>(&self, decide: impl FnOnce() -> T) -> Result<T, ConnectError> {
         let mut state = self.0.state.lock().unwrap();
         if let Some(reason) = state.stopped {
@@ -456,10 +457,10 @@ mod tests {
         assert!(!entered.load(std::sync::atomic::Ordering::SeqCst));
     }
 
-    /// Der Text, den der Nutzer liest, wenn seine Bestaetigung des
-    /// Hostschluessels nicht rechtzeitig kam (UX-Ueberarbeitung, Spec §10):
-    /// gleiche Form wie der Text zur abgelehnten Rueckfrage. Der Code
-    /// `connect_timeout` entsteht in `commands.rs` aus dem Typ.
+    /// The text the user reads when their confirmation of the host key did not
+    /// come in time (UX spec §10): the same form as the text for the declined
+    /// prompt. The code `connect_timeout` is made from the type in
+    /// `commands.rs`.
     #[test]
     fn an_expired_host_key_confirmation_reads_as_not_confirmed_in_time() {
         assert_eq!(

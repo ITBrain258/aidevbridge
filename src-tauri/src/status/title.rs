@@ -1,14 +1,15 @@
 //! Agent status from the terminal title that tmux keeps per pane
-//! (`pane_title`), for agents whose title carries their state. Measured on
-//! 2026-09-14 (`docs/messungen/messung-2026-09-14-titel.md`): Codex 0.154.0
-//! and Grok 1.0.30 on tmux 3.4; Grok's approval title on 2026-09-05 with
-//! 1.0.13. On tmux 3.6 the title read returns the same bytes (measured on
-//! 2026-10-11 with stand-in panes that set these title shapes, no real agent
-//! started: `docs/messungen/messung-2026-10-11-tmux36.md`). Codex measured
-//! again on 2026-10-23 with 0.163.0 (tmux 3.6) and 0.164.0 (tmux 3.3a):
-//! same shapes (`docs/messungen/messung-2026-10-23-agentversionen.md`). A
-//! title counts only while the agent's own program runs below the pane shell;
-//! every other title shape is unknown.
+//! (`pane_title`), for agents whose title carries their state. Measured with
+//! Codex 0.154.0 and Grok 1.0.30 on tmux 3.4
+//! (`docs/messungen/messung-2026-09-14-titel.md`); Grok's approval title with
+//! 1.0.13 (`docs/messungen/messung-2026-09-05-statussignale.md`). On tmux 3.6
+//! the title read returns the same bytes (measured with stand-in panes that
+//! set these title shapes, no real agent started:
+//! `docs/messungen/messung-2026-10-11-tmux36.md`). Codex 0.163.0 (tmux 3.6)
+//! and 0.164.0 (tmux 3.3a) show the same shapes
+//! (`docs/messungen/messung-2026-10-23-agentversionen.md`). A title counts
+//! only while the agent's own program runs below the pane shell; every other
+//! title shape is unknown.
 
 use crate::status::StatusKind;
 use crate::tmux::inventory::PaneId;
@@ -276,16 +277,17 @@ pub fn parse_details(stdout: &str) -> BTreeMap<PaneId, PaneDetails> {
 
 /// The agent an executable is, by its file name. The kernel keeps the
 /// resolved path the program started from; unlike its name (`comm`), a
-/// process cannot change it, and it is not cut to 15 bytes. Measured on
-/// 2026-10-23: Claude
-/// Code's installer runs `~/.local/share/claude/versions/<version>`, npm's
-/// Codex `…/@openai/codex-linux-x64/vendor/<target>/bin/codex` below `node`.
+/// process cannot change it, and it is not cut to 15 bytes. Measured
+/// (`docs/messungen/messung-2026-10-23-agentversionen.md`): Claude Code's
+/// installer runs `~/.local/share/claude/versions/<version>`, npm's Codex
+/// `…/@openai/codex-linux-x64/vendor/<target>/bin/codex` below `node`.
 fn agent_named(exe: &str) -> Option<DetectedAgent> {
     // A program replaced while it runs (an update) reads "<path> (deleted)".
     let exe = exe.strip_suffix(" (deleted)").unwrap_or(exe);
     let (dir, name) = exe.rsplit_once('/')?;
     // agy 1.4.6 updates itself on start and keeps running from the file it
-    // moved aside, "<name>.<digits>.old" (measured on 2026-10-23).
+    // moved aside, "<name>.<digits>.old"
+    // (messung-2026-10-23-agentversionen.md).
     let name = name
         .strip_suffix(".old")
         .and_then(|rest| rest.rsplit_once('.'))
@@ -346,9 +348,10 @@ fn codex(title: &str) -> Option<(StatusKind, &'static str)> {
     (plain && title.contains(" | ")).then_some((StatusKind::Idle, "ready (Codex title)"))
 }
 
-/// `⚠ Action Required - <spinner> - …` for an approval (measured on
-/// 2026-09-05 with 1.0.13), `<spinner> - <activity> - <title> - grok` while
-/// working, `<title> - grok` when ready.
+/// `⚠ Action Required - <spinner> - …` for an approval (measured with 1.0.13,
+/// `docs/messungen/messung-2026-09-05-statussignale.md`),
+/// `<spinner> - <activity> - <title> - grok` while working, `<title> - grok`
+/// when ready.
 fn grok(title: &str) -> Option<(StatusKind, &'static str)> {
     let body = title.strip_suffix(" - grok")?;
     if body.starts_with("⚠ Action Required - ") {
@@ -443,8 +446,9 @@ mod tests {
         TmuxSocket::own(&OwnSocket::new("agentbridge").unwrap())
     }
 
-    // Executables as measured on 2026-10-23; Grok's and agy's as installed
-    // on the test hosts, OpenCode's an assumed install path.
+    // Executables as measured (messung-2026-10-23-agentversionen.md); Grok's
+    // and agy's as installed on the test hosts, OpenCode's an assumed install
+    // path.
     const NODE: &str = "/usr/bin/node";
     const CODEX: &str = "/home/u/.npm-global/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex";
     const CLAUDE: &str = "/home/u/.local/share/claude/versions/2.1.309";
@@ -534,8 +538,8 @@ mod tests {
         let d = |children: &[&str], grandchildren: &[&str]| {
             detect(&tree(None, children, grandchildren))
         };
-        // Measured process trees (2026-10-23): Codex's npm launcher is
-        // `node` with `codex` below it; Claude runs its versioned binary.
+        // Measured process trees: Codex's npm launcher is `node` with `codex`
+        // below it; Claude runs its versioned binary.
         assert_eq!(d(&[NODE], &[CODEX]), Some(DetectedAgent::Codex));
         assert_eq!(d(&[GROK], &[NODE, NODE]), Some(DetectedAgent::Grok));
         assert_eq!(d(&[CLAUDE], &[NODE, BASH]), Some(DetectedAgent::Claude));
@@ -562,7 +566,7 @@ mod tests {
             Some(DetectedAgent::Codex)
         );
         assert_eq!(a(&format!("{CODEX} (deleted)")), Some(DetectedAgent::Codex));
-        // agy after its self-update on start, measured on 2026-10-23.
+        // agy after its self-update on start, as measured.
         assert_eq!(
             a("/home/u/.local/bin/agy.1792771665724759683.old"),
             Some(DetectedAgent::Agy)
@@ -574,7 +578,7 @@ mod tests {
         assert_eq!(a("/home/u/codex/bin/node"), None);
         assert_eq!(a("/opt/claude/versions"), None);
         assert_eq!(a("/usr/bin/codex-x86_64-unknown-linux-musl"), None);
-        // `comm` was a bare name; a path is all `/proc/<pid>/exe` gives.
+        // `comm` gives a bare name; `/proc/<pid>/exe` always gives a path.
         assert_eq!(a("codex"), None);
         assert_eq!(a(""), None);
     }
@@ -599,7 +603,7 @@ mod tests {
         assert_eq!(c("⠸ renaming... ⠸ | home"), Some(StatusKind::Busy));
         assert_eq!(c("⠹ home"), Some(StatusKind::Busy));
         assert_eq!(c("thread | home"), Some(StatusKind::Idle));
-        // 0.163.0 on 2026-10-23, while the thread got its name.
+        // 0.163.0 while the thread got its name.
         assert_eq!(c("⠏ ⠏ | tmp"), Some(StatusKind::Busy));
         assert_eq!(c("⠏ | tmp"), Some(StatusKind::Busy));
         // With the microphone on, Codex puts "●" first: not measured.
@@ -632,9 +636,8 @@ mod tests {
             Some(StatusKind::Busy)
         );
         assert_eq!(g("chat - grok"), Some(StatusKind::Idle));
-        // Approval, measured 2026-09-05 with Grok 1.0.13; 1.0.30 still carries
-        // the text. "Action Required" in any other shape is unknown, never
-        // ready.
+        // Approval, measured with Grok 1.0.13; 1.0.30 still carries the text.
+        // "Action Required" in any other shape is unknown, never ready.
         assert_eq!(
             g("⚠ Action Required - ⠧ - step… - chat - grok"),
             Some(StatusKind::Waiting)

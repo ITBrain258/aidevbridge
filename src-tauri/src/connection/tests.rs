@@ -10,7 +10,8 @@ use tokio::net::TcpListener;
 use tokio::time::timeout;
 
 const END: Duration = Duration::from_secs(8);
-/// Hoechstens rund 2 s Warten auf einen freien Vorbereitungsplatz.
+/// Retries after `PreparationBusy`: 40 attempts 50 ms apart, about 2 s of
+/// pauses on top of the pool's own admission wait.
 const PREPARATION_ATTEMPTS: u32 = 40;
 const PREPARATION_RETRY: Duration = Duration::from_millis(50);
 
@@ -50,18 +51,19 @@ struct Seen {
     ended: AtomicUsize,
     hold_terminal_opens: AtomicBool,
     pending_opens: Mutex<Vec<russh::server::ChannelOpenHandle>>,
-    /// Wie `hold_terminal_opens`, fuer die Steuerverbindung (Leg 0).
+    /// Like `hold_terminal_opens`, for the control connection (leg 0).
     hold_control_opens: AtomicBool,
     pending_control_opens: Mutex<Vec<russh::server::ChannelOpenHandle>>,
-    /// So viele naechste Kanal-Opens der Steuerverbindung lehnt der Server ab.
+    /// How many of the next channel opens of the control connection the
+    /// server refuses.
     reject_control_opens: AtomicUsize,
     replies: Mutex<std::collections::VecDeque<(Option<u32>, String, String)>>,
     hold_control_replies: AtomicBool,
     closes: Mutex<Vec<usize>>,
-    /// Kanal-Opens je Leg, in Ankunftsfolge, auch gehaltene.
+    /// Channel opens per leg, in order of arrival, held ones too.
     opens: Mutex<Vec<usize>>,
-    /// Solange gesetzt, haelt die Terminalverbindung (Leg 1) jedes Close an,
-    /// bis `closes_released` weckt.
+    /// While set, the terminal connection (leg 1) holds every Close until
+    /// `closes_released` wakes it.
     hold_terminal_closes: AtomicBool,
     closes_released: tokio::sync::Notify,
 }
@@ -156,9 +158,9 @@ impl russh::server::Handler for PeerHandler {
             .unwrap()
             .push((self.leg, String::from_utf8_lossy(command).into_owned()));
         session.channel_success(channel)?;
-        // Ein haengender Befehl: angenommen, aber nie beantwortet. Er
-        // verbraucht keinen Skripteintrag. Dasselbe fuer jeden Steuerbefehl,
-        // solange `hold_control_replies` gilt (gebaute Zeilen sind nie `hang`).
+        // A hanging command: accepted but never answered. It uses up no
+        // script entry. The same for every control command while
+        // `hold_control_replies` holds (built lines are never `hang`).
         if command == b"hang"
             || (self.leg == 0 && self.seen.hold_control_replies.load(Ordering::SeqCst))
         {
@@ -204,11 +206,10 @@ impl russh::server::Handler for PeerHandler {
         Ok(())
     }
 
-    /// Buchfuehrung: russh hat das Close schon vor diesem Aufruf beantwortet,
-    /// schickt die Antwort aber erst ab, wenn er zurueckkehrt. Solange
-    /// `hold_terminal_closes` gilt, haelt die Terminalverbindung (Leg 1) hier
-    /// an: ein echtes, ausbleibendes Close der Gegenseite, wie `StallClose` in
-    /// `operation_tests.rs`.
+    /// Bookkeeping: russh has answered the Close before this call, but sends
+    /// the answer only when it returns. While `hold_terminal_closes` holds,
+    /// the terminal connection (leg 1) stops here: a real, missing Close from
+    /// the peer, like `Scenario::StallClose` in `operation_tests.rs`.
     async fn channel_close(&mut self, _: ChannelId, _: &mut Session) -> Result<(), Self::Error> {
         self.seen.closes.lock().unwrap().push(self.leg);
         if self.leg == 1 && self.seen.hold_terminal_closes.load(Ordering::SeqCst) {
@@ -303,10 +304,10 @@ impl Fixture {
         }
     }
 
-    /// Der Pool fuer die Schluesselvorbereitung ist prozessweit (8 Plaetze),
-    /// parallele Tests teilen ihn. Nur `PreparationBusy` wird wiederholt: Der
-    /// Fehler faellt vor jeder TCP-Verbindung und verbraucht keinen Zugang des
-    /// Testservers. Jeder andere Fehler geht unveraendert zurueck.
+    /// The key preparation pool is process-wide (8 places), and parallel
+    /// tests share it. Only `PreparationBusy` is retried: the error comes
+    /// before any TCP connection and uses up no access of the test server.
+    /// Every other error is returned unchanged.
     pub(crate) async fn connect(&self) -> anyhow::Result<Arc<HostConnection>> {
         let mut attempt = 1;
         loop {
@@ -367,8 +368,8 @@ impl Fixture {
         }
     }
 
-    /// Ab jetzt haelt die Steuerverbindung (Leg 0) jedes Kanal-Open an, bis
-    /// `release_control_opens`.
+    /// From now on the control connection (leg 0) holds every channel open
+    /// until `release_control_opens`.
     pub(crate) fn hold_control_opens(&self) {
         self.seen.hold_control_opens.store(true, Ordering::SeqCst);
     }
@@ -383,8 +384,8 @@ impl Fixture {
         .expect("actual pending control open");
     }
 
-    /// Die naechsten `count` Kanal-Opens der Steuerverbindung scheitern mit
-    /// `ResourceShortage`, die folgenden gelingen wieder.
+    /// The next `count` channel opens of the control connection fail with
+    /// `ResourceShortage`; the ones after them succeed again.
     pub(crate) fn reject_control_opens(&self, count: usize) {
         self.seen
             .reject_control_opens
@@ -414,12 +415,12 @@ impl Fixture {
         self.seen.commands.lock().unwrap().len()
     }
 
-    /// Alle Exec-Anfragen beider Legs als (Leg, Zeile), in Ankunftsfolge.
+    /// All exec requests of both legs as (leg, line), in order of arrival.
     pub(crate) fn commands(&self) -> Vec<(usize, String)> {
         self.seen.commands.lock().unwrap().clone()
     }
 
-    /// Kommandozeilen auf der Steuerverbindung (Leg 0), in Ankunftsfolge.
+    /// Command lines on the control connection (leg 0), in order of arrival.
     pub(crate) fn control_commands(&self) -> Vec<String> {
         self.seen
             .commands
@@ -431,12 +432,12 @@ impl Fixture {
             .collect()
     }
 
-    /// Jeder weitere Steuerbefehl wird angenommen, aber nie beantwortet.
+    /// Every further control command is accepted but never answered.
     pub(crate) fn hold_control_replies(&self) {
         self.seen.hold_control_replies.store(true, Ordering::SeqCst);
     }
 
-    /// Wie viele Kanaele die Gegenseite auf `leg` geschlossen hat.
+    /// How many channels the peer has closed on `leg`.
     pub(crate) fn channel_closes(&self, leg: usize) -> usize {
         self.seen
             .closes
@@ -447,8 +448,8 @@ impl Fixture {
             .count()
     }
 
-    /// Wie viele Kanaele der Client auf `leg` zu oeffnen verlangt hat, auch
-    /// gehaltene und wieder geschlossene.
+    /// How many channels the client has asked to open on `leg`, held and
+    /// closed ones too.
     pub(crate) fn channel_opens(&self, leg: usize) -> usize {
         self.seen
             .opens
@@ -459,17 +460,17 @@ impl Fixture {
             .count()
     }
 
-    /// Ab jetzt haelt die Terminalverbindung (Leg 1) das naechste Close an;
-    /// bis `release_terminal_closes` verarbeitet ihre Gegenseite dann gar
-    /// nichts mehr (wie `StallClose`): keine Daten, kein Open, kein weiteres
-    /// Close. Je Test hoechstens einmal halten.
+    /// From now on the terminal connection (leg 1) holds the next Close;
+    /// until `release_terminal_closes` its peer then handles nothing at all
+    /// (like `Scenario::StallClose`): no data, no open, no further Close.
+    /// Hold at most once per test.
     pub(crate) fn hold_terminal_closes(&self) {
         self.seen.hold_terminal_closes.store(true, Ordering::SeqCst);
     }
 
-    /// Laesst das angehaltene Close weiterlaufen; die folgenden werden wieder
-    /// sofort beantwortet. Ohne angehaltenes Close bleibt der Weckruf
-    /// gespeichert, und das naechste gehaltene Close liefe sofort durch.
+    /// Lets the held Close go on; the following ones are answered at once
+    /// again. Without a held Close the wake-up stays stored, and the next
+    /// held Close would go straight through.
     pub(crate) fn release_terminal_closes(&self) {
         self.seen
             .hold_terminal_closes
@@ -503,8 +504,8 @@ async fn wait_health(host: &HostConnection, expected: ControlHealth) {
     .expect("control state transition");
 }
 
-// Beide lesen ausserhalb der Assertion: Ein Fehlschlag mit gehaltener Sperre
-// vergiftet sie, und dann bricht `HostConnection::drop` den Testlauf ab.
+// Both read outside the assertion: a failure while the lock is held poisons
+// it, and then `HostConnection::drop` aborts the test run.
 fn health(host: &HostConnection) -> ControlHealth {
     host.state.lock().unwrap().health
 }
@@ -590,9 +591,9 @@ async fn a_changed_second_key_never_prompts_again_and_aborts_both_legs() {
     let fixture = Fixture::start(2, true, false, false).await;
     let error = fixture.connect().await.err().unwrap();
     assert!(error.is::<PairIdentityRejected>(), "{error:#}");
-    // Spec §10: der Text, den der Nutzer liest (der Fehlercode
-    // `host_key_rejected` entsteht in `commands.rs` aus dem Typ, nicht aus
-    // dem Text).
+    // UX spec §10: the text the user reads (the error code
+    // `host_key_rejected` comes from the type in `commands.rs`, not from the
+    // text).
     assert_eq!(
         error.to_string(),
         "This server answered with a different host key than the open connection. \
@@ -671,9 +672,8 @@ async fn actual_terminal_end_emits_once_and_control_failure_alone_does_not() {
     fixture.finish(2).await;
 }
 
-/// Eine langsame Lesung ist kein Verbindungsverlust: Frist abgelaufen,
-/// Transport nutzbar, also bleibt der Zustand Ready, und es geht kein
-/// Ereignis hinaus.
+/// A slow read is no lost connection: the deadline ran out, the transport is
+/// usable, so the state stays Ready and no event goes out.
 #[tokio::test]
 async fn hung_exec_with_short_deadline_leaves_ready_and_emits_nothing() {
     let fixture = Fixture::start(2, false, false, false).await;
@@ -682,13 +682,13 @@ async fn hung_exec_with_short_deadline_leaves_ready_and_emits_nothing() {
     let command = host.command(Instant::now() + Duration::from_millis(200));
     let error = command.exec("hang").await.unwrap_err();
     let error = error.downcast_ref::<ExecError>().unwrap();
-    // Read, nicht Open: Ein langsames Kanaloeffnen auf belasteter Maschine
-    // zeigt sich hier als Frist der Phase Open.
+    // Read, not Open: on a loaded machine a slow channel open shows up here
+    // as a deadline in the Open phase.
     assert_eq!(
         (error.phase, error.reason),
         (ExecPhase::Read, ExecReason::Timeout)
     );
-    // Das Schliessen des haengenden Kanals laeuft nach der Antwort weiter.
+    // The close of the hanging channel goes on after the answer.
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(health(&host), ControlHealth::Ready);
     let events = control_events(&fixture);
@@ -726,8 +726,8 @@ async fn expired_deadline_at_admission_emits_nothing() {
     fixture.finish(2).await;
 }
 
-/// Ohne Monitor: Den Wechsel auf Degraded loest hier allein das Ergebnis
-/// eines Befehls auf dem unbenutzbaren Transport aus.
+/// Without a monitor: here the change to Degraded comes only from the result
+/// of a command on the unusable transport.
 #[tokio::test]
 async fn unusable_control_after_failure_sets_degraded() {
     let fixture = Fixture::start(2, false, false, false).await;
@@ -753,16 +753,16 @@ async fn unusable_control_after_failure_sets_degraded() {
     fixture.finish(2).await;
 }
 
-/// Eine Frist, die im Kanaloeffnen ablaeuft, laesst die Steuerverbindung
-/// stehen. Kommt die Antwort spaet, bleibt der Zustand Ready, es geht kein
-/// Ereignis hinaus, und der naechste Befehl laeuft.
+/// A deadline that runs out in the channel open leaves the control
+/// connection standing. If the answer comes late, the state stays Ready, no
+/// event goes out, and the next command runs.
 #[tokio::test]
 async fn open_timeout_with_a_late_answer_leaves_ready_and_emits_nothing() {
     let fixture = Fixture::start(2, false, false, false).await;
     let host = fixture.connect().await.unwrap();
     host.start_monitor();
     fixture.hold_control_opens();
-    // Lang genug, dass das Open sicher beim Server ankommt.
+    // Long enough for the open to reach the server for sure.
     let command = host.command(Instant::now() + Duration::from_millis(1500));
     let error = command.exec("fixture-control").await.unwrap_err();
     let error = error.downcast_ref::<ExecError>().unwrap();
@@ -773,7 +773,7 @@ async fn open_timeout_with_a_late_answer_leaves_ready_and_emits_nothing() {
     assert_eq!(health(&host), ControlHealth::Ready);
     fixture.wait_pending_control_opens(1).await;
     fixture.release_control_opens().await;
-    // Ein Abbruch kaeme spaetestens 2 s nach der Frist (`CLEANUP`).
+    // An abort would come at most 2 s after the deadline (`CLEANUP`).
     tokio::time::sleep(Duration::from_millis(2300)).await;
     assert_eq!(health(&host), ControlHealth::Ready);
     let events = control_events(&fixture);
@@ -786,10 +786,10 @@ async fn open_timeout_with_a_late_answer_leaves_ready_and_emits_nothing() {
     fixture.finish(2).await;
 }
 
-/// Bleibt die Antwort auf das Open auch danach aus, bricht der Transport die
-/// Steuerverbindung erst 2 s nach der Frist ab. Das bemerkt nicht mehr der
-/// Befehl, sondern der Waechter; die Meldung nennt trotzdem die Ursache
-/// (V-07).
+/// If the answer to the open stays away after that too, the transport ends
+/// the control connection only 2 s after the deadline. The command no longer
+/// sees this, the monitor does; the message still names the cause (UX spec
+/// §5.1).
 #[tokio::test]
 async fn open_timeout_without_an_answer_degrades_later_and_names_the_cause() {
     let fixture = Fixture::start(2, false, false, false).await;
@@ -822,8 +822,8 @@ async fn open_timeout_without_an_answer_degrades_later_and_names_the_cause() {
     fixture.finish(2).await;
 }
 
-/// Die Merkung einer Frist im Kanaloeffnen gilt nur kurz und nur einmal: Ein
-/// Ende lange danach hat eine andere Ursache.
+/// A noted deadline in the channel open holds only briefly and only once: an
+/// end long after it has another cause.
 #[tokio::test(start_paused = true)]
 async fn the_open_timeout_cause_expires_and_is_used_once() {
     let failed = |phase, reason| -> anyhow::Result<ExecResult> {
@@ -939,10 +939,10 @@ async fn a_composed_command_cannot_start_a_fresh_budget_after_its_first_exec() {
     fixture.finish(2).await;
 }
 
-/// Spec 2026-10-19 §8.1 (Schritt 3), §8.3: Die Pumpengrenze liegt bei 16,
-/// doppelt so hoch wie die acht PTY-Plaetze der Terminalverbindung. Die
-/// siebzehnte Pumpe scheitert mit dem Rohtext, den das Frontend als
-/// Kanalgrenze erkennt (`CAPACITY_ERRORS` in `src/views/grid.ts`).
+/// Spec 2026-10-19 §8.1 and §8.3: the pump limit is 16, twice the eight PTY
+/// places of the terminal connection. The seventeenth pump fails with the raw
+/// text the frontend knows as a channel limit (`CAPACITY_ERRORS` in
+/// `src/views/grid.ts`).
 #[tokio::test]
 async fn pump_limit_admits_sixteen_and_names_the_seventeenth_with_the_known_raw_text() {
     let fixture = Fixture::start(2, false, false, false).await;

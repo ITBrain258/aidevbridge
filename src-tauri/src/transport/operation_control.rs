@@ -125,7 +125,7 @@ pub enum ExecPhase {
 }
 
 impl ExecPhase {
-    /// Die Phase als Wort fuer Meldungen, nie als Debug-Ausgabe.
+    /// The phase as a word for messages, never as debug output.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Admission => "admission",
@@ -150,7 +150,7 @@ pub enum ExecReason {
 }
 
 impl ExecReason {
-    /// Der Grund als Wort fuer Meldungen, nie als Debug-Ausgabe.
+    /// The reason as a word for messages, never as debug output.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Cancelled => "cancelled",
@@ -174,10 +174,10 @@ impl From<OperationError> for ExecReason {
     }
 }
 
-/// Die Anzeige ist ein ganzer Satz mit Phase und Grund als Woertern: Sie steht
-/// sichtbar am Ende des Satzes zu `outcome_unknown` und im Hinweis auf ein
-/// unbestaetigtes Beenden. `submission` bleibt fuer die Auswertung im Code
-/// und erscheint nicht im Text.
+/// The display is a whole sentence with the phase and the reason as words: it
+/// shows at the end of the `outcome_unknown` message and in the note on an
+/// unconfirmed kill. `submission` is for the code to evaluate and does not
+/// appear in the text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("The SSH command failed ({}, {}).", .phase.as_str(), .reason.as_str())]
 pub struct ExecError {
@@ -276,8 +276,8 @@ mod tests {
             .to_string(),
             "The SSH command failed (read, missing exit status)."
         );
-        // Spec 2026-10-19 §8.3: diesen Rohtext erkennt das Frontend als
-        // Kanalgrenze (`CAPACITY_ERRORS` in `src/views/grid.ts`).
+        // Spec 2026-10-19 §8.3: the frontend recognizes this raw text as the
+        // channel limit (`CAPACITY_ERRORS` in `src/views/grid.ts`).
         assert_eq!(
             error(
                 ExecPhase::Admission,

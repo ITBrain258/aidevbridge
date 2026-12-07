@@ -22,32 +22,30 @@ use tokio::time::Instant;
 
 pub(crate) const COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// Das Budget fuer einen ganzen Gang durch die Sessions eines Hosts
-/// (`TmuxClient::observe_sessions`): 2N+3 Befehle nacheinander fuer N
-/// Sessions. Mit 15 s fuer alle zusammen listete ein Host mit 20 Sessions ab
-/// rund 350 ms je Befehl nie mehr, bei jedem Laden gleich. Jeder einzelne
-/// Befehl behaelt seine 15 s (`transport::DEFAULT_EXEC_DEADLINE`), ein
-/// stehender Link faellt also weiter nach 15 s auf. Nur die Liste und die
-/// Pruefung nach einem gebundenen Kill gehen diesen Gang; Mutationen bleiben
-/// bei `COMMAND_TIMEOUT`.
+/// The budget for one walk through the sessions of a host
+/// (`TmuxClient::observe_sessions`): 2N+3 commands in a row for N sessions.
+/// With 15 s for all of them, a host with 20 sessions at about 350 ms per
+/// command would never list, at every load alike (MVP spec §4.1). Every
+/// single command keeps its 15 s (`transport::DEFAULT_EXEC_DEADLINE`), so a
+/// stalled link still shows after 15 s. Only the list and the check after a
+/// bound kill take this walk; mutations stay at `COMMAND_TIMEOUT`.
 pub(crate) const SESSION_WALK_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// Spec 2026-10-19 §8.1 (Schritt 3): hoechstens so viele Pumpaufgaben je Host,
-/// schliessende eingerechnet. Doppelt so viele wie PTY-Plaetze der
-/// Terminalverbindung (8, `owned_operations.rs`): Mit acht lebenden Kacheln
-/// bleibt Raum fuer Pumpen, die nach einem Ende noch auslaufen, damit ein
-/// schnelles Wiederanhaengen nicht erst nach dem Oeffnen seines Kanals hier
-/// scheitert (`start_pump` laeuft bei der Veroeffentlichung). Weiter begrenzt,
-/// damit haengende Pumpen auffallen.
+/// Spec 2026-10-19 §8.1: at most this many pump tasks per host, closing ones
+/// included. Twice the PTY slots of the terminal connection (8,
+/// `owned_operations.rs`): with eight live tiles there is room for pumps that
+/// are still running out after an end, so that a quick reattach does not fail
+/// here only after its channel was opened (`start_pump` runs at
+/// publication). Still bounded, so that hanging pumps show.
 const MAX_PUMPS: usize = 16;
 
-/// So lange nach einer Frist im Kanaloeffnen gilt ein Ende der
-/// Steuerverbindung als deren Folge. Der Transport laesst die Verbindung nach
-/// einer solchen Frist zunaechst stehen, wartet 2 s auf die spaete Antwort und
-/// noch einmal so lange auf das Schliessen des spaeten Kanals
-/// (`owned_operations.rs`, `CLEANUP`); erst dann bricht er ab, und das sieht
-/// nicht mehr der Befehl, dessen Frist ablief, sondern der Waechter oder ein
-/// unbeteiligter Befehl. Die Meldung soll trotzdem die Ursache nennen (V-07).
+/// For this long after a deadline in a channel open, an end of the control
+/// connection counts as its consequence. After such a deadline the transport
+/// first keeps the connection, waits 2 s for the late answer and as long
+/// again for the late channel to close (`owned_operations.rs`, `CLEANUP`);
+/// only then does it abort, and that is no longer seen by the command whose
+/// deadline ran out, but by the monitor or an unrelated command. The message
+/// should still name the cause (UX spec §5.1).
 const OPEN_TIMEOUT_CAUSE: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -78,10 +76,10 @@ pub(crate) trait ConnectionEvents: Send + Sync + 'static {
     fn terminal_transport_lost(&self, event: TerminalTransportLostEvent);
 }
 
-/// Die zweite Verbindung eines Paars (oder die Steuerverbindung bei der
-/// Reparatur) traf auf einen anderen Hostschluessel als die offene. Der Text
-/// ist der, den der Nutzer liest (Spec §10); der Fehlercode `host_key_rejected`
-/// entsteht in `commands.rs` aus dem Typ.
+/// The second connection of a pair (or the control connection in a repair)
+/// met a different host key than the open one. The text is the one the user
+/// reads (UX spec §10); the error code `host_key_rejected` is made from the
+/// type in `commands.rs`.
 #[derive(Debug, thiserror::Error)]
 #[error(
     "This server answered with a different host key than the open connection. \
@@ -100,8 +98,8 @@ struct State {
     generation: u64,
     health: ControlHealth,
     control: Option<Arc<RusshTransport>>,
-    /// Wann zuletzt die Frist eines Befehls im Kanaloeffnen ablief, waehrend
-    /// der Transport nutzbar blieb (`OPEN_TIMEOUT_CAUSE`).
+    /// When the deadline of a command last ran out in a channel open while
+    /// the transport stayed usable (`OPEN_TIMEOUT_CAUSE`).
     open_timed_out: Option<Instant>,
     repair: Option<Repair>,
     monitor: Option<tokio::task::JoinHandle<()>>,
@@ -109,8 +107,8 @@ struct State {
 }
 
 impl State {
-    /// Die Meldung zu einem Ende der Steuerverbindung, das auf eine Frist im
-    /// Kanaloeffnen folgt; verbraucht die Merkung.
+    /// The message for an end of the control connection that follows a
+    /// deadline in a channel open; consumes the mark.
     fn open_timeout_cause(&mut self) -> Option<String> {
         let at = self.open_timed_out.take()?;
         (at.elapsed() <= OPEN_TIMEOUT_CAUSE).then(|| {
@@ -340,9 +338,9 @@ impl HostConnection {
         }
     }
 
-    /// Eine Regel fuer jeden Befehl, gleich welcher Phase: Nur ein
-    /// unbenutzbarer Transport setzt Degraded. Ein gescheiterter Befehl auf
-    /// nutzbarem Transport aendert nichts; seinen Fehler sieht nur der Aufrufer.
+    /// One rule for every command, whatever its phase: only an unusable
+    /// transport sets Degraded. A failed command on a usable transport changes
+    /// nothing; only its caller sees its error.
     fn observe(&self, generation: u64, result: &anyhow::Result<ExecResult>) {
         let mut state = self.state.lock().unwrap();
         if state.closing || generation != state.generation || state.control.is_none() {
@@ -357,8 +355,8 @@ impl HostConnection {
         if !usable {
             state.control.take();
             state.health = ControlHealth::Degraded;
-            // Nach einer Frist im Kanaloeffnen ist sie die Ursache, auch wenn
-            // erst ein spaeterer, unbeteiligter Befehl das Ende bemerkt.
+            // After a deadline in a channel open, that deadline is the cause,
+            // even if only a later, unrelated command notices the end.
             message = Some(
                 state
                     .open_timeout_cause()
@@ -512,7 +510,7 @@ impl Drop for HostConnection {
     }
 }
 
-/// Lief die Frist dieses Befehls ab, waehrend sein Kanal geoeffnet wurde?
+/// Did this command's deadline run out while its channel was being opened?
 fn is_open_timeout(result: &anyhow::Result<ExecResult>) -> bool {
     result
         .as_ref()
@@ -521,8 +519,8 @@ fn is_open_timeout(result: &anyhow::Result<ExecResult>) -> bool {
         .is_some_and(|error| error.phase == ExecPhase::Open && error.reason == ExecReason::Timeout)
 }
 
-/// Meldung beim Wechsel auf Degraded: Phase und Grund des ausloesenden
-/// Fehlers als Woerter, nie als Debug-Ausgabe (V-07).
+/// The message on the change to Degraded: the phase and reason of the
+/// triggering error as words, never as debug output (UX spec §5.1).
 fn degraded_message(result: &anyhow::Result<ExecResult>) -> String {
     match result
         .as_ref()

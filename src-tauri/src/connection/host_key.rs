@@ -77,8 +77,8 @@ impl PairHostKeyPolicy {
 
 #[async_trait]
 impl HostKeyPolicy for PairHostKeyPolicy {
-    /// Nach dem ersten Zweig der Typ des Pins, damit der zweite denselben
-    /// Schluessel aushandelt; vorher die Typen der eigentlichen Policy.
+    /// After the first leg the type of the pin, so that the second negotiates
+    /// the same key; before that the types of the actual policy.
     fn known_key_types(&self, host: &str, port: u16) -> Vec<String> {
         if host != self.host || port != self.port {
             return Vec::new();
@@ -126,7 +126,7 @@ impl HostKeyPolicy for PairHostKeyPolicy {
     }
 }
 
-/// Repair keeps terminal identity but always honors current known-host denials.
+/// Repair keeps terminal identity but always honours current known-host denials.
 /// Unknown can use the existing pair's explicit pin, including failed earlier
 /// persistence; a new key can never initiate another TOFU prompt here.
 pub(crate) struct RepairHostKeyPolicy {
@@ -153,7 +153,7 @@ impl RepairHostKeyPolicy {
 
 #[async_trait]
 impl HostKeyPolicy for RepairHostKeyPolicy {
-    /// Der Typ des Pins: Die Reparatur nimmt nur diesen einen Schluessel an.
+    /// The type of the pin: the repair accepts only this one key.
     fn known_key_types(&self, host: &str, port: u16) -> Vec<String> {
         if host != self.pin.host || port != self.pin.port {
             return Vec::new();
@@ -272,7 +272,7 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 1);
     }
 
-    /// Kennt den Host unter festen Typen und stimmt jedem Schluessel zu.
+    /// Knows the host under fixed types and accepts every key.
     struct KnownTypes(Vec<String>);
     #[async_trait]
     impl HostKeyPolicy for KnownTypes {
