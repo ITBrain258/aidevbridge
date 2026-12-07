@@ -1,36 +1,33 @@
-// Der Verzeichnisbaum der Sitzungsanlage (Entwurf 2026-07-29). Er kennt den
-// Host und einen Pfad, sonst nichts -- keine Sessions, kein `AppState`.
+// The directory tree of the "New session" dialog. It knows the host and a
+// path, nothing else -- no sessions, no `AppState`.
 //
-// Die Buchfuehrung (welcher Knoten ist offen, geladen, fehlerhaft) liegt
-// DOM-frei in `../state/dir-tree`; diese Datei ist die Ansicht darauf und
-// der einzige Ort, der `list_directories` ruft. Drei Auflagen, die die
-// Zustandsschicht zu Recht dem Aufrufer ueberlaesst und die hier eingeloest
-// werden -- alle drei sind an ihrer Stelle im Code benannt:
+// The bookkeeping (which node is expanded, loaded, failed) lives without the
+// DOM in `../state/dir-tree`; this file is the view on it and the only place
+// that calls `list_directories`. Three duties that the state layer rightly
+// leaves to its caller are met here, each named at its place in the code:
 //
-//  1. Die Ahnenkette laeuft nebenlaeufig, wird aber WURZELABWAERTS
-//     angewandt (`openOn`). `setChildren` verwirft einen noch unbekannten
-//     Pfad wortlos.
-//  2. Der Versteckt-Schalter entwertet JEDEN geladenen Knoten, laedt aber
-//     nur die offenen nach (`onHiddenToggle`).
-//  3. Eine rohe `Err(String)` wird ausschliesslich mit `errorKind`
-//     uebersetzt, nie mit einem eigenen `switch` (`request`).
+//  1. The ancestor chain is fetched concurrently but applied from the ROOT
+//     DOWN (`openOn`). `setChildren` silently drops a path it does not know
+//     yet.
+//  2. The hidden-entries switch invalidates EVERY loaded node but reloads
+//     only the expanded ones (`setIncludeHidden`).
+//  3. A raw `Err(String)` of `list_directories` is translated with
+//     `errorKind` only, never with a `switch` of its own (`request`).
 //
-// Die rollende Tabulatorstation (Designsystem §5.2, Spec §7) hat hier
-// dieselbe Form wie die der Seitenleiste (Liste, Knopfleiste und Hostmenue,
-// Entwurf 2026-07-31 §1.5 und §3): je ein `apply…` als einziger Schreiber der
-// `0`, ein `move…To`, ein Tastaturhorcher. Ein gemeinsames Modul fuer diese
-// Abschriften derselben Regel gibt es nicht.
+// The roving tab stop (design system spec 2026-07-27 §5.2) has the same shape
+// here as the sidebar's (list, toolbar and host menu): one `apply…` as the
+// only writer of the `0`, one `move…To`, one keyboard listener. There is no
+// shared module for these copies of one rule.
 //
-// FUER DEN EINBAUENDEN DIALOG: der BAUM ist eine Tabulatorstation, die Leiste
-// ueber ihm traegt drei weitere ("Home", "New folder", der
-// Versteckt-Schalter) -- dieses Modul belegt also vier Stellen der
-// Tabulatorreihenfolge. Solange die Eingabezeile von "New folder" offen ist,
-// kommen ihr Feld und ihre zwei Knoepfe dazu.
+// FOR THE DIALOG THAT EMBEDS IT: the TREE is one tab stop, and the toolbar
+// above it holds three more ("Home", "New folder", the hidden-entries
+// switch), so this module takes four places in the tab order. While the
+// input row of "New folder" is open, its field and its two buttons join them.
 //
-// "New folder" (Spec 2026-12-06 §2) ist der zweite Backend-Aufruf dieses
-// Moduls und der einzige, der den Host veraendert: `create_directory` legt
-// genau einen Ordner an. Die Eingabezeile steht IM Kasten der Zeilen, unter
-// der Zeile ihres Elternordners, und ueberlebt jedes Neuzeichnen (`render`).
+// "New folder" (session dialog spec 2026-12-06 §2) is the module's second
+// backend call and the only one that changes the host: `create_directory`
+// creates exactly one folder. The input row stands INSIDE the box of rows,
+// below the row of its parent folder, and survives every redraw (`render`).
 
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -46,68 +43,69 @@ import { t } from "../i18n/t";
 
 export interface DirectoryTreeOptions {
   hostId: string;
-  /** Pfad, auf dessen Ahnenkette der Baum aufgeklappt startet. Leer =
-   *  Heimatverzeichnis.
+  /** The path on whose ancestor chain the tree starts expanded. Empty means
+   *  the home directory.
    *
-   *  Ein Pfad, den es auf dem Host nicht mehr gibt, ist KEIN Fehlerfall fuer
-   *  den Aufrufer: der Baum faellt selbst aufs Heimatverzeichnis zurueck und
-   *  sagt es in einer Zeile ueber sich (Entwurf §5). */
+   *  A path that no longer exists on the host is NOT an error for the
+   *  caller: the tree falls back to the home directory by itself and says so
+   *  in a line above its rows. */
   initialPath: string;
-  /** Feuert GENAU EINMAL und NUR, wenn `initialPath` leer war: mit dem
-   * Heimatverzeichnis, das der Baum daraufhin aufgeloest hat.
+  /** Fires AT MOST ONCE and ONLY when `initialPath` was empty: with the home
+   * directory the tree resolved for it. It does not fire when that request
+   * fails, after `dispose()`, or after `reveal` or "Home" started a new
+   * expansion first.
    *
-   * Getrennt von `onSelect`, obwohl beide einen Pfad melden, weil sie
-   * verschiedene Dinge bedeuten: `onSelect` heisst "der Nutzer hat gewaehlt",
-   * dies hier heisst "so lautet der Startpfad, den du mir nicht nennen
-   * konntest". Der Unterschied ist nicht kosmetisch -- der Aufrufer darf auf
-   * eine Wahl bedingungslos reagieren, auf diese Meldung nicht: sie trifft
-   * erst nach zwei SSH-Runden ein, und in der Zwischenzeit kann der Nutzer
-   * laengst selbst etwas eingetragen haben. Wer beides ueber denselben
-   * Rueckruf fuehrt, kann die zwei Faelle am Empfangsende nicht mehr
-   * auseinanderhalten und wischt die Eingabe weg. */
+   * Kept apart from `onSelect`, although both report a path, because they
+   * mean different things: `onSelect` means "the user has chosen", this one
+   * means "this is the start path you could not name". The difference is not
+   * cosmetic: the caller may react to a choice unconditionally, but not to
+   * this report. It arrives only after an SSH round trip
+   * (`list_directories("")`), and by then the user may long have typed
+   * something themselves. A caller that takes both through the same callback
+   * can no longer tell the two cases apart at the receiving end and wipes the
+   * input away. */
   onInitialPath?: (path: string) => void;
-  /** Feuert bei JEDEM Klick auf eine Zeile und bei `Enter` -- also auch beim
-   * blossen Durchblaettern, nicht erst bei einer abschliessenden Wahl.
+  /** Fires on EVERY click on a row and on `Enter` -- so also while merely
+   * browsing, not only on a final choice.
    *
-   * Absicht: eine Zeile ist EIN `<button>` (ein `<button>` im `<button>`
-   * waere ungueltig), es gibt also kein eigenes Dreieck zum Anklicken --
-   * derselbe Klick muss aufklappen UND waehlen, sonst bliebe eines von
-   * beiden der Tastatur allein vorbehalten. Ein angeschlossenes Textfeld
-   * folgt damit der Navigation; wer das nicht will, braucht einen eigenen
-   * Uebernehmen-Schritt.
+   * On purpose: a row is ONE `<button>` (a `<button>` inside a `<button>`
+   * would be invalid), so there is no separate chevron to click. The same
+   * click has to expand AND choose, otherwise one of the two would be left
+   * to the keyboard alone. A connected text field therefore follows the
+   * navigation; a caller that does not want that needs a confirm step of its
+   * own.
    *
-   * Feuert ausserdem nach "Home" (mit dem Heimatverzeichnis) und nach
-   * "New folder" (mit dem angelegten Ordner): beides ist eine Wahl. */
+   * Also fires after "Home" (with the home directory) and after "New folder"
+   * (with the created folder): both are a choice. Neither fires if the user
+   * chose something else while the host was answering. */
   onSelect: (path: string) => void;
 }
 
 export interface DirectoryTreeHandle {
-  /** Klappt den Baum auf `path` auf, wie beim Start auf einem Startpfad -- fuer
-   * eine Wahl ausserhalb des Baums (die Liste "Recent" im Sitzungsdialog,
-   * UX-Spec §7.6). Ein noch laufendes Aufklappen wendet danach nichts mehr
-   * an. Meldet nichts an `onSelect`: wer aufruft, hat schon gewaehlt. Die
-   * Auswahlmarke wandert mit auf `path`. */
+  /** Expands the tree on `path`, as at the start on a start path -- for a
+   * choice outside the tree (the list "Recent" in the session dialog, UX spec
+   * §7.6). An expansion still under way applies nothing after that. Reports
+   * nothing to `onSelect`: the caller has already chosen. The selection mark
+   * moves to `path` as well. */
   reveal(path: string): void;
-  /** Sagt dem Baum, welcher Pfad im Feld des Aufrufers steht; die Zeile
-   * dieses Pfads traegt die Auswahlmarke (`aria-current`), sonst keine.
+  /** Tells the tree which path is in the caller's field; the row of this
+   * path carries the selection mark (`aria-current`), and no other row does.
    *
-   * Die Marke heisst "dieser Ordner steht im Feld", nicht "hier steht der
-   * Baum". Der Baum setzt sie selbst, wo er die Wahl meldet (`onSelect`),
-   * bei `reveal` und auf einen mitgegebenen `initialPath`. Er kann aber
-   * nicht sehen, was der Nutzer ins Feld tippt und ob der Aufrufer das
-   * Heimatverzeichnis aus `onInitialPath` uebernommen hat: beides sagt ihm
-   * dieser Aufruf. Kostet keinen Backend-Aufruf und bewegt weder Fokus noch
-   * Bildlauf. */
+   * The mark means "this folder is in the field", not "this is where the
+   * tree is". The tree sets it itself where it reports the choice
+   * (`onSelect`), on `reveal` and on a given `initialPath`. But it cannot see
+   * what the user types into the field, or whether the caller adopted the
+   * home directory from `onInitialPath`: this call tells it both. Costs no
+   * backend call and moves neither the focus nor the scroll position. */
   mark(path: string): void;
-  /** MUSS beim Schliessen des Dialogs laufen. Raeumt den Behaelter, haengt
-   * die Tastatur- und Schalter-Behandler ab und setzt die Sperre, hinter der
-   * eine spaet eintreffende Antwort keine Arbeit mehr verrichtet.
+  /** MUST run when the dialog closes. Empties the container, removes the
+   * keyboard and switch handlers and sets the lock behind which a late answer
+   * does no more work.
    *
-   * Ohne diesen Aufruf bleiben die Behandler an den (dann verwaisten)
-   * Elementen haengen und jede noch offene `list_directories`-Antwort baut
-   * den Baum nochmals auf, obwohl ihn niemand mehr sieht. Nichts ueberlebt
-   * `dispose()` -- ein erneut geoeffneter Dialog holt frisch (Entwurf §4.2,
-   * Gesamtentwurf §5.3). */
+   * Without this call the handlers stay on the (then orphaned) elements, and
+   * every pending `list_directories` answer builds the tree again, although
+   * nobody sees it any more. Nothing survives `dispose()`: a dialog opened
+   * again fetches afresh. */
   dispose(): void;
 }
 
@@ -124,12 +122,12 @@ type Reply =
   | { ok: true; path: string; entries: string[] }
   | { ok: false; kind: NonNullable<DirNode["error"]> };
 
-/** Die offene Eingabezeile von "New folder". Ihre Elemente entstehen einmal
- * beim Oeffnen und bleiben bis zum Schliessen dieselben. */
+/** The open input row of "New folder". Its elements are made once when it
+ * opens and stay the same until it closes. */
 interface CreateRow {
-  /** Der Ordner, in dem angelegt wird. */
+  /** The folder to create in. */
   parent: string;
-  /** Zwischen dem Absenden und dem Neulesen des Elternordners. */
+  /** Between the submit and the reload of the parent folder. */
   busy: boolean;
   node: HTMLDivElement;
   input: HTMLInputElement;
@@ -138,23 +136,23 @@ interface CreateRow {
   message: HTMLParagraphElement;
 }
 
-/** Zaehlt die Baeume der Seite: die Meldung der Eingabezeile braucht eine
- * `id`, auf die `aria-describedby` zeigt. */
+/** Counts the trees of the page: the message of the input row needs an `id`
+ * for `aria-describedby` to point to. */
 let treeCount = 0;
 
-/** Ein Pfad ohne Schraegstrich am Ende, die Wurzel ausgenommen: so heissen
- * die Knoten des Baums. `/home/u/` im Feld meint die Zeile `/home/u`. */
+/** A path without a trailing slash, the root excepted: that is how the
+ * tree's nodes are named. `/home/u/` in the field means the row `/home/u`. */
 function plainPath(path: string): string {
   const cut = path.replace(/\/+$/, "");
   return cut === "" && path.startsWith("/") ? "/" : cut;
 }
 
-/** Der Baum wurzelt IMMER hier, auch beim Rueckfall aufs Heimatverzeichnis:
- * `ancestry()` beginnt seine Kette ausnahmslos bei `/`, und `setChildren`
- * verwirft jeden Pfad, der kein Kind eines bekannten Knotens ist -- ein Baum
- * mit der Wurzel `/home/u` bekaeme sein erstes `setChildren("/")`
- * wortlos verworfen. Das Heimatverzeichnis bestimmt also, worauf
- * AUFGEKLAPPT wird, nicht, wo gewurzelt wird. */
+/** The tree is ALWAYS rooted here, also when it falls back to the home
+ * directory: `ancestry()` starts its chain at `/` without exception, and
+ * `setChildren` drops every path that is not a child of a known node. A tree
+ * rooted at `/home/u` would have its first `setChildren("/")` dropped
+ * silently. The home directory decides what is EXPANDED, not where the root
+ * is. */
 const ROOT = "/";
 
 export function mountDirectoryTree(
@@ -163,28 +161,28 @@ export function mountDirectoryTree(
 ): DirectoryTreeHandle {
   let disposed = false;
   let includeHidden = false;
-  /** Die Zeile, die gerade die einzige Tabulatorstation traegt. */
+  /** The row that wants the single tab stop (see `effectiveFocus`). */
   let focusPath = ROOT;
-  /** Pfade mit offener Anfrage -- traegt den Ladehinweis an der Zeile. */
+  /** Paths with a pending request; their rows show the loading note. */
   const loading = new Set<string>();
-  /** Die laufende Nummer der juengsten Anfrage von `load` je Pfad. */
+  /** The sequence number of the latest request of `load`, per path. */
   const loadTurn = new Map<string, number>();
   let fallback: { path: string; home: string } | null = null;
   let unreachable: { path: string; name: string; parent: string } | null = null;
-  /** Zaehlt die Aufklapp-Laeufe: der Start ist Lauf 0, jedes `reveal` beginnt
-   * einen neuen. Ein aelterer Lauf wendet ab dann keine Antwort mehr an --
-   * sonst klappte ein spaet eintreffender Start den Baum ueber der Wahl des
-   * Nutzers wieder auf seinem eigenen Pfad auf. */
+  /** Counts the expansion runs: the start is run 0, and each `reveal` and
+   * each "Home" begins a new one. An older run applies no answer from then
+   * on -- otherwise a late start would expand the tree on its own path again,
+   * over the user's choice. */
   let navigation = 0;
-  /** Der Pfad, der im Feld des Aufrufers steht (siehe `mark`); seine Zeile
-   * traegt die Auswahlmarke. Leer oder ohne Zeile im Baum: keine Marke. */
+  /** The path in the caller's field (see `mark`); its row carries the
+   * selection mark. Empty, or without a row in the tree: no mark. */
   let selectedPath = plainPath(opts.initialPath);
-  /** "Home" ist gescheitert; der Hinweis steht ueber dem Baum, bis die
-   * naechste Navigation ihn abloest. */
+  /** "Home" has failed; the notice stands above the tree until the next
+   * navigation replaces it. */
   let homeFailed = false;
-  /** Zaehlt die Wahlen des Nutzers (Klick, Enter, "Home"). Eine Antwort auf
-   * "Home", nach deren Absetzen schon wieder gewaehlt wurde, waehlt nichts
-   * mehr: die spaetere Wahl gilt. */
+  /** Counts the user's choices (click, Enter, "Home", a created folder). An
+   * answer to "Home" after which the user has chosen again chooses nothing:
+   * the later choice stands. */
   let choice = 0;
   let creating: CreateRow | null = null;
   treeCount += 1;
@@ -197,12 +195,12 @@ export function mountDirectoryTree(
   const root = document.createElement("div");
   root.className = "dir-tree";
 
-  /** Ein Knopf der Leiste: Icon und Wort. Das Wort steht in einem eigenen
-   * Element, damit die kompakte Ansicht es ausblenden kann. */
+  /** A toolbar button: icon and word. The word has an element of its own so
+   * that the compact view can hide it. */
   function toolButton(name: IconName, text: string): HTMLButtonElement {
     const button = document.createElement("button");
-    // Ausdruecklich: der Baum haengt im `<form>` des Sitzungsdialogs, und ein
-    // `<button>` ohne Typ sendet es ab.
+    // Explicitly: the tree sits in the `<form>` of the session dialog, and a
+    // `<button>` without a type submits it.
     button.type = "button";
     button.className = "btn btn--secondary btn--row dir-tree-tool";
     button.appendChild(icon(name, 14));
@@ -218,8 +216,8 @@ export function mountDirectoryTree(
 
   const homeButton = toolButton("house", t("dirTree.home"));
   homeButton.classList.add("dir-tree-home");
-  // Der Name steht am Knopf selbst: in der kompakten Ansicht ist das Wort
-  // ausgeblendet, und "Home" allein sagte nicht, wessen.
+  // The name is on the button itself: the compact view hides the word, and
+  // "Home" alone would not say whose.
   homeButton.setAttribute("aria-label", t("dirTree.home.label"));
   homeButton.title = t("dirTree.home.label");
   tools.appendChild(homeButton);
@@ -238,9 +236,9 @@ export function mountDirectoryTree(
   tools.appendChild(hiddenLabel);
   root.appendChild(tools);
 
-  // `role="status"`, weil der Wechsel aufs Heimatverzeichnis nichts ist, was
-  // der Nutzer ausgeloest hat: er muss angesagt werden, ohne die Arbeit zu
-  // unterbrechen (kein `alert` -- es ist kein Fehler, Entwurf §5).
+  // `role="status"`, because the switch to the home directory is nothing the
+  // user triggered: it has to be announced without interrupting the work (no
+  // `alert` -- it is not an error).
   const notice = document.createElement("p");
   notice.className = "dir-tree-notice";
   notice.setAttribute("role", "status");
@@ -253,16 +251,18 @@ export function mountDirectoryTree(
 
   el.appendChild(root);
 
-  /** EINE Uebersetzungsstelle fuer die rohe `Err(String)`, und zwar
-   * `errorKind` -- derselbe Rueckgabewert traegt die maschinenlesbaren
-   * Kuerzel des Fernskripts UND Prosa des Transports. Ein eigener `switch`
-   * hier waere genau die Defektklasse, die im Rust-Gegenstueck dreimal
-   * entfernt wurde.
+  /** ONE place translates the raw `Err(String)` of `list_directories`, and
+   * it is `errorKind`: the same return value carries the machine-readable
+   * codes of the remote script AND transport prose. A `switch` of its own
+   * here would bring back the defect the Rust side avoids
+   * (`ListError::Failed`): a default branch that claims a reason it does not
+   * know.
    *
-   * Der Fehlerzweig haengt SYNCHRON beim Absetzen an der Zusage, nicht erst
-   * beim Abwarten: `openOn` setzt vier Anfragen ab und wartet sie
-   * nacheinander ab, eine abgelehnte Zusage haette bis dahin sonst keinen
-   * Behandler und schluege als unbehandelte Ablehnung durch. */
+   * The error branch is attached to the promise SYNCHRONOUSLY when the
+   * request is sent, not when it is awaited: `openOn` sends one request per
+   * link of the chain and awaits them one after another. Until then a
+   * rejected promise would have no handler and surface as an unhandled
+   * rejection. */
   function request(path: string): Promise<Reply> {
     return invoke<DirectoryListingDto>("list_directories", {
       hostId: opts.hostId,
@@ -287,9 +287,8 @@ export function mountDirectoryTree(
     }
   }
 
-  /** Ladezustand und Fehler tragen TEXT, nicht nur Farbe (Entwurf §6,
-   * Gesamtentwurf §7.7). Die Klasse faerbt zusaetzlich; sie ist nie der
-   * einzige Kanal. */
+  /** Loading and errors carry TEXT, not only colour. The class adds the
+   * colour; it is never the only channel. */
   function noteFor(node: DirNode): { cls: string; text: string } | null {
     if (loading.has(node.path)) return { cls: "dir-row-note", text: t("dirTree.loading") };
     if (node.error !== null) {
@@ -303,22 +302,22 @@ export function mountDirectoryTree(
     button.type = "button";
     button.className = "ab-row dir-row";
     button.dataset.path = node.path;
-    // Die Einrueckung als ZAEHLUNG an die Zeile, die Schrittweite bleibt im
-    // Stylesheet -- sonst stuende ein Pixelwert im TypeScript.
+    // The indent goes to the row as a COUNT; the step width stays in the
+    // stylesheet, so no pixel value stands in the TypeScript.
     button.style.setProperty("--dir-depth", String(node.depth));
-    // Nur an Knoten, die ueberhaupt aufklappbar SIND. Ein geladenes, leeres
-    // Verzeichnis ist ein Blatt -- `aria-expanded="false"` daran meldete
-    // Hilfsmitteln eine Aufklappbarkeit, die es nicht gibt, und der Nutzer
-    // suchte nach Kindern, die nie kommen. Solange nicht geladen ist, ist
-    // das Gegenteil unbekannt, also bleibt das Merkmal stehen.
+    // Only on nodes that CAN be expanded at all. A loaded, empty directory is
+    // a leaf: `aria-expanded="false"` on it would report to assistive
+    // technology an expandability that does not exist, and the user would
+    // look for children that never come. As long as the node is not loaded,
+    // the opposite is unknown, so the attribute stays.
     if (!node.loaded || node.children.length > 0) {
       button.setAttribute("aria-expanded", String(node.expanded));
     }
     button.tabIndex = -1;
 
-    // Icon statt der Zeichen "▾"/"▸" (Spec 11.5, 13): der Kasten haelt die
-    // 16 Pixel unabhaengig von der Schrift, und `data-icon` macht den
-    // Zustand pruefbar, ohne den SVG-Inhalt vergleichen zu muessen.
+    // An icon instead of the characters "▾"/"▸" (UI v2 spec §11.5 and
+    // §13.1): the box keeps its 16 pixels whatever the font, and `data-icon`
+    // makes the state checkable without comparing the SVG content.
     const chev = document.createElement("span");
     chev.className = "chev icon-box";
     chev.setAttribute("aria-hidden", "true");
@@ -327,18 +326,18 @@ export function mountDirectoryTree(
     chev.appendChild(icon(chevName));
     button.appendChild(chev);
 
-    // Das Ordnerzeichen sagt, was eine Zeile IST; das Dreieck davor sagt nur,
-    // ob sie offen ist. Eigene Klasse statt `.chev`, damit beide einzeln
-    // ansprechbar bleiben.
+    // The folder icon says what a row IS; the chevron before it only says
+    // whether it is expanded. A class of its own instead of `.chev`, so that
+    // each of the two can be styled by itself.
     const folder = document.createElement("span");
     folder.className = "dir-row-icon icon-box";
     folder.setAttribute("aria-hidden", "true");
     folder.appendChild(icon("folder", 14));
     button.appendChild(folder);
 
-    // Die Auswahlmarke: `aria-current` wie an der gewaehlten Sessionzeile der
-    // Seitenleiste, dazu die Toenung aus dem Stylesheet. Nicht
-    // `aria-selected`: die Zeilen sind Knoepfe, keine Optionen einer Liste.
+    // The selection mark: `aria-current` as on the chosen session row of the
+    // sidebar, plus the tint from the stylesheet. Not `aria-selected`: the
+    // rows are buttons, not options of a list box.
     if (node.path === selectedPath) button.setAttribute("aria-current", "true");
 
     const label = document.createElement("span");
@@ -371,39 +370,38 @@ export function mountDirectoryTree(
     return cut < 0 ? path : path.slice(cut + 1);
   }
 
-  /** Traegt der Pfad ein Glied, das mit einem Punkt beginnt?
+  /** Does the path have a segment that starts with a dot?
    *
-   * Dann filtert das Backend genau dieses Glied aus der Liste seines
-   * Elternteils, solange `include_hidden` falsch ist -- der Knoten entstuende
-   * nie, und der Baum oeffnete wortlos eine Ebene zu hoch. Der Entwurf nennt
-   * `.git` selbst als Motiv fuer den Schalter; ein gespeicherter Arbeitspfad
-   * mit Punkt-Glied ist also ausdruecklich vorgesehen, nicht exotisch. */
+   * Then the backend filters exactly this segment out of its parent's list
+   * while `include_hidden` is false. The node would never come into being,
+   * and the tree could not open on the path; `openOn` could only say so. A
+   * saved working path with a dot segment is no exotic case: folders such as
+   * `.git` are what the switch is for. */
   function hasHiddenSegment(path: string): boolean {
     return path.split("/").some((segment) => segment.startsWith("."));
   }
 
-  /** Welche Zeile die Tabulatorstation gerade TRAEGT.
+  /** Which row CARRIES the tab stop right now.
    *
-   * Getrennt von `focusPath`, und das ist der Kern: `focusPath` ist der
-   * gemerkte WUNSCH und wird hier NIE ueberschrieben. Sonst zerstoerte jedes
-   * voruebergehende Schrumpfen von `visible()` die Erinnerung dauerhaft --
-   * beim Versteckt-Schalter (`invalidate` leert `children`, bis die neue
-   * Liste da ist), aber genauso, wenn ein Knoten zwischen zwei Auflistungen
-   * wirklich vom entfernten Rechner verschwindet. Ein Tastaturnutzer verloere
-   * dabei jedes Mal seine Stelle.
+   * Kept apart from `focusPath`, and that is the core: `focusPath` is the
+   * remembered WISH and is NEVER overwritten here. Otherwise every brief
+   * shrinking of `visible()` would destroy the memory for good -- on the
+   * hidden-entries switch (`invalidate` empties `children` until the new list
+   * is there), but just as much when a node really disappears from the remote
+   * machine between two listings. A keyboard user would lose their place
+   * every time.
    *
-   * Nicht ueberschrieben zu werden ist strikt mehr, als "behalten, solange
-   * der Knoten in `nodes` steht" verlangt -- und es muss mehr sein: `nodes`
-   * kennt kein Loeschen (`dir-tree.ts` fuegt nur hinzu), dafuer setzt
-   * `start()` den Wunsch auf das Rueckfallziel, BEVOR dessen Knoten
-   * ueberhaupt entsteht. Eine Regel, die an `nodes.has()` haengt, haette
-   * genau dort zugeschlagen.
+   * Never being overwritten is strictly more than "keep it while the node is
+   * in `nodes`" asks for, and it has to be more: `nodes` never deletes
+   * (`dir-tree.ts` only adds), but `openTarget()` sets the wish to the
+   * fallback target BEFORE that target's node even exists. A rule tied to
+   * `nodes.has()` would strike exactly there.
    *
-   * Ist der Wunsch gerade nicht sichtbar, wandert die Station auf den
-   * naechsten sichtbaren Vorfahren -- die Kette endet immer bei `/`, das
-   * `visible()` ausnahmslos enthaelt. Damit traegt IMMER genau eine Zeile
-   * `tabindex="0"`; ohne diesen Rueckfall haette der Baum waehrend des
-   * Nachladens gar keine Tabulatorstation. */
+   * While the wish is not visible, the tab stop moves to the nearest visible
+   * ancestor; the chain always ends at `/`, which `visible()` contains
+   * without exception. So ALWAYS exactly one row has `tabindex="0"`; without
+   * this fallback the tree would have no tab stop at all while a level
+   * reloads. */
   function effectiveFocus(list: DirNode[]): string {
     if (list.some((node) => node.path === focusPath)) return focusPath;
     for (let p = parentPath(focusPath); p !== null; p = parentPath(p)) {
@@ -412,7 +410,7 @@ export function mountDirectoryTree(
     return list[0]?.path ?? ROOT;
   }
 
-  /** GENAU eine Zeile traegt `tabindex="0"`, alle anderen `-1`. */
+  /** EXACTLY one row has `tabindex="0"`, all others `-1`. */
   function applyRoving(takeFocus: boolean): void {
     const current = effectiveFocus(tree.visible());
     let target: HTMLElement | null = null;
@@ -422,31 +420,31 @@ export function mountDirectoryTree(
       if (isFocus) target = button;
     }
     if (target === null) return;
-    // Der Fokus rollt nicht selbst: Chromium stellt eine Zeile ausserhalb
-    // des Ausschnitts dabei in dessen Mitte, und der Bildlauf darunter
-    // faende nichts mehr zu tun. So rollt die Tastatur zeilenweise, in
-    // beide Richtungen gleich.
+    // The focus does not scroll by itself: Chromium would put a row outside
+    // the visible part into its middle, and the `scrollIntoView` call below
+    // would find nothing left to do. This way the keyboard scrolls row by
+    // row, the same in both directions.
     if (takeFocus) target.focus({ preventScroll: true });
-    // AUCH ohne Fokusnahme: der Erstlauf ruft `applyRoving(false)` -- er
-    // darf dem Textfeld daneben den Fokus nicht entreissen, muss die
-    // aufgeklappte Zeile aber ins Bild holen. `.dir-tree-rows` fasst rund
-    // acht Zeilen; ohne das waere Abnahmekriterium 2 erfuellt und zugleich
-    // unsichtbar. `block: "nearest"` scrollt nur, wenn die Zeile wirklich
-    // ausserhalb steht.
+    // ALSO without taking the focus: the first run calls `applyRoving(false)`
+    // -- it must not take the focus from the text field next to the tree, but
+    // it has to bring the expanded row into view. `.dir-tree-rows` shows ten
+    // rows (seven in a window at most 720 px high, five in the compact view);
+    // without this the tree would open on its target and leave the row out of
+    // sight. `block: "nearest"` scrolls only when the row really is outside.
     //
-    // Optional gerufen, weil jsdom die Methode nicht kennt (nachgemessen) --
-    // dieselbe Vorsichtsform wie bei `navigator.clipboard` in `sidebar.ts`.
+    // Called optionally because jsdom does not implement the method -- the
+    // same caution as with `navigator.clipboard` in `sidebar.ts`.
     target.scrollIntoView?.({ block: "nearest" });
   }
 
   function render(): void {
     if (disposed) return;
 
-    // Nur wenn der Fokus VORHER auf einer ZEILE stand: `render()` laeuft
-    // auch, waehrend der Nutzer im Textfeld daneben oder in der Eingabezeile
-    // von "New folder" tippt (eine Antwort trifft ein) -- der Baum darf ihm
-    // den Fokus dann nicht entreissen. Die Eingabezeile liegt in `rows`,
-    // deshalb genuegt `rows.contains` nicht.
+    // Only if the focus was on a ROW BEFORE: `render()` also runs while the
+    // user types in the text field next to the tree or in the input row of
+    // "New folder" (an answer arrives), and the tree must not take the focus
+    // away then. The input row lies in `rows`, so `rows.contains` is not
+    // enough.
     const active = document.activeElement;
     const hadFocus =
       active instanceof HTMLElement && rows.contains(active) && active.dataset.path !== undefined;
@@ -465,10 +463,10 @@ export function mountDirectoryTree(
       notice.textContent = "";
     }
 
-    // Die Zeilen werden neu gebaut, die Eingabezeile NICHT: sie bleibt im
-    // Dokument haengen, und die neuen Zeilen entstehen um sie herum. Ein
-    // `replaceChildren()` naehme sie fuer einen Augenblick heraus -- das Feld
-    // verloere den Fokus und eine laufende IME-Komposition.
+    // The rows are built anew, the input row is NOT: it stays in the
+    // document, and the new rows are placed around it. A `replaceChildren()`
+    // would take it out for a moment, and the field would lose the focus and
+    // a running IME composition.
     const held = creating !== null && creating.node.parentElement === rows ? creating.node : null;
     for (const old of Array.from(rows.children)) {
       if (old !== held) old.remove();
@@ -482,8 +480,8 @@ export function mountDirectoryTree(
       else rows.appendChild(button);
       if (node.path === anchor) before = false;
     }
-    // Frisch geoeffnet haengt die Eingabezeile noch nirgends: sie kommt
-    // unmittelbar unter die Zeile ihres Ordners.
+    // Just opened, the input row is not in the document yet: it goes right
+    // below the row of its folder.
     if (creating !== null && held === null && anchor !== null) rowOf(anchor)?.after(creating.node);
     applyRoving(hadFocus);
   }
@@ -495,8 +493,8 @@ export function mountDirectoryTree(
     return null;
   }
 
-  /** Setzt die Auswahlmarke an den stehenden Zeilen um, ohne neu zu zeichnen:
-   * `mark` laeuft bei jedem Tastendruck im Feld des Aufrufers. */
+  /** Moves the selection mark on the existing rows without a redraw: `mark`
+   * runs on every keystroke in the caller's field. */
   function applySelection(): void {
     for (const button of rows.querySelectorAll<HTMLElement>("[data-path]")) {
       if (button.dataset.path === selectedPath) button.setAttribute("aria-current", "true");
@@ -504,16 +502,17 @@ export function mountDirectoryTree(
     }
   }
 
-  /** Stellt die Zeile von `path` in die Mitte des Kastens: ueber ihr steht
-   * die Haelfte der sichtbaren Zeilen (vier von zehn, auf dem Telefon zwei
-   * von fuenf), darunter folgen ihre Kinder. Nur nach dem Aufklappen auf ein
-   * Ziel (Start, `reveal`, "Home"); jede andere Bewegung holt die Zeile nur
-   * ins Bild (`applyRoving`), sonst spraenge die Liste bei jedem Klick.
+  /** Puts the row of `path` in the middle of the box (session dialog spec
+   * 2026-12-06 §3.2): about half the visible rows stand above it (four of
+   * ten, three of seven in a window at most 720 px high, two of five in the
+   * compact view), and its children follow below. Only after expanding on a
+   * target (start, `reveal`, "Home"); every other move only brings the row
+   * into view (`applyRoving`), otherwise the list would jump on every click.
    *
-   * Der Bildlauf endet auf einem Vielfachen der Zeilenhoehe, damit oben und
-   * unten keine Zeile halb abgeschnitten steht. Die Zeilenhoehe wird
-   * gemessen, nicht angenommen: sie haengt an der Ansicht (26 oder 40 px).
-   * jsdom misst ueberall 0; dort tut dieser Schritt nichts. */
+   * The scroll position ends on a multiple of the row height, so that no row
+   * is cut in half at the top or bottom. The row height is measured, not
+   * assumed: it depends on the view (26 or 40 px). jsdom measures 0
+   * everywhere; there this step does nothing. */
   function centerOn(path: string): void {
     const row = rowOf(path);
     if (row === null) return;
@@ -530,67 +529,66 @@ export function mountDirectoryTree(
     rows.scrollTop = Math.max(0, index - above) * rowBox.height;
   }
 
-  /** Holt EINE Ebene nach.
+  /** Fetches ONE level.
    *
-   * Die beiden `disposed`-Wachen hier sind Verteidigung in der Tiefe und
-   * durch KEINEN Test zu pinnen -- nachgemessen, nicht vermutet: ohne beide
-   * bleiben alle 35 Tests von `directory-tree.test.ts` gruen (2026-10-27).
-   * Zwei Gruende, die zusammenwirken:
+   * The two `disposed` guards here are defence in depth, and no test pins
+   * them: with both removed, `directory-tree.test.ts` stays green. Each one
+   * is redundant only while the other stands:
    *
-   *  - Die obere ist heute unerreichbar. Alle drei Aufrufer wachen bereits
-   *    selbst (`activate` ueber den Klickbehandler, `onKeyDown` und
-   *    `onHiddenToggle` am Kopf), und keiner hat zwischen seiner Wache und
-   *    dem Aufruf ein `await`.
-   *  - Die untere spart `setChildren`/`setError`/`render()` -- aber
-   *    `render()` wacht selbst, und `dispose()` haengt den Teilbaum per
-   *    `el.replaceChildren()` ohnehin ab. Nach dem Entsorgen ist auf keinem
-   *    Kanal etwas zu sehen.
+   *  - The upper one never fires today. Every caller checks `disposed`
+   *    itself (`activate` through the click handler, `onKeyDown`,
+   *    `openCreate`, `submitCreate`, `setIncludeHidden` through its callers),
+   *    with no `await` between its check and the call; the retry below
+   *    comes after the lower guard.
+   *  - The lower one saves `setChildren`/`setError`/`render()`, but
+   *    `render()` checks by itself, and `dispose()` removes the subtree with
+   *    `el.replaceChildren()` anyway.
    *
-   * Sie bleiben trotzdem stehen: `load` ist der Weg, auf dem kuenftig ein
-   * Aufrufer OHNE eigene Wache dazukommen kann, und der Preis ist zwei
-   * Zeilen. Aber sie stehen hier als das, was sie sind -- ungedeckt. */
+   * Without BOTH, a level whose request is pending when the switch is
+   * toggled and the dialog then closes would take the retry below and send
+   * one more `list_directories` after `dispose()`. No test covers that
+   * sequence. */
   async function load(path: string): Promise<void> {
     if (disposed) return;
-    // Synchron vor dem ersten Abwarten gesetzt, damit das `render()` des
-    // Aufrufers den Ladehinweis schon sieht.
+    // Set synchronously before the first await, so that the caller's
+    // `render()` already shows the loading note.
     loading.add(path);
-    // Je Pfad gilt nur die juengste Anfrage. Das Neulesen nach "New folder"
-    // kann eine Ebene treffen, deren erste Anfrage noch unterwegs ist; kaeme
-    // deren aeltere Antwort zuletzt an, verschwaende der eben angelegte
-    // Ordner wieder aus der Liste.
+    // Per path only the latest request counts. The reload after "New
+    // folder" can hit a level whose first request is still under way; if
+    // that older answer arrived last, the folder just created would vanish
+    // from the list again.
     const turn = (loadTurn.get(path) ?? 0) + 1;
     loadTurn.set(path, turn);
-    // WELCHER Filterstand diese Anfrage erzeugt hat. `request()` schliesst
-    // ihn beim Absetzen ein; ohne diese Notiz weiss danach niemand mehr,
-    // welcher es war.
+    // WHICH filter state made this request. `request()` captures it when the
+    // request is sent; without this note nobody knows afterwards which one it
+    // was.
     const askedWith = includeHidden;
     const reply = await request(path);
     if (disposed) return;
-    // Ueberholt: die juengere Anfrage raeumt den Ladehinweis selbst ab.
+    // Overtaken: the newer request clears the loading note itself.
     if (loadTurn.get(path) !== turn) return;
 
     if (askedWith !== includeHidden) {
-      // Der Schalter wurde umgelegt, WAEHREND diese Anfrage lief. Die
-      // Antwort traegt den alten Stand; sie jetzt einzuspielen setzte
-      // `loaded = true` mit den falschen Kindern, und `expand()` meldete
-      // fuer die Ebene ab da ewig `false` -- auch Zuklappen und erneutes
-      // Aufklappen holte sie nicht zurueck, nur ein zweites Umlegen.
-      // `onHiddenToggle` kann sie nicht auffangen: dort ist sie noch nicht
-      // `loaded` und wird uebersprungen. Also verwerfen und mit dem
-      // aktuellen Stand neu holen. `loading` bleibt gesetzt -- die Zeile
-      // laedt aus Sicht des Nutzers ununterbrochen weiter. Abgewartet, damit
-      // ein Aufrufer, der auf das Ende wartet (das Neulesen nach
-      // "New folder"), die geltende Liste vorfindet.
+      // The switch was toggled WHILE this request ran. The answer carries the
+      // old state; applying it now would set `loaded = true` with the wrong
+      // children, and `expand()` would report `false` for the level from then
+      // on -- collapsing and expanding again would not fetch it again either,
+      // only a second toggle would. `setIncludeHidden` cannot catch it: there
+      // the level is not `loaded` yet and is skipped. So drop the answer and
+      // fetch again with the current state. `loading` stays set: to the user,
+      // the row keeps loading without a break. Awaited, so that a caller
+      // waiting for the end (the reload after "New folder") finds the list
+      // that counts.
       await load(path);
       return;
     }
 
     loading.delete(path);
     if (reply.ok) {
-      // Eine geglueckte Navigation loest den Hinweis ab. Ohne das ueberlebte
-      // er jedes spaetere Aufklappen: der Nutzer haengelt sich von Hand zum
-      // richtigen Ordner, und darunter steht weiter, der Baum habe es nicht
-      // gekonnt.
+      // A successful navigation replaces the notice. Otherwise it would
+      // survive every later expansion: the user works their way to the right
+      // folder by hand, and the notice still says the tree could not get
+      // there.
       unreachable = null;
       tree.setChildren(path, reply.entries);
     } else {
@@ -599,20 +597,18 @@ export function mountDirectoryTree(
     render();
   }
 
-  /** Ein Klick tut BEIDES: umschalten und waehlen.
+  /** A click does BOTH: toggle and choose.
    *
-   * Eine Zeile ist EIN `<button>` -- ein `<button>` im `<button>` waere
-   * ungueltiges HTML, es gibt hier also kein eigenes Dreieck zum Anklicken
-   * (dieselbe Ueberlegung wie in `sidebar.ts`). Nur umzuschalten liesse
-   * Abnahmekriterium 6 der Tastatur allein; nur zu waehlen liesse
-   * Abnahmekriterium 1 der Tastatur allein. Beides an einem Klick ist
-   * ausserdem das Verhalten, das ein Ordnerwaehler gewohnheitsmaessig
-   * zeigt. */
+   * A row is ONE `<button>` -- a `<button>` inside a `<button>` would be
+   * invalid HTML, so there is no separate chevron to click (the same
+   * reasoning as in `sidebar.ts`). Only toggling would leave choosing to the
+   * keyboard alone; only choosing would leave expanding to the keyboard
+   * alone. Both on one click is also what folder pickers usually do. */
   function activate(path: string): void {
     const node = tree.nodes.get(path);
     if (node === undefined) return;
-    // Hoechstens eine Eingabezeile, und sie gehoert zu dem Ordner, bei dem
-    // sie geoeffnet wurde: ein Klick auf eine Zeile ist eine neue Wahl.
+    // At most one input row, and it belongs to the folder it was opened at:
+    // a click on a row is a new choice.
     closeCreate(false);
     homeFailed = false;
     choice += 1;
@@ -621,9 +617,8 @@ export function mountDirectoryTree(
     if (node.expanded) {
       tree.collapse(path);
     } else if (tree.expand(path)) {
-      // `expand()` meldet den Ladebedarf -- DER Zwischenspeicher-Vertrag aus
-      // §4.2. Zuklappen und erneutes Aufklappen kostet deshalb keinen
-      // Aufruf.
+      // `expand()` reports the need to load -- THE cache contract of
+      // `DirTree`. Collapsing and expanding again therefore costs no call.
       void load(path);
     }
     render();
@@ -636,9 +631,9 @@ export function mountDirectoryTree(
     applyRoving(true);
   }
 
-  /** Der naechste sichtbare Knoten OBERHALB mit geringerer Tiefe. Ueber die
-   * sichtbare Liste statt per Zeichenkettenzerlegung des Pfads: der
-   * Elternknoten ist genau der, unter dem die Zeile gezeichnet steht. */
+  /** The nearest visible node ABOVE with a smaller depth. Taken from the
+   * visible list instead of by splitting the path string: the parent node is
+   * exactly the one the row is drawn under. */
   function parentOf(list: DirNode[], index: number): DirNode | undefined {
     for (let i = index - 1; i >= 0; i -= 1) {
       if (list[i].depth < list[index].depth) return list[i];
@@ -648,13 +643,13 @@ export function mountDirectoryTree(
 
   function onKeyDown(ev: KeyboardEvent): void {
     if (disposed) return;
-    // Die Eingabezeile liegt in `rows`: ihre Tasten kaemen hier an und
-    // bewegten die Station (Pfeile, Pos1, Ende) oder waehlten (Enter).
+    // The input row lies in `rows`: its keys would arrive here and move the
+    // tab stop (arrows, Home, End) or choose (Enter).
     if (creating !== null && ev.target instanceof Node && creating.node.contains(ev.target)) return;
     const list = tree.visible();
-    // Von der Zeile aus, die die Station TRAEGT -- nicht vom gemerkten
-    // Wunsch: waehrend eine Ebene nachlaedt, ist der Wunsch unsichtbar, und
-    // ein `findIndex` darauf lieferte `-1`, also eine tote Tastatur.
+    // From the row that CARRIES the tab stop, not from the remembered wish:
+    // while a level reloads, the wish is not visible, and a `findIndex` on it
+    // would return `-1`, a dead keyboard.
     const index = list.findIndex((node) => node.path === effectiveFocus(list));
     if (index < 0) return;
     const node = list[index];
@@ -700,48 +695,47 @@ export function mountDirectoryTree(
       default:
         return;
     }
-    // Muss auch fuer `Enter` laufen: ein echter Browser erzeugt aus `Enter`
-    // auf einem `<button>` zusaetzlich einen Klick, und der wuerde hier
-    // umschalten UND ein zweites Mal waehlen. jsdom tut das nicht -- der
-    // Doppelschlag waere also in keinem Test dieser Datei zu sehen.
+    // Has to run for `Enter` too: a real browser turns `Enter` on a
+    // `<button>` into an extra click, which would toggle here AND choose a
+    // second time. jsdom does not, so no test in this file would see the
+    // double action.
     ev.preventDefault();
   }
 
   rows.addEventListener("keydown", onKeyDown);
 
-  /** Entwertet JEDEN geladenen Knoten, laedt aber nur die OFFENEN nach.
+  /** Invalidates EVERY loaded node but reloads only the EXPANDED ones.
    *
-   * Beides ist noetig, keins genuegt allein. Nur die offenen neu zu laden
-   * -- der Buchstabe von §4.2 -- liesse eine Ebene stehen, die aufgeklappt,
-   * wieder zugeklappt und danach nicht mehr angefasst wurde: sie truege noch
-   * den alten Filterstand, `expand()` meldete fuer sie `false`, und beim
-   * naechsten Aufklappen stuenden die Punkt-Eintraege wieder da (Bruch von
-   * Abnahmekriterium 3). Alle entwerteten sofort nachzuladen waere der
-   * umgekehrte Fehler: eine SSH-Runde je zugeklappter Ebene.
+   * Both are needed; neither is enough alone. Reloading only the expanded
+   * ones would leave a level that was expanded, collapsed again and not
+   * touched since: it would still carry the old filter state, `expand()`
+   * would report `false` for it, and on the next expand the dot entries
+   * would be back. Reloading every invalidated level at once would be the
+   * opposite mistake: an SSH round trip per collapsed level.
    *
-   * Entwerten ist kostenlos; die zugeklappten holen sich beim naechsten
-   * Aufklappen selbst, weil `expand()` dann wieder Ladebedarf meldet. */
+   * Invalidating is free; the collapsed levels fetch themselves on their next
+   * expand, because `expand()` then reports a need to load again. */
   function setIncludeHidden(next: boolean, except?: string): void {
     if (next === includeHidden) return;
     includeHidden = next;
-    // Der Schalter zeigt IMMER den geltenden Stand -- auch wenn nicht der
-    // Nutzer ihn umgelegt hat, sondern `start()` wegen eines Punkt-Glieds im
-    // Feldwert. Ein Schalter auf "aus", waehrend der Baum Verstecktes zeigt,
-    // waere eine Anzeige, die luegt.
+    // The switch ALWAYS shows the state in force -- also when the user did
+    // not toggle it, but `openTarget()` did because of a dot segment in its
+    // target, or "New folder" because of a dot name. A switch on "off" while
+    // the tree shows hidden entries would be a display that lies.
     hiddenBox.checked = next;
     const open: string[] = [];
     for (const node of tree.nodes.values()) {
-      // Ebenen mit OFFENER Anfrage sind hier absichtlich nicht dabei: sie
-      // sind noch nicht `loaded`, es gibt nichts zu entwerten, und ihre
-      // Antwort faengt sich in `load()` selbst ab (siehe dort).
+      // Levels with a PENDING request are left out on purpose: they are not
+      // `loaded` yet, there is nothing to invalidate, and their answer is
+      // caught where it was requested (`askedWith` in `load()` and `openOn`).
       if (!node.loaded) continue;
-      // `invalidate` laesst `expanded` unberuehrt -- sonst fiele der Baum
-      // bei jedem Umschalten vor den Augen des Nutzers zusammen.
+      // `invalidate` leaves `expanded` alone -- otherwise the tree would
+      // collapse before the user's eyes on every toggle.
       if (node.expanded) open.push(node.path);
       tree.invalidate(node.path);
     }
-    // `except` holt der Aufrufer selbst und wartet darauf (das Neulesen nach
-    // "New folder"); hier geholt, liefe dieselbe Ebene zweimal.
+    // The caller fetches `except` itself and waits for it (the reload after
+    // "New folder"); fetched here as well, the same level would run twice.
     for (const path of open) {
       if (path !== except) void load(path);
     }
@@ -755,22 +749,21 @@ export function mountDirectoryTree(
 
   hiddenBox.addEventListener("change", onHiddenToggle);
 
-  /** Haelt `Enter` auf dem Schalter an.
+  /** Stops `Enter` on the switch.
    *
-   * Nicht Kosmetik: dieser Baum haengt IM `<form>` des Sitzungsdialogs, und
-   * ein echter Browser macht aus `Enter` auf einem Formularelement die
-   * implizite Absendung. Ein Tastaturnutzer tabbt auf
-   * "Show hidden entries", drueckt `Enter`, um umzuschalten -- und legt
-   * stattdessen die Session an, mit dem Pfad, der gerade im Feld steht.
+   * Not cosmetic: this tree sits INSIDE the `<form>` of the session dialog,
+   * and a real browser turns `Enter` on a form control into an implicit
+   * submit. A keyboard user tabs to "Show hidden entries", presses `Enter` to
+   * toggle it -- and creates the session instead, with whatever path is in
+   * the field.
    *
-   * Umgeschaltet wird hier bewusst NICHT: eine Checkbox reagiert auch sonst
-   * nirgends auf `Enter`, dafuer ist die Leertaste da (die weiterhin
-   * unberuehrt durchlaeuft). Angehalten wird nur das, was nicht passieren
-   * darf.
+   * It does NOT toggle here, on purpose: a checkbox does not react to
+   * `Enter` anywhere else either; that is what the space bar is for (which
+   * still passes through untouched). Only what must not happen is stopped.
    *
-   * jsdom bildet die implizite Absendung nicht ab -- ein Test auf "der
-   * Dialog sendet nicht ab" waere hier leer. Zugesichert ist deshalb die
-   * ABWEHR (`defaultPrevented`), und zwar dort, wo die Gefahr entsteht:
+   * jsdom does not model the implicit submit, so a test for "the dialog does
+   * not submit" would be empty here. What is asserted is therefore the
+   * DEFENCE (`defaultPrevented`), and where the danger arises:
    * `session-dialog.test.ts`. */
   function onHiddenKeyDown(ev: KeyboardEvent): void {
     if (disposed || ev.key !== "Enter") return;
@@ -779,12 +772,12 @@ export function mountDirectoryTree(
 
   hiddenBox.addEventListener("keydown", onHiddenKeyDown);
 
-  // ----- "New folder": die Eingabezeile (Spec 2026-12-06 §2.1) -----------
+  // ----- "New folder": the input row (session dialog spec 2026-12-06 §2.1) --
 
-  /** Die Zeile, unter der die Eingabezeile steht: die ihres Elternordners.
-   * Ist die gerade nicht sichtbar (ein Vorfahr laedt nach), die des naechsten
-   * sichtbaren Vorfahren: die Eingabezeile bleibt stehen, statt mit dem
-   * Getippten zu verschwinden, und ihr Feld nennt den Ordner weiterhin. */
+  /** The row the input row stands below: that of its parent folder. While
+   * that row is not visible (an ancestor reloads), the row of the nearest
+   * visible ancestor: the input row stays instead of vanishing with what was
+   * typed, and its field still names the folder. */
   function createAnchor(list: DirNode[], parent: string): string {
     for (let path: string | null = parent; path !== null; path = parentPath(path)) {
       const candidate = path;
@@ -793,9 +786,10 @@ export function mountDirectoryTree(
     return ROOT;
   }
 
-  /** Die Meldung unter dem Feld. Sie haengt am Feld (`aria-describedby`) und
-   * ist ein `status`, kein `alert`: der Dialog behaelt genau eine
-   * Alarmstelle, und die gehoert seinem eigenen Absenden. */
+  /** The message below the field. It is tied to the field
+   * (`aria-describedby`) and is a `status`, not an `alert`: the dialog keeps
+   * exactly one alert node, and that belongs to its own submit (session
+   * dialog spec 2026-12-06 §2.5). */
   function showCreateMessage(text: string): void {
     if (creating === null) return;
     const { input, message } = creating;
@@ -807,8 +801,8 @@ export function mountDirectoryTree(
     } else {
       input.setAttribute("aria-invalid", "true");
       input.setAttribute("aria-describedby", messageId);
-      // Mit der Meldung waechst die Zeile; am unteren Rand des Kastens
-      // stuende der Text sonst ausserhalb des Bilds.
+      // The row grows with the message; at the bottom edge of the box the
+      // text would otherwise be out of view.
       creating.node.scrollIntoView?.({ block: "nearest" });
     }
   }
@@ -816,12 +810,12 @@ export function mountDirectoryTree(
   function setCreateBusy(busy: boolean): void {
     if (creating === null) return;
     creating.busy = busy;
-    // Schreibgeschuetzt statt deaktiviert: ein deaktiviertes Feld verloere
-    // den Fokus, und nach einer Absage schreibt der Nutzer dort weiter.
+    // Read-only instead of disabled: a disabled field would lose the focus,
+    // and after a refusal the user keeps typing there.
     creating.input.readOnly = busy;
     creating.create.disabled = busy || creating.input.value.trim() === "";
     creating.cancel.disabled = busy;
-    // Kein zweiter Auftrag, solange der erste offen ist.
+    // No second request while the first is open.
     newButton.disabled = busy;
     if (busy) {
       creating.input.removeAttribute("aria-invalid");
@@ -831,7 +825,7 @@ export function mountDirectoryTree(
     }
   }
 
-  /** Nimmt die Eingabezeile heraus, auch waehrend eines Auftrags. */
+  /** Removes the input row, also while a request runs. */
   function dropCreate(): void {
     if (creating === null) return;
     creating.node.remove();
@@ -839,8 +833,8 @@ export function mountDirectoryTree(
     newButton.disabled = false;
   }
 
-  /** Schliesst die Eingabezeile. Waehrend eines Auftrags bleibt sie stehen:
-   * seine Antwort braucht einen Ort, an dem sie erscheint. */
+  /** Closes the input row. While a request runs it stays: the answer needs a
+   * place to appear. */
   function closeCreate(returnFocus: boolean): void {
     if (creating === null || creating.busy) return;
     dropCreate();
@@ -849,45 +843,45 @@ export function mountDirectoryTree(
 
   function onCreateInput(): void {
     if (creating === null || creating.busy) return;
-    // Die Meldung gilt dem Namen, der eben noch dastand.
+    // The message was about the name that stood there a moment ago.
     showCreateMessage("");
     creating.create.disabled = creating.input.value.trim() === "";
   }
 
   function onCreateKeyDown(ev: KeyboardEvent): void {
     if (disposed || creating === null) return;
-    // Waehrend einer IME-Komposition gehoeren Enter und Escape der
-    // Eingabemethode (229 ist der Tastencode, den WebKit dabei meldet).
+    // During an IME composition, Enter and Escape belong to the input method
+    // (229 is the key code WebKit reports then).
     if (ev.isComposing || ev.keyCode === 229) return;
     if (ev.key === "Escape") {
-      // Die Huelle des Dialogs hoert am `document` auf Escape und schloesse
-      // den ganzen Dialog; hier bricht die Taste nur das Anlegen ab. Auch
-      // waehrend eines Auftrags angehalten, dann ohne Wirkung.
+      // The dialog shell listens for Escape at `document` (`dialog.ts`) and
+      // would close the whole dialog; here the key only cancels the create.
+      // Stopped while a request runs too, and then without effect.
       ev.preventDefault();
       ev.stopPropagation();
       closeCreate(true);
     } else if (ev.key === "Enter" && ev.target === creating.input) {
-      // Das Feld haengt im `<form>` des Dialogs: ohne das legte Enter die
-      // Session an. Auf den beiden Knoepfen bleibt Enter ihr Klick.
+      // The field sits in the dialog's `<form>`: without this, Enter would
+      // create the session. On the two buttons, Enter stays their click.
       ev.preventDefault();
       void submitCreate();
     }
   }
 
-  /** Oeffnet die Eingabezeile unter der Zeile, die die Tabulatorstation
-   * traegt: nach einem Klick ist das der angeklickte Ordner, beim Oeffnen des
-   * Dialogs der Startordner. Nicht unter der Zeile mit der Auswahlmarke: die
-   * folgt dem Feld des Aufrufers, und was dort getippt steht, muss es nicht
-   * geben. Ein zweiter Klick auf "New folder" setzt die Zeile neu. */
+  /** Opens the input row below the row that carries the tab stop: after a
+   * click that is the clicked folder, when the dialog opens the start folder.
+   * Not below the row with the selection mark: the mark follows the caller's
+   * field, and what is typed there need not exist. A second click on "New
+   * folder" starts the row anew. */
   function openCreate(): void {
     if (disposed || (creating !== null && creating.busy)) return;
     dropCreate();
     const parent = effectiveFocus(tree.visible());
     const target = tree.nodes.get(parent);
     if (target === undefined) return;
-    // Die Eingabezeile ist das erste Kind ihres Ordners, also klappt er auf.
-    // Laesst er sich nicht lesen, bleibt er zu und die Zeile steht trotzdem
-    // darunter: Leserecht und Schreibrecht sind zweierlei.
+    // The input row is the first child of its folder, so the folder expands.
+    // If it cannot be read, it stays collapsed and the row still stands below
+    // it: read and write permission are two different things.
     if (!target.expanded && tree.expand(parent)) void load(parent);
 
     const node = document.createElement("div");
@@ -942,20 +936,22 @@ export function mountDirectoryTree(
 
     creating = { parent, busy: false, node, input, create, cancel, message };
     render();
-    // Wie in `applyRoving`: den Ausschnitt waehlt der Bildlauf darunter.
+    // As in `applyRoving`: the `scrollIntoView` call below picks the visible
+    // part.
     input.focus({ preventScroll: true });
     node.scrollIntoView?.({ block: "nearest" });
   }
 
-  /** Legt den Ordner an und liest danach den Elternordner neu -- nach JEDER
-   * Antwort, auch nach einer Absage und nach einem Transportfehler: die
-   * Liste soll zeigen, was auf dem Host jetzt gilt, nicht was die App
-   * annimmt. Nach `outcome_unknown` ist sie die einzige Auskunft.
+  /** Creates the folder and then reads the parent folder again -- after
+   * EVERY answer, also after a refusal and after a transport error: the list
+   * should show what holds on the host now, not what the app assumes. After
+   * `outcome_unknown` it is the only source of truth.
    *
-   * Gelingt es, ist der neue Ordner gewaehlt wie nach einem Klick: Marke,
-   * Tabulatorstation und Fokus stehen auf seiner Zeile, und der Aufrufer
-   * erfaehrt es ueber `onSelect`. Sonst bleibt die Eingabezeile mit dem Namen
-   * stehen, die Meldung darunter. */
+   * On success the new folder is chosen as after a click: mark, tab stop and
+   * focus go to its row, and the caller learns of it through `onSelect`. A
+   * choice made in the meantime wins, and a focus the user moved elsewhere
+   * stays there. Otherwise the input row stays with the name, and the
+   * message below it. */
   async function submitCreate(): Promise<void> {
     const row = creating;
     if (disposed || row === null || row.busy) return;
@@ -1036,47 +1032,46 @@ export function mountDirectoryTree(
 
   newButton.addEventListener("click", openCreate);
 
-  /** Klappt den Baum auf der Ahnenkette von `target` auf.
+  /** Expands the tree on the ancestor chain of `target`.
    *
-   * Die Aufrufe laufen NEBENLAEUFIG (Spec §5: vier Ebenen, eine
-   * Rundrufdauer, nicht vier) -- `chain.map` setzt alle ab, bevor die erste
-   * beantwortet ist. Angewandt werden sie aber streng WURZELABWAERTS, und
-   * genau dafuer steht die Schleife statt eines `Promise.all(...).then`:
-   * `new DirTree("/")` kennt anfangs nur `/`, Knoten entstehen
-   * ausschliesslich als Kinder ihres Elternteils, und `setChildren` verwirft
-   * einen unbekannten Pfad WORTLOS. Traefe die Antwort fuer `/home/u`
-   * vor der fuer `/home` ein und wuerde sofort eingespielt, waere sie
-   * verloren -- der Baum oeffnete nicht auf dem Feldwert, und nichts meldete
-   * es.
+   * The calls run CONCURRENTLY (four levels cost one round-trip time, not
+   * four): `chain.map` sends all of them before the first is answered. But
+   * they are applied strictly from the ROOT DOWN, and that is what the loop
+   * is for instead of a `Promise.all(...).then`: `new DirTree("/")` knows
+   * only `/` at first, nodes come into being only as children of their
+   * parent, and `setChildren` drops an unknown path SILENTLY. If the answer
+   * for `/home/u` arrived before the one for `/home` and were applied at
+   * once, it would be lost -- the tree would not open on its target, and
+   * nothing would report it.
    *
-   * Meldet `true`, wenn genau der ZIELPFAD nicht mehr existiert; nur das
-   * loest den Rueckfall aufs Heimatverzeichnis aus.
+   * Returns `true` when exactly the TARGET path no longer exists; only that
+   * triggers the fallback to the home directory.
    *
-   * `run` ist der Aufklapp-Lauf (siehe `navigation`): hat inzwischen ein
-   * neuer begonnen, bricht dieser ab, ohne weitere Antworten anzuwenden. */
+   * `run` is the expansion run (see `navigation`): if a newer one has begun
+   * in the meantime, this one stops without applying further answers. */
   async function openOn(target: string, run: number): Promise<boolean> {
-    // VOR `chain.map`: danach waeren die Aufrufe abgesetzt, und eine Wache
-    // hinter dem ersten `await` kaeme zu spaet -- die SSH-Runden liefen
-    // bereits.
+    // BEFORE `chain.map`: after it the calls would be sent, and a guard
+    // behind the first `await` would come too late -- the SSH round trips
+    // would already be running.
     if (disposed || run !== navigation) return false;
 
-    // Ein neuer Oeffnungsversuch loest den Hinweis des vorigen ab. Ueber
-    // `reveal` erreichbar: der Start kann den Hinweis gesetzt haben, und die
-    // Wahl aus der Liste "Recent" oeffnet danach anderswo.
+    // A new attempt to open replaces the notice of the previous one.
+    // Reachable through `reveal` and "Home": the start may have set the
+    // notice, and a later choice opens somewhere else.
     unreachable = null;
 
     const chain = ancestry(target);
     for (const path of chain) loading.add(path);
     render();
 
-    // Dieselbe Buchfuehrung wie in `load()`, und aus demselben Grund: ein
-    // Kettenglied ist waehrend seines Fluges nicht `loaded`, wird von
-    // `setIncludeHidden` also uebersprungen -- weder entwertet noch
-    // nachgeladen. Ohne diese Notiz landen die Antworten mit dem alten Stand,
-    // `setChildren` setzt `loaded = true`, und `expand()` meldete fuer die
-    // Ebene ab da ewig `false`. Die Aussage "`setIncludeHidden` darf
-    // `!loaded` ueberspringen" gilt nur, wenn JEDE offene Anfrage sich selbst
-    // abfaengt; `openOn` ist der zweite Ort, an dem eine entsteht.
+    // The same bookkeeping as in `load()`, for the same reason: a link of the
+    // chain is not `loaded` while its request is in flight, so
+    // `setIncludeHidden` skips it -- neither invalidated nor reloaded.
+    // Without this note the answers would land with the old state,
+    // `setChildren` would set `loaded = true`, and `expand()` would report
+    // `false` for the level from then on. "`setIncludeHidden` may skip
+    // `!loaded`" holds only if EVERY pending request catches itself; `openOn`
+    // is the other place that sends requests into the tree.
     const askedWith = includeHidden;
     const replies = chain.map((path) => request(path));
 
@@ -1087,50 +1082,47 @@ export function mountDirectoryTree(
       if (disposed) return false;
 
       if (run !== navigation) {
-        // Ein neuer Lauf hat uebernommen: er holt seine Kette selbst. Die
-        // Ladehinweise dieser Kette verschwinden mit ihr.
+        // A newer run has taken over and fetches its own chain. The loading
+        // notes of this chain go with it.
         for (const rest of chain.slice(i)) loading.delete(rest);
         render();
         return false;
       }
 
       if (askedWith !== includeHidden) {
-        // Ueberholt. Die Kette von vorn holen, statt die uebrigen Antworten
-        // einzuspielen -- die bereits angewandten Glieder hat
-        // `setIncludeHidden` beim Umlegen entwertet, der neue Durchlauf
-        // ueberschreibt sie ohnehin.
+        // Overtaken. Fetch the chain from the start instead of applying the
+        // remaining answers -- `setIncludeHidden` invalidated the links
+        // already applied when the switch was toggled, and the new pass
+        // overwrites them anyway.
         //
-        // WAS DAS KOSTET, damit es nicht spaeter jemand als Defekt findet:
-        // `setIncludeHidden` schiebt jeden geladenen UND offenen Knoten per
-        // `void load()` nach, und ein bereits angewandtes Kettenglied ist
-        // beides -- es wird also einmal von dort und einmal von diesem
-        // Neustart geholt. Gemessen bei einem Umlegen mitten in der Kette:
-        // neun Aufrufe, `/` dreimal, Ergebnisbaum korrekt. Der Preis ist
-        // hier gerechtfertigt (der Fall ist echt und die Alternative waere
-        // ein Baum im falschen Filterstand); mit demselben Argument fehlt
-        // das Umlegen im Rueckfallzweig von `start()`, wo der Fall
-        // konstruiert ist.
+        // WHAT THIS COSTS, so that nobody later takes it for a defect:
+        // `setIncludeHidden` reloads every loaded AND expanded node with
+        // `void load()`, and a link already applied is both -- so it is
+        // fetched once from there and once by this restart, on top of its
+        // first request. The price is justified here (the case is real, and
+        // the alternative would be a tree in the wrong filter state); by the
+        // same argument, the fallback branch of `openTarget()` does without
+        // the toggle, where the case is contrived.
         for (const rest of chain.slice(i)) loading.delete(rest);
         return openOn(target, run);
       }
 
-      // Der Rueckfall aufs Heimatverzeichnis geht VOR: dass der Zielpfad fort
-      // ist, ist die genauere Auskunft als "im Elternteil nicht gelistet",
-      // und nur sie darf den Rueckfall ausloesen (Entwurf §5).
+      // The fallback to the home directory comes FIRST: that the target path
+      // is gone is a more precise answer than "not listed in its parent", and
+      // only that answer may trigger the fallback.
       if (!reply.ok && path === target && reply.kind === "notfound") {
         for (const rest of chain.slice(i)) loading.delete(rest);
         return true;
       }
 
-      // Die Auffanglinie fuer die stille Verwerfung -- VOR dem Fehlerzweig,
-      // nicht dahinter: `setChildren` UND `setError` verwerfen einen Pfad
-      // wortlos, den `nodes` nicht kennt. Stand die Pruefung hinter dem
-      // Fehlerzweig, war sie fuer genau den Fall unerreichbar, den sie
-      // abfangen soll -- ein `denied` auf ein Glied ohne Knoten verpuffte,
-      // und der Baum stand stumm eine Ebene zu hoch. `expand()`s `false`
-      // heisst "kein Ladebedarf", nicht "gibt es nicht". Kriterium 2
-      // verlangt: der Baum steht auf dem Feldwert ODER sagt, dass er es
-      // nicht kann.
+      // The catch line for the silent drop -- BEFORE the error branch, not
+      // after it: `setChildren` AND `setError` silently drop a path that
+      // `nodes` does not know. Behind the error branch, the check would miss
+      // exactly the case it is there for: a `denied` on a link without a node
+      // would vanish, and the tree would stand one level too high without a
+      // word. `expand()`'s `false` means "no need to load", not "does not
+      // exist". The rule: the tree opens on its target OR says that it
+      // cannot.
       if (tree.nodes.get(path) === undefined) {
         unreachable = { path: target, name: nameOf(path), parent: parentPath(path) ?? ROOT };
         for (const rest of chain.slice(i)) loading.delete(rest);
@@ -1142,86 +1134,86 @@ export function mountDirectoryTree(
         for (const rest of chain.slice(i)) loading.delete(rest);
         tree.setError(path, reply.kind);
         render();
-        // Die tieferen Glieder koennen ohne dieses hier ohnehin nicht
-        // ankommen -- ihre Knoten entstehen nie.
+        // The deeper links cannot arrive without this one anyway -- their
+        // nodes never come into being.
         return false;
       }
 
       tree.expand(path);
       tree.setChildren(path, reply.entries);
-      // Die Station wandert auf das zuletzt aufgeklappte Glied mit, endet
-      // also auf dem Zielpfad. Damit landet ein Tabulator dort, wo der Baum
-      // sich geoeffnet hat, und `applyRoving` holt genau diese Zeile ins
-      // Bild (Abnahmekriterium 2). Ohne das staende die Station auf `/` und
-      // das Ziel bliebe unter der Falte.
+      // The tab stop follows the link expanded last, so it ends on the
+      // target path. A Tab then lands where the tree has opened, and
+      // `applyRoving` brings exactly this row into view. Without this the tab
+      // stop would stay on `/`, and the target would stay out of sight.
       focusPath = path;
       render();
     }
     return false;
   }
 
-  /** Der EINZIGE Weg zum Heimatverzeichnis: `list_directories` mit leerem
-   * Pfad loest es auf und sagt im Rueckgabewert, welches es war (Spec §3.3).
-   * Dieses Projekt loest Tilden nirgends auf, und `build_in_dir` besteht mit
-   * einem `assert!` auf einem absoluten Pfad.
+  /** The ONLY way to the home directory: `list_directories` with an empty
+   * path resolves it and says in its result which one it was. The app never
+   * resolves a tilde in a remote path: arguments reach the host
+   * base64-encoded, so `~` would arrive literally, and the backend accepts
+   * only absolute paths besides the empty one (`is_acceptable_remote_path`).
    *
-   * Die anschliessende Kette listet das Heimatverzeichnis ein zweites Mal.
-   * Bewusst hingenommen: eine Abkuerzung, die die erste Antwort in die Kette
-   * einspeist, waere ein zweiter Zweig fuer eine einzelne gesparte
-   * SSH-Runde in einem seltenen Fall. */
+   * The chain that follows lists the home directory a second time. Accepted
+   * on purpose: a shortcut that feeds the first answer into the chain would
+   * be a second branch to save a single SSH round trip, and only for an
+   * empty start path or a fallback. */
   async function requestHome(): Promise<string | null> {
     const reply = await request("");
-    // VOR der Auswertung: stuende die Wache hinter `if (reply.ok)`, gaebe
-    // ein entsorgter Baum den Heimatpfad trotzdem zurueck -- und `start()`
-    // legte darauf die ganze Ahnenkette los, drei SSH-Runden fuer einen
-    // geschlossenen Dialog.
+    // BEFORE the evaluation: a disposed tree returns no home path, so no
+    // caller can start the ancestor chain of a closed dialog from it.
+    // `start()` and `openTarget()` check `disposed` again themselves.
     if (disposed) return null;
     if (reply.ok) return reply.path;
-    // Der Wurzelknoten ist die einzige Zeile, die es zu diesem Zeitpunkt
-    // sicher gibt -- ohne diesen Hinweis stuende der Baum stumm da.
+    // The root node is the one row sure to exist at this point -- without
+    // this note the tree would stand there without a word.
     tree.setError(ROOT, reply.kind);
     render();
     return null;
   }
 
   async function start(): Promise<void> {
-    // Jedes `await` hier ist eine Stelle, an der der Dialog geschlossen
-    // werden kann; jede wird einzeln bewacht. Die Wachen in `requestHome`
-    // und `openOn` decken dasselbe ab -- doppelt, weil ein Vergessen hier
-    // eine SSH-Runde kostet und nicht bloss eine ueberfluessige Zuweisung.
+    // Every `await` here is a point where the dialog may close; each one is
+    // guarded by itself. The guards in `requestHome`, `openTarget` and
+    // `openOn` cover the same ground -- twice, because a forgotten one here
+    // costs an SSH round trip, not just a needless assignment.
     const run = navigation;
     let target = opts.initialPath;
     if (target === "") {
       const home = await requestHome();
-      // Auch eine Wahl von aussen (`reveal`) beendet den Start: der
-      // aufgeloeste Startpfad gehoert dann weder ins Feld noch in den Baum.
+      // A choice from outside (`reveal`) or "Home" ends the start as well:
+      // the resolved start path then belongs neither in the field nor in the
+      // tree.
       if (home === null || disposed || run !== navigation) return;
       target = home;
-      // NUR in diesem Zweig: bei vorgegebenem Pfad kennt der Aufrufer ihn
-      // bereits, und eine Meldung waere ein zweiter Schreiber auf demselben
-      // Feld. Hier dagegen ist es die einzige Stelle, an der der aufgeloeste
-      // Startpfad ueberhaupt bekannt wird -- ohne sie stuende der Baum
-      // richtig, waehrend ein angeschlossenes Textfeld leer bliebe.
+      // ONLY in this branch: with a given path the caller knows it already,
+      // and a report would be a second writer to the same field. Here,
+      // though, it is the only place where the resolved start path becomes
+      // known at all -- without it the tree would show the right folder
+      // while a connected text field stayed empty.
       opts.onInitialPath?.(target);
     }
     await openTarget(target, run);
   }
 
-  /** Klappt auf `target` auf; gibt es den Pfad auf dem Host nicht mehr, faellt
-   * der Baum aufs Heimatverzeichnis zurueck und sagt es (Entwurf §5). Der Weg
-   * des Starts und der von `reveal`. */
+  /** Expands on `target`; if the path no longer exists on the host, the tree
+   * falls back to the home directory and says so. Used by the start, by
+   * `reveal` and by "Home". */
   async function openTarget(target: string, run: number): Promise<void> {
-    // VOR der ersten Ahnen-Anfrage: `request()` schliesst `includeHidden`
-    // beim Absetzen ein, ein spaeteres Umlegen kaeme fuer die Kette zu spaet.
-    // Der Nutzer hat diesen Pfad selbst gespeichert (oder dort eine Session
-    // angelegt) -- dass er ihn sehen will, ist keine Vermutung.
+    // BEFORE the first request of the chain: `request()` captures
+    // `includeHidden` when it sends, so a later toggle would come too late
+    // for the chain. The user saved this path themselves (or created a
+    // session there), so that they want to see it is no guess.
     if (hasHiddenSegment(target)) setIncludeHidden(true);
 
     const gone = await openOn(target, run);
     if (disposed || run !== navigation) return;
     if (!gone) {
-      // Die Zeile mit der Station: das Ziel, oder das tiefste Glied, bis zu
-      // dem der Baum kam.
+      // The row with the tab stop: the target, or the deepest link the tree
+      // got to.
       centerOn(effectiveFocus(tree.visible()));
       return;
     }
@@ -1230,33 +1222,33 @@ export function mountDirectoryTree(
     if (home === null || disposed || run !== navigation) return;
     fallback = { path: target, home };
     focusPath = home;
-    // Hier BEWUSST kein `hasHiddenSegment`-Umlegen: an dieser Stelle ist `/`
-    // bereits geladen, das Umlegen entwertete und laedt es nach, und
-    // `openOn(home)` holte es unmittelbar danach als Kettenglied erneut --
-    // gemessen EIN Aufruf mehr, nicht mehrere, fuer ein Heimatverzeichnis mit
-    // Punkt-Glied, das es praktisch nicht gibt.
+    // On purpose NO `hasHiddenSegment` toggle here: at this point the levels
+    // of the failed chain are loaded and expanded, the toggle would
+    // invalidate and reload each of them, and `openOn(home)` would fetch the
+    // ones on its own chain again right after -- one call more per expanded
+    // level, for a home directory with a dot segment, which practically does
+    // not exist.
     //
-    // Traegt es wider Erwarten eines, meldet die Auffanglinie in `openOn`,
-    // dass der Baum dort nicht oeffnen kann -- aber ueber das FALSCHE
-    // SUBJEKT: `render()` gibt `unreachable` den Vorrang vor `fallback`, der
-    // Nutzer erfaehrt also, dass `/home/.u` nicht gelistet ist, und NICHT
-    // mehr, dass sein gespeicherter Pfad ueberhaupt verschwunden war. Beides
-    // gleichzeitig zu sagen waere eine zweite Hinweiszeile fuer einen Fall,
-    // den niemand je erreicht; das Verschlucken ist der guenstigere Handel,
-    // aber es ist eins.
+    // Should it have one after all, the catch line in `openOn` reports that
+    // the tree cannot open there -- but about the WRONG SUBJECT: `render()`
+    // puts `unreachable` before `fallback`, so the user learns that
+    // `/home/.u` is not listed, and NO LONGER that their saved path was gone
+    // in the first place. Saying both at once would take a second notice line
+    // for a case nobody ever reaches; swallowing one is the better trade, but
+    // it is a trade.
     render();
     await openOn(home, run);
     if (disposed || run !== navigation) return;
     centerOn(effectiveFocus(tree.visible()));
   }
 
-  /** "Home": fragt das Heimatverzeichnis neu an, klappt darauf auf und
-   * waehlt es wie ein Klick auf seine Zeile.
+  /** "Home": requests the home directory again, expands on it and chooses
+   * it like a click on its row.
    *
-   * Scheitert die Anfrage, steht der Hinweis ueber dem Baum und der Baum
-   * bleibt, wie er ist. NICHT `requestHome()`: das haengt den Fehler an die
-   * Wurzel und klappt sie zu -- beim Start die einzige Zeile, hier der ganze
-   * Baum, den der Nutzer vor sich hat. */
+   * If the request fails, the notice stands above the tree and the tree
+   * stays as it is. NOT `requestHome()`: that puts the error on the root and
+   * collapses it -- at the start the only row, here the whole tree the user
+   * has in front of them. */
   async function goHome(): Promise<void> {
     if (disposed) return;
     closeCreate(false);
@@ -1293,8 +1285,8 @@ export function mountDirectoryTree(
       if (disposed) return;
       closeCreate(false);
       navigation += 1;
-      // Ein Rueckfall-Hinweis des vorigen Laufs gilt nicht fuer diesen Pfad;
-      // den des Auffangens raeumt `openOn` selbst.
+      // A fallback notice of the previous run does not apply to this path;
+      // `openOn` clears the notice of the catch line itself.
       fallback = null;
       homeFailed = false;
       selectedPath = plainPath(path);
