@@ -1,83 +1,80 @@
-//! Maschinelle Abnahme gegen eine echte VM. Laeuft NUR, wenn
+//! Automated acceptance against a real VM. Runs ONLY when
 //! `AIDEVBRIDGE_VM_HOST`, `AIDEVBRIDGE_VM_USER`,
-//! `AIDEVBRIDGE_VM_PASSWORD_USER` und ein isolierter
-//! `AIDEVBRIDGE_TEST_SOCKET` gesetzt sind -- im Regellauf explizit
-//! ignoriert, damit `cargo test` ohne Netz und ohne VM gruen bleibt.
+//! `AIDEVBRIDGE_VM_PASSWORD_USER` and an isolated `AIDEVBRIDGE_TEST_SOCKET`
+//! are set; ignored explicitly in the normal run, so that `cargo test` stays
+//! green without network and without a VM.
 //!
-//! Was hier NICHT geprueft werden kann und deshalb Handarbeit bleibt:
-//! Farben, Maus, Bracketed Paste, ob das Fenster unter Dauerlast einfriert.
-//! Das sind Wahrnehmungsfragen. Sie stehen in
-//! `docs/abnahme-handarbeit.md`.
+//! What can NOT be checked here and so stays a hand check: colours, mouse,
+//! bracketed paste, whether the window freezes under constant load. These
+//! are questions of perception; they are in `docs/abnahme-handarbeit.md`.
 //!
-//! **Warum `connect_host` und `open_terminal` NICHT ueber IPC laufen, alles
-//! andere schon.** `tauri::test`s `MockRuntime` + `get_ipc_response`
-//! schickt einen Befehl durch denselben Pfad, den ein Knopfdruck nimmt
-//! (`acl_runtime.rs` ist das Vorbild) -- das ist der Regelfall in dieser
-//! Datei: `create_session`, `send_input`, `resize_terminal`, `ack_output`,
-//! `close_terminal`, `disconnect_host`, `respond_host_key`,
-//! `list_sessions` und `list_directories` laufen ALLE ueber echtes IPC.
-//! Zwei Ausnahmen, aus zwei VERSCHIEDENEN Gruenden:
+//! **Why `connect_host` and `open_terminal` do NOT go through IPC, and
+//! everything else does.** `tauri::test`'s `MockRuntime` with
+//! `get_ipc_response` sends a command down the same path a button press
+//! takes (`acl_runtime.rs` is the model). That is the rule in this file:
+//! `create_session`, `send_input`, `resize_terminal`, `ack_output`,
+//! `close_terminal`, `disconnect_host`, `respond_host_key`, `list_sessions`
+//! and `list_directories` ALL go through real IPC. Two exceptions:
 //!
-//! - `connect_host` liest `~/.ssh/known_hosts` DES BEDIENRECHNERS fest
-//!   verdrahtet (`connect_host_impl`, `commands.rs`) -- kein Parameter,
-//!   keine Umgebungsvariable, kein Weg, ihn ueber IPC auf eine temporaere
-//!   Datei umzubiegen. Ihn trotzdem ueber IPC zu rufen wuerde bei einem
-//!   TOFU-Accept tatsaechlich in die echte Datei schreiben: exakt der
-//!   Uebergriff, den dieses Projekt verbietet (siehe `acl_runtime.rs`s
-//!   Modulkommentar zu `add_host`/`remove_host` fuer dieselbe Klasse
-//!   Problem).
-//! - `open_terminal` nimmt `app: AppHandle` entgegen -- ein NICHT generischer
-//!   Typalias (`tauri::AppHandle` ohne Typparameter loest fest auf
-//!   `AppHandle<Wry>` auf). Das ist ein ECHTER Compilerfehler, kein
-//!   Designentscheid: `cargo test --no-run` mit `open_terminal` in
-//!   `generate_handler!` scheitert mit "the trait bound `AppHandle:
-//!   CommandArg<'_, MockRuntime>` is not satisfied" -- unter `MockRuntime`
-//!   laesst sich dieser Command ueberhaupt nicht registrieren, unabhaengig
-//!   von jeder Sicherheitsfrage.
+//! - `connect_host` reads `~/.ssh/known_hosts` of THE MACHINE RUNNING THE
+//!   TESTS, fixed (`connect_host_impl`, `commands.rs`): no parameter can
+//!   point it at a temporary file over IPC. Calling it over IPC anyway would,
+//!   on a TOFU accept, really write to the real file: exactly the intrusion
+//!   this project forbids (see the module comment of `acl_runtime.rs` on
+//!   `add_host`/`remove_host` for the same kind of problem). It also takes
+//!   an `AppHandle` (the sink for the host key question and the connection
+//!   events, and the Android local network check), so like `open_terminal`
+//!   it could not be registered under `MockRuntime` either.
+//! - `open_terminal` takes `app: AppHandle`. Without a type parameter that
+//!   is `AppHandle<Wry>` (a default runtime parameter), so the command is
+//!   not generic over the runtime. Registering it under `MockRuntime` is a
+//!   REAL compiler error, not a design choice, whatever the security
+//!   question: `cargo test --no-run` with `open_terminal` in
+//!   `generate_handler!` fails with "the trait bound `AppHandle:
+//!   CommandArg<'_, MockRuntime>` is not satisfied".
 //!
-//! Beide Ausnahmen rufen deshalb den testbaren, Tauri-freien Kern direkt:
-//! `connect_host_with_known_hosts` bzw. `open_terminal_impl` (beide
-//! `commands.rs`) -- exakt das Muster, das `tests/integration_commands.rs`
-//! bereits fuer `connect_host_with_known_hosts` verwendet, hier auf
-//! `open_terminal_impl` erweitert (dessen `OutputSink`-Parameter ist
-//! generisch, ein einfacher kanalbasierter Sink -- wie `ChannelSink` in
-//! `integration_commands.rs` -- ersetzt `AppHandle` verlustfrei). Aus
-//! demselben Grund wie bei `connect_host` laufen `add_host`/`remove_host`
-//! in den drei Bearbeitungssequenzen unten ebenfalls nicht ueber IPC, sondern
-//! ueber `add_host_impl`/`remove_host_impl` mit einem temporaeren
-//! `settings_path` -- der echte Command schriebe sonst
-//! `%APPDATA%\io.github.itbrain258.aidevbridge\settings.toml` des Bedienrechners.
+//! Both exceptions therefore call their testable core, which needs no Tauri,
+//! directly: `connect_host_with_known_hosts` and `open_terminal_impl` (both
+//! `commands.rs`), the pattern `tests/integration_commands.rs` uses for
+//! `connect_host_with_known_hosts`. `open_terminal_impl` is generic over its
+//! `OutputSink`; a simple channel sink (like `ChannelSink` in
+//! `integration_commands.rs`) takes the place of `AppHandle`. Unlike the
+//! `open_terminal` command (`open_terminal_tagged_impl`),
+//! `open_terminal_impl` opens by name,
+//! without the pane binding and without history. For the same reason as
+//! `connect_host`, `add_host` and `remove_host` in the host management tests
+//! below do not go through IPC either, but through `add_host_impl` and
+//! `remove_host_impl` with a temporary `settings_path`: the real command
+//! would write `%APPDATA%\io.github.itbrain258.aidevbridge\settings.toml` of
+//! the machine running the tests.
 //!
-//! **Sonderregel, durchgaengig eingehalten:** kein Test in dieser Datei
-//! liest oder schreibt `~/.ssh/known_hosts` des Bedienrechners. Jeder aus
-//! einer Verbindung entstehende known_hosts-Zugriff bekommt eine frische
-//! Datei unter `std::env::temp_dir()`, angelegt vom Test, geloescht nach
-//! dem Test.
+//! **A rule kept throughout:** no test in this file reads or writes
+//! `~/.ssh/known_hosts` of the machine running the tests. Every known_hosts
+//! access that comes from a connection gets a fresh file under
+//! `std::env::temp_dir()`, created by the test and deleted after it.
 //!
-//! **Sonderregel, durchgaengig eingehalten:** jede angelegte tmux-Session
-//! traegt das `ab_`-Praefix (`create_session`s eigene Namensvergabe) und
-//! wird am Ende per EXAKTEM Namen entfernt -- niemals `kill-server`. Andere
-//! Sockets auf der VM (auch die abgeleiteten PTY-/tmux-Testsockets und
-//! fremde Projekte) werden nie angefasst. Der gewaehlte Testsocket und
-//! seine Suffixe muessen ausschliesslich fuer diesen Lauf reserviert sein.
+//! **A rule kept throughout:** every tmux session created carries the `ab_`
+//! prefix (`create_session`'s own naming) and is removed at the end by its
+//! EXACT name, never with `kill-server`. The suite uses only the test socket
+//! and its `_life` variant; no other socket on the VM (those of the other
+//! test files, of other projects) is touched. The chosen test socket and its
+//! suffixes must be reserved for this run alone.
 //!
-//! **Passwort-Testkonto.** Der dritte Anmeldezweig und der Fall "Methode
-//! nicht angeboten" brauchen ein Wegwerfkonto auf der VM ohne
-//! `authorized_keys`; seinen Namen nennt `AIDEVBRIDGE_VM_PASSWORD_USER`.
-//! Sein Passwort steht NIRGENDS im Quelltext -- fehlt
-//! `AIDEVBRIDGE_VM_PASSWORD`, wird der Passwortzweig uebersprungen, nicht rot.
+//! **Password test account.** The third sign-in branch and the cases "wrong
+//! password" and "method not offered" need a throwaway account on the VM
+//! without `authorized_keys`; `AIDEVBRIDGE_VM_PASSWORD_USER` names it. Its
+//! password is NOWHERE in the source: without `AIDEVBRIDGE_VM_PASSWORD`, the
+//! password branch is skipped, not red.
 //!
-//! **ssh-agent ist Umgebungszustand, kein Testparameter.** `AuthMethod::
-//! Agent` verwendet in der Produktion IMMER den echten Windows-Pipe- bzw.
-//! Unix-Socket-Pfad (`ssh/auth.rs::connect_agent`) -- es gibt von aussen
-//! keinen Weg, ihn auf einen absichtlich nicht existierenden Pfad
-//! umzubiegen (das kann nur `ssh/auth.rs`s eigenes `#[cfg(test)]`-Modul).
-//! Den echten Windows-Dienst aus einem Test heraus zu stoppen waere
-//! dieselbe Art Uebergriff wie ein Test, der `~/.ssh/known_hosts`
-//! anfasst -- deshalb PROBIERT dieser Test den Agenten nur und weicht auf
-//! Basis des tatsaechlichen Ergebnisses aus (siehe `connect_succeeds_via_
-//! ssh_agent_when_available` und den Agenten-Zweig in
-//! `seven_failure_branches_are_pairwise_distinguishable`).
+//! **ssh-agent is state of the environment, not a test parameter.** On
+//! Windows, `AuthMethod::Agent` always uses the service's fixed pipe
+//! (`connect_agent` in `ssh/auth.rs`); only the tests inside that module can
+//! point it at a pipe that does not exist (`connect_agent_at`). On Unix it
+//! follows `SSH_AUTH_SOCK`. Stopping the real Windows service from a test
+//! would be the same kind of intrusion as a test that touches
+//! `~/.ssh/known_hosts`, so this file only TRIES the agent and adapts to the
+//! actual result (see `connect_succeeds_via_ssh_agent_when_available` and the
+//! agent branch in `seven_failure_branches_are_pairwise_distinguishable`).
 
 mod common;
 
@@ -102,25 +99,23 @@ fn vm_host() -> Option<String> {
     common::configured_test_host("AIDEVBRIDGE_VM_HOST")
 }
 
-/// OHNE `#[ignore]` kehrte jeder dieser
-/// Tests bei fehlendem `AIDEVBRIDGE_VM_HOST` einfach zurueck, und
-/// `cargo test` meldete "9 passed" -- exakt dieselbe Zeile wie nach einem
-/// echten VM-Lauf. 1348 Zeilen Abnahmecode waren damit auf einen Blick
-/// nicht von "nie ausgefuehrt" zu unterscheiden, und ein gruener Lauf
-/// behauptete eine Deckung, die es nicht gab.
+/// A test that returned early on a missing `AIDEVBRIDGE_VM_HOST` would show
+/// as passed in `cargo test`: exactly the same line as after a real VM run.
+/// The acceptance code could then not be told at a glance from "never run",
+/// and a green run would claim a coverage that did not exist.
 ///
-/// `#[ignore]` macht den Unterschied im Testbericht sichtbar: ein normaler
-/// `cargo test` meldet sie jetzt als `ignored`. Ausgefuehrt werden sie mit
-/// `cargo test --test acceptance_vm -- --ignored` (dann muessen
+/// `#[ignore]` makes the difference visible in the test report: a normal
+/// `cargo test` reports them as `ignored`. They run with
+/// `cargo test --test acceptance_vm -- --ignored` (then
 /// `AIDEVBRIDGE_VM_HOST`, `AIDEVBRIDGE_VM_USER`,
-/// `AIDEVBRIDGE_VM_PASSWORD_USER` und ein isolierter
-/// `AIDEVBRIDGE_TEST_SOCKET` gesetzt sein; Host und Socket werden vor jedem
-/// Testkoerper geprueft, die Konten beim ersten Gebrauch).
+/// `AIDEVBRIDGE_VM_PASSWORD_USER` and an isolated `AIDEVBRIDGE_TEST_SOCKET`
+/// must be set; host and socket are checked before each test body, the
+/// accounts at first use).
 ///
-/// Und wer sie ausdruecklich anfordert, OHNE die Umgebung zu setzen, bekommt
-/// einen Fehlschlag statt eines stillen Durchwinkens: das `panic!` unten ist
-/// der ganze Punkt dieser Aenderung -- "ich wollte die VM-Tests laufen
-/// lassen" und "sie liefen" duerfen nie wieder dasselbe Ergebnis anzeigen.
+/// And whoever requests them explicitly WITHOUT setting the environment gets
+/// a failure instead of a silent pass: that is the whole point of the
+/// `panic!` below. "I wanted to run the VM tests" and "they ran" must never
+/// show the same result.
 macro_rules! vm_test {
     ($name:ident, $body:expr) => {
         #[test]
@@ -138,23 +133,23 @@ macro_rules! vm_test {
 }
 
 // ---------------------------------------------------------------------
-// Zielbeschreibung / Anmeldedaten aus der Umgebung.
+// Target and credentials from the environment.
 // ---------------------------------------------------------------------
 
 fn vm_user() -> String {
     common::live_test_user("AIDEVBRIDGE_VM_USER")
 }
 
-/// Wegwerfkonto ohne `authorized_keys` fuer den Passwortzweig und den Fall
-/// "Methode nicht angeboten" (siehe Modulkommentar).
+/// The throwaway account without `authorized_keys` for the password branch
+/// and the cases "wrong password" and "method not offered" (see the module
+/// comment).
 fn password_account() -> String {
     common::live_test_user("AIDEVBRIDGE_VM_PASSWORD_USER")
 }
 
-/// Schluesselpfad fuer den Schluessel- und den "Methode nicht angeboten"-
-/// Zweig -- derselbe Vorgabe-Pfad wie in `tests/common/mod.rs::key_auth_
-/// method`, konfigurierbar ueber `AIDEVBRIDGE_VM_KEY_PATH` fuer abweichende
-/// Umgebungen.
+/// The key path for the key branch and the "method not offered" branch: the
+/// same default as `key_auth_method` in `tests/common/mod.rs`, configurable
+/// through `AIDEVBRIDGE_VM_KEY_PATH` for other setups.
 fn vm_key_path() -> PathBuf {
     match std::env::var("AIDEVBRIDGE_VM_KEY_PATH") {
         Ok(p) => PathBuf::from(p),
@@ -198,11 +193,10 @@ fn password_account_spec(host: &str, password: String) -> HostSpecDto {
     }
 }
 
-/// Fuer den "Methode nicht angeboten"-Fehlerzweig: unser EIGENER, gueltiger
-/// Schluessel gegen das Passwortkonto, das keine `authorized_keys` hat.
-/// Der Schluessel laedt und entschluesselt sich einwandfrei -- der Server
-/// lehnt die Methode fuer dieses Konto einfach ab (siehe `classify_
-/// publickey_failure` in `ssh/auth.rs`).
+/// For the "method not offered" failure branch: our OWN valid key against
+/// the password account, which has no `authorized_keys`. The key loads and
+/// decrypts fine; the server simply refuses the method for this account (see
+/// `classify_publickey_failure` in `ssh/auth.rs`).
 fn password_account_key_spec(host: &str) -> HostSpecDto {
     HostSpecDto {
         hostname: host.to_string(),
@@ -215,7 +209,7 @@ fn password_account_key_spec(host: &str) -> HostSpecDto {
 }
 
 // ---------------------------------------------------------------------
-// Temporaere Dateien -- niemals ~/.ssh/known_hosts oder %APPDATA%\...
+// Temporary files: never ~/.ssh/known_hosts or %APPDATA%\...
 // ---------------------------------------------------------------------
 
 fn unique_temp_path(tag: &str) -> PathBuf {
@@ -228,15 +222,14 @@ fn unique_temp_path(tag: &str) -> PathBuf {
     std::env::temp_dir().join(format!("aidevbridge_acceptance_vm_{tag}_{nanos}_{n}"))
 }
 
-/// Einmal pro Testlauf (ueber alle `#[test]`-Funktionen dieser Datei
-/// gemeinsam genutzt, da `cargo test` sie im selben Prozess ausfuehrt):
-/// verbindet gegen eine LEERE temporaere known_hosts-Kopie, akzeptiert den
-/// tatsaechlich praesentierten Schluessel per TOFU und liefert genau die
-/// Zeile zurueck, die `known_hosts::append_entry` (Produktionscode)
-/// geschrieben hat. Das ist die Grundwahrheit fuer den echten Schluessel
-/// dieses Hosts -- gewonnen aus dem echten SSH-Handshake, nicht aus einem
-/// `ssh-keyscan`-Subprozess oder einer von Hand abgeschriebenen Konstante.
-/// Kein Zugriff auf ~/.ssh/known_hosts des Bedienrechners.
+/// Once per test run (shared by all `#[test]` functions of this file, as
+/// `cargo test` runs them in the same process): connects against an EMPTY
+/// temporary known_hosts file, accepts the key actually presented through
+/// TOFU, and returns exactly the line that `known_hosts::append_entry`
+/// (product code) wrote. That is the ground truth for this host's real key,
+/// taken from the real SSH handshake, not from an `ssh-keyscan` subprocess or
+/// a constant copied by hand. No access to ~/.ssh/known_hosts of the machine
+/// running the tests.
 fn bootstrap_known_hosts_line(host: &str) -> String {
     static LINE: OnceLock<String> = OnceLock::new();
     LINE.get_or_init(|| {
@@ -291,10 +284,9 @@ fn bootstrap_known_hosts_line(host: &str) -> String {
     .clone()
 }
 
-/// Frische temporaere known_hosts-Kopie, vorbelegt mit dem echten Eintrag
-/// aus `bootstrap_known_hosts_line` -- fuer Tests, die den `Known`-Pfad
-/// brauchen (kein TOFU-Prompt), z. B. um ueberhaupt bis zu `authenticate()`
-/// vorzudringen.
+/// A fresh temporary known_hosts file holding the real entry from
+/// `bootstrap_known_hosts_line`, for tests that need the `Known` path (no
+/// TOFU prompt), for example to get as far as `authenticate()` at all.
 fn seeded_known_hosts(host: &str, tag: &str) -> PathBuf {
     let path = unique_temp_path(tag);
     std::fs::write(&path, bootstrap_known_hosts_line(host)).expect("temp known_hosts schreiben");
@@ -302,10 +294,10 @@ fn seeded_known_hosts(host: &str, tag: &str) -> PathBuf {
 }
 
 // ---------------------------------------------------------------------
-// MockRuntime-App: derselbe IPC-Pfad wie ein Knopfdruck (siehe
-// `acl_runtime.rs`), diesmal MIT echtem Invoke-Handler und geteiltem
-// `AppState` -- `connect_host`/`add_host`/`remove_host` bewusst NICHT in
-// dieser Liste, siehe Modulkommentar oben.
+// MockRuntime app: the same IPC path as a button press (see
+// `acl_runtime.rs`), this time WITH a real invoke handler and a shared
+// `AppState`. `connect_host`, `open_terminal`, `add_host` and `remove_host`
+// are NOT in this list on purpose, see the module comment above.
 // ---------------------------------------------------------------------
 
 const WINDOW_LABEL: &str = "main";
@@ -335,14 +327,13 @@ fn webview(app: &tauri::App<MockRuntime>) -> WebviewWindow<MockRuntime> {
         .expect("Webview liess sich nicht bauen")
 }
 
-/// Schickt `cmd` mit `body` durch den echten IPC-Pfad (`on_message`, dort
-/// die echte ACL-Pruefung, dann der `#[tauri::command]`-Wrapper) und gibt
-/// die Antwort ROH zurueck.
+/// Sends `cmd` with `body` through the real IPC path (`on_message`, with the
+/// real ACL check there, then the `#[tauri::command]` wrapper) and returns
+/// the answer RAW.
 ///
-/// Eigene Funktion neben `invoke_ok`/`invoke_err`, damit die
-/// `InvokeRequest`-Konstruktion nur EINMAL dasteht: die beiden
-/// Auswertungen unterscheiden sich ausschliesslich in der Erwartung, nicht
-/// im Aufruf.
+/// A function of its own next to `invoke_ok`/`invoke_err`, so that the
+/// `InvokeRequest` is built in ONE place: the two differ only in what they
+/// expect, not in the call.
 fn invoke_raw(
     webview: &WebviewWindow<MockRuntime>,
     cmd: &str,
@@ -354,10 +345,10 @@ fn invoke_raw(
             cmd: cmd.into(),
             callback: tauri::ipc::CallbackFn(0),
             error: tauri::ipc::CallbackFn(1),
-            // Die lokale Herkunft der App wie in `acl_runtime.rs`: unter
-            // Windows (und Android) `http://tauri.localhost`, sonst
-            // `tauri://localhost`. Mit der jeweils anderen gilt die Anfrage
-            // als entfernt, und die Capability lehnt jeden Befehl ab.
+            // The app's local origin as in `acl_runtime.rs`: on Windows (and
+            // Android) `http://tauri.localhost`, otherwise
+            // `tauri://localhost`. With the other one the request counts as
+            // remote, and the capability denies every command.
             url: if cfg!(windows) || cfg!(target_os = "android") {
                 "http://tauri.localhost"
             } else {
@@ -372,8 +363,8 @@ fn invoke_raw(
     )
 }
 
-/// Wie [`invoke_raw`], dekodiert aber eine ERFOLGREICHE Antwort als `T` und
-/// panickt mit dem Fehlertext, wenn der Aufruf fehlschlaegt.
+/// Like [`invoke_raw`], but decodes a SUCCESSFUL answer as `T` and panics
+/// with the error text when the call fails.
 fn invoke_ok<T: serde::de::DeserializeOwned>(
     webview: &WebviewWindow<MockRuntime>,
     cmd: &str,
@@ -387,14 +378,14 @@ fn invoke_ok<T: serde::de::DeserializeOwned>(
     }
 }
 
-/// Wie [`invoke_raw`], aber fuer die Faelle, die FEHLSCHLAGEN muessen --
-/// liefert die Fehlermeldung des Commands.
+/// Like [`invoke_raw`], but for the calls that MUST fail: returns the
+/// command's error message.
 ///
-/// Gebraucht seit `list_directories`: dessen Fehlerzweige ("kein
-/// Leserecht", "gibt es nicht") sind auf einer fremden VM der Normalfall
-/// und muessen sich UNTERSCHEIDEN (Spec §6, §9). Anders als die
-/// Auth-Fehlerzweige weiter oben hat dieser Command keinen Grund, den IPC-
-/// Pfad zu meiden: er fasst weder known_hosts noch settings.toml an.
+/// For `list_directories`: its error branches ("no read permission", "does
+/// not exist") are normal on a foreign VM and must be TOLD APART (see
+/// `ListError` in `remote/dirs.rs`). Unlike the auth failure branches below,
+/// this command has no reason to avoid the IPC path: it touches neither
+/// known_hosts nor settings.toml.
 fn invoke_err(webview: &WebviewWindow<MockRuntime>, cmd: &str, body: serde_json::Value) -> String {
     match invoke_raw(webview, cmd, body) {
         Ok(_) => panic!("IPC-Aufruf {cmd} haette fehlschlagen muessen, war aber erfolgreich"),
@@ -403,9 +394,9 @@ fn invoke_err(webview: &WebviewWindow<MockRuntime>, cmd: &str, body: serde_json:
 }
 
 // ---------------------------------------------------------------------
-// Unabhaengige Verbindungen fuer Verifikation/Aufraeumen -- dasselbe Muster
-// wie `tests/common/mod.rs::connect_test_host`, nur an `AIDEVBRIDGE_VM_HOST`
-// statt `AIDEVBRIDGE_TEST_HOST` gebunden.
+// Independent connections to check and clean up: the same pattern as
+// `connect_test_host` in `tests/common/mod.rs`, only bound to
+// `AIDEVBRIDGE_VM_HOST` instead of `AIDEVBRIDGE_TEST_HOST`.
 // ---------------------------------------------------------------------
 
 fn independent_connection(host: &str) -> RusshTransport {
@@ -414,9 +405,9 @@ fn independent_connection(host: &str) -> RusshTransport {
         port: 22,
         user: vm_user(),
     };
-    // Derselbe Schluessel wie im Schluessel-Zweig (`AIDEVBRIDGE_VM_KEY_PATH`),
-    // damit Pruef- und Aufraeumverbindung auch dort gelingen, wo er nicht
-    // `~/.ssh/id_ed25519` ist.
+    // The same key as in the key branch (`AIDEVBRIDGE_VM_KEY_PATH`), so that
+    // the check and cleanup connections also work where it is not
+    // `~/.ssh/id_ed25519`.
     let method = AuthMethod::Key {
         path: vm_key_path(),
         passphrase: None,
@@ -430,7 +421,7 @@ fn independent_connection(host: &str) -> RusshTransport {
 }
 
 // =======================================================================
-// Schritt 2: die drei Anmeldezweige
+// The three sign-in branches
 // =======================================================================
 
 vm_test!(connect_succeeds_via_stored_key, |host: String| {
@@ -462,9 +453,10 @@ vm_test!(connect_succeeds_via_stored_key, |host: String| {
 vm_test!(
     connect_succeeds_via_ssh_agent_when_available,
     |host: String| {
-        // Adaptiv (siehe Modulkommentar): ssh-agent ist Umgebungszustand, nicht
-        // vom Test steuerbar. Ein unerreichbarer/leerer Agent ist hier kein
-        // Testfehlschlag, sondern ein uebersprungener Zweig mit sichtbarem Grund.
+        // Adaptive (see the module comment): ssh-agent is state of the
+        // environment, out of the test's control. Every error is reported as
+        // a skipped branch with its message, not as a failure: the expected
+        // reason is an agent that is not reachable or has no matching key.
         let state = Arc::new(commands::AppState::with_own_socket(common::test_socket()));
         let app = app_with_state(state.clone());
         let wv = webview(&app);
@@ -540,16 +532,15 @@ vm_test!(
 );
 
 // =======================================================================
-// Schritt 3: sieben Fehlerzweige, paarweise verschieden
+// Seven failure branches, pairwise distinct
 //
-// Diese Meldungen sind NICHT die sieben `AuthError`-Varianten (die
-// umfassen z. B. `PassphraseRequired`, das hier nicht vorkommt) --
-// es sind die sieben user-sichtbaren Situationen aus Gesamtentwurf §13,
-// verteilt ueber den TOFU-Pfad (Mismatch) und den Auth-Pfad (sechs
-// `AuthError`-Varianten). "Host nicht erreichbar" ist der TCP-Fehlschlag
-// VOR jedem Host-Key-Check, nicht `AuthError::HostUnreachable` (das
-// entsteht nur, wenn der Auth-Request selbst waehrenddessen abbricht --
-// gegen eine gesunde VM praktisch nicht deterministisch auszuloesen).
+// These messages are NOT the `AuthError` variants (there are more of
+// those, `PassphraseRequired` among them, which does not occur here):
+// they are the seven situations the user must be able to tell apart
+// (spec 2026-07-25 §7.5). One is the TOFU mismatch; the other six are
+// `AuthError` variants. "Host unreachable" is the TCP failure BEFORE any
+// host key check, which `RusshTransport` reports as
+// `AuthError::HostUnreachable`.
 // =======================================================================
 
 vm_test!(
@@ -560,11 +551,10 @@ vm_test!(
         let mut ran: Vec<&str> = Vec::new();
         let mut skipped: Vec<(&str, String)> = Vec::new();
 
-        // 1. Host nicht erreichbar: derselbe Host, ein garantiert geschlossener
-        // Port -- schnelles RST statt eines SYN-Timeouts auf eine unerreichbare
-        // Adresse (empirisch geprueft). `tokio::time::timeout`
-        // als Netz, falls eine Firewall den Port stattdessen stillschweigend
-        // verwirft.
+        // 1. Host unreachable: the same host, a closed port. A quick RST
+        // instead of a SYN timeout on an unreachable address (checked
+        // empirically). `tokio::time::timeout` as a safety net, in case a
+        // firewall silently drops the port's packets instead.
         {
             let unreachable = HostSpecDto {
                 hostname: host.clone(),
@@ -595,16 +585,15 @@ vm_test!(
                     panic!("Verbindung zu einem geschlossenen Port haette fehlschlagen muessen")
                 }
                 Ok(Err(e)) => e,
-                // Kein Rueckfall auf eine EIGENE Zeichenkette des Tests
-                // (etwa "connect attempt to a closed port timed out"): sie
-                // ginge in `messages` ein und balancierte
-                // `assert_eq!(messages.len(), ran.len())` kuenstlich aus --
-                // ausgerechnet der Zweig, der die Meldung des PRODUKTS auf
-                // Unterscheidbarkeit pruefen soll, pruefte damit den
-                // selbstgeschriebenen Text des Tests. Ein Rueckfall, der den
-                // zu pruefenden Wert erfindet, ist wertlos: laeuft der
-                // Versuch in den Timeout, hat dieser Zweig nichts gemessen
-                // und MUSS das sagen.
+                // No fallback to a string of the test's OWN (such as
+                // "connect attempt to a closed port timed out"): it would go
+                // into `messages` and balance
+                // `assert_eq!(messages.len(), ran.len())` artificially. The
+                // very branch meant to check the PRODUCT's message for
+                // distinctness would then check text the test wrote itself.
+                // A fallback that invents the value under test is worthless:
+                // if the attempt runs into the timeout, this branch measured
+                // nothing and MUST say so.
                 Err(_elapsed) => panic!(
                     "Verbindungsversuch auf den geschlossenen Port 65432 lief in den 20s-Timeout \
                      -- dieser Zweig konnte die Meldung des Produkts nicht pruefen (erwartet war \
@@ -619,9 +608,9 @@ vm_test!(
             ran.push("host unreachable");
         }
 
-        // 2. Host-Key abgelehnt (Mismatch): ein vorhandener, aber FALSCHER
-        // Eintrag -- braucht NICHT den echten Schluessel, jede abweichende
-        // Base64-Zeichenkette fuer denselben Host:Port loest Mismatch aus.
+        // 2. Host key rejected (mismatch): an existing but WRONG entry. It
+        // does NOT need the real key: any other ed25519 key for the same
+        // host and port triggers the mismatch.
         {
             let mismatch_text =
             format!("{host} ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n");
@@ -646,8 +635,8 @@ vm_test!(
             ran.push("host key rejected");
         }
 
-        // 3. Schluessel nicht lesbar: Known known_hosts (kommt bis zu
-        // `authenticate()`), aber ein garantiert nicht existierender Pfad.
+        // 3. Key unreadable: a known host entry (so the attempt gets as far
+        // as `authenticate()`), but a path that surely does not exist.
         {
             let missing_key = unique_temp_path("fail_missing_key_file");
             assert!(!missing_key.exists());
@@ -677,8 +666,8 @@ vm_test!(
             ran.push("key unreadable");
         }
 
-        // 4. Falsche Passphrase: ein ECHTER, per `ssh-keygen` lokal erzeugter
-        // verschluesselter Schluessel, absichtlich falsche Passphrase.
+        // 4. Wrong passphrase: a REAL encrypted key, made locally with
+        // `ssh-keygen`, and a wrong passphrase on purpose.
         {
             let key_path = unique_temp_path("fail_wrong_passphrase_key");
             let status = std::process::Command::new("ssh-keygen")
@@ -719,9 +708,9 @@ vm_test!(
             ran.push("wrong passphrase");
         }
 
-        // 5. Falsches Passwort: kein Geheimnis noetig (die Zeichenkette ist
-        // absichtlich falsch, kein echtes Anmeldedatum) -- laeuft deshalb IMMER,
-        // unabhaengig von AIDEVBRIDGE_VM_PASSWORD.
+        // 5. Wrong password: needs no secret (the string is wrong on
+        // purpose, no real credential), so it ALWAYS runs, whether or not
+        // AIDEVBRIDGE_VM_PASSWORD is set.
         {
             let seeded = seeded_known_hosts(&host, "fail_wrong_password");
             let err = tauri::async_runtime::block_on(commands::connect_host_with_known_hosts(
@@ -741,8 +730,8 @@ vm_test!(
             ran.push("wrong password");
         }
 
-        // 7 VOR 6: die Meldung von "method not offered" wird als
-        // Vergleichswert fuer die Agenten-Probe unten gebraucht (siehe dort).
+        // 7 BEFORE 6: the message of "method not offered" is needed as the
+        // value to compare with in the agent probe below (see there).
         let method_not_offered_message = {
             let seeded = seeded_known_hosts(&host, "fail_method_not_offered");
             let err = tauri::async_runtime::block_on(commands::connect_host_with_known_hosts(
@@ -766,11 +755,13 @@ vm_test!(
             err
         };
 
-        // 6. Agent nicht erreichbar: adaptiv, siehe Modulkommentar. Nur
-        // aufgenommen, wenn der Agent WIRKLICH nicht erreichbar ist -- ein
-        // erfolgreicher Verbindungsaufbau oder eine mit (7) kollidierende
-        // Meldung (Agent erreichbar, aber Identitaet fuer dieses Konto
-        // abgelehnt) zaehlen NICHT als eigener, reproduzierter Fehlerfall.
+        // 6. Agent not reachable: adaptive, see the module comment. A
+        // successful connect does NOT count as a reproduced failure of its
+        // own, and neither does a message equal to that of (7); both are
+        // skipped with their reason. Every other failure is counted here.
+        // An agent that is reachable but whose keys the server refuses does
+        // not give the message of (7) (`AuthError::user_message` has a text
+        // of its own for the agent), so that case is counted here too.
         {
             let seeded = seeded_known_hosts(&host, "fail_agent_probe");
             let result = tauri::async_runtime::block_on(commands::connect_host_with_known_hosts(
@@ -827,10 +818,10 @@ vm_test!(
             eprintln!("  Meldung: {msg:?}");
         }
 
-        // Die eigentliche Zusicherung: keine zwei Faelle liefern dieselbe
-        // Meldung. `messages.len() == ran.len()` macht das PRUEFBAR statt nur
-        // behauptet -- ein BTreeSet, das durch stille Kollisionen kleiner
-        // bleibt als die Anzahl der Versuche, waere sonst unbemerkt gruen.
+        // The assertion itself: no two cases give the same message.
+        // `messages.len() == ran.len()` makes that CHECKABLE instead of only
+        // claimed: a BTreeSet that silent collisions keep smaller than the
+        // number of attempts would otherwise pass unnoticed.
         assert_eq!(
             messages.len(),
             ran.len(),
@@ -838,18 +829,16 @@ vm_test!(
          Unterscheidbarkeit. Ausgefuehrt: {ran:?}, aber nur {} verschiedene Meldungen",
             messages.len()
         );
-        // Bewusst kein `assert!(ran.len() >= 6)` -- eine Zusicherung, die NIE
-        // fehlschlagen koennte. Sechs der sieben Zweige oben pushen
-        // unbedingt (nur "agent unavailable" ist adaptiv), `ran.len()` ist an
-        // dieser Stelle also mindestens 6, egal was die Zweige gemessen
-        // haben. Sie laese sich wie eine Deckungsuntergrenze und waere in
-        // Wahrheit eine Tautologie.
+        // No `assert!(ran.len() >= 6)`, on purpose: an assertion that could
+        // NEVER fail. Six of the seven branches above push unconditionally
+        // (only "agent unavailable" adapts), so `ran.len()` is at least 6
+        // here, whatever the branches measured. It would read like a lower
+        // bound of coverage and would really be a tautology.
         //
-        // Was stattdessen tatsaechlich fehlschlagen KANN: jeder der sieben
-        // Zweige muss sich am Ende entweder als ausgefuehrt ODER als
-        // begruendet uebersprungen wiederfinden. Verschwindet einer bei
-        // einer kuenftigen Umarbeitung, oder faellt einer still durch beide
-        // Raster, faellt genau das hier auf.
+        // What CAN fail instead: each of the seven branches must end up
+        // either as run OR as skipped with a reason. If one disappears in a
+        // later rework, or slips silently through both, this is where it
+        // shows.
         assert_eq!(
             ran.len() + skipped.len(),
             7,
@@ -857,10 +846,9 @@ vm_test!(
          uebersprungen sein -- ausgefuehrt: {ran:?}, uebersprungen: {:?}",
             skipped.iter().map(|(name, _)| *name).collect::<Vec<_>>()
         );
-        // Nur "agent unavailable" darf sich der Reproduktion entziehen
-        // (siehe dessen Kommentar oben). Ueberspringt ein Lauf mehr als
-        // diesen einen, ist die Aussage des Tests zu schwach, um sie
-        // stillschweigend hinzunehmen.
+        // Only "agent unavailable" may escape reproduction (see its comment
+        // above). If a run skips more than this one, the test says too
+        // little to be accepted silently.
         assert!(
             skipped.len() <= 1,
             "hoechstens EIN Fehlerzweig darf sich der Reproduktion entziehen, uebersprungen \
@@ -871,7 +859,7 @@ vm_test!(
 );
 
 // =======================================================================
-// Schritt 4: TOFU in beide Richtungen
+// TOFU in both directions
 // =======================================================================
 
 vm_test!(
@@ -884,11 +872,11 @@ vm_test!(
             }
         }
 
-        // Phase A: leere temporaere known_hosts -> Unknown -> ECHTES IPC
-        // `respond_host_key(true)` -> Produktionscode haengt die
-        // tatsaechlich praesentierte Zeile an. Diese Zeile ist die
-        // Grundwahrheit fuer den Byteidentitaets-Beweis unten -- sie kommt
-        // aus `append_entry` selbst, nicht aus einer separaten Quelle.
+        // A: an empty temporary known_hosts -> Unknown -> REAL IPC
+        // `respond_host_key(true)` -> the product code appends the line
+        // actually presented. This line is the ground truth for the
+        // byte-identity proof below: it comes from `append_entry` itself,
+        // not from a separate source.
         let state_a = Arc::new(commands::AppState::with_own_socket(common::test_socket()));
         let app_a = app_with_state(state_a.clone());
         let wv_a = webview(&app_a);
@@ -930,13 +918,13 @@ vm_test!(
         assert_eq!(expected.lines().count(), 1);
         assert!(expected.ends_with('\n'));
 
-        // Phase B: "Eintrag entfernt" nachgestellt -- eine temporaere Kopie
-        // mit Fuellinhalt (steht fuer Zeilen ANDERER Hosts), aber OHNE
-        // Zeile fuer `host`. Niemals ~/.ssh/known_hosts des Bedienrechners,
-        // auch nicht lesend.
+        // B: simulate a removed entry: a temporary file with filler (it
+        // stands for lines of OTHER hosts), but WITHOUT a line for `host`.
+        // Never ~/.ssh/known_hosts of the machine running the tests, not
+        // even for reading.
         let filler = "192.0.2.1 ssh-ed25519 AAAAFILLERFILLERFILLERFILLERFILLERFILLERFILLERFILLER\n";
 
-        // B1: respond_host_key(false) -- Ablehnung, Datei unveraendert.
+        // B1: respond_host_key(false): rejected, the file unchanged.
         let state_b1 = Arc::new(commands::AppState::with_own_socket(common::test_socket()));
         let app_b1 = app_with_state(state_b1.clone());
         let wv_b1 = webview(&app_b1);
@@ -976,7 +964,7 @@ vm_test!(
         );
         let _ = std::fs::remove_file(&path_b1);
 
-        // B2: respond_host_key(true) -- Annahme, byteidentische Zeile.
+        // B2: respond_host_key(true): accepted, a byte-identical line.
         let state_b2 = Arc::new(commands::AppState::with_own_socket(common::test_socket()));
         let app_b2 = app_with_state(state_b2.clone());
         let wv_b2 = webview(&app_b2);
@@ -1026,14 +1014,14 @@ vm_test!(
 );
 
 // =======================================================================
-// Schritt 5: Sitzungsablauf
+// Session lifecycle
 // =======================================================================
 
-/// Kanalbasierter `OutputSink` -- steht fuer den WebView, ohne eine laufende
-/// Tauri-Anwendung zu brauchen. Notwendig, weil `open_terminal_impl` (siehe
-/// Modulkommentar: `open_terminal` selbst laesst sich unter `MockRuntime`
-/// nicht registrieren) direkt aufgerufen wird, nicht ueber IPC -- dasselbe
-/// Muster wie `ChannelSink` in `tests/integration_commands.rs`.
+/// A channel-based `OutputSink`: stands in for the WebView without needing a
+/// running Tauri app. Needed because `open_terminal_impl` is called directly,
+/// not over IPC (see the module comment: `open_terminal` itself cannot be
+/// registered under `MockRuntime`); the same pattern as `ChannelSink` in
+/// `tests/integration_commands.rs`.
 #[derive(Clone)]
 struct ChannelSink(std::sync::mpsc::Sender<(String, Vec<u8>)>);
 impl commands::OutputSink for ChannelSink {
@@ -1052,9 +1040,10 @@ fn recv_output(
 vm_test!(
     session_lifecycle_create_open_send_receive_close_no_attach_remains_disconnect,
     |host: String| {
-        // Eigener Socket: Seit der numerischen Liste (12.09.2026) verwirft
-        // `list_sessions` die ganze Liste, wenn parallel laufende Tests
-        // derselben Datei gleichzeitig Sessions anlegen.
+        // A socket of its own: `list_sessions` gives no list for a socket
+        // when a test of this file running in parallel creates sessions on
+        // it while the list is read (the list is read twice, and both reads
+        // must match).
         let socket = common::test_socket_for("life");
         let state = Arc::new(commands::AppState::with_own_socket(socket.clone()));
         let app = app_with_state(state.clone());
@@ -1072,7 +1061,8 @@ vm_test!(
         .expect("Verbindung fuer den Sitzungsablauf muss gelingen");
         let _ = std::fs::remove_file(&seeded);
 
-        // create_session -- echtes IPC, wie main.ts's createSession().
+        // create_session: real IPC, the command `createSession` in
+        // `src/main.ts` calls.
         let session: String = invoke_ok(
             &wv,
             "create_session",
@@ -1080,11 +1070,11 @@ vm_test!(
         );
         assert!(session.starts_with("ab_"), "Sitzungsname: {session:?}");
 
-        // list_sessions -- echtes IPC, in genau dieser Reihenfolge (main.ts:
-        // "Reihenfolge verbindlich: list_sessions MUSS vor openSession
-        // laufen", main.ts:468). Es liefert `SessionListDto` mit dem eigenen
-        // Socket unter `own` und je Session ein Objekt mit Namen,
-        // numerischen IDs und Status, keine blossen Namen.
+        // list_sessions: real IPC, in exactly this order, which
+        // `createSession` in `src/main.ts` requires: a new session must be
+        // listed before it is opened. It returns a `SessionListDto` with the
+        // own socket under `own` and, per session, an object with its name,
+        // numeric IDs and status, not bare names.
         let listed: serde_json::Value =
             invoke_ok(&wv, "list_sessions", serde_json::json!({"hostId": host_id}));
         let rows = listed["own"]["sessions"]
@@ -1099,11 +1089,10 @@ vm_test!(
             "list_sessions muss die soeben angelegte Session {session:?} zeigen: {rows:?}"
         );
 
-        // open_terminal -- NICHT ueber IPC, siehe Modulkommentar
-        // (`AppHandle` ist unter `MockRuntime` nicht registrierbar, ein
-        // echter Compilerfehler). `open_terminal_impl` direkt mit einem
-        // kanalbasierten Sink -- alle anderen Aufrufe dieses Tests bleiben
-        // echtes IPC.
+        // open_terminal: NOT over IPC, see the module comment (`AppHandle`
+        // cannot be registered under `MockRuntime`, a real compiler error).
+        // `open_terminal_impl` directly, with a channel sink; the session
+        // commands around it stay real IPC.
         let (tx, rx) = std::sync::mpsc::channel::<(String, Vec<u8>)>();
         tauri::async_runtime::block_on(commands::open_terminal_impl(
             &state,
@@ -1115,7 +1104,8 @@ vm_test!(
         ))
         .expect("open_terminal_impl muss gelingen");
 
-        // Der Attach-Strom beginnt mit einem absoluten Repaint (Spec V7).
+        // The attach stream starts with an absolute repaint (spec
+        // 2026-07-25, V7).
         let mut collected = Vec::new();
         for _ in 0..5 {
             match recv_output(&rx, Duration::from_millis(800)) {
@@ -1129,7 +1119,8 @@ vm_test!(
             "erwartet absoluten Repaint ueber den echten IPC-Event-Pfad, bekam: {repaint:?}"
         );
 
-        // send_input -- echtes IPC, wie terminal.ts's term.onData().
+        // send_input: real IPC, the command behind `term.onData` in
+        // `src/terminal.ts`.
         let marker = "echo CMD_MARKER_ACCEPTANCE\n";
         let bytes: Vec<u8> = marker.bytes().collect();
         let _: () = invoke_ok(
@@ -1138,8 +1129,9 @@ vm_test!(
             serde_json::json!({"hostId": host_id, "session": session, "bytes": bytes}),
         );
 
-        // ... und zurueck ueber denselben Event-Pfad, jeweils per
-        // ack_output ueber echtes IPC bestaetigt (wie terminal.ts es tut).
+        // ... and back through the sink, each packet acknowledged with
+        // ack_output over real IPC, by its own size, as `src/terminal.ts`
+        // does.
         let mut seen = String::new();
         for _ in 0..40 {
             if let Some((_, bytes)) = recv_output(&rx, Duration::from_millis(500)) {
@@ -1162,22 +1154,20 @@ vm_test!(
             "Eingabe kam nicht im Pane an"
         );
 
-        // resize_terminal -- echtes IPC, mit echter Wirkung geprueft
-        // (dasselbe Muster wie `resize_reaches_the_remote_pane` in
-        // integration_pty.rs): das entfernte Pane muss die neue Breite
-        // tatsaechlich uebernehmen, nicht nur der Aufruf erfolgreich sein.
+        // resize_terminal: real IPC, checked by its real effect (the same
+        // pattern as `resize_reaches_the_remote_pane` in
+        // integration_pty.rs): the remote pane must really take the new
+        // width, not only the call succeed.
         let _: () = invoke_ok(
             &wv,
             "resize_terminal",
             serde_json::json!({"hostId": host_id, "session": session, "cols": 100, "rows": 30}),
         );
-        // `tokio::time::sleep(..)` MUSS innerhalb des async-Blocks
-        // konstruiert werden, nicht als bereits ausgewerteter Wert
-        // uebergeben -- `Sleep::new_timeout` greift beim Konstruieren
-        // selbst schon auf den Timer-Treiber der aktuellen Laufzeit zu,
-        // und der aufrufende Thread hat ausserhalb von `block_on` gar
-        // keine betreten (eine erste Fassung schlug hier mit
-        // "there is no reactor running" fehl).
+        // `tokio::time::sleep(..)` MUST be built inside the async block,
+        // not passed in as a value already made: `Sleep::new_timeout`
+        // reaches for the timer driver of the current runtime while it is
+        // built, and outside `block_on` the calling thread has entered
+        // none (it fails with "there is no reactor running").
         tauri::async_runtime::block_on(async {
             tokio::time::sleep(Duration::from_millis(300)).await
         });
@@ -1200,20 +1190,20 @@ vm_test!(
         );
         tauri::async_runtime::block_on(width_check.dispose());
 
-        // close_terminal -- echtes IPC.
+        // close_terminal: real IPC.
         let _: () = invoke_ok(
             &wv,
             "close_terminal",
             serde_json::json!({"hostId": host_id, "session": session}),
         );
 
-        // Kein `tmux attach`-Prozess mehr -- ueber einen `exec`-Aufruf auf
-        // einer unabhaengigen Verbindung (AppState haelt seine Transport-
-        // Instanz privat, es gibt keinen Zugriff von aussen darauf). Kurz
-        // gepollt statt eines einzelnen Aufrufs -- dasselbe Muster wie
+        // No `tmux attach` client left, checked with an `exec` on an
+        // independent connection (`AppState` keeps its connections
+        // private, there is no access from outside). Polled briefly rather
+        // than asked once, the same pattern as
         // `open_terminal_twice_for_the_same_key_...` in
-        // `integration_commands.rs`: das Hangup des Kanals braucht etwas
-        // Zeit, um server-seitig anzukommen.
+        // `integration_commands.rs`: the channel's hang-up needs a moment
+        // to arrive on the server.
         let verify = independent_connection(&host);
         let mut attached: u32 = u32::MAX;
         for _ in 0..5 {
@@ -1241,7 +1231,7 @@ vm_test!(
             "kein tmux-Klient haette nach close_terminal noch angehaengt sein duerfen"
         );
 
-        // disconnect_host -- echtes IPC.
+        // disconnect_host: real IPC.
         let _: () = invoke_ok(
             &wv,
             "disconnect_host",
@@ -1249,8 +1239,8 @@ vm_test!(
         );
         assert!(!tauri::async_runtime::block_on(state.has_host(&host_id)));
 
-        // Aufraeumen: NUR die eigene, per create_session (ab_-Praefix)
-        // angelegte Session -- per exaktem Namen, niemals kill-server.
+        // Clean up: ONLY the own session made by create_session (`ab_`
+        // prefix), by its exact name, never kill-server.
         let tmux = OwnTmuxClient::new(&OwnSocket::new(socket.clone()).unwrap());
         tauri::async_runtime::block_on(tmux.kill_session(&verify, &session))
             .unwrap_or_else(|e| panic!("Aufraeumen von {session} muss gelingen: {e:#}"));
@@ -1258,11 +1248,11 @@ vm_test!(
     }
 );
 
-/// Wie [`ChannelSink`], schreibt aber zusaetzlich mit, ob
-/// `connection_lost` gemeldet wurde. Genau dieses Signal loest in der
-/// Oberflaeche die Sperrleiste ("Input locked") aus -- eine Senke, die es
-/// verschluckt (wie `ChannelSink` ueber die Default-Implementierung des
-/// Traits), kann den Fall gar nicht sehen.
+/// Like [`ChannelSink`], but also records whether `connection_lost` was
+/// reported. In the interface exactly this signal locks the tile (its bar
+/// reads "Disconnected"); a sink that swallows it (as `ChannelSink` does
+/// through the trait's default implementation) cannot see the case at
+/// all.
 struct WatchingSink {
     tx: std::sync::mpsc::Sender<(String, Vec<u8>)>,
     lost: Arc<AtomicBool>,
@@ -1277,24 +1267,25 @@ impl commands::OutputSink for WatchingSink {
 }
 
 // =======================================================================
-// Zwei Terminals am selben Host, ueber die Stall-Frist hinaus
+// Two terminals on the same host, beyond the stall deadline
 //
-// Nachgestellt wird ein gemeldeter Ablauf: zwei Sitzungen auf DEMSELBEN
-// Host, beide als Kachel offen, und binnen Sekunden zeigen BEIDE die
-// Sperrleiste "Input locked" -- obwohl der Host erreichbar ist und die
-// Sitzungen weiterlaufen.
+// Reproduces a reported sequence of events: two sessions on the SAME host,
+// both open as tiles, and within seconds BOTH show the locked bar
+// ("Disconnected"), although the host is reachable and the sessions go on
+// running.
 //
-// Der bestehende Lebenszyklus-Test kann das nicht sehen: er faehrt EINE
-// Sitzung, benutzt eine Senke ohne `connection_lost`-Implementierung und
-// ist nach wenigen hundert Millisekunden fertig. Dieser Test haelt beide
-// Kanaele ueber `STALL_TIMEOUT` (30 s) hinaus offen und bestaetigt dabei
-// wie das Fenster: jedes empfangene Paket sofort per `ack_output`.
+// The lifecycle test above cannot see this: it runs ONE session, uses a
+// sink without `connection_lost`, and is done within seconds. This test
+// keeps both channels open beyond `STALL_TIMEOUT` (30 s) and acknowledges
+// like the window does: every packet received, at once, with
+// `ack_output`.
 //
-// Damit sind beide Verdaechtigen zugleich abgedeckt:
-//   - ein Stall (30 s ohne Bestaetigung bei vollem 1-MiB-Fenster) -- er
-//     darf nicht auftreten, wenn ordentlich bestaetigt wird;
-//   - ein vorzeitiges Ende der Leseseite, etwa weil ein zweiter Kanal auf
-//     derselben Verbindung den ersten stoert.
+// What it covers: a read side that ends early, for instance because a
+// second channel on the same connection disturbs the first. It also shows
+// that the stall guard leaves healthy, acknowledged channels alone past
+// `STALL_TIMEOUT`. It does not show the guard firing on a real stall: that
+// fires only when no ack arrives for 30 s while the 1 MiB ack window is
+// full, and these two channels carry little more than their first repaint.
 // =======================================================================
 
 vm_test!(
@@ -1317,7 +1308,7 @@ vm_test!(
         .expect("Verbindung fuer den Zwei-Terminal-Ablauf muss gelingen");
         let _ = std::fs::remove_file(&seeded);
 
-        // Zwei Sitzungen, nacheinander angelegt -- wie zwei Klicks auf
+        // Two sessions, created one after the other, like two clicks on
         // "New session".
         let first: String = invoke_ok(
             &wv,
@@ -1331,7 +1322,7 @@ vm_test!(
         );
         assert_ne!(first, second, "zwei Aufrufe muessen zwei Sitzungen ergeben");
 
-        // Beide als Kachel oeffnen, jede mit eigener beobachtender Senke.
+        // Open both as tiles, each with a watching sink of its own.
         let (tx1, rx1) = std::sync::mpsc::channel::<(String, Vec<u8>)>();
         let (tx2, rx2) = std::sync::mpsc::channel::<(String, Vec<u8>)>();
         let lost1 = Arc::new(AtomicBool::new(false));
@@ -1348,9 +1339,9 @@ vm_test!(
             .unwrap_or_else(|e| panic!("open_terminal_impl fuer {session} muss gelingen: {e}"));
         }
 
-        // Ueber die Stall-Frist hinaus dranbleiben und dabei bestaetigen wie
-        // `terminal.ts`: `byteCount` ist die Groesse DIESES Pakets, nicht die
-        // kumulative Summe.
+        // Stay on beyond the stall deadline and acknowledge as
+        // `src/terminal.ts` does: `byteCount` is the size of THIS packet,
+        // not the running total.
         let deadline = std::time::Instant::now() + Duration::from_secs(40);
         let mut seen1 = 0usize;
         let mut seen2 = 0usize;
@@ -1370,8 +1361,8 @@ vm_test!(
                     );
                 }
             }
-            // Beide Kanaele muessen die ganze Zeit leben. Frueh abbrechen,
-            // sobald einer stirbt -- das ist der gesuchte Fall.
+            // Both channels must live the whole time. Stop early as soon as
+            // one dies: that is the case looked for.
             if lost1.load(Ordering::SeqCst) || lost2.load(Ordering::SeqCst) {
                 break;
             }
@@ -1380,8 +1371,8 @@ vm_test!(
         let died1 = lost1.load(Ordering::SeqCst);
         let died2 = lost2.load(Ordering::SeqCst);
 
-        // Aufraeumen VOR den Zusicherungen: ein Fehlschlag darf keine
-        // Sitzungen auf der VM zuruecklassen.
+        // Clean up BEFORE the assertions: a failure must leave no sessions
+        // behind on the VM.
         let verify = independent_connection(&host);
         let tmux = OwnTmuxClient::new(&OwnSocket::new(socket.clone()).unwrap());
         for session in [&first, &second] {
@@ -1402,9 +1393,9 @@ vm_test!(
         );
         tauri::async_runtime::block_on(verify.dispose());
 
-        // Vorbedingung: es kam ueberhaupt Ausgabe an (der Attach-Strom
-        // beginnt mit einem absoluten Repaint, Spec V7). Ohne sie pruefte
-        // der Test unten zwei Kanaele, die nie gelebt haben.
+        // Precondition: some output arrived at all (the attach stream
+        // starts with an absolute repaint, spec 2026-07-25, V7). Without it
+        // the test below would check two channels that never lived.
         assert!(
             seen1 > 0 && seen2 > 0,
             "beide Kanaele muessen Ausgabe geliefert haben: {seen1}/{seen2}"
@@ -1418,39 +1409,36 @@ vm_test!(
 );
 
 // =======================================================================
-// Verzeichnisauswahl: die beiden Faelle, die sich unter Windows nicht
-// herstellen lassen
+// Directory picker: the two cases that cannot be set up on Windows
 //
-// Die uebrigen Zusicherungen des Fernskripts pruefen die Tests in
-// `src/remote/dirs.rs` LOKAL durch eine echte `sh` (Git Bash). Zwei Faelle
-// koennen sie dort nicht pruefen, und deshalb stehen sie hier: ein Symlink
-// auf ein Verzeichnis (braucht unter Windows besondere Rechte) und ein
-// Verzeichnis ohne Leserecht (`chmod` wirkt auf NTFS nicht). Genau diese
-// beiden verlangt Spec §9 ausdruecklich.
+// The tests in `src-tauri/src/remote/dirs.rs` check the rest of the remote
+// script LOCALLY, through a real `sh` (Git Bash on Windows). Two cases they
+// cannot check there, which is why they are here: a symbolic link to a
+// directory (needs a special privilege on Windows) and a directory without
+// read permission (`chmod` has no effect on NTFS).
 //
-// Ebenfalls nur hier pruefbar: der Versteckt-Filter und die Sortierung.
-// Beide sitzen in `list_directories_impl`, nicht im Skript, und
-// `AppState.hosts` haelt einen KONKRETEN `Arc<RusshTransport>` -- es gibt
-// keine Attrappe, gegen die sich das lokal fahren liesse.
+// Also checkable only here: the hidden filter and the sorting. Both sit in
+// `list_directories_impl`, not in the script, and a connected host in
+// `AppState` holds a CONCRETE `RusshTransport`: there is no stand-in to run
+// this against locally.
 // =======================================================================
 
-/// Antwortform von `list_directories`. `DirectoryListingDto` ist nur
-/// `Serialize` (Tauris IPC braucht nicht mehr) -- fuer die Gegenrichtung
-/// steht hier das Spiegelbild.
+/// The shape of the answer of `list_directories`. `DirectoryListingDto` is
+/// only `Serialize` (Tauri's IPC needs no more); this is its mirror image for
+/// the other direction.
 #[derive(serde::Deserialize)]
 struct ListingResponse {
     path: String,
     entries: Vec<String>,
 }
 
-/// Legt die Fixtur an. `$1` ist das Grundverzeichnis -- Positionsargument,
-/// wie im Fernskript selbst, damit auch dieser Aufbau nichts in eine
-/// Kommandozeile einsetzt.
+/// Sets up the fixture. `$1` is the base directory, a positional argument as
+/// in the remote script itself, so that this setup does not put anything
+/// into a command line either.
 ///
-/// `Zebra` und `apfel`: ASCII sortiert `Z` VOR `a`, die geforderte
-/// Sortierung ohne Ruecksicht auf Gross-/Kleinschreibung genau andersherum.
-/// Ohne dieses Paar waere die Sortierzusicherung unten nicht
-/// unterscheidungsfaehig.
+/// `Zebra` and `apfel`: ASCII sorts `Z` BEFORE `a`, the required
+/// case-insensitive sorting the other way round. Without this pair the
+/// sorting assertion below could not tell the two apart.
 const DIRTEST_SETUP: &str = r#"set -eu
 d=$1
 mkdir -p "${d}/Zebra" "${d}/apfel" "${d}/ziel" "${d}/.versteckt" "${d}/gesperrt"
@@ -1459,9 +1447,8 @@ ln -s "${d}/ziel" "${d}/verlinkt"
 chmod 000 "${d}/gesperrt"
 "#;
 
-/// Raeumt die Fixtur wieder ab -- NUR das eigene Grundverzeichnis, per
-/// exaktem Pfad. `chmod` zuerst, sonst laesst sich `gesperrt` nicht
-/// entfernen.
+/// Removes the fixture again: ONLY the own base directory, by its exact
+/// path. `chmod` first, or `gesperrt` cannot be removed.
 const DIRTEST_CLEANUP: &str = r#"d=$1
 chmod 700 "${d}/gesperrt" 2>/dev/null || true
 rm -rf -- "${d}"
@@ -1486,18 +1473,17 @@ vm_test!(
         .expect("Verbindung fuer die Verzeichnisauswahl muss gelingen");
         let _ = std::fs::remove_file(&seeded);
 
-        // Eigenes Grundverzeichnis auf der VM, per Zeitstempel eindeutig --
-        // parallel laufende Abnahmen stoeren einander nicht.
+        // A base directory of its own on the VM, unique by its timestamp:
+        // acceptance runs in parallel do not disturb each other.
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
         let base = format!("/tmp/aidevbridge_dirtest_{nanos}");
 
-        // Aufbau und Abbau ueber eine UNABHAENGIGE Verbindung: `AppState`
-        // haelt seinen Transport privat, es gibt von aussen keinen Zugriff
-        // darauf (dasselbe Muster wie die Breitenpruefung im
-        // Sitzungsablauf).
+        // Setup and teardown over an INDEPENDENT connection: `AppState`
+        // keeps its connections private, there is no access from outside
+        // (the same pattern as the width check in the session lifecycle).
         let fixture = independent_connection(&host);
         tauri::async_runtime::block_on(fixture.exec(&remote::build(&[
             "sh",
@@ -1508,7 +1494,7 @@ vm_test!(
         ])))
         .expect("Fixtur auf der VM muss sich anlegen lassen");
 
-        // --- 1. Eine Ebene, ohne Verstecktes ---
+        // --- 1. One level, without hidden entries ---
         let l: ListingResponse = invoke_ok(
             &wv,
             "list_directories",
@@ -1548,7 +1534,7 @@ vm_test!(
              und `apfel` in der Fixtur unterscheiden das von einer ASCII-Sortierung"
         );
 
-        // --- 2. Mit Verstecktem ---
+        // --- 2. With hidden entries ---
         let mit_versteckt: ListingResponse = invoke_ok(
             &wv,
             "list_directories",
@@ -1560,7 +1546,7 @@ vm_test!(
             mit_versteckt.entries
         );
 
-        // --- 3. Kein Leserecht: ein FEHLER, kein Absturz ---
+        // --- 3. No read permission: an ERROR, not a crash ---
         let denied = invoke_err(
             &wv,
             "list_directories",
@@ -1575,7 +1561,7 @@ vm_test!(
              unprivilegiertes Konto"
         );
 
-        // --- 4. Gibt es nicht -- und zwar UNTERSCHEIDBAR ---
+        // --- 4. Does not exist, and DISTINGUISHABLE ---
         let notfound = invoke_err(
             &wv,
             "list_directories",
@@ -1587,16 +1573,15 @@ vm_test!(
             notfound.contains("notfound"),
             "ein fehlender Pfad muss `notfound` melden, bekommen: {notfound:?}"
         );
-        // Der eigentliche Punkt der Unterscheidung (Spec §6): "kein
-        // Leserecht" darf den Baum nicht abbrechen, "gibt es nicht"
-        // entwertet den gespeicherten Pfad. Eine gemeinsame Meldung machte
-        // beide Reaktionen unmoeglich.
+        // The point of telling them apart: "no read permission" must not
+        // break the tree, "does not exist" makes the saved path worthless.
+        // One shared message would make both reactions impossible.
         assert_ne!(
             denied, notfound,
             "die beiden Fehlerarten muessen sich unterscheiden lassen"
         );
 
-        // Aufraeumen: NUR das eigene Grundverzeichnis, per exaktem Pfad.
+        // Clean up: ONLY the own base directory, by its exact path.
         tauri::async_runtime::block_on(fixture.exec(&remote::build(&[
             "sh",
             "-c",
@@ -1616,24 +1601,21 @@ vm_test!(
 );
 
 // =======================================================================
-// Drei Bearbeitungssequenzen der Hostverwaltung
-// (frontend-seitig bereits in `src/main.test.ts`/`src/views/session-
-// dialog.test.ts` abgedeckt -- hier ist die Backend-Haelfte: dieselbe
-// Befehlsreihenfolge, tatsaechlich gegen die VM gefahren).
+// Three host management sequences
+//
+// The backend half, run for real against the VM; the frontend's order of
+// calls is checked in `src/main.test.ts`.
 // =======================================================================
 
-// Host waehrend bestehender Verbindung bearbeiten: disconnect -> remove ->
-// add -- exakt die Reihenfolge aus `src/views/session-dialog.ts::editHost`
-// (Zeilen ~200-219).
+// Edit a host while it is connected: disconnect -> remove -> add.
 //
-// Was das hier NICHT beweist: dass die drei Aufrufe im Frontend
-// tatsaechlich in dieser Reihenfolge und mit diesen Nutzlasten abgesetzt
-// werden -- das ist `session-dialog.test.ts`s Job (es mockt `invoke` und
-// prueft die Aufrufliste). Dieser Test beweist die andere Haelfte: dass
-// das BACKEND diese drei Aufrufe in dieser Reihenfolge tatsaechlich
-// korrekt verarbeitet -- die Verbindung wird wirklich getrennt, der alte
-// Settings-Eintrag wirklich entfernt, der neue wirklich mit frischer `id`
-// angelegt.
+// The edit form does not save this way: `editHost` in
+// `src/views/session-dialog.ts` saves with one `update_host` call that
+// keeps the host's ID, and `submitEdit` in `src/main.ts` disconnects only
+// after saving, and only when the connection changed. What this test shows
+// is the backend side of the three calls: in this order the connection is
+// really closed, the old settings entry really removed, and the new one
+// really saved under a new `id`.
 vm_test!(
     editing_a_connected_host_disconnects_removes_and_readds,
     |host: String| {
@@ -1653,7 +1635,7 @@ vm_test!(
         .expect("Verbindung fuer den Editier-Test muss gelingen");
         let _ = std::fs::remove_file(&seeded);
 
-        // Settings-Fixtur: ein gespeicherter Host, wie ihn editHost() vorfindet.
+        // Settings fixture: one saved host to edit.
         let settings_path = unique_temp_path("edit_host_settings");
         let original = commands::add_host_impl(
             &settings_path,
@@ -1671,7 +1653,7 @@ vm_test!(
         )
         .expect("add_host_impl (Fixtur) darf nicht fehlschlagen");
 
-        // disconnect_host -- echtes IPC, wie editHost() es zuerst tut.
+        // disconnect_host: real IPC.
         let _: () = invoke_ok(
             &wv,
             "disconnect_host",
@@ -1679,9 +1661,10 @@ vm_test!(
         );
         assert!(!tauri::async_runtime::block_on(state.has_host(&host_id)));
 
-        // remove_host / add_host -- NICHT ueber IPC (siehe Modulkommentar):
-        // der echte Command schriebe %APPDATA%\io.github.itbrain258.aidevbridge\settings.toml des
-        // Bedienrechners.
+        // remove_host / add_host: NOT over IPC (see the module comment): the
+        // real command would write
+        // %APPDATA%\io.github.itbrain258.aidevbridge\settings.toml of the
+        // machine running the tests.
         commands::remove_host_impl(&settings_path, &original.id).unwrap();
         let edited = commands::add_host_impl(
             &settings_path,
@@ -1716,8 +1699,8 @@ vm_test!(
     }
 );
 
-// Verbundenen Host entfernen: disconnect -> remove -- exakt die Reihenfolge
-// aus `src/main.ts::onRemoveHost` (Zeilen ~404-420).
+// Remove a connected host: disconnect -> remove, the order of
+// `onRemoveHost` in `src/main.ts`.
 vm_test!(
     removing_a_connected_host_disconnects_and_removes_from_settings,
     |host: String| {
@@ -1754,7 +1737,8 @@ vm_test!(
         )
         .expect("add_host_impl (Fixtur) darf nicht fehlschlagen");
 
-        // onRemoveHost(): disconnect (IPC), dann remove_host (Fixturpfad).
+        // As in `onRemoveHost`: disconnect (IPC), then remove_host (the
+        // fixture path).
         let _: () = invoke_ok(
             &wv,
             "disconnect_host",
@@ -1773,23 +1757,21 @@ vm_test!(
     }
 );
 
-// Trennen, waehrend ein Verbindungsaufbau noch aussteht.
+// Disconnect a host ID the backend has not handed out yet.
 //
-// Ehrlich, was das beweist und was nicht: `src/main.ts::onDisconnectHost`
-// ruft `disconnect_host` waehrend `state === "connecting"` bewusst NIE auf
-// (es gibt noch keine Laufzeit-`hostId` -- stattdessen wird nur ein lokaler
-// Generationszaehler erhoeht, siehe main.ts Zeilen 371-386). Diese
-// JavaScript-seitige Verzahnung selbst ist NICHT command-level
-// nachstellbar und wird bereits von `src/main.test.ts` geprueft.
+// What this shows and what it does not: a disconnect during "connecting" is
+// handled in the frontend. `onDisconnectHost` in `src/main.ts` bumps the
+// connect generation and disconnects a reservation it already has; if
+// `begin_connect` answers later, the connect path disconnects the new
+// reservation. That interplay cannot be reproduced at the command level;
+// `src/main.test.ts` checks it. No connect is in flight here when the test
+// disconnects.
 //
-// Was hier auf Backend-Seite tatsaechlich geprueft wird, ist die
-// Voraussetzung, die diese Frontend-Strategie erst sicher macht:
-// `disconnect_host` fuer eine `host_id`, die es noch gar nicht gibt, ist
-// ein folgenloser No-Op (kein Fehler, kein Absturz) -- UND ein spaeter
-// erfolgreich abschliessender `connect_host` fuer GENAU diese ID wird
-// dadurch nicht verhindert oder korrumpiert. Das ist kein Beleg fuer echtes
-// Millisekunden-Timing eines Netzwerk-Rennens, sondern fuer die
-// Zustands-Invariante, auf die main.ts sich verlaesst.
+// What this checks on the backend side is a state invariant:
+// `disconnect_host` for a `host_id` that does not exist yet is a no-op
+// without consequences (no error, no crash), AND a connect that later
+// receives EXACTLY this ID is neither blocked nor spoiled by it. It is no
+// evidence about the timing of a real network race.
 vm_test!(
     disconnecting_a_not_yet_assigned_host_id_is_a_harmless_noop_while_connect_is_in_flight,
     |host: String| {
@@ -1797,14 +1779,13 @@ vm_test!(
         let app = app_with_state(state.clone());
         let wv = webview(&app);
 
-        // Frischer AppState: `next_host_id` startet bei 0 -- die ERSTE
-        // erfolgreiche Verbindung bekommt garantiert "h0" (commands.rs,
-        // `next_host_id`). Das erlaubt es, VOR jedem Verbindungsversuch
-        // schon auf die spaeter zugewiesene ID zu zielen.
+        // A fresh AppState: `next_host_id` starts at 0, so the FIRST
+        // reservation gets "h0" (`next_host_id` in `commands.rs`), and
+        // `connect_host_with_known_hosts` makes that reservation itself.
+        // That lets the test aim at the ID BEFORE any connection attempt.
         let predicted_id = "h0";
 
-        // "Disconnect", bevor ueberhaupt eine Verbindung begonnen hat --
-        // ueber echtes IPC, wie main.ts es taete.
+        // "Disconnect" before any connection has begun, over real IPC.
         let _: () = invoke_ok(
             &wv,
             "disconnect_host",

@@ -1,17 +1,17 @@
-#![allow(dead_code)] // nicht jeder Testbinary nutzt jedes Hilfsmittel
+#![allow(dead_code)] // not every test binary uses every helper
 
-// `[lib] name = "aidevbridge_lib"` in Cargo.toml bestimmt, unter welchem Namen
-// Integrationstests die Bibliothek importieren -- nicht der Paketname
-// `aidevbridge`. Mit `use aidevbridge::...` bricht der Compiler mit E0432
-// ("unresolved import") ab.
+// `[lib] name = "aidevbridge_lib"` in Cargo.toml sets the name under which
+// integration tests import the library, not the package name `aidevbridge`.
+// With `use aidevbridge::...` the compiler stops with E0432 ("unresolved
+// import").
 use aidevbridge_lib::commands::{HostKeyRequest, HostKeyRequestSink};
 use aidevbridge_lib::ssh::AuthMethod;
 use aidevbridge_lib::transport::{HostKeyPolicy, HostSpec, RusshTransport};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-/// Akzeptiert jeden Host-Key. NUR fuer Tests — im Produktivpfad entscheidet
-/// `HostKeyVerifier` gegen known_hosts (Spec §8.1).
+/// Accepts every host key. ONLY for tests: in the product, `TofuPolicy`
+/// decides against known_hosts (spec 2026-07-25 §8.1).
 pub struct AcceptAll;
 #[async_trait::async_trait]
 impl HostKeyPolicy for AcceptAll {
@@ -20,8 +20,8 @@ impl HostKeyPolicy for AcceptAll {
     }
 }
 
-/// Lehnt jeden Host-Key ab — belegt, dass eine Ablehnung die Verbindung
-/// tatsaechlich verhindert.
+/// Rejects every host key: shows that a rejection really prevents the
+/// connection.
 pub struct RejectAll;
 #[async_trait::async_trait]
 impl HostKeyPolicy for RejectAll {
@@ -30,15 +30,14 @@ impl HostKeyPolicy for RejectAll {
     }
 }
 
-/// Wie `RejectAll`, zeichnet aber zusaetzlich auf, ob `decide` tatsaechlich
-/// aufgerufen wurde. Grund: `assert!(res.is_err())` allein wird von JEDEM
-/// Verbindungsfehler erfuellt (unerreichbarer Host, fehlender Schluessel,
-/// Auth-Fehler, Timeout) -- nicht nur von einer Ablehnung durch die Policy.
-/// Ein Test, der nur auf `is_err()` prueft, waere auch dann gruen, wenn
-/// `check_server_key` die Policy nie befragt (z. B. weil jemand faelschlich
-/// `Ok(true)` fest verdrahtet und die Verbindung aus einem ganz anderen
-/// Grund trotzdem scheitert). Der Flag beweist, dass der Fehler tatsaechlich
-/// von der Policy-Ablehnung stammt.
+/// Like `RejectAll`, but also records whether `decide` was called at all.
+/// The reason: `assert!(res.is_err())` alone is met by ANY connection failure
+/// (unreachable host, missing key, auth failure, timeout), not only by a
+/// rejection from the policy. A test that only checks `is_err()` would also
+/// be green if `check_server_key` never asked the policy (say, because
+/// someone wrongly hard-wires `Ok(true)` and the connection still fails for
+/// quite another reason). The flag shows that the failure really comes from
+/// the policy's rejection.
 pub struct RecordingReject(pub Arc<AtomicBool>);
 #[async_trait::async_trait]
 impl HostKeyPolicy for RecordingReject {
@@ -48,13 +47,11 @@ impl HostKeyPolicy for RecordingReject {
     }
 }
 
-/// TOFU (Spec §8.1): meldet eine Host-Key-Rueckfrage als zugestellt, antwortet
-/// aber nie -- fuer Tests, die bewusst einen unbeantworteten
-/// `Unknown`-Zeitablauf pruefen wollen (siehe
-/// `connect_rejects_a_host_missing_from_known_hosts` in
-/// `integration_commands.rs`, das selbst den `Unknown`-Zweig durchlaeuft und
-/// deshalb einen KURZEN, injizierten Timeout braucht statt der vollen
-/// Produktions-Wartezeit).
+/// TOFU (spec 2026-07-25 §8.1): reports a host key question as delivered but
+/// never answers it. For tests that deliberately let an unanswered `Unknown`
+/// question time out (see `connect_rejects_a_host_missing_from_known_hosts` in
+/// `integration_commands.rs`, which goes through the `Unknown` branch itself
+/// and so needs a SHORT injected timeout instead of the full production wait).
 pub struct NeverAnswersSink;
 impl HostKeyRequestSink for NeverAnswersSink {
     fn request(&self, _req: &HostKeyRequest) -> bool {
@@ -62,10 +59,9 @@ impl HostKeyRequestSink for NeverAnswersSink {
     }
 }
 
-/// Jeder Aufruf ist ein Testfehlschlag -- fuer Testverbindungen, die
-/// garantiert nie den `Unknown`-Zweig treffen sollten (Known/Mismatch-
-/// Szenarien, die den grossteil dieser Testdatei ausmachen). Faengt eine
-/// Regression, die versehentlich auch fuer `Known`/`Mismatch` fragen wuerde.
+/// Every call fails the test. For test connections that must never reach the
+/// `Unknown` branch (the Known and Mismatch scenarios). Catches a regression
+/// that would also ask for `Known` or `Mismatch`.
 pub struct PanicIfAskedSink;
 impl HostKeyRequestSink for PanicIfAskedSink {
     fn request(&self, req: &HostKeyRequest) -> bool {
@@ -73,9 +69,9 @@ impl HostKeyRequestSink for PanicIfAskedSink {
     }
 }
 
-/// Reine Konfigurationspruefung: Ein gesetzter Host darf erst nach gueltiger
-/// Socket-Pruefung an einen Verbindungspfad weitergegeben werden. Kein
-/// Umgebungszugriff, damit die Gegenfaelle parallel testbar bleiben.
+/// A pure configuration check: a host that is set may be passed on to a
+/// connection path only after its socket passed the check. No access to the
+/// environment, so that the negative cases can be tested in parallel.
 pub fn validate_live_test_host<'a>(
     hostname: Option<&'a str>,
     socket: Option<&str>,
@@ -90,10 +86,9 @@ pub fn validate_live_test_host<'a>(
     Ok(Some(hostname))
 }
 
-/// Nur explizite Socket-Namen fuer `tmux -L`, keine Pfade oder impliziten
-/// Standard-Sockets. Der Nutzer reserviert den Namen und seine Test-Suffixe
-/// fuer diesen Lauf; die Syntaxpruefung beweist nicht, dass ein beliebiger
-/// anderer Socket auf dem Host unbenutzt ist.
+/// Only explicit socket names for `tmux -L`: no paths and no implicit default
+/// socket. The user reserves the name and its test suffixes for this run; the
+/// syntax check does not prove that no one else on the host uses this name.
 pub fn validate_test_socket(socket: Option<&str>) -> Result<&str, &'static str> {
     let socket = socket.ok_or("AIDEVBRIDGE_TEST_SOCKET muss fuer Live-Tests gesetzt sein")?;
     if socket.is_empty()
@@ -115,10 +110,10 @@ pub fn validate_test_socket(socket: Option<&str>) -> Result<&str, &'static str> 
     Ok(socket)
 }
 
-/// Reine Konfigurationspruefung des SSH-Kontos fuer Live-Tests. Es gibt
-/// bewusst keinen eingebauten Benutzer: Wer einen Testhost setzt, nennt auch
-/// das Konto. Kein Umgebungszugriff, damit die Gegenfaelle parallel testbar
-/// bleiben.
+/// A pure configuration check of the SSH account for live tests. There is no
+/// built-in user, on purpose: whoever sets a test host also names the
+/// account. No access to the environment, so that the negative cases can be
+/// tested in parallel.
 pub fn validate_live_test_user(user: Option<&str>) -> Result<&str, &'static str> {
     let user = user.ok_or("Testkonto fehlt")?;
     if user.trim().is_empty() {
@@ -127,9 +122,9 @@ pub fn validate_live_test_user(user: Option<&str>) -> Result<&str, &'static str>
     Ok(user)
 }
 
-/// Reine Konfigurationspruefung des Host-Schluessels fuer das Known-Szenario:
-/// nur der base64-Teil eines ed25519-Schluessels, ohne Typ, Kommentar oder
-/// Leerraum. Eine eingebaute Liste bekannter Test-VMs gibt es nicht.
+/// A pure configuration check of the host key for the Known scenario: only
+/// the base64 part of an ed25519 key, without type, comment or whitespace.
+/// There is no built-in list of known test VMs.
 pub fn validate_test_host_key(key: Option<&str>) -> Result<&str, &'static str> {
     let key = key.ok_or(
         "AIDEVBRIDGE_TEST_HOST_KEY fehlt (base64-Teil aus `ssh-keyscan -t ed25519 <host>`)",
@@ -150,10 +145,11 @@ fn optional_env(name: &str) -> Option<String> {
     }
 }
 
-/// SSH-Konto fuer Live-Tests aus `variable` (`AIDEVBRIDGE_TEST_USER` fuer die
-/// Integrationstests, `AIDEVBRIDGE_VM_USER` und `AIDEVBRIDGE_VM_PASSWORD_USER`
-/// fuer die VM-Abnahme). Erst rufen, wenn der Host feststeht: ohne Host meldet
-/// der Test SKIP, mit Host aber ohne Konto schlaegt er vor SSH fehl.
+/// The SSH account for live tests from `variable` (`AIDEVBRIDGE_TEST_USER`
+/// for the integration tests, `AIDEVBRIDGE_VM_USER` and
+/// `AIDEVBRIDGE_VM_PASSWORD_USER` for the VM acceptance). Call it only once
+/// the host is settled: without a host the test reports SKIP, with a host but
+/// without an account it fails before SSH.
 pub fn live_test_user(variable: &str) -> String {
     let user = optional_env(variable);
     validate_live_test_user(user.as_deref())
@@ -163,10 +159,10 @@ pub fn live_test_user(variable: &str) -> String {
         .to_string()
 }
 
-/// Gemeinsamer Einstieg fuer TEST_HOST und die separat angeforderte
-/// VM_HOST-Suite. Die Pruefung findet vor Schluesselladen und SSH statt.
-/// Fehlender Host meldet einen SKIP (mit `--nocapture` sichtbar), kein
-/// bestandener SSH-Nachweis. Ein gesetzter, ungueltiger Lauf schlaegt fehl.
+/// The shared entry for `AIDEVBRIDGE_TEST_HOST` and the separately requested
+/// `AIDEVBRIDGE_VM_HOST` suite. The check runs before any key is loaded and
+/// before SSH. A missing host reports a SKIP (visible with `--nocapture`),
+/// not a passed SSH check. A run that is set but invalid fails.
 pub fn configured_test_host(variable: &str) -> Option<String> {
     let hostname = optional_env(variable);
     let socket = optional_env("AIDEVBRIDGE_TEST_SOCKET");
@@ -183,10 +179,10 @@ pub fn configured_test_host(variable: &str) -> Option<String> {
     }
 }
 
-/// Liefert `None` mit SKIP-Hinweis, wenn `AIDEVBRIDGE_TEST_HOST` fehlt.
-/// Ein gesetzter Host verlangt vor jedem Verbindungspfad einen isolierten
-/// `AIDEVBRIDGE_TEST_SOCKET` und das Konto in `AIDEVBRIDGE_TEST_USER`, auch
-/// bei Tests ohne eigene tmux-Mutation.
+/// `None`, with a SKIP note, when `AIDEVBRIDGE_TEST_HOST` is missing. A host
+/// that is set needs an isolated `AIDEVBRIDGE_TEST_SOCKET` and the account in
+/// `AIDEVBRIDGE_TEST_USER` before any connection path, also for tests that
+/// change nothing in tmux themselves.
 pub fn spec() -> Option<HostSpec> {
     let hostname = configured_test_host("AIDEVBRIDGE_TEST_HOST")?;
     Some(HostSpec {
@@ -196,9 +192,9 @@ pub fn spec() -> Option<HostSpec> {
     })
 }
 
-/// Auth-Methode fuer die Testumgebung: Schluessel ohne Passphrase. Bewusst von
-/// `spec()` getrennt -- `HostSpec` beschreibt nur das "Wo", `AuthMethod` das
-/// "Wie".
+/// The auth method for the test environment: a key without a passphrase.
+/// Kept apart from `spec()` on purpose: `HostSpec` describes only the
+/// "where", `AuthMethod` the "how".
 pub fn key_auth_method() -> AuthMethod {
     AuthMethod::Key {
         path: dirs::home_dir()
@@ -208,8 +204,10 @@ pub fn key_auth_method() -> AuthMethod {
     }
 }
 
-/// Expliziter Socket fuer Command-/VM-Integration. Keine Produktionsvorgabe;
-/// deren separater hermetischer Test braucht weder Host noch Umgebung.
+/// The explicit socket for the command and VM tests. Never the production
+/// default: `production_default_socket_is_agentbridge` in
+/// `integration_commands.rs` pins that one and needs neither a host nor the
+/// environment.
 pub fn test_socket() -> String {
     let socket = optional_env("AIDEVBRIDGE_TEST_SOCKET");
     validate_test_socket(socket.as_deref())
@@ -217,8 +215,10 @@ pub fn test_socket() -> String {
         .to_string()
 }
 
-/// PTY-/tmux-Faelle brauchen getrennte Serveroptionen und behalten deshalb
-/// eigene Suffixe, nun innerhalb des explizit reservierten Testnamensraums.
+/// A socket of its own for a test that needs a tmux server of its own (its
+/// own server options, a server that is surely absent, a session list no
+/// parallel test changes): the test socket plus a suffix, so inside the
+/// reserved test name space.
 pub fn test_socket_for(suffix: &str) -> String {
     assert!(
         !suffix.is_empty()
@@ -238,7 +238,7 @@ fn test_host_name() -> String {
         .expect("AIDEVBRIDGE_TEST_HOST muss gesetzt sein, wenn ein Test real_host_key() ruft")
 }
 
-/// Der Host-Schluessel des Testhosts kommt nur aus `AIDEVBRIDGE_TEST_HOST_KEY`.
+/// The test host's host key comes only from `AIDEVBRIDGE_TEST_HOST_KEY`.
 fn test_host_key_b64() -> String {
     let key = optional_env("AIDEVBRIDGE_TEST_HOST_KEY");
     validate_test_host_key(key.as_deref())
@@ -246,42 +246,42 @@ fn test_host_key_b64() -> String {
         .to_string()
 }
 
-/// known_hosts-Zeile mit dem ECHTEN Schluessel des Test-Hosts (Known-Szenario).
-/// Absichtlich laut statt still: ein Testhost ohne `AIDEVBRIDGE_TEST_HOST_KEY`
-/// ist ein Einrichtungsfehler des Testlaufs, kein Grund fuer ein gruenes
-/// Ueberspringen. Den Wert liefert die dritte Spalte von
-/// `ssh-keyscan -t ed25519 <host>`, abgeglichen mit einer vertrauenswuerdigen
-/// Quelle wie der eigenen known_hosts.
+/// A known_hosts line with the REAL key of the test host (Known scenario).
+/// Loud on purpose, not silent: a test host without
+/// `AIDEVBRIDGE_TEST_HOST_KEY` is a setup error of the test run, no reason
+/// for a green skip. The value is the base64 part of the key, such as the
+/// third column of `ssh-keyscan -t ed25519 <host>`, checked against a
+/// trusted source such as your own known_hosts.
 ///
-/// Erlaubt, die Verdrahtung von `connect_host_with_known_hosts` gegen die
-/// echte VM zu pruefen, OHNE je `~/.ssh/known_hosts` des Bedienrechners
-/// anzufassen: der Text wird direkt als Parameter uebergeben (siehe
-/// Doc-Kommentar der Funktion in `commands.rs`).
+/// Lets a test check the wiring of `connect_host_with_known_hosts` against
+/// the real test host WITHOUT ever touching `~/.ssh/known_hosts` of the
+/// machine running the tests: the text is passed directly as a parameter
+/// (see `connect_host_with_known_hosts` in `commands.rs`).
 pub fn real_host_key() -> String {
     format!("{} ssh-ed25519 {}\n", test_host_name(), test_host_key_b64())
 }
 
-/// Dieselbe Zeile mit falschem Schluessel (Mismatch-Szenario).
+/// The same line with a wrong key (Mismatch scenario).
 pub fn wrong_key_same_host() -> String {
     format!("{} ssh-ed25519 {}\n", test_host_name(), WRONG_KEY_B64)
 }
 
-/// RSA-Schluessel fuer den Test gegen OpenSSH >= 8.8 (Befund 3 der
-/// Bewertung 2026-09-04).
-/// `None`: Test meldet SKIP.
+/// The RSA key for the test against OpenSSH 8.8 or newer, which refuses RSA
+/// signatures with SHA-1 (`ssh-rsa`). `None`: the test reports SKIP.
 ///
-/// `AIDEVBRIDGE_TEST_RSA_KEY` nennt eine private RSA-Schluesseldatei ohne
-/// Passphrase (einmalig `ssh-keygen -t rsa -b 3072 -N "" -f <datei>`), deren
-/// oeffentlicher Teil in `~/.ssh/authorized_keys` des Testkontos auf dem
-/// Testhost steht. Ohne die Variable bleibt
-/// `rsa_key_authenticates_against_openssh_8_8_or_newer` ein lauter SKIP.
+/// `AIDEVBRIDGE_TEST_RSA_KEY` names a private RSA key file without a
+/// passphrase (made once with `ssh-keygen -t rsa -b 3072 -N "" -f <file>`),
+/// whose public half is in `~/.ssh/authorized_keys` of the test account on
+/// the test host. Without the variable,
+/// `rsa_key_authenticates_against_openssh_8_8_or_newer` stays a visible
+/// SKIP.
 pub fn rsa_key_path() -> Option<std::path::PathBuf> {
     std::env::var("AIDEVBRIDGE_TEST_RSA_KEY")
         .ok()
         .map(Into::into)
 }
 
-/// Verbindet mit dem Testhost oder liefert `None`, wenn keiner konfiguriert ist.
+/// Connects to the test host, or returns `None` when none is configured.
 pub async fn connect_test_host() -> Option<RusshTransport> {
     let s = spec()?;
     Some(

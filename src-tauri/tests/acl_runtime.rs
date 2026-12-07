@@ -1,33 +1,31 @@
-//! Die ACL, vom echten Aufloeser geprueft -- nicht vom Textvergleich.
+//! The ACL, checked by the real resolver, not by comparing text.
 //!
-//! `tests/capabilities_acl.rs` haelt die fuenf Listen zusammen -- Handler,
-//! `build.rs`, `capabilities/default.json`, das Fenster-Label und die
-//! `COMMANDS`-Liste weiter unten in DIESER Datei. Es liest Dateien. Es kann NICHT belegen, dass
-//! Tauris Laufzeit-Aufloeser diese Namen auch akzeptiert -- ein Tippfehler im
-//! Schema, ein falsch geschriebenes Fenster-Label oder eine kaputte
-//! Manifest-Erzeugung in `build.rs` bleiben dort unsichtbar und schlagen erst
-//! im laufenden Fenster zu.
+//! `tests/capabilities_acl.rs` keeps the five lists together: the handlers,
+//! `build.rs`, `capabilities/default.json`, the window label and the
+//! `COMMANDS` list further down in THIS file. It reads files. It CANNOT show
+//! that Tauri's run-time resolver accepts these names too: a typo in the
+//! schema or a broken manifest generation in `build.rs` stays invisible
+//! there and only strikes in the running window.
 //!
-//! Dieser Test schliesst genau diese Luecke: er baut eine echte
-//! `tauri::App` auf dem `MockRuntime` mit dem ECHTEN
-//! `generate_context!()` -- also mit dem real erzeugten ACL-Manifest und der
-//! real geparsten `capabilities/default.json` -- und schickt jeden der
-//! registrierten Commands durch `on_message`, wo Tauri bei
-//! `webview/mod.rs:1795` `resolve_access` aufruft.
+//! This test closes exactly that gap. It builds a real `tauri::App` on the
+//! `MockRuntime` with the REAL `generate_context!()`, so with the ACL
+//! manifest as actually generated and `capabilities/default.json` as
+//! actually parsed, and sends each of the registered commands through
+//! `on_message`, where Tauri calls `resolve_access`
+//! (`tauri-2.12.7/src/webview/mod.rs`).
 //!
-//! **Warum dabei kein einziger Command ausgefuehrt wird:** Die ACL-Pruefung
-//! sitzt in `on_message` VOR der Weitergabe an den Invoke-Handler und
-//! kehrt bei Ablehnung sofort zurueck (`return` in `webview/mod.rs`). Dieser
-//! Test registriert deshalb bewusst GAR KEINEN Handler. Wer die ACL
-//! passiert, faellt danach auf "not found" -- wer sie nicht passiert, auf
-//! "not allowed". Genau diese beiden Faelle unterscheidet der Test.
+//! **Why not a single command runs:** the ACL check sits in `on_message`
+//! BEFORE the hand-over to the invoke handler and returns at once on a
+//! denial. So this test registers NO handler at all, on purpose. A command
+//! that passes the ACL then fails with "not found"; one that does not, with
+//! "not allowed". The test tells exactly these two cases apart.
 //!
-//! Das ist nicht nur bequem, es ist die sichere Variante: `add_host` und
-//! `remove_host` wuerden sonst wirklich laufen und
-//! `%APPDATA%\io.github.itbrain258.aidevbridge\settings.toml` beschreiben -- dieselbe Klasse von
-//! Uebergriff, die dieses Projekt fuer `~/.ssh/known_hosts` verbietet.
+//! This is not only convenient, it is the safe way: otherwise `add_host` and
+//! `remove_host` would really run and write
+//! `%APPDATA%\io.github.itbrain258.aidevbridge\settings.toml`, the same kind
+//! of intrusion this project forbids for `~/.ssh/known_hosts`.
 //!
-//! Braucht KEINE VM, keine Umgebungsvariable und kein Fenster.
+//! Needs NO VM, no environment variable and no window.
 
 use std::collections::BTreeSet;
 
@@ -35,24 +33,24 @@ use tauri::test::{get_ipc_response, mock_builder, INVOKE_KEY};
 use tauri::webview::InvokeRequest;
 use tauri::WebviewWindowBuilder;
 
-/// Der Textbaustein, mit dem Tauri eine ACL-Ablehnung meldet.
+/// The piece of text with which Tauri reports an ACL denial.
 ///
-/// Bewusst nur das Fragment, nicht der ganze Satz: Tauri haengt je nach
-/// Fall Capability-Hinweise an. Der Gegenprobe-Test unten belegt, dass
-/// dieses Fragment wirklich erscheint, wenn ein Eintrag fehlt.
+/// Only the fragment, not the whole sentence, on purpose: depending on the
+/// case, Tauri adds notes on capabilities. The negative test below shows that
+/// this fragment really appears when an entry is missing.
 const ACL_DENIAL: &str = "not allowed";
 
-/// Das Fenster-Label, auf das `capabilities/default.json` die Capability
-/// begrenzt (`"windows": ["main"]`). Ein anderes Label wuerde ALLE Commands
-/// ablehnen -- der Test waere flaechendeckend rot und damit wertlos.
-/// `tests/capabilities_acl.rs` haelt dieses Label mit `tauri.conf.json`
-/// zusammen.
+/// The window label to which `capabilities/default.json` limits the
+/// capability (`"windows": ["main"]`). Any other label would deny ALL
+/// commands: the test would be red across the board and so worthless.
+/// `tests/capabilities_acl.rs` checks the labels in `tauri.conf.json` against
+/// the capability; it does not read this constant.
 const WINDOW_LABEL: &str = "main";
 
-/// Dieselbe Liste wie in `lib.rs`, `build.rs` und `capabilities/default.json`
-/// -- die fuenfte Stelle. Bewusst ausgeschrieben: `capabilities_acl.rs`
-/// erzwingt bereits, dass die anderen vier uebereinstimmen, und ein neuer
-/// Command soll auch hier jemanden zwingen hinzusehen.
+/// The same list as in `lib.rs`, `build.rs` and `capabilities/default.json`.
+/// Written out on purpose: `all_five_command_lists_agree` in
+/// `capabilities_acl.rs` compares it with those three, and a new command
+/// should force someone to look here too.
 const COMMANDS: &[&str] = &[
     "begin_connect",
     "connect_host",
@@ -85,21 +83,21 @@ const COMMANDS: &[&str] = &[
     "import_ssh_key",
 ];
 
-/// Baut die App auf dem `MockRuntime` -- ohne Invoke-Handler, siehe
-/// Modulkommentar.
+/// Builds the app on the `MockRuntime`, without an invoke handler; see the
+/// module comment.
 ///
-/// `generate_context!()` ohne Argument ist der Punkt: es zieht die ECHTE
-/// `tauri.conf.json`, das ECHTE von `build.rs` erzeugte ACL-Manifest und die
-/// ECHTE `capabilities/default.json`. Mit `mock_context(noop_assets())`
-/// waere die ACL leer und der Test bewiese nichts.
+/// `generate_context!()` without an argument is the point: it pulls in the
+/// REAL `tauri.conf.json`, the REAL ACL manifest generated by `build.rs` and
+/// the REAL `capabilities/default.json`. With `mock_context(noop_assets())`
+/// the ACL would be empty and the test would prove nothing.
 fn app() -> tauri::App<tauri::test::MockRuntime> {
     mock_builder()
         .build(tauri::generate_context!())
         .expect("App liess sich nicht bauen")
 }
 
-/// Schickt `cmd` mit leerem Body durch den echten IPC-Pfad und gibt den
-/// Fehlertext zurueck (oder `None`, wenn der Command erfolgreich war).
+/// Sends `cmd` with an empty body through the real IPC path and returns the
+/// error text (or `None` when the command succeeded).
 fn invoke_and_get_error(
     webview: &tauri::WebviewWindow<tauri::test::MockRuntime>,
     cmd: &str,
@@ -110,10 +108,10 @@ fn invoke_and_get_error(
             cmd: cmd.into(),
             callback: tauri::ipc::CallbackFn(0),
             error: tauri::ipc::CallbackFn(1),
-            // Die lokale Herkunft der App, wie `tauri::protocol::origin` sie
-            // bildet: unter Windows (und Android) `http://tauri.localhost`,
-            // sonst `tauri://localhost`. Mit der jeweils anderen gilt die
-            // Anfrage als entfernt, und die Capability lehnt alles ab.
+            // The app's local origin as `tauri::protocol::origin` forms it:
+            // on Windows (and Android) `http://tauri.localhost`, otherwise
+            // `tauri://localhost`. With the other one the request counts as
+            // remote, and the capability denies everything.
             url: if cfg!(windows) || cfg!(target_os = "android") {
                 "http://tauri.localhost"
             } else {
@@ -132,8 +130,7 @@ fn invoke_and_get_error(
     }
 }
 
-/// Der eigentliche Test: kein einziger der registrierten Commands wird von der
-/// ACL abgelehnt.
+/// The test itself: the ACL denies none of the registered commands.
 #[test]
 fn every_registered_command_passes_the_real_acl_resolver() {
     let app = app();
@@ -160,11 +157,10 @@ fn every_registered_command_passes_the_real_acl_resolver() {
         denied.into_iter().collect::<Vec<_>>().join("\n")
     );
 
-    // Jeder Command MUSS einen Fehler ergeben (es ist keiner registriert),
-    // und dieser Fehler darf NIE der ACL-Ablehnung entsprechen. Ohne diese
-    // Zusicherung waere der Test auch dann gruen, wenn alle Aufrufe
-    // klaglos durchgingen -- er pruefte dann nur, dass nichts in eine
-    // Menge faellt, in die nie etwas faellt.
+    // Every command MUST give an error (none is registered), and that error
+    // must NEVER be the ACL denial. Without this assertion the test would also
+    // be green if all calls went through without complaint: it would then
+    // only check that nothing falls into a set nothing ever falls into.
     assert_eq!(
         erfolgreich, 0,
         "kein Command darf erfolgreich sein -- dieser Test registriert \
@@ -174,14 +170,13 @@ fn every_registered_command_passes_the_real_acl_resolver() {
     );
 }
 
-/// Gegenprobe, fest verdrahtet: ein Command-Name, den `capabilities/default.json`
-/// NICHT erlaubt, MUSS abgelehnt werden.
+/// The negative test, hard-wired: a command name that
+/// `capabilities/default.json` does NOT allow MUST be denied.
 ///
-/// Ohne diesen Test waere der obige gruen, selbst wenn die ACL komplett
-/// abgeschaltet waere oder `ACL_DENIAL` nie im Fehlertext vorkaeme -- er
-/// wuerde dann nur belegen, dass die Command-Namen nicht in einer Menge
-/// landen, in die nie etwas landet. Das ist genau das Muster, das dieses
-/// Projekt achtmal als "gruen, aber prueft nichts" protokolliert hat.
+/// Without this test, the one above would be green even with the ACL turned
+/// off entirely, or with `ACL_DENIAL` never appearing in the error text: it
+/// would then only show that the command names do not land in a set nothing
+/// ever lands in.
 #[test]
 fn a_command_without_an_allow_entry_is_actually_denied() {
     let app = app();
@@ -201,23 +196,24 @@ fn a_command_without_an_allow_entry_is_actually_denied() {
     );
 }
 
-/// Die Core- und Plugin-Befehle, die das Frontend selbst aufruft -- das
-/// Gegenstueck zu den Nicht-App-Eintraegen in `capabilities/default.json`,
-/// die `tests/capabilities_acl.rs` woertlich festhaelt.
+/// The core and plugin commands the frontend calls itself: the counterpart
+/// of the entries in `capabilities/default.json` that are not app commands,
+/// which `tests/capabilities_acl.rs` pins word for word.
 ///
 /// - `listen`/`unlisten`: `@tauri-apps/api/event` (`src/main.ts`,
 ///   `src/terminal.ts`, `src/views/host-key-prompt.ts`).
 /// - `set_title`/`request_user_attention`: `getCurrentWindow()` in
 ///   `src/main.ts`.
 /// - `dialog|open`: `@tauri-apps/plugin-dialog` in `src/views/host-form.ts`.
-/// - `app|register_listener`/`app|remove_listener`: `onBackButtonPress` aus
-///   `@tauri-apps/api/app` in `src/views/compact-shell.ts` (Android: die
-///   Zurueck-Geste schliesst die Seitenleiste, Spec 2026-10-27 §5.1).
-/// - `internal_toggle_devtools`: das Ctrl+Shift+I-Skript, das Tauri nur im
-///   Debug-Bau einspielt. Im ueblichen Debug-Testbau ist der Command
-///   registriert. In einem Release-Testbau (`cargo test --release`) fehlt
-///   er; der Aufruf scheitert dann erst hinter der ACL-Pruefung am
-///   unbekannten Command, und das laesst der Test unten ebenfalls gelten.
+/// - `app|register_listener`/`app|remove_listener`: `onBackButtonPress` from
+///   `@tauri-apps/api/app` in `src/views/compact-shell.ts` (on Android the
+///   back gesture closes the open session drawer, Android spec 2026-10-27
+///   §5.1).
+/// - `internal_toggle_devtools`: the Ctrl+Shift+I script that Tauri injects
+///   only in a debug build. In the usual debug test build the command is
+///   registered. In a release test build (`cargo test --release`) it is
+///   missing; the call then fails only behind the ACL check, on the unknown
+///   command, and the test below accepts that too.
 const FRONTEND_PLUGIN_COMMANDS: &[&str] = &[
     "plugin:event|listen",
     "plugin:event|unlisten",
@@ -229,11 +225,11 @@ const FRONTEND_PLUGIN_COMMANDS: &[&str] = &[
     "plugin:webview|internal_toggle_devtools",
 ];
 
-/// Je ein Befehl aus jedem Teilrecht von `core:default` (path, event,
-/// window, webview, app, image, resources, menu, tray), den das Frontend
-/// NIE aufruft. `event` und `window` stehen dabei mit einem Befehl, der
-/// neben den erlaubten im selben Plugin liegt: die Capability gibt einzelne
-/// Befehle frei, nicht ganze Plugins.
+/// One command from each part of `core:default` (path, event, window,
+/// webview, app, image, resources, menu, tray) that the frontend NEVER calls.
+/// For `event` and `window` it is a command that lies next to the allowed
+/// ones in the same plugin: the capability allows single commands, not whole
+/// plugins.
 const UNUSED_CORE_COMMANDS: &[&str] = &[
     "plugin:path|resolve_directory",
     "plugin:event|emit",
@@ -246,15 +242,14 @@ const UNUSED_CORE_COMMANDS: &[&str] = &[
     "plugin:tray|new",
 ];
 
-/// Die Core- und Plugin-Befehle des Frontends passieren den echten
-/// ACL-Aufloeser.
+/// The frontend's core and plugin commands pass the real ACL resolver.
 ///
-/// Erfolg und jeder Fehler ausser der ACL-Ablehnung zaehlen als bestanden:
-/// der Body ist leer, `set_title` scheitert also an fehlenden Argumenten,
-/// und `dialog|open` am fehlenden Plugin, weil `mock_builder()` keine
-/// Plugins registriert. Beides liegt HINTER der ACL-Pruefung in
-/// `on_message`; das ACL-Manifest des Dialog-Plugins kommt trotzdem ueber
-/// `generate_context!()` herein.
+/// Success and every error other than the ACL denial count as passed: the
+/// body is empty, so `set_title` fails on missing arguments, and
+/// `dialog|open` on the missing plugin, because the app built here has no
+/// plugin besides Tauri's core ones. Both lie BEHIND the ACL check in
+/// `on_message`; the dialog plugin's ACL manifest still comes in through
+/// `generate_context!()`.
 #[test]
 fn the_frontends_core_and_plugin_commands_pass_the_real_acl_resolver() {
     let app = app();
@@ -279,14 +274,14 @@ fn the_frontends_core_and_plugin_commands_pass_the_real_acl_resolver() {
     );
 }
 
-/// Was `core:default` ueber die Liste hinaus freigaebe, das Frontend aber
-/// nie aufruft, lehnt die ACL ab.
+/// What `core:default` would allow beyond the list, but the frontend never
+/// calls, the ACL denies.
 ///
-/// Gegenstueck zum Test darueber und zur woertlichen Liste in
-/// `tests/capabilities_acl.rs`: jene haelt die Eintraege fest, dieser
-/// belegt am echten Aufloeser, dass aus ihnen nichts Weiteres folgt. Steht
-/// ein Sammelrecht in der Capability, passieren diese Befehle die ACL
-/// (`app|version` liefe sogar erfolgreich durch), und der Test wird rot.
+/// The counterpart of the test above and of the word-for-word list in
+/// `tests/capabilities_acl.rs`: that list pins the entries, this test shows on
+/// the real resolver that nothing more follows from them. If the capability
+/// lists a permission set, these commands pass the ACL (`app|version` would
+/// even succeed), and the test turns red.
 #[test]
 fn core_commands_the_frontend_never_uses_are_denied() {
     let app = app();

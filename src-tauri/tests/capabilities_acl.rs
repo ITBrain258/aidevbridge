@@ -1,47 +1,45 @@
-//! Die Command-Liste existiert fuenfmal, und die ersten drei sind
-//! unvermeidbar: `generate_handler!` braucht Identifier, `build.rs` braucht
-//! Strings, `capabilities/default.json` braucht kebab-case-Permission-Namen.
-//! Die vierte ist das Fenster-Label in `tauri.conf.json`, die fuenfte die
-//! `COMMANDS`-Liste in `acl_runtime.rs`. Dieser Test haelt sie zusammen.
+//! The command list exists five times, and the first three cannot be
+//! avoided: `generate_handler!` needs identifiers, `build.rs` needs strings,
+//! `capabilities/default.json` needs kebab-case permission names. The fourth
+//! is the window label in `tauri.conf.json`, the fifth the `COMMANDS` list in
+//! `acl_runtime.rs`. This test keeps them together.
 //!
-//! Er ist die maschinelle Fassung einer "Checkliste, die nicht veralten
-//! darf": als Kommentar ist eine solche Liste bereits einmal lautlos
-//! veraltet (eine dort notierte feste Zahl stimmte laengst nicht mehr).
+//! It is the machine form of a "checklist that must not go stale": as a
+//! comment, such a list goes stale silently.
 //!
-//! Braucht KEINE VM und keine Umgebungsvariable.
+//! Needs NO VM and no environment variable.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 const LIB_RS: &str = include_str!("../src/lib.rs");
 const BUILD_RS: &str = include_str!("../build.rs");
 const CAPABILITY_JSON: &str = include_str!("../capabilities/default.json");
-/// FUENFTE Liste: `acl_runtime.rs` fuehrt die Commands ein weiteres Mal, um
-/// jeden einzeln durch den echten IPC-Pfad zu schicken.
+/// The FIFTH list: `acl_runtime.rs` holds the commands once more, to send
+/// each of them through the real IPC path.
 ///
-/// Warum sie hier hereingezogen wird, statt sich auf ihren eigenen Test zu
-/// verlassen: der dort iteriert ueber genau diese Liste. Ein Command, den
-/// man dort VERGISST, wird also nie geprueft -- und der Test bleibt gruen.
-/// Die Luecke ist unsichtbar, weil sie aus einer Abwesenheit besteht. Erst
-/// dieser Gleichheitsvergleich macht das Vergessen rot.
+/// Why it is pulled in here instead of trusting its own test: that test
+/// iterates over exactly this list. A command FORGOTTEN there is never
+/// checked, and the test stays green. The gap is invisible because it
+/// consists of an absence. Only this comparison makes the forgetting fail.
 const ACL_RUNTIME_RS: &str = include_str!("acl_runtime.rs");
-/// Vierte Liste, die zur ACL gehoert, ohne dass man ihr das ansieht: das
-/// Fenster-Label. Siehe `every_configured_window_is_covered_by_the_capability`.
-/// Dieselbe Datei traegt die Content-Security-Policy, siehe
+/// The fourth list that belongs to the ACL without looking like it: the
+/// window label. See `every_configured_window_is_covered_by_the_capability`.
+/// The same file carries the content security policy, see
 /// `both_content_security_policies_allow_only_what_the_frontend_loads`.
 const TAURI_CONF_JSON: &str = include_str!("../tauri.conf.json");
 
-/// Als Zahl im Test, nicht abgeleitet: ein neuer Command macht diesen Test
-/// bewusst rot. Das ist der Zweck -- er soll jemanden zwingen, alle fuenf
-/// Listen anzufassen, nicht sich stillschweigend anpassen.
+/// A number in the test, not derived: a new command turns this test red on
+/// purpose. That is the point: it should force someone to touch all five
+/// lists, not adapt itself silently.
 const EXPECTED_COMMAND_COUNT: usize = 29;
 
-/// Extrahiert die Commands aus `generate_handler![...]`.
+/// Extracts the commands from `generate_handler![...]`.
 ///
-/// Auf den Block BEGRENZT, nicht ueber die ganze Datei: `lib.rs` enthaelt
-/// `commands::AppState::from_env()` in der `.manage(..)`-Zeile. Ein naiver
-/// `commands::(\w+)`-Scan wuerde `AppState` als Command extrahieren und
-/// `allow-app-state` fordern -- ein gruener, blinder Test waere die Folge
-/// (siehe `extraction_is_limited_to_the_handler_block` unten).
+/// LIMITED to the block, not the whole file: `lib.rs` has
+/// `commands::AppState::from_env()` in the `.manage(..)` line. A naive
+/// `commands::(\w+)` scan would extract `AppState` as a command and demand
+/// `allow-app-state`, so the test would fail for a command that does not
+/// exist (see `extraction_is_limited_to_the_handler_block` below).
 fn handler_commands() -> BTreeSet<String> {
     let start = LIB_RS
         .find("generate_handler![")
@@ -52,8 +50,8 @@ fn handler_commands() -> BTreeSet<String> {
         .expect("Ende des generate_handler!-Blocks nicht gefunden");
     block[..end]
         .lines()
-        // Kommentarzeilen ausfiltern: der Block enthaelt einen Kommentar, der
-        // selbst "capabilities/default.json" und "allow-" erwaehnt.
+        // Drop comment lines: the block holds a comment that itself mentions
+        // "capabilities/default.json" and "allow-".
         .filter(|line| !line.trim_start().starts_with("//"))
         .filter_map(|line| line.trim().strip_prefix("commands::"))
         .map(|rest| rest.trim_end_matches(',').trim().to_string())
@@ -61,7 +59,7 @@ fn handler_commands() -> BTreeSet<String> {
         .collect()
 }
 
-/// Extrahiert die Strings aus `.commands(&[ ... ])` in `build.rs`.
+/// Extracts the strings from `.commands(&[ ... ])` in `build.rs`.
 fn build_rs_commands() -> BTreeSet<String> {
     let start = BUILD_RS
         .find(".commands(&[")
@@ -83,12 +81,12 @@ fn build_rs_commands() -> BTreeSet<String> {
         .collect()
 }
 
-/// Extrahiert die `allow-`Permissions aus `default.json` und macht sie
-/// wieder zu snake_case-Command-Namen.
+/// Extracts the `allow-` permissions from `default.json` and turns them back
+/// into snake_case command names.
 ///
-/// `strip_prefix` statt `contains`: `core:event:allow-listen` ENTHAELT
-/// "allow-", beginnt aber nicht damit -- ein `contains` wuerde diesen
-/// Core-Eintrag faelschlich als eigenen Command lesen.
+/// `strip_prefix` rather than `contains`: `core:event:allow-listen` CONTAINS
+/// "allow-" but does not start with it, and a `contains` would wrongly read
+/// this core entry as a command of the app.
 fn capability_allowed_commands() -> BTreeSet<String> {
     let value: serde_json::Value =
         serde_json::from_str(CAPABILITY_JSON).expect("default.json ist kein gueltiges JSON");
@@ -102,14 +100,14 @@ fn capability_allowed_commands() -> BTreeSet<String> {
         .collect()
 }
 
-/// Die `permissions`-Eintraege aus `default.json` ROH, ohne Filter und ohne
-/// Umschreibung.
+/// The `permissions` entries of `default.json` RAW, without filter or
+/// rewriting.
 ///
-/// Bewusst neben `capability_allowed_commands()` statt darin: jene Funktion
-/// beantwortet "welche Commands sind erlaubt?" und muss dafuer alles
-/// wegwerfen, was kein `allow-<command>` ist. Genau dieses Wegwerfen macht
-/// sie fuer die beiden Zusicherungen unten blind (ein `deny-`Eintrag, ein
-/// fehlender Core-Eintrag), deshalb lesen die die Liste selbst.
+/// Next to `capability_allowed_commands()` rather than inside it, on purpose:
+/// that function answers "which commands are allowed?" and has to drop
+/// everything that is not `allow-<command>` for it. That dropping is exactly
+/// what makes it blind for the two assertions below (a `deny-` entry, a
+/// missing core entry), so they read the list themselves.
 fn capability_permission_entries() -> Vec<String> {
     let value: serde_json::Value =
         serde_json::from_str(CAPABILITY_JSON).expect("default.json ist kein gueltiges JSON");
@@ -122,10 +120,9 @@ fn capability_permission_entries() -> Vec<String> {
         .collect()
 }
 
-/// Ob `entry` eine Sperre ist -- `deny-connect-host` ebenso wie
-/// `core:event:deny-listen`. Der Praefix steht jeweils am LETZTEN
-/// `:`-Segment, ein blosses `starts_with("deny-")` uebersaehe die
-/// Core-Variante.
+/// Whether `entry` is a denial: `deny-connect-host` as well as
+/// `core:event:deny-listen`. The prefix sits on the LAST `:` segment; a plain
+/// `starts_with("deny-")` would miss the core form.
 fn is_deny_entry(entry: &str) -> bool {
     entry
         .rsplit(':')
@@ -133,8 +130,8 @@ fn is_deny_entry(entry: &str) -> bool {
         .is_some_and(|last| last.starts_with("deny-"))
 }
 
-/// Extrahiert die Strings aus `const COMMANDS: &[&str] = &[ ... ]` in
-/// `acl_runtime.rs` -- der fuenften Liste.
+/// Extracts the strings from `const COMMANDS: &[&str] = &[ ... ]` in
+/// `acl_runtime.rs`, the fifth list.
 fn acl_runtime_commands() -> BTreeSet<String> {
     let start = ACL_RUNTIME_RS
         .find("const COMMANDS: &[&str] = &[")
@@ -163,9 +160,9 @@ fn all_five_command_lists_agree() {
     let capability = capability_allowed_commands();
     let acl_runtime = acl_runtime_commands();
 
-    // Leere Mengen sind gleich -- ohne diese drei Zusicherungen waere der
-    // Test gruen, sobald eine Extraktion nichts mehr findet (umbenannte
-    // Tauri-API, geaenderte Formatierung).
+    // Empty sets are equal: without these four assertions the test would be
+    // green as soon as an extraction finds nothing (a renamed Tauri API,
+    // changed formatting).
     assert!(
         !handler.is_empty(),
         "Extraktion aus lib.rs lieferte nichts -- Blockgrenze oder Praefix kaputt"
@@ -211,34 +208,37 @@ fn all_five_command_lists_agree() {
     );
 }
 
-/// Kein `deny-`Eintrag in `default.json`.
+/// No `deny-` entry in `default.json`.
 ///
-/// `all_three_command_lists_agree` kann das NICHT sehen: es liest die
-/// Berechtigungen ueber `strip_prefix("allow-")`, ein `deny-connect-host`
-/// faellt dort durchs Raster. Alle fuenf Listen blieben deckungsgleich, der
-/// Build bliebe gruen -- und `connect_host` waere zur Laufzeit gesperrt.
-/// Genau die stille Laufzeit-Ablehnung, gegen die diese Datei existiert,
-/// reproduziert innerhalb ihres eigenen Netzes.
+/// `all_five_command_lists_agree` CANNOT see one: it reads the permissions
+/// through `strip_prefix("allow-")`, and a `deny-connect-host` slips through
+/// there. All five lists would still match, the build would stay green, and
+/// `connect_host` would be denied at run time: the very silent run-time
+/// denial this file exists against, reproduced inside its own net.
 ///
-/// `deny-<command>` ist dabei kein Tippfehler, sondern ein GUELTIGER
-/// Bezeichner: `autogenerate_command_permissions` erzeugt zu jedem Command
-/// beide Haelften. Nachgesehen in `gen/schemas/acl-manifests.json`, Knoten
-/// `__app-acl__.permissions` -- dort steht neben `allow-connect-host` auch
-/// `deny-connect-host` mit `commands.deny = ["connect_host"]`.
-/// `validate_capabilities` nimmt ihn folglich an -- in der Gegenprobe zu
-/// diesem Test nachgestellt: mit `deny-connect-host` in `default.json` lief
-/// der Build durch und NUR dieser Test wurde rot.
+/// `deny-<command>` is no typo but a VALID identifier:
+/// `autogenerate_command_permissions` makes both halves for every command.
+/// See the node `__app-acl__.permissions` in the generated
+/// `gen/schemas/acl-manifests.json`: next to `allow-connect-host` it holds
+/// `deny-connect-host` with `commands.deny = ["connect_host"]`. So
+/// `validate_capabilities` accepts it: with `deny-connect-host` in
+/// `default.json` the build passes and `all_five_command_lists_agree` stays
+/// green. This test names the cause
+/// (`the_core_permissions_the_webview_needs_are_present` also fails, on an
+/// extra entry). At run time a deny entry wins over every allow entry
+/// (`resolve_access` in `tauri-2.12.7/src/ipc/authority.rs`), so
+/// `tests/acl_runtime.rs` reports the denial too.
 ///
-/// Eigener Test statt einer weiteren Zusicherung in
-/// `all_three_command_lists_agree`: "ein Eintrag SPERRT einen Command" ist
-/// eine andere Diagnose als "die fuenf Listen laufen auseinander" -- unter
-/// jenem Namen gemeldet wuerde die Diagnose in die falsche Richtung schicken.
+/// A test of its own rather than one more assertion in
+/// `all_five_command_lists_agree`: "an entry DENIES a command" is a
+/// different diagnosis from "the five lists differ", and reported under that
+/// name it would send the reader the wrong way.
 #[test]
 fn no_deny_entry_shadows_a_command() {
     let entries = capability_permission_entries();
-    // Ohne diese Zusicherung waere der Test gruen, sobald die Extraktion
-    // nichts mehr liefert (umbenanntes Feld, kaputtes JSON-Layout) -- die
-    // Suche unten liefe dann ueber eine leere Liste.
+    // Without this assertion the test would be green as soon as the
+    // extraction returns nothing (a renamed field, a broken JSON layout): the
+    // search below would then run over an empty list.
     assert!(
         !entries.is_empty(),
         "Extraktion der permissions aus default.json lieferte nichts -- Feldname geaendert?"
@@ -255,39 +255,41 @@ fn no_deny_entry_shadows_a_command() {
     );
 }
 
-/// Die Eintraege, die keine App-Commands sind, sind GENAU die Core- und
-/// Plugin-Rechte, die das Frontend aufruft -- nicht mehr und nicht weniger.
+/// The entries that are not app commands are EXACTLY the core and plugin
+/// permissions the frontend calls: no more and no fewer.
 ///
-/// `all_five_command_lists_agree` sieht diese Eintraege nicht: sein
-/// `strip_prefix("allow-")` wirft alles weg, was nicht mit `allow-` beginnt.
+/// `all_five_command_lists_agree` does not see these entries: its
+/// `strip_prefix("allow-")` drops everything that does not start with
+/// `allow-`.
 ///
-/// Weniger waere still kaputt: ohne `core:event:allow-listen` kommen
-/// `terminal://output` und `terminal://connection-lost` nie im Frontend an
-/// (`src/terminal.ts`), das Terminal rendert nichts -- ohne Build- und ohne
-/// Testfehler. Dasselbe gilt fuer `unlisten`, Fenstertitel,
-/// Taskleisten-Hinweis und Dateiauswahl (`src/main.ts`,
-/// `src/views/host-form.ts`).
+/// Fewer would break silently: without `core:event:allow-listen`,
+/// `terminal://output` and `terminal://connection-lost` never reach the
+/// frontend (`src/terminal.ts`), and the terminal renders nothing, with no
+/// build or test failure. The same holds for `unlisten`, the window title,
+/// the taskbar hint, the file picker and the Android back gesture
+/// (`src/main.ts`, `src/views/host-form.ts`, `src/views/compact-shell.ts`).
 ///
-/// Mehr waere still zu viel: ein Sammelrecht wie `core:default` oder
-/// `dialog:default` gibt dem WebView Befehle, die er nie aufruft (`emit`,
-/// Menue, Tray, Pfadaufloesung, Nachrichten- und Speicherdialog). Deshalb
-/// wird die Menge woertlich verglichen; jede Erweiterung macht diesen Test
-/// rot und ist damit eine Entscheidung statt eines Nebeneffekts. Dass die
-/// Laufzeit genau diese Rechte durchlaesst und den Rest von `core:default`
-/// ablehnt, belegt `tests/acl_runtime.rs`.
+/// More would silently allow too much: a permission set such as `core:default`
+/// or `dialog:default` gives the WebView commands it never calls (`emit`, menu,
+/// tray, path resolution, message and save dialogs). So the set is compared
+/// word for word; every extension turns this test red and so is a decision
+/// rather than a side effect. `tests/acl_runtime.rs` shows that at run time
+/// Tauri lets exactly these permissions through and denies a sample of the rest
+/// of `core:default`.
 ///
-/// `core:webview:allow-internal-toggle-devtools` gehoert dazu, weil Tauri im
-/// Debug-Bau ein Skript einspielt, das Ctrl+Shift+I ueber
-/// `plugin:webview|internal_toggle_devtools` aufruft. Den Command
-/// registriert Tauri nur unter `cfg(any(debug_assertions, feature =
-/// "devtools"))` (tauri-2.12.5/src/webview/plugin.rs), und `Cargo.toml`
-/// schaltet `devtools` nicht ein: im Release-Bau erlaubt der Eintrag einen
-/// Command, den es dort nicht gibt.
+/// `core:webview:allow-internal-toggle-devtools` belongs here because in a
+/// debug build Tauri injects a script that calls
+/// `plugin:webview|internal_toggle_devtools` on Ctrl+Shift+I. Tauri registers
+/// the command only on the desktop and only under
+/// `cfg(any(debug_assertions, feature = "devtools"))`
+/// (`tauri-2.12.7/src/webview/plugin.rs`), and `Cargo.toml` does not turn on
+/// `devtools`: in a release build the entry allows a command that does not
+/// exist there.
 ///
-/// Ein Eintrag als Objekt (`{"identifier": ..., "allow": [...]}`) ist
-/// ebenfalls eine Erweiterung, sogar mit eigenem Scope.
-/// `capability_permission_entries()` ueberspringt solche Eintraege, deshalb
-/// prueft dieser Test sie selbst.
+/// An entry as an object (`{"identifier": ..., "allow": [...]}`) is an
+/// extension too, even with a scope of its own.
+/// `capability_permission_entries()` skips such entries, so this test checks
+/// them itself.
 #[test]
 fn the_core_permissions_the_webview_needs_are_present() {
     let value: serde_json::Value =
@@ -338,13 +340,14 @@ fn the_core_permissions_the_webview_needs_are_present() {
     );
 }
 
-/// Die Fenster-Labels aus `tauri.conf.json`, mit Tauris Vorgabe fuer den
-/// fehlenden Schluessel.
+/// The window labels from `tauri.conf.json`, with Tauri's default for a
+/// missing key.
 ///
-/// `"main"` ist nicht geraten: `WindowConfig::label` traegt
-/// `#[serde(default = "default_window_label")]`, und `default_window_label()`
-/// liefert `"main"` (tauri-utils-2.9.3/src/config.rs:1919 bzw. 2362-2364).
-/// Ein Fenster ohne `label`-Schluessel heisst zur Laufzeit also `main`.
+/// `"main"` is not a guess: `WindowConfig::label` carries
+/// `#[serde(default = "default_window_label")]`, and `default_window_label()`
+/// returns `"main"` (`tauri-utils-2.10.4/src/config.rs:1960` and
+/// `2477-2479`). A window without a `label` key is called `main` at run
+/// time.
 fn configured_window_labels() -> Vec<String> {
     let value: serde_json::Value =
         serde_json::from_str(TAURI_CONF_JSON).expect("tauri.conf.json ist kein gueltiges JSON");
@@ -356,29 +359,26 @@ fn configured_window_labels() -> Vec<String> {
         .collect()
 }
 
-/// Jedes konfigurierte Fenster steht im `windows`-Feld der Capability.
+/// Every configured window is in the capability's `windows` field.
 ///
-/// Das Label ist die VIERTE Liste, die zur ACL gehoert, und die einzige, die
-/// nicht nach einer Liste aussieht. Heute passt sie: `tauri.conf.json` hat
-/// ein Fenster ohne `label`-Schluessel (also `main`), die Capability nennt
+/// The label is the FOURTH list that belongs to the ACL, and the only one
+/// that does not look like a list. Today they match: the one window in
+/// `tauri.conf.json` has the label `main`, and the capability names
 /// `["main"]`.
 ///
-/// Solange die ACL nicht scharf war, kostete eine Abweichung nichts. Jetzt
-/// ist sie tragend: Die Capability gilt nur fuer Fenster, deren Label eines
-/// ihrer Muster trifft (`tauri-2.12.5/src/ipc/authority.rs:478`) -- bekommt
-/// das Fenster ein ausdrueckliches, abweichendes `label`, sind ALLE Commands
-/// dort abgelehnt, sichtbar nur als unerklaerte Promise-Rejections im
-/// WebView. Ein ausdrueckliches Label schreibt man genau dann hin, wenn
-/// ein ZWEITES Fenster dazukommt -- also bei Seitenleiste und mehreren
-/// gleichzeitigen Sessions, dem naechsten Plan.
+/// A mismatch would carry weight: the capability applies only to windows
+/// whose label matches one of its patterns
+/// (`tauri-2.12.7/src/ipc/authority.rs:478`). If the window gets another
+/// label, ALL commands are denied there, visible only as unexplained promise
+/// rejections in the WebView. A second window needs its label in the
+/// capability as well.
 ///
-/// Verglichen wird woertlich, obwohl die Capability Glob-Muster erlaubt
-/// (`windows: Vec<String>`, "Can be a glob pattern",
-/// tauri-utils-2.9.3/src/acl/capability.rs:150-163). Ein bewusst gesetztes
-/// `"main-*"` macht diesen Test also rot, obwohl es zur Laufzeit passen
-/// wuerde. Das ist gewollt: dann ist hier eine Entscheidung zu treffen
-/// (Muster ausdruecklich zulassen), statt dass die Deckung stillschweigend
-/// unschaerfer wird.
+/// The comparison is word for word, although the capability allows glob
+/// patterns (`windows: Vec<String>`, "Can be a glob pattern",
+/// `tauri-utils-2.10.4/src/acl/capability.rs:150-163`). A deliberately set
+/// `"main-*"` therefore turns this test red although it would match at run
+/// time. That is intended: then there is a decision to make here (allow the
+/// pattern explicitly), instead of the coverage silently growing vaguer.
 #[test]
 fn every_configured_window_is_covered_by_the_capability() {
     let labels = configured_window_labels();
@@ -392,8 +392,8 @@ fn every_configured_window_is_covered_by_the_capability() {
         .map(|entry| entry.to_string())
         .collect();
 
-    // Beide Listen ausdruecklich nicht leer: "jedes Fenster ist gedeckt"
-    // waere sonst wahr, sobald eine der beiden Extraktionen nichts findet.
+    // Both lists explicitly not empty: "every window is covered" would
+    // otherwise be true as soon as one of the two extractions finds nothing.
     assert!(
         !labels.is_empty(),
         "keine Fenster in tauri.conf.json gefunden -- app.windows leer oder Layout geaendert"
@@ -414,11 +414,9 @@ fn every_configured_window_is_covered_by_the_capability() {
     }
 }
 
-/// Gegenprobe zur Extraktionsfalle, als Test statt als Kommentar: die
-/// `.manage(commands::AppState::from_env())`-Zeile darf nicht als Command
-/// gelesen werden. (Bis zur UX-Ueberarbeitung stand dort
-/// `AppState::default()`; `from_env` liest im Debug-Bau den Testsocket,
-/// Spec §9.3. Die Falle ist dieselbe.)
+/// The extraction trap, checked as a test rather than told in a comment: the
+/// `.manage(..)` line with `commands::AppState::from_env()` must not be read
+/// as a command.
 #[test]
 fn extraction_is_limited_to_the_handler_block() {
     assert!(
@@ -436,11 +434,11 @@ fn extraction_is_limited_to_the_handler_block() {
     );
 }
 
-/// Zerlegt eine Content-Security-Policy in Direktive -> Quellen.
+/// Splits a content security policy into directive -> sources.
 ///
-/// Doppelte Direktiven sind ein Fehler, keine Kleinigkeit: der Browser
-/// wertet nur die ERSTE aus, eine Map behielte die letzte -- der Test
-/// pruefte dann eine andere Policy als die, die gilt.
+/// A duplicate directive is an error, not a detail: the browser applies only
+/// the FIRST, a map would keep the last, and the test would check another
+/// policy than the one in force.
 fn csp_directives(policy: &str) -> BTreeMap<String, Vec<String>> {
     let mut directives = BTreeMap::new();
     for directive in policy.split(';').map(str::trim).filter(|d| !d.is_empty()) {
@@ -459,30 +457,30 @@ fn csp_directives(policy: &str) -> BTreeMap<String, Vec<String>> {
     directives
 }
 
-/// `csp` und `devCsp` erlauben nur, was das Frontend wirklich laedt, und
-/// sperren die Ziele, die es nie braucht.
+/// `csp` and `devCsp` allow only what the frontend really loads and close
+/// the targets it never needs.
 ///
-/// - `base-uri 'none'`: kein `<base>` kann relative URLs (Skripte,
-///   Stylesheets) auf eine fremde Herkunft umlenken. `default-src` deckt
-///   `base-uri` NICHT ab.
-/// - `form-action 'none'`: beide Formulare (`src/views/host-form.ts`,
-///   `src/views/session-dialog.ts`) rufen beim Absenden `preventDefault()`
-///   auf, keines schickt je etwas ab. Auch `form-action` erbt nicht von
-///   `default-src`.
-/// - `object-src 'none'`: kein `<object>`/`<embed>` im Frontend.
-/// - kein `blob:`: das Frontend und die xterm-Addons starten keinen Worker
-///   und erzeugen keine Objekt-URLs; ohne `worker-src` gilt fuer Worker
+/// - `base-uri 'none'`: no `<base>` can redirect relative URLs (scripts,
+///   stylesheets) to a foreign origin. `default-src` does NOT cover
+///   `base-uri`.
+/// - `form-action 'none'`: both forms (`src/views/host-form.ts`,
+///   `src/views/session-dialog.ts`) call `preventDefault()` on submit, and
+///   neither ever sends anything. `form-action` does not fall back to
+///   `default-src` either.
+/// - `object-src 'none'`: no `<object>`/`<embed>` in the frontend.
+/// - no `blob:`: neither the frontend nor the xterm add-ons start a worker or
+///   make object URLs; without `worker-src`, workers fall under
 ///   `script-src 'self'`.
-/// - `font-src` ohne `data:`: keine `@font-face` im Frontend und in xterm.
-/// - `img-src` BEHAELT `data:`: `src/styles.css` zeichnet ein Warnsymbol als
-///   `mask: url("data:image/svg+xml,...")`; ohne `data:` verschwindet es
-///   lautlos.
-/// - `connect-src` bleibt woertlich, was der IPC-Kanal (und im Dev-Modus
-///   der Vite-Server samt HMR-Websocket) braucht: ohne `ipc:` und
-///   `http://ipc.localhost` scheitert jeder `invoke`.
+/// - `font-src` without `data:`: no `@font-face` in the frontend or in xterm.
+/// - `img-src` KEEPS `data:`: `src/styles.css` draws a warning sign as
+///   `mask: url("data:image/svg+xml,...")`; without `data:` it vanishes
+///   silently.
+/// - `connect-src` stays exactly what the IPC channel (and in dev mode the
+///   Vite server with its HMR websocket) needs: without `ipc:` and
+///   `http://ipc.localhost` every `invoke` fails.
 ///
-/// `style-src 'unsafe-inline'` bleibt bewusst stehen, xterm setzt Styles
-/// inline; dieser Test sagt dazu nichts.
+/// `style-src 'unsafe-inline'` stays on purpose, as xterm sets styles inline;
+/// this test says nothing about it.
 #[test]
 fn both_content_security_policies_allow_only_what_the_frontend_loads() {
     let config: serde_json::Value =
