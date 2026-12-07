@@ -359,6 +359,13 @@ Am Abend entschied der Maintainer:
 - **`PRIVACY.md`** nennt die Ordnerliste und das Anlegen eines Ordners. Die
   Aussage „installs nothing and changes no configuration“ bleibt.
 
+Am 07.12. entschied der Maintainer:
+- **Kein eigenes Release für PR #85** (Meldungen zur Shell, Weg A unter
+  Punkt 21); die Änderung kommt mit dem nächsten Release.
+- **Zug 2 beginnt.** Ab jetzt gilt der Code-Stopp. Die Pakete, ihren Stand
+  und ihre Befunde führt das
+  [Protokoll zu Zug 2](plans/2026-12-07-train-2-ledger.md).
+
 ## Gebaut
 
 | Bereich | Stand |
