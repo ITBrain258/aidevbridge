@@ -1,19 +1,18 @@
-// Verdrahtung (Spec §4.2): main.ts ist Klebstoff -- `AppState` anlegen,
-// `mountSidebar`/`mountGrid`/`mountHostKeyPrompt` mounten, Ereignisse
-// verbinden. `AppState` (`src/state/app-state.ts`) ist die einzige
-// Wahrheitsquelle fuer Hosts/Sessions/Kacheln, `sidebar.ts`/`grid.ts` lesen
-// nur aus ihr. `grid.ts` mountet und entsorgt jeden `TerminalHandle` SELBST,
-// in seinem eigenen `reconcile()`; main.ts ruft `mountTerminal` nirgends auf
-// und haelt keinen `TerminalHandle`.
+// The wiring: main.ts is glue. It creates `AppState`, mounts the sidebar, the
+// grid and the host key prompt, and connects their events. `AppState`
+// (`src/state/app-state.ts`) is the single source of truth for hosts, sessions
+// and tiles; `sidebar.ts` and `grid.ts` only read from it. `grid.ts` mounts
+// and disposes every `TerminalHandle` ITSELF, in its own `reconcile()`;
+// main.ts never calls `mountTerminal` and holds no `TerminalHandle`.
 //
-// Der Ctrl+Shift+N-Akkord legt eine Session auf dem Zielhost aus UX-Spec §7.9
-// an (zuerst der Host der fokussierten Kachel), verdrahtet in
-// `newSessionOnTargetHost()` unten -- und zwar AUSSCHLIESSLICH dort; der Knopf
-// "New session" im leeren Raster ruft dieselbe Funktion. `terminal.ts`s
-// `MountOptions` hat dafuer kein `onNewSession`: zwei Verdrahtungen wuerden
-// die Session doppelt anlegen, weil im Terminal kein `stopPropagation()`
-// faellt. Der zweite Weg zu "Neue Session" ist `sidebar.ts`s
-// `onNewSession(hostId)` -- siehe dessen Verdrahtung unten.
+// Ctrl+Shift+N opens the new-session dialog for the target host of UX spec
+// §7.9 (first the host of the focused tile). It is wired in
+// `newSessionOnTargetHost()` below and ONLY there; the "New session" button in
+// the empty grid calls the same function. `terminal.ts`'s `MountOptions` has
+// no `onNewSession` for it: with two wirings one chord would run it twice,
+// because the terminal does not call `stopPropagation()`. The sidebar's "New
+// session" buttons and quick open's "New session on {host}" go straight to
+// `onNewSession(hostId)`.
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -108,19 +107,18 @@ function collectElements(): Elements {
   };
 }
 
-// Die Tab-Zaehlung der Fokus-Falle lebt mit der Dialoghuelle in
-// `views/dialog.ts`; weitergereicht, damit `main.test.ts` sie unveraendert
-// von hier pruefen kann (Spec 16.2).
+// The focus trap's count of tab stops lives with the dialog shell in
+// `views/dialog.ts`. It is passed on so that `main.test.ts` can keep
+// importing it from here.
 export { focusableElements };
 
-/** Deckungsgleich mit `HostEntry` (`views/types.ts`, Rust `settings::HostEntry`).
- * `tmux_socket`/`history_limit` OHNE Umweg uebernommen --
- * `add_host_impl` ehrt bereits einen gesetzten Wert (`Some`) und faellt nur
- * bei `None` auf die Vorgabe zurueck, ein frisch geladener Host reicht seine
- * gespeicherten Werte also unveraendert durch `editHost` (`session-
- * dialog.ts`) hindurch, sobald sie hier ankommen. `state` startet immer bei
- * `"disconnected"` -- `list_hosts` liest nur `settings.toml`, es baut keine
- * Verbindung auf. */
+/** Matches `HostEntry` (`views/types.ts`, Rust `settings::HostEntry`).
+ * `tmux_socket` and `history_limit` are taken over as they are:
+ * `update_host_impl` writes a value that is set (`Some`) and keeps the stored
+ * one on `None`, so a loaded host passes its stored values unchanged through
+ * `editHost` (`session-dialog.ts`). `state` always starts at
+ * `"disconnected"`: `list_hosts` only reads `settings.toml` and opens no
+ * connection. */
 function hostFromEntry(entry: HostEntry): Host {
   return {
     id: entry.id,
@@ -130,25 +128,24 @@ function hostFromEntry(entry: HostEntry): Host {
     errorCode: null,
     sessions: [],
     expanded: false,
-    // Leer heisst "Heimatverzeichnis": das Fernskript setzt bei leerem Pfad
-    // `d=$HOME` (`remote/dirs.rs`), und der Baum loest es auf und meldet es
-    // dem Sitzungsdialog zurueck. Nicht `/tmp`: das setzt keine Anmeldung der
-    // Welt, es ist welt-schreibbar und wird auf vielen Systemen beim Neustart
-    // geleert.
+    // Empty means the home directory: the remote script sets `d=$HOME` for
+    // an empty path (`remote/dirs.rs`), and the tree resolves it and reports
+    // it back to the session dialog. Not `/tmp`: no login starts there, it is
+    // world-writable, and many systems empty it on reboot.
     //
-    // Nur der STARTWERT: sobald eine Session angelegt wurde, traegt
-    // `host.lastCwd` das zuletzt benutzte Verzeichnis dieses Hosts in diesem
-    // Lauf (siehe `rememberSessionDir` unten). Ueber einen Neustart hinweg
-    // traegt es der Arbeitsplatz (`dirs[host].last`, UX-Spec §7.6); erst ohne
-    // beides beginnt der Dialog im Heimatverzeichnis.
+    // Only the START value: once a session has been created, `host.lastCwd`
+    // holds the directory this host used last in this run (see
+    // `rememberSessionDir` below). Across a restart the workspace holds it
+    // (`dirs[host].last`, UX spec §7.6); only without both does the dialog
+    // start in the home directory.
     lastCwd: "",
     runtimeId: null,
   };
 }
 
-/** Die gespeicherten Felder eines `HostEntry` in der Form von `AppState` --
- * fuer `hostFromEntry` und fuer `updateHostSettings` nach einem gespeicherten
- * "Edit" (UX-Spec §7.7). */
+/** The stored fields of a `HostEntry` in the shape of `AppState`, for
+ * `hostFromEntry` and for `updateHostSettings` after a saved edit (UX spec
+ * §7.7). */
 function settingsFromEntry(entry: HostEntry): HostSettings {
   return {
     label: entry.label,
@@ -163,44 +160,44 @@ function settingsFromEntry(entry: HostEntry): HostSettings {
   };
 }
 
-/* Zwei getrennte ID-Raeume treffen aufeinander: `list_hosts`/`add_host`/
- * `remove_host` adressieren einen Host ueber die in `settings.toml`
- * gespeicherte `id`; `begin_connect` reserviert fuer JEDEN Versuch
- * eine frische, davon unabhaengige Laufzeit-ID.
+/* Two separate ID spaces meet here: `list_hosts`, `add_host`, `update_host`
+ * and `remove_host` know a host by the `id` stored in `settings.toml`;
+ * `begin_connect` reserves a fresh runtime ID, independent of it, for EVERY
+ * attempt.
  *
- * Die Regel dafuer steht an `Host.runtimeId` (`app-state.ts`) und gilt im
- * ganzen Programm: `host.id` IST die settings.toml-ID und aendert sich nie,
- * `host.runtimeId` traegt die Laufzeit-ID daneben. Jeder `invoke`, der eine
- * LEBENDE VERBINDUNG meint, uebersetzt auf `host.runtimeId`; alles andere --
- * `AppState`, Kachelschluessel, Fokusschluessel, `remove_host` -- laeuft auf
- * `host.id`.
+ * The rule for this is documented at `Host.runtimeId` (`app-state.ts`) and
+ * applies to the whole program: `host.id` IS the settings.toml ID and never
+ * changes, and `host.runtimeId` carries the runtime ID next to it. Every
+ * `invoke` that means a LIVE CONNECTION translates to `host.runtimeId`;
+ * everything else (`AppState`, tile keys, focus keys, `update_host`,
+ * `remove_host`) runs on `host.id`.
  *
- * Uebersetzt wird DICHT AM `invoke`, nicht bei dessen Aufrufern: ein
- * Fehlgriff INS Backend meldet zwar "host not connected" und ist damit laut,
- * ein Fehlgriff in der Gegenrichtung dagegen ist STILL -- `setHostState` und
- * `setSessions` finden ihren Host per `id` nicht und kehren kommentarlos um
- * (`app-state.ts`). Ein Aufrufer, der eine Funktion mit dem falschen ID-Raum
- * fuettert, soll deshalb gar nicht erst entstehen koennen.
+ * The translation happens RIGHT AT the `invoke`, not at its callers. A
+ * mix-up INTO the backend is loud, because the backend answers "host not
+ * connected"; a mix-up the other way is SILENT: `setHostState` and
+ * `setSessionRecords` do not find their host by that `id` and return without
+ * a word (`app-state.ts`). So no caller should ever be able to feed a
+ * function the wrong ID space.
  *
- * Eine Uebersetzung liegt ausserhalb dieser Datei: `grid.ts::reconcile` gibt
- * `mountTerminal` die Laufzeit-ID mit -- unterhalb dieser Grenze meint jeder
- * Aufruf eine lebende Verbindung (siehe `ResolvedSession.runtimeHostId`). */
+ * Outside this file, `grid.ts::reconcile` passes the runtime ID to
+ * `mountTerminal`; below that boundary every call means a live connection
+ * (see `ResolvedSession.runtimeHostId`). */
 
-/** Polltakt je Host (UX-Spec §5.2, Nachtrag vom 27.10.): der naechste Poll
- * beginnt so lange nach dem Beginn des vorigen ... */
+/** The poll rhythm per host (UX spec §5.2): the next poll starts this long
+ * after the start of the previous one ... */
 const SESSION_STATUS_POLL_MS = 2000;
-/** ... fruehestens aber so lange nach seinem Ende. */
+/** ... but at least this long after its end. */
 const SESSION_STATUS_POLL_GAP_MS = 500;
-/** Raeumt die Hintergrundarbeit des laufenden `main()` ab, gesetzt von dort. */
+/** Clears the background work of the running `main()`; set there. */
 let stopBackgroundWork: (() => void) | null = null;
 
-/** So lange steht ein neutraler Hinweis wie die Grenze (Spec 2026-10-19 §5.3),
- * bevor er sich selbst schliesst (`mountGlobalErrorBanner`). */
+/** How long a neutral notice such as the limit (spec 2026-10-19 §5.3) stays
+ * before it closes itself (`mountGlobalErrorBanner`). */
 export const NEUTRAL_NOTICE_MS = 6000;
 
-/** Ein `list_sessions`, dessen eigener Socket scheiterte (Spec 2026-10-25 §7):
- * der Fehler des Backends und die Liste des Standard-Sockets aus derselben
- * Antwort, die der Fehlerweg trotzdem schreibt (§6.2). */
+/** A `list_sessions` whose own socket failed (standard-socket spec 2026-10-25
+ * §7): the backend's error and the default socket's list from the same
+ * answer, which the error path of `refreshSessions` still writes (§6.2). */
 class SessionListFailure {
   readonly dto: SessionListErrorDto;
   readonly defaultPart: SocketSessionsDto | null;
@@ -222,7 +219,8 @@ export function stopSessionStatusPoll(): void {
 
 export function main(): void {
   stopSessionStatusPoll();
-  // UI v2 §12.5: erster Anstrich aus localStorage, VOR dem ersten Mount.
+  // UI v2 spec §12.5: the first paint takes the theme from localStorage,
+  // BEFORE the first mount.
   applyTheme(readCachedTheme());
 
   const elements = collectElements();
@@ -230,66 +228,66 @@ export function main(): void {
 
   const state = new AppState();
   let seenWaiting = new Set<string>();
-  /** Spec 2026-10-19 §7: Beginn jeder Warte-Episode (`waitingKey`), ab der
-   * ersten Beobachtung in diesem Lauf. Die Wartet-Spur zeigt daraus die
-   * Wartezeit und ordnet die aelteste nach oben. */
+  /** Spec 2026-10-19 §7: the start of each waiting episode (`waitingKey`),
+   * from its first observation in this run. The waiting lane shows the
+   * waiting time from it and puts the oldest at the top. */
   let waitingSince = new Map<string, number>();
   const statusCurrent = (host: Host, session: Session): boolean =>
     state.isSessionStatusCurrent(host.id, session.name, socketOf(session));
   const attentionLive = document.createElement("div");
   attentionLive.className = "ab-visually-hidden";
   attentionLive.setAttribute("aria-live", "polite");
-  // AUSSERHALB von `#app` (UX-Spec §11): ein offener Dialog legt `#app` per
-  // `inert` still, und eine Live-Region darin saehe Hilfstechnik dann nicht
-  // mehr -- gerade waehrend eines Dialogs kaeme die Ansage nie an.
+  // OUTSIDE `#app` (UX spec §11): an open dialog makes `#app` inert, and
+  // assistive technology would no longer see a live region inside it. The
+  // announcement would never arrive, least of all while a dialog is open.
   document.body.appendChild(attentionLive);
-  /** Zeigt die Region gerade die Zahl der Wartenden? Nur sie wird wieder
-   * geleert, wenn niemand mehr wartet; eine einzelne Ansage (`announce`)
-   * bleibt stehen, bis die naechste sie ersetzt -- sonst leerte sie schon das
-   * naechste Neuzeichnen, bevor Hilfstechnik sie vorgelesen hat. */
+  /** Does the region show the number of waiting sessions right now? Only that
+   * text is cleared again when nobody waits any more. A single announcement
+   * (`announce`) stays until the next one replaces it; otherwise the next
+   * redraw would clear it before assistive technology has read it. */
   let liveShowsWaiting = false;
-  /** Zaehlt die Ansagen von `announce`; daran erkennt der Abgleich der
-   * Hostzustaende unten, ob sein Satz in diesem Durchlauf schon gesagt ist. */
+  /** Counts the announcements of `announce`. The comparison of host states
+   * below tells from it whether its sentence was already said in this pass. */
   let announcements = 0;
 
-  /** Sagt einen Satz ueber dieselbe hoefliche Live-Region an. */
+  /** Announces a sentence through the same polite live region. */
   function announce(text: string): void {
     attentionLive.textContent = text;
     liveShowsWaiting = false;
     announcements += 1;
   }
 
-  // Verbunden, gescheitert, Verbindung verloren: die Seitenleiste zeigt das
-  // nur -- ihr Hinweis ist kein Alert, weil sie bei jeder Aenderung neu
-  // zeichnet --, angesagt wird es deshalb hier, einmal je Uebergang.
-  // Verglichen wird der Stand jedes Hosts mit dem zuletzt gesehenen; ein Poll
-  // oder ein Neuzeichnen aendert ihn nicht und sagt darum nichts an.
+  // Connected, failed, connection lost: the sidebar only shows these. Its
+  // notice is not an alert, because the sidebar redraws on every change, so
+  // they are announced here, once per transition. Each host's state is compared
+  // with the one seen last; a poll or a redraw does not change it and so
+  // announces nothing.
   interface AnnouncedHost {
     state: HostState;
-    /** Lief die Reihe des Neuverbindens (§5.4)? */
+    /** Was the reconnect series (UX spec §5.4) running? */
     reconnecting: boolean;
   }
   const announcedHosts = new Map<string, AnnouncedHost>();
   let hostAnnouncementPending = false;
 
-  /** Der Satz zu einem gescheiterten Aufbau. Er nennt den Host immer, wie die
-   * drei anderen Ansagen: die Region haengt nicht an der Hostzeile, und der
-   * Satz des Backends allein ("Host not reachable. …") sagte bei mehreren
-   * Hosts nicht, welcher gemeint ist. Ohne Meldung steht der Satz mit dem
-   * Host allein, ohne Leerzeichen danach. */
+  /** The sentence for a failed connection. Like the three other
+   * announcements, it always names the host: the region is not tied to the
+   * host row, and the backend's sentence alone ("Host not reachable. …")
+   * would not say which host is meant when there are several. Without a
+   * message, the sentence names only the host, with no trailing space. */
   function hostFailedText(label: string, message: string): string {
     return t("host.announce.failed", { host: label, message }).trim();
   }
 
-  /** Der Satz zum Wechsel dieses Hosts; `null`, wenn es nichts anzusagen gibt.
-   * "Connecting…" und "Offline" gehoeren nicht dazu: beides loest der Nutzer
-   * an dem Knopf aus, auf dem er gerade steht. */
+  /** The sentence for this host's change; `null` when there is nothing to
+   * announce. "Connecting…" and "Offline" are not announced: mostly the user
+   * causes them at the button they are on. */
   function hostTransitionText(host: Host, before: AnnouncedHost, reconnecting: boolean): string | null {
     if (host.state === "connected") {
       return before.state === "connected" ? null : t("host.announce.connected", { host: host.label });
     }
-    // Die Reihe sagt ihren Beginn an, wenn sie auf eine lebende Verbindung
-    // folgt, und danach ihr Ende; die Versuche dazwischen nicht.
+    // The series announces its start when it follows a live connection, and
+    // later its end; not the attempts in between.
     if (reconnecting) {
       return !before.reconnecting && before.state === "connected"
         ? t("host.announce.reconnecting", { host: host.label })
@@ -301,10 +299,10 @@ export function main(): void {
     return hostFailedText(host.label, host.error ?? "");
   }
 
-  /** Gleicht nach jeder Benachrichtigung ab, aber erst in einer Mikroaufgabe:
-   * ein Wechsel besteht oft aus mehreren Schritten in einem Zug (der Verlust
-   * setzt erst "failed" und startet dann die Reihe; "Retry" beendet die Reihe
-   * und setzt "connecting"). Angesagt wird, wo der Host danach steht. */
+  /** Compares after every notification, but only in a microtask: a change
+   * often takes several steps in one go (a loss first sets "failed" and then
+   * starts the series; "Retry" ends the series and sets "connecting"). What is
+   * announced is where the host ends up. */
   function scheduleHostAnnouncements(): void {
     if (hostAnnouncementPending) return;
     hostAnnouncementPending = true;
@@ -318,8 +316,8 @@ export function main(): void {
         const before = announcedHosts.get(host.id);
         const reconnecting = state.isHostReconnecting(host.id);
         announcedHosts.set(host.id, { state: host.state, reconnecting });
-        // Ein neuer Host hat keinen Uebergang: nach dem Laden ist er getrennt,
-        // und aus "Add host" kommt er verbunden, was dessen Ansicht schon sagt.
+        // A new host has no transition: after loading it is disconnected, and
+        // from "Add host" it arrives connected, which that view already says.
         const text = before ? hostTransitionText(host, before, reconnecting) : null;
         if (text !== null) texts.push(text);
       }
@@ -328,17 +326,17 @@ export function main(): void {
       }
       if (texts.length === 0) return;
       const text = texts.join(" ");
-      // Den Satz hat in diesem Durchlauf schon jemand gesagt: `connectHost`
-      // den einer abgelaufenen Hostschluesselfrage.
+      // Someone already said the sentence in this pass: `connectHost` says
+      // the one of a host key prompt that expired.
       if (announcements !== announcedBefore && attentionLive.textContent === text) return;
       announce(text);
     });
   }
   state.subscribe(scheduleHostAnnouncements);
 
-  /** Der Titel, der zuletzt an das native Fenster ging; `null`, solange keiner
-   * sicher steht. Jede Benachrichtigung von AppState laeuft hier durch, ein
-   * IPC-Aufruf je Benachrichtigung waere fast immer derselbe Titel. */
+  /** The title last sent to the native window; `null` while none is known to
+   * be set. Every AppState notification passes through here, and an IPC call
+   * per notification would almost always send the same title. */
   let nativeTitle: string | null = null;
 
   function applyWaitingAttention(): void {
@@ -346,15 +344,15 @@ export function main(): void {
     const title = windowTitle(t("app.title"), waiting.length);
     if (document.title !== title) document.title = title;
     if (nativeTitle !== title) {
-      // Vor dem Aufruf gesetzt: Benachrichtigungen, solange er unterwegs ist,
-      // senden denselben Titel nicht noch einmal.
+      // Set before the call: notifications while it is in flight do not send
+      // the same title again.
       nativeTitle = title;
       void getCurrentWindow()
         .setTitle(title)
         .catch(() => {
-          // Die naechste Benachrichtigung versucht es erneut. Steht inzwischen
-          // ein neuerer Titel im Merker, gehoert der zu einem eigenen Aufruf;
-          // diese alte Ablehnung darf ihn nicht loeschen.
+          // The next notification tries again. If a newer title is recorded
+          // by now, it belongs to a call of its own, and this old rejection
+          // must not clear it.
           if (nativeTitle === title) nativeTitle = null;
         });
     }
@@ -381,28 +379,27 @@ export function main(): void {
   }
 
   state.subscribe(applyWaitingAttention);
-  // Der Fensterfokus beendet das Blinken und zieht einen wartenden Versuch der
-  // Selbstreparatur vor (`onWindowFocus`, angemeldet unten mit dem Abbau).
+  // The window focus ends the flashing and brings a waiting self-repair
+  // attempt forward (`onWindowFocus`, registered below with the teardown).
 
-  // Laufzeit-Handle des Rasters. Es haelt keinen ANWENDUNGSZUSTAND (den
-  // haelt `AppState`), nur, WELCHE ANSICHT gerade gemountet ist, damit sie
-  // vor der naechsten wieder sauber entsorgt wird. `gridHandle` wird GENAU
-  // EINMAL gesetzt (beim ersten Host, der je verbunden ist oder war) und
-  // danach nie wieder disposed, solange die App laeuft -- ein Dispose
-  // wuerde jedes gerade sichtbare Terminal mit abraeumen (`GridHandle.dispose()`
-  // schliesst jeden gemounteten `TerminalHandle`), nur um Platz fuer eine
-  // Ueberlagerung zu machen, die das gar nicht braucht (siehe
-  // `openDialog` in `views/dialog.ts`: Ueberlagerungen liegen
-  // AUSSERHALB von `elements.grid`, sie verdraengen das Raster nicht).
+  // The grid's handle. It holds no APPLICATION STATE (`AppState` does), only
+  // WHICH VIEW is mounted, so that it can be disposed cleanly. `gridHandle` is
+  // set EXACTLY ONCE, as soon as there is a host (at startup, or when the
+  // first one is added), and the app never disposes it while it runs
+  // (`stopBackgroundWork` does, for the tests). A dispose would take every
+  // visible terminal down with it (`GridHandle.dispose()` closes every mounted
+  // `TerminalHandle`) only to make room for an overlay that does not need it:
+  // overlays lie OUTSIDE `elements.grid` (`openDialog` in `views/dialog.ts`)
+  // and do not displace the grid.
   let gridHandle: GridHandle | null = null;
 
-  // Spec 2026-10-27 §5.1 und §5.2: nur auf Android gesetzt, siehe weiter
-  // unten bei `mountCompactShell`.
+  // Android spec 2026-10-27 §5.1 and §5.2: set only on Android, see
+  // `mountCompactShell` further down.
   let compactShell: CompactShellHandle | null = null;
   let touchKeys: TouchKeysBarHandle | null = null;
 
-  /** Kopfzeile der kompakten Ansicht: Session und Host der fokussierten
-   * Kachel. */
+  /** The header of the compact view: session and host of the focused
+   * tile. */
   function focusedSessionLabel(): string | null {
     const key = state.focusedSessionKey();
     if (key === null) return null;
@@ -413,36 +410,38 @@ export function main(): void {
     return null;
   }
 
-  /** Rohwert aus settings.toml, wenn er kein bekanntes Thema war (Hinweis im Dialog, §12.1). */
+  /** The raw value from settings.toml when it was no known theme (the
+   * settings dialog shows a hint, colour choice spec 2026-09-14 §6). */
   let unknownStoredTheme: string | null = null;
 
-  // §12.2: jeder Themenwechsel erreicht die offenen Kacheln; ohne fit(), ohne resize.
-  // Die Abmeldefunktion wird bewusst nirgends aufgerufen -- `main()` kennt
-  // keine eigene Stillegung, die Anwendung laeuft bis zum Prozessende.
+  // UI v2 spec §12.2: every theme change reaches the open tiles, without
+  // fit() and without a resize. The unsubscribe function is not called, not
+  // even by `stopBackgroundWork`: the app runs `main()` once, and the
+  // listener lives until the process ends. In tests, the listener of an
+  // earlier run reaches only its own grid, which ignores it once disposed.
   const offThemeApplied = onThemeApplied((theme) => gridHandle?.applyTerminalTheme(theme));
   void offThemeApplied;
 
-  /** "Restore hosts and terminals" (`ui.restore_workspace`, UX-Spec §7.2, §9.1);
-   * bis zur Antwort von `ui_settings` der Standard. */
+  /** "Restore hosts and terminals" (`ui.restore_workspace`, UX spec §7.2,
+   * §9.1); the default until `ui_settings` answers. */
   let restoreWorkspace = true;
-  /** "Icon rail when collapsed" (`ui.sidebar_rail`, Spec 2026-11-14 §2): die
-   * eingeklappte Seitenleiste laesst eine Symbolleiste stehen. Aus blendet sie
-   * ganz aus, wie vor der Symbolleiste. Bis zur Antwort von `ui_settings` der
-   * Standard. */
+  /** "Icon rail when collapsed" (`ui.sidebar_rail`, sidebar spec 2026-11-14
+   * §2.3): the collapsed sidebar leaves a narrow icon rail. Off hides the
+   * sidebar completely. The default until `ui_settings` answers. */
   let sidebarRail = true;
-  /** Pfad von settings.toml fuer About (UX-Spec §9.1), aus der ersten Antwort
-   * von `ui_settings`; `null`, solange sie fehlt. */
+  /** The path of settings.toml for About (UX spec §9.1), from the first
+   * answer of `ui_settings`; `null` until it comes. */
   let settingsPath: string | null = null;
-  /** Hat der Nutzer die Breite der Seitenleiste in diesem Lauf schon gewaehlt
-   * (UX-Spec §7.8)? Dann ersetzt eine spaeter eintreffende gespeicherte sie
-   * nicht mehr; gespeichert wird ohnehin seine. */
+  /** Has the user chosen the sidebar width in this run already (UX spec
+   * §7.8)? Then a stored width that arrives later no longer replaces it; the
+   * user's width is the one saved anyway. */
   let sidebarWidthChosen = false;
 
-  // Jedes Schreiben von `ui_settings` aus diesem Fenster geht erst hinaus, wenn
-  // das vorige beantwortet ist. Das Backend schreibt auf dem Blocking-Pool und
-  // haelt dort keine Reihenfolge ein: Zwei Aufrufe kurz nacheinander, etwa zwei
-  // Themenwechsel, koennten sich ueberholen, und der aeltere Wert stuende
-  // zuletzt in `settings.toml`.
+  // Each write of `ui_settings` from this window goes out only once the
+  // previous one has been answered. The backend writes on the blocking pool
+  // and keeps no order there: two calls in quick succession, say two theme
+  // changes, could overtake each other, and the older value would end up in
+  // `settings.toml`.
   let uiSettingsWrites: Promise<unknown> = Promise.resolve();
   function writeUiSettings(patch: Record<string, unknown>): Promise<UiSettingsDto> {
     const write = uiSettingsWrites.then(() => invoke<UiSettingsDto>("ui_settings", { patch }));
@@ -450,31 +449,32 @@ export function main(): void {
     return write;
   }
 
-  // UX-Spec §9.2: die [ui]-Felder gehen entprellt hinaus, mit nur den
-  // geaenderten Feldern (`state/ui-settings-sync.ts`). Das Thema hat seinen
-  // eigenen Weg (`persistTheme`), den Arbeitsplatz schreibt `workspaceSync`.
+  // UX spec §9.2: the [ui] fields go out debounced, with only the changed
+  // fields (`state/ui-settings-sync.ts`). The theme has its own path
+  // (`persistTheme`), and `workspaceSync` writes the workspace.
   const uiSettingsSync = createUiSettingsSync((patch) => writeUiSettings(patch));
 
-  // UX-Spec §7.1: der Arbeitsplatz geht entprellt als ganzer Schnappschuss
-  // hinaus, mit einem eigenen Schreiber neben dem der [ui]-Felder. Beide
-  // schicken Teil-Patches, nacheinander ueber `writeUiSettings`. Bis
-  // `start` (aus `bootstrap`) schreibt er nichts, ohne gelesenen Stand nie.
+  // UX spec §7.1: the workspace goes out debounced as a whole snapshot, with
+  // a writer of its own next to the one for the [ui] fields. Both send
+  // partial patches, one after the other through `writeUiSettings`. It writes
+  // nothing until `start` (from `bootstrap`), and never without a state read
+  // from the file.
   const workspaceSync = createWorkspaceSync({
     state,
     write: (snapshot) => writeUiSettings({ workspace: snapshot }).then(() => {}),
-    // `sidebarCollapsed` steht weiter unten; gelesen wird erst nach `start`.
+    // `sidebarCollapsed` is declared further down; it is read only after
+    // `start`.
     sidebarCollapsed: () => sidebarCollapsed,
     setSidebarCollapsed: (collapsed) => setSidebarCollapsed(collapsed),
   });
   state.subscribe(() => workspaceSync.changed());
 
-  // UX-Spec §6.7: eine neue Schriftgroesse erreicht jede offene Kachel, wer sie
-  // auch geaendert hat (Strg+Mausrad in `terminal.ts`, die Tasten, die
-  // Einstellungen). Eine spaeter gemountete Kachel liest sie beim Bau selbst.
-  // Jede Aenderung der Terminal-Einstellungen geht an den Schreiber. Anders als
-  // beim Thema wird hier abgemeldet (`stopBackgroundWork`): `main()` laeuft in
-  // Tests mehrfach, und ein alter Lauf reichte sonst an sein Raster und
-  // schriebe mit.
+  // UX spec §6.7: a new font size reaches every open tile, whoever changed it
+  // (Ctrl+mouse wheel in `terminal.ts`, the keys, the settings). A tile
+  // mounted later reads it itself when it is built. Every change of the
+  // terminal settings goes to the writer. Unlike the theme listener, this one
+  // is removed (`stopBackgroundWork`): `main()` runs several times in tests,
+  // and an old run would otherwise reach its grid and write as well.
   let lastPrefs = terminalPrefs();
   const offTerminalPrefs = onTerminalPrefsChanged((prefs) => {
     const previous = lastPrefs;
@@ -483,12 +483,12 @@ export function main(): void {
     uiSettingsSync.prefsChanged(previous, prefs);
   });
 
-  /** §12.5, UX-Spec §9.2: liest die gespeicherten Einstellungen, korrigiert den
-   * Vorlauf des Themas und uebernimmt die Terminal-Einstellungen. Fehlt ein
-   * brauchbares Ergebnis, bleiben die lokalen Werte -- kein Banner, nur
-   * console.warn -- und es gibt `null`: dann stellt der Start nichts wieder her
-   * und schreibt den Arbeitsplatz nie. Sonst liefert sie aus DERSELBEN Antwort,
-   * was der Start dafuer braucht (UX-Spec §7.2). */
+  /** UI v2 spec §12.5, UX spec §9.2: reads the stored settings, corrects the
+   * theme taken from localStorage and applies the terminal settings. Without
+   * a usable answer the local values stay (no banner, only console.warn) and
+   * the result is `null`: then the startup restores nothing and never writes
+   * the workspace. Otherwise it returns, from the SAME answer, what the
+   * startup needs for that (UX spec §7.2). */
   async function loadStoredSettings(): Promise<{ restore: boolean; workspace: unknown } | null> {
     let dto: Partial<UiSettingsDto> | null | undefined;
     try {
@@ -516,31 +516,31 @@ export function main(): void {
       if (raw !== currentTheme()) applyTheme(raw);
     } else {
       unknownStoredTheme = raw;
-      applyTheme(normalizeTheme(raw)); // warnt einmal, faellt auf turquoise
+      applyTheme(normalizeTheme(raw)); // warns and falls back to turquoise
     }
   }
 
-  /** Jedes Feld einzeln geprueft (`ui-settings-sync.ts`): eine aeltere oder
-   * unvollstaendige Antwort laesst die uebrigen Werte stehen. Der Schreiber
-   * kennt den gespeicherten Stand VOR `setTerminalPrefs`, damit das Echo des
-   * Abonnenten oben nichts schreibt. */
+  /** Each field is checked on its own (`ui-settings-sync.ts`): an older or
+   * incomplete answer leaves the other values as they are. The writer learns
+   * the stored state BEFORE `setTerminalPrefs`, so that the echo through the
+   * listener above writes nothing. */
   function applyStoredUi(dto: Partial<UiSettingsDto>): void {
     if (typeof dto.settings_path === "string") settingsPath = dto.settings_path;
     const stored = uiSettingsSync.applyStored(dto);
     if (stored.fields.restore_workspace !== undefined) restoreWorkspace = stored.fields.restore_workspace;
-    // `applySidebarRail` steht weiter unten; gerufen wird wie bei der Breite
-    // erst nach dem `await` in `loadStoredSettings`, also nach dem Mount.
+    // `applySidebarRail` is declared further down; as with the width, this
+    // runs only after the `await` in `loadStoredSettings`, so after the mount.
     if (stored.fields.sidebar_rail !== undefined && stored.fields.sidebar_rail !== sidebarRail) {
       sidebarRail = stored.fields.sidebar_rail;
       if (applySidebarRail()) gridHandle?.refit();
     }
     setTerminalPrefs(stored.prefs);
-    // UX-Spec §7.8: die gespeicherte Breite gilt, sobald die Antwort da ist --
-    // ohne `onCommit`, also ohne Schreiben, und nur, solange der Nutzer in
-    // diesem Lauf noch keine gewaehlt hat. Kommt sie vor dem Raster, messen
-    // die Terminals beim Mounten schon richtig; steht es bereits, passt es
-    // sich einmal an. `sidebarResize` steht weiter unten; gerufen wird erst
-    // nach dem `await` in `loadStoredSettings`, also nach dem Mount.
+    // UX spec §7.8: the stored width applies as soon as the answer is there,
+    // without `onCommit` (so without a write), and only while the user has
+    // not chosen one in this run. If it comes before the grid, the terminals
+    // measure right when they mount; if the grid is there already, it adapts
+    // once. `sidebarResize` is declared further down; this runs only after
+    // the `await` in `loadStoredSettings`, so after the mount.
     const width = stored.fields.sidebar_width;
     if (width !== undefined && !sidebarWidthChosen && sidebarResize.setWidth(width)) gridHandle?.refit();
   }
@@ -553,8 +553,8 @@ export function main(): void {
   function onSidebarRailChange(value: boolean): void {
     sidebarRail = value;
     uiSettingsSync.schedule("sidebar_rail", value);
-    // Bei eingeklappter Seitenleiste aendert sich die Rasterflaeche sofort,
-    // hinter dem offenen Dialog.
+    // With the sidebar collapsed, the grid area changes at once, behind the
+    // open dialog.
     if (applySidebarRail()) gridHandle?.refit();
   }
 
@@ -568,19 +568,20 @@ export function main(): void {
       });
   }
 
-  /** Oeffnet die Einstellungen, ohne Angabe auf dem ersten Bereich. Tastatur
-   * und Schnelloeffnen rufen ohne Argument; die Marke im Fuss der Seitenleiste
-   * nennt About. */
+  /** Opens the settings, on the first section when none is given. The gear
+   * buttons, the keyboard and quick open call it without an argument; the
+   * brand mark (in the sidebar footer and in the icon rail) names About. */
   function onOpenSettings(section?: SettingsSectionId): void {
-    // Aus der Symbolleiste geoeffnet? Dann kann der Oeffner beim Schliessen
-    // verborgen sein (siehe `dispose` unten). `sidebarRailHandle` steht weiter
-    // unten; gerufen wird erst nach dem Mount, aus einem Klick oder Tastendruck.
+    // Opened from the icon rail? Then the opener may be hidden when the
+    // dialog closes (see `dispose` below). `sidebarRailHandle` is declared
+    // further down; this runs only after the mount, from a click, a key press
+    // or quick open.
     const fromRail = sidebarRailHandle.contains(document.activeElement);
     openDialog(
       { title: t("settings.title"), large: true },
       (container) => {
-        // Lesefunktionen statt Werte: jeder Bereich liest beim Mounten den
-        // Stand von jetzt (siehe `SettingsDialogOptions`).
+        // Getters instead of values: each section reads the current state
+        // when it mounts (see `SettingsDialogOptions`).
         const settings = mountSettingsDialog(container, {
           currentTheme,
           unknownStoredTheme: () => unknownStoredTheme,
@@ -596,11 +597,11 @@ export function main(): void {
         return {
           dispose() {
             settings.dispose();
-            // Nach `dispose` gibt die Dialoghuelle den Fokus an den Oeffner
-            // zurueck. Kam der Dialog aus der Symbolleiste und hat der
-            // Schalter "Icon rail when collapsed" sie inzwischen verborgen,
-            // nimmt ihr Knopf ihn nicht an: dann in die fokussierte Kachel,
-            // statt ihn ins Leere fallen zu lassen.
+            // After `dispose` the dialog shell gives the focus back to the
+            // opener. If the dialog came from the icon rail and the switch
+            // "Icon rail when collapsed" has hidden the rail meanwhile, its
+            // button cannot take the focus: then it goes into the focused
+            // tile instead of being lost.
             if (fromRail) queueMicrotask(focusTileIfRailGone);
           },
         };
@@ -609,7 +610,7 @@ export function main(): void {
   }
 
   function focusTileIfRailGone(): void {
-    // Die Symbolleiste steht noch: ihr Knopf hat den Fokus zurueckbekommen.
+    // The rail is still there: its button got the focus back.
     if (elements.app.classList.contains("sidebar-rail")) return;
     const active = document.activeElement;
     if (active instanceof HTMLElement && sidebarRailHandle.contains(active)) active.blur();
@@ -618,9 +619,9 @@ export function main(): void {
   }
 
   let firstRunInGridHandle: FirstRunHandle | null = null;
-  // Die Dialoghuelle dieses Laufs (`views/dialog.ts`): je `main()` eine
-  // eigene, damit die offene Ueberlagerung, ihr Fokus-Rueckkehrziel und die
-  // TOFU-Sperre an diesem Lauf haengen und nicht am Modul.
+  // The dialog shell of this run (`views/dialog.ts`): one per `main()`, so
+  // that the open overlay, its focus return target and the TOFU lock belong
+  // to this run and not to the module.
   const dialogs = mountDialogShell(elements.dialogRoot, elements.app);
   const { openDialog, closeDialog } = dialogs;
 
@@ -638,16 +639,19 @@ export function main(): void {
   }
 
   function markTerminalTransportLost(host: Host): void {
-    // Ohne Terminalverbindung keine Selbstreparatur der Steuerung (§5.3).
+    // No self-repair of the control connection without a terminal connection
+    // (UX spec §5.3).
     cancelSelfRepair(host.id);
-    // Mit dem Socket der Session: ohne ihn traefe die Sperre einer offenen
-    // Session des Standard-Sockets ihre Namensvetterin auf dem eigenen.
+    // With the session's socket: without it, the lock for an open session of
+    // the default socket would hit the session of the same name on the own
+    // socket.
     for (const session of host.sessions) {
       if (session.open) state.lockInput(host.id, session.name, socketOf(session));
     }
     state.setHostState(host.id, "failed", t("terminal.transportLost"));
-    // UX-Spec §5.4: Hosts mit Schluessel oder ssh-agent verbindet die App
-    // selbst neu; bis dahin zeigen Hostzeile und Kacheln "Reconnecting…".
+    // UX spec §5.4: the app reconnects hosts with a key or ssh-agent whose
+    // last connection needed no secret; until then the host row and the
+    // tiles show "Reconnecting…".
     if (reconnectsByItself(host)) hostReconnects.start(host.id);
   }
 
@@ -666,12 +670,12 @@ export function main(): void {
     if (pending?.lost) markTerminalTransportLost(host);
   }
   // A saved row remains visible until persistence completes. Its metadata must
-  // not change underneath an outstanding edit/removal. `keepsConnection`: die
-  // Verbindung darf derweil weiterlaufen und auch neu aufgebaut werden -- bei
-  // jedem Bearbeiten, denn "Save" speichert zuerst und trennt erst nach dem
-  // Erfolg (UX-Spec §7.7); ein Versuch des
-  // Neuverbindens (§5.4) endete sonst als `superseded`. Nur das Entfernen
-  // haelt Verbindungen an.
+  // not change underneath an outstanding edit/removal. `keepsConnection`: the
+  // connection may keep running meanwhile and may also be set up again. That
+  // applies to every edit, because "Save" saves first and disconnects only
+  // after success (UX spec §7.7); a reconnect attempt (§5.4) would otherwise
+  // end as `superseded`. Only a removal disconnects the host and lets no new
+  // connection start meanwhile.
   const hostChangesInFlight = new Map<string, { keepsConnection: boolean }>();
   interface ControlRepairAttempt {
     connection: SessionConnection;
@@ -681,10 +685,10 @@ export function main(): void {
   }
   const controlRepairs = new Map<string, ControlRepairAttempt>();
 
-  /** Was ein Reparaturaufruf fuer die Selbstreparatur bedeutet: `started`, wenn
-   * er das Backend erreicht hat (nur dann zaehlt er als Versuch), und der
-   * Fehlercode einer Ablehnung -- daran bricht die Reihe bei einem
-   * Hostschluesselfehler ab, auch wenn dessen Ereignis zuerst kam. */
+  /** What a repair call means for the self-repair: `started` when it reached
+   * the backend (only then does it count as an attempt), and the error code
+   * of a refusal. On a host key error the series stops by this code, even
+   * when the error's event came first. */
   interface RepairOutcome {
     started: boolean;
     failure: string | null;
@@ -759,43 +763,44 @@ export function main(): void {
     }
   }
 
-  // --- Selbstreparatur der Steuerung (UX-Spec §5.3) ----------------------
+  // --- Self-repair of the control connection (UX spec §5.3) --------------
   //
-  // Hosts mit Schluessel oder ssh-agent reparieren eine abgebrochene
-  // Steuerverbindung selbst, solange ihre Terminalverbindung lebt: Versuche
-  // nach 2, 5, 15, 30 und 60 s (je +-20 %), hoechstens fuenf je Ausfall, ueber
-  // denselben Weg wie "Restore updates", aber ohne Geheimnis. Die Reihe endet
-  // mit `ready` (der Ausfall ist vorbei), mit `authentication_required` (das
-  // Formular erscheint), nach dem fuenften Fehlschlag (der Kasten erscheint)
-  // und wenn die Verbindung endet. Bis `ready` beginnt kein neuer Ausfall:
-  // weitere `degraded` desselben Ausfalls starten keine zweite Reihe.
+  // Hosts with a key or ssh-agent repair a broken control connection
+  // themselves while their terminal connection lives: attempts after 2, 5,
+  // 15, 30 and 60 s (each +-20 %), at most five per outage, by the same path
+  // as "Restore updates" but without a secret. The series ends with `ready`
+  // (the outage is over), with `authentication_required` (the form appears),
+  // after the fifth failure (the box appears), on a host key error, and when
+  // the connection ends. No new outage begins before `ready`: further
+  // `degraded` events of the same outage start no second series.
   interface SelfRepair {
     connection: SessionConnection;
-    /** Versuche dieses Ausfalls, die das Backend erreicht haben. */
+    /** Attempts of this outage that reached the backend. */
     attempts: number;
-    /** waiting: Zeitgeber laeuft; running: Versuch unterwegs; settling: der
-     * Versuch ist zurueck, sein Ergebnis kommt noch als Ereignis; stopped:
-     * Reihe zu Ende, Kasten oder Formular stehen bis `ready`. */
+    /** waiting: the timer runs; running: an attempt is in flight; settling:
+     * the attempt has returned and its result is still to come as an event;
+     * stopped: the series is over, and the box or the form stays until
+     * `ready`. */
     phase: "waiting" | "running" | "settling" | "stopped";
-    /** Wartezeit bis zum naechsten Versuch bzw. Frist fuer "settling". */
+    /** The delay before the next attempt, or the deadline for "settling". */
     timer: ReturnType<typeof setTimeout> | null;
   }
   const selfRepairs = new Map<string, SelfRepair>();
-  /** Bleibt nach einem Versuch das entscheidende Ereignis aus, gilt er nach
-   * dieser Frist als gescheitert. Der Aufruf ist dann schon zurueck, und sein
-   * Ereignis kommt sonst im selben Augenblick. */
+  /** If the deciding event does not arrive after an attempt, the attempt
+   * counts as failed after this deadline. The call has returned by then, and
+   * its event otherwise comes at the same moment. */
   const SELF_REPAIR_SETTLE_MS = 20_000;
 
   function selfRepairAuth(host: Host): AuthChoice {
-    // Dieselbe Wahl wie das Formular, ohne Passphrase und ohne Passwort.
-    // Bewusst nicht `storedAuthChoice`: die Selbstreparatur nimmt nie ein
-    // Passwort (`startSelfRepair` laesst Passwort-Hosts aus).
+    // The same choice as the form, without passphrase and without password.
+    // Deliberately not `storedAuthChoice`: the self-repair never takes a
+    // password (`startSelfRepair` skips password hosts).
     return host.authKind === "key" && host.keyPath
       ? { kind: "key", path: host.keyPath, passphrase: "" }
       : { kind: "agent" };
   }
 
-  /** Folgt dem gerade angewandten Steuerzustand eines Ereignisses. */
+  /** Follows the control state an event has just applied. */
   function followControlForSelfRepair(host: Host): void {
     const stale = selfRepairs.get(host.id);
     if (stale && !isCurrentConnection(stale.connection)) cancelSelfRepair(host.id);
@@ -825,7 +830,7 @@ export function main(): void {
     repair.timer = null;
   }
 
-  /** Wartet auf den naechsten Versuch, oder beendet die Reihe nach dem fuenften. */
+  /** Waits for the next attempt, or ends the series after the fifth. */
   function scheduleSelfRepair(hostId: string, repair: SelfRepair): void {
     clearSelfRepairTimer(repair);
     const delay = retryDelay(repair.attempts);
@@ -847,34 +852,33 @@ export function main(): void {
     repair.phase = "running";
     const outcome = await onRepairControl(hostId, selfRepairAuth(repair.connection.host));
     if (selfRepairs.get(hostId) !== repair || repair.phase !== "running") return;
-    // Nur ein Versuch, der das Backend erreicht hat, verbraucht einen der fuenf.
+    // Only an attempt that reached the backend uses up one of the five.
     if (outcome.started) repair.attempts += 1;
-    // Nie weiter bei einem Hostschluesselfehler: das
-    // Backend meldet ihn als degraded, er darf aber keinen Versuch mehr ausloesen.
+    // Never go on after a host key error: the backend reports it as degraded,
+    // but it must not cause another attempt.
     if (outcome.failure === "host_key_rejected") stopSelfRepair(hostId, repair, false);
     else settleSelfRepair(hostId, repair);
   }
 
-  /** Wertet den Steuerzustand nach einem Versuch aus. */
+  /** Evaluates the control state after an attempt. */
   function settleSelfRepair(hostId: string, repair: SelfRepair): void {
     const control = state.controlForHost(hostId).state;
     if (control === "ready") finishSelfRepair(hostId);
     else if (control === "authentication_required") stopSelfRepair(hostId, repair, true);
     else if (control === "degraded") scheduleSelfRepair(hostId, repair);
     else {
-      // reconnecting: der Aufruf kam vor seinem Ereignis zurueck, oder eine
-      // andere Reparatur laeuft noch. Das naechste Ereignis entscheidet; bleibt
-      // es aus, gilt der Versuch nach der Frist als gescheitert.
+      // reconnecting: the call returned before its event, or another repair
+      // is still running. The next event decides; if it does not come, the
+      // attempt counts as failed after the deadline.
       clearSelfRepairTimer(repair);
       repair.phase = "settling";
       if (!backgroundStopped) repair.timer = setTimeout(() => giveUpSettling(hostId, repair), SELF_REPAIR_SETTLE_MS);
     }
   }
 
-  /** Das entscheidende Ereignis blieb aus: der Versuch gilt als gescheitert.
-   * Ein stehengebliebenes `reconnecting` wird beendet, sonst koennte der
-   * naechste Versuch nicht beginnen, zaehlte nicht, und die Reihe kaeme nie
-   * zu ihrem Ende. */
+  /** The deciding event did not come: the attempt counts as failed. A
+   * `reconnecting` state left behind is ended; otherwise the next attempt
+   * could not start, would not count, and the series would never end. */
   function giveUpSettling(hostId: string, repair: SelfRepair): void {
     if (backgroundStopped || selfRepairs.get(hostId) !== repair || repair.phase !== "settling") return;
     repair.timer = null;
@@ -882,7 +886,8 @@ export function main(): void {
       cancelSelfRepair(hostId);
       return;
     }
-    // Eine noch laufende Reparatur gibt ihren Besitz frei (ohne Besitzer folgenlos).
+    // A repair still running releases its ownership (no effect without an
+    // owner).
     onCancelControlRepair(hostId);
     const control = state.controlForHost(hostId);
     if (control.state === "reconnecting") {
@@ -893,25 +898,25 @@ export function main(): void {
     scheduleSelfRepair(hostId, repair);
   }
 
-  /** Ende der Reihe innerhalb des Ausfalls; der Eintrag bleibt bis `ready`,
-   * damit derselbe Ausfall keine neue Reihe beginnt. */
+  /** Ends the series within the outage; the entry stays until `ready`, so
+   * that the same outage starts no new series. */
   function stopSelfRepair(hostId: string, repair: SelfRepair, showForm: boolean): void {
     clearSelfRepairTimer(repair);
     repair.phase = "stopped";
     state.setControlSelfRepairing(hostId, false);
-    // Ohne Fokuswechsel: das Ereignis kommt im Hintergrund, der Nutzer tippt
-    // womoeglich gerade im Terminal.
+    // No focus change: the event comes in the background, and the user may
+    // be typing in a terminal.
     if (showForm) sidebarHandle.openControlRepair(hostId);
   }
 
-  /** Der Ausfall ist vorbei. */
+  /** The outage is over. */
   function finishSelfRepair(hostId: string): void {
     cancelSelfRepair(hostId);
     state.setControlSelfRepairing(hostId, false);
   }
 
-  /** Raeumt Zeitgeber und Eintrag. Endet die Verbindung, nimmt AppState die
-   * Anzeige selbst zurueck (`setRuntimeId`, `setHostState`, `removeHost`). */
+  /** Clears the timer and the entry. When the connection ends, AppState takes
+   * the display back itself (`setRuntimeId`, `setHostState`, `removeHost`). */
   function cancelSelfRepair(hostId: string): void {
     const repair = selfRepairs.get(hostId);
     if (!repair) return;
@@ -919,31 +924,31 @@ export function main(): void {
     selfRepairs.delete(hostId);
   }
 
-  // --- Neuverbinden nach Verlust der Terminalverbindung (UX-Spec §5.4) ----
+  // --- Reconnecting after the terminal connection is lost (UX spec §5.4) -
   //
-  // Den Zeitplan fuehrt `state/reconnect.ts`. Hier steht, welcher Host neu
-  // verbunden wird (Schluessel oder ssh-agent, und die letzte Verbindung in
-  // diesem Lauf brauchte kein Geheimnis) und was ein Versuch ist: derselbe
-  // volle Aufbau wie "Retry", ohne Geheimnis. Verbinden von Hand, Trennen und
-  // Entfernen beenden die Reihe (`onConnectHost`, `onDisconnectHost`). Die
-  // Selbstreparatur der Steuerung kommt ihr nicht in die Quere: die ist beim
-  // Transportverlust schon abgebrochen (`markTerminalTransportLost`) und
-  // beginnt erst wieder auf einer lebenden Verbindung.
+  // `state/reconnect.ts` keeps the schedule. This file decides which host is
+  // reconnected (key or ssh-agent, and its last connection in this run
+  // needed no secret) and what an attempt is: the same full connection as
+  // "Retry", without a secret. Connecting by hand, disconnecting and removing
+  // end the series (`onConnectHost`, `onDisconnectHost`). The self-repair of
+  // the control connection does not get in its way: it was cancelled when the
+  // transport was lost (`markTerminalTransportLost`) and starts again only on
+  // a live connection.
   const hostReconnects = createHostReconnector({
     attempt: (hostId) => connectHost(hostId),
     onActiveChange: (hostId, active) => state.setHostReconnecting(hostId, active),
     setTimer: (callback, ms) => setTimeout(callback, ms),
     clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
   });
-  /** Hosts, deren letzte erfolgreiche Verbindung in diesem Lauf eine
-   * Passphrase oder ein Passwort brauchte. Sie bleiben von Hand (§5.4). */
+  /** Hosts whose last successful connection in this run needed a passphrase
+   * or a password. They stay manual (UX spec §5.4). */
   const hostsConnectedWithSecret = new Set<string>();
-  /** "hostname:port" jeder Hostschluesselfrage, die abgelaufen ist
-   * (`mountHostKeyPrompt`s `onExpired`). Scheitert danach ein Aufbau von
-   * `connectHost` an diesem Ziel mit `connect_timeout`, war es die Frage: ihr
-   * Satz steht dann im Hinweis der Seitenleiste, der kein Alert ist, und wird
-   * deshalb einmal angesagt. Erststart und "Add host" verbinden nicht hier --
-   * ihre Alert-Zeile sagt ihn selbst an. */
+  /** "hostname:port" of every host key prompt that expired
+   * (`mountHostKeyPrompt`'s `onExpired`). If a connection by `connectHost`
+   * to that target then fails with `connect_timeout`, the prompt was the
+   * cause: its sentence is then shown in the sidebar notice, which is not an
+   * alert, and so it is announced once. The first run and "Add host" do not
+   * connect through here; their alert line announces it itself. */
   const expiredHostKeyPrompts = new Set<string>();
 
   function reconnectsByItself(host: Host): boolean {
@@ -954,15 +959,16 @@ export function main(): void {
     void getCurrentWindow()
       .requestUserAttention(null)
       .catch(() => {});
-    // §5.3: bekommt das Fenster den Fokus, startet ein wartender Versuch sofort.
+    // UX spec §5.3: when the window gets the focus, a waiting attempt starts
+    // at once.
     for (const [hostId, repair] of selfRepairs) {
       if (repair.phase === "waiting") void runSelfRepair(hostId, repair);
     }
-    // §5.4: ebenso ein wartender Versuch des Neuverbindens.
+    // UX spec §5.4: so does a waiting reconnect attempt.
     hostReconnects.wake();
   }
 
-  /** §5.4: das Ereignis `online` zieht einen wartenden Versuch vor. */
+  /** UX spec §5.4: the `online` event brings a waiting attempt forward. */
   function onOnline(): void {
     hostReconnects.wake();
   }
@@ -981,22 +987,21 @@ export function main(): void {
         onTerminalError: (text, detail) => showGlobalError(text, detail),
         onCloseTerminal: closeSessionTile,
         onReconnectHost: (hostId) => void reconnectHostFromTile(hostId),
-        // UX-Spec §7.9: dieselbe Zielhost-Kette wie
-        // Strg+Umschalt+N; mit Host landet sie im selben Dialog wie die
-        // Seitenleiste (`onNewSession`, inklusive dessen "nicht
-        // verbunden"-Meldung).
+        // UX spec §7.9: the same target host chain as Ctrl+Shift+N; with a
+        // host it ends in the same dialog as the sidebar (`onNewSession`,
+        // including its "not connected" message).
         onNewSession: newSessionOnTargetHost,
         onConnectionLost: onTerminalConnectionLost,
-        // Ohne Probe, anders als bei `onConnectionLost`: dass EIN
-        // `open_terminal` abgelehnt wurde, sagt ueber den Host nichts --
-        // der haeufigste Grund ist "diese tmux-Session gibt es nicht mehr",
-        // und der Host antwortet dabei tadellos. Eine Probe wuerde eine
-        // Sessionliste holen, die alles bestaetigt, und nichts aendern.
+        // No probe, unlike `onConnectionLost`: that ONE
+        // `open_terminal` was refused says nothing about the host. The most
+        // common reason is "this tmux session no longer exists", and the host
+        // answers fine meanwhile. A probe would fetch a session list that
+        // confirms everything, and change nothing.
         onTerminalOpenFailed: (hostId, name, socket) => state.lockInput(hostId, name, socket),
         onTerminalCapacity: (hostId, name, detail, socket) => {
-          // Spec 2026-10-19 §8.3: die Kachel bekam nie einen Kanal. Sie geht,
-          // statt als "Disconnected" stehen zu bleiben; ein neuer Klick auf die
-          // Session versucht es wieder. Der Rohtext steht hinter "Copy details".
+          // Spec 2026-10-19 §8.3: the tile never got a channel. It closes
+          // instead of staying as "Disconnected"; another click on the
+          // session tries again. The raw text is behind "Copy details".
           closeSessionTile(hostId, name, socket);
           const host = state.hosts.find((candidate) => candidate.id === hostId);
           showGlobalError(t("terminal.capacity", { host: host?.label ?? hostId }), detail);
@@ -1005,12 +1010,11 @@ export function main(): void {
     }
   }
 
-  /** Spec §11.2: "Kein Host angelegt -> Erststart ... im Rasterbereich,
-   * damit die Seitenleiste sichtbar bleibt" -- NICHT `mountGrid` UND
-   * `mountFirstRun` gleichzeitig in `elements.grid`, `mountGrid` wird schlicht
-   * noch gar nicht gemountet (siehe `gridHandle`s Kommentar oben: mit null
-   * Hosts gibt es ohnehin nichts, dessen Kachelzuordnung ein Dispose
-   * gefaehrden koennte). */
+  /** UI v2 spec §9.1: with no saved host, the first run mounts in the grid
+   * area, so that the sidebar stays visible. `mountGrid` and `mountFirstRun`
+   * never share `elements.grid`: the grid is simply not mounted yet (see the
+   * comment at `gridHandle` above; with no hosts there is no tile a dispose
+   * could harm). */
   function showFirstRunInGrid(): void {
     firstRunInGridHandle = mountFirstRun(elements.grid, {
       beforeConnect: () => connectionListenersReady,
@@ -1021,17 +1025,16 @@ export function main(): void {
   }
 
   function showHostsLoadError(message: string): void {
-    // Eine unlesbare `settings.toml` (z. B. aus einer neueren Version, siehe
-    // `settings::parse_settings`) darf nicht stillschweigend als "keine
-    // Hosts" (Erststart) durchgehen -- das wuerde dem Nutzer einen frischen
-    // Zustand vortaeuschen, obwohl seine bestehenden Hosts in Wirklichkeit
-    // nur unlesbar sind. Sichtbar machen statt verschlucken.
+    // An unreadable `settings.toml` (say, from a newer version, see
+    // `settings::parse_settings`) must not pass silently as "no hosts" (the
+    // first run): that would show the user a fresh state although the
+    // existing hosts are only unreadable. Show it instead of swallowing it.
     //
-    // Der Satz kommt ganz vom Backend (`could not load <pfad>: <grund>`, Spec
-    // §9.2 verlangt Pfad und Ursachenkette) und steht hier ohne einen zweiten
-    // Satz davor oder dahinter: fuer eine Datei aus einer neueren Version sagt
-    // er selbst, was zu tun ist, und "Datei reparieren oder verschieben"
-    // waere dort falsch.
+    // The sentence comes entirely from the backend (`could not load <path>:
+    // <cause>`; UX spec §9.2 asks for the path and the cause chain) and is
+    // shown without a second sentence before or after it: for a file
+    // from a newer version it says itself what to do, and "repair or move the
+    // file" would be wrong there.
     elements.grid.replaceChildren();
     const notice = document.createElement("p");
     notice.setAttribute("role", "alert");
@@ -1039,27 +1042,26 @@ export function main(): void {
     elements.grid.appendChild(notice);
   }
 
-  /** Ein Host ist frisch verbunden UND dauerhaft gespeichert (aus dem
-   * Erststart im Rasterbereich ODER aus der Seitenleisten-"+ Add
-   * host"-Ueberlagerung, siehe `onAddHost` unten -- beide rufen
-   * `mountFirstRun`, derselbe getestete Weg, keine zweite Kopie der
-   * Verbinden/Preflight/Speichern-Logik). `entry.id` ist die
-   * SETTINGS.TOML-ID, `runtimeId` die LAUFZEIT-ID (siehe Kopfkommentar) --
-   * `hostFromEntry` setzt bereits die erste, die zweite kommt daneben. */
+  /** A host is newly connected AND saved (from the first run in the grid
+   * area OR from the sidebar's "Add host" overlay, see `onAddHost` below;
+   * both call `mountFirstRun`, the same tested path, with no second copy of
+   * the connect, preflight and save logic). `entry.id` is the SETTINGS.TOML
+   * ID and `runtimeId` the RUNTIME ID (see the comment on the two ID spaces
+   * above); `hostFromEntry` sets the first, the second comes next to it. */
   function handleHostReady(runtimeId: string, entry: HostEntry, usedSecret: boolean): void {
     const host = hostFromEntry(entry);
     host.runtimeId = runtimeId;
     host.state = "connected";
-    // Spec 2026-11-15 §2: ein eben angelegter Host steht aufgeklappt da. Unter
-    // ihm zeigt die Seitenleiste dann die leere Liste mit "New session" --
-    // zugeklappt saehe man auf dem Telefon nur die Karte und drei Symbole.
+    // First-run spec 2026-11-15 §2: a host just added is shown expanded.
+    // Below it the sidebar then shows the empty list with "New session";
+    // collapsed, a phone would show only the card and three icons.
     host.expanded = true;
-    // Vor den fruehen Ereignissen unten: ein Transportverlust gleich nach dem
-    // Speichern fragt schon, ob der Host selbst neu verbunden wird (§5.4).
+    // Before the early events below: a transport loss right after saving
+    // already asks whether the host is reconnected by itself (UX spec §5.4).
     if (usedSecret) hostsConnectedWithSecret.add(entry.id);
     else hostsConnectedWithSecret.delete(entry.id);
     state.upsertHost(host);
-    // UX-Spec §7.1: auch dies ist eine gelungene Verbindung von Hand.
+    // UX spec §7.1: this too is a successful connection by hand.
     workspaceSync.hostConnected(entry.id);
     applyPendingRuntimeEvents(host);
     ensureGridMounted();
@@ -1068,11 +1070,11 @@ export function main(): void {
     scheduleStatusPoll(entry.id);
   }
 
-  /** Ein Host ist gespeichert, aber die Ansicht, die ihn verbunden hatte, war
-   * schon entsorgt, als `add_host` antwortete (`FirstRunOptions.onHostSaved`):
-   * die Verbindung ist freigegeben. Er erscheint deshalb wie nach einem
-   * Neustart -- gespeichert und getrennt, mit dem Raster statt des Erststarts
-   * daneben. Ein Lauf, der schon abgebaut ist, nimmt ihn nicht mehr auf. */
+  /** A host is saved, but the view that had connected it was already
+   * disposed when `add_host` answered (`FirstRunOptions.onHostSaved`), and
+   * the connection has been released. So it appears as after a restart:
+   * saved and disconnected, with the grid instead of the first run next to
+   * it. A run that has already been torn down does not take it in. */
   function handleHostSaved(entry: HostEntry): void {
     if (backgroundStopped) return;
     state.upsertHost(hostFromEntry(entry));
@@ -1093,12 +1095,12 @@ export function main(): void {
     };
   }
 
-  /** Refreshes duerfen weder einen neueren Listenstand noch eine gerade
-   * laufende Create/Kill-Folge ueberschreiben. Die Revision steigt bei
-   * Mutationsbeginn und bei jedem Schreiben der Sessionliste. */
+  /** A refresh must overwrite neither a newer list nor a create or kill
+   * sequence in flight. The revision goes up when a mutation starts and on
+   * every write of the session list. */
   const sessionListVersionByHostId = new Map<string, number>();
-  // Erfolgreiche Snapshots sind zugleich ein Lebenszeichen. Ein davor
-  // gestarteter Probe-Fehler darf dieses juengere Lebenszeichen nicht ersetzen.
+  // A successful snapshot is also a sign of life. A probe error from a probe
+  // started before it must not replace this newer sign of life.
   const successfulSessionLists = new WeakMap<Host, number>();
 
   function recordSessionListSuccess(host: Host): void {
@@ -1117,8 +1119,8 @@ export function main(): void {
     return { host, runtimeId: host.runtimeId, generation: connectGenerationByHostId.get(hostId) ?? 0 };
   }
 
-  // Jede Antwort gehoert zur Verbindung, auf der sie angefordert wurde.
-  // Auch Fehler einer entfernten oder neu verbundenen Hostzeile sind veraltet.
+  // Each answer belongs to the connection it was requested on. Errors for a
+  // host row that was removed or connected again are stale as well.
   function isCurrentConnection(connection: SessionConnection): boolean {
     const { host, runtimeId, generation } = connection;
     return (
@@ -1129,19 +1131,19 @@ export function main(): void {
     );
   }
 
-  /** Die Lage, unter der ein Lesen der Sessionliste begann. */
+  /** The situation in which a read of the session list began. */
   interface ListRead {
-    /** Die Verbindung ist nicht mehr dieselbe oder die Kontrollgeneration hat
-     * gewechselt: die Antwort gehoert nicht mehr zum aktuellen Stand. */
+    /** The connection is no longer the same, or the control generation has
+     * changed: the answer no longer belongs to the current state. */
     superseded(): boolean;
-    /** Wie `superseded()`, zusaetzlich nach einer inzwischen gelungenen Liste
-     * oder fuer einen Fehler einer anderen Kontrollgeneration. Ein solcher
-     * Fehlschlag sagt nichts mehr ueber die aktuelle Liste. */
+    /** Like `superseded()`, and also after a list that has succeeded since,
+     * or for an error of another control generation. Such a failure says
+     * nothing about the current list any more. */
     failureSuperseded(failure: SessionListError): boolean;
   }
 
-  /** Unmittelbar vor `list_sessions` oder `poll_status` zu nehmen: beide
-   * Pruefungen vergleichen mit dem Stand dieses Moments. */
+  /** To be taken right before `list_sessions` or `poll_status`: both checks
+   * compare with the state of that moment. */
   function beginListRead(hostId: string, connection: SessionConnection): ListRead {
     const controlGeneration = state.controlForHost(hostId).generation;
     const lastSuccess = successfulSessionLists.get(connection.host) ?? 0;
@@ -1159,9 +1161,9 @@ export function main(): void {
   const sessionMutations = new Map<string, { connection: SessionConnection; tail: Promise<void> }>();
   const overlayStatusInFlight = new Set<string>();
 
-  /** Create/Kill samt anschliessender Liste bilden je Verbindung eine Folge.
-   * So kann die Liste einer frueheren Mutation keine spaeter angelegte Kachel
-   * entfernen. Ein Verbindungswechsel wartet nicht auf die alte Folge. */
+  /** Create and kill, each with the list read after it, form one sequence
+   * per connection. So the list of an earlier mutation cannot remove a tile
+   * created later. A new connection does not wait for the old sequence. */
   function mutateSessions(connection: SessionConnection, operation: () => Promise<void>): Promise<void> {
     const hostId = connection.host.id;
     const controlGeneration = state.controlForHost(hostId).generation;
@@ -1185,9 +1187,10 @@ export function main(): void {
     return tail;
   }
 
-  /** Kontrollgeneration, unter der die Sessionliste der aktuellen Verbindung
-   * zuletzt geschrieben wurde. Eine frische Verbindung beginnt bei 0, wie das
-   * Backend. Neu geladen wird nur bei einer anderen Generation (UX-Spec §5.2). */
+  /** The control generation under which the session list of the current
+   * connection was last written. A new connection starts at 0, like the
+   * backend. The list is loaded again only for another generation (UX spec
+   * §5.2). */
   const listedGenerations = new Map<string, { runtimeId: string | null; generation: number }>();
 
   function listedGeneration(host: Host): number {
@@ -1201,16 +1204,16 @@ export function main(): void {
   function writeSessionRecords(hostId: string, listed: SessionListDto): void {
     const host = state.hosts.find((candidate) => candidate.id === hostId);
     if (!host) return;
-    // Jeder Aufrufer schreibt nur unter der Generation, unter der er fragte.
+    // Every caller writes only under the generation it asked under.
     listedGenerations.set(hostId, { runtimeId: host.runtimeId, generation: state.controlForHost(hostId).generation });
     sessionListVersionByHostId.set(hostId, (sessionListVersionByHostId.get(hostId) ?? 0) + 1);
     state.setSessionRecords(hostId, sessionRecords(listed.own.sessions), Date.now());
     writeDefaultSessions(hostId, listed.default);
-    // Jede angenommene Liste landet hier, gleich auf welchem Weg. Erst jetzt
-    // gibt es die Sessions: die gespeicherten Kacheln dieses Hosts belegen ihre
-    // Plaetze (UX-Spec §7.2), und eine per Klick gewuenschte Session oeffnet
-    // (§7.3). Die Reihenfolge ist Absicht: gespeicherte Kacheln tragen ihren
-    // Platz, die Wahl des Nutzers nimmt danach den naechsten freien.
+    // Every accepted list ends up here, whatever path it took. Only now do
+    // the sessions exist: the saved tiles of this host take their places (UX
+    // spec §7.2), and a session asked for by a click opens (§7.3). The order
+    // is deliberate: saved tiles keep their place, and the user's choice then
+    // takes the next free one.
     workspaceSync.hostListed(hostId);
     openSessionAfterConnect(hostId);
   }
@@ -1231,12 +1234,12 @@ export function main(): void {
     }));
   }
 
-  /** Die Liste des Standard-Sockets (Spec 2026-10-25 §6.2, §7): ihr Fehler
-   * gilt nur fuer sie; ist der Schalter aus, hat der Host dort keine Sessions.
-   * Fehlt der Teil, obwohl der Schalter jetzt an ist, ging die Frage noch bei
-   * ausgeschaltetem Schalter hinaus (Rust laesst ihn nur dann weg); sein Stand
-   * bleibt dann, wie er war. Eine Serverversion ohne Messung ergibt eine leere
-   * Gruppe. */
+  /** The default socket's list (standard-socket spec 2026-10-25 §6.2, §7):
+   * its error applies only to it; with the switch off, the host has no
+   * sessions there. If the part is missing although the switch is on now,
+   * the request went out while the switch was still off (Rust leaves it out
+   * only then), and its state stays as it was. A server version that has not
+   * been measured gives an empty group. */
   function writeDefaultSessions(hostId: string, listed: SocketSessionsDto | null): void {
     if (listed === null) {
       if (!showsDefaultSocket(hostId)) {
@@ -1250,8 +1253,8 @@ export function main(): void {
       return;
     }
     state.setUnsupportedDefaultVersion(hostId, listed.unsupported_version);
-    // `attached` zaehlt fuer den Hinweis zur Fenstergroesse nur ANDERE Clients:
-    // zeigt die App die Session gerade, ist einer davon ihr eigener.
+    // For the window size notice, `attached` counts only OTHER clients: when
+    // the app shows the session right now, one of them is its own.
     const records = sessionRecords(listed.sessions).map((record) => {
       const shown = state.tileForSession(sessionKey(hostId, record.name, "default")) !== null;
       const attached = record.attached == null ? null : Math.max(0, record.attached - (shown ? 1 : 0));
@@ -1260,8 +1263,9 @@ export function main(): void {
     state.setSessionRecords(hostId, records, Date.now(), "default");
   }
 
-  /** Schalter "Show tmux sessions" (Spec 2026-10-25 §10.1): ist er aus, liest
-   * die App den Standard-Socket dieses Hosts gar nicht. Fehlt er, gilt an. */
+  /** The switch "Show tmux sessions" (standard-socket spec 2026-10-25 §10,
+   * item 1): when it is off, the app does not read this host's default socket
+   * at all. When it is missing, it counts as on. */
   function showsDefaultSocket(hostId: string): boolean {
     return state.hosts.find((host) => host.id === hostId)?.showDefaultSocket !== false;
   }
@@ -1270,11 +1274,12 @@ export function main(): void {
     return showsDefaultSocket(hostId) ? { includeDefault: true } : {};
   }
 
-  /** Status overlay only, via the slim poll_status query; membership of
-   * the sidebar list stays with writeSessionRecords (connect/create/kill/reload).
-   * Je Socket (Spec 2026-10-25 §6.3): ein Ausfall des Standard-Sockets macht
-   * nur dessen Sessions veraltet. Die Antwort ist immer Rust
-   * `commands::StatusPollsDto` mit `own` und `default`. */
+  /** Status overlay only, via the slim poll_status query; membership of the
+   * sidebar list stays with writeSessionRecords (connect/create/kill/reload).
+   * Per socket (standard-socket spec 2026-10-25 §6.3): a failure of the
+   * default socket makes only its own sessions stale. The answer is always
+   * Rust `commands::StatusPollsDto` with `own`, and with `default` only when
+   * the default socket was asked for. */
   async function overlaySessionStatus(hostId: string): Promise<void> {
     if (!document.getElementById("app")) return;
     const connection = sessionConnection(hostId);
@@ -1300,7 +1305,8 @@ export function main(): void {
       }
     } catch {
       // A failed poll must not rewrite the list or invent ended. It does make
-      // the shown values history until a later query succeeds (spec 4.6).
+      // the shown values history until a later query succeeds (MVP spec
+      // §4.6).
       if (isCurrentConnection(connection)) {
         state.markStatusStale(hostId);
         state.markStatusStale(hostId, "default");
@@ -1331,21 +1337,21 @@ export function main(): void {
         statusReason: row.status_reason,
       })),
       Date.now(),
-      // UX-Spec §5.2: fiel eine Quelle aus, ueberschreibt ihr "unknown"
-      // keinen Live-Wert; der alte Wert bleibt, als veraltet markiert.
+      // UX spec §5.2: when a source failed, its "unknown" overwrites no live
+      // value; the old value stays, marked as stale.
       { keepUnknown: !poll.agents_ok || !poll.titles_ok, ...(socket === "default" ? { socket } : {}) },
     );
   }
 
-  /** Spec 2026-10-25 §6.3: Sessions des Standard-Sockets entstehen ausserhalb
-   * der App. Zeigt seine Abfrage eine unbekannte Session-ID oder einen neuen
-   * Server, laedt die App die Liste neu, hoechstens alle 10 s je Host. Laeuft
-   * dort ein Server, an dem die App nicht anhaengt, sind seine Sessions nie
-   * in der Liste; dann laedt nur ein neuer Server neu, sonst liefe das
-   * Neuladen ohne Ende. */
+  /** Standard-socket spec 2026-10-25 §6.3: sessions of the default socket
+   * are created outside the app. When its poll shows an unknown session ID
+   * or a new server, the app loads the list again, at most every 10 s per
+   * host. If a server runs there whose version the app does not support, its
+   * sessions are never in the list; then only a new server causes a reload,
+   * or the reloading would never end. */
   const DEFAULT_LIST_RELOAD_MS = 10_000;
   const defaultListReloads = new Map<string, number>();
-  /** Der Server der letzten vollstaendigen Abfrage des Standard-Sockets. */
+  /** The server of the last complete poll of the default socket. */
   const defaultPollServers = new Map<string, string>();
 
   function reloadDefaultListOnNews(hostId: string, poll: StatusPollDto): void {
@@ -1372,13 +1378,13 @@ export function main(): void {
     void refreshSessions(hostId);
   }
 
-  // Polltakt je Host (UX-Spec §5.2, Nachtrag vom 27.10.): der naechste Poll
-  // beginnt 2 s nach dem Beginn des vorigen, fruehestens 0,5 s nach seinem
-  // Ende; zwei Polls eines Hosts laufen nie zugleich. Gemessen ab dem Ende
-  // wuchs der Takt mit jeder Abfragedauer, unter Last auf gut 4 s (Abnahme
-  // vom 25.10.). Laeuft fuer den Host gerade `list_sessions`, setzt er aus;
-  // die Liste wartet nie auf den Poll. Jede Verbindung startet die Kette,
-  // ohne Verbindung endet sie von selbst.
+  // The poll rhythm per host (UX spec §5.2): the next poll starts 2 s after
+  // the start of the previous one, at the earliest 0.5 s after its end; two
+  // polls of one host never run at the same time. Measured from the end, the
+  // interval grew with every query's duration, to about 4.5 s under four
+  // flooding tiles (UX spec §5.2). While `list_sessions` runs for the host,
+  // the poll skips; the list never waits for the poll. Every connection
+  // starts the chain, and without a connection it ends by itself.
   let backgroundStopped = false;
   const pollTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const pollStarts = new Map<string, number>();
@@ -1387,8 +1393,8 @@ export function main(): void {
   function scheduleStatusPoll(hostId: string): void {
     if (backgroundStopped || pollTimers.has(hostId)) return;
     const started = pollStarts.get(hostId);
-    // Die Obergrenze greift nur, wenn die Uhr seit `started` zurueckgestellt
-    // wurde; sonst setzte der Poll des Hosts um diesen Betrag aus.
+    // The upper bound applies only when the clock was set back since
+    // `started`; otherwise the host's poll would pause by that amount.
     const delay = started === undefined
       ? SESSION_STATUS_POLL_MS
       : Math.min(
@@ -1403,8 +1409,8 @@ export function main(): void {
 
   async function runStatusPoll(hostId: string): Promise<void> {
     if (!sessionConnection(hostId)) return;
-    // Auch ein ausgesetzter Poll zaehlt als Takt: waehrend einer Liste wird
-    // alle 2 s nachgesehen, wie bisher.
+    // A skipped poll counts as a beat too: while a list runs, the poll looks
+    // again every 2 s.
     pollStarts.set(hostId, Date.now());
     try {
       if (!listsInFlight.has(hostId)) await overlaySessionStatus(hostId);
@@ -1418,23 +1424,24 @@ export function main(): void {
     if (timer !== undefined) clearTimeout(timer);
     pollTimers.delete(hostId);
     pollStarts.delete(hostId);
-    // Der Server einer frueheren Verbindung ist kein "neuer" fuer die naechste.
+    // The server of an earlier connection is not a "new" one for the next.
     defaultPollServers.delete(hostId);
     defaultListReloads.delete(hostId);
   }
 
-  /** `list_sessions` auf der lebenden Verbindung; waehrenddessen pausiert der Poll.
-   * Die Antwort ist immer Rust `commands::SessionListDto` (Spec 2026-10-25
-   * §6.2), jede Zeile mit allen Feldern. */
+  /** `list_sessions` on the live connection; the poll pauses meanwhile. The
+   * answer is always Rust `commands::SessionListDto` (standard-socket spec
+   * 2026-10-25 §6.2), every row with all fields. */
   async function listSessions(hostId: string, runtimeId: string): Promise<SessionListDto> {
     listsInFlight.set(hostId, (listsInFlight.get(hostId) ?? 0) + 1);
     try {
       const listed = await invoke<SessionListDto>("list_sessions", { hostId: runtimeId, ...includeDefaultArg(hostId) });
-      // Ob die Liste gelang, entscheidet der eigene Socket (Spec 2026-10-25
-      // §7): sein Fehler nimmt den Weg jedes gescheiterten Aufrufs, und die
-      // Liste des Standard-Sockets bleibt dann, wie sie war.
-      // Die Liste des Standard-Sockets geht mit, damit der Fehlerweg sie
-      // trotzdem schreiben kann (Spec 2026-10-25 §6.2, "und umgekehrt").
+      // The own socket decides whether the list succeeded (standard-socket
+      // spec 2026-10-25 §7): its error takes the path of every failed call.
+      // The default socket's list goes along with the error, so that an error
+      // path can still write it, since an error of one socket leaves the
+      // other's list valid (§6.2). `refreshSessions` writes it; after a create
+      // or a kill it stays as it was.
       if (listed.own.error) throw new SessionListFailure(listed.own.error, listed.default);
       return listed;
     } finally {
@@ -1444,17 +1451,16 @@ export function main(): void {
     }
   }
 
-  /** `hostId` ist die SETTINGS-ID -- die Uebersetzung auf die Laufzeit-ID
-   * geschieht hier drinnen und nirgends sonst. Diese Funktion benutzt beide
-   * Raeume in einem Atemzug: `list_sessions` meint die lebende Verbindung,
-   * `writeSessionRecords`/`sessionListVersionByHostId` meinen den gespeicherten
-   * Host. Ein einziger Parameter fuer beides waere die eine Stelle, an der
-   * ein Aufrufer den falschen Raum liefern KANN -- deshalb nimmt sie den
-   * Raum, in dem der Rest des Programms denkt.
+  /** `hostId` is the SETTINGS ID; the translation to the runtime ID happens
+   * in here and nowhere else. This function uses both spaces at once:
+   * `list_sessions` means the live connection, `writeSessionRecords` and
+   * `sessionListVersionByHostId` mean the saved host. One parameter for both
+   * would be the one place where a caller COULD pass the wrong space, so it
+   * takes the space the rest of the program thinks in.
    *
-   * Ohne lebende Verbindung wird gar nicht erst gefragt: das Backend
-   * antwortete auf eine unbekannte ID ohnehin mit "host not connected", der
-   * Rueckgabewert ist derselbe. */
+   * Without a live connection it does not ask at all: the backend would
+   * answer an unknown ID with "host not connected" anyway, and the result is
+   * the same. */
   async function refreshSessions(hostId: string): Promise<SessionRefresh> {
     const connection = sessionConnection(hostId);
     if (!connection) return { ok: false, error: "host not connected" };
@@ -1464,15 +1470,14 @@ export function main(): void {
     try {
       const listed = await listSessions(hostId, runtimeId);
       if (read.superseded()) return { ok: true };
-      // Ein aktueller Erfolg bestaetigt die Verbindung auch dann, wenn eine
-      // laufende Mutation oder juengere Liste das Inventarschreiben sperrt.
+      // A current success confirms the connection even when a mutation in
+      // flight or a newer list blocks the write of the inventory.
       recordSessionListSuccess(connection.host);
-      // Die Wache gilt AUSSCHLIESSLICH dem Schreiben. Ein ueberholter Refresh
-      // bleibt ein GEGLUECKTER Refresh und meldet `{ ok: true }` -- der Host
-      // hat geantwortet, und das ist alles, was `probeHost` unten aus diesem
-      // Rueckgabewert liest. Ein `{ ok: false }` (oder ein dritter Zustand,
-      // den die Probe als Fehlschlag deutete) waere ein NEUER Weg, einen
-      // lebenden Host anzuschwaerzen.
+      // The guard is ONLY about the write. A refresh that was overtaken
+      // stays a SUCCESSFUL refresh and returns `{ ok: true }`: the host has
+      // answered. No caller reads the result today (`probeHost` below only
+      // awaits it); a caller that did must not take an overtaken refresh as
+      // a sign that a live host failed.
       const mutation = sessionMutations.get(hostId);
       if (
         !(mutation && isCurrentConnection(mutation.connection)) &&
@@ -1491,14 +1496,15 @@ export function main(): void {
     }
   }
 
-  // Eine Probe pro lebender Verbindung. Ein haengender Aufruf der alten
-  // Verbindung darf die erste Probe nach Reconnect nicht unterdruecken.
+  // One probe per live connection. A hanging call of the old connection must
+  // not suppress the first probe after a reconnect.
   const hostProbesInFlight = new Map<string, SessionConnection>();
 
   // A lost PTY and a failed control query do not prove terminal transport loss.
   // Keep the affected tile locked; the probe only updates the inventory notice.
-  // UX-Spec §5.5: a tile that reattaches quietly shows "Reconnecting…" and
-  // stays unlocked; the grid reports a failed series via onTerminalOpenFailed.
+  // UX spec §5.5: a tile that reattaches quietly shows "Reconnecting…" and is
+  // not locked here (no lock strip); the grid blocks its input meanwhile and
+  // reports a failed series via onTerminalOpenFailed.
   function onTerminalConnectionLost(
     hostId: string,
     name: string,
@@ -1518,8 +1524,8 @@ export function main(): void {
     try {
       await refreshSessions(hostId);
     } finally {
-      // Ein spaeter Abschluss darf nur SEINE Probe entfernen, niemals die
-      // inzwischen laufende Probe einer neueren Verbindung.
+      // A late finish may remove only ITS probe, never the probe of a newer
+      // connection that runs by now.
       if (hostProbesInFlight.get(hostId) === connection) hostProbesInFlight.delete(hostId);
     }
   }
@@ -1529,31 +1535,30 @@ export function main(): void {
     if (tile) state.closeTile(tile.id);
   }
 
-  /** Beendet die tmux-Session auf dem Host. Die Rueckfrage liegt in der
-   * Seitenleiste; wer hier ankommt, hat bestaetigt.
+  /** Ends the tmux session on the host. The confirmation lives in the
+   * sidebar; whoever gets here has confirmed.
    *
-   * Die Kachel wird ZUERST geraeumt, aus demselben Grund, aus dem das
-   * Backend seinen Terminaleintrag vor dem `kill-session` entfernt: sonst
-   * stuende die Kachel einen Wimpernschlag lang an einer Sitzung, die es
-   * nicht mehr gibt.
+   * The tile is cleared FIRST, for the same reason the backend removes its
+   * terminal entry before the `kill-session`: otherwise the tile would show,
+   * for a moment, a session that no longer exists.
    *
-   * Danach die Liste neu holen -- die beendete Session verschwindet dadurch
-   * aus der Seitenleiste. Bewusst ueber `writeSessionRecords` mit erhoehter
-   * Frischewache, wie in `createSession`: dieses Schreiben ist per Bauart
-   * das juengste.
+   * Then the list is fetched again, and the ended session disappears from
+   * the sidebar. Deliberately through `writeSessionRecords`, which raises the
+   * freshness revision, as in `createSession`: by design this write is the
+   * newest.
    *
-   * `target` ist die Session, die die Rueckfrage zeigte. Ohne sie liest die
-   * App die Kennung erst hier nach dem Namen nach; wartet der Kill hinter
-   * einer anderen Aenderung, kann darunter inzwischen eine neue Session
-   * stehen. */
+   * `target` is the session the confirmation showed. Without it, the app
+   * looks up the identity by name only here; if the kill waits behind
+   * another change, that name may by now belong to a new session. */
   async function killSession(
     hostId: string,
     name: string,
     socket: SessionSocket = "app",
     target?: KillTarget,
   ): Promise<void> {
-    // Spec 2026-10-25 §3: Sessions des Standard-Sockets beendet die App nie;
-    // die Seitenleiste bietet es dort nicht an, und das Backend lehnt ab.
+    // Standard-socket spec 2026-10-25 §3: the app never ends sessions of the
+    // default socket; the sidebar does not offer it there, and the backend
+    // refuses.
     if (socket === "default") return;
     const connection = sessionConnection(hostId);
     if (!connection) {
@@ -1564,10 +1569,10 @@ export function main(): void {
     const { runtimeId } = connection;
     await mutateSessions(connection, async () => {
       closeSessionTile(hostId, name);
-      // ZWEI getrennte `try`, nicht eines um beide Aufrufe: sonst meldete ein
-      // Netzruckler beim blossen Nachladen der Liste "Could not end the
-      // session" -- ueber eine Sitzung, die sehr wohl beendet wurde. Der
-      // Nutzer suchte dann nach einem Problem, das es nicht gibt.
+      // TWO separate `try` blocks, not one around both calls: otherwise a
+      // network hiccup while merely reloading the list would report that
+      // ending the session failed, for a session that did end. The user would
+      // then look for a problem that does not exist.
       try {
         const row = target ?? state.hosts
           .find((h) => h.id === hostId)
@@ -1581,14 +1586,14 @@ export function main(): void {
         });
       } catch (error) {
         if (!isCurrentConnection(connection)) return;
-        // Die Kachel ist an dieser Stelle schon zu, und das bleibt sie: das
-        // Backend hat seinen Terminaleintrag entfernt und den Kanal
-        // geschlossen, BEVOR es das `kill-session` abgesetzt hat (siehe
-        // `kill_session_impl`). Ein stehengelassenes Terminal waere ein totes.
-        // Ob die Session noch laeuft, weiss nur das Backend -- der Ausgang kann
-        // sogar unbekannt sein (`outcome_unknown`). Die Meldung behauptet es
-        // deshalb nicht selbst, sondern nennt die Session und den Satz des
-        // Backends, der Grund und naechsten Schritt traegt.
+        // The tile is already closed here, and it stays closed: the backend
+        // removed its terminal entry and closed the channel BEFORE it sent the
+        // `kill-session` (see `kill_session_impl`). A terminal left standing
+        // would be a dead one. Only the backend knows whether the session
+        // still runs, and the outcome may even be unknown
+        // (`outcome_unknown`). So the message does not claim it itself; it
+        // names the session and the backend's sentence, which carries the
+        // reason and the next step.
         showGlobalError(t("session.killFailed", { name, message: String(error) }), String(error));
         return;
       }
@@ -1609,14 +1614,14 @@ export function main(): void {
     });
   }
 
-  /** Verbinden von Hand: "Connect" und "Retry" der Seitenleiste, "Reconnect"
-   * der Kachel, der Klick auf eine Session eines getrennten Hosts (§7.3) --
-   * und derselbe Weg fuer die Hosts, die der Start verbindet (§7.2). Eine
-   * laufende Reihe des Neuverbindens endet damit (UX-Spec §5.4): der Nutzer hat
-   * uebernommen. Laeuft gerade einer ihrer Versuche, kommt kein zweiter dazu
-   * (`connectHost` kehrt bei "connecting" um) -- der laufende gilt dann als
-   * dieser, und sein Fehlschlag steht mit "Retry" da, ohne dass die Reihe
-   * weiterlaeuft. */
+  /** Connecting by hand: "Connect" and "Retry" in the sidebar, "Reconnect"
+   * in a tile, "Connect …" in quick open, the reconnect after "Save" in the
+   * edit dialog, and a click on a session of a disconnected host (UX spec
+   * §7.3); the startup connects its hosts the same way (§7.2). A running
+   * reconnect series ends with it (§5.4): the user has taken over. If one of
+   * its attempts is running, no second one is added (`connectHost` returns
+   * on "connecting"); the running one then counts as this one, and its
+   * failure shows with "Retry" while the series does not go on. */
   async function onConnectHost(
     hostId: string,
     secret?: { passphrase?: string; password?: string },
@@ -1625,16 +1630,16 @@ export function main(): void {
     return connectHost(hostId, secret);
   }
 
-  /** UX-Spec §7.2: ein Host aus `connected` beim Start, ueber denselben Weg
-   * wie "Connect". Ein Host, der schon verbunden ist, gerade verbindet oder
-   * selbst neu verbunden wird, wird nicht ein zweites Mal verbunden -- und einer,
-   * den der Nutzer inzwischen getrennt hat, gar nicht. Scheitert
-   * der Aufbau am Netz -- typisch: die App startet, bevor das VPN steht --,
-   * uebernimmt das Neuverbinden aus §5.4, sofern der Host selbst neu verbunden
-   * werden darf. Jeder andere Fehler zeigt den gewohnten Zustand; eine
-   * fehlende Passphrase ihr Feld, ohne Wiederholung. Danach wartet der Start
-   * mit den gespeicherten Kacheln nicht mehr auf diesen Host; ein gelungener
-   * Versuch hat seine Liste da schon gemeldet (`connectHost`). */
+  /** UX spec §7.2: a host from `connected` at startup, by the same path as
+   * "Connect". A host that is already connected, connecting or in its
+   * reconnect series is not connected a second time, and one the user has
+   * disconnected meanwhile not at all. If the connection fails on the
+   * network (typically, the app starts before the VPN is up), the reconnect
+   * series of §5.4 takes over, if the host may reconnect by itself. Any
+   * other error shows the usual state, and a missing passphrase its field,
+   * without a retry. After that the startup no longer waits for this host
+   * with the saved tiles; a successful attempt has reported its list by then
+   * (`connectHost`). */
   async function connectRestoredHost(hostId: string): Promise<void> {
     const host = state.hosts.find((candidate) => candidate.id === hostId);
     if (backgroundStopped || !host || host.state === "connected" || host.state === "connecting" ||
@@ -1650,33 +1655,32 @@ export function main(): void {
     }
   }
 
-  /** Ein voller Verbindungsaufbau, von Hand oder als Versuch der Reihe aus
-   * §5.4. Der Ausgang sagt der Reihe, ob es weitergeht: `superseded` heisst,
-   * ein anderer Weg hat den Host inzwischen uebernommen. */
+  /** A full connection, by hand or as an attempt of the reconnect series
+   * (UX spec §5.4). The result tells the series whether to go on:
+   * `superseded` means that another path has taken over the host
+   * meanwhile. */
   async function connectHost(
     hostId: string,
     secret?: { passphrase?: string; password?: string },
   ): Promise<ReconnectAttemptResult> {
     const host = state.hosts.find((h) => h.id === hostId);
-    // Narrowing; die Seitenleiste liefert nur IDs aus state.hosts.
+    // Narrowing; the callers pass only IDs from state.hosts.
     if (!host) return { kind: "superseded" };
     if (host.state === "connecting" || hostChangesInFlight.get(hostId)?.keepsConnection === false) {
       return { kind: "superseded" };
     }
 
-    // Spec §4.8: ein Passwort-Host ohne eingegebenes Passwort startet keinen
-    // Versuch -- das Backend fiele dabei auf ssh-agent zurueck und scheiterte
-    // zuverlaessig mit einer Agent-Fehlermeldung; erst danach erschiene das
-    // Passwortfeld. Spec 4.8 will das Feld VOR dem ersten Versuch. Kein
-    // Versuch bedeutet hier auch: kein Generationssprung und kein
-    // Best-effort-`disconnect_host` fuer eine alte Laufzeit-ID (beides
-    // unten) -- deshalb steht diese Verzweigung VOR beidem, nicht nur vor dem
-    // `connect_host`-Aufruf selbst. Ein `authKind: "key"`-Host bleibt
-    // unangetastet: der erste Versuch ohne Passphrase ist dort richtig, weil
-    // ein Schluessel keine Passphrase haben MUSS.
+    // A password host without an entered password starts no attempt: the
+    // backend would fall back to ssh-agent and fail reliably with an agent
+    // error, and only then would the password field appear. No attempt also
+    // means no generation bump and no best-effort `disconnect_host` for an
+    // old runtime ID (both below), so this branch comes BEFORE both, not
+    // just before the `connect_host` call. A host with `authKind: "key"` is
+    // left alone: the first attempt without a passphrase is right there,
+    // because a key need not have a passphrase.
     if (host.authKind === "password" && !secret?.password) {
-      // Derselbe Code wie ein abgelehntes Passwort: die Hinweisleiste zeigt
-      // dann ihr Passwortfeld ("Enter it below and retry").
+      // The same code as a rejected password: the notice then shows its
+      // password field ("Enter it below and retry").
       state.setHostState(hostId, "failed", t("sidebar.notice.passwordRequired"), "password_required");
       return { kind: "failed", error: null };
     }
@@ -1686,33 +1690,32 @@ export function main(): void {
     onCancelControlRepair(hostId);
     cancelSelfRepair(hostId);
 
-    // Erhoeht (nicht: setzt) die Generation dieses Hosts UND merkt sich den
-    // neuen Wert lokal, VOR dem `connect_host`-Aufruf -- dieser lokale Wert
-    // ist der "war ich beim Start noch der juengste Versuch"-Vergleichswert
-    // fuer BEIDE Ausgaenge unten (Erfolg und Fehlschlag). Siehe
-    // `connectGenerationByHostId`s Kopfkommentar fuer die volle Begruendung.
+    // Raises (does not set) this host's generation AND keeps the new value
+    // locally, BEFORE the `connect_host` call. This local value is what BOTH
+    // outcomes below (success and failure) compare against to tell whether
+    // this attempt is still the newest.
     const generation = bumpConnectGeneration(hostId);
 
-    // Best effort, VOR dem neuen Versuch: nach einem Verbindungsabriss bleibt
-    // `host.runtimeId` bewusst stehen (siehe dort -- die Kachel soll mit
-    // ihrer Sperrleiste offen bleiben). Ohne diesen Schritt verloere das
-    // Programm mit dem Ueberschreiben unten nur den ZEIGER auf den alten
-    // Transport, nicht den Transport selbst: `disconnect_host_impl` ist die
-    // einzige Stelle, die einen aus der Backend-Tabelle nimmt, und sie wuerde
-    // fuer die alte ID nie mehr gerufen. Jeder Abriss-Retry-Zyklus stapelte
-    // so eine russh-Sitzung samt Keepalive bis zum Programmende.
+    // Best effort, BEFORE the new attempt: after a connection loss,
+    // `host.runtimeId` deliberately stays (see there; the tile should stay
+    // open with its lock strip). Without this step, overwriting it below
+    // would lose only the POINTER to the old transport, not the transport
+    // itself: `disconnect_host_impl` is the only place that takes a ready
+    // transport out of the backend's table, and it would never be called for
+    // the old ID again. Every loss-and-retry cycle would pile up one russh
+    // session with its keepalive until the program ends.
     //
-    // Nicht abgewartet und `host.runtimeId` dabei NICHT geleert: ein
-    // Fehlschlag dieses Aufrufs darf den Verbindungsversuch nicht aufhalten,
-    // und die Kachel behaelt bis zum Erfolg ihre Sperrleiste.
+    // Not awaited, and `host.runtimeId` is NOT cleared here: a failure of
+    // this call must not hold up the connection attempt, and the tile keeps
+    // its lock strip until success.
     const previousRuntimeId = host.runtimeId;
     if (previousRuntimeId) {
       void invoke("disconnect_host", { hostId: previousRuntimeId }).catch(() => {});
     }
 
-    // Eine abgelaufene Frage zaehlt nur fuer DIESEN Aufbau (siehe
-    // `expiredHostKeyPrompts`): ein Rest von frueher oder vom Erststart darf
-    // keinen spaeteren Zeitablauf als abgelaufene Frage ansagen.
+    // An expired prompt counts only for THIS connection (see
+    // `expiredHostKeyPrompts`): one left over from earlier or from the first
+    // run must not announce a later timeout as an expired prompt.
     const endpoint = `${host.hostname}:${host.port}`;
     expiredHostKeyPrompts.delete(endpoint);
     state.setHostState(hostId, "connecting");
@@ -1737,56 +1740,52 @@ export function main(): void {
           port: host.port,
           user: host.user,
           key_path: host.keyPath,
-          // Ohne Passphrase waere jeder Wiederverbindungsversuch auf einen
-          // passphrasegeschuetzten, gespeicherten Schluessel eine Sackgasse.
-          // Der Wert kommt aus der Hinweisleiste des fehlgeschlagenen Hosts
-          // (`sidebar.ts`s `buildHostNotice`) und lebt ausschliesslich im
-          // Arbeitsspeicher -- `settings.toml` sieht ihn nie (`add_host`
-          // bekommt ihn gar nicht erst uebergeben, siehe `HostEntry`).
+          // Without a passphrase, every reconnect to a saved key protected
+          // by one would be a dead end. The value comes from the notice of
+          // the failed host (`sidebar.ts`'s `buildHostNotice`) or from the
+          // edit form, and lives only in memory: `settings.toml` never sees
+          // it (`add_host` and `update_host` never get it, see `HostEntry`).
           //
-          // `null` statt `undefined` bei leerer Eingabe: `HostSpecDto.
-          // passphrase` ist `Option<Zeroizing<String>>` mit
-          // `#[serde(default)]` -- beides ergibt dort `None`; mit `null`
-          // fuehrt die Nutzlast das Feld immer mit.
+          // `null` rather than `undefined` for an empty value:
+          // `HostSpecDto.passphrase` is `Option<Zeroizing<String>>` with
+          // `#[serde(default)]`, where both give `None`; with `null` the
+          // payload always carries the field.
           passphrase: secret?.passphrase ?? null,
-          // Spec §4.8: traegt das Passwort aus der Hinweisleiste durch --
-          // `HostEntry.auth_kind` unterscheidet einen per Passwort
-          // gespeicherten Host von einem Agent-Host (`sidebar.ts`s
-          // `buildHostNotice` zeigt das Passwortfeld entsprechend).
+          // MVP spec §4.8: carries the password from the notice or the edit
+          // form. `HostEntry.auth_kind` tells a host saved with a password
+          // from an agent host (`buildHostNotice` in `sidebar.ts` picks its
+          // field from it).
           password: secret?.password ?? null,
         },
       });
 
       if (!isCurrent()) {
-        // Dieser Versuch ist ueberholt -- entweder durch einen Disconnect
-        // waehrend "connecting" ODER durch einen NEUEN Connect-Versuch, der
-        // inzwischen angelaufen ist. Die Verbindung ist jetzt tatsaechlich
-        // da, gehoert aber nicht mehr zum aktuellen Versuch -- sofort wieder
-        // schliessen,
-        // NIE anzeigen, unabhaengig davon, ob ein juengerer Versuch bereits
-        // aufgeloest hat oder noch aussteht.
+        // This attempt is stale: the host was disconnected or removed while
+        // it was connecting, and may have been connected again since. The
+        // connection does exist now, but it no longer belongs to the current
+        // attempt: close it at once and NEVER show it, whether a newer
+        // attempt has already finished or is still pending.
         void invoke("disconnect_host", { hostId: runtimeId }).catch(() => {});
         return { kind: "superseded" };
       }
 
-      // `host.id` bleibt unangetastet -- daran haengen die Kachel- und
-      // Fokusschluessel. Die frische Laufzeit-ID kommt daneben; ist sie eine
-      // ANDERE als die bisherige, montiert `grid.ts::reconcile` die Kacheln
-      // dieses Hosts daraufhin neu (ihre PTY-Kanaele sind mit dem alten
-      // Transport gestorben).
+      // `host.id` stays untouched; the tile and focus keys depend on it. The
+      // new runtime ID goes next to it; if it DIFFERS from the previous one,
+      // `grid.ts::reconcile` mounts this host's tiles again (their PTY
+      // channels died with the old transport).
       if (pendingRuntimeEvents.get(runtimeId)?.lost) {
         throw { code: "host_unreachable", message: t("terminal.transportLost") };
       }
       state.setRuntimeId(hostId, runtimeId);
       connectReservations.delete(hostId);
       reservation = undefined; // Ready ownership is now in AppState.
-      // §5.4: ob dieser Host nach einem Transportverlust selbst neu verbunden
-      // wird, haengt an dieser, der letzten erfolgreichen Verbindung.
+      // UX spec §5.4: whether this host reconnects by itself after a
+      // transport loss depends on this connection, the last successful one.
       if (secret?.passphrase || secret?.password) hostsConnectedWithSecret.add(hostId);
       else hostsConnectedWithSecret.delete(hostId);
       state.setHostState(hostId, "connected");
-      // UX-Spec §7.1: jede gelungene Verbindung, von Hand, beim Start oder
-      // durch das Neuverbinden, kommt nach `connected`.
+      // UX spec §7.1: every successful connection, by hand, at startup or by
+      // the reconnect series, goes into `connected`.
       workspaceSync.hostConnected(hostId);
       applyPendingRuntimeEvents(host);
       ensureGridMounted();
@@ -1799,33 +1798,33 @@ export function main(): void {
         void invoke("disconnect_host", { hostId: reservation.runtimeId }).catch(() => {});
         if (connectReservations.get(hostId) === reservation) connectReservations.delete(hostId);
       }
-      // Derselbe Vergleich wie beim Erfolg: ein veralteter Fehlschlag darf
-      // den Zustand eines inzwischen neueren, noch laufenden (oder bereits
-      // erfolgreichen) Versuchs nicht ueberschreiben.
+      // The same comparison as on success: a stale failure must not
+      // overwrite the state of a newer attempt that is still running (or
+      // has already succeeded).
       if (isCurrent()) {
-        // Spec §4.8: `connect_host` liefert `ConnectError { code, message }`
-        // statt einer blossen Zeichenkette -- ein blosses `String(error)`
-        // zeigte `"[object Object]"` statt der Meldung. Dasselbe Muster wie
-        // `createSession`s `SessionError`-Auswertung weiter unten: `message`
-        // ausgelesen, wenn vorhanden, sonst der Fehler selbst als Text.
-        // `code` steht neben der Meldung am Host: OB die Hinweisleiste nach
-        // einem Geheimnis fragt, entscheidet er (nur nach Anmeldefehlern),
-        // WELCHES Feld sie zeigt, `host.authKind`. Die Reihe aus §5.4 liest
-        // den Code ebenfalls: nur Netzfehler wiederholt sie.
+        // MVP spec §4.8: `connect_host` returns `ConnectError { code,
+        // message }` rather than a plain string, and a plain `String(error)`
+        // would show `"[object Object]"` instead of the message. The same
+        // pattern as `createSession`'s handling of `SessionError` below:
+        // `message` when there is one, otherwise the error itself as text.
+        // `code` is kept next to the message on the host: it decides WHETHER
+        // the notice asks for a secret (only after authentication errors),
+        // and `host.authKind` decides WHICH field it shows. The series of UX
+        // spec §5.4 reads the code too: it retries only network errors.
         const message = (error as { message?: unknown } | null)?.message;
         const code = (error as { code?: unknown } | null)?.code;
         state.setHostState(hostId, "failed", String(message ?? error), typeof code === "string" ? code : null);
-        // Die Hostschluesselfrage dieses Aufbaus ist abgelaufen und still
-        // verschwunden; ihren Satz traegt jetzt nur der Hinweis der
-        // Seitenleiste, und der ist kein Alert. Einmal ansagen, mit demselben
-        // Wortlaut wie der Abgleich der Hostzustaende: er erkennt daran, dass
-        // der Satz schon gesagt ist.
+        // The host key prompt of this connection has expired and vanished
+        // without a word; only the sidebar notice carries its sentence now,
+        // and that is not an alert. Announce it once, with the same wording as
+        // the comparison of host states, which tells from it that the
+        // sentence was already said.
         if (expiredHostKeyPrompts.delete(endpoint) && code === "connect_timeout") {
           announce(hostFailedText(host.label, String(message ?? error)));
         }
-        // UX-Spec §7.3: ein gescheiterter Aufbau oeffnet nichts, auch nicht
-        // spaeter. Nur wenn der Host erst sein Geheimnis braucht (das Feld
-        // steht dann in der Seitenleiste), oeffnet die Session nach dem Erfolg.
+        // UX spec §7.3: a failed connection opens nothing, not even later.
+        // Only when the host first needs its secret (the field then appears
+        // in the sidebar) does the session open after success.
         if (code !== "password_required" && code !== "passphrase_required") sessionsAfterConnect.delete(hostId);
         return { kind: "failed", error };
       }
@@ -1833,19 +1832,18 @@ export function main(): void {
     }
   }
 
-  /** Ein Verbindungsaufbau, den der Nutzer AUSSERHALB der Seitenleiste
-   * ausgeloest hat: "Reconnect" in der Kachel, "Connect …" im Schnelloeffnen
-   * oder "Save" an geaenderten Verbindungsfeldern (UX-Spec §7.7). Liefert nach
-   * dem Aufbau den Host, wenn danach noch etwas fokussiert werden darf, sonst
-   * `null`: der Aufbau ist noch der eigene, kein Dialog steht offen, und der
-   * Nutzer hat den Fokus waehrenddessen nicht selbst bewegt. Die
-   * Hostschluessel-Rueckfrage zaehlt dabei nicht als Bewegung -- sie nimmt den
-   * Fokus selbst und gibt ihn beim Schliessen zurueck --, und ebenso wenig die
-   * Seitenleiste, die sich bei jedem Zustandswechsel neu baut und den Fokus an
-   * das gleichwertige neue Element gibt (derselbe `data-focus-key`). Der Start
-   * (§7.2) und das Neuverbinden (§5.4) gehen nicht hier durch und klappen
-   * deshalb nie etwas auf. `secret` gilt nur fuer diesen einen Aufbau, wie
-   * das Feld der Hinweisleiste. */
+  /** A connection the user started OUTSIDE the sidebar: "Reconnect" in a
+   * tile, "Connect …" in quick open, or "Save" on changed connection fields
+   * (UX spec §7.7). After the connection it returns the host when something
+   * may still be focused, otherwise `null`. The host is returned when the
+   * connection is still this one, no dialog is open, and the user has not
+   * moved the focus meanwhile. The host key prompt does not count as a move
+   * (it takes the focus itself and gives it back when it closes), and
+   * neither does the sidebar, which rebuilds on every state change and gives
+   * the focus to the matching new element (the same `data-focus-key`). The
+   * startup (§7.2) and the reconnect series (§5.4) do not go through here,
+   * and so they never expand anything. `secret` applies only to this one
+   * connection, like the field of the notice. */
   async function connectFromOutsideSidebar(
     hostId: string,
     secret?: { passphrase?: string; password?: string },
@@ -1871,19 +1869,20 @@ export function main(): void {
       document.removeEventListener("focusin", trackFocus);
     }
     if (!state.hosts.includes(host) || connectGenerationByHostId.get(hostId) !== generation) return null;
-    // Der urspruengliche Klick erlaubt einen Fokuswechsel nach dem Aufbau,
-    // aber keine spaetere Benutzerwahl oder inzwischen geoeffnete Dialoge
-    // zu uebergehen. Gilt auch fuer die Passwort-/Passphrasen-Hinweisleiste.
+    // The original click allows a focus change after the connection, but
+    // not one that overrides a later choice of the user or a dialog opened
+    // meanwhile. This applies to the notice with the password or passphrase
+    // field as well.
     if (focusMoved || elements.app.inert) return null;
     return host;
   }
 
-  /** Die Antwort, die ein fehlgeschlagener Host in der Seitenleiste braucht:
-   * ihre Hinweisleiste mit Passwort- oder Passphrasefeld, sonst "Retry" -- der
-   * Anmeldeweg wie bei Retry der Seitenleiste. Eine eingeklappte Seitenleiste
-   * klappt dafuer auf, ueber denselben Weg wie Strg+Umschalt+B: der
-   * Arbeitsplatz speichert den neuen Zustand, die Terminals passen sich einmal
-   * an. Der Fokus geht in das erste Bedienelement der Hinweisleiste. */
+  /** The answer a failed host needs in the sidebar: its notice with a
+   * password or passphrase field, otherwise "Retry", the same way to sign in
+   * as with the sidebar's Retry. A collapsed sidebar expands for it by the
+   * same path as Ctrl+Shift+B: the workspace saves the new state, and the
+   * terminals adapt once. The focus goes to the first control of the
+   * notice. */
   function focusHostNotice(hostId: string): void {
     if (sidebarCollapsed) toggleSidebar();
     const row = Array.from(elements.sidebar.querySelectorAll<HTMLElement>(".row-host"))
@@ -1895,22 +1894,21 @@ export function main(): void {
   async function reconnectHostFromTile(hostId: string): Promise<void> {
     const originalTile = state.focusedTile;
     const host = await connectFromOutsideSidebar(hostId);
-    // Eine inzwischen andere Kachel ist ebenfalls eine Benutzerwahl.
+    // Another tile focused meanwhile is a choice of the user as well.
     if (!host || state.focusedTile !== originalTile) return;
-    // Der Wiederaufbau braucht ggf. ein neues Passwort/eine Passphrase.
+    // The new connection may need a password or passphrase again.
     if (host.state === "failed") focusHostNotice(hostId);
     else if (host.state === "connected") gridHandle?.focusActiveTile();
   }
 
-  /** "Connect …" im Schnelloeffnen (UX-Spec §7.5) und das Wiederverbinden nach
-   * "Save" an geaenderten Verbindungsfeldern (§7.7): derselbe Aufbau wie
-   * "Connect" der Seitenleiste. Braucht der Host danach eine Antwort -- ein
-   * Passwort-Host sofort, ein Key-Host nach `passphrase_required`, jeder nach
-   * einer abgelehnten Hostschluessel-Rueckfrage --, zeigt die Seitenleiste sie,
-   * auch wenn sie eingeklappt war, und der Fokus geht hinein. Ein
-   * mitgegebenes Geheimnis aus dem
-   * Bearbeiten-Formular traegt nur diesen Aufbau; verlangt er eine neue
-   * Antwort, fragt die Hinweisleiste. */
+  /** "Connect …" in quick open (UX spec §7.5) and the reconnect after "Save"
+   * on changed connection fields (§7.7): the same connection as the
+   * sidebar's "Connect". If the host then needs an answer (a password host
+   * without a password at once, a key host after `passphrase_required`, any
+   * host after a rejected host key prompt), the sidebar shows it, even when
+   * it was collapsed, and the focus goes there. A secret passed from the
+   * edit form carries only this connection; if it asks for a new answer, the
+   * notice asks. */
   async function connectAndFocusNotice(
     hostId: string,
     secret?: { passphrase?: string; password?: string },
@@ -1919,28 +1917,29 @@ export function main(): void {
     if (host?.state === "failed") focusHostNotice(hostId);
   }
 
-  /** "Disconnect" der Seitenleiste: der Nutzer will den Host nicht mehr
-   * verbunden haben (UX-Spec §7.1). Nur dieser Weg nimmt ihn aus `connected`
-   * -- Entfernen hat seinen eigenen (`onRemoveHost`), und Bearbeiten trennt,
-   * ohne ihn herauszunehmen, und verbindet danach selbst neu (`submitEdit`). */
+  /** The sidebar's "Disconnect": the user no longer wants the host connected
+   * (UX spec §7.1). Only this path takes it out of `connected`; removing has
+   * its own (`onRemoveHost`), and an edit disconnects without taking it out
+   * and then connects again itself (`submitEdit`, then the save handler in
+   * `onEditHost`). */
   function onUserDisconnectHost(hostId: string): void {
     workspaceSync.hostDisconnectedByUser(hostId);
     onDisconnectHost(hostId);
   }
 
-  /** Trennt einen Host und raeumt alles ab, was an seiner Verbindung haengt.
-   * `keepTiles`: seine Kacheln bleiben stehen (Bearbeiten mit Wiederverbinden,
-   * UX-Spec §7.7) -- das Raster sperrt sie, bis die neue Verbindung sie auf dem
-   * gewohnten Weg wieder anhaengt; eine Session, die es dann nicht mehr gibt,
-   * raeumt die neue Sessionliste ab. */
+  /** Disconnects a host and clears everything that depends on its
+   * connection. `keepTiles`: its tiles stay (an edit with a reconnect, UX
+   * spec §7.7); the grid locks them until the new connection attaches them
+   * again the usual way, and the new session list clears a session that no
+   * longer exists by then. */
   function onDisconnectHost(hostId: string, keepTiles = false): void {
     const host = state.hosts.find((h) => h.id === hostId);
     if (!host) return;
-    // Ein abgebrochener Aufbau oeffnet nichts mehr (UX-Spec §7.3).
+    // A cancelled connection opens nothing any more (UX spec §7.3).
     sessionsAfterConnect.delete(hostId);
     onCancelControlRepair(hostId);
-    // Trennen und Entfernen beenden die Selbstreparatur, das Neuverbinden
-    // (§5.4) und den Polltakt.
+    // Disconnecting and removing end the self-repair, the reconnect series
+    // (UX spec §5.4) and the poll rhythm.
     cancelSelfRepair(hostId);
     hostReconnects.stop(hostId);
     stopStatusPoll(hostId);
@@ -1956,30 +1955,30 @@ export function main(): void {
       bumpConnectGeneration(hostId);
     }
 
-    // `disconnect_host_impl` meldet kein `terminal://connection-lost` fuer
-    // die Terminals, die es schliesst (derselbe Entfernen-vor-Schliessen-Weg
-    // wie `close_terminal_impl`, siehe dessen Doc-Kommentar) -- ohne dieses
-    // Aufraeumen wuerden Kacheln, die Sessions dieses Hosts zeigen, einen
-    // `sessionKey` behalten, der auf einen bereits geschlossenen PTY-Kanal
-    // zeigt. Mit `keepTiles` behalten sie ihn absichtlich: ohne Laufzeit-ID
-    // montiert das Raster nichts, es sperrt die Kachel.
+    // `disconnect_host_impl` sends no `terminal://connection-lost` for the
+    // terminals it closes (it removes each entry before closing it, like
+    // every deliberate close; see the doc comment of
+    // `OutputSink::connection_lost` in `commands.rs`). Without this cleanup,
+    // tiles showing sessions of this host would keep a `sessionKey` that
+    // points to a PTY channel already closed. With `keepTiles` they keep it
+    // on purpose: without a runtime ID the grid mounts nothing and locks the
+    // tile.
     if (!keepTiles) {
-      // Ueber eine Kopie: `closeTile` nimmt die Kachel aus der Liste, ein
-      // Zaehler ueber die Liste selbst uebersprange jede zweite.
+      // Over a copy: `closeTile` takes the tile out of the list, and an index
+      // over the list itself would skip every second one.
       for (const tile of state.tiles.filter((candidate) => candidate.sessionKey.startsWith(`${hostId}/`))) {
         state.closeTile(tile.id);
       }
     }
     const runtimeId = host.runtimeId;
-    // Vor dem `invoke` geleert, nicht danach: `runtimeId` heisst "es gibt
-    // eine lebende Verbindung". Ab hier gibt es keine mehr, und der naechste
-    // Verbindungsaufbau soll nicht noch einmal dieselbe ID trennen.
+    // Cleared before the `invoke`, not after: `runtimeId` means "there is a
+    // live connection". From here on there is none, and the next connection
+    // should not disconnect the same ID again.
     state.setRuntimeId(hostId, null);
     state.setHostState(hostId, "disconnected");
     if (runtimeId) {
       void invoke("disconnect_host", { hostId: runtimeId }).catch(() => {
-        // Best effort: der Host steht in der Seitenleiste ohnehin schon als
-        // getrennt.
+        // Best effort: the sidebar already shows the host as disconnected.
       });
     }
   }
@@ -2001,8 +2000,9 @@ export function main(): void {
       state.removeHost(hostId);
       workspaceSync.hostRemoved(hostId);
     } catch (error) {
-      // Der Satz des Backends nennt Datei und Ursache -- ohne ihn wuesste
-      // niemand, was am Entfernen scheiterte. Er steht deshalb im Banner.
+      // The backend's sentence names the file and the cause; without it
+      // nobody would know what made the removal fail. So the banner shows
+      // it.
       showGlobalError(t("sidebar.removeFailed", { label: host.label, message: String(error) }), String(error));
     } finally {
       hostChangesInFlight.delete(hostId);
@@ -2015,93 +2015,87 @@ export function main(): void {
 
   function onNewSession(hostId: string): void {
     const host = state.hosts.find((h) => h.id === hostId);
-    // Eine reine TS-Verengung: die Seitenleiste liefert nur IDs aus
-    // `state.hosts`.
+    // Narrowing only: the callers pass only IDs from `state.hosts`.
     if (!host) return;
 
-    // Spec 2026-10-19 §5.1 Nr. 3: an einer Grenze der Hinweis und nichts sonst
-    // -- vor dem Dialog, sonst legte tmux die Session an, und erst danach kaeme
-    // der Hinweis. Vor der Verbindungswache wie beim Klick auf eine Session
-    // (`openSessionFromSidebar`): an der Grenze hilft Verbinden nicht. Hier
-    // laufen alle Wege durch (Strg+Umschalt+N, die Knoepfe in Seitenleiste und
-    // leerem Raster, "New session on …" im Schnelloeffnen); die Pruefung nach
-    // dem Anlegen in `createSession` bleibt fuer den Fall, dass sich die Kacheln
-    // inzwischen geaendert haben.
+    // Spec 2026-10-19 §5.1, item 3: at a limit the notice and nothing else,
+    // before the dialog; otherwise tmux would create the session and the
+    // notice would come only afterwards. Before the connection guard, as for
+    // a click on a session (`openSessionFromSidebar`): connecting does not
+    // help at a limit. Every path runs through here (Ctrl+Shift+N, the
+    // buttons in the sidebar and the empty grid, "New session on …" in quick
+    // open); the check after creation in `createSession` stays for the case
+    // that the tiles have changed meanwhile.
     const limit = state.newSessionLimit(hostId);
     if (limit) {
       showTileLimit(limit);
       return;
     }
 
-    // Ein Aufruf fuer einen getrennten oder noch verbindenden Host liefe mit
-    // der (moeglicherweise laengst veralteten) ID ins Leere, mit einer fuer
-    // den Nutzer nicht deutbaren Backend-Meldung ("host not connected").
-    // Sichtbar erklaeren statt das ins Backend durchreichen.
-    // `sidebar.ts` deaktiviert den Knopf "New session" an einem nicht
-    // verbundenen Host (UI-v2-Spec, Sichtpruefung 2026-09-07, Punkt E) --
-    // diese Wache bleibt trotzdem: der Akkord `Ctrl+Shift+N`
-    // (`newSessionOnTargetHost`, Schritt 1 und 2 der Kette nehmen auch einen
-    // getrennten Host) kommt nicht ueber jenen Knopf, und die Verbindung kann
-    // zwischen Oeffnen und Absenden des Dialogs fallen (siehe
-    // `createSession`s gleichlautende Wache).
-    // `!host.runtimeId` gehoert in DIESELBE Bedingung, nicht in eine zweite
-    // darunter: beides heisst fuer den Nutzer dasselbe ("dieser Host hat
-    // gerade keine Verbindung"), und die Verengung macht die Laufzeit-ID fuer
-    // den Dialog unten ueberhaupt erst benutzbar. Ein "connected" ohne
-    // Laufzeit-ID kann es nach `onConnectHost` nicht geben -- diese Haelfte
-    // ist eine TS-Verengung, keine zweite Zustandsbehauptung.
+    // A call for a host that is disconnected or still connecting would go
+    // nowhere with the (maybe long stale) ID, with a backend message the
+    // user cannot make sense of ("host not connected"). Explain it visibly
+    // instead of passing it to the backend. `sidebar.ts` disables the "New
+    // session" button on a host that is not connected, but this guard stays:
+    // `Ctrl+Shift+N` (`newSessionOnTargetHost`, whose items 1 and 2 also take
+    // a disconnected host) does not come through that button, and the
+    // connection can drop between opening and submitting the dialog (see the
+    // same guard in `createSession`). `!host.runtimeId` belongs in the SAME
+    // condition, not a second one below: both mean the same to the user
+    // ("this host has no connection right now"), and the narrowing is what
+    // makes the runtime ID usable for the dialog below. A "connected" host
+    // without a runtime ID cannot exist after a successful connection; this
+    // half is a TS narrowing, not a second claim about the state.
     if (host.state !== "connected" || !host.runtimeId) {
       showGlobalError(t("sessionDialog.hostNotConnected", { host: host.label }));
       return;
     }
-    // Schreibt die Shell des Hosts Text auf die Standardausgabe, liesse sich
-    // eine neue Session weder bestaetigen noch zeigen
-    // (`AppState.shellBlocksNewSession`). Wie der gesperrte Knopf der
-    // Seitenleiste, auch fuer Strg+Umschalt+N und Schnelloeffnen.
+    // If the host's shell writes text to stdout, a new session could be
+    // neither confirmed nor shown (`AppState.shellBlocksNewSession`). Like
+    // the disabled button in the sidebar, this also covers Ctrl+Shift+N and
+    // quick open.
     if (state.shellBlocksNewSession(hostId)) {
       showGlobalError(t("sessionDialog.shellOutput", { host: host.label }));
       return;
     }
 
-    // In eine lokale Konstante gezogen: die Verengung oben traegt nicht in
-    // den Rueckruf unten hinein (`host.runtimeId` ist ein veraenderliches
-    // Feld).
+    // Taken into a local constant: the narrowing above does not carry into
+    // the callback below (`host.runtimeId` is a mutable field).
     const runtimeId = host.runtimeId;
-    // UX-Spec §7.6: die letzten Verzeichnisse dieses Hosts aus dem Arbeitsplatz.
+    // UX spec §7.6: this host's recent directories from the workspace.
     const dirs = workspaceSync.dirs(host.id);
 
     let dialog: SessionDialogHandle | undefined;
     openDialog({
       title: t("sessionDialog.heading", { host: host.label }),
-      // Breite Huelle (Spec 11.1): dieser Dialog traegt als einziger den
-      // Verzeichnisbaum.
+      // The wide dialog (UI v2 spec §11.1): this is the only dialog with the
+      // directory tree.
       wide: true,
     }, (container) => {
       dialog = mountSessionDialog(container, {
-        // Die LAUFZEIT-ID: der Verzeichnisbaum im Dialog ruft
-        // `list_directories`, und das schlaegt den Host in derselben Tabelle
-        // nach wie `create_session` (siehe den Kopfkommentar zu den zwei
-        // ID-Raeumen). `onSubmit` unten geht dagegen ueber `createSession`,
-        // und das nimmt die settings-ID -- die Grenze verlaeuft an der
-        // Backend-Kante, nicht hier.
+        // The RUNTIME ID: the directory tree in the dialog calls
+        // `list_directories` and `create_directory`, which look the host up
+        // in the same table as `create_session` (see the comment on the two
+        // ID spaces). `onSubmit` below goes through `createSession`, which
+        // takes the settings ID: the boundary lies at the backend edge, not
+        // here.
         hostId: runtimeId,
-        // Das Verzeichnis der zuletzt erfolgreich angelegten Session -- aus
-        // diesem Lauf, sonst gespeichert --, sonst das Heimatverzeichnis
-        // (leer).
+        // The directory of the session created last (from this run,
+        // otherwise the saved one), otherwise the home directory (empty).
         initialCwd: host.lastCwd || dirs?.last || "",
         recentDirs: dirs?.recent ?? [],
-        // Der Stand, den diese Anwendung KENNT -- mehr kann sie nicht
-        // anbieten, und der Dialog sagt in seinem Kommentar auch, dass das
-        // best effort ist. Verbindlich prueft das Backend. Vergeben sind nur
-        // die Namen des eigenen Sockets: dort entsteht die neue Session (Spec
-        // 2026-10-25 §2), und ein Name, den es nur auf tmux' Standard-Socket
-        // gibt, ist dort frei. Der Namensvorschlag meidet weiter beide Listen.
+        // The state this app KNOWS; it cannot offer more, and the dialog's
+        // own comment says this is best effort. The backend has the final
+        // say. Only the names of the own socket are taken: the new session is
+        // created there (standard-socket spec 2026-10-25 §3), and a name that
+        // exists only on tmux's default socket is free there. The name
+        // suggestion still avoids both lists.
         existingSessions: host.sessions.filter((s) => socketOf(s) === "app").map((s) => s.name),
         otherSessions: host.sessions.filter((s) => socketOf(s) === "default").map((s) => s.name),
         onSubmit: (cwd, name) => {
-          // Das Zurueckschreiben des Verzeichnisses ist Sache des Aufrufers
-          // (`session-dialog.ts`s eigener Kopfkommentar), und zwar erst nach
-          // dem gelungenen Anlegen (`rememberSessionDir`).
+          // Writing the directory back is the caller's job (see the head
+          // comment of `session-dialog.ts`), and only after a successful
+          // creation (`rememberSessionDir`).
           closeDialog();
           void createSession(hostId, cwd, name);
         },
@@ -2109,16 +2103,16 @@ export function main(): void {
       });
       return dialog;
     });
-    // Erst jetzt (UX-Spec §7.6): `openDialog` legt den Fokus NACH dem Aufbau
-    // auf das Schliessen-Kreuz, ein Fokus im Aufbau ginge verloren.
+    // Only now (UX spec §7.6): `openDialog` puts the focus on the close
+    // button AFTER the build, so a focus set during the build would be lost.
     dialog?.focusName();
   }
 
-  /** UX-Spec §7.6: nach JEDEM gelungenen Anlegen ist `cwd` das zuletzt genutzte
-   * Verzeichnis dieses Hosts und steht vorn in den letzten -- im Lauf
-   * (`host.lastCwd`) wie im Arbeitsplatz (`dirs[host]`, auch nach einem
-   * Neustart); ein gescheitertes Anlegen aendert keins von beiden. Ein
-   * inzwischen entfernter Host bekommt keine Verzeichnisse zurueck. */
+  /** UX spec §7.6: after EVERY successful creation, `cwd` is this host's
+   * directory used last and comes first among the recent ones, in the run
+   * (`host.lastCwd`) as in the workspace (`dirs[host]`, also after a
+   * restart); a failed creation changes neither. A host removed meanwhile
+   * gets no directories back. */
   function rememberSessionDir(hostId: string, cwd: string): void {
     const host = state.hosts.find((candidate) => candidate.id === hostId);
     if (!host) return;
@@ -2127,10 +2121,10 @@ export function main(): void {
     host.lastCwd = dirs.last ?? cwd;
   }
 
-  /** `hostId` ist die SETTINGS-ID, wie bei `refreshSessions` und aus
-   * demselben Grund: `create_session`/`list_sessions` meinen die lebende
-   * Verbindung, `writeSessionRecords`/`openSession` den gespeicherten Host. Die
-   * Uebersetzung bleibt in dieser Funktion. */
+  /** `hostId` is the SETTINGS ID, as for `refreshSessions` and for the same
+   * reason: `create_session` and `list_sessions` mean the live connection,
+   * `writeSessionRecords` and `openSession` the saved host. The translation
+   * stays inside this function. */
   async function createSession(
     hostId: string,
     cwd: string,
@@ -2138,17 +2132,17 @@ export function main(): void {
   ): Promise<void> {
     const connection = sessionConnection(hostId);
     if (!connection) {
-      // Erreichbar, obwohl `onNewSession` den Zustand schon geprueft hat:
-      // zwischen dem Oeffnen des Dialogs und dem Absenden kann der Nutzer den
-      // Host getrennt haben. Dieselbe Meldung wie beim Oeffnen einer Session
-      // -- sie sagt, was zu tun ist, statt "host not connected" aus dem
-      // Backend durchzureichen.
+      // Reachable although `onNewSession` has checked the state already: the
+      // user may have disconnected the host between opening the dialog and
+      // submitting it. The same message as when opening a session; it says
+      // what to do instead of passing on "host not connected" from the
+      // backend.
       const label = state.hosts.find((h) => h.id === hostId)?.label ?? hostId;
       showGlobalError(t("session.hostNotConnected", { host: label }));
       return;
     }
-    // Wie in `onNewSession`: die Liste kann zwischen dem Oeffnen des Dialogs
-    // und dem Absenden mit `shell_stdout` gescheitert sein.
+    // As in `onNewSession`: the list may have failed with `shell_stdout`
+    // between opening the dialog and submitting it.
     if (state.shellBlocksNewSession(hostId)) {
       const label = state.hosts.find((h) => h.id === hostId)?.label ?? hostId;
       showGlobalError(t("sessionDialog.shellOutput", { host: label }));
@@ -2158,16 +2152,16 @@ export function main(): void {
     await mutateSessions(connection, async () => {
       try {
         const session = await invoke<string>("create_session", { hostId: runtimeId, cwd, name });
-        // Vor der Wache: die Session gibt es auf dem Host, auch wenn die
-        // Verbindung inzwischen gewechselt hat.
+        // Before the guard: the session exists on the host, even if the
+        // connection has changed meanwhile.
         rememberSessionDir(hostId, cwd);
         if (!isCurrentConnection(connection)) return;
-        // Reihenfolge verbindlich: `list_sessions` MUSS vor `openSession`
-        // laufen. `AppState.openSession` markiert nur eine BEREITS in
-        // `host.sessions` vorhandene Session als offen; `resolveSession`
-        // (`grid.ts`) faende die frisch angelegte Session sonst nicht, und
-        // `reconcile()` mountete still gar kein Terminal -- eine Kachel mit
-        // gesetztem `sessionKey`, aber ohne sichtbaren Inhalt.
+        // The order is binding: `list_sessions` MUST run before
+        // `openSession`. `AppState.openSession` creates the tile in any case,
+        // but marks as open only a session ALREADY in `host.sessions`;
+        // otherwise `resolveSession` (`grid.ts`) would not find the new
+        // session, and `reconcile()` would mount no terminal at all: a tile
+        // with a `sessionKey` but nothing to show.
         let listed: SessionListDto;
         const read = beginListRead(hostId, connection);
         try {
@@ -2181,8 +2175,8 @@ export function main(): void {
         }
         if (read.superseded()) return;
         recordSessionListSuccess(connection.host);
-        // Diese Liste ist der Abschluss der aktuellen Mutation. Schreiben
-        // entwertet noch offene Refreshes, bevor die neue Kachel erscheint.
+        // This list completes the current mutation. Writing it invalidates
+        // refreshes still pending before the new tile appears.
         writeSessionRecords(hostId, listed);
         workspaceSync.beforeUserOpen();
         const opened = state.openSession(hostId, session);
@@ -2190,21 +2184,21 @@ export function main(): void {
           showTileLimit(opened);
           return;
         }
-        // Wie beim Oeffnen aus der Seitenleiste: der Nutzer hat diese Session
-        // gerade selbst angelegt, sie ist sichtbar, also gehoert der Fokus
-        // hinein (Designsystem §7.5), und die Kachel leuchtet auf (§6.2).
+        // As when opening from the sidebar: the user has just created this
+        // session, and it is visible, so the focus belongs in it, and the
+        // tile lights up (spec 2026-10-19 §5.1, item 2, and §6.2).
         gridHandle?.focusActiveTile();
         gridHandle?.revealTile(opened.tileId);
       } catch (error) {
         if (!isCurrentConnection(connection)) return;
-        // STRUKTURIERT unterschieden, nicht per Textmusterung: `create_session`
-        // liefert `{ kind, message }` (siehe `SessionError` in `commands.rs`).
-        // Eine Musterung auf Prosa, die das Backend formuliert, braeche still,
-        // sobald dort jemand ein Wort aendert.
+        // Told apart by STRUCTURE, not by matching text: `create_session`
+        // returns `{ kind, message }` (see `SessionError` in `commands.rs`).
+        // Matching prose the backend writes would break silently as soon as
+        // someone changes a word there.
         //
-        // `message` bleibt trotzdem erreichbar -- als Rohtext in "Copy
-        // details" (UX-Spec §10). Nur bei `outcome_unknown` ist er selbst der
-        // Satz, den der Nutzer liest (siehe unten).
+        // `message` stays available as the raw text behind "Copy details" (UX
+        // spec §10). Only for `outcome_unknown` is it itself the sentence the
+        // user reads (see below).
         const kind = (error as { kind?: unknown } | null)?.kind;
         if (kind === "duplicate" && name) {
           const label = state.hosts.find((h) => h.id === hostId)?.label ?? hostId;
@@ -2213,20 +2207,21 @@ export function main(): void {
         }
         const message = String((error as { message?: unknown } | null)?.message ?? error);
         if (kind === "shell_stdout") {
-          // Das Backend hat vor dem Anlegen selbst gefragt und nichts
-          // angelegt: Die Shell schreibt auf die Standardausgabe. Die Liste
-          // wusste das noch nicht (direkt nach dem Verbinden, nach einem
-          // Listenfehler anderer Art); ab jetzt sperrt auch das Frontend, bis
-          // eine Liste ohne diesen Fehler kommt.
+          // The backend checked before creating and created nothing: the
+          // shell writes to stdout. The list did not know yet (right after
+          // connecting, or after a list error of another kind); from now on
+          // the frontend blocks as well, until a list without this error
+          // comes.
           state.setSessionListError(hostId, { code: "shell_stdout", message });
           const label = state.hosts.find((h) => h.id === hostId)?.label ?? hostId;
           showGlobalError(t("sessionDialog.shellOutput", { host: label }), message);
           return;
         }
         if (kind === "outcome_unknown") {
-          // Das Anlegen hat vielleicht gewirkt. Der Satz des Backends sagt, erst
-          // die Sessionliste neu zu laden; "try again" aus `session.error`
-          // legte sonst eine zweite Session an. Er steht deshalb ganz da.
+          // The creation may have taken effect. The backend's sentence says
+          // to reload the session list first; the "try again" of
+          // `session.error` would create a second session. So it is shown in
+          // full.
           showGlobalError(message, message);
           return;
         }
@@ -2246,19 +2241,18 @@ export function main(): void {
       port: host.port,
       showDefaultSocket: host.showDefaultSocket !== false,
     };
-    // Spec §4.8: `initial.auth` traegt die TATSAECHLICH gespeicherte
-    // Anmeldeart, auch fuer einen Passwort- oder ssh-agent-Host (siehe
-    // `storedAuthChoice`). Ohne sie riete `host-form.ts`s
-    // `applyPreselection()` anhand gefundener Schluessel/Platzhalter.
+    // MVP spec §4.8: `initial.auth` carries the auth kind ACTUALLY stored,
+    // also for a password or ssh-agent host (see `storedAuthChoice`).
+    // Without it, `host-form.ts`'s `applyPreselection()` would guess from the
+    // keys and placeholders it finds.
     initial.auth = storedAuthChoice(host);
 
     openDialog({
       title: t("hostForm.heading.edit"),
-      // Ein gelungenes Speichern (und das Trennen danach) zeichnet die
-      // Seitenleiste neu und haengt den Oeffner ab; dann ist diese Zeile das
-      // Rueckkehrziel. Ein laufendes oder gescheitertes Speichern zeichnet
-      // nichts neu, der Oeffner selbst bekommt den Fokus zurueck (es wird
-      // zuerst gespeichert, erst danach getrennt).
+      // The sidebar rebuilds its rows on every AppState change (a successful
+      // save and the disconnect after it included), so the opener may have
+      // left the document when the dialog closes; this host's row is then
+      // the return target.
       fallbackFocus: () => Array.from(elements.sidebar.querySelectorAll<HTMLElement>(".row-host"))
         .find((row) => row.dataset.hostId === hostId) ?? null,
     }, (container) => {
@@ -2282,15 +2276,13 @@ export function main(): void {
           formHost.setAttribute("aria-busy", "true");
           void submitEdit(host, values).then((outcome) => {
             if (outcome.saved) {
-              // Erst schliessen: die Huelle gibt den Fokus zurueck. Danach
-              // verbindet ein Host neu, dessen Verbindungsfelder sich
-              // geaendert haben, auf dem Weg von "Connect …" -- einmal, mit
-              // dem im Formular getippten Passwort oder der Passphrase, wenn
-              // es eins gibt. Braucht er
-              // danach noch eine Antwort, erscheint das Feld, und der Fokus
-              // geht hinein (UX-Spec §7.7). Auch dann, wenn Escape
-              // den Dialog waehrend des Speicherns schon geschlossen hat --
-              // der Host wollte verbunden sein.
+              // Close first: the dialog shell gives the focus back. Then a
+              // host whose connection fields changed reconnects by the path
+              // of "Connect …", once, with the password or passphrase typed
+              // in the form if there is one. If it then still needs an
+              // answer, the field appears and the focus goes into it (UX spec
+              // §7.7). This happens even when Escape has already closed the
+              // dialog during the save: the host wanted to be connected.
               if (!disposed) closeDialog();
               if (outcome.reconnect) void connectAndFocusNotice(hostId, reconnectSecret(values));
               return;
@@ -2313,24 +2305,23 @@ export function main(): void {
     });
   }
 
-  /** Was ein "Save" im Bearbeiten-Dialog ergab: gespeichert, und ob der Host
-   * danach neu verbunden wird -- oder die Meldung fuer den Dialog. */
+  /** What a "Save" in the edit dialog gave: saved, and whether the host is
+   * then reconnected, or else the message for the dialog. */
   type EditOutcome = { saved: true; reconnect: boolean } | { saved: false; error: string };
 
-  /** UX-Spec §7.7. Gespeichert
-   * wird ZUERST -- `update_host` schreibt nur settings.toml und beruehrt keine
-   * Verbindung. Scheitert es, ist nichts getrennt: Verbindung, Kacheln und ein
-   * laufendes Neuverbinden bleiben, und ein neues "Save" verlaeuft wie das
-   * erste.
+  /** Saves an edit (UX spec §7.7). Saving comes FIRST: `update_host` only
+   * writes settings.toml and touches no connection. If it fails, nothing is
+   * disconnected: the connection, the tiles and a running reconnect series
+   * stay, and a new "Save" goes like the first.
    *
-   * Erst nach dem Erfolg zaehlt, was sich geaendert hat. Nur der Name: nichts
-   * weiter, auch ein laufendes Neuverbinden (§5.4) laeuft weiter.
-   * Verbindungsfelder (`changesConnection`) an einem Host, der eine Verbindung
-   * will -- verbunden, verbindend, gescheitert oder mitten im Neuverbinden --:
-   * das Neuverbinden endet, der Host wird getrennt, seine Kacheln bleiben
-   * gesperrt stehen, und `onEditHost` verbindet ihn einmal mit den neuen
-   * Werten neu. Das ist kein Trennen durch den Nutzer: er bleibt in
-   * `connected` (§7.1). Ein getrennter Host wird nur gespeichert. */
+   * Only after success does it matter what changed. Only the name: nothing
+   * else happens, and a running reconnect series (§5.4) goes on. Connection
+   * fields (`changesConnection`) on a host that wants a connection
+   * (connected, connecting, failed or in its reconnect series): the series
+   * ends, the host is disconnected, its tiles stay locked, and `onEditHost`
+   * connects it once with the new values. This is not a disconnect by the user:
+   * the host stays in `connected` (§7.1). A disconnected host is only
+   * saved. */
   async function submitEdit(host: Host, values: HostFormValue): Promise<EditOutcome> {
     if (!state.hosts.includes(host) || hostChangesInFlight.has(host.id)) {
       return { saved: false, error: t("hostForm.editFailed", { label: host.label, message: t("hostForm.editBusy") }) };
@@ -2340,25 +2331,26 @@ export function main(): void {
     hostChangesInFlight.set(host.id, { keepsConnection: true });
     try {
       const saved = await editHost(host, values);
-      // An Ort und Stelle, nicht `upsertHost`: dasselbe Objekt, damit laufende
-      // Auftraege dieses Hosts (Sessionliste, Statusabfrage) ihn weiter als
-      // ihren erkennen. Vor dem Trennen, damit das Wiederverbinden die neuen
-      // Werte liest.
+      // In place, not `upsertHost`: the same object, so that jobs of this
+      // host in flight (session list, status poll) still recognize it as
+      // theirs. Before the disconnect, so that the reconnect reads the new
+      // values.
       state.updateHostSettings(host.id, settingsFromEntry(saved));
-      // Der Zustand von JETZT: hat der Nutzer waehrend des Speicherns getrennt
-      // (Escape, dann "Disconnect"), bleibt es beim Speichern.
+      // The state of NOW: if the user disconnected during the save (Escape,
+      // then "Disconnect"), the edit is only saved.
       const reconnect = connectionChanged && host.state !== "disconnected";
       if (reconnect) onDisconnectHost(host.id, true);
-      // Spec 2026-10-25 §10.1: der Schalter gilt sofort. Ein verbundener Host
-      // laedt seine Liste neu; aus, verschwinden dabei die Sessions des
-      // Standard-Sockets samt ihren Kacheln.
+      // Standard-socket spec 2026-10-25 §10, item 1: the switch applies at
+      // once. A connected host loads its list again; when it is off, the
+      // default socket's sessions disappear with their tiles.
       else if (showedDefault !== (host.showDefaultSocket !== false) && host.state === "connected") {
         void refreshSessions(host.id);
       }
       return { saved: true, reconnect };
     } catch (error) {
-      // Der Satz nennt den Grund, denn er steht auch im Dialog, der kein
-      // "Copy details" hat; das Banner bietet den Rohtext zusaetzlich an.
+      // The sentence names the reason, because it is also shown in the
+      // dialog, which has no "Copy details"; the banner offers the raw text
+      // as well.
       const message = t("hostForm.editFailed", { label: host.label, message: String(error) });
       showGlobalError(message, String(error));
       return { saved: false, error: message };
@@ -2368,13 +2360,13 @@ export function main(): void {
   }
 
   function onAddHost(): void {
-    // Dieselbe Verbinden-Preflight-Speichern-Ansicht wie beim Erststart,
-    // nur in der Ueberlagerung statt im Rasterbereich (dort laeuft ja schon
-    // das Raster mit ggf. laufenden Terminals) -- kein zweiter Code-Pfad
-    // fuer "einen Host hinzufuegen", ob es der erste oder der fuenfte ist.
+    // The same connect, preflight and save view as the first run, only in
+    // the overlay instead of the grid area (the grid with its terminals runs
+    // there already): no second code path for adding a host, whether it is
+    // the first or the fifth.
     openDialog({ title: t("firstRun.heading") }, (container) =>
-      // `compact` (Spec 9.6): Logo, Name, Satz und Anforderungszeile
-      // entfallen hier -- der Dialogkopf traegt den Titel bereits.
+      // `compact` (UI v2 spec §9.6): no logo, name, tagline or requirements
+      // line here; the dialog header already carries the title.
       mountFirstRun(container, {
         onHostReady: handleHostReady,
         onHostSaved: handleHostSaved,
@@ -2385,36 +2377,35 @@ export function main(): void {
     );
   }
 
-  // Tastatur (Designsystem §7.5): die Aktionen hinter den
-  // Akkorden. Die Lauscher selbst haengt `installKeyboard` (keyboard.ts)
-  // weiter unten ans `document`.
-  /** Darf diese Session gerade in eine Kachel -- oder ist es ueberhaupt keine
-   * Belegung, sondern nur ein Fokuswechsel?
+  // The keyboard (design system 2026-07-27 §7.5): the actions behind the
+  // chords. `installKeyboard` (keyboard.ts) attaches the listeners
+  // themselves to `document` further down.
+  /** May this session go into a tile right now, or is it no placement at
+   * all, only a focus change?
    *
-   * Die Unterscheidung ist der ganze Punkt: eine Session, die
-   * BEREITS in einer sichtbaren Kachel liegt, wird von `openSession` nur
-   * fokussiert -- da ist nichts zu oeffnen, nichts zu verdraengen und kein
-   * `open_terminal` im Spiel. Ein Zustandswaechter davor sperrte
-   * genau den Fall aus, fuer den Designsystem §7.5 den Tastaturweg
-   * verspricht: die Kachel eines FEHLGESCHLAGENEN Hosts bleibt mit
-   * Sperrleiste sichtbar (siehe `Host.runtimeId`), und der Nutzer muss zu ihr
-   * zurueckkommen koennen, um die letzte Ausgabe zu lesen.
+   * That difference is the whole point: a session ALREADY in a visible tile
+   * is only focused by `openSession`; there is nothing to open, nothing to
+   * displace and no `open_terminal` involved (spec 2026-10-19 §5.1, item 1).
+   * A state guard in front would shut out exactly that case for the tile of
+   * a FAILED host, which stays visible with its lock strip (see
+   * `Host.runtimeId`); the user must be able to come back to it, by keyboard
+   * too, to read the last output.
    *
-   * Fuer alles andere gilt die Wache: die Seitenleiste zeigt Sessionzeilen
-   * auch fuer einen getrennten Host (die Liste bleibt beim Trennen stehen),
-   * und ohne sie belegte ein Klick darauf eine Kachel -- verdraengte
-   * womoeglich eine LAUFENDE Session --, setzte `open = true`, und im
-   * Kachelkopf standen Titel und Hostname ueber einem leeren Rechteck.
-   * `!host.runtimeId` gehoert in dieselbe Bedingung: ohne lebende Verbindung
-   * montiert `grid.ts::reconcile` ohnehin nichts. */
+   * The guard applies to everything else: the sidebar shows session rows
+   * for a disconnected host too (the list stays on disconnect), and without
+   * the guard a click on one would take a tile (maybe displacing a RUNNING
+   * session), set `open = true`, and the tile header would show title and
+   * host name above an empty box. `!host.runtimeId` belongs in the same
+   * condition: without a live connection `grid.ts::reconcile` mounts nothing
+   * anyway. */
   function canOpenSession(host: Host, name: string, socket: SessionSocket = "app"): boolean {
     const shown = state.tileForSession(sessionKey(host.id, name, socket)) !== null;
     return shown || (host.state === "connected" && host.runtimeId !== null);
   }
 
-  /** Spec 2026-10-19 §5.3: an einer Grenze erscheint ein Hinweis, und es
-   * schliesst nichts. Er steht im globalen Banner, in der neutralen Fassung
-   * ohne Gefahrentoenung. */
+  /** Spec 2026-10-19 §5.3: at a limit a notice appears, and nothing closes.
+   * It is shown in the global banner, in the neutral version without the
+   * danger tone. */
   function showTileLimit(result: Extract<OpenResult, { kind: "limit" }>): void {
     const host = state.hosts.find((candidate) => candidate.id === result.hostId);
     showGlobalError(
@@ -2426,10 +2417,10 @@ export function main(): void {
     );
   }
 
-  /** Spec 2026-10-25 §10 Nr. 2: oeffnet eine Session des Standard-Sockets in
-   * einer neuen Kachel, waehrend schon ein anderer Client an ihr haengt, sagt
-   * der neutrale Hinweis, dass tmux das Fenster jetzt nach dieser Kachel
-   * bemisst. Hoechstens einmal je Lauf, nichts davon wird gespeichert. */
+  /** Standard-socket spec 2026-10-25 §10, item 2: when a session of the
+   * default socket opens in a new tile while another client is already
+   * attached to it, the neutral notice says that tmux now sizes the window
+   * to this tile. At most once per run, and nothing of it is saved. */
   let foreignSizeHintShown = false;
 
   function noteForeignOpen(hostId: string, name: string, socket: SessionSocket, result: OpenResult): void {
@@ -2443,27 +2434,30 @@ export function main(): void {
     showGlobalError(t("tile.foreign.sizeHint"), undefined, "neutral");
   }
 
-  /** Wie die Wahl ausgeloest wurde: Strg+Klick und Strg+Enter ersetzen die
-   * fokussierte Kachel (Spec 2026-10-19 §5.2). */
+  /** How the choice was made: Ctrl+click and Ctrl+Enter replace the focused
+   * tile (spec 2026-10-19 §5.2). */
   interface OpenRequest {
     replace?: boolean;
-    /** Spec 2026-10-25 §5: fehlt er, ist es der eigene Socket. */
+    /** Standard-socket spec 2026-10-25 §5: when it is missing, it is the
+     * own socket. */
     socket?: SessionSocket;
   }
 
-  /** Der Weg, auf dem eine Session auf WUNSCH DES NUTZERS in eine Kachel
-   * kommt: Klick auf die Sidebar-Zeile (ueber `openSessionFromSidebar`).
+  /** The path by which a session comes into a tile AT THE USER'S WISH: a
+   * click on a sidebar row or a session in quick open (through
+   * `openSessionFromSidebar`), and Ctrl+Shift+A (`openNextWaitingSession`).
    *
-   * Die Wache steht HIER und nicht im Rueckruf der Seitenleiste, damit auch
-   * die Tastaturwege (`openNextWaitingSession`) durch sie gehen -- eine Wache
-   * im Rueckruf deckte nur den Mausweg.
+   * The guard sits HERE and not in the sidebar's callback, so that the
+   * keyboard path goes through it as well; a guard in the callback would
+   * cover only the mouse.
    *
-   * Zwei weitere Stellen rufen `state.openSession`, bewusst an dieser Wache
-   * vorbei, damit niemand sie fuer vergessen haelt: `createSession` (die
-   * Session ist gerade erst auf einem verbundenen Host entstanden) und
-   * `openSessionAfterConnect` (der Host ist eben verbunden und gelistet).
-   * "Reconnect" in der Sperrleiste (`grid.ts::requestReconnect`) ruft
-   * `openSession` nicht: es ersetzt den Kanal an Ort und Stelle. */
+   * Two other places call `state.openSession`, deliberately past this guard
+   * (named here so nobody takes them for forgotten): `createSession` (the
+   * session has just been created on a connected host) and
+   * `openSessionAfterConnect` (the host has just connected and listed).
+   * "Reconnect" in the lock strip (`grid.ts::requestReconnect`) does not call
+   * `openSession`: it replaces the channel in place or reconnects the
+   * host. */
   function openSessionByUser(hostId: string, name: string, request: OpenRequest = {}): void {
     const host = state.hosts.find((h) => h.id === hostId);
     if (!host) return;
@@ -2490,12 +2484,12 @@ export function main(): void {
       return;
     }
     noteForeignOpen(hostId, name, socket, result);
-    // Spec 2026-10-27 §5.1: die gewaehlte Session soll man sehen, auch wenn
-    // sie schon in der fokussierten Kachel lag.
+    // Android spec 2026-10-27 §5.1: the chosen session should be seen, even
+    // when it was already in the focused tile.
     compactShell?.setSessionsOpen(false);
-    // Designsystem §7.5 und Spec 2026-10-19 §6.2: der Tastaturfokus folgt
-    // der Kachel, und sie leuchtet auf. Hier und nicht in `grid.ts`s
-    // `render()`: DIES ist die Benutzerabsicht (siehe
+    // Spec 2026-10-19 §5.1 and §6.2: the keyboard focus follows the tile,
+    // and the tile lights up. Here and not in
+    // `grid.ts`'s `render()`: THIS is the user's intent (see
     // `GridHandle.focusActiveTile`, `GridHandle.revealTile`).
     gridHandle?.focusActiveTile();
     gridHandle?.revealTile(result.tileId);
@@ -2505,20 +2499,20 @@ export function main(): void {
     openSessionByUser(session.hostId, session.name, socketOf(session) === "default" ? { socket: "default" } : {});
   }
 
-  /** UX-Spec §7.3: je Host die Session, die ein Klick auf ihre Zeile oeffnen
-   * will, sobald der Host verbunden und seine Liste da ist -- und ob sie die
-   * fokussierte Kachel ersetzen soll (Strg+Klick, Spec 2026-10-19 §5.2). */
+  /** UX spec §7.3: per host, the session a click on its row wants to open
+   * once the host is connected and its list is there, and whether it should
+   * replace the focused tile (Ctrl+click, spec 2026-10-19 §5.2). */
   const sessionsAfterConnect = new Map<string, { name: string; replace: boolean; socket: SessionSocket }>();
 
-  /** Klick auf eine Sessionzeile der Seitenleiste. Ist der Host nicht verbunden
-   * und die Session nicht schon sichtbar, verbindet der Klick ihn wie "Connect"
-   * und oeffnet die Session, sobald die Liste sie enthaelt (UX-Spec §7.3).
-   * An einer Grenze verbindet der Klick nicht erst, er zeigt gleich den
-   * Hinweis (Spec 2026-10-19 §5.1 Nr. 3).
-   * Braucht der Host ein Passwort, steht danach das Feld da, und die Session
-   * oeffnet nach dem Erfolg; ein gescheiterter Aufbau oeffnet nichts
-   * (`connectHost`). Nur dieser Weg verbindet; Strg+Umschalt+A uebergeht eine
-   * Session, die sich nicht oeffnen laesst. */
+  /** A click on a session row in the sidebar; session items in quick open
+   * take this path too. If the host is not connected and the session is not
+   * visible already, the click connects it like "Connect" and opens the
+   * session once the list contains it (UX spec §7.3). At a limit the click
+   * does not connect first; it shows the notice at once (spec 2026-10-19
+   * §5.1, item 3). If the host needs a password, the field shows afterwards,
+   * and the session opens after success; a failed connection opens nothing
+   * (`connectHost`). Only this path connects; Ctrl+Shift+A skips a session
+   * that cannot be opened. */
   function openSessionFromSidebar(hostId: string, name: string, request: OpenRequest = {}): void {
     const host = state.hosts.find((h) => h.id === hostId);
     if (!host) return;
@@ -2527,12 +2521,12 @@ export function main(): void {
       openSessionByUser(hostId, name, request);
       return;
     }
-    // Spec 2026-10-19 §5.1 Nr. 2-3: eine neue Kachel gibt es nur unterhalb der
-    // Grenzen. Ist eine erreicht, verbindet der Klick den Host gar nicht erst
-    // -- sonst fragte ein Passwort-Host nach dem Passwort, und die Kachel kaeme
-    // danach doch nicht. Dieselbe Regel wie beim Oeffnen (`openLimit`, also
-    // `planOpen`). Ersetzen (Strg+Klick) aendert die Zahl der Kacheln nicht;
-    // seine Grenze prueft `openSessionAfterConnect` nach dem Verbinden.
+    // Spec 2026-10-19 §5.1, items 2 and 3: there is a new tile only below the
+    // limits. When one is reached, the click does not connect the host at
+    // all; otherwise a password host would ask for the password, and the
+    // tile would still not come. The same rule as for opening (`openLimit`,
+    // so `planOpen`). Replacing (Ctrl+click) does not change the number of
+    // tiles; `openSessionAfterConnect` checks its limit after connecting.
     if (!request.replace) {
       const limit = state.openLimit(hostId, name, socket);
       if (limit) {
@@ -2541,14 +2535,15 @@ export function main(): void {
       }
     }
     sessionsAfterConnect.set(hostId, { name, replace: request.replace === true, socket });
-    // Verbindet der Host gerade (etwa ein Versuch des Neuverbindens aus §5.4),
-    // bringt der laufende Aufbau die Liste. "Connect" kaeme hier ohnehin nicht
-    // durch (`connectHost` kehrt bei "connecting" um) und beendete nur die Reihe.
+    // If the host is connecting right now (say, an attempt of the reconnect
+    // series of UX spec §5.4), the running connection brings the list.
+    // "Connect" would not get through here anyway (`connectHost` returns on
+    // "connecting") and would only end the series.
     if (host.state === "connecting") return;
     void onConnectHost(hostId).then((result) => {
-      // Kam gar kein Aufbau zustande (etwa waehrend Bearbeiten oder Entfernen
-      // gespeichert wird) und laeuft auch keiner, bringt keiner die Liste:
-      // dann wartet auch nichts darauf.
+      // If no connection came about at all (say, while an edit or a removal
+      // is being saved) and none is running, nothing brings the list, so
+      // nothing waits for it either.
       const current = state.hosts.find((candidate) => candidate.id === hostId);
       const pending = sessionsAfterConnect.get(hostId);
       if (result.kind === "superseded" && current?.state !== "connecting" && pending?.name === name && pending.socket === socket) {
@@ -2557,10 +2552,10 @@ export function main(): void {
     });
   }
 
-  /** Oeffnet die per Klick gewuenschte Session, sobald die Liste ihres Hosts da
-   * ist (`writeSessionRecords`), einmal. Den Fokus nimmt sie nur, wenn er noch
-   * in der Seitenleiste liegt, wo der Klick war: arbeitet der Nutzer inzwischen
-   * in einer Kachel oder einem Dialog, bleibt er dort. */
+  /** Opens the session asked for by a click once its host's list is there
+   * (`writeSessionRecords`), once. It takes the focus only while the focus
+   * is still in the sidebar, where the click was: if the user works in a
+   * tile or a dialog by now, the focus stays there. */
   function openSessionAfterConnect(hostId: string): void {
     const wanted = sessionsAfterConnect.get(hostId);
     if (wanted === undefined) return;
@@ -2578,55 +2573,55 @@ export function main(): void {
     }
     noteForeignOpen(hostId, wanted.name, wanted.socket, result);
     gridHandle?.revealTile(result.tileId);
-    // Seitenleiste und Symbolleiste zaehlen gleich: wer nach dem Klick auf die
-    // Session einklappt, hat den Fokus auf dem Ausklappknopf der Symbolleiste.
+    // The sidebar and the icon rail count the same: whoever collapses the
+    // sidebar after the click on the session has the focus on the rail's
+    // expand button.
     const active = document.activeElement;
     const focusFree = active === null || active === document.body ||
       elements.sidebar.contains(active) || sidebarRailHandle.contains(active);
     if (focusFree && !elements.app.inert) gridHandle?.focusActiveTile();
   }
 
-  /** Strg+Umschalt+1-9 (Spec 2026-10-19 §5.7): fokussiert die Kachel an
-   * Position N; ein Kachelziel gibt es nicht. Die Kachel leuchtet auf
-   * (§6.2). */
+  /** Ctrl+Shift+1-9 (spec 2026-10-19 §5.7): focuses the tile at position N;
+   * there is no tile target. The tile lights up (§6.2). */
   function focusTileByNumber(n: number): void {
     if (!state.focusTileAt(n - 1)) return;
     gridHandle?.focusActiveTile();
     if (state.focusedTile !== null) gridHandle?.revealTile(state.focusedTile);
   }
 
-  /** Strg+Umschalt+Hoch/Runter (§5.7): Fokus zur vorigen oder naechsten
-   * Kachel. Die Tasten blaettern nicht durch die Liste: nach §5.1 legte das
-   * je Tastendruck eine Kachel an. Die Kachel leuchtet auf (§6.2). */
+  /** Ctrl+Shift+Up/Down (spec 2026-10-19 §5.7): the focus goes to the
+   * previous or next tile. The keys do not step through the list: by §5.1
+   * that would create a tile per key press. The tile lights up (§6.2). */
   function focusAdjacentTileByUser(delta: 1 | -1): void {
     if (!state.focusAdjacentTile(delta)) return;
     gridHandle?.focusActiveTile();
     if (state.focusedTile !== null) gridHandle?.revealTile(state.focusedTile);
   }
 
-  /** Host der Session in dieser Kachel; `null` ohne Kachel. Ueber
-   * `sessionKey()` verglichen statt per String-Zerlegung -- der Schluessel ist
-   * ausserhalb von `app-state.ts` ein opaker Wert (dasselbe Muster wie
-   * `grid.ts`s `resolveSession`). */
+  /** The host of the session in this tile; `null` without a tile. Compared
+   * through `sessionKeyOf()` rather than by splitting the string: outside
+   * `app-state.ts` the key is an opaque value (the same pattern as
+   * `grid.ts`'s `resolveSession`). */
   function hostIdOfTile(id: number | null): string | null {
     const key = state.tileById(id)?.sessionKey;
     if (!key) return null;
     return state.hosts.find((h) => h.sessions.some((s) => sessionKeyOf(s) === key))?.id ?? null;
   }
 
-  /** Der Zielhost von Strg+Umschalt+N (UX-Spec §7.9), der erste zutreffende:
-   *  1. Host der fokussierten belegten Kachel,
-   *  2. Host der zuletzt fokussierten belegten Kachel (die Merkstelle in
-   *     `AppState`; schloss diese Kachel, geht es mit 3 weiter),
-   *  3. aktiver Host der Seitenleiste, wenn verbunden,
-   *  4. der einzige verbundene Host.
-   * Sonst `null`. Ein Host aus 1 oder 2 muss nicht verbunden sein: dann sagt
-   * `onNewSession`, was zu tun ist. */
+  /** The target host of Ctrl+Shift+N (UX spec §7.9), the first that applies:
+   *  1. the host of the focused occupied tile,
+   *  2. the host of the occupied tile focused last (recorded in `AppState`;
+   *     if that tile has closed, it goes on with 3),
+   *  3. the sidebar's active host, if connected,
+   *  4. the only connected host.
+   * Otherwise `null`. A host from 1 or 2 need not be connected: then
+   * `onNewSession` says what to do. */
   function newSessionTargetHostId(): string | null {
     const fromTile = hostIdOfTile(state.focusedTile) ?? hostIdOfTile(state.lastFocusedOccupiedTile());
     if (fromTile !== null) return fromTile;
-    // `sidebarHandle` steht weiter unten; gerufen wird erst nach dem Mount, aus
-    // einem Tastendruck oder einem Klick (dasselbe Muster wie
+    // `sidebarHandle` is declared further down; this runs only after the
+    // mount, from a key press or a click (the same pattern as
     // `setSidebarCollapsed`).
     const active = state.hosts.find((h) => h.id === sidebarHandle.activeHostId());
     if (active?.state === "connected") return active.id;
@@ -2634,15 +2629,15 @@ export function main(): void {
     return connected.length === 1 ? connected[0].id : null;
   }
 
-  /** Strg+Umschalt+N und der Knopf "New session" im leeren Raster -- EINE
-   * Funktion fuer beide, damit der Tooltip des Knopfes "New session
-   * (Ctrl+Shift+N)" stimmt. Mit Zielhost derselbe Dialog wie die "New
-   * session"-Schaltflaeche der Seitenleiste (Design §6.4: "Beide Wege oeffnen
-   * denselben kleinen Dialog"), kein zweiter Pfad; ohne (UX-Spec §7.9, Schritt
-   * 5) das Schnelloeffnen. Bei mindestens zwei verbundenen Hosts mit der Vorgabe
-   * "New session", die je Host "New session on {host}" uebrig laesst; ohne
-   * verbundenen Host fuehrte sie ins Leere ("No matches") -- dann ohne Vorgabe,
-   * und die Zeilen "Connect …" stehen vorn. */
+  /** Ctrl+Shift+N and the "New session" button in the empty grid: ONE
+   * function for both, so that the button's tooltip "New session
+   * (Ctrl+Shift+N)" is true. With a target host it opens the same dialog as
+   * the sidebar's "New session" button, with no second path; without one,
+   * quick open (UX spec §7.9, item 5). With at least two connected hosts it
+   * starts with the query "New session", which leaves "New session on
+   * {host}" per host; with no connected host that query would lead nowhere
+   * ("No matches"), so it starts without a query and the "Connect …" rows
+   * come first. */
   function newSessionOnTargetHost(): void {
     const hostId = newSessionTargetHostId();
     if (hostId !== null) {
@@ -2653,20 +2648,20 @@ export function main(): void {
     showQuickOpen(anyConnected ? t("quickOpen.newSessionQuery") : undefined);
   }
 
-  // UI-Anzeigezustand dieser Datei -- kein `AppState`-Feld, weil ihn ausser
-  // dieser Datei niemand braucht. Gespeichert wird er trotzdem (UX-Spec §7.1):
-  // `setSidebarCollapsed` meldet jede Aenderung dem Arbeitsplatz.
+  // Display state of this file; no `AppState` field, because nobody outside
+  // this file needs it. It is saved all the same (UX spec §7.1):
+  // `setSidebarCollapsed` reports every change to the workspace.
   let sidebarCollapsed = false;
 
-  /** Zeigt die Symbolleiste genau dann, wenn die Seitenleiste eingeklappt
-   * ist und die Einstellung sie will (Spec 2026-11-14 §2). Die Klasse an
-   * `#app` gibt ihr die erste Spalte, `hidden` nimmt sie aus Boxbaum und
-   * Tab-Reihenfolge; beide stehen nur hier. Meldet, ob sich die Rasterflaeche
-   * geaendert hat. */
+  /** Shows the icon rail exactly when the sidebar is collapsed and the
+   * setting wants it (sidebar spec 2026-11-14 §2.2). The class on `#app`
+   * gives the rail the first column, and `hidden` takes it out of the box
+   * tree and the tab order; both are set only here. Returns whether the grid
+   * area changed. */
   function applySidebarRail(): boolean {
-    // Ohne Symbolleiste fuehrt nur die Tastatur zurueck; styles.css nimmt dann
-    // den Einklappknopf aus dem Fuss, damit kein Klick oder Tipp die
-    // Seitenleiste wegnimmt, den dieselbe Hand nicht zuruecknehmen kann.
+    // Without the rail only the keyboard leads back; styles.css then takes
+    // the collapse button out of the footer, so that no click or tap removes
+    // the sidebar in a way the same hand cannot undo.
     elements.app.classList.toggle("sidebar-no-rail", !sidebarRail);
     const show = sidebarCollapsed && sidebarRail;
     if (elements.app.classList.contains("sidebar-rail") === show) return false;
@@ -2679,37 +2674,37 @@ export function main(): void {
     sidebarCollapsed = collapsed;
     elements.app.classList.toggle("sidebar-collapsed", collapsed);
     applySidebarRail();
-    // Die Seitenleiste kann das Einklappen nicht selbst bemerken: hier faellt
-    // nur eine Klasse an `#app`, kein Zustandssignal. `display: none` nimmt
-    // das Menue-DOM zwar mit, aber die Horcher an `document`/`window` blieben
-    // zurueck und der Offen-Zustand veraltete.
+    // The sidebar cannot notice the collapse itself: only a class on `#app`
+    // changes here, with no state signal. `display: none` hides the menu
+    // DOM, but the listeners on `document` and `window` would stay behind
+    // and the open state would go stale.
     //
-    // `sidebarHandle` wird erst weiter unten in `main()` deklariert --
-    // zulaessig, weil `setSidebarCollapsed` nur aus einem Tastaturereignis
-    // oder aus dem Start (`workspaceSync.start`, nach den `await`s in
-    // `bootstrap`) heraus laeuft, also lange nach dem Mount (nachgeprueft:
-    // zwischen der Anmeldung des Akkord-Horchers und dem Mount steht kein
-    // `await`, es kann dazwischen also kein Ereignis zugestellt werden).
+    // `sidebarHandle` is declared only further down in `main()`. That is
+    // allowed because `setSidebarCollapsed` runs only from a key press, a
+    // click (the collapse button, the icon rail, quick open), after an
+    // awaited connection (`focusHostNotice`) or at startup
+    // (`workspaceSync.start`, after the `await`s in `bootstrap`), so long
+    // after the mount. There is no `await` between the registration of the
+    // chord listener and the mount, so no event can arrive in between.
     sidebarHandle.closeMenu();
-    // UX-Spec §7.8: eingeklappt ist der Ziehgriff weder zu sehen noch zu
-    // erreichen. `display: none` an `#sidebar` nimmt ihn schon mit; `hidden`
-    // sieht auch die Fokus-Falle (dieselbe Begruendung wie fuer `sidebarHandle`
-    // oben: gerufen wird erst nach dem Mount).
+    // UX spec §7.8: collapsed, the resize handle can be neither seen nor
+    // reached. `display: none` on `#sidebar` already hides it; `hidden` is
+    // seen by the focus trap as well (the same reasoning as for
+    // `sidebarHandle` above: this runs only after the mount).
     sidebarResize.setHidden(collapsed);
-    // `#app`s Spalten aendern sich mit der Klasse: neue Rasterflaeche, also
-    // neue Lage und ein Refit ueber den EINEN entprellten Pfad
+    // `#app`'s columns change with the class: a new grid area, so a new
+    // layout and a refit through the ONE debounced path
     // (`GridHandle.refit`).
     gridHandle?.refit();
     workspaceSync.changed();
   }
 
-  /** Strg+Umschalt+B und der Eintrag im Schnelloeffnen. Verschwindet dabei
-   * die Leiste, in der der Fokus stand, geht er auf ihr Gegenstueck, wie nach
-   * einem Klick auf die beiden Knoepfe: aus der Seitenleiste auf den
-   * Ausklappknopf der Symbolleiste (ohne sie in die fokussierte Kachel), aus
-   * der Symbolleiste auf den Einklappknopf. Sonst bliebe er auf einem
-   * verborgenen Element haengen, und kein Tastendruck kaeme mehr an. Stand er
-   * woanders, bleibt er dort. */
+  /** Ctrl+Shift+B and the item in quick open. If the bar that held the
+   * focus disappears, the focus goes to its counterpart, as after a click on
+   * the two buttons: from the sidebar to the rail's expand button (without
+   * the rail, into the focused tile), from the rail to the collapse button.
+   * Otherwise it would stay on a hidden element, and no key press would
+   * arrive any more. If it was elsewhere, it stays there. */
   function toggleSidebar(): void {
     const active = document.activeElement;
     const fromSidebar = elements.sidebar.contains(active);
@@ -2723,33 +2718,29 @@ export function main(): void {
   }
 
   function focusSidebar(): void {
-    // UNBEDINGT und ZUERST, nicht nur ueber den Einklappweg unten: bei einer
-    // bereits ausgeklappten Seitenleiste laeuft `setSidebarCollapsed` gar nicht,
-    // das Menue bliebe offen stehen -- und der Fokus spraenge darunter auf die
-    // erste Hostzeile. Ein folgendes Escape erreichte dann `onMenuKeyDown`
-    // nicht (der haengt am Menue) und liefe bis `onMaximizedEscapeKeydown`
-    // durch, das die maximierte Kachel zurueckholte. Genau die Regression,
-    // gegen die Entwurf §1.5 geschrieben ist.
+    // ALWAYS and FIRST, not only through the collapse path below: with the
+    // sidebar already expanded, `setSidebarCollapsed` does not run, the menu
+    // would stay open, and the focus would jump to the first host row below
+    // it. A following Escape would then miss `onMenuKeyDown` (which sits on
+    // the menu) and run through to `onMaximizedEscapeKeydown`, which would
+    // restore the maximized tile.
     //
-    // `closeMenu()` ist idempotent und stellt den Fokus NICHT wieder her
-    // (`closeMenu(false)` im Handle) -- der Zugriff unten bleibt also der,
-    // der den Fokus setzt.
+    // `closeMenu()` is idempotent and does NOT restore the focus
+    // (`closeMenu(false)` in the handle), so the code below stays the one
+    // that sets the focus.
     sidebarHandle.closeMenu();
-    // Eine ausgeblendete Seitenleiste kann keinen Fokus tragen -- erst
-    // wieder einblenden, dann hineinfokussieren (ein Nutzer, der
-    // Ctrl+Shift+E drueckt, will offensichtlich beides).
+    // A hidden sidebar cannot hold the focus: show it first, then focus into
+    // it (a user pressing Ctrl+Shift+E clearly wants both).
     if (sidebarCollapsed) setSidebarCollapsed(false);
-    // Ctrl+Shift+E meint ausdruecklich die Hostliste (Entwurf §1.5), darum
-    // ZUERST `.sb-list` (ihr aktueller Rovingpunkt, siehe sidebar.ts).
-    // Ausgenommen ist die Wartet-Spur: "Sonst bleibt die Liste wie heute"
-    // (Spec 2026-10-19 §7) -- der Sprung geht auf die erste Zeile AUSSERHALB
-    // von ihr, und der Halt der Liste wandert nicht in die Spur. Die Spur
-    // erreicht man mit Pfeil hoch und Pos1.
-    // Stehen dort noch keine Hosts, faengt die ganze Seitenleiste den Fokus:
-    // ihr erster Tab-Halt ist nach UI v2 §7.2 der "Add host"-Knopf
-    // (`.sb-btn`) im Kopf, der dort VOR dem Zahnrad steht -- also genau das
-    // gewuenschte Ziel. Die Knoepfe im Fuss (Marke, Einklappen) folgen im
-    // Dokument erst nach Kopf und Liste.
+    // Ctrl+Shift+E means the host list, so `.sb-list` comes FIRST. The
+    // waiting lane is left out: the jump goes to the first element OUTSIDE
+    // it, and the list's tab stop does not move into the lane. The lane is
+    // reached with Arrow Up and Home.
+    // With no hosts there yet, the whole sidebar takes the focus: its first
+    // tab stop is the "Add host" button (`.sb-btn`) in the header, which
+    // comes BEFORE the gear there (UI v2 spec §7.2), and that is the wanted
+    // target. The buttons in the footer (brand, collapse) come only after
+    // the header and the list in the document.
     const list = elements.sidebar.querySelector<HTMLElement>(".sb-list");
     const target =
       (list && focusableElements(list).find((node) => node.closest(".sb-lane") === null)) ??
@@ -2757,9 +2748,9 @@ export function main(): void {
     target?.focus();
   }
 
-  /** `session.nextWaiting`: die naechste wartende Session nach der
-   * fokussierten Kachel in der Reihenfolge der Wartet-Spur (die aelteste
-   * zuerst, Spec 2026-10-19 §7), sofern sie sich gerade oeffnen laesst. */
+  /** `session.nextWaiting`: the next waiting session after the focused tile,
+   * in the order of the waiting lane (the oldest first, spec 2026-10-19 §7),
+   * if it can be opened right now. */
   function openNextWaitingSession(): void {
     const focusedKey = state.focusedSessionKey();
     const next = nextWaitingSession(state.hosts, focusedKey, statusCurrent, (key) => waitingSince.get(key), Date.now());
@@ -2769,42 +2760,39 @@ export function main(): void {
   }
 
   function toggleMaximizeFocusedTile(): void {
-    // "Maximieren/Wiederherstellen der FOKUSSIERTEN Kachel" (Designsystem
-    // §7.5) -- ohne fokussierte Kachel gibt es nichts Eindeutiges zu
-    // maximieren.
+    // Maximize or restore the FOCUSED tile (design system 2026-07-27 §7.5);
+    // without a focused tile there is nothing definite to maximize.
     if (state.focusedTile !== null) {
       state.toggleMaximize(state.focusedTile);
-      // Ebenfalls eine Benutzerabsicht: nach dem Maximieren ist diese
-      // Kachel die einzige sichtbare, ihr Terminal soll die Tastendruecke
-      // bekommen. Der Akkord kann aus der Seitenleiste heraus gedrueckt
-      // worden sein (er haengt am `document`).
+      // A user intent as well: after maximizing, this tile is the only
+      // visible one, and its terminal should get the key presses. The chord
+      // may have been pressed from the sidebar (it sits on `document`).
       gridHandle?.focusActiveTile();
     }
   }
 
-  /** Escape ausserhalb des Terminals (siehe `onMaximizedEscapeKeydown` in
-   * keyboard.ts): holt die maximierte Kachel zurueck; `false`, wenn keine
-   * maximiert ist. */
+  /** Escape outside the terminal (see `onMaximizedEscapeKeydown` in
+   * keyboard.ts): restores the maximized tile; `false` when none is
+   * maximized. */
   function restoreMaximizedTile(): boolean {
     if (state.maximizedTile === null) return false;
     state.toggleMaximize(state.maximizedTile);
     return true;
   }
 
-  /** Die Tasten der Schriftgroesse (UX-Spec §6.7, keyboard.ts): eins groesser,
-   * eins kleiner oder zurueck auf 13. Die Grenzen 10 und 20 haelt
-   * `setTerminalPrefs`; die Kacheln bekommen die Groesse ueber den Abonnenten
-   * oben. */
+  /** The font size keys (UX spec §6.7, keyboard.ts): one larger, one
+   * smaller, or back to 13. `setTerminalPrefs` enforces the bounds 10 and
+   * 20; the tiles get the size through the listener above. */
   function changeTerminalFontSize(change: FontSizeChange): void {
     const size = terminalPrefs().fontSize;
     const next = change === "reset" ? DEFAULT_TERMINAL_FONT_SIZE : change === "larger" ? size + 1 : size - 1;
     setTerminalPrefs({ fontSize: next });
   }
 
-  /** Strg+Umschalt+P (UX-Spec §7.5). `initialQuery` steht als Vorgabe im Feld:
-   * so zeigt der letzte Schritt der Zielhost-Kette von Strg+Umschalt+N das
-   * Schnelloeffnen mit "New session" (§7.9). Die Eintraege sind ein
-   * Schnappschuss von jetzt. */
+  /** Ctrl+Shift+P (UX spec §7.5). `initialQuery` is put in the field: this
+   * is how the last item of the target host chain of Ctrl+Shift+N shows
+   * quick open with "New session" (§7.9). The items are a snapshot of
+   * now. */
   function showQuickOpen(initialQuery?: string): void {
     openQuickOpen({
       openDialog,
@@ -2814,24 +2802,24 @@ export function main(): void {
     });
   }
 
-  /** Jeder Eintrag nimmt den bestehenden Weg (§7.5): eine
-   * Session wie der Klick auf ihre Zeile in der Seitenleiste, samt
-   * Kachelzuweisung; "Connect" wie der Umschalter der Seitenleiste, deren
-   * Passwort- oder Passphrasefeld dort erscheint -- eingeklappt klappt sie dafuer
-   * auf (`connectAndFocusNotice`); "New session" derselbe Dialog wie ihr Knopf;
-   * die Aktionen wie Strg+, und Strg+Umschalt+B. Strg+Enter und Strg+Klick
-   * ersetzen mit einer Session die fokussierte Kachel (Spec 2026-10-19 §5.2).
-   * Den Dialog hat `openQuickOpen` vorher geschlossen. */
+  /** Every item takes the existing path (UX spec §7.5): a session like a
+   * click on its row in the sidebar, with the tile placement; "Connect" like
+   * the sidebar's toggle, with its password or passphrase field appearing
+   * there (a collapsed sidebar expands for it, `connectAndFocusNotice`);
+   * "New session" the same dialog as the sidebar's button; the actions like
+   * Ctrl+, and Ctrl+Shift+B. Ctrl+Enter and Ctrl+click on a session replace
+   * the focused tile (spec 2026-10-19 §5.2). `openQuickOpen` has closed the
+   * dialog before. */
   function runQuickOpenItem(item: QuickOpenItem, request: { replace: boolean }): void {
     switch (item.kind) {
       case "session":
         openSessionFromSidebar(item.hostId, item.name, item.socket ? { ...request, socket: item.socket } : request);
         return;
       case "connect": {
-        // Die Liste stammt vom Oeffnen. Ist der Host inzwischen verbunden (etwa
-        // durch den Start) oder verbindet er gerade, bietet der Umschalter der
-        // Seitenleiste kein "Connect" mehr an: ein Aufbau risse sonst eine
-        // lebende Verbindung ab oder beendete eine laufende Reihe.
+        // The list dates from the opening. If the host is connected by now
+        // (say, by the startup) or connecting, the sidebar's toggle no longer
+        // offers "Connect": a connection would otherwise cut a live one or end
+        // a running series.
         const host = state.hosts.find((candidate) => candidate.id === item.hostId);
         if (host && host.state !== "connected" && host.state !== "connecting") void connectAndFocusNotice(item.hostId);
         return;
@@ -2851,12 +2839,12 @@ export function main(): void {
     }
   }
 
-  // Abgemeldet wird ueber `stopBackgroundWork` unten. In der App laeuft
-  // `main()` nur einmal, aber in Tests lebt `document` ueber viele Laeufe, und
-  // der Escape-Lauscher uebergeht ein Ereignis mit `defaultPrevented` (UX-Spec
-  // §8.2): der Lauscher eines frueheren Laufs mit noch maximierter Kachel holte
-  // sie zuerst zurueck, riefe `preventDefault()` und nahm dem aktuellen Lauf
-  // das Escape weg.
+  // Removed through `stopBackgroundWork` below. In the app `main()` runs only
+  // once, but in tests `document` lives across many runs, and the Escape
+  // listener skips an event with `defaultPrevented` (UX spec §8.2): the
+  // listener of an earlier run with a tile still maximized would restore it
+  // first, call `preventDefault()` and take the Escape away from the current
+  // run.
   const uninstallKeyboard = installKeyboard({
     newSession: newSessionOnTargetHost,
     toggleSidebar,
@@ -2874,21 +2862,20 @@ export function main(): void {
     isDialogOpen: dialogs.isDialogOpen,
   });
 
-  /** Spec 2026-10-19 §5.3: neutral fuer einen Hinweis, der kein Fehler ist. */
+  /** Spec 2026-10-19 §5.3: neutral for a notice that is not an error. */
   type BannerTone = "danger" | "neutral";
 
-  /** Banner fuer `GridOptions.onTerminalError` und fehlgeschlagene
-   * `create_session`-Aufrufe (`createSession` oben) -- beide sind nicht
-   * host- oder kachel-spezifisch adressierbar (`onTerminalError` liefert
-   * keine Kachel-ID), ein globaler, wegklickbarer Hinweis ist deshalb der
-   * einzige Ort, der beide ohne Verrenkung traegt.
-   * Dasselbe Muster wie `host-key-prompt.ts`s `persistFailureBanner` --
-   * eigener, von `elements` unabhaengiger Knoten direkt in `document.body`.
+  /** The banner for messages that have no host- or tile-specific place:
+   * `GridOptions.onTerminalError` (which passes no tile ID), failed session
+   * creation, kills and edits, the tile limits and other notices. A global
+   * notice the user can dismiss is the one place that carries all of them.
+   * The same pattern as `host-key-prompt.ts`'s `persistFailureBanner`: its
+   * own node, independent of `elements`, directly in `document.body`.
    *
-   * UX-Spec §10: der Satz sagt, was passiert ist und was zu tun ist; der
-   * Rohtext des Backends (`details`) steht nur hinter "Copy details", mit der
-   * Versionszeile davor wie bei "Copy diagnostics". Ohne Rohtext fehlt der
-   * Knopf. */
+   * UX spec §10: the sentence says what happened and what to do; the
+   * backend's raw text (`details`) is only behind "Copy details", with the
+   * version line before it as for "Copy diagnostics". Without raw text the
+   * button is missing. */
   function mountGlobalErrorBanner(): (message: string, details?: string, tone?: BannerTone) => void {
     const banner = document.createElement("div");
     banner.className = "global-error-banner";
@@ -2905,7 +2892,8 @@ export function main(): void {
     copyButton.textContent = t("app.copyDetails");
     copyButton.hidden = true;
     copyButton.addEventListener("click", () => {
-      // Best effort wie "Copy diagnostics": ohne Zwischenablage geschieht nichts.
+      // Best effort like "Copy diagnostics": without a clipboard nothing
+      // happens.
       if (currentDetails === null || !navigator.clipboard) return;
       void navigator.clipboard.writeText(`${appVersionLine()}\n${currentDetails}`).catch(() => {});
     });
@@ -2913,25 +2901,24 @@ export function main(): void {
 
     const dismissButton = document.createElement("button");
     dismissButton.type = "button";
-    // Zeilenknopf im Streifen (Spec 11.2): sekundaer, 26 Pixel hoch -- ein
-    // 32er Knopf sprengte den schmalen Bannerstreifen.
+    // A row button in the strip (UI v2 spec §11.2): secondary, 26 px high; a
+    // 32 px button would burst the narrow banner strip.
     dismissButton.className = "btn btn--secondary btn--row";
     dismissButton.textContent = t("app.dismiss");
     banner.appendChild(dismissButton);
 
     document.body.appendChild(banner);
 
-    // Spec 2026-10-19 §5.3, Nachtrag 2026-10-24 (Optik-Runde): der neutrale
-    // Hinweis (die Grenze) schliesst sich nach `NEUTRAL_NOTICE_MS` selbst und
-    // beim naechsten Druck in eine Kachel; stehen bleibend verdeckte er bei 9
-    // Kacheln die Koepfe der ersten beiden. Ein Fehler bleibt stehen, bis der
-    // Nutzer ihn schliesst.
+    // Spec 2026-10-19 §5.3: the neutral notice (the limit) closes itself
+    // after `NEUTRAL_NOTICE_MS` and on the next press in a tile; staying, it
+    // would cover the headers of the first two tiles at 9 tiles. An error
+    // stays until the user closes it.
     let neutral = false;
     let hideTimer: number | undefined;
-    // Ein Fehler, den ein neutraler Hinweis verdeckt, kommt zurueck, sobald
-    // der Hinweis schliesst (Zeitgeber, Druck in eine Kachel oder "Dismiss"):
-    // ein Fehler bleibt stehen, bis der Nutzer ihn schliesst (Spec 2026-10-19
-    // §5.3, Nachtrag vom 24.10.). Ein neuer Fehler ersetzt aeltere wie bisher.
+    // An error covered by a neutral notice comes back as soon as the notice
+    // closes (timer, press in a tile, or "Dismiss"): an error stays until the
+    // user closes it (spec 2026-10-19 §5.3). A new error replaces older
+    // ones.
     let coveredError: { message: string; details: string | null } | null = null;
 
     const show = (message: string, details: string | null, tone: BannerTone) => {
@@ -2966,7 +2953,7 @@ export function main(): void {
 
     return (message: string, details?: string, tone: BannerTone = "danger") => {
       if (tone === "neutral") {
-        // Ein Hinweis ueber einem Hinweis behaelt den schon verdeckten Fehler.
+        // A notice over a notice keeps the error already covered.
         if (!banner.hidden && !neutral) coveredError = { message: text.textContent ?? "", details: currentDetails };
       } else {
         coveredError = null;
@@ -2977,16 +2964,15 @@ export function main(): void {
 
   const showGlobalError = mountGlobalErrorBanner();
 
-  // Global, unabhaengig von der aktuell sichtbaren Ansicht -- ein
-  // `connect_host`-Aufruf (aus Erststart, "Add host" oder der Seitenleiste)
-  // kann jederzeit eine TOFU-Rueckfrage ausloesen, die den SSH-Handshake auf
-  // der Rust-Seite blockiert (siehe `commands::TofuPolicy`).
+  // Global, independent of the view shown right now: any `connect_host` call
+  // can raise a TOFU prompt at any time, and the prompt blocks the SSH
+  // handshake on the Rust side (see `commands::TofuPolicy`).
   const hostKeyPromptHandle = mountHostKeyPrompt(elements.hostKeyPromptRoot, {
-    // Legt die Dialogebene und `#app` still, solange eine Rueckfrage steht;
-    // die volle Begruendung steht an `hostKeyPromptOpen` und
-    // `setHostKeyPromptOpen` in `views/dialog.ts`.
+    // Makes the dialog layer and `#app` inert while a prompt is open; the
+    // full reasoning is at `hostKeyPromptOpen` and `setHostKeyPromptOpen` in
+    // `views/dialog.ts`.
     onOpenChange: (open) => dialogs.setHostKeyPromptOpen(open),
-    // Gelesen von `connectHost` (siehe `expiredHostKeyPrompts`).
+    // Read by `connectHost` (see `expiredHostKeyPrompts`).
     onExpired: ({ host, port }) => expiredHostKeyPrompts.add(`${host}:${port}`),
   });
 
@@ -3016,9 +3002,9 @@ export function main(): void {
       controlRepairs.delete(host.id);
     }
     applyControlEvent(host, payload);
-    // UX-Spec §5.2: neu laden nur bei einer neuen Kontrollgeneration (nach
-    // einer Reparatur), nicht bei jedem Wechsel auf ready -- das belastete
-    // genau die VM, die gerade zu langsam war.
+    // UX spec §5.2: reload only for a new control generation (after a
+    // repair), not on every change to ready; that would load exactly the VM
+    // that was too slow just now.
     if (payload.state === "ready" && payload.control_generation !== listedGeneration(host)) {
       void refreshSessions(host.id);
     }
@@ -3040,9 +3026,9 @@ export function main(): void {
     onKillSession: killSession,
     onAddHost,
     onOpenSettings,
-    // Der Knopf verschwindet mit der Seitenleiste. Der Fokus geht auf sein
-    // Gegenstueck in der Symbolleiste; ohne sie in die fokussierte Kachel,
-    // wie nach dem Kuerzel aus einem Terminal.
+    // The button disappears with the sidebar. The focus goes to its
+    // counterpart in the icon rail; without the rail into the focused tile,
+    // as after the shortcut from a terminal.
     onCollapse: () => {
       setSidebarCollapsed(true);
       if (!sidebarRailHandle.focusExpand()) gridHandle?.focusActiveTile();
@@ -3050,12 +3036,12 @@ export function main(): void {
     waitingSince: (key) => waitingSince.get(key),
   });
 
-  // Spec 2026-11-14 §2: die Symbolleiste der eingeklappten Seitenleiste, als
-  // eigenes Kind von `#app` hinter `#sidebar`. Sie beginnt verborgen;
-  // `applySidebarRail` zeigt sie.
+  // Sidebar spec 2026-11-14 §2.2: the icon rail of the collapsed sidebar, a
+  // child of `#app` of its own after `#sidebar`. It starts hidden;
+  // `applySidebarRail` shows it.
   const sidebarRailHandle = mountSidebarRail(elements.sidebar, state, {
-    // Zurueck auf den Knopf, der wieder einklappt: wer mit der Tastatur
-    // umschaltet, bleibt an derselben Stelle.
+    // Back to the button that collapses again: whoever toggles with the
+    // keyboard stays in the same place.
     onExpand: () => {
       setSidebarCollapsed(false);
       elements.sidebar.querySelector<HTMLElement>(".sb-collapse")?.focus();
@@ -3070,14 +3056,14 @@ export function main(): void {
     onOpenSettings,
   });
 
-  // UX-Spec §7.8: der Ziehgriff am rechten Rand der Seitenleiste, hinter
-  // `.sidebar` in `#sidebar` -- erst nach `mountSidebar`, das `#sidebar` beim
-  // Mounten leert. Er setzt das Token `--ab-sidebar-w` an `#app`; waehrend
-  // des Ziehens folgen die Kacheln der neuen Flaeche (`GridHandle.relayout`),
-  // je abgeschlossener Aenderung passen sich die Terminals einmal an, und die
-  // Breite geht entprellt in `[ui]`. Faellt das Fenster schmaler aus als Leiste
-  // plus Raster, schreibt niemand zurueck: `minWidth` 1100 laesst dem Raster
-  // auch bei 480 px Leiste genug Platz.
+  // UX spec §7.8: the resize handle at the sidebar's right edge, after
+  // `.sidebar` in `#sidebar`; only after `mountSidebar`, which empties
+  // `#sidebar` when it mounts. It sets the token `--ab-sidebar-w` on `#app`;
+  // while dragging, the tiles follow the new area (`GridHandle.relayout`),
+  // the terminals adapt once per finished change, and the width goes into
+  // `[ui]` debounced. Nothing writes back a width for a window narrower than
+  // sidebar plus grid: the `minWidth` of 1100 leaves the grid enough room
+  // even with a 480 px sidebar.
   const sidebarResize = mountSidebarResize(elements.sidebar, {
     target: elements.app,
     onInput: () => gridHandle?.relayout(),
@@ -3088,9 +3074,9 @@ export function main(): void {
     },
   });
 
-  // Spec 2026-10-27 §5.1 und §5.2, nur auf Android: die kompakte Ansicht fuer
-  // schmale Bildschirme und die Touch-Leiste unter dem Raster. Der Desktop
-  // bekommt keins von beiden, sein DOM bleibt, wie es ist.
+  // Android spec 2026-10-27 §5.1 and §5.2, on Android only: the compact view
+  // for narrow screens and the touch key bar below the grid. The desktop
+  // gets neither, and its DOM stays as it is.
   if (isAndroid()) {
     compactShell = mountCompactShell({
       app: elements.app,
@@ -3101,48 +3087,49 @@ export function main(): void {
     touchKeys = mountTouchKeysBar(elements.app, (key) => gridHandle?.sendTouchKey(key));
   }
 
-  // --- Fehler, die niemand gefangen hat ----------------------------------
+  // --- Errors nobody caught ---------------------------------------------
   //
-  // Eine abgelehnte Zusage ohne `catch` oder ein Wurf in einem Rueckruf steht
-  // sonst nur in einer Konsole, die niemand offen hat; die Oberflaeche bleibt
-  // stehen, ohne zu sagen, warum. Beides zeigt das globale Banner, mit dem
-  // Rohtext hinter "Copy details".
-  /** Rohtexte der schon gezeigten Fehler: derselbe erscheint in einem Lauf
-   * einmal. Sonst holte ein Fehler, der mit jedem Poll wiederkommt, das
-   * Banner nach jedem "Dismiss" zurueck. */
+  // A rejected promise without `catch`, or a throw in a callback, would
+  // otherwise show only in a console nobody has open, and the interface
+  // would stall without saying why. The global banner shows both, with the
+  // raw text behind "Copy details".
+  /** The raw texts of errors already shown: each appears once per run.
+   * Otherwise an error that comes back with every poll would bring the
+   * banner back after every "Dismiss". */
   const reportedUnexpectedErrors = new Set<string>();
-  /** So viele verschiedene Fehler zeigt ein Lauf hoechstens. Traegt jeder
-   * einen anderen Rohtext (einen Zaehler, eine Uhrzeit), greift die Menge
-   * oben nicht, und das Banner kaeme ohne Ende wieder. */
+  /** At most this many different errors per run. If each carries another
+   * raw text (a counter, a time), the set above does not help, and the
+   * banner would come back without end. */
   const UNEXPECTED_ERROR_LIMIT = 20;
 
   function unexpectedErrorDetails(error: unknown): string {
     if (error instanceof Error) {
-      // Chromium beginnt `stack` mit Name und Meldung, WebKit laesst sie weg.
+      // Chromium starts `stack` with the name and message; WebKit leaves
+      // them out.
       const head = String(error);
       const stack = error.stack ?? "";
       return stack === "" || stack.startsWith(head) ? stack || head : `${head}\n${stack}`;
     }
-    // Die Fehler des Backends sind Objekte wie `{ code, message }`.
+    // The backend's errors are objects like `{ code, message }`.
     if (typeof error === "object" && error !== null) return JSON.stringify(error) ?? String(error);
     return String(error);
   }
 
-  /** Zeigt einen unerwarteten Fehler im Banner. Wirft selbst nie: ein Wurf
-   * hier kaeme als neuer Fehler bei denselben Lauschern an. */
+  /** Shows an unexpected error in the banner. Never throws itself: a throw
+   * here would arrive at the same listeners as a new error. */
   function reportUnexpectedError(error: unknown): void {
     try {
       let details = "";
       try {
         details = unexpectedErrorDetails(error);
       } catch {
-        // Ein Wert, der sich nicht beschreiben laesst: das Banner ohne Rohtext.
+        // A value that cannot be described: the banner without raw text.
       }
       if (reportedUnexpectedErrors.has(details) || reportedUnexpectedErrors.size >= UNEXPECTED_ERROR_LIMIT) return;
       reportedUnexpectedErrors.add(details);
       showGlobalError(t("app.unexpectedError"), details === "" ? undefined : details);
     } catch {
-      // Siehe oben: nichts zu tun, was nicht wieder werfen koennte.
+      // See above: nothing to do that could not throw again.
     }
   }
 
@@ -3153,15 +3140,16 @@ export function main(): void {
   function onWindowError(event: ErrorEvent): void {
     try {
       const message = typeof event.message === "string" ? event.message : "";
-      // Chromium meldet so, dass ein ResizeObserver in einem Durchlauf nicht
-      // fertig wurde; er holt die Beobachtung im naechsten nach. Kein Fehler.
+      // This is how Chromium reports that a ResizeObserver did not finish
+      // in one pass; it catches up in the next. Not an error.
       if (message.startsWith("ResizeObserver loop")) return;
-      // Ohne Fehlerobjekt: "Script error." aus einem fremden Ursprung, ueber
-      // den der Browser nichts verraet -- es gaebe nichts zu zeigen.
+      // Without an error object: "Script error." from a foreign origin,
+      // about which the browser reveals nothing; there would be nothing to
+      // show.
       if (event.error == null && (message === "" || message.startsWith("Script error"))) return;
       reportUnexpectedError(event.error ?? message);
     } catch {
-      // Wie `reportUnexpectedError`: der Lauscher wirft nie.
+      // Like `reportUnexpectedError`: the listener never throws.
     }
   }
 
@@ -3176,8 +3164,8 @@ export function main(): void {
     sidebarRailHandle.dispose();
     uninstallKeyboard();
     offTerminalPrefs();
-    // Ein ausstehender Schreibvorgang gehoert diesem Lauf; in der App laeuft
-    // `main()` nur einmal, in Tests schriebe er sonst in den naechsten hinein.
+    // A pending write belongs to this run; in the app `main()` runs only
+    // once, and in tests it would otherwise write into the next run.
     uiSettingsSync.dispose();
     workspaceSync.dispose();
     window.removeEventListener("focus", onWindowFocus);
@@ -3187,34 +3175,34 @@ export function main(): void {
     for (const hostId of [...pollTimers.keys()]) stopStatusPoll(hostId);
     for (const hostId of [...selfRepairs.keys()]) cancelSelfRepair(hostId);
     hostReconnects.dispose();
-    // Das Raster dieses Laufs traegt die Zeitgeber des stillen
-    // Wiederanhaengens (§5.5); ein spaeter feuernder Versuch montierte sonst
-    // in den naechsten Lauf hinein.
+    // This run's grid holds the timers of the quiet reattach (UX spec
+    // §5.5); an attempt firing later would otherwise mount into the next
+    // run.
     gridHandle?.dispose();
   };
 
   void bootstrap().catch(reportBootstrapFailure);
 
-  /** Ein Start, der nach seinem ersten `await` scheitert -- etwa weil
-   * `list_hosts` etwas Unerwartetes liefert --, endete sonst als abgelehnte
-   * Zusage, die niemand liest: `startApp` faengt nur, was `main()` synchron
-   * wirft. Steht rechts noch weder Raster noch Erststart, sind die Hosts
-   * nicht geladen, und die leere Seitenleiste taeuschte einen frischen Zustand
-   * vor (`showHostsLoadError`): das ist ein Startfehler wie jeder fruehere.
-   * Danach laeuft die Oberflaeche, und das Banner genuegt. */
+  /** A startup that fails after its first `await` (say, because
+   * `list_hosts` returns something unexpected) would otherwise end as a
+   * rejected promise nobody reads: `startApp` catches only what `main()`
+   * throws synchronously. While neither the grid nor the first run is shown
+   * on the right, the hosts are not loaded, and the empty sidebar would fake a
+   * fresh state (see `showHostsLoadError`): that is a startup error like any
+   * earlier one. After that the interface runs, and the banner is
+   * enough. */
   function reportBootstrapFailure(error: unknown): void {
-    // Ein abgebauter Lauf (nur in Tests) fasst das Dokument des naechsten
-    // nicht an; sein Fehler bleibt unbehandelt und damit im Testlauf sichtbar.
+    // A run that was torn down (only in tests) does not touch the document of
+    // the next one; its error stays unhandled and so visible in the test
+    // run.
     if (backgroundStopped) throw error;
     if (gridHandle === null && firstRunInGridHandle === null) reportFatalStartupError(error);
     else reportUnexpectedError(error);
   }
 
-  /** Entscheidet beim Start zwischen Erststart (null Hosts) und dem Raster
-   * (mindestens einer) -- die Seitenleiste ist in BEIDEN Faellen bereits
-   * gemountet (Spec §11.2: "nicht in einer eigenen Vollbildansicht ...
-   * damit die Seitenleiste sichtbar bleibt"). Danach stellt er den
-   * Arbeitsplatz her (UX-Spec §7.2). */
+  /** Decides at startup between the first run (no hosts) and the grid (at
+   * least one); the sidebar is already mounted in BOTH cases (UI v2 spec
+   * §9.1). Then it restores the workspace (UX spec §7.2). */
   async function bootstrap(): Promise<void> {
     const storedSettings = loadStoredSettings();
     try {
@@ -3240,38 +3228,24 @@ export function main(): void {
       ensureGridMounted();
     }
 
-    // Erst wenn Hosts UND gespeicherte Einstellungen da sind: Layout,
-    // Seitenleiste und aufgeklappte Hosts auf einmal, dann die Hosts aus
-    // `connected`, hoechstens drei zugleich. Ohne Antwort startet die App leer
-    // und schreibt den Arbeitsplatz in diesem Lauf nie.
+    // Only once hosts AND stored settings are there: the sidebar's collapsed
+    // state and the expanded hosts at once, then the hosts from `connected`
+    // that sign in with a key or ssh-agent, at most three at a time; the
+    // saved tiles take their places as each host's list arrives. Without an
+    // answer the app starts empty and never writes the workspace in this run.
     const stored = await storedSettings;
     if (!stored) return;
     void connectInOrder(workspaceSync.start(stored.workspace, stored.restore), connectRestoredHost);
   }
 }
 
-/** Startet `main()` und macht ein Scheitern SICHTBAR.
- *
- * Beides hier ist unsichtbar fuer die Testsuite, weil `main.test.ts`
- * `main()` direkt aufruft und diese Zeilen nie ausfuehrt:
- *
- * 1. `addEventListener("DOMContentLoaded", main)` allein genuegt nicht.
- *    Laeuft das Modul erst, NACHDEM das Ereignis gefeuert hat -- was bei
- *    Vite passiert, sobald es Abhaengigkeiten neu buendelt und die Seite
- *    dabei neu laedt --, wird `main` nie gerufen. `index.html` traegt keine
- *    statischen Kindelemente, also bliebe exakt ein
- *    schwarzes Fenster zurueck: kein Fehler, kein Inhalt, angewandtes CSS.
- *    `document.readyState` deckt beide Reihenfolgen ab.
- *
- * 2. Ohne Auffangnetz endet JEDER Startfehler genauso -- schwarz und
- *    stumm, mit der Ursache in einer Konsole, die niemand offen hat. Die
- *    Meldung gehoert ins Fenster.
- */
+/** Replaces the whole page with the startup error, so that it is visible
+ * in the window (see `startApp`). */
 function reportFatalStartupError(error: unknown): void {
-  // Bewusst ohne `en.json` und ohne `--ab-*`-Tokens: dieser Pfad laeuft
-  // gerade WEIL etwas beim Start nicht funktioniert hat -- ein fehlender
-  // Uebersetzungsschluessel oder ein nicht geladenes Stylesheet duerfen
-  // die Fehleranzeige nicht ihrerseits verschlucken.
+  // Deliberately without `en.json` and without `--ab-*` tokens: this path
+  // runs precisely BECAUSE something failed at startup, and a missing
+  // translation key or a stylesheet that did not load must not swallow the
+  // error display in turn.
   const box = document.createElement("pre");
   box.setAttribute("role", "alert");
   box.style.cssText =
@@ -3283,6 +3257,22 @@ function reportFatalStartupError(error: unknown): void {
   document.body.replaceChildren(box);
 }
 
+/** Starts `main()` and makes a failure VISIBLE.
+ *
+ * No test checks either part, this function or the `readyState` check
+ * below it: `main.test.ts` calls `main()` directly.
+ *
+ * 1. `addEventListener("DOMContentLoaded", main)` alone is not enough. If
+ *    the module runs only AFTER the event fired (which happens with Vite
+ *    when it re-bundles dependencies and reloads the page), `main` is never
+ *    called. `index.html` holds only empty containers, so all that would
+ *    remain is a black window: no error, no content, CSS applied.
+ *    `document.readyState` covers both orders.
+ *
+ * 2. Without a safety net, EVERY startup error ends the same way, black and
+ *    silent, with the cause in a console nobody has open. The message
+ *    belongs in the window.
+ */
 function startApp(): void {
   try {
     main();
