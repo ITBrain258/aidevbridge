@@ -1,27 +1,25 @@
-// Automatisierte Gegenprobe fuer die drei Eigenschaften
-// (Task 10), die sich ohne echtes WebView pruefen lassen:
-//   1. Ein sichtbar bleibendes Terminal wird NICHT erneut gemountet.
-//   2. Eine verborgene Kachel (Maximieren einer anderen) behaelt ihren
-//      TerminalHandle und misst nicht (`setHidden`); Zurueckholen montiert
-//      und entsorgt nichts (Spec 2026-10-19 §8.1, Schritt 3).
-//   3. JEDE Layoutaenderung laeuft ueber denselben entprellten Refit-Pfad.
-// Dazu Test 4 (Maximieren aendert die Kachelzuordnung nicht).
-// Die Lage selbst rechnet `tile-layout.ts` mit blossen Zahlen (eigene Tests);
-// hier gibt `stubGridSize` der Rasterflaeche feste Masse, weil jsdom
-// `clientWidth`/`clientHeight` sonst immer als 0 liefert (siehe
-// `terminal.test.ts`s Kommentar zum selben Befund).
+// Tests for `grid.ts`, above all for the three points at the top of that
+// file, which can be checked without a real WebView:
+//   1. A terminal that stays visible is NOT mounted again.
+//   2. A hidden tile (another one is maximized) keeps its `TerminalHandle`
+//      and does not measure (`setHidden`); restoring mounts and disposes
+//      nothing (grid spec 2026-10-19 §8.1).
+//   3. EVERY layout change goes through the same debounced refit path.
+// Also: maximizing does not change which session is in which tile.
+// The geometry itself is computed by `tile-layout.ts` with plain numbers
+// (tested there); here `stubGridSize` gives the grid area fixed dimensions,
+// because jsdom always returns 0 for `clientWidth` and `clientHeight`.
 //
-// `../terminal` wird komplett gemockt (dieselbe Technik wie
-// `src/terminal.test.ts` fuer `@xterm/xterm`/die Tauri-API): `grid.ts`
-// importiert nur `mountTerminal`/`TerminalHandle` von dort, xterm.js selbst
-// taucht in dieser Datei nirgends auf. Der gemockte `refit()` bildet
-// `terminal.ts`s eigenen 300-ms-Entpreller nach (derselbe Wert wie
-// `RESIZE_DEBOUNCE_MS`) -- NICHT, weil `grid.ts` selbst einen Entpreller
-// braeuchte (Anforderung 3 verlangt das Gegenteil: GENAU EINEN Pfad, der in
-// `terminal.ts` lebt), sondern damit Test 3 die reale Verkabelung prueft
-// (`grid.refit()` ruft `handle.refit()` auf jeder sichtbaren Kachel auf,
-// ungebremst -- die Buendelung entsteht im Mock/in `terminal.ts`, nicht in
-// `grid.ts`).
+// `../terminal` is mocked completely (the same technique as
+// `terminal.test.ts` uses for `@xterm/xterm` and the Tauri API): `grid.ts`
+// imports only `mountTerminal` and types from there, so xterm.js appears
+// nowhere in this file. The mocked `refit()` copies the 300 ms debounce of
+// `terminal.ts` (`RESIZE_DEBOUNCE_MS`). NOT because `grid.ts` needed a
+// debounce of its own (point 3 asks for the opposite: EXACTLY ONE path, and
+// it lives in `terminal.ts`), but so that the refit tests check the real
+// wiring: `grid.refit()` calls `handle.refit()` on every visible tile without
+// throttling, and the calls are bundled in the mock, as in `terminal.ts`, not
+// in `grid.ts`.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -29,46 +27,49 @@ const hoisted = vi.hoisted(() => {
   return {
     mountTerminalSpy: vi.fn(),
     disposeSpy: vi.fn(),
-    /** Mit dem Sessionnamen gerufen: ein Test kann so sagen, WELCHE Kachel
-     * gemessen hat, nicht nur wie viele. */
+    /** Called with the session name, so that a test can say WHICH tile
+     * measured, not only how many. */
     fitSpy: vi.fn(),
-    /** Spec 2026-10-19 §8.1 (Schritt 3): mit Sessionname und Wert, damit
-     * pruefbar ist, welche Kachel das Raster verbirgt und wieder zeigt. */
+    /** Called with the session name and the value, so that a test can check
+     * which tile the grid hides and shows again (grid spec 2026-10-19
+     * §8.1). */
     setHiddenSpy: vi.fn(),
-    /** Mit dem Sessionnamen gerufen, nicht blank: eine blosse Zaehlung
-     * koennte nicht sagen, WELCHE Kachel den Fokus bekommen hat -- und genau
-     * das ist die Zusage aus Designsystem §7.5. */
+    /** Called with the session name, not bare: a mere count could not say
+     * WHICH tile got the focus, and that is exactly the promise that §7.5
+     * of the design system makes. */
     focusSpy: vi.fn(),
-    /** Task 3: mit dem Thema gerufen, damit die Weiterreichung
-     * (`GridHandle.applyTerminalTheme` -> `TerminalHandle.setTheme`)
-     * pruefbar ist, nicht nur die blosse Aufrufzahl. */
+    /** Called with the theme, so that the passing on
+     * (`GridHandle.applyTerminalTheme` -> `TerminalHandle.setTheme`) can be
+     * checked, not only the number of calls. */
     setThemeSpy: vi.fn(),
-    /** UX-Spec §6.7: mit Sessionname und Groesse, damit pruefbar ist, dass
-     * JEDE gemountete Kachel die Schriftgroesse bekommt. */
+    /** Called with the session name and the size, so that a test can check
+     * that EVERY mounted tile gets the font size (UX spec §6.7). */
     setFontSizeSpy: vi.fn(),
-    /** Die Schriftgroesse aus `terminal-prefs` im Augenblick jedes Mounts --
-     * genau die liest das echte `mountTerminal` beim Bau (`terminal.test.ts`). */
+    /** The font size in `terminal-prefs` at the moment of each mount: the
+     * real `mountTerminal` reads exactly that when it builds the terminal. */
     fontSizeAtMount: [] as number[],
-    /** Je Mount (in Reihenfolge) die zuletzt per `setInputLocked` gesetzte
-     * Sperre -- `false`, solange das Raster nichts gesetzt hat. */
+    /** Per mount (in order) the lock last set through `setInputLocked`;
+     * `false` while the grid has set nothing. */
     inputLockedByMount: [] as boolean[],
-    /** Legt `focus()` den Dokumentfokus wirklich in die Kachel, wie xterm sein
-     * Hilfstextfeld fokussiert? Nur fuer die Tests, in denen genau dieser
-     * Dokumentfokus die Frage ist (Fokus nach dem Schliessen, Spec 2026-10-19
-     * §5.5). Sonst bleibt der Mock stumm, wie die uebrigen Tests ihn kennen. */
+    /** Does `focus()` really move the document focus into the tile, as xterm
+     * focuses its helper text field? Only for the tests in which this
+     * document focus is the question (the focus after a close, grid spec
+     * 2026-10-19 §5.5). Otherwise the mock stays silent, as the other tests
+     * expect. */
     focusMovesDom: false,
-    /** Spec 2026-10-19 §8.1 (Schritt 3): Sessions, deren Terminal schon beim
-     * Bau meldet, dass es auf einen Platz wartet (`onQueued(true)`, bevor
-     * `mountTerminal` zurueckkehrt) -- so tut es das echte, wenn die Schlange
-     * seines Hosts voll ist. Den Platz teilt der Test zu, ueber die
-     * mitgeschnittenen Optionen (`onQueued(false)`). */
+    /** Sessions whose terminal reports while it is built that it waits for a
+     * slot (`onQueued(true)` before `mountTerminal` returns), as the real one
+     * does when its host's queue is full (grid spec 2026-10-19 §8.1). The
+     * test grants the slot itself, through the recorded options
+     * (`onQueued(false)`). */
     queuedSessions: new Set<string>(),
-    /** Spec 2026-10-19 §8.1 (Schritt 3): laeuft in `dispose()` jedes gemockten
-     * Terminals, vor `disposeSpy`, mit dem Namen seiner Session. So gibt das
-     * echte `dispose()` zuerst seinen Platz in der Schlange frei, und die
-     * Schlange teilt ihn synchron einem Wartenden zu (`onQueued(false)`), also
-     * mitten im Neuzeichnen des Rasters. Wen es trifft, bestimmt der Test: er
-     * ruft die mitgeschnittenen Optionen des Wartenden. */
+    /** Runs in `dispose()` of every mocked terminal, before `disposeSpy`,
+     * with the name of its session. The real `dispose()` of a terminal that
+     * has not sent `open_terminal` yet frees its slot in the queue first, and
+     * the queue hands it on synchronously to a waiting one
+     * (`onQueued(false)`), so in the middle of the grid's redraw (grid spec
+     * 2026-10-19 §8.1). The test decides who gets it: it calls the recorded
+     * options of the waiting one. */
     onDispose: null as ((session: string) => void) | null,
   };
 });
@@ -105,16 +106,16 @@ vi.mock("../terminal", async () => {
           }
           helper.focus();
         },
-        // Nachbildung von `terminal.ts::scheduleRefit` (300 ms, letzter
-        // Aufruf gewinnt) -- siehe Kopfkommentar oben.
+        // A copy of `scheduleRefit` in `terminal.ts` (300 ms, the last call
+        // wins); see the comment at the top.
         refit: () => {
           clearTimeout(refitTimer);
           refitTimer = setTimeout(() => {
             hoisted.fitSpy(sessionName);
           }, 300);
         },
-        // Bewusst ohne Wirkung auf `refit` oben: misst das Raster eine
-        // verborgene Kachel, soll `fitSpy` das zeigen, statt es zu verschlucken.
+        // On purpose without effect on `refit` above: if the grid measures a
+        // hidden tile, `fitSpy` is to show it rather than swallow it.
         setHidden: (hidden: boolean) => {
           hoisted.setHiddenSpy(sessionName, hidden);
         },
@@ -139,13 +140,12 @@ import { NARROW_TILE_WIDTH, isCapacityError, mountGrid, type GridHandle, type Gr
 import type { TerminalError } from "../terminal";
 import type { OpenQueue } from "../terminal-open-queue";
 
-/** `runtimeId` ist ABSICHTLICH gesetzt und ungleich `id`: ohne Laufzeit-ID
- * montiert `reconcile` gar nichts (siehe dort), saemtliche Mount-Zaehlungen
- * dieser Datei liefen dann ins Leere. Ein von `id` VERSCHIEDENER Wert, weil
- * die beiden ID-Raeume in der Anwendung nie zusammenfallen -- eine
- * Vorrichtung, in der sie es taeten, koennte eine Verwechslung nicht
- * sichtbar machen. Der optionale zweite Parameter ist fuer den Test da, der
- * zwei aufeinanderfolgende Verbindungen desselben Hosts durchspielt. */
+/** `runtimeId` is set ON PURPOSE and differs from `id`: without a runtime ID
+ * `reconcile` mounts nothing at all (see there), and every mount count in
+ * this file would come to nothing. A value DIFFERENT from `id`, because the
+ * two ID spaces never coincide in the app: a fixture in which they did could
+ * not show a mix-up. The optional third parameter names the runtime ID
+ * itself, or `null` for a host without a connection. */
 function makeHost(id: string, label: string, runtimeId: string | null = `r-${id}`): Host {
   return {
     id,
@@ -180,17 +180,17 @@ function mount(el: HTMLElement, state: AppState, opts?: Partial<GridOptions>): G
   return handle;
 }
 
-/** Die Kacheln in Anzeigereihenfolge. Die DOM-Reihenfolge folgt der
- * Entstehung, nicht der Anzeige (Spec 2026-10-19 §4.3). */
+/** The tiles in display order. The DOM order follows creation, not display
+ * (grid spec 2026-10-19 §4.3). */
 function tilesByPosition(el: HTMLElement): HTMLElement[] {
   return Array.from(el.querySelectorAll<HTMLElement>(".tile")).sort(
     (a, b) => Number(a.dataset.position) - Number(b.dataset.position),
   );
 }
 
-/** jsdom misst nichts, `clientWidth` ist dort immer 0. Die Rasterflaeche
- * bekommt hier feste Masse, alles andere bleibt 0. `afterEach` nimmt die
- * beiden Eigenschaften wieder weg; danach gilt wieder die von `Element`. */
+/** jsdom measures nothing; `clientWidth` is always 0 there. Here the grid
+ * area gets fixed dimensions, and everything else stays 0. `afterEach` takes
+ * the two properties away again; then those of `Element` apply again. */
 function stubGridSize(width: number, height: number): void {
   for (const [name, value] of [
     ["clientWidth", width],
@@ -205,7 +205,7 @@ function stubGridSize(width: number, height: number): void {
   }
 }
 
-/** Ein verbundener Host, jede Session in einer eigenen Kachel. */
+/** One connected host, each session in a tile of its own. */
 function stateWithTiles(names: string[]): AppState {
   const state = new AppState();
   state.upsertHost(makeHost("h1", "vm-1"));
@@ -236,8 +236,8 @@ afterEach(() => {
   Reflect.deleteProperty(HTMLElement.prototype, "clientHeight");
 });
 
-describe("mountGrid: Remount-Vermeidung (Anforderung 1)", () => {
-  it("eine weitere Kachel montiert die erste nicht neu (Spec 2026-10-19 §4.3)", () => {
+describe("mountGrid: no remount (point 1)", () => {
+  it("another tile does not mount the first one again (grid spec 2026-10-19 §4.3)", () => {
     const state = stateWithTiles(["s1"]);
     mount(document.createElement("div"), state);
     expect(hoisted.mountTerminalSpy).toHaveBeenCalledTimes(1);
@@ -247,7 +247,7 @@ describe("mountGrid: Remount-Vermeidung (Anforderung 1)", () => {
     expect(hoisted.disposeSpy).not.toHaveBeenCalled();
   });
 
-  it("Schliessen einer Kachel entsorgt nur ihr Terminal", () => {
+  it("closing a tile disposes only its terminal", () => {
     const state = stateWithTiles(["s1", "s2", "s3"]);
     mount(document.createElement("div"), state);
     state.closeTile(state.tiles[1].id);
@@ -256,29 +256,29 @@ describe("mountGrid: Remount-Vermeidung (Anforderung 1)", () => {
   });
 });
 
-// Paket 2.5, Aufgabe 1, Teil 2: der Schluessel allein sagt nicht, ob die
-// Kachel noch an der Verbindung haengt, die sie geoeffnet hat. Nach einem
-// Abriss und einem erneuten "Connect" ist die Session dieselbe -- der
-// PTY-Kanal darunter ist mit dem alten Transport gestorben. Ohne den
-// zweiten Vergleich saehe die Kachel gesund aus (Titel, Hostname,
-// Sperrleiste alle wieder da) und verschluckte trotzdem jede Eingabe.
-describe("mountGrid: die Kachel montiert neu, wenn die Verbindung eine andere ist", () => {
-  it("entsorgt den alten Handle und montiert neu, wenn derselbe Sessionschluessel an einer NEUEN Laufzeit-ID haengt", () => {
+// The key alone does not say whether the tile still runs on the connection
+// that opened it. After a loss and another "Connect" the session is the
+// same, but the PTY channel under it died with the old transport. Without
+// the second comparison the tile would look healthy (title and host shown,
+// and the new connection lifts the lock, so no lock strip) and still swallow
+// every keystroke.
+describe("mountGrid: the tile mounts again when the connection is another one", () => {
+  it("disposes the old handle and mounts again when the same session key comes with a NEW runtime ID", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1", "r1"));
     state.setSessions("h1", ["s1"]);
     state.openSession("h1", "s1");
 
     mount(document.createElement("div"), state);
-    // Vorbedingung: der erste Handle haengt tatsaechlich an "r1" -- ohne sie
-    // koennte der Vergleich unten auch dann gruen sein, wenn `mountTerminal`
-    // die Laufzeit-ID gar nie bekommen haette.
+    // Precondition: the first handle really runs on "r1". Without it, the
+    // comparison below could pass even if `mountTerminal` had never got the
+    // runtime ID.
     expect(hoisted.mountTerminalSpy).toHaveBeenCalledTimes(1);
     expect(hoisted.mountTerminalSpy.mock.calls[0][1]).toBe("r1");
 
-    // Der Wiederverbindungsfall: `connect_host` stellt eine FRISCHE
-    // Laufzeit-ID aus (`next_host_id`, ein Atomic-Zaehler), der
-    // Sessionschluessel "h1/s1" bleibt dabei woertlich derselbe.
+    // The reconnect case: `begin_connect` hands out a FRESH runtime ID
+    // (`next_host_id`, an atomic counter), while the session key "h1/s1"
+    // stays literally the same.
     state.setRuntimeId("h1", "r2");
 
     expect(hoisted.disposeSpy).toHaveBeenCalledTimes(1);
@@ -286,7 +286,7 @@ describe("mountGrid: die Kachel montiert neu, wenn die Verbindung eine andere is
     expect(hoisted.mountTerminalSpy.mock.calls[1][1]).toBe("r2");
   });
 
-  it("montiert NICHT neu, wenn zwei aufeinanderfolgende Abgleiche dieselbe Laufzeit-ID sehen", () => {
+  it("does NOT mount again when two reconciles in a row see the same runtime ID", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1", "r1"));
     state.setSessions("h1", ["s1"]);
@@ -295,13 +295,11 @@ describe("mountGrid: die Kachel montiert neu, wenn die Verbindung eine andere is
     mount(document.createElement("div"), state);
     expect(hoisted.mountTerminalSpy).toHaveBeenCalledTimes(1);
 
-    // ZWEI weitere Abgleiche, und zwar der realistische Ausloeser: eine im
-    // Hintergrund eintreffende Sessionliste, die nichts aendert. Mit nur
-    // EINEM Abgleich prueft diese Zusicherung nichts -- eine Umsetzung, die
-    // bei jeder Benachrichtigung neu montiert, montiert bei einem einzigen
-    // Neuzeichnen ebenfalls genau einmal, und die Beobachtung kann die
-    // beiden nicht trennen (dasselbe Strukturmuster wie der behobene
-    // "ein Zeichen, ohne Puffer"-Test in `terminal.test.ts`).
+    // TWO more reconciles, with the realistic trigger: a session list that
+    // arrives in the background and changes nothing. With only ONE reconcile
+    // this check proves nothing: an implementation that mounts again on
+    // every notification also mounts exactly once on a single redraw, and
+    // the observation cannot tell the two apart.
     state.setSessions("h1", ["s1"]);
     state.setSessions("h1", ["s1"]);
 
@@ -309,7 +307,7 @@ describe("mountGrid: die Kachel montiert neu, wenn die Verbindung eine andere is
     expect(hoisted.disposeSpy).not.toHaveBeenCalled();
   });
 
-  it("montiert gar nichts, solange der Host keine Laufzeit-ID hat", () => {
+  it("mounts nothing while the host has no runtime ID", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1", null));
     state.setSessions("h1", ["s1"]);
@@ -317,28 +315,28 @@ describe("mountGrid: die Kachel montiert neu, wenn die Verbindung eine andere is
 
     mount(document.createElement("div"), state);
 
-    // `open_terminal` scheiterte ohne lebende Verbindung sicher; eine Kachel
-    // mit Handle an einer nicht existierenden Verbindung waere genau der
-    // Zustand, den dieses Paket beseitigt.
+    // Without a live connection `open_terminal` would fail for sure; a tile
+    // with a handle on a connection that does not exist is just the state
+    // that the mount condition in `reconcile` rules out.
     expect(hoisted.mountTerminalSpy).not.toHaveBeenCalled();
   });
 });
 
-// Paket 2.5, Aufgabe 2: Designsystem §7.5 verspricht "ist sie als Kachel
-// sichtbar, folgt der Tastaturfokus dorthin". Die Ansicht liefert dafuer das
-// Werkzeug; WANN es benutzt wird, entscheidet `main.ts` (siehe dort und den
-// Doc-Kommentar an `GridHandle.focusActiveTile`).
+// Design system §7.5 promises that when a chosen session is visible as a
+// tile, the keyboard focus follows it there. The view supplies the tool for
+// that; WHEN it is used is up to `main.ts` (see there and the doc comment on
+// `GridHandle.focusActiveTile`).
 describe("mountGrid: focusActiveTile", () => {
-  it("legt den Fokus in das Terminal GENAU der fokussierten Kachel", () => {
+  it("puts the focus into the terminal of EXACTLY the focused tile", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
     state.setSessions("h1", ["s1", "s2"]);
-    state.openSession("h1", "s1"); // Kachel 0
-    state.openSession("h1", "s2"); // Kachel 1, und damit die fokussierte
+    state.openSession("h1", "s1"); // tile 0
+    state.openSession("h1", "s2"); // tile 1, and so the focused one
 
     const grid = mount(document.createElement("div"), state);
-    // Vorbedingung: das blosse Montieren fokussiert NICHTS -- der
-    // Fokuswunsch reist mit der Aktion, nicht mit dem Zustand.
+    // Precondition: mounting alone focuses NOTHING; the wish for the focus
+    // travels with the action, not with the state.
     expect(hoisted.focusSpy).not.toHaveBeenCalled();
 
     grid.focusActiveTile();
@@ -347,20 +345,19 @@ describe("mountGrid: focusActiveTile", () => {
     expect(hoisted.focusSpy).toHaveBeenCalledWith("s2");
   });
 
-  // Eine reine VERHALTENSaussage, kein Mechanismus: die `null`-Wache in
-  // `focusActiveTile` ist fuer TypeScript da (`handles[null]` ist kein
-  // gueltiger Index), und ohne sie verstummte zur Laufzeit ohnehin das `?.`.
-  // Der Test kann sie also nicht pinnen und behauptet das auch nicht --
-  // ausgeschrieben, damit ihn niemand fuer eine Gegenprobe haelt, die er
-  // nicht ist (Gutachten zu diesem Paket).
-  it("tut nichts, wenn gar keine Kachel fokussiert ist", () => {
+  // A statement about BEHAVIOUR only, not about a mechanism: the `null` guard
+  // in `focusActiveTile` is there for TypeScript (`includes` and `views.get`
+  // take no `null`), and at runtime the visibility check after it would stop
+  // the call anyway. So the test cannot pin the guard and does not claim to;
+  // this is written out so that nobody takes it for a check it is not.
+  it("does nothing when no tile is focused at all", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
     state.setSessions("h1", ["s1"]);
 
     const grid = mount(document.createElement("div"), state);
-    // `focusedTile` startet als `null` (`app-state.ts`) -- ohne diese
-    // Vorbedingung liefe der Test an seiner eigenen Aussage vorbei.
+    // `focusedTile` starts as `null` (`app-state.ts`); without this
+    // precondition the test would miss its own point.
     expect(state.focusedTile).toBeNull();
 
     grid.focusActiveTile();
@@ -368,7 +365,7 @@ describe("mountGrid: focusActiveTile", () => {
     expect(hoisted.focusSpy).not.toHaveBeenCalled();
   });
 
-  it("legt den Fokus in das frisch montierte Terminal, wenn die Sperrleiste 'Reconnect' meldet", () => {
+  it("puts the focus into the freshly mounted terminal after 'Reconnect' in the lock strip", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
     state.setSessions("h1", ["s1"]);
@@ -378,19 +375,19 @@ describe("mountGrid: focusActiveTile", () => {
     state.lockInput("h1", "s1");
     hoisted.focusSpy.mockClear();
 
-    // Vorbedingung: die Sperrleiste ist wirklich da -- ohne sie klickte der
-    // Test auf nichts und bliebe stumm gruen.
+    // Precondition: the lock strip is really there; without it the test
+    // would click on nothing and silently pass.
     const reconnect = el.querySelector<HTMLButtonElement>(".tile-lock-reconnect");
     if (!reconnect) throw new Error("lock strip has no reconnect button");
     reconnect.click();
 
-    // Dieselbe Benutzerabsicht wie jede andere Sessionwahl, also derselbe
-    // Fokusweg (Designsystem §7.5) -- dieser Knopf laeuft an
-    // `main.ts::openSessionByUser` vorbei und braucht ihn deshalb selbst.
+    // The same user action as any other choice of a session, so the same
+    // path for the focus (design system §7.5). This button does not go
+    // through `openSessionByUser` in `main.ts`, so it needs that path itself.
     expect(hoisted.focusSpy).toHaveBeenCalledWith("s1");
   });
 
-  it("fokussiert nach dem Entsorgen des Rasters nichts mehr", () => {
+  it("focuses nothing after the grid is disposed", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
     state.setSessions("h1", ["s1"]);
@@ -400,21 +397,21 @@ describe("mountGrid: focusActiveTile", () => {
     grid.dispose();
     hoisted.focusSpy.mockClear();
 
-    // Eine entsorgte Ansicht darf den Fokus nicht mehr anfassen: ihre
-    // Terminals sind entsorgt, ihr DOM ist geraeumt -- ein `focus()` waere
-    // ein Griff ins Nichts.
+    // A disposed view must not touch the focus any more: its terminals are
+    // disposed and its DOM is cleared, so a `focus()` would reach into
+    // nothing.
     grid.focusActiveTile();
 
     expect(hoisted.focusSpy).not.toHaveBeenCalled();
   });
 
-  // Spec 2026-10-19 §8.1 (Schritt 3): eine verborgene Kachel behaelt ihr
-  // Terminal. Dass die maximierte die fokussierte ist, sichern nur die Wege des
-  // Nutzers, `AppState` erzwingt es nicht.
-  it("fokussiert keine verborgene Kachel, auch wenn sie in AppState den Fokus hat", () => {
+  // A hidden tile keeps its terminal (grid spec 2026-10-19 §8.1). That the
+  // maximized tile is the focused one is ensured only by the user's paths;
+  // `AppState` does not enforce it.
+  it("focuses no hidden tile, even if it has the focus in AppState", () => {
     const state = stateWithTiles(["s1", "s2"]);
     const grid = mount(document.createElement("div"), state);
-    // s2 hat den Fokus (zuletzt geoeffnet), maximiert wird s1.
+    // s2 has the focus (opened last); s1 is maximized.
     state.toggleMaximize(state.tiles[0].id);
     expect(state.focusedTile).toBe(state.tiles[1].id);
 
@@ -424,8 +421,8 @@ describe("mountGrid: focusActiveTile", () => {
   });
 });
 
-describe("mountGrid: verborgene Kacheln behalten ihr Terminal (Anforderung 2, Spec 2026-10-19 §8.1)", () => {
-  it("Maximieren und Zurueckholen mit drei Kacheln montieren und entsorgen nichts; jede wieder sichtbare Kachel refittet genau einmal", () => {
+describe("mountGrid: hidden tiles keep their terminal (point 2, grid spec 2026-10-19 §8.1)", () => {
+  it("maximizing and restoring with three tiles mounts and disposes nothing; on restore each tile refits exactly once", () => {
     vi.useFakeTimers();
     try {
       const state = stateWithTiles(["s1", "s2", "s3"]);
@@ -437,7 +434,7 @@ describe("mountGrid: verborgene Kacheln behalten ihr Terminal (Anforderung 2, Sp
       state.toggleMaximize(state.tiles[0].id);
       expect(hoisted.mountTerminalSpy).toHaveBeenCalledTimes(3);
       expect(hoisted.disposeSpy).not.toHaveBeenCalled();
-      // Die beiden anderen sind verborgen und messen nicht; nur die maximierte refittet.
+      // The two others are hidden and do not measure; only the maximized one refits.
       expect(hoisted.setHiddenSpy).toHaveBeenCalledWith("s2", true);
       expect(hoisted.setHiddenSpy).toHaveBeenCalledWith("s3", true);
       expect(hoisted.setHiddenSpy).not.toHaveBeenCalledWith("s1", true);
@@ -453,19 +450,18 @@ describe("mountGrid: verborgene Kacheln behalten ihr Terminal (Anforderung 2, Sp
       expect(hoisted.setHiddenSpy).toHaveBeenCalledWith("s3", false);
       expect(hoisted.setHiddenSpy).not.toHaveBeenCalledWith(expect.anything(), true);
       vi.advanceTimersByTime(300);
-      // Jede Kachel aendert ihre Groesse -- die maximierte schrumpft, die beiden
-      // anderen kommen zurueck --, und jede refittet genau einmal. Ein
-      // `resize_terminal` schickt `terminal.ts` nur bei geaenderten Spalten oder
-      // Zeilen.
+      // Every tile changes its size (the maximized one shrinks, the two others
+      // come back), and each refits exactly once. `terminal.ts` sends a
+      // `resize_terminal` only when the columns or rows change.
       expect(hoisted.fitSpy.mock.calls.map(([name]) => name).sort()).toEqual(["s1", "s2", "s3"]);
     } finally {
       vi.useRealTimers();
     }
   });
 
-  // Wie `hostListed` beim Start: die Kacheln eines spaeter verbundenen Hosts
-  // kommen ueber `restoreTiles`, und das beendet ein Maximieren nicht.
-  it("eine Kachel, die maximiert dazukommt, wartet ohne Terminal und montiert beim Zurueckholen mit ihrer Endgeometrie (Spec §4.5)", () => {
+  // As `hostListed` does at startup: the tiles of a host that connects later
+  // come through `restoreTiles`, and that does not end a maximize.
+  it("a tile added while another is maximized waits without a terminal and mounts with its final geometry on restore (grid spec 2026-10-19 §4.5)", () => {
     vi.useFakeTimers();
     try {
       stubGridSize(1662, 997);
@@ -493,30 +489,30 @@ describe("mountGrid: verborgene Kacheln behalten ihr Terminal (Anforderung 2, Sp
       state.toggleMaximize(state.tiles[0].id);
 
       expect(hoisted.mountTerminalSpy).toHaveBeenCalledTimes(3);
-      // 3 Kacheln auf 1662 x 997: die dritte liegt allein in der zweiten Reihe.
+      // 3 tiles on 1662 x 997: the third is alone in the second row.
       expect(atMount.get("t1")).toBe("0px 503px 1662px 494px");
       expect(atMount.get("t1")).toBe(geometry(tilesByPosition(el)[2]));
       vi.advanceTimersByTime(300);
-      // Die beiden anderen refitten, die frisch montierte nicht.
+      // The two others refit, the freshly mounted one does not.
       expect(hoisted.fitSpy.mock.calls.map(([name]) => name).sort()).toEqual(["s1", "s2"]);
     } finally {
       vi.useRealTimers();
     }
   });
 
-  // Etwa das Aufwachen aus dem Standby (M2), waehrend eine Kachel maximiert ist.
-  it("eine verborgene Kachel, deren Kanal mit einer neuen Verbindung geht, wartet ohne Sperre und montiert erst beim Zurueckholen", () => {
+  // Say, waking from standby while a tile is maximized.
+  it("a hidden tile whose channel goes with a new connection waits without a lock and mounts only on restore", () => {
     const state = stateWithTiles(["s1", "s2"]);
     mount(document.createElement("div"), state);
     state.toggleMaximize(state.tiles[0].id);
 
-    // Wie main.ts den Host neu verbindet (UX-Spec §5.4): die neue Laufzeit-ID
-    // kommt noch waehrend "connecting", beide alten Kanaele gehen.
+    // As `main.ts` reconnects the host (UX spec §5.4): the new runtime ID
+    // arrives while the host is still "connecting", and both old channels go.
     state.setHostState("h1", "connecting");
     state.setRuntimeId("h1", "r-h1-new");
     expect(hoisted.disposeSpy).toHaveBeenCalledTimes(2);
-    // Die sichtbare kann gerade nicht montieren und traegt die Sperre (Satz 4
-    // des Sperrvertrags); die verborgene wartet ohne.
+    // The visible one cannot mount right now and so carries the lock (see
+    // `canMount` in `reconcile`); the hidden one waits without it.
     expect(state.hosts[0].sessions.map((session) => session.inputLocked)).toEqual([true, false]);
 
     state.setHostState("h1", "connected");
@@ -528,9 +524,10 @@ describe("mountGrid: verborgene Kacheln behalten ihr Terminal (Anforderung 2, Sp
     expect(hoisted.mountTerminalSpy.mock.calls[3][1]).toBe("r-h1-new");
   });
 
-  // UX-Spec §6.7: sonst kaeme eine verborgene Kachel mit der alten Schrift
-  // zurueck. Messen wird sie erst wieder sichtbar (`setHidden`, terminal.ts).
-  it("eine neue Schriftgroesse erreicht auch die verborgenen Kacheln", () => {
+  // Otherwise a hidden tile would come back with the old font (UX spec
+  // §6.7). It measures only once it is visible again (`setHidden`,
+  // `terminal.ts`).
+  it("a new font size reaches the hidden tiles as well", () => {
     const state = stateWithTiles(["s1", "s2"]);
     const grid = mount(document.createElement("div"), state);
     state.toggleMaximize(state.tiles[0].id);
@@ -544,17 +541,17 @@ describe("mountGrid: verborgene Kacheln behalten ihr Terminal (Anforderung 2, Sp
   });
 });
 
-describe("mountGrid: ein einziger entprellter Refit-Pfad (Anforderung 3)", () => {
-  it("faehrt JEDE Layoutaenderung ueber denselben entprellten Refit-Pfad", () => {
-    // Spec §7.4: zwei Pfade verdoppeln das V12-Risiko (Codex loescht bei
-    // jedem Resize den serverseitigen Verlauf) und lassen sich nicht
-    // gemeinsam entprellen.
+describe("mountGrid: one single debounced refit path (point 3)", () => {
+  it("bundles three calls of grid.refit() into one fit on the debounced path", () => {
+    // Design system §5.5: a second path would double the V12 risk (Codex
+    // clears the server-side history at every resize, V12 of spec
+    // 2026-07-25), and two paths cannot be debounced together.
     vi.useFakeTimers();
     try {
       const state = new AppState();
       state.upsertHost(makeHost("h1", "vm-1"));
       state.setSessions("h1", ["s1"]);
-      state.openSession("h1", "s1"); // Kachel 0
+      state.openSession("h1", "s1"); // tile 0
 
       const grid = mount(document.createElement("div"), state);
 
@@ -569,16 +566,15 @@ describe("mountGrid: ein einziger entprellter Refit-Pfad (Anforderung 3)", () =>
     }
   });
 
-  // Paket 2.5, Aufgabe 5: der Test darueber heisst "JEDE Layoutaenderung",
-  // ruft aber dreimal `grid.refit()` und nie `setLayout`/`toggleMaximize`.
-  // Der gesamte Refit-Block in `render()` liess sich ersatzlos loeschen, ohne
-  // dass die Suite es merkte -- und mit ihm die Eigenschaft, die der
-  // Dateikopf oben als abgedeckt auffuehrt (Designsystem §5.5).
+  // The test above only calls `grid.refit()`. The tests below cover the
+  // refit block in `render()`: without them it could be deleted with no test
+  // failing, and with it the property that point 3 at the top claims (design
+  // system §5.5).
   //
-  // `fitSpy` statt eines eigenen Spions auf `refit()`: der Mock oben bildet
-  // `terminal.ts`s 300-ms-Entpreller nach, ein Feuern von `fitSpy` beweist
-  // also, dass der Weg tatsaechlich durch DENSELBEN entprellten Pfad lief.
-  it("refittet beim Hinzufuegen und Schliessen die schon montierten, nie die frisch montierte (Spec §4.5)", () => {
+  // `fitSpy` rather than a spy of its own on `refit()`: the mock above copies
+  // the 300 ms debounce of `terminal.ts`, so a call of `fitSpy` proves that
+  // the change really went through THE SAME debounced path.
+  it("on adding and closing, refits the tiles mounted already, never the freshly mounted one (grid spec 2026-10-19 §4.5)", () => {
     vi.useFakeTimers();
     try {
       const state = new AppState();
@@ -607,7 +603,7 @@ describe("mountGrid: ein einziger entprellter Refit-Pfad (Anforderung 3)", () =>
     }
   });
 
-  it("ein blosser Fokuswechsel refittet nichts", () => {
+  it("a mere change of focus refits nothing", () => {
     vi.useFakeTimers();
     try {
       const state = stateWithTiles(["s1", "s2"]);
@@ -623,7 +619,7 @@ describe("mountGrid: ein einziger entprellter Refit-Pfad (Anforderung 3)", () =>
     }
   });
 
-  it("refittet nach dem Maximieren", () => {
+  it("refits after maximizing", () => {
     vi.useFakeTimers();
     try {
       const state = new AppState();
@@ -643,11 +639,11 @@ describe("mountGrid: ein einziger entprellter Refit-Pfad (Anforderung 3)", () =>
     }
   });
 
-  it("refittet bei UNVERAENDERTEM Layout, wenn eine Kachel ihre Sperrleiste bekommt", () => {
-    // Designsystem §8.3: "Der 32-px-Streifen kostet Terminalzeilen (2 Zeilen
-    // bei 15 px) und loest damit einen Refit aus. Das ist zulaessig." Dieser
-    // dritte Fall trifft den Sperr-Zweig des Blocks -- ohne ihn bliebe genau
-    // ein Drittel weiterhin ersatzlos loeschbar.
+  it("refits with an UNCHANGED layout when a tile gets its lock strip", () => {
+    // Design system §8.3: the 32 px strip costs terminal rows (2 rows at
+    // 15 px) and so causes a refit, which is allowed. This case hits the lock
+    // branch of the refit block; without it, that branch could still be
+    // deleted with no test failing.
     vi.useFakeTimers();
     try {
       const state = new AppState();
@@ -658,7 +654,7 @@ describe("mountGrid: ein einziger entprellter Refit-Pfad (Anforderung 3)", () =>
       vi.advanceTimersByTime(300);
       hoisted.fitSpy.mockClear();
 
-      // Weder `layout` noch `maximizedTile` aendern sich hier.
+      // Neither the tiles nor `maximizedTile` change here.
       state.lockInput("h1", "s1");
       vi.advanceTimersByTime(300);
 
@@ -669,23 +665,21 @@ describe("mountGrid: ein einziger entprellter Refit-Pfad (Anforderung 3)", () =>
   });
 });
 
-// Paket 2.5, Aufgabe 5, rein additiv: `dispose()` hatte gar keinen Test --
-// weder fuer das Abmelden noch fuer das Entsorgen der Handles. Ohne das
-// Abmelden zeichnete die entsorgte Ansicht bei jeder Zustandsaenderung
-// weiter; ohne das Entsorgen bliebe je Kachel ein PTY-Kanal offen (Spec
-// §2.5, Grenze acht je Host).
+// Without unsubscribing, the disposed view would go on drawing at every
+// change of state; without disposing, every tile would leave a PTY channel
+// open (eight PTY slots per connection, `owned_operations.rs`).
 describe("mountGrid: dispose", () => {
-  it("meldet sich vom Zustand ab und entsorgt jeden gemounteten Handle", () => {
+  it("unsubscribes from the state and disposes every mounted handle", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
     state.setSessions("h1", ["s1", "s2"]);
     state.openSession("h1", "s1");
     state.openSession("h1", "s2");
 
-    // Der Abonnent selbst wird beobachtet, nicht seine DOM-Wirkung: `render()`
-    // kehrt wegen `if (disposed) return;` ohnehin um, eine Beobachtung am DOM
-    // pruefte also das ODER beider Mechanismen (siehe denselben Umbau in
-    // `sidebar.test.ts`).
+    // The subscriber itself is observed, not its effect on the DOM: `render()`
+    // returns early anyway because of `if (disposed) return;`, so an
+    // observation on the DOM would check the OR of both mechanisms (the same
+    // approach as in `sidebar.test.ts`).
     let subscriberRuns = 0;
     const realSubscribe = state.subscribe.bind(state);
     state.subscribe = (fn: () => void) =>
@@ -707,9 +701,9 @@ describe("mountGrid: dispose", () => {
     expect(subscriberRuns).toBe(runsBeforeDispose);
   });
 
-  // Spec 2026-10-19 §8.1 (Schritt 3): verborgene Kacheln behalten ihr
-  // Terminal; ohne das Entsorgen bliebe ihr PTY-Kanal offen.
-  it("entsorgt auch die Terminals verborgener Kacheln", () => {
+  // Hidden tiles keep their terminal (grid spec 2026-10-19 §8.1); without
+  // disposing, their PTY channels would stay open.
+  it("disposes the terminals of hidden tiles as well", () => {
     const state = stateWithTiles(["s1", "s2", "s3"]);
     const grid = mount(document.createElement("div"), state);
     state.toggleMaximize(state.tiles[0].id);
@@ -721,40 +715,26 @@ describe("mountGrid: dispose", () => {
   });
 });
 
-// Gemeldet aus dem laufenden Fenster: eine Kachel zeigt "Input locked",
-// waehrend der Nutzer darin voellig normal tippt. Auf der VM nachgemessen:
-// der tmux-Klient dieser Sitzung war ueber zehn Minuten durchgehend
-// angehaengt -- der Kanal lebte also.
+// The input lock belongs to the CHANNEL, not to the session entry. When the
+// channel is lost, `terminal.ts` sets `disableStdin` on THAT xterm instance,
+// and the session entry gets its `inputLocked` flag. A freshly mounted
+// terminal is a new channel: a new xterm instance does not have
+// `disableStdin` set, and input goes through again. A lock that stayed on
+// the session entry would leave a working terminal under a strip that claims
+// the opposite.
 //
-// Der Weg dorthin brauchte keinen Wettlauf, nur den Umschalter oben rechts:
-//   1. Die Sitzung verliert ihre Verbindung. `terminal.ts` setzt
-//      `disableStdin` auf DIESER xterm-Instanz, `lockInput` setzt das Flag
-//      am Sessioneintrag. Beides stimmt, die Sperrleiste ist ehrlich.
-//   2. Der Nutzer schaltete das Layout um. Die Kachel wurde unsichtbar,
-//      `reconcile` entsorgte ihren Handle -- ihr `sessionKey` blieb aber
-//      stehen (sie war nur versteckt, nicht geraeumt), und damit blieb auch
-//      `inputLocked` stehen.
-//   3. Zurueckgeschaltet montierte `reconcile` ein FRISCHES Terminal. Eine
-//      neue xterm-Instanz hat `disableStdin` nicht gesetzt -- die Eingabe
-//      ging wieder durch. Der Sessioneintrag wusste davon nichts.
-//
-// Ergebnis: ein funktionierendes Terminal unter einem Streifen, der das
-// Gegenteil behauptet. Die Regel dahinter: die Eingabesperre gehoert zum
-// KANAL, nicht zum Sessioneintrag -- ein frisch montiertes Terminal ist ein
-// neuer Kanal, und mit ihm ist die Sperre gegenstandslos.
-//
-// Seit Spec 2026-10-19 §8.1 (Schritt 3) behaelt eine verborgene Kachel ihr
-// Terminal; Maximieren und Zurueckholen montieren nichts mehr. Ein frisches
-// Terminal unter stehender Sperre bringt heute vor allem die neue Verbindung
-// eines Hosts (UX-Spec §5.4): die alten Kanaele gehen mit der neuen
-// Laufzeit-ID, montiert wird erst bei "connected".
-describe("mountGrid: die Eingabesperre gehoert zum Kanal", () => {
-  it("hebt die Sperre auf, wenn die Kachel ein frisches Terminal bekommt", () => {
+// A hidden tile keeps its terminal (grid spec 2026-10-19 §8.1), so
+// maximizing and restoring mount nothing. A fresh terminal under a standing
+// lock comes above all with a host's new connection (UX spec §5.4): the old
+// channels go with the new runtime ID, and the tiles mount only on
+// "connected".
+describe("mountGrid: the input lock belongs to the channel", () => {
+  it("lifts the lock when the tile gets a fresh terminal", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
     state.setSessions("h1", ["s1", "s2"]);
-    state.openSession("h1", "s1"); // Kachel 0
-    state.openSession("h1", "s2"); // Kachel 1
+    state.openSession("h1", "s1"); // tile 0
+    state.openSession("h1", "s2"); // tile 1
 
     const el = document.createElement("div");
     mount(el, state);
@@ -762,37 +742,36 @@ describe("mountGrid: die Eingabesperre gehoert zum Kanal", () => {
 
     state.lockInput("h1", "s2");
     const lockedTile = () => tilesByPosition(el)[1];
-    // Vorbedingung: die Sperrleiste ist wirklich da -- an dieser Stelle zu
-    // Recht, der Kanal ist tot.
+    // Precondition: the lock strip is really there, and rightly so at this
+    // point: the channel is dead.
     expect(lockedTile().querySelector<HTMLElement>(".tile-lock")?.hidden).toBe(false);
 
-    // Wie main.ts den Host neu verbindet: Transportverlust, ein Versuch
-    // ("connecting"), die neue Laufzeit-ID noch waehrend "connecting". Die
-    // alten Handles fallen; montiert werden kann noch nicht, und die Kacheln
-    // tragen die Sperre weiter (Satz 4 des Sperrvertrags).
+    // As `main.ts` reconnects the host: the transport is lost, an attempt
+    // starts ("connecting"), and the new runtime ID arrives while the host is
+    // still "connecting". The old handles go; nothing can mount yet, so the
+    // tiles carry the lock (see `canMount` in `reconcile`).
     state.setHostState("h1", "failed", "transport lost");
     state.setHostState("h1", "connecting");
     state.setRuntimeId("h1", "r-h1-new");
     expect(hoisted.disposeSpy).toHaveBeenCalledTimes(2);
     expect(state.hosts[0].sessions[1].inputLocked).toBe(true);
 
-    // Verbunden: ein FRISCHES Terminal fuer dieselbe Session.
+    // Connected: a FRESH terminal for the same session.
     state.setHostState("h1", "connected");
     expect(hoisted.mountTerminalSpy).toHaveBeenCalledTimes(4);
 
-    // Und damit ist die Sperre gegenstandslos: die neue xterm-Instanz nimmt
-    // Eingaben an (`disableStdin` ist nur auf der alten gesetzt worden).
-    // Bleibt der Streifen stehen, behauptet die Kachel das Gegenteil dessen,
-    // was ihr Terminal tut.
+    // And so the lock is moot: the new xterm instance takes input
+    // (`disableStdin` was set only on the old one). If the strip stayed, the
+    // tile would claim the opposite of what its terminal does.
     expect(state.hosts[0].sessions[1].inputLocked).toBe(false);
     expect(lockedTile().querySelector<HTMLElement>(".tile-lock")?.hidden).toBe(true);
   });
 
-  // Spec 2026-10-19 §4.5: das frische Terminal misst mit seiner Endgeometrie.
-  // Mit sichtbarer Sperrleiste maesse es 32 px zu niedrig, und deren
-  // Verschwinden im verschachtelten Durchgang kostete ein zweites
-  // `resize_terminal` -- "Reconnect" loest die Sperre schon vor dem Montieren.
-  it("misst das frische Terminal einer gesperrten Kachel nach dem Neuverbinden ohne Sperrleiste", () => {
+  // The fresh terminal measures with its final geometry (grid spec 2026-10-19
+  // §4.5). With the lock strip visible it would measure 32 px too short, and
+  // hiding the strip in the nested pass would cost a second
+  // `resize_terminal`. "Reconnect" lifts the lock before the mount already.
+  it("after the host reconnects, the fresh terminal of a locked tile measures without the lock strip", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
     state.setSessions("h1", ["s1"]);
@@ -817,15 +796,14 @@ describe("mountGrid: die Eingabesperre gehoert zum Kanal", () => {
     expect(strip().hidden).toBe(true);
   });
 
-  // Der Fall, der beide vorigen Entwuerfe gekippt haette: bei `failed` bleibt
-  // die Laufzeit-ID ABSICHTLICH stehen (Zusage aus Paket 1, die Kachel soll
-  // mit ihrer Sperrleiste offen bleiben). Eine Montagebedingung, die nur die
-  // ID prueft, montiert dort gegen eine TOTE Verbindung -- und die frische
-  // xterm-Instanz nimmt dann jeden Tastendruck an, der als scheiterndes
-  // `send_input` zurueckkommt. Erreichbar ist das mit einer Kachel ohne
-  // Terminal: einer verborgenen, deren Kanal mit der vorigen Verbindung ging
-  // (Spec 2026-10-19 §8.1).
-  it("montiert auf einem fehlgeschlagenen Host gar nicht erst und laesst die Sperre stehen", () => {
+  // On `failed` the runtime ID stays ON PURPOSE (see `Host.runtimeId`: the
+  // tile is to stay open with its lock strip). A mount condition that checks
+  // only the ID would mount there against a DEAD connection, and the fresh
+  // xterm instance would then take every keystroke, only for it to come back
+  // as a failed `send_input`. A tile without a terminal gets there: a hidden
+  // one whose channel went with the previous connection (grid spec
+  // 2026-10-19 §8.1).
+  it("does not mount at all on a failed host and leaves the lock in place", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
     state.setSessions("h1", ["s1", "s2"]);
@@ -836,22 +814,22 @@ describe("mountGrid: die Eingabesperre gehoert zum Kanal", () => {
     mount(el, state);
     expect(hoisted.mountTerminalSpy).toHaveBeenCalledTimes(2);
 
-    // s1 maximiert, s2 verborgen. Eine neue Verbindung nimmt beiden den Kanal;
-    // s1 montiert frisch, die verborgene s2 wartet ohne Terminal.
+    // s1 maximized, s2 hidden. A new connection takes the channel of both;
+    // s1 mounts afresh, the hidden s2 waits without a terminal.
     state.toggleMaximize(state.tiles[0].id);
     state.setRuntimeId("h1", "r-h1-new");
     expect(hoisted.disposeSpy).toHaveBeenCalledTimes(2);
     expect(hoisted.mountTerminalSpy).toHaveBeenCalledTimes(3);
 
     state.lockInput("h1", "s2");
-    // Die Verbindung ist gescheitert -- die Laufzeit-ID steht weiter da.
+    // The connection has failed; the runtime ID is still there.
     state.setHostState("h1", "failed", "boom");
     expect(state.hosts[0].runtimeId).toBe("r-h1-new");
 
     const lockedTile = () => tilesByPosition(el)[1];
     const mountsBefore = hoisted.mountTerminalSpy.mock.calls.length;
 
-    // Zurueckholen: s2 ist wieder zu sehen, hat kein Terminal, und ihr Host ist tot.
+    // Restore: s2 can be seen again, has no terminal, and its host is dead.
     state.toggleMaximize(state.tiles[0].id);
 
     expect(hoisted.mountTerminalSpy).toHaveBeenCalledTimes(mountsBefore);
@@ -859,11 +837,9 @@ describe("mountGrid: die Eingabesperre gehoert zum Kanal", () => {
     expect(lockedTile().querySelector<HTMLElement>(".tile-lock")?.hidden).toBe(false);
   });
 
-  // Spec 2026-10-19 §8.1 (Schritt 3): die verborgene Kachel behaelt ihr
-  // Terminal und damit ihren toten Kanal. Die Sperre bleibt, der Weg zurueck
-  // ist "Reconnect" -- frueher hob das Zurueckholen sie mit einem frisch
-  // montierten Terminal nebenbei auf.
-  it("Maximieren und Zurueckholen heben eine Sperre nicht auf: dasselbe Terminal, derselbe tote Kanal", () => {
+  // The hidden tile keeps its terminal and so its dead channel (grid spec
+  // 2026-10-19 §8.1). The lock stays; the way back is "Reconnect".
+  it("maximizing and restoring do not lift a lock: the same terminal, the same dead channel", () => {
     const state = stateWithTiles(["s1", "s2"]);
     const el = document.createElement("div");
     mount(el, state);
@@ -881,7 +857,7 @@ describe("mountGrid: die Eingabesperre gehoert zum Kanal", () => {
     expect(lockedTile().querySelector<HTMLButtonElement>(".tile-lock-reconnect")?.hidden).toBe(false);
   });
 
-  it.each(["failed", "disconnected"] as const)("delegiert Reconnect bei %s an den Host und behaelt die Kachel", (hostState) => {
+  it.each(["failed", "disconnected"] as const)("hands Reconnect on %s to the host and keeps the tile", (hostState) => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
     state.setSessions("h1", ["s1"]);
@@ -907,7 +883,7 @@ describe("mountGrid: die Eingabesperre gehoert zum Kanal", () => {
     expect(tile().querySelector<HTMLButtonElement>(".tile-lock-reconnect")).not.toBeNull();
   });
 
-  it("startet waehrend connecting keinen zweiten Reconnect und entsorgt die Ausgabe nicht", () => {
+  it("starts no second reconnect while connecting and keeps the output", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
     state.setSessions("h1", ["s1"]);
@@ -925,11 +901,12 @@ describe("mountGrid: die Eingabesperre gehoert zum Kanal", () => {
     expect(state.hosts[0].sessions[0].inputLocked).toBe(true);
   });
 
-  // Die Gegenrichtung: die Sperre faellt beim frischen KANAL, nicht bei jedem
-  // Neuzeichnen. Ein pauschales Loeschen im Render saehe in Test 1 genauso
-  // gruen aus und naehme dem Nutzer die Sperrleiste bei der naechsten
-  // eintreffenden Sessionliste weg -- also mitten im gesperrten Zustand.
-  it("behaelt die Sperre bei einem blossen Neuzeichnen ohne neue Montage", () => {
+  // The other direction: the lock goes with a fresh CHANNEL, not with every
+  // redraw. Clearing it on every render would pass the first test of this
+  // block just as well, and it would take the lock strip away from the user
+  // with the next session list that arrives, in the middle of the locked
+  // state.
+  it("keeps the lock on a mere redraw without a new mount", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
     state.setSessions("h1", ["s1"]);
@@ -940,8 +917,8 @@ describe("mountGrid: die Eingabesperre gehoert zum Kanal", () => {
     const mountsBefore = hoisted.mountTerminalSpy.mock.calls.length;
 
     state.lockInput("h1", "s1");
-    // Ein Neuzeichnen ohne jede Kachelaenderung -- genau das, was eine im
-    // Hintergrund eintreffende Sessionliste ausloest.
+    // A redraw without any change to the tiles: just what a session list
+    // arriving in the background causes.
     state.setSessions("h1", ["s1"]);
     state.focusTile(state.tiles[0].id);
 
@@ -950,24 +927,23 @@ describe("mountGrid: die Eingabesperre gehoert zum Kanal", () => {
     expect(tilesByPosition(el)[0].querySelector<HTMLElement>(".tile-lock")?.hidden).toBe(false);
   });
 
-  // Der Sperrabgleich steht IN einem Neuzeichnen und benachrichtigt --
-  // `render` faehrt also einen verschachtelten Durchgang. Dass der nichts
-  // mehr zu tun findet, ist ein Beweis ueber den Code von HEUTE (die Sperren
-  // stimmen danach, also sammelt der zweite Durchgang nichts). Die Wache in
-  // `render` gilt auch fuer den naechsten, der die Montagebedingung anfasst.
+  // The lock sync runs INSIDE a redraw and notifies, so `render` runs a
+  // nested pass. That this pass finds nothing left to do is a proof about
+  // TODAY's code (the locks are right afterwards, so the second pass collects
+  // nothing). The guard in `render` holds for the next change to the mount
+  // condition as well.
   //
-  // Diese Vorrichtung faehrt den schaedlichen Zustand wirklich, statt ihn
-  // vorauszusetzen: der Abgleich benachrichtigt hier, OHNE etwas zu aendern
-  // -- genau die Konstellation, in der der Beweis nicht mehr traegt. Ohne
-  // die Wache reisst der Aufrufstapel.
-  it("verhakt sich nicht, wenn der Sperrabgleich benachrichtigt, ohne etwas zu aendern", () => {
+  // This fixture really drives the harmful state instead of assuming it: the
+  // sync notifies here WITHOUT changing anything, just the case in which the
+  // proof no longer holds. Without the guard the call stack overflows.
+  it("does not loop when the lock sync notifies without changing anything", () => {
     class NotifyingState extends AppState {
       applyCalls = 0;
       override applyInputLocks(): void {
         this.applyCalls++;
-        // Benachrichtigt bedingungslos (`upsertHost` tut das), aendert an den
-        // Sperren aber nichts -- der naechste `reconcile` sammelt also
-        // denselben Schluessel erneut ein.
+        // Notifies unconditionally (`upsertHost` does), but changes nothing
+        // about the locks, so the next `reconcile` collects the same key
+        // again.
         this.upsertHost(this.hosts[0]);
       }
     }
@@ -979,16 +955,16 @@ describe("mountGrid: die Eingabesperre gehoert zum Kanal", () => {
 
     const el = document.createElement("div");
     mount(el, state);
-    // Belegt die Kachel mit einer Session, die nicht montiert werden kann --
-    // damit sammelt `reconcile` bei JEDEM Durchgang eine zu setzende Sperre.
+    // Fills the tile with a session that cannot be mounted, so `reconcile`
+    // collects a lock to set on EVERY pass.
     state.openSession("h1", "s1");
 
     expect(state.applyCalls).toBe(1);
   });
 });
 
-describe("mountGrid: Maximieren und Kachelzuordnung", () => {
-  it("Maximieren aendert die Kachelzuordnung nicht", () => {
+describe("mountGrid: maximize and the tile assignment", () => {
+  it("maximizing does not change which session is in which tile", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
     state.setSessions("h1", ["s1", "s2"]);
@@ -1003,13 +979,13 @@ describe("mountGrid: Maximieren und Kachelzuordnung", () => {
   });
 });
 
-// Unter 260 px zeigt der Kachelkopf nur das Noetigste. Die Klasse folgt der
-// Breite, die das Raster inline setzt; WKWebView unter macOS 12.4 kennt keine
-// Container-Abfrage dafuer.
-describe("mountGrid: schmale Kachel", () => {
-  it("markiert eine Kachel unter NARROW_TILE_WIDTH und nimmt die Marke zurueck, wenn sie breiter wird", () => {
-    // Zwei Kacheln nebeneinander, 8 px Luecke: auf 600 px je 296 px, auf
-    // 500 px je 246 px.
+// Below 260 px the tile header shows only what it must. The class follows the
+// width that the grid sets inline; WKWebView on macOS 12.4 has no container
+// queries for that.
+describe("mountGrid: narrow tile", () => {
+  it("marks a tile below NARROW_TILE_WIDTH and takes the mark back when it grows wider", () => {
+    // Two tiles side by side with an 8 px gap: 296 px each on 600 px, 246 px
+    // each on 500 px.
     expect(NARROW_TILE_WIDTH).toBe(260);
     stubGridSize(600, 400);
     const state = stateWithTiles(["s1", "s2"]);
@@ -1031,8 +1007,8 @@ describe("mountGrid: schmale Kachel", () => {
   });
 });
 
-describe("mountGrid: Lage und Nummer der Kacheln (Spec 2026-10-19 §4.1-§4.3)", () => {
-  it("legt zwei Kacheln nebeneinander, mit 8 px Luecke, absolut", () => {
+describe("mountGrid: place and number of the tiles (grid spec 2026-10-19 §4.1-§4.3)", () => {
+  it("places two tiles side by side, absolutely, with an 8 px gap", () => {
     stubGridSize(1662, 997);
     const state = stateWithTiles(["s1", "s2"]);
     const el = document.createElement("div");
@@ -1044,7 +1020,7 @@ describe("mountGrid: Lage und Nummer der Kacheln (Spec 2026-10-19 §4.1-§4.3)",
     ]);
   });
 
-  it("eine neue Kachel montiert mit ihrer Endgeometrie (Review-Befund M-1)", () => {
+  it("a new tile mounts with its final geometry (grid spec 2026-10-19 §4.5)", () => {
     stubGridSize(1662, 997);
     const state = stateWithTiles(["s1"]);
     const atMount: string[] = [];
@@ -1058,12 +1034,12 @@ describe("mountGrid: Lage und Nummer der Kacheln (Spec 2026-10-19 §4.1-§4.3)",
     expect(atMount).toEqual(["0px 1662px 997px", "835px 827px 997px"]);
   });
 
-  // Derselbe Satz fuer den Start: die gespeicherten Kacheln eines Hosts kommen
-  // in einer Benachrichtigung (`hostListed`, `restoreTiles`). Kaeme jede
-  // einzeln, oeffnete jede bis auf die letzte in einer fremden Groesse und
-  // braeuchte danach ein `resize_terminal` (Spec §1 Nr. 6). Ab Schritt 3 so
-  // viele, wie ein Host haben darf (Spec §8.1, Review Focus 1).
-  it("die wiederhergestellten Kacheln eines Hosts montieren alle mit ihrer Endgeometrie, keine wird refittet (Spec §4.5)", () => {
+  // The same rule at startup: the saved tiles of a host come with one
+  // notification (`hostListed`, `restoreTiles`). If each came on its own,
+  // each but the last would open at a size that is not its own and need a
+  // `resize_terminal` afterwards (grid spec 2026-10-19 §1, item 6). As many
+  // tiles as one host may have (`MAX_TILES_PER_HOST`, same spec, §8.1).
+  it("the restored tiles of a host all mount with their final geometry, and none is refitted (grid spec 2026-10-19 §4.5)", () => {
     vi.useFakeTimers();
     let restore: WorkspaceSync | null = null;
     try {
@@ -1087,7 +1063,7 @@ describe("mountGrid: Lage und Nummer der Kacheln (Spec 2026-10-19 §4.1-§4.3)",
         sidebarCollapsed: () => false,
         setSidebarCollapsed: () => {},
       });
-      // Der Host ist schon verbunden und gelistet: `start` legt die Kacheln an.
+      // The host is connected and listed already: `start` adds the tiles.
       restore.start(
         {
           layout: 4,
@@ -1114,7 +1090,7 @@ describe("mountGrid: Lage und Nummer der Kacheln (Spec 2026-10-19 §4.1-§4.3)",
     }
   });
 
-  it("Abzeichen und data-position folgen der Position, wenn davor eine Kachel schliesst", () => {
+  it("the badge and data-position follow the position when a tile in front closes", () => {
     const state = stateWithTiles(["s1", "s2", "s3"]);
     const el = document.createElement("div");
     mount(el, state);
@@ -1125,7 +1101,7 @@ describe("mountGrid: Lage und Nummer der Kacheln (Spec 2026-10-19 §4.1-§4.3)",
     expect(tiles.map((tile) => tile.dataset.tileId)).toEqual(state.tiles.map((tile) => String(tile.id)));
   });
 
-  it("schliesst die maximierte Kachel: die uebrigen erscheinen wieder (Review Focus 1)", () => {
+  it("closing the maximized tile shows the others again", () => {
     const state = stateWithTiles(["s1", "s2", "s3"]);
     const el = document.createElement("div");
     mount(el, state);
@@ -1134,13 +1110,13 @@ describe("mountGrid: Lage und Nummer der Kacheln (Spec 2026-10-19 §4.1-§4.3)",
     state.closeTile(state.tiles[1].id);
     expect(tilesByPosition(el).map((tile) => tile.style.display)).toEqual(["", ""]);
     expect(el.querySelector<HTMLElement>(".grid-empty")?.hidden).toBe(true);
-    // Sie behielten ihr Terminal (Spec 2026-10-19 §8.1): nur die geschlossene
-    // Kachel entsorgt ihres, montiert wird nichts.
+    // They kept their terminals (grid spec 2026-10-19 §8.1): only the closed
+    // tile disposes of its own, and nothing mounts.
     expect(hoisted.mountTerminalSpy).toHaveBeenCalledTimes(3);
     expect(hoisted.disposeSpy).toHaveBeenCalledTimes(1);
   });
 
-  it("ein Klick auf den Kachelkopf fokussiert; Kopfknoepfe und rechte Taste nicht (Spec §4.7)", () => {
+  it("a press on the tile header focuses; the header's buttons, the terminal and the right mouse button do not (grid spec 2026-10-19 §4.7)", () => {
     const state = stateWithTiles(["s1", "s2"]);
     const el = document.createElement("div");
     mount(el, state);
@@ -1155,7 +1131,7 @@ describe("mountGrid: Lage und Nummer der Kacheln (Spec 2026-10-19 §4.1-§4.3)",
     expect(state.focusedTile).toBe(state.tiles[0].id);
   });
 
-  it("relayout folgt der Seitenleiste beim Ziehen, ohne ein Terminal zu vermessen (Spec §4.5)", () => {
+  it("relayout follows the sidebar while it is dragged, without measuring a terminal (grid spec 2026-10-19 §4.5)", () => {
     vi.useFakeTimers();
     try {
       stubGridSize(1662, 997);
@@ -1164,7 +1140,7 @@ describe("mountGrid: Lage und Nummer der Kacheln (Spec 2026-10-19 §4.1-§4.3)",
       const grid = mount(el, state);
       vi.advanceTimersByTime(300);
       hoisted.fitSpy.mockClear();
-      // Die Seitenleiste ist 200 px breiter geworden.
+      // The sidebar has grown 200 px wider.
       stubGridSize(1462, 997);
       grid.relayout();
       vi.advanceTimersByTime(300);
@@ -1179,10 +1155,10 @@ describe("mountGrid: Lage und Nummer der Kacheln (Spec 2026-10-19 §4.1-§4.3)",
   });
 });
 
-describe("mountGrid: Spalt zwischen Kacheln (Spec 2026-10-19 §4.4)", () => {
+describe("mountGrid: the split between tiles (grid spec 2026-10-19 §4.4)", () => {
   beforeEach(() => {
     stubGridSize(1662, 997);
-    // jsdom kennt keine Zeigererfassung (wie in sidebar-resize.test.ts).
+    // jsdom has no pointer capture (as in `sidebar-resize.test.ts`).
     Object.defineProperty(HTMLElement.prototype, "setPointerCapture", { configurable: true, value: vi.fn() });
   });
 
@@ -1205,7 +1181,7 @@ describe("mountGrid: Spalt zwischen Kacheln (Spec 2026-10-19 §4.4)", () => {
     return Array.from(el.querySelectorAll<HTMLElement>(".tile-split")).filter((split) => !split.hidden);
   }
 
-  it("legt zwischen zwei Kacheln einen Spalt in die Luecke", () => {
+  it("puts a split into the gap between two tiles", () => {
     const el = document.createElement("div");
     mount(el, stateWithTiles(["s1", "s2"]));
     const [split] = visibleSplits(el);
@@ -1217,7 +1193,7 @@ describe("mountGrid: Spalt zwischen Kacheln (Spec 2026-10-19 §4.4)", () => {
     ]);
   });
 
-  it("verschiebt die Grenze mit dem Zeiger und vermisst erst beim Loslassen, einmal je Kachel", () => {
+  it("moves the boundary with the pointer and measures only on release, once per tile", () => {
     vi.useFakeTimers();
     try {
       const el = document.createElement("div");
@@ -1239,7 +1215,7 @@ describe("mountGrid: Spalt zwischen Kacheln (Spec 2026-10-19 §4.4)", () => {
     }
   });
 
-  it("haelt das Mindestmass von 200 px", () => {
+  it("keeps the minimum of 200 px", () => {
     const el = document.createElement("div");
     mount(el, stateWithTiles(["s1", "s2"]));
     const [split] = visibleSplits(el);
@@ -1249,7 +1225,7 @@ describe("mountGrid: Spalt zwischen Kacheln (Spec 2026-10-19 §4.4)", () => {
     expect(widths(el)).toEqual(["200px", "1454px"]);
   });
 
-  it("nimmt beim Loslassen die Lage des Loslassens (wie der Griff der Seitenleiste)", () => {
+  it("takes the position at release, not that of the last move (like the sidebar's resize handle)", () => {
     const el = document.createElement("div");
     mount(el, stateWithTiles(["s1", "s2"]));
     const [split] = visibleSplits(el);
@@ -1260,7 +1236,7 @@ describe("mountGrid: Spalt zwischen Kacheln (Spec 2026-10-19 §4.4)", () => {
     expect(widths(el)).toEqual(["927px", "727px"]);
   });
 
-  it("Esc bricht den Zug ab und stellt die Anteile wieder her", () => {
+  it("Esc cancels the drag and restores the shares", () => {
     const el = document.createElement("div");
     mount(el, stateWithTiles(["s1", "s2"]));
     const [split] = visibleSplits(el);
@@ -1270,7 +1246,7 @@ describe("mountGrid: Spalt zwischen Kacheln (Spec 2026-10-19 §4.4)", () => {
     expect(widths(el)).toEqual(["827px", "827px"]);
   });
 
-  it("ein Doppelklick auf den Spalt setzt alle wieder gleich", () => {
+  it("a double click on the split makes all tiles the same size again", () => {
     const el = document.createElement("div");
     mount(el, stateWithTiles(["s1", "s2"]));
     const [split] = visibleSplits(el);
@@ -1281,7 +1257,7 @@ describe("mountGrid: Spalt zwischen Kacheln (Spec 2026-10-19 §4.4)", () => {
     expect(widths(el)).toEqual(["827px", "827px"]);
   });
 
-  it("eine neue Kachelzahl setzt die Anteile zurueck", () => {
+  it("a new number of tiles resets the shares", () => {
     const el = document.createElement("div");
     const state = stateWithTiles(["s1", "s2"]);
     mount(el, state);
@@ -1294,7 +1270,7 @@ describe("mountGrid: Spalt zwischen Kacheln (Spec 2026-10-19 §4.4)", () => {
     expect(widths(el)).toEqual(["827px", "827px", "1662px"]);
   });
 
-  it("zwischen zwei Reihen aendert der Spalt die Hoehen", () => {
+  it("between two rows the split changes the heights", () => {
     const el = document.createElement("div");
     mount(el, stateWithTiles(["s1", "s2", "s3"]));
     const row = visibleSplits(el).find((split) => split.dataset.kind === "row")!;
@@ -1306,7 +1282,7 @@ describe("mountGrid: Spalt zwischen Kacheln (Spec 2026-10-19 §4.4)", () => {
     expect(Math.abs(top - 595)).toBeLessThanOrEqual(1);
   });
 
-  it("zwischen zwei Reihen haelt der Spalt das Mindestmass von 120 px", () => {
+  it("between two rows the split keeps the minimum of 120 px", () => {
     const el = document.createElement("div");
     mount(el, stateWithTiles(["s1", "s2", "s3"]));
     const row = visibleSplits(el).find((split) => split.dataset.kind === "row")!;
@@ -1317,7 +1293,7 @@ describe("mountGrid: Spalt zwischen Kacheln (Spec 2026-10-19 §4.4)", () => {
     expect([top, bottom]).toEqual([120, 869]);
   });
 
-  it("die Linie des Spalts steht nur waehrend des Zugs, auch nach Esc", () => {
+  it("the split's line shows only during the drag, also after Esc", () => {
     const el = document.createElement("div");
     mount(el, stateWithTiles(["s1", "s2"]));
     const [split] = visibleSplits(el);
@@ -1335,7 +1311,7 @@ describe("mountGrid: Spalt zwischen Kacheln (Spec 2026-10-19 §4.4)", () => {
     expect(dragging()).toBe(false);
   });
 
-  it("zieht nur die linke Maustaste, und ihr Druck markiert keinen Text", () => {
+  it("only the left mouse button drags, and its press selects no text", () => {
     const el = document.createElement("div");
     mount(el, stateWithTiles(["s1", "s2"]));
     const [split] = visibleSplits(el);
@@ -1360,7 +1336,7 @@ describe("mountGrid: Spalt zwischen Kacheln (Spec 2026-10-19 §4.4)", () => {
     pointer(split, "pointerup", 931);
   });
 
-  it("ein Doppelklick auf den Spalt vermisst jede Kachel einmal, ein weiterer nichts mehr (Spec §4.5)", () => {
+  it("a double click on the split measures each tile once, and another one measures nothing (grid spec 2026-10-19 §4.5)", () => {
     vi.useFakeTimers();
     try {
       const el = document.createElement("div");
@@ -1383,14 +1359,14 @@ describe("mountGrid: Spalt zwischen Kacheln (Spec 2026-10-19 §4.4)", () => {
     }
   });
 
-  it("eine neue Kachelzahl mitten im Zug setzt alle gleich; Bewegung und Loslassen aendern daran nichts", () => {
+  it("a new number of tiles in the middle of a drag makes all the same size; moving and releasing change nothing about that", () => {
     const el = document.createElement("div");
     const state = stateWithTiles(["s1", "s2", "s3", "s4"]);
     mount(el, state);
     const row = visibleSplits(el).find((split) => split.dataset.kind === "row")!;
     pointer(row, "pointerdown", 100, 499);
     pointer(row, "pointermove", 100, 599);
-    // Eine Session verschwindet vom Host: aus vier werden drei Kacheln.
+    // A session goes away: four tiles become three.
     state.closeTile(state.tiles[3].id);
     pointer(row, "pointermove", 100, 649);
     pointer(row, "pointerup", 100, 649);
@@ -1398,7 +1374,7 @@ describe("mountGrid: Spalt zwischen Kacheln (Spec 2026-10-19 §4.4)", () => {
     expect(row.classList.contains("tile-split--dragging")).toBe(false);
   });
 
-  it("Esc nach einer neuen Kachelzahl mitten im Zug stellt keine alten Anteile wieder her", () => {
+  it("Esc after a new number of tiles in the middle of a drag restores no old shares", () => {
     const el = document.createElement("div");
     const state = stateWithTiles(["s1", "s2", "s3", "s4"]);
     mount(el, state);
@@ -1413,7 +1389,7 @@ describe("mountGrid: Spalt zwischen Kacheln (Spec 2026-10-19 §4.4)", () => {
     expect(tilesByPosition(el).map((tile) => tile.style.height)).toEqual(["495px", "495px", "494px"]);
   });
 
-  it("maximiert gibt es keinen Spalt", () => {
+  it("there is no split while a tile is maximized", () => {
     const el = document.createElement("div");
     const state = stateWithTiles(["s1", "s2"]);
     mount(el, state);
@@ -1422,7 +1398,7 @@ describe("mountGrid: Spalt zwischen Kacheln (Spec 2026-10-19 §4.4)", () => {
   });
 });
 
-describe("mountGrid: Tauschen und Verschieben (Spec 2026-10-19 §5.4)", () => {
+describe("mountGrid: swapping and moving (grid spec 2026-10-19 §5.4)", () => {
   beforeEach(() => {
     stubGridSize(1662, 997);
     Object.defineProperty(HTMLElement.prototype, "setPointerCapture", { configurable: true, value: vi.fn() });
@@ -1443,7 +1419,7 @@ describe("mountGrid: Tauschen und Verschieben (Spec 2026-10-19 §5.4)", () => {
     return el.querySelector(".ab-visually-hidden[aria-live]")?.textContent;
   }
 
-  it("ein Zug am Kopf tauscht zwei Kacheln, ohne ein Terminal neu zu montieren", () => {
+  it("a drag at the header swaps two tiles without mounting a terminal again", () => {
     const el = document.createElement("div");
     const state = stateWithTiles(["s1", "s2", "s3"]);
     mount(el, state);
@@ -1462,16 +1438,16 @@ describe("mountGrid: Tauschen und Verschieben (Spec 2026-10-19 §5.4)", () => {
     expect(hoisted.disposeSpy).not.toHaveBeenCalled();
     expect(first.classList.contains("tile--drag-source")).toBe(false);
     expect(second.classList.contains("tile--drop-target")).toBe(false);
-    // Die verschobene Kachel leuchtet auf (Spec 2026-10-19 §6.2).
+    // The moved tile lights up (grid spec 2026-10-19 §6.2).
     expect(first.classList.contains("tile--flash")).toBe(true);
     expect(liveText(el)).toBe("s1 moved to position 2");
-    // Die DOM-Reihenfolge folgt der Entstehung, die Anzeige der Position.
+    // The DOM order follows creation, the display follows the position.
     const dom = Array.from(el.querySelectorAll<HTMLElement>(".tile"));
     expect(dom.map((tile) => tile.querySelector(".tile-title")?.textContent)).toEqual(["s1", "s2", "s3"]);
     expect(tilesByPosition(el).map((tile) => tile.querySelector(".tile-title")?.textContent)).toEqual(["s2", "s1", "s3"]);
   });
 
-  it("unter 4 px bleibt es ein Klick, Esc und pointercancel brechen ab", () => {
+  it("below 4 px it stays a click; Esc and pointercancel cancel", () => {
     const el = document.createElement("div");
     const state = stateWithTiles(["s1", "s2"]);
     mount(el, state);
@@ -1496,7 +1472,7 @@ describe("mountGrid: Tauschen und Verschieben (Spec 2026-10-19 §5.4)", () => {
     expect(el.querySelector(".tile--drag-source, .tile--drop-target")).toBeNull();
   });
 
-  it("ein Zug an einem Kopfknopf tauscht nichts", () => {
+  it("a drag at a header button swaps nothing", () => {
     const el = document.createElement("div");
     const state = stateWithTiles(["s1", "s2"]);
     mount(el, state);
@@ -1508,20 +1484,20 @@ describe("mountGrid: Tauschen und Verschieben (Spec 2026-10-19 §5.4)", () => {
     expect(state.tiles.map((tile) => tile.id)).toEqual(before);
   });
 
-  it("das Ziel ist die Kachel unter dem Loslassen, nicht unter der letzten Bewegung", () => {
+  it("the target is the tile under the release, not under the last move", () => {
     const el = document.createElement("div");
     const state = stateWithTiles(["s1", "s2", "s3"]);
     mount(el, state);
     const head = tilesByPosition(el)[0].querySelector<HTMLElement>(".tile-head")!;
     pointer(head, "pointerdown", 100, 10);
     pointer(head, "pointermove", 1000, 100);
-    // Losgelassen ueber der breiten Kachel unten (3 Kacheln: 2 + 1).
+    // Released over the wide tile at the bottom (3 tiles: 2 + 1).
     pointer(head, "pointerup", 100, 700);
     expect(state.tiles.map((tile) => tile.sessionKey)).toEqual(["h1/s3", "h1/s2", "h1/s1"]);
     expect(el.querySelector(".tile--drag-source, .tile--drop-target")).toBeNull();
   });
 
-  it("ein Klick auf den Kopf legt den Tastaturfokus in diese Kachel (Spec §4.7)", () => {
+  it("a click on the header puts the keyboard focus into this tile (grid spec 2026-10-19 §4.7)", () => {
     const el = document.createElement("div");
     mount(el, stateWithTiles(["s1", "s2"]));
     hoisted.focusSpy.mockClear();
@@ -1531,10 +1507,11 @@ describe("mountGrid: Tauschen und Verschieben (Spec 2026-10-19 §5.4)", () => {
     expect(hoisted.focusSpy).toHaveBeenCalledExactlyOnceWith("s1");
   });
 
-  // Der Druck setzt den Fokus in `state`, bevor das Terminal ihn bekommt: dessen
-  // `focusin` sieht keinen Wechsel und bliebe stumm. Darum sagt der Druck selbst
-  // an -- einmal, und ohne Aufleuchten, das gehoert der Wahl (§6.2).
-  it("ein Druck auf den Kopf einer nicht fokussierten Kachel sagt Nummer und Session einmal an, ohne Aufleuchten; auf die fokussierte sagt er nichts an (Spec §4.3)", () => {
+  // The press sets the focus in `state` before the terminal gets it, so the
+  // terminal's `focusin` sees no change and would stay silent. That is why the
+  // press announces itself: once, and without lighting up, which is for
+  // choosing a tile (grid spec 2026-10-19 §6.2).
+  it("a press on the header of a tile without the focus announces number and session once, without lighting up; on the focused tile it announces nothing (grid spec 2026-10-19 §4.3)", () => {
     hoisted.focusMovesDom = true;
     const el = document.createElement("div");
     document.body.appendChild(el);
@@ -1544,15 +1521,15 @@ describe("mountGrid: Tauschen und Verschieben (Spec 2026-10-19 §5.4)", () => {
       const [first] = tilesByPosition(el);
       const head = first.querySelector<HTMLElement>(".tile-head")!;
       const live = el.querySelector<HTMLElement>(".ab-visually-hidden[aria-live]")!;
-      // Jedes Setzen des Textes ergibt einen Eintrag, auch ein gleicher: so zeigt
-      // sich eine doppelte Ansage, die der Text allein nicht verriete.
+      // Every setting of the text makes a record, even of the same text: so a
+      // double announcement shows that the text alone would not give away.
       const writes = new MutationObserver(() => {});
       writes.observe(live, { childList: true });
       try {
         live.textContent = "";
         writes.takeRecords();
 
-        // s2 hat den Fokus; der Druck auf den Kopf von s1 holt ihn nach s1.
+        // s2 has the focus; the press on the header of s1 moves it to s1.
         pointer(head, "pointerdown", 100, 10);
         pointer(head, "pointerup", 100, 10);
         expect(state.focusedTile).toBe(state.tiles[0].id);
@@ -1561,7 +1538,7 @@ describe("mountGrid: Tauschen und Verschieben (Spec 2026-10-19 §5.4)", () => {
         expect(writes.takeRecords().filter((record) => record.addedNodes.length > 0)).toHaveLength(1);
         expect(el.querySelector(".tile--flash")).toBeNull();
 
-        // Ein weiterer Druck auf die nun fokussierte Kachel sagt nichts an.
+        // Another press on the tile that now has the focus announces nothing.
         live.textContent = "";
         writes.takeRecords();
         pointer(head, "pointerdown", 100, 10);
@@ -1576,7 +1553,7 @@ describe("mountGrid: Tauschen und Verschieben (Spec 2026-10-19 §5.4)", () => {
     }
   });
 
-  it("der Druck auf den Kopf haelt den Browserfokus an (preventDefault), der auf einen Kopfknopf nicht", () => {
+  it("a press on the header keeps the browser focus where it is (preventDefault), a press on a header button does not", () => {
     const el = document.createElement("div");
     mount(el, stateWithTiles(["s1", "s2"]));
     const tile = tilesByPosition(el)[0];
@@ -1599,11 +1576,12 @@ describe("mountGrid: Tauschen und Verschieben (Spec 2026-10-19 §5.4)", () => {
     expect(press(tile.querySelector(".tile-btn")!).defaultPrevented).toBe(false);
   });
 
-  // Hat die gedrueckte Kachel kein Terminal (Host ausgefallen, getrennt oder noch
-  // beim Verbinden), liesse `preventDefault` den Browserfokus in der vorher
-  // fokussierten Kachel: Eingabe und die Terminal-Akkorde (Strg+Umschalt+W/F/C)
-  // gingen weiter dorthin, waehrend die gedrueckte Kachel fokussiert aussieht.
-  it("ein Druck auf den Kopf einer Kachel ohne Terminal nimmt dem vorher fokussierten Terminal den Tastaturfokus", () => {
+  // If the pressed tile has no terminal (its host has failed, is disconnected
+  // or still connecting), `preventDefault` would leave the browser focus in
+  // the tile focused before: typing and the terminal's chords
+  // (Ctrl+Shift+W/F/C) would still go there, while the pressed tile looks
+  // focused.
+  it("a press on the header of a tile without a terminal takes the keyboard focus from the terminal focused before", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
     state.upsertHost({ ...makeHost("h2", "vm-2"), state: "failed", error: "gone" });
@@ -1612,14 +1590,14 @@ describe("mountGrid: Tauschen und Verschieben (Spec 2026-10-19 §5.4)", () => {
     state.openSession("h1", "s1");
     state.openSession("h2", "s2");
     const el = document.createElement("div");
-    // jsdom fokussiert nur Elemente im Dokument.
+    // jsdom focuses only elements in the document.
     document.body.appendChild(el);
     try {
       mount(el, state);
-      // Nur s1 hat ein Terminal: der Host von s2 ist ausgefallen.
+      // Only s1 has a terminal: the host of s2 has failed.
       expect(hoisted.mountTerminalSpy).toHaveBeenCalledTimes(1);
       const [first, second] = tilesByPosition(el);
-      // Wo xterm den Tastaturfokus haelt: sein Hilfstextfeld im Terminal der ersten Kachel.
+      // Where xterm keeps the keyboard focus: its helper text field in the terminal of the first tile.
       const xtermInput = document.createElement("textarea");
       first.querySelector(".tile-terminal")!.appendChild(xtermInput);
       xtermInput.focus();
@@ -1639,9 +1617,10 @@ describe("mountGrid: Tauschen und Verschieben (Spec 2026-10-19 §5.4)", () => {
     }
   });
 
-  // Auch ohne Terminal wechselt der Fokus in `state` (der Rahmen zeigt es), und
-  // es gibt kein `focusin`, das ihn ansagen koennte (Spec §4.3).
-  it("ein Druck auf den Kopf einer Kachel ohne Terminal sagt Nummer und Session an, ohne Aufleuchten", () => {
+  // Without a terminal, too, the focus changes in `state` (the outline shows
+  // it), and there is no `focusin` that could announce it (grid spec
+  // 2026-10-19 §4.3).
+  it("a press on the header of a tile without a terminal announces number and session, without lighting up", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
     state.upsertHost({ ...makeHost("h2", "vm-2"), state: "failed", error: "gone" });
@@ -1671,7 +1650,7 @@ describe("mountGrid: Tauschen und Verschieben (Spec 2026-10-19 §5.4)", () => {
       expect(live.textContent).toBe("Terminal 2: s2");
       expect(el.querySelector(".tile--flash")).toBeNull();
 
-      // Ein weiterer Druck auf die nun fokussierte Kachel sagt nichts an.
+      // Another press on the tile that now has the focus announces nothing.
       live.textContent = "";
       pointer(head, "pointerdown", 900, 10);
       pointer(head, "pointerup", 900, 10);
@@ -1681,7 +1660,7 @@ describe("mountGrid: Tauschen und Verschieben (Spec 2026-10-19 §5.4)", () => {
     }
   });
 
-  it("mit Terminal in der gedrueckten Kachel entscheidet dessen focus() ueber den Tastaturfokus; das Raster nimmt ihn nicht vorher weg", () => {
+  it("with a terminal in the pressed tile, its focus() decides on the keyboard focus; the grid does not take it away first", () => {
     const el = document.createElement("div");
     const state = stateWithTiles(["s1", "s2"]);
     document.body.appendChild(el);
@@ -1698,7 +1677,8 @@ describe("mountGrid: Tauschen und Verschieben (Spec 2026-10-19 §5.4)", () => {
       pointer(head, "pointerdown", 100, 10);
       pointer(head, "pointerup", 100, 10);
 
-      // Das gemockte `focus()` bewegt den DOM-Fokus nicht: bliebe er nicht, hat das Raster ihn weggenommen.
+      // The mocked `focus()` does not move the DOM focus: if it did not stay,
+      // the grid took it away.
       expect(hoisted.focusSpy).toHaveBeenCalledExactlyOnceWith("s1");
       expect(document.activeElement).toBe(xtermInput);
       expect(state.focusedTile).toBe(state.tiles[0].id);
@@ -1707,7 +1687,7 @@ describe("mountGrid: Tauschen und Verschieben (Spec 2026-10-19 §5.4)", () => {
     }
   });
 
-  it("maximiert beginnt ein Zug am Kopf keinen Tausch: es ist nur eine Kachel zu sehen", () => {
+  it("while maximized, a drag at the header starts no swap: only one tile can be seen", () => {
     const el = document.createElement("div");
     const state = stateWithTiles(["s1", "s2"]);
     mount(el, state);
@@ -1722,7 +1702,7 @@ describe("mountGrid: Tauschen und Verschieben (Spec 2026-10-19 §5.4)", () => {
     expect(state.tiles.map((tile) => tile.id)).toEqual(before);
   });
 
-  it("das Ziel wechselt mit dem Zeiger; ueber der eigenen Kachel gibt es keins, und ein Loslassen dort tauscht nichts", () => {
+  it("the target changes with the pointer; over the dragged tile itself there is none, and a release there swaps nothing", () => {
     const el = document.createElement("div");
     const state = stateWithTiles(["s1", "s2", "s3"]);
     mount(el, state);
@@ -1743,16 +1723,16 @@ describe("mountGrid: Tauschen und Verschieben (Spec 2026-10-19 §5.4)", () => {
     pointer(head, "pointerup", 110, 10);
     expect(state.tiles.map((tile) => tile.id)).toEqual(before);
     expect(first.classList.contains("tile--drag-source")).toBe(false);
-    // Nichts getauscht, also sagt die Live-Region nichts vom Verschieben, nur
-    // den Fokuswechsel des Drucks (§4.3).
+    // Nothing swapped, so the live region says nothing about a move, only the
+    // change of focus by the press (grid spec 2026-10-19 §4.3).
     expect(liveText(el)).toBe("Terminal 1: s1");
   });
 
-  it("Loslassen im Spalt zwischen Kacheln tauscht nichts, auf dem ersten Pixel einer Kachel schon", () => {
+  it("a release in the gap between tiles swaps nothing, a release on the first pixel of a tile does", () => {
     const el = document.createElement("div");
     const state = stateWithTiles(["s1", "s2", "s3"]);
     mount(el, state);
-    // 3 Kacheln auf 1662 x 997: s1 {0, 0, 827, 495}, s2 {835, 0, 827, 495}, s3 {0, 503, 1662, 494}.
+    // 3 tiles on 1662 x 997: s1 {0, 0, 827, 495}, s2 {835, 0, 827, 495}, s3 {0, 503, 1662, 494}.
     const head = tilesByPosition(el)[2].querySelector<HTMLElement>(".tile-head")!;
     const dragTo = (x: number, y: number): void => {
       pointer(head, "pointerdown", 100, 510);
@@ -1761,27 +1741,27 @@ describe("mountGrid: Tauschen und Verschieben (Spec 2026-10-19 §5.4)", () => {
     };
     const before = state.tiles.map((tile) => tile.sessionKey);
 
-    dragTo(827, 100); // Spalt zwischen s1 und s2
-    dragTo(100, 495); // Spalt zwischen den Reihen
+    dragTo(827, 100); // gap between s1 and s2
+    dragTo(100, 495); // gap between the rows
     expect(state.tiles.map((tile) => tile.sessionKey)).toEqual(before);
 
-    dragTo(835, 100); // erster Pixel von s2
+    dragTo(835, 100); // first pixel of s2
     expect(state.tiles.map((tile) => tile.sessionKey)).toEqual(["h1/s1", "h1/s3", "h1/s2"]);
   });
 
-  it("das Ziel wird vom Ursprung des Rasters aus gemessen, nicht vom Fenster", () => {
+  it("the target is measured from the origin of the grid, not of the window", () => {
     const el = document.createElement("div");
     const state = stateWithTiles(["s1", "s2", "s3"]);
     mount(el, state);
-    // Seitenleiste und Rand schieben das Raster im Fenster nach rechts und unten.
+    // The sidebar and the margin push the grid right and down in the window.
     const origin = { left: 300, top: 40, right: 1962, bottom: 1037, width: 1662, height: 997, x: 300, y: 40 };
     vi.spyOn(el.querySelector<HTMLElement>(".grid")!, "getBoundingClientRect").mockReturnValue({
       ...origin,
       toJSON: () => origin,
     });
-    // Von der zweiten Kachel auf einen Punkt, der im Raster ueber der ersten liegt
-    // (x: 900 - 300 = 600 < 827, y: 520 - 40 = 480 < 495), ungerechnet aber ueber
-    // der zweiten (x: 900 >= 835) bzw. der breiten dritten (y: 520 >= 503).
+    // From the second tile to a point that lies over the first in the grid
+    // (x: 900 - 300 = 600 < 827, y: 520 - 40 = 480 < 495), but, without the
+    // offset, over the second (x: 900 >= 835) or the wide third (y: 520 >= 503).
     const head = tilesByPosition(el)[1].querySelector<HTMLElement>(".tile-head")!;
     pointer(head, "pointerdown", 1200, 60);
     pointer(head, "pointermove", 900, 520);
@@ -1789,7 +1769,7 @@ describe("mountGrid: Tauschen und Verschieben (Spec 2026-10-19 §5.4)", () => {
     expect(state.tiles.map((tile) => tile.sessionKey)).toEqual(["h1/s2", "h1/s1", "h1/s3"]);
   });
 
-  it("ein Maximieren mitten im Zug: nur die sichtbare Kachel kann Ziel sein, verborgene haben keine Lage mehr", () => {
+  it("a maximize in the middle of a drag: only the visible tile can be the target, hidden ones have no place any more", () => {
     const el = document.createElement("div");
     const state = stateWithTiles(["s1", "s2", "s3"]);
     mount(el, state);
@@ -1798,7 +1778,7 @@ describe("mountGrid: Tauschen und Verschieben (Spec 2026-10-19 §5.4)", () => {
 
     pointer(head, "pointerdown", 100, 10);
     pointer(head, "pointermove", 110, 10);
-    // Strg+Umschalt+M waehrend des Zugs: nur s3 ist noch zu sehen, und sie fuellt die Flaeche.
+    // Ctrl+Shift+M during the drag: only s3 can still be seen, and it fills the area.
     state.toggleMaximize(state.tiles[2].id);
     pointer(head, "pointermove", 1000, 100);
     expect(second.classList.contains("tile--drop-target")).toBe(false);
@@ -1807,14 +1787,14 @@ describe("mountGrid: Tauschen und Verschieben (Spec 2026-10-19 §5.4)", () => {
     expect(el.querySelector(".tile--drag-source, .tile--drop-target")).toBeNull();
   });
 
-  it("moveFocusedTile schiebt die fokussierte Kachel und sagt es an; am Rand nichts", () => {
+  it("moveFocusedTile moves the focused tile and announces it; at the edge nothing happens", () => {
     const el = document.createElement("div");
     const state = stateWithTiles(["s1", "s2"]);
     const grid = mount(el, state);
     grid.moveFocusedTile(-1);
     expect(state.tiles.map((tile) => tile.sessionKey)).toEqual(["h1/s2", "h1/s1"]);
     expect(liveText(el)).toBe("s2 moved to position 1");
-    // Auch die mit der Tastatur verschobene Kachel leuchtet auf (§6.2).
+    // A tile moved with the keyboard lights up as well (grid spec 2026-10-19 §6.2).
     const [moved, other] = tilesByPosition(el);
     expect(moved.querySelector(".tile-title")?.textContent).toBe("s2");
     expect(moved.classList.contains("tile--flash")).toBe(true);
@@ -1823,7 +1803,7 @@ describe("mountGrid: Tauschen und Verschieben (Spec 2026-10-19 §5.4)", () => {
     expect(state.tiles.map((tile) => tile.sessionKey)).toEqual(["h1/s2", "h1/s1"]);
   });
 
-  it("am Rand bleibt die Live-Region stumm, auch ohne fokussierte Kachel", () => {
+  it("at the edge the live region stays silent, also without a focused tile", () => {
     const el = document.createElement("div");
     const state = stateWithTiles(["s1", "s2"]);
     const grid = mount(el, state);
@@ -1835,7 +1815,7 @@ describe("mountGrid: Tauschen und Verschieben (Spec 2026-10-19 §5.4)", () => {
     expect(liveText(el)).toBe("");
   });
 
-  it("ein Tausch schickt jede sichtbare Kachel durch den entprellten Pfad; resize_terminal nur bei geaenderter Groesse (Spec §4.5)", () => {
+  it("a swap sends every visible tile through the debounced path; resize_terminal only for a changed size (grid spec 2026-10-19 §4.5)", () => {
     vi.useFakeTimers();
     try {
       const el = document.createElement("div");
@@ -1845,18 +1825,18 @@ describe("mountGrid: Tauschen und Verschieben (Spec 2026-10-19 §5.4)", () => {
       hoisted.fitSpy.mockClear();
       state.swapTiles(state.tiles[0].id, state.tiles[2].id);
       vi.advanceTimersByTime(300);
-      // Alle sichtbaren gehen durch den entprellten Pfad, auch die mittlere,
-      // deren Platz bleibt; `resize_terminal` schickt `terminal.ts` nur fuer
-      // die, deren Spalten oder Zeilen sich aendern -- das sichert dort der
-      // Test "ruft resize_terminal kein zweites Mal auf …", auch fuer einen
-      // Tausch gleich grosser Kacheln.
+      // All visible tiles go through the debounced path, also the middle one,
+      // whose place stays. `terminal.ts` sends `resize_terminal` only for those
+      // whose columns or rows change, also on a swap of tiles of the same
+      // size; `terminal.test.ts` checks that no second `resize_terminal` goes
+      // out for an unchanged size.
       expect(hoisted.fitSpy).toHaveBeenCalledTimes(3);
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it("ein Tausch gleich grosser Kacheln aendert keine Groesse (Spec §10.1; resize_terminal entfaellt dann in terminal.ts)", () => {
+  it("a swap of tiles of the same size changes no size (grid spec 2026-10-19 §10.1; terminal.ts then sends no resize_terminal)", () => {
     const el = document.createElement("div");
     const state = stateWithTiles(["s1", "s2"]);
     mount(el, state);
@@ -1870,12 +1850,12 @@ describe("mountGrid: Tauschen und Verschieben (Spec 2026-10-19 §5.4)", () => {
     const before = sizeById();
     const [first, second] = state.tiles.map((tile) => tile.id);
     state.swapTiles(first, second);
-    // Getauscht ist wirklich: die Positionen wechseln, die Groessen nicht.
+    // The swap is real: the positions change, the sizes do not.
     expect(tilesByPosition(el).map((tile) => tile.dataset.tileId)).toEqual([String(second), String(first)]);
     expect(sizeById()).toEqual(before);
   });
 
-  it("reicht dem Terminal die zwei Menueeintraege zum Verschieben, am Rand ausgegraut", () => {
+  it("passes the two menu items for moving to the terminal, greyed out at the edge", () => {
     const el = document.createElement("div");
     const state = stateWithTiles(["s1", "s2"]);
     mount(el, state);
@@ -1891,7 +1871,7 @@ describe("mountGrid: Tauschen und Verschieben (Spec 2026-10-19 §5.4)", () => {
     expect(state.tiles.map((tile) => tile.sessionKey)).toEqual(["h1/s2", "h1/s1"]);
   });
 
-  it("die Verschiebe-Eintraege der Kachel hinten: nach vorn geht, nach hinten nicht; beide Beschriftungen kommen aus der Tabelle", () => {
+  it("the move items of the last tile: earlier works, later does not, and the earlier item has its label and shortcut", () => {
     const el = document.createElement("div");
     const state = stateWithTiles(["s1", "s2"]);
     mount(el, state);
@@ -1909,8 +1889,8 @@ describe("mountGrid: Tauschen und Verschieben (Spec 2026-10-19 §5.4)", () => {
   });
 });
 
-describe("mountGrid: Wiederfinden (Spec 2026-10-19 §6.2, §6.3, Schritt 1)", () => {
-  it("revealTile laesst die Kontur 600 ms aufleuchten und nennt Nummer und Session", () => {
+describe("mountGrid: finding a tile again (grid spec 2026-10-19 §6.2, §6.3)", () => {
+  it("revealTile lights up the outline for 600 ms and names number and session", () => {
     vi.useFakeTimers();
     try {
       const el = document.createElement("div");
@@ -1929,7 +1909,7 @@ describe("mountGrid: Wiederfinden (Spec 2026-10-19 §6.2, §6.3, Schritt 1)", ()
     }
   });
 
-  it("ein zweites revealTile startet die 600 ms neu; eine unbekannte id tut nichts", () => {
+  it("a second revealTile starts the 600 ms again; an unknown id does nothing", () => {
     vi.useFakeTimers();
     try {
       const el = document.createElement("div");
@@ -1954,7 +1934,7 @@ describe("mountGrid: Wiederfinden (Spec 2026-10-19 §6.2, §6.3, Schritt 1)", ()
     }
   });
 
-  it("der Zeitgeber des Aufleuchtens geht mit der Kachel und mit dem Raster", () => {
+  it("the timer of the lighting up goes with the tile and with the grid", () => {
     vi.useFakeTimers();
     try {
       const state = stateWithTiles(["s1"]);
@@ -1976,7 +1956,7 @@ describe("mountGrid: Wiederfinden (Spec 2026-10-19 §6.2, §6.3, Schritt 1)", ()
     }
   });
 
-  it("schliesst die Kachel mit dem Tastaturfokus, bekommt ihn die Kachel, die jetzt den Fokus hat (Spec §5.5)", () => {
+  it("when the tile with the keyboard focus closes, the tile that has the focus now gets it (grid spec 2026-10-19 §5.5)", () => {
     hoisted.focusMovesDom = true;
     const el = document.createElement("div");
     document.body.appendChild(el);
@@ -1992,9 +1972,9 @@ describe("mountGrid: Wiederfinden (Spec 2026-10-19 §6.2, §6.3, Schritt 1)", ()
     }
   });
 
-  // Die Nachbarin ist verborgen und behaelt ihr Terminal (Spec 2026-10-19 §8.1);
-  // sichtbar wird sie im selben Neuzeichnen, das den Fokus weiterreichen soll.
-  it("schliesst die maximierte Kachel mit dem Tastaturfokus, bekommt ihn die wieder sichtbare Nachbarin (Spec §5.5)", () => {
+  // The neighbour is hidden and keeps its terminal (grid spec 2026-10-19
+  // §8.1); it becomes visible in the same redraw that is to pass the focus on.
+  it("when the maximized tile with the keyboard focus closes, the neighbour that is visible again gets it (grid spec 2026-10-19 §5.5)", () => {
     hoisted.focusMovesDom = true;
     const el = document.createElement("div");
     document.body.appendChild(el);
@@ -2008,14 +1988,14 @@ describe("mountGrid: Wiederfinden (Spec 2026-10-19 §6.2, §6.3, Schritt 1)", ()
       state.closeTile(state.tiles[1].id);
       expect(hoisted.focusSpy).toHaveBeenCalledExactlyOnceWith("s1");
       expect(tilesByPosition(el)[0].contains(document.activeElement)).toBe(true);
-      // Ihr eigenes Terminal, kein frisch montiertes.
+      // Its own terminal, not a freshly mounted one.
       expect(hoisted.mountTerminalSpy).toHaveBeenCalledTimes(2);
     } finally {
       el.remove();
     }
   });
 
-  it("schliesst eine Kachel ohne den Tastaturfokus, bleibt er, wo er ist", () => {
+  it("when a tile without the keyboard focus closes, the focus stays where it is", () => {
     hoisted.focusMovesDom = true;
     const el = document.createElement("div");
     document.body.appendChild(el);
@@ -2030,10 +2010,10 @@ describe("mountGrid: Wiederfinden (Spec 2026-10-19 §6.2, §6.3, Schritt 1)", ()
     }
   });
 
-  // Der Fokus wechselt in `AppState` schon beim Schliessen; das `focusin` der
-  // Nachbarin sieht darum keinen Wechsel und bliebe stumm. Wer den Fokus mit
-  // einem Screenreader verfolgt, erfuehre nicht, in welchem Terminal er landet.
-  it("schliesst die Kachel mit dem Tastaturfokus, nennt die Live-Region die Kachel, die ihn bekommt, ohne Aufleuchten (Spec §4.3, §5.5)", () => {
+  // The focus changes in `AppState` already on close, so the neighbour's
+  // `focusin` sees no change and would stay silent. Someone who follows the
+  // focus with a screen reader would not learn in which terminal it lands.
+  it("when the tile with the keyboard focus closes, the live region names the tile that gets it, without lighting up (grid spec 2026-10-19 §4.3, §5.5)", () => {
     hoisted.focusMovesDom = true;
     const el = document.createElement("div");
     document.body.appendChild(el);
@@ -2048,7 +2028,7 @@ describe("mountGrid: Wiederfinden (Spec 2026-10-19 §6.2, §6.3, Schritt 1)", ()
 
       state.closeTile(state.tiles[1].id);
 
-      // s3 rueckt von Position 3 auf 2 auf, und die Ansage nennt die neue Nummer.
+      // s3 moves up from position 3 to 2, and the announcement names the new number.
       const neighbour = tilesByPosition(el)[1];
       expect(neighbour.querySelector(".tile-title")?.textContent).toBe("s3");
       expect(neighbour.contains(document.activeElement)).toBe(true);
@@ -2059,7 +2039,7 @@ describe("mountGrid: Wiederfinden (Spec 2026-10-19 §6.2, §6.3, Schritt 1)", ()
     }
   });
 
-  it("schliesst die maximierte Kachel mit dem Tastaturfokus, nennt die Live-Region die wieder sichtbare Nachbarin", () => {
+  it("when the maximized tile with the keyboard focus closes, the live region names the neighbour that is visible again", () => {
     hoisted.focusMovesDom = true;
     const el = document.createElement("div");
     document.body.appendChild(el);
@@ -2080,15 +2060,14 @@ describe("mountGrid: Wiederfinden (Spec 2026-10-19 §6.2, §6.3, Schritt 1)", ()
     }
   });
 
-  // Spec 2026-10-19 §8.1 (Schritt 3): auch eine verborgene Kachel behaelt ihr
-  // Terminal, und `AppState` gibt beim Schliessen den Fokus an die Nachbarin,
-  // sichtbar oder nicht. Er folgt aber nur einer sichtbaren (wie in
-  // `focusActiveTile`), und die Live-Region nennt keine, die niemand sieht.
-  // Ein Browser nimmt einer verborgenen Kachel den Tastaturfokus, jsdom nicht:
-  // dort bleibt er in s2 stehen, und der Test erreicht den Pfad. Schliesst die
-  // maximierte Kachel, endet das Maximieren, und alle sind sichtbar (der Test
-  // darueber).
-  it("schliesst eine verborgene Kachel, die den Tastaturfokus noch haelt, bekommt ihn die verborgene Nachbarin nicht, und die Live-Region sagt sie nicht an", () => {
+  // A hidden tile keeps its terminal as well (grid spec 2026-10-19 §8.1), and
+  // on close `AppState` hands the focus to the neighbour, visible or not. But
+  // the keyboard focus follows only a visible one (as in `focusActiveTile`),
+  // and the live region names none that nobody sees. A browser takes the
+  // keyboard focus away from a hidden tile, jsdom does not: there it stays in
+  // s2, and the test reaches the path. If the maximized tile closes, the
+  // maximize ends and all tiles are visible (the test above).
+  it("when a hidden tile that still holds the keyboard focus closes, the hidden neighbour does not get it, and the live region does not announce it", () => {
     hoisted.focusMovesDom = true;
     const el = document.createElement("div");
     document.body.appendChild(el);
@@ -2097,7 +2076,7 @@ describe("mountGrid: Wiederfinden (Spec 2026-10-19 §6.2, §6.3, Schritt 1)", ()
       const grid = mount(el, state);
       state.focusTile(state.tiles[1].id);
       grid.focusActiveTile();
-      // s1 maximiert: s2 und s3 sind verborgen, der Fokus liegt weiter in s2.
+      // s1 maximized: s2 and s3 are hidden, and the focus is still in s2.
       state.toggleMaximize(state.tiles[0].id);
       expect(tilesByPosition(el)[1].contains(document.activeElement)).toBe(true);
       const live = el.querySelector<HTMLElement>(".ab-visually-hidden[aria-live]")!;
@@ -2106,10 +2085,10 @@ describe("mountGrid: Wiederfinden (Spec 2026-10-19 §6.2, §6.3, Schritt 1)", ()
 
       state.closeTile(state.tiles[1].id);
 
-      // Der Fokus in `AppState` geht an s3, und die ist verborgen ...
+      // The focus in `AppState` goes to s3, which is hidden ...
       expect(state.focusedTile).toBe(state.tiles[1].id);
       expect(state.visibleTileIds()).toEqual([state.tiles[0].id]);
-      // ... ihr Terminal bleibt, bekommt ihn aber nicht, und niemand sagt sie an.
+      // ... its terminal stays but does not get it, and nothing announces s3.
       expect(hoisted.focusSpy).not.toHaveBeenCalled();
       expect(live.textContent).toBe("");
     } finally {
@@ -2117,7 +2096,7 @@ describe("mountGrid: Wiederfinden (Spec 2026-10-19 §6.2, §6.3, Schritt 1)", ()
     }
   });
 
-  it("schliesst eine Kachel, ohne den Tastaturfokus zu bewegen, sagt die Live-Region nichts an", () => {
+  it("when a tile closes without moving the keyboard focus, the live region announces nothing", () => {
     hoisted.focusMovesDom = true;
     const el = document.createElement("div");
     const outside = document.createElement("button");
@@ -2127,8 +2106,8 @@ describe("mountGrid: Wiederfinden (Spec 2026-10-19 §6.2, §6.3, Schritt 1)", ()
       const grid = mount(el, state);
       const live = el.querySelector<HTMLElement>(".ab-visually-hidden[aria-live]")!;
 
-      // Der Fokus liegt ausserhalb des Rasters (etwa in der Seitenleiste), und
-      // die Kachel, die den Fokus in `AppState` hat, schliesst.
+      // The focus is outside the grid (say, in the sidebar), and the tile that
+      // has the focus in `AppState` closes.
       outside.focus();
       live.textContent = "";
       state.closeTile(state.tiles[2].id);
@@ -2136,7 +2115,7 @@ describe("mountGrid: Wiederfinden (Spec 2026-10-19 §6.2, §6.3, Schritt 1)", ()
       expect(document.activeElement).toBe(outside);
       expect(live.textContent).toBe("");
 
-      // Der Fokus liegt in einer Kachel, die bleibt, und eine andere schliesst.
+      // The focus is in a tile that stays, and another one closes.
       state.focusTile(state.tiles[0].id);
       grid.focusActiveTile();
       expect(tilesByPosition(el)[0].contains(document.activeElement)).toBe(true);
@@ -2150,28 +2129,28 @@ describe("mountGrid: Wiederfinden (Spec 2026-10-19 §6.2, §6.3, Schritt 1)", ()
     }
   });
 
-  it("wandert der Tastaturfokus in eine andere Kachel, nennt die Live-Region Nummer und Session, ohne Aufleuchten (Spec §4.3)", () => {
+  it("when the keyboard focus moves into another tile, the live region names number and session, without lighting up (grid spec 2026-10-19 §4.3)", () => {
     const el = document.createElement("div");
     const state = stateWithTiles(["s1", "s2"]);
     mount(el, state);
     const live = el.querySelector<HTMLElement>(".ab-visually-hidden[aria-live]")!;
     const first = tilesByPosition(el)[0];
     live.textContent = "";
-    // Etwa per Tab aus der zweiten Kachel in die erste.
+    // Say, by Tab from the second tile into the first.
     first.querySelector(".tile-terminal")!.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
     expect(state.focusedTile).toBe(state.tiles[0].id);
     expect(live.textContent).toBe("Terminal 1: s1");
     expect(first.classList.contains("tile--flash")).toBe(false);
-    // Lag der Fokus schon in dieser Kachel (eine Wahl, Strg+Umschalt+1-9, der
-    // Kopf), sagt ein weiteres `focusin` nichts doppelt an.
+    // If the focus was in this tile already (a choice, Ctrl+Shift+1-9, the
+    // header), another `focusin` announces nothing twice.
     live.textContent = "";
     first.querySelector(".tile-terminal")!.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
     expect(live.textContent).toBe("");
   });
 });
 
-describe("mountGrid: Doppelklick auf den Kachelkopf maximiert (Spec §7.2)", () => {
-  it("maximiert die Kachel bei einem Doppelklick auf den Kopf", () => {
+describe("mountGrid: a double click on the tile header maximizes (grid spec 2026-10-19 §5.4, §5.6)", () => {
+  it("maximizes the tile on a double click on the header", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
     state.setSessions("h1", ["s1"]);
@@ -2185,9 +2164,9 @@ describe("mountGrid: Doppelklick auf den Kachelkopf maximiert (Spec §7.2)", () 
     expect(state.maximizedTile).toBe(state.tiles[0].id);
   });
 
-  it("maximiert NICHT zusaetzlich, wenn der Doppelklick auf eine Kopf-Schaltflaeche faellt", () => {
-    // Sonst wuerde ein Doppelklick auf "Schliessen" die Kachel gleichzeitig
-    // maximieren -- zwei Wirkungen fuer eine Geste.
+  it("does NOT maximize as well when the double click lands on a header button", () => {
+    // Otherwise a double click on Close would maximize the tile at the same
+    // time: two effects for one gesture.
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
     state.setSessions("h1", ["s1"]);
@@ -2195,8 +2174,8 @@ describe("mountGrid: Doppelklick auf den Kachelkopf maximiert (Spec §7.2)", () 
     const el = document.createElement("div");
     mount(el, state);
 
-    // Letztes `.tile-btn` im Kopf ist die Schliessen-Schaltflaeche (siehe
-    // Baureihenfolge in `grid.ts::buildTile`: Maximieren vor Schliessen).
+    // The last `.tile-btn` in the header is the Close button (see the order
+    // in which `buildTile` in `grid.ts` builds them: Maximize before Close).
     const closeBtn = tilesByPosition(el)[0].querySelector<HTMLButtonElement>(".tile-acts .tile-btn:last-child");
     closeBtn?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
 
@@ -2204,20 +2183,21 @@ describe("mountGrid: Doppelklick auf den Kachelkopf maximiert (Spec §7.2)", () 
   });
 });
 
-// Spec 2026-10-19 §8.1 (Schritt 3): Maximieren verbirgt die uebrigen Kacheln,
-// ihre Terminals bleiben. Strg+Umschalt+W und Strg+Umschalt+M wirken auf die
-// fokussierte Kachel in `AppState`; die muss die Kachel des Knopfes sein, nicht
-// eine, die er gerade verbirgt. Ein Druck auf einen Kopfknopf setzt den Fokus
-// nicht selbst (`pointerdown` nimmt die Knoepfe aus), und `click()` -- aus der
-// Hilfstechnik etwa -- fokussiert den Knopf nicht in jedem Weg.
-describe("mountGrid: der Maximieren-Knopf fokussiert zuerst seine Kachel (Spec 2026-10-19 §8.1)", () => {
-  /** Der Knopf Maximieren/Wiederherstellen der Kachel an `position` (der erste
-   * Knopf im Kopf, vor "Schliessen"). */
+// Maximizing hides the other tiles, and their terminals stay (grid spec
+// 2026-10-19 §8.1). Ctrl+Shift+M acts on the focused tile in `AppState`, and
+// Ctrl+Shift+W on the terminal that has the keyboard focus (`terminal.ts`);
+// both must be the button's tile, not one it is about to hide. A press on a
+// header button does not set the focus itself (`pointerdown` leaves the
+// buttons out), and `click()`, say from assistive technology, does not focus
+// the button on every path.
+describe("mountGrid: the maximize button focuses its tile first (grid spec 2026-10-19 §8.1)", () => {
+  /** The maximize/restore button of the tile at `position` (the first button
+   * in the header, before Close). */
   function maximizeButton(el: HTMLElement, position: number): HTMLButtonElement {
     return tilesByPosition(el)[position].querySelector<HTMLButtonElement>(".tile-btn")!;
   }
 
-  it("mit Kachel 1 im Fokus macht der Knopf von Kachel 3 sie zur fokussierten und maximierten; ihr Terminal bekommt den Tastaturfokus, die Ansage nennt das Maximieren", () => {
+  it("with tile 1 focused, the button of tile 3 makes tile 3 the focused and maximized one; its terminal gets the keyboard focus, and the announcement names the maximize", () => {
     const state = stateWithTiles(["s1", "s2", "s3"]);
     const el = document.createElement("div");
     mount(el, state);
@@ -2225,8 +2205,8 @@ describe("mountGrid: der Maximieren-Knopf fokussiert zuerst seine Kachel (Spec 2
     expect(state.focusedTile).toBe(state.tiles[0].id);
     hoisted.focusSpy.mockClear();
     const live = el.querySelector<HTMLElement>('.tile-grid-view > .ab-visually-hidden[aria-live="polite"]')!;
-    // Jedes Setzen des Textes ergibt einen Eintrag: so zeigt sich eine zweite
-    // Ansage, die der Text allein nicht verriete.
+    // Every setting of the text makes a record: so a second announcement
+    // shows that the text alone would not give away.
     const writes = new MutationObserver(() => {});
     writes.observe(live, { childList: true });
     try {
@@ -2237,8 +2217,8 @@ describe("mountGrid: der Maximieren-Knopf fokussiert zuerst seine Kachel (Spec 2
       expect(state.maximizedTile).toBe(state.tiles[2].id);
       expect(state.focusedTile).toBe(state.tiles[2].id);
       expect(hoisted.focusSpy).toHaveBeenCalledExactlyOnceWith("s3");
-      // Die Ansage des Maximierens nennt die Kachel schon; die Wahl der Kachel
-      // sagt nichts davor an, sie wuerde sofort ueberschrieben.
+      // The maximize announcement names the tile already; choosing the tile
+      // announces nothing before it, since that would be overwritten at once.
       expect(live.textContent).toBe("Terminal 3 maximized. Press Ctrl+Shift+M to restore.");
       expect(writes.takeRecords().filter((record) => record.addedNodes.length > 0)).toHaveLength(1);
     } finally {
@@ -2246,7 +2226,7 @@ describe("mountGrid: der Maximieren-Knopf fokussiert zuerst seine Kachel (Spec 2
     }
   });
 
-  it("der Knopf der maximierten Kachel stellt wieder her und laesst sie fokussiert, auch wenn der Fokus in AppState woanders lag", () => {
+  it("the button of the maximized tile restores and leaves that tile focused, even if the focus in AppState was elsewhere", () => {
     const state = stateWithTiles(["s1", "s2", "s3"]);
     const el = document.createElement("div");
     mount(el, state);
@@ -2260,7 +2240,7 @@ describe("mountGrid: der Maximieren-Knopf fokussiert zuerst seine Kachel (Spec 2
     expect(state.focusedTile).toBe(state.tiles[2].id);
   });
 
-  it("auch eine Kachel ohne Terminal (Host ausgefallen) wird fokussiert und maximiert", () => {
+  it("a tile without a terminal (its host has failed) is focused and maximized as well", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
     state.upsertHost({ ...makeHost("h2", "vm-2"), state: "failed", error: "gone" });
@@ -2270,7 +2250,7 @@ describe("mountGrid: der Maximieren-Knopf fokussiert zuerst seine Kachel (Spec 2
     state.openSession("h2", "s2");
     const el = document.createElement("div");
     mount(el, state);
-    // Nur s1 hat ein Terminal: der Host von s2 ist ausgefallen.
+    // Only s1 has a terminal: the host of s2 has failed.
     expect(hoisted.mountTerminalSpy).toHaveBeenCalledTimes(1);
     state.focusTile(state.tiles[0].id);
     hoisted.focusSpy.mockClear();
@@ -2283,16 +2263,16 @@ describe("mountGrid: der Maximieren-Knopf fokussiert zuerst seine Kachel (Spec 2
   });
 });
 
-describe("mountGrid: Leerzustand 'Host verbunden, keine Session' (Nachtrag B, Punkt 2, Design §11.2)", () => {
-  it("zeigt die Karte statt leerer Kachelrahmen; ihr Knopf fragt main.ts, wo die Session hin soll", () => {
+describe("mountGrid: the empty state 'host connected, no session' (design system §5.6, UI v2 spec §10)", () => {
+  it("shows the card instead of empty tile frames; its button asks main.ts where the session should go", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
     const el = document.createElement("div");
     const onNewSession = vi.fn();
     mount(el, state, { onNewSession });
 
-    // §5.6: KEINE leeren Kachelrahmen -- `.grid` selbst ist unsichtbar,
-    // nicht nur leer.
+    // NO empty tile frames (design system §5.6): `.grid` itself is hidden,
+    // not only empty.
     expect(el.querySelector<HTMLElement>(".grid")?.hidden).toBe(true);
     const card = el.querySelector<HTMLElement>(".grid-empty-card");
     expect(card).not.toBeNull();
@@ -2302,14 +2282,14 @@ describe("mountGrid: Leerzustand 'Host verbunden, keine Session' (Nachtrag B, Pu
     const button = card?.querySelector("button") as HTMLButtonElement;
     expect(button.disabled).toBe(false);
     button.click();
-    // UX-Spec §7.9: den Zielhost waehlt dieselbe Kette wie Strg+Umschalt+N
-    // (main.ts), nicht dieses Raster -- sonst stimmte der Tooltip
-    // "New session (Ctrl+Shift+N)" nicht.
+    // The target host is chosen by the same chain as Ctrl+Shift+N (UX spec
+    // §7.9, `main.ts`), not by this grid; otherwise the tooltip
+    // "New session (Ctrl+Shift+N)" would not be true.
     expect(onNewSession).toHaveBeenCalledTimes(1);
     expect(onNewSession).toHaveBeenCalledWith();
   });
 
-  it("versteckt die Karte wieder, sobald eine Session sichtbar eine Kachel belegt", () => {
+  it("hides the card again as soon as a session fills a visible tile", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
     state.setSessions("h1", ["s1"]);
@@ -2325,8 +2305,8 @@ describe("mountGrid: Leerzustand 'Host verbunden, keine Session' (Nachtrag B, Pu
   });
 });
 
-describe("mountGrid: Sperrleiste bei gesperrter Eingabe (Nachtrag B, Punkt 3, Designsystem §8.3)", () => {
-  it("zeigt die Sperrleiste erst NACH dem Sperren, mit Text ueber die weiterlaufende Session -- nicht nur Farbe", () => {
+describe("mountGrid: the lock strip on locked input (design system §8.3)", () => {
+  it("shows the lock strip only AFTER locking, with text, not only colour", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
     state.setSessions("h1", ["s1"]);
@@ -2336,46 +2316,41 @@ describe("mountGrid: Sperrleiste bei gesperrter Eingabe (Nachtrag B, Punkt 3, De
 
     const strip = tilesByPosition(el)[0].querySelector<HTMLElement>(".tile-lock");
     expect(strip).not.toBeNull();
-    // Vorbedingung ausdruecklich geprueft: die Leiste existiert bereits im
-    // DOM (dasselbe Muster wie `focusedFlag`/`maximizedHint`), ist aber
-    // versteckt -- sonst pruefte der Vergleich unten nur "existiert jetzt",
-    // nicht "wurde sichtbar".
+    // Precondition, checked explicitly: the strip is in the DOM already (the
+    // same pattern as `focusedFlag`), but hidden. Otherwise the comparison
+    // below would check only "exists now", not "became visible".
     expect(strip?.hidden).toBe(true);
 
     state.lockInput("h1", "s1");
 
     expect(strip?.hidden).toBe(false);
-    // Randbedingung 3 (kein Zustand allein ueber Farbe): der TEXT ist die
-    // eigentliche Absicherung, nicht die Klasse `.tile-lock` oder ihre Farbe.
+    // Constraint 3 of the design system (no state by colour alone): the TEXT
+    // is what really carries it, not the class `.tile-lock` or its colour.
     expect(strip?.textContent).toContain("Disconnected");
-    // Und sie verspricht NICHT mehr unbedingt, dass die Sitzung weiterlaeuft:
-    // derselbe Streifen erscheint seit B1 auch, wenn `open_terminal`
-    // abgelehnt wurde ("diese Session gibt es nicht mehr" ist dort der
-    // haeufigste Grund) und wenn die Montage auf einem fehlgeschlagenen Host
-    // verweigert wurde. Ein unbedingtes "keeps running on the host" haette
-    // dem Banner daneben widersprochen, das im selben Moment "may have
-    // ended" sagt.
+    // And it does NOT promise that the session keeps running: the same strip
+    // also appears when `open_terminal` was refused ("this session no longer
+    // exists" is the most common reason there) and when a tile cannot mount
+    // because its host has failed. An unconditional "keeps running on the
+    // host" would contradict the banner next to it, which says "may have
+    // ended" at the same moment.
     expect(strip?.textContent).not.toContain("keeps running");
-    // Und POSITIV, sonst haelt der Schluessel nichts mehr: eine reine
-    // `not.toContain`-Zusicherung bleibt auch dann wahr, wenn der Text durch
-    // Unsinn ersetzt wird -- gemessen, als B4s Deckungsgegenprobe nach
-    // dieser Aenderung fuer `terminal.connectionLost` gruen blieb.
+    // And POSITIVELY, or nothing pins the key: a mere `not.toContain` check
+    // stays true even when the text is replaced by nonsense.
     expect(strip?.textContent).toContain(
       "This terminal lost its connection to the session. Reconnect to continue — if the session has ended, you'll see why.",
     );
-    // B4: die Meldung darf den HOST nicht beschuldigen. Gemessen ist das im
-    // haeufigen Fall falsch -- der Host antwortet, die Sessionliste kommt
-    // durch, andere Kacheln desselben Hosts arbeiten weiter. Verloren war
-    // EIN Kanal.
+    // The message must not blame the HOST. Measured, that is wrong in the
+    // common case: the host answers, the session list comes through, other
+    // tiles of the same host go on working. What was lost is ONE channel.
     expect(strip?.textContent).not.toContain("Connection to");
-    // Und sie nennt den Rueckweg, statt nur einen Zustand zu behaupten.
+    // And it names the way back instead of only stating a state.
     expect(strip?.textContent).toContain("Reconnect");
   });
 
-  // Abnahme B5: in einer schmalen Kachel kuerzt die Meldung auf einer Zeile
-  // (styles.css); ihr voller Text steht im Tooltip -- auf jedem Weg, der sie
-  // setzt: verlorene Verbindung, beendete Session, wieder frei.
-  it("der volle Text der Meldung ist ihr Tooltip, auch wenn der Grund wechselt (Abnahme B5)", () => {
+  // In a narrow tile the message is cut short on one line (styles.css); its
+  // full text is in the tooltip, on every path that sets it: connection
+  // lost, session ended, unlocked again.
+  it("the full text of the message is its tooltip, also when the reason changes", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
     state.setSessions("h1", ["s1"]);
@@ -2400,8 +2375,8 @@ describe("mountGrid: Sperrleiste bei gesperrter Eingabe (Nachtrag B, Punkt 3, De
   });
 });
 
-describe("mountGrid: Reconnect in der Sperrleiste (Nachtrag C, Befund 2, Designsystem §8.3 Punkt 2)", () => {
-  it("haengt an Ort und Stelle neu an: Position, Fokus und Maximieren bleiben, die Sperre faellt (Spec §5.8)", () => {
+describe("mountGrid: Reconnect in the lock strip (design system §8.3, item 2)", () => {
+  it("reattaches in place: position, focus and maximize stay, and the lock goes (grid spec 2026-10-19 §5.8)", () => {
     vi.useFakeTimers();
     try {
       const state = stateWithTiles(["s1", "s2", "s3"]);
@@ -2413,11 +2388,11 @@ describe("mountGrid: Reconnect in der Sperrleiste (Nachtrag C, Befund 2, Designs
       state.lockInput("h1", "s2");
       const mounts = hoisted.mountTerminalSpy.mock.calls.length;
       const disposals = hoisted.disposeSpy.mock.calls.length;
-      // Offene Refits aus Maximieren und Sperre abraeumen.
+      // Clear the pending refits of maximizing and locking.
       vi.advanceTimersByTime(300);
       hoisted.fitSpy.mockClear();
-      // Primitiver Schnappschuss im Augenblick des Mounts (siehe
-      // "eine neue Kachel montiert mit ihrer Endgeometrie").
+      // A primitive snapshot at the moment of the mount (see "a new tile
+      // mounts with its final geometry").
       let stripHiddenAtMount: HTMLElement["hidden"] | undefined;
       hoisted.mountTerminalSpy.mockImplementationOnce((container: HTMLElement) => {
         stripHiddenAtMount = container.closest(".tile")?.querySelector<HTMLElement>(".tile-lock")?.hidden;
@@ -2431,8 +2406,9 @@ describe("mountGrid: Reconnect in der Sperrleiste (Nachtrag C, Befund 2, Designs
       expect(hoisted.mountTerminalSpy.mock.calls.length).toBe(mounts + 1);
       expect(hoisted.disposeSpy.mock.calls.length).toBe(disposals + 1);
       expect(state.hosts[0].sessions.find((row) => row.name === "s2")?.inputLocked).toBe(false);
-      // Das frische Terminal misst ohne den 32-px-Streifen und meldet so seine
-      // Endgroesse mit `open_terminal`; danach kein Refit (Spec §4.5).
+      // The fresh terminal measures without the 32 px strip and so reports
+      // its final size with `open_terminal`; no refit after that (grid spec
+      // 2026-10-19 §4.5).
       expect(stripHiddenAtMount).toBe(true);
       vi.advanceTimersByTime(300);
       expect(hoisted.fitSpy).not.toHaveBeenCalled();
@@ -2442,19 +2418,16 @@ describe("mountGrid: Reconnect in der Sperrleiste (Nachtrag C, Befund 2, Designs
   });
 });
 
-// Validierung (Important 2): `openSession` loeschte `inputLocked`
-// BEDINGUNGSLOS. Sitzt die Session in ihrer Kachel aber schon, liefert
-// `assignTile` ueber Punkt 1 denselben Index zurueck, `#releaseSession`
-// laeuft nicht, und `reconcile()` bricht bei `mountedKeys[i] === wantKey`
-// ab -- es wird NICHTS neu gemountet, der `TerminalHandle` behaelt sein
-// `disableStdin = true`. Uebrig blieb ein Terminal, das normal aussieht und
-// jeden Tastendruck verschluckt: Chip, Streifen, `.locked` und die
-// "Reconnect"-Schaltflaeche (der einzige Weg zurueck) waren verschwunden.
-// Ausloeser sind ein Klick auf die Sessionzeile der Seitenleiste UND
-// Ctrl+Shift+1..9 / Ctrl+Shift+Hoch/Runter -- alle drei landen in
+// `openSession` must not clear `inputLocked` of a session that is in a tile
+// already. Nothing is mounted again then (`reconcile` exits early on the same
+// key and runtime ID), so the `TerminalHandle` keeps `disableStdin = true`.
+// Clearing the lock would leave a terminal that looks normal and swallows
+// every keystroke, with the chip, the strip, `.locked` and "Reconnect" (the
+// only way back) gone. Such a call comes from a click on the session row in
+// the sidebar, Enter in quick open and Ctrl+Shift+A: all of them end in
 // `AppState.openSession`.
-describe("mountGrid: Sperre und tatsaechlicher Eingabezustand duerfen nicht auseinanderlaufen (Validierung, Important 2)", () => {
-  it("laesst Sperre, Streifen und Reconnect stehen, wenn eine bereits sichtbare gesperrte Session erneut ausgewaehlt wird -- es wird ja nichts neu gemountet", () => {
+describe("mountGrid: the lock and the real input state must not drift apart", () => {
+  it("keeps the lock, the strip and Reconnect when a locked session that is visible already is chosen again: nothing is mounted again", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
     state.setSessions("h1", ["s1"]);
@@ -2466,36 +2439,34 @@ describe("mountGrid: Sperre und tatsaechlicher Eingabezustand duerfen nicht ause
     state.lockInput("h1", "s1");
     const tile = tilesByPosition(el)[0];
     const strip = tile.querySelector<HTMLElement>(".tile-lock") as HTMLElement;
-    // Vorbedingung: gesperrt und sichtbar gemacht.
+    // Precondition: locked, and the strip shown.
     expect(strip.hidden).toBe(false);
     expect(tile.classList.contains("locked")).toBe(true);
 
-    // Der Klick auf die Sessionzeile (sidebar.ts) bzw. der Akkord --
-    // beide rufen genau das hier.
+    // A click on the session row (`sidebar.ts`) or Ctrl+Shift+A: both end in
+    // exactly this call.
     state.openSession("h1", "s1");
 
-    // Kein zweiter Mount, kein Dispose: derselbe Kanal wie vorher, mit
-    // demselben `disableStdin`. DAS ist der Grund, warum die Sperre bleiben
-    // muss -- die Zusicherung darunter waere ohne diese hier nur die halbe
-    // Aussage.
+    // No second mount, no dispose: the same channel as before, with the same
+    // `disableStdin`. THAT is why the lock must stay; without this check the
+    // one below would be only half the statement.
     expect(hoisted.mountTerminalSpy).toHaveBeenCalledTimes(1);
     expect(hoisted.disposeSpy).not.toHaveBeenCalled();
 
     expect(state.hosts[0].sessions[0].inputLocked).toBe(true);
     expect(tile.classList.contains("locked")).toBe(true);
     expect(strip.hidden).toBe(false);
-    // Der Weg zurueck bleibt erreichbar -- er sitzt IM Streifen und ginge
-    // mit ihm verloren.
+    // The way back stays reachable: it sits IN the strip and would go with
+    // it.
     expect(strip.querySelector<HTMLButtonElement>(".tile-lock-reconnect")?.textContent).toBe(
       "Reconnect",
     );
   });
 
-  it("loescht die Sperre weiterhin, wenn die Session tatsaechlich frisch in eine Kachel gemountet wird", () => {
-    // Die andere Haelfte derselben Regel: ohne sie waere "Sperre bleibt
-    // stehen" auch dann erfuellt, wenn sie NIE mehr verschwaende -- der
-    // Streifen behauptete dann eine Sperre auf einem frischen Kanal, der
-    // gar keine hat.
+  it("still clears the lock when the session is really mounted afresh in a tile", () => {
+    // The other half of the same rule: without it, "the lock stays" would be
+    // met even if the lock NEVER went away again, and the strip would then
+    // claim a lock on a fresh channel that has none.
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
     state.setSessions("h1", ["s1"]);
@@ -2504,14 +2475,14 @@ describe("mountGrid: Sperre und tatsaechlicher Eingabezustand duerfen nicht ause
     mount(el, state);
 
     state.lockInput("h1", "s1");
-    // Die blosse Wahl aendert nichts (Test oben) ...
+    // Merely choosing changes nothing (the test above) ...
     state.openSession("h1", "s1");
     expect(state.hosts[0].sessions[0].inputLocked).toBe(true);
 
-    // ... ein frischer Kanal schon. Seit Spec 2026-10-19 §8.1 montieren
-    // Maximieren und Zurueckholen nichts mehr; frisch montiert die neue
-    // Verbindung des Hosts (UX-Spec §5.4): die Laufzeit-ID kommt noch waehrend
-    // "connecting", montiert wird bei "connected".
+    // ... a fresh channel does. Maximizing and restoring mount nothing (grid
+    // spec 2026-10-19 §8.1); the host's new connection mounts afresh (UX spec
+    // §5.4): the runtime ID arrives while the host is still "connecting", and
+    // the mount comes on "connected".
     state.setHostState("h1", "connecting");
     state.setRuntimeId("h1", "r-h1-new");
     state.setHostState("h1", "connected");
@@ -2522,40 +2493,41 @@ describe("mountGrid: Sperre und tatsaechlicher Eingabezustand duerfen nicht ause
   });
 });
 
-describe("mountGrid: Verbindungsverlust", () => {
-  it("meldet einen Verbindungsverlust nach oben, statt selbst zu sperren", () => {
+describe("mountGrid: connection loss", () => {
+  it("reports a connection loss to the caller instead of locking itself", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
     state.setSessions("h1", ["s1"]);
-    state.openSession("h1", "s1"); // Kachel 0
+    state.openSession("h1", "s1"); // tile 0
     const onConnectionLost = vi.fn();
     mount(document.createElement("div"), state, { onConnectionLost });
 
-    // Fuenftes Argument von `mountTerminal` ist das Optionsobjekt
-    // (grid.ts:571-585). Ueber `length - 1` statt `at(-1)`: `at` ist ES2022,
-    // `tsconfig.json`s `lib` steht auf ES2020 (`npm run build` faellt sonst).
+    // The fifth argument of `mountTerminal` is the options object. Through
+    // `length - 1` and not `at(-1)`: `at` is ES2022, and the `lib` of
+    // `tsconfig.json` is ES2020 (`npm run build` would fail otherwise).
     const calls = hoisted.mountTerminalSpy.mock.calls;
     const opts = calls[calls.length - 1][4] as {
       onConnectionLost: () => void;
     };
     opts.onConnectionLost();
 
-    // Der Host lebt: die Kachel haengt sich still neu an (UX-Spec §5.5) und
-    // sagt das mit dem dritten Argument dazu.
+    // The host is alive: the tile reattaches itself silently (UX spec §5.5)
+    // and says so with the third argument.
     expect(onConnectionLost).toHaveBeenCalledWith("h1", "s1", true, "app");
-    // Die Ansicht darf die Sperre NICHT mehr selbst setzen. Taete sie es
-    // zusaetzlich, gaebe es zwei Wege zum selben Zustand -- und main.ts's
-    // Probe haenge nur an einem davon.
+    // The view must NOT set the lock itself. If it did as well, there would
+    // be two ways to the same state, and only one of them would run the probe
+    // in `main.ts`.
     expect(state.hosts[0].sessions[0].inputLocked).toBe(false);
   });
 });
 
-// UX-Spec §5.5: verliert eine Kachel ihren Kanal, waehrend die Verbindung
-// ihres Hosts lebt (typisch: der 30-s-Waechter bei minimiertem Fenster), haengt
-// sie sich bis zu dreimal selbst neu an -- nach 0,5, 2 und 5 s, ueber ein
-// frisches `open_terminal` wie der Knopf "Reconnect". Solange steht im Kopf
-// ein ruhiger Hinweis "Reconnecting…" statt der Sperrleiste.
-describe("mountGrid: stilles Wiederanhaengen (UX-Spec §5.5)", () => {
+// When a tile loses its channel while its host's connection is alive
+// (typically through the backend's 30 s watchdog while the window is
+// minimized), it reattaches itself up to three times, after 0.5, 2 and 5 s,
+// with a fresh `open_terminal` like the "Reconnect" button (UX spec §5.5).
+// Meanwhile the header shows the quiet notice "Reconnecting…" instead of the
+// lock strip.
+describe("mountGrid: silent reattach (UX spec §5.5)", () => {
   interface MountOptionsLike {
     onConnectionLost: () => void;
     onOpenFailed: () => void;
@@ -2565,8 +2537,9 @@ describe("mountGrid: stilles Wiederanhaengen (UX-Spec §5.5)", () => {
   let warn: ReturnType<typeof vi.spyOn>;
   beforeEach(() => {
     vi.useFakeTimers();
-    // Eine aufgegebene Reihe nennt ihren Grund in der Konsole (siehe dort);
-    // stumm, damit das Testprotokoll sauber bleibt.
+    // A series that gives up after three failures reports the last error in
+    // the console, or in the banner at a channel limit (`giveUpReattach`).
+    // The console is silenced so that the test log stays clean.
     warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   });
   afterEach(() => {
@@ -2584,13 +2557,13 @@ describe("mountGrid: stilles Wiederanhaengen (UX-Spec §5.5)", () => {
     return hoisted.mountTerminalSpy.mock.calls.length;
   }
 
-  /** Optionen des zuletzt gemounteten Terminals. */
+  /** The options of the terminal mounted last. */
   function lastOpts(): MountOptionsLike {
     const calls = hoisted.mountTerminalSpy.mock.calls;
     return calls[calls.length - 1][4] as MountOptionsLike;
   }
 
-  /** Fehlerkanal (`onError`) des zuletzt gemounteten Terminals. */
+  /** The error callback (`onError`) of the terminal mounted last. */
   function lastOnError(): (error: TerminalError) => void {
     const calls = hoisted.mountTerminalSpy.mock.calls;
     return calls[calls.length - 1][3] as (error: TerminalError) => void;
@@ -2612,7 +2585,7 @@ describe("mountGrid: stilles Wiederanhaengen (UX-Spec §5.5)", () => {
       onReconnectHost: vi.fn(),
       onNewSession: vi.fn(),
       onConnectionLost: vi.fn(),
-      // Wie main.ts: ein abgelehntes Oeffnen sperrt die Eingabe.
+      // As in `main.ts`: a refused open locks the input.
       onTerminalOpenFailed: vi.fn((hostId: string, name: string) => state.lockInput(hostId, name)),
       onTerminalCapacity: vi.fn(),
       ...opts,
@@ -2628,7 +2601,7 @@ describe("mountGrid: stilles Wiederanhaengen (UX-Spec §5.5)", () => {
     return tilesByPosition(el)[0].querySelector<HTMLElement>(".tile-lock")!;
   }
 
-  it("haengt bei lebendem Host nach 500 ms still neu an und zeigt solange Reconnecting…", () => {
+  it("with a live host, reattaches silently after 500 ms and shows Reconnecting… meanwhile", () => {
     const { state, el, options } = setup();
     expect(mounts()).toBe(1);
     expect(quiet(el).hidden).toBe(true);
@@ -2639,22 +2612,22 @@ describe("mountGrid: stilles Wiederanhaengen (UX-Spec §5.5)", () => {
     expect(quiet(el).hidden).toBe(false);
     expect(quiet(el).textContent).toBe("Reconnecting…");
     expect(quiet(el).querySelector(".ind-connecting")).not.toBeNull();
-    // Statt der Sperrleiste, nicht zusaetzlich zu ihr.
+    // Instead of the lock strip, not in addition to it.
     expect(strip(el).hidden).toBe(true);
     expect(tilesByPosition(el)[0].querySelector<HTMLElement>(".tile-lock-chip")!.hidden).toBe(true);
     expect(state.hosts[0].sessions[0].inputLocked).toBe(false);
-    // Solange der Hinweis steht, sperrt das Raster die Eingabe selbst.
+    // While the notice shows, the grid locks the input itself.
     expect(hoisted.inputLockedByMount[0]).toBe(true);
 
     vi.advanceTimersByTime(499);
     expect(mounts()).toBe(1);
     vi.advanceTimersByTime(1);
-    // Derselbe Weg wie "Reconnect": der alte Handle geht, ein frischer kommt --
-    // in derselben Kachel, ohne Platzwechsel.
+    // The same path as "Reconnect": the old handle goes and a fresh one
+    // comes, in the same tile, without a change of place.
     expect(hoisted.disposeSpy).toHaveBeenCalledTimes(1);
     expect(mounts()).toBe(2);
     expect(state.tiles[0].sessionKey).toBe("h1/s1");
-    // Die Eingabe bleibt gesperrt, bis der neue Kanal angehaengt ist.
+    // The input stays locked until the new channel is attached.
     expect(hoisted.inputLockedByMount[1]).toBe(true);
     expect(quiet(el).hidden).toBe(false);
 
@@ -2667,7 +2640,7 @@ describe("mountGrid: stilles Wiederanhaengen (UX-Spec §5.5)", () => {
     expect(options.onTerminalOpenFailed).not.toHaveBeenCalled();
   });
 
-  it("wartet bei verborgenem Fenster auf visibilitychange", () => {
+  it("waits for visibilitychange while the window is hidden", () => {
     const { el } = setup();
     setHidden(true);
     lastOpts().onConnectionLost();
@@ -2680,7 +2653,7 @@ describe("mountGrid: stilles Wiederanhaengen (UX-Spec §5.5)", () => {
     expect(mounts()).toBe(2);
   });
 
-  it("zeigt nach drei Fehlschlaegen die Sperrleiste mit Reconnect und meldet die Fehler nicht als Banner", () => {
+  it("after three failures shows the lock strip with Reconnect and does not report the errors as a banner", () => {
     const { state, el, options } = setup();
     lastOpts().onConnectionLost();
     for (const [attempt, delay] of [500, 2000, 5000].entries()) {
@@ -2689,13 +2662,13 @@ describe("mountGrid: stilles Wiederanhaengen (UX-Spec §5.5)", () => {
       expect(mounts()).toBe(before);
       vi.advanceTimersByTime(1);
       expect(mounts()).toBe(before + 1);
-      // Was terminal.ts bei einem abgelehnten Oeffnen meldet: erst onError,
-      // dann onOpenFailed. Beides bleibt still, solange die Reihe laeuft.
+      // What `terminal.ts` reports for a refused open: first `onError`, then
+      // `onOpenFailed`. Both stay quiet while the series runs.
       lastOnError()({ kind: "open", detail: `attempt ${attempt + 1}: tmux binding query failed (exit 1)` });
       lastOpts().onOpenFailed();
     }
     expect(options.onTerminalError).not.toHaveBeenCalled();
-    // Der Grund des letzten Versuchs bleibt fuer die Diagnose in der Konsole.
+    // The reason of the last attempt goes to the console, for diagnosis.
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0][0])).toContain("attempt 3: tmux binding query failed (exit 1)");
     expect(options.onTerminalOpenFailed).toHaveBeenCalledTimes(1);
@@ -2710,7 +2683,7 @@ describe("mountGrid: stilles Wiederanhaengen (UX-Spec §5.5)", () => {
     expect(mounts()).toBe(4);
   });
 
-  it("gibt die Reihe an einer Kanalgrenze auf: das Banner nennt den Satz mit dem Rohtext, die Sperre bleibt (Spec 2026-10-19 §8.3)", () => {
+  it("a series that ends at a channel limit: the banner shows the sentence with the raw text, and the lock stays (grid spec 2026-10-19 §8.3)", () => {
     const { state, el, options } = setup();
     lastOpts().onConnectionLost();
     const detail = "Terminal operation failed during Admission: Capacity";
@@ -2727,27 +2700,27 @@ describe("mountGrid: stilles Wiederanhaengen (UX-Spec §5.5)", () => {
     expect(options.onTerminalOpenFailed).toHaveBeenCalledExactlyOnceWith("h1", "s1", "app");
     expect(state.hosts[0].sessions[0].inputLocked).toBe(true);
     expect(strip(el).hidden).toBe(false);
-    // Der Grund steht im Banner; die Konsole bleibt still.
+    // The reason is in the banner; the console stays silent.
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it("nennt bei einer inzwischen beendeten Session keine Kanalgrenze, auch wenn ein Versuch daran scheiterte", () => {
+  it("names no channel limit for a session that has ended meanwhile, even if an attempt failed at one", () => {
     const { state, el, options } = setup();
     lastOpts().onConnectionLost();
     vi.advanceTimersByTime(500);
     lastOnError()({ kind: "open", detail: "Terminal operation failed during Admission: Capacity" });
     lastOpts().onOpenFailed();
-    // Die Statusabfrage hat die Session inzwischen als beendet erkannt.
+    // The status query has found by now that the session has ended.
     state.setSessionRecords("h1", [{ name: "s1", status: "ended", statusReason: "tmux server was replaced" }]);
     vi.advanceTimersByTime(2000);
     expect(options.onTerminalError).not.toHaveBeenCalled();
     expect(options.onTerminalOpenFailed).toHaveBeenCalledExactlyOnceWith("h1", "s1", "app");
-    // Die Sperrleiste nennt den Grund; die Konsole bleibt still.
+    // The lock strip names the reason; the console stays silent.
     expect(strip(el).textContent).toContain("This session has ended on the host.");
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it("meldet Fehler eines angehaengten Terminals wieder als Banner", () => {
+  it("reports errors of an attached terminal as a banner again", () => {
     const { options } = setup();
     lastOpts().onConnectionLost();
     vi.advanceTimersByTime(500);
@@ -2759,17 +2732,17 @@ describe("mountGrid: stilles Wiederanhaengen (UX-Spec §5.5)", () => {
     );
   });
 
-  it("zeigt bei beendeter Session die Sperrleiste mit dem Grund und versucht es nicht mehr", () => {
+  it("for an ended session shows the lock strip with the reason and tries no more", () => {
     const { state, el, options } = setup();
     lastOpts().onConnectionLost();
     vi.advanceTimersByTime(500);
     lastOpts().onOpenFailed();
-    // Die Statusabfrage hat die Session inzwischen als beendet erkannt.
+    // The status query has found by now that the session has ended.
     state.setSessionRecords("h1", [
       { name: "s1", status: "ended", statusReason: "bound session is absent from a complete inventory" },
     ]);
     vi.advanceTimersByTime(2000);
-    // Kein zweiter Versuch: die Sperrleiste nennt den Grund, ohne "Reconnect".
+    // No second attempt: the lock strip names the reason, without "Reconnect".
     expect(mounts()).toBe(2);
     expect(options.onTerminalOpenFailed).toHaveBeenCalledWith("h1", "s1", "app");
     expect(quiet(el).hidden).toBe(true);
@@ -2778,17 +2751,17 @@ describe("mountGrid: stilles Wiederanhaengen (UX-Spec §5.5)", () => {
     expect(strip(el).textContent).not.toContain("lost its connection");
     expect(strip(el).querySelector<HTMLButtonElement>(".tile-lock-reconnect")!.hidden).toBe(true);
     expect(strip(el).querySelector<HTMLButtonElement>(".tile-lock-close")!.hidden).toBe(false);
-    // Der Grund steht in der Leiste; die Konsole bleibt still.
+    // The reason is in the strip; the console stays silent.
     expect(warn).not.toHaveBeenCalled();
     vi.advanceTimersByTime(60_000);
     expect(mounts()).toBe(2);
   });
 
-  // M1-Tor, Schritt 7 (2026-10-23): kill-session und new-session gleichen
-  // Namens. Die Probe nach dem Verlust liest die Liste neu, und unter dem
-  // Namen haengt eine neue Session; die Kachel hing sich an sie. Der Name ist
-  // nie Identitaet: die alte Session ist beendet.
-  describe("Neuanlage gleichen Namens", () => {
+  // `kill-session` and a `new-session` of the same name: the probe after the
+  // loss reads the list again, and a new session now has that name. A
+  // reattach by name would attach the tile to it. The name is never the
+  // identity (`replacedSince` in `grid.ts`): the old session has ended.
+  describe("a new session of the same name", () => {
     const bound = { name: "s1", sessionId: 1, serverPid: 50, serverStartTime: 1000 };
     const bindOld = (state: AppState): void => state.setSessionRecords("h1", [bound]);
 
@@ -2800,7 +2773,7 @@ describe("mountGrid: stilles Wiederanhaengen (UX-Spec §5.5)", () => {
       expect(strip(el).querySelector<HTMLButtonElement>(".tile-lock-reconnect")!.hidden).toBe(true);
     }
 
-    it("haengt sich nicht an eine gleichnamige neue Session und nennt die alte beendet", () => {
+    it("does not attach to a new session of the same name, and calls the old one ended", () => {
       const { state, el, options } = setup({}, bindOld);
       lastOpts().onConnectionLost();
       state.setSessionRecords("h1", [
@@ -2813,12 +2786,12 @@ describe("mountGrid: stilles Wiederanhaengen (UX-Spec §5.5)", () => {
       expect(warn).not.toHaveBeenCalled();
     });
 
-    it("gibt auf, wenn die Neuanlage erst nach einem gescheiterten Versuch in der Liste steht", () => {
+    it("gives up when the new session shows in the list only after a failed attempt", () => {
       const { state, el, options } = setup({}, bindOld);
       lastOpts().onConnectionLost();
       vi.advanceTimersByTime(500);
       expect(mounts()).toBe(2);
-      // Die alte Pane gibt es nicht mehr: das gebundene Oeffnen scheitert.
+      // The old pane is gone: the bound open fails.
       lastOnError()({ kind: "open", detail: "bound pane is gone" });
       lastOpts().onOpenFailed();
       state.setSessionRecords("h1", [{ ...bound, sessionId: 9 }]);
@@ -2828,7 +2801,7 @@ describe("mountGrid: stilles Wiederanhaengen (UX-Spec §5.5)", () => {
       expectEnded(el);
     });
 
-    it("nennt die Session auch beendet, wenn derselbe Name auf einem neuen tmux-Server liegt", () => {
+    it("calls the session ended also when the same name is on a new tmux server", () => {
       const { state, el } = setup({}, bindOld);
       lastOpts().onConnectionLost();
       state.setSessionRecords("h1", [{ ...bound, serverStartTime: 2000 }]);
@@ -2837,7 +2810,7 @@ describe("mountGrid: stilles Wiederanhaengen (UX-Spec §5.5)", () => {
       expectEnded(el);
     });
 
-    it("haengt bei derselben Identitaet weiter an, und ein neuer Kanal hebt die Marke auf", () => {
+    it("reattaches when the identity is the same, and the new channel ends the notice", () => {
       const { state, el, options } = setup({}, bindOld);
       lastOpts().onConnectionLost();
       state.setSessionRecords("h1", [{ ...bound, status: "idle", statusReason: "agent is idle" }]);
@@ -2850,7 +2823,7 @@ describe("mountGrid: stilles Wiederanhaengen (UX-Spec §5.5)", () => {
     });
   });
 
-  it("haengt eine beendete Session gar nicht erst an und laesst die letzte Ausgabe stehen", () => {
+  it("does not attach an ended session at all and leaves the last output in place", () => {
     const { state, el } = setup();
     lastOpts().onConnectionLost();
     state.setSessionRecords("h1", [{ name: "s1", status: "ended", statusReason: "tmux server was replaced" }]);
@@ -2860,7 +2833,7 @@ describe("mountGrid: stilles Wiederanhaengen (UX-Spec §5.5)", () => {
     expect(strip(el).textContent).toContain("This session has ended on the host.");
   });
 
-  it("haengt sich nicht an, wenn der Host beim Verlust keine Verbindung hat", () => {
+  it("does not reattach when the host has no connection at the loss", () => {
     const { state, el, options } = setup();
     state.setHostState("h1", "failed", "gone");
     lastOpts().onConnectionLost();
@@ -2870,7 +2843,7 @@ describe("mountGrid: stilles Wiederanhaengen (UX-Spec §5.5)", () => {
     expect(mounts()).toBe(1);
   });
 
-  it("bricht ab, wenn der Host waehrend der Wartezeit seine Verbindung verliert", () => {
+  it("stops when the host loses its connection during the wait", () => {
     const { state, el } = setup();
     lastOpts().onConnectionLost();
     state.lockInput("h1", "s1");
@@ -2881,7 +2854,7 @@ describe("mountGrid: stilles Wiederanhaengen (UX-Spec §5.5)", () => {
     expect(mounts()).toBe(1);
   });
 
-  it("bricht ab, wenn die Kachel geschlossen wird", () => {
+  it("stops when the tile is closed", () => {
     const { state } = setup();
     lastOpts().onConnectionLost();
     state.closeTile(state.tiles[0].id);
@@ -2889,7 +2862,7 @@ describe("mountGrid: stilles Wiederanhaengen (UX-Spec §5.5)", () => {
     expect(mounts()).toBe(1);
   });
 
-  it("weicht einer Sperre, die jemand anderes setzt", () => {
+  it("gives way to a lock that someone else sets", () => {
     const { state, el } = setup();
     lastOpts().onConnectionLost();
     expect(quiet(el).hidden).toBe(false);
@@ -2900,7 +2873,7 @@ describe("mountGrid: stilles Wiederanhaengen (UX-Spec §5.5)", () => {
     expect(mounts()).toBe(1);
   });
 
-  it("raeumt eine laufende Reihe beim Entsorgen des Rasters ab", () => {
+  it("clears a running series when the grid is disposed", () => {
     setup();
     lastOpts().onConnectionLost();
     activeHandles.splice(0).forEach((handle) => handle.dispose());
@@ -2908,15 +2881,15 @@ describe("mountGrid: stilles Wiederanhaengen (UX-Spec §5.5)", () => {
     expect(mounts()).toBe(1);
   });
 
-  // Spec 2026-10-19 §8.1 (Schritt 3): eine verborgene Kachel behaelt ihr
-  // Terminal und damit auch ihre Reihe. Ihr faelliger Versuch wartet, bis sie
-  // wieder zu sehen ist -- verborgen montiert das Raster nichts.
-  it("eine verborgene Kachel, die ihren Kanal verliert, zeigt Reconnecting… und haengt sich erst nach dem Zurueckholen an", () => {
+  // A hidden tile keeps its terminal and so its series as well (grid spec
+  // 2026-10-19 §8.1). Its due attempt waits until it can be seen again: the
+  // grid mounts nothing while it is hidden.
+  it("a hidden tile that loses its channel shows Reconnecting… and reattaches only after restoring", () => {
     const state = stateWithTiles(["s1", "s2"]);
     const el = document.createElement("div");
     const onConnectionLost = vi.fn();
     mount(el, state, { onConnectionLost });
-    // s2 maximiert: s1 ist verborgen, behaelt aber Terminal und Kanal.
+    // s2 maximized: s1 is hidden but keeps its terminal and channel.
     state.toggleMaximize(state.tiles[1].id);
     expect(mounts()).toBe(2);
 
@@ -2927,13 +2900,13 @@ describe("mountGrid: stilles Wiederanhaengen (UX-Spec §5.5)", () => {
     expect(quiet(el).hidden).toBe(false);
     expect(quiet(el).textContent).toBe("Reconnecting…");
     expect(strip(el).hidden).toBe(true);
-    // Verborgen versucht sie nichts, auch nicht nach allen drei Wartezeiten.
+    // Hidden, it tries nothing, not even after all three waits.
     vi.advanceTimersByTime(60_000);
     expect(mounts()).toBe(2);
     expect(hoisted.disposeSpy).not.toHaveBeenCalled();
     expect(quiet(el).hidden).toBe(false);
 
-    // Zurueckholen: der faellige Versuch laeuft sofort, in derselben Kachel.
+    // Restore: the due attempt runs at once, in the same tile.
     state.toggleMaximize(state.tiles[1].id);
     expect(hoisted.disposeSpy).toHaveBeenCalledTimes(1);
     expect(mounts()).toBe(3);
@@ -2943,7 +2916,7 @@ describe("mountGrid: stilles Wiederanhaengen (UX-Spec §5.5)", () => {
     expect(strip(el).hidden).toBe(true);
   });
 
-  it("wartet nach dem Zurueckholen bei verborgenem Fenster weiter auf visibilitychange", () => {
+  it("after the restore, still waits for visibilitychange while the window is hidden", () => {
     const state = stateWithTiles(["s1", "s2"]);
     mount(document.createElement("div"), state);
     state.toggleMaximize(state.tiles[1].id);
@@ -2960,7 +2933,7 @@ describe("mountGrid: stilles Wiederanhaengen (UX-Spec §5.5)", () => {
     expect(hoisted.mountTerminalSpy.mock.calls[2][2]).toBe("s1");
   });
 
-  it("haengt mit der aktuellen Schriftgroesse an, nicht mit 13", () => {
+  it("reattaches with the current font size, not with 13", () => {
     setTerminalPrefs({ fontSize: 16 });
     setup();
     lastOpts().onConnectionLost();
@@ -2970,7 +2943,7 @@ describe("mountGrid: stilles Wiederanhaengen (UX-Spec §5.5)", () => {
     expect(hoisted.setFontSizeSpy).not.toHaveBeenCalledWith("s1", 13);
   });
 
-  it("zeigt bei einem neu verbindenden Host Reconnecting… statt der Sperrleiste", () => {
+  it("shows Reconnecting… instead of the lock strip while the host is being reconnected", () => {
     const { state, el } = setup();
     state.lockInput("h1", "s1");
     state.setHostState("h1", "failed", "transport lost");
@@ -2978,17 +2951,19 @@ describe("mountGrid: stilles Wiederanhaengen (UX-Spec §5.5)", () => {
     expect(quiet(el).hidden).toBe(false);
     expect(quiet(el).textContent).toBe("Reconnecting…");
     expect(strip(el).hidden).toBe(true);
-    // Ohne eigene Versuche gegen einen toten Host.
+    // No attempts of its own against a dead host.
     vi.advanceTimersByTime(60_000);
     expect(mounts()).toBe(1);
-    // Gibt die Reihe auf, steht wieder die Sperrleiste mit "Reconnect".
+    // When the host's reconnect series gives up without a connection, the
+    // lock strip with "Reconnect" shows again.
     state.setHostReconnecting("h1", false);
     expect(quiet(el).hidden).toBe(true);
     expect(strip(el).hidden).toBe(false);
   });
 
-  /** Wie das Hilfstextfeld von xterm: ein fokussiertes Feld im Terminal der
-   * Kachel, das `dispose()` mitnimmt -- danach laege der Fokus auf <body>. */
+  /** Like xterm's helper textarea: a focused field in the tile's terminal
+   * that `dispose()` removes with the terminal; afterwards the focus would be
+   * on <body>. */
   function focusInsideTerminal(el: HTMLElement): void {
     const textarea = document.createElement("textarea");
     tilesByPosition(el)[0].querySelector(".tile-terminal")!.appendChild(textarea);
@@ -2996,7 +2971,7 @@ describe("mountGrid: stilles Wiederanhaengen (UX-Spec §5.5)", () => {
     hoisted.disposeSpy.mockImplementationOnce(() => textarea.remove());
   }
 
-  /** Fokus braucht ein Raster im Dokument; danach wird aufgeraeumt. */
+  /** The focus needs a grid in the document; cleaned up afterwards. */
   function inDocument(el: HTMLElement, run: (outside: HTMLButtonElement) => void): void {
     const outside = document.createElement("button");
     document.body.append(el, outside);
@@ -3008,7 +2983,7 @@ describe("mountGrid: stilles Wiederanhaengen (UX-Spec §5.5)", () => {
     }
   }
 
-  it.each(["inside", "outside"] as const)("haelt beim stillen Wiederanhaengen den Fokus nur, wenn er in der Kachel lag (%s)", (where) => {
+  it.each(["inside", "outside"] as const)("keeps the focus on a silent reattach only if it was in the tile (%s)", (where) => {
     const { el } = setup();
     inDocument(el, (outside) => {
       if (where === "inside") focusInsideTerminal(el);
@@ -3017,26 +2992,26 @@ describe("mountGrid: stilles Wiederanhaengen (UX-Spec §5.5)", () => {
       vi.advanceTimersByTime(500);
       expect(mounts()).toBe(2);
       if (where === "inside") {
-        // Der frische Kanal derselben Kachel bekommt den Fokus zurueck.
+        // The fresh channel of the same tile gets the focus back.
         expect(hoisted.focusSpy).toHaveBeenCalledTimes(1);
         expect(hoisted.focusSpy).toHaveBeenCalledWith("s1");
       } else {
-        // Nie genommen: der Fokus bleibt, wo der Nutzer ihn hatte.
+        // Never taken: the focus stays where the user had it.
         expect(hoisted.focusSpy).not.toHaveBeenCalled();
         expect(document.activeElement).toBe(outside);
       }
     });
   });
 
-  it.each(["inside", "outside"] as const)("haelt beim Neumontieren auf einer neuen Verbindung den Fokus nur, wenn er in der Kachel lag (%s)", (where) => {
+  it.each(["inside", "outside"] as const)("keeps the focus on the fresh mount for a new connection only if it was in the tile (%s)", (where) => {
     const { state, el } = setup();
     inDocument(el, (outside) => {
       if (where === "inside") focusInsideTerminal(el);
       else outside.focus();
-      // Wie main.ts den Host neu verbindet (UX-Spec §5.4): Transportverlust,
-      // ein Versuch ("connecting"), die neue Laufzeit-ID -- noch waehrend
-      // "connecting", der alte Kanal geht dabei schon --, dann "connected",
-      // und erst jetzt montiert die Kachel ihr frisches Terminal.
+      // As `main.ts` reconnects the host (UX spec §5.4): the transport is
+      // lost, an attempt starts ("connecting"), the new runtime ID arrives
+      // while the host is still "connecting" (the old channel goes already),
+      // then "connected", and only now does the tile mount its fresh terminal.
       state.lockInput("h1", "s1");
       state.setHostState("h1", "failed", "transport lost");
       state.setHostState("h1", "connecting");
@@ -3054,22 +3029,22 @@ describe("mountGrid: stilles Wiederanhaengen (UX-Spec §5.5)", () => {
     });
   });
 
-  it("sperrt die Eingabe einer Kachel, die Reconnecting… zeigt, auch ohne Verlustmeldung ihres Kanals", () => {
+  it("locks the input of a tile that shows Reconnecting…, even without a loss report from its channel", () => {
     const { state } = setup();
     expect(hoisted.inputLockedByMount[0]).toBe(false);
-    // Der Host verliert seine Verbindung, bevor der Kanal seinen Verlust meldet.
+    // The host loses its connection before the channel reports its loss.
     state.lockInput("h1", "s1");
     state.setHostState("h1", "failed", "transport lost");
     state.setHostReconnecting("h1", true);
     expect(hoisted.inputLockedByMount[0]).toBe(true);
-    // Die neue Verbindung montiert ein frisches Terminal; es nimmt Eingaben an.
+    // The new connection mounts a fresh terminal; it takes input.
     state.setRuntimeId("h1", "r-h1-new");
     state.setHostState("h1", "connected");
     expect(mounts()).toBe(2);
     expect(hoisted.inputLockedByMount[1]).toBe(false);
   });
 
-  it("sperrt die Eingabe einer Kachel mit Sperrleiste, bis ein frisches Terminal kommt", () => {
+  it("locks the input of a tile with the lock strip until a fresh terminal comes", () => {
     const { state, el } = setup();
     state.lockInput("h1", "s1");
     expect(hoisted.inputLockedByMount[0]).toBe(true);
@@ -3079,19 +3054,19 @@ describe("mountGrid: stilles Wiederanhaengen (UX-Spec §5.5)", () => {
   });
 });
 
-// Spec 2026-10-19 §8.1 (Schritt 3): hoechstens vier `open_terminal` je Host
-// zugleich. Die Schlange lebt in `terminal-open-queue.ts`; das Raster legt eine
-// je `mountGrid` an und reicht sie jedem Terminal. Ob ein Terminal auf seinen
-// Platz wartet, meldet es selbst (`onQueued`); solange steht "Opening…" im
-// ruhigen Chip, die Kachel traegt `tile--opening`, und ihre Eingabe ist
-// gesperrt. Schlange und Einreihen pruefen ihre eigenen Tests; hier zaehlt,
-// was das Raster aus den Meldungen macht. Der Mock oben meldet das Warten beim
-// Bau fuer die Sessions in `hoisted.queuedSessions`, wie das echte
-// `mountTerminal` bei voller Schlange, und den Platz teilt der Test ueber die
-// mitgeschnittenen Optionen zu. Fuenf Kacheln eines Hosts braucht dieser Block
-// nicht: die Schlange steckt im echten `mountTerminal`, und das ist hier
-// gemockt.
-describe("mountGrid: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8.1)", () => {
+// At most four `open_terminal` calls per host run at once (grid spec
+// 2026-10-19 §8.1). The queue lives in `terminal-open-queue.ts`; the grid
+// makes one per `mountGrid` and passes it to every terminal. A terminal
+// reports itself whether it waits for its slot (`onQueued`); meanwhile the
+// quiet chip shows "Opening…", the tile carries `tile--opening`, and its
+// input is locked. The queue, and how a terminal joins it, have their own
+// tests; this block checks what the grid makes of the reports. For the
+// sessions in `hoisted.queuedSessions`, the mock above reports the waiting
+// while it mounts, as the real `mountTerminal` does with a full queue; the
+// test grants the slot through the recorded options. This block does not
+// need five tiles of one host: the queue sits in the real `mountTerminal`,
+// which is mocked here.
+describe("mountGrid: opening through the queue per host (grid spec 2026-10-19 §8.1)", () => {
   interface QueueOptions {
     openQueue: OpenQueue;
     onQueued: (queued: boolean) => void;
@@ -3099,14 +3074,15 @@ describe("mountGrid: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8.1)"
     onConnectionLost: () => void;
   }
 
-  /** Die Optionen des `mountIndex`-ten Mounts, wie `grid.ts` sie reicht. */
+  /** The options of the mount with index `mountIndex`, as `grid.ts` passes
+   * them. */
   function optionsOf(mountIndex: number): QueueOptions {
     return hoisted.mountTerminalSpy.mock.calls[mountIndex][4] as QueueOptions;
   }
 
-  /** Was der Kopf der Kachel an `position` zeigt: den Text des ruhigen Chips
-   * (`null`, solange er verborgen ist), ob die Kachel `tile--opening` traegt
-   * und ob die Sperrleiste steht. */
+  /** What the header of the tile at `position` shows: the text of the quiet
+   * chip (`null` while it is hidden), whether the tile carries
+   * `tile--opening`, and whether the lock strip shows. */
   function head(el: HTMLElement, position = 0): { quiet: string | null; opening: boolean; strip: boolean } {
     const tile = tilesByPosition(el)[position];
     const quiet = tile.querySelector<HTMLElement>(".tile-quiet")!;
@@ -3117,28 +3093,29 @@ describe("mountGrid: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8.1)"
     };
   }
 
-  /** Die Gegenrichtung zum Bau: dort meldet ein Terminal sein Warten, hier gibt
-   * eine entsorgte Kachel ihren Platz frei, und die Schlange teilt ihn einem
-   * Wartenden zu (`onQueued(false)`) -- synchron im `dispose()`, also INNERHALB
-   * des Neuzeichnens, in `syncViews` oder in `reconcile`. Das Raster darf dort
-   * nicht selbst neu zeichnen (`rendering`): das Terminal der Kachel steht dann
-   * noch in `view.handle`, ein verschachtelter Durchgang entsorgte es ein
-   * zweites Mal und montierte eine neu zu montierende Kachel doppelt.
+  /** The other direction from mounting: there a terminal reports its
+   * waiting; here a disposed tile frees its slot, and the queue grants it to
+   * a waiting terminal (`onQueued(false)`) synchronously in `dispose()`, so
+   * INSIDE the redraw, in `syncViews` or in `reconcile`. The grid must not
+   * redraw itself there (`rendering`): the tile's terminal is still in
+   * `view.handle` then, so a nested pass would dispose it a second time, and
+   * a tile that is due for a fresh mount would be mounted twice.
    *
-   * Zwei Kacheln eines Hosts: das Terminal von s1 haelt einen Platz der
-   * Schlange, s2 wartet dahinter ("Opening…", Eingabe gesperrt). Entsorgt das
-   * Raster das Terminal von s1, teilt der Mock den Platz zu
-   * (`hoisted.onDispose`): synchron als `onQueued(false)` an die Optionen von
-   * s2, einmal, wie `release()` (ab dem zweiten Mal wirkungslos). Er tut das
-   * auch dort, wo das echte Terminal seinen Platz schon zurueckgegeben haette:
-   * geprueft wird die Reaktion des Rasters auf eine Zuteilung mitten im
-   * Durchgang, nicht die Buchhaltung der Schlange
-   * (`terminal-open-queue.test.ts`, `terminal.test.ts`).
+   * Two tiles of one host: the terminal of s1 holds a slot of the queue, and
+   * s2 waits behind it ("Opening…", input locked). When the grid disposes the
+   * terminal of s1, the mock grants the slot (`hoisted.onDispose`):
+   * synchronously as `onQueued(false)` to the options of s2, once, like
+   * `release()` (without effect from the second call on). It does that also
+   * where the real terminal would have given its slot back already: what is
+   * checked is how the grid reacts to a grant in the middle of a pass, not
+   * the bookkeeping of the queue (`terminal-open-queue.test.ts`,
+   * `terminal.test.ts`).
    *
-   * s2 meldet sein Warten erst nach dem Bau, ausserhalb jedes Neuzeichnens
-   * (wie im Test oben). So haengt der Aufbau nicht von dem Fall ab, den die
-   * Tests darueber pruefen -- dem Warten beim Bau --, und nur die Zuteilung
-   * mitten im Durchgang steht hier zur Probe. */
+   * s2 reports its waiting only after it has mounted, outside any redraw
+   * (another test in this block covers that case on its own). So the setup
+   * does not depend on the case the other tests of this block check, a
+   * terminal that waits as it mounts, and only the grant in the middle of a
+   * pass is under test here. */
   function holderAndWaiter(): { state: AppState; el: HTMLElement } {
     const state = stateWithTiles(["s1", "s2"]);
     const el = document.createElement("div");
@@ -3155,7 +3132,7 @@ describe("mountGrid: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8.1)"
     return { state, el };
   }
 
-  it("eine wartende Kachel zeigt Opening… samt tile--opening schon im Durchgang, der sie montiert, und nimmt keine Eingabe an, solange sie wartet (Review Focus 5)", () => {
+  it("a waiting tile shows Opening… with tile--opening already in the pass that mounts it, and takes no input while it waits", () => {
     hoisted.queuedSessions.add("s2");
     const state = stateWithTiles(["s1", "s2"]);
     state.hosts[0].sessions.forEach((s, i) => {
@@ -3168,19 +3145,19 @@ describe("mountGrid: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8.1)"
     expect(hoisted.mountTerminalSpy).toHaveBeenCalledTimes(2);
     expect(head(el, 0)).toEqual({ quiet: null, opening: false, strip: false });
     expect(head(el, 1)).toEqual({ quiet: "Opening…", opening: true, strip: false });
-    // Dieselbe Form wie "Reconnecting…": Drehsymbol, der Text in
-    // `.tile-chip-text` (Abnahme B4).
+    // The same form as "Reconnecting…": the spinner, and the text in
+    // `.tile-chip-text`.
     const quiet = tilesByPosition(el)[1].querySelector<HTMLElement>(".tile-quiet")!;
     expect(quiet.querySelector(".ind-connecting")).not.toBeNull();
     expect(quiet.querySelector(".tile-chip-text")!.textContent).toBe("Opening…");
-    // Review Focus 5: solange die Kachel wartet, geht keine Eingabe hinaus --
-    // das Raster sperrt sie (`setInputLocked` -> `disableStdin`, terminal.ts);
-    // die andere bleibt frei.
+    // While the tile waits, no input goes out: the grid locks it
+    // (`setInputLocked` -> `disableStdin`, `terminal.ts`); the other tile
+    // stays free.
     expect(hoisted.inputLockedByMount).toEqual([false, true]);
-    // Warten ist keine Sperre: am Sessioneintrag aendert sich nichts.
+    // Waiting is not a lock: the session entry does not change.
     expect(state.hosts[0].sessions.map((session) => session.inputLocked)).toEqual([false, false]);
-    // Wie "Reconnecting…" steht auch "Opening…" allein: die wartende Kachel
-    // zeigt keine Agentenpille, die andere schon.
+    // Like "Reconnecting…", "Opening…" stands alone: the waiting tile shows
+    // no agent pill, the other one does.
     expect(tilesByPosition(el)[0].querySelector(".tile-agent:not([hidden]) .st.st-busy")).not.toBeNull();
     expect(tilesByPosition(el)[1].querySelector(".tile-agent:not([hidden]) .st")).toBeNull();
   });
@@ -3188,7 +3165,7 @@ describe("mountGrid: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8.1)"
   it.each([
     ["onQueued(false)", (options: QueueOptions) => options.onQueued(false)],
     ["onOpened", (options: QueueOptions) => options.onOpened()],
-  ] as const)("mit %s geht Opening…, ohne neues Terminal und ohne Refit; die Eingabe ist wieder frei", (_name, grant) => {
+  ] as const)("with %s, Opening… goes, without a new terminal and without a refit; the input is free again", (_name, grant) => {
     vi.useFakeTimers();
     try {
       hoisted.queuedSessions.add("s1");
@@ -3197,15 +3174,15 @@ describe("mountGrid: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8.1)"
       expect(head(el)).toEqual({ quiet: "Opening…", opening: true, strip: false });
       expect(hoisted.inputLockedByMount).toEqual([true]);
 
-      // Ausserhalb jedes Neuzeichnens, wie das Zuteilen, wenn ein anderes
-      // Oeffnen desselben Hosts antwortet.
+      // Outside any redraw, like the grant when another open of the same host
+      // answers.
       grant(optionsOf(0));
 
       expect(head(el)).toEqual({ quiet: null, opening: false, strip: false });
       expect(hoisted.inputLockedByMount).toEqual([false]);
       expect(hoisted.mountTerminalSpy).toHaveBeenCalledTimes(1);
       expect(hoisted.disposeSpy).not.toHaveBeenCalled();
-      // Der Chip sitzt im Kopf: sein Kommen und Gehen aendert keine Groesse.
+      // The chip sits in the header: showing or hiding it changes no size.
       vi.advanceTimersByTime(300);
       expect(hoisted.fitSpy).not.toHaveBeenCalled();
     } finally {
@@ -3213,7 +3190,7 @@ describe("mountGrid: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8.1)"
     }
   });
 
-  it("meldet ein Terminal sein Warten erst nach dem Bau, zeichnet das Raster neu", () => {
+  it("when a terminal reports its waiting only after it has mounted, the grid redraws", () => {
     const el = document.createElement("div");
     mount(el, stateWithTiles(["s1"]));
     expect(head(el)).toEqual({ quiet: null, opening: false, strip: false });
@@ -3224,18 +3201,18 @@ describe("mountGrid: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8.1)"
     expect(hoisted.inputLockedByMount).toEqual([true]);
   });
 
-  it("Vorrang: Reconnecting… vor Disconnected vor Opening…; das Warten ueberdauert beide", () => {
+  it("precedence: Reconnecting… before Disconnected before Opening…; the waiting outlasts both", () => {
     hoisted.queuedSessions.add("s1");
     const state = stateWithTiles(["s1"]);
     const el = document.createElement("div");
     mount(el, state);
     expect(head(el)).toEqual({ quiet: "Opening…", opening: true, strip: false });
 
-    // Gesperrt: die Sperrleiste mit dem Weg zurueck, kein "Opening…".
+    // Locked: the lock strip with the way back, no "Opening…".
     state.lockInput("h1", "s1");
     expect(head(el)).toEqual({ quiet: null, opening: false, strip: true });
 
-    // Der Host wird neu verbunden: "Reconnecting…" steht vor der Sperre.
+    // The host is being reconnected: "Reconnecting…" comes before the lock.
     state.setHostState("h1", "failed", "transport lost");
     state.setHostReconnecting("h1", true);
     expect(head(el)).toEqual({ quiet: "Reconnecting…", opening: false, strip: false });
@@ -3243,29 +3220,30 @@ describe("mountGrid: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8.1)"
     state.setHostReconnecting("h1", false);
     expect(head(el)).toEqual({ quiet: null, opening: false, strip: true });
 
-    // Faellt beides weg, wartet das Terminal noch: "Opening…" kommt zurueck.
+    // When both are gone and the terminal still waits, "Opening…" comes
+    // back.
     state.setHostState("h1", "connected");
     state.applyInputLocks([], ["h1/s1"]);
     expect(head(el)).toEqual({ quiet: "Opening…", opening: true, strip: false });
     expect(hoisted.mountTerminalSpy).toHaveBeenCalledTimes(1);
-    // Auch wieder wartend nimmt die Kachel keine Eingabe an.
+    // Waiting again, the tile again takes no input.
     expect(hoisted.inputLockedByMount).toEqual([true]);
   });
 
-  it("jedes Terminal des Rasters bekommt dieselbe Schlange -- beim Bau, mit Reconnect, beim stillen Wiederanhaengen, auf einer neuen Verbindung --, ein zweites Raster eine eigene", () => {
+  it("every terminal of the grid gets the same queue (on mount, with Reconnect, on a silent reattach, on a new connection); a second grid gets its own", () => {
     vi.useFakeTimers();
     try {
       const state = stateWithTiles(["s1", "s2"]);
       const el = document.createElement("div");
       mount(el, state);
-      // Reconnect in der Sperrleiste von s1 (Spec 2026-10-19 §5.8).
+      // Reconnect in the lock strip of s1 (grid spec 2026-10-19 §5.8).
       state.lockInput("h1", "s1");
       tilesByPosition(el)[0].querySelector<HTMLButtonElement>(".tile-lock-reconnect")!.click();
-      // Stilles Wiederanhaengen von s2 (UX-Spec §5.5): der Kanal geht, nach
-      // 500 ms kommt der Versuch.
+      // Silent reattach of s2 (UX spec §5.5): the channel goes, and the
+      // attempt comes after 500 ms.
       optionsOf(1).onConnectionLost();
       vi.advanceTimersByTime(500);
-      // Eine neue Verbindung des Hosts montiert beide neu.
+      // A new connection of the host mounts both again.
       state.setRuntimeId("h1", "r-h1-new");
 
       const calls = hoisted.mountTerminalSpy.mock.calls;
@@ -3277,7 +3255,7 @@ describe("mountGrid: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8.1)"
         expect(typeof optionsOf(i).onQueued, `Mount ${i}`).toBe("function");
       }
 
-      // Eine Schlange je Raster: ein zweites zaehlt fuer sich.
+      // One queue per grid: a second grid has its own.
       mount(document.createElement("div"), stateWithTiles(["s1"]));
       expect(optionsOf(6).openQueue).not.toBe(queue);
     } finally {
@@ -3286,7 +3264,7 @@ describe("mountGrid: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8.1)"
     }
   });
 
-  it("eine neue Verbindung entsorgt die wartende Kachel samt ihrem Warten; das frische Terminal wartet nur, wenn es das selbst meldet (Review Focus 2)", () => {
+  it("a new connection disposes the waiting tile's terminal along with its waiting; the fresh terminal waits only if it reports that itself", () => {
     hoisted.queuedSessions.add("s1");
     const state = stateWithTiles(["s1"]);
     const el = document.createElement("div");
@@ -3299,21 +3277,22 @@ describe("mountGrid: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8.1)"
     expect(hoisted.disposeSpy).toHaveBeenCalledTimes(1);
     expect(hoisted.mountTerminalSpy).toHaveBeenCalledTimes(2);
     expect(hoisted.mountTerminalSpy.mock.calls[1][1]).toBe("r-h1-new");
-    // Schon im selben Durchgang: kein "Opening…" vom entsorgten Terminal.
+    // In the same pass already: no "Opening…" from the disposed terminal.
     expect(head(el)).toEqual({ quiet: null, opening: false, strip: false });
     expect(hoisted.inputLockedByMount).toEqual([true, false]);
   });
 
-  it("ein Zuteilen fuer das entsorgte Terminal trifft die Kachel nicht mehr; nach dem Neuverbinden reiht sich das frische selbst ein (Review Focus 2)", () => {
+  it("a grant for the disposed terminal no longer reaches the tile; after the reconnect the fresh terminal joins the queue itself", () => {
     hoisted.queuedSessions.add("s1");
     const state = stateWithTiles(["s1"]);
     const el = document.createElement("div");
     mount(el, state);
     expect(head(el).opening).toBe(true);
 
-    // Wie main.ts den Host neu verbindet (UX-Spec §5.4): Transportverlust samt
-    // Sperre, ein Versuch, die neue Laufzeit-ID noch waehrend "connecting" --
-    // der wartende Handle geht dabei --, dann "connected".
+    // As `main.ts` reconnects the host (UX spec §5.4): the transport is lost
+    // and the tile locked, an attempt starts, the new runtime ID arrives while
+    // the host is still "connecting" (the waiting handle goes then), then
+    // "connected".
     state.lockInput("h1", "s1");
     state.setHostState("h1", "failed", "transport lost");
     state.setHostState("h1", "connecting");
@@ -3325,8 +3304,8 @@ describe("mountGrid: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8.1)"
     expect(optionsOf(1).openQueue).toBe(optionsOf(0).openQueue);
     expect(head(el)).toEqual({ quiet: "Opening…", opening: true, strip: false });
 
-    // Kaeme fuer das entsorgte Terminal doch noch ein Platz, aendert das an der
-    // Kachel nichts.
+    // If a slot still came for the disposed terminal, that would change
+    // nothing on the tile.
     optionsOf(0).onQueued(false);
     expect(head(el).opening).toBe(true);
     expect(hoisted.inputLockedByMount[1]).toBe(true);
@@ -3336,52 +3315,52 @@ describe("mountGrid: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8.1)"
     expect(hoisted.inputLockedByMount[1]).toBe(false);
   });
 
-  it("schliesst der Nutzer die Kachel, die einen Platz haelt, ist die wartende im selben Durchgang frei, und die geschlossene wird genau einmal entsorgt (syncViews)", () => {
+  it("when the user closes the tile that holds a slot, the waiting one is free in the same pass, and the closed one is disposed exactly once (syncViews)", () => {
     const { state, el } = holderAndWaiter();
 
-    // `syncViews` entsorgt die Kachel; ihr Terminal gibt dabei den Platz frei,
-    // und die wartende Nachbarin erfaehrt es mitten im Durchgang.
+    // `syncViews` disposes the tile; its terminal frees the slot as it goes,
+    // and the waiting neighbour learns of it in the middle of the pass.
     state.closeTile(state.tiles[0].id);
 
-    // Genau einmal: zeichnete das Raster in `setQueued` mitten in `syncViews`
-    // neu, fande es die Kachel noch in `views` und entsorgte sie ein zweites Mal.
+    // Exactly once: if the grid redrew in `setQueued` in the middle of
+    // `syncViews`, it would still find the tile in `views` and dispose it a
+    // second time.
     expect(hoisted.disposeSpy).toHaveBeenCalledTimes(1);
     expect(hoisted.mountTerminalSpy).toHaveBeenCalledTimes(2);
-    // Die Nachbarin steht jetzt an Position 0 und wartet nicht mehr: kein
-    // Opening…, keine Sperre -- schon im Durchgang, der die Kachel schloss. Die
-    // Koepfe, die `render` nach `syncViews` berechnet, sehen die Zuteilung.
+    // The neighbour is at position 0 now and no longer waits: no Opening…,
+    // no lock, already in the pass that closed the tile. The headers that
+    // `render` computes after `syncViews` see the grant.
     expect(tilesByPosition(el)).toHaveLength(1);
     expect(head(el)).toEqual({ quiet: null, opening: false, strip: false });
     expect(hoisted.inputLockedByMount[1]).toBe(false);
   });
 
-  it("haengt sich die Kachel, die einen Platz haelt, still neu an, ist die wartende im selben Durchgang frei, und nichts wird doppelt entsorgt oder montiert (reconcile)", () => {
+  it("when the tile that holds a slot reattaches silently, the waiting one is free in the same pass, and nothing is disposed or mounted twice (reconcile)", () => {
     vi.useFakeTimers();
     try {
       const { el } = holderAndWaiter();
 
-      // Stilles Wiederanhaengen von s1 (UX-Spec §5.5): der Kanal geht, nach
-      // 500 ms kommt der Versuch, und `attemptReattach` zeichnet genau einmal.
-      // In diesem Durchgang entsorgt `reconcile` das alte Terminal und montiert
-      // in derselben Kachel ein frisches. Das alte gibt dabei den Platz frei;
-      // s2 (derselbe Host, bleibt montiert) erfaehrt es mitten im Abgleich,
-      // nachdem ihr Kopf schon berechnet war. (Der Knopf "Reconnect" taugte
-      // dafuer nicht: `requestReconnect` zeichnet danach noch einmal und holte
-      // einen fehlenden Nachzug des Kopfes unbemerkt nach.)
+      // Silent reattach of s1 (UX spec §5.5): the channel goes, the attempt
+      // comes after 500 ms, and `attemptReattach` redraws exactly once. In
+      // this pass `reconcile` disposes the old terminal and mounts a fresh one
+      // in the same tile. The old one frees the slot as it goes; s2 (the same
+      // host, stays mounted) learns of it in the middle of `reconcile`, after
+      // its header was computed already. (The "Reconnect" button would not do
+      // for this: `requestReconnect` redraws once more afterwards and would
+      // quietly fix a header that the pass had failed to update.)
       optionsOf(0).onConnectionLost();
       vi.advanceTimersByTime(500);
 
-      // Genau ein Terminal entsorgt, genau eines neu montiert. Zeichnete das
-      // Raster in `setQueued` mitten in `reconcile` neu, stuende das alte
-      // Terminal noch in `view.handle`: es wuerde ein zweites Mal entsorgt, und
-      // s1 bekaeme vom verschachtelten Durchgang ein frisches Terminal und vom
-      // aeusseren gleich noch eines.
+      // Exactly one terminal disposed, exactly one mounted afresh. If the grid
+      // redrew in `setQueued` in the middle of `reconcile`, the old terminal
+      // would still be in `view.handle`: it would be disposed a second time,
+      // and s1 would get a fresh terminal from the nested pass and at once
+      // another one from the outer pass.
       expect(hoisted.disposeSpy).toHaveBeenCalledTimes(1);
       expect(hoisted.mountTerminalSpy.mock.calls.map((call) => call[2])).toEqual(["s1", "s2", "s1"]);
       expect(head(el, 0)).toEqual({ quiet: "Reconnecting…", opening: false, strip: false });
-      // s2 wartet nicht mehr: `render` zieht ihren Kopf nach dem Abgleich nach
-      // und gibt ihre Eingabe frei -- im selben Durchgang, kein spaeteres
-      // Neuzeichnen holt das nach.
+      // s2 no longer waits: `render` updates its header after `reconcile` and
+      // frees its input, in the same pass, not through a later redraw.
       expect(head(el, 1)).toEqual({ quiet: null, opening: false, strip: false });
       expect(hoisted.inputLockedByMount[1]).toBe(false);
     } finally {
@@ -3390,14 +3369,14 @@ describe("mountGrid: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8.1)"
     }
   });
 
-  // Review Focus 3 am Raster: Maximieren einer anderen Kachel verbirgt eine
-  // wartende, ohne ihr Terminal zu entsorgen. Sie behaelt ihren Platz in der
-  // Schlange und bekommt ihn auch verborgen zugeteilt (`onQueued(false)`,
-  // ausserhalb jedes Neuzeichnens). Ihr Kopf folgt sofort, gemessen wird dabei
-  // nicht, und das Zurueckholen kostet genau einen Refit. Mit welcher Groesse
-  // das Terminal dann oeffnet und dass danach hoechstens ein `resize_terminal`
-  // hinausgeht, pinnt `terminal.test.ts` (Block "verborgene Kachel").
-  it("eine wartende Kachel, die verborgen wird, verliert Opening… mit der Zuteilung, ohne zu messen; nach dem Zurueckholen refittet sie genau einmal (Review Focus 3)", () => {
+  // Maximizing another tile hides a waiting one without disposing its
+  // terminal. It keeps its place in the queue and gets the slot also while
+  // hidden (`onQueued(false)`, outside any redraw). Its header follows at
+  // once, nothing is measured meanwhile, and the restore costs exactly one
+  // refit. `terminal.test.ts` (the hidden tile block) pins the size the
+  // terminal then opens with, and that at most one `resize_terminal` goes
+  // out afterwards.
+  it("a waiting tile that becomes hidden loses Opening… with the grant, without measuring; after the restore it refits exactly once", () => {
     vi.useFakeTimers();
     try {
       hoisted.queuedSessions.add("s2");
@@ -3410,23 +3389,24 @@ describe("mountGrid: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8.1)"
       hoisted.fitSpy.mockClear();
       hoisted.setHiddenSpy.mockClear();
 
-      // s1 maximiert, s2 verborgen: sie wartet weiter, mit Terminal.
+      // s1 maximized, s2 hidden: s2 goes on waiting, with its terminal.
       state.toggleMaximize(state.tiles[0].id);
       expect(hoisted.setHiddenSpy).toHaveBeenCalledWith("s2", true);
       expect(tilesByPosition(el)[1].style.display).toBe("none");
       expect(head(el, 1)).toEqual({ quiet: "Opening…", opening: true, strip: false });
       expect(hoisted.inputLockedByMount[1]).toBe(true);
 
-      // Der Platz wird frei, etwa weil ein anderes Oeffnen desselben Hosts
-      // antwortet: der Kopf der verborgenen Kachel folgt, ihre Eingabe ist frei.
+      // The slot becomes free, say because another open of the same host
+      // answers: the header of the hidden tile follows, and its input is free.
       optionsOf(1).onQueued(false);
       expect(head(el, 1)).toEqual({ quiet: null, opening: false, strip: false });
       expect(hoisted.inputLockedByMount).toEqual([false, false]);
-      // Gemessen wird weder dabei noch danach: nur die maximierte refittet.
+      // Nothing is measured then or afterwards: only the maximized tile
+      // refits.
       vi.advanceTimersByTime(300);
       expect(hoisted.fitSpy.mock.calls).toEqual([["s1"]]);
 
-      // Zurueckholen: genau ein Refit fuer s2, ohne zu montieren oder zu entsorgen.
+      // Restore: exactly one refit for s2, without mounting or disposing.
       hoisted.fitSpy.mockClear();
       hoisted.setHiddenSpy.mockClear();
       state.toggleMaximize(state.tiles[0].id);
@@ -3444,16 +3424,16 @@ describe("mountGrid: Oeffnen ueber die Schlange je Host (Spec 2026-10-19 §8.1)"
   });
 });
 
-// UX-Spec §6.1: nach jedem Kopieren zeigt der Kachelkopf 1200 ms lang den
-// Chip "Copied". Der Chip ist die Live-Region selbst und bleibt dauerhaft im
-// Baum; nur sein Inhalt kommt und geht -- ein eben erst eingeblendeter
-// aria-live-Knoten wird nicht zuverlaessig vorgelesen (siehe `announce`).
-describe("mountGrid: Chip Copied im Kachelkopf (UX-Spec §6.1)", () => {
+// After each copy the tile header shows the chip "Copied" for 1200 ms (UX
+// spec §6.1). The chip is the live region itself and stays in the tree for
+// good; only its content comes and goes, because an aria-live node that has
+// just appeared is not read out reliably (see `announce` in `grid.ts`).
+describe("mountGrid: the Copied chip in the tile header (UX spec §6.1)", () => {
   function mountWithSession(): { el: HTMLElement; handle: GridHandle; state: AppState } {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
     state.setSessions("h1", ["s1", "s2"]);
-    state.openSession("h1", "s1"); // Kachel 0
+    state.openSession("h1", "s1"); // tile 0
     const el = document.createElement("div");
     const handle = mount(el, state);
     return { el, handle, state };
@@ -3470,7 +3450,7 @@ describe("mountGrid: Chip Copied im Kachelkopf (UX-Spec §6.1)", () => {
     return chip;
   }
 
-  it("zeigt nach onCopied den Chip mit Haekchen und leert ihn nach 1200 ms", () => {
+  it("after onCopied shows the chip with a check mark and empties it after 1200 ms", () => {
     vi.useFakeTimers();
     try {
       const { el } = mountWithSession();
@@ -3493,7 +3473,7 @@ describe("mountGrid: Chip Copied im Kachelkopf (UX-Spec §6.1)", () => {
     }
   });
 
-  it("ein zweites Kopieren verlaengert die Anzeige", () => {
+  it("a second copy starts the 1200 ms again", () => {
     vi.useFakeTimers();
     try {
       const { el } = mountWithSession();
@@ -3512,15 +3492,15 @@ describe("mountGrid: Chip Copied im Kachelkopf (UX-Spec §6.1)", () => {
     }
   });
 
-  it("leert den Chip, wenn die Kachel ihr Terminal entsorgt", () => {
+  it("empties the chip when the tile disposes its terminal", () => {
     vi.useFakeTimers();
     try {
       const { el, state } = mountWithSession();
       lastMountOptions().onCopied();
       expect(copiedChip(el).textContent).toBe("Copied");
 
-      // Eine neue Verbindung des Hosts: das Terminal geht, ein frisches kommt
-      // (Maximieren entsorgt seit Spec 2026-10-19 §8.1 nichts mehr).
+      // A new connection of the host: the terminal goes and a fresh one comes
+      // (maximizing disposes nothing, grid spec 2026-10-19 §8.1).
       state.setRuntimeId("h1", "r-h1-new");
       expect(hoisted.disposeSpy).toHaveBeenCalledTimes(1);
       expect(copiedChip(el).textContent).toBe("");
@@ -3529,7 +3509,7 @@ describe("mountGrid: Chip Copied im Kachelkopf (UX-Spec §6.1)", () => {
     }
   });
 
-  it("raeumt den Timer beim Entsorgen des Rasters ab", () => {
+  it("clears the timer when the grid is disposed", () => {
     vi.useFakeTimers();
     try {
       const { handle } = mountWithSession();
@@ -3544,18 +3524,19 @@ describe("mountGrid: Chip Copied im Kachelkopf (UX-Spec §6.1)", () => {
   });
 });
 
-// Spec 2026-10-19 §8.4: unter 80 Spalten oder 20 Zeilen nach dem Fit sagt der
-// Kachelkopf "{cols}×{rows} · narrow". Die Zahlen meldet das Terminal
-// (`onSize`); die Kachel verkleinert nie selbst und schliesst nichts.
-describe("mountGrid: schmale Kachel (Spec 2026-10-19 §8.4)", () => {
-  /** Die Groessenmeldung des `mountIndex`-ten Mounts, wie `terminal.ts` sie
-   * nach jedem Fit ruft. */
+// Under 80 columns or 20 rows after the fit, the tile header says
+// "{cols}×{rows} · narrow" (grid spec 2026-10-19 §8.4). The terminal reports
+// the figures (`onSize`); the app never shrinks anything itself and closes
+// nothing.
+describe("mountGrid: the narrow tile chip (grid spec 2026-10-19 §8.4)", () => {
+  /** The size report of the mount with index `mountIndex`, as `terminal.ts`
+   * calls it after each fit. */
   function reportSize(cols: number, rows: number, mountIndex = 0): void {
     const options = hoisted.mountTerminalSpy.mock.calls[mountIndex][4] as { onSize: (c: number, r: number) => void };
     options.onSize(cols, rows);
   }
 
-  it("zeigt unter 80 Spalten oder 20 Zeilen den Chip, sonst nicht", () => {
+  it("shows the chip under 80 columns or 20 rows, and not otherwise", () => {
     const el = document.createElement("div");
     mount(el, stateWithTiles(["s1"]));
     const chip = el.querySelector<HTMLElement>(".tile-narrow")!;
@@ -3570,7 +3551,7 @@ describe("mountGrid: schmale Kachel (Spec 2026-10-19 §8.4)", () => {
     expect(chip.hidden).toBe(true);
   });
 
-  it("die Grenze liegt genau bei 80 Spalten und 20 Zeilen", () => {
+  it("the limit is exactly at 80 columns and 20 rows", () => {
     const el = document.createElement("div");
     mount(el, stateWithTiles(["s1"]));
     const chip = el.querySelector<HTMLElement>(".tile-narrow")!;
@@ -3584,9 +3565,9 @@ describe("mountGrid: schmale Kachel (Spec 2026-10-19 §8.4)", () => {
     expect(chip.hidden).toBe(true);
   });
 
-  // Optik-Runde vom 24.10.: in einer schmalen Kachel zeigt der Chip nur die
-  // Groesse (styles.css); der ganze Satz steht im Tooltip.
-  it("traegt Groesse und Rest des Satzes in eigenen Teilen, den ganzen Satz im Tooltip", () => {
+  // In a narrow tile the chip shows only the size (`.tile--narrow` in
+  // styles.css); the whole sentence is in the tooltip.
+  it("carries the size and the rest of the sentence in parts of their own, and the whole sentence in the tooltip", () => {
     const el = document.createElement("div");
     mount(el, stateWithTiles(["s1"]));
     const chip = el.querySelector<HTMLElement>(".tile-narrow")!;
@@ -3599,22 +3580,22 @@ describe("mountGrid: schmale Kachel (Spec 2026-10-19 §8.4)", () => {
     expect(chip.textContent).toBe("");
   });
 
-  it("bleibt ohne Meldung verborgen, etwa in einer Kachel ohne Terminal", () => {
+  it("stays hidden without a report, say in a tile without a terminal", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1", null));
     state.setSessions("h1", ["s1"]);
     state.openSession("h1", "s1");
     const el = document.createElement("div");
     mount(el, state);
-    // Ohne Laufzeit-ID gibt es kein Terminal und damit nie eine Meldung; ein
-    // leerer, sichtbarer Chip nahme im Kopf trotzdem Luecke und Platz.
+    // Without a runtime ID there is no terminal and so never a report; an
+    // empty, visible chip would still take a gap and room in the header.
     expect(hoisted.mountTerminalSpy).not.toHaveBeenCalled();
     const chip = el.querySelector<HTMLElement>(".tile-head .tile-narrow")!;
     expect(chip.hidden).toBe(true);
     expect(chip.textContent).toBe("");
   });
 
-  it("jede Kachel zeigt ihre eigene Groesse", () => {
+  it("each tile shows its own size", () => {
     const el = document.createElement("div");
     mount(el, stateWithTiles(["s1", "s2"]));
     const [first, second] = tilesByPosition(el).map((tile) => tile.querySelector<HTMLElement>(".tile-head .tile-narrow")!);
@@ -3626,7 +3607,7 @@ describe("mountGrid: schmale Kachel (Spec 2026-10-19 §8.4)", () => {
     expect(second.textContent).toBe("70×30 · narrow");
   });
 
-  it("der Bericht einer geschlossenen Kachel aendert nichts mehr", () => {
+  it("the report of a closed tile changes nothing any more", () => {
     const el = document.createElement("div");
     const state = stateWithTiles(["s1", "s2"]);
     mount(el, state);
@@ -3636,19 +3617,20 @@ describe("mountGrid: schmale Kachel (Spec 2026-10-19 §8.4)", () => {
 
     state.closeTile(state.tiles[1].id);
     expect(el.contains(chip)).toBe(false);
-    // Ein Refit-Zeitgeber kann nach dem Schliessen noch eine Groesse melden.
+    // `terminal.ts` clears its refit timer in `dispose()`; the grid ignores a
+    // late report all the same.
     reportSize(120, 40, 1);
     expect(chip.hidden).toBe(false);
     expect(chip.textContent).toBe("70×30 · narrow");
   });
 });
 
-// Abnahme B4: in einer schmalen Kachel geben die Kopfchips zuletzt nach, mit
-// Ellipse. `text-overflow` wirkt aber nur in einem Blockcontainer; ein Text
-// direkt im Flex-Chip waere ein anonymes Element und wuerde nur abgeschnitten.
-// Deshalb steht jeder Chiptext in `.tile-chip-text` (styles.css kuerzt dort).
-describe("mountGrid: Kopfchips kuerzen ihren Text (Abnahme B4)", () => {
-  it("Groesse, Copied, Reconnecting und Disconnected stehen je in .tile-chip-text", () => {
+// In a narrow tile the header chips give way last, with an ellipsis. But
+// `text-overflow` works only in a block container; text directly in the flex
+// chip would be an anonymous element and would just be cut off. So each
+// chip's text sits in `.tile-chip-text` (styles.css shortens it there).
+describe("mountGrid: the header chips shorten their text", () => {
+  it("the size, Copied, Reconnecting and Disconnected each sit in .tile-chip-text", () => {
     const state = stateWithTiles(["s1"]);
     const el = document.createElement("div");
     mount(el, state);
@@ -3667,17 +3649,17 @@ describe("mountGrid: Kopfchips kuerzen ihren Text (Abnahme B4)", () => {
     expect(text(".tile-quiet")).toBe("Reconnecting…");
     expect(text(".tile-lock-chip")).toBe("Disconnected");
 
-    // Wieder breit genug: der Chip verschwindet samt Text.
+    // Wide enough again: the chip goes, with its text.
     options.onSize(120, 40);
     expect(head.querySelector<HTMLElement>(".tile-narrow")!.hidden).toBe(true);
     expect(head.querySelector<HTMLElement>(".tile-narrow")!.textContent).toBe("");
   });
 });
 
-// UX-Spec §6.9, §10: jeder Fehlerpfad des Terminals hat seinen eigenen Text.
-// `terminal.ts` meldet die Art und den Rohtext; den Text waehlt diese Ansicht,
-// der Rohtext geht nur in "Copy details" am Banner.
-describe("mountGrid: Fehlertexte des Terminals je Art (UX-Spec §6.9, §10)", () => {
+// Each error path of the terminal has its own text (UX spec §6.9, §10).
+// `terminal.ts` reports the kind and the raw text; this view chooses the
+// text, and the raw text goes only into "Copy details" on the banner.
+describe("mountGrid: the terminal's error texts per kind (UX spec §6.9, §10)", () => {
   function mountWithError() {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
@@ -3695,16 +3677,16 @@ describe("mountGrid: Fehlertexte des Terminals je Art (UX-Spec §6.9, §10)", ()
     ["paste", "Couldn't read the clipboard."],
     ["input", "Your typing didn't reach 'build'. Reconnect the terminal."],
     ["resize", "Couldn't resize 'build' on the host. The layout may look off until the next resize."],
-  ] as const)("Art %s: eigener Text, der Rohtext nur als Detail", (kind, text) => {
+  ] as const)("kind %s: a text of its own, the raw text only as the detail", (kind, text) => {
     const { onTerminalError, onError } = mountWithError();
     onError({ kind, detail: "raw backend text" });
     expect(onTerminalError).toHaveBeenCalledExactlyOnceWith(text, "raw backend text");
   });
 
-  // Gemessen am 16.11.: Schreibt die Shell nur mit Terminal, scheitert das
-  // Oeffnen mit diesem Rohtext, und Host-Pruefung und Liste bemerken nichts.
-  // Der Satz nennt dann die Shell statt einer beendeten Session.
-  it("ein nicht bestaetigter Attach nennt die Shell als moeglichen Grund", () => {
+  // Measured: if the shell prints only when it has a terminal, opening fails
+  // with this raw text, and the host check and the list notice nothing. The
+  // sentence then names the shell instead of an ended session.
+  it("an attach that was not confirmed names the shell as a possible cause", () => {
     const { onTerminalError, onError } = mountWithError();
     onError({ kind: "open", detail: "attach wrapper was not confirmed" });
     expect(onTerminalError).toHaveBeenCalledExactlyOnceWith(
@@ -3714,14 +3696,14 @@ describe("mountGrid: Fehlertexte des Terminals je Art (UX-Spec §6.9, §10)", ()
     );
   });
 
-  it("nach Ablauf der Frist bleibt es beim allgemeinen Satz", () => {
+  it("when the time limit ran out, the general sentence stays", () => {
     const { onTerminalError, onError } = mountWithError();
     onError({ kind: "open", detail: "the terminal setup ended before tmux confirmed the attach" });
     const [text] = onTerminalError.mock.calls[0] as [string, string];
     expect(text).toBe("Couldn't open 'build'. It may have ended on the host — reload sessions and try again.");
   });
 
-  it("ein Kopierfehler zeigt nicht mehr den Text fuers Oeffnen", () => {
+  it("a copy error does not show the text for opening", () => {
     const { onTerminalError, onError } = mountWithError();
     onError({ kind: "copy", detail: "NotAllowedError: Document is not focused." });
     const [text] = onTerminalError.mock.calls[0] as [string, string];
@@ -3730,8 +3712,8 @@ describe("mountGrid: Fehlertexte des Terminals je Art (UX-Spec §6.9, §10)", ()
   });
 });
 
-describe("mountGrid: Kanalgrenze beim Oeffnen (Spec 2026-10-19 §8.3)", () => {
-  it("erkennt die vier Rohtexte der Kanalgrenzen und sonst nichts", () => {
+describe("mountGrid: a channel limit on opening (grid spec 2026-10-19 §8.3)", () => {
+  it("recognizes the four raw texts of the channel limits and nothing else", () => {
     for (const detail of [
       "too many terminal setups are already pending for this host",
       "too many terminal output tasks are still closing",
@@ -3744,14 +3726,15 @@ describe("mountGrid: Kanalgrenze beim Oeffnen (Spec 2026-10-19 §8.3)", () => {
     expect(isCapacityError("no terminal open for this session")).toBe(false);
   });
 
-  it("erkennt den Rohtext auch mit Text davor", () => {
-    // Das Backend stellt dem Satz einer Befehlsstoerung mitunter einen Hinweis voran.
+  it("recognizes the raw text also with text before it", () => {
+    // The backend sometimes puts a notice before the sentence of a command
+    // failure (`commands.rs`).
     expect(
       isCapacityError("The remote operation may have taken effect. Refresh before trying again. The SSH command failed (admission, capacity)."),
     ).toBe(true);
   });
 
-  it("ein Fehler anderer Art mit dem Kapazitaetstext bleibt ein Fehler dieser Art und geht nicht verloren", () => {
+  it("an error of another kind with the capacity text stays an error of that kind and is not lost", () => {
     const onTerminalError = vi.fn();
     const onTerminalCapacity = vi.fn();
     mount(document.createElement("div"), stateWithTiles(["s1"]), { onTerminalError, onTerminalCapacity });
@@ -3762,7 +3745,7 @@ describe("mountGrid: Kanalgrenze beim Oeffnen (Spec 2026-10-19 §8.3)", () => {
     expect(onTerminalCapacity).not.toHaveBeenCalled();
   });
 
-  it("meldet eine Kanalgrenze als eigenen Fall, ohne Banner fuers Oeffnen und ohne Sperre", () => {
+  it("reports a channel limit as a case of its own, without the banner for opening and without the lock", () => {
     const onTerminalError = vi.fn();
     const onTerminalOpenFailed = vi.fn();
     const onTerminalCapacity = vi.fn();
@@ -3782,7 +3765,7 @@ describe("mountGrid: Kanalgrenze beim Oeffnen (Spec 2026-10-19 §8.3)", () => {
     expect(onTerminalOpenFailed).not.toHaveBeenCalled();
   });
 
-  it("ein anderer Fehler beim Oeffnen bleibt beim bisherigen Weg", () => {
+  it("another error on opening keeps the usual path", () => {
     const onTerminalError = vi.fn();
     const onTerminalOpenFailed = vi.fn();
     const onTerminalCapacity = vi.fn();
@@ -3801,8 +3784,8 @@ describe("mountGrid: Kanalgrenze beim Oeffnen (Spec 2026-10-19 §8.3)", () => {
     expect(onTerminalOpenFailed).toHaveBeenCalledExactlyOnceWith("h1", "s1", "app");
   });
 
-  /** Wie nach dem Neustart: die Liste meldet die tote Pane schon als beendet,
-   * und die wiederhergestellte Kachel montiert mit diesem Status. */
+  /** As after a restart: the list reports the dead pane as ended already,
+   * and the restored tile mounts with that status. */
   function endedTile() {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
@@ -3810,7 +3793,7 @@ describe("mountGrid: Kanalgrenze beim Oeffnen (Spec 2026-10-19 §8.3)", () => {
     state.openSession("h1", "s1");
     const onTerminalError = vi.fn();
     const onTerminalCapacity = vi.fn();
-    // Wie main.ts: ein abgelehntes Oeffnen sperrt die Eingabe.
+    // As in `main.ts`: a refused open locks the input.
     const onTerminalOpenFailed = vi.fn((hostId: string, name: string) => state.lockInput(hostId, name));
     const el = document.createElement("div");
     mount(el, state, { onTerminalError, onTerminalOpenFailed, onTerminalCapacity });
@@ -3824,7 +3807,7 @@ describe("mountGrid: Kanalgrenze beim Oeffnen (Spec 2026-10-19 §8.3)", () => {
     return { el, onTerminalError, onTerminalCapacity, onTerminalOpenFailed, onError, options };
   }
 
-  it("eine beendete Session nennt ihr gescheitertes Oeffnen nur in der Sperrleiste (M1-Tor, Schritt 8)", () => {
+  it("an ended session names its failed open only in the lock strip", () => {
     const { el, onTerminalError, onTerminalCapacity, onTerminalOpenFailed, onError, options } = endedTile();
     onError({ kind: "open", detail: "Terminal operation failed during Admission: Capacity" });
     options.onOpenFailed();
@@ -3837,7 +3820,7 @@ describe("mountGrid: Kanalgrenze beim Oeffnen (Spec 2026-10-19 §8.3)", () => {
     expect(strip.querySelector<HTMLButtonElement>(".tile-lock-reconnect")!.hidden).toBe(true);
   });
 
-  it("haengt eine als beendet gemeldete Session doch an, melden ihre Fehler wieder ein Banner", () => {
+  it("if a session reported as ended attaches after all, its errors show a banner again", () => {
     const { onTerminalError, onError, options } = endedTile();
     options.onOpened();
     onError({ kind: "input", detail: "send_input failed" });
@@ -3847,15 +3830,15 @@ describe("mountGrid: Kanalgrenze beim Oeffnen (Spec 2026-10-19 §8.3)", () => {
     );
   });
 
-  it("eine Kachel, die schon einen Kanal hatte, bleibt nach Reconnect mit Sperrleiste; der Satz steht im Banner (Spec §1 Nr. 1, §5.8)", () => {
+  it("a tile that had a channel already stays after Reconnect, with the lock strip; the sentence is in the banner (grid spec 2026-10-19 §1 item 1, §5.8)", () => {
     const onTerminalError = vi.fn();
     const onTerminalCapacity = vi.fn();
     const state = stateWithTiles(["s1"]);
-    // Wie main.ts: ein abgelehntes Oeffnen sperrt die Eingabe.
+    // As in `main.ts`: a refused open locks the input.
     const onTerminalOpenFailed = vi.fn((hostId: string, name: string) => state.lockInput(hostId, name));
     const el = document.createElement("div");
     mount(el, state, { onTerminalError, onTerminalOpenFailed, onTerminalCapacity });
-    // Das erste Oeffnen gelingt: die Kachel hat einen Kanal.
+    // The first open works: the tile has a channel.
     (hoisted.mountTerminalSpy.mock.calls[0][4] as { onOpened: () => void }).onOpened();
     state.lockInput("h1", "s1");
     el.querySelector<HTMLButtonElement>(".tile-lock-reconnect")!.click();
@@ -3880,8 +3863,9 @@ describe("mountGrid: Kanalgrenze beim Oeffnen (Spec 2026-10-19 §8.3)", () => {
     expect(el.querySelector<HTMLElement>(".tile-lock")!.hidden).toBe(false);
   });
 
-  /** Fehlerkanal und Optionen des `index`-ten Mounts: was `terminal.ts` nach
-   * einem abgelehnten `open_terminal` ruft (erst `onError`, dann `onOpenFailed`). */
+  /** The error callback and the options of the mount with index `index`:
+   * what `terminal.ts` calls after a refused `open_terminal` (first
+   * `onError`, then `onOpenFailed`). */
   function openCall(index: number): {
     onError: (error: { kind: string; detail: string }) => void;
     options: { onOpenFailed: () => void };
@@ -3890,11 +3874,13 @@ describe("mountGrid: Kanalgrenze beim Oeffnen (Spec 2026-10-19 §8.3)", () => {
     return { onError: call[3], options: call[4] };
   }
 
-  // Zurueckholen nach dem Maximieren oeffnet seit Spec 2026-10-19 §8.1 nichts
-  // mehr. Ein neues `open_terminal` ohne Sperre und ohne Reconnect-Druck in
-  // einer Kachel, die schon einen Kanal hatte, bringt das Ersetzen (§5.2).
-  it("eine Kachel, die schon einen Kanal hatte, bleibt auch nach dem Ersetzen per Strg+Klick (Spec §1 Nr. 1, §5.2, §8.3)", () => {
-    // Ohne Reconnect-Druck: nur der gelungene erste Kanal haelt die Kachel.
+  // Restoring after a maximize opens nothing (grid spec 2026-10-19 §8.1).
+  // What brings a new `open_terminal`, without a lock and without a press on
+  // Reconnect, into a tile that had a channel already is the replace (same
+  // spec, §5.2).
+  it("a tile that had a channel already stays also after a replace by Ctrl+click (grid spec 2026-10-19 §1 item 1, §5.2, §8.3)", () => {
+    // No press on Reconnect: only the first channel that worked keeps the
+    // tile.
     const onTerminalError = vi.fn();
     const onTerminalCapacity = vi.fn();
     const state = new AppState();
@@ -3906,7 +3892,7 @@ describe("mountGrid: Kanalgrenze beim Oeffnen (Spec 2026-10-19 §8.3)", () => {
     const el = document.createElement("div");
     mount(el, state, { onTerminalError, onTerminalOpenFailed, onTerminalCapacity });
     (hoisted.mountTerminalSpy.mock.calls[0][4] as { onOpened: () => void }).onOpened();
-    // Strg+Klick auf s3, waehrend s1 fokussiert ist: s3 kommt in deren Kachel.
+    // Ctrl+click on s3 while s1 has the focus: s3 goes into the tile of s1.
     state.focusTile(state.tiles[0].id);
     state.replaceFocusedTile("h1", "s3");
     expect(hoisted.mountTerminalSpy).toHaveBeenCalledTimes(3);
@@ -3924,18 +3910,18 @@ describe("mountGrid: Kanalgrenze beim Oeffnen (Spec 2026-10-19 §8.3)", () => {
     expect(state.tiles.map((tile) => tile.sessionKey)).toEqual(["h1/s3", "h1/s2"]);
   });
 
-  describe("eine gesperrte Kachel ohne je einen Kanal bleibt an einer Kanalgrenze (Spec 2026-10-19 §1 Nr. 1, §8.3)", () => {
+  describe("a locked tile that never had a channel stays at a channel limit (grid spec 2026-10-19 §1 item 1, §8.3)", () => {
     const detail = "Terminal operation failed during Admission: Capacity";
     const sentence = "vm-1 has no free terminal channel right now. Close a terminal and try again.";
 
-    /** Eine Kachel, deren erstes Oeffnen NICHT an einer Kanalgrenze scheiterte:
-     * sie hatte nie einen Kanal und steht mit Sperrleiste und "Reconnect" da. */
+    /** A tile whose first open failed NOT at a channel limit: it never had a
+     * channel, and it shows the lock strip with "Reconnect". */
     function lockedWithoutChannel() {
       const onTerminalError = vi.fn();
       const onTerminalCapacity = vi.fn();
       const onReconnectHost = vi.fn();
       const state = stateWithTiles(["s1"]);
-      // Wie main.ts: ein abgelehntes Oeffnen sperrt die Eingabe.
+      // As in `main.ts`: a refused open locks the input.
       const onTerminalOpenFailed = vi.fn((hostId: string, name: string) => state.lockInput(hostId, name));
       const el = document.createElement("div");
       mount(el, state, { onTerminalError, onTerminalOpenFailed, onTerminalCapacity, onReconnectHost });
@@ -3948,7 +3934,7 @@ describe("mountGrid: Kanalgrenze beim Oeffnen (Spec 2026-10-19 §8.3)", () => {
       return { state, el, onTerminalError, onTerminalCapacity, onTerminalOpenFailed, onReconnectHost };
     }
 
-    it("nach Reconnect: Sperrleiste bleibt, der Satz steht im Banner", () => {
+    it("after Reconnect: the lock strip stays, and the sentence is in the banner", () => {
       const { state, el, onTerminalError, onTerminalCapacity, onTerminalOpenFailed } = lockedWithoutChannel();
       el.querySelector<HTMLButtonElement>(".tile-lock-reconnect")!.click();
       expect(hoisted.mountTerminalSpy).toHaveBeenCalledTimes(2);
@@ -3962,14 +3948,14 @@ describe("mountGrid: Kanalgrenze beim Oeffnen (Spec 2026-10-19 §8.3)", () => {
       expect(el.querySelector<HTMLElement>(".tile-lock")!.hidden).toBe(false);
     });
 
-    it("nach Reconnect, das zuerst den ausgefallenen Host neu verbindet", () => {
+    it("after a Reconnect that first reconnects the failed host", () => {
       const { state, el, onTerminalError, onTerminalCapacity, onTerminalOpenFailed, onReconnectHost } = lockedWithoutChannel();
       state.setHostState("h1", "failed", "transport lost");
       el.querySelector<HTMLButtonElement>(".tile-lock-reconnect")!.click();
       expect(onReconnectHost).toHaveBeenCalledExactlyOnceWith("h1");
       expect(hoisted.mountTerminalSpy).toHaveBeenCalledTimes(1);
-      // Wie main.ts den Host neu verbindet (UX-Spec §5.4): ein Versuch, die neue
-      // Laufzeit-ID, verbunden -- erst jetzt montiert die Kachel ein frisches Terminal.
+      // As `main.ts` reconnects the host (UX spec §5.4): an attempt, the new
+      // runtime ID, connected; only now does the tile mount a fresh terminal.
       state.setHostState("h1", "connecting");
       state.setRuntimeId("h1", "r-h1-new");
       state.setHostState("h1", "connected");
@@ -3984,11 +3970,11 @@ describe("mountGrid: Kanalgrenze beim Oeffnen (Spec 2026-10-19 §8.3)", () => {
       expect(el.querySelector<HTMLElement>(".tile-lock")!.hidden).toBe(false);
     });
 
-    it("ohne Druck, wenn sich der ausgefallene Host von selbst neu verbindet", () => {
+    it("without a press, when the failed host reconnects by itself", () => {
       const { state, el, onTerminalError, onTerminalCapacity, onTerminalOpenFailed, onReconnectHost } = lockedWithoutChannel();
-      // Niemand drueckt "Reconnect": die Kachel zeigt die Sperrleiste, und der Host
-      // verbindet sich selbst neu (UX-Spec §5.4). Beim Montieren des frischen
-      // Terminals ist sie noch gesperrt -- sie bietet den Weg zurueck schon an.
+      // Nobody presses "Reconnect": the tile shows the lock strip, and the
+      // host reconnects by itself (UX spec §5.4). When the fresh terminal
+      // mounts, the tile is still locked: it offers the way back already.
       state.setHostState("h1", "failed", "transport lost");
       state.setHostState("h1", "connecting");
       state.setRuntimeId("h1", "r-h1-new");
@@ -4007,9 +3993,9 @@ describe("mountGrid: Kanalgrenze beim Oeffnen (Spec 2026-10-19 §8.3)", () => {
   });
 });
 
-// UX-Spec §6.3: `terminal.ts` kennt `en.json` nicht -- Beschriftungen und
-// Kuerzel des Terminalmenues kommen aus dieser Ansicht.
-describe("mountGrid: Texte fuer das Terminalmenue (UX-Spec §6.3)", () => {
+// `terminal.ts` does not know `en.json`: the labels and shortcuts of the
+// terminal menu come from this view (UX spec §6.3).
+describe("mountGrid: texts for the terminal menu (UX spec §6.3)", () => {
   interface MenuMountOptions {
     menuTexts: {
       items: Record<"copy" | "paste" | "selectAll" | "find", { label: string; shortcut?: string }>;
@@ -4028,7 +4014,7 @@ describe("mountGrid: Texte fuer das Terminalmenue (UX-Spec §6.3)", () => {
     return calls[calls.length - 1][4] as MenuMountOptions;
   }
 
-  it("reicht die Beschriftungen der vier Eintraege und die Hinweiszeile an das Terminal", () => {
+  it("passes the labels of the four items and the hint line to the terminal", () => {
     const { items, mouseHint } = mountedOptions().menuTexts;
 
     expect(items.copy.label).toBe("Copy");
@@ -4038,7 +4024,7 @@ describe("mountGrid: Texte fuer das Terminalmenue (UX-Spec §6.3)", () => {
     expect(mouseHint).toBe("Shift+drag selects text while a program uses the mouse");
   });
 
-  it("nennt Strg+C und Strg+V als feste Tasten und Suchen aus der Kuerzeltabelle", () => {
+  it("names Ctrl+C and Ctrl+V as fixed keys, and Find from the shortcut table", () => {
     const { items } = mountedOptions().menuTexts;
 
     expect(items.copy.shortcut).toBe("Ctrl+C");
@@ -4048,18 +4034,18 @@ describe("mountGrid: Texte fuer das Terminalmenue (UX-Spec §6.3)", () => {
     expect(items.find.shortcut).toBe("Ctrl+Shift+F");
   });
 
-  it("reicht die festen Tasten mit, die gelten, solange Strg+C/V abgeschaltet ist", () => {
-    // Beide Fassungen kommen von hier: terminal.ts liest keine Kuerzeltabelle.
+  it("also passes the fixed keys that apply while Ctrl+C/V is switched off", () => {
+    // Both versions come from here: `terminal.ts` reads no shortcut table.
     const { fixedShortcuts } = mountedOptions().menuTexts;
 
     expect(fixedShortcuts).toEqual({ copy: "Ctrl+Shift+C", paste: "Ctrl+Shift+V" });
   });
 });
 
-// UX-Spec §6.5, §6.6: `terminal.ts` kennt `en.json` nicht -- Platzhalter,
-// Zaehler, Namen der Knoepfe der Suchleiste und der Tooltip ueber einem Link
-// kommen aus dieser Ansicht.
-describe("mountGrid: Texte fuer Suchleiste und Links (UX-Spec §6.5, §6.6)", () => {
+// `terminal.ts` does not know `en.json`: the placeholder, the counter and the
+// button names of the search bar, and the tooltip over a link, come from
+// this view (UX spec §6.5, §6.6).
+describe("mountGrid: texts for the search bar and links (UX spec §6.5, §6.6)", () => {
   interface SearchMountOptions {
     searchTexts: {
       placeholder: string;
@@ -4084,7 +4070,7 @@ describe("mountGrid: Texte fuer Suchleiste und Links (UX-Spec §6.5, §6.6)", ()
     return calls[calls.length - 1][4] as SearchMountOptions;
   }
 
-  it("reicht den Platzhalter Find und die Namen der vier Knoepfe an das Terminal", () => {
+  it("passes the placeholder Find and the names of the four buttons to the terminal", () => {
     const { searchTexts } = mountedOptions();
 
     expect(searchTexts.placeholder).toBe("Find");
@@ -4094,7 +4080,7 @@ describe("mountGrid: Texte fuer Suchleiste und Links (UX-Spec §6.5, §6.6)", ()
     expect(searchTexts.close).toBe("Close");
   });
 
-  it("formt den Zaehler aus der Vorlage {current}/{total} und sagt No results", () => {
+  it("builds the counter from the template {current}/{total} and says No results", () => {
     const { searchTexts } = mountedOptions();
 
     expect(searchTexts.count(3, 17)).toBe("3/17");
@@ -4102,24 +4088,24 @@ describe("mountGrid: Texte fuer Suchleiste und Links (UX-Spec §6.5, §6.6)", ()
     expect(searchTexts.none).toBe("No results");
   });
 
-  it("reicht den Tooltip ueber einem Link", () => {
+  it("passes the tooltip over a link", () => {
     expect(mountedOptions().linkHint).toBe("Ctrl+click to open");
   });
 
-  it("reicht die Texte der Rueckfrage vor einem Link, dessen Text nicht sein Ziel zeigt", () => {
+  it("passes the texts of the question before a link whose text does not show its target", () => {
     expect(mountedOptions().linkConfirmTexts).toEqual({
       open: "Open link",
       note: "The link text differs from this address.",
     });
   });
 
-  it("reicht den alten Platzhalter allein nicht mehr", () => {
+  it("passes no separate searchPlaceholder", () => {
     expect(mountedOptions()).not.toHaveProperty("searchPlaceholder");
   });
 });
 
-describe("mountGrid: applyTerminalTheme (Spec §12.2)", () => {
-  it("applyTerminalTheme erreicht jede gemountete Kachel, ohne den Refit-Pfad (resize_terminal) anzustossen", () => {
+describe("mountGrid: applyTerminalTheme (UI v2 spec §12.2)", () => {
+  it("applyTerminalTheme reaches each mounted tile without starting the refit path (resize_terminal)", () => {
     vi.useFakeTimers();
     try {
       const state = new AppState();
@@ -4129,7 +4115,7 @@ describe("mountGrid: applyTerminalTheme (Spec §12.2)", () => {
       const handle = mount(el, state);
       state.openSession("h1", "a");
       state.openSession("h1", "b");
-      vi.advanceTimersByTime(1000); // offene Refits aus dem Hinzufuegen abraeumen
+      vi.advanceTimersByTime(1000); // clear the pending refits of adding
       hoisted.fitSpy.mockClear();
       handle.applyTerminalTheme("slate");
       vi.advanceTimersByTime(1000);
@@ -4142,10 +4128,10 @@ describe("mountGrid: applyTerminalTheme (Spec §12.2)", () => {
   });
 });
 
-// UX-Spec §6.7: die Schriftgroesse gilt fuer alle Terminals. Das Raster reicht
-// sie nur weiter; die Anpassung entprellt jede Kachel selbst (`setFontSize`).
-describe("mountGrid: applyTerminalFontSize (UX-Spec §6.7)", () => {
-  it("erreicht jede gemountete Kachel mit derselben Groesse", () => {
+// The font size applies to all terminals (UX spec §6.7). The grid only passes
+// it on; each tile debounces the adjustment itself (`setFontSize`).
+describe("mountGrid: applyTerminalFontSize (UX spec §6.7)", () => {
+  it("reaches each mounted tile with the same size", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
     state.setSessions("h1", ["a", "b"]);
@@ -4161,7 +4147,7 @@ describe("mountGrid: applyTerminalFontSize (UX-Spec §6.7)", () => {
     ]);
   });
 
-  it("ist nach dispose() wirkungslos", () => {
+  it("has no effect after dispose()", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
     state.setSessions("h1", ["a"]);
@@ -4175,9 +4161,9 @@ describe("mountGrid: applyTerminalFontSize (UX-Spec §6.7)", () => {
   });
 });
 
-// UX-Spec §8.4: die `title`-Texte nennen das Kuerzel aus der aktiven Tabelle;
-// der zugaengliche Name (`aria-label`) bleibt die blosse Beschriftung.
-describe("mountGrid: Tooltips nennen ihr Kuerzel (UX-Spec §8.4)", () => {
+// The `title` texts name the shortcut from the active table (UX spec §8.4);
+// the accessible name (`aria-label`) stays the plain label.
+describe("mountGrid: tooltips name their shortcut (UX spec §8.4)", () => {
   function openOne(): { state: AppState; el: HTMLElement } {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
@@ -4188,7 +4174,7 @@ describe("mountGrid: Tooltips nennen ihr Kuerzel (UX-Spec §8.4)", () => {
     return { state, el };
   }
 
-  it("Maximieren, Wiederherstellen und Schliessen am Kachelkopf", () => {
+  it("Maximize, Restore and Close on the tile header", () => {
     const { state, el } = openOne();
     const [maximize, close] = Array.from(el.querySelector(".tile")!.querySelectorAll<HTMLButtonElement>(".tile-btn"));
 
@@ -4201,7 +4187,7 @@ describe("mountGrid: Tooltips nennen ihr Kuerzel (UX-Spec §8.4)", () => {
     expect(maximize.title).toBe("Restore (Ctrl+Shift+M)");
   });
 
-  it("der Knopf im Leerzustand nennt New session", () => {
+  it("the button in the empty state names New session", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
     const el = document.createElement("div");
@@ -4212,7 +4198,7 @@ describe("mountGrid: Tooltips nennen ihr Kuerzel (UX-Spec §8.4)", () => {
     );
   });
 
-  it("die Kuerzel kommen aus DEFAULT_KEYMAP, nicht aus einem Literal", () => {
+  it("the shortcuts come from DEFAULT_KEYMAP, not from a literal", () => {
     const saved = { ...DEFAULT_KEYMAP };
     DEFAULT_KEYMAP["tile.maximize"] = "Ctrl+Shift+X";
     DEFAULT_KEYMAP["session.close"] = "Ctrl+Shift+Q";
@@ -4227,11 +4213,11 @@ describe("mountGrid: Tooltips nennen ihr Kuerzel (UX-Spec §8.4)", () => {
   });
 });
 
-// Aufgabe 10 (UI v2): der Leerzustand traegt ein Icon, eine Primaerpille NUR
-// bei verbundenem Host und die dort wirksamen Kuerzel, die Kopfknoepfe echte
-// Icons statt Glyphen.
-describe("UI v2: Kacheln und Leerzustand (Spec 8, 10)", () => {
-  it("Leerzustand mit verbundenem Host: Icon, Primaerpille 'New session', genau die vier wirksamen Kuerzel (UX-Spec §7.9)", () => {
+// The empty state carries an icon, a primary pill ONLY with a connected host,
+// and the shortcuts that work there; the header buttons carry real icons
+// instead of glyphs.
+describe("UI v2: tiles and the empty state (UI v2 spec §8, §10)", () => {
+  it("empty state with a connected host: icon, primary pill 'New session', exactly the four shortcuts that work (UX spec §7.9)", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
     const el = document.createElement("div");
@@ -4243,14 +4229,14 @@ describe("UI v2: Kacheln und Leerzustand (Spec 8, 10)", () => {
     expect(button.hidden).toBe(false);
     expect(button.textContent).toBe("New session");
     expect(card.querySelector<HTMLElement>(".grid-empty-connect-first")?.hidden).toBe(true);
-    // Task 16, Punkt D: MIT verbundenem Host steht der erklaerende Satz
-    // ("Pick a session ...") -- er sagt dann etwas, das man auch tun kann.
+    // WITH a connected host the explaining sentence ("Pick a session ...")
+    // shows: then it says something the user can also do.
     expect(
       el.querySelector<HTMLElement>(".grid-empty-card p:not(.grid-empty-connect-first)")?.hidden,
     ).toBe(false);
     button.click();
     expect(onNewSession).toHaveBeenCalledTimes(1);
-    // Suchen und Maximieren wirken im leeren Raster nicht und fehlen deshalb.
+    // Find and Maximize do nothing in the empty grid and so are left out.
     const keys = Array.from(card.querySelectorAll(".grid-empty-keys li"));
     expect(keys.map((k) => k.querySelector("kbd")?.textContent)).toEqual([
       "Ctrl+Shift+N",
@@ -4263,7 +4249,7 @@ describe("UI v2: Kacheln und Leerzustand (Spec 8, 10)", () => {
     ]);
   });
 
-  it("die Kuerzel des Leerzustands und des Maximiert-Hinweises kommen aus DEFAULT_KEYMAP", () => {
+  it("the shortcuts of the empty state and of the maximized notice come from DEFAULT_KEYMAP", () => {
     const saved = { ...DEFAULT_KEYMAP };
     DEFAULT_KEYMAP["session.new"] = "Ctrl+Shift+J";
     DEFAULT_KEYMAP.quickOpen = "Ctrl+Shift+K";
@@ -4291,7 +4277,7 @@ describe("UI v2: Kacheln und Leerzustand (Spec 8, 10)", () => {
     }
   });
 
-  it("maximiert: Kopf 'Maximized · Ctrl+Shift+M', Ansage nennt dasselbe Kuerzel (UX-Spec §7.9)", () => {
+  it("maximized: the header says 'Maximized · Ctrl+Shift+M', and the announcement names the same shortcut (UX spec §7.9)", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
     state.setSessions("h1", ["s1", "s2"]);
@@ -4305,13 +4291,14 @@ describe("UI v2: Kacheln und Leerzustand (Spec 8, 10)", () => {
     const maximize = tilesByPosition(el)[1].querySelector<HTMLButtonElement>(".tile-btn")!;
     expect(maximize.textContent).toBe("Maximized · Ctrl+Shift+M");
     expect(maximize.title).toBe("Restore (Ctrl+Shift+M)");
-    // Die Nummer ist die Position + 1, auch maximiert (Spec 2026-10-19 §4.1).
+    // The number is the position + 1, also when maximized (grid spec
+    // 2026-10-19 §4.1).
     expect(el.querySelector('.tile-grid-view > .ab-visually-hidden[aria-live="polite"]')?.textContent).toBe(
       "Terminal 2 maximized. Press Ctrl+Shift+M to restore.",
     );
   });
 
-  it("Leerzustand ohne verbundenen Host: keine Pille, dafuer der Hinweis", () => {
+  it("empty state without a connected host: no pill, the hint instead", () => {
     const state = new AppState();
     state.upsertHost({ ...makeHost("h1", "vm-1"), state: "disconnected" });
     const el = document.createElement("div");
@@ -4320,14 +4307,14 @@ describe("UI v2: Kacheln und Leerzustand (Spec 8, 10)", () => {
     const hint = el.querySelector<HTMLElement>(".grid-empty-connect-first")!;
     expect(hint.hidden).toBe(false);
     expect(hint.textContent).toBe("Connect a host in the sidebar to begin.");
-    // Task 16, Punkt D: EIN Satz, nicht zwei. "Pick a session from the
-    // sidebar" verweist auf etwas, das es ohne Verbindung nicht gibt.
+    // ONE sentence, not two. "Pick a session from the sidebar" points to
+    // something that does not exist without a connection.
     expect(
       el.querySelector<HTMLElement>(".grid-empty-card p:not(.grid-empty-connect-first)")?.hidden,
     ).toBe(true);
   });
 
-  it("Kopfknoepfe tragen Icons; das Maximieren-Icon wechselt mit dem Zustand", () => {
+  it("the header buttons carry icons; the maximize icon changes with the state", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
     state.setSessions("h1", ["s1"]);
@@ -4343,7 +4330,7 @@ describe("UI v2: Kacheln und Leerzustand (Spec 8, 10)", () => {
     expect(maximize.querySelector(".icon-box")?.getAttribute("data-icon")).toBe("minimize-2");
   });
 
-  it("genau eine Kachel ist fokussiert (Chip gefuellt, Titel 600 per CSS)", () => {
+  it("exactly one tile has the focus (chip filled, title 600 by CSS)", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
     state.setSessions("h1", ["a", "b"]);
@@ -4367,7 +4354,7 @@ describe("UI v2: Kacheln und Leerzustand (Spec 8, 10)", () => {
     mount(el, state);
     state.openSession("h1", "s1");
     const head = el.querySelector<HTMLElement>(".tile .tile-head")!;
-    // UI v2 8.2: chip, title, agent slot, host, then the buttons.
+    // UI v2 spec §8.2: chip, title, agent slot, host, then the buttons.
     const order = Array.from(head.children).map((child) => child.className.split(" ")[0]);
     expect(order.indexOf("tile-agent")).toBe(order.indexOf("tile-title") + 1);
     expect(order.indexOf("tile-host")).toBe(order.indexOf("tile-agent") + 1);
@@ -4377,8 +4364,8 @@ describe("UI v2: Kacheln und Leerzustand (Spec 8, 10)", () => {
     expect(el.querySelector<HTMLElement>(".tile-lock-chip:not([hidden])")?.textContent).toBe("Disconnected");
   });
 
-  // Optik-Runde vom 24.10.: in einer schmalen Kachel zeigt die Pille nur ihren
-  // Punkt (styles.css); ihr Wort steht deshalb im Tooltip, vor dem Grund.
+  // In a narrow tile the pill shows only its dot (`.tile--narrow` in
+  // styles.css); so its word is in the tooltip, before the reason.
   it("puts the pill's word in its own element and, in the tile head, in front of the reason in its tooltip", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
@@ -4396,8 +4383,8 @@ describe("UI v2: Kacheln und Leerzustand (Spec 8, 10)", () => {
   });
 });
 
-describe("mountGrid: Sessions des Standard-Sockets (Spec 2026-10-25 §5, §6.4)", () => {
-  it("montiert die fremde Kachel mit ihrem Socket und meldet ihn in jedem Rueckruf", () => {
+describe("mountGrid: sessions of the standard socket (standard-socket spec 2026-10-25 §5, §6.4)", () => {
+  it("mounts the foreign tile with its socket and reports the socket in each callback", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
     state.setSessionRecords("h1", [{ name: "main" }]);
@@ -4425,8 +4412,8 @@ describe("mountGrid: Sessions des Standard-Sockets (Spec 2026-10-25 §5, §6.4)"
   });
 });
 
-describe("mountGrid: Kennzeichen tmux (Spec 2026-10-25 §7)", () => {
-  it("traegt es nur der Kopf einer Kachel des Standard-Sockets", () => {
+describe("mountGrid: the tmux mark (standard-socket spec 2026-10-25 §7)", () => {
+  it("only the header of a tile of the standard socket carries it", () => {
     const state = new AppState();
     state.upsertHost(makeHost("h1", "vm-1"));
     state.setSessionRecords("h1", [{ name: "main" }]);
