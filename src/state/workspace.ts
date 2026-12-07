@@ -1,66 +1,63 @@
-// Der Arbeitsplatz in settings.toml (UX-Spec §7.1, §7.2, §9.2): Layout,
-// eingeklappte Seitenleiste, aufgeklappte Hosts, die Hosts, die der Nutzer
-// verbunden haben will, die Kacheln und je Host die Verzeichnisse.
+// The workspace in settings.toml (UX spec §7.1, §7.2, §9.2): layout,
+// collapsed sidebar, expanded hosts, the hosts the user wants connected, the
+// tiles, and the directories per host.
 //
-// Dieses Modul leitet den Arbeitsplatz aus `AppState` ab, vergleicht ihn mit dem
-// gespeicherten und schreibt ihn 500 ms nach der letzten Aenderung als ganzen
-// Schnappschuss (`ui_settings` ersetzt `workspace` als Ganzes). Beim Start
-// wendet es an, was der Nutzer zuletzt hatte. Daneben fuehrt es, was AppState
-// nicht kennt:
+// This module derives the workspace from `AppState`, compares it with the
+// stored one and writes it 500 ms after the last change as a whole snapshot
+// (`ui_settings` replaces `workspace` as a whole). At startup it applies what
+// the user had last. Besides that it keeps what AppState does not know:
 //
-// - `connected` folgt Ereignissen, nicht dem Zustand des Augenblicks: hinzu
-//   nach jeder erfolgreichen Verbindung, weg nur, wenn der Nutzer trennt oder
-//   den Host entfernt. Ein Host, der am Netz scheiterte, bleibt drin.
-// - Gespeicherte Kacheln eines Hosts, der in diesem Lauf noch nicht verbunden
-//   und gelistet ist, warten nach Sessionschluessel und gehen an ihrer
-//   Position in jeden Schnappschuss. Kommt seine Liste, legt die App sie
-//   einmal an ihre gespeicherte Position, hoechstens ans Ende -- nur, wenn die
-//   Session noch existiert und keine Grenze erreicht ist. Oeffnet der Nutzer
-//   die Session vorher selbst oder entfernt er den Host, verfaellt der
-//   Eintrag; andere Kacheln nehmen ihr nichts weg (Spec 2026-10-19 §4.6). So
-//   verliert ein Neustart die Kacheln der Passwort-Hosts nicht.
-// - `dirs` fuehrt je Host die Verzeichnisse fuer "Neue Session" (§7.6):
-//   gelesen beim Start, ersetzt nach jedem erfolgreichen Anlegen (`setDirs`).
+// - `connected` follows events, not the state of the moment: a host is added
+//   after each successful connection and removed only when the user
+//   disconnects or removes it. A host that failed on the network stays in.
+// - Saved tiles of a host that is not yet connected and listed in this run
+//   wait by session key and are included in every snapshot at their
+//   position. When the host's list comes, the app adds them once at their
+//   saved position, at most at the end -- only if the session still exists
+//   and no limit is reached. If the user opens the session first, or removes
+//   the host, the entry lapses; other tiles do not take its place (spec
+//   2026-10-19 §4.6). So a restart does not lose the tiles of password hosts.
+// - `dirs` keeps the directories per host for "New session" (UX spec §7.6):
+//   read at startup, replaced after each successful create (`setDirs`).
 //
-// Ohne gelesenen Stand schreibt es nie: ein fluechtiger Lesefehler darf den
-// gespeicherten Arbeitsplatz nicht mit einem leeren ueberschreiben.
+// Without a read state it never writes: a passing read error must not
+// overwrite the stored workspace with an empty one.
 import { sessionKey, sessionKeyOf, socketOf, type AppState, type Host, type SessionSocket } from "./app-state";
 import { MAX_TILES } from "./tile-assignment";
 import type { HostDirsDto, TileEntryDto, WorkspaceDto } from "../views/types";
 
-/** UX-Spec §7.1: Ruhe vor dem Schreiben. */
+/** UX spec §7.1: quiet time before the write. */
 export const WORKSPACE_PERSIST_MS = 500;
-/** UX-Spec §7.2: so viele Verbindungen baut der Start hoechstens zugleich auf. */
+/** UX spec §7.2: the startup sets up at most this many connections at once. */
 export const RESTORE_CONNECT_LIMIT = 3;
-/** Spec 2026-10-19 §4.6, Nachtrag vom 24.10.: so lange wartet der Start
- * hoechstens auf die Listen der Hosts, die er selbst verbindet, bevor er die
- * gespeicherten Kacheln anlegt. */
+/** Spec 2026-10-19 §4.6: the startup waits at most this long for the lists of
+ * the hosts it connects itself, before it adds the saved tiles. */
 export const RESTORE_HOLD_MS = 5000;
-/** UX-Spec §7.6: so viele letzte Verzeichnisse fuehrt jeder Host (Rust
+/** UX spec §7.6: each host keeps this many recent directories (Rust
  * `MAX_RECENT_DIRS`). */
 export const RECENT_DIRS_LIMIT = 5;
 
-/** Plaetze 0 bis 8 (Spec 2026-10-19 §4.6). */
+/** Slots 0 to 8 (spec 2026-10-19 §4.6). */
 const TILE_SLOTS = MAX_TILES;
 
-/** `tiles_version` der Kachelliste; das schreibt das Frontend. */
+/** `tiles_version` of the tile list; this is what the frontend writes. */
 export const TILES_VERSION = 2;
 
-/** Spec 2026-10-19 §4.6: `layout` wird nur noch abgeleitet geschrieben -- 4 ab
- * vier Kacheln, 2 bei zwei oder drei, sonst 1 --, damit 0.1.2 die ersten vier
- * zeigt. Gelesen zaehlt es nur fuer die Altregel in `readWorkspace`. */
+/** Spec 2026-10-19 §4.6: `layout` is only written as a derived value -- 4
+ * from four tiles, 2 for two or three, otherwise 1 -- so that version 0.1.2
+ * shows the first four. When read, it counts only for the rule for old files
+ * in `readWorkspace`. */
 function layoutFor(count: number): 1 | 2 | 4 {
   return count >= 4 ? 4 : count >= 2 ? 2 : 1;
 }
 
-/** Wohin eine gespeicherte Kachel in die laufende Reihe gehoert (Spec
- * 2026-10-19 §4.6: an ihre gespeicherte Position, hoechstens ans Ende).
- * `anchors` nennt je Position den gespeicherten Platz der Kachel dort, `null`
- * fuer eine, die der Nutzer in diesem Lauf geoeffnet hat. Liegen schon
- * wiederhergestellte Kacheln, richtet sich die Position nach ihnen -- hinter
- * die letzte mit kleinerem Platz, sonst vor die erste mit groesserem --, damit
- * die Platzreihenfolge auch stimmt, wenn die Hosts in anderer Folge
- * verbinden. Sonst gilt der Platz selbst. */
+/** Where a saved tile belongs in the current row (spec 2026-10-19 §4.6: at
+ * its saved position, at most at the end). `anchors` gives, per position, the
+ * saved slot of the tile there, or `null` for one the user opened in this
+ * run. If restored tiles are already there, the position follows them --
+ * behind the last one with a smaller slot, otherwise before the first one with
+ * a larger slot -- so that the slot order holds even when the hosts connect
+ * in another order. Otherwise the slot itself counts. */
 export function insertionIndex(anchors: ReadonlyArray<number | null>, slot: number): number {
   for (let i = anchors.length - 1; i >= 0; i--) {
     const own = anchors[i];
@@ -74,7 +71,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Host-Ids, die es gibt, jede einmal, in der gelesenen Reihenfolge. */
+/** Host IDs that exist, each once, in the order read. */
 function readHostIds(raw: unknown, known: ReadonlySet<string>): string[] {
   if (!Array.isArray(raw)) return [];
   const ids: string[] = [];
@@ -84,9 +81,9 @@ function readHostIds(raw: unknown, known: ReadonlySet<string>): string[] {
   return ids;
 }
 
-/** Brauchbare Kacheln: ganzzahliger Platz 0 bis 8, bekannter Host, Session mit
- * Namen. Jeder Platz und jede Session hoechstens einmal (der erste Eintrag
- * gilt), nach Platz geordnet -- Rust erzwingt beides nicht. */
+/** Usable tiles: an integer slot from 0 to 8, a known host, a session with a
+ * name. Each slot and each session at most once (the first entry counts),
+ * ordered by slot -- Rust enforces neither. */
 function readTiles(raw: unknown, known: ReadonlySet<string>): TileEntryDto[] {
   if (!Array.isArray(raw)) return [];
   const tiles: TileEntryDto[] = [];
@@ -104,10 +101,9 @@ function readTiles(raw: unknown, known: ReadonlySet<string>): TileEntryDto[] {
   return tiles.sort((a, b) => a.slot - b.slot);
 }
 
-/** `dirs` unveraendert, auch fuer unbekannte Hosts (Rust verwirft sie beim
- * Speichern) -- als Kopie, damit eine spaetere Aenderung den gespeicherten
- * Stand nicht mitveraendert. Nur ein Eintrag ohne Liste `recent` faellt weg;
- * Rust liefert keinen solchen. */
+/** `dirs` unchanged, also for unknown hosts (Rust drops them on save) -- as a
+ * copy, so that a later change does not change the stored state with it. Only
+ * an entry without a `recent` list is dropped; Rust never returns one. */
 function readDirs(raw: unknown): Record<string, HostDirsDto> {
   const dirs: Record<string, HostDirsDto> = {};
   if (!isRecord(raw)) return dirs;
@@ -123,39 +119,39 @@ function copyDirs(dirs: Readonly<Record<string, HostDirsDto>>): Record<string, H
   return copy;
 }
 
-/** Ein Verzeichnis ohne Schraegstrich am Ende, damit `/srv/app/` und
- * `/srv/app` ein Eintrag sind; die Wurzel bleibt `/`. */
+/** A directory without a trailing slash, so that `/srv/app/` and `/srv/app`
+ * are one entry; the root stays `/`. */
 function withoutTrailingSlash(dir: string): string {
   return dir.length > 1 ? dir.replace(/\/+$/, "") || "/" : dir;
 }
 
-/** Die Verzeichnisse eines Hosts, nachdem eine Session in `dir` angelegt wurde
- * (UX-Spec §7.6): `dir` ist das zuletzt genutzte und steht vorn in `recent`,
- * jedes Verzeichnis hoechstens einmal, hoechstens fuenf. Ein Schraegstrich am
- * Ende zaehlt nicht -- auch nicht an aelteren Eintraegen. Ein neues Objekt. */
+/** The directories of a host after a session was created in `dir` (UX spec
+ * §7.6): `dir` is the one used last and comes first in `recent`, each
+ * directory at most once, at most five. A trailing slash does not count -- not
+ * on older entries either. A new object. */
 export function withRecentDir(entry: HostDirsDto | null, dir: string): HostDirsDto {
   const last = withoutTrailingSlash(dir);
   const recent = [...new Set([last, ...(entry?.recent ?? []).map(withoutTrailingSlash)])].slice(0, RECENT_DIRS_LIMIT);
   return { last, recent };
 }
 
-/** Prueft den gelesenen Arbeitsplatz (`UiSettingsDto.workspace`). `null`, wenn
- * es keiner ist: dann gibt es nichts wiederherzustellen und keinen Stand, an
- * dem sich ein Schreiben messen koennte. Jedes Feld einzeln, Unbrauchbares wird
- * zum Standard. Eintraege von Hosts, die es nicht mehr gibt, fallen weg -- Rust
- * verwirft sie erst beim Speichern. */
+/** Checks the read workspace (`UiSettingsDto.workspace`). `null` if it is
+ * none: then there is nothing to restore and no state a write could be
+ * measured against. Each field on its own; anything unusable becomes the
+ * default. Entries of hosts that no longer exist are dropped, except in `dirs`
+ * (`readDirs`); Rust drops them only on save. */
 export function readWorkspace(raw: unknown, hostIds: readonly string[]): WorkspaceDto | null {
   if (!isRecord(raw)) return null;
   const known = new Set(hostIds);
   const layout = raw.layout === 2 ? 2 : raw.layout === 4 ? 4 : 1;
   const tiles = readTiles(raw.tiles, known);
-  // Spec 2026-10-19 §4.6: aus einer alten Datei (Platzmodell) oeffnen nur die
-  // Plaetze, die mit ihrem `layout` sichtbar waren; geparkte dahinter
-  // entfallen. Danach gilt der Stand als neuer.
+  // Spec 2026-10-19 §4.6: from an old file (slot model) only the slots that
+  // were visible with its `layout` open; parked ones behind them are dropped.
+  // After that, the state counts as the new model.
   const kept = raw.tiles_version === TILES_VERSION ? tiles : tiles.filter((tile) => tile.slot < layout);
   return {
-    // Abgeleitet wie beim Schreiben: ein Start ohne Aenderung schreibt nichts,
-    // auch wenn die Datei ein anderes `layout` traegt.
+    // Derived as when writing: a start without a change writes nothing, even
+    // when the file carries another `layout`.
     layout: layoutFor(kept.length),
     tiles_version: TILES_VERSION,
     sidebar_collapsed: raw.sidebar_collapsed === true,
@@ -166,8 +162,9 @@ export function readWorkspace(raw: unknown, hostIds: readonly string[]): Workspa
   };
 }
 
-/** Name und Socket einer gespeicherten Kachel (Spec 2026-10-25 §5): eine
- * fremde traegt ihren Namen in `foreign_session`, `session` ist leer. */
+/** Name and socket of a saved tile (standard-socket spec 2026-10-25 §5): a
+ * tile of the default socket carries its name in `foreign_session`, and
+ * `session` is empty. */
 function tileSession(tile: TileEntryDto): { name: string; socket: SessionSocket } {
   return tile.socket === "default" && tile.foreign_session
     ? { name: tile.foreign_session, socket: "default" }
@@ -179,15 +176,16 @@ function tileSessionKey(tile: TileEntryDto): string {
   return sessionKey(tile.host_id, name, socket);
 }
 
-/** Die gespeicherte Form: die eigene wie bisher, die fremde in der Form, die
- * 0.2.x an ihrem leeren `session` verwirft. */
+/** The saved form: a tile of the own socket names its session in `session`;
+ * one of the default socket uses the form that 0.2.x drops because `session`
+ * is empty. */
 function tileEntry(slot: number, hostId: string, name: string, socket: SessionSocket): TileEntryDto {
   return socket === "default"
     ? { slot, host_id: hostId, session: "", foreign_session: name, socket: "default" }
     : { slot, host_id: hostId, session: name };
 }
 
-/** Was eine gelesene Kachel nennt; jede gemischte Form ist keine (wie
+/** What a read tile names; any mixed form names nothing (like
  * `settings::TileEntry::is_valid`). */
 function storedSession(entry: Record<string, unknown>): { name: string; socket: SessionSocket } | null {
   const { session, foreign_session: foreign, socket } = entry;
@@ -200,8 +198,8 @@ function storedSession(entry: Record<string, unknown>): { name: string; socket: 
     : null;
 }
 
-/** Host und Session hinter einem Kachelschluessel -- ueber `sessionKey`
- * verglichen, nicht zerlegt (ausserhalb von `app-state.ts` ist er opak). */
+/** Host and session behind a tile key -- compared through `sessionKey`, not
+ * split up: this module treats the key as opaque. */
 function tileOwner(
   hosts: readonly Host[],
   key: string,
@@ -213,28 +211,27 @@ function tileOwner(
   return null;
 }
 
-/** Was der Arbeitsplatz neben AppState fuehrt -- ausdruecklich KEIN frueherer
- * Schnappschuss: dessen Kacheln kaemen sonst als wartende zurueck, auch die,
- * die der Nutzer laengst geschlossen hat. */
+/** What the workspace keeps besides AppState -- explicitly NOT an earlier
+ * snapshot: its tiles would otherwise come back as waiting ones, also those
+ * the user closed long ago. */
 export interface WorkspaceExtras {
-  /** Die eingeklappte Seitenleiste (main.ts fuehrt sie). */
+  /** The collapsed sidebar (`main.ts` keeps it). */
   sidebarCollapsed: boolean;
-  /** Die Hosts, die der Nutzer verbunden haben will. */
+  /** The hosts the user wants connected. */
   connected: readonly string[];
-  /** Gespeicherte Kacheln, deren Host in diesem Lauf noch nicht gelistet ist. */
+  /** Saved tiles whose host is not listed yet in this run. */
   pendingTiles: readonly TileEntryDto[];
-  /** Je wiederhergestellter Kachel (`Tile.id`) ihr gespeicherter Platz: die
-   * Anker, an denen sich wartende Kacheln einreihen (`insertionIndex`). */
+  /** Per restored tile (`Tile.id`), its saved slot: the anchors that waiting
+   * tiles line up at (`insertionIndex`). */
   restoredSlots?: ReadonlyMap<number, number>;
   dirs: Readonly<Record<string, HostDirsDto>>;
 }
 
-/** Der Arbeitsplatz, wie die App ihn gerade zeigt. Aus `state`: die Kacheln in
- * Anzeigereihenfolge und die aufgeklappten Hosts (in der Reihenfolge der
- * Seitenleiste). Aus `extras` der Rest; jede wartende Kachel geht an ihrer
- * Position mit, solange ihre Session in keiner Kachel steht. `slot` ist
- * danach die Position 0 bis 8, `layout` abgeleitet. Keine Dubletten, keine
- * unbekannten Hosts; alles als Kopie. */
+/** The workspace as the app shows it now. From `state`: the tiles in display
+ * order and the expanded hosts (in sidebar order). From `extras`: the rest;
+ * each waiting tile is included at its position as long as its session is
+ * in no tile. `slot` is then the position 0 to 8, and `layout` is derived. No
+ * duplicates, no unknown hosts; everything as a copy. */
 export function workspaceFromState(state: AppState, extras: WorkspaceExtras): WorkspaceDto {
   const known = new Set(state.hosts.map((host) => host.id));
   const rows: Array<{ anchor: number | null; host_id: string; name: string; socket: SessionSocket }> = [];
@@ -251,9 +248,9 @@ export function workspaceFromState(state: AppState, extras: WorkspaceExtras): Wo
   }
   const shown = new Set(state.tiles.map((tile) => tile.sessionKey));
   for (const tile of [...extras.pendingTiles].sort((a, b) => a.slot - b.slot)) {
-    // Hoechstens neun Plaetze: eine wartende Kachel schiebt nie eine offene
-    // aus der Datei; sie selbst koennte `restoreTiles` an der Gesamtgrenze
-    // ohnehin nicht mehr anlegen.
+    // At most nine slots: a waiting tile never pushes an open one out of the
+    // file; at the total limit, `restoreTiles` could not add the waiting tile
+    // anyway.
     if (rows.length >= TILE_SLOTS) break;
     const key = tileSessionKey(tile);
     if (!known.has(tile.host_id) || shown.has(key)) continue;
@@ -262,7 +259,7 @@ export function workspaceFromState(state: AppState, extras: WorkspaceExtras): Wo
     const { name, socket } = tileSession(tile);
     rows.splice(at, 0, { anchor: tile.slot, host_id: tile.host_id, name, socket });
   }
-  // `slice` bleibt als Wache: `state.tiles` haelt die Gesamtgrenze selbst ein.
+  // `slice` stays as a guard: `state.tiles` keeps the total limit itself.
   const tiles = rows.slice(0, TILE_SLOTS).map((row, slot) => tileEntry(slot, row.host_id, row.name, row.socket));
   return {
     layout: layoutFor(tiles.length),
@@ -297,10 +294,9 @@ function tileKey(tile: TileEntryDto): string {
   return JSON.stringify([tile.slot, tile.host_id, tile.session, tile.foreign_session ?? null, tile.socket ?? null]);
 }
 
-/** Gleich, wenn jedes gespeicherte Feld gleich ist. Die Reihenfolge in
- * `expanded`, `connected` und `tiles` traegt keine Bedeutung (der Start
- * verbindet in der Reihenfolge der Seitenleiste), die in `dirs.recent` schon
- * (neueste zuerst). */
+/** Equal when every saved field is equal. The order in `expanded`,
+ * `connected` and `tiles` carries no meaning (the startup connects in sidebar
+ * order); the order in `dirs.recent` does (newest first). */
 export function sameWorkspace(a: WorkspaceDto, b: WorkspaceDto): boolean {
   return (
     a.layout === b.layout &&
@@ -314,38 +310,38 @@ export function sameWorkspace(a: WorkspaceDto, b: WorkspaceDto): boolean {
 }
 
 export interface WorkspaceWriter {
-  /** Plant einen Schnappschuss. Geschrieben wird 500 ms nach der letzten
-   * Aenderung, und nur, wenn er sich von dem unterscheidet, was settings.toml
-   * haelt -- oder gleich halten wird, wenn gerade geschrieben wird. Derselbe
-   * Stand noch einmal (etwa nach einem Status-Poll) schiebt nichts hinaus. */
+  /** Plans a snapshot. It is written 500 ms after the last change, and only if
+   * it differs from what settings.toml holds -- or is about to hold, while a
+   * write is in progress. The same state again (say after a status poll)
+   * does not push the write back. */
   schedule(ws: WorkspaceDto): void;
-  /** Schreibt einen geplanten Schnappschuss sofort (nach einem laufenden). */
+  /** Writes a planned snapshot at once (after one in progress). */
   flush(): Promise<void>;
-  /** Verwirft einen geplanten Schnappschuss; danach plant der Schreiber nichts mehr. */
+  /** Drops a planned snapshot; after that the writer plans nothing. */
   dispose(): void;
 }
 
-/** `write` schickt den Schnappschuss (in der App `ui_settings` mit
- * `{ workspace }`). `stored` ist der Stand, den settings.toml haelt -- der
- * erste Vergleich laeuft gegen ihn, so schreibt ein Start ohne Aenderung
- * nichts. Ohne ihn schreibt schon der erste Plan.
+/** `write` sends the snapshot (in the app, `ui_settings` with
+ * `{ workspace }`). `stored` is the state settings.toml holds -- the first
+ * comparison runs against it, so a start without a change writes nothing.
+ * Without it, the first plan already writes.
  *
- * Es laeuft hoechstens ein Schreiben zugleich, und solange es laeuft, gilt sein
- * Schnappschuss als der Stand der Datei: so geht auch eine Rueckkehr zum alten
- * Stand waehrend des Schreibens nicht verloren. Ein gescheitertes Schreiben
- * gilt nicht als gespeichert; derselbe Stand wird aber erst nach einer echten
- * Aenderung wieder versucht -- sonst loeste bei dauerhaft gesperrter Datei jede
- * Benachrichtigung, auch der Status-Poll, ein neues Schreiben aus (§7.1). */
+ * At most one write runs at a time, and while it runs, its snapshot counts as
+ * the state of the file: so a return to the old state during the write is not
+ * lost either. A failed write does not count as saved; but the same state is
+ * tried again only after a real change -- otherwise, with a file that stays
+ * locked, every notification, the status poll included, would start a new
+ * write (UX spec §7.1). */
 export function createWorkspaceWriter(
   write: (ws: WorkspaceDto) => Promise<void>,
   delayMs = WORKSPACE_PERSIST_MS,
   stored: WorkspaceDto | null = null,
 ): WorkspaceWriter {
-  /** Was settings.toml nach unserem Wissen haelt. */
+  /** What settings.toml holds as far as we know. */
   let saved = stored;
-  /** Das laufende Schreiben. */
+  /** The write in progress. */
   let writing: { ws: WorkspaceDto; done: Promise<void> } | null = null;
-  /** Der zuletzt gescheiterte Schnappschuss, bis sich der Stand aendert. */
+  /** The snapshot that failed last, until the state changes. */
   let failed: WorkspaceDto | null = null;
   let planned: WorkspaceDto | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -357,17 +353,18 @@ export function createWorkspaceWriter(
   async function flush(): Promise<void> {
     clearTimeout(timer);
     timer = undefined;
-    // Erst das laufende Schreiben abwarten, dann gegen sein Ergebnis vergleichen.
+    // Wait for the write in progress first, then compare with its result.
     while (writing) await writing.done;
     const ws = planned;
     planned = null;
     if (ws === null || !differs(ws, saved)) return;
-    // Ein neuer Versuch: ein frueheres Scheitern sagt ueber ihn nichts mehr.
+    // A new attempt: an earlier failure says nothing about it.
     failed = null;
     const entry: { ws: WorkspaceDto; done: Promise<void> } = { ws, done: Promise.resolve() };
     writing = entry;
-    // Ueber den Executor: auch ein Fehler, den `write` sofort wirft, endet als
-    // Ablehnung -- sonst bliebe `writing` stehen, und kein Schreiben kaeme mehr.
+    // Through the executor: an error that `write` throws at once also ends as
+    // a rejection -- otherwise `writing` would stay set, and no write would
+    // come any more.
     entry.done = new Promise<void>((resolve, reject) => {
       write(ws).then(resolve, reject);
     })
@@ -377,11 +374,11 @@ export function createWorkspaceWriter(
           failed = null;
         },
         (error: unknown) => {
-          // Wie bei den [ui]-Feldern kein Banner. Ist inzwischen ein neuer
-          // Stand geplant, sagt das Scheitern ueber ihn nichts: er entscheidet
-          // selbst, ob er schreibt. Bliebe `failed` stehen, obwohl er zum
-          // gespeicherten Stand zurueckfuehrt und darum nicht schreibt, hielte
-          // es den naechsten echten Wechsel auf denselben Stand auf.
+          // As with the [ui] fields, no banner. If a new state is planned
+          // meanwhile, the failure says nothing about it: that state decides
+          // for itself whether it writes. If `failed` stayed set although
+          // that state leads back to the saved one and so does not write, it
+          // would hold up the next real change to the same state.
           failed = planned === null ? ws : null;
           console.warn(`[workspace] ui_settings write failed: ${String(error)}`);
         },
@@ -414,9 +411,9 @@ export function createWorkspaceWriter(
   };
 }
 
-/** Verbindet die Hosts in ihrer Reihenfolge, hoechstens `limit` zugleich
- * (UX-Spec §7.2). Der naechste beginnt, sobald einer fertig ist; ein
- * Fehlschlag haelt die uebrigen nicht auf. */
+/** Connects the hosts in their order, at most `limit` at once (UX spec
+ * §7.2). The next one starts as soon as one is done; a failure does not hold
+ * up the others. */
 export async function connectInOrder(
   hostIds: readonly string[],
   connect: (hostId: string) => Promise<unknown>,
@@ -439,91 +436,91 @@ export async function connectInOrder(
 
 export interface WorkspaceSyncDeps {
   state: AppState;
-  /** Schickt einen ganzen Schnappschuss (in der App `ui_settings` mit `{ workspace }`). */
+  /** Sends a whole snapshot (in the app, `ui_settings` with `{ workspace }`). */
   write: (ws: WorkspaceDto) => Promise<void>;
-  /** Die eingeklappte Seitenleiste fuehrt main.ts: gelesen fuer jeden
-   * Schnappschuss, gesetzt beim Start. Jede Aenderung meldet main.ts mit
-   * `changed()`. */
+  /** `main.ts` keeps the collapsed sidebar: read for each snapshot, set at
+   * startup. `main.ts` reports every change with `changed()`. */
   sidebarCollapsed: () => boolean;
   setSidebarCollapsed: (collapsed: boolean) => void;
   delayMs?: number;
-  /** Frist des Starts fuer die Listen (`RESTORE_HOLD_MS`). */
+  /** The startup's deadline for the lists (`RESTORE_HOLD_MS`). */
   holdMs?: number;
 }
 
 export interface WorkspaceSync {
-  /** Uebernimmt den gelesenen Arbeitsplatz, einmal je Lauf, nachdem die Hosts
-   * geladen sind. Mit `restore` gelten Seitenleiste und aufgeklappte Hosts
-   * sofort, die Kacheln warten auf ihre Hosts, und das Ergebnis nennt
-   * die Hosts aus `connected`, die der Start verbindet: Schluessel oder
-   * ssh-agent, in der Reihenfolge der Seitenleiste. Was der Nutzer vor der
-   * Antwort verbunden, getrennt oder entfernt hat, gilt weiter. Ohne `restore`
-   * startet die App leer, gespeichert wird trotzdem -- der erste Vergleich
-   * laeuft dann gegen den leeren Start, damit der Start selbst nichts
-   * ueberschreibt. Ab hier wird geschrieben; ohne brauchbaren Stand nie. */
+  /** Applies the read workspace, once per run, after the hosts are loaded.
+   * With `restore`, the sidebar and the expanded hosts apply at once, the
+   * tiles wait for their hosts, and the result names the hosts from
+   * `connected` that the startup connects: key or ssh-agent, in sidebar
+   * order. What the user connected, disconnected or removed before the answer
+   * still holds. Without `restore`, the app starts empty and still saves --
+   * the first comparison then runs against the snapshot at this point, so
+   * that the startup itself overwrites nothing. From here on it writes;
+   * without a usable state, never. */
   start(raw: unknown, restore: boolean): string[];
-  /** Nach jeder Aenderung (AppState-Benachrichtigung, Seitenleiste): vergleicht
-   * und plant das Schreiben. */
+  /** After each change (AppState notification, sidebar): compares and plans
+   * the write. */
   changed(): void;
-  /** Eine Verbindung ist gelungen, von Hand oder automatisch. */
+  /** A connection succeeded, by hand or automatically. */
   hostConnected(hostId: string): void;
-  /** Der Nutzer hat getrennt -- nur dieser Weg nimmt einen Host aus `connected`. */
+  /** The user disconnected the host. Of the ways a host is disconnected, only
+   * this one removes it from `connected` (removing the host is
+   * `hostRemoved`). */
   hostDisconnectedByUser(hostId: string): void;
-  /** Der Host ist entfernt: seine Eintraege in `connected`, den wartenden
-   * Kacheln und `dirs` fallen weg. */
+  /** The host is removed: its entries in `connected`, in the waiting tiles
+   * and in `dirs` are dropped. */
   hostRemoved(hostId: string): void;
-  /** Will der Nutzer diesen Host verbunden haben? Die Warteschlange des Starts
-   * fragt das, unmittelbar bevor sie ihn verbindet. */
+  /** Does the user want this host connected? The startup's queue asks this
+   * right before it connects the host. */
   wantsConnected(hostId: string): boolean;
-  /** Die Sessionliste dieses Hosts ist da: legt seine wartenden Kacheln an
-   * ihre Positionen, ohne Fokus; sie warten danach nicht mehr. Waehrend der
-   * Start noch auf einen Host wartet, den er selbst verbindet, legt es erst
-   * an, wenn der letzte gelistet ist oder sein Versuch endete, oder nach
-   * `RESTORE_HOLD_MS`: dann alle in einem Zug, und keine Kachel eines frueh
-   * gelisteten Hosts aendert ihre Groesse, weil ein spaeterer dazukommt
-   * (Spec 2026-10-19 §4.5, §4.6). */
+  /** This host's session list is there: adds its waiting tiles at their
+   * positions, without focus; they stop waiting. A tile of the default socket
+   * waits on until that socket's list is current. While the startup still
+   * waits for a host it connects itself, the tiles come only when the last
+   * such host is listed or its attempt ended, or after `RESTORE_HOLD_MS`:
+   * then all in one go, and no tile of a host listed early changes its size
+   * because a later one joins (spec 2026-10-19 §4.5, §4.6). */
   hostListed(hostId: string): void;
-  /** Unmittelbar bevor der Nutzer selbst eine Session oeffnet: der Start
-   * wartet nicht weiter, und was schon gelistet ist, kommt vor seiner Wahl.
-   * Sonst naehme sie einer gespeicherten Kachel an der Grenze den Platz, und
-   * die entfiele (`restoreTiles`). */
+  /** Right before the user opens a session: the startup stops waiting, and
+   * what is listed already comes before the user's choice. Otherwise that
+   * choice would take the place of a saved tile at the limit, and the saved
+   * tile would be dropped (`restoreTiles`). */
   beforeUserOpen(): void;
-  /** Der Versuch des Starts, diesen Host zu verbinden, ist zu Ende, gelungen
-   * oder nicht. Ohne Liste wartet der Start dann nicht mehr auf ihn. */
+  /** The startup's attempt to connect this host is over, successful or not.
+   * Without a list, the startup stops waiting for it. */
   hostSettled(hostId: string): void;
-  /** Die Verzeichnisse dieses Hosts fuer "Neue Session" (UX-Spec §7.6) als
-   * Kopie, `null` ohne Eintrag. */
+  /** The directories of this host for "New session" (UX spec §7.6) as a copy,
+   * `null` without an entry. */
   dirs(hostId: string): HostDirsDto | null;
-  /** Ersetzt die Verzeichnisse dieses Hosts und plant das Schreiben des ganzen
-   * Schnappschusses. Ohne Schreiber -- vor `start`, oder fuer den ganzen Lauf,
-   * wenn kein Stand kam -- wirkt es nur im Speicher. */
+  /** Replaces the directories of this host and plans the write of the whole
+   * snapshot. Without a writer -- before `start`, or for the whole run when no
+   * state came -- it acts only in memory. */
   setDirs(hostId: string, entry: HostDirsDto): void;
   dispose(): void;
 }
 
 export function createWorkspaceSync(deps: WorkspaceSyncDeps): WorkspaceSync {
   const { state } = deps;
-  /** `null` bis `start` -- und fuer den ganzen Lauf, wenn kein Stand kam. */
+  /** `null` until `start` -- and for the whole run when no state came. */
   let writer: WorkspaceWriter | null = null;
   let disposed = false;
-  /** Folgt den Ereignissen von Anfang an, auch vor `start`. */
+  /** Follows the events from the beginning, also before `start`. */
   let connected: string[] = [];
-  /** Hosts, die der Nutzer vor `start` getrennt oder entfernt hat: der
-   * gelesene Stand bringt sie nicht zurueck. */
+  /** Hosts the user disconnected or removed before `start`: the read state
+   * does not bring them back. */
   const droppedBeforeStart = new Set<string>();
-  /** Gespeicherte Kacheln, deren Host in diesem Lauf noch nicht gelistet ist. */
+  /** Saved tiles whose host is not listed yet in this run. */
   let pending: TileEntryDto[] = [];
-  /** Je wiederhergestellter Kachel ihr gespeicherter Platz (`insertionIndex`).
-   * Eine `id` wird nie wiederverwendet; Eintraege geschlossener Kacheln
-   * stoeren darum nicht. */
+  /** Per restored tile, its saved slot (`insertionIndex`). An `id` is never
+   * reused, so entries of closed tiles do no harm. */
   const restoredSlots = new Map<number, number>();
   let dirs: Record<string, HostDirsDto> = {};
-  /** Hosts, die der Start selbst verbindet und die noch gespeicherte Kacheln
-   * haben, solange weder ihre Liste kam noch ihr Versuch endete. */
+  /** Hosts that the startup connects itself and that still have saved tiles,
+   * as long as neither their list came nor their attempt ended. */
   const awaited = new Set<string>();
-  /** Hosts, deren Liste kam, waehrend der Start noch wartete. */
+  /** Hosts whose list came while the startup was still waiting. */
   const listedWhileHeld = new Set<string>();
-  /** Die Frist des Wartens; gesetzt genau, solange der Start wartet. */
+  /** The deadline of the wait; set exactly while the startup waits. */
   let holdTimer: ReturnType<typeof setTimeout> | undefined;
 
   function snapshot(): WorkspaceDto {
@@ -538,30 +535,30 @@ export function createWorkspaceSync(deps: WorkspaceSyncDeps): WorkspaceSync {
 
   function changed(): void {
     if (!writer) return;
-    // Ein wartender Eintrag verfaellt erst, wenn seine Session in einer
-    // Kachel steht -- etwa weil der Nutzer sie selbst geoeffnet hat. Andere
-    // Kacheln nehmen ihm nichts mehr weg (Spec 2026-10-19 §4.6).
+    // A waiting entry lapses only when its session is in a tile -- say
+    // because the user opened it. Other tiles do not take its place (spec
+    // 2026-10-19 §4.6).
     pending = pending.filter((tile) => state.tileForSession(tileSessionKey(tile)) === null);
     writer.schedule(snapshot());
   }
 
-  /** Legt die wartenden Kacheln dieser Hosts an, in Platzreihenfolge. */
+  /** Adds the waiting tiles of these hosts, in slot order. */
   function restoreHosts(hostIds: readonly string[]): void {
-    // Spec 2026-10-25 §7: eine Kachel kommt erst, wenn die Liste IHRES Sockets
-    // da ist; eine fremde wartet sonst weiter, etwa bei ausgeschaltetem
-    // Schalter oder einem Fehler nur des Standard-Sockets.
+    // Standard-socket spec 2026-10-25 §7: a tile comes only when the list of
+    // ITS socket is there; a tile of the default socket waits on otherwise,
+    // for example while the switch is off or after an error of the default
+    // socket alone.
     const listed = (tile: TileEntryDto): boolean =>
       hostIds.includes(tile.host_id) &&
       state.sessionListForHost(tile.host_id, tileSession(tile).socket).status === "current";
     const mine = pending.filter(listed).sort((a, b) => a.slot - b.slot);
     if (mine.length === 0) return;
-    // Nur einmal: aus der Warteliste, bevor `restoreTiles` benachrichtigt. Was
-    // nicht passt (Session fort, Grenze erreicht), entfaellt.
+    // Only once: out of the waiting list before `restoreTiles` notifies.
+    // What does not fit (session gone, limit reached) is dropped.
     pending = pending.filter((tile) => !listed(tile));
-    // Alle in einem Zug mit einer Benachrichtigung: jede Kachel montiert mit
-    // ihrer Endgeometrie (Spec 2026-10-19 §4.5). Die Position jeder richtet
-    // sich nach den schon angelegten; ihr Anker steht darum, bevor die naechste
-    // gefragt wird.
+    // All in one go with one notification: each tile mounts with its final
+    // geometry (spec 2026-10-19 §4.5). The position of each one follows the
+    // tiles already added, so its anchor is set before the next one is asked.
     const slots = new Map(mine.map((tile) => [tileSessionKey(tile), tile.slot]));
     state.restoreTiles(
       mine.map((tile) => ({ hostId: tile.host_id, ...tileSession(tile) })),
@@ -575,7 +572,7 @@ export function createWorkspaceSync(deps: WorkspaceSyncDeps): WorkspaceSync {
     changed();
   }
 
-  /** Das Warten endet: was bis hier gelistet ist, kommt in einem Zug. */
+  /** The wait ends: what is listed by now comes in one go. */
   function release(): void {
     clearTimeout(holdTimer);
     holdTimer = undefined;
@@ -585,7 +582,7 @@ export function createWorkspaceSync(deps: WorkspaceSyncDeps): WorkspaceSync {
     restoreHosts(hostIds);
   }
 
-  /** Auf diesen Host wartet der Start nicht mehr. */
+  /** The startup stops waiting for this host. */
   function settle(hostId: string): void {
     if (holdTimer === undefined || !awaited.delete(hostId)) return;
     if (awaited.size === 0) release();
@@ -601,7 +598,7 @@ export function createWorkspaceSync(deps: WorkspaceSyncDeps): WorkspaceSync {
     settle(hostId);
   }
 
-  /** Nimmt einen Host aus `connected`; vor `start` merkt es sich das. */
+  /** Removes a host from `connected`; before `start` it remembers that. */
   function dropConnected(hostId: string): void {
     if (!writer) droppedBeforeStart.add(hostId);
     connected = connected.filter((id) => id !== hostId);
@@ -615,8 +612,8 @@ export function createWorkspaceSync(deps: WorkspaceSyncDeps): WorkspaceSync {
         console.warn("[workspace] ui_settings returned no usable workspace, nothing is restored or saved");
         return [];
       }
-      // Was der Nutzer vor der Antwort getrennt oder entfernt hat, bleibt
-      // draussen; was er verbunden hat, ist schon in `connected`.
+      // What the user disconnected or removed before the answer stays out;
+      // what the user connected is in `connected` already.
       const wanted = restore ? stored.connected.filter((hostId) => !droppedBeforeStart.has(hostId)) : [];
       if (restore) {
         if (stored.sidebar_collapsed !== deps.sidebarCollapsed()) deps.setSidebarCollapsed(stored.sidebar_collapsed);
@@ -624,8 +621,8 @@ export function createWorkspaceSync(deps: WorkspaceSyncDeps): WorkspaceSync {
         connected = [...wanted, ...connected.filter((hostId) => !wanted.includes(hostId))];
         pending = stored.tiles.map((tile) => ({ ...tile }));
       }
-      // Verzeichnisse, die dieser Lauf vor der Antwort schon gesetzt hat, sind
-      // neuer als die gelesenen.
+      // Directories that this run set before the answer are newer than the
+      // read ones.
       dirs = { ...copyDirs(stored.dirs), ...dirs };
       writer = createWorkspaceWriter(deps.write, deps.delayMs, restore ? stored : snapshot());
       const connecting = state.hosts
@@ -635,7 +632,7 @@ export function createWorkspaceSync(deps: WorkspaceSyncDeps): WorkspaceSync {
         if (pending.some((tile) => tile.host_id === hostId)) awaited.add(hostId);
       }
       if (awaited.size > 0) holdTimer = setTimeout(release, deps.holdMs ?? RESTORE_HOLD_MS);
-      // Ein Host, dessen Liste schon vor der Antwort kam.
+      // A host whose list came before the answer.
       for (const host of state.hosts) {
         if (host.state === "connected" && state.sessionListForHost(host.id).status === "current") hostListed(host.id);
       }
@@ -651,9 +648,9 @@ export function createWorkspaceSync(deps: WorkspaceSyncDeps): WorkspaceSync {
     },
     hostDisconnectedByUser(hostId) {
       dropConnected(hostId);
-      // Seine Liste galt der Verbindung, die der Nutzer gerade trennt: seine
-      // Kacheln warten weiter, wie vor der Liste. Sonst legte das Ende des
-      // Wartens gesperrte Kacheln eines getrennten Hosts an.
+      // Its list belonged to the connection the user is closing now: its
+      // tiles keep waiting, as before the list. Otherwise the end of the wait
+      // would add locked tiles of a disconnected host.
       listedWhileHeld.delete(hostId);
       settle(hostId);
       changed();

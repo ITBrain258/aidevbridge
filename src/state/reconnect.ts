@@ -1,37 +1,36 @@
-// Neuverbinden nach Verlust der Terminalverbindung (UX-Spec §5.4): ein Host
-// mit Schluessel oder ssh-agent, dessen Terminalverbindung abriss (Standby,
-// Netzwechsel, VPN), wird vollstaendig neu verbunden -- nach 2, 5, 15, 30 und
-// 60 s (je +-20 %, `retryDelay`), hoechstens fuenfmal je Ausfall, sofort bei
-// Fensterfokus oder dem Ereignis `online` (`wake`). Wiederholt wird nur bei
-// Netzfehlern; ein Hostschluessel-, Anmelde- oder Passphrasefehler beendet die
-// Reihe sofort.
+// Reconnecting after the terminal connection is lost (UX spec §5.4): a host
+// with a key or ssh-agent whose terminal connection broke (standby, network
+// change, VPN) is connected again in full -- after 2, 5, 15, 30 and 60 s (each
+// +-20 %, `retryDelay`), at most five times per outage, and at once on window
+// focus or the `online` event (`wake`). Only network errors are retried; a
+// host key, login or passphrase error ends the series at once.
 //
-// Dieses Modul fuehrt nur den Zeitplan. Welcher Host neu verbunden wird, was
-// ein Versuch ist und wie die Reihe angezeigt wird, reicht `main.ts` hinein.
-// Je Host laeuft hoechstens ein Versuch: der naechste wird erst geplant, wenn
-// der vorige zurueck ist.
+// This module only keeps the schedule. Which host is reconnected, what an
+// attempt is and how the series is shown come from `main.ts`. Per host at most
+// one attempt runs: the next one is scheduled only when the previous one is
+// back.
 
 import { RETRY_DELAYS_MS, retryDelay } from "./retry-schedule";
 
-/** Fehlercodes aus `connect_host` (`ConnectError.code`, commands.rs), bei
- * denen ein neuer Versuch lohnt: der Host war nicht erreichbar (dazu gehoeren
- * auch eine gescheiterte Namensaufloesung und ein abgewiesener TCP-Aufbau,
- * beide als `AuthError::HostUnreachable`), die Verbindung lief in eine
- * Zeitueberschreitung (auch die einer abgelaufenen Hostschluesselfrage -- bei
- * einem bekannten Host kommt keine Frage vor), oder es waren schon zu viele
- * Verbindungsversuche oder Aufloesungen unterwegs. Alles andere
- * (`auth_rejected`, `password_required`, `passphrase_required`,
- * `host_key_rejected`, `connect_cancelled`, `local_network_denied` -- unter
- * Android 17 fehlt die Berechtigung fuers lokale Netz --, `other` -- dazu
- * gehoert ein abgestuerzter Aufloesungs-Worker) braucht den Nutzer. */
+/** Error codes from `connect_host` (`ConnectError.code`, commands.rs) for
+ * which another attempt is worth it: the host was not reachable (this includes
+ * a failed name resolution and a refused TCP connection, both as
+ * `AuthError::HostUnreachable`), the connection timed out (also when a host
+ * key question expired -- a known host asks no question), or too many
+ * connection attempts, key preparations or name resolutions were already
+ * pending. Everything else needs the user: `auth_rejected`,
+ * `password_required`, `passphrase_required`, `host_key_rejected`,
+ * `connect_cancelled`, `local_network_denied` (on Android 17 the permission
+ * for the local network is missing) and `other` (among them a crashed
+ * resolver worker). */
 const RETRYABLE_CONNECT_CODES: readonly string[] = ["host_unreachable", "connect_timeout", "connect_capacity"];
 
-/** So lange muss eine neu aufgebaute Verbindung halten, bevor ein neuer
- * Verlust wieder eine frische Reihe beginnt. Faellt sie frueher, zaehlt die
- * Reihe weiter: ein Host, der die Verbindung annimmt und gleich wieder
- * verliert, erreicht so nach fuenf Versuchen das Ende, statt endlos neu
- * verbunden zu werden -- und ein ssh-agent mit Bestaetigung fragt nicht
- * endlos. Derselbe Gedanke und Wert wie `REATTACH_STABLE_MS` der Kacheln. */
+/** How long a new connection has to hold before another loss starts a fresh
+ * series. If it drops earlier, the series keeps counting: a host that accepts
+ * the connection and loses it again at once reaches the end after five
+ * attempts instead of being reconnected forever -- and an ssh-agent with
+ * confirmation does not ask forever. The same idea and value as
+ * `REATTACH_STABLE_MS` of the tiles (`views/tile-reattach.ts`). */
 export const RECONNECT_STABLE_MS = 10_000;
 
 export function isRetryableConnectError(error: unknown): boolean {
@@ -40,51 +39,52 @@ export function isRetryableConnectError(error: unknown): boolean {
   return typeof code === "string" && RETRYABLE_CONNECT_CODES.includes(code);
 }
 
-/** Ausgang eines Versuchs. `superseded`: ein anderer Weg hat den Host
- * inzwischen uebernommen (Verbinden von Hand, Trennen, Entfernen). */
+/** Outcome of an attempt. `superseded`: another path has taken over the host
+ * meanwhile (connecting by hand, disconnecting, removing). */
 export type ReconnectAttemptResult =
   | { kind: "connected" }
   | { kind: "failed"; error: unknown }
   | { kind: "superseded" };
 
 export interface HostReconnectDeps {
-  /** Ein vollstaendiger Verbindungsaufbau ohne Geheimnis. */
+  /** A full connection setup without a secret. */
   attempt: (hostId: string) => Promise<ReconnectAttemptResult>;
-  /** Die Reihe beginnt (`true`) oder endet (`false`) -- fuer die Anzeige. */
+  /** The series starts (`true`) or ends (`false`), for the display. */
   onActiveChange: (hostId: string, active: boolean) => void;
   setTimer: (callback: () => void, ms: number) => unknown;
   clearTimer: (handle: unknown) => void;
-  /** Zufallsquelle der Streuung, wie bei `retryDelay`. */
+  /** Random source for the jitter, as for `retryDelay`. */
   random?: () => number;
 }
 
 export interface HostReconnector {
-  /** Die Terminalverbindung dieses Hosts ging verloren. Beginnt die Reihe,
-   * oder setzt sie fort, wenn die Verbindung aus ihrem letzten Versuch
-   * stammte und keine `RECONNECT_STABLE_MS` gehalten hat -- auch dann, wenn
-   * dieser Versuch noch gar nicht zurueck ist. */
+  /** The host's connection is gone: its terminal connection was lost, or the
+   * connect at startup failed on the network (`connectRestoredHost` in
+   * `main.ts`). Starts the series, or continues it when the lost connection
+   * came from its last attempt and did not hold for `RECONNECT_STABLE_MS` --
+   * also when that attempt is not back yet. */
   start(hostId: string): void;
-  /** Beendet die Reihe und vergisst ihren Zaehler. Ein Versuch, der gerade
-   * laeuft, bleibt unbeachtet. */
+  /** Ends the series and forgets its count. The result of an attempt that is
+   * running is ignored. */
   stop(hostId: string): void;
-  /** Fensterfokus oder `online`: wartende Versuche starten sofort. Laeuft
-   * schon einer, geschieht nichts -- ein Schwall von Ereignissen startet
-   * genau einen Versuch. Der Zaehler laeuft weiter. */
+  /** Window focus or `online`: waiting attempts start at once. If one is
+   * already running, nothing happens -- a burst of events starts exactly one
+   * attempt. The count continues. */
   wake(): void;
   isActive(hostId: string): boolean;
-  /** Raeumt alle Zeitgeber ab, ohne `onActiveChange` (der Lauf endet). */
+  /** Clears all timers, without `onActiveChange` (the run of `main()` ends). */
   dispose(): void;
 }
 
 interface Series {
-  /** Versuche dieses Ausfalls, die zurueck sind. */
+  /** Attempts of this outage that are back. */
   attempts: number;
-  /** waiting: Zeitgeber laeuft; running: ein Versuch ist unterwegs; stable:
-   * der letzte Versuch hat verbunden, die Reihe ist nicht mehr zu sehen und
-   * zaehlt bis `RECONNECT_STABLE_MS` weiter. */
+  /** waiting: the timer runs; running: an attempt is under way; stable: the
+   * last attempt connected, the series is no longer shown and keeps counting
+   * until `RECONNECT_STABLE_MS`. */
   phase: "waiting" | "running" | "stable";
-  /** Waehrend des laufenden Versuchs ging seine neue Verbindung schon wieder
-   * verloren: ist er zurueck, geht die Reihe weiter. */
+  /** The new connection of the running attempt was lost already: once the
+   * attempt is back, the series continues. */
   restart: boolean;
   timer: unknown;
 }
@@ -98,7 +98,7 @@ export function createHostReconnector(deps: HostReconnectDeps): HostReconnector 
     entry.timer = null;
   }
 
-  /** Wartet auf den naechsten Versuch, oder beendet die Reihe nach dem fuenften. */
+  /** Waits for the next attempt, or ends the series after the fifth. */
   function schedule(hostId: string, entry: Series): void {
     const delay = retryDelay(entry.attempts, deps.random);
     if (delay === null) {
@@ -112,8 +112,8 @@ export function createHostReconnector(deps: HostReconnectDeps): HostReconnector 
     }, delay);
   }
 
-  /** Ein neuer Verlust innerhalb der Reihe: weiter mit dem naechsten Versuch,
-   * oder Ende, wenn alle fuenf verbraucht sind. */
+  /** A new loss within the series: on with the next attempt, or the end when
+   * all five are used up. */
   function resume(hostId: string, entry: Series): void {
     if (entry.attempts >= RETRY_DELAYS_MS.length) {
       end(hostId, entry);
@@ -133,12 +133,12 @@ export function createHostReconnector(deps: HostReconnectDeps): HostReconnector 
     } catch (error) {
       result = { kind: "failed", error };
     }
-    // Inzwischen beendet (stop, dispose): das Ergebnis gehoert keiner Reihe mehr.
+    // Ended meanwhile (stop, dispose): the result belongs to no series any more.
     if (disposed || series.get(hostId) !== entry) return;
     entry.attempts += 1;
     if (entry.restart) {
-      // Der Versuch hatte schon verbunden, als dessen Verbindung verloren
-      // ging (`start` mitten im Versuch). Sein Ergebnis ist ueberholt.
+      // The attempt had already connected when its connection was lost
+      // (`start` during the attempt). Its result is out of date.
       entry.restart = false;
       resume(hostId, entry);
     } else if (result.kind === "connected") {
@@ -150,8 +150,8 @@ export function createHostReconnector(deps: HostReconnectDeps): HostReconnector 
     }
   }
 
-  /** Verbunden: die Reihe ist nicht mehr zu sehen, haelt ihren Zaehler aber
-   * noch `RECONNECT_STABLE_MS` lang fest. */
+  /** Connected: the series is no longer shown, but keeps its count for
+   * `RECONNECT_STABLE_MS`. */
   function settle(hostId: string, entry: Series): void {
     entry.phase = "stable";
     deps.onActiveChange(hostId, false);
@@ -177,10 +177,10 @@ export function createHostReconnector(deps: HostReconnectDeps): HostReconnector 
         deps.onActiveChange(hostId, true);
         schedule(hostId, fresh);
       } else if (entry.phase === "running") {
-        // Ein Verlust kann nur von einer verbundenen Verbindung kommen: der
-        // Versuch ist schon an `connect_host` vorbei und wartet nur noch auf
-        // die Sessionliste. Kein zweiter Versuch jetzt -- die Reihe geht
-        // weiter, sobald er zurueck ist, und zeigt sich gleich wieder.
+        // A loss can only come from a connection that is up: the attempt is
+        // past `connect_host` and only waits for the session list. No second
+        // attempt now -- the series continues as soon as this one is back, and
+        // shows again at once.
         if (!entry.restart) {
           entry.restart = true;
           deps.onActiveChange(hostId, true);
@@ -189,7 +189,7 @@ export function createHostReconnector(deps: HostReconnectDeps): HostReconnector 
         clearTimer(entry);
         resume(hostId, entry);
       }
-      // waiting: die Reihe laeuft schon.
+      // waiting: the series is already running.
     },
     stop(hostId) {
       const entry = series.get(hostId);

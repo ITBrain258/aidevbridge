@@ -1,6 +1,6 @@
-// Der Schreiber der [ui]-Felder (UX-Spec §6.7, §9.2): eine Feldtabelle fuer
-// Pruefen, Laden und Vergleichen, und ein Schreibvorgang 500 ms nach der
-// letzten Aenderung mit nur den Feldern, die settings.toml noch nicht haelt.
+// The writer of the [ui] fields (UX spec §6.7, §9.2): one field table for
+// checking, loading and comparing, and one write 500 ms after the last change
+// with only the fields that settings.toml does not hold yet.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_TERMINAL_PREFS, type TerminalPrefs } from "../terminal-prefs";
 import { UI_SETTINGS_PERSIST_MS, createUiSettingsSync, type UiFieldsPatch, type UiSettingsSync } from "./ui-settings-sync";
@@ -27,8 +27,8 @@ function writes(): UiFieldsPatch[] {
   return write.mock.calls.map(([patch]) => patch);
 }
 
-describe("ui-settings-sync: Laden", () => {
-  it("uebernimmt jedes brauchbare Feld und liefert dieselben Werte fuer terminal-prefs", () => {
+describe("ui-settings-sync: loading", () => {
+  it("accepts every usable field and returns the same values for terminal-prefs", () => {
     const stored = sync.applyStored({
       terminal_font_size: 16,
       copy_on_select: true,
@@ -59,7 +59,7 @@ describe("ui-settings-sync: Laden", () => {
     });
   });
 
-  it("prueft jedes Feld einzeln: Unbrauchbares bleibt weg, Zahlen kommen ganz und in Grenzen", () => {
+  it("checks each field on its own: unusable values stay out, numbers come as integers within bounds", () => {
     const stored = sync.applyStored({
       terminal_font_size: 99,
       copy_on_select: "yes" as unknown as boolean,
@@ -71,13 +71,13 @@ describe("ui-settings-sync: Laden", () => {
     expect(stored.prefs).toEqual({ fontSize: 20 });
   });
 
-  it("eine leere Antwort liefert nichts", () => {
+  it("an empty answer returns nothing", () => {
     expect(sync.applyStored({})).toEqual({ fields: {}, prefs: {} });
   });
 });
 
-describe("ui-settings-sync: entprellt schreiben", () => {
-  it("schreibt 500 ms nach der letzten Aenderung, mit nur den geaenderten Feldern", async () => {
+describe("ui-settings-sync: debounced writes", () => {
+  it("writes 500 ms after the last change, with only the changed fields", async () => {
     sync.prefsChanged(prefs(), prefs({ fontSize: 14 }));
     await vi.advanceTimersByTimeAsync(300);
     sync.prefsChanged(prefs({ fontSize: 14 }), prefs({ fontSize: 15 }));
@@ -88,16 +88,16 @@ describe("ui-settings-sync: entprellt schreiben", () => {
     expect(writes()).toEqual([{ terminal_font_size: 15 }]);
   });
 
-  it("Screen reader support geht als screen_reader_mode hinaus", async () => {
+  it("Screen reader support is written as screen_reader_mode", async () => {
     sync.prefsChanged(prefs(), prefs({ screenReaderMode: true }));
     await vi.advanceTimersByTimeAsync(UI_SETTINGS_PERSIST_MS);
 
     expect(writes()).toEqual([{ screen_reader_mode: true }]);
   });
 
-  // Spec 2026-11-14 §2: kein Terminal-Feld, also ohne Gegenstueck in
-  // terminal-prefs; der Schalter meldet es direkt.
-  it("Icon rail when collapsed geht als sidebar_rail hinaus, ein gespeicherter Wert nicht noch einmal", async () => {
+  // Sidebar spec 2026-11-14 §2.3: not a terminal field, so it has no
+  // counterpart in terminal-prefs; the switch reports it directly.
+  it("Icon rail when collapsed is written as sidebar_rail, and a saved value is not written again", async () => {
     sync.schedule("sidebar_rail", false);
     await vi.advanceTimersByTimeAsync(UI_SETTINGS_PERSIST_MS);
     expect(writes()).toEqual([{ sidebar_rail: false }]);
@@ -107,12 +107,12 @@ describe("ui-settings-sync: entprellt schreiben", () => {
     expect(writes()).toHaveLength(1);
   });
 
-  it("ein sidebar_rail, das kein Wahrheitswert ist, bleibt beim Laden weg", () => {
+  it("a sidebar_rail that is not a boolean stays out when loading", () => {
     expect(sync.applyStored({ sidebar_rail: "yes" as never }).fields.sidebar_rail).toBeUndefined();
     expect(sync.applyStored({ sidebar_rail: true }).fields.sidebar_rail).toBe(true);
   });
 
-  it("mehrere Felder binnen der Ruhezeit gehen zusammen hinaus", async () => {
+  it("several fields within the quiet time are written together", async () => {
     sync.prefsChanged(prefs(), prefs({ copyOnSelect: true, rightClick: "paste" }));
     sync.schedule("restore_workspace", false);
     await vi.advanceTimersByTimeAsync(UI_SETTINGS_PERSIST_MS);
@@ -120,7 +120,7 @@ describe("ui-settings-sync: entprellt schreiben", () => {
     expect(writes()).toEqual([{ copy_on_select: true, right_click: "paste", restore_workspace: false }]);
   });
 
-  it("das Echo des Ladens schreibt nichts", async () => {
+  it("the echo of loading writes nothing", async () => {
     const stored = sync.applyStored({ terminal_font_size: 16, copy_on_select: true });
     sync.prefsChanged(prefs(), prefs(stored.prefs));
     await vi.advanceTimersByTimeAsync(1000);
@@ -128,7 +128,7 @@ describe("ui-settings-sync: entprellt schreiben", () => {
     expect(writes()).toEqual([]);
   });
 
-  it("zurueck auf den gespeicherten Wert binnen der Ruhezeit schreibt nichts", async () => {
+  it("returning to the saved value within the quiet time writes nothing", async () => {
     sync.applyStored({ copy_on_select: false });
     sync.prefsChanged(prefs(), prefs({ copyOnSelect: true }));
     sync.prefsChanged(prefs({ copyOnSelect: true }), prefs());
@@ -137,7 +137,7 @@ describe("ui-settings-sync: entprellt schreiben", () => {
     expect(writes()).toEqual([]);
   });
 
-  it("nach einem gelungenen Schreiben gilt der neue Wert als gespeichert", async () => {
+  it("after a successful write the new value counts as saved", async () => {
     sync.applyStored({ right_click: "menu" });
     sync.prefsChanged(prefs(), prefs({ rightClick: "paste" }));
     await vi.advanceTimersByTimeAsync(UI_SETTINGS_PERSIST_MS);
@@ -147,16 +147,16 @@ describe("ui-settings-sync: entprellt schreiben", () => {
     expect(writes()).toEqual([{ right_click: "paste" }, { right_click: "menu" }]);
   });
 
-  // Ohne gelesenen Stand ueberschrieben die Standards der uebrigen Felder sonst
-  // die Datei.
-  it("ohne geladenen Stand geht nur das geaenderte Feld hinaus", async () => {
+  // Otherwise, without a loaded state, the defaults of the other fields would
+  // overwrite the file.
+  it("without a loaded state only the changed field is written", async () => {
     sync.prefsChanged(prefs(), prefs({ fontSize: 12 }));
     await vi.advanceTimersByTimeAsync(UI_SETTINGS_PERSIST_MS);
 
     expect(writes()).toEqual([{ terminal_font_size: 12 }]);
   });
 
-  it("ein gescheiterter Schreibvorgang landet nur in der Konsole und zaehlt nicht als gespeichert", async () => {
+  it("a failed write only reaches the console and does not count as saved", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       write.mockRejectedValueOnce("disk full");
@@ -164,7 +164,7 @@ describe("ui-settings-sync: entprellt schreiben", () => {
       await vi.advanceTimersByTimeAsync(UI_SETTINGS_PERSIST_MS);
       expect(warn).toHaveBeenCalledWith(expect.stringContaining("disk full"));
 
-      // Derselbe Wert noch einmal: er war ja nie gespeichert.
+      // The same value again: it was never saved.
       sync.schedule("copy_on_select", true);
       await vi.advanceTimersByTimeAsync(UI_SETTINGS_PERSIST_MS);
       expect(writes()).toEqual([{ copy_on_select: true }, { copy_on_select: true }]);
@@ -173,9 +173,9 @@ describe("ui-settings-sync: entprellt schreiben", () => {
     }
   });
 
-  // `stored` aendert sich erst mit der Antwort: ohne das Abwarten gliche der
-  // zurueckgestellte Wert dem alten Stand, und die Datei behielte "an".
-  it("zurueck auf den gespeicherten Wert, waehrend das Schreiben noch laeuft, geht danach hinaus", async () => {
+  // `stored` changes only with the answer: without the wait, the value set
+  // back would equal the old state, and the file would keep "on".
+  it("returning to the saved value while the write still runs is written afterwards", async () => {
     sync.applyStored({ copy_on_select: false });
     let finishFirst!: () => void;
     write.mockReturnValueOnce(new Promise<void>((resolve) => (finishFirst = resolve)));
@@ -185,7 +185,7 @@ describe("ui-settings-sync: entprellt schreiben", () => {
 
     sync.schedule("copy_on_select", false);
     await vi.advanceTimersByTimeAsync(UI_SETTINGS_PERSIST_MS);
-    // Hoechstens ein Schreiben zugleich.
+    // At most one write at a time.
     expect(writes()).toEqual([{ copy_on_select: true }]);
 
     finishFirst();
@@ -193,7 +193,7 @@ describe("ui-settings-sync: entprellt schreiben", () => {
     expect(writes()).toEqual([{ copy_on_select: true }, { copy_on_select: false }]);
   });
 
-  it("hin und zurueck waehrend eines laufenden Schreibens schreibt danach nichts", async () => {
+  it("there and back during a running write writes nothing afterwards", async () => {
     sync.applyStored({ copy_on_select: false });
     let finishFirst!: () => void;
     write.mockReturnValueOnce(new Promise<void>((resolve) => (finishFirst = resolve)));
@@ -206,19 +206,19 @@ describe("ui-settings-sync: entprellt schreiben", () => {
     finishFirst();
     await vi.advanceTimersByTimeAsync(0);
 
-    // Die Datei haelt "an" schon.
+    // The file already holds "on".
     expect(writes()).toEqual([{ copy_on_select: true }]);
   });
 
-  it("eine Aenderung waehrend eines laufenden Schreibens wartet ihre eigene Ruhezeit ab", async () => {
+  it("a change during a running write waits for its own quiet time", async () => {
     let finishFirst!: () => void;
     write.mockReturnValueOnce(new Promise<void>((resolve) => (finishFirst = resolve)));
     sync.schedule("sidebar_width", 300);
     await vi.advanceTimersByTimeAsync(UI_SETTINGS_PERSIST_MS);
     sync.schedule("sidebar_width", 320);
     await vi.advanceTimersByTimeAsync(UI_SETTINGS_PERSIST_MS);
-    // Der Zeitgeber ist abgelaufen, das erste Schreiben laeuft noch; eine
-    // weitere Aenderung stellt ihn neu.
+    // The timer has run out and the first write still runs; another change
+    // sets the timer again.
     sync.schedule("sidebar_width", 340);
     finishFirst();
     await vi.advanceTimersByTimeAsync(UI_SETTINGS_PERSIST_MS - 1);
@@ -228,7 +228,7 @@ describe("ui-settings-sync: entprellt schreiben", () => {
     expect(writes()).toEqual([{ sidebar_width: 300 }, { sidebar_width: 340 }]);
   });
 
-  it("dispose verwirft einen ausstehenden Schreibvorgang", async () => {
+  it("dispose drops a pending write", async () => {
     sync.schedule("restore_workspace", false);
     sync.dispose();
     await vi.advanceTimersByTimeAsync(1000);
@@ -237,9 +237,10 @@ describe("ui-settings-sync: entprellt schreiben", () => {
   });
 });
 
-// Aufgabe 19 schreibt die Breite der Seitenleiste ueber diesen Weg.
-describe("ui-settings-sync: ein einzelnes Feld planen", () => {
-  it("Zahlen gehen ganzzahlig hinaus", async () => {
+// `main.ts` writes the sidebar width this way, once per finished change at the
+// resize handle.
+describe("ui-settings-sync: planning a single field", () => {
+  it("numbers are written as integers", async () => {
     sync.schedule("sidebar_width", 301.6);
     sync.schedule("terminal_font_size", 13.6);
     await vi.advanceTimersByTimeAsync(UI_SETTINGS_PERSIST_MS);
@@ -247,14 +248,14 @@ describe("ui-settings-sync: ein einzelnes Feld planen", () => {
     expect(writes()).toEqual([{ sidebar_width: 302, terminal_font_size: 14 }]);
   });
 
-  it("ein Wert ohne Zahl wird verworfen", async () => {
+  it("a value that is not a number is dropped", async () => {
     sync.schedule("sidebar_width", Number.NaN);
     await vi.advanceTimersByTimeAsync(UI_SETTINGS_PERSIST_MS);
 
     expect(writes()).toEqual([]);
   });
 
-  it("ein schon gespeicherter Wert geht nicht noch einmal hinaus", async () => {
+  it("a value already saved is not written again", async () => {
     sync.applyStored({ sidebar_width: 300 });
     sync.schedule("sidebar_width", 300);
     await vi.advanceTimersByTimeAsync(UI_SETTINGS_PERSIST_MS);
