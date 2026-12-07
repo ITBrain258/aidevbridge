@@ -99,13 +99,14 @@ export interface DirectoryTreeHandle {
    * backend call and moves neither the focus nor the scroll position. */
   mark(path: string): void;
   /** MUST run when the dialog closes. Empties the container, removes the
-   * keyboard and switch handlers and sets the lock behind which a late answer
-   * does no more work.
+   * handlers of the rows, the switch, "Home" and "New folder", and sets the
+   * lock behind which a late answer does no more work.
    *
    * Without this call the handlers stay on the (then orphaned) elements, and
    * every pending `list_directories` answer builds the tree again, although
    * nobody sees it any more. Nothing survives `dispose()`: a dialog opened
-   * again fetches afresh. */
+   * again fetches afresh, since the host's answer is the truth, not a local
+   * copy (spec 2026-07-25 §5.3). */
   dispose(): void;
 }
 
@@ -177,8 +178,8 @@ export function mountDirectoryTree(
   /** The path in the caller's field (see `mark`); its row carries the
    * selection mark. Empty, or without a row in the tree: no mark. */
   let selectedPath = plainPath(opts.initialPath);
-  /** "Home" has failed; the notice stands above the tree until the next
-   * navigation replaces it. */
+  /** "Home" has failed; the notice stands above the tree until a click on a
+   * row, "Home" again or `reveal` clears it. */
   let homeFailed = false;
   /** Counts the user's choices (click, Enter, "Home", a created folder). An
    * answer to "Home" after which the user has chosen again chooses nothing:
@@ -236,9 +237,9 @@ export function mountDirectoryTree(
   tools.appendChild(hiddenLabel);
   root.appendChild(tools);
 
-  // `role="status"`, because the switch to the home directory is nothing the
-  // user triggered: it has to be announced without interrupting the work (no
-  // `alert` -- it is not an error).
+  // `role="status"`, because the fallback to the home directory is nothing
+  // the user triggered: it has to be announced without interrupting the work
+  // (no `alert` -- it is not an error).
   const notice = document.createElement("p");
   notice.className = "dir-tree-notice";
   notice.setAttribute("role", "status");
@@ -260,7 +261,7 @@ export function mountDirectoryTree(
    *
    * The error branch is attached to the promise SYNCHRONOUSLY when the
    * request is sent, not when it is awaited: `openOn` sends one request per
-   * link of the chain and awaits them one after another. Until then a
+   * segment of the chain and awaits them one after another. Until then a
    * rejected promise would have no handler and surface as an unhandled
    * rejection. */
   function request(path: string): Promise<Reply> {
@@ -287,8 +288,8 @@ export function mountDirectoryTree(
     }
   }
 
-  /** Loading and errors carry TEXT, not only colour. The class adds the
-   * colour; it is never the only channel. */
+  /** Loading and errors carry TEXT, not only colour (spec 2026-07-25 §7.7).
+   * The class adds the colour; it is never the only channel. */
   function noteFor(node: DirNode): { cls: string; text: string } | null {
     if (loading.has(node.path)) return { cls: "dir-row-note", text: t("dirTree.loading") };
     if (node.error !== null) {
@@ -585,7 +586,7 @@ export function mountDirectoryTree(
 
     loading.delete(path);
     if (reply.ok) {
-      // A successful navigation replaces the notice. Otherwise it would
+      // A successful navigation clears the notice. Otherwise it would
       // survive every later expansion: the user works their way to the right
       // folder by hand, and the notice still says the tree could not get
       // there.
@@ -948,10 +949,10 @@ export function mountDirectoryTree(
    * `outcome_unknown` it is the only source of truth.
    *
    * On success the new folder is chosen as after a click: mark, tab stop and
-   * focus go to its row, and the caller learns of it through `onSelect`. A
-   * choice made in the meantime wins, and a focus the user moved elsewhere
-   * stays there. Otherwise the input row stays with the name, and the
-   * message below it. */
+   * focus go to its row, and the caller learns of it through `onSelect`,
+   * unless the user chose something else meanwhile (that choice wins, and a
+   * focus moved elsewhere stays there). On failure the input row stays with
+   * the name, and the message below it. */
   async function submitCreate(): Promise<void> {
     const row = creating;
     if (disposed || row === null || row.busy) return;
@@ -1055,7 +1056,7 @@ export function mountDirectoryTree(
     // would already be running.
     if (disposed || run !== navigation) return false;
 
-    // A new attempt to open replaces the notice of the previous one.
+    // A new attempt to open clears the notice of the previous one.
     // Reachable through `reveal` and "Home": the start may have set the
     // notice, and a later choice opens somewhere else.
     unreachable = null;
@@ -1064,8 +1065,8 @@ export function mountDirectoryTree(
     for (const path of chain) loading.add(path);
     render();
 
-    // The same bookkeeping as in `load()`, for the same reason: a link of the
-    // chain is not `loaded` while its request is in flight, so
+    // The same bookkeeping as in `load()`, for the same reason: a segment of
+    // the chain is not `loaded` while its request is in flight, so
     // `setIncludeHidden` skips it -- neither invalidated nor reloaded.
     // Without this note the answers would land with the old state,
     // `setChildren` would set `loaded = true`, and `expand()` would report
@@ -1091,13 +1092,13 @@ export function mountDirectoryTree(
 
       if (askedWith !== includeHidden) {
         // Overtaken. Fetch the chain from the start instead of applying the
-        // remaining answers -- `setIncludeHidden` invalidated the links
+        // remaining answers -- `setIncludeHidden` invalidated the segments
         // already applied when the switch was toggled, and the new pass
         // overwrites them anyway.
         //
         // WHAT THIS COSTS, so that nobody later takes it for a defect:
         // `setIncludeHidden` reloads every loaded AND expanded node with
-        // `void load()`, and a link already applied is both -- so it is
+        // `void load()`, and a segment already applied is both -- so it is
         // fetched once from there and once by this restart, on top of its
         // first request. The price is justified here (the case is real, and
         // the alternative would be a tree in the wrong filter state); by the
@@ -1115,14 +1116,14 @@ export function mountDirectoryTree(
         return true;
       }
 
-      // The catch line for the silent drop -- BEFORE the error branch, not
+      // The safety net for the silent drop -- BEFORE the error branch, not
       // after it: `setChildren` AND `setError` silently drop a path that
       // `nodes` does not know. Behind the error branch, the check would miss
-      // exactly the case it is there for: a `denied` on a link without a node
-      // would vanish, and the tree would stand one level too high without a
-      // word. `expand()`'s `false` means "no need to load", not "does not
-      // exist". The rule: the tree opens on its target OR says that it
-      // cannot.
+      // exactly the case it is there for: a `denied` on a segment without a
+      // node would vanish, and the tree would stand one level too high
+      // without a word. `expand()`'s `false` means "no need to load", not
+      // "does not exist". The rule: the tree opens on its target OR says that
+      // it cannot.
       if (tree.nodes.get(path) === undefined) {
         unreachable = { path: target, name: nameOf(path), parent: parentPath(path) ?? ROOT };
         for (const rest of chain.slice(i)) loading.delete(rest);
@@ -1134,14 +1135,14 @@ export function mountDirectoryTree(
         for (const rest of chain.slice(i)) loading.delete(rest);
         tree.setError(path, reply.kind);
         render();
-        // The deeper links cannot arrive without this one anyway -- their
+        // The deeper segments cannot arrive without this one anyway -- their
         // nodes never come into being.
         return false;
       }
 
       tree.expand(path);
       tree.setChildren(path, reply.entries);
-      // The tab stop follows the link expanded last, so it ends on the
+      // The tab stop follows the segment expanded last, so it ends on the
       // target path. A Tab then lands where the tree has opened, and
       // `applyRoving` brings exactly this row into view. Without this the tab
       // stop would stay on `/`, and the target would stay out of sight.
@@ -1157,10 +1158,11 @@ export function mountDirectoryTree(
    * base64-encoded, so `~` would arrive literally, and the backend accepts
    * only absolute paths besides the empty one (`is_acceptable_remote_path`).
    *
-   * The chain that follows lists the home directory a second time. Accepted
-   * on purpose: a shortcut that feeds the first answer into the chain would
-   * be a second branch to save a single SSH round trip, and only for an
-   * empty start path or a fallback. */
+   * The chain that follows lists the home directory a second time; so does
+   * the chain after "Home" (`goHome`, which asks the same way). Accepted on
+   * purpose: a shortcut that feeds the first answer into the chain would be
+   * a second branch to save a single SSH round trip, and only for an empty
+   * start path, a fallback or "Home". */
   async function requestHome(): Promise<string | null> {
     const reply = await request("");
     // BEFORE the evaluation: a disposed tree returns no home path, so no
@@ -1176,8 +1178,8 @@ export function mountDirectoryTree(
   }
 
   async function start(): Promise<void> {
-    // Every `await` here is a point where the dialog may close; each one is
-    // guarded by itself. The guards in `requestHome`, `openTarget` and
+    // Every `await` here is a point where the dialog may close; each one has
+    // its own guard. The guards in `requestHome`, `openTarget` and
     // `openOn` cover the same ground -- twice, because a forgotten one here
     // costs an SSH round trip, not just a needless assignment.
     const run = navigation;
@@ -1206,14 +1208,14 @@ export function mountDirectoryTree(
     // BEFORE the first request of the chain: `request()` captures
     // `includeHidden` when it sends, so a later toggle would come too late
     // for the chain. The user saved this path themselves (or created a
-    // session there), so that they want to see it is no guess.
+    // session there), so it is no guess that they want to see it.
     if (hasHiddenSegment(target)) setIncludeHidden(true);
 
     const gone = await openOn(target, run);
     if (disposed || run !== navigation) return;
     if (!gone) {
-      // The row with the tab stop: the target, or the deepest link the tree
-      // got to.
+      // The row with the tab stop: the target, or the deepest segment the
+      // tree got to.
       centerOn(effectiveFocus(tree.visible()));
       return;
     }
@@ -1229,7 +1231,7 @@ export function mountDirectoryTree(
     // level, for a home directory with a dot segment, which practically does
     // not exist.
     //
-    // Should it have one after all, the catch line in `openOn` reports that
+    // Should it have one after all, the safety net in `openOn` reports that
     // the tree cannot open there -- but about the WRONG SUBJECT: `render()`
     // puts `unreachable` before `fallback`, so the user learns that
     // `/home/.u` is not listed, and NO LONGER that their saved path was gone
@@ -1286,7 +1288,7 @@ export function mountDirectoryTree(
       closeCreate(false);
       navigation += 1;
       // A fallback notice of the previous run does not apply to this path;
-      // `openOn` clears the notice of the catch line itself.
+      // `openOn` clears the notice of its safety net itself.
       fallback = null;
       homeFailed = false;
       selectedPath = plainPath(path);

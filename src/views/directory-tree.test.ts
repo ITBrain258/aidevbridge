@@ -61,9 +61,9 @@ let order: "as-called" | "deepest-first" = "as-called";
 let scrolled: string[] = [];
 
 /** A macrotask: drains the whole microtask queue without counting it out
- * (`await Promise.resolve()` per link of the chain would be, with four answers
- * awaited one after another, a sum that has to be redone on every code
- * change). */
+ * (`await Promise.resolve()` per segment of the chain would be, with four
+ * answers awaited one after another, a sum that has to be redone on every
+ * code change). */
 const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 /** Answers what is pending now -- and then what came out of it (an expanded
@@ -370,9 +370,10 @@ describe("mountDirectoryTree", () => {
   });
 });
 
-// From here on: the duties from the header of `directory-tree.ts` (the
-// hidden-entries switch, the filter state of a level, `errorKind`), then
-// operation and lifecycle.
+// From here on: the hidden-entries switch (duty 2 in the header of
+// `directory-tree.ts`) and the filter state it leaves on a level, `errorKind`
+// (duty 3), then operation and lifecycle. The chain order (duty 1) is checked
+// above.
 describe("mountDirectoryTree and the hidden-entries switch", () => {
   it("shows and hides the dot entries on the expanded levels", async () => {
     // Also: `invalidate` must not collapse the expanded levels -- if it did,
@@ -429,7 +430,8 @@ describe("mountDirectoryTree and the hidden-entries switch", () => {
 // No node records WHICH filter state produced its children: `request()`
 // captures the current value when it is sent, and afterwards only the request
 // itself knows it (`askedWith` in `load` and `openOn`). These tests cover a
-// start path below a dot segment and a toggle racing a pending request.
+// start path below a dot segment, a toggle racing a pending request, and the
+// safety net in `openOn` for a segment that its parent does not list.
 describe("mountDirectoryTree and the filter state of a level", () => {
   it("opens on a path with a dot segment and turns the switch on visibly", async () => {
     // A saved working path with a dot segment is no oddity: folders such as
@@ -440,16 +442,16 @@ describe("mountDirectoryTree and the filter state of a level", () => {
     const { el, calls } = await mount({ initialPath: "/home/u/.cache" });
 
     expect(row(el, "/home/u/.cache")).not.toBeNull();
-    // Turned on visibly: the user saved the path themselves, so that they
-    // want to see it is no guess -- but then the switch has to say so too,
-    // otherwise it stands on "off" while hidden entries show.
+    // Turned on visibly: the user saved the path themselves, so it is no
+    // guess that they want to see it -- but then the switch has to say so
+    // too, otherwise it stands on "off" while hidden entries show.
     expect(hiddenBox(el).checked).toBe(true);
     expect(calls.every((c) => c.includeHidden)).toBe(true);
   });
 
   it("says so when the tree can NOT open on the field value", async () => {
-    // The catch line in `openOn`: if the host does not return a link of the
-    // chain in its parent's list, the node does not come into being, and
+    // The safety net in `openOn`: if the host does not return a segment of
+    // the chain in its parent's list, the node does not come into being, and
     // every `setChildren`/`setError` on it comes to nothing. Standing beside
     // it without a word is the one option ruled out.
     const { el } = await mount({ initialPath: "/home/ghost" });
@@ -460,10 +462,10 @@ describe("mountDirectoryTree and the filter state of a level", () => {
   it("does not leave the ANCESTOR CHAIN in the old filter state when the switch is toggled during its requests", async () => {
     // The same gap as for the reload of a level, here in the requests of the
     // ancestor chain. `openOn` sends its four requests through `request()`
-    // directly; a link of the chain is not `loaded` while in flight, and that
-    // is why `setIncludeHidden` skips it. Without bookkeeping of its own, the
-    // four answers land with the OLD state, and `expand()` reports `false`
-    // for them from then on.
+    // directly; a segment of the chain is not `loaded` while in flight, and
+    // that is why `setIncludeHidden` skips it. Without bookkeeping of its
+    // own, the four answers land with the OLD state, and `expand()` reports
+    // `false` for them from then on.
     const { el } = open({ initialPath: "/home/u/repo" });
     setHidden(el, true);          // toggle before any answer of the chain
     await flush();
@@ -477,7 +479,7 @@ describe("mountDirectoryTree and the filter state of a level", () => {
     expect(row(el, "/home/u/.cache")).not.toBeNull();
   });
 
-  it("also says so when the missing link of the chain answers with an ERROR", async () => {
+  it("also says so when the missing segment of the chain answers with an ERROR", async () => {
     // The node check has to come before the error branch: `setError` drops a
     // path without a node as silently as `setChildren`, and the tree would
     // stand one level too high without a word.
@@ -991,7 +993,7 @@ describe("mountDirectoryTree: toolbar and selection mark", () => {
     expect(marked(el)).toEqual(["/home/u/repo"]);
     expect(onSelect).not.toHaveBeenCalled();
 
-    // The next navigation replaces the notice.
+    // The next navigation clears the notice.
     toggle(el, "/tmp");
     expect(notice(el).hidden).toBe(true);
   });
