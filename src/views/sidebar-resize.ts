@@ -1,57 +1,56 @@
-// Ziehgriff der Seitenleiste (UX-Spec §7.8): ein 6 px breiter Streifen am
-// rechten Rand von `#sidebar`, `role="separator"`. Die Breite steht im Token
-// `--ab-sidebar-w`, aus dem `#app` seine erste Spalte nimmt; dieses Modul setzt
-// es inline an seinem Ziel (`#app`) und ist zur Laufzeit dessen einziger
-// Schreiber. Ohne Aenderung gilt die Vorgabe aus styles.css.
+// The sidebar's resize handle (UX spec §7.8): a 6 px strip with
+// `role="separator"` just right of `#sidebar`, in the gap to the grid. The
+// width lives in the token `--ab-sidebar-w`, from which `#app` takes its first
+// column; this module sets it inline on its target (`#app`) and is its only
+// writer at run time. Until it sets one, the default from styles.css applies.
 //
-// Waehrend des Ziehens folgen das Token und, ueber `onInput`, die Lage der
-// Kacheln (Spec 2026-10-19 §4.5). Die Terminals passen sich erst beim
-// Loslassen an, einmal: `onCommit` ruft in main.ts `gridHandle.refit()` und das
-// entprellte Speichern. Tasten und Doppelklick melden je Aenderung einmal. Eine
-// Eingabe, die die Breite nicht aendert, meldet nichts -- ein Zug zurueck an
-// den Ausgangspunkt ebenso wie ← an der Untergrenze oder Pos1 bei 240.
+// While dragging, the token follows and, through `onInput`, so does the layout
+// of the tiles. The terminals adapt only on release, once (grid spec
+// 2026-10-19 §4.5): in main.ts, `onCommit` calls `gridHandle.refit()` and the
+// debounced save. Keys and double click report once per change. An input that
+// does not change the width reports nothing: a drag back to its starting
+// point, ← at the lower bound or Home at 240.
 //
-// Eingeklappt verschwindet der Griff mit `#sidebar` (`display: none` in
-// styles.css); `setHidden` setzt zusaetzlich `hidden`, das auch die Fokus-Falle
-// (`focusableElements`) und die Tests sehen.
+// Collapsed, the handle disappears with `#sidebar` (`display: none` in
+// styles.css); `setHidden` also sets `hidden`, which `focusableElements`
+// (dialog.ts) and the tests can see.
 import { t } from "../i18n/t";
 
-/** Vorgabe und Grenzen der Breite in px (UX-Spec §7.8). Die Vorgabe ist die
- * von `--ab-sidebar-w` in styles.css (`styles.test.ts` prueft das).
+/** Default and bounds of the width in px (UX spec §7.8). The default is the
+ * one of `--ab-sidebar-w` in styles.css (`styles.test.ts` checks that).
  *
- * Untergrenze 208 statt der 200 aus der Spec: erst ab 208 px passt die Leiste
- * eines verbundenen Hosts (Disconnect, New session, Reload sessions, ⋯) auch
- * mit dem Scrollbalken der Liste in eine Zeile, und von 240 aus treffen die
- * Pfeilschritte genau 224 und 208. Rust klemmt weiter auf 200 bis 480 (alles
- * ausserhalb wird 240); einen gespeicherten Wert von 200 bis 207 zeigt die
- * Klemme hier als 208, ohne ihn zu schreiben. */
+ * The lower bound is 208: only from 208 px on does the toolbar of a connected
+ * host (Disconnect, New session, Reload sessions, ⋯) fit in one line, also
+ * with the list's scroll bar, and from 240 the arrow steps hit exactly 224
+ * and 208. Rust still accepts 200 to 480 and sets anything outside to 240;
+ * the clamp here shows a stored value of 200 to 207 as 208, without writing
+ * it. */
 export const SIDEBAR_WIDTH_DEFAULT = 240;
 export const SIDEBAR_WIDTH_MIN = 208;
 export const SIDEBAR_WIDTH_MAX = 480;
-/** Schritt der Pfeiltasten. */
+/** The step of the arrow keys. */
 const KEY_STEP = 16;
 
 export interface SidebarResizeOptions {
-  /** Das Element, dessen Spalte die Breite liest (`#app`): dort steht das
-   * Token inline. */
+  /** The element whose column reads the width (`#app`): the token is set
+   * inline there. */
   target: HTMLElement;
-  /** Eine Aenderung ist abgeschlossen: Loslassen nach einem Zug, eine Taste,
-   * ein Doppelklick -- nur, wenn sich die Breite wirklich geaendert hat. */
+  /** A change is complete: the release after a drag, a key, a double click.
+   * Only when the width really changed. */
   onCommit(width: number): void;
-  /** Die Breite hat sich geaendert, auch mitten im Zug (Spec 2026-10-19 §4.5):
-   * das Token steht schon. Fuer alles, was der neuen Flaeche sofort folgen
-   * muss, ohne zu vermessen -- das Vermessen bleibt bei `onCommit`. Auch
-   * `setWidth` meldet hier (die gespeicherte Breite beim Start). */
+  /** The width changed, also in the middle of a drag; the token is set
+   * already. For whatever has to follow the new area at once without
+   * measuring; measuring is left to `onCommit` (grid spec 2026-10-19 §4.5).
+   * `setWidth` reports here too (the stored width at startup). */
   onInput?(width: number): void;
 }
 
 export interface SidebarResizeHandle {
-  /** Setzt eine Breite, ohne `onCommit` zu rufen (die gespeicherte beim
-   * Start). Geklemmt und ganzzahlig; `true`, wenn sie sich geaendert hat. */
+  /** Sets a width without calling `onCommit` (the stored one at startup).
+   * Clamped and rounded to an integer; `true` if it changed. */
   setWidth(width: number): boolean;
-  /** Eingeklappte Seitenleiste: der Griff ist weder zu sehen noch zu
-   * erreichen. Ein laufender Zug endet dabei und meldet seine Breite, wenn sie
-   * sich geaendert hat. */
+  /** Collapsed sidebar: the handle can be neither seen nor reached. A drag
+   * under way ends and reports its width if it changed. */
   setHidden(hidden: boolean): void;
 }
 
@@ -59,11 +58,12 @@ function clampWidth(value: number): number {
   return Math.min(SIDEBAR_WIDTH_MAX, Math.max(SIDEBAR_WIDTH_MIN, Math.round(value)));
 }
 
-/** Haengt den Griff an `container` an (in der App `#sidebar`, hinter die
- * Leiste selbst). */
+/** Appends the handle to `container` (in the app `#sidebar`, after the
+ * sidebar itself). */
 export function mountSidebarResize(container: HTMLElement, opts: SidebarResizeOptions): SidebarResizeHandle {
   let width = SIDEBAR_WIDTH_DEFAULT;
-  /** Der laufende Zug: welcher Zeiger, wo er anfing, mit welcher Breite. */
+  /** The drag under way: which pointer, where it started, from which
+   * width. */
   let drag: { pointerId: number; startX: number; startWidth: number } | null = null;
 
   const handle = document.createElement("div");
@@ -74,11 +74,12 @@ export function mountSidebarResize(container: HTMLElement, opts: SidebarResizeOp
   handle.setAttribute("aria-valuemin", String(SIDEBAR_WIDTH_MIN));
   handle.setAttribute("aria-valuemax", String(SIDEBAR_WIDTH_MAX));
   handle.setAttribute("aria-valuenow", String(width));
-  // Ein eigener Tabstopp: ←/→ und Pos1 wirken nur mit Fokus auf dem Griff.
+  // A tab stop of its own: ←/→ and Home work only with the focus on the
+  // handle.
   handle.tabIndex = 0;
   container.appendChild(handle);
 
-  /** Nach dem Aufbau einziger Schreiber von Token und `aria-valuenow`. */
+  /** After the setup, the only writer of the token and `aria-valuenow`. */
   function apply(next: number): boolean {
     const clamped = clampWidth(next);
     if (clamped === width) return false;
@@ -93,10 +94,10 @@ export function mountSidebarResize(container: HTMLElement, opts: SidebarResizeOp
     if (apply(next)) opts.onCommit(width);
   }
 
-  /** Schliesst den laufenden Zug und meldet die Breite, wenn sie sich
-   * geaendert hat. Der Browser schickt beim Loslassen erst `pointerup`, dann
-   * `lostpointercapture`: der erste schliesst den Zug, der zweite findet keinen
-   * mehr. Ein Abbruch (`pointercancel`) kommt allein ueber den zweiten an. */
+  /** Ends the drag under way and reports the width if it changed. On release
+   * the browser sends `pointerup` first, then `lostpointercapture`: the first
+   * ends the drag, the second finds none left. A cancel (`pointercancel`)
+   * arrives only through the second. */
   function endDrag(): void {
     if (!drag) return;
     const { startWidth } = drag;
@@ -106,16 +107,16 @@ export function mountSidebarResize(container: HTMLElement, opts: SidebarResizeOp
   }
 
   handle.addEventListener("pointerdown", (event) => {
-    // Ein zweiter Zeiger waehrend eines Zugs uebernimmt ihn nicht.
+    // A second pointer during a drag does not take it over.
     if (event.button !== 0 || drag) return;
-    // Sonst markierte der Zug Text in Seitenleiste und Kacheln, und der Druck
-    // zoege den Fokus auf den Griff. Ein Zug mit der Maus laesst ihn, wo er
-    // war -- meist im Terminal, das danach weiter die Tastendruecke bekommt;
-    // die Tastatur erreicht den Griff ueber den Tabulator.
+    // Otherwise the drag would select text in the sidebar and the tiles, and
+    // the press would pull the focus to the handle. A drag with the mouse
+    // leaves the focus where it was, mostly in the terminal, which keeps
+    // getting the key presses; the keyboard reaches the handle with Tab.
     event.preventDefault();
-    // Die Erfassung leitet jedes weitere Ereignis dieses Zeigers an den Griff,
-    // auch wenn er den 6-px-Streifen laengst verlassen hat. Ohne sie gibt es
-    // keinen Zug: sein Loslassen kaeme womoeglich nie hier an.
+    // The capture sends every further event of this pointer to the handle,
+    // even after the pointer has long left the 6 px strip. Without it there
+    // is no drag: its release might never arrive here.
     try {
       handle.setPointerCapture(event.pointerId);
     } catch {
@@ -126,8 +127,8 @@ export function mountSidebarResize(container: HTMLElement, opts: SidebarResizeOp
   });
   handle.addEventListener("pointermove", (event) => {
     if (drag?.pointerId !== event.pointerId) return;
-    // Ist die Haupttaste nicht mehr gedrueckt, ist der Zug vorbei, auch wenn
-    // sein `pointerup` nie ankam. Diese Bewegung gehoert nicht mehr dazu.
+    // Once the main button is no longer pressed, the drag is over, even if
+    // its `pointerup` never arrived. This move is no longer part of it.
     if ((event.buttons & 1) === 0) {
       endDrag();
       return;
@@ -146,9 +147,9 @@ export function mountSidebarResize(container: HTMLElement, opts: SidebarResizeOp
   handle.addEventListener("dblclick", () => commit(SIDEBAR_WIDTH_DEFAULT));
 
   handle.addEventListener("keydown", (event) => {
-    // Mit Umschalt, Strg, Alt oder Meta gehoert die Taste anderen:
-    // Strg+Umschalt+Pfeil ist ein Akkord, Alt+Pfeil sperrt keyboard.ts als
-    // Browsertaste.
+    // With Shift, Ctrl, Alt or Meta the key belongs to others: Ctrl+Shift
+    // with a key is left to the chords of the keymap, and keyboard.ts blocks
+    // Alt+Left and Alt+Right as browser keys.
     if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
     let next: number;
     switch (event.key) {
@@ -171,10 +172,9 @@ export function mountSidebarResize(container: HTMLElement, opts: SidebarResizeOp
   return {
     setWidth: apply,
     setHidden(hidden) {
-      // Eingeklappt waehrend eines Zugs: der Zug endet sofort und meldet die
-      // Breite, die eben noch zu sehen war (wenn sie sich geaendert hat) --
-      // dieselbe erscheint beim Aufklappen wieder. Ein spaeteres Loslassen am
-      // verborgenen Griff meldet dann nichts mehr.
+      // Collapsed during a drag: the drag ends at once and reports the width
+      // that was just visible (if it changed), the same one that comes back
+      // on expanding. A later release on the hidden handle reports nothing.
       if (hidden) endDrag();
       handle.hidden = hidden;
     },

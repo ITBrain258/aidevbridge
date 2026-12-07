@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { focusableElements } from "./dialog";
 import { mountSidebarResize, SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from "./sidebar-resize";
 
-/** Baut den Griff in einen Behaelter unter einem eigenen Ziel -- wie in der
- * App, wo er in `#sidebar` haengt und das Token an `#app` setzt. */
+/** Mounts the handle in a container under a target of its own, as in the
+ * app, where it sits in `#sidebar` and sets the token on `#app`. */
 function setup(onInput?: (width: number) => void) {
   const target = document.createElement("div");
   const container = document.createElement("div");
@@ -12,10 +12,10 @@ function setup(onInput?: (width: number) => void) {
   const onCommit = vi.fn();
   const resize = mountSidebarResize(container, { target, onCommit, onInput });
   const handle = container.querySelector<HTMLElement>(".sb-resize")!;
-  // jsdom kennt keine Zeigererfassung: `setPointerCapture` fehlt dort ganz,
-  // und der Griff ruft sie beim Druecken. Im Browser leitet sie jedes
-  // folgende Zeigerereignis an den Griff -- darum schicken die Tests sie dort
-  // hin.
+  // jsdom has no pointer capture: `setPointerCapture` is missing there, and
+  // the handle calls it on press. In the browser the capture sends every
+  // further pointer event to the handle, which is why the tests send them
+  // there.
   const capture = vi.fn();
   handle.setPointerCapture = capture;
   return { target, container, handle, onCommit, resize, capture };
@@ -26,8 +26,8 @@ function token(target: HTMLElement): string {
 }
 
 function pointer(handle: HTMLElement, type: string, clientX: number, init: PointerEventInit = {}): PointerEvent {
-  // Waehrend eines Zugs ist die Haupttaste gedrueckt (`buttons` 1), beim
-  // Loslassen und danach nicht mehr -- wie im Browser.
+  // During a drag the main button is pressed (`buttons` 1), on release and
+  // after it no longer, as in the browser.
   const buttons = type === "pointerdown" || type === "pointermove" ? 1 : 0;
   const event = new PointerEvent(type, {
     bubbles: true, cancelable: true, button: 0, buttons, pointerId: 1, clientX, ...init,
@@ -46,15 +46,14 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-describe("Ziehgriff der Seitenleiste (UX-Spec §7.8)", () => {
-  // Untergrenze 208 statt der 200 aus der Spec (Aufgabe 19, Fixrunde 2):
-  // erst ab 208 px passt die Leiste eines verbundenen
-  // Hosts auch mit Scrollbalken in eine Zeile.
-  it("startet bei 240 innerhalb der Grenzen 208 bis 480", () => {
+describe("the sidebar's resize handle (UX spec §7.8)", () => {
+  // The lower bound is 208: only from 208 px on does the toolbar of a
+  // connected host fit in one line, also with a scroll bar.
+  it("starts at 240 within the bounds 208 to 480", () => {
     expect([SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX]).toEqual([208, 240, 480]);
   });
 
-  it("ist ein senkrechter Trenner mit Namen, Wert und Grenzen und ein eigener Tabstopp", () => {
+  it("is a vertical separator with a name, a value and bounds, and a tab stop of its own", () => {
     const { container, handle } = setup();
     expect(handle.getAttribute("role")).toBe("separator");
     expect(handle.getAttribute("aria-orientation")).toBe("vertical");
@@ -66,11 +65,11 @@ describe("Ziehgriff der Seitenleiste (UX-Spec §7.8)", () => {
     expect(focusableElements(container)).toEqual([handle]);
   });
 
-  it("Ziehen von 240 auf 300: nur das Token folgt, gemeldet wird genau einmal beim Loslassen", () => {
+  it("a drag from 240 to 300 moves only the token and reports exactly once, on release", () => {
     const { target, handle, onCommit, capture } = setup();
     const down = pointer(handle, "pointerdown", 500);
     expect(capture).toHaveBeenCalledExactlyOnceWith(1);
-    // Kein Markieren und kein Fokussprung, waehrend die Maus zieht.
+    // No selection and no focus jump while the mouse drags.
     expect(down.defaultPrevented).toBe(true);
 
     pointer(handle, "pointermove", 530);
@@ -80,21 +79,21 @@ describe("Ziehgriff der Seitenleiste (UX-Spec §7.8)", () => {
     expect(handle.getAttribute("aria-valuenow")).toBe("300");
     expect(onCommit).not.toHaveBeenCalled();
 
-    // Der Browser schickt beim Loslassen beide: erst `pointerup`, dann
-    // `lostpointercapture`. Gemeldet wird trotzdem nur einmal.
+    // On release the browser sends both, `pointerup` first, then
+    // `lostpointercapture`. The width is still reported only once.
     pointer(handle, "pointerup", 560);
     pointer(handle, "lostpointercapture", 0);
     expect(onCommit).toHaveBeenCalledExactlyOnceWith(300);
     expect(token(target)).toBe("300px");
   });
 
-  it("meldet jede neue Breite schon waehrend des Zugs ueber onInput, vermessen wird beim Loslassen (Spec 2026-10-19 §4.5)", () => {
+  it("reports every new width during the drag through onInput, and commits only on release (grid spec 2026-10-19 §4.5)", () => {
     const onInput = vi.fn();
     const { handle, onCommit } = setup(onInput);
     pointer(handle, "pointerdown", 500);
     pointer(handle, "pointermove", 530);
     expect(onInput).toHaveBeenLastCalledWith(270);
-    // Dieselbe Breite meldet nichts.
+    // The same width reports nothing.
     pointer(handle, "pointermove", 530);
     expect(onInput).toHaveBeenCalledTimes(1);
     pointer(handle, "pointermove", 560);
@@ -104,7 +103,7 @@ describe("Ziehgriff der Seitenleiste (UX-Spec §7.8)", () => {
     expect(onCommit).toHaveBeenCalledExactlyOnceWith(300);
   });
 
-  it("nimmt beim Loslassen die Lage des Loslassens", () => {
+  it("takes the final width from where the pointer is released", () => {
     const { target, handle, onCommit } = setup();
     pointer(handle, "pointerdown", 500);
     pointer(handle, "pointermove", 520);
@@ -113,13 +112,13 @@ describe("Ziehgriff der Seitenleiste (UX-Spec §7.8)", () => {
     expect(onCommit).toHaveBeenCalledExactlyOnceWith(280);
   });
 
-  it("klemmt beim Ziehen auf 208 bis 480 und auf ganze Pixel", () => {
+  it("clamps a drag to 208 to 480 and to whole pixels", () => {
     const { target, handle, onCommit } = setup();
     pointer(handle, "pointerdown", 500);
     pointer(handle, "pointermove", 100);
     expect(token(target)).toBe("208px");
     expect(handle.getAttribute("aria-valuenow")).toBe("208");
-    // 240 - 36 = 204 liegt unter der Grenze.
+    // 240 - 36 = 204 is below the bound.
     pointer(handle, "pointermove", 464);
     expect(token(target)).toBe("208px");
     pointer(handle, "pointermove", 900);
@@ -131,7 +130,7 @@ describe("Ziehgriff der Seitenleiste (UX-Spec §7.8)", () => {
     expect(onCommit).toHaveBeenCalledExactlyOnceWith(261);
   });
 
-  it("ein Zug, der die Breite nicht aendert, meldet nichts", () => {
+  it("a drag that does not change the width reports nothing", () => {
     const { handle, onCommit } = setup();
     pointer(handle, "pointerdown", 500);
     pointer(handle, "pointermove", 530);
@@ -142,20 +141,20 @@ describe("Ziehgriff der Seitenleiste (UX-Spec §7.8)", () => {
     expect(handle.getAttribute("aria-valuenow")).toBe("240");
   });
 
-  it("schliesst den Zug auch ab, wenn nur die Erfassung verloren geht", () => {
+  it("also ends the drag when only the capture is lost", () => {
     const { handle, onCommit } = setup();
     pointer(handle, "pointerdown", 500);
     pointer(handle, "pointermove", 548);
     pointer(handle, "lostpointercapture", 0);
     expect(onCommit).toHaveBeenCalledExactlyOnceWith(288);
-    // Danach zieht eine Bewegung ohne neuen Druck nichts mehr mit.
+    // After that, a move without a new press drags nothing.
     pointer(handle, "pointermove", 700);
     pointer(handle, "pointerup", 700);
     expect(onCommit).toHaveBeenCalledOnce();
     expect(handle.getAttribute("aria-valuenow")).toBe("288");
   });
 
-  it("zieht nur mit der linken Taste und nur mit dem Zeiger, der gedrueckt hat", () => {
+  it("drags only with the main button and only with the pointer that pressed", () => {
     const { target, handle, onCommit, capture } = setup();
     pointer(handle, "pointerdown", 500, { button: 2, buttons: 2 });
     pointer(handle, "pointermove", 560, { button: -1, buttons: 2 });
@@ -169,7 +168,7 @@ describe("Ziehgriff der Seitenleiste (UX-Spec §7.8)", () => {
     expect(onCommit).not.toHaveBeenCalled();
   });
 
-  it("Doppelklick setzt 240 zurueck und meldet einmal; bei 240 meldet er nichts", () => {
+  it("a double click resets to 240 and reports once; at 240 it reports nothing", () => {
     const { target, handle, onCommit, resize } = setup();
     resize.setWidth(320);
     handle.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }));
@@ -181,7 +180,7 @@ describe("Ziehgriff der Seitenleiste (UX-Spec §7.8)", () => {
     expect(onCommit).toHaveBeenCalledOnce();
   });
 
-  it("Pfeiltasten aendern um 16 px, Pos1 setzt 240; jede Taste meldet einmal", () => {
+  it("the arrow keys change by 16 px, Home sets 240; each key reports once", () => {
     const { target, handle, onCommit } = setup();
     expect(key(handle, "ArrowRight").defaultPrevented).toBe(true);
     expect(token(target)).toBe("256px");
@@ -195,14 +194,14 @@ describe("Ziehgriff der Seitenleiste (UX-Spec §7.8)", () => {
     expect(onCommit.mock.calls).toEqual([[256], [272], [256], [240]]);
   });
 
-  it("Tasten bleiben in den Grenzen; eine Taste ohne Wirkung meldet nichts", () => {
+  it("keys stay within the bounds; a key without effect reports nothing", () => {
     const { target, handle, onCommit, resize } = setup();
     resize.setWidth(472);
     key(handle, "ArrowRight");
     expect(token(target)).toBe("480px");
     key(handle, "ArrowRight");
     expect(token(target)).toBe("480px");
-    // Von 240 aus treffen die 16-px-Schritte genau 224 und die Grenze 208.
+    // From 240 the 16 px steps hit exactly 224 and the bound 208.
     resize.setWidth(240);
     key(handle, "ArrowLeft");
     expect(token(target)).toBe("224px");
@@ -210,7 +209,7 @@ describe("Ziehgriff der Seitenleiste (UX-Spec §7.8)", () => {
     expect(token(target)).toBe("208px");
     key(handle, "ArrowLeft");
     expect(token(target)).toBe("208px");
-    // Ein Schritt ueber die Grenze hinaus landet auf ihr.
+    // A step past the bound lands on it.
     resize.setWidth(216);
     key(handle, "ArrowLeft");
     expect(token(target)).toBe("208px");
@@ -219,7 +218,7 @@ describe("Ziehgriff der Seitenleiste (UX-Spec §7.8)", () => {
     expect(onCommit.mock.calls).toEqual([[480], [224], [208], [208]]);
   });
 
-  it("laesst Tasten mit Umschalt, Strg, Alt oder Meta und alle anderen Tasten durch", () => {
+  it("lets keys with Shift, Ctrl, Alt or Meta and all other keys pass", () => {
     const { target, handle, onCommit } = setup();
     for (const init of [{ shiftKey: true }, { ctrlKey: true }, { altKey: true }, { metaKey: true }]) {
       expect(key(handle, "ArrowRight", init).defaultPrevented).toBe(false);
@@ -230,7 +229,7 @@ describe("Ziehgriff der Seitenleiste (UX-Spec §7.8)", () => {
     expect(onCommit).not.toHaveBeenCalled();
   });
 
-  it("setWidth wendet einen gespeicherten Wert an, ohne zu melden, und klemmt ihn", () => {
+  it("setWidth applies a stored value without reporting it, and clamps it", () => {
     const { target, handle, onCommit, resize } = setup();
     expect(resize.setWidth(300)).toBe(true);
     expect(token(target)).toBe("300px");
@@ -240,7 +239,7 @@ describe("Ziehgriff der Seitenleiste (UX-Spec §7.8)", () => {
     expect(token(target)).toBe("480px");
     expect(resize.setWidth(150.6)).toBe(true);
     expect(token(target)).toBe("208px");
-    // Rust laesst 200 bis 207 stehen; gezeigt wird die Grenze 208.
+    // Rust keeps 200 to 207; the handle shows the bound 208.
     resize.setWidth(300);
     expect(resize.setWidth(200)).toBe(true);
     expect(token(target)).toBe("208px");
@@ -250,13 +249,13 @@ describe("Ziehgriff der Seitenleiste (UX-Spec §7.8)", () => {
     expect(token(target)).toBe("301px");
     expect(onCommit).not.toHaveBeenCalled();
 
-    // Ein Zug danach rechnet vom angewandten Wert aus.
+    // A drag after that starts from the applied value.
     pointer(handle, "pointerdown", 500);
     pointer(handle, "pointerup", 510);
     expect(onCommit).toHaveBeenCalledExactlyOnceWith(311);
   });
 
-  it("setHidden blendet den Griff aus und nimmt ihn aus der Tab-Folge", () => {
+  it("setHidden hides the handle and takes it out of the tab order", () => {
     const { container, handle, resize } = setup();
     resize.setHidden(true);
     expect(handle.hidden).toBe(true);
@@ -266,10 +265,10 @@ describe("Ziehgriff der Seitenleiste (UX-Spec §7.8)", () => {
     expect(focusableElements(container)).toEqual([handle]);
   });
 
-  // Fixrunde 3 (B, nimmt Fixrunde 1 H zurueck): ein Zug mit der Maus laesst den
-  // Fokus, wo er war -- meist im Terminal, das danach weiter die Tastendruecke
-  // bekommt. Die Tastatur erreicht den Griff ueber den Tabulator.
-  it("laesst den Fokus beim Ziehen, wo er war", () => {
+  // A drag with the mouse leaves the focus where it was, mostly in the
+  // terminal, which keeps getting the key presses. The keyboard reaches the
+  // handle with Tab.
+  it("leaves the focus where it was while dragging", () => {
     const { target, handle, onCommit } = setup();
     const elsewhere = document.createElement("textarea");
     document.body.appendChild(elsewhere);
@@ -282,13 +281,13 @@ describe("Ziehgriff der Seitenleiste (UX-Spec §7.8)", () => {
     expect(document.activeElement).toBe(elsewhere);
     expect(onCommit).toHaveBeenCalledExactlyOnceWith(280);
 
-    // Mit Fokus aus dem Tabulator wirken die Pfeiltasten.
+    // With the focus on the handle, as after Tab, the arrow keys work.
     handle.focus();
     key(handle, "ArrowRight");
     expect(token(target)).toBe("296px");
   });
 
-  it("traegt die Klasse sb-resize--dragging genau waehrend des Zugs", () => {
+  it("carries the class sb-resize--dragging exactly during the drag", () => {
     const { handle } = setup();
     expect(handle.classList.contains("sb-resize--dragging")).toBe(false);
     pointer(handle, "pointerdown", 500);
@@ -299,10 +298,9 @@ describe("Ziehgriff der Seitenleiste (UX-Spec §7.8)", () => {
     expect(handle.classList.contains("sb-resize--dragging")).toBe(false);
   });
 
-  // Fixrunde 1, G: ohne die Wache gegen einen zweiten Druck uebernaehme der
-  // zweite Zeiger den Zug, und der erste fiele ins Leere -- sein Loslassen
-  // meldete nichts.
-  it("ignoriert einen zweiten Druck waehrend eines Zugs", () => {
+  // Without the guard against a second press, the second pointer would take
+  // over the drag, and the release of the first would report nothing.
+  it("ignores a second press during a drag", () => {
     const { target, handle, onCommit, capture } = setup();
     pointer(handle, "pointerdown", 500);
     pointer(handle, "pointermove", 560);
@@ -314,14 +312,14 @@ describe("Ziehgriff der Seitenleiste (UX-Spec §7.8)", () => {
     expect(onCommit).toHaveBeenCalledExactlyOnceWith(320);
   });
 
-  // Fixrunde 1, D: ein Loslassen, dessen `pointerup` nie ankam, liesse den Zug
-  // sonst stehen -- jede spaetere Bewegung zoege die Leiste weiter.
-  it("beendet den Zug, sobald eine Bewegung ohne gedrueckte Haupttaste kommt", () => {
+  // Otherwise a release whose `pointerup` never arrived would leave the drag
+  // open, and every later move would keep resizing the sidebar.
+  it("ends the drag as soon as a move comes without the main button pressed", () => {
     const { target, handle, onCommit } = setup();
     pointer(handle, "pointerdown", 500);
     pointer(handle, "pointermove", 548);
     pointer(handle, "pointermove", 600, { buttons: 0 });
-    // Die Bewegung nach dem Loslassen gehoert nicht mehr zum Zug.
+    // The move after the release is no longer part of the drag.
     expect(token(target)).toBe("288px");
     expect(onCommit).toHaveBeenCalledExactlyOnceWith(288);
     expect(handle.classList.contains("sb-resize--dragging")).toBe(false);
@@ -333,7 +331,7 @@ describe("Ziehgriff der Seitenleiste (UX-Spec §7.8)", () => {
     expect(onCommit).toHaveBeenCalledOnce();
   });
 
-  it("beginnt keinen Zug, wenn die Zeigererfassung scheitert", () => {
+  it("starts no drag when the pointer capture fails", () => {
     const { target, handle, onCommit, capture } = setup();
     capture.mockImplementation(() => {
       throw new DOMException("no active pointer", "NotFoundError");
@@ -346,10 +344,10 @@ describe("Ziehgriff der Seitenleiste (UX-Spec §7.8)", () => {
     expect(onCommit).not.toHaveBeenCalled();
   });
 
-  // Fixrunde 1, D: Einklappen waehrend eines Zugs beendet ihn. Gemeldet wird
-  // die Breite, die eben noch zu sehen war -- dieselbe erscheint beim
-  // Aufklappen wieder; ein spaeteres Loslassen meldet nichts mehr.
-  it("setHidden(true) beendet einen laufenden Zug und meldet die zuletzt sichtbare Breite", () => {
+  // Collapsing during a drag ends it. It reports the width that was just
+  // visible, the same one that comes back on expanding; a later release
+  // reports nothing.
+  it("setHidden(true) ends a drag under way and reports the last visible width", () => {
     const { target, handle, onCommit, resize } = setup();
     pointer(handle, "pointerdown", 500);
     pointer(handle, "pointermove", 532);
@@ -364,7 +362,7 @@ describe("Ziehgriff der Seitenleiste (UX-Spec §7.8)", () => {
     expect(onCommit).toHaveBeenCalledOnce();
   });
 
-  it("setHidden(true) waehrend eines Zugs ohne Aenderung meldet nichts", () => {
+  it("setHidden(true) during a drag without a change reports nothing", () => {
     const { handle, onCommit, resize } = setup();
     pointer(handle, "pointerdown", 500);
     resize.setHidden(true);
