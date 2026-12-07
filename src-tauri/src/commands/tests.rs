@@ -79,7 +79,7 @@ fn failed_exec(stderr: &str) -> ExecResult {
     }
 }
 
-/// Default socket spec 2026-10-25 §6.3: both sockets in one poll, each with
+/// Standard-socket spec 2026-10-25 §6.3: both sockets in one poll, each with
 /// its own inventory and titles; claude only once. The scripted transport
 /// answers at once, so the own socket's commands go out first here; in the
 /// app the two sockets run side by side.
@@ -172,10 +172,10 @@ impl Transport for GatedPollTransport {
     async fn dispose(&self) {}
 }
 
-/// One after the other, the default socket lengthened every poll by its own
-/// duration (`messung-2026-10-25-m31-abnahme.md`). So it runs alongside the
-/// own socket; read one after the other, the own inventory here would wait
-/// forever.
+/// Read one after the other, the default socket would lengthen every poll by
+/// its own duration (0.5 s, `messung-2026-10-25-m31-abnahme.md`, its second
+/// finding), so it is read alongside the own socket. Read in sequence, the
+/// own inventory here would wait forever.
 #[tokio::test]
 async fn the_default_socket_is_read_while_the_own_socket_waits() {
     let default = TmuxSocket::default_named("dflt");
@@ -273,7 +273,7 @@ async fn a_changed_selected_session_fails_the_attach_check_at_once() {
 
 /// No server on the default socket is a complete, empty result if tmux names
 /// exactly the predicted path; any other error there affects only this
-/// socket (default socket spec 2026-10-25 §6.3).
+/// socket (standard-socket spec 2026-10-25 §6.3).
 #[tokio::test]
 async fn the_default_socket_fails_or_ends_on_its_own() {
     let default = TmuxSocket::default_named("dflt");
@@ -828,7 +828,7 @@ fn resolve_auth_method_uses_key_without_passphrase_when_only_key_path_is_given()
 
 /// Outside tests, `AuthMethod::Key { passphrase: Some(..) }` comes only from
 /// `resolve_auth_method`, for `HostSpecDto` and `RepairAuthDto` (see
-/// `ssh/auth.rs` for the method itself).
+/// `AuthMethod` in `ssh/auth.rs`).
 #[test]
 fn resolve_auth_method_uses_key_with_passphrase_when_both_are_given() {
     let m = resolve_auth_method(
@@ -1415,8 +1415,9 @@ async fn wait_for_room_cancel_or_stall_reports_stalled_when_no_ack_ever_arrives(
 /// backpressure longer than `STALL_TIMEOUT` would die.
 ///
 /// What this test does NOT prove: it calls `wait_for_room_cancel_or_stall`
-/// directly, not the pump loop (`TerminalPump::forward`), so a deadline
-/// spanned outside the loop would be invisible to it. What it proves: a
+/// directly, not the pump loop (`TerminalPump::run`, which calls it through
+/// `forward`), so a deadline spanned outside the loop would be invisible to
+/// it. What it proves: a
 /// steadily acking caller never gets `Stalled` over REPEATED calls, AND the
 /// total time exceeds `stall_timeout` (see the assertion below). Each call
 /// starts its own `tokio::time::sleep`.
@@ -1483,7 +1484,7 @@ async fn read_known_hosts_text_missing_file_is_empty_not_an_error() {
     assert_eq!(text, "", "eine fehlende Datei zaehlt als leerer Inhalt");
 }
 
-/// The actual proof: a file that EXISTS but cannot be read (here a folder
+/// The case that matters: a file that EXISTS but cannot be read (here a folder
 /// under the same path; `read_to_string` on a folder fails with an error
 /// that is NOT `NotFound`) must NOT be treated like an empty file. Otherwise
 /// every host would be `Unknown`, and a key that really changed would not be
@@ -2052,8 +2053,8 @@ fn ui_settings_patch_accepts_what_the_current_frontend_sends() {
         serde_json::from_value(serde_json::json!({ "theme": "slate", "future": 1 })).unwrap();
     assert_eq!(extra, theme_patch("slate"));
 
-    // A value that does not fit the number type is treated later like any
-    // other invalid value, instead of refusing the call.
+    // A value that does not fit the number type is clamped to the default
+    // later, like any other invalid value, instead of refusing the call.
     let path = unique_temp_settings_path("ui_settings_wide_numbers");
     let wide: UiSettingsPatchDto = serde_json::from_value(serde_json::json!({
         "terminal_font_size": 300,
@@ -3124,10 +3125,10 @@ fn remote_paths_must_be_absolute_and_free_of_control_chars() {
     assert!(!is_acceptable_remote_path("/tmp/a\x1bb"));
 }
 
-/// The actual proof: a relative `cwd` already gives an `Err(..)` WITH a
-/// text that explains it at the command boundary. Runs WITHOUT a VM: the check
-/// comes before the first access to `state.hosts`, so a `host_id` that is not
-/// connected is enough.
+/// The actual proof: a relative `cwd` already gives an `Err(..)` at the
+/// command boundary, WITH a text that explains it. Runs WITHOUT a VM: the
+/// check comes before the first access to `state.hosts`, so a `host_id` that
+/// is not connected is enough.
 #[tokio::test]
 async fn create_session_rejects_a_relative_cwd_with_an_error_not_a_panic() {
     let state = Arc::new(AppState::default());
@@ -3361,9 +3362,9 @@ async fn create_directory_reports_an_unconfirmed_send_as_outcome_unknown() {
 // name against the allowlist of `session_name_is_acceptable`: that one
 // checks only names typed for `create_session`. Sessions made by hand in
 // tmux may carry characters the allowlist refuses and must still open and
-// end; refusing the empty name and control characters is enough to keep
-// `remote::build`'s NUL assert from panicking. The two tests below show for
-// both functions what holds for `create_session_impl` and
+// end. Refusing control characters (NUL among them) keeps `remote::build`'s
+// NUL assert from panicking; the empty name is refused too. The two tests
+// below show for both functions what holds for `create_session_impl` and
 // `list_directories_impl` above: the check comes BEFORE the host lookup and
 // can be reached without a VM. ---
 
@@ -4307,7 +4308,7 @@ async fn an_end_that_is_not_an_unreadable_check_keeps_its_message() {
     }
 }
 
-/// Names without a binding have two reasons; each row names its own.
+/// A name without a binding has one of two reasons; each row names its own.
 #[test]
 fn a_name_list_says_whether_the_tmux_version_or_the_shell_is_the_reason() {
     let rows = |shell_messages: Option<&str>| {

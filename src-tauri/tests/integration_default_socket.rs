@@ -1,4 +1,4 @@
-// Default socket spec 2026-10-25 §8: sessions of the default socket, with a
+// Standard-socket spec 2026-10-25 §8: sessions of the default socket, with a
 // test socket in place of `default`. The test starts the "foreign" server
 // itself, as a user would, and compares options, hooks and environment before
 // and after. No test touches the real default socket: the rules follow the
@@ -168,7 +168,7 @@ async fn sessions_of_the_default_socket_are_listed_attached_and_left_unchanged()
     );
     let default = listed.default.expect("default socket was asked for");
     // On the default socket the app attaches only under tmux 3.3a and 3.6
-    // (default socket spec 2026-10-25 §6.2). With another server version on
+    // (standard-socket spec 2026-10-25 §6.2). With another server version on
     // the test host there is nothing to attach: a visible SKIP with cleanup,
     // which proves nothing about attaching.
     if let Some(version) = &default.unsupported_version {

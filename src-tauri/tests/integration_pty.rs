@@ -123,8 +123,8 @@ async fn resize_reaches_the_remote_pane() {
 /// sessions (`.github/workflows/ci.yml`).
 ///
 /// Do not create a NEW session in each cycle and kill it right after: that
-/// also kills the `tmux attach` process on the server that carries the SSH
-/// channel. The server then cleans up the channel BECAUSE the process dies,
+/// also kills the `tmux attach` process that carries the SSH channel on the
+/// server. The server then cleans up the channel BECAUSE the process dies,
 /// not because our client sent `close()`. A `close()` replaced by an
 /// ineffective `eof()` or a no-op could then not be told from a real
 /// `close()`; the test would be green either way. So ONE session stays alive
