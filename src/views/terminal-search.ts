@@ -1,41 +1,41 @@
-// Suchleiste im Terminal (UX-Spec §6.6): Feld, Zaehler, vorheriger und
-// naechster Treffer, "Aa" und Schliessen, oben rechts in der Kachel. Die
-// Leiste sucht beim Tippen (150 ms entprellt) und zeigt, was das SearchAddon
-// ueber `onDidChangeResults` meldet; sie kennt weder `Terminal` noch `en.json`.
-// `terminal.ts` reicht das Addon, die Farben der Treffer und alle Texte herein
-// und legt beim Schliessen den Fokus zurueck ins Terminal.
+// The search bar in the terminal (UX spec §6.6): field, counter, previous and
+// next match, "Aa" and close, top right in the tile. The bar searches while
+// typing (150 ms debounce) and shows what the SearchAddon reports through
+// `onDidChangeResults`; it knows neither `Terminal` nor `en.json`.
+// `terminal.ts` passes in the addon, the match colours and all texts, and
+// puts the focus back into the terminal on close.
 //
-// Das Wurzelelement traegt die Klasse `terminal-search-overlay`. `terminal.ts`
-// erkennt daran, dass ein Druck oder Rechtsklick der Leiste gehoert (natives
-// Bearbeitungsmenue im Feld, kein Terminalmenue, kein Kopieren beim Loslassen);
-// die Klasse zu aendern heisst, diese Pruefung mitzuziehen.
+// The root element carries the class `terminal-search-overlay`. By it,
+// `terminal.ts` recognizes that a press, a right click or a paste belongs to
+// the bar (native edit menu and paste in the field, no terminal menu, no copy
+// on release); changing the class means changing that check too.
 
 import type { ISearchOptions, ISearchResultChangeEvent, SearchAddon } from "@xterm/addon-search";
 import type { IDisposable } from "@xterm/xterm";
 import { icon, type IconName } from "../icons";
 import { isAppChord, matchAction } from "../keymap";
 
-/** So lange ruht die Eingabe, bevor gesucht wird. */
+/** How long the input rests before the search runs. */
 export const SEARCH_DEBOUNCE_MS = 150;
 
-/** Farben der Treffer. Das Addon verlangt `#RRGGBB` und feuert
- * `onDidChangeResults` nur, wenn eine Suche `decorations` mitbringt -- ohne sie
- * stuende der Zaehler still. */
+/** The match colours. The addon requires `#RRGGBB` and fires
+ * `onDidChangeResults` only when a search brings `decorations` -- without them
+ * the counter would stand still. */
 export type SearchDecorations = NonNullable<ISearchOptions["decorations"]>;
 
-/** Der Teil des SearchAddon, den die Leiste braucht. */
+/** The part of the SearchAddon the bar needs. */
 export type TerminalSearchEngine = Pick<
   SearchAddon,
   "findNext" | "findPrevious" | "clearDecorations" | "onDidChangeResults"
 >;
 
-/** Alle Texte der Leiste. Sie kommen vom Aufrufer, weil dieses Modul kein i18n
- * kennt. */
+/** All texts of the bar. They come from the caller, because this module has
+ * no i18n. */
 export interface TerminalSearchTexts {
   placeholder: string;
-  /** "3/17": Treffer `current` von `total`, `current` zaehlt ab 1. */
+  /** "3/17": match `current` of `total`; `current` counts from 1. */
   count(current: number, total: number): string;
-  /** Steht im Zaehler, wenn es keinen Treffer gibt. */
+  /** Shown in the counter when there is no match. */
   none: string;
   prev: string;
   next: string;
@@ -43,8 +43,8 @@ export interface TerminalSearchTexts {
   close: string;
 }
 
-/** Fuer Aufrufer ohne Texte (Tests): die Leiste geht auf, die Beschriftungen
- * bleiben leer. Die Anwendung gibt immer Texte mit. */
+/** For callers without texts (tests): the bar opens, the labels stay empty.
+ * The app always passes texts. */
 export const EMPTY_SEARCH_TEXTS: TerminalSearchTexts = {
   placeholder: "",
   count: (current, total) => `${current}/${total}`,
@@ -56,28 +56,28 @@ export const EMPTY_SEARCH_TEXTS: TerminalSearchTexts = {
 };
 
 export interface TerminalSearchOptions {
-  /** Hier haengt die Leiste ihr Wurzelelement ein: der Kachelcontainer, in dem
-   * sie per `position: absolute` oben rechts steht. */
+  /** The bar puts its root element here: the tile container, in whose top
+   * right corner it sits with `position: absolute`. */
   host: HTMLElement;
   search: TerminalSearchEngine;
   texts: TerminalSearchTexts;
-  /** Wird bei JEDER Suche neu gerufen, damit ein Themenwechsel im Betrieb
-   * schon fuer die naechste Suche gilt. */
+  /** Called anew for EVERY search, so a theme change at runtime applies
+   * from the next search on. */
   decorations(): SearchDecorations;
-  /** Die Leiste ist zu (Knopf, Esc, Tastenkuerzel, `toggle()`, `close()`).
-   * Nicht nach `dispose()`: dort ist das Terminal ohnehin weg. */
+  /** The bar is closed (button, Esc, shortcut, `toggle()`, `close()`). Not
+   * after `dispose()`: the terminal is gone then anyway. */
   onClose(): void;
 }
 
 export interface TerminalSearchHandle {
   isOpen(): boolean;
-  /** Oeffnet die Leiste, oder holt den Fokus in die offene -- ein Umschalter
-   * schlosse sie. So arbeitet "Find…" im Terminalmenue. */
+  /** Opens the bar, or brings the focus into the open one -- a toggle would
+   * close it. This is how "Find…" in the terminal menu works. */
   openOrFocus(): void;
-  /** Das Tastenkuerzel: zu -> auf, auf -> zu. */
+  /** The shortcut: closed -> open, open -> closed. */
   toggle(): void;
   close(): void;
-  /** Baut die Leiste ab, ohne Rueckruf und ohne das Addon anzufassen. */
+  /** Removes the bar without a callback and without touching the addon. */
   dispose(): void;
 }
 
@@ -88,7 +88,7 @@ interface Bar {
   matchCase: HTMLButtonElement;
   results: IDisposable;
   caseSensitive: boolean;
-  /** Die ausstehende Suche nach dem Tippen. */
+  /** The search pending after typing. */
   timer: number | undefined;
 }
 
@@ -97,8 +97,8 @@ function iconButton(action: string, label: string, name: IconName): HTMLButtonEl
   button.type = "button";
   button.className = "terminal-search-btn";
   button.dataset.action = action;
-  // Der Name steht doppelt, wie bei den Kopfknoepfen der Kachel: das Icon ist
-  // nur Ornament, den Namen tragen `aria-label` und `title`.
+  // The name is there twice, as on the tile's head buttons: the icon is only
+  // ornament, `aria-label` and `title` carry the name.
   button.setAttribute("aria-label", label);
   button.title = label;
   const box = document.createElement("span");
@@ -120,19 +120,19 @@ export function createTerminalSearch(opts: TerminalSearchOptions): TerminalSearc
     b.timer = undefined;
   }
 
-  /** Raeumt Hervorhebung und Zaehler weg. */
+  /** Clears the highlighting and the counter. */
   function clear(b: Bar): void {
     cancelPending(b);
     search.clearDecorations();
     b.count.textContent = "";
   }
 
-  /** Eine Suche mit dem Stand des Feldes. Die Optionen gehen bei JEDEM Aufruf
-   * mit (auch bei Enter und den Pfeilen): ohne `decorations` bliebe der Zaehler
-   * stehen und die Hervorhebung folgte nicht mehr. */
+  /** A search with the field's value. The options are passed with EVERY call
+   * (also on Enter and the arrows): without `decorations` the counter would stop
+   * and the highlighting would no longer follow. */
   function find(b: Bar, direction: "next" | "prev"): void {
-    // Eine noch ausstehende Suche gilt als erledigt: sie liefe sonst NACH diesem
-    // Aufruf noch einmal und sprang einen Treffer zu weit.
+    // A search still pending counts as done: otherwise it would run again
+    // AFTER this call and jump one match too far.
     cancelPending(b);
     const term = b.input.value;
     if (term === "") return;
@@ -146,28 +146,29 @@ export function createTerminalSearch(opts: TerminalSearchOptions): TerminalSearc
     b.matchCase.setAttribute("aria-pressed", String(b.caseSensitive));
     cancelPending(b);
     if (b.input.value === "") return;
-    // Ohne diesen Aufruf stimmt nach dem Umschalten nichts mehr (addon-search
-    // 0.16.0, gegen das echte Addon geprueft): `findNext` legt die neuen
-    // Optionen ab, BEVOR es sie mit den alten vergleicht, erkennt eine blosse
-    // Optionsaenderung also nie und laesst Zaehler und Hervorhebung des alten
-    // Stands stehen. Dazu liest es dieselbe Eingabe als "weiter zum naechsten
-    // Treffer". `clearDecorations` vergisst den gemerkten Begriff: die Suche
-    // gilt als neu, beginnt am Anfang der Markierung und bleibt so am aktiven
-    // Treffer, falls er noch passt. Die Markierung selbst bleibt stehen.
+    // Without this call nothing is right after the toggle (addon-search
+    // 0.16.0, checked against the real addon): `findNext` stores the new
+    // options BEFORE it compares them with the old ones, so it never notices
+    // a mere change of options and leaves the counter and the highlighting of
+    // the old state. It also reads the same input as "go on to the next
+    // match". `clearDecorations` forgets the remembered term: the search counts
+    // as new, starts at the start of the selection and so stays on the active
+    // match if it still matches. The selection itself stays.
     search.clearDecorations();
     find(b, "next");
   }
 
-  /** Zeigt, was das Addon meldet. Bei leerem Feld nichts: ein Begriff, der nie
-   * gesucht wurde, hat auch kein "No results". */
+  /** Shows what the addon reports. Nothing with an empty field: a term that
+   * was never searched has no "No results" either. */
   function showResults(b: Bar, event: ISearchResultChangeEvent): void {
     if (b.input.value === "") {
       b.count.textContent = "";
     } else if (event.resultCount === 0) {
       b.count.textContent = texts.none;
     } else if (event.resultIndex < 0) {
-      // Ueber der Hervorhebungsgrenze des Addons kennt es die Lage des
-      // aktiven Treffers nicht. Die Anzahl allein stimmt trotzdem.
+      // The addon gives no index (-1) when the active match lies beyond its
+      // highlight limit (1000 by default). `resultCount` stops at that limit
+      // too, so it is not the real total then.
       b.count.textContent = String(event.resultCount);
     } else {
       b.count.textContent = texts.count(event.resultIndex + 1, event.resultCount);
@@ -182,7 +183,7 @@ export function createTerminalSearch(opts: TerminalSearchOptions): TerminalSearc
     input.type = "text";
     input.className = "terminal-search-input";
     input.placeholder = texts.placeholder;
-    // Ein Platzhalter allein ist kein verlaesslicher Name.
+    // A placeholder alone is no reliable name.
     input.setAttribute("aria-label", texts.placeholder);
     input.autocomplete = "off";
     input.spellcheck = false;
@@ -225,28 +226,30 @@ export function createTerminalSearch(opts: TerminalSearchOptions): TerminalSearc
     next.addEventListener("click", () => find(b, "next"));
     matchCase.addEventListener("click", () => toggleMatchCase(b));
     close.addEventListener("click", closeBar);
-    // Ein Druck auf die Leiste soll dem Feld den Fokus nicht nehmen -- weder auf
-    // einen Knopf noch auf den Zaehler noch auf den Rand. Sonst liegt der Fokus
-    // danach auf <body>: Enter ist tot, und Esc geht an der Leiste vorbei zum
-    // Dokument (keyboard.ts) und stellt dort eine maximierte Kachel wieder her,
-    // waehrend die Leiste offen bleibt. Im Feld selbst bleibt der Druck, was er
-    // ist (Cursor setzen, markieren); die mittlere und die rechte Taste bleiben
-    // beim Browser (natives Bearbeitungsmenue im Feld, UX-Spec §8.1). Die
-    // Tastatur erreicht die Knoepfe weiter per Tab.
+    // A press on the bar must not move the focus out of the field -- not on
+    // a button, the counter or the border. Otherwise the focus leaves the
+    // field, and after a press on the counter or the border it lands on
+    // <body>: Enter does nothing there, and Esc bypasses the bar, reaches the
+    // document (keyboard.ts) and restores a maximized tile while the bar
+    // stays open. In the field itself a press stays what it is (set the
+    // caret, select); the middle and right buttons stay with the browser
+    // (native edit menu in the field, UX spec §8.1). The keyboard still
+    // reaches the buttons by Tab.
     root.addEventListener("mousedown", (event) => {
       if (event.button === 0 && event.target !== input) event.preventDefault();
     });
 
-    // Am Wurzelelement, nicht am Feld: Esc und das Tastenkuerzel sollen auch
-    // von einem Knopf der Leiste aus schliessen. Enter dagegen gehoert dem
-    // Feld -- auf einem Knopf loest es dessen Klick aus.
+    // On the root element, not on the field: Esc and the shortcut should also
+    // close from a button of the bar. Enter, however, belongs to the field --
+    // on a button it triggers the button's click.
     root.addEventListener("keydown", (event) => {
-      // Waehrend einer IME-Eingabe gehoert Esc der Eingabe (es bricht sie ab),
-      // nicht der Leiste.
+      // During IME composition, Esc belongs to the composition (it cancels
+      // it), not to the bar.
       if (event.key === "Escape" && !event.isComposing) {
         event.preventDefault();
-        // Sonst stellt das Escape am Dokument (keyboard.ts) eine maximierte
-        // Kachel wieder her, obwohl es nur die Leiste schliessen sollte.
+        // keyboard.ts skips an Escape whose default is prevented, so a
+        // maximized tile stays maximized; stopping it here keeps the Escape
+        // from the bubble-phase listeners on the document as well.
         event.stopPropagation();
         closeBar();
         return;
@@ -256,7 +259,7 @@ export function createTerminalSearch(opts: TerminalSearchOptions): TerminalSearc
         closeBar();
         return;
       }
-      // Waehrend einer IME-Eingabe bestaetigt Enter nur die Eingabe.
+      // During IME composition, Enter only confirms the composition.
       if (event.target === input && event.key === "Enter" && !event.isComposing) {
         event.preventDefault();
         find(b, event.shiftKey ? "prev" : "next");

@@ -1,7 +1,7 @@
-// Terminalmenue (UX-Spec §6.3): Aufbau, Tastatur, Schliessen und Lage. Echte
-// DOM-Ereignisse unter jsdom. Layout kennt jsdom nicht (jede Box ist 0 gross,
-// siehe `menu-position.ts`), die Lage wird deshalb ueber die reine Funktion
-// und eine gestubbte Messung des Menues geprueft.
+// The terminal menu (UX spec §6.3): structure, keyboard, closing and
+// position. Real DOM events under jsdom. jsdom has no layout (every box has
+// size 0, see `menu-position.ts`), so the position is checked through the pure
+// function and a stubbed measurement of the menu.
 
 import css from "../styles.css?raw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -62,7 +62,7 @@ function setViewport(width: number, height: number): void {
   Object.defineProperty(window, "innerHeight", { value: height, configurable: true, writable: true });
 }
 
-/** jsdom misst jede Box mit 0. Nur das Menue bekommt hier eine Groesse. */
+/** jsdom measures every box as 0. Only the menu gets a size here. */
 function stubMenuSize(width: number, height: number): void {
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
     const isMenu = this.classList.contains("terminal-menu");
@@ -86,8 +86,8 @@ afterEach(() => {
   setViewport(realViewport.width, realViewport.height);
 });
 
-describe("openTerminalMenu: Aufbau", () => {
-  it("baut die Eintraege in der uebergebenen Reihenfolge mit Beschriftung", () => {
+describe("openTerminalMenu: structure", () => {
+  it("builds the entries in the given order, with their labels", () => {
     open();
 
     expect(items().map((i) => i.querySelector(".terminal-menu-label")?.textContent)).toEqual([
@@ -95,7 +95,7 @@ describe("openTerminalMenu: Aufbau", () => {
     ]);
   });
 
-  it("nennt ein Kuerzel nur, wo eines uebergeben wurde", () => {
+  it("shows a shortcut only where one was given", () => {
     open();
 
     expect(items().map((i) => i.querySelector(".terminal-menu-shortcut")?.textContent ?? null)).toEqual([
@@ -103,37 +103,36 @@ describe("openTerminalMenu: Aufbau", () => {
     ]);
   });
 
-  it("haengt an body, ist ein Menue und teilt Huelle und Eintragsoptik mit dem Hostmenue", () => {
+  it("hangs on body, is a menu and shares the host menu's classes", () => {
     open();
 
     expect(menu()?.parentElement).toBe(document.body);
     expect(menu()?.querySelectorAll('[role="menu"]')).toHaveLength(1);
-    // Huelle und Eintragsoptik teilt es mit dem Hostmenue der Seitenleiste.
+    // Shell and entries share their classes with the sidebar's host menu.
     expect(menu()?.classList.contains("sb-menu")).toBe(true);
     for (const entry of items()) expect(entry.classList.contains("sb-menu-item")).toBe(true);
   });
 
-  it("zeigt die Hinweiszeile unter den Eintraegen und macht sie nicht zum Menueeintrag", () => {
+  it("shows the hint line under the entries and does not make it a menu item", () => {
     open({ hint: "Shift+drag selects text while a program uses the mouse" });
 
     const hint = menu()?.querySelector<HTMLElement>(".terminal-menu-hint");
     expect(hint?.textContent).toBe("Shift+drag selects text while a program uses the mouse");
     expect(items()).toHaveLength(4);
     expect(hint?.getAttribute("role")).toBeNull();
-    // Unter den Eintraegen, nicht darin: ein Hinweis ist kein Kind von role=menu.
+    // Under the entries, not among them: a hint is no child of role=menu.
     expect(menu()?.querySelector('[role="menu"]')?.contains(hint ?? null)).toBe(false);
     expect(hint?.previousElementSibling).toBe(menu()?.querySelector('[role="menu"]'));
   });
 
-  it("baut ohne Hinweis keine Hinweiszeile", () => {
+  it("builds no hint line without a hint", () => {
     open();
 
     expect(menu()?.querySelector(".terminal-menu-hint")).toBeNull();
   });
 
-  // Die Rueckfrage vor einem Link zeigt dessen volles Ziel ueber den
-  // Eintraegen.
-  it("zeigt die Kopfzeile ueber den Eintraegen, macht sie nicht zum Eintrag und benennt damit die Liste", () => {
+  // The confirmation before a link shows its full target above the entries.
+  it("shows the heading above the entries, does not make it an entry and names the list with it", () => {
     open({ heading: "https://evil.example/login" });
 
     const heading = menu()?.querySelector<HTMLElement>(".terminal-menu-heading");
@@ -145,35 +144,35 @@ describe("openTerminalMenu: Aufbau", () => {
     expect(items()).toHaveLength(4);
   });
 
-  it("baut ohne Kopf keine Kopfzeile und keinen Listennamen", () => {
+  it("builds no heading and no list name without a heading", () => {
     open();
 
     expect(menu()?.querySelector(".terminal-menu-heading")).toBeNull();
     expect(menu()?.querySelector('[role="menu"]')?.hasAttribute("aria-label")).toBe(false);
   });
 
-  it("kennzeichnet deaktivierte Eintraege mit aria-disabled", () => {
+  it("marks disabled entries with aria-disabled", () => {
     open({ items: ITEMS.map((i) => (i.id === "copy" ? { ...i, disabled: true } : i)) });
 
     expect(items().map((i) => i.getAttribute("aria-disabled"))).toEqual(["true", null, null, null]);
   });
 });
 
-describe("openTerminalMenu: Fokus und Tastatur", () => {
-  it("fokussiert den ersten Eintrag; genau einer ist per Tabulator ansteuerbar", () => {
+describe("openTerminalMenu: focus and keyboard", () => {
+  it("focuses the first entry; exactly one is reachable by Tab", () => {
     open();
 
     expect(document.activeElement).toBe(items()[0]);
     expect(items().filter((i) => i.tabIndex === 0)).toHaveLength(1);
   });
 
-  it("fokussiert den ersten AKTIVEN Eintrag, wenn Copy deaktiviert ist", () => {
+  it("focuses the first ENABLED entry when Copy is disabled", () => {
     open({ items: ITEMS.map((i) => (i.id === "copy" ? { ...i, disabled: true } : i)) });
 
     expect(document.activeElement).toBe(itemByLabel("Paste"));
   });
 
-  it("wandert mit den Pfeiltasten umlaufend durch die Eintraege", () => {
+  it("moves through the entries with the arrow keys, wrapping around", () => {
     open();
 
     press("ArrowDown");
@@ -188,16 +187,16 @@ describe("openTerminalMenu: Fokus und Tastatur", () => {
     expect(items().filter((i) => i.tabIndex === 0)).toEqual([itemByLabel("Find…")]);
   });
 
-  it("geht an deaktivierten Eintraegen vorbei, auch beim Umlauf", () => {
+  it("skips disabled entries, also when wrapping", () => {
     open({ items: ITEMS.map((i) => (i.id === "copy" ? { ...i, disabled: true } : i)) });
 
-    press("ArrowUp"); // von Paste (erster aktiver) rueckwaerts: Copy ueberspringen
+    press("ArrowUp"); // back from Paste (the first enabled one): skip Copy
     expect(document.activeElement).toBe(itemByLabel("Find…"));
-    press("ArrowDown"); // vorwaerts umlaufend: wieder Paste, nicht Copy
+    press("ArrowDown"); // forward, wrapping: Paste again, not Copy
     expect(document.activeElement).toBe(itemByLabel("Paste"));
   });
 
-  it("Pos1 und Ende springen an den ersten und den letzten aktiven Eintrag", () => {
+  it("Home and End jump to the first and the last enabled entry", () => {
     open();
 
     press("End");
@@ -206,10 +205,10 @@ describe("openTerminalMenu: Fokus und Tastatur", () => {
     expect(document.activeElement).toBe(itemByLabel("Copy"));
   });
 
-  it("findet nach einem Klick auf die Hinweiszeile mit den Pfeilen zurueck", () => {
+  it("finds its way back with the arrows after a click on the hint line", () => {
     open({ hint: "hint" });
-    // Ein Klick auf nichts Fokussierbares fokussiert die Huelle (tabindex -1);
-    // der Fokus bleibt damit im Menue, und es schliesst nicht.
+    // A click on nothing focusable focuses the shell (tabindex -1); so the
+    // focus stays in the menu, and it does not close.
     menu()?.focus();
     expect(menu()).not.toBeNull();
 
@@ -220,19 +219,19 @@ describe("openTerminalMenu: Fokus und Tastatur", () => {
     expect(document.activeElement).toBe(itemByLabel("Find…"));
   });
 
-  it("Enter waehlt den fokussierten Eintrag und verhindert die Standardaktion", () => {
+  it("Enter chooses the focused entry and prevents the default action", () => {
     const { onSelect } = open();
     press("ArrowDown");
 
     const event = press("Enter");
 
     expect(onSelect).toHaveBeenCalledExactlyOnceWith("paste");
-    // Ohne preventDefault klickte Chromium den Knopf zusaetzlich nativ.
+    // Without preventDefault, Chromium would also click the button natively.
     expect(event.defaultPrevented).toBe(true);
     expect(menu()).toBeNull();
   });
 
-  it("die Leertaste waehlt ebenfalls", () => {
+  it("Space chooses as well", () => {
     const { onSelect } = open();
     press("End");
 
@@ -241,11 +240,11 @@ describe("openTerminalMenu: Fokus und Tastatur", () => {
     expect(onSelect).toHaveBeenCalledExactlyOnceWith("find");
   });
 
-  it("Enter auf einem deaktivierten Eintrag wirkt nicht und laesst das Menue offen", () => {
+  it("Enter on a disabled entry does nothing and leaves the menu open", () => {
     const { onSelect, onClose } = open({
       items: ITEMS.map((i) => (i.id === "copy" ? { ...i, disabled: true } : i)),
     });
-    // Per Mausklick kann ein deaktivierter Eintrag den Fokus bekommen.
+    // A mouse click can give a disabled entry the focus.
     itemByLabel("Copy").focus();
 
     press("Enter");
@@ -255,7 +254,7 @@ describe("openTerminalMenu: Fokus und Tastatur", () => {
     expect(menu()).not.toBeNull();
   });
 
-  it("Escape schliesst, verhindert die Standardaktion und erreicht das Dokument nicht", () => {
+  it("Escape closes, prevents the default action and does not reach the document", () => {
     const { onClose } = open();
     const atDocument = vi.fn();
     document.addEventListener("keydown", atDocument);
@@ -266,26 +265,27 @@ describe("openTerminalMenu: Fokus und Tastatur", () => {
     expect(menu()).toBeNull();
     expect(onClose).toHaveBeenCalledOnce();
     expect(event.defaultPrevented).toBe(true);
-    // main.ts haengt einen dauerhaften Dokument-Horcher, der eine maximierte
-    // Kachel zurueckholt: ohne stopPropagation holte dasselbe Escape sie.
+    // keyboard.ts restores a maximized tile on an Escape at the document; it
+    // skips one whose default is prevented, and this one does not reach the
+    // document at all.
     expect(atDocument).not.toHaveBeenCalled();
   });
 
-  it("Tab schliesst und wird verschluckt", () => {
+  it("Tab closes and is swallowed", () => {
     const { onClose } = open();
 
     const event = press("Tab");
 
     expect(menu()).toBeNull();
     expect(onClose).toHaveBeenCalledOnce();
-    // Der Aufrufer legt den Fokus bei onClose ins Terminal; liesse das Menue
-    // den Tabulator durch, zoege der Browser ihn von dort sofort weiter.
+    // The caller puts the focus into the terminal in onClose; if the menu let
+    // Tab through, the browser would move the focus straight on from there.
     expect(event.defaultPrevented).toBe(true);
   });
 });
 
-describe("openTerminalMenu: Waehlen", () => {
-  it("ein Klick schliesst zuerst und handelt danach", () => {
+describe("openTerminalMenu: choosing", () => {
+  it("a click closes first and acts afterwards", () => {
     const order: string[] = [];
     open({
       onClose: () => order.push("close"),
@@ -294,13 +294,13 @@ describe("openTerminalMenu: Waehlen", () => {
 
     itemByLabel("Select all").click();
 
-    // Zuerst schliessen: onClose gibt den Fokus ans Terminal, und "Find…"
-    // nimmt ihn danach fuer sein Eingabefeld.
+    // Close first: onClose gives the focus to the terminal, and "Find…" then
+    // moves it to its input field.
     expect(order).toEqual(["close", "select:selectAll"]);
     expect(menu()).toBeNull();
   });
 
-  it("ein Klick auf einen deaktivierten Eintrag wirkt nicht und laesst das Menue offen", () => {
+  it("a click on a disabled entry does nothing and leaves the menu open", () => {
     const { onSelect, onClose } = open({
       items: ITEMS.map((i) => (i.id === "copy" ? { ...i, disabled: true } : i)),
     });
@@ -312,7 +312,7 @@ describe("openTerminalMenu: Waehlen", () => {
     expect(menu()).not.toBeNull();
   });
 
-  it("waehlt hoechstens einmal, auch wenn nach Enter noch ein Klick eintrifft", () => {
+  it("chooses at most once, even when a click arrives after Enter", () => {
     const { onSelect } = open();
     const paste = itemByLabel("Paste");
     press("ArrowDown");
@@ -323,10 +323,10 @@ describe("openTerminalMenu: Waehlen", () => {
     expect(onSelect).toHaveBeenCalledExactlyOnceWith("paste");
   });
 
-  // Eine Rueckfrage kann unter dem Zeiger liegen (siehe den hohen Fall bei
-  // `placeTerminalMenu` unten): Mit `armDelayMs` gehoeren Klick, Enter und
-  // Leertaste kurz nach dem Oeffnen noch zur Geste, die sie oeffnete.
-  it("waehlt mit armDelayMs erst nach dieser Zeit: Klick, Enter und Leertaste davor wirken nicht, das Menue bleibt offen", () => {
+  // A confirmation can lie under the pointer (see the tall case of
+  // `placeTerminalMenu` below): with `armDelayMs`, a click, Enter and Space
+  // shortly after opening still belong to the gesture that opened it.
+  it("with armDelayMs chooses only after that time: click, Enter and Space before it do nothing, and the menu stays open", () => {
     vi.useFakeTimers();
     try {
       const { onSelect, onClose } = open({ armDelayMs: 500 });
@@ -352,12 +352,12 @@ describe("openTerminalMenu: Waehlen", () => {
   });
 });
 
-describe("openTerminalMenu: Schliessen", () => {
+describe("openTerminalMenu: closing", () => {
   function mouseDown(target: Element): void {
     target.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
   }
 
-  it("schliesst bei einem Mausdruck ausserhalb", () => {
+  it("closes on a mouse press outside", () => {
     const { onClose } = open();
 
     mouseDown(outsideInput());
@@ -366,7 +366,7 @@ describe("openTerminalMenu: Schliessen", () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
-  it("schliesst auch bei einem Rechtsklick ausserhalb, bevor ein neues Menue entsteht", () => {
+  it("closes on a right click outside too, before a new menu opens", () => {
     open();
 
     outsideInput().dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 2 }));
@@ -374,7 +374,7 @@ describe("openTerminalMenu: Schliessen", () => {
     expect(menu()).toBeNull();
   });
 
-  it("schliesst NICHT bei einem Mausdruck im Menue, auch nicht auf der Hinweiszeile", () => {
+  it("does NOT close on a mouse press in the menu, not even on the hint line", () => {
     open({ hint: "hint" });
 
     mouseDown(itemByLabel("Paste"));
@@ -384,8 +384,8 @@ describe("openTerminalMenu: Schliessen", () => {
     expect(menu()).not.toBeNull();
   });
 
-  it("sieht den Mausdruck auch dann, wenn ein Vorfahre die Weitergabe stoppt", () => {
-    // Genau das tut `terminal.ts` fuer die rechte Taste am Terminalcontainer.
+  it("sees the mouse press even when an ancestor stops its propagation", () => {
+    // `terminal.ts` does this for the right button at the terminal container.
     open();
     const container = document.createElement("div");
     container.addEventListener("mousedown", (e) => e.stopPropagation());
@@ -398,7 +398,7 @@ describe("openTerminalMenu: Schliessen", () => {
     expect(menu()).toBeNull();
   });
 
-  it("schliesst, wenn der Fokus an ein Element ausserhalb wandert", () => {
+  it("closes when the focus moves to an element outside", () => {
     const { onClose } = open();
 
     outsideInput().focus();
@@ -407,7 +407,7 @@ describe("openTerminalMenu: Schliessen", () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
-  it("schliesst NICHT, wenn der Fokus nur zwischen den Eintraegen wandert", () => {
+  it("does NOT close when the focus only moves between the entries", () => {
     open();
 
     press("ArrowDown");
@@ -417,7 +417,7 @@ describe("openTerminalMenu: Schliessen", () => {
     expect(menu()).not.toBeNull();
   });
 
-  it("schliesst beim Mausrad ausserhalb, nicht im Menue", () => {
+  it("closes on the mouse wheel outside, not in the menu", () => {
     open();
     const wheel = (target: Element) =>
       target.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: 100 }));
@@ -428,7 +428,7 @@ describe("openTerminalMenu: Schliessen", () => {
     expect(menu()).toBeNull();
   });
 
-  it("schliesst bei einer Groessenaenderung des Fensters", () => {
+  it("closes when the window is resized", () => {
     open();
 
     window.dispatchEvent(new Event("resize"));
@@ -436,7 +436,7 @@ describe("openTerminalMenu: Schliessen", () => {
     expect(menu()).toBeNull();
   });
 
-  it("close() von aussen ruft onClose genau einmal und ist danach harmlos", () => {
+  it("close() from outside calls onClose exactly once and is harmless afterwards", () => {
     const { handle, onClose } = open();
 
     handle.close();
@@ -447,9 +447,9 @@ describe("openTerminalMenu: Schliessen", () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
-  it("meldet seine Lauscher an Dokument und Fenster beim Schliessen wieder ab", () => {
-    // `window` ist unter vitest `globalThis` und traegt `addEventListener` als
-    // EIGENE Eigenschaft (siehe sidebar.test.ts) -- beide Ziele einzeln.
+  it("removes its listeners on document and window when it closes", () => {
+    // Under vitest, `window` is `globalThis` and carries `addEventListener` as
+    // an OWN property (see sidebar.test.ts) -- so each target on its own.
     type Call = [type: string, listener: unknown, capture: boolean];
     const capture = (options: unknown): boolean =>
       typeof options === "boolean" ? options : Boolean((options as { capture?: boolean } | undefined)?.capture);
@@ -481,7 +481,7 @@ describe("openTerminalMenu: Schliessen", () => {
     }
   });
 
-  it("oeffnet auf dem Menue selbst kein Browsermenue", () => {
+  it("opens no browser menu on the menu itself", () => {
     open();
     const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
 
@@ -491,8 +491,8 @@ describe("openTerminalMenu: Schliessen", () => {
   });
 });
 
-describe("openTerminalMenu: Lage", () => {
-  it("setzt die Lage aus der Messung: rechts am Rand nach links geschoben", () => {
+describe("openTerminalMenu: position", () => {
+  it("sets the position from the measurement: pushed left at the right edge", () => {
     setViewport(500, 400);
     stubMenuSize(200, 100);
 
@@ -502,7 +502,7 @@ describe("openTerminalMenu: Lage", () => {
     expect(menu()?.style.top).toBe("60px");
   });
 
-  it("klappt nach oben, wenn unter dem Zeiger kein Platz ist", () => {
+  it("opens upwards when there is no room below the pointer", () => {
     setViewport(500, 400);
     stubMenuSize(200, 100);
 
@@ -512,10 +512,10 @@ describe("openTerminalMenu: Lage", () => {
     expect(menu()?.style.top).toBe("250px");
   });
 
-  // Die ausgelieferte Regel ist der Grund, warum `left`/`top` wirken: ohne
-  // `position: fixed` (aus `.sb-menu`) stuende das Menue am Ende von body im
-  // Fluss und verschoebe das Layout, statt am Zeiger zu schweben.
-  it("liegt laut ausgelieferter CSS ausserhalb des Flusses, ueber der klebenden Hostzeile und unter dem Dialog", () => {
+  // The shipped rule is why `left`/`top` work: without `position: fixed`
+  // (from `.sb-menu`) the menu would sit in the flow at the end of body and
+  // shift the layout instead of floating at the pointer.
+  it("lies outside the flow by the shipped CSS, above the sticky host row and below the dialog", () => {
     const style = document.createElement("style");
     style.textContent = css;
     document.head.appendChild(style);
@@ -524,8 +524,8 @@ describe("openTerminalMenu: Lage", () => {
 
       const computed = getComputedStyle(menu()!);
       expect(computed.position).toBe("fixed");
-      expect(Number(computed.zIndex)).toBeGreaterThan(1); // klebende Hostzeile
-      expect(Number(computed.zIndex)).toBeLessThan(100); // Dialog-Ueberlagerung
+      expect(Number(computed.zIndex)).toBeGreaterThan(1); // sticky host row
+      expect(Number(computed.zIndex)).toBeLessThan(100); // dialog overlay
     } finally {
       style.remove();
     }
@@ -546,10 +546,10 @@ describe("placeTerminalMenu", () => {
     expect(placeTerminalMenu(pointer, size, viewport)).toEqual(expected);
   });
 
-  // So hoch wird die Rueckfrage vor einem Link mit langem Ziel: Sie passt
-  // weder unter noch ueber den Zeiger, bleibt oben bei 0 und liegt dann unter
-  // ihm. Deshalb waehlt sie erst nach `armDelayMs`.
-  it("haelt ein Menue, das weder unter noch ueber den Zeiger passt, oben bei 0, auch ueber dem Zeiger", () => {
+  // This tall is the confirmation before a link with a long target: it fits
+  // neither below nor above the pointer, stays at top 0 and then lies under
+  // it. That is why it chooses only after `armDelayMs`.
+  it("keeps a menu that fits neither below nor above the pointer at top 0, even where it covers the pointer", () => {
     expect(placeTerminalMenu({ x: 200, y: 300 }, { width: 480, height: 352 }, { width: 1100, height: 568 })).toEqual({
       left: 200,
       top: 0,

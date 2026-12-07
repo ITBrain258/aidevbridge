@@ -1,20 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
 import { MAX_OPENS_PER_HOST, createOpenQueue, type OpenTicket } from "./terminal-open-queue";
 
-describe("createOpenQueue (Spec 2026-10-19 §8.1, Schritt 3)", () => {
-  it("haelt ohne Angabe hoechstens vier Oeffnungen je Schluessel zugleich", () => {
+describe("createOpenQueue (spec 2026-10-19 §8.1)", () => {
+  it("by default holds at most four opens per key at once", () => {
     expect(MAX_OPENS_PER_HOST).toBe(4);
     const queue = createOpenQueue();
     const tickets = [1, 2, 3, 4, 5].map(() => queue.enter("h", vi.fn()));
     expect(tickets.map((ticket) => ticket.granted)).toEqual([true, true, true, true, false]);
     expect(queue.inFlight("h")).toBe(4);
     expect(queue.waiting("h")).toBe(1);
-    // Ein Schluessel, den niemand benutzt hat, zaehlt nichts.
+    // A key nobody has used counts nothing.
     expect(queue.inFlight("unbekannt")).toBe(0);
     expect(queue.waiting("unbekannt")).toBe(0);
   });
 
-  it("teilt sofort zu, solange ein Platz frei ist, und ruft onGrant dafuer nie", () => {
+  it("grants at once while a slot is free, and never calls onGrant for that", () => {
     const queue = createOpenQueue(2);
     const onA = vi.fn();
     const onB = vi.fn();
@@ -32,7 +32,7 @@ describe("createOpenQueue (Spec 2026-10-19 §8.1, Schritt 3)", () => {
     expect(queue.inFlight("h")).toBe(0);
   });
 
-  it("reiht ab der Grenze ein und teilt je Schluessel in der Reihenfolge des Eintritts zu", () => {
+  it("queues from the limit on and grants per key in order of entry", () => {
     const queue = createOpenQueue(1);
     const order: string[] = [];
     const a = queue.enter("h", () => order.push("a"));
@@ -51,7 +51,7 @@ describe("createOpenQueue (Spec 2026-10-19 §8.1, Schritt 3)", () => {
     expect(queue.waiting("h")).toBe(0);
   });
 
-  it("haelt Schluessel auseinander: ein voller Host haelt keinen anderen auf", () => {
+  it("keeps keys apart: a full host holds up no other", () => {
     const queue = createOpenQueue(1);
     const a = queue.enter("h1", vi.fn());
     const onB = vi.fn();
@@ -60,7 +60,7 @@ describe("createOpenQueue (Spec 2026-10-19 §8.1, Schritt 3)", () => {
     expect(c.granted).toBe(true);
     expect(queue.inFlight("h1")).toBe(1);
     expect(queue.inFlight("h2")).toBe(1);
-    // Ein frei werdender Platz des einen Hosts geht nie an den anderen.
+    // A slot freed on one host is never granted to the other.
     c.release();
     expect(onB).not.toHaveBeenCalled();
     expect(queue.inFlight("h2")).toBe(0);
@@ -68,7 +68,7 @@ describe("createOpenQueue (Spec 2026-10-19 §8.1, Schritt 3)", () => {
     expect(onB).toHaveBeenCalledTimes(1);
   });
 
-  it("ein wartendes Ticket verlaesst beim Freigeben die Schlange und bekommt nie einen Platz", () => {
+  it("a waiting ticket leaves the queue on release and never gets a slot", () => {
     const queue = createOpenQueue(1);
     const a = queue.enter("h", vi.fn());
     const onB = vi.fn();
@@ -87,22 +87,22 @@ describe("createOpenQueue (Spec 2026-10-19 §8.1, Schritt 3)", () => {
     expect(queue.waiting("h")).toBe(0);
   });
 
-  it("gibt ein zugeteiltes Ticket frei, geht der Platz noch innerhalb von release() an den naechsten", () => {
+  it("when a granted ticket is released, release() itself grants its slot to the next one", () => {
     const queue = createOpenQueue(1);
     const seen: string[] = [];
     const a = queue.enter("h", vi.fn());
     const b: OpenTicket = queue.enter("h", () => {
-      // Der Rueckruf sieht schon den neuen Stand.
+      // The callback already sees the new state.
       seen.push(`zugeteilt=${b.granted} inFlight=${queue.inFlight("h")} waiting=${queue.waiting("h")}`);
     });
     a.release();
     seen.push("nach release");
     expect(seen).toEqual(["zugeteilt=true inFlight=1 waiting=0", "nach release"]);
-    // Nach dem Freigeben bleibt `granted` stehen.
+    // `granted` stays after the release.
     expect(a.granted).toBe(true);
   });
 
-  it("ein zweites release ist wirkungslos, fuer zugeteilte wie fuer wartende Tickets", () => {
+  it("a second release has no effect, for granted and waiting tickets alike", () => {
     const queue = createOpenQueue(1);
     const a = queue.enter("h", vi.fn());
     const onB = vi.fn();
@@ -130,13 +130,13 @@ describe("createOpenQueue (Spec 2026-10-19 §8.1, Schritt 3)", () => {
     expect(queue.waiting("h")).toBe(0);
   });
 
-  it("ein Rueckruf, der selbst eintritt und einen anderen Platz freigibt, verdirbt die Zaehler nicht", () => {
+  it("a callback that enters and frees another slot itself does not break the counters", () => {
     const queue = createOpenQueue(2);
     const a = queue.enter("h", vi.fn());
     const b = queue.enter("h", vi.fn());
     const entered: OpenTicket[] = [];
     const onE = vi.fn();
-    // Wartend: c, dann d. Bekommt c seinen Platz, reiht es e ein und gibt b frei.
+    // Waiting: c, then d. When c gets its slot, it queues e and releases b.
     const c = queue.enter("h", () => {
       entered.push(queue.enter("h", onE));
       b.release();
@@ -159,8 +159,9 @@ describe("createOpenQueue (Spec 2026-10-19 §8.1, Schritt 3)", () => {
     expect(queue.waiting("h")).toBe(0);
   });
 
-  it("gibt ein Rueckruf seinen eigenen Platz gleich zurueck, geht er an den naechsten Wartenden", () => {
-    // So entsorgt der Aufrufer eine Ansicht, deren Platz gerade zugeteilt wurde.
+  it("when a callback releases its own slot at once, the next waiting ticket gets it", () => {
+    // This is what happens when the caller disposes a view whose slot was
+    // just granted.
     const queue = createOpenQueue(1);
     const a = queue.enter("h", vi.fn());
     const b: OpenTicket = queue.enter("h", () => b.release());

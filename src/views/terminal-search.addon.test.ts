@@ -1,22 +1,21 @@
-// Suchleiste gegen das ECHTE SearchAddon (UX-Spec §6.6): xterm.js und das Addon
-// laufen hier unverspottet im Speicher, die Suchleiste sitzt davor. Die
-// Attrappe in `terminal-search.test.ts` prueft, was die Leiste dem Addon sagt;
-// diese Datei prueft, dass das Addon darauf so antwortet, wie die Leiste es
-// anzeigt: Zaehler, Umlauf, "Aa" ohne Sprung, Treffer im Verlauf, Ruhe nach dem
-// Schliessen.
+// The search bar against the REAL SearchAddon (UX spec §6.6): xterm.js and
+// the addon run here in memory without mocks, with the bar in front of them.
+// The fake in `terminal-search.test.ts` checks what the bar tells the addon;
+// this file checks that the addon answers the way the bar shows it: counter,
+// wrapping, "Aa" without a jump, matches in the scrollback, quiet after
+// closing.
 //
-// jsdom kennt weder `matchMedia` noch eine Zeichenflaeche; xterm fragt beides
-// beim Oeffnen. Beide Ersatzstuecke stehen VOR den Importen (`vi.hoisted`), denn
-// schon das Laden von xterm greift auf die Zeichenflaeche zu. Bild und Masse
-// gibt es nicht -- die Spalten und Zeilen sind fest gesetzt, gerendert wird
-// nichts. Das reicht fuer Puffer, Auswahl und Treffer, auf die es hier ankommt.
+// jsdom knows neither `matchMedia` nor a canvas, and xterm uses both as soon
+// as it is loaded. So both stand-ins come BEFORE the imports (`vi.hoisted`).
+// There is no picture and no measuring -- the columns and rows are fixed, and
+// nothing is rendered. That is enough for the buffer, the selection and the
+// matches that matter here.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Die Ersatzstuecke gelten fuer alles, was diese Datei laedt. Sie sind nur
-// deshalb harmlos, weil vitest jede Testdatei in einer eigenen Umgebung laufen
-// laesst (`isolate`, die Voreinstellung); ohne Isolation griffen sie auf andere
-// Dateien durch.
+// The stand-ins apply to everything this file loads. They are harmless only
+// because vitest runs each test file in its own environment (`isolate`, the
+// default); without isolation they would reach into other files.
 vi.hoisted(() => {
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
@@ -55,7 +54,7 @@ const TEXTS: TerminalSearchTexts = {
   close: "Close",
 };
 
-/** Dieselbe Form wie die Farben aus `terminal.ts`: `#RRGGBB`. */
+/** The same form as the colours from `terminal.ts`: `#RRGGBB`. */
 const DECORATIONS: SearchDecorations = {
   matchBackground: "#2A323D",
   matchOverviewRuler: "#2DD4BF",
@@ -74,9 +73,9 @@ interface Rig {
 
 const rigs: Rig[] = [];
 
-/** Ein Terminal mit Inhalt und eine Suchleiste davor. Der Inhalt geht mit echten
- * Zeitgebern in den Puffer (xterm schreibt ueber `setTimeout`); erst danach
- * kommen die falschen, fuer die Frist der Suchleiste. */
+/** A terminal with content and a search bar in front of it. The content is
+ * written into the buffer with real timers (xterm writes through
+ * `setTimeout`); only then come the fake timers, for the bar's delay. */
 async function rig(content: string, over: { rows?: number } = {}): Promise<Rig> {
   const mount = document.createElement("div");
   document.body.appendChild(mount);
@@ -130,17 +129,17 @@ function enter(host: HTMLElement, shift = false): void {
 const click = (host: HTMLElement, action: string) =>
   host.querySelector<HTMLButtonElement>(`button[data-action="${action}"]`)!.click();
 
-/** Drei Treffer fuer "foo", einer davon gross geschrieben. */
+/** Three matches for "foo", one of them capitalized. */
 const SAMPLE = "foo bar\r\nFoo baz foo\r\nnothing\r\n";
 
 beforeEach(() => {
-  // Kein Rest eines frueheren Tests: die Zeitgeber stehen vor `rig()` wieder
-  // auf echt.
+  // No leftover from an earlier test: the timers are real again before
+  // `rig()`.
   vi.useRealTimers();
 });
 
-describe("Suchleiste mit dem echten SearchAddon", () => {
-  it("zaehlt die Treffer 1-basiert und springt vorwaerts, rueckwaerts und im Kreis", async () => {
+describe("the search bar with the real SearchAddon", () => {
+  it("counts the matches from 1 and jumps forwards, backwards and around", async () => {
     const { host, term } = await rig(SAMPLE);
 
     type(host, "foo");
@@ -151,10 +150,10 @@ describe("Suchleiste mit dem echten SearchAddon", () => {
     expect(count(host)).toBe("2/3");
     enter(host);
     expect(count(host)).toBe("3/3");
-    // Nach dem letzten Treffer geht es vorn weiter.
+    // After the last match it starts again at the front.
     enter(host);
     expect(count(host)).toBe("1/3");
-    // Und rueckwaerts hinter den ersten.
+    // And backwards past the first.
     enter(host, true);
     expect(count(host)).toBe("3/3");
     click(host, "prev");
@@ -163,7 +162,7 @@ describe("Suchleiste mit dem echten SearchAddon", () => {
     expect(count(host)).toBe("3/3");
   });
 
-  it("zeigt No results, wenn nichts passt, und findet wieder, wenn der Begriff passt", async () => {
+  it("shows No results when nothing matches, and finds again when the term matches", async () => {
     const { host } = await rig(SAMPLE);
 
     type(host, "zzz");
@@ -173,21 +172,21 @@ describe("Suchleiste mit dem echten SearchAddon", () => {
     expect(count(host)).toBe("1/1");
   });
 
-  it("bleibt beim Weitertippen am Treffer, solange er noch passt", async () => {
+  it("stays on the match while typing on, as long as it still matches", async () => {
     const { host, term } = await rig(SAMPLE);
     type(host, "foo");
-    enter(host); // zweiter Treffer: "Foo" in Zeile 1
+    enter(host); // second match: "Foo" in row 1
 
     type(host, "foo b");
 
-    // "foo bar" und "Foo baz" passen beide. Aktiv bleibt der bisherige Treffer
-    // (der zweite), die Suche springt nicht an den Anfang zurueck.
+    // "foo bar" and "Foo baz" both match. The match so far (the second) stays
+    // active; the search does not jump back to the start.
     expect(count(host)).toBe("2/2");
     expect(term.getSelectionPosition()?.start).toEqual({ x: 0, y: 1 });
     expect(term.getSelection()).toBe("Foo b");
   });
 
-  it("schaltet \"Aa\" um, ohne den Treffer zu wechseln, und zaehlt neu", async () => {
+  it("toggles \"Aa\" without changing the match, and counts again", async () => {
     const { host, term } = await rig(SAMPLE);
     type(host, "foo");
     enter(host);
@@ -198,7 +197,7 @@ describe("Suchleiste mit dem echten SearchAddon", () => {
 
     click(host, "matchCase");
 
-    // "Foo" faellt weg; der Treffer in Zeile 1 bleibt der aktive.
+    // "Foo" drops out; the match in row 1 stays the active one.
     expect(count(host)).toBe("2/2");
     expect(term.getSelectionPosition()).toEqual(before);
 
@@ -207,7 +206,7 @@ describe("Suchleiste mit dem echten SearchAddon", () => {
     expect(term.getSelectionPosition()).toEqual(before);
   });
 
-  it("zeigt bei \"Aa\" ohne Treffer No results", async () => {
+  it("shows No results when \"Aa\" leaves no match", async () => {
     const { host } = await rig(SAMPLE);
     type(host, "FOO");
     expect(count(host)).toBe("1/3");
@@ -217,10 +216,10 @@ describe("Suchleiste mit dem echten SearchAddon", () => {
     expect(count(host)).toBe("No results");
   });
 
-  it("durchsucht auch den Verlauf ausserhalb des sichtbaren Bereichs", async () => {
+  it("also searches the scrollback outside the visible area", async () => {
     const lines = Array.from({ length: 30 }, (_, i) => `row-${String(i + 1).padStart(2, "0")}`);
     const { host, term } = await rig(lines.join("\r\n"), { rows: 10 });
-    // Vorbedingung: row-05 ist laengst aus dem Bild gescrollt.
+    // Precondition: row-05 has long scrolled out of view.
     expect(term.buffer.active.baseY).toBeGreaterThan(5);
 
     type(host, "row-05");
@@ -229,20 +228,20 @@ describe("Suchleiste mit dem echten SearchAddon", () => {
     expect(term.getSelection()).toBe("row-05");
   });
 
-  it("folgt neuer Ausgabe, solange die Leiste offen ist", async () => {
+  it("follows new output while the bar is open", async () => {
     const { host, term } = await rig(SAMPLE);
     type(host, "foo");
     expect(count(host)).toBe("1/3");
 
     term.write("one more foo\r\n");
-    // Die Schreibwarteschlange von xterm, danach die 200 ms des Addons.
+    // xterm's write queue, then the addon's 200 ms.
     vi.advanceTimersByTime(1);
     vi.advanceTimersByTime(250);
 
     expect(count(host)).toMatch(/^\d+\/4$/);
   });
 
-  it("laesst nach dem Schliessen die Markierung stehen und hoert auf, neu zu suchen", async () => {
+  it("keeps the selection after closing and stops searching again", async () => {
     const { host, term, addon, handle, onClose } = await rig(SAMPLE);
     type(host, "foo");
     const selected = term.getSelection();
@@ -257,8 +256,8 @@ describe("Suchleiste mit dem echten SearchAddon", () => {
 
     expect(onClose).toHaveBeenCalledOnce();
     expect(host.querySelector(".terminal-search-overlay")).toBeNull();
-    // Die Markierung des letzten Treffers bleibt (wie bei jedem Editor); es
-    // kommt keine Meldung mehr, das Addon sucht nicht von selbst weiter.
+    // The selection of the last match stays (as in any editor); no report
+    // comes any more, and the addon does not search again on its own.
     expect(term.getSelection()).toBe(selected);
     expect(afterClose).not.toHaveBeenCalled();
   });

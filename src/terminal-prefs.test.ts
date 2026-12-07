@@ -1,6 +1,6 @@
-// Terminal-Einstellungen (Spec §6.1, §6.3, §6.4, §6.7): ein Modulzustand wie
-// `theme.ts`. Der Zustand ueberlebt Tests derselben Datei, deshalb setzt jeder
-// Test auf die Standards zurueck.
+// The terminal settings (UX spec §6.1, §6.3, §6.4, §6.7): module state like
+// `theme.ts`. The state outlives the tests of the same file, so every test
+// resets it to the defaults.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -19,7 +19,7 @@ beforeEach(() => {
 });
 
 describe("terminalPrefs", () => {
-  it("startet mit den Standards der Spec: Strg+C/V an, Copy on select aus, Rechtsklick Menue, Schrift 13", () => {
+  it("starts with the spec's defaults: Ctrl+C/V on, Copy on select off, right click opens the menu, font 13", () => {
     expect(DEFAULT_TERMINAL_PREFS).toEqual({
       ctrlCvClipboard: true,
       copyOnSelect: false,
@@ -30,7 +30,7 @@ describe("terminalPrefs", () => {
     expect(terminalPrefs()).toEqual(DEFAULT_TERMINAL_PREFS);
   });
 
-  it("uebernimmt einen Teilpatch und laesst die uebrigen Werte stehen", () => {
+  it("applies a partial patch and keeps the other values", () => {
     setTerminalPrefs({ ctrlCvClipboard: false });
     expect(terminalPrefs()).toEqual({ ctrlCvClipboard: false, copyOnSelect: false, rightClick: "menu", fontSize: 13, screenReaderMode: false });
 
@@ -41,21 +41,21 @@ describe("terminalPrefs", () => {
     expect(terminalPrefs()).toEqual({ ctrlCvClipboard: false, copyOnSelect: true, rightClick: "paste", fontSize: 16, screenReaderMode: false });
   });
 
-  it("veraendert die Standards nicht", () => {
+  it("does not change the defaults", () => {
     setTerminalPrefs({ ctrlCvClipboard: false, rightClick: "paste", fontSize: 18 });
     expect(DEFAULT_TERMINAL_PREFS).toEqual({ ctrlCvClipboard: true, copyOnSelect: false, rightClick: "menu", fontSize: 13, screenReaderMode: false });
     expect(Object.isFrozen(DEFAULT_TERMINAL_PREFS)).toBe(true);
   });
 
-  it("ein Feld mit undefined im Patch gilt als nicht gesetzt", () => {
+  it("a field set to undefined in the patch counts as not set", () => {
     setTerminalPrefs({ ctrlCvClipboard: false, fontSize: 15 });
     setTerminalPrefs({ ctrlCvClipboard: undefined, copyOnSelect: true, fontSize: undefined });
     expect(terminalPrefs()).toEqual({ ctrlCvClipboard: false, copyOnSelect: true, rightClick: "menu", fontSize: 15, screenReaderMode: false });
   });
 
-  // `ui_settings` scheitert an einer Bruchzahl (Rust `u8`), und jeder Schreiber
-  // -- Rad, Tasten, Stepper -- geht hier durch.
-  it("klemmt die Schriftgroesse auf eine ganze Zahl von 10 bis 20", () => {
+  // `ui_settings` refuses a fraction (an integer field in Rust), and every
+  // writer -- wheel, keys, stepper -- calls `setTerminalPrefs`.
+  it("clamps the font size to an integer from 10 to 20", () => {
     setTerminalPrefs({ fontSize: 25 });
     expect(terminalPrefs().fontSize).toBe(20);
     setTerminalPrefs({ fontSize: 3 });
@@ -65,8 +65,8 @@ describe("terminalPrefs", () => {
   });
 });
 
-describe("clampFontSize (Spec §6.7)", () => {
-  it("Grenzen und Standard wie settings.rs", () => {
+describe("clampFontSize (UX spec §6.7)", () => {
+  it("limits and default as in settings.rs", () => {
     expect([DEFAULT_TERMINAL_FONT_SIZE, MIN_TERMINAL_FONT_SIZE, MAX_TERMINAL_FONT_SIZE]).toEqual([13, 10, 20]);
   });
 
@@ -85,14 +85,14 @@ describe("clampFontSize (Spec §6.7)", () => {
     expect(clampFontSize(input)).toBe(expected);
   });
 
-  it("ein Wert ohne Zahl faellt auf den Standard 13", () => {
+  it("a value that is not finite falls back to the default 13", () => {
     expect(clampFontSize(Number.NaN)).toBe(13);
     expect(clampFontSize(Number.POSITIVE_INFINITY)).toBe(13);
   });
 });
 
 describe("onTerminalPrefsChanged", () => {
-  it("meldet jede Aenderung mit dem neuen Stand und laesst sich abmelden", () => {
+  it("reports each change with the new values and can be unsubscribed", () => {
     const listener = vi.fn();
     const unsubscribe = onTerminalPrefsChanged(listener);
 
@@ -109,7 +109,7 @@ describe("onTerminalPrefsChanged", () => {
     expect(listener).toHaveBeenCalledTimes(2);
   });
 
-  it("meldet nichts, wenn der Patch nichts aendert", () => {
+  it("reports nothing when the patch changes nothing", () => {
     const listener = vi.fn();
     const unsubscribe = onTerminalPrefsChanged(listener);
     try {
@@ -118,7 +118,8 @@ describe("onTerminalPrefsChanged", () => {
       setTerminalPrefs({ fontSize: 13 });
       expect(listener).not.toHaveBeenCalled();
 
-      // Geklemmt gleich dem Stand: 9 wird 10, und 10 ist es schon.
+      // Equal to the current value once clamped: 9 becomes 10, which it is
+      // already.
       setTerminalPrefs({ fontSize: 10 });
       listener.mockClear();
       setTerminalPrefs({ fontSize: 9 });

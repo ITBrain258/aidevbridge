@@ -1,68 +1,72 @@
-// Terminalmenue (UX-Spec §6.3): das Menue, das ein Rechtsklick im Terminal
-// oeffnet. Reine Ansicht -- sie kennt weder xterm noch die Zwischenablage;
-// `terminal.ts` baut die Eintraege (samt "Copy" aktiv oder ausgegraut) und
-// fuehrt aus, was gewaehlt wird. Huelle und Eintragsoptik sind die des
-// Hostmenues der Seitenleiste (`.sb-menu`, `.sb-menu-item`).
+// The terminal menu (UX spec §6.3): the menu a right click in the terminal
+// opens. A pure view -- it knows neither xterm nor the clipboard;
+// `terminal.ts` builds the entries ("Copy" enabled or greyed out) and carries
+// out what is chosen. Shell and entries look like the sidebar's host menu
+// (`.sb-menu`, `.sb-menu-item`).
 //
-// Das Menue haengt an `body`, nicht am Terminal: `.tile-terminal` beschneidet
-// seinen Inhalt, und ein Neuzeichnen der Kachel soll es nicht mitnehmen.
-// Geschlossen heisst NICHT IM DOM -- ein nur versteckt gehaltenes Menue waere
-// ein weiterer Tabulatorhalt (siehe die Begruendung in `sidebar.ts`).
+// The menu hangs on `body`, not on the terminal: `.tile-terminal` clips its
+// content, and a redraw of the tile must not remove the menu with it. Closed
+// means NOT IN THE DOM -- a menu that is only hidden would be one more tab
+// stop (see the reason in `sidebar.ts`).
 
 import { computeMenuPosition } from "./menu-position";
 
-/** Die Eintraege des Rechtsklickmenues (UX-Spec §6.3). */
+/** The entries of the right-click menu (UX spec §6.3; the two move entries:
+ * spec 2026-10-19 §5.4). */
 export type TerminalMenuActionId = "copy" | "paste" | "selectAll" | "find" | "moveEarlier" | "moveLater";
 
 export interface TerminalMenuItem {
-  /** Dazu "openLink": der Eintrag der Rueckfrage vor einem OSC-8-Link, dessen
-   * sichtbarer Text nicht sein Ziel zeigt. */
+  /** Plus "openLink": the entry of the confirmation before an OSC 8 link
+   * whose visible text does not show its target. */
   id: TerminalMenuActionId | "openLink";
   label: string;
-  /** Kuerzel, rechts im Eintrag. Reiner Hinweis: das Menue bindet keine Taste. */
+  /** Shortcut, at the right of the entry. Only a hint: the menu binds no
+   * key. */
   shortcut?: string;
-  /** Ausgegraut und ohne Wirkung. Der Eintrag bleibt als `aria-disabled` im
-   * Baum, nicht als `disabled`: ein deaktivierter Knopf nimmt dem Klick den
-   * Fokus, und `focusout` schlosse das Menue, statt dass der Klick nichts tut. */
+  /** Greyed out and without effect. Marked with `aria-disabled`, not
+   * `disabled`: the entry stays focusable, so a click on it keeps the focus
+   * in the menu and does nothing. */
   disabled?: boolean;
 }
 
-/** Beschriftung (samt Kuerzel) je Eintrag und die Hinweiszeile. Kommt vom
- * Aufrufer, weil `terminal.ts` kein i18n kennt -- und keine Tastentabelle. */
+/** The label (and shortcut) of each entry, and the hint line. They come from
+ * the caller: `terminal.ts` has no i18n and does not read the shortcut
+ * labels. */
 export interface TerminalMenuTexts {
   items: Record<TerminalMenuActionId, { label: string; shortcut?: string }>;
-  /** Kuerzel von Copy und Paste, solange "Use Ctrl+C and Ctrl+V" aus ist:
-   * `items.copy.shortcut` und `items.paste.shortcut` (Strg+C, Strg+V) gelten
-   * dann nicht, es bleiben die festen Tasten mit Umschalt. Ein Kuerzel, das
-   * nichts tut, waere gelogen. */
+  /** The shortcuts of Copy and Paste while "Use Ctrl+C and Ctrl+V" is off:
+   * `items.copy.shortcut` and `items.paste.shortcut` (Ctrl+C, Ctrl+V) do not
+   * work then, only the fixed keys with Shift. A shortcut that does nothing
+   * would be a lie. */
   fixedShortcuts: { copy: string; paste: string };
-  /** Nicht waehlbare Zeile unter den Eintraegen; `terminal.ts` zeigt sie nur,
-   * solange ein Programm die Maus nutzt. */
+  /** A line under the entries that cannot be chosen; `terminal.ts` shows it
+   * only while a program uses the mouse. */
   mouseHint: string;
 }
 
 export interface TerminalMenuOptions {
-  /** Lage des Zeigers in Fensterkoordinaten (`clientX`/`clientY`). */
+  /** The pointer's position in window coordinates (`clientX`/`clientY`). */
   x: number;
   y: number;
   items: TerminalMenuItem[];
-  /** Nicht waehlbare Zeile UEBER den Eintraegen, zugleich der Name der Liste
-   * fuer Hilfstechnik (in der Rueckfrage vor einem Link: dessen volles Ziel). */
+  /** A line ABOVE the entries that cannot be chosen, also the list's name
+   * for assistive technology (in the confirmation before a link: its full
+   * target). */
   heading?: string;
   hint?: string;
-  /** So viele Millisekunden nach dem Oeffnen waehlen Klick, Enter und
-   * Leertaste noch nichts aus; das Menue bleibt dabei offen. Fuer eine
-   * Rueckfrage, deren Ausloeser sonst gleich ihren Eintrag traefe: Ein hohes
-   * Menue haelt `placeTerminalMenu` oben im Fenster, dann kann der Eintrag
-   * unter dem Zeiger liegen (zweiter Klick eines Doppelklicks), und der
-   * Fokus steht auf ihm (ein schnelles Enter). Ohne Wert gilt sofort. */
+  /** For this many milliseconds after opening, click, Enter and Space choose
+   * nothing; the menu stays open meanwhile. For a confirmation whose trigger
+   * would otherwise hit its entry: `placeTerminalMenu` keeps a tall menu at
+   * the top of the window, so the entry can lie under the pointer (the second
+   * click of a double click), and the focus is on it (a quick Enter). Without
+   * a value, choosing works at once. */
   armDelayMs?: number;
-  /** Ein Eintrag wurde gewaehlt. Das Menue ist dann schon zu und `onClose`
-   * gerufen: der Aufrufer legt dort den Fokus ins Terminal, und ein Eintrag
-   * wie "Find…" nimmt ihn danach fuer sein Eingabefeld. */
+  /** An entry was chosen. The menu is already closed and `onClose` called:
+   * the caller puts the focus into the terminal there, and an entry like
+   * "Find…" then moves it to its input field. */
   onSelect(id: TerminalMenuItem["id"]): void;
-  /** Das Menue ist zu, gleich warum (Auswahl, Esc, Tab, Klick daneben,
-   * Fokusverlust, Mausrad, Groessenaenderung, `close()`). Genau einmal. */
+  /** The menu is closed, whatever the reason (choice, Esc, Tab, click
+   * outside, focus loss, mouse wheel, resize, `close()`). Exactly once. */
   onClose(): void;
 }
 
@@ -71,9 +75,10 @@ interface Size {
   height: number;
 }
 
-/** Lage des Menues am Zeiger: nach unten, wenn es passt, sonst nach oben
- * (`computeMenuPosition`); dazu waagerecht und oben im Fenster gehalten, was
- * diese Funktion nicht leistet. Rein, weil jsdom keine Box misst. */
+/** The menu's place at the pointer: downwards if it fits, else upwards
+ * (`computeMenuPosition`); also kept inside the window horizontally and at
+ * the top, which that function does not do. Pure, because jsdom measures no
+ * box. */
 export function placeTerminalMenu(
   pointer: { x: number; y: number },
   size: Size,
@@ -100,7 +105,7 @@ function buildButton(item: TerminalMenuItem): HTMLButtonElement {
   button.type = "button";
   button.className = "sb-menu-item terminal-menu-item";
   button.setAttribute("role", "menuitem");
-  // Den Tabulatorfokus (`tabindex="0"`) setzt allein `focusEntry`.
+  // Only `focusEntry` sets the tab stop (`tabindex="0"`).
   button.tabIndex = -1;
   if (item.disabled) button.setAttribute("aria-disabled", "true");
 
@@ -120,13 +125,13 @@ function buildButton(item: TerminalMenuItem): HTMLButtonElement {
 export function openTerminalMenu(opts: TerminalMenuOptions): { close(): void } {
   const root = document.createElement("div");
   root.className = "sb-menu terminal-menu";
-  // Fokussierbar, aber nicht per Tabulator: ein Klick auf etwas
-  // Nichtfokussierbares im Menue (die Hinweiszeile, der Rand) holt den Fokus
-  // sonst auf <body>, und `focusout` schlosse das Menue.
+  // Focusable, but not by Tab: otherwise a click on something unfocusable in
+  // the menu (the hint line, the border) moves the focus to <body>, and
+  // `focusout` would close the menu.
   root.tabIndex = -1;
 
-  // Kopf- und Hinweiszeile stehen neben der Eintragsliste, nicht darin: ein
-  // Kind von role=menu ist ein Eintrag, Gruppe oder Trenner.
+  // The heading and hint lines stand next to the entry list, not in it: a
+  // child of role=menu is an item, a group or a separator.
   if (opts.heading) {
     const heading = document.createElement("div");
     heading.className = "terminal-menu-heading";
@@ -140,7 +145,7 @@ export function openTerminalMenu(opts: TerminalMenuOptions): { close(): void } {
 
   const entries: Entry[] = opts.items.map((item) => ({ item, button: buildButton(item) }));
   for (const entry of entries) list.appendChild(entry.button);
-  // Deaktivierte Eintraege bleiben bei der Pfeiltasten-Wanderung aussen vor.
+  // Disabled entries stay out of arrow-key navigation.
   const enabled = entries.filter((entry) => !entry.item.disabled);
 
   if (opts.hint) {
@@ -151,7 +156,7 @@ export function openTerminalMenu(opts: TerminalMenuOptions): { close(): void } {
   }
 
   let closed = false;
-  // `armDelayMs`: bis dahin waehlt nichts aus (siehe `activate`).
+  // `armDelayMs`: nothing is chosen until then (see `activate`).
   let armed = !opts.armDelayMs;
   const armTimer = armed
     ? undefined
@@ -168,9 +173,9 @@ export function openTerminalMenu(opts: TerminalMenuOptions): { close(): void } {
     (entry?.button ?? root).focus();
   }
 
-  /** Umlaufend zum naechsten aktiven Eintrag. Steht der Fokus auf keinem
-   * (auf der Huelle oder einem ausgegrauten Eintrag), beginnt es am Anfang
-   * bzw. Ende der Liste. */
+  /** Moves to the next enabled entry, wrapping around. If the focus is on
+   * none (on the shell or a disabled entry), it starts at the start or the
+   * end of the list. */
   function move(step: 1 | -1, from: Entry | undefined): void {
     if (enabled.length === 0) return;
     const index = from ? enabled.indexOf(from) : -1;
@@ -182,8 +187,9 @@ export function openTerminalMenu(opts: TerminalMenuOptions): { close(): void } {
   }
 
   function close(): void {
-    // Das Flag zuerst: `onClose` legt den Fokus ins Terminal, das feuert
-    // `focusout` am noch fokussierten Eintrag und liefe sonst erneut hierher.
+    // The flag first: removing the menu, and the focus `onClose` puts into
+    // the terminal, can fire `focusout` on the focused entry, which would run
+    // in here again.
     if (closed) return;
     closed = true;
     window.clearTimeout(armTimer);
@@ -195,28 +201,26 @@ export function openTerminalMenu(opts: TerminalMenuOptions): { close(): void } {
   }
 
   function activate(entry: Entry): void {
-    // Vor `armDelayMs` gehoert ein Klick oder eine Taste noch zur Geste, die
-    // das Menue geoeffnet hat: nichts waehlen, offen bleiben.
+    // Before `armDelayMs`, a click or key still belongs to the gesture that
+    // opened the menu: choose nothing, stay open.
     if (closed || entry.item.disabled || !armed) return;
-    // ERST schliessen und den Fokus zurueckgeben, DANN handeln (wie im
-    // Hostmenue): sonst taete ein Eintrag wie "Find…" seinen Fokus fuer das
-    // Eingabefeld, und `onClose` risse ihn ins Terminal zurueck.
+    // Close FIRST and give the focus back, THEN act (as in the host menu):
+    // otherwise an entry like "Find…" would set the focus on its input field,
+    // and `onClose` would pull it back into the terminal.
     close();
     opts.onSelect(entry.item.id);
   }
 
-  // Capture am Dokument: `terminal.ts` stoppt die rechte Taste am
-  // Terminalcontainer (`stopPropagation`), ein Rechtsklick auf ein anderes
-  // Terminal darf dieses Menue trotzdem schliessen.
+  // Capture at the document: `terminal.ts` stops the right button at the
+  // terminal container (`stopPropagation`), and a right click on another
+  // terminal must still close this menu.
   function onPointerDown(event: MouseEvent): void {
     if (!contains(event.target)) close();
   }
 
-  // "Scrollen" heisst hier das Mausrad, nicht das scroll-Ereignis: xterm
-  // schreibt `scrollTop` seines Viewports bei JEDER Bewegung der Ansicht
-  // (`DomScrollableElement`), auch wenn nur neue Ausgabe eintrifft. Ein
-  // scroll-Lauscher schlosse das Menue unter einem streamenden Agenten von
-  // selbst.
+  // Closes on the mouse wheel outside the menu, not on the `scroll` event:
+  // xterm 6 moves its view without a native scroll (`SmoothScrollableElement`
+  // in its `Viewport` sets no DOM `scrollTop`).
   function onWheel(event: WheelEvent): void {
     if (!contains(event.target)) close();
   }
@@ -242,22 +246,23 @@ export function openTerminalMenu(opts: TerminalMenuOptions): { close(): void } {
         break;
       case "Enter":
       case " ":
-        // preventDefault: sonst klickt Chromium den Knopf zusaetzlich.
+        // preventDefault: otherwise Chromium also clicks the button.
         event.preventDefault();
         if (current) activate(current);
         break;
       case "Escape":
         event.preventDefault();
-        // MUSS die Weitergabe stoppen: main.ts haengt einen dauerhaften
-        // Dokument-Horcher, der eine maximierte Kachel zurueckholt und auf
-        // kein Menue Ruecksicht nimmt.
+        // Escape closes only the menu: `onMaximizedEscapeKeydown`
+        // (keyboard.ts) skips an Escape whose default is prevented, and
+        // stopping it here keeps it from the bubble-phase listeners on the
+        // document as well.
         event.stopPropagation();
         close();
         break;
       case "Tab":
-        // Anders als im Hostmenue der Seitenleiste verschluckt: `onClose` legt
-        // den Fokus ins Terminal, und ein durchgelassener Tabulator zoege ihn
-        // von dort sofort weiter.
+        // Swallowed, unlike in the sidebar's host menu: `onClose` puts the
+        // focus into the terminal, and a Tab let through would move it
+        // straight on from there.
         event.preventDefault();
         close();
         break;
@@ -269,7 +274,7 @@ export function openTerminalMenu(opts: TerminalMenuOptions): { close(): void } {
   root.addEventListener("focusout", (event) => {
     if (!contains(event.relatedTarget)) close();
   });
-  // Auf dem Menue selbst gibt es kein Browsermenue.
+  // No browser menu on the menu itself.
   root.addEventListener("contextmenu", (event) => event.preventDefault());
 
   document.body.appendChild(root);

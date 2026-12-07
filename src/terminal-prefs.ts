@@ -1,28 +1,31 @@
-// Einstellungen der Terminals (Spec §6.1, §6.3, §6.4, §6.7). Modulzustand nach
-// dem Muster von `theme.ts`: `terminal.ts` liest den Stand bei jedem
-// Tastendruck, die Einstellungen, das Mausrad und die Tasten der Schriftgroesse
-// schreiben ihn, und `main.ts` reicht jede Aenderung weiter (Kacheln,
-// `settings.toml`). Bis die Werte aus `settings.toml` kommen (Spec §9.2),
-// gelten die Standards.
+// The terminal settings (UX spec §6.1, §6.3, §6.4, §6.7). Module state after
+// the pattern of `theme.ts`: `terminal.ts` reads the values whenever it needs
+// them (keys, clicks, selections); the settings, the mouse wheel and the font
+// size keys write them. `main.ts` has every change written to
+// `settings.toml` and applies a new font size to the tiles; open terminals
+// follow "Screen reader support" through their own subscriber. Until the
+// values come from `settings.toml` (UX spec §9.2), the defaults apply.
 
 export type RightClickMode = "menu" | "paste";
 
 export interface TerminalPrefs {
-  /** "Use Ctrl+C and Ctrl+V": Strg+C mit Markierung kopiert, Strg+V fuegt ein. */
+  /** "Use Ctrl+C and Ctrl+V": Ctrl+C with a selection copies, Ctrl+V pastes. */
   ctrlCvClipboard: boolean;
-  /** "Copy on select": kopiert beim Loslassen der linken Maustaste. */
+  /** "Copy on select": copies when the left mouse button is released. */
   copyOnSelect: boolean;
-  /** "Right click": Terminalmenue oder Kopieren/Einfuegen. */
+  /** "Right click": the terminal menu, or copy and paste. */
   rightClick: RightClickMode;
-  /** "Font size" aller Terminals in px: ganzzahlig 10 bis 20 (Spec §6.7). */
+  /** "Font size" of all terminals in px (UX spec §6.7): an integer from 10
+   * to 20. */
   fontSize: number;
-  /** "Screen reader support": xterm.js legt den Text der Terminals fuer
-   * Bildschirmleser in den DOM (`screenReaderMode`). Standard aus, weil es
-   * bei viel Ausgabe Zeit kostet. */
+  /** "Screen reader support": xterm.js puts the terminals' text into the DOM
+   * for screen readers (`screenReaderMode`). Off by default, because it costs
+   * time with a lot of output. */
   screenReaderMode: boolean;
 }
 
-/** Spec §6.7 und `settings.rs`: Standard und Grenzen der Schriftgroesse. */
+/** UX spec §6.7 and `settings.rs`: the default and the limits of the font
+ * size. */
 export const DEFAULT_TERMINAL_FONT_SIZE = 13;
 export const MIN_TERMINAL_FONT_SIZE = 10;
 export const MAX_TERMINAL_FONT_SIZE = 20;
@@ -35,9 +38,9 @@ export const DEFAULT_TERMINAL_PREFS: Readonly<TerminalPrefs> = Object.freeze({
   screenReaderMode: false,
 });
 
-/** Haelt eine Schriftgroesse in den Grenzen 10 bis 20 und macht sie ganzzahlig:
- * `ui_settings` lehnt eine Bruchzahl ab (`u8` in Rust). Ein Wert ohne Zahl
- * (NaN, unendlich) faellt auf den Standard, weil keine Grenze naeher liegt. */
+/** Keeps a font size within 10 to 20 and makes it an integer: `ui_settings`
+ * refuses a fraction (the field is an integer in Rust). A value that is not
+ * finite (NaN, infinity) falls back to the default. */
 export function clampFontSize(n: number): number {
   if (!Number.isFinite(n)) return DEFAULT_TERMINAL_FONT_SIZE;
   return Math.min(MAX_TERMINAL_FONT_SIZE, Math.max(MIN_TERMINAL_FONT_SIZE, Math.round(n)));
@@ -50,11 +53,11 @@ export function terminalPrefs(): Readonly<TerminalPrefs> {
   return current;
 }
 
-/** Uebernimmt die gesetzten Felder des Patches. Ein Feld mit `undefined`
- * gilt als nicht gesetzt -- ein fehlendes Feld in einer aelteren Antwort des
- * Backends darf keinen Wert loeschen. Die Schriftgroesse wird hier geklemmt,
- * damit jeder Schreiber (Rad, Tasten, Stepper, `settings.toml`) dieselbe
- * Regel bekommt. Gemeldet wird nur eine echte Aenderung. */
+/** Applies the fields the patch sets. A field set to `undefined` counts as
+ * not set -- a field missing from an older backend answer must not erase a
+ * value. The font size is clamped here, so every writer (wheel, keys,
+ * stepper, `settings.toml`) gets the same rule. Only a real change is
+ * reported. */
 export function setTerminalPrefs(patch: Partial<TerminalPrefs>): void {
   const next: TerminalPrefs = {
     ctrlCvClipboard: patch.ctrlCvClipboard ?? current.ctrlCvClipboard,

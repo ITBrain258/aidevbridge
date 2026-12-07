@@ -1,40 +1,38 @@
-// Oeffnen ueber eine Schlange je Host (Spec 2026-10-19 §8.1, Schritt 3): bei
-// bis zu acht Kacheln je Host gehen hoechstens vier `open_terminal` zugleich
-// hinaus, die uebrigen Kacheln warten und zeigen "Opening…". Die Vier gehoert
-// zu zwei gleichen Grenzen im Backend, und alle drei bleiben gleich: hoechstens
-// vier offene Einrichtungen je Host (`TerminalAttempt::reserve`,
-// src-tauri/src/commands.rs) und vier noch nicht veroeffentlichte Kanaele je
-// Verbindung (`unpublished`, src-tauri/src/transport/russh_transport/
-// owned_operations.rs).
+// Opening through a queue per host (spec 2026-10-19 §8.1): with up to eight
+// tiles per host, at most four `open_terminal` calls are in flight at once;
+// the other tiles wait and show "Opening…". The four matches two limits in the
+// backend, and all three stay equal: at most four pending setups per host
+// (`TerminalAttempt::reserve`, src-tauri/src/commands.rs) and four channels
+// not yet published per connection (`unpublished`,
+// src-tauri/src/transport/russh_transport/owned_operations.rs).
 //
-// Nur die Buchhaltung, ohne DOM, Zeitgeber und `invoke`: wann eine Ansicht
-// eintritt, sendet und freigibt, entscheidet `terminal.ts`. Die Schlange
-// gehoert dem Aufrufer (eine je `mountGrid`), nicht diesem Modul -- ein
-// Modulzustand liesse die Plaetze haengender Oeffnungen in alles Spaetere
-// durchsickern.
+// Only the bookkeeping, without DOM, timers and `invoke`: `terminal.ts` decides
+// when a view enters, sends and releases. The queue belongs to the caller (one
+// per `mountGrid`), not to this module -- module state would let the slots of
+// hung opens leak into everything that comes later.
 
 export const MAX_OPENS_PER_HOST = 4;
 
 export interface OpenTicket {
-  /** true, sobald der Platz zugeteilt ist (sofort bei `enter` oder spaeter).
-   * Nach `release()` bleibt der Wert stehen: `true` fuer ein Ticket, das
-   * einen Platz hatte, `false` fuer eines, das die Schlange wartend verliess. */
+  /** True once a slot is granted (at once on `enter`, or later). After
+   * `release()` the value stays: `true` for a ticket that had a slot, `false`
+   * for one that left the queue while waiting. */
   readonly granted: boolean;
-  /** Gibt den Platz frei oder verlaesst die Schlange; mehrfach aufrufbar, ab
-   * dem zweiten Mal wirkungslos. */
+  /** Frees the slot or leaves the queue; may be called again, without effect
+   * from the second call on. */
   release(): void;
 }
 
 export interface OpenQueue {
-  /** Reiht ein. Ist ein Platz frei, ist das Ticket sofort zugeteilt und
-   * `onGrant` wird NICHT gerufen. Sonst ruft die Schlange `onGrant`
-   * hoechstens einmal: sobald ein Platz frei wird (FIFO je Schluessel),
-   * synchron innerhalb des `release()`, das ihn frei macht. Ein Ticket, das
-   * vorher freigegeben wird, bekommt keinen Aufruf mehr. */
+  /** Joins the queue. If a slot is free and nobody waits, the ticket is
+   * granted at once and `onGrant` is NOT called. Otherwise the queue calls
+   * `onGrant` at most once: when a slot frees up (FIFO per key), synchronously
+   * inside the `release()` that frees it. A ticket released before that gets
+   * no call. */
   enter(key: string, onGrant: () => void): OpenTicket;
-  /** Zugeteilte Plaetze je Schluessel (fuer Tests und Messung). */
+  /** Granted slots per key (for tests). */
   inFlight(key: string): number;
-  /** Wartende je Schluessel. */
+  /** Waiting tickets per key. */
   waiting(key: string): number;
 }
 
@@ -44,11 +42,11 @@ interface Waiter {
   released: boolean;
 }
 
-/** Die Plaetze eines Schluessels. */
+/** The slots of one key. */
 interface Lane {
-  /** Zugeteilte, noch nicht freigegebene Tickets. */
+  /** Granted tickets not yet released. */
   inFlight: number;
-  /** Wartende in der Reihenfolge des Eintritts. */
+  /** Waiting tickets in order of entry. */
   waiting: Waiter[];
 }
 
@@ -64,18 +62,18 @@ export function createOpenQueue(limit = MAX_OPENS_PER_HOST): OpenQueue {
     return lane;
   }
 
-  /** Vergisst eine leere Bahn: jede Verbindung bekommt eine neue Laufzeit-ID,
-   * die Karte wuechse sonst mit jedem Neuverbinden. Nur, wenn die Karte noch
-   * DIESE Bahn fuehrt -- ein Rueckruf kann sie geleert und unter demselben
-   * Schluessel schon eine neue angelegt haben. */
+  /** Forgets an empty lane: each connection gets a new runtime ID, so the
+   * map would otherwise grow with every reconnect. Only if the map still holds
+   * THIS lane -- a callback may have emptied it and already created a new one
+   * under the same key. */
   function forgetIfIdle(key: string, lane: Lane): void {
     if (lane.inFlight === 0 && lane.waiting.length === 0 && lanes.get(key) === lane) lanes.delete(key);
   }
 
-  /** Teilt freie Plaetze in der Reihenfolge des Eintritts zu. Jede Runde liest
-   * die Zaehler neu: ein `onGrant`, der selbst eintritt oder freigibt, hat sie
-   * vielleicht schon veraendert. Gezaehlt wird VOR dem Rueckruf, damit er
-   * einen stimmigen Stand sieht. */
+  /** Grants free slots in order of entry. Each round reads the counters
+   * again: an `onGrant` that enters or releases itself may have changed them.
+   * The counter is raised BEFORE the callback, so it sees a consistent
+   * state. */
   function grantWaiting(key: string, lane: Lane): void {
     while (lane.inFlight < limit) {
       const next = lane.waiting.shift();
@@ -89,11 +87,11 @@ export function createOpenQueue(limit = MAX_OPENS_PER_HOST): OpenQueue {
 
   return {
     enter(key, onGrant) {
-      // Jedes Ticket haelt seine Bahn selbst, statt sie beim Freigeben ueber
-      // den Schluessel zu suchen: die Karte kann bis dahin eine andere fuehren.
+      // Each ticket keeps its own lane instead of looking it up by key on
+      // release: by then the map may hold another one.
       const lane = laneFor(key);
       const waiter: Waiter = { onGrant, granted: false, released: false };
-      // Auch ein freier Platz ueberholt keine Wartenden.
+      // A free slot does not jump ahead of waiting tickets either.
       if (lane.inFlight < limit && lane.waiting.length === 0) {
         waiter.granted = true;
         lane.inFlight += 1;

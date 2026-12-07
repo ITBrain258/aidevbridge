@@ -1,17 +1,17 @@
-// Das Terminal hat keinen Scrollbalken (Entscheidung vom 29.10.2026, hebt
-// Regel 9 des Designsystems und v2 §13.3 auf): Gescrollt wird mit dem
-// Mausrad, durch Wischen (`touch-scroll.ts`) oder in tmux. `styles.css`
-// blendet den Balken aus. Das allein gaebe aber keinen Platz frei: `FitAddon`
-// zieht fuer den Balken immer 14 px von der Breite ab, ob er zu sehen ist
-// oder nicht, und keine Option schaltet das ab. Diese Unterklasse rechnet die
-// Spalten deshalb ueber die volle Breite; die Zeilen bleiben, wie das Addon
-// sie rechnet. Ein Uebersichtslineal (`overviewRuler`) gibt es hier nicht.
+// The terminal has no scrollbar (this overrides the design system §9, rule 9,
+// and UI v2 spec §13.3): it scrolls with the mouse wheel, by swiping
+// (`touch-scroll.ts`) or in tmux. `styles.css` hides the bar. That alone frees
+// no room: whenever there is scrollback, `FitAddon` subtracts the bar's width,
+// visible or not -- the overview ruler's width, or 14 px without one (there
+// is no overview ruler here). Only `scrollback: 0` turns that off. So this
+// subclass computes the columns over the full width; the rows stay as the
+// addon computes them.
 
 import { FitAddon, type ITerminalDimensions } from "@xterm/addon-fit";
 import type { Terminal } from "@xterm/xterm";
 
-/** Die Zellgroesse in CSS-Pixeln, wie `FitAddon` sie selbst aus xterm liest.
- * Nicht Teil der oeffentlichen API: fehlt sie, gilt die Rechnung des Addons. */
+/** The cell size in CSS pixels, read from xterm the way `FitAddon` reads it.
+ * Not public API: if it is missing, the addon's result stands. */
 interface RenderDimensions {
   _core?: { _renderService?: { dimensions?: { css?: { cell?: { width?: number } } } } };
 }
