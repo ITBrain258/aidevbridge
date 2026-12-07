@@ -1450,7 +1450,7 @@ export function mountTerminal(
         // (see `onError` above). A view disposed meanwhile gets neither the
         // message nor the lock. The check at the top of `startOpen` does not
         // cover this: a network round trip lies between sending and the
-        // refusal, and a layout change right after opening disposes the
+        // refusal, and closing the tile right after opening disposes the
         // handle in just that time. The caller would then lock a session
         // that has no tile any more, and the sidebar (`sessionIndicator` in
         // `views/sidebar.ts`), which checks `inputLocked` BEFORE `open`, would
