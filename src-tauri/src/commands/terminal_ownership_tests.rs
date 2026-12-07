@@ -64,8 +64,8 @@ fn open(
     open_session(state, sink, "same-session", id)
 }
 
-/// Wie `open`, fuer eine eigene Session: Kacheln desselben Hosts brauchen
-/// verschiedene Schluessel.
+/// Like `open`, for a session of its own: tiles of the same host need
+/// different keys.
 fn open_session(
     state: &Arc<AppState>,
     sink: &Recorded,
@@ -92,10 +92,9 @@ fn open_session(
     })
 }
 
-/// Oeffnet "tile-0" bis "tile-7" nacheinander (Session und Oeffnungs-Id
-/// gleich; je Host laufen hoechstens vier Oeffnungen) und wartet auf ihre
-/// erste Ausgabe. Danach sind alle acht PTY-Plaetze der Terminalverbindung
-/// belegt.
+/// Opens "tile-0" to "tile-7" one after the other (session and open id are
+/// the same; at most four opens run per host) and waits for their first
+/// output. Then all eight PTY slots of the terminal connection are taken.
 async fn open_eight(state: &Arc<AppState>, sink: &Recorded) {
     for index in 0..8 {
         let name = format!("tile-{index}");
@@ -108,10 +107,10 @@ async fn open_eight(state: &Arc<AppState>, sink: &Recorded) {
     }
 }
 
-/// Wartet, bis das Oeffnen von `session` als laufend eingetragen ist. Ohne
-/// Bindung steht es von da an an der Kanalzulassung (`reserve` und die
-/// Zulassung laufen ohne Pause hintereinander); endet es vorher, scheitert
-/// der Test mit seinem Ergebnis.
+/// Waits until the open of `session` is registered as pending. Without a
+/// binding it is then waiting at the channel admission (`reserve` and the
+/// admission run straight after each other); if it ends before that, the
+/// test fails with its result.
 async fn wait_until_pending(
     state: &Arc<AppState>,
     opening: &mut tokio::task::JoinHandle<Result<(), String>>,
@@ -316,7 +315,7 @@ async fn active_terminal_pumps_do_not_keep_the_app_state_alive() {
 async fn duplicate_name_does_not_hide_an_unconfirmed_restore_mutation() {
     let (fixture, state) = connected().await;
     fixture.script_control(vec![
-        // `tmux -V` vor dem Anlegen: Die Shell schreibt nichts dazu.
+        // `tmux -V` before the create: the shell prints nothing with it.
         (Some(0), "tmux 3.4\n", ""),
         (Some(0), "", ""),
         (Some(0), "", ""),
@@ -351,7 +350,8 @@ async fn duplicate_name_does_not_hide_an_unconfirmed_restore_mutation() {
 #[tokio::test]
 async fn an_unconfirmed_kill_ends_its_message_with_a_readable_ssh_sentence() {
     let (fixture, state) = connected().await;
-    // Kein Exitstatus auf das abgeschickte kill-session: der Ausgang ist offen.
+    // No exit status for the kill-session that went out: the outcome is
+    // open.
     fixture.script_control(vec![(None, "", "")]);
     let message = kill_session_impl(
         &state,
@@ -384,8 +384,8 @@ async fn an_unconfirmed_kill_ends_its_message_with_a_readable_ssh_sentence() {
 #[tokio::test]
 async fn a_bound_kill_without_a_measured_version_is_not_reported_done() {
     let (fixture, state) = connected().await;
-    // Das gebundene kill-session gelingt, `tmux -V` liefert keine gemessene
-    // Version: die Pruefliste kann nicht laufen, der Ausgang bleibt offen.
+    // The bound kill-session succeeds, but `tmux -V` gives no measured
+    // version: the checking list cannot run, and the outcome stays open.
     fixture.script_control(vec![
         (Some(0), "", ""),
         (Some(127), "", "sh: tmux: not found"),
@@ -411,9 +411,9 @@ async fn a_bound_kill_without_a_measured_version_is_not_reported_done() {
     finish(fixture, state).await;
 }
 
-/// Quittiert tmux den gebundenen Kill mit "no server", setzt
-/// `operation_error` keinen Vorsatz zum offenen Ausgang. Bleibt das Ende
-/// danach unbewiesen, bittet die Meldung trotzdem um eine frische Liste.
+/// When tmux answers the bound kill with "no server", `operation_error` puts
+/// no open-outcome sentence in front. If the end then stays unproven, the
+/// message still asks for a fresh list.
 #[tokio::test]
 async fn a_bound_kill_answered_with_no_server_and_left_unverified_asks_for_a_refresh() {
     let (fixture, state) = connected().await;
@@ -445,9 +445,9 @@ async fn a_bound_kill_answered_with_no_server_and_left_unverified_asks_for_a_ref
     finish(fixture, state).await;
 }
 
-/// Spec 2026-10-19 §8.1 (Schritt 3), Ersetzen an der Grenze: Mit acht offenen
-/// Terminals sind alle PTY-Plaetze belegt. Schliessen und sofort Oeffnen
-/// wartet, bis der alte Kanal zu ist, statt an der Kanalgrenze zu scheitern.
+/// Spec 2026-10-19 §8.1 (step 3), replacing at the limit: with eight open
+/// terminals all PTY slots are taken. Closing and opening at once waits
+/// until the old channel is closed, instead of failing at the channel limit.
 #[tokio::test]
 async fn replace_at_eight_open_waits_until_the_old_channel_is_closed() {
     let (fixture, state) = connected().await;
@@ -471,10 +471,10 @@ async fn replace_at_eight_open_waits_until_the_old_channel_is_closed() {
     finish(fixture, state).await;
 }
 
-/// Ersetzen an der Grenze bei langsamem Close. Das neue Oeffnen wartet
-/// `SLOT_WAIT` auf den Platz und scheitert dann mit dem Rohtext der
-/// PTY-Grenze, nie mit dem der Pumpengrenze, ohne ein Open zu senden. Ist der
-/// alte Kanal zu, gelingt es.
+/// Replacing at the limit with a slow close. The new open waits `SLOT_WAIT`
+/// for the slot and then fails with the raw text of the PTY limit, never
+/// with that of the pump limit, without sending an Open. Once the old
+/// channel is closed, it succeeds.
 #[tokio::test]
 async fn replace_with_slow_close_reports_capacity_after_the_slot_wait() {
     let (fixture, state) = connected().await;
@@ -509,14 +509,14 @@ async fn replace_with_slow_close_reports_capacity_after_the_slot_wait() {
         .unwrap()
         .unwrap();
     sink.wait_output("tile-8-retry").await;
-    // Das abgewiesene Oeffnen hat kein Open gesendet: acht plus das neue.
+    // The refused open sent no Open: eight plus the new one.
     assert_eq!(fixture.channel_opens(1), 9);
     finish(fixture, state).await;
 }
 
-/// Spec 2026-10-19 §8.1 (Schritt 3): Schliesst die Kachel, waehrend ihr
-/// Oeffnen auf einen Kanal wartet, endet es sofort als abgebrochen und hat
-/// nichts gesendet; Platz und Erlaubnis bleiben fuer das naechste frei.
+/// Spec 2026-10-19 §8.1 (step 3): if the tile closes while its open waits
+/// for a channel, the open ends at once as cancelled and has sent nothing;
+/// the slot and the permit stay free for the next one.
 #[tokio::test]
 async fn close_ends_a_waiting_open_as_cancelled_without_open() {
     let (fixture, state) = connected().await;
@@ -554,7 +554,7 @@ async fn close_ends_a_waiting_open_as_cancelled_without_open() {
         .unwrap()
         .unwrap()
         .unwrap();
-    // Das abgebrochene Oeffnen hat kein Open gesendet: acht plus "tile-9".
+    // The cancelled open sent no Open: eight plus "tile-9".
     assert_eq!(fixture.channel_opens(1), 9);
     assert!(!sink
         .output
@@ -565,9 +565,9 @@ async fn close_ends_a_waiting_open_as_cancelled_without_open() {
     finish(fixture, state).await;
 }
 
-/// Spec 2026-10-19 §8.1 (Schritt 3): Trennt der Host, waehrend ein Oeffnen auf
-/// einen Kanal wartet, endet es sofort am Ende des Transports, ohne spaete
-/// Ausgabe und ohne Verlustmeldung.
+/// Spec 2026-10-19 §8.1 (step 3): if the host disconnects while an open
+/// waits for a channel, the open ends at once with the transport, without
+/// late output and without a lost-connection report.
 #[tokio::test]
 async fn disconnect_ends_a_waiting_open_at_once() {
     let (fixture, state) = connected().await;
@@ -595,9 +595,9 @@ async fn disconnect_ends_a_waiting_open_at_once() {
     fixture.finish(2).await;
 }
 
-/// Spec 2026-10-19 §8.3: Das Frontend erkennt eine Kanalgrenze am Rohtext
-/// (`CAPACITY_ERRORS` in `src/views/grid.ts`). Bei vier laufenden Oeffnungen
-/// eines Hosts weist `reserve` die fuenfte mit genau diesem Text ab.
+/// Spec 2026-10-19 §8.3: the frontend recognizes a channel limit by its raw
+/// text (`CAPACITY_ERRORS` in `src/views/grid.ts`). With four opens of a
+/// host pending, `reserve` refuses the fifth with exactly this text.
 #[tokio::test]
 async fn fifth_pending_open_of_a_host_names_the_known_raw_text() {
     let (fixture, state) = connected().await;
@@ -624,10 +624,10 @@ async fn fifth_pending_open_of_a_host_names_the_known_raw_text() {
     finish(fixture, state).await;
 }
 
-/// Spec 2026-10-25 §5, §6.5: Der Socket gehoert zum Schluessel. Ein
-/// `kill_session` auf dem Standard-Socket lehnt ab, bevor es irgendetwas
-/// anfasst, und Befehle fuer den Standard-Socket treffen das gleichnamige
-/// Terminal des eigenen Sockets nicht.
+/// Default socket spec 2026-10-25 §5, §6.5: the socket is part of the key. A
+/// `kill_session` on the default socket refuses before it touches anything,
+/// and commands for the default socket do not hit the same-named terminal
+/// of the own socket.
 #[tokio::test]
 async fn the_default_socket_neither_ends_nor_touches_a_same_named_own_terminal() {
     let (fixture, state) = connected().await;
@@ -692,9 +692,9 @@ async fn the_default_socket_neither_ends_nor_touches_a_same_named_own_terminal()
     finish(fixture, state).await;
 }
 
-/// Spec 2026-10-25 §6.4: Auf dem Standard-Socket haengt die App nur ueber den
-/// Waechter an. Ohne Bindung lehnt `open_terminal` ab, bevor es einen Platz
-/// reserviert oder einen Kanal oeffnet.
+/// Default socket spec 2026-10-25 §6.4: on the default socket the app
+/// attaches only through the guard. Without a binding, `open_terminal`
+/// refuses before it reserves a slot or opens a channel.
 #[tokio::test]
 async fn an_unbound_open_on_the_default_socket_is_refused_before_any_channel() {
     let (fixture, state) = connected().await;

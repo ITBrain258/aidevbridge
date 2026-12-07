@@ -4,21 +4,22 @@ use tokio::net::TcpListener;
 use tokio::time::{timeout, Instant};
 
 const TEST_END: Duration = Duration::from_secs(5);
-/// Hoechstens rund 2 s Warten auf einen freien Vorbereitungsplatz, wie
-/// `Fixture::connect` (connection/tests.rs).
+/// Tries for a free preparation slot, 50 ms apart, as in `Fixture::connect`
+/// (connection/tests.rs). Each busy try has first waited up to the pool's
+/// admission grace (`ADMISSION_GRACE`).
 const PREPARATION_ATTEMPTS: u32 = 40;
 const PREPARATION_RETRY: Duration = Duration::from_millis(50);
 
-/// Verbindet den Versuch mit dem Testserver auf `port`, mit Passwort.
+/// Connects the attempt to the test server on `port`, with a password.
 ///
-/// Der Pool fuer die Schluesselvorbereitung ist prozessweit (8 Plaetze), und
-/// parallele Tests teilen ihn: `history_tests` und `terminal_ownership_tests`
-/// belegen ihn mit ihren Verbindungspaaren. Ein Versuch, der dann
-/// `connect_capacity` bekommt, erreichte den Testserver nie, und der Test
-/// wartete vergeblich auf dessen naechsten Schritt, bis `TEST_END` ablief --
-/// auch mit jeder laengeren Frist. Wie `Fixture::connect` wird nur dieser
-/// Fehler wiederholt: Er faellt vor jeder TCP-Verbindung, derselbe Versuch
-/// gilt weiter, und der Testserver hat noch nichts gesehen.
+/// The pool for key preparation is process-wide (8 slots), and parallel
+/// tests share it: `history_tests` and `terminal_ownership_tests` fill it
+/// with their connection pairs. An attempt that then got `connect_capacity`
+/// never reached the test server, and the test waited in vain for the
+/// server's next step until `TEST_END` ran out, with any longer deadline
+/// too. As in `Fixture::connect`, only this error is retried: it comes
+/// before any TCP connection, the same attempt stays valid, and the test
+/// server has seen nothing yet.
 async fn connect_to_fixture(
     state: &Arc<AppState>,
     attempt: &mut ConnectAttempt,
@@ -39,8 +40,8 @@ async fn connect_to_fixture(
     .await
 }
 
-/// Wie `connect_to_fixture`, mit dem Ergebnis der Abfrage fuers lokale Netz
-/// (Android 17), das `connect_host` sonst mitgibt.
+/// Like `connect_to_fixture`, with the result of the local network check
+/// (Android 17) that `connect_host` passes along otherwise.
 async fn connect_to_fixture_gated(
     state: &Arc<AppState>,
     attempt: &mut ConnectAttempt,
@@ -63,7 +64,7 @@ async fn connect_to_fixture_gated(
     .await
 }
 
-/// Wie `connect_to_fixture_gated`, mit einem anderen Hostnamen.
+/// Like `connect_to_fixture_gated`, with another hostname.
 #[allow(clippy::too_many_arguments)]
 async fn connect_name_gated(
     state: &Arc<AppState>,
@@ -454,9 +455,8 @@ async fn expiry_before_publish_preserves_timeout_and_closes_authenticated_transp
     publication_and_disconnect(PublicationCase::ExpireBeforePublish).await;
 }
 
-/// Ein Loopback-SSH-Server, der nur den Schluesselaustausch beantwortet: der
-/// Client entscheidet an der Hostschluesselpruefung und bricht ab, bevor eine
-/// Anmeldung beginnt.
+/// A loopback SSH server that answers only the key exchange: the client
+/// decides at the host key check and gives up before any sign-in starts.
 struct KeyExchangeOnly;
 
 impl russh::server::Handler for KeyExchangeOnly {
@@ -466,8 +466,8 @@ impl russh::server::Handler for KeyExchangeOnly {
 struct HostKeyServer {
     port: u16,
     key_type: String,
-    /// Ein ANDERER Schluessel desselben Typs, wie ihn ein ausgetauschter
-    /// Server zeigte: `known_hosts` kennt den Host dann mit diesem hier.
+    /// ANOTHER key of the same type, as a replaced server would show: then
+    /// `known_hosts` knows the host with this one.
     other_key_b64: String,
     task: tokio::task::JoinHandle<()>,
 }
@@ -504,8 +504,8 @@ async fn host_key_server() -> HostKeyServer {
     }
 }
 
-/// Zeigt die Rueckfrage an (`request` liefert `true`), aber niemand
-/// antwortet: die Bestaetigung laeuft ab.
+/// Shows the question (`request` returns `true`), but nobody answers: the
+/// confirmation runs out.
 struct NeverAnswers;
 impl HostKeyRequestSink for NeverAnswers {
     fn request(&self, _: &HostKeyRequest) -> bool {
@@ -513,10 +513,9 @@ impl HostKeyRequestSink for NeverAnswers {
     }
 }
 
-/// Verbindet gegen `server` mit dem gegebenen `known_hosts`-Text und liefert
-/// den Fehler, den der Nutzer im Verbindungsfeld liest. `sink` und
-/// `prompt_timeout` bestimmen, wie die Rueckfrage zu einem unbekannten
-/// Schluessel ausgeht.
+/// Connects to `server` with the given `known_hosts` text and returns the
+/// error the user reads in the connect field. `sink` and `prompt_timeout`
+/// decide how the question about an unknown key ends.
 async fn connect_expecting_host_key_failure(
     server: HostKeyServer,
     known_hosts_text: String,
@@ -540,8 +539,8 @@ async fn connect_expecting_host_key_failure(
     .await
     .unwrap()
     .unwrap_err();
-    // Die Reservierung gehoert dem Versuch; mit ihm faellt sie weg, und es
-    // bleibt kein Host zurueck.
+    // The reservation belongs to the attempt; it goes with the attempt, and
+    // no host stays behind.
     drop(attempt);
     assert!(state.hosts.lock().unwrap().is_empty());
     timeout(TEST_END, server.task)
@@ -551,10 +550,10 @@ async fn connect_expecting_host_key_failure(
     error
 }
 
-/// Spec §10: ein bekannter Host mit anderem Schluessel heisst "geaendert" und
-/// nennt den Host unter dem Namen, den die Zeile in `known_hosts` traegt: bei
-/// einem anderen Port als 22 `[host]:port`, so wie der Nutzer den Eintrag
-/// zum Entfernen findet. Der Fehlercode bleibt `host_key_rejected`.
+/// UX spec §10: a known host with another key is called "changed", and the
+/// message names the host as the line in `known_hosts` does: with a port
+/// other than 22 as `[host]:port`, the way the user finds the entry to
+/// remove it. The error code stays `host_key_rejected`.
 #[tokio::test]
 async fn a_changed_host_key_names_the_host_and_the_way_out() {
     let server = host_key_server().await;
@@ -584,8 +583,8 @@ async fn a_changed_host_key_names_the_host_and_the_way_out() {
     );
 }
 
-/// Spec §10: eine Rueckfrage, die der Nutzer nicht bestaetigt, ist kein
-/// Fehler des Hosts. Auch hier bleibt der Code `host_key_rejected`.
+/// UX spec §10: a question the user does not confirm is not a fault of the
+/// host. The code stays `host_key_rejected` here too.
 #[tokio::test]
 async fn a_declined_host_key_says_it_was_not_confirmed() {
     let server = host_key_server().await;
@@ -603,9 +602,9 @@ async fn a_declined_host_key_says_it_was_not_confirmed() {
     );
 }
 
-/// Spec §10: laeuft die Rueckfrage ab, steht dort derselbe Satz wie bei der
-/// Ablehnung, mit "in time". Anders als die Ablehnung ist es ein Zeitablauf:
-/// der Code bleibt `connect_timeout`.
+/// UX spec §10: when the question runs out, the message is the same sentence
+/// as for a refusal, with "in time". Unlike a refusal it is a timeout: the
+/// code stays `connect_timeout`.
 #[tokio::test]
 async fn an_unanswered_host_key_prompt_expires_with_its_own_text_and_code() {
     let server = host_key_server().await;
@@ -623,10 +622,9 @@ async fn an_unanswered_host_key_prompt_expires_with_its_own_text_and_code() {
     );
 }
 
-/// Android 17: Hat der Nutzer den Zugriff aufs lokale Netz abgelehnt und
-/// erreicht die App den Host trotzdem (etwa ueber ein VPN), ist eine spaetere
-/// Zeitueberschreitung nicht die Sperre. Die abgelaufene Hostschluesselfrage
-/// behaelt Text und Code.
+/// Android 17: if the user denied access to the local network and the app
+/// reaches the host anyway (for example over a VPN), a later timeout is not
+/// the block. The expired host key question keeps its text and code.
 #[tokio::test]
 async fn a_denied_local_network_keeps_errors_after_the_host_key_arrived() {
     let server = host_key_server().await;
@@ -655,23 +653,23 @@ async fn a_denied_local_network_keeps_errors_after_the_host_key_arrived() {
         error.message,
         "The host key wasn't confirmed in time, so aidevbridge didn't connect."
     );
-    // Der Host war erreicht: Fuer ihn fragt `prepare` bis zum Ende der App
-    // nicht mehr.
+    // The host was reached: `prepare` does not ask for it again until the
+    // app ends.
     assert!(crate::local_network::was_reached("127.0.0.1", server.port));
 }
 
-/// Kommt die Verbindung gar nicht zustande, nennt die Meldung bei
-/// abgelehnter Berechtigung den wahrscheinlichen Grund und den Weg in die
-/// Einstellungen. Ein Name, der nicht aufloest, steht fuer einen Host, den
-/// die App nie erreicht: Unter Android 17 trifft das etwa Namen unter
-/// `.local`, deren mDNS-Anfrage die Sperre schluckt.
+/// If no connection comes about at all and the permission was denied, the
+/// message names the likely reason and the way into the settings. A name
+/// that does not resolve stands for a host the app never reaches: under
+/// Android 17 that hits names under `.local`, for example, whose mDNS query
+/// the block swallows.
 #[tokio::test]
 async fn a_denied_local_network_explains_a_host_that_was_not_reached() {
     let state = Arc::new(AppState::default());
     let id = begin_connect_impl(&state).unwrap();
     let mut attempt = ConnectAttempt::take(&state, id).unwrap();
-    // Haengt die Namensaufloesung, endet der Versuch nach der Frist des
-    // Netzes (15 s) und wird ebenso erklaert.
+    // If name resolution hangs, the attempt ends after the network deadline
+    // (15 s) and is explained the same way.
     let error = timeout(
         Duration::from_secs(30),
         connect_name_gated(
@@ -690,15 +688,15 @@ async fn a_denied_local_network_explains_a_host_that_was_not_reached() {
     .unwrap_err();
     assert_eq!(error.code, crate::local_network::DENIED_CODE);
     assert_eq!(error.message, crate::local_network::DENIED_MESSAGE);
-    // Nicht erreicht: Der naechste Versuch fragt wieder nach der Berechtigung.
+    // Not reached: `prepare` still asks for the permission on the next try.
     assert!(!crate::local_network::was_reached(
         "aidevbridge-unreachable.invalid",
         22
     ));
 }
 
-/// Weist der Host den TCP-Aufbau ab, hat er geantwortet: Der Weg war offen,
-/// die Meldung bleibt die des Netzes.
+/// A host that refuses the TCP connection has answered: the way was open,
+/// and the message stays the network's.
 #[tokio::test]
 async fn a_denied_local_network_keeps_a_refused_connection() {
     let port = {
@@ -730,8 +728,8 @@ async fn a_denied_local_network_keeps_a_refused_connection() {
     assert!(crate::local_network::was_reached("127.0.0.1", port));
 }
 
-/// Stand die TCP-Verbindung und brach der Host sie vor dem Hostschluessel
-/// ab, war der Weg ebenfalls offen, etwa ueber ein VPN.
+/// If the TCP connection stood and the host closed it before the host key,
+/// the way was open too, for example over a VPN.
 #[tokio::test]
 async fn a_denied_local_network_keeps_a_connection_the_host_closed() {
     let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
@@ -767,8 +765,8 @@ async fn a_denied_local_network_keeps_a_connection_the_host_closed() {
     assert!(crate::local_network::was_reached("127.0.0.1", port));
 }
 
-/// Bestaetigt jede Rueckfrage sofort, wie ein Nutzer, der dem Schluessel
-/// vertraut, und zaehlt sie.
+/// Confirms every question at once, like a user who trusts the key, and
+/// counts them.
 struct AcceptsEveryPrompt {
     state: std::sync::Weak<AppState>,
     prompts: std::sync::atomic::AtomicUsize,
@@ -794,11 +792,11 @@ fn password_spec(hostname: &str, port: u16) -> HostSpecDto {
     }
 }
 
-/// `*` ist kein Hostname. Fuehrte der Resolver ihn zum Testserver auf
-/// Loopback (glibc tut das, sobald ein Dienst mitgegeben wird), stuende nach
-/// der Bestaetigung `[*]:port` in `known_hosts`: ein Muster, das OpenSSH fuer
-/// jeden Host liest. Abgewiesen wird vor jeder Namensaufloesung, unabhaengig
-/// vom Resolver, und die Datei bleibt Byte fuer Byte gleich.
+/// `*` is not a hostname. If the resolver led it to the test server on
+/// loopback (glibc does so as soon as a service is passed along), the
+/// confirmation would put `[*]:port` into `known_hosts`: a pattern OpenSSH
+/// reads for every host. The name is refused before any name resolution,
+/// whatever the resolver does, and the file stays the same byte for byte.
 #[tokio::test]
 async fn a_wildcard_host_name_is_refused_before_it_can_reach_known_hosts() {
     let server = host_key_server().await;
@@ -836,9 +834,9 @@ async fn a_wildcard_host_name_is_refused_before_it_can_reach_known_hosts() {
     assert!(state.hosts.lock().unwrap().is_empty());
 }
 
-/// Wie `connect_host_impl`, nur mit leerem `known_hosts` statt der Datei im
-/// Heimatverzeichnis: reservieren, verbinden, und mit dem Versuch faellt die
-/// Reservierung weg.
+/// Like `connect_host_impl`, but with an empty `known_hosts` instead of the
+/// file in the home directory: reserve, connect, and the reservation goes
+/// with the attempt.
 async fn connect_once(state: &Arc<AppState>, spec: HostSpecDto) -> Result<String, ConnectError> {
     let id = begin_connect_impl(state).unwrap();
     let mut attempt = ConnectAttempt::take(state, id).unwrap();
@@ -855,10 +853,10 @@ async fn connect_once(state: &Arc<AppState>, spec: HostSpecDto) -> Result<String
     .await
 }
 
-/// Ein abgewiesener Name gibt seine Reservierung frei. Auch mehr Abweisungen,
-/// als Versuche gleichzeitig offen sein duerfen, blockieren den naechsten
-/// Versuch desselben Hosts nicht: mit berichtigtem Namen erreicht er den
-/// Server bis zur Hostschluesselfrage.
+/// A refused name frees its reservation. Even more refusals than attempts
+/// that may be open at once do not block the next attempt for the same
+/// host: with the corrected name it reaches the server, up to the host key
+/// question.
 #[tokio::test]
 async fn a_refused_host_name_releases_its_reservation_for_the_corrected_attempt() {
     let server = host_key_server().await;

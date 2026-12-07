@@ -1,9 +1,9 @@
-//! Spec §5.6, Verlauf beim Anhaengen, ueber den echten Oeffnungsweg gegen
-//! den hermetischen SSH-Testserver (`connection::tests::Fixture`): Leg 0
-//! beantwortet die Erfassung nach Skript, Leg 1 schickt gleich nach dem
-//! Attach `fixture-result\n` als Kanaldatum. Dieses liegt also schon bereit,
-//! wenn die Pumpe startet -- genau der Fall, gegen den die Reihenfolge
-//! halten muss.
+//! UX spec §5.6, history on attach, over the real open path against the
+//! hermetic SSH test server (`connection::tests::Fixture`): leg 0 (the
+//! control connection) answers the capture from a script, and leg 1 sends
+//! `fixture-result\n` as channel data right after the attach. That data is
+//! therefore waiting when the pump starts: exactly the case the order must
+//! withstand.
 use super::*;
 use crate::connection::tests::{control_events, Fixture};
 use crate::tmux::history::{history_command, prepare_history};
@@ -112,8 +112,8 @@ async fn open(
     .expect("open deadline")
 }
 
-/// Liest ausserhalb jeder Assertion: ein Fehlschlag mit gehaltener Sperre
-/// vergiftete sie fuer das Aufraeumen.
+/// Reads outside any assertion: a failure while the lock is held would
+/// poison it for the cleanup.
 fn in_flight(state: &Arc<AppState>) -> u64 {
     let ack = state
         .terminals
@@ -139,8 +139,8 @@ fn ack(state: &Arc<AppState>, bytes: usize) {
     .unwrap();
 }
 
-/// Rund 1,5 MiB in Zeilen zu 100 Bytes: mehr als ein Ack-Fenster, weniger
-/// als die 2-MiB-Grenze.
+/// About 1.4 MiB in lines of 100 bytes: more than one ack window, less than
+/// the 2 MiB limit.
 fn large_history() -> String {
     let lines: String = (0..15_000).map(|n| format!("{n:099}\n")).collect();
     format!("0\n{lines}")
@@ -162,9 +162,9 @@ fn the_history_limits_follow_the_spec() {
     assert_eq!(HISTORY_CHUNK_BYTES, 32 * 1024);
 }
 
-/// Spec §5.6, Restzeit: erfasst wird nur bei MEHR als Frist plus 300 ms
-/// Rest. Dann laeuft die Erfassung mit eigener, kuerzerer Frist und nie auf
-/// der Operation des Oeffnens selbst.
+/// UX spec §5.6, time left: the capture runs only with MORE than its
+/// deadline plus 300 ms left. It then runs under its own, shorter deadline,
+/// never on the open operation itself.
 #[test]
 fn the_capture_needs_more_than_its_deadline_plus_the_reserve() {
     let two = Duration::from_secs(2);
@@ -175,9 +175,9 @@ fn the_capture_needs_more_than_its_deadline_plus_the_reserve() {
     assert_eq!(history_budget(COMMAND_TIMEOUT, two), Some(two));
 }
 
-/// Die Restzeit kommt aus der Operation des Oeffnens (15 s ab Reservierung):
-/// Eine Erfassung, deren Frist plus Reserve nicht mehr hineinpasst, startet
-/// gar nicht, und das Terminal oeffnet ohne Verlauf.
+/// The time left comes from the open operation (15 s from the
+/// reservation): a capture whose deadline plus reserve no longer fits does
+/// not start at all, and the terminal opens without history.
 #[tokio::test]
 async fn without_enough_remaining_time_the_open_skips_the_capture() {
     let (fixture, state) = connected().await;
@@ -190,10 +190,10 @@ async fn without_enough_remaining_time_the_open_skips_the_capture() {
     assert!(fixture.control_commands().is_empty(), "no capture started");
     finish(fixture, state).await;
 
-    // Gegenprobe: Eine Frist, die samt Reserve noch hineinpasst, erfasst.
-    // Die halbe Oeffnungsfrist laesst dem Attach unter Last reichlich Zeit;
-    // die genaue Grenze prueft `the_capture_needs_more_than_its_deadline_
-    // plus_the_reserve`.
+    // Counter-check: a deadline that still fits with its reserve captures.
+    // Half the open deadline leaves the attach plenty of time under load;
+    // `the_capture_needs_more_than_its_deadline_plus_the_reserve` checks the
+    // exact limit.
     let (fixture, state) = connected().await;
     fixture.script_control(vec![(Some(0), "0\nline\n", "")]);
     let sink = Recorded::default();
@@ -232,8 +232,8 @@ async fn the_history_is_the_first_output_and_counts_into_the_ack_window() {
         crate::remote::command::decoded_argv(&commands[0]),
         history_command(&state_socket(), PANE)
     );
-    // Erst der Attach (Leg 1), dann die Erfassung (Leg 0): nach dem Attach
-    // hat tmux das Fenster schon auf die Kachelgroesse gebracht.
+    // First the attach (leg 1), then the capture (leg 0): after the attach,
+    // tmux has already sized the window to the tile.
     let legs: Vec<usize> = fixture.commands().iter().map(|(leg, _)| *leg).collect();
     assert_eq!(legs, [1, 0], "capture after the attach");
     assert!(sink.lost().is_empty());
@@ -251,7 +251,8 @@ async fn a_history_larger_than_the_ack_window_waits_for_acks_and_still_precedes_
     open(&state, &sink, 24, request(HISTORY_TIMEOUT))
         .await
         .unwrap();
-    // Ohne Ack: genau ein volles Fenster Verlauf und noch kein Kanaldatum.
+    // Without an ack: exactly one full window of history and no channel data
+    // yet.
     let window = usize::try_from(ACK_WINDOW_BYTES).unwrap() / HISTORY_CHUNK_BYTES;
     sink.wait_events(window).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
@@ -259,7 +260,7 @@ async fn a_history_larger_than_the_ack_window_waits_for_acks_and_still_precedes_
     assert_eq!(held.len(), window, "the pump must wait for credit");
     assert!(held.iter().all(|chunk| chunk.len() == HISTORY_CHUNK_BYTES));
     assert_eq!(in_flight(&state), ACK_WINDOW_BYTES);
-    // Bestaetigen wie der WebView, Stueck fuer Stueck, bis das Kanaldatum kommt.
+    // Ack like the WebView, chunk by chunk, until the channel data comes.
     let mut acked = 0;
     let all = timeout(END, async {
         loop {
@@ -318,10 +319,10 @@ async fn closing_while_the_history_waits_for_credit_ends_the_pump_quietly() {
 async fn a_failed_or_unusable_capture_opens_without_history_and_leaves_control_alone() {
     for reply in [
         (Some(1), "", "can't find pane: %7\n"),
-        // Vollbildprogramm oder leerer Verlauf.
+        // A full-screen program or an empty history.
         (Some(0), "1\nprompt\n", ""),
         (Some(0), "not tmux\n", ""),
-        // Ohne Exitstatus ist die Antwort ein Fehler, keine Ausgabe.
+        // Without an exit status the answer is an error, not output.
         (None, "0\nline\n", ""),
     ] {
         let (fixture, state) = connected().await;
@@ -351,17 +352,17 @@ async fn a_capture_past_its_deadline_opens_without_history() {
     let events = sink.wait_events(1).await;
     assert_eq!(events[0], CHANNEL);
     assert_eq!(fixture.control_commands().len(), 1);
-    // Die abgebrochene Lesung schliesst nur ihren Kanal: kein Zustandswechsel.
+    // The aborted read closes only its own channel: no change of state.
     tokio::time::sleep(Duration::from_millis(100)).await;
     let controls = control_events(&fixture);
     assert!(controls.is_empty(), "{controls:?}");
     finish(fixture, state).await;
 }
 
-/// `close_terminal` waehrend der Erfassung bricht die gemeinsame Operation
-/// ab: Die Erfassung endet sofort, die Veroeffentlichung scheitert an ihrer
-/// Generationspruefung, und der schon bestaetigte Attach-Kanal wird
-/// geschlossen. Keine Ausgabe, kein Verbindungsverlust, kein Steuerereignis.
+/// `close_terminal` during the capture aborts the shared operation: the
+/// capture ends at once, the publication fails its generation check, and
+/// the attach channel, already confirmed, is closed. No output, no lost
+/// connection, no control event.
 #[tokio::test]
 async fn closing_during_the_capture_publishes_nothing_and_closes_the_attach() {
     let (fixture, state) = connected().await;
@@ -372,7 +373,7 @@ async fn closing_during_the_capture_publishes_nothing_and_closes_the_attach() {
         let sink = sink.clone();
         tokio::spawn(async move { open(&state, &sink, 3, request(Duration::from_secs(5))).await })
     };
-    // Die Erfassung laeuft: der Testserver hat den Befehl, antwortet aber nie.
+    // The capture runs: the test server has the command but never answers.
     timeout(END, async {
         while fixture.control_commands().is_empty() {
             tokio::time::sleep(Duration::from_millis(5)).await;
@@ -413,10 +414,10 @@ async fn closing_during_the_capture_publishes_nothing_and_closes_the_attach() {
     finish(fixture, state).await;
 }
 
-/// Wie oben, aber die Erfassung steht noch im Oeffnen ihres Kanals: Das
-/// Schliessen der Kachel beendet das Oeffnen sofort, der spaete Kanal wird
-/// geschlossen, ohne dass ein Befehl hinausgeht, und die Steuerverbindung des
-/// Hosts bleibt stehen (kein Steuerereignis, kein Neuverbinden).
+/// As above, but the capture is still opening its channel: closing the tile
+/// ends the open at once, the late channel is closed without a command
+/// going out, and the host's control connection stays up (no control event,
+/// no reconnect).
 #[tokio::test]
 async fn closing_while_the_capture_opens_its_channel_keeps_the_control_connection() {
     let (fixture, state) = connected().await;
@@ -455,20 +456,20 @@ async fn closing_while_the_capture_opens_its_channel_keeps_the_control_connectio
     assert!(fixture.control_commands().is_empty());
     assert!(sink.events().is_empty());
     assert!(sink.lost().is_empty());
-    // Die Steuerverbindung traegt danach weitere Befehle.
+    // The control connection carries further commands afterwards.
     let host = state.ready_host(HOST).expect("the host stays connected");
     host.command(tokio::time::Instant::now() + Duration::from_secs(5))
         .exec_with_deadline("later-command", Duration::from_secs(5))
         .await
         .expect("a later control command runs");
-    // Ein Wechsel nach Degraded meldete sich hier als Steuerereignis.
+    // A change to Degraded would show up here as a control event.
     let controls = control_events(&fixture);
     assert!(controls.is_empty(), "{controls:?}");
     finish(fixture, state).await;
 }
 
-/// Ohne Bindung (Oeffnen ueber den Namen) gibt es keine Pane-Id und damit
-/// keine Erfassung -- ueber denselben Einstieg wie der Command.
+/// Without a binding (opening by name) there is no pane id and so no
+/// capture, through the same entry point as the command.
 #[tokio::test]
 async fn without_a_binding_there_is_no_capture() {
     let (fixture, state) = connected().await;
@@ -509,8 +510,8 @@ fn bound_pane() -> PaneIdentity {
     }
 }
 
-/// Der Command-Einstieg erfasst genau die gebundene Pane, mit der Frist der
-/// Spec; ohne Bindung gar nicht.
+/// The command's entry point captures exactly the bound pane, with the
+/// deadline from UX spec §5.6; without a binding, nothing.
 #[test]
 fn only_a_bound_pane_is_captured_and_with_the_spec_deadline() {
     assert!(history_request_for(None).is_none());
@@ -519,9 +520,9 @@ fn only_a_bound_pane_is_captured_and_with_the_spec_deadline() {
     assert_eq!(request.timeout, HISTORY_TIMEOUT);
 }
 
-/// Erfasst wird erst nach dem bestaetigten Attach. Der Testserver kann diesen
-/// nicht bestaetigen; ein gescheitertes gebundenes Oeffnen liest also keinen
-/// Verlauf und liefert nichts aus.
+/// The capture runs only after the attach is confirmed. The test server
+/// cannot confirm it, so a failed bound open reads no history and delivers
+/// nothing.
 #[tokio::test]
 async fn a_bound_open_that_fails_its_confirmation_captures_nothing() {
     let (fixture, state) = connected().await;

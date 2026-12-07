@@ -1,19 +1,18 @@
-//! Sitzungsliste und Statusabfrage fuer die Seitenleiste, dazu die
-//! Verzeichnisauswahl des Sitzungsdialogs. Teil des Moduls `commands`; die
-//! Huellen-Regel aus dessen Kopf gilt auch hier.
+//! The session list and the status poll for the sidebar, and the directory
+//! picker and "New folder" of the session dialog. Part of the `commands`
+//! module; the wrapper rule from its head applies here too.
 
 use super::*;
 
 // ---------------------------------------------------------------------
-// Verwaltungsschale: Sitzungsliste fuer die Seitenleiste.
+// Session list for the sidebar.
 // ---------------------------------------------------------------------
 
-/// Gibt die Namen aller Sessions auf dem App-Socket eines verbundenen Hosts
-/// zurueck, ueber `TmuxClient::list_session_names` (Spec §2.4).
+/// One row of the session list.
 ///
-/// Zeigt bewusst ALLE Sessions, nicht nur die in dieser Sitzung angelegten:
-/// eine Session, die einen App-Neustart ueberlebt hat, muss wiederfindbar
-/// sein (Spec §6.2).
+/// The list shows ALL sessions on the socket on purpose, not only those this
+/// app run created: a session that survived an app restart must stay
+/// findable.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct SessionListItemDto {
     pub display_name: String,
@@ -26,9 +25,10 @@ pub struct SessionListItemDto {
     pub unverified: Option<String>,
     pub status: String,
     pub status_reason: String,
-    /// Angehaengte Clients laut Inventar (`#{session_attached}`), ohne
-    /// Inventar `None`. Fuer den Hinweis zur Fenstergroesse beim Oeffnen einer
-    /// Session des Standard-Sockets (Spec 2026-10-25 §10 Nr. 2).
+    /// Attached clients according to the inventory (`#{session_attached}`);
+    /// `None` without an inventory. For the hint on the window size when a
+    /// session of the default socket opens (default socket spec 2026-10-25
+    /// §10, item 2).
     pub session_attached: Option<u32>,
 }
 
@@ -41,20 +41,21 @@ pub struct StatusRowDto {
 }
 
 /// `complete` is true only for one complete numeric inventory of one tmux
-/// server; only then may the frontend treat an absent session as ended. An
-/// unmeasured tmux version answers `complete: false` without rows.
+/// server, or for a default socket on which provably no server runs; only
+/// then may the frontend treat an absent session as ended. An unmeasured tmux
+/// version answers `complete: false` without rows.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct StatusPollDto {
     pub complete: bool,
     pub server_pid: Option<u32>,
     pub server_start_time: Option<u64>,
     pub sessions: Vec<StatusRowDto>,
-    /// `false`, wenn der claude-Befehl uebersprungen wurde oder ohne Antwort
-    /// scheiterte; jede Antwort zaehlt, auch Exitcode 127. Nennt claude
-    /// Agenten, gilt dasselbe fuer die Lesung ihrer Elternprozesse.
+    /// `false` when the claude command was skipped or failed without an
+    /// answer; any answer counts, exit code 127 too. When claude names
+    /// agents, the same holds for the read of their parent processes.
     pub agents_ok: bool,
-    /// `false`, wenn der Titelbefehl uebersprungen wurde oder ohne Antwort
-    /// scheiterte; jede Antwort zaehlt.
+    /// `false` when the title command was skipped or failed without an
+    /// answer; any answer counts.
     pub titles_ok: bool,
 }
 
@@ -104,70 +105,70 @@ pub(super) fn session_list_item(
     }
 }
 
-/// Ergebnis von `list_sessions` je Socket (Spec 2026-10-25 §6.2): Ein Fehler
-/// des einen Sockets laesst die Liste des anderen gelten.
+/// The result of `list_sessions`, per socket (default socket spec 2026-10-25
+/// §6.2): an error on one socket leaves the list of the other standing.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct SessionListDto {
     pub own: SocketSessionsDto,
-    /// `None`, wenn der Standard-Socket nicht verlangt war (Schalter des
-    /// Hosts aus): Dann liest die App ihn gar nicht.
+    /// `None` when the default socket was not asked for (the host's switch
+    /// is off): then the app does not read it at all.
     pub default: Option<SocketSessionsDto>,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct SocketSessionsDto {
     pub sessions: Vec<SessionListItemDto>,
-    /// Gesetzt, wenn dieser Socket nicht gelesen werden konnte.
+    /// Set when this socket could not be read.
     pub error: Option<OperationErrorDto>,
-    /// Die Version eines laufenden Servers, an dem die App nicht anhaengt
-    /// (nur Standard-Socket); `sessions` ist dann leer.
+    /// The version of a running server the app does not attach to (default
+    /// socket only); `sessions` is then empty.
     pub unsupported_version: Option<String>,
 }
 
-/// Was ein Socket fuer die Liste ergab, bevor die gemeinsame claude-Lesung
-/// den Status liefert.
+/// What a socket gave for the list, before the shared claude read supplies
+/// the status.
 pub(super) enum SocketListing {
     Observed {
         observed: crate::tmux::client::SessionListObservation,
         titles: std::collections::BTreeMap<PaneId, crate::status::title::PaneDetails>,
     },
-    /// Eigener Socket ohne strenge Liste: nur Namen. `shell_messages` nennt
-    /// die Zeile der Shell, wenn sie der Grund ist
-    /// (`VersionAnswer::ShellMessages`), sonst ist es die ungemessene
-    /// tmux-Version.
+    /// Own socket without the strict list: names only. `shell_messages`
+    /// holds the shell's line when the shell is the reason
+    /// (`VersionAnswer::ShellMessages`); otherwise the reason is an
+    /// unmeasured tmux version.
     Names {
         names: Vec<String>,
         shell_messages: Option<String>,
     },
-    /// Kein Server: eine leere Liste, kein Fehler.
+    /// No server: an empty list, not an error.
     Empty,
-    /// Standard-Socket mit einer Serverversion ohne Messung.
+    /// Default socket whose server runs a version the app does not attach to
+    /// there (`MeasuredVersion::supports_default_socket`).
     Unsupported(String),
 }
 
-/// Was die Antwort auf `tmux -V` der Sessionliste erlaubt. Neben
-/// `MeasuredVersion::from_response`, das unveraendert bleibt: Dort zaehlt nur
-/// die genaue Antwort einer gemessenen Version. Hier kommt dazu, WARUM eine
-/// Antwort nicht genau ist. Eine Startdatei der Shell, die vor jedem
-/// SSH-Befehl schreibt (`~/.bashrc` vor ihrer Pruefung auf eine interaktive
-/// Shell, `~/.zshenv`), sah bisher aus wie eine ungemessene tmux-Version:
-/// Ihre Zeilen standen als Sessions in der Liste.
+/// What the answer to `tmux -V` allows the session list.
+/// `MeasuredVersion::from_response` counts only the exact answer of a
+/// measured version; this type adds WHY an answer is not exact. Without it, a
+/// shell startup file that prints on every SSH command (`~/.bashrc` before
+/// its check for an interactive shell, `~/.zshenv`) would look like an
+/// unmeasured tmux version, and its lines would show as sessions in the list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum VersionAnswer {
-    /// Die genaue Antwort einer gemessenen Version: die strenge Liste.
+    /// The exact answer of a measured version: the strict list.
     Measured(MeasuredVersion),
-    /// Genau die Zeile `tmux …` einer ungemessenen Version, oder der Befehl
-    /// scheiterte: nur Namen, wie bisher.
+    /// Exactly the line `tmux …` of an unmeasured version, no text at all on
+    /// standard output, or a failed command: names only.
     Unmeasured,
-    /// Genau die Zeile `tmux …`, daneben Text auf der Fehlerausgabe (etwa
-    /// `stty` ohne Terminal); getragen wird dessen erste Zeile. Die Namen
-    /// bleiben genau, die strenge Rahmung nicht. Leer, wenn die Shell neben
-    /// der Zeile nur Leerzeilen schreibt, auf die Standard- oder die
-    /// Fehlerausgabe: Auch dann bleiben die Namen genau.
+    /// Exactly the line `tmux …`, plus text on standard error (such as `stty`
+    /// without a terminal); it carries the first line of that text. The names
+    /// stay exact, the strict framing does not. Empty when the shell prints
+    /// only empty lines next to the `tmux` line, on standard output or
+    /// standard error: the names stay exact then too.
     ShellMessages(String),
-    /// Auf der Standardausgabe steht anderes als die eine Zeile `tmux …`;
-    /// getragen wird die erste fremde Zeile. Text der Shell laesst sich von
-    /// Sessionnamen nicht trennen: Es gibt keine Liste.
+    /// Standard output holds more than the one line `tmux …`; it carries the
+    /// first line that is not the `tmux` line. The shell's text cannot be
+    /// told apart from session names: there is no list.
     ShellOutput(String),
 }
 
@@ -186,14 +187,15 @@ impl VersionAnswer {
             .collect();
         let is_version = |line: &&str| line.starts_with("tmux ");
         match lines.as_slice() {
-            // Nichts auf der Standardausgabe: kein Text der Shell, den eine
-            // Meldung nennen koennte. Wie bisher nur Namen.
+            // No text on standard output: nothing of the shell's that a
+            // message could quote. Names only.
             [] => Self::Unmeasured,
             [line] if is_version(line) => match crate::preflight::shell_line(&result.stderr) {
                 Some(message) => Self::ShellMessages(message),
-                // Leerzeilen davor oder danach, oder nur Leerzeilen auf der
-                // Fehlerausgabe, kommen von der Shell, nicht von tmux. Als
-                // ungemessene Version nennte jede Session sonst tmux als Grund.
+                // Empty lines before or after it, or only empty lines on
+                // standard error, come from the shell, not from tmux. As an
+                // unmeasured version, every session would name tmux as the
+                // reason.
                 None if result.stdout.lines().count() > 1 || !result.stderr.is_empty() => {
                     Self::ShellMessages(String::new())
                 }
@@ -208,8 +210,8 @@ impl VersionAnswer {
     }
 }
 
-/// ` (it starts with "…")`, oder nichts, wenn die Zeile kein druckbares
-/// Zeichen trug.
+/// ` (it starts with "…")`, or nothing when the line is empty: it had no
+/// printable character.
 fn shell_line_note(line: &str) -> String {
     match line.is_empty() {
         true => String::new(),
@@ -217,21 +219,22 @@ fn shell_line_note(line: &str) -> String {
     }
 }
 
-/// Code einer Liste, die es nicht gibt, weil die Shell des Hosts Text auf die
-/// Standardausgabe schreibt. tmux legte dort eine Session an, ihre
-/// Bestaetigung (`session_binding::parse_created`) waere aber unlesbar, und
-/// keine Liste zeigte sie. Das Frontend sperrt deshalb "New session".
+/// Code of a list that does not exist because the host's shell prints text
+/// on standard output. A session that tmux creates there has an unreadable
+/// confirmation (`session_binding::parse_created`), and no list would show
+/// it. The frontend therefore blocks "New session".
 pub const SHELL_STDOUT: &str = "shell_stdout";
 
-/// Code einer Liste, die wegen Meldungen der Shell auf der Fehlerausgabe
-/// scheiterte. Auch dort bleibt die Bestaetigung einer neuen Session aus,
-/// die Liste zeigt sie aber mit ihrem Namen. An einem leeren Host ist
-/// Anlegen der einzige Weg zur ersten Session; gesperrt wird nichts.
+/// Code for messages of the shell on standard error: the error of a list
+/// that failed because of them, and the `unverified` reason of each row of a
+/// names-only list. The confirmation of a new session fails there too, but
+/// the list shows the session by its name. On an empty host, creating is the
+/// only way to a first session; nothing is blocked.
 const SHELL_MESSAGES: &str = "shell_output";
 
-/// Die Liste eines Sockets gibt es nicht, weil die Shell des Hosts in die
-/// Antworten schreibt. `detail` ist der Rohtext eines gescheiterten Befehls
-/// und steht am Ende, fuer "Details" und "Copy diagnostics".
+/// The list of a socket does not exist because the host's shell prints into
+/// the answers. `detail` is the raw text of a failed command and goes at the
+/// end, for "Details" and "Copy diagnostics".
 fn shell_output_error(
     transport: &CommandTransport,
     code: &'static str,
@@ -337,8 +340,8 @@ pub(super) fn unconfirmed_by_shell_message(
     )
 }
 
-/// Der Grund an jeder Zeile einer Namensliste, die es wegen Meldungen der
-/// Shell auf der Fehlerausgabe nur als Namen gibt (Tooltip an "Unknown").
+/// The reason on each row of a list that has only names because of the
+/// shell's messages (tooltip on "Unknown").
 fn shell_messages_reason(line: &str) -> String {
     match line.is_empty() {
         // Only empty lines, on either output (`VersionAnswer::ShellMessages`).
@@ -363,19 +366,19 @@ pub async fn list_sessions_impl(
     }
 }
 
-/// Liest den eigenen Socket und, wenn verlangt, den Standard-Socket; den
-/// eigenen zuerst, beide mit derselben Frist: `SESSION_WALK_TIMEOUT` fuer
-/// alles zusammen, jeder einzelne Befehl hoechstens 15 s. Ein fehlender Host
-/// und ein gescheiterter Befehl `tmux -V` scheitern ganz, ein Fehler eines
-/// Sockets nur fuer diesen.
+/// Reads the own socket and, when asked for, the default socket; the own
+/// first, both under the same deadline: `SESSION_WALK_TIMEOUT` for all of it,
+/// at most 15 s for each single command. A missing host, a failed `tmux -V`
+/// and shell text on standard output fail the whole call; an error on one
+/// socket fails only that socket.
 pub async fn list_sockets_impl(
     state: &Arc<AppState>,
     host_id: String,
     include_default: bool,
 ) -> Result<SessionListDto, OperationErrorDto> {
     let deadline = tokio::time::Instant::now() + SESSION_WALK_TIMEOUT;
-    // Nur eine fertige Verbindung zaehlt; `ready_host` gibt die
-    // `hosts`-Sperre vor dem ersten `await` wieder frei.
+    // Only a finished connection counts; `ready_host` releases the `hosts`
+    // lock before the first `await`.
     let transport = state
         .ready_host(&host_id)
         .ok_or_else(|| OperationErrorDto {
@@ -384,11 +387,11 @@ pub async fn list_sockets_impl(
             control_generation: 0,
         })?;
     let transport = transport.command(deadline);
-    // Nur eine Antwort entscheidet, ob die Version gemessen ist. Scheitert
-    // schon der Befehl (kein freier Exec-Platz beim Start mit vielen Kacheln,
-    // Frist, Transport), scheitert die ganze Liste mit diesem Grund, und die
-    // naechste liest erneut; als "ungemessen" verloeren die eigenen Sessions
-    // sonst bis dahin Bindung und Verlauf, unter einem irrefuehrenden Grund.
+    // Only an answer decides whether the version is measured. If the command
+    // itself fails (no free exec slot at a start with many tiles, the
+    // deadline, the transport), the whole list fails with that reason, and
+    // the next list reads again. As "unmeasured", the own sessions would lose
+    // binding and history until then, under a misleading reason.
     let answer = match transport
         .exec_with_deadline(
             &TmuxClient::new(&state.own_tmux_socket()).version_command(),
@@ -418,18 +421,18 @@ pub async fn list_sockets_impl(
         deadline,
     )
     .await;
-    // claude gleich nach dem eigenen Socket: ein langsamer Standard-Socket
-    // nimmt den eigenen Sessions so nicht die Zeit fuer ihren Status (Spec
-    // 2026-10-25 §6.3, der eigene Socket zuerst).
+    // claude right after the own socket: a slow default socket then cannot
+    // use up the time the own sessions need for their status (default
+    // socket spec 2026-10-25 §6.3, the own socket first).
     let mut agents = None;
     if observed(&own) {
         agents = Some(read_claude_agents(&transport, deadline).await);
     }
     let default = match (include_default, &shell_messages) {
         (false, _) => None,
-        // Der Standard-Socket braucht die strenge Rahmung; mit Meldungen der
-        // Shell auf der Fehlerausgabe scheiterte sie an jeder Antwort. Er
-        // wird dann gar nicht gelesen und nennt denselben Grund.
+        // The default socket needs the strict framing, and with the shell's
+        // messages on standard error it would fail on every answer. The
+        // socket is then not read at all and names the same reason.
         (true, Some(line)) => Some(Err(shell_output_error(
             &transport,
             SHELL_MESSAGES,
@@ -449,15 +452,14 @@ pub async fn list_sockets_impl(
     })
 }
 
-// `state.own_socket` und NICHT der per-Host konfigurierte
-// `HostEntry.tmux_socket`: `create_session_impl` legt Sessions ebenfalls auf
-// `state.own_socket` an. Eine abweichende Wahl hier wuerde einen ANDEREN
-// Socket auflisten als den, auf dem die Sessions liegen -- die Liste bliebe
-// leer, und niemand saehe warum.
+// `state.own_socket` and NOT the per-host `HostEntry.tmux_socket`:
+// `create_session_impl` creates sessions on `state.own_socket` too. A
+// different choice here would list ANOTHER socket than the one the sessions
+// live on: the list would stay empty, and nobody would see why.
 //
-// Dass `HostEntry.tmux_socket` insgesamt ungelesen bleibt, legt Spec
-// 2026-10-25 §2 fest ("`HostEntry.tmux_socket` bleibt ungelesen"). Eine
-// Aenderung muesste BEIDE Stellen gleichzeitig umstellen.
+// The default socket spec 2026-10-25 §2 leaves `HostEntry.tmux_socket`
+// unread everywhere. A change would have to switch every command at once,
+// not this list alone.
 async fn list_own_socket(
     state: &Arc<AppState>,
     transport: &CommandTransport,
@@ -477,9 +479,9 @@ async fn list_own_socket(
                 shell_messages: shell_messages.map(str::to_string),
             })
             .map_err(|e| match shell_messages {
-                // tmux hat geantwortet, aber nicht lesbar: Auch "kein Server"
-                // erkennt die Namensliste nur an der genauen Fehlerausgabe.
-                // Ein Fehler des Transports behaelt seinen eigenen Grund.
+                // tmux answered, but unreadably: the names list, too,
+                // recognizes "no server" only by the exact standard error. A
+                // transport error keeps its own reason.
                 Some(line) if e.downcast_ref::<ExecError>().is_none() => {
                     shell_output_error(transport, SHELL_MESSAGES, line, Some(&e))
                 }
@@ -488,9 +490,9 @@ async fn list_own_socket(
     }
 }
 
-/// Der Standard-Socket mit der Version seines laufenden Servers; an einer
-/// ungemessenen haengt die App nicht an, sie nennt sie nur (Spec 2026-10-25
-/// §6.2).
+/// The default socket, with the version of its running server. On a version
+/// it does not support there, the app does not attach but only names the
+/// version (default socket spec 2026-10-25 §6.2).
 async fn list_default_socket(
     state: &Arc<AppState>,
     transport: &CommandTransport,
@@ -606,8 +608,9 @@ pub(super) fn socket_sessions(
 }
 
 #[tauri::command]
-/// Liste je Socket (Spec 2026-10-25 §6.2). Den Standard-Socket liest es nur,
-/// wenn das Frontend ihn verlangt: der Schalter des Hosts lebt dort.
+/// The list per socket (default socket spec 2026-10-25 §6.2). It reads the
+/// default socket only when the frontend asks for it: the frontend applies
+/// the host's switch.
 pub async fn list_sessions(
     state: State<'_, Arc<AppState>>,
     host_id: String,
@@ -616,32 +619,31 @@ pub async fn list_sessions(
     list_sockets_impl(state.inner(), host_id, include_default.unwrap_or(false)).await
 }
 
-/// Spec 4.1: the poll has five seconds, channel setup included.
+/// MVP spec §4.1: the poll has five seconds, channel setup included.
 pub(super) const STATUS_POLL_TIMEOUT: Duration = Duration::from_secs(5);
 
-// Verzichtbare Lesungen starten nur mit genug Restzeit: Laeuft eine Frist
-// mitten im Kanaloeffnen ab und bleibt dessen Antwort auch 2 s danach aus,
-// bricht der Transport die Steuerverbindung ab (`owned_operations.rs`,
-// Phase Open).
+// Optional reads start only with enough time left: if a deadline runs out in
+// the middle of a channel open and the open's answer is still missing 2 s
+// later, the transport gives up the control connection
+// (`owned_operations.rs`, the Open step).
 const OPTIONAL_READ_MIN_REMAINING: Duration = Duration::from_millis(500);
 const CLAUDE_MIN_REMAINING: Duration = Duration::from_millis(1500);
-/// Bleibt nach `claude agents --json` fuer die Elternprozesse uebrig.
+/// Left over after `claude agents --json` for the parent processes.
 const CLAUDE_RESERVE: Duration = Duration::from_millis(700);
 
-/// Lesender Claude-Status: `claude agents --json` (hoechstens 4 s, nur bei
-/// mindestens 1,5 s Restzeit, 700 ms bleiben uebrig) und nur fuer die dort
-/// genannten pids deren Eltern aus /proc (hoechstens 1 s, nur bei mindestens
-/// 500 ms Restzeit), alles innerhalb von `deadline`. Das `bool` ist `false`,
-/// wenn claude uebersprungen wurde oder ohne Antwort scheiterte. Nennt claude
-/// Agenten, braucht ihre Bindung an die Pane auch die Eltern: Wird deren
-/// Lesung uebersprungen oder scheitert sie ohne Antwort, ist es ebenfalls
-/// `false`. Jede Antwort zaehlt, gleich mit welchem Exitcode. Ein Fehler hier
-/// heisst "keine Agentenquelle", nie eine gescheiterte Liste.
+/// Read-only Claude status: `claude agents --json` (at most 4 s, only with at
+/// least 1.5 s left, keeping 700 ms) and, only for the pids it names, their
+/// parents from /proc (at most 1 s, only with at least 500 ms left), all
+/// within `deadline`. The `bool` is `false` when claude was skipped or
+/// failed without an answer. When claude names agents, binding them to a
+/// pane needs the parents too: if their read is skipped or fails without an
+/// answer, the `bool` is `false` as well. Any answer counts, whatever its
+/// exit code. An error here means "no agent source", never a failed list.
 ///
-/// Das letzte Feld nennt, warum claude keine Liste lieferte, wenn es
-/// antwortete: Exitcode ungleich 0 oder eine Antwort, die kein Agenten-JSON
-/// ist. Nur eine Pane, in der laut Programmpfad Claude laeuft, zeigt diesen
-/// Grund (`status::statuses_from_inventory`).
+/// The last field says why claude gave no list although it answered: an
+/// exit code other than 0, or an answer that is not agent JSON. Only a pane
+/// in which, by its program path, Claude runs shows this reason
+/// (`status::explain_claude_failure`).
 async fn read_claude_agents(
     transport: &dyn Transport,
     deadline: tokio::time::Instant,
@@ -683,8 +685,8 @@ async fn read_claude_agents(
     }
 }
 
-/// Agenten, ihre Elternprozesse, ob die Quelle antwortete, und der Grund,
-/// wenn claude zwar antwortete, aber keine Liste lieferte.
+/// The agents, their parent processes, whether the source answered, and the
+/// reason when claude answered but gave no list.
 type ClaudeAgents = (
     Vec<crate::status::AgentRow>,
     std::collections::BTreeMap<u32, u32>,
@@ -692,11 +694,12 @@ type ClaudeAgents = (
     Option<String>,
 );
 
-/// Grund, wenn `claude agents --json` mit Exitcode 0 kein Agenten-JSON liefert.
+/// The reason when `claude agents --json` exits with 0 but gives no agent
+/// JSON.
 const CLAUDE_UNREADABLE: &str = "claude agents --json gave an answer the app cannot read";
 
-/// Grund fuer einen Exitcode ungleich 0. 127 heisst: Die Shell fand `claude`
-/// nicht, auch nicht in `~/.local/bin` (`status::agents_command`).
+/// The reason for an exit code other than 0. 127 means the shell did not find
+/// `claude`, not in `~/.local/bin` either (`status::agents_command`).
 fn claude_exit_reason(code: u32) -> String {
     if code == 127 {
         "claude agents --json: claude was not found for SSH commands (exit 127)".into()
@@ -705,12 +708,11 @@ fn claude_exit_reason(code: u32) -> String {
     }
 }
 
-/// Titel und Programmnamen der Panes (hoechstens 1 s, nur bei mindestens
-/// 500 ms Restzeit, innerhalb von `deadline`). Das `bool` ist `false`, wenn
-/// die Lesung uebersprungen wurde oder ohne Antwort scheiterte; jede Antwort
-/// zaehlt, gleich mit welchem Exitcode. Ohne Pane gibt es nichts zu lesen,
-/// das ist kein Ausfall. Ein Fehler hier heisst "keine Titelquelle", nie eine
-/// gescheiterte Liste oder Abfrage.
+/// Titles and program names of the panes (at most 1 s, only with at least
+/// 500 ms left, within `deadline`). The `bool` is `false` when the read was
+/// skipped or failed without an answer; any answer counts, whatever its exit
+/// code. Without a pane there is nothing to read, and that is no failure. An
+/// error here means "no title source", never a failed list or poll.
 async fn read_pane_details(
     transport: &dyn Transport,
     socket: &TmuxSocket,
@@ -739,17 +741,17 @@ async fn read_pane_details(
     }
 }
 
-/// Status je Socket (Spec 2026-10-25 §6.3).
+/// The status per socket (default socket spec 2026-10-25 §6.3).
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct StatusPollsDto {
     pub own: SocketPollDto,
-    /// `None`, wenn der Standard-Socket nicht verlangt war (Schalter des
-    /// Hosts aus).
+    /// `None` when the default socket was not asked for (the host's switch
+    /// is off).
     pub default: Option<SocketPollDto>,
 }
 
-/// Ein Socket der Abfrage: sein Ergebnis oder sein Fehler. Ein Fehler macht
-/// nur die Sessions dieses Sockets veraltet.
+/// One socket of the poll: its result or its error. An error makes only the
+/// sessions of this socket stale.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct SocketPollDto {
     pub poll: Option<StatusPollDto>,
@@ -761,16 +763,15 @@ pub(super) struct SocketsPoll {
     pub(super) default: Option<anyhow::Result<StatusPollDto>>,
 }
 
-/// Inventar und Titel eines Sockets; `inventory` ist `None`, wenn auf dem
-/// Standard-Socket bewiesen kein Server laeuft.
+/// The inventory and titles of one socket; `inventory` is `None` when no
+/// server provably runs on the default socket.
 struct PolledSocket {
     inventory: Option<crate::tmux::inventory::InventorySnapshot>,
     titles: std::collections::BTreeMap<PaneId, crate::status::title::PaneDetails>,
     titles_ok: bool,
 }
 
-/// Nur der eigene Socket, wie vor dem Standard-Socket: fuer die Tests der
-/// Abfrage.
+/// Only the own socket: for the tests of the poll.
 #[cfg(test)]
 pub(super) async fn poll_status_with(
     transport: &dyn Transport,
@@ -784,18 +785,20 @@ pub(super) async fn poll_status_with(
 
 /// The slim status poll: `tmux -V`, one complete numeric inventory, the
 /// active panes' titles, the Claude CLI and, only for its pids, /proc -- five
-/// commands for any number of sessions. It neither names nor lists sessions;
-/// membership and display names stay with `list_sessions`. Each session is
-/// judged by its active pane (`status::statuses_from_inventory`).
+/// commands for any number of sessions on the own socket. It neither names
+/// nor lists sessions; membership and display names stay with
+/// `list_sessions`. Each session is judged by its active pane
+/// (`status::statuses_from_inventory`).
 ///
-/// Liest je Socket ein Inventar und die Titel seiner Panes, den eigenen
-/// zuerst; `claude agents --json` und die Elternprozesse einmal, denn sie
-/// binden ueber PIDs (Spec 2026-10-25 §6.3). Fuer den eigenen Socket bleibt
-/// die Folge der Aufrufe dieselbe wie ohne Standard-Socket.
+/// Reads one inventory and the titles of its panes per socket, the default
+/// socket next to the own one; `claude agents --json` and the parent
+/// processes only once, because they bind by PID (default socket spec
+/// 2026-10-25 §6.3). For the own socket, the order of the calls is the same
+/// as without the default socket.
 ///
-/// Der Rahmen der Inventarabfrage folgt dem `tmux` im `PATH`; fuer 3.3a, 3.4
-/// und 3.6 ist er derselbe. Welche Sessions des Standard-Sockets die App
-/// bindet, entscheidet die Liste nach der Version des laufenden Servers.
+/// The frame of the inventory query follows the `tmux` in `PATH`; versions
+/// 3.3a, 3.4 and 3.6 share it. Which sessions of the default socket the app
+/// binds is decided by the list, from the version of the running server.
 pub(super) async fn poll_sockets_with(
     transport: &dyn Transport,
     own: &TmuxSocket,
@@ -807,7 +810,7 @@ pub(super) async fn poll_sockets_with(
         .exec_with_deadline(&TmuxClient::new(own).version_command(), remaining())
         .await?;
     let Some(version) = MeasuredVersion::from_response(&version) else {
-        // Weder Titel noch claude wurden gelesen.
+        // Neither titles nor claude were read.
         let unmeasured = || {
             Ok(StatusPollDto {
                 complete: false,
@@ -828,11 +831,12 @@ pub(super) async fn poll_sockets_with(
             .as_ref()
             .is_ok_and(|polled| polled.inventory.is_some())
     };
-    // claude gleich nach dem eigenen Socket. Der Standard-Socket laeuft
-    // daneben auf eigenen Kanaelen derselben Verbindung: Seine Lesungen
-    // verlaengern die Abfrage nicht um ihre eigene Dauer, sondern nur, wenn
-    // sie laenger brauchen als eigener Socket und claude zusammen (Spec
-    // 2026-10-25 §6.3, Abnahme vom 25.10.: nacheinander 0,5 s mehr).
+    // claude right after the own socket. The default socket runs alongside,
+    // on channels of its own on the same connection: its reads lengthen the
+    // poll not by their own duration, only by what they take beyond the own
+    // socket and claude together (default socket spec 2026-10-25 §6.3). One
+    // after the other, they cost 0.5 s more per poll
+    // (messung-2026-10-25-m31-abnahme.md).
     let own_branch = async {
         let polled = poll_socket(transport, own, version, deadline).await;
         let agents = if observed(&polled) {
@@ -999,8 +1003,8 @@ pub async fn poll_sockets_impl(
 }
 
 #[tauri::command]
-/// Status je Socket (Spec 2026-10-25 §6.3), der Standard-Socket wie bei
-/// `list_sessions` nur auf Verlangen.
+/// The status per socket (default socket spec 2026-10-25 §6.3); the default
+/// socket, as with `list_sessions`, only when asked for.
 pub async fn poll_status(
     state: State<'_, Arc<AppState>>,
     host_id: String,
@@ -1010,31 +1014,29 @@ pub async fn poll_status(
 }
 
 // ---------------------------------------------------------------------
-// Verzeichnisauswahl: eine Ebene Unterverzeichnisse fuer den Baum im
-// Sitzungsdialog.
+// Directory picker: one level of subdirectories for the tree in the
+// session dialog.
 // ---------------------------------------------------------------------
 
-/// Eine gelesene Ebene, wie der WebView sie bekommt.
+/// A level that was read, as the WebView gets it.
 ///
-/// Eigener Typ neben `remote::dirs::Listing`: jener ist der
-/// Auswertungstyp des Fernskripts und soll nicht dadurch zur
-/// IPC-Schnittstelle werden, dass ihm jemand ein `Serialize` anhaengt.
-/// Dasselbe Verhaeltnis wie `HostSpecDto` zu `HostSpec`.
+/// A type of its own next to `remote::dirs::Listing`: that one is the parse
+/// type of the remote script and should not become the IPC interface because
+/// someone adds a `Serialize` to it. The same relation as `HostSpecDto` to
+/// `HostSpec`.
 #[derive(serde::Serialize)]
 pub struct DirectoryListingDto {
-    /// Der tatsaechlich aufgeloeste, absolute Pfad. Weicht von der
-    /// Anfrage ab, wenn diese leer war -- dann steht hier das
-    /// Heimatverzeichnis des Anmeldebenutzers (Spec §3.3).
+    /// The absolute path as the host reports it (`pwd` after `cd`). For an
+    /// empty request it is the login user's home directory.
     pub path: String,
-    /// Nur die NAMEN der Untereintraege, nicht deren Pfade.
+    /// Only the NAMES of the entries, not their paths.
     pub entries: Vec<String>,
 }
 
-/// Listet die Unterverzeichnisse EINER Ebene unterhalb von `path`.
+/// Lists the subdirectories of ONE level below `path`.
 ///
-/// Nichts Rekursives: jede Ebene ist ein eigener SSH-Aufruf, weil der Pfad
-/// auf dem entfernten Rechner liegt und nichts Lokales dabei helfen kann
-/// (Spec §1).
+/// Nothing recursive: each level is an SSH call of its own, because the path
+/// lies on the remote machine and nothing local can help.
 pub async fn list_directories_impl(
     state: &Arc<AppState>,
     host_id: String,
@@ -1042,14 +1044,14 @@ pub async fn list_directories_impl(
     include_hidden: bool,
 ) -> Result<crate::remote::dirs::Listing, String> {
     let deadline = tokio::time::Instant::now() + COMMAND_TIMEOUT;
-    // H6/H9: VOR dem Host-Lookup, siehe `create_session_impl`. Ausnahme
-    // bewusst nur fuer den LEEREN Pfad: er ist der eigens vorgesehene
-    // Sonderfall "Heimatverzeichnis des Anmeldebenutzers" (Spec §3.3, siehe
-    // `script()`s `[ -n "${d}" ] || d=$HOME`) und der einzige Weg, den das
-    // Frontend dafuer kennt (`directory-tree.ts`) -- kein Steuerzeichen,
-    // keine Interpolation, also keine Gefahr fuer `remote::build`. Jeder
-    // ANDERE, nicht-absolute oder Steuerzeichen enthaltende Pfad wird
-    // abgelehnt.
+    // BEFORE the host lookup, as in `create_session_impl`: the error branch
+    // stays reachable without a connection. The one exception, on purpose,
+    // is the EMPTY path: it is the dedicated case "home directory of the
+    // login user" (`script()`'s `[ -n "${d}" ] || d=$HOME`) and the only way
+    // the frontend knows to it (`directory-tree.ts`). It has no control
+    // character and nothing to interpolate, so it is no danger to
+    // `remote::build`. Every OTHER path that is not absolute or holds a
+    // control character is refused.
     if !path.is_empty() && !is_acceptable_remote_path(&path) {
         return Err("path must be an absolute path without control characters".into());
     }
@@ -1058,22 +1060,21 @@ pub async fn list_directories_impl(
         .ready_host(&host_id)
         .ok_or_else(|| "host not connected".to_string())?;
 
-    // `sh -c <skript> sh <pfad>`: `$0` wird `sh`, `$1` der Pfad. Beide
-    // gehen als eigene, base64-kodierte Argumente durch `remote::build`.
+    // `sh -c <script> sh <path>`: `$0` becomes `sh`, `$1` the path. Both go
+    // through `remote::build` as arguments of their own, base64-encoded.
     let line = crate::remote::build(&["sh", "-c", crate::remote::dirs::script(), "sh", &path]);
     let transport = transport.command(deadline);
     let r = transport.exec(&line).await.map_err(|e| e.to_string())?;
 
     let mut listing = crate::remote::dirs::parse(&r.stdout).map_err(|e| e.to_string())?;
-    // Das Filtern geschieht HIER, nicht im Skript: so bleibt das
-    // Fernkommando konstant und fuer sich pruefbar, und ein Umschalten
-    // kostet keinen anderen Befehl.
+    // The filter runs HERE, not in the script: the remote command stays
+    // constant and testable on its own, and toggling hidden entries sends the
+    // same command.
     if !include_hidden {
         listing.entries.retain(|e| !e.starts_with('.'));
     }
-    // Ohne Ruecksicht auf Gross-/Kleinschreibung, damit `Repo` und `repo`
-    // beieinander stehen -- eine Liste, die nach ASCII sortiert, wirkt
-    // willkuerlich sortiert.
+    // Case-insensitive, so that `Repo` and `repo` stand together: a list in
+    // ASCII order looks randomly sorted.
     listing.entries.sort_by_key(|e| e.to_lowercase());
     Ok(listing)
 }
@@ -1093,29 +1094,29 @@ pub async fn list_directories(
 }
 
 // ---------------------------------------------------------------------
-// Einen Ordner anlegen: "New folder" im Baum des Sitzungsdialogs
-// (Spec 2026-12-06 §2).
+// Creating a folder: "New folder" in the tree of the session dialog
+// (session dialog spec 2026-12-06 §2).
 // ---------------------------------------------------------------------
 
-/// Der angelegte Ordner, wie der WebView ihn bekommt.
+/// The created folder, as the WebView gets it.
 #[derive(Debug, serde::Serialize)]
 pub struct DirectoryCreatedDto {
-    /// Der Pfad des neuen Ordners, aus Elternordner und Namen gerechnet wie
-    /// im Baum (`remote::dirs::child_path`). Der Dialog waehlt ihn aus; der
-    /// Host nennt keinen Pfad, er antwortet nur mit `OK`.
+    /// The path of the new folder, computed from parent and name as in the
+    /// tree (`remote::dirs::child_path`). The dialog selects it; the host
+    /// names no path, it only answers `OK`.
     pub path: String,
 }
 
-/// Prueft Elternordner und Namen und liefert den getrimmten Namen.
+/// Checks the parent and the name and returns the trimmed name.
 ///
-/// Der Name wird an den Raendern getrimmt wie ein Sessionname in
-/// `create_session_impl`: ein versehentliches Leerzeichen am Ende ergaebe
-/// einen Ordner, der in jeder Liste wie sein Nachbar ohne aussieht.
+/// The name is trimmed at both ends like a session name in
+/// `create_session_impl`: a stray space at the end would make a folder that
+/// looks like its neighbour without the space in every list.
 ///
-/// Der Elternordner muss ein absoluter Pfad sein. Der leere Pfad, den
-/// `list_directories` als "Heimatverzeichnis" liest, gilt hier nicht: der
-/// Dialog kennt den aufgeloesten Pfad jeder Zeile, und ein Ordner entsteht
-/// nicht an einem Ort, den erst der Host bestimmt.
+/// The parent must be an absolute path. The empty path, which
+/// `list_directories` reads as "home directory", does not count here: the
+/// dialog knows the resolved path of every row, and a folder is not created
+/// in a place that only the host decides.
 fn checked_new_directory<'a>(parent: &str, name: &'a str) -> Result<&'a str, String> {
     if !is_acceptable_remote_path(parent) {
         return Err("parent must be an absolute path without control characters".into());
@@ -1127,26 +1128,26 @@ fn checked_new_directory<'a>(parent: &str, name: &'a str) -> Result<&'a str, Str
     Ok(name)
 }
 
-/// Legt `name` in `parent` an und liefert den Pfad des neuen Ordners.
+/// Creates `name` in `parent` and returns the path of the new folder.
 ///
-/// Ein Aufruf, keine Wiederholung: `exec_mutation`, weil der Aufruf den Host
-/// veraendert. Ging er vielleicht hinaus, ohne dass eine Antwort kam, weiss
-/// die App nicht, ob der Ordner entstand. Das ist dann `outcome_unknown` und
-/// nicht die Prosa des Transportfehlers; der Dialog liest den Elternordner
-/// danach neu. Ein Fehler, bei dem nichts hinausging, behaelt seine Prosa.
+/// One call, no retry: `exec_mutation`, because the call changes the host.
+/// If it may have gone out without an answer coming back, the app does not
+/// know whether the folder came to be. That is then `outcome_unknown`, not
+/// the prose of the transport error; the dialog reads the parent again
+/// afterwards. An error where nothing went out keeps its prose.
 ///
-/// Anders als `create_session_impl` fragt dieser Weg vorher nicht, ob die
-/// Shell des Kontos eigenen Text ausgibt: ein zweites `mkdir` legt nichts
-/// Zweites an, es antwortet `exists`. Solcher Text macht die Antwort
-/// unlesbar und endet ebenfalls bei `outcome_unknown`.
+/// Unlike `create_session_impl`, this path does not first ask whether the
+/// account's shell prints text of its own: a second `mkdir` creates nothing
+/// second, it answers `exists`. Such text makes the answer unreadable and
+/// also ends in `outcome_unknown`.
 pub(super) async fn create_directory_over(
     transport: &impl Transport,
     parent: &str,
     name: &str,
 ) -> Result<String, String> {
-    // `sh -c <skript> sh <eltern> <name>`: `$0` wird `sh`, `$1` der
-    // Elternordner, `$2` der Name. Alle gehen als eigene, base64-kodierte
-    // Argumente durch `remote::build`.
+    // `sh -c <script> sh <parent> <name>`: `$0` becomes `sh`, `$1` the
+    // parent, `$2` the name. All of them go through `remote::build` as
+    // arguments of their own, base64-encoded.
     let line = crate::remote::build(&[
         "sh",
         "-c",
@@ -1174,7 +1175,7 @@ pub(super) async fn create_directory_over(
     }
 }
 
-/// Legt genau EINEN Ordner an, eine Ebene unter `parent`.
+/// Creates exactly ONE folder, one level below `parent`.
 pub async fn create_directory_impl(
     state: &Arc<AppState>,
     host_id: String,
@@ -1182,9 +1183,9 @@ pub async fn create_directory_impl(
     name: String,
 ) -> Result<String, String> {
     let deadline = tokio::time::Instant::now() + COMMAND_TIMEOUT;
-    // VOR dem Host-Lookup wie in `list_directories_impl`: die Regel gilt fuer
-    // jeden Weg zu diesem Befehl, und ihr Fehlerzweig bleibt ohne Verbindung
-    // erreichbar.
+    // BEFORE the host lookup, as in `list_directories_impl`: the rule holds
+    // for every way to this command, and its error branch stays reachable
+    // without a connection.
     let name = checked_new_directory(&parent, &name)?;
 
     let transport = state
