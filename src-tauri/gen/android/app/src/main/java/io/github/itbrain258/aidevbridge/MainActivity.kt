@@ -45,7 +45,7 @@ class MainActivity : TauriActivity() {
   // device whose web view gets no updates: without the Play Store, with
   // updates turned off or offline for a long time. Then a dialog says what is
   // missing, instead of an interface without focus rings and with dialogs
-  // that do not shut off the page behind them; the app keeps running. The
+  // that leave the page behind them usable; the app keeps running. The
   // version comes from the user agent (`Chrome/NNN`), so it counts as
   // Chromium does, also for vendors whose package has a version number of
   // its own. No readable version, no dialog.

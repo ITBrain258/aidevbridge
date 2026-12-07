@@ -39,11 +39,12 @@ base64 = "0.22"
 # vendor/russh/AGENTBRIDGE-PATCH.md). Keep the exact version until a tested
 # upstream release includes all four; a broader range could silently select
 # an unpatched release during update.
-# russh 0.66 builds each algorithm only with its feature, so without the
-# defaults every one must be named. The list is the algorithm set of russh
-# 0.65.4: russh's defaults without the post-quantum NIST hybrid key exchange
-# ("kex-mlkem-nistp") and ML-DSA keys ("key-mldsa"); the insecure or
-# pre-release ones (3DES, DSA, sntrup) are not among the defaults.
+# russh 0.66 builds most algorithms only with their feature, so without the
+# defaults each of those must be named. The list is the algorithm set of
+# russh 0.65.4: russh's defaults (with "ring" for "aws-lc-rs", see above)
+# without the post-quantum NIST hybrid key exchange ("kex-mlkem-nistp") and
+# ML-DSA keys ("key-mldsa"); the insecure or pre-release ones (3DES, DSA,
+# sntrup) are not among the defaults.
 # `transport::russh_transport` tests that russh's default lists stay that
 # set. One line: scripts/vendored-workflow.test.mjs reads it.
 russh = { version = "=0.66.0", default-features = false, features = ["ring", "flate2", "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "kex-mlkem", "key-ecdsa", "key-rsa", "key-encryption", "hash-sha1"] }
@@ -63,8 +64,8 @@ async-trait = "0.1"
 anyhow = "1"
 # "serde": the `password` and `passphrase` fields of `HostSpecDto` and
 # `RepairAuthDto` deserialize straight into `Zeroizing<String>`, so from
-# deserialization on the secret is in no plain `String`, which nobody
-# overwrites (spec 2026-07-25 §8.5). Not before that: Tauri hands command
+# deserialization on, the secret is never in a plain `String`, which nothing
+# zeroes (spec 2026-07-25 §8.5). Not before that: Tauri hands command
 # arguments over from an already built `serde_json::Value`; `HostSpecDto`
 # gives the full reason why that stays. Without this feature `zeroize` has no
 # `Deserialize` for `Zeroizing<T>` (zeroize 1.x, src/lib.rs,
@@ -75,10 +76,10 @@ thiserror = "2"
 # (Cargo.lock). Another major version would put a second rand, with RNG state
 # of its own, into the same binary for no gain.
 rand = "0.10"
-# The home folder (`~/.ssh` with known_hosts, the ssh config and the keys) and
-# the configuration folder (settings.toml) on the desktop, through `paths.rs`,
-# and the home folder in the test helpers (~/.ssh/id_ed25519). Hence here
-# under [dependencies] and not also under [dev-dependencies].
+# Finds the home folder (`~/.ssh` with known_hosts, the ssh config and the
+# keys) and the configuration folder (settings.toml) on the desktop, through
+# `paths.rs`, and the home folder in the test helpers (~/.ssh/id_ed25519).
+# Hence here under [dependencies] and not also under [dev-dependencies].
 dirs = "7"
 # SHA-256 for TOFU (spec 2026-07-25 §8.1; the fingerprint over the raw key
 # bytes, see `ssh::known_hosts::fingerprint`) and for the fingerprint of
@@ -108,7 +109,8 @@ tauri-plugin-fs = "2.5.1"
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "test-util"] }
 # For `tests/acl_runtime.rs` and `tests/acceptance_vm.rs`: `tauri::test`
-# (MockRuntime, `get_ipc_response`) is behind the feature "test". A
-# DEV-dependency, so that `cargo build --release` stays unchanged:
-# dev-dependencies do not go into the binary.
+# (MockRuntime, `get_ipc_response`) is behind the feature "test". As a
+# dev-dependency the feature stays out of `cargo build --release`: resolver 2
+# (workspace Cargo.toml) does not unify dev-dependency features into normal
+# builds.
 tauri = { version = "2", features = ["test"] }
