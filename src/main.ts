@@ -1,18 +1,19 @@
 // The wiring: main.ts is glue. It creates `AppState`, mounts the sidebar, the
 // grid and the host key prompt, and connects their events. `AppState`
 // (`src/state/app-state.ts`) is the single source of truth for hosts, sessions
-// and tiles; `sidebar.ts` and `grid.ts` only read from it. `grid.ts` mounts
-// and disposes every `TerminalHandle` ITSELF, in its own `reconcile()`;
-// main.ts never calls `mountTerminal` and holds no `TerminalHandle`.
+// and tiles; `sidebar.ts` and `grid.ts` render from it, keep no copy of its
+// state and change it only through its methods. `grid.ts` mounts and disposes
+// every `TerminalHandle` ITSELF, in its own `reconcile()`; main.ts never calls
+// `mountTerminal` and holds no `TerminalHandle`.
 //
 // Ctrl+Shift+N opens the new-session dialog for the target host of UX spec
-// §7.9 (first the host of the focused tile). It is wired in
-// `newSessionOnTargetHost()` below and ONLY there; the "New session" button in
-// the empty grid calls the same function. `terminal.ts`'s `MountOptions` has
-// no `onNewSession` for it: with two wirings one chord would run it twice,
-// because the terminal does not call `stopPropagation()`. The sidebar's "New
-// session" buttons and quick open's "New session on {host}" go straight to
-// `onNewSession(hostId)`.
+// §7.9 (first the host of the focused tile); with no target host it opens
+// quick open (UX spec §7.9, item 5). It is wired in `newSessionOnTargetHost()`
+// below and ONLY there; the "New session" button in the empty grid calls the
+// same function. `terminal.ts`'s `MountOptions` has no `onNewSession` for it:
+// with two wirings one chord would run it twice, because the terminal does
+// not call `stopPropagation()`. The sidebar's "New session" buttons and quick
+// open's "New session on {host}" go straight to `onNewSession(hostId)`.
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -107,9 +108,9 @@ function collectElements(): Elements {
   };
 }
 
-// The focus trap's count of tab stops lives with the dialog shell in
-// `views/dialog.ts`. It is passed on so that `main.test.ts` can keep
-// importing it from here.
+// The focus trap's list of tab stops (`focusableElements`) lives with the
+// dialog shell in `views/dialog.ts`. It is passed on so that `main.test.ts`
+// can keep importing it from here.
 export { focusableElements };
 
 /** Matches `HostEntry` (`views/types.ts`, Rust `settings::HostEntry`).
@@ -238,8 +239,8 @@ export function main(): void {
   attentionLive.className = "ab-visually-hidden";
   attentionLive.setAttribute("aria-live", "polite");
   // OUTSIDE `#app` (UX spec §11): an open dialog makes `#app` inert, and
-  // assistive technology would no longer see a live region inside it. The
-  // announcement would never arrive, least of all while a dialog is open.
+  // assistive technology would no longer see a live region inside it, so an
+  // announcement made while a dialog is open would never arrive.
   document.body.appendChild(attentionLive);
   /** Does the region show the number of waiting sessions right now? Only that
    * text is cleared again when nobody waits any more. A single announcement
@@ -643,15 +644,15 @@ export function main(): void {
     // (UX spec §5.3).
     cancelSelfRepair(host.id);
     // With the session's socket: without it, the lock for an open session of
-    // the default socket would hit the session of the same name on the own
-    // socket.
+    // the default socket would hit the session of the same name on the app's
+    // own socket.
     for (const session of host.sessions) {
       if (session.open) state.lockInput(host.id, session.name, socketOf(session));
     }
     state.setHostState(host.id, "failed", t("terminal.transportLost"));
-    // UX spec §5.4: the app reconnects hosts with a key or ssh-agent whose
-    // last connection needed no secret; until then the host row and the
-    // tiles show "Reconnecting…".
+    // UX spec §5.4: the app reconnects a key or ssh-agent host whose last
+    // connection needed no secret; until then the host row and the tiles
+    // show "Reconnecting…".
     if (reconnectsByItself(host)) hostReconnects.start(host.id);
   }
 
@@ -1142,7 +1143,7 @@ export function main(): void {
     failureSuperseded(failure: SessionListError): boolean;
   }
 
-  /** To be taken right before `list_sessions` or `poll_status`: both checks
+  /** Call right before `list_sessions` or `poll_status`: both checks
    * compare with the state of that moment. */
   function beginListRead(hostId: string, connection: SessionConnection): ListRead {
     const controlGeneration = state.controlForHost(hostId).generation;
@@ -1277,9 +1278,9 @@ export function main(): void {
   /** Status overlay only, via the slim poll_status query; membership of the
    * sidebar list stays with writeSessionRecords (connect/create/kill/reload).
    * Per socket (standard-socket spec 2026-10-25 §6.3): a failure of the
-   * default socket makes only its own sessions stale. The answer is always
-   * Rust `commands::StatusPollsDto` with `own`, and with `default` only when
-   * the default socket was asked for. */
+   * default socket makes only that socket's sessions stale. The answer is
+   * always Rust `commands::StatusPollsDto` with `own`, and with `default`
+   * only when the default socket was asked for. */
   async function overlaySessionStatus(hostId: string): Promise<void> {
     if (!document.getElementById("app")) return;
     const connection = sessionConnection(hostId);
@@ -1475,9 +1476,9 @@ export function main(): void {
       recordSessionListSuccess(connection.host);
       // The guard is ONLY about the write. A refresh that was overtaken
       // stays a SUCCESSFUL refresh and returns `{ ok: true }`: the host has
-      // answered. No caller reads the result today (`probeHost` below only
-      // awaits it); a caller that did must not take an overtaken refresh as
-      // a sign that a live host failed.
+      // answered. No caller reads the result (`probeHost` and `connectHost`
+      // only await it); a caller that did must not take an overtaken refresh
+      // as a sign that a live host failed.
       const mutation = sessionMutations.get(hostId);
       if (
         !(mutation && isCurrentConnection(mutation.connection)) &&
@@ -2037,15 +2038,16 @@ export function main(): void {
     // user cannot make sense of ("host not connected"). Explain it visibly
     // instead of passing it to the backend. `sidebar.ts` disables the "New
     // session" button on a host that is not connected, but this guard stays:
-    // `Ctrl+Shift+N` (`newSessionOnTargetHost`, whose items 1 and 2 also take
-    // a disconnected host) does not come through that button, and the
-    // connection can drop between opening and submitting the dialog (see the
-    // same guard in `createSession`). `!host.runtimeId` belongs in the SAME
-    // condition, not a second one below: both mean the same to the user
-    // ("this host has no connection right now"), and the narrowing is what
-    // makes the runtime ID usable for the dialog below. A "connected" host
-    // without a runtime ID cannot exist after a successful connection; this
-    // half is a TS narrowing, not a second claim about the state.
+    // `Ctrl+Shift+N` (`newSessionOnTargetHost`; items 1 and 2 of the chain
+    // in `newSessionTargetHostId` also take a disconnected host) does not
+    // come through that button, and the connection can drop between opening
+    // and submitting the dialog (see the same guard in `createSession`).
+    // `!host.runtimeId` belongs in the SAME condition, not a second one
+    // below: both mean the same to the user ("this host has no connection
+    // right now"), and the narrowing is what makes the runtime ID usable for
+    // the dialog below. A "connected" host without a runtime ID cannot exist
+    // after a successful connection; this half is a TS narrowing, not a
+    // second claim about the state.
     if (host.state !== "connected" || !host.runtimeId) {
       showGlobalError(t("sessionDialog.hostNotConnected", { host: host.label }));
       return;
@@ -2175,8 +2177,8 @@ export function main(): void {
         }
         if (read.superseded()) return;
         recordSessionListSuccess(connection.host);
-        // This list completes the current mutation. Writing it invalidates
-        // refreshes still pending before the new tile appears.
+        // This list completes the current mutation. Writing it before the
+        // new tile appears invalidates refreshes still in flight.
         writeSessionRecords(hostId, listed);
         workspaceSync.beforeUserOpen();
         const opened = state.openSession(hostId, session);
@@ -2445,11 +2447,13 @@ export function main(): void {
 
   /** The path by which a session comes into a tile AT THE USER'S WISH: a
    * click on a sidebar row or a session in quick open (through
-   * `openSessionFromSidebar`), and Ctrl+Shift+A (`openNextWaitingSession`).
+   * `openSessionFromSidebar`), and Ctrl+Shift+A and the rail's waiting
+   * counter (both through `openNextWaitingSession`).
    *
-   * The guard sits HERE and not in the sidebar's callback, so that the
-   * keyboard path goes through it as well; a guard in the callback would
-   * cover only the mouse.
+   * The guard sits HERE and not in the sidebar's callback
+   * (`openSessionFromSidebar`), so that Ctrl+Shift+A and the waiting
+   * counter go through it as well: they do not pass that callback
+   * (`openNextWaitingSession` calls `openSidebarSession`).
    *
    * Two other places call `state.openSession`, deliberately past this guard
    * (named here so nobody takes them for forgotten): `createSession` (the
@@ -2582,8 +2586,8 @@ export function main(): void {
     if (focusFree && !elements.app.inert) gridHandle?.focusActiveTile();
   }
 
-  /** Ctrl+Shift+1-9 (spec 2026-10-19 §5.7): focuses the tile at position N;
-   * there is no tile target. The tile lights up (§6.2). */
+  /** Ctrl+Shift+1-9 (spec 2026-10-19 §5.7): focuses the tile at position N.
+   * The tile lights up (§6.2). */
   function focusTileByNumber(n: number): void {
     if (!state.focusTileAt(n - 1)) return;
     gridHandle?.focusActiveTile();
@@ -2733,9 +2737,13 @@ export function main(): void {
     // it (a user pressing Ctrl+Shift+E clearly wants both).
     if (sidebarCollapsed) setSidebarCollapsed(false);
     // Ctrl+Shift+E means the host list, so `.sb-list` comes FIRST. The
-    // waiting lane is left out: the jump goes to the first element OUTSIDE
-    // it, and the list's tab stop does not move into the lane. The lane is
-    // reached with Arrow Up and Home.
+    // waiting lane is left out: spec 2026-10-19 §7 puts it above the hosts
+    // and otherwise keeps the list as it was, so the jump goes to the first
+    // row OUTSIDE it, and the list's tab stop does not move into the lane.
+    // The lane is reached with Arrow Up and Home. `focusableElements`
+    // matches every `button` whatever its `tabindex`, so the jump lands on
+    // the first host row wherever the list's roving tab stop was; the
+    // `focusin` sync in `sidebar.ts` then moves the tab stop there.
     // With no hosts there yet, the whole sidebar takes the focus: its first
     // tab stop is the "Add host" button (`.sb-btn`) in the header, which
     // comes BEFORE the gear there (UI v2 spec §7.2), and that is the wanted
@@ -2902,7 +2910,7 @@ export function main(): void {
     const dismissButton = document.createElement("button");
     dismissButton.type = "button";
     // A row button in the strip (UI v2 spec §11.2): secondary, 26 px high; a
-    // 32 px button would burst the narrow banner strip.
+    // 32 px button would not fit the narrow banner strip.
     dismissButton.className = "btn btn--secondary btn--row";
     dismissButton.textContent = t("app.dismiss");
     banner.appendChild(dismissButton);
