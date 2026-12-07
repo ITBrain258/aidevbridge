@@ -12,7 +12,8 @@
   <body>
     <!-- Two areas without static children: `views/sidebar.ts` and
          `views/grid.ts` build their own DOM, and main.ts mounts the rest
-         under `#app` (the icon rail, the touch keys bar). main.ts decides
+         under `#app` (the icon rail; on Android the compact bar and the
+         touch keys bar). main.ts decides
          what `#grid` holds: the grid (`mountGrid`) or, with no saved host,
          the first run (`mountFirstRun`), which leaves the sidebar visible
          (UI v2 spec §9.1). -->

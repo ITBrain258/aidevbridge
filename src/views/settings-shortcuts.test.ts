@@ -94,8 +94,9 @@ describe("settings-shortcuts (settings framework spec 2026-09-14 §6)", () => {
 
   // UX spec §9.1: rows with several bindings show each as a chip group of its
   // own. Copy and paste separate alternatives with "or" (Ctrl+C copies only
-  // with a selection); the text size lists larger, smaller, reset and the
-  // wheel with "/" as in the spec, because they are not alternatives.
+  // with a selection); the text size lists larger, smaller and reset with "/"
+  // as in the spec, because they are not alternatives; the wheel uses the
+  // same separator.
   it("rows with several bindings: 'or' for alternatives, '/' for the text size", () => {
     const { container } = mount();
     const row = (label: string) =>

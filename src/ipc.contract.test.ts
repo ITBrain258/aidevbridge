@@ -19,14 +19,14 @@
 // `node:fs`, `node:path` and `process` come from Node, and the type check of
 // `src/` (tsconfig.json) loads no Node types: the same pattern as in
 // `source-hygiene.test.ts`.
-// @ts-expect-error 'node:fs' is a Node module without types here, see the comment above
+// @ts-expect-error no Node types in src/, see the comment above
 import { readdirSync, readFileSync } from "node:fs";
-// @ts-expect-error 'node:path' is a Node module without types here, see the comment above
+// @ts-expect-error no Node types in src/, see the comment above
 import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
-// @ts-expect-error 'process' is a Node global without types here, see the comment above
+// @ts-expect-error no Node types in src/, see the comment above
 const ROOT: string = process.cwd();
 
 interface RustCommand {

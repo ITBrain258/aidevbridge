@@ -1,9 +1,9 @@
 // Settings, section "Shortcuts" (settings framework spec 2026-09-14 §6, UX
 // spec §9.1): an overview of the app shortcuts, nothing to edit. The catalogue
 // (cards, rows, texts) and the keys are kept apart: the keys of the actions
-// come from the key bindings passed in, never straight from `DEFAULT_KEYMAP`.
-// An editor for custom shortcuts would pass its table in here (the same
-// pattern as `matchAction(event, bindings)`).
+// come from the key bindings passed in, never straight from `DEFAULT_KEYMAP`
+// (the same pattern as `matchAction(event, bindings)`), so that the tests can
+// pass their own.
 import { t } from "../i18n/t";
 import type { TranslationKey } from "../i18n/t";
 import type { KeymapAction } from "../keymap";
@@ -18,8 +18,7 @@ export type KeyAlternative = { action: KeymapAction } | { keys: readonly Catalog
 
 /** `action`: one action. `range`: several actions in one row, shown as the
  * modifiers of the first plus a "first–last" key; the range must be
- * contiguous, and an editor would show the actions one by one. `fixed`: keys
- * that do not come from the key bindings and cannot be rebound either (Esc,
+ * contiguous. `fixed`: keys that do not come from the key bindings (Esc,
  * Shift+drag). `alternatives`: several bindings in one row, one chip group
  * each (UX spec §9.1: copy, paste, text size). They are separated by "or"
  * when they are alternatives for the same effect; `separatorKey` chooses

@@ -111,7 +111,8 @@ function tintLayers(tint: Tint): readonly string[] {
   return typeof tint === "string" ? [tint] : tint;
 }
 
-/** The contrast of `fg` on `bg`, optionally with one or more tints over `bg`. */
+/** The contrast of `fg` on `bg`, optionally with one or more tints over
+ * `bg`. */
 function contrastOf(tokens: Record<string, string>, fg: string, bg: string, tint: Tint): number {
   let surface = parseColor(resolveVar(tokens, tokens[bg])).rgb;
   for (const layer of tintLayers(tint)) surface = over(resolveVar(tokens, tokens[layer]), surface);
@@ -193,8 +194,8 @@ const CONTRAST_PAIRS: ReadonlyArray<readonly [string, string, Tint, number]> = [
   ["--ab-focus-ring", "--ab-bg-canvas", null, 3.0],
   // Quick open (UX spec §7.5): the host on the chosen row in the dialog.
   ["--ab-text-secondary", "--ab-bg-panel", "--ab-accent-soft", 4.5],
-  // Directory tree (session dialog spec 2026-12-06 §3.2, §10.1): the chosen
-  // row lies in the accent tint over the box. Text are the name, the muted
+  // Directory tree (session dialog spec 2026-12-06 §3.2, §10.1): the chosen row
+  // lies in the accent tint over the box. The text here is the name, the muted
   // state text at the end of the row ("Loading…") and the error there; the
   // triangle has the same muted colour. The folder icon is graphics (3:1).
   ["--ab-text-primary", "--ab-bg-canvas", "--ab-accent-soft", 4.5],
@@ -371,7 +372,8 @@ function splitSelectors(list: string): string[] {
   return out;
 }
 
-/** The element a selector means: its last compound after the last combinator. */
+/** The element a selector means: its last compound after the last
+ * combinator. */
 function subjectOf(selector: string): string {
   let depth = 0;
   let last = 0;
@@ -485,9 +487,9 @@ describe("focus (UI v2 spec §6, item 9)", () => {
   });
 });
 
-// The terminal has no scrollbar (this overrides UI v2 spec §13.3); the
-// columns get its space (`terminal-fit.ts`).
-describe("no xterm scrollbar in the terminal (the fourth gate of UI v2 spec §16.1, changed)", () => {
+// The terminal has no scrollbar (UI v2 spec §13.3, amended); the columns get
+// its space (`terminal-fit.ts`).
+describe("no xterm scrollbar in the terminal (fourth gate, UI v2 spec §13.3 and §16.1)", () => {
   it("hides the scrollbar and brings it back nowhere", () => {
     expect(ruleBody(".tile-terminal .xterm .xterm-scrollable-element > .scrollbar")).toMatch(/display:\s*none;/);
     expect(css).not.toMatch(/xterm-scrollable-element > \.(invisible|visible)/);
@@ -498,7 +500,8 @@ describe("sidebar v2 (UI v2 spec §7)", () => {
   it("the host card is the card; the host row sticks with the card surface", () => {
     expect(ruleBody(".sb-host-block")).toMatch(/background-color:\s*var\(--ab-bg-card\)/);
     expect(ruleBody(".sb-host-block")).toMatch(/border-radius:\s*var\(--ab-radius-md\)/);
-    expect(ruleBody(".sb-host-block")).not.toMatch(/overflow:/); // sticky needs the scroll container .sb-list
+    // Sticky needs the scroll container .sb-list.
+    expect(ruleBody(".sb-host-block")).not.toMatch(/overflow:/);
     const row = ruleBody(".row-host");
     expect(row).toMatch(/position:\s*sticky/);
     expect(row).toMatch(/background-color:\s*var\(--ab-bg-card\)/);
@@ -617,11 +620,10 @@ describe("sidebar v2 (UI v2 spec §7)", () => {
     ).toMatch(/background-color:\s*var\(--ab-scrollbar\)/);
   });
   it("#app and .sidebar count their padding into the box size (there is no global reset in this file)", () => {
-    // With content-box, #app at 100vh plus its padding would overflow the
-    // view, and .sidebar at height 100% plus padding and border overflowed
-    // the card height by 10px and cut off the footer and the shadow at its
-    // parent #sidebar. This file has no global `box-sizing` reset, so each
-    // rule sets it.
+    // With content-box, #app at 100vh plus its padding would overflow the view,
+    // and .sidebar at height 100% plus padding and border would be 10px taller
+    // than its cell in #sidebar. This file has no global `box-sizing` reset, so
+    // each rule sets it.
     expect(ruleBody("#app")).toMatch(/box-sizing:\s*border-box/);
     expect(ruleBody(".sidebar")).toMatch(/box-sizing:\s*border-box/);
   });
@@ -629,10 +631,10 @@ describe("sidebar v2 (UI v2 spec §7)", () => {
     expect(ruleBody("#sidebar")).toMatch(/min-width:\s*0/);
     expect(ruleBody("#sidebar")).not.toMatch(/overflow:/);
   });
-  // Without `min-height: 0` the row of `#app` grew with the content of the
-  // list, `#app { overflow: hidden }` cut off the rest, and `.sb-list` never
-  // scrolled. The chain below holds: `.sidebar` takes the full height,
-  // `.sb-list` fills the rest and scrolls.
+  // Without `min-height: 0` the row of `#app` would grow with the content of
+  // the list, `#app { overflow: hidden }` would cut off the rest, and
+  // `.sb-list` would never scroll. The chain below holds: `.sidebar` takes the
+  // full height, `.sb-list` fills the rest and scrolls.
   it("#sidebar holds the row of #app: min-height 0, so that the list scrolls", () => {
     expect(ruleBody("#sidebar")).toMatch(/min-height:\s*0;/);
     expect(ruleBody("#app")).toMatch(/height:\s*100vh;/);
@@ -695,8 +697,8 @@ describe("resize handle and width of the sidebar (UX spec §7.8)", () => {
     expect(hosts).toMatch(/min-height:\s*0;/);
     expect(hosts).toMatch(/overflow-y:\s*auto;/);
     expect(hosts).toMatch(/scrollbar-width:\s*none;/);
-    // WebKit before Safari 18.2 (from macOS 12.4 on) knows only the
-    // pseudo-element.
+    // WebKit before Safari 18.2 knows only the pseudo-element, and the app
+    // supports macOS 12.4 and newer.
     expect(ruleBody(".sb-rail-hosts::-webkit-scrollbar")).toMatch(/display:\s*none;/);
   });
   it("the icon rail buttons are 32 px squares without a border; the outline lies inside", () => {
@@ -737,7 +739,7 @@ describe("resize handle and width of the sidebar (UX spec §7.8)", () => {
     expect(ruleBody("#app.sidebar-no-rail .sb-collapse")).toMatch(/display:\s*none;/);
   });
   // Sidebar spec 2026-11-14 §3: the brand mark in the footer.
-  it("the footer is one row behind a hairline; the brand mark is a borderless button of row height", () => {
+  it("the footer is one row below a hairline; the brand mark is a borderless button of row height", () => {
     const foot = ruleBody(".sb-foot");
     expect(foot).toMatch(/display:\s*flex;/);
     expect(foot).toMatch(/border-top:\s*var\(--ab-border-w\) solid var\(--ab-line\);/);
@@ -769,8 +771,8 @@ describe("resize handle and width of the sidebar (UX spec §7.8)", () => {
     expect(button).toMatch(/padding:\s*0;/);
   });
   // A plain `.host-action-btn:hover` (0,2,0) beats `button:disabled` (0,1,1):
-  // a disabled "New session" or "Reload sessions" lit up under the pointer
-  // and got the hover surface.
+  // a disabled "New session" or "Reload sessions" would light up under the
+  // pointer and get the hover surface.
   it("a disabled button of the host toolbar does not react to hover", () => {
     const hover = ruleBody(".host-action-btn:not(:disabled):hover");
     expect(hover).toMatch(/background-color:\s*var\(--ab-bg-hover\);/);
@@ -807,15 +809,16 @@ describe("tiles, grid and button system (UI v2 spec §8, §10, §11)", () => {
   it("disabled secondary and danger buttons stay recognizable as disabled (border colour AND text dimmed)", () => {
     const disabled = ruleBody(".btn:disabled");
     expect(disabled).toMatch(/color:\s*var\(--ab-text-disabled\)/);
-    expect(disabled).not.toMatch(/opacity:/); // the dimmed colours mark it, not an opacity
+    // The dimmed colours mark it, not an opacity.
+    expect(disabled).not.toMatch(/opacity:/);
     expect(ruleBody(".btn--secondary:disabled,\n.btn--danger:disabled")).toMatch(
       /border-color:\s*var\(--ab-line\)/,
     );
   });
 
   // As a plain `:hover` (0,2,0) after `.btn:disabled` (0,2,0), the three
-  // rules won: a disabled "Back", "Reject" or "Copy diagnostics" lit up under
-  // the pointer and got the hover surface.
+  // rules would win: a disabled "Back", "Reject" or "Copy diagnostics" would
+  // light up under the pointer and get the hover surface.
   it("disabled secondary, danger and text buttons do not react to hover", () => {
     const secondary = ruleBody(".btn--secondary:not(:disabled):hover");
     expect(secondary).toMatch(/background-color:\s*var\(--ab-bg-hover\);/);
@@ -841,7 +844,8 @@ describe("tiles, grid and button system (UI v2 spec §8, §10, §11)", () => {
     expect(ruleBody(".tile")).toMatch(/outline-offset:\s*-2px/);
     const focused = ruleBody(".tile.focused");
     expect(focused).toMatch(/outline-color:\s*var\(--ab-accent\)/);
-    expect(focused).not.toMatch(/outline-offset/); // set on .tile already, not needed twice
+    // Set on .tile already, not needed twice.
+    expect(focused).not.toMatch(/outline-offset/);
   });
 
   it("tiles are positioned absolutely in the grid, their containing block (grid spec 2026-10-19 §4.3)", () => {
@@ -1039,7 +1043,7 @@ describe("compact view: hit areas, dialogs and banner", () => {
   });
 });
 
-describe("aliases removed (UI v2 spec §5.6)", () => {
+describe("no v1 aliases (UI v2 spec §5.6)", () => {
   const V1 = [
     "--ab-bg-chrome", "--ab-bg-raised", "--ab-bg-overlay", "--ab-border-subtle", "--ab-border-default",
     "--ab-border-strong", "--ab-accent-quiet", "--ab-neutral-off", "--ab-warn-border", "--ab-danger-border",
@@ -1249,7 +1253,7 @@ describe("narrow tile head (grid spec 2026-10-19 §8.4)", () => {
 });
 
 describe("accessibility and look (UX spec §11)", () => {
-  it("the dead tokens and `.ab-seg-item` are gone", () => {
+  it("no dead tokens and no `.ab-seg-item`", () => {
     for (const name of ["--ab-space-0", "--ab-space-9", "--ab-space-10", "--ab-term-font-size", "--ab-term-line-height"]) {
       expect(code.includes(name), name).toBe(false);
     }
@@ -1362,7 +1366,7 @@ describe("error banner over the view", () => {
 describe("status display (status display spec 2026-11-14)", () => {
   const root = () => tokenBlock(":root");
 
-  it("green belongs to the connection, blue to the working agent; the old tokens are gone", () => {
+  it("green belongs to the connection, blue to the working agent; `--ab-idle`, `--ab-idle-bg` and `--ab-ok-bg` do not occur", () => {
     expect(root()["--ab-busy"]).toBe("#93C5FD");
     expect(root()["--ab-chip-bg"]).toMatch(/^rgba\(255, 255, 255, 0\.0\d+\)$/);
     expect(code).not.toMatch(/--ab-idle\b|--ab-idle-bg|--ab-ok-bg/);

@@ -43,8 +43,8 @@ export interface SettingsDialogOptions {
   /** The path of settings.toml for About; `null` while it is unknown. */
   settingsPath: () => string | null;
   /** The key bindings for the Shortcuts overview and for the shortcut in the
-   * hint of the icon rail switch (Appearance); the default bindings when not
-   * given. An editor for custom shortcuts would pass its table in here. */
+   * hint of the icon rail switch (Appearance). `main.ts` passes none, so the
+   * default bindings apply; tests pass their own. */
   keymap?: Readonly<Record<KeymapAction, string>>;
   /** The section the dialog opens on; the first when not given. This is how
    * the brand mark (in the sidebar footer and in the icon rail) opens About. */

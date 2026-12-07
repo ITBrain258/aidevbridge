@@ -46,8 +46,8 @@ const BASE_IDS = ["graphite", "slate", "midnight", "mocha", "plum", "pine"];
 describe("settings-appearance (colour choice spec 2026-09-14 §6, settings framework spec 2026-09-14 §5)", () => {
   it("two colour cards with seven accents and six bases; the legend is the card title", () => {
     const { container } = mount("red-slate");
-    // The colour cards carry their legend as the title; only the card with
-    // the switch below them has a heading.
+    // The colour cards carry their legend as the title; only the Sidebar
+    // card below them, with the switch, has a heading.
     expect(Array.from(container.querySelectorAll("h3"), (h) => h.textContent)).toEqual(["Sidebar"]);
     expect(
       Array.from(

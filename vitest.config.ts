@@ -17,7 +17,7 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     // From Node 25 on, Node exposes a global `localStorage` by default (the
-    // flag `--experimental-webstorage` is on since Node 25), but without
+    // flag `--experimental-webstorage` has been on since Node 25), but without
     // `--localstorage-file` it does not work: every access throws. That
     // descriptor is on `globalThis` BEFORE vitest copies jsdom's `window`
     // properties over, and it hides jsdom's real `Storage` instance:
@@ -66,10 +66,11 @@ export default defineConfig({
     // `styles.test.ts` got an empty string (`css.length === 0`), while
     // Vite's own pipeline (reproduced outside vitest with `ssrLoadModule`)
     // delivers the real content. `include` enables only `?raw` imports, not
-    // all CSS imports: `main.test.ts` depends through `./main` on
-    // `./terminal`, which imports `@xterm/xterm/css/xterm.css`. Only
-    // `terminal.test.ts` mocks that import away; a global `css: true` would
-    // send it through the real pipeline in the other files.
+    // all CSS imports: `views/capacity-errors.contract.test.ts` loads the
+    // real `./terminal` through `./grid`, and `terminal.ts` imports
+    // `@xterm/xterm/css/xterm.css`. Only `terminal.test.ts` mocks that import
+    // away; a global `css: true` would send it through the real pipeline
+    // there.
     css: { include: [/\?raw\b/] },
   },
 });
