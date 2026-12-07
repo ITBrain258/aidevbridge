@@ -81,30 +81,30 @@ top.
 | R2 | `ssh/auth.rs`, `ssh/keys.rs`, `ssh/key_files.rs`, `ssh/rsa_signer/` | 300 | #88 | merged |
 | R3 | `ssh/known_hosts.rs`, `ssh/config_parser.rs` | 370 | #88 | merged |
 | R4 | `transport/`, `connection.rs`, `connection/`, `status.rs`, `paths.rs`, `lib.rs`, `build.rs`, `preflight.rs` | 590 | #94 | merged |
-| R5 | `commands/inventory.rs`, `commands/hosts.rs`, `commands/*_tests.rs` | 540 | #93 | CI |
-| R6 | `commands.rs` | 620 | #98 | CI |
-| R7 | `commands/tests.rs`, `tests/integration_{preflight,default_socket,status_title,transport,pty}.rs` | 460 |  | writing |
-| R8 | `settings.rs` | 510 | #95 | CI |
-| R9 | `tests/acceptance_vm.rs`, `tests/common/`, `tests/acl_runtime.rs`, `tests/capabilities_acl.rs` | 520 | | |
-| R10 | `tests/integration_commands.rs`, `tests/integration_tmux.rs` | 430 | | |
+| R5 | `commands/inventory.rs`, `commands/hosts.rs`, `commands/*_tests.rs` | 540 | #93 | merged |
+| R6 | `commands.rs` | 620 | #98 | merged |
+| R7 | `commands/tests.rs`, `tests/integration_{preflight,default_socket,status_title,transport,pty}.rs` | 460 | #101 | merged |
+| R8 | `settings.rs` | 510 | #95 | merged |
+| R9 | `tests/acceptance_vm.rs`, `tests/common/`, `tests/acl_runtime.rs`, `tests/capabilities_acl.rs` | 520 | #104 | CI |
+| R10 | `tests/integration_commands.rs`, `tests/integration_tmux.rs` | 430 |  | writing |
 | T1 | `src/state/app-state*`, `attention`, `retry-schedule`, `tile-assignment*` | 400 | #86 | merged |
 | T2 | `src/state/workspace*`, `dir-tree*`, `reconnect*`, `ui-settings-sync*` | 430 | #89 | merged |
-| T3 | `keyboard*`, `keymap.ts`, `touch-*`, `platform`, `icons*`, `i18n/`, `random-id*`, `version`, `globals.d.ts`, `theme*` | 430 | #90 | CI |
+| T3 | `keyboard*`, `keymap.ts`, `touch-*`, `platform`, `icons*`, `i18n/`, `random-id*`, `version`, `globals.d.ts`, `theme*` | 430 | #90 | merged |
 | T4 | `terminal-{clipboard,fit,open-queue,prefs}*`, `views/terminal-menu*`, `views/terminal-search*` | 410 | #91 | merged |
-| T5 | `main.ts` | 830 |  | writing |
-| T6 | `main.test.ts` | 1050 | | |
-| T7 | `terminal.ts` | 610 | | |
-| T8 | `terminal.test.ts` | 590 | | |
-| T9 | `views/sidebar.ts` | 830 | | |
-| T10 | `views/sidebar.test.ts` | 510 | | |
-| T11 | `views/grid.ts` | 700 | | |
+| T5 | `main.ts` | 830 | #103 | CI |
+| T6 | `main.test.ts` | 1050 | #106 | CI |
+| T7 | `terminal.ts` | 610 | #105 | CI |
+| T8 | `terminal.test.ts` | 590 |  | writing |
+| T9 | `views/sidebar.ts` | 830 |  | review |
+| T10 | `views/sidebar.test.ts`, `views/sidebar-resize*`, `views/sidebar-rail*` | 640 | | |
+| T11 | `views/grid.ts` | 700 |  | writing |
 | T12 | `views/grid.test.ts` | 480 | | |
-| T13 | `styles.css` | 940 | | |
-| T14 | `views/dialog*`, `views/session-dialog*` | 480 | #92 | CI |
-| T15 | `views/first-run*` | 450 | #96 | CI |
+| T13 | `styles.css` | 940 |  | writing |
+| T14 | `views/dialog*`, `views/session-dialog*` | 480 | #92 | merged |
+| T15 | `views/first-run*` | 450 | #96 | merged |
 | T16 | `views/host-form*`, `views/host-key-prompt*` | 460 | #97 | CI |
-| T17 | `views/directory-tree*` | 560 |  | writing |
-| T18 | the other small views, `views/types.ts`, `views/quick-open.test.ts`, `views/capacity-errors.contract.test.ts` | 390 |  | writing |
+| T17 | `views/directory-tree*` | 560 | #100 | merged |
+| T18 | the other small views, `views/types.ts`, `views/quick-open.test.ts`, `views/capacity-errors.contract.test.ts` | 390 | #99 | merged |
 | T19 | `views/settings-*`, `styles.test.ts`, `ipc.contract.test.ts`, `source-hygiene.test.ts`, `index.html`, `vite.config.ts`, `vitest.config.ts` | 440 | | |
 | S1 | `scripts/`, `fastlane/store-graphics/` | 410 | | |
 
@@ -167,6 +167,34 @@ ratchet covers the whole code base.
 - `src-tauri/src/commands/tests.rs` cites "Design §2.1/§2.2/§2.4/§4.2/§4.5"
   (no such document in the repository), "H5, Kritikrunde" and a bare
   "Spec §4.8". Batch R7.
+- `index.html` carries "Task 13" and "Shell-Task 11"; `sidebar.ts` carries
+  "Sichtpruefung 2026-09-07, Punkt B" and "Spec vom 14.11.2026";
+  `grid.ts` (about line 233) carries "Gemessen am 16.11.". Batches T19,
+  T9, T11.
+- Spec text, not code: UI v2 spec §7.3 gives the example 192.0.2.20 → 10,
+  which the code does not do; Android spec §5.1 says the back gesture
+  puts the app in the background.
+- `src-tauri/tests/integration_commands.rs` (about lines 1141-1150) says a
+  stalled pump blocks russh's single dispatch loop through an
+  `mpsc::channel(64)`; that channel no longer exists, each channel has its
+  own window (`pty_output`). Batch R10.
+- For batch T6, `main.test.ts`: "Entwurf §1.2" (about line 473),
+  "Abschlussreview Task 5" and "Entwurf (§1.5)" (about 3072-3076), titles
+  with review history (about 2018 and 2335), and a grid spec §7 quote
+  about tile numbers used to justify focus behaviour (about 7240).
+- `views/grid.ts` (about lines 78 and 505) cites "Design §11.2", not in the
+  repository. Batch T11.
+- `src-tauri/capabilities/default.json`: its description says the back
+  gesture closes "the sidebar"; it closes the session drawer. Closing
+  pass.
+- `src/styles.css` (about line 2148) says an empty `.session-acts` means
+  "disconnected host, closed session"; a foreign closed session is empty
+  too. Batch T13.
+- Spec text, not code: status display spec 2026-11-14 §2 says the toolbar
+  tab stop follows `activeHostId()`; the code uses `owningHostId()`, and
+  the two can differ when the focus is outside the list. UI v2 spec places
+  the host notice's submit in `credential-field.ts`; Retry is built in
+  `sidebar.ts`.
 - The R1 files under `src-tauri/src/tmux/` (`attach_confirmation*`,
   `client*`, `inventory.rs`, `socket.rs`) cite "spec 2026-10-25 §6.x"
   without naming the topic; it is the standard-socket spec. Fix in the
@@ -242,3 +270,63 @@ is fixed in this train.
     user or port and also clears the "choose an authentication method"
     error, its `aria-invalid`, and a key import or generation failure,
     although the authentication did not change. Low impact.
+16. **Two guards in the directory tree that no test pins** (T17): each of
+    the two `disposed` guards in `load()` (`src/views/directory-tree.ts`)
+    is redundant only while the other stands. With both removed, a level
+    pending while the hidden switch is toggled and the dialog then closes
+    sends one more `list_directories` after `dispose()`; all tests stay
+    green. Tried on a throwaway copy.
+17. **The waiting lane tells a screen reader little** (T18, read from the
+    code): a lane row's tile number is `aria-hidden`, and the row has no
+    state word and no `aria-current` (`src/views/waiting-lane.ts`). Only
+    the title hint says open or closed; nothing says which session is
+    focused.
+18. **Initials of two IP hosts without an alias** (T18, read from the
+    code): the IPv4 last-octet rule in `src/views/initials.ts` applies only
+    to the alias, so two such hosts both show "19". Rare: the host form
+    fills the label with the hostname.
+19. **Test gaps in the PTY tests** (R7, read from the code):
+    - `closing_frees_the_channel_slot` runs 20 cycles; with CI's
+      `MaxSessions 100` a leak cannot fill the limit, so CI does not see
+      one.
+    - No test guards the pump loop (`TerminalPump::forward`) against a
+      deadline per session: `a_stalled_session_…` never acks, and
+      `two_terminals_…_stall_timeout` (`acceptance_vm.rs`) only holds idle
+      channels open.
+    - `sessions_of_the_default_socket_…` skips on the CI runner (tmux 3.4),
+      so CI never covers attaching on the default socket.
+20. **Dead code in `main.ts`** (T5, read from the code): no caller reads
+    the `SessionRefresh` result of `refreshSessions`, and `offThemeApplied`
+    is never called, not even by `stopBackgroundWork` (harmless outside
+    tests: a disposed grid guards itself).
+21. **Stale branches in the acceptance suite** (R9, read from the code,
+    `src-tauri/tests/acceptance_vm.rs`):
+    - the arm `msg == method_not_offered_message` (about line 788) can no
+      longer match, and its skip text claims the same message as case 7;
+    - `connect_succeeds_via_ssh_agent_when_available` turns any error into
+      a skip;
+    - the edit test (about line 1618) drives disconnect, remove, add, an
+      order the frontend no longer uses (`editHost` saves with one
+      `update_host`);
+    - the test named "while connect is in flight" has nothing in flight;
+      "survive beyond the stall timeout" promises more than the test shows;
+    - `create_directory` is registered but never called;
+    - several assert texts are stale ("Input locked", "Gesamtentwurf §13",
+      "IPC-Event-Pfad", "Spec §3.2", "Abnahmekriterium 4").
+22. **`main.test.ts` assertions that cannot fail** (T6, read from the code):
+    - `not.toHaveBeenCalledWith("list_sessions", { hostId: "s1" })` (about
+      lines 4074 and 4265) can never fail: the real call also carries
+      `includeDefault: true`.
+    - Three probe tests (about 3619, 3685, 3791) check only the host
+      indicator; no probe changes `host.state` any more, so they pass
+      without the guards they describe.
+    - The final `disconnect_host "r1"` check of the Edit test (about 2034)
+      is already met when the edit is saved, and that of the cancel test
+      (about 1510) by the cancel itself, so neither isolates the close after
+      the late resolve. Counting the calls before and after the resolve
+      would.
+    - `setupTwoHostsThreeSessions`: its `connect_host` answer is never used.
+23. **A redundant guard in `terminal.ts`** (T7): the second
+    `if (disposed) return;` before `onOpenFailed` (about line 1455) cannot
+    matter, since nothing between the two checks can dispose the view.
+    Harmless.
