@@ -48,8 +48,8 @@ impl HostKeyPolicy for RecordingReject {
 }
 
 /// TOFU (spec 2026-07-25 §8.1): reports a host key question as delivered but
-/// never answers it. For tests that check an unanswered `Unknown` running
-/// out on purpose (see `connect_rejects_a_host_missing_from_known_hosts` in
+/// never answers it. For tests that deliberately let an unanswered
+/// `Unknown` question time out (see `connect_rejects_a_host_missing_from_known_hosts` in
 /// `integration_commands.rs`, which goes through the `Unknown` branch itself
 /// and so needs a SHORT injected timeout instead of the full production
 /// wait).
@@ -89,7 +89,7 @@ pub fn validate_live_test_host<'a>(
 
 /// Only explicit socket names for `tmux -L`: no paths and no implicit default
 /// socket. The user reserves the name and its test suffixes for this run; the
-/// syntax check does not prove that any other socket on the host is unused.
+/// syntax check does not prove that no one else on the host uses this name.
 pub fn validate_test_socket(socket: Option<&str>) -> Result<&str, &'static str> {
     let socket = socket.ok_or("AIDEVBRIDGE_TEST_SOCKET muss fuer Live-Tests gesetzt sein")?;
     if socket.is_empty()

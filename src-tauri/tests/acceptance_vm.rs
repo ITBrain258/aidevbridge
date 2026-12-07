@@ -21,9 +21,10 @@
 //!   point it at a temporary file over IPC. Calling it over IPC anyway would,
 //!   on a TOFU accept, really write to the real file: exactly the intrusion
 //!   this project forbids (see the module comment of `acl_runtime.rs` on
-//!   `add_host`/`remove_host` for the same kind of problem). Like
-//!   `open_terminal`, it also takes an `AppHandle` (for the local network
-//!   check on Android).
+//!   `add_host`/`remove_host` for the same kind of problem). It also takes
+//!   an `AppHandle` (the sink for the host key question and the connection
+//!   events, and the Android local network check), so like `open_terminal`
+//!   it could not be registered under `MockRuntime` either.
 //! - `open_terminal` takes `app: AppHandle`. Without a type parameter that
 //!   is `AppHandle<Wry>` (a default runtime parameter), so the command is
 //!   not generic over the runtime. Registering it under `MockRuntime` is a
@@ -38,7 +39,8 @@
 //! `connect_host_with_known_hosts`. `open_terminal_impl` is generic over its
 //! `OutputSink`; a simple channel sink (like `ChannelSink` in
 //! `integration_commands.rs`) takes the place of `AppHandle`. Unlike the
-//! `open_terminal` command (`open_terminal_tagged_impl`), it opens by name,
+//! `open_terminal` command (`open_terminal_tagged_impl`),
+//! `open_terminal_impl` opens by name,
 //! without the pane binding and without history. For the same reason as
 //! `connect_host`, `add_host` and `remove_host` in the host management tests
 //! below do not go through IPC either, but through `add_host_impl` and
@@ -97,11 +99,10 @@ fn vm_host() -> Option<String> {
     common::configured_test_host("AIDEVBRIDGE_VM_HOST")
 }
 
-/// WITHOUT `#[ignore]`, each of these tests would simply return when
-/// `AIDEVBRIDGE_VM_HOST` is missing, and `cargo test` would report them as
-/// passed: exactly the same line as after a real VM run. The acceptance code
-/// could then not be told at a glance from "never run", and a green run
-/// would claim a coverage that did not exist.
+/// A test that returned early on a missing `AIDEVBRIDGE_VM_HOST` would show
+/// as passed in `cargo test`: exactly the same line as after a real VM run.
+/// The acceptance code could then not be told at a glance from "never run",
+/// and a green run would claim a coverage that did not exist.
 ///
 /// `#[ignore]` makes the difference visible in the test report: a normal
 /// `cargo test` reports them as `ignored`. They run with
@@ -917,7 +918,7 @@ vm_test!(
         assert_eq!(expected.lines().count(), 1);
         assert!(expected.ends_with('\n'));
 
-        // B: "entry removed", rebuilt: a temporary file with filler (it
+        // B: simulate a removed entry: a temporary file with filler (it
         // stands for lines of OTHER hosts), but WITHOUT a line for `host`.
         // Never ~/.ssh/known_hosts of the machine running the tests, not
         // even for reading.
@@ -1268,7 +1269,7 @@ impl commands::OutputSink for WatchingSink {
 // =======================================================================
 // Two terminals on the same host, beyond the stall deadline
 //
-// Rebuilds a reported course of events: two sessions on the SAME host,
+// Reproduces a reported sequence of events: two sessions on the SAME host,
 // both open as tiles, and within seconds BOTH show the locked bar
 // ("Disconnected"), although the host is reachable and the sessions go on
 // running.
@@ -1280,10 +1281,11 @@ impl commands::OutputSink for WatchingSink {
 // `ack_output`.
 //
 // What it covers: a read side that ends early, for instance because a
-// second channel on the same connection disturbs the first. What it does
-// not cover is the stall guard: that fires only when no ack arrives for
-// 30 s while the 1 MiB ack window is full, and these two channels carry
-// little more than their first repaint, far below the window.
+// second channel on the same connection disturbs the first. It also shows
+// that the stall guard leaves healthy, acknowledged channels alone past
+// `STALL_TIMEOUT`. It does not show the guard firing on a real stall: that
+// fires only when no ack arrives for 30 s while the 1 MiB ack window is
+// full, and these two channels carry little more than their first repaint.
 // =======================================================================
 
 vm_test!(
@@ -1759,9 +1761,9 @@ vm_test!(
 //
 // What this shows and what it does not: a disconnect during "connecting"
 // is handled in the frontend. `onDisconnectHost` in `src/main.ts` bumps
-// the connect generation and, once `begin_connect` has answered,
-// disconnects that reservation. That interplay cannot be rebuilt at the
-// command level; `src/main.test.ts` checks it. No connect is in flight
+// the connect generation and disconnects a reservation it already has; if
+// `begin_connect` answers later, the connect path disconnects the new
+// reservation. That interplay cannot be reproduced at the command level; `src/main.test.ts` checks it. No connect is in flight
 // here when the test disconnects.
 //
 // What this checks on the backend side is a state invariant:

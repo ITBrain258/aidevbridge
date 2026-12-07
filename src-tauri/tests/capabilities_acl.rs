@@ -5,8 +5,7 @@
 //! `acl_runtime.rs`. This test keeps them together.
 //!
 //! It is the machine form of a "checklist that must not go stale": as a
-//! comment, such a list goes stale silently (a fixed number noted in one
-//! stopped being true long before anyone saw it).
+//! comment, such a list goes stale silently.
 //!
 //! Needs NO VM and no environment variable.
 
@@ -223,8 +222,10 @@ fn all_five_command_lists_agree() {
 /// `gen/schemas/acl-manifests.json`: next to `allow-connect-host` it holds
 /// `deny-connect-host` with `commands.deny = ["connect_host"]`. So
 /// `validate_capabilities` accepts it: with `deny-connect-host` in
-/// `default.json` the build passes, and of the tests in this file only this
-/// one turns red. At run time a deny entry wins over every allow entry
+/// `default.json` the build passes and `all_five_command_lists_agree` stays
+/// green. This test names the cause
+/// (`the_core_permissions_the_webview_needs_are_present` also fails, on an
+/// extra entry). At run time a deny entry wins over every allow entry
 /// (`resolve_access` in `tauri-2.12.7/src/ipc/authority.rs`), so
 /// `tests/acl_runtime.rs` reports the denial too.
 ///
@@ -273,7 +274,7 @@ fn no_deny_entry_shadows_a_command() {
 /// calls (`emit`, menu, tray, path resolution, message and save dialogs). So
 /// the set is compared word for word; every extension turns this test red
 /// and so is a decision rather than a side effect. `tests/acl_runtime.rs`
-/// shows that the run time lets exactly these permissions through and denies
+/// shows that at run time Tauri lets exactly these permissions through and denies
 /// a sample of the rest of `core:default`.
 ///
 /// `core:webview:allow-internal-toggle-devtools` belongs here because in a

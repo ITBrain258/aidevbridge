@@ -4,8 +4,8 @@
 //! `build.rs`, `capabilities/default.json`, the window label and the
 //! `COMMANDS` list further down in THIS file. It reads files. It CANNOT show
 //! that Tauri's run-time resolver accepts these names too: a typo in the
-//! schema, a misspelt window label or a broken manifest generation in
-//! `build.rs` stays invisible there and only strikes in the running window.
+//! schema or a broken manifest generation in `build.rs` stays invisible
+//! there and only strikes in the running window.
 //!
 //! This test closes exactly that gap. It builds a real `tauri::App` on the
 //! `MockRuntime` with the REAL `generate_context!()`, so with the ACL
@@ -279,8 +279,8 @@ fn the_frontends_core_and_plugin_commands_pass_the_real_acl_resolver() {
 ///
 /// The counterpart of the test above and of the word-for-word list in
 /// `tests/capabilities_acl.rs`: that list pins the entries, this test shows
-/// on the real resolver that nothing more follows from them. If a permission
-/// set stands in the capability, these commands pass the ACL (`app|version`
+/// on the real resolver that nothing more follows from them. If the
+/// capability lists a permission set, these commands pass the ACL (`app|version`
 /// would even succeed), and the test turns red.
 #[test]
 fn core_commands_the_frontend_never_uses_are_denied() {
