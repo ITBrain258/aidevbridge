@@ -5,8 +5,8 @@
 //! and the file picker gives a `content://` URI that can only be read during
 //! that pick. So both ways write a private file and its `.pub` to
 //! `paths::ssh_dir()`; `keys::list_keys_in` then lists them like any other
-//! key. The desktop calls neither, and `commands::android_only` refuses both
-//! there.
+//! key. The desktop calls neither, and `commands::hosts::android_only` refuses
+//! both there.
 //!
 //! An exception to the rule in `keys` that private files are never read: the
 //! imported file has to be read, or neither its type could be checked nor its
@@ -62,8 +62,8 @@ pub fn generate_into(dir: &Path, comment: &str) -> Result<GeneratedKeyDto, Strin
 }
 
 /// Copies the text of a private key file into `dir`. It takes what the
-/// sign-in can load later: the OpenSSH format, also encrypted, and the PEM
-/// and PuTTY formats that `russh` reads unencrypted. The name is
+/// sign-in can load later: the OpenSSH format, also encrypted, and,
+/// unencrypted only, the PEM and PuTTY formats `russh` reads. The name is
 /// `imported_<type>`, with a counter when needed.
 pub fn import_into(dir: &Path, source: &[u8]) -> Result<SshKeyDto, String> {
     if source.len() > MAX_KEY_FILE_BYTES {
@@ -107,7 +107,9 @@ fn file_safe(key_type: &str) -> String {
 
 /// The public key of a private key file. The OpenSSH format carries it in
 /// plain text even when encrypted; the PEM formats only in the encrypted
-/// part, so they are refused when encrypted.
+/// part, so they are refused when encrypted. An encrypted PuTTY file carries
+/// it in plain text too, but is refused all the same: `decode_secret_key`
+/// without a passphrase fails on it and lands in the last `Err(_)` arm.
 fn public_key_of(text: &str) -> Result<russh::keys::PublicKey, String> {
     if let Ok(key) = PrivateKey::from_openssh(text) {
         return Ok(key.public_key().clone());

@@ -77,9 +77,9 @@ pub enum AuthError {
     AgentUnavailable(String),
     /// The agent is reachable, but `request_identities()` returns no
     /// identity. Separate from `AgentUnavailable` because the right action
-    /// differs: there, start the service (Windows: `Start-Service ssh-agent`);
-    /// here, load a key with `ssh-add`. The display text starts like that of
-    /// `AgentUnavailable`.
+    /// differs: there, make the agent reachable (on Windows, start the
+    /// service); here, load a key with `ssh-add`. The display text starts like
+    /// that of `AgentUnavailable`.
     #[error("agent unavailable: no identities loaded: {0}")]
     AgentNoIdentities(String),
     #[error("method not offered: {0}")]
@@ -173,7 +173,9 @@ impl AuthError {
 /// below, and the format tests of `rsa_signer`):
 ///
 /// - No passphrase given, key encrypted: `russh::keys::Error::KeyIsEncrypted`
-///   -> `"The key is encrypted"`, which `contains("encrypted")` matches.
+///   -> `"The key is encrypted"`, or for a PuTTY file
+///   `"PPK parsing error: private key is encrypted"`; `contains("encrypted")`
+///   matches both.
 /// - Wrong passphrase, OpenSSH format with a non-AEAD cipher (such as
 ///   `aes256-ctr`, the default of `ssh-keygen`): the "checkint" comparison
 ///   in `ssh_key::PrivateKey::decode_privatekey_comment_pair` fails with
@@ -198,7 +200,8 @@ pub fn classify_key_error(msg: &str) -> AuthError {
 
 /// Builds `MultiFactorRequired` for the `partial_success` case, shared by all
 /// three ways, so that the text is built the same for key, agent and
-/// password.
+/// password. The key and password ways reach it through their `classify_*`
+/// function; the agent loop calls it itself.
 fn partial_success_error(method_label: &str) -> AuthError {
     AuthError::MultiFactorRequired(format!(
         "{method_label} was accepted by the server, but it requires an additional \
@@ -206,8 +209,11 @@ fn partial_success_error(method_label: &str) -> AuthError {
     ))
 }
 
-/// Maps a failed `AuthResult` of the two public key ways (key and agent,
-/// spec 2026-07-25 §8.4) to the right variant.
+/// Maps a failed `AuthResult` of the public key ways (key and agent,
+/// spec 2026-07-25 §8.4) to the right variant. The key way passes its
+/// `partial_success`; the agent loop handles `partial_success` itself
+/// (`partial_success_error`) and calls this only with `false`, once no
+/// identity fits.
 ///
 /// Checks `partial_success` FIRST, see `AuthError::MultiFactorRequired`. If
 /// `partial_success` is false, the result is `MethodNotOffered`, without
@@ -341,7 +347,7 @@ where
         .map_err(agent_unavailable)?;
     if ids.is_empty() {
         // The agent IS reachable and only lacks loaded keys: the right action
-        // is `ssh-add`, not restarting a service (see
+        // is `ssh-add`, not making the agent reachable (see
         // `AuthError::AgentNoIdentities`).
         return Err(agent_has_no_identities_error());
     }
@@ -464,7 +470,7 @@ pub(crate) enum PreparedAuth {
 }
 
 /// Without a password, russh (0.66.0) parses an encrypted PKCS#8 envelope as
-/// plaintext. So only a structurally valid envelope is recognised here, at
+/// plaintext. So only a structurally valid envelope is recognized here, at
 /// the decoder boundary, and the UI can ask for the missing passphrase.
 fn decode_key_source(source: &str, passphrase: Option<&str>) -> Result<PrivateKey, AuthError> {
     if passphrase.is_none() && is_encrypted_pkcs8(source) {
@@ -1081,7 +1087,7 @@ mod tests {
     /// (`agent_has_no_identities_error`, `classify_password_failure` with
     /// `partial_success`) instead of with the placeholder text "x". Fails when
     /// a producer picks the wrong variant and so, for example, the ssh-add
-    /// message falls together with the generic agent message.
+    /// message becomes the same as the generic agent message.
     #[test]
     fn reachable_user_messages_are_pairwise_distinct() {
         use std::collections::HashSet;
@@ -1327,7 +1333,10 @@ sJWR7W+cGvJ/vLsw==
 
     #[test]
     fn publickey_partial_success_is_reported_as_multi_factor_required() {
-        // The key and agent ways share `classify_publickey_failure`.
+        // The key way reaches `partial_success_error` through
+        // `classify_publickey_failure`; the agent loop calls it itself
+        // (pinned in
+        // `multi_factor_and_empty_agent_errors_keep_their_display_and_user_text`).
         let err = classify_publickey_failure(true, "publickey");
         assert!(
             matches!(err, AuthError::MultiFactorRequired(_)),
@@ -1513,8 +1522,8 @@ sJWR7W+cGvJ/vLsw==
     }
 
     // --- The agent way against a real russh server in the process. Server
-    // and agent hang on `tokio::io::duplex`, so that the test runs without a
-    // socket, pipe or real ssh-agent, also in the Windows CI.
+    // and agent are connected through `tokio::io::duplex`, so that the test
+    // runs without a socket, pipe or real ssh-agent, also in the Windows CI.
 
     struct AnyHostKey;
 

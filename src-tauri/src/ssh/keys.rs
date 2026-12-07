@@ -2,8 +2,9 @@
 //! rule: ONLY `.pub` files are opened. The private path is checked with
 //! `Path::exists()` alone and never read: building a list is no reason to
 //! touch key material. The tests never touch the user's `~/.ssh/known_hosts`,
-//! and the product path holds itself to the same standard here (see the test
-//! `ein_unlesbarer_privater_schluessel_laesst_die_liste_stehen`).
+//! and the product path holds itself to the same standard here. The test
+//! `ein_unlesbarer_privater_schluessel_laesst_die_liste_stehen` checks part of
+//! this: the list does not depend on the private file's content.
 
 use std::path::Path;
 
