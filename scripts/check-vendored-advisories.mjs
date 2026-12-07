@@ -20,7 +20,7 @@ export const VENDORED = [{ crate: 'russh', manifest: 'vendor/russh/Cargo.toml', 
 
 // Advisories that affect a vendored version but not the app, with the reason
 // (as SECURITY.md gives it). They are listed but don't fail the check.
-// Empty since russh 0.65.1, which fixes the two accepted on 2026-11-03.
+// Empty: no accepted advisory affects the vendored version.
 // An entry that no longer affects any vendored version fails the check
 // (staleAccepted below), so that it is removed with the update that fixes it.
 export const ACCEPTED = {};

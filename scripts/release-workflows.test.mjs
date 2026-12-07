@@ -197,7 +197,7 @@ function deviations(name, text, expected) {
   const others = all.flat().filter(line => /gh release edit .*\s--latest(?!=false)(?:[\s=]|$)/.test(line)).length - marks.length;
   if (others > 0) problems.push(`${name}: the release is marked as latest outside the step that follows the check`);
   // gh sends make_latest only with --latest, and what GitHub does with the
-  // mark of a published release without that field is not documented. So
+  // mark of a published release without that field is not guaranteed. So
   // every other call names the mark: --latest=false, or "$keep" from the two
   // lines before it, which look up which release has the mark now.
   for (const step of all) {

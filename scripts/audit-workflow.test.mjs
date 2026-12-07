@@ -7,8 +7,8 @@ import { compareVersions } from './check-vendored-advisories.mjs';
 
 // .github/workflows/audit.yml exempts single advisories from `cargo audit`
 // (`--ignore RUSTSEC-...`). Such an exemption goes stale without a sound: once
-// the package is updated or gone from Cargo.lock, it stays and later covers
-// nothing, or the wrong thing. This test binds each exemption to its reason in
+// the package is updated or gone from Cargo.lock, the exemption stays and
+// later covers nothing, or the wrong thing. This test binds each exemption to its reason in
 // Cargo.lock: it may stay only while Cargo.lock lists the affected package in
 // an affected version. It reads both files as text only, without a TOML or
 // YAML library. CRLF counts as LF, and a command continued over several lines
@@ -161,8 +161,8 @@ test('audit.yml audits the runtime packages at every level and all packages from
 });
 
 // The self-tests show with synthetic text that the check catches what it
-// should. They use a fixed table, with an rsa exemption the real one no longer
-// has, so that they do not depend on the real table above.
+// should. They use a fixed table, with an rsa exemption that the real table
+// does not have, so that they do not depend on the real table above.
 const SAMPLE = {
   'RUSTSEC-2023-0071': { crate: 'rsa', fixed: '0.10.0' },
   'RUSTSEC-2024-0429': { crate: 'glib', fixed: '0.20.0' },

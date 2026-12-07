@@ -41,8 +41,8 @@ test('another crate with the same version does not count', () => {
 
 test('importing the module reads and writes no files', t => {
   const cwd = emptyDir(t);
-  // A valid version argument where the script expects it as a program: if any
-  // of the program runs on import, it reads package.json in the empty
+  // A valid version argument where the script, run as a program, expects it
+  // (argv[2]): if any of the program runs on import, it reads package.json in the empty
   // directory and fails.
   const run = spawnSync(
     process.execPath,

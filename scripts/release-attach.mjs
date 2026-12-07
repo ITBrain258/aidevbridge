@@ -21,9 +21,9 @@ const sha256Of = bytes => crypto.createHash('sha256').update(bytes).digest('hex'
 //   other hashes. A rebuild of the same tag is rarely bit for bit the same,
 //   and a manual run that names the tag must still be able to attach the
 //   missing other platform. If all of them have exactly the bytes of the new
-//   build, the run writes their section of the text again: a run that stopped
-//   after the upload and before the text (when the publish job is re-run with
-//   the same artifacts, say) would otherwise leave their hashes out.
+//   build, the run writes their section of the text again: if an earlier run
+//   stopped after the upload and before the text, a re-run of the publish job
+//   with the same artifacts would otherwise leave their hashes out.
 // - No file is there: the whole group is uploaded.
 // - Some are there: the missing ones are added only if every file present has
 //   exactly the bytes of the new build. A different or missing digest is a

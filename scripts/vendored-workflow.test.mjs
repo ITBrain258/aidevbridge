@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 // .github/workflows/vendored.yml tests the vendored russh with features written
 // into the command (`--no-default-features --features ...`). They are those of
 // the russh dependency in src-tauri/Cargo.toml and have to follow it, and the
-// workflow has to run when src-tauri/Cargo.toml changes as well. This test
+// workflow also has to run when src-tauri/Cargo.toml changes. This test
 // reads both files as text only, without a TOML or YAML library, and reports
 // each deviation. CRLF counts as LF.
 
