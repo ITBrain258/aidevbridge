@@ -361,11 +361,11 @@ describe("sameWorkspace", () => {
     ["sidebar_collapsed", { sidebar_collapsed: true }],
     ["expanded", { expanded: ["a"] }],
     ["connected", { connected: ["a", "c", "b"] }],
-    ["Session einer Kachel", { tiles: [{ slot: 0, host_id: "a", session: "s9" }, { slot: 1, host_id: "c", session: "s2" }] }],
-    ["Platz einer Kachel", { tiles: [{ slot: 0, host_id: "a", session: "s1" }, { slot: 3, host_id: "c", session: "s2" }] }],
+    ["the session of a tile", { tiles: [{ slot: 0, host_id: "a", session: "s9" }, { slot: 1, host_id: "c", session: "s2" }] }],
+    ["the slot of a tile", { tiles: [{ slot: 0, host_id: "a", session: "s1" }, { slot: 3, host_id: "c", session: "s2" }] }],
     ["dirs.last", { dirs: { a: { last: "/tmp", recent: ["/srv", "/tmp"] } } }],
-    ["Reihenfolge in dirs.recent", { dirs: { a: { last: "/srv", recent: ["/tmp", "/srv"] } } }],
-    ["ein neuer Host in dirs", { dirs: { a: { last: "/srv", recent: ["/srv", "/tmp"] }, b: { last: null, recent: [] } } }],
+    ["the order in dirs.recent", { dirs: { a: { last: "/srv", recent: ["/tmp", "/srv"] } } }],
+    ["a new host in dirs", { dirs: { a: { last: "/srv", recent: ["/srv", "/tmp"] }, b: { last: null, recent: [] } } }],
   ])("detects a change in %s", (_name, change) => {
     expect(sameWorkspace(base, { ...base, ...change })).toBe(false);
   });
@@ -1005,8 +1005,8 @@ describe("createWorkspaceSync: the saved workspace while the app runs", () => {
   // would drop the tiles beyond it, and the next write would drop them from
   // the file too.
   it.each<[string, string[]]>([
-    ["erst der Host mit acht", ["a", "c"]],
-    ["erst der Host mit einer", ["c", "a"]],
+    ["the host with eight first", ["a", "c"]],
+    ["the host with one first", ["c", "a"]],
   ])("restores eight tiles of one host and one of another completely, %s (spec 2026-10-19 §8.1)", async (_order, order) => {
     const mine = Array.from({ length: MAX_TILES_PER_HOST }, (_, i) => `s${i + 1}`);
     const tiles = [
