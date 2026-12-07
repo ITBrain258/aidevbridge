@@ -1,13 +1,8 @@
-// Gegenprobe fuer `first-run.ts` (Task 13; Umbau Shell-Task 11):
-// Vorschlagsliste, Anmeldungsformular (jetzt `host-form.ts`, siehe
-// dortigen Kopfkommentar), sichtbarer Preflight-Ablauf mit blockierendem
-// Befund.
-//
-// Vollstaendig neu geschrieben fuer den Umbau: das fruehere manuelle
-// Formular (feste Feldreihenfolge hostname/user/port/keyPath/passphrase/
-// password) existiert nicht mehr, `host-form.ts`s Anmeldungsmenue ersetzt
-// es. Abfragen ueber `input[name=...]`/`select[name=auth]`, dasselbe Muster
-// wie `host-form.test.ts`.
+// Tests for `first-run.ts`: the suggestion list, the host form (`host-form.ts`
+// with its authentication menu), the host check with and without a blocking
+// problem, what follows a failed connect, and who owns the connection when.
+// The form is queried through `input[name=...]` and `select[name=auth]`, the
+// same pattern as `host-form.test.ts`.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -35,10 +30,10 @@ function mount(
   return { container, handle };
 }
 
-/** Zwei Vorschlaege, die sich in genau dem Punkt unterscheiden, an dem der
- * Umbau (Aufgabe 11) verzweigt: `JUMP` traegt einen `user` und verbindet
- * deshalb direkt, `NO_USER` traegt keinen und muss stattdessen das
- * vorbelegte Formular oeffnen (Rust verlangt `user`). */
+/** Two suggestions that differ in exactly the point where the view branches:
+ * `JUMP` has a `user` and therefore connects directly, `NO_USER` has none
+ * and has to open the prefilled form instead (`connect_host` requires a
+ * user). */
 const JUMP = { alias: "jump", hostname: "bastion.example", user: "ops", port: 2222, identity_file: null };
 const NO_USER = { alias: "192.0.2.10", hostname: "192.0.2.10", user: null, port: null, identity_file: null };
 
@@ -58,14 +53,14 @@ function chooseAuth(container: HTMLElement, value: string) {
   select.dispatchEvent(new Event("change"));
 }
 
-/** Die Fehlerzeile der Karte (nicht die Warnung des eingebetteten Formulars,
- * die ebenfalls `role="alert"` traegt). */
+/** The error line of the card (not the warning of the embedded form, which
+ * has `role="alert"` too). */
 function errorText(container: HTMLElement): string {
   return container.querySelector(".first-run-card > p[role=alert]")?.textContent ?? "";
 }
 
-/** Die Meldung im Abschnitt der Pruefung: der Grund einer blockierten und der
- * Text einer gescheiterten Pruefung (Spec 2026-11-15 §4.3). */
+/** The message in the section of the check: the reason of a blocked check and
+ * the text of a failed one (first-run spec 2026-11-15 §4.3). */
 function checkText(container: HTMLElement): string {
   const el = container.querySelector<HTMLElement>(".first-run-preflight > p[role=alert]");
   return el && !el.hidden ? el.textContent ?? "" : "";
@@ -76,29 +71,28 @@ function submitForm(container: HTMLElement) {
   form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
 }
 
-/** Tiefe von `flush()`: weit mehr Stufen, als eine await-Kette des
- * Produktivcodes je braucht. Eine feste Tiefe statt einer Zahl je Aufruf, damit
- * ein zusaetzliches `await` im Produktivcode keinen Test bricht und keine
- * Negativpruefung zu frueh durchlaesst. */
+/** The depth of `flush()`: far more steps than any chain of `await`s in the
+ * production code needs. One fixed depth instead of a number per call, so
+ * that an extra `await` in the production code breaks no test and lets no
+ * negative check pass too early. */
 const MICROTASK_DRAIN_DEPTH = 300;
 
-/** Laesst wartende Mikroaufgaben (Promise-Fortsetzungen) bis zur Tiefe
- * `MICROTASK_DRAIN_DEPTH` laufen. Timer und Makroaufgaben bleiben stehen: unter
- * falschen Timern rueckt sie nur `vi.advanceTimersByTimeAsync` vor, unter
- * echten laufen sie erst nach diesem Aufruf. */
+/** Runs pending microtasks (promise continuations) up to the depth
+ * `MICROTASK_DRAIN_DEPTH`. Timers and macrotasks stay where they are: under
+ * fake timers only `vi.advanceTimersByTimeAsync` moves them on, under real
+ * ones they run only after this call. */
 async function flush(): Promise<void> {
   for (let i = 0; i < MICROTASK_DRAIN_DEPTH; i++) {
     await Promise.resolve();
   }
 }
 
-/** Skript fuer `list_ssh_keys`/`suggest_hosts`/`list_hosts`/`connect_host`/
- * `run_preflight`/`add_host` -- gemeinsame Grundlage fuer alle Tests unten,
- * mit `overrides` fuer die Faelle, die von den Vorgaben abweichen muessen.
- * `list_ssh_keys` MUSS hier behandelt werden (Vorgabe: leere Liste) --
- * `host-form.ts::loadKeys` ruft es beim Mounten auf; ein unbehandelter
- * Befehl faellt sonst auf `undefined` zurueck, und `for (const key of keys)`
- * dort wuerde an einem nicht iterierbaren Wert werfen. */
+/** The script for `list_ssh_keys`, `suggest_hosts`, `list_hosts`,
+ * `begin_connect`, `connect_host`, `run_preflight` and `add_host`: the common
+ * base of the tests below, with `overrides` for the cases that need other
+ * answers. `list_ssh_keys` MUST be answered here (default: an empty list):
+ * `loadKeys` in `host-form.ts` calls it on mount, and an unanswered command
+ * gives `undefined`, on which `loadKeys` would throw. */
 function scriptedInvoke(overrides: Record<string, unknown> = {}) {
   return (command: string, args?: unknown) => {
     if (command === "list_ssh_keys") {
@@ -156,11 +150,11 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-describe("mountFirstRun: Vorschlagsliste aus suggest_hosts", () => {
-  // Aufgabe 11 (Spec 9.2): der Vorschlagsklick fuehrt nicht mehr ins
-  // Formular, sondern verbindet DIREKT mit den Werten des Vorschlags -- das
-  // Formular bleibt dabei zugeklappt.
-  it("zeigt die vorgeschlagenen Hosts und verbindet bei Klick direkt mit deren hostname/user/port", async () => {
+describe("mountFirstRun: suggestions from suggest_hosts", () => {
+  // UI v2 spec §9.2: a click on a suggestion does not lead into the form; it
+  // connects DIRECTLY with the suggestion's values, and the form stays
+  // collapsed.
+  it("shows the suggested hosts and on a click connects directly with the hostname, user and port of the suggestion", async () => {
     invokeMock.mockImplementation(
       scriptedInvoke({
         suggest_hosts: Promise.resolve([
@@ -191,16 +185,16 @@ describe("mountFirstRun: Vorschlagsliste aus suggest_hosts", () => {
         password: null,
       },
     });
-    // Das Formular ist nicht nur versteckt, es wurde gar nicht erst
-    // gemountet -- der Vorschlag fuehrt nicht mehr durch das Formular.
+    // The form is not only hidden, it was never mounted: the suggestion does
+    // not go through the form.
     expect(container.querySelector<HTMLElement>(".first-run-host-form")?.hidden).toBe(true);
     expect(container.querySelector(".host-form-view")).toBeNull();
   });
 
-  // Spec 2026-11-15 §5.1: ohne Vorschlaege stand "Suggested hosts" ueber der
-  // Zeile "No hosts found" und darunter ein Formular ohne Titel. Der Einstieg
-  // nennt jetzt, was zu tun ist und was ein Host ist.
-  it("ohne Vorschlaege heisst der Einstieg 'Add your first host' und erklaert, was ein Host ist", async () => {
+  // First-run spec 2026-11-15 §5.1: without suggestions the entry says what to
+  // do and what a host is. "Suggested hosts" over a line "No hosts found",
+  // above a form without a title, would tell a new user nothing.
+  it("without suggestions the entry is headed 'Add your first host' and explains what a host is", async () => {
     invokeMock.mockImplementation(scriptedInvoke({ suggest_hosts: Promise.resolve([]) }));
 
     const { container } = mount();
@@ -218,7 +212,7 @@ describe("mountFirstRun: Vorschlagsliste aus suggest_hosts", () => {
     expect(container.querySelector(".host-form-view")).not.toBeNull();
   });
 
-  it("mit Vorschlaegen bleibt es bei 'Suggested hosts', ohne den erklaerenden Satz", async () => {
+  it("with suggestions the heading stays 'Suggested hosts', without the explaining sentence", async () => {
     invokeMock.mockImplementation(scriptedInvoke({ suggest_hosts: Promise.resolve([JUMP]) }));
 
     const { container } = mount();
@@ -229,9 +223,9 @@ describe("mountFirstRun: Vorschlagsliste aus suggest_hosts", () => {
     expect(container.querySelector<HTMLElement>(".first-run-suggested-list")?.hidden).toBe(false);
   });
 
-  // Der Dialog "Add host" traegt seinen eigenen Titel und richtet sich an
-  // jemanden, der schon einen Host hat: dort bleibt die knappe Zeile.
-  it("im Dialog 'Add host' bleibt ohne Vorschlaege die Zeile 'No hosts found', ohne Ueberschrift und Satz", async () => {
+  // The "Add host" dialog has its own title and speaks to someone who already
+  // has a host: there the short line stays.
+  it("in the 'Add host' dialog without suggestions, the line 'No hosts found' stays, without heading and sentence", async () => {
     invokeMock.mockImplementation(scriptedInvoke({ suggest_hosts: Promise.resolve([]) }));
 
     const { container } = mount(undefined, true);
@@ -244,10 +238,10 @@ describe("mountFirstRun: Vorschlagsliste aus suggest_hosts", () => {
     expect(list.textContent).toContain("No hosts found in ~/.ssh/config");
   });
 
-  // Android hat keine ~/.ssh/config (Spec 2026-10-27 §5.3): die Liste und ihre
-  // Zeile "No hosts found" fehlen dort, und der Satz nennt die Datei nicht
-  // (Spec 2026-11-15 §5.1).
-  it("nennt auf Android keine ~/.ssh/config: Ueberschrift und Satz ohne die Datei, keine Liste", async () => {
+  // Android has no ~/.ssh/config (Android spec 2026-10-27 §5.3): the list
+  // and its line "No hosts found" are left out there, and the sentence does
+  // not name the file (first-run spec 2026-11-15 §5.1).
+  it("names no ~/.ssh/config on Android: heading and sentence without the file, no list", async () => {
     const agent = vi
       .spyOn(navigator, "userAgent", "get")
       .mockReturnValue("Mozilla/5.0 (Linux; Android 16; Pixel 7; wv) AppleWebKit/537.36 Chrome/141.0.0.0 Mobile Safari/537.36");
@@ -268,7 +262,7 @@ describe("mountFirstRun: Vorschlagsliste aus suggest_hosts", () => {
     }
   });
 
-  it("laesst auf Android im Dialog 'Add host' den leeren Abschnitt der Vorschlaege weg (Spec 2026-10-27 §5.3)", async () => {
+  it("leaves out the empty suggestion section of the 'Add host' dialog on Android (Android spec 2026-10-27 §5.3)", async () => {
     const agent = vi
       .spyOn(navigator, "userAgent", "get")
       .mockReturnValue("Mozilla/5.0 (Linux; Android 16; Pixel 7; wv) AppleWebKit/537.36 Chrome/141.0.0.0 Mobile Safari/537.36");
@@ -287,11 +281,11 @@ describe("mountFirstRun: Vorschlagsliste aus suggest_hosts", () => {
     }
   });
 
-  // Der Schluesselpfad eines Vorschlags mit gesetzter `identity_file`
-  // landet unveraendert als `key_path` in `connect_host` -- seit Aufgabe 11
-  // fuehrt dieser Weg nicht mehr ueber das Anmeldungsmenue des Formulars,
-  // `list_ssh_keys` wird hier also gar nicht gelesen.
-  it("reicht die identity_file eines angeklickten Vorschlags direkt als key_path an connect_host", async () => {
+  // The key path of a suggestion with an `identity_file` reaches
+  // `connect_host` unchanged as `key_path`. This path does not go through the
+  // authentication menu of the form, so the key that `list_ssh_keys` offers
+  // here (`id_rsa`) plays no part.
+  it("passes the identity_file of a clicked suggestion directly to connect_host as key_path", async () => {
     invokeMock.mockImplementation(
       scriptedInvoke({
         suggest_hosts: Promise.resolve([
@@ -325,9 +319,9 @@ describe("mountFirstRun: Vorschlagsliste aus suggest_hosts", () => {
   });
 });
 
-// UX-Spec §7.7 (Aufgabe 18): das Feld "Name" gilt auch fuer das Anlegen, mit
-// derselben Regel -- leer ergibt der Hostname das Label.
-describe("mountFirstRun: Feld 'Name' im Anlegen-Formular (UX-Spec §7.7)", () => {
+// UX spec §7.7: the field "Name" applies when a host is added too, with the
+// same rule: left empty, the hostname becomes the label.
+describe("mountFirstRun: the field 'Name' in the form for a new host (UX spec §7.7)", () => {
   async function addThroughForm(name: string): Promise<{ label: unknown }> {
     invokeMock.mockImplementation(scriptedInvoke());
     const { container } = mount();
@@ -343,17 +337,17 @@ describe("mountFirstRun: Feld 'Name' im Anlegen-Formular (UX-Spec §7.7)", () =>
     return (call[1] as { entry: { label: unknown } }).entry;
   }
 
-  it("speichert einen eingetragenen Namen als Label", async () => {
+  it("saves an entered name as the label", async () => {
     expect((await addThroughForm("Build VM")).label).toBe("Build VM");
   });
 
-  it("speichert ohne Namen den Hostnamen als Label", async () => {
+  it("saves the hostname as the label when no name is entered", async () => {
     expect((await addThroughForm("")).label).toBe("192.0.2.10");
   });
 });
 
-describe("mountFirstRun: Verbinden und Preflight", () => {
-  it("laesst bei bestandenem Preflight fortfahren -- add_host wird aufgerufen und onHostReady feuert mit hostId UND dem gespeicherten Eintrag", async () => {
+describe("mountFirstRun: connecting and the host check", () => {
+  it("lets a passed check continue: add_host is called and onHostReady fires with the runtime ID AND the saved entry", async () => {
     invokeMock.mockImplementation(scriptedInvoke());
 
     const onHostReady = vi.fn();
@@ -386,12 +380,12 @@ describe("mountFirstRun: Verbinden und Preflight", () => {
     expect(onHostReady).toHaveBeenCalledWith(
       "h0",
       expect.objectContaining({ id: "host_1", hostname: "192.0.2.10" }),
-      // ssh-agent: die Verbindung brauchte kein Geheimnis (UX-Spec §5.4).
+      // ssh-agent: the connection needed no secret (UX spec §5.4).
       false,
     );
   });
 
-  it("speichert den Schluesselpfad beim Speichern des Hosts, wenn ein Schluessel gewaehlt wurde", async () => {
+  it("saves the key path with the host when a key was chosen", async () => {
     invokeMock.mockImplementation(
       scriptedInvoke({
         list_ssh_keys: Promise.resolve([
@@ -403,9 +397,8 @@ describe("mountFirstRun: Verbinden und Preflight", () => {
     const { container } = mount();
     await flush();
 
-    // Vorauswahl trifft bereits den einzigen gefundenen Schluessel (siehe
-    // `host-form.ts::applyPreselection`) -- kein zusaetzlicher `chooseAuth`-
-    // Aufruf noetig.
+    // The preselection already picks the only key found (see
+    // `applyPreselection` in `host-form.ts`), so no `chooseAuth` is needed.
     fillForm(container, "192.0.2.10", "u", "22");
     submitForm(container);
     await flush();
@@ -424,9 +417,9 @@ describe("mountFirstRun: Verbinden und Preflight", () => {
     );
   });
 
-  /// Gegenprobe zum Test oben: ssh-agent gewaehlt darf nicht stillschweigend
-  /// zu einem GERATENEN Pfad werden -- `null`, nicht ein leerer String.
-  it("speichert key_path als null, wenn ssh-agent gewaehlt wurde", async () => {
+  // The counterpart of the test above: a chosen ssh-agent must not silently
+  // become a GUESSED path; `null`, not an empty string.
+  it("saves key_path as null when ssh-agent was chosen", async () => {
     invokeMock.mockImplementation(scriptedInvoke());
 
     const { container } = mount();
@@ -449,7 +442,7 @@ describe("mountFirstRun: Verbinden und Preflight", () => {
     );
   });
 
-  it("laesst bei blockierendem Preflight-Befund NICHT fortfahren", async () => {
+  it("does NOT let a blocked check continue", async () => {
     invokeMock.mockImplementation(
       scriptedInvoke({
         run_preflight: Promise.resolve({
@@ -481,7 +474,7 @@ describe("mountFirstRun: Verbinden und Preflight", () => {
     expect(onHostReady).not.toHaveBeenCalled();
   });
 
-  it("zeigt eine Fehlermeldung, wenn connect_host fehlschlaegt, und ruft weder run_preflight noch onHostReady auf", async () => {
+  it("shows an error when connect_host fails, and calls neither run_preflight nor onHostReady", async () => {
     invokeMock.mockImplementation(
       scriptedInvoke({ connect_host: Promise.reject("connection refused") }),
     );
@@ -495,22 +488,19 @@ describe("mountFirstRun: Verbinden und Preflight", () => {
     submitForm(container);
     await flush();
 
-    // UX-Spec §10: ein Fehler ohne eigenen Code (wie `other`) nennt den Host
-    // und haengt die Meldung des Backends an.
+    // UX spec §10: an error without a code of its own (like `other`) names
+    // the host and appends the backend's message.
     expect(errorText(container)).toBe("Couldn't connect to 192.0.2.10: connection refused");
     expect(invokeMock.mock.calls.some(([command]) => command === "run_preflight")).toBe(false);
     expect(onHostReady).not.toHaveBeenCalled();
   });
 
-  // --- Nachtrag A, Review Important 2: der Absenden-Knopf blieb waehrend
-  // eines laufenden connect_host aktiv (Formular wird erst NACH dessen
-  // Aufloesung versteckt) -- ein gewoehnlicher Doppelklick (oder ein
-  // zweites Enter) startete einen zweiten, ueberlappenden connect_host-
-  // Aufruf. Loest der AELTERE der beiden spaeter auf als der juengere,
-  // ueberschreibt er `connectedHostId` kommentarlos -- derselbe Lecktyp wie
-  // der dispose()-waehrend-in-flight-Fall oben, nur ueber einen anderen
-  // Ausloeser erreicht.
-  it("startet bei zwei unmittelbar aufeinanderfolgenden Absendungen nur EINEN connect_host-Aufruf", async () => {
+  // The form is hidden only AFTER `connect_host` resolves, so its submit
+  // button is still there while the call runs. An ordinary double click (or
+  // a second Enter) must not start a second, overlapping attempt: the older
+  // one would be dropped, and its `finally` would enable the form again while
+  // the newer one runs.
+  it("starts only ONE connect_host for two submits right after each other", async () => {
     invokeMock.mockImplementation(scriptedInvoke());
 
     const { container } = mount();
@@ -518,11 +508,10 @@ describe("mountFirstRun: Verbinden und Preflight", () => {
 
     chooseAuth(container, "agent");
     fillForm(container, "192.0.2.10", "u", "22");
-    // Zwei Absendungen ohne jeden `await` dazwischen -- genau der
-    // Doppelklick-Fall: die zweite trifft `host-form.ts`s eigenen
-    // `submitButton.disabled`-Waechter, weil `connect()` den Knopf
-    // SYNCHRON sperrt, bevor die erste Absendung ueberhaupt zu ihrem
-    // ersten `await` kommt.
+    // Two submits without any `await` in between, which is the double click:
+    // the second meets the `submitButton.disabled` guard of `host-form.ts`,
+    // because `connect()` disables the button SYNCHRONOUSLY, before the first
+    // submit even reaches its first `await`.
     submitForm(container);
     submitForm(container);
     await flush();
@@ -532,27 +521,23 @@ describe("mountFirstRun: Verbinden und Preflight", () => {
     ).toHaveLength(1);
   });
 
-  // Nachtrag C (Befund 4): die verbleibende Luecke desselben Waechters.
-  // `mountForm` hat ZWEI Aufrufer -- den Erstmount ohne Vorschlaege und den
-  // Umschalter "Add a host manually" (vor Aufgabe 11: den Klick auf einen
-  // Vorschlag). Der zweite ist mitten in einem laufenden `connect_host`
-  // erreichbar und ersetzte das gesperrte Formular durch ein frisches mit
-  // FREIGEGEBENEM Knopf: der Mount war eben doch keine Versuchsgrenze.
-  // Aufgabe 11 legt zwei weitere Schichten darueber, die dieser Test
-  // gleich mitprueft: die Sperre ALLER Connect-Knoepfe und `connectInFlight`
-  // im Knopf-Handler selbst.
-  it("laesst einen Vorschlagsklick MITTEN in einem laufenden connect_host keinen zweiten Versuch oeffnen", async () => {
+  // Three layers keep a second attempt from starting while `connect_host`
+  // runs: ALL Connect buttons are disabled, the button handler checks
+  // `connectInFlight`, and a form that the toggle "Add a host manually"
+  // mounts fresh in the middle of the attempt starts with its submit button
+  // disabled (a mount is no boundary of an attempt).
+  it("starts no second attempt from a suggestion or a freshly mounted form IN THE MIDDLE of a running connect_host", async () => {
     invokeMock.mockImplementation(
       scriptedInvoke({
         suggest_hosts: Promise.resolve([
           JUMP,
-          // Traegt einen `user`, wuerde also tatsaechlich verbinden -- ein
-          // Vorschlag ohne `user` oeffnete nur das Formular, und der Test
-          // waere aus dem falschen Grund gruen.
+          // Has a `user`, so it would really connect. A suggestion without a
+          // `user` would only open the form, and the test would pass for the
+          // wrong reason.
           { alias: "vm-build-01", hostname: "192.0.2.10", user: "u", port: 22, identity_file: null },
         ]),
-        // Loest NIE auf: haelt das Fenster offen, in dem der zweite
-        // Vorschlag angeklickt wird. Genau dieses Fenster ist der Befund.
+        // NEVER resolves: keeps open the window in which the second
+        // suggestion is clicked.
         connect_host: new Promise<string>(() => {}),
       }),
     );
@@ -568,25 +553,24 @@ describe("mountFirstRun: Verbinden und Preflight", () => {
     await flush();
     expect(invokeMock.mock.calls.filter(([command]) => command === "connect_host")).toHaveLength(1);
 
-    // Erste Schicht: ALLE Connect-Knoepfe sind fuer die Dauer des Versuchs
-    // gesperrt -- `click()` auf einem gesperrten Bedienelement loest in
-    // jsdom (wie im Browser) gar kein Ereignis aus.
+    // First layer: ALL Connect buttons are disabled while the attempt runs;
+    // `click()` on a disabled control fires no event in jsdom (as in the
+    // browser).
     expect(buttons.every((b) => b.disabled)).toBe(true);
     buttons[1].click();
     await flush();
     expect(invokeMock.mock.calls.filter(([command]) => command === "connect_host")).toHaveLength(1);
 
-    // Zweite Schicht: ein Ereignis, das die Sperre umgeht (direkt
-    // dispatcht), trifft `connectInFlight` -- der Waechter lebt ausserhalb
-    // des DOM und ueberlebt jede Neuzeichnung.
+    // Second layer: an event that bypasses the disabled state (dispatched
+    // directly) meets `connectInFlight`, a guard outside the DOM that
+    // outlives every remount of the form.
     buttons[1].dispatchEvent(new Event("click", { bubbles: true }));
     await flush();
     expect(invokeMock.mock.calls.filter(([command]) => command === "connect_host")).toHaveLength(1);
 
-    // Dritte Schicht (Nachtrag C, Befund 4): das Formular wird MITTEN im
-    // laufenden Versuch frisch gemountet (Umschalter) und brachte frueher
-    // einen FREIGEGEBENEN Absenden-Knopf mit -- der Mount ist eben keine
-    // Versuchsgrenze.
+    // Third layer: the toggle mounts the form fresh IN THE MIDDLE of the
+    // running attempt, and its submit button must start disabled: a mount is
+    // no boundary of an attempt.
     container.querySelector<HTMLButtonElement>(".first-run-manual-toggle")!.click();
     await flush();
     const submitButton = container.querySelector<HTMLButtonElement>(
@@ -602,7 +586,7 @@ describe("mountFirstRun: Verbinden und Preflight", () => {
     expect(invokeMock.mock.calls.filter(([command]) => command === "connect_host")).toHaveLength(1);
   });
 
-  it("gibt den Absenden-Knopf nach einem fehlgeschlagenen connect_host wieder frei -- das Formular ist nach einem Tippfehler nicht tot", async () => {
+  it("enables the submit button again after a failed connect_host, so a typo does not leave the form dead", async () => {
     invokeMock.mockImplementation(
       scriptedInvoke({ connect_host: Promise.reject("connection refused") }),
     );
@@ -622,8 +606,8 @@ describe("mountFirstRun: Verbinden und Preflight", () => {
   });
 });
 
-describe("mountFirstRun: Passwort und Passphrase ueber das Anmeldungsmenue", () => {
-  it("sendet die Passphrase an connect_host, wenn ein Schluessel gewaehlt ist", async () => {
+describe("mountFirstRun: password and passphrase through the authentication menu", () => {
+  it("sends the passphrase to connect_host when a key is chosen", async () => {
     invokeMock.mockImplementation(
       scriptedInvoke({
         list_ssh_keys: Promise.resolve([
@@ -648,13 +632,13 @@ describe("mountFirstRun: Passwort und Passphrase ueber das Anmeldungsmenue", () 
     );
   });
 
-  // UX-Spec §5.4: neu verbunden wird nach einem Transportverlust nur ein Host,
-  // dessen letzte Verbindung kein Geheimnis brauchte. Fuer einen frisch
-  // angelegten Host weiss das nur diese Ansicht.
+  // UX spec §5.4: after a transport loss, the app reconnects by itself only a
+  // host whose last connection needed no secret. For a host just added, only
+  // this view knows that.
   it.each([
     ["hunter2", true],
     ["", false],
-  ])("sagt onHostReady, ob die Verbindung ein Geheimnis brauchte (Passphrase %j)", async (passphrase, usedSecret) => {
+  ])("tells onHostReady whether the connection needed a secret (passphrase %j)", async (passphrase, usedSecret) => {
     invokeMock.mockImplementation(
       scriptedInvoke({
         list_ssh_keys: Promise.resolve([
@@ -676,7 +660,7 @@ describe("mountFirstRun: Passwort und Passphrase ueber das Anmeldungsmenue", () 
     expect(onHostReady).toHaveBeenCalledWith("h0", expect.objectContaining({ id: "host_1" }), usedSecret);
   });
 
-  it("sendet KEINE Passphrase und KEIN Passwort, wenn ssh-agent gewaehlt ist", async () => {
+  it("sends NO passphrase and NO password when ssh-agent is chosen", async () => {
     invokeMock.mockImplementation(scriptedInvoke());
 
     const { container } = mount();
@@ -695,7 +679,7 @@ describe("mountFirstRun: Passwort und Passphrase ueber das Anmeldungsmenue", () 
     );
   });
 
-  it("sendet das Passwort an connect_host, wenn Password gewaehlt ist", async () => {
+  it("sends the password to connect_host when Password is chosen", async () => {
     invokeMock.mockImplementation(scriptedInvoke());
 
     const { container } = mount();
@@ -716,8 +700,8 @@ describe("mountFirstRun: Passwort und Passphrase ueber das Anmeldungsmenue", () 
   });
 });
 
-describe("mountFirstRun: Weg zurueck aus einem blockierten Preflight (Review-Befund, Important 2)", () => {
-  it("fuehrt nach einem blockierenden Befund per 'Back' zum Formular zurueck und schliesst die bereits geoeffnete Verbindung", async () => {
+describe("mountFirstRun: the way back from a blocked check", () => {
+  it("after a blocking problem, 'Back' returns to the form and closes the connection already open", async () => {
     invokeMock.mockImplementation(
       scriptedInvoke({
         run_preflight: Promise.resolve({
@@ -756,7 +740,7 @@ describe("mountFirstRun: Weg zurueck aus einem blockierten Preflight (Review-Bef
     expect(onHostReady).not.toHaveBeenCalled();
   });
 
-  it("bietet auch nach einem Preflight-Fehlschlag (run_preflight wirft) denselben Weg zurueck", async () => {
+  it("offers the same way back after a failed check (run_preflight throws)", async () => {
     invokeMock.mockImplementation(
       scriptedInvoke({ run_preflight: Promise.reject("preflight probe crashed") }),
     );
@@ -789,12 +773,11 @@ describe("mountFirstRun: Weg zurueck aus einem blockierten Preflight (Review-Bef
     expect(onHostReady).not.toHaveBeenCalled();
   });
 
-  // B9 (Aufgabe 17): `goBack()` hielt Ueberschrift und Liste bisher an
-  // `lastSuggestions.length > 0` fest -- ohne Vorschlaege blieb der Einstieg
-  // nach "Back" versteckt, obwohl er beim Mounten sichtbar war. Nur der
-  // Umschalter (`manualToggle`) bleibt an Vorschlaege gebunden. Der Einstieg
-  // ohne Vorschlaege ist seit Spec 2026-11-15 §5.1 Ueberschrift und Satz im
-  // Willkommen und die Zeile "No hosts found" im Dialog "Add host".
+  // "Back" restores the entry as it was at mount, also without suggestions;
+  // only the toggle (`manualToggle`) depends on suggestions. Without
+  // suggestions the entry is the heading and the sentence in the welcome, and
+  // the line "No hosts found" in the "Add host" dialog (first-run spec
+  // 2026-11-15 §5.1).
   const BLOCKED_TMUX = {
     tmux_version: null,
     has_base64: true,
@@ -814,7 +797,7 @@ describe("mountFirstRun: Weg zurueck aus einem blockierten Preflight (Review-Bef
     await flush();
   }
 
-  it("'Back' ohne Vorschlaege zeigt im Willkommen Ueberschrift und Satz wieder", async () => {
+  it("'Back' without suggestions shows the heading and the sentence of the welcome again", async () => {
     invokeMock.mockImplementation(scriptedInvoke({ run_preflight: Promise.resolve(BLOCKED_TMUX) }));
 
     const { container } = mount();
@@ -841,7 +824,7 @@ describe("mountFirstRun: Weg zurueck aus einem blockierten Preflight (Review-Bef
     expect(intro.hidden).toBe(false);
   });
 
-  it("'Back' ohne Vorschlaege zeigt im Dialog 'Add host' die Liste mit der 'No hosts found'-Zeile wieder", async () => {
+  it("'Back' without suggestions shows the list with the line 'No hosts found' in the 'Add host' dialog again", async () => {
     invokeMock.mockImplementation(scriptedInvoke({ run_preflight: Promise.resolve(BLOCKED_TMUX) }));
 
     const { container } = mount(undefined, true);
@@ -858,13 +841,12 @@ describe("mountFirstRun: Weg zurueck aus einem blockierten Preflight (Review-Bef
     expect(container.querySelector<HTMLElement>(".first-run-intro")?.hidden).toBe(true);
   });
 
-  // --- Abschlussreview (Critical): `dispose()` liess die per `connect_host`
-  // geoeffnete Verbindung offen. Nur der Zurueck-Knopf raeumte auf; die
-  // beiden SPAETER ergaenzten Fluchtwege aus der Ueberlagerung (Schliessen-
-  // Schaltflaeche, dokumentweites Escape) laufen ausschliesslich ueber
-  // `main.ts`s `closeDialog()` -> `FirstRunHandle.dispose()`.
+  // --- The ways out of the overlay, its close button and Escape on the
+  // document, do not go through "Back": they run through `closeDialog()` in
+  // `dialog.ts`, which calls `FirstRunHandle.dispose()`. Dispose has to
+  // release the connection as well.
 
-  it("schliesst die offene Verbindung auch, wenn die Ansicht ohne 'Back' entsorgt wird", async () => {
+  it("closes the open connection also when the view is disposed without 'Back'", async () => {
     invokeMock.mockImplementation(scriptedInvoke());
 
     const onHostReady = vi.fn();
@@ -876,12 +858,13 @@ describe("mountFirstRun: Weg zurueck aus einem blockierten Preflight (Review-Bef
     submitForm(container);
     await flush();
 
-    // Vorbedingung ausdruecklich gepruefte: es GIBT hier eine offene
-    // Verbindung, sonst pruefte die Zusicherung unten nichts.
+    // The precondition, checked explicitly: there IS an open connection here,
+    // otherwise the assertion below would check nothing.
     expect(invokeMock).toHaveBeenCalledWith("connect_host", expect.anything());
     expect(invokeMock).not.toHaveBeenCalledWith("disconnect_host", expect.anything());
 
-    // Genau das, was Escape/Schliessen in `main.ts` ausloesen.
+    // What Escape or the close button of the overlay does (`closeDialog()`
+    // in `dialog.ts`).
     handle.dispose();
     await flush();
 
@@ -889,17 +872,16 @@ describe("mountFirstRun: Weg zurueck aus einem blockierten Preflight (Review-Bef
     expect(onHostReady).not.toHaveBeenCalled();
   });
 
-  it("trennt einen bereits uebergebenen Host NICHT, wenn der Aufrufer aus onHostReady heraus entsorgt", async () => {
+  it("does NOT disconnect a host already handed over when the caller disposes the view from onHostReady", async () => {
     invokeMock.mockImplementation(scriptedInvoke());
 
-    // Stellt BEIDE Entsorgungswege aus `main.ts` nach: sowohl
-    // `closeDialog()` (Ueberlagerung "Add host") als auch
-    // `ensureGridMounted()` (Erststart im Rasterbereich) entsorgen diese
-    // Ansicht SYNCHRON aus `handleHostReady` heraus. Ohne die
-    // Besitzuebergabe in `finishAndPersist` wuerde `dispose()` dabei genau
-    // die Verbindung schliessen, die der Aufrufer gerade uebernommen hat --
-    // der Host stuende in der Seitenleiste als "connected", waehrend seine
-    // russh-Sitzung schon tot waere.
+    // Stands for BOTH ways `main.ts` disposes the view: `closeDialog()` (the
+    // "Add host" overlay) and `ensureGridMounted()` (the first run in the
+    // grid area) both dispose it SYNCHRONOUSLY from `handleHostReady`.
+    // Without the handover of ownership in `finishAndPersist`, `dispose()`
+    // would close the very connection the caller has just taken over: the
+    // sidebar would show the host as connected while its russh session is
+    // already dead.
     let mounted: FirstRunHandle | null = null;
     const onHostReady = vi.fn(() => {
       mounted?.dispose();
@@ -923,22 +905,16 @@ describe("mountFirstRun: Weg zurueck aus einem blockierten Preflight (Review-Bef
     expect(invokeMock).not.toHaveBeenCalledWith("disconnect_host", expect.anything());
   });
 
-  // --- Nachtrag A (zweites Fenster desselben Lecks): die obige Behebung
-  // (Abschlussreview, Critical) deckt `dispose()`, NACHDEM `connect_host`
-  // bereits aufgeloest hat -- `connectedHostId` ist dann gesetzt,
-  // `releaseConnection()` greift. Loest `connect_host` dagegen ERST NACH
-  // `dispose()` auf, greift `releaseConnection()` ins Leere (`connectedHostId`
-  // ist zu diesem Zeitpunkt noch `null`), und der bereits vorhandene
-  // `if (disposed) return;` direkt danach verwirft den frisch zurueckgelie-
-  // ferten `hostId` kommentarlos -- die Verbindung existiert auf der
-  // Rust-Seite, ist aber ab hier von der Oberflaeche aus nirgends mehr
-  // erreichbar. Ausloesen laesst sich das genau so:
-  // "Add host" oeffnen, Connect druecken, Escape druecken, bevor
-  // `connect_host` aufloest.
-  it("schliesst eine Verbindung, die ERST NACH dispose() aufloest -- kein Waechter griff bislang in genau diesem Fenster", async () => {
-    // `scriptedInvoke`s Vorgabe fuer `connect_host` loest sofort auf --
-    // dieser Test braucht stattdessen ein Versprechen, das er selbst in der
-    // Hand haelt, um es NACH `dispose()` aufzuloesen.
+  // --- Dispose while `connect_host` is still running: open "Add host", press
+  // Connect, press Escape before `connect_host` resolves. The view owns the
+  // runtime ID from `begin_connect` on, so `dispose()` releases it at once.
+  // The connection that `connect_host` returns late must then be closed as
+  // well, and must neither reach `onHostReady` nor start the check: on the
+  // Rust side it would exist, but nothing in the interface could reach it.
+  it("closes a connection whose connect_host resolves only AFTER dispose()", async () => {
+    // The default of `scriptedInvoke` for `connect_host` resolves at once;
+    // this test needs a promise it holds itself, to resolve it AFTER
+    // `dispose()`.
     let resolveConnect!: (id: string) => void;
     const pendingConnect = new Promise<string>((resolve) => {
       resolveConnect = resolve;
@@ -954,31 +930,29 @@ describe("mountFirstRun: Weg zurueck aus einem blockierten Preflight (Review-Bef
     submitForm(container);
     await flush();
 
-    // Vorbedingung, ausdruecklich geprueft: `connect_host` haengt tatsaechlich
-    // noch (kein `disconnect_host` bislang) -- sonst pruefte die Zusicherung
-    // unten nichts.
+    // The precondition, checked explicitly: `connect_host` really is still
+    // pending (no `disconnect_host` yet), otherwise the assertion below would
+    // check nothing.
     expect(invokeMock).toHaveBeenCalledWith("connect_host", expect.anything());
     expect(invokeMock).not.toHaveBeenCalledWith("disconnect_host", expect.anything());
 
-    // Genau das, was Escape in main.ts waehrend eines haengenden connect_host
-    // ausloest.
+    // What Escape does while `connect_host` is pending.
     handle.dispose();
     await flush();
     expect(invokeMock).toHaveBeenCalledWith("disconnect_host", { hostId: "h0" });
 
-    // `connect_host` loest ERST JETZT auf -- nach `dispose()`.
+    // `connect_host` resolves only NOW, after `dispose()`.
     resolveConnect("h0");
     await flush();
 
     expect(invokeMock).toHaveBeenCalledWith("disconnect_host", { hostId: "h0" });
     expect(onHostReady).not.toHaveBeenCalled();
-    // `run_preflight` darf fuer eine bereits entsorgte Ansicht nie folgen --
-    // sonst liefe ein weiterer Aufruf gegen eine nicht mehr existierende
-    // Verbindung ins Leere.
+    // `run_preflight` must never follow for a view already disposed: it would
+    // be one more call against a connection that no longer exists.
     expect(invokeMock.mock.calls.some(([command]) => command === "run_preflight")).toBe(false);
   });
 
-  it("gibt die Verbindung bei dispose() frei, wenn add_host fehlschlaegt -- der Besitz bleibt bis dahin hier", async () => {
+  it("releases the connection on dispose() after add_host has failed: until then the view keeps ownership", async () => {
     invokeMock.mockImplementation(
       scriptedInvoke({ add_host: Promise.reject("settings.toml read-only") }),
     );
@@ -1006,11 +980,10 @@ describe("mountFirstRun: Weg zurueck aus einem blockierten Preflight (Review-Bef
   });
 });
 
-// --- Aufgabe 11 (UI v2): der Erststart ist ein Willkommen mit Markenblock,
-// einer Karte aus Vorschlagszeilen (je EIN Connect-Knopf), zugeklapptem
-// Formular und einer Fusszeile mit den Anforderungen; im "Add host"-Dialog
-// faellt alles weg, was der Dialogkopf schon traegt (`compact`).
-describe("Erststart: Versuch, Preflight und Speicherbesitz", () => {
+// --- Attempts, the check and who owns the connection while the host is saved:
+// a check or a save belongs to one attempt, and a late result of an earlier
+// one changes nothing.
+describe("first run: attempt, check and ownership while saving", () => {
   function deferred<T>() {
     let resolve!: (value: T) => void;
     let reject!: (reason: unknown) => void;
@@ -1037,7 +1010,7 @@ describe("Erststart: Versuch, Preflight und Speicherbesitz", () => {
     await flush();
   }
 
-  it("verlangt nach Back fuer B einen neuen erfolgreichen Preflight, auch wenn A bestanden hatte", async () => {
+  it("after Back, requires a new passed check for B even though A had passed", async () => {
     const preflightB = deferred<typeof ok>();
     let connects = 0;
     const script = scriptedInvoke();
@@ -1056,7 +1029,7 @@ describe("Erststart: Versuch, Preflight und Speicherbesitz", () => {
     back.click();
     await start(container, "b.example");
     expect(next.hidden).toBe(true);
-    // Der Handler muss dieselbe Invariante wahren wie die Anzeige.
+    // The handler has to keep the same invariant as the display.
     next.dispatchEvent(new MouseEvent("click"));
     await flush();
     expect(invokeMock.mock.calls.filter(([cmd]) => cmd === "add_host")).toHaveLength(0);
@@ -1067,7 +1040,7 @@ describe("Erststart: Versuch, Preflight und Speicherbesitz", () => {
     expect(ready).not.toHaveBeenCalled();
   });
 
-  it.each(["success", "error"])("ignoriert einen alten Preflight-%s nach Back und blockiertem B", async (outcome) => {
+  it.each(["success", "error"])("ignores a late %s of A's check after Back and a blocked B", async (outcome) => {
     const preflightA = deferred<typeof ok>();
     let connects = 0;
     const script = scriptedInvoke();
@@ -1096,7 +1069,7 @@ describe("Erststart: Versuch, Preflight und Speicherbesitz", () => {
     expect(invokeMock.mock.calls.filter(([cmd]) => cmd === "add_host")).toHaveLength(0);
   });
 
-  it("bindet den laufenden Save an A und sperrt Back sowie doppelte Saves bis zur Uebergabe", async () => {
+  it("binds the running save to A and locks Back and a second save until the handover", async () => {
     const save = deferred<HostEntry>();
     invokeMock.mockImplementation(scriptedInvoke({ begin_connect: Promise.resolve("runtime_A"), connect_host: Promise.resolve("runtime_A"), add_host: save.promise }));
     const ready = vi.fn();
@@ -1119,7 +1092,7 @@ describe("Erststart: Versuch, Preflight und Speicherbesitz", () => {
     expect(invokeMock.mock.calls.filter(([cmd]) => cmd === "disconnect_host")).toHaveLength(0);
   });
 
-  it("schliesst beim Dispose waehrend Save genau die eigene Verbindung und uebergibt spaeter nichts", async () => {
+  it("on dispose during the save, closes exactly its own connection and hands nothing over later", async () => {
     const save = deferred<HostEntry>();
     invokeMock.mockImplementation(scriptedInvoke({ begin_connect: Promise.resolve("runtime_A"), connect_host: Promise.resolve("runtime_A"), add_host: save.promise }));
     const ready = vi.fn();
@@ -1134,7 +1107,7 @@ describe("Erststart: Versuch, Preflight und Speicherbesitz", () => {
     expect(invokeMock.mock.calls.filter(([cmd]) => cmd === "disconnect_host")).toEqual([["disconnect_host", { hostId: "runtime_A" }]]);
   });
 
-  /** Mountet mit `onHostSaved`; `mount()` oben reicht es nicht durch. */
+  /** Mounts with `onHostSaved`, which `mount()` above does not pass on. */
   function mountWithSaved(): { container: HTMLElement; handle: FirstRunHandle; ready: ReturnType<typeof vi.fn>; savedHost: ReturnType<typeof vi.fn> } {
     const container = document.createElement("div");
     document.body.appendChild(container);
@@ -1145,9 +1118,9 @@ describe("Erststart: Versuch, Preflight und Speicherbesitz", () => {
     return { container, handle, ready, savedHost };
   }
 
-  // `add_host` hat settings.toml da schon geschrieben: ohne die Meldung saehe
-  // den Host bis zum naechsten Start niemand.
-  it("meldet einen Host, der waehrend des Dispose gespeichert wurde, als gespeichert -- ohne Verbindung", async () => {
+  // `add_host` has already written settings.toml: without the report nobody
+  // would see the host until the next start.
+  it("reports a host saved during dispose as saved, without a connection", async () => {
     const save = deferred<HostEntry>();
     invokeMock.mockImplementation(scriptedInvoke({ begin_connect: Promise.resolve("runtime_A"), connect_host: Promise.resolve("runtime_A"), add_host: save.promise }));
     const { container, handle, ready, savedHost } = mountWithSaved();
@@ -1165,7 +1138,7 @@ describe("Erststart: Versuch, Preflight und Speicherbesitz", () => {
     expect(invokeMock.mock.calls.filter(([cmd]) => cmd === "disconnect_host")).toEqual([["disconnect_host", { hostId: "runtime_A" }]]);
   });
 
-  it("meldet nichts, wenn das Speichern nach dem Dispose scheitert", async () => {
+  it("reports nothing when the save fails after dispose", async () => {
     const save = deferred<HostEntry>();
     invokeMock.mockImplementation(scriptedInvoke({ begin_connect: Promise.resolve("runtime_A"), connect_host: Promise.resolve("runtime_A"), add_host: save.promise }));
     const { container, handle, ready, savedHost } = mountWithSaved();
@@ -1181,7 +1154,7 @@ describe("Erststart: Versuch, Preflight und Speicherbesitz", () => {
     expect(ready).not.toHaveBeenCalled();
   });
 
-  it("uebergibt ohne Dispose weiter ueber onHostReady und meldet nicht zusaetzlich", async () => {
+  it("without dispose, hands over through onHostReady and does not report the save as well", async () => {
     invokeMock.mockImplementation(scriptedInvoke({ begin_connect: Promise.resolve("runtime_A"), connect_host: Promise.resolve("runtime_A"), add_host: Promise.resolve(saved) }));
     const { container, ready, savedHost } = mountWithSaved();
     await flush();
@@ -1193,7 +1166,7 @@ describe("Erststart: Versuch, Preflight und Speicherbesitz", () => {
     expect(savedHost).not.toHaveBeenCalled();
   });
 
-  it("gibt nach einem Speicherfehler Back und Retry frei und uebergibt beim Retry dieselbe Verbindung", async () => {
+  it("after a failed save, enables Back and 'Save host' again, and a second save hands over the same connection", async () => {
     const save = deferred<HostEntry>();
     const script = scriptedInvoke({ begin_connect: Promise.resolve("runtime_A"), connect_host: Promise.resolve("runtime_A") });
     let saves = 0;
@@ -1219,8 +1192,12 @@ describe("Erststart: Versuch, Preflight und Speicherbesitz", () => {
   });
 });
 
-describe("UI v2 Erststart, Aufbau (Spec 9.2, 9.5, 9.6)", () => {
-  it("Willkommen: Logo, Name, Satz; Karte; Anforderungszeile mit Disclosure", async () => {
+// --- UI v2 spec §9.2, §9.5 and §9.6: the first run is a welcome with a brand
+// block, a card of suggestion rows (ONE Connect button each), a collapsed
+// form and a footer with the requirements; in the "Add host" dialog
+// (`compact`) everything the dialog head already says is left out.
+describe("UI v2 first run, structure (UI v2 spec §9.2, §9.5, §9.6)", () => {
+  it("welcome: logo, name, tagline; card; requirements line with a disclosure", async () => {
     invokeMock.mockImplementation(scriptedInvoke({ suggest_hosts: Promise.resolve([JUMP]) }));
     const { container } = mount();
     await flush();
@@ -1244,7 +1221,7 @@ describe("UI v2 Erststart, Aufbau (Spec 9.2, 9.5, 9.6)", () => {
     expect(list.querySelectorAll("li")).toHaveLength(3);
   });
 
-  it("jeder Vorschlag ist ein <li> mit Kuerzel, Text und genau einem Connect-Knopf; Startfokus auf dem ersten", async () => {
+  it("each suggestion is an <li> with initials, text and exactly one Connect button; the start focus is on the first", async () => {
     invokeMock.mockImplementation(scriptedInvoke({ suggest_hosts: Promise.resolve([JUMP, NO_USER]) }));
     const { container } = mount();
     await flush();
@@ -1262,7 +1239,7 @@ describe("UI v2 Erststart, Aufbau (Spec 9.2, 9.5, 9.6)", () => {
     expect(document.activeElement).toBe(buttons[0]);
   });
 
-  it("mit Vorschlaegen ist das Formular zugeklappt; der Umschalter klappt es auf und fokussiert das erste Feld", async () => {
+  it("with suggestions the form is collapsed; the toggle expands it and focuses the hostname field", async () => {
     invokeMock.mockImplementation(scriptedInvoke({ suggest_hosts: Promise.resolve([JUMP]) }));
     const { container } = mount();
     await flush();
@@ -1278,7 +1255,7 @@ describe("UI v2 Erststart, Aufbau (Spec 9.2, 9.5, 9.6)", () => {
     expect(document.activeElement).toBe(container.querySelector("input[name=hostname]"));
   });
 
-  it("ohne Vorschlaege ist das Formular offen, der Umschalter fehlt, Startfokus im ersten Feld", async () => {
+  it("without suggestions the form is open, the toggle is hidden, and the start focus is in the hostname field", async () => {
     invokeMock.mockImplementation(scriptedInvoke({ suggest_hosts: Promise.resolve([]) }));
     const { container } = mount();
     await flush();
@@ -1289,7 +1266,7 @@ describe("UI v2 Erststart, Aufbau (Spec 9.2, 9.5, 9.6)", () => {
     expect(document.activeElement).toBe(container.querySelector("input[name=hostname]"));
   });
 
-  it("Connect am Vorschlag verbindet direkt mit dessen Werten und sperrt den Knopf waehrenddessen", async () => {
+  it("Connect on a suggestion connects directly with its values and disables the button meanwhile", async () => {
     let resolveConnect: (id: string) => void = () => {};
     const pending = new Promise<string>((r) => { resolveConnect = r; });
     invokeMock.mockImplementation(scriptedInvoke({ suggest_hosts: Promise.resolve([JUMP]), connect_host: pending }));
@@ -1310,7 +1287,7 @@ describe("UI v2 Erststart, Aufbau (Spec 9.2, 9.5, 9.6)", () => {
     expect(invokeMock).toHaveBeenCalledWith("run_preflight", { hostId: "h0" });
   });
 
-  it("Klick auf die Zeile (nicht den Knopf) leitet an den Knopf weiter -- genau ein connect_host", async () => {
+  it("a click on the row (not the button) is passed on to the button: exactly one connect_host", async () => {
     invokeMock.mockImplementation(scriptedInvoke({ suggest_hosts: Promise.resolve([JUMP]) }));
     const { container } = mount();
     await flush();
@@ -1319,7 +1296,7 @@ describe("UI v2 Erststart, Aufbau (Spec 9.2, 9.5, 9.6)", () => {
     expect(invokeMock.mock.calls.filter((c) => c[0] === "connect_host")).toHaveLength(1);
   });
 
-  it("Vorschlag ohne user oeffnet das vorbelegte Formular mit Fokus im user-Feld statt zu verbinden", async () => {
+  it("a suggestion without a user opens the prefilled form with the focus in the user field instead of connecting", async () => {
     invokeMock.mockImplementation(scriptedInvoke({ suggest_hosts: Promise.resolve([NO_USER]) }));
     const { container } = mount();
     await flush();
@@ -1330,9 +1307,9 @@ describe("UI v2 Erststart, Aufbau (Spec 9.2, 9.5, 9.6)", () => {
     expect(document.activeElement).toBe(container.querySelector("input[name=user]"));
   });
 
-  // Wie auf dem direkten Weg (`valueFromSuggestion`) ist der Alias der Name:
-  // ohne ihn hiesse der gespeicherte Host wie sein Hostname.
-  it("Vorschlag ohne user traegt seinen Alias als Namen ins Formular, und der Host wird unter ihm gespeichert", async () => {
+  // As when a suggestion connects directly (`valueFromSuggestion`), the alias
+  // is the name; without it the saved host would be named after its hostname.
+  it("a suggestion without a user puts its alias into the form as the name, and the host is saved under it", async () => {
     const aliased = { alias: "build-box", hostname: "192.0.2.10", user: null, port: null, identity_file: null };
     invokeMock.mockImplementation(scriptedInvoke({ suggest_hosts: Promise.resolve([aliased]) }));
     const { container } = mount();
@@ -1353,7 +1330,7 @@ describe("UI v2 Erststart, Aufbau (Spec 9.2, 9.5, 9.6)", () => {
     expect(added.entry.hostname).toBe("192.0.2.10");
   });
 
-  it("die Detailzeile nennt bei einem Schluessel-Vorschlag den Dateinamen (Spec 9.2, Ruling 4)", async () => {
+  it("the detail line of a suggestion with a key names the key's file name (UI v2 spec §9.2)", async () => {
     invokeMock.mockImplementation(
       scriptedInvoke({ suggest_hosts: Promise.resolve([{ ...JUMP, identity_file: "C:/Users/x/.ssh/id_ed25519" }]) }),
     );
@@ -1364,7 +1341,7 @@ describe("UI v2 Erststart, Aufbau (Spec 9.2, 9.5, 9.6)", () => {
     );
   });
 
-  it("compact blendet Marke und Fusszeile aus", async () => {
+  it("compact hides the brand and the footer", async () => {
     invokeMock.mockImplementation(scriptedInvoke({ suggest_hosts: Promise.resolve([JUMP]) }));
     const { container } = mount(() => {}, true);
     await flush();
@@ -1374,15 +1351,12 @@ describe("UI v2 Erststart, Aufbau (Spec 9.2, 9.5, 9.6)", () => {
     expect(container.querySelector(".first-run-card")).not.toBeNull();
   });
 
-  // Fix-Runde 1, Befund 1 (Important): der Vorschlagspfad ging
-  // bislang direkt in `connect()`, OHNE `existingHosts` (nur `host-form.ts`
-  // ueber `mountForm` sah diese Liste) -- ein bereits gespeicherter Host
-  // liess sich per Vorschlag ein ZWEITES Mal verbinden, ohne je die
-  // Duplikat-Warnung aus Spec 9.4 zu sehen. `bastion.example`/`ops`/`2222`
-  // steckt hier ABSICHTLICH sowohl in `JUMP` als auch im gescripteten
-  // `list_hosts`-Eintrag `h9` -- exakt der Fall aus dem Fehlschlagsszenario
-  // des Befunds.
-  it("Vorschlag eines bereits gespeicherten Hosts oeffnet das Formular mit Duplikatwarnung statt blind zu verbinden", async () => {
+  // Only the form shows the duplicate warning, so a suggestion for a host that
+  // is already saved must not connect directly: the host could be saved a
+  // SECOND time without the user ever seeing the warning.
+  // `bastion.example`, `ops` and `2222` are in `JUMP` AND in the scripted
+  // `list_hosts` entry `h9` on purpose.
+  it("a suggestion for a host that is already saved opens the prefilled form instead of connecting blindly", async () => {
     invokeMock.mockImplementation(
       scriptedInvoke({
         suggest_hosts: Promise.resolve([JUMP]),
@@ -1414,17 +1388,14 @@ describe("UI v2 Erststart, Aufbau (Spec 9.2, 9.5, 9.6)", () => {
     );
     expect((container.querySelector("input[name=user]") as HTMLInputElement).value).toBe("ops");
     expect(document.activeElement).toBe(container.querySelector("input[name=hostname]"));
-    // `host-form.ts` zeigt die Duplikat-Warnung ERST beim Absenden
-    // (`form.addEventListener("submit", ...)`), nicht synchron beim Mounten
-    // -- ein `[role=alert]`-Text ist an dieser Stelle also noch leer. Diese
-    // Zusicherung haette nichts zu pruefen und bleibt deshalb aus.
+    // `host-form.ts` shows the duplicate warning only on submit (its `submit`
+    // listener), not when it mounts, so the `[role=alert]` text is still
+    // empty here. An assertion on it would check nothing and is left out.
   });
 
-  // Fix-Runde 1, Befund 3 (Minor): war bislang ungetestet -- nur der Sperr-
-  // zustand WAEHREND eines laufenden Versuchs hatte einen Test, nicht die
-  // Freigabe DANACH. Der `finally`-Block soll das bereits erledigen --
-  // dieser Test ist die Gegenprobe dazu (Regressions-Anker).
-  it("gibt nach einem fehlgeschlagenen Vorschlag-Connect die Knoepfe wieder frei und zeigt die Detailzeile erneut", async () => {
+  // The lock DURING an attempt is tested above; this is the release AFTER a
+  // failed one, done by the `finally` block of `connect()`.
+  it("enables the buttons again after a failed connect from a suggestion and shows the detail line again", async () => {
     invokeMock.mockImplementation(
       scriptedInvoke({
         suggest_hosts: Promise.resolve([JUMP]),
@@ -1447,20 +1418,20 @@ describe("UI v2 Erststart, Aufbau (Spec 9.2, 9.5, 9.6)", () => {
   });
 });
 
-// --- Aufgabe 12 (UI v2, Spec 9.3 bis 9.5): was NACH dem Connect passiert.
-// `ConnectError.code` entscheidet zwischen einem Geheimnisfeld unter der
-// angeklickten Zeile (Passphrase/Passwort, aus `credential-field.ts`) und
-// einer Fehlerflaeche mit Retry, Edit details und Copy diagnostics; die
-// Pruefliste traegt waehrend der Pruefung die Ueberschrift "Checking {alias}"
-// und danach ihr Ergebnis ("{alias} is ready" / "is not ready yet", Spec
-// 2026-11-15 §4.2), Zeilen mit Icon und verstecktem Zustandswort, und der
-// Fokus laeuft weiter auf Save host bzw. Check again.
-describe("UI v2 Erststart, Anmeldezweig und Pruefliste (Spec 9.3-9.5)", () => {
+// --- UI v2 spec §9.3 to §9.5: what happens AFTER Connect. `ConnectError.code`
+// decides between a secret field under the clicked row (passphrase or
+// password, from `credential-field.ts`) and an error box with Retry, Edit
+// details and Copy diagnostics. The check list is headed "Checking {alias}"
+// during the check and names the result afterwards ("{alias} is ready" or
+// "is not ready yet", first-run spec 2026-11-15 §4.2); its rows have an icon
+// and a hidden state word, and the focus moves on to "Save host" or "Check
+// again".
+describe("UI v2 first run, sign-in branch and check list (UI v2 spec §9.3 to §9.5)", () => {
   const KEYED = { ...JUMP, identity_file: "C:/Users/x/.ssh/id_ed25519" };
 
-  /** Laesst den ERSTEN `connect_host`-Aufruf scheitern und jeden weiteren
-   * gelingen -- genau der Ablauf "Fehler, Geheimnis nachreichen, Erfolg".
-   * NUR EINMAL je Test bauen: der Zaehler lebt in dieser Closure. */
+  /** Makes the FIRST `connect_host` call fail and every later one succeed:
+   * the sequence "error, enter the secret, success". Build it ONCE per mount
+   * whose calls it counts: the counter lives in this closure. */
   function rejectOnce(code: string, message: string) {
     let calls = 0;
     return (command: string, args?: unknown) => {
@@ -1472,9 +1443,9 @@ describe("UI v2 Erststart, Anmeldezweig und Pruefliste (Spec 9.3-9.5)", () => {
     };
   }
 
-  it("password_required zeigt das Passwortfeld unter der Zeile; erneutes Connect sendet das Passwort; Continue speichert auth_kind password", async () => {
+  it("password_required shows the password field under the row; Connect again sends the password; Save host saves auth_kind password", async () => {
     const onHostReady = vi.fn();
-    const script = rejectOnce("password_required", "auth failed"); // EINMAL bauen: der Zaehler lebt in der Closure
+    const script = rejectOnce("password_required", "auth failed"); // built ONCE: the counter lives in the closure
     invokeMock.mockImplementation((command: string, args?: unknown) =>
       command === "suggest_hosts" ? Promise.resolve([JUMP]) : script(command, args),
     );
@@ -1506,7 +1477,7 @@ describe("UI v2 Erststart, Anmeldezweig und Pruefliste (Spec 9.3-9.5)", () => {
     expect(onHostReady).toHaveBeenCalledTimes(1);
   });
 
-  it("passphrase_required bei einem Schluessel-Vorschlag zeigt das Passphrasenfeld; Enter sendet", async () => {
+  it("passphrase_required for a suggestion with a key shows the passphrase field; Enter sends", async () => {
     const script = rejectOnce("passphrase_required", "locked key");
     invokeMock.mockImplementation((command: string, args?: unknown) =>
       command === "suggest_hosts" ? Promise.resolve([KEYED]) : script(command, args),
@@ -1526,7 +1497,7 @@ describe("UI v2 Erststart, Anmeldezweig und Pruefliste (Spec 9.3-9.5)", () => {
     });
   });
 
-  it("auth_rejected ohne Schluessel oeffnet das Passwortfeld (Ruling), mit Schluessel die Fehlerflaeche", async () => {
+  it("auth_rejected without a key opens the password field, with a key the error box", async () => {
     const script = rejectOnce("auth_rejected", "agent not reachable");
     invokeMock.mockImplementation((command: string, args?: unknown) =>
       command === "suggest_hosts" ? Promise.resolve([JUMP, KEYED]) : script(command, args),
@@ -1547,10 +1518,11 @@ describe("UI v2 Erststart, Anmeldezweig und Pruefliste (Spec 9.3-9.5)", () => {
     expect(Array.from(error.querySelectorAll("button")).map((b) => b.textContent)).toEqual(["Retry", "Edit details", "Copy diagnostics"]);
   });
 
-  // Spec 2026-11-15 §3.3: die Beschriftung des Felds sagt, was HIER gefragt
-  // ist. "Key passphrase (only needed if the stored key has one)" stand unter
-  // der Meldung "This key is passphrase-protected. Enter the passphrase.".
-  it("das Passphrasenfeld unter einem Vorschlag heisst 'Passphrase for this key'", async () => {
+  // First-run spec 2026-11-15 §3.3: the label of the field says what is asked
+  // HERE. The sidebar's "Key passphrase (only needed if the stored key has
+  // one)" would contradict the message "This key is passphrase-protected.
+  // Enter the passphrase." right above it.
+  it("the passphrase field under a suggestion is labelled 'Passphrase for this key'", async () => {
     const script = rejectOnce("passphrase_required", "This key is passphrase-protected. Enter the passphrase.");
     invokeMock.mockImplementation((command: string, args?: unknown) =>
       command === "suggest_hosts" ? Promise.resolve([KEYED]) : script(command, args),
@@ -1563,7 +1535,7 @@ describe("UI v2 Erststart, Anmeldezweig und Pruefliste (Spec 9.3-9.5)", () => {
     expect(input.closest("label")?.textContent).toBe("Passphrase for this key");
   });
 
-  it("nach einem abgelehnten Agent heisst das Passwortfeld 'Or enter the password for {user}'; bei password_required bleibt 'Password'", async () => {
+  it("after a rejected agent the password field is labelled 'Or enter the password for {user}'; for password_required it stays 'Password'", async () => {
     const rejected = rejectOnce("auth_rejected", "ssh-agent not reachable.");
     invokeMock.mockImplementation((command: string, args?: unknown) =>
       command === "suggest_hosts" ? Promise.resolve([JUMP]) : rejected(command, args),
@@ -1587,9 +1559,9 @@ describe("UI v2 Erststart, Anmeldezweig und Pruefliste (Spec 9.3-9.5)", () => {
     expect(second.container.querySelector("input[name=password]")?.closest("label")?.textContent).toBe("Password");
   });
 
-  // Der Server bietet fuer das Konto kein Passwort an: unter dieser Meldung
-  // darf nicht wieder das Feld "Or enter the password for …" stehen.
-  it("lehnt der Server danach auch das Passwort als Weg ab, steht die Fehlerflaeche da, nicht wieder das Feld", async () => {
+  // The server offers no password sign-in for the account: under that message
+  // the field "Or enter the password for …" must not appear again.
+  it("when the server then refuses password sign-in as well, the error box appears, not the field again", async () => {
     let calls = 0;
     invokeMock.mockImplementation((command: string, args?: unknown) => {
       if (command === "suggest_hosts") return Promise.resolve([JUMP]);
@@ -1618,11 +1590,11 @@ describe("UI v2 Erststart, Anmeldezweig und Pruefliste (Spec 9.3-9.5)", () => {
     expect(Array.from(error.querySelectorAll("button")).map((b) => b.textContent)).toEqual(["Retry", "Edit details", "Copy diagnostics"]);
   });
 
-  // Der letzte Versuch traegt nach dem Folgefeld das getippte Geheimnis und
-  // die Anmeldeart des Feldes. Ins Formular gehoert nur, was der Vorschlag
-  // trug (Spec 2026-11-15 §3.2): Ein abgelehntes Passwort stuende sonst
-  // vorausgefuellt da, mit "Password" als gewaehlter Anmeldeart.
-  it("Edit details nach einem getippten Passwort traegt weder das Passwort noch dessen Anmeldeart ins Formular", async () => {
+  // After the follow-up field, the last attempt carries the typed secret and
+  // the sign-in method of that field. Only what the suggestion had belongs
+  // in the form (first-run spec 2026-11-15 §3.2); otherwise a rejected
+  // password would appear prefilled, with "Password" as the chosen method.
+  it("Edit details after a typed password carries neither the password nor its sign-in method into the form", async () => {
     let calls = 0;
     invokeMock.mockImplementation((command: string, args?: unknown) => {
       if (command === "suggest_hosts") return Promise.resolve([JUMP]);
@@ -1648,13 +1620,13 @@ describe("UI v2 Erststart, Anmeldezweig und Pruefliste (Spec 9.3-9.5)", () => {
     const form = container.querySelector<HTMLElement>(".host-form-view")!;
     expect(form.querySelector<HTMLInputElement>("input[name=user]")!.value).toBe("ops");
     expect(form.querySelector<HTMLSelectElement>("select[name=auth]")!.value).not.toBe("password");
-    // Das Formular haengt nur das Feld der gewaehlten Anmeldeart ein; keines davon traegt einen Wert.
+    // The form shows only the field of the chosen method; none of them holds a value.
     expect(Array.from(form.querySelectorAll<HTMLInputElement>("input[type=password]")).map((input) => input.value).join("")).toBe("");
   });
 
-  // Dasselbe mit einem Vorschlag, der einen Schluessel traegt: Der Pfad des
-  // Vorschlags bleibt gewaehlt, die getippte Passphrase kommt nicht mit.
-  it("Edit details nach einer getippten Passphrase behaelt den Schluessel des Vorschlags, ohne die Passphrase", async () => {
+  // The same with a suggestion that names a key: the suggestion's path stays
+  // chosen, and the typed passphrase does not come along.
+  it("Edit details after a typed passphrase keeps the suggestion's key, without the passphrase", async () => {
     let calls = 0;
     invokeMock.mockImplementation((command: string, args?: unknown) => {
       if (command === "suggest_hosts") return Promise.resolve([KEYED]);
@@ -1683,10 +1655,10 @@ describe("UI v2 Erststart, Anmeldezweig und Pruefliste (Spec 9.3-9.5)", () => {
     expect(Array.from(form.querySelectorAll<HTMLInputElement>("input[type=password]")).map((input) => input.value).join("")).toBe("");
   });
 
-  // Spec 2026-11-15 §3.2: ein Vorschlag, der nicht verbindet, liess nur
-  // "Retry" -- mit demselben falschen Benutzer oder Port. "Edit details"
-  // traegt seine Werte ins Formular.
-  it("Edit details an der Fehlerflaeche oeffnet das Formular mit den Werten des Vorschlags und raeumt die Flaeche", async () => {
+  // First-run spec 2026-11-15 §3.2: without "Edit details", a suggestion that
+  // does not connect would leave only "Retry", with the same wrong user or
+  // port. "Edit details" carries its values into the form.
+  it("Edit details on the error box opens the form with the suggestion's values and removes the box", async () => {
     invokeMock.mockImplementation((command: string, args?: unknown) =>
       command === "suggest_hosts" ? Promise.resolve([KEYED]) : command === "connect_host" ? Promise.reject({ code: "host_unreachable", message: "Host not reachable. Check hostname, port and network." }) : scriptedInvoke()(command, args),
     );
@@ -1712,7 +1684,7 @@ describe("UI v2 Erststart, Anmeldezweig und Pruefliste (Spec 9.3-9.5)", () => {
     expect(document.activeElement).toBe(field("hostname"));
   });
 
-  it("Edit details steht auch neben dem Feld fuer Passwort oder Passphrase", async () => {
+  it("Edit details also appears next to the field for a password or passphrase", async () => {
     const script = rejectOnce("password_required", "auth failed");
     invokeMock.mockImplementation((command: string, args?: unknown) =>
       command === "suggest_hosts" ? Promise.resolve([JUMP]) : script(command, args),
@@ -1728,12 +1700,11 @@ describe("UI v2 Erststart, Anmeldezweig und Pruefliste (Spec 9.3-9.5)", () => {
     await flush();
 
     expect(container.querySelector<HTMLInputElement>(".host-form-view input[name=user]")!.value).toBe("ops");
-    // Ein Vorschlag ohne Schluessel verband ueber den Agenten; die Anmeldeart
-    // bleibt im Formular offen, statt eine Wahl vorzutaeuschen.
+    // Opening the form does not connect again.
     expect(invokeMock.mock.calls.filter((c) => c[0] === "connect_host")).toHaveLength(1);
   });
 
-  it("host_unreachable zeigt die Fehlerflaeche; Retry versucht es erneut; kein run_preflight", async () => {
+  it("host_unreachable shows the error box; Retry tries again; no run_preflight", async () => {
     invokeMock.mockImplementation((command: string, args?: unknown) =>
       command === "suggest_hosts" ? Promise.resolve([JUMP]) : command === "connect_host" ? Promise.reject({ code: "host_unreachable", message: "timeout" }) : scriptedInvoke()(command, args),
     );
@@ -1750,7 +1721,7 @@ describe("UI v2 Erststart, Anmeldezweig und Pruefliste (Spec 9.3-9.5)", () => {
     expect(container.querySelector("[role=alert]")?.textContent ?? "").toBe("");
   });
 
-  it("Pruefzeilen: 26er-Zeile mit Icon, verstecktem Zustandswort und Text; blockierend fokussiert Check again", async () => {
+  it("check rows: icon, hidden state word and text; a blocked check focuses Check again", async () => {
     invokeMock.mockImplementation(
       scriptedInvoke({
         suggest_hosts: Promise.resolve([JUMP]),
@@ -1763,15 +1734,16 @@ describe("UI v2 Erststart, Anmeldezweig und Pruefliste (Spec 9.3-9.5)", () => {
     await flush();
     const rows = Array.from(container.querySelectorAll<HTMLElement>(".preflight-check"));
     expect(rows).toHaveLength(3);
-    // Spec 2026-11-15 §4.2: tmux steht oben, es ist die Zeile, an der ein
-    // neuer Host am haeufigsten haengt.
+    // First-run spec 2026-11-15 §4.2: tmux comes first; it is the row on
+    // which a new host most often fails.
     expect(rows[0].querySelector(".icon-box[data-icon='x']")).not.toBeNull();
     expect(rows[0].querySelector(".preflight-check-glyph")?.classList.contains("ab-visually-hidden")).toBe(true);
     expect(rows[0].textContent).toContain("✗ tmux 3.0 or newer");
     expect(rows[1].textContent).toContain("✓ base64 command");
     expect(rows[2].textContent).toContain("✓ Writable folder for the tmux socket");
     expect(container.querySelector(".first-run-preflight .first-run-section-label")?.textContent).toBe("jump is not ready yet");
-    // §4.1: der naechste Schritt ist die Wiederholung, nicht der Weg zurueck.
+    // First-run spec 2026-11-15 §4.1: the next step is to check again, not
+    // to go back.
     const recheck = container.querySelector<HTMLButtonElement>(".first-run-preflight-actions .first-run-recheck")!;
     expect(recheck.hidden).toBe(false);
     expect(recheck.textContent).toBe("Check again");
@@ -1845,7 +1817,7 @@ describe("mountFirstRun: reservation ownership", () => {
     expect(container.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(false);
   });
 
-  it("does not reserve when disposed while TOFU listeners are still being installed", async () => {
+  it("does not reserve when disposed while the connection listeners are still being installed", async () => {
     const ready = deferred<void>();
     invokeMock.mockImplementation(scriptedInvoke());
     const { container, handle } = mount(undefined, false, () => ready.promise);
@@ -1862,11 +1834,11 @@ describe("mountFirstRun: reservation ownership", () => {
   });
 });
 
-// UX-Spec §10: "Was ist passiert. Was tun." `connect.error` nennt nur bei
-// Code `other` (oder ohne Code) den Host vor der Meldung; jeder andere Code
-// traegt schon die Nutzermeldung des Backends. Die Pruefung hat ihren eigenen
-// Text, und ein gescheitertes Speichern zeigt den Satz des Backends ganz.
-describe("UX-Spec §10: Texte beim Verbinden, Pruefen und Speichern", () => {
+// UX spec §10: "What happened. What to do." `connect.error` names the host
+// before the message only for the code `other` (or without a code); every
+// other code already carries the backend's message for the user. The check
+// has its own text, and a failed save shows the backend's sentence in full.
+describe("UX spec §10: texts when connecting, checking and saving", () => {
   async function submitWith(overrides: Record<string, unknown>): Promise<HTMLElement> {
     invokeMock.mockImplementation(scriptedInvoke(overrides));
     const { container } = mount();
@@ -1883,27 +1855,27 @@ describe("UX-Spec §10: Texte beim Verbinden, Pruefen und Speichern", () => {
     expect(errorText(container)).toBe("Couldn't connect to 192.0.2.10: resolver crashed");
   });
 
-  it("jeder andere Code: nur die Nutzermeldung des Backends", async () => {
+  it("any other code: only the backend's message for the user", async () => {
     const message = "The host key wasn't confirmed in time, so aidevbridge didn't connect.";
     const container = await submitWith({ connect_host: Promise.reject({ code: "connect_timeout", message }) });
     expect(errorText(container)).toBe(message);
   });
 
-  it("nach dem Verbinden: Connected to {alias}. Checking the host…", async () => {
+  it("after connecting: Connected to {alias}. Checking the host…", async () => {
     const container = await submitWith({ run_preflight: new Promise(() => {}) });
-    // Die Statuszeile der Karte, nicht der Ladehinweis davor (gleiche Klasse).
+    // The status line of the card, not the loading notice before it (same class).
     expect(container.querySelector('.first-run-card > .first-run-notice[aria-live="polite"]')?.textContent).toBe(
       "Connected to 192.0.2.10. Checking the host…",
     );
   });
 
-  it("eine gescheiterte Pruefung hat ihren eigenen Text", async () => {
+  it("a failed check has its own text", async () => {
     const container = await submitWith({ run_preflight: Promise.reject("preflight probe crashed") });
     expect(checkText(container)).toBe(
       "Connected, but the host check failed: preflight probe crashed. Check again, or go back.",
     );
-    // Sie steht unter der Ueberschrift der Pruefung, nicht in der Fehlerzeile
-    // der Karte darueber.
+    // It appears under the heading of the check, not in the error line of the
+    // card above.
     expect(errorText(container)).toBe("");
     const section = container.querySelector<HTMLElement>(".first-run-preflight")!;
     const heading = section.querySelector("h3")!;
@@ -1911,32 +1883,34 @@ describe("UX-Spec §10: Texte beim Verbinden, Pruefen und Speichern", () => {
     expect(heading.compareDocumentPosition(message) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  // Spec 2026-11-15 §4.3: die Saetze des Backends enden mit Punkt, der Text
-  // der Oberflaeche setzt seinen eigenen dahinter -- "…reason).. Check again".
-  it("eine gescheiterte Pruefung setzt keinen zweiten Punkt hinter einen Satz des Backends", async () => {
+  // First-run spec 2026-11-15 §4.3: the backend's sentences end with a
+  // period, and the text of the interface puts its own after them, which
+  // would give "…reason).. Check again".
+  it("a failed check puts no second period after a sentence of the backend", async () => {
     const container = await submitWith({ run_preflight: Promise.reject("The SSH command failed (exec, channel closed).") });
     expect(checkText(container)).toBe(
       "Connected, but the host check failed: The SSH command failed (exec, channel closed). Check again, or go back.",
     );
   });
 
-  // Es laeuft nichts mehr: "Running checks…" und "Checking {alias}" ueber der
-  // Fehlermeldung behaupteten das Gegenteil.
-  it("eine gescheiterte Pruefung laesst weder die laufende Zeile noch die Ueberschrift mit dem Host stehen", async () => {
+  // Nothing runs any more: "Running checks…" and "Checking {alias}" above the
+  // error message would claim the opposite.
+  it("a failed check leaves neither the running line nor the heading with the host", async () => {
     const container = await submitWith({ run_preflight: Promise.reject("preflight probe crashed") });
     const section = container.querySelector<HTMLElement>(".first-run-preflight")!;
 
     expect(section.querySelector(".first-run-preflight-list")!.childElementCount).toBe(0);
     expect(section.textContent).not.toContain("Running checks…");
     expect(section.querySelector("h3")?.textContent).toBe("Host check");
-    // Der Weg zurueck steht weiter da.
+    // "Back" is still there.
     expect(section.hidden).toBe(false);
     expect(Array.from(section.querySelectorAll("button")).find((b) => b.textContent === "Back")?.hidden).toBe(false);
   });
 
-  // Spec 2026-11-15 §4.1: "Back" gibt die Verbindung frei. Wer auf dem Host
-  // eben tmux nachinstalliert hat, soll nicht neu verbinden muessen.
-  it("eine gescheiterte Pruefung laesst sich auf derselben Verbindung wiederholen", async () => {
+  // First-run spec 2026-11-15 §4.1: "Back" releases the connection, so
+  // someone who has just installed tmux on the host would have to connect
+  // again. "Check again" asks on the same connection.
+  it("a failed check can be repeated on the same connection", async () => {
     let runs = 0;
     const script = scriptedInvoke();
     invokeMock.mockImplementation((command: string, args?: unknown) => {
@@ -1971,7 +1945,7 @@ describe("UX-Spec §10: Texte beim Verbinden, Pruefen und Speichern", () => {
     expect(document.activeElement).toBe(save);
   });
 
-  it("ein zweiter Klick waehrend der laufenden Wiederholung fragt den Host nicht doppelt", async () => {
+  it("a second click while the repeated check runs does not ask the host twice", async () => {
     let runs = 0;
     let resolveSecond: (report: unknown) => void = () => {};
     const script = scriptedInvoke();
@@ -1993,29 +1967,29 @@ describe("UX-Spec §10: Texte beim Verbinden, Pruefen und Speichern", () => {
     recheck.click();
     await flush();
     expect(recheck.hidden).toBe(true);
-    // Der Handler muss dieselbe Invariante wahren wie die Anzeige.
+    // The handler has to keep the same invariant as the display.
     recheck.dispatchEvent(new MouseEvent("click"));
     await flush();
     expect(runs).toBe(2);
 
     resolveSecond({ tmux_version: null, has_base64: true, socket_dir_writable: true, blocking_problem: "tmux missing" });
     await flush();
-    // Nach dem Ergebnis ist die Wiederholung wieder moeglich.
+    // Once the result is in, the check can be repeated again.
     expect(recheck.hidden).toBe(false);
     recheck.click();
     await flush();
     expect(runs).toBe(3);
   });
 
-  // §4.2: nach der Pruefung laeuft nichts mehr -- die Statuszeile sagte
-  // weiter "Checking the host…".
-  it("nach der Pruefung steht die Statuszeile nicht mehr auf 'Checking the host…'", async () => {
+  // First-run spec 2026-11-15 §4.2: after the check nothing runs any more, so
+  // the status line must not keep saying "Checking the host…".
+  it("after the check the status line no longer says 'Checking the host…'", async () => {
     const container = await submitWith({});
     expect(container.querySelector('.first-run-card > .first-run-notice[aria-live="polite"]')?.textContent).toBe("");
     expect(container.querySelector(".first-run-preflight .preflight-check")?.textContent).toContain("found 3.4");
   });
 
-  it("ein gescheitertes Speichern zeigt den Satz des Backends ganz, ohne Verbindungstext", async () => {
+  it("a failed save shows the backend's sentence in full, without a connection text", async () => {
     const sentence = "could not write C:\\Users\\x\\settings.toml.tmp: Access is denied. (os error 5)";
     const container = await submitWith({ add_host: Promise.reject(sentence) });
     Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent === "Save host")!.click();
@@ -2023,7 +1997,7 @@ describe("UX-Spec §10: Texte beim Verbinden, Pruefen und Speichern", () => {
     expect(errorText(container)).toBe(sentence);
   });
 
-  it("ein Vorschlag mit Code other nennt ebenso den Host vor der Meldung", async () => {
+  it("a suggestion with the code other names the host before the message too", async () => {
     invokeMock.mockImplementation((command: string, args?: unknown) =>
       command === "suggest_hosts"
         ? Promise.resolve([JUMP])
