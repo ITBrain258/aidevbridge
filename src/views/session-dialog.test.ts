@@ -197,14 +197,14 @@ describe("mountSessionDialog: a session name of one's own", () => {
   // the app can neither open nor end the session by its name, `.` and `:` are
   // replaced silently, and an umlaut is stored differently depending on the
   // tmux version.
-  for (const [beschreibung, hostile] of [
-    ["ein #", "log#H"],
-    ["ein $", "log$x"],
-    ["einen Punkt", "log.1"],
-    ["einen Doppelpunkt", "log:1"],
-    ["einen Umlaut", "büro"],
+  for (const [description, hostile] of [
+    ["a #", "log#H"],
+    ["a $", "log$x"],
+    ["a dot", "log.1"],
+    ["a colon", "log:1"],
+    ["an umlaut", "büro"],
   ] as const) {
-    it(`refuses ${beschreibung} BEFORE submitting`, async () => {
+    it(`refuses ${description} BEFORE submitting`, async () => {
       const { el, onSubmit } = await mountDialog({ initialCwd: "/tmp" });
       nameInput(el).value = hostile;
       submit(el);
@@ -454,10 +454,10 @@ describe("editHost", () => {
   // through `onDisconnectHost`, tested in `main.test.ts`).
   it("does NOT disconnect by itself, in any host state", async () => {
     for (const state of ["connected", "connecting", "disconnected", "failed"] as const) {
-      const rufe: string[] = [];
+      const calls: string[] = [];
       invokeMock.mockReset();
       invokeMock.mockImplementation((cmd: string) => {
-        rufe.push(cmd);
+        calls.push(cmd);
         return Promise.resolve();
       });
       await editHost(host({ state }), {
@@ -467,7 +467,7 @@ describe("editHost", () => {
         port: 22,
         auth: { kind: "agent" },
       });
-      expect(rufe).toEqual(["update_host"]);
+      expect(calls).toEqual(["update_host"]);
     }
   });
 
@@ -859,9 +859,9 @@ describe("mountSessionDialog: field errors (UX spec §11)", () => {
   }
 
   it.each([
-    ["ein ungueltiges Zeichen", { name: "log#H" }, "Use only letters, digits, spaces, _ and -. tmux would change other characters."],
+    ["an invalid character", { name: "log#H" }, "Use only letters, digits, spaces, _ and -. tmux would change other characters."],
     [
-      "einen vergebenen Namen",
+      "a name that is taken",
       { name: "deploy", existing: ["deploy"] },
       "A session named 'deploy' already exists on this host. Pick a different name, or open the existing session from the sidebar.",
     ],
