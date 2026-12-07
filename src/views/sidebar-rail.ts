@@ -5,7 +5,7 @@
 // host expands the sidebar and puts the focus on that host's row. Connecting,
 // sessions and notices stay in the sidebar.
 //
-// `main.ts` mounts it after `#sidebar`, as a child of `#app` of its own, and
+// `main.ts` mounts it after `#sidebar`, as a separate child of `#app`, and
 // switches it with `setHidden`. It is not shown when the sidebar is collapsed
 // with the setting "Icon rail when collapsed" off, nor in the compact view.
 //

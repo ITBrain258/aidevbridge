@@ -57,7 +57,7 @@ afterEach(() => {
 });
 
 describe("sidebar-rail: structure", () => {
-  it("sits after #sidebar as a child of its own and starts hidden", () => {
+  it("sits after #sidebar as a separate child of #app and starts hidden", () => {
     const { app, rail } = mount(new AppState(), false);
     expect(Array.from(app.children).map((c) => c.id || c.className)).toEqual(["sidebar", "sb-rail", "grid"]);
     expect(rail.hidden).toBe(true);
@@ -209,8 +209,8 @@ describe("sidebar-rail: Hosts", () => {
     expect(hostButtons(rail)[0].querySelector(".sb-rail-state > span")?.className).toBe("ind ind-fail");
   });
 
-  // The buttons after it stay where they are: only a button that is not
-  // already in its place is moved.
+  // When the first host goes away, the buttons after its button stay where
+  // they are: only a button that is not already in its place is moved.
   it("moves no other button when the first host goes away", () => {
     const s = new AppState();
     s.upsertHost(host("h1"));

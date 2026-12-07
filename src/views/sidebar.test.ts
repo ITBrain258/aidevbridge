@@ -67,8 +67,9 @@ describe("mountSidebar", () => {
   });
 
   // Design system §8.4: a locked input has a shape of its OWN (a triangle, not
-  // the small square of an open session) and the word "Disconnected", checked
-  // by text, not colour, for the same reason as the test above.
+  // the small dot of an open session); its word is "Disconnected"
+  // (`sidebar.state.inputLocked`), checked by text, not colour, for the same
+  // reason as the test above.
   it("shows a locked session with a triangle and the word 'Disconnected', not with the open indicator", () => {
     const el = document.createElement("div");
     const s = new AppState();
@@ -1869,7 +1870,8 @@ describe("mountSidebar: the list as one tab stop", () => {
     expect(document.activeElement).toBe(r[1]); // Session a
     press("ArrowDown");
     press("ArrowDown");
-    expect(document.activeElement).toBe(r[3]); // host row h2, across the host boundary
+    // Host row h2, across the host boundary.
+    expect(document.activeElement).toBe(r[3]);
     press("End");
     expect(document.activeElement).toBe(r[r.length - 1]);
     press("Home");
@@ -2608,8 +2610,8 @@ describe("mountSidebar: Remove with a confirmation", () => {
   });
 });
 
-// Each of these tests covers a path in which the End session question would
-// not keep its promise. Some use a name with spaces on purpose: most other
+// Each of these tests covers a path in which the End session question would not
+// keep its promise. One of them uses a name with spaces on purpose: most other
 // tests in this file use single-letter names, which hide that case.
 describe("mountSidebar: the End session question keeps its promise", () => {
   it("keeps aria-describedby resolvable, also for a name with spaces", () => {
@@ -2808,8 +2810,8 @@ describe("mountSidebar: session names from foreign sessions do not break the foc
 });
 
 // The version and commit in the diagnostics text that "Copy diagnostics"
-// puts on the clipboard: the same source (`appVersionLine()`) as the line
-// under About in the settings. jsdom has no `navigator.clipboard` of its
+// puts on the clipboard: the same line (`appVersionLine()`) that "Copy
+// version info" under About copies. jsdom has no `navigator.clipboard` of its
 // own, so this uses the same stand-in as `terminal.test.ts`.
 describe("mountSidebar: the diagnostics text starts with the version and commit", () => {
   const clipboardWriteText = vi.fn().mockResolvedValue(undefined);
@@ -3214,7 +3216,7 @@ describe("UI v2 spec §7: head, initials, pill, the active host", () => {
   });
 
   // If the toggle is lit, the connection is up: exactly in the state in which
-  // the pill shows the green square of "Online". While connecting it already
+  // the pill shows the green dot of "Online". While connecting it already
   // says "Disconnect" but is not lit yet.
   it("lights the toggle only on a connected host, not while connecting", () => {
     const s = new AppState();
@@ -3277,15 +3279,13 @@ describe("UI v2 spec §7: head, initials, pill, the active host", () => {
   });
 });
 
-// A press gives the row the focus, and `focusin` would mark its host as
-// active at once. During the press the mark is therefore held; it catches up
-// after the click. The hold comes from the time when only the active host
-// showed its toolbar: the mark then moved the rows down 38 px before the
-// release, and the first click on a row of a host that was not active was
-// lost. Since every card shows its toolbar (status display spec 2026-11-14
-// §2), the mark moves nothing; these tests keep the mark and the held redraw
-// as they are. jsdom does not focus on a press by itself: the tests do what
-// the browser does and call `focus()`.
+// A press gives the row the focus, and `focusin` would mark its host as active
+// at once. During the press the mark is therefore held; it catches up after the
+// click. The mark moves no row (every card shows its toolbar, status display
+// spec 2026-11-14 §2) and has no CSS rule. `frozenHostId` flags the running
+// press that the held-back redraw depends on; the tests pin both. Removing the
+// classes is open (docs/stand.md, point 18). jsdom does not focus on a press by
+// itself: the tests do what the browser does and call `focus()`.
 describe("mountSidebar: a press in the list does not move the rows", () => {
   function setup(): {
     el: HTMLElement;
@@ -3610,7 +3610,7 @@ describe("mountSidebar: a press in the list does not move the rows", () => {
   // shown only through the focus inside it. A press on "Retry" must not take
   // that away: under the old rules everything below would have moved up and
   // the click would have been lost.
-  it("a press on a second button in a block shown only through the focus keeps it shown", () => {
+  it("a press on a second button in a block shown only through the focus keeps it in shownBars", () => {
     const { el, h, block } = setupNotice();
     block("h2").querySelector<HTMLInputElement>("input[name=password]")!.focus();
     expect(marked(el)).toEqual(["h1"]);
@@ -3631,9 +3631,10 @@ describe("mountSidebar: a press in the list does not move the rows", () => {
   });
 
   // The focus is in h2, and the press is on a row further down. The focus
-  // leaves h2, and the rule for the focus alone would hide its toolbar before
-  // the release; the hold has to last across a redraw as well.
-  it("a block the focus leaves on a press keeps its toolbar until after the click, also across a redraw", () => {
+  // leaves h2, and under the old rules (modelled by `shownBars`) the focus rule
+  // alone would have hidden its toolbar before the release; the hold has to
+  // last across a redraw as well.
+  it("a block the focus leaves on a press stays in shownBars until after the click, also across a redraw", () => {
     const { el, s, block } = setupNotice();
     buttonIn(block("h2"), "Details").focus();
     const before = shownBars(el);

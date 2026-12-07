@@ -1,8 +1,8 @@
 // The sidebar's resize handle (UX spec §7.8): a 6 px strip with
 // `role="separator"` just right of `#sidebar`, in the gap to the grid. The
 // width lives in the token `--ab-sidebar-w`, from which `#app` takes its first
-// column; this module sets it inline on its target (`#app`) and is its only
-// writer at run time. Until it sets one, the default from styles.css applies.
+// column; this module sets it inline on `#app` and is the token's only writer
+// at run time. Until it sets one, the default from styles.css applies.
 //
 // While dragging, the token follows and, through `onInput`, so does the layout
 // of the tiles. The terminals adapt only on release, once (grid spec
@@ -22,7 +22,7 @@ import { t } from "../i18n/t";
  * The lower bound is 208: only from 208 px on does the toolbar of a connected
  * host (Disconnect, New session, Reload sessions, ⋯) fit in one line, also
  * with the list's scroll bar, and from 240 the arrow steps hit exactly 224
- * and 208. Rust still accepts 200 to 480 and sets anything outside to 240;
+ * and 208. Rust accepts 200 to 480 and sets anything outside to 240;
  * the clamp here shows a stored value of 200 to 207 as 208, without writing
  * it. */
 export const SIDEBAR_WIDTH_DEFAULT = 240;
@@ -58,8 +58,8 @@ function clampWidth(value: number): number {
   return Math.min(SIDEBAR_WIDTH_MAX, Math.max(SIDEBAR_WIDTH_MIN, Math.round(value)));
 }
 
-/** Appends the handle to `container` (in the app `#sidebar`, after the
- * sidebar itself). */
+/** Appends the handle to `container` (in the app `#sidebar`, after
+ * `.sidebar`). */
 export function mountSidebarResize(container: HTMLElement, opts: SidebarResizeOptions): SidebarResizeHandle {
   let width = SIDEBAR_WIDTH_DEFAULT;
   /** The drag under way: which pointer, where it started, from which
