@@ -85,31 +85,38 @@ top.
 | R6 | `commands.rs` | 620 | #98 | merged |
 | R7 | `commands/tests.rs`, `tests/integration_{preflight,default_socket,status_title,transport,pty}.rs` | 460 | #101 | merged |
 | R8 | `settings.rs` | 510 | #95 | merged |
-| R9 | `tests/acceptance_vm.rs`, `tests/common/`, `tests/acl_runtime.rs`, `tests/capabilities_acl.rs` | 520 | #104 | CI |
-| R10 | `tests/integration_commands.rs`, `tests/integration_tmux.rs` | 430 | #109 | CI |
+| R9 | `tests/acceptance_vm.rs`, `tests/common/`, `tests/acl_runtime.rs`, `tests/capabilities_acl.rs` | 520 | #104 | merged |
+| R10 | `tests/integration_commands.rs`, `tests/integration_tmux.rs` | 430 | #109 | merged |
 | T1 | `src/state/app-state*`, `attention`, `retry-schedule`, `tile-assignment*` | 400 | #86 | merged |
 | T2 | `src/state/workspace*`, `dir-tree*`, `reconnect*`, `ui-settings-sync*` | 430 | #89 | merged |
 | T3 | `keyboard*`, `keymap.ts`, `touch-*`, `platform`, `icons*`, `i18n/`, `random-id*`, `version`, `globals.d.ts`, `theme*` | 430 | #90 | merged |
 | T4 | `terminal-{clipboard,fit,open-queue,prefs}*`, `views/terminal-menu*`, `views/terminal-search*` | 410 | #91 | merged |
-| T5 | `main.ts` | 830 | #103 | CI |
+| T5 | `main.ts` | 830 | #103 | merged |
 | T6 | `main.test.ts` | 1050 | #106 | CI |
-| T7 | `terminal.ts` | 610 | #105 | CI |
+| T7 | `terminal.ts` | 610 | #105 | merged |
 | T8 | `terminal.test.ts` | 590 | #110 | CI |
-| T9 | `views/sidebar.ts` | 830 | #107 | CI |
-| T10 | `views/sidebar.test.ts`, `views/sidebar-resize*`, `views/sidebar-rail*` | 640 |  | writing |
+| T9 | `views/sidebar.ts` | 830 | #107 | merged |
+| T10 | `views/sidebar.test.ts`, `views/sidebar-resize*`, `views/sidebar-rail*` | 640 |  | review |
 | T11 | `views/grid.ts` | 700 | #111 | CI |
-| T12 | `views/grid.test.ts` | 480 |  | writing |
+| T12 | `views/grid.test.ts` | 480 |  | review |
 | T13 | `styles.css` | 940 | #112 | CI |
 | T14 | `views/dialog*`, `views/session-dialog*` | 480 | #92 | merged |
 | T15 | `views/first-run*` | 450 | #96 | merged |
 | T16 | `views/host-form*`, `views/host-key-prompt*` | 460 | #97 | merged |
 | T17 | `views/directory-tree*` | 560 | #100 | merged |
 | T18 | the other small views, `views/types.ts`, `views/quick-open.test.ts`, `views/capacity-errors.contract.test.ts` | 390 | #99 | merged |
-| T19 | `views/settings-*`, `styles.test.ts`, `ipc.contract.test.ts`, `source-hygiene.test.ts`, `index.html`, `vite.config.ts`, `vitest.config.ts` | 440 |  | review |
+| T19 | `views/settings-*`, `styles.test.ts`, `ipc.contract.test.ts`, `source-hygiene.test.ts`, `index.html`, `vite.config.ts`, `vitest.config.ts` | 440 | #114 | CI |
 | S1 | `scripts/`, `fastlane/store-graphics/` | 410 | #113 | CI |
 
 Files without German lines still get the pass for work history and join the
 ratchet with their directory.
+
+The list pull requests: list 1 (#102) and list 2 (#108) are merged. List 3
+follows when waves 6 to 8 are merged: `main.ts`, `main.test.ts`,
+`terminal.ts`, `terminal.test.ts`, `views/sidebar*`, `views/grid*`,
+`styles.css`, `views/settings-*` and the other T19 files, the R9 and R10
+tests (perhaps `src-tauri/tests/` as a whole), `scripts/`,
+`fastlane/store-graphics/`.
 
 **Then by hand:** workflows, shell, PowerShell, Kotlin and Gradle.
 
@@ -385,3 +392,9 @@ is fixed in this train.
     `scripts/release-windows-artifacts.mjs` (about line 448) checks only that
     the major version is at least 24. `engines.node` in `package.json` is
     `^24.15.0 || >=26`, so the script lets Node 25 and 24.0 to 24.14 through.
+27. **`refit()` after `dispose()`** (T12, read from the code, not proven
+    reachable): in `src/terminal.ts` the handle's `refit()` calls
+    `scheduleRefit()` without the `disposed` check that `setFontSize`,
+    `setHidden` and `setTheme` have. A call after `dispose()` would start a
+    timer that `dispose()` no longer clears, and it would call `fit.fit()` on
+    a disposed terminal. Whether the grid ever does that is open.
