@@ -14,6 +14,14 @@ const ENGLISH = [
   'scripts/comment-language.test.mjs',
   'src-tauri/src/local_network.rs',
   'src/keymap.test.ts',
+  'src/state/app-state.test.ts',
+  'src/state/app-state.ts',
+  'src/state/attention.test.ts',
+  'src/state/attention.ts',
+  'src/state/retry-schedule.test.ts',
+  'src/state/retry-schedule.ts',
+  'src/state/tile-assignment.test.ts',
+  'src/state/tile-assignment.ts',
   'src/views/quick-open.ts',
 ];
 
