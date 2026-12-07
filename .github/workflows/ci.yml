@@ -36,11 +36,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@59a558e8c538bf4a23bbffa19e5a278b703f2920 # 1.97.1
         with:
           components: clippy, rustfmt
-      # Usually 25 to 45 s, but apt can hang here for about 25 min, until the
-      # job runs into its limit. So each try has its own limit, apt gives
-      # up on a stalled mirror after 30 s and retries a download itself, and a
-      # failed or hung try runs again, twice at most. Even three tries that
-      # each run out every limit end within the step.
+      # Usually 25 to 45 s, but apt has hung here until the job ran into its
+      # 30-minute limit. So each try has its own limit, apt gives up on a
+      # stalled mirror after 30 s and retries a download itself, and a failed or
+      # hung try runs again, twice at most. Even three tries that each run out
+      # every limit end within the step.
       - name: Install Linux dependencies for Tauri
         if: matrix.name == 'ubuntu'
         timeout-minutes: 20

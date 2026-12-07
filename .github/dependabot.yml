@@ -18,6 +18,7 @@ updates:
       actions:
         patterns: ['*']
     ignore:
-      # The workflows pin the head of the branch 1.97.1, raised by hand with
-      # rust-toolchain.toml; master would need the input `toolchain`.
+      # The workflows pin a commit of dtolnay's branch 1.97.1, its head when it
+      # was raised by hand together with rust-toolchain.toml; master would
+      # need the input `toolchain`.
       - dependency-name: dtolnay/rust-toolchain

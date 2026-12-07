@@ -95,11 +95,11 @@ jobs:
           fi
       # A tag can point at any commit, also at the head of a branch that was
       # never merged, while main takes changes only through pull requests with
-      # green checks; an admin can bypass that ruleset. So a run that can
-      # publish builds only a commit of main: the script fetches main (the
-      # repository is public, it needs no token) and asks git whether the
-      # checked-out commit is main or one of its ancestors. The sign job,
-      # which holds the key, only runs after this job.
+      # green checks (an admin can bypass that ruleset, but every push to main
+      # still runs ci.yml). So a run that can publish builds only a commit of
+      # main: the script fetches main (the repository is public, it needs no
+      # token) and asks git whether the checked-out commit is main or one of its
+      # ancestors. The sign job, which holds the key, only runs after this job.
       - name: The commit to publish is on main
         if: env.PUBLISH_TAG != ''
         run: node scripts/release-on-main.mjs

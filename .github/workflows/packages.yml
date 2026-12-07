@@ -90,11 +90,12 @@ jobs:
           fi
       # A tag can point at any commit, also at the head of a branch that was
       # never merged, while main takes changes only through pull requests with
-      # green checks; an admin can bypass that ruleset. So a run that can
-      # publish builds only a commit of main: the script fetches main (the
-      # repository is public, it needs no token) and asks git whether the
-      # checked-out commit is main or one of its ancestors. Before the build,
-      # which gets the Apple signing secrets.
+      # green checks (an admin can bypass that ruleset, but every push to main
+      # still runs ci.yml). So a run that can publish builds only a commit of
+      # main: the script fetches main (the repository is public, it needs no
+      # token) and asks git whether the checked-out commit is main or one of its
+      # ancestors. This runs before the build, which gets the Apple signing
+      # secrets.
       - name: The commit to publish is on main
         if: env.PUBLISH_TAG != ''
         run: node scripts/release-on-main.mjs
@@ -482,7 +483,7 @@ jobs:
             echo "notes=false" >> "$GITHUB_OUTPUT"
           fi
       # GitHub expressions compare strings without regard to case, so they
-      # would take a run on refs/tags/V0.2.4 for one on the tag v0.2.4, so the
+      # would take a run on refs/tags/V0.2.4 for one on the tag v0.2.4. The
       # decision is made here in bash, which compares exactly.
       - name: Check whether the run's ref is the tag to publish
         id: ref

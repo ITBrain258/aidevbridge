@@ -34,11 +34,11 @@ jobs:
       # Vulnerabilities fail the run, and with --deny unsound so does every
       # advisory of the kind unsound. RUSTSEC-2024-0429 (glib 0.18,
       # VariantStrIter) is exempt: glib comes in only through Tauri's GTK
-      # backend for Linux and is in no package the project ships
-      # (SECURITY.md). So a new advisory of this kind turns the run red
-      # instead of standing as a warning in a green log. unmaintained and
-      # yanked stay warnings. The exemption is a flag here and not in
-      # .cargo/audit.toml, so that a local `cargo audit` still reports it.
+      # backend for Linux and is in no package the project ships (SECURITY.md).
+      # So a new unsound advisory turns the run red instead of standing as a
+      # warning in a green log. unmaintained and yanked stay warnings. The
+      # exemption is a flag here and not in .cargo/audit.toml, so that a local
+      # `cargo audit` still reports it.
       #
       # scripts/audit-workflow.test.mjs binds every exemption to its reason in
       # Cargo.lock: it may stay only while the affected package is listed
@@ -55,11 +55,11 @@ jobs:
       # Only the runtime packages from package-lock.json, without installing
       # them; any advisory fails the run.
       - run: npm audit --package-lock-only --omit=dev
-      # Then all packages, the development packages included: Vite, rolldown
-      # and @tauri-apps/cli build the shipped bundle and the installers. Here
-      # the run fails only from the level high, so that a low advisory about a
-      # test tool does not turn it red. It runs also when the step before
-      # failed, so that one advisory does not hide the other.
+      # Then all packages, the development packages included: Vite, rolldown and
+      # @tauri-apps/cli build the shipped bundle and the installers. Here the
+      # run fails only at severity high or critical, so that a low advisory
+      # about a test tool does not turn it red. It runs also when the step
+      # before failed, so that one advisory does not hide the other.
       - if: ${{ !cancelled() }}
         run: npm audit --package-lock-only --audit-level=high
   vendored:

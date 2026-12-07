@@ -23,7 +23,7 @@ Play).
 No value appears on the command line of a process: each secret goes to
 `gh secret set` through standard input.
 
-Requires the GitHub CLI, signed in with write access to the repository
+Requires the GitHub CLI, signed in as the repository owner
 (`gh auth login`).
 
 .EXAMPLE
