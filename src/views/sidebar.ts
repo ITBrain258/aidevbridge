@@ -202,10 +202,10 @@ function appendIconLabel(button: HTMLButtonElement, label: string, iconName: Ico
 }
 
 /** The pill says "Online" and "Offline", not "Connected" and "Disconnected":
- * next to the long words the host name would have too little room in a
- * sidebar of 240 px, and IP addresses would be cut off (implementation addendum of the UI v2
- * spec). The keys `sidebar.pill.*` contain the pill words. "Connecting…" and
- * "Failed" are short already and keep their own keys. */
+ * next to the long words the host name would have too little room in a sidebar
+ * of 240 px, and IP addresses would be cut off (implementation addendum of the
+ * UI v2 spec). The keys `sidebar.pill.*` contain the pill words. "Connecting…"
+ * and "Failed" are short already and keep their own keys. */
 function hostIndicator(state: HostState): { cls: string; label: string } {
   switch (state) {
     case "connected":
@@ -2247,15 +2247,15 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
   let awaitingTapClick = false;
 
   /** On the window, so that a release outside the list counts too. With the
-   * mouse the click follows `pointerup` in the same task; only after it, in
-   * the next timer, does the held-back redraw catch up. With touch and pen
-   * Chromium delivers `mousedown`, the focus change and the click only from
-   * the tap gesture, after `pointerup`: ending the press there would run the
-   * held-back redraw before the click, and it could remove or move the
-   * tapped row, so the tap could land on another row or be lost. Such a press therefore ends only with its
-   * click (`onTapClick`), or, without a click (dragged or held long), after
-   * `TAP_CLICK_WAIT_MS`. The press also ends when the window loses focus: a
-   * release after Alt+Tab never arrives here, and the press would otherwise
+   * mouse the click follows `pointerup` in the same task; only after it, in the
+   * next timer, does the held-back redraw catch up. With touch and pen Chromium
+   * delivers `mousedown`, the focus change and the click only from the tap
+   * gesture, after `pointerup`: ending the press there would run the held-back
+   * redraw before the click, and it could remove or move the tapped row, so the
+   * tap could land on another row or be lost. Such a press therefore ends only
+   * with its click (`onTapClick`), or, without a click (dragged or held long),
+   * after `TAP_CLICK_WAIT_MS`. The press also ends when the window loses focus:
+   * a release after Alt+Tab never arrives here, and the press would otherwise
    * last until the next one ends. */
   function onPressEnd(event: Event): void {
     if (frozenHostId === undefined) return;
