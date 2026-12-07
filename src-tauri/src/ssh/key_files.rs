@@ -1,18 +1,18 @@
-//! Schluessel auf dem Geraet anlegen (Spec 2026-10-27 §5.3): einen neuen
-//! ed25519-Schluessel erzeugen oder eine gewaehlte Schluesseldatei in den
-//! `.ssh`-Ordner der App uebernehmen.
+//! Puts keys on the device (spec 2026-10-27 §5.3): generates a new ed25519
+//! key, or copies a chosen key file into the app's `.ssh` folder.
 //!
-//! Gebraucht auf Android: Dort gibt es weder `~/.ssh` des Nutzers noch einen
-//! ssh-agent, und die Dateiauswahl liefert eine `content://`-URI, die nur
-//! waehrend dieser Wahl lesbar ist. Beide Wege schreiben deshalb eine private
-//! Datei und ihre `.pub` nach `paths::ssh_dir()`; `keys::list_keys_in` fuehrt
-//! sie danach wie jeden anderen Schluessel. Der Desktop ruft beides nicht auf,
-//! und `commands::android_only` weist es dort ab.
+//! Needed on Android: there is neither the user's `~/.ssh` nor an ssh-agent,
+//! and the file picker gives a `content://` URI that can only be read during
+//! that pick. So both ways write a private file and its `.pub` to
+//! `paths::ssh_dir()`; `keys::list_keys_in` then lists them like any other
+//! key. The desktop calls neither, and `commands::hosts::android_only` refuses
+//! both there.
 //!
-//! Ausnahme von der Regel in `keys` (Spec §8.2, private Dateien nie lesen):
-//! Die uebernommene Datei muss gelesen werden, sonst liesse sich weder ihre
-//! Art pruefen noch die `.pub` ableiten. Der Inhalt liegt dabei nur in
-//! `Zeroizing`-Puffern und geht unveraendert in die neue Datei.
+//! An exception to the rule in `keys` that private files are never read: the
+//! imported file has to be read, or neither its type could be checked nor its
+//! `.pub` derived. The app's own buffers for its content are `Zeroizing`, and
+//! the content goes into the new file unchanged. The key decoders keep
+//! intermediate buffers of their own, as in `auth::load_key`.
 
 use russh::keys::ssh_key::LineEnding;
 use russh::keys::{Algorithm, PrivateKey};
@@ -22,25 +22,25 @@ use zeroize::Zeroizing;
 
 use super::keys::SshKeyDto;
 
-/// Groesser ist keine Schluesseldatei; schuetzt vor einer versehentlich
-/// gewaehlten grossen Datei.
+/// No key file is larger. Guards against a large file picked by mistake, and
+/// also bounds the read of a key file at sign-in (`auth::read_key_file`).
 pub const MAX_KEY_FILE_BYTES: usize = 64 * 1024;
 
-/// Erzeugter Schluessel: der Eintrag fuer die Liste und die Zeile fuer
-/// `authorized_keys` auf dem Host.
+/// A generated key: the entry for the list and the line for `authorized_keys`
+/// on the host.
 #[derive(serde::Serialize)]
 pub struct GeneratedKeyDto {
     pub key: SshKeyDto,
     pub public_key: String,
 }
 
-/// Erzeugt einen ed25519-Schluessel ohne Passphrase in `dir`: der private
-/// Speicher der App ist nur ihr selbst zugaenglich, und eine Passphrase
-/// muesste bei jeder Verbindung neu eingegeben werden. Der Name ist
-/// `aidevbridge_ed25519`, bei Bedarf mit Zaehler.
+/// Generates an ed25519 key without a passphrase in `dir`: the app's private
+/// storage is open to the app alone, and a passphrase would have to be typed
+/// again for every connection. The name is `aidevbridge_ed25519`, with a
+/// counter when needed.
 pub fn generate_into(dir: &Path, comment: &str) -> Result<GeneratedKeyDto, String> {
-    // Der Kommentar steht woertlich in der Zeile fuer `authorized_keys`: Ein
-    // Zeilenumbruch darin ergaebe dort eine zweite Zeile.
+    // The comment goes verbatim into the line for `authorized_keys`: a line
+    // break in it would make a second line there.
     if comment.chars().any(char::is_control) {
         return Err("the key comment must not contain control characters".to_string());
     }
@@ -61,10 +61,10 @@ pub fn generate_into(dir: &Path, comment: &str) -> Result<GeneratedKeyDto, Strin
     })
 }
 
-/// Uebernimmt den Text einer privaten Schluesseldatei nach `dir`. Angenommen
-/// wird, was die Anmeldung spaeter laden kann: OpenSSH-Format, auch
-/// verschluesselt, und die PEM-Formate, die `russh` unverschluesselt liest.
-/// Der Name ist `imported_<art>`, bei Bedarf mit Zaehler.
+/// Copies the text of a private key file into `dir`. It takes what the
+/// sign-in can load later: the OpenSSH format, also encrypted, and,
+/// unencrypted only, the PEM and PuTTY formats `russh` reads. The name is
+/// `imported_<type>`, with a counter when needed.
 pub fn import_into(dir: &Path, source: &[u8]) -> Result<SshKeyDto, String> {
     if source.len() > MAX_KEY_FILE_BYTES {
         return Err("The file is too large to be a private key".to_string());
@@ -89,9 +89,9 @@ pub fn import_into(dir: &Path, source: &[u8]) -> Result<SshKeyDto, String> {
     Ok(dto(&path, &key_type, &comment))
 }
 
-/// Die Art geht in den Dateinamen. Ein unbekannter Algorithmus heisst, was in
-/// der Datei steht (`name@domain`, beliebiges ASCII, auch `/` und `..`);
-/// ohne diese Kuerzung landete eine praeparierte Datei ausserhalb von `dir`.
+/// The type goes into the file name. An unknown algorithm is named whatever
+/// the file says (`name@domain`, any ASCII, also `/` and `..`); without this
+/// replacement a crafted file would land outside `dir`.
 fn file_safe(key_type: &str) -> String {
     key_type
         .chars()
@@ -105,9 +105,11 @@ fn file_safe(key_type: &str) -> String {
         .collect()
 }
 
-/// Der oeffentliche Schluessel einer privaten Datei. Das OpenSSH-Format
-/// traegt ihn auch verschluesselt im Klartext; die PEM-Formate nur im
-/// verschluesselten Teil, verschluesselt werden sie deshalb abgelehnt.
+/// The public key of a private key file. The OpenSSH format carries it in
+/// plain text even when encrypted; the PEM formats only in the encrypted
+/// part, so they are refused when encrypted. An encrypted PuTTY file carries
+/// it in plain text too, but is refused all the same: `decode_secret_key`
+/// without a passphrase fails on it and lands in the last `Err(_)` arm.
 fn public_key_of(text: &str) -> Result<russh::keys::PublicKey, String> {
     if let Ok(key) = PrivateKey::from_openssh(text) {
         return Ok(key.public_key().clone());
@@ -134,9 +136,10 @@ fn dto(path: &Path, key_type: &str, comment: &str) -> SshKeyDto {
     }
 }
 
-/// Schreibt die private Datei (nur fuer den Eigentuemer lesbar) und ihre
-/// `.pub` unter dem ersten freien Namen `stem`, `stem_2`, ... Nie wird eine
-/// vorhandene Datei ueberschrieben: `create_new` haelt beide Namen frei.
+/// Writes the private file (on Unix readable by its owner only) and its
+/// `.pub` under the first free name `stem`, `stem_2`, ... A name whose `.pub`
+/// already exists is skipped, and `create_new` never overwrites a private
+/// file.
 fn write_pair(
     dir: &Path,
     stem: &str,
@@ -270,8 +273,6 @@ mod tests {
         assert!(russh::keys::decode_secret_key(&loaded, Some("secret")).is_ok());
     }
 
-    // Befund der Durchsicht vom 29.10.: Der Name eines unbekannten Algorithmus
-    // ging ungekuerzt in den Dateinamen.
     #[test]
     fn an_unknown_algorithm_name_cannot_leave_the_directory() {
         use russh::keys::ssh_key::private::{KeypairData, OpaqueKeypair};
@@ -311,7 +312,7 @@ mod tests {
         assert!(!d.exists() || std::fs::read_dir(&d).unwrap().next().is_none());
     }
 
-    /// Der Kommentar steht woertlich in der Zeile fuer `authorized_keys`.
+    /// The comment goes verbatim into the line for `authorized_keys`.
     #[test]
     fn a_comment_with_a_line_break_is_refused_and_leaves_no_file() {
         let d = tmpdir("comment");

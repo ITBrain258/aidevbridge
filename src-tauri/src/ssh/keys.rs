@@ -1,38 +1,37 @@
-//! Auflistung nutzbarer SSH-Schluessel in einem Verzeichnis (typischerweise
-//! `~/.ssh`). Verbindliche Regel (Spec §8.2): AUSSCHLIESSLICH `.pub`-Dateien
-//! werden geoeffnet. Der private Pfad wird nur ueber `Path::exists()`
-//! geprueft, niemals gelesen -- eine Liste zu bauen ist kein Anlass,
-//! Schluesselmaterial anzufassen. Derselbe Massstab, den dieses Projekt
-//! seinen Tests fuer `~/.ssh/known_hosts` auferlegt, gilt hier im
-//! Produktivpfad (siehe Testmodul, `ein_unlesbarer_privater_schluessel_
-//! laesst_die_liste_stehen`).
+//! Lists the usable SSH keys in a directory (usually `~/.ssh`). A binding
+//! rule: ONLY `.pub` files are opened. The private path is checked with
+//! `Path::exists()` alone and never read: building a list is no reason to
+//! touch key material. The tests never touch the user's `~/.ssh/known_hosts`,
+//! and the product path holds itself to the same standard here. The test
+//! `an_unreadable_private_key_leaves_the_list_intact` checks part of
+//! this: the list does not depend on the private file's content.
 
 use std::path::Path;
 
-/// Ein in einem Verzeichnis gefundener, benutzbarer Schluessel: eine
-/// `.pub`-Datei MIT vorhandenem privaten Gegenstueck (siehe `list_keys_in`).
+/// A usable key found in a directory: a `.pub` file WITH an existing private
+/// counterpart (see `list_keys_in`).
 ///
-/// `serde::Serialize` (wie `ssh::config_parser::SshConfigHost`): `list_ssh_keys`
-/// liefert diesen Typ direkt als `#[tauri::command]`-Rueckgabe an den
-/// WebView -- Tauris IPC verlangt `Serialize` fuer jeden Rueckgabetyp
-/// (`IpcResponse`).
+/// `serde::Serialize` (like `ssh::config_parser::SshConfigHost`):
+/// `list_ssh_keys` and the Android key commands hand this type to the WebView
+/// as a `#[tauri::command]` result, and Tauri's IPC needs `Serialize` for
+/// every return type (`IpcResponse`).
 #[derive(serde::Serialize)]
 pub struct SshKeyDto {
-    /// Pfad der PRIVATEN Datei -- der Wert, den `HostSpecDto::key_path`
-    /// erwartet. Nur ihre Existenz wird geprueft, ihr Inhalt nie gelesen.
+    /// Path of the PRIVATE file, the value `HostSpecDto::key_path` expects.
+    /// `list_keys_in` only checks that it exists and never reads it.
     pub path: String,
     pub file_name: String,
     pub key_type: String,
     pub comment: String,
 }
 
-/// Rang fuer die Sortierung (Spec §9.2): `ed25519` vor `ecdsa` vor `rsa` vor
-/// allem Uebrigen. Bewusst NICHT die von OpenSSH selbst dokumentierte
-/// Reihenfolge -- Ziel ist, dass die staerkste vorhandene Art die
-/// Vorauswahl in einer Dropdown-Liste ist: der ssh-agent-Fallback (leeres
-/// Schluesselfeld) braucht unter Windows 11 Administratorrechte, weil der
-/// Dienst dort standardmaessig deaktiviert ist, und ein guter Vorschlag
-/// umgeht genau diese Falle (siehe `commands::list_ssh_keys`).
+/// The rank for sorting: `ed25519` before `ecdsa` before `rsa` before
+/// everything else. On purpose NOT the order OpenSSH itself documents: the
+/// aim is that the strongest key present is preselected in the form's key
+/// menu (`src/views/host-form.ts`). The ssh-agent fallback (an empty key
+/// field) needs administrator rights on Windows 11 to start the service,
+/// which is disabled there by default, and a good suggestion avoids exactly
+/// that trap.
 fn type_rank(key_type: &str) -> u8 {
     match key_type {
         "ed25519" => 0,
@@ -42,11 +41,11 @@ fn type_rank(key_type: &str) -> u8 {
     }
 }
 
-/// Liest den Kurztyp aus dem OpenSSH-Praefix der `.pub`-Zeile
-/// (`ssh-ed25519`, `ssh-rsa`, `ecdsa-sha2-nistp256` usw.). Unbekannte
-/// Praefixe behalten ihren Rohwert -- besser ein unerwarteter String in der
-/// Liste als eine stillschweigend verworfene Zeile. Auch fuer die Namen
-/// uebernommener Schluessel (`key_files::import_into`).
+/// Reads the short type from the OpenSSH prefix of the `.pub` line
+/// (`ssh-ed25519`, `ssh-rsa`, `ecdsa-sha2-nistp256` and so on). Unknown
+/// prefixes keep their raw value: better an unexpected string in the list
+/// than a line silently dropped. Also used for the names of imported keys
+/// (`key_files::import_into`).
 pub(crate) fn short_type(prefix: &str) -> String {
     match prefix {
         "ssh-ed25519" => "ed25519".to_string(),
@@ -56,11 +55,10 @@ pub(crate) fn short_type(prefix: &str) -> String {
     }
 }
 
-/// Baut aus einer `.pub`-Datei einen `SshKeyDto`, wenn (a) sich ihre erste
-/// Zeile in mindestens Typ und Schluesselwert aufspalten laesst UND (b) der
-/// private Gegenpart existiert. Der private Pfad wird dafuer AUSSCHLIESSLICH
-/// mit `Path::exists()` geprueft -- diese Funktion oeffnet ausser `pub_path`
-/// keine weitere Datei.
+/// Builds a `SshKeyDto` from a `.pub` file when (a) its first line splits
+/// into at least type and key value AND (b) the private counterpart exists.
+/// The private path is checked ONLY with `Path::exists()`: apart from
+/// `pub_path`, this function opens no file.
 fn read_pub_entry(pub_path: &Path, private_path: &Path, file_name: &str) -> Option<SshKeyDto> {
     if !private_path.exists() {
         return None;
@@ -69,7 +67,7 @@ fn read_pub_entry(pub_path: &Path, private_path: &Path, file_name: &str) -> Opti
     let first_line = content.lines().next()?;
     let mut fields = first_line.split_whitespace();
     let prefix = fields.next()?;
-    fields.next()?; // der Base64-Schluesselwert selbst, hier nicht gebraucht
+    fields.next()?; // the base64 key value itself, not needed here
     let comment = fields.next().unwrap_or("").to_string();
 
     Some(SshKeyDto {
@@ -80,12 +78,11 @@ fn read_pub_entry(pub_path: &Path, private_path: &Path, file_name: &str) -> Opti
     })
 }
 
-/// Listet alle benutzbaren Schluessel in `dir`. "Benutzbar" heisst: eine
-/// `.pub`-Datei MIT vorhandenem privaten Gegenstueck (Spec §8.2/§9.2).
-/// Ein Verzeichnis, das nicht existiert oder nicht lesbar ist, liefert eine
-/// leere Liste -- kein Fehlerfall fuer den Aufrufer (`commands::
-/// list_ssh_keys`): ein frisches System ohne `~/.ssh` ist der Normalfall,
-/// nicht die Ausnahme.
+/// Lists all usable keys in `dir`. "Usable" means a `.pub` file WITH an
+/// existing private counterpart. A directory that does not exist or cannot be
+/// read gives an empty list, not an error for the caller
+/// (`commands::list_ssh_keys`): a fresh system without `~/.ssh` is the normal
+/// case, not the exception.
 pub fn list_keys_in(dir: &Path) -> Vec<SshKeyDto> {
     let entries = match std::fs::read_dir(dir) {
         Ok(e) => e,
@@ -133,7 +130,7 @@ mod tests {
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAD1+Ea/eX8XGszB1Ee5udPD85hQSr6XBZCh4YIzFLng u@test-pc\n";
 
     #[test]
-    fn liest_typ_und_kommentar_aus_der_pub_datei() {
+    fn reads_type_and_comment_from_the_pub_file() {
         let d = tmpdir("typ");
         write(&d, "id_ed25519.pub", PUB_ED);
         write(&d, "id_ed25519", "PRIVAT-DARF-NIE-GELESEN-WERDEN");
@@ -145,7 +142,7 @@ mod tests {
     }
 
     #[test]
-    fn eine_pub_datei_ohne_privaten_gegenpart_erscheint_nicht() {
+    fn a_pub_file_without_its_private_key_is_not_listed() {
         let d = tmpdir("verwaist");
         write(&d, "verwaist.pub", PUB_ED);
         assert!(
@@ -155,11 +152,10 @@ mod tests {
     }
 
     #[test]
-    fn ein_unlesbarer_privater_schluessel_laesst_die_liste_stehen() {
-        // Der eigentliche Beleg dafuer, dass private Dateien NICHT geoeffnet
-        // werden (Spec §8.2, Abnahmekriterium 7): der Inhalt ist absichtlich
-        // kein gueltiger Schluessel. Wuerde die Umsetzung ihn oeffnen und
-        // parsen, muesste dieser Test scheitern.
+    fn an_unreadable_private_key_leaves_the_list_intact() {
+        // The private file is on purpose not a valid key: an implementation
+        // that opened and parsed it, and dropped keys it cannot read, would
+        // fail here. This test cannot show that the file is never opened.
         let d = tmpdir("unlesbar");
         write(&d, "id_rsa.pub", "ssh-rsa AAAAB3NzaC1yc2EAAAA kommentar\n");
         write(&d, "id_rsa", "\u{0}\u{0}KEIN GUELTIGER SCHLUESSEL\u{0}");
@@ -173,8 +169,8 @@ mod tests {
     }
 
     #[test]
-    fn sortiert_ed25519_vor_ecdsa_vor_rsa() {
-        // Spec §9.2. Bewusst NICHT die dokumentierte OpenSSH-Reihenfolge.
+    fn sorts_ed25519_before_ecdsa_before_rsa() {
+        // On purpose NOT the order OpenSSH documents (see `type_rank`).
         let d = tmpdir("reihenfolge");
         for (n, t) in [
             ("id_rsa", "ssh-rsa"),

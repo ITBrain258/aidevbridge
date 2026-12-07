@@ -10,20 +10,23 @@ use std::path::Path;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HostKeyDecision {
-    /// Host und Key stehen so in known_hosts.
+    /// `known_hosts` lists the host with exactly this key, and no `@revoked`
+    /// line covers the key (see `lookup`).
     Known,
-    /// Fuer diesen Host gibt es keinen Eintrag — Rueckfrage beim Nutzer (TOFU).
+    /// No line lists this host with this key type, and no `@revoked` line
+    /// covers the key: the user is asked (TOFU). CA lines, patterns and hashed
+    /// `@revoked` fields do not list a host.
     Unknown,
-    /// Abweichender oder ausdruecklich gesperrter Key. Niemals
-    /// stillschweigend akzeptieren oder per TOFU bestaetigen lassen.
+    /// A different or explicitly revoked key. Never accept it silently or let
+    /// the user confirm it through TOFU.
     Mismatch,
 }
 
-/// Der Name, unter dem `known_hosts` einen Host fuehrt: bei Port 22 der Host
-/// selbst, sonst `[host]:port` (auch ein IPv6-Literal). `lookup` und
-/// `format_entry` suchen und schreiben unter diesem Namen, und die Meldung zu
-/// einem geaenderten Schluessel (`commands::classify_connect_error`) nennt ihn,
-/// damit der Nutzer den Eintrag zum Entfernen findet.
+/// The name `known_hosts` keeps a host under: the host itself on port 22,
+/// otherwise `[host]:port` (an IPv6 literal too). `lookup` and `format_entry`
+/// look up and write under this name, and the message about a changed key
+/// (`commands::classify_connect_error`) names it, so that the user finds the
+/// entry to remove.
 pub(crate) fn host_token(host: &str, port: u16) -> String {
     if port == 22 {
         host.to_string()
@@ -36,29 +39,28 @@ pub fn format_entry(host: &str, port: u16, key_type: &str, key_b64: &str) -> Str
     format!("{} {} {}", host_token(host, port), key_type, key_b64)
 }
 
-/// Zeichen, die in keinem Hostnamen und keiner Adresse vorkommen. In einer
-/// `known_hosts`-Zeile haben die meisten eine eigene Bedeutung: `*` und `?`
-/// sind Muster, `!` verneint, `,` trennt Aliasse, `[` `]` umschliessen die
-/// Portform, `|` leitet einen gehashten Namen ein, `#` einen Kommentar und
-/// `@` einen Marker. `@` ist ausserdem der haeufigste Tippfehler
-/// (`user@host`); `/` und `\` stehen in keinem Namen.
+/// Characters that occur in no host name and no address. Most of them mean
+/// something in a `known_hosts` line: `*` and `?` are patterns, `!` negates,
+/// `,` separates aliases, `[` `]` enclose the port form, `|` starts a hashed
+/// name, `#` a comment and `@` a marker. `@` is also the most common typo
+/// (`user@host`); `/` and `\` occur in no name.
 const NEVER_IN_A_HOSTNAME: &[char] = &[',', '*', '?', '!', '[', ']', '|', '@', '#', '/', '\\'];
 
-/// Ob `host` ueberhaupt ein Hostname oder eine Adresse sein kann. Die App
-/// prueft das, bevor sie verbindet oder einen Host speichert, denn
-/// `format_entry` schreibt den Namen roh in `known_hosts`. Fuehrte der
-/// Resolver einen solchen Namen doch zu einem Server, stuende nach der
-/// Bestaetigung eine Zeile darin, die OpenSSH als Muster oder Liste liest,
-/// mit `*` fuer jeden Host. Ob er das tut, haengt von der Plattform ab (glibc
-/// liest `*` als leeren Namen und liefert Loopback, sobald ein Dienst
-/// mitgegeben wird); die Pruefung haengt nicht davon ab.
+/// Whether `host` can be a host name or an address at all. The app checks
+/// this before it connects or saves a host, because `format_entry` writes the
+/// name raw into `known_hosts`. If the resolver did lead such a name to a
+/// server, then after the confirmation the file would hold a line that
+/// OpenSSH reads as a pattern or a list, with `*` for every host. Whether a
+/// resolver does that depends on the platform (glibc reads `*` as an empty
+/// name and returns loopback as soon as a service is given); the check does
+/// not depend on it.
 ///
-/// Bewusst nur eine Sperrliste fuer Werte, die nie gueltig sein koennen:
-/// leer, mit Leerraum (er trennt die Felder einer Zeile, ein Zeilenumbruch
-/// die Zeilen), mit Steuerzeichen oder mit einem Zeichen aus
-/// `NEVER_IN_A_HOSTNAME`. Alles andere bleibt erlaubt, damit keine
-/// funktionierende Einrichtung wegfaellt: internationalisierte Namen, `_`,
-/// ein Punkt am Ende, `:` fuer IPv6 und `%` fuer die Zonen-ID.
+/// On purpose only a denylist of values that can never be valid: empty, with
+/// whitespace (it separates the fields of a line, a line break the lines),
+/// with control characters, or with a character from `NEVER_IN_A_HOSTNAME`.
+/// Everything else stays allowed, so that no working setup is lost:
+/// internationalized names, `_`, a trailing dot, `:` for IPv6 and `%` for the
+/// zone ID.
 pub(crate) fn is_acceptable_hostname(host: &str) -> bool {
     !host.is_empty()
         && !host
@@ -66,29 +68,28 @@ pub(crate) fn is_acceptable_hostname(host: &str) -> bool {
             .any(|c| c.is_whitespace() || c.is_control() || NEVER_IN_A_HOSTNAME.contains(&c))
 }
 
-/// Reiht die Schreiber dieser Datei innerhalb des Prozesses: `append_entry`
-/// und `forget_host`. Ohne ihn ginge eine Zeile, die zwischen Lesen und
-/// Ersetzen in `forget_host` angehaengt wird, mit dem Ersetzen verloren.
-/// Andere Prozesse (OpenSSH, eine zweite Instanz) erfasst er nicht; darum
-/// vergisst die App Schluessel nur auf Android, wo allein sie die Datei kennt.
+/// Serializes the writers of this file within the process: `append_entry`
+/// and `forget_host`. Without it, a line appended between the read and the
+/// replace in `forget_host` would be lost with the replace. It does not cover
+/// other processes (OpenSSH, a second instance); that is why the app forgets
+/// keys only on Android, where no one else knows the file.
 static WRITERS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Der Mutex schuetzt keine Daten, nur die Reihenfolge; nach einer Panik
-/// bleibt er brauchbar.
+/// The mutex guards no data, only the order; after a panic it stays usable.
 fn writers() -> std::sync::MutexGuard<'static, ()> {
     WRITERS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// `known_hosts` ohne die Eintraege, die die App selbst fuer `host` und `port`
-/// schreibt (`format_entry`): Zeilen, deren Hostfeld genau ein woertlicher Name
-/// ist, gleich `host_token` (ASCII-case-insensitiv wie in `lookup`). Alles
-/// andere bleibt Byte fuer Byte stehen, Zeilenenden eingeschlossen:
-/// Kommentare, Markerzeilen (`@revoked`, `@cert-authority`), Aliaslisten,
-/// gehashte Namen und Muster. Die schreibt die App nie, und eine Sperre darf
-/// hier nicht verschwinden. Liefert den neuen Text und die Zahl der entfernten
-/// Zeilen.
+/// `known_hosts` without the entries the app itself writes for `host` and
+/// `port` (`format_entry`): lines whose host field is exactly one literal
+/// name equal to `host_token` (ASCII case-insensitive, as in `lookup`),
+/// followed by a key type and a key. Everything else stays byte for byte,
+/// line endings included: comments, marker lines (`@revoked`,
+/// `@cert-authority`), alias lists, hashed names and patterns. The app never
+/// writes those, and a revocation must not disappear here. Returns the new
+/// text and the number of removed lines.
 pub(crate) fn without_host(known_hosts: &str, host: &str, port: u16) -> (String, usize) {
     let token = host_token(host, port);
     let mut kept = String::with_capacity(known_hosts.len());
@@ -109,16 +110,16 @@ pub(crate) fn without_host(known_hosts: &str, host: &str, port: u16) -> (String,
     (kept, removed)
 }
 
-/// Vergisst die Schluessel, die die App fuer `host` und `port` in `path`
-/// eingetragen hat (`without_host`); die naechste Verbindung fragt dann wie
-/// beim Erstkontakt und zeigt den Fingerabdruck. Gerufen nur auf Android, wenn
-/// der Nutzer den Host entfernt (`commands::remove_host_impl`): dort liegt die
-/// Datei im privaten Speicher der App, und ohne diesen Weg bliebe ein Host
-/// nach einem neuen Serverschluessel unerreichbar. Auf dem Desktop teilt sich
-/// die App die Datei mit OpenSSH und haengt nur an (`append_entry`).
+/// Forgets the keys the app entered for `host` and `port` in `path`
+/// (`without_host`); the next connection then asks as on a first contact and
+/// shows the fingerprint. Called only on Android, when the user removes the
+/// host (`commands::remove_host_impl`): there the file lives in the app's
+/// private storage, and without this way a host would stay unreachable after
+/// a new server key. On the desktop the app shares the file with OpenSSH and
+/// only appends (`append_entry`).
 ///
-/// Ersetzt die Datei atomar und dauerhaft (`settings::replace_durably`), und
-/// nur, wenn sich etwas aendert. Eine fehlende Datei hat nichts zu vergessen.
+/// Replaces the file atomically and durably (`settings::replace_durably`),
+/// and only when something changes. A missing file has nothing to forget.
 pub(crate) fn forget_host(path: &Path, host: &str, port: u16) -> anyhow::Result<usize> {
     let _writers = writers();
     let text = match std::fs::read_to_string(path) {
@@ -143,28 +144,25 @@ pub(crate) fn forget_host(path: &Path, host: &str, port: u16) -> anyhow::Result<
     Ok(removed)
 }
 
-/// Haengt `line` an die Datei unter `path` an (TOFU, Spec §8.1). Erstellt
-/// Datei und Elternverzeichnis, falls sie noch nicht existieren.
+/// Appends `line` to the file at `path` (TOFU, spec 2026-07-25 §8.1). Creates
+/// the file and its parent directory if they do not exist yet.
 ///
-/// Bestehende Zeilen werden NIE veraendert oder neu geschrieben; gelesen
-/// wird die Datei nur, um zu sehen, ob sie mit einem Zeilenumbruch endet.
-/// Geschrieben wird ausschliesslich mit `.append(true)`
-/// (O_APPEND unter Unix, `FILE_APPEND_DATA` unter Windows): jeder
-/// `write_all`-Aufruf haengt atomar an das JEWEILS aktuelle Dateiende an,
-/// die Datei wird dabei nie verkuerzt oder neu geschrieben (kein
-/// `truncate(true)`, kein Lesen-Modifizieren-Zurueckschreiben der
-/// bestehenden Bytes).
+/// Existing lines are NEVER changed or rewritten; the file is read only to
+/// see whether it ends with a line break. It is written only with
+/// `.append(true)` (`O_APPEND` on Unix, `FILE_APPEND_DATA` on Windows): every
+/// write goes to the end of the file as it is at that moment, and the file is
+/// never truncated or rewritten (no `truncate(true)`, no read-modify-write of
+/// the existing bytes).
 ///
-/// Ein fehlender Zeilenumbruch am Dateiende wird VOR der neuen Zeile
-/// ergaenzt -- sonst wuerde `line` mit der letzten bestehenden Zeile zu
-/// einem ungueltigen, aus zwei Eintraegen verschmolzenen Eintrag
-/// verschmelzen (siehe Testmodul,
+/// A missing line break at the end of the file is added BEFORE the new line;
+/// otherwise `line` would merge with the last existing line into one invalid
+/// entry (see the test
 /// `append_entry_adds_a_missing_trailing_newline_before_the_new_line`).
 ///
-/// Nimmt bewusst KEINE `HostKeyDecision` entgegen -- der Aufrufer
-/// (`commands::TofuPolicy::decide`) ruft diese Funktion nur im `Unknown`-Zweig
-/// nach einer expliziten Nutzerzustimmung auf. Es gibt hier keinen Parameter,
-/// ueber den ein `Mismatch` versehentlich denselben Weg nehmen koennte.
+/// Takes NO `HostKeyDecision` on purpose: the caller
+/// (`commands::TofuPolicy::decide`) calls this function only in the `Unknown`
+/// branch, after the user explicitly agreed. There is no parameter here
+/// through which a `Mismatch` could take the same way by mistake.
 pub fn append_entry(path: &Path, line: &str) -> anyhow::Result<()> {
     let _writers = writers();
     if let Some(parent) = path.parent() {
@@ -174,13 +172,11 @@ pub fn append_entry(path: &Path, line: &str) -> anyhow::Result<()> {
         }
     }
 
-    // Reiner Lesezugriff, um zu pruefen, ob ein fuehrender Zeilenumbruch
-    // noetig ist -- veraendert die Datei nicht. Eine fehlende Datei zaehlt
-    // als "kein fuehrender Zeilenumbruch noetig" (die neue Zeile ist dann
-    // die erste). Scheitert das Lesen anders, ist das Dateiende unbekannt:
-    // Dann kommt vorsorglich ein Zeilenumbruch davor. Eine Leerzeile ist in
-    // `known_hosts` harmlos, eine mit der letzten Zeile verschmolzene neue
-    // Zeile nicht.
+    // Only a read, to see whether a leading line break is needed; it does not
+    // change the file. A missing file needs none (the new line is then the
+    // first). If the read fails otherwise, the end of the file is unknown:
+    // then a line break goes first, to be safe. A blank line is harmless in
+    // `known_hosts`, a new line merged with the last one is not.
     let needs_leading_newline = match std::fs::read(path) {
         Ok(existing) => !existing.is_empty() && !existing.ends_with(b"\n"),
         Err(error) => error.kind() != std::io::ErrorKind::NotFound,
@@ -204,23 +200,22 @@ pub fn append_entry(path: &Path, line: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// SHA256-Fingerabdruck im Format, das `ssh-keygen -lf` ausgibt (z. B.
-/// `SHA256:cd4xJCbJywoyJ+atpjT31411tIy9KUZajEpme8VfVOc`) -- der Nutzer bekommt
-/// diesen kurzen, mit einer anderen Quelle (Server-Admin, Cloud-Konsole)
-/// vergleichbaren String angezeigt, NIEMALS den rohen Base64-Schluessel selbst
-/// (den vergleicht niemand von Hand ueber 68+ Zeichen).
+/// The SHA256 fingerprint in the form `ssh-keygen -lf` prints (such as
+/// `SHA256:cd4xJCbJywoyJ+atpjT31411tIy9KUZajEpme8VfVOc`). The user is shown
+/// this short string, which can be compared with another source (the server's
+/// admin, a cloud console), NEVER the raw base64 key itself (nobody compares
+/// 68 or more characters by hand).
 ///
-/// `key_b64` ist Standard-Base64 (wie es `known_hosts`-Zeilen und
-/// `PublicKey::public_key_base64()` liefern); der Fingerabdruck ist SHA256
-/// ueber die DEKODIERTEN Rohbytes, base64-kodiert OHNE Padding (wie
-/// OpenSSH es tut -- kein `=` am Ende).
+/// `key_b64` is standard base64 (as in `known_hosts` lines and as russh's
+/// `PublicKeyBase64::public_key_base64()` returns it); the fingerprint is
+/// SHA256 over the DECODED raw bytes, base64-encoded WITHOUT padding (as
+/// OpenSSH does it: no `=` at the end).
 ///
-/// Liefert `Err`, wenn `key_b64` sich nicht einmal dekodieren laesst --
-/// ein solcher Schluessel darf dem Nutzer nicht mit einem Platzhalter
-/// ("?") zur Bestaetigung angezeigt werden, das waere eine blinde
-/// Bestaetigungsaufforderung ohne vergleichbaren Inhalt (siehe Aufrufer:
-/// `commands::TofuPolicy::decide` lehnt in diesem Fall sofort ab, statt zu
-/// fragen).
+/// Returns `Err` when `key_b64` cannot even be decoded. Such a key must not be
+/// shown to the user for confirmation with a placeholder ("?"): that would be
+/// a blind request to confirm, with nothing to compare (the caller,
+/// `commands::TofuPolicy::decide`, rejects at once in this case instead of
+/// asking).
 pub fn fingerprint(key_b64: &str) -> anyhow::Result<String> {
     let raw = STANDARD
         .decode(key_b64)
@@ -229,54 +224,52 @@ pub fn fingerprint(key_b64: &str) -> anyhow::Result<String> {
     Ok(format!("SHA256:{}", STANDARD_NO_PAD.encode(digest)))
 }
 
-/// Prueft einen Host-Key gegen den Inhalt einer `known_hosts`-Datei.
+/// Checks a host key against the content of a `known_hosts` file.
 ///
-/// Unterstuetzt mehrere durch Komma getrennte Aliase pro Zeile
-/// (`host1,host2,1.2.3.4 ssh-ed25519 AAAA`), wie es echte `known_hosts`-
-/// Dateien verwenden, wenn z. B. Hostname und IP denselben Key teilen.
+/// Supports several comma-separated aliases per line
+/// (`host1,host2,1.2.3.4 ssh-ed25519 AAAA`), as real `known_hosts` files use
+/// them when, for example, a host name and an IP address share a key.
 ///
-/// Der Hostvergleich ist ASCII-case-insensitiv (wie bei OpenSSH: ein Eintrag
-/// fuer `HOST.example` matcht eine Anfrage fuer `host.example`). Der
-/// Key-Vergleich bleibt bewusst zeichengenau -- Base64 ist case-signifikant,
-/// ein case-insensitiver Key-Vergleich waere ein Sicherheitsloch.
+/// The host comparison is ASCII case-insensitive (as in OpenSSH: an entry for
+/// `HOST.example` matches a request for `host.example`). The key comparison
+/// stays exact on purpose: base64 is case-sensitive, and a case-insensitive
+/// key comparison would be a security hole.
 ///
-/// `@revoked`-Zeilen (siehe `sshd(8)`) markieren einen Key
-/// fuer einen Host ausdruecklich als gesperrt. Der Marker wird erkannt und
-/// abgetrennt, danach werden Host und Key normal verglichen. Passt Host
-/// *und* Key einer `@revoked`-Zeile, ist das Ergebnis `Mismatch` -- niemals
-/// `Known`, niemals `Unknown`, und zwar unabhaengig davon, ob an anderer
-/// Stelle in derselben Datei eine Klartext-Zeile mit demselben Schluessel
-/// steht (Revocation hat Vorrang vor jedem Known-Treffer). Ein Key, der von
-/// der `@revoked`-Zeile nicht betroffen ist (anderer Key fuer denselben
-/// Host), bleibt normal bewertbar -- die Sperre ist key-, nicht host-weit.
-/// Enthaelt das Hostfeld jedoch nicht unterstuetzte Syntax (`*`, `?`, `!`
-/// oder `|`), wird derselbe Typ/Key konservativ fuer ALLE Hosts und Ports
-/// gesperrt, auch bei einem Klartext-Treffer in einer anderen Zeile.
-/// Negierte Ausnahmen werden dabei nicht ausgewertet. Das kann legitime
-/// Hosts mit demselben Key mit sperren; eine unklare Sperre darf weder als
-/// `Known` durchgehen noch als `Unknown` zur TOFU-Bestaetigung gelangen.
-/// `HostKeyDecision` hat bewusst genau drei Varianten: `Mismatch`
-/// transportiert bereits "bekannt und nicht vertrauenswuerdig", deckt damit
-/// auch einen gesperrten Key ab und loest dieselbe Behandlung aus wie ein
-/// echter MITM-Verdacht. Eine eigene `Revoked`-Variante waere praeziser (z. B.
-/// fuer eine spezifischere Nutzermeldung), ist aber nicht gebaut.
+/// `@revoked` lines (see `sshd(8)`) mark a key for a host as explicitly
+/// revoked. The marker is recognized and split off, then host and key are
+/// compared as usual. If host *and* key of a `@revoked` line match, the
+/// result is `Mismatch`, never `Known` and never `Unknown`, even if a plain
+/// line elsewhere in the same file has the same key (a revocation beats any
+/// `Known` match). A key the `@revoked` line does not name (another key of
+/// the same type for the same host) is judged as usual, with the `@revoked`
+/// line counting as an entry for the host: the revocation is per key, not per
+/// host.
+/// If the host field uses syntax that is not supported (`*`, `?`, `!` or
+/// `|`), however, the same type and key are conservatively revoked for ALL
+/// hosts and ports, even against a plain match in another line. Negated
+/// exceptions are not evaluated. This can also block legitimate hosts with
+/// the same key; an unclear revocation must neither pass as `Known` nor reach
+/// the TOFU confirmation as `Unknown`. `HostKeyDecision` has exactly three
+/// variants on purpose: `Mismatch` already carries "known and not
+/// trustworthy", so it covers a revoked key too and gets the same handling as
+/// a real MITM suspicion. A `Revoked` variant of its own would be more precise
+/// (for a more specific message to the user, say), but is not built.
 ///
-/// `@cert-authority`-Zeilen (CA-basiertes Vertrauen) werden nicht
-/// unterstuetzt und komplett uebersprungen: sie zaehlen weder
-/// als Treffer noch als "Host gesehen". Ein Host, der ausschliesslich per CA
-/// vertraut wird, erscheint dadurch als `Unknown` statt `Known`.
+/// `@cert-authority` lines (CA-based trust) are not supported and are skipped
+/// entirely: they count neither as a match nor as "host seen". A host trusted
+/// only through a CA therefore appears as `Unknown`, not `Known`.
 ///
-/// Gehashte Hostfelder (`|1|salt|hash`, wie sie `HashKnownHosts yes` und
-/// `ssh-keygen -H` schreiben) wertet `host_field_matches` wie OpenSSH aus:
-/// ein gehashter Eintrag fuer den Host zaehlt wie ein
-/// Klartexteintrag, ein anderer Key desselben Typs dahinter ist also
-/// `Mismatch`, kein Erstkontakt. Das gilt fuer positive Zeilen; ein
-/// gehashtes `@revoked`-Feld nimmt den konservativen Weg oben.
+/// Hashed host fields (`|1|salt|hash`, as `HashKnownHosts yes` and
+/// `ssh-keygen -H` write them) are evaluated by `host_field_matches` as
+/// OpenSSH does: a hashed entry for the host counts like a plain one, so a
+/// presented key of the same type that differs from the hashed entry's key is
+/// `Mismatch`, not a first contact. That holds for positive lines; a hashed `@revoked` field takes the
+/// conservative way above.
 ///
-/// Ausserhalb davon bleiben Hostfelder woertliche Aliaslisten: Wildcards
-/// (`*.example.com`, `?`) und Negation (`!`) werden nicht ausgewertet, ein
-/// reiner Wildcard-Eintrag matcht keinen konkreten Hostnamen. Das ist eine
-/// Kompatibilitaetsgrenze, keine vollstaendige OpenSSH-Host-Key-Pruefung.
+/// Apart from that, host fields stay literal alias lists: wildcards
+/// (`*.example.com`, `?`) and negation (`!`) are not evaluated, and an entry
+/// with only a wildcard matches no concrete host name. This is a
+/// compatibility limit, not a complete OpenSSH host key check.
 pub fn lookup(
     known_hosts: &str,
     host: &str,
@@ -300,14 +293,13 @@ pub fn lookup(
             continue;
         };
 
-        // `@cert-authority`: CA-basiertes Vertrauen wird nicht unterstuetzt.
-        // Die Zeile wird komplett uebersprungen -- sie zaehlt weder als
-        // Treffer noch als "Host gesehen".
+        // `@cert-authority`: CA-based trust is not supported. The line is
+        // skipped entirely; it counts neither as a match nor as "host seen".
         if first == "@cert-authority" {
             continue;
         }
 
-        // `@revoked`: Marker abtrennen, danach normal weiterlesen.
+        // `@revoked`: split off the marker, then read on as usual.
         let (revoked, host_field) = if first == "@revoked" {
             let Some(h) = fields.next() else {
                 continue;
@@ -321,9 +313,10 @@ pub fn lookup(
             continue;
         };
 
-        // Nicht auswertbare Sperr-Hostfelder duerfen denselben Key weder
-        // durch einen positiven Eintrag noch durch TOFU freigeben. Bewusst
-        // host-/portuebergreifend; siehe dokumentierte False-Positive-Policy.
+        // A revocation whose host field cannot be evaluated must not let the
+        // same key pass, neither through a positive entry nor through TOFU.
+        // Across hosts and ports on purpose, accepting false positives; see
+        // the doc comment above.
         if revoked
             && line_key_type == key_type
             && k == key_b64
@@ -333,9 +326,9 @@ pub fn lookup(
             continue;
         }
 
-        // Gehashte Felder zaehlen nur in positiven Zeilen: ein gehashtes
-        // `@revoked`-Feld hat oben schon den konservativen Weg genommen, und
-        // `ssh-keygen -H` hasht Markerzeilen nie.
+        // Hashed fields count only in positive lines: a hashed `@revoked`
+        // field has already taken the conservative way above, and
+        // `ssh-keygen -H` never hashes marker lines.
         let host_matches = if revoked {
             literal_aliases_match(host_field, &token)
         } else {
@@ -343,11 +336,10 @@ pub fn lookup(
         };
         if host_matches {
             if line_key_type != key_type {
-                // Anderer Typ: zaehlt nicht als "diesen Schluessel gesehen";
-                // die Rueckfrage nennt dann den bekannten Typ
-                // (`key_types_for`). OpenSSH lehnt hier als geaenderten
-                // Schluessel ab (`check_hostkeys_by_key_or_type` in
-                // `hostfile.c`); die App fragt vorerst, siehe SECURITY.md.
+                // Another type does not count as "host seen"; the question
+                // then names the known type (`key_types_for`). OpenSSH refuses
+                // this as a changed key (`check_hostkeys_by_key_or_type` in
+                // `hostfile.c`); the app asks for now, see SECURITY.md.
                 continue;
             }
             saw_host = true;
@@ -361,10 +353,9 @@ pub fn lookup(
         }
     }
 
-    // Reihenfolge nach Prioritaet: eine Revocation fuer genau den
-    // praesentierten Key schlaegt jeden anderswo gefundenen Known-Treffer
-    // (siehe Doc-Kommentar oben). Erst danach zaehlt ein regulaerer
-    // Key-Treffer, dann der reine "Host gesehen"-Fallback.
+    // In order of priority: a revocation of exactly the presented key beats
+    // any `Known` match found elsewhere (see the doc comment above). Only then
+    // does a regular key match count, and then the bare "host seen" fallback.
     if revoked_hit {
         HostKeyDecision::Mismatch
     } else if key_matched {
@@ -376,12 +367,14 @@ pub fn lookup(
     }
 }
 
-/// Schluesseltypen, unter denen der Host bereits bekannt ist (fuer den
-/// Hinweis in der TOFU-Rueckfrage, wenn der Server einen anderen Typ
-/// anbietet als den/die in `known_hosts` hinterlegten -- H8, Kritikrunde:
-/// `lookup` liefert fuer diesen Fall `Unknown`, nicht `Mismatch`, aber ein
-/// Nutzer sollte trotzdem sehen koennen, dass der Host unter einem ANDEREN
-/// Typ bereits bekannt war, statt einen voelligen Erstkontakt zu vermuten).
+/// The key types `known_hosts` already lists the host with (marker lines left
+/// out). The host key negotiation puts their algorithms first, as OpenSSH
+/// does (`HostKeyPolicy::known_key_types`, `host_key_order` in the russh
+/// transport). If the server presents a type that is not in this list anyway,
+/// `lookup` gives `Unknown`, not `Mismatch`, unless a `@revoked` line names
+/// the host with that type or covers the key. The TOFU question then names
+/// the listed types, so that the user does not take it for a plain first
+/// contact.
 pub fn key_types_for(known_hosts: &str, host: &str, port: u16) -> Vec<String> {
     let token = host_token(host, port);
     let mut types = Vec::new();
@@ -401,28 +394,28 @@ pub fn key_types_for(known_hosts: &str, host: &str, port: u16) -> Vec<String> {
     types
 }
 
-/// Laenge des Salts in einem gehashten Hostfeld: die Ausgabe von HMAC-SHA1.
-/// OpenSSH verwirft ein Feld mit anderer Saltlaenge.
+/// The salt length in a hashed host field: 20 bytes, the size of a SHA-1
+/// digest. OpenSSH skips a field with another salt length.
 const HASHED_HOST_SALT_LEN: usize = 20;
 
-/// Passt ein Hostfeld aus `known_hosts` zum Namen `token` (`host_token`)?
+/// Does a host field from `known_hosts` match the name `token`
+/// (`host_token`)?
 ///
-/// Ein gehashter Eintrag `|1|salt|hash` (so schreiben `HashKnownHosts yes`
-/// und `ssh-keygen -H` einen Host, je Zeile einen) passt, wenn HMAC-SHA1
-/// ueber das klein geschriebene Token mit dem dekodierten Salt als
-/// Schluessel den Hash ergibt. So rechnet auch OpenSSH (`hostfile.c`,
-/// `host_hash`), das Namen vor dem Hashen klein schreibt. Ein solcher
-/// Eintrag, der sich nicht lesen laesst (kein Hash, kein Base64, Salt nicht
-/// 20 Bytes), passt nie; OpenSSH ueberspringt ihn ebenso.
+/// A hashed entry `|1|salt|hash` (as `HashKnownHosts yes` and `ssh-keygen -H`
+/// write a host, one per line) matches when HMAC-SHA1 over the lowercased
+/// token, keyed with the decoded salt, gives the hash. OpenSSH computes it the
+/// same way (`hostfile.c`, `host_hash`) and lowercases names before hashing.
+/// Such an entry that cannot be read (no hash, no base64, a salt that is not
+/// 20 bytes) never matches; OpenSSH skips it too.
 ///
-/// Anders als OpenSSH zaehlt hier jeder Eintrag einer Kommaliste fuer sich,
-/// gehasht oder woertlich (ASCII-case-insensitiv wie in
-/// `literal_aliases_match`), so wie in russhs `match_hostname`. OpenSSH
-/// (`match_maybe_hashed`) liest ein Feld, das mit `|` beginnt, als einen
-/// einzigen Hash und schreibt gehashte Namen nie in eine Liste. Der Weg
-/// hier behaelt jeden Treffer der frueheren, rein woertlichen Auswertung,
-/// und ein gehashter Eintrag in einer Liste passt trotzdem nur, wenn sein
-/// HMAC fuer genau dieses Token stimmt.
+/// Unlike OpenSSH, each entry of a comma list counts on its own here, hashed
+/// or literal (literal ones ASCII case-insensitive, as in
+/// `literal_aliases_match`); russh's `match_hostname` also checks each entry
+/// on its own, though literal ones exactly. OpenSSH (`match_maybe_hashed`)
+/// reads a field that starts with `|` as a single hash and never writes hashed
+/// names into a list. Counting each entry on its own keeps every match a
+/// purely literal comparison gives, and a hashed entry in a list still matches
+/// only if its HMAC fits exactly this token.
 fn host_field_matches(host_field: &str, token: &str) -> bool {
     host_field
         .split(',')
@@ -432,17 +425,16 @@ fn host_field_matches(host_field: &str, token: &str) -> bool {
         })
 }
 
-/// Die Kommaliste woertlicher Aliase, ASCII-case-insensitiv verglichen;
-/// Hashes, Wildcards und Negation wertet sie nicht aus.
+/// The comma list of literal aliases, compared ASCII case-insensitively;
+/// hashes, wildcards and negation are not evaluated.
 fn literal_aliases_match(host_field: &str, token: &str) -> bool {
     host_field
         .split(',')
         .any(|alias| alias.eq_ignore_ascii_case(token))
 }
 
-/// `salt|hash` hinter `|1|`: passt der HMAC-SHA1 des klein geschriebenen
-/// Tokens? `verify_slice` vergleicht in konstanter Zeit und prueft die Laenge
-/// des Hashs mit.
+/// `salt|hash` after `|1|`: does the HMAC-SHA1 of the lowercased token match?
+/// `verify_slice` compares in constant time and checks the hash length too.
 fn hashed_name_matches(salt_and_hash: &str, token: &str) -> bool {
     let Some((salt, hash)) = salt_and_hash.split_once('|') else {
         return false;
@@ -461,8 +453,8 @@ fn hashed_name_matches(salt_and_hash: &str, token: &str) -> bool {
         .is_ok()
 }
 
-/// Legt fehlende Ordner an, unter Unix nur fuer den Nutzer (0700), wie
-/// OpenSSH `~/.ssh` anlegt. Bestehende Ordner behalten ihre Rechte.
+/// Creates missing directories, on Unix for the owner only (0700), as OpenSSH
+/// creates `~/.ssh`. Existing directories keep their permissions.
 fn create_private_dir_all(dir: &Path) -> std::io::Result<()> {
     let mut builder = std::fs::DirBuilder::new();
     builder.recursive(true);
@@ -483,11 +475,11 @@ mod tests {
 [192.0.2.10]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKEY2
 ";
 
-    /// Der Name, unter dem eine `known_hosts`-Zeile den Host fuehrt: bei Port
-    /// 22 der Host selbst, sonst `[host]:port` (auch fuer ein IPv6-Literal). Die
-    /// Meldung zu einem geaenderten Schluessel nennt genau diesen Namen
-    /// (`commands::classify_connect_error`), unter dem der Nutzer den Eintrag
-    /// zum Entfernen findet -- `lookup` sucht mit demselben Token.
+    /// The name a `known_hosts` line keeps the host under: the host itself on
+    /// port 22, otherwise `[host]:port` (an IPv6 literal too). The message
+    /// about a changed key names exactly this name
+    /// (`commands::classify_connect_error`), under which the user finds the
+    /// entry to remove; `lookup` searches with the same token.
     #[test]
     fn host_token_is_the_name_a_known_hosts_line_uses() {
         assert_eq!(host_token("192.0.2.20", 22), "192.0.2.20");
@@ -495,13 +487,13 @@ mod tests {
         assert_eq!(host_token("192.0.2.10", 2222), "[192.0.2.10]:2222");
         assert_eq!(host_token("fe80::1", 22), "fe80::1");
         assert_eq!(host_token("fe80::1", 2222), "[fe80::1]:2222");
-        // Dasselbe Token steht vorn in der Zeile, die `format_entry` schreibt.
+        // The same token starts the line that `format_entry` writes.
         assert!(format_entry("192.0.2.10", 2222, "ssh-ed25519", "KEY")
             .starts_with("[192.0.2.10]:2222 "));
     }
 
-    /// Die Sperrliste trifft nur Werte, die nie ein Hostname sein koennen;
-    /// jede Form, unter der heute eine Verbindung gelingt, bleibt erlaubt.
+    /// The denylist hits only values that can never be a host name; every form
+    /// a connection works with stays allowed.
     #[test]
     fn only_values_that_can_never_be_a_hostname_are_refused() {
         for host in [
@@ -607,11 +599,10 @@ mod tests {
         );
     }
 
-    // known_hosts erlaubt mehrere durch Komma getrennte Aliase auf einer
-    // Zeile (`host1,host2,1.2.3.4 ssh-ed25519 AAAA`). Dieser Test wuerde
-    // fehlschlagen (Unknown statt Known), wenn `lookup` faelschlich nur den
-    // ersten Alias vor dem Komma vergliche -- er prueft absichtlich einen
-    // mittleren Alias, nicht den ersten.
+    // known_hosts allows several comma-separated aliases on one line
+    // (`host1,host2,1.2.3.4 ssh-ed25519 AAAA`). This test would fail (Unknown
+    // instead of Known) if `lookup` wrongly compared only the first alias
+    // before the comma; it checks a middle alias on purpose, not the first.
     const KH_MULTI: &str = "jump,192.0.2.30,bastion ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKEY3\n";
 
     #[test]
@@ -629,10 +620,9 @@ mod tests {
         );
     }
 
-    // Ein veraenderter Key hinter einem Komma-Alias muss weiterhin als
-    // Mismatch erkannt werden -- nicht als Unknown. Wuerde die
-    // Komma-Aufspaltung `saw_host` nicht korrekt setzen, faellt dieser Test
-    // faelschlich auf Unknown zurueck.
+    // A changed key behind a comma alias must still be found as Mismatch, not
+    // Unknown. If the comma split did not set `saw_host` correctly, this test
+    // would wrongly fall back to Unknown.
     #[test]
     fn comma_separated_alias_change_is_mismatch_not_unknown() {
         assert_eq!(
@@ -647,14 +637,14 @@ mod tests {
         );
     }
 
-    // --- Gehashte Hostfelder (`|1|salt|hash`), ausgewertet wie OpenSSH ---
+    // --- Hashed host fields (`|1|salt|hash`), evaluated as OpenSSH does ---
     //
-    // `HashKnownHosts yes` (Standard unter Debian und Ubuntu) und
-    // `ssh-keygen -H` schreiben den Host nur als HMAC-SHA1 mit Zufallssalt.
-    // Beide Felder sind mit `ssh-keygen -F <host> -f <datei>` gegen OpenSSH
-    // gegengeprueft (OpenSSH for Windows und OpenSSH 10.5p1): das erste ist
-    // `node.example.test` (Salt 0x29..0x3c), das zweite
-    // `[node.example.test]:2222` (Salt 0x15..0x28).
+    // `HashKnownHosts yes` (the default on Debian and Ubuntu) and
+    // `ssh-keygen -H` write the host only as HMAC-SHA1 with a random salt.
+    // Both fields were verified against OpenSSH with
+    // `ssh-keygen -F <host> -f <file>` (OpenSSH for Windows and OpenSSH
+    // 10.5p1): the first is `node.example.test` (salt 0x29..0x3c), the second
+    // `[node.example.test]:2222` (salt 0x15..0x28).
     const HASHED_NODE: &str = "|1|KSorLC0uLzAxMjM0NTY3ODk6Ozw=|PF+6EwBlzN80tHgE6xcOVDraMSU=";
     const HASHED_NODE_2222: &str = "|1|FRYXGBkaGxwdHh8gISIjJCUmJyg=|8t6nSWvT27FA1osycHmX2KTGecU=";
     const HASHED_OLD_KEY: &str = "AAAAC3NzaC1lZDI1NTE5AAAAIHASHEDOLD";
@@ -664,9 +654,9 @@ mod tests {
         format!("{field} {key_type} {key}\n")
     }
 
-    /// Der Kern der Auswertung: steht der Host nur gehasht in known_hosts, ist
-    /// ein anderer Schluessel desselben Typs ein Wechsel (`Mismatch`,
-    /// Abweisung ohne Rueckfrage), kein Erstkontakt.
+    /// The core of the evaluation: if the host is in known_hosts only hashed,
+    /// another key of the same type is a change (`Mismatch`, refused without
+    /// a question), not a first contact.
     #[test]
     fn hashed_entry_with_another_key_is_mismatch_not_unknown() {
         let kh = hashed_line(HASHED_NODE, "ssh-ed25519", HASHED_OLD_KEY);
@@ -686,8 +676,8 @@ mod tests {
         );
     }
 
-    /// Wie OpenSSH, das Hostnamen vor dem Hashen klein schreibt; der
-    /// Klartextvergleich ist ohnehin case-insensitiv.
+    /// As in OpenSSH, which lowercases host names before hashing; the plain
+    /// comparison is case-insensitive anyway.
     #[test]
     fn hashed_entry_matches_the_host_in_any_case() {
         let kh = hashed_line(HASHED_NODE, "ssh-ed25519", HASHED_OLD_KEY);
@@ -697,9 +687,9 @@ mod tests {
         );
     }
 
-    /// Der Port gehoert zum gehashten Namen (`[host]:port`, siehe
-    /// `host_token`): der Eintrag fuer Port 2222 gilt nicht fuer Port 22 und
-    /// umgekehrt.
+    /// The port belongs to the hashed name (`[host]:port`, see `host_token`):
+    /// the entry for port 2222 does not apply to port 22, nor the other way
+    /// round.
     #[test]
     fn hashed_entry_keeps_the_port_boundary() {
         let kh_2222 = hashed_line(HASHED_NODE_2222, "ssh-ed25519", HASHED_OLD_KEY);
@@ -736,8 +726,8 @@ mod tests {
         );
     }
 
-    /// Ein gehashter Eintrag fuer einen ANDEREN Host passt nicht, und er
-    /// verdeckt den Klartexteintrag eines weiteren Hosts nicht.
+    /// A hashed entry for ANOTHER host does not match, and it does not hide
+    /// the plain entry of a further host.
     #[test]
     fn hashed_entry_for_another_host_neither_matches_nor_shadows_plaintext() {
         let kh = format!(
@@ -760,9 +750,10 @@ mod tests {
         );
     }
 
-    /// Wie bei Klartext (H8): ein anderer Typ hinter dem gehashten Eintrag ist
-    /// ein neuer Schluessel, kein Wechsel -- und die Rueckfrage nennt den
-    /// schon bekannten Typ.
+    /// As with plain entries: when the host's hashed entry has another type,
+    /// the app treats the presented key as a new key, not as a change, and the
+    /// question names the type already known (OpenSSH refuses it; see
+    /// SECURITY.md).
     #[test]
     fn hashed_entry_of_another_type_is_unknown_and_listed_as_known_type() {
         let kh = hashed_line(HASHED_NODE, "ecdsa-sha2-nistp256", "AAAAecdsa");
@@ -776,9 +767,9 @@ mod tests {
         );
     }
 
-    /// Wie OpenSSH (`ssh-keygen -F node.example.test` findet keines davon):
-    /// andere Kennung als `1`, fehlender Hash, Salt kein Base64 und ein Salt
-    /// mit 19 statt 20 Bytes (der Hash dazu ist richtig gerechnet).
+    /// As in OpenSSH (`ssh-keygen -F node.example.test` finds none of them):
+    /// an ID other than `1`, a missing hash, a salt that is not base64, and a
+    /// salt of 19 instead of 20 bytes (its hash is computed correctly).
     #[test]
     fn malformed_hashed_fields_never_match() {
         for field in [
@@ -802,11 +793,11 @@ mod tests {
         }
     }
 
-    /// OpenSSH liest ein Hostfeld, das mit `|` beginnt, als einen einzigen
-    /// Hash und schreibt gehashte Namen nie in eine Kommaliste. Hier zaehlt
-    /// jeder Eintrag der Liste fuer sich (`host_field_matches`): der
-    /// woertliche Alias passt, in beiden Reihenfolgen, und der gehashte passt
-    /// nur auf genau sein Token (Host und Port).
+    /// OpenSSH reads a host field that starts with `|` as a single hash and
+    /// never writes hashed names into a comma list. Here each entry of the
+    /// list counts on its own (`host_field_matches`): the literal alias
+    /// matches, in either order, and the hashed one matches only its exact
+    /// token (host and port).
     #[test]
     fn hashed_alias_in_a_comma_list_matches_only_its_exact_token() {
         for field in [
@@ -861,12 +852,11 @@ mod tests {
         }
     }
 
-    /// Ein gueltiger gehashter Eintrag neben einem Klartexteintrag fuer
-    /// denselben Host mit anderem Schluessel (etwa eine Zeile von OpenSSH und
-    /// eine im Klartext nachgetragene): beide Schluessel sind bekannt, ein
-    /// dritter ist ein Wechsel, in beiden Reihenfolgen der Zeilen.
-    /// `hashed_line_does_not_hide_plaintext_mismatch` unten deckt nur ein
-    /// gehashtes Feld ab, das sich nicht dekodieren laesst.
+    /// A valid hashed entry next to a plain entry for the same host with
+    /// another key (say, a line from OpenSSH and one added in plain text):
+    /// both keys are known, a third one is a change, in either order of the
+    /// lines. `hashed_line_does_not_hide_plaintext_mismatch` below covers only
+    /// a hashed field that cannot be decoded.
     #[test]
     fn valid_hashed_and_plaintext_entries_for_the_same_host_are_both_known() {
         const PLAIN_KEY: &str = "AAAAC3NzaC1lZDI1NTE5AAAAIPLAINNODE";
@@ -887,13 +877,12 @@ mod tests {
         }
     }
 
-    // Die eigentliche Gefahr: Eine gehashte Zeile
-    // darf einen echten, im Klartext vorhandenen Mismatch nicht verdecken.
-    // Steht neben der gehashten Zeile ein Klartext-Eintrag fuer denselben
-    // Host mit einem anderen Key, MUSS das Ergebnis weiterhin Mismatch sein.
-    // Dieser Test wuerde fehlschlagen (Unknown statt Mismatch), wenn eine
-    // kuenftige Implementierung bei einer `|1|`-Zeile vorzeitig mit Unknown
-    // zurueckkehrt, statt die restlichen Zeilen weiter zu pruefen.
+    // The real danger: a hashed line must not hide a real Mismatch present in
+    // plain text. If a plain entry for the same host with another key stands
+    // next to the hashed line, the result MUST still be Mismatch. This test
+    // would fail (Unknown instead of Mismatch) if a future implementation
+    // returned Unknown early on a `|1|` line instead of checking the
+    // remaining lines.
     const KH_MIXED: &str = "\
 |1|F1E1KeoE/eEWhi10WpGv36f/nJvC=|3Fnk7cKehtQ4gGYWpxXP6Voo2vY= ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKEYH
 192.0.2.20 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKEY1
@@ -913,11 +902,11 @@ mod tests {
         );
     }
 
-    // format_entry und lookup muessen zueinander passen: Was der TOFU-Flow
-    // schreibt, muss lookup beim naechsten Verbindungsversuch als Known
-    // wiederfinden. Ohne diesen Test koennten beide Funktionen unabhaengig
-    // "korrekt" bleiben, waehrend Nutzer bei jeder Verbindung erneut nach
-    // Bestaetigung gefragt wuerden, weil die Token-Bildung auseinanderlaeuft.
+    // format_entry and lookup must fit together: what the TOFU flow writes,
+    // lookup must find as Known on the next connection attempt. Without this
+    // test both functions could stay "correct" on their own while users were
+    // asked to confirm on every connection, because the token building had
+    // drifted apart.
     #[test]
     fn format_entry_round_trips_through_lookup() {
         for (host, port) in [("192.0.2.20", 22u16), ("h", 2222)] {
@@ -930,8 +919,8 @@ mod tests {
         }
     }
 
-    // --- Hostvergleich muss case-insensitiv sein, ---
-    // --- der Key-Vergleich ausdruecklich nicht.   ---
+    // --- The host comparison must be case-insensitive, ---
+    // --- the key comparison explicitly not.            ---
 
     const KH_CASE: &str = "HOST.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKEYC\n";
 
@@ -947,9 +936,9 @@ mod tests {
 
     #[test]
     fn key_comparison_stays_case_sensitive() {
-        // Base64 ist case-signifikant. Nur der Hostvergleich wird
-        // case-insensitiv (siehe oben) -- der Key-Vergleich ausdruecklich
-        // nicht, sonst waere das ein Sicherheitsloch.
+        // Base64 is case-sensitive. Only the host comparison is
+        // case-insensitive (see above); the key comparison explicitly not, or
+        // it would be a security hole.
         assert_eq!(
             lookup(KH, "192.0.2.20", 22, "ssh-ed25519", "aaaac3nzac1lzdi1nte5aaaaikey1"),
             HostKeyDecision::Mismatch,
@@ -957,16 +946,16 @@ mod tests {
         );
     }
 
-    // --- @revoked und @cert-authority. ---
+    // --- @revoked and @cert-authority. ---
 
     const KH_REVOKED: &str = "@revoked 192.0.2.40 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIREVOKED\n";
 
-    // Gueltige oeffentliche Ed25519-Wegwerfschluessel, eigens fuer diese Tests
-    // erzeugt; die privaten Teile sind verworfen.
+    // Valid public Ed25519 throwaway keys, made for these tests only; the
+    // private parts are discarded.
     const REVOKED_KEY: &str =
         "AAAAC3NzaC1lZDI1NTE5AAAAIAD1+Ea/eX8XGszB1Ee5udPD85hQSr6XBZCh4YIzFLng";
     const OTHER_KEY: &str = "AAAAC3NzaC1lZDI1NTE5AAAAIKx0DhpgHDEtznfG4ogHox1pOezWEVkWVz9zwbcrqHik";
-    // Hash von node.example.test, im neutralen Review per ssh-keygen -F geprueft.
+    // The hash of node.example.test, checked with `ssh-keygen -F`.
     const REVOKED_HOST_HASH: &str = "|1|AQIDBAUGBwgJCgsMDQ4PEBESExQ=|7XU5FTvdyNi5n/eSAt36r2y/0Tc=";
     const UNSUPPORTED_REVOCATION_HOSTS: &[&str] = &[
         "*",
@@ -1009,8 +998,8 @@ mod tests {
     #[test]
     fn unsupported_revocation_only_blocks_the_same_key_and_type() {
         for host_field in UNSUPPORTED_REVOCATION_HOSTS {
-            // Die falsche Typangabe bei identischen Key-Bytes prueft den
-            // Typvergleich auch fuer eine inkonsistente known_hosts-Zeile.
+            // The wrong type with identical key bytes checks the type
+            // comparison for an inconsistent known_hosts line too.
             for (revoked_type, revoked_key) in
                 [("ssh-ed25519", OTHER_KEY), ("ssh-rsa", REVOKED_KEY)]
             {
@@ -1097,9 +1086,9 @@ mod tests {
 
     #[test]
     fn revoked_marker_with_different_presented_key_is_mismatch_via_normal_logic() {
-        // Host passt (per @revoked-Zeile gesehen), aber der praesentierte Key
-        // weicht vom gesperrten Key ab -> normale Mismatch-Logik (saw_host,
-        // kein Known gefunden).
+        // The host matches (seen through the @revoked line), but the
+        // presented key differs from the revoked key -> the usual Mismatch
+        // logic (saw_host, no Known found).
         assert_eq!(
             lookup(
                 KH_REVOKED,
@@ -1112,11 +1101,11 @@ mod tests {
         );
     }
 
-    // Die eigentliche Gefahr: Ein Admin haengt eine Revocation an, ohne den
-    // alten Klartext-Eintrag zu loeschen. Steht VOR der @revoked-Zeile ein
-    // Klartext-Eintrag mit demselben Host und demselben (jetzt gesperrten)
-    // Key, darf der fruehere Klartext-Treffer die Revocation nicht
-    // verdecken -- das Ergebnis muss trotzdem Mismatch sein, nicht Known.
+    // The real danger: an admin adds a revocation without deleting the old
+    // plain entry. If a plain entry with the same host and the same (now
+    // revoked) key stands BEFORE the @revoked line, the earlier plain match
+    // must not hide the revocation: the result must still be Mismatch, not
+    // Known.
     const KH_PLAINTEXT_THEN_REVOKED_SAME_KEY: &str = "\
 192.0.2.40 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIREVOKED
 @revoked 192.0.2.40 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIREVOKED
@@ -1138,9 +1127,8 @@ mod tests {
         );
     }
 
-    // Gegenrichtung: Die Sperre ist key-spezifisch, nicht host-weit. Ein
-    // ANDERER, nicht gesperrter Key fuer denselben Host muss weiterhin ganz
-    // normal als Known durchgehen.
+    // The other direction: the revocation is per key, not per host. ANOTHER,
+    // unrevoked key for the same host must still pass as Known as usual.
     const KH_REVOKED_OLD_KEY_PLUS_NEW_KEY: &str = "\
 @revoked 192.0.2.41 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOLDREV
 192.0.2.41 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINEWGOOD
@@ -1161,14 +1149,13 @@ mod tests {
         );
     }
 
-    // `@cert-authority`: CA-basiertes Vertrauen wird nicht unterstuetzt, die
-    // Zeile wird uebersprungen. Ein Host, dessen einziger Eintrag eine
-    // CA-Zeile ist, muss als Unknown erscheinen -- selbst wenn Host UND der
-    // in der Zeile genannte Key exakt zur Anfrage passen. (Ein einfaches
-    // Zuruecksetzen des Skips bleibt hier zufaellig gruen, weil das
-    // Marker-Token "@cert-authority" selbst nie als Host matcht -- die
-    // eigentliche Gefahr ist eine Implementierung, die den Marker abtrennt
-    // und die Zeile wie einen normalen Eintrag behandelt.)
+    // `@cert-authority`: CA-based trust is not supported, the line is skipped.
+    // A host whose only entry is a CA line must appear as Unknown, even if the
+    // host AND the key named in the line match the request exactly. (Simply
+    // removing the skip happens to stay green here, because the marker token
+    // "@cert-authority" itself never matches as a host; the real danger is an
+    // implementation that splits off the marker and treats the line like a
+    // normal entry.)
     const KH_CERT_AUTHORITY: &str =
         "@cert-authority ca.example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICAKEY\n";
 
@@ -1188,13 +1175,12 @@ mod tests {
         );
     }
 
-    // --- Weitere Abdeckung. ---
+    // --- More cases. ---
 
-    // Zwei separate Zeilen fuer denselben Host (z. B. nach Key-Rotation, alte
-    // Zeile noch nicht aufgeraeumt): Findet sich der praesentierte Key in
-    // irgendeiner der Zeilen, muss das Ergebnis Known sein -- unabhaengig
-    // davon, dass eine frueher gelesene Zeile fuer denselben Host nicht
-    // passte.
+    // Two separate lines for the same host (say, after a key rotation, with
+    // the old line not cleaned up yet): if the presented key is in any of the
+    // lines, the result must be Known, even though a line read earlier for
+    // the same host did not match.
     const KH_TWO_LINES_SAME_HOST: &str = "\
 192.0.2.50 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOLDKEY
 192.0.2.50 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINEWKEY
@@ -1216,11 +1202,10 @@ mod tests {
         );
     }
 
-    // Wildcard-Patterns (`*.example.com`) werden nicht unterstuetzt: Das
-    // Host-Feld wird woertlich (bis auf Gross-/Kleinschreibung) verglichen,
-    // nicht als Glob interpretiert. Charakterisierungstest ohne entfernbare
-    // Schutzmassnahme -- haelt die bewusste Einschraenkung
-    // fest, statt einen konkreten Bug zu belegen.
+    // Wildcard patterns (`*.example.com`) are not supported: the host field is
+    // compared literally (apart from letter case), not read as a glob. Unlike
+    // the tests above, no check in the code makes it pass; it records the
+    // deliberate limit instead of proving a specific bug.
     const KH_WILDCARD: &str = "*.example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIWILD\n";
 
     #[test]
@@ -1239,11 +1224,11 @@ mod tests {
         );
     }
 
-    // --- append_entry (TOFU, Spec §8.1) ---
+    // --- append_entry (TOFU, spec 2026-07-25 §8.1) ---
 
-    /// Fehlt `~/.ssh`, legt die App es an wie OpenSSH: nur fuer den Nutzer.
-    /// Andere Konten des Rechners saehen sonst `known_hosts` und damit die
-    /// Hosts im Klartext.
+    /// If `~/.ssh` is missing, the app creates it as OpenSSH does: for the
+    /// owner only. Otherwise other accounts on the machine would see
+    /// `known_hosts`, and with it the hosts in plain text.
     #[cfg(unix)]
     #[test]
     fn append_entry_creates_a_missing_directory_for_the_owner_only() {
@@ -1259,8 +1244,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// Ein bestehender Ordner behaelt seine Rechte: die App aendert nur, was
-    /// sie selbst anlegt.
+    /// An existing directory keeps its permissions: the app changes only what
+    /// it creates itself.
     #[cfg(unix)]
     #[test]
     fn append_entry_leaves_an_existing_directory_unchanged() {
@@ -1305,44 +1290,41 @@ mod tests {
         let _ = std::fs::remove_file(&path);
     }
 
-    /// Der eigentliche Beweis fuer das reine Anhaengen: fehlt der
-    /// Zeilenumbruch am Dateiende, wird er VOR der neuen Zeile ergaenzt --
-    /// sonst verschmilzt sie mit der letzten bestehenden Zeile zu einem
-    /// einzigen, ungueltigen Eintrag. Gegenprobe: mit der
-    /// `needs_leading_newline`-Pruefung entfernt, faellt dieser Test auf
-    /// den verschmolzenen String zurueck und schlaegt fehl.
+    /// The real proof of the pure append: if the line break at the end of the
+    /// file is missing, it is added BEFORE the new line; otherwise the new
+    /// line would merge with the last existing line into one invalid entry.
+    /// Counter-check: with the `needs_leading_newline` check removed, this
+    /// test gets the merged string and fails.
     #[test]
     fn append_entry_adds_a_missing_trailing_newline_before_the_new_line() {
         let path = unique_temp_path("no_trailing_newline");
-        std::fs::write(&path, "192.0.2.20 ssh-ed25519 AAAAEXISTING").unwrap(); // kein \n am Ende
+        std::fs::write(&path, "192.0.2.20 ssh-ed25519 AAAAEXISTING").unwrap(); // no \n at the end
         append_entry(&path, "192.0.2.62 ssh-ed25519 AAAANEW").unwrap();
         let content = std::fs::read_to_string(&path).unwrap();
         assert_eq!(
             content, "192.0.2.20 ssh-ed25519 AAAAEXISTING\n192.0.2.62 ssh-ed25519 AAAANEW\n",
             "ohne die Ergaenzung waeren die beiden Zeilen zu einer verschmolzen"
         );
-        // Die bestehende Zeile muss als eigenstaendige, unveraenderte
-        // Zeile wiederzufinden sein -- nicht als Praefix eines laengeren
-        // verschmolzenen Strings.
+        // The existing line must be found as a line of its own, unchanged,
+        // not as the prefix of a longer merged string.
         assert!(content
             .lines()
             .any(|l| l == "192.0.2.20 ssh-ed25519 AAAAEXISTING"));
         let _ = std::fs::remove_file(&path);
     }
 
-    /// Ist die Datei nur schreibbar, aber nicht lesbar, ist ihr Ende
-    /// unbekannt: Die neue Zeile bekommt vorsorglich einen Zeilenumbruch
-    /// davor und verschmilzt nicht mit der letzten. Bisher galt ein
-    /// Lesefehler als leere Datei.
+    /// If the file can be written but not read, its end is unknown: the new
+    /// line gets a line break first, to be safe, and does not merge with the
+    /// last one.
     #[cfg(unix)]
     #[test]
     fn append_entry_puts_a_newline_first_when_the_file_cannot_be_read() {
         use std::os::unix::fs::PermissionsExt;
         let path = unique_temp_path("unreadable");
-        std::fs::write(&path, "192.0.2.20 ssh-ed25519 AAAAEXISTING").unwrap(); // kein \n am Ende
+        std::fs::write(&path, "192.0.2.20 ssh-ed25519 AAAAEXISTING").unwrap(); // no \n at the end
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o200)).unwrap();
         if std::fs::read(&path).is_ok() {
-            // Als root ist die Datei trotzdem lesbar; dann gibt es den Fall nicht.
+            // As root the file is readable anyway; then the case does not exist.
             let _ = std::fs::remove_file(&path);
             return;
         }
@@ -1388,14 +1370,14 @@ mod tests {
         let _ = std::fs::remove_file(&path);
     }
 
-    // --- fingerprint (TOFU, Spec §8.1) ---
+    // --- fingerprint (TOFU, spec 2026-07-25 §8.1) ---
 
-    /// Bekannter, unabhaengig nachrechenbarer Vektor: SHA256("") base64
-    /// (ohne Padding) ist der oft zitierte Konstantenwert
-    /// "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU" -- unabhaengig ueber
-    /// `[Convert]::ToBase64String([SHA256]::Create().ComputeHash(@()))`
-    /// nachgerechnet. `key_b64 = ""` dekodiert zu leeren
-    /// Rohbytes, deren SHA256 genau dieser Wert ist.
+    /// A known vector that can be recomputed independently: SHA256("") in
+    /// base64 without padding is the often quoted constant
+    /// "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU", recomputed independently
+    /// with `[Convert]::ToBase64String([SHA256]::Create().ComputeHash(@()))`,
+    /// which prints it with the padding `=` at the end. `key_b64 = ""` decodes
+    /// to empty raw bytes, whose SHA256 is exactly this value.
     #[test]
     fn fingerprint_matches_known_sha256_of_empty_input() {
         assert_eq!(
@@ -1404,12 +1386,12 @@ mod tests {
         );
     }
 
-    /// Gegen eine ECHTE, lokal per `ssh-keygen -t ed25519` erzeugte
-    /// Testschluessel-Datei geprueft: `ssh-keygen -lf` auf dem `.pub`
-    /// lieferte "256 SHA256:cd4xJCbJywoyJ+atpjT31411tIy9KUZajEpme8VfVOc
-    /// fp_test (ED25519)" fuer genau den Base64-Block unten. Das ist die
-    /// geforderte Eigenschaft ("SHA256 in der Form, die ssh-keygen -lf
-    /// ausgibt"), nicht nur eine interne Selbstkonsistenzpruefung.
+    /// Checked against a REAL test key file made locally with
+    /// `ssh-keygen -t ed25519`: `ssh-keygen -lf` on the `.pub` printed
+    /// "256 SHA256:cd4xJCbJywoyJ+atpjT31411tIy9KUZajEpme8VfVOc fp_test
+    /// (ED25519)" for exactly the base64 block below. That is the required
+    /// property ("SHA256 in the form ssh-keygen -lf prints"), not just an
+    /// internal self-consistency check.
     #[test]
     fn fingerprint_matches_real_ssh_keygen_lf_output() {
         let key_b64 = "AAAAC3NzaC1lZDI1NTE5AAAAIGnfcsdz52gqKOHZgB/zulihJmeJX1n9qFxHiNvGwoE4";
@@ -1421,14 +1403,14 @@ mod tests {
 
     #[test]
     fn fingerprint_rejects_undecodable_base64_instead_of_a_placeholder() {
-        // "!!!!" ist kein gueltiges Base64-Alphabet -- ein Schluessel, der
-        // sich nicht dekodieren laesst, darf nicht mit einem Platzhalter
-        // ("?") zur Bestaetigung angeboten werden (siehe Doc-Kommentar).
+        // "!!!!" is not in the base64 alphabet. A key that cannot be decoded
+        // must not be offered for confirmation with a placeholder ("?"); see
+        // the doc comment.
         assert!(fingerprint("!!!!").is_err());
     }
 
-    // --- H8 (Kritikrunde): ein anderer Schluesseltyp am selben Host ist ---
-    // --- ein neuer Schluessel, kein Mismatch -- wie bei OpenSSH.        ---
+    // --- Another key type for a known host: the app treats it as a new ---
+    // --- key, not a Mismatch; OpenSSH refuses it (SECURITY.md).        ---
 
     #[test]
     fn same_type_different_key_is_mismatch() {
@@ -1441,9 +1423,9 @@ mod tests {
 
     #[test]
     fn other_type_for_known_host_is_unknown_not_mismatch() {
-        // OpenSSH behandelt einen neuen Schluesseltyp als neuen Schluessel,
-        // nicht als Wechsel: known_hosts kennt nur ecdsa, der Server bietet
-        // ed25519.
+        // known_hosts lists only ECDSA, the server presents ed25519. The app
+        // asks as on a first contact, where OpenSSH would refuse a changed
+        // key (SECURITY.md).
         let kh = "192.0.2.20 ecdsa-sha2-nistp256 AAAAecdsa\n";
         assert_eq!(
             lookup(kh, "192.0.2.20", 22, "ssh-ed25519", "AAAAed"),
@@ -1464,7 +1446,7 @@ mod tests {
         );
     }
 
-    // --- Vergessen (Android, Nachtrag vom 13.11.2026 zur Android-Spec) ---
+    // --- Forgetting (Android spec 2026-10-27, addendum of 2026-11-13) ---
 
     #[test]
     fn without_host_drops_only_the_apps_own_entries_for_that_host() {
@@ -1491,8 +1473,8 @@ mod tests {
         assert_eq!(kept, "build.example ssh-ed25519 AAAA22\n");
     }
 
-    // Die App schreibt nie Aliaslisten, gehashte Namen, Muster oder Marker; eine
-    // Sperre (`@revoked`) darf beim Vergessen nicht verschwinden.
+    // The app never writes alias lists, hashed names, patterns or markers; a
+    // revocation (`@revoked`) must not disappear when a host is forgotten.
     #[test]
     fn without_host_keeps_lists_hashes_patterns_and_markers() {
         let kh = "192.0.2.30,alias ssh-ed25519 AAAAlist\n\
@@ -1552,7 +1534,7 @@ mod tests {
             lookup(&after, "192.0.2.30", 22, "ssh-ed25519", "AAAAnew"),
             HostKeyDecision::Unknown
         );
-        // Danach haengt die Bestaetigung wie gewohnt an.
+        // After that, the confirmation appends as usual.
         append_entry(
             &path,
             &format_entry("192.0.2.30", 22, "ssh-ed25519", "AAAAnew"),
@@ -1587,8 +1569,8 @@ mod tests {
         let _ = std::fs::remove_file(&path);
     }
 
-    // `append_entry` und `forget_host` nehmen denselben Mutex: keine Zeile, die
-    // waehrend des Vergessens angehaengt wird, geht mit dem Ersetzen verloren.
+    // `append_entry` and `forget_host` take the same mutex: no line appended
+    // while a host is being forgotten is lost with the replace.
     #[test]
     fn appends_during_forgetting_are_never_lost() {
         let path = unique_temp_path("forget_race");
@@ -1604,8 +1586,8 @@ mod tests {
                 }
             })
         };
-        // Jede Runde traegt den Schluessel neu ein, damit jedes Vergessen die
-        // Datei wirklich ersetzt.
+        // Every round enters the key again, so that every forget really
+        // replaces the file.
         for _ in 0..50 {
             append_entry(
                 &path,
