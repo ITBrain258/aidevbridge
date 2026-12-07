@@ -2,7 +2,7 @@
 //!
 //! Security model (spec 2026-07-25 §8.3): the WebView gets only these
 //! semantic commands, no `ssh_exec(cmd)` and no raw command line. Every
-//! remote command line is still built only by `remote::build`, here through
+//! remote command line is built only by `remote::build`, here through
 //! `TmuxClient` and `Transport::exec`.
 //!
 //! Each `#[tauri::command]` is a thin wrapper on purpose: it unpacks
@@ -11,8 +11,9 @@
 //! `&Arc<AppState>` and, where needed, a sink (`OutputSink`,
 //! `HostKeyRequestSink`), and no Tauri type. Integration tests call these
 //! functions directly, without a running Tauri application
-//! (`tests/integration_commands.rs`). Only the wrappers themselves (unpacking
-//! `State`, passing on) have no automatic test.
+//! (`tests/integration_commands.rs`). Only the wrappers themselves have no
+//! automatic test: unpacking `State`, filling in defaults, building the
+//! `PaneIdentity`, and the local network request in `connect_host`.
 
 use crate::connection::{
     CommandTransport, ConnectionEvents, ControlStateEvent, HostConnection, PairIdentityRejected,
@@ -99,8 +100,9 @@ struct PendingHostKey {
 }
 
 /// Credit window of the ack backpressure (spec 2026-07-25 §9.1), on purpose
-/// far below xterm.js's `DISCARD_WATERMARK` of 50 MB (V31): the aim is that
-/// the renderer never comes near the discard limit, not to use up the limit.
+/// well above the channel's SSH window (`pty_output::WINDOW`, 384 KiB) and far
+/// below xterm.js's `DISCARD_WATERMARK` of 50 MB (V31): the aim is that the
+/// renderer never comes near the discard limit, not to use up the limit.
 /// 1 MiB lets ordinary bursts through without constant ack round trips at a
 /// normal pace.
 ///
@@ -126,10 +128,10 @@ pub const ACK_WINDOW_BYTES: u64 = 1 << 20;
 /// not measured. If the guard fires in a manual run without a real stall,
 /// raise THIS CONSTANT; do not remove the guard.
 ///
-/// Lower bound: this value is a LIVE clock under
-/// `tests/integration_commands.rs`. Several tests there flood the ack window
-/// on purpose and then watch the pump over windows from a few hundred
-/// milliseconds to several seconds (for example
+/// Lower bound: the integration tests (`tests/integration_commands.rs`) run
+/// against this real value, not an injected one. Several tests there flood
+/// the ack window on purpose and then watch the pump over windows from a few
+/// hundred milliseconds to several seconds (for example
 /// `ack_backpressure_actually_stalls_and_then_resumes`,
 /// `a_stalled_session_does_not_take_the_whole_connection_down`). Lowering it
 /// well below about 15 s starts to race these windows: the guard could then
@@ -245,8 +247,9 @@ impl AppState {
         }
     }
 
-    /// The default socket under another name: a test socket in tests, or the
-    /// debug override from `settings::default_socket_name()`.
+    /// The default socket under another name. `from_env` passes
+    /// `settings::default_socket_name()` (`default`, or the debug override
+    /// `AIDEVBRIDGE_TMUX_DEFAULT_SOCKET`); tests pass a test socket.
     pub fn with_default_socket_name(mut self, name: String) -> Self {
         self.default_socket = TmuxSocket::default_named(name);
         self
@@ -471,15 +474,15 @@ impl Drop for ConnectAttempt {
 /// still running pump of the OLD entry must not tear the NEW entry out of the
 /// map during its own cleanup.
 ///
-/// `cancel` wakes a pump that waits in `AckGate::wait_for_room` when ITS entry
-/// is removed (`close_terminal`, `kill_session`, `disconnect_host` or a
-/// replacing `open_terminal`). Without this signal `wait_for_room` waits for
-/// an `ack()` that never comes for a removed session, and the pump (with its
-/// `AckGate`, sink and channel output) stays until the stall guard fires
-/// (`STALL_TIMEOUT`). On purpose NOT part of `AckGate` itself: the
-/// backpressure (credit bookkeeping, the chain up to the SSH window) stays
-/// unchanged; the cancel signal only steers the pump from outside (see
-/// `wait_for_room_cancel_or_stall`).
+/// `cancel` wakes a pump that waits in `AckGate::wait_for_room` or in
+/// `rx.recv()` when ITS entry is removed (`close_terminal`, `kill_session`,
+/// `disconnect_host` or a replacing `open_terminal`). Without this signal
+/// `wait_for_room` waits for an `ack()` that never comes for a removed
+/// session, and the pump (with its `AckGate`, sink and channel output) stays
+/// until the stall guard fires (`STALL_TIMEOUT`). On purpose NOT part of
+/// `AckGate` itself: the backpressure (credit bookkeeping, the chain up to
+/// the SSH window) stays unchanged; the cancel signal only steers the pump
+/// from outside (see `wait_for_room_cancel_or_stall`).
 struct OpenTerminal {
     open_id: String,
     // `Arc`, not `PtyHandle` directly: `send_input_tagged_impl` and
@@ -676,11 +679,14 @@ async fn wait_for_room_cancel_or_stall(
 /// `h` and digits), so it cannot contain a `:`, and THAT is what
 /// `belongs_to_host` below relies on.
 ///
-/// `session` can contain anything tmux allows, `:` included: the names come
-/// from the host. The key stays unique all the same, because that depends
-/// only on the FIRST part: `belongs_to_host` cuts `host_id` and the separator
-/// off the front and looks no further. A `:` in a session name stays in the
-/// rest and cannot match another pair.
+/// `session` can be any string. tmux itself replaces `.` and `:` in session
+/// names with `_` (spec 2026-07-25 V13, `tmux/names.rs`), but the names of
+/// sessions created outside the app come from the host, and every terminal
+/// command takes the name back from the WebView, checked only for emptiness
+/// and control characters. The key stays unique for any string all the same,
+/// because that depends only on the FIRST part: `belongs_to_host` cuts
+/// `host_id` and the separator off the front and looks no further. A `:` in
+/// a session name stays in the rest and cannot match another pair.
 ///
 /// The separator itself is what keeps two DIFFERENT pairs from colliding
 /// under plain concatenation, such as ("h1", "23") and ("h12", "3").
@@ -1184,9 +1190,9 @@ pub trait HostKeyRequestSink: Send + Sync + 'static {
 
     fn terminal_transport_lost(&self, _event: TerminalTransportLostEvent) {}
 
-    /// Reports that a host key the user already accepted could NOT be written
-    /// to `known_hosts` for good (an `eprintln!` alone would be invisible in a
-    /// packaged application without a console). The connection of THIS one
+    /// Reports that a host key the user already accepted could NOT be saved to
+    /// `known_hosts` (an `eprintln!` alone would be invisible in a packaged
+    /// application without a console). The connection of THIS one
     /// acceptance goes on (`decide` still returns `true`); the event only
     /// tells the user that the next connection to this host will ask again,
     /// instead of leaving them puzzled by a prompt repeated without comment.
@@ -1948,18 +1954,18 @@ pub async fn create_session_impl(
         // back must not replace the message to the user: that one matters
         // more.
         //
-        // No test pins this call, and that is said here rather than hidden.
-        // The effect is a GLOBAL option of the server, and the live tests
-        // that share one server run in parallel, each switching `exit-empty`
-        // off for a moment in `prepare_server`; a probe on the option
-        // measures its neighbours too (see the note in
+        // Pinned on a scripted host:
+        // `duplicate_name_does_not_hide_an_unconfirmed_restore_mutation`
+        // (`commands/terminal_ownership_tests.rs`) runs this call after a
+        // duplicate name and checks its outcome and the command count, and
+        // `restore_exit_empty_sets_the_option_back_to_on` checks the command
+        // line. No LIVE test reads the option afterwards: it is global to the
+        // server, and the parallel live tests on that server each switch it
+        // off for a moment in `prepare_server`, so a probe would measure its
+        // neighbours too (see the note in
         // `a_duplicate_user_name_is_an_end_error_not_a_silent_replacement`,
-        // `tests/integration_commands.rs`).
-        //
-        // What covers it: `restore_exit_empty_sets_the_option_back_to_on`
-        // checks the command line without a VM, and this ONE shared error
-        // exit keeps the call readable in one place instead of two. What is
-        // not covered: that the call really happens at run time.
+        // `tests/integration_commands.rs`). This ONE shared error exit keeps
+        // the call in one place instead of two.
         if let Err(cleanup) = client.restore_exit_empty(&transport).await {
             if transport.unknown_outcome() {
                 let original = outcome.as_ref().err().unwrap();
@@ -2015,9 +2021,9 @@ fn remaining_control(control: &OperationControl) -> Duration {
 }
 
 /// tmux did not confirm the attach although there was time left. Measured on
-/// a real host (the shell output report of 2026-11-16 in `docs/messungen/`):
-/// if the shell prints only when it has a terminal (`[ -t 1 ]` in
-/// `~/.bashrc`), the host check and the list notice nothing, and opening
+/// a real host (`messung-2026-11-16-shell-ausgabe-und-listenfrist.md`,
+/// section 1): if the shell prints only when it has a terminal (`[ -t 1 ]`
+/// in `~/.bashrc`), the host check and the list notice nothing, and opening
 /// fails exactly here. The frontend recognizes the text
 /// (`SHELL_TERMINAL_ERRORS` in `grid.ts`) and names the shell as a possible
 /// cause.
@@ -2123,8 +2129,8 @@ const CONFIRM_ATTEMPTS: u32 = 4;
 /// resolution, the inventory, the resolution again and the list again. If
 /// meanwhile a session is created or ends elsewhere on the same server, that
 /// changes only the list, not the chosen binding; the check then reads again
-/// (measured in messung-2026-10-25-m31-abnahme.md). Every other difference is
-/// final.
+/// (`messung-2026-10-25-m31-abnahme.md`, its first finding). Every other
+/// difference is final.
 async fn confirm_attached_binding(
     commands: &dyn Transport,
     binding: &SocketBinding,
@@ -2179,8 +2185,8 @@ struct HistoryRequest {
 /// the capture's own deadline runs out during the channel open and the
 /// channel open's answer is still missing 2 s later, the exec aborts the
 /// control connection like any command with a deadline (UX spec §5.1, the
-/// addendum on the deadline during a channel open; `owned_operations.rs`,
-/// the Open step); the terminal opens all the same.
+/// addendum on the deadline during a channel open; the `ExecPhase::Open`
+/// handling in `owned_operations.rs`); the terminal opens all the same.
 fn history_budget(remaining: Duration, timeout: Duration) -> Option<Duration> {
     (remaining > timeout.saturating_add(HISTORY_RESERVE)).then_some(timeout)
 }
@@ -2277,9 +2283,9 @@ async fn open_terminal_with_history<S: OutputSink>(
     // (`tmux::session_name_is_acceptable`); that one checks only names typed
     // for `create_session`. Sessions created outside the app may carry
     // characters the allowlist refuses (punctuation, non-ASCII) and must
-    // still open. For the check at the command boundary (see
-    // `is_acceptable_remote_path`) refusing the empty name and control
-    // characters is enough.
+    // still open. `remote::build` carries any other string safely; refusing
+    // the empty name (no name at all, V13) and control characters keeps its
+    // NUL assert from panicking, which would hang the `invoke`.
     if session.is_empty() || session.chars().any(char::is_control) {
         return Err("invalid session name".into());
     }
@@ -2889,7 +2895,8 @@ async fn kill_session_bound_and_verify(
 }
 
 /// Closes all open terminals of a host and the connection itself, or cancels
-/// its pending connect attempt; an unknown host is no error. Without this
+/// its pending connect attempt, and cancels its pending terminal setups; an
+/// unknown host is no error. Without this
 /// command a `HostConnection` would live until the application quits.
 pub async fn disconnect_host_impl(state: &Arc<AppState>, host_id: String) -> Result<(), String> {
     let slot = {
