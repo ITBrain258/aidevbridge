@@ -211,8 +211,8 @@ pub struct TileEntry {
     pub session: String,
     /// The name of a session on the default socket (standard-socket spec
     /// 2026-10-25 §5). `session` is then empty and `socket` is `default`:
-    /// versions before 0.2.2 drop such a tile instead of opening an own
-    /// session of the same name.
+    /// 0.2.0 and 0.2.1 drop such a tile instead of opening an own session of
+    /// the same name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub foreign_session: Option<String>,
     /// `default` for a foreign tile, missing otherwise. Read as text, so that
@@ -222,8 +222,8 @@ pub struct TileEntry {
 }
 
 /// The slot of a tile without `slot`: the same invalid value that [`Narrow`]
-/// gives for a number that does not fit. A slot nobody gave becomes slot 0 no
-/// more than a negative one does.
+/// gives for a number that does not fit. Like a negative slot, a missing one
+/// never becomes slot 0.
 fn missing_slot() -> u8 {
     u8::MAX
 }
@@ -401,10 +401,10 @@ impl Settings {
     }
 }
 
-/// A host's kind of sign-in (MVP spec §4.8). The sidebar picks by it the
-/// field its notice shows after a failed sign-in: the passphrase for `Key`
-/// with a key path, the password for `Password` and also for `Agent` (see
-/// [`HostEntry::effective_auth_kind`] for why). At start only `Agent` and
+/// A host's kind of sign-in (MVP spec §4.8). The sidebar uses it to choose
+/// which field its notice shows after a failed sign-in: the passphrase for
+/// `Key` with a key path, the password for `Password` and also for `Agent`
+/// (see [`HostEntry::effective_auth_kind`] for why). At start only `Agent` and
 /// `Key` hosts reconnect (UX spec §7.2). `"lowercase"`
 /// (`key`/`agent`/`password`) is the spelling that `HostEntry.auth_kind` in
 /// `types.ts` and `AuthChoice.kind` in `host-form.ts` already use; a second
@@ -437,13 +437,13 @@ pub struct HostEntry {
     // (`list_hosts` fails, and the user sees the error banner instead of the
     // saved hosts), the same pattern as `port`/`tmux_socket`/`history_limit`
     // above. ONLY a key path is saved, never a password or a passphrase:
-    // secrets do not belong in this plain-text file (spec 2026-07-25 §8.5),
-    // and the app has no store for them.
+    // secrets do not belong in this plain-text file (spec 2026-07-25 §12.1,
+    // §8.5), and the app has no store for them.
     #[serde(default)]
     pub key_path: Option<String>,
     // MVP spec §4.8: the kind of sign-in the user CHOSE for this host.
-    // `key_path` alone no longer tells it, since a host can also be saved
-    // with a password (neither the key nor a passphrase or password lands
+    // `key_path` does not tell it: a password host has no key path, just
+    // like an agent host (neither the key nor a passphrase or password lands
     // here, see the comment on `key_path`). `#[serde(default)]` for the same
     // reason as `key_path`: a REAL, existing `settings.toml` may never have
     // written this field, and without the default it would be a parse error.
@@ -476,7 +476,7 @@ impl HostEntry {
     /// agent host: versions before 0.1.1 saved password hosts without their
     /// kind. Such a host reads as `Agent`, which is why the sidebar offers a
     /// password field to `Agent` hosts too after a failed sign-in. Editing
-    /// the host stores its kind for good.
+    /// the host and choosing Password stores the right kind for good.
     pub fn effective_auth_kind(&self) -> AuthKind {
         self.auth_kind.unwrap_or(if self.key_path.is_some() {
             AuthKind::Key
@@ -643,16 +643,17 @@ fn app_socket_from(raw: Option<&str>) -> Result<String, String> {
 }
 
 /// The folder of `settings.toml` in the configuration directory: the
-/// identifier from `tauri.conf.json`, the same folder as `.window-state.json`
-/// (lib.rs), which the uninstaller knows too. The test
+/// identifier from `tauri.conf.json`, a folder the uninstaller knows too;
+/// `.window-state.json` (lib.rs) is in it as well. The test
 /// `settings_folder_is_the_tauri_identifier` keeps both values equal.
 pub const SETTINGS_DIR_NAME: &str = "io.github.itbrain258.aidevbridge";
 /// The folder of `settings.toml` up to 0.1.2, the source of the migration at
 /// start.
 pub const LEGACY_SETTINGS_DIR_NAME: &str = "agentbridge";
 /// The name of the settings file, in the old folder and in the new one.
-/// Besides its temporary files it is the only file this module writes;
-/// `.window-state.json` beside it comes from the window-state plugin.
+/// Besides its temporary files it is the only file this module writes into
+/// the settings folder; `.window-state.json` beside it comes from the
+/// window-state plugin.
 const SETTINGS_FILE_NAME: &str = "settings.toml";
 
 /// The path of `settings.toml` in the folder [`SETTINGS_DIR_NAME`] of the
@@ -747,9 +748,10 @@ fn migration_dirs_from(
 }
 
 /// Copies `<old>/settings.toml` to `<new>/settings.toml` when there is none
-/// there yet. The trigger is the missing file, not the missing folder:
-/// `.window-state.json` creates the new folder already at the first exit,
-/// even after a failed migration or in a test instance.
+/// there yet. The trigger is the missing file, not the missing folder: the
+/// window-state plugin creates the new folder when it writes
+/// `.window-state.json` at the first exit, even after a failed migration or
+/// in a test instance.
 ///
 /// Only `settings.toml` moves. The app creates nothing else in the old folder
 /// (known_hosts is `~/.ssh/known_hosts`, the window state lived under the old
@@ -1059,8 +1061,8 @@ const RENAME_RETRY_DELAYS: [std::time::Duration; 5] = [
 
 /// Replaces `to` with `from` if `may_replace` allows it; `Ok(false)` if not.
 /// On Windows with short retries: if another process holds one of the two
-/// files open for a moment, such as a virus scanner the file just written,
-/// the replace fails with "used by another process"
+/// files open for a moment, such as a virus scanner holding the file just
+/// written, the replace fails with "used by another process"
 /// (ERROR_SHARING_VIOLATION) or with ERROR_ACCESS_DENIED. After at most five
 /// retries the last error is returned. Other errors, and other systems,
 /// return at once.
@@ -2480,8 +2482,8 @@ theme = "slate"
     /// Standard-socket spec 2026-10-25 §5: a foreign tile has an empty
     /// `session`, its name in `foreign_session` and `socket = "default"`;
     /// every mixed form is dropped on load. Saved, it keeps the empty
-    /// `session` by which versions before 0.2.2 drop it, and own tiles stay
-    /// without the new keys.
+    /// `session` by which 0.2.0 and 0.2.1 drop it, and own tiles stay without
+    /// the new keys.
     #[test]
     fn a_foreign_tile_survives_only_in_its_one_form() {
         let workspace = parse_workspace(
@@ -2558,8 +2560,8 @@ theme = "slate"
             socket: None,
         });
         save_to(&path, &s).unwrap();
-        // Without `parse_settings` on purpose: the file itself holds only the
-        // valid tiles; the reader does not filter them out afterwards.
+        // Without `parse_settings` on purpose: it is the file itself that
+        // holds only the valid tiles, not a filtering reader.
         let raw: Settings = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         let sessions: Vec<&str> = raw
             .workspace
@@ -2615,9 +2617,9 @@ last = "/x"
         s.workspace.dirs.get_mut("host_a").unwrap().recent =
             (0..8).map(|i| format!("/d{i}")).collect();
         save_to(&path, &s).unwrap();
-        // Without `parse_settings` on purpose: the file itself holds the
-        // values that fell back to their defaults; the reader does not
-        // correct them afterwards.
+        // Without `parse_settings` on purpose: it is the file itself that
+        // holds the values that fell back to their defaults, not a clamping
+        // reader.
         let raw: Settings = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(raw.ui.terminal_font_size, 13);
         assert_eq!(raw.ui.sidebar_width, 240);
@@ -2639,7 +2641,8 @@ last = "/x"
              [workspace.dirs.ghost]\nlast = \"/g\"\n\n\
              [workspace.dirs.h1]\nlast = \"/h\"\n";
         let loaded = parse_settings(text).unwrap();
-        // Loading drops nothing (UX spec §9.2: only on save).
+        // Loading drops no entry of an unknown host (UX spec §9.2: that
+        // happens only on save).
         assert_eq!(loaded.workspace.expanded, ["h1", "ghost"]);
         assert_eq!(loaded.workspace.connected, ["ghost", "h1"]);
         assert_eq!(loaded.workspace.tiles.len(), 2);
@@ -2929,8 +2932,9 @@ user = "dev"
         std::fs::remove_dir_all(&base).unwrap();
     }
 
-    /// The trigger is the missing file: `.window-state.json` creates the
-    /// folder already when the app ran once without a migration.
+    /// The trigger is the missing file: the window-state plugin creates the
+    /// new folder when it writes `.window-state.json`, so the folder exists
+    /// once the app ran without a migration.
     #[test]
     fn a_folder_with_only_the_window_state_still_gets_the_settings() {
         let (base, legacy, new) = migration_dirs("window_state");
