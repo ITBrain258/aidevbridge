@@ -1,42 +1,41 @@
-// Die Buchfuehrung des Verzeichnisbaums (Spec §4.1): welcher Knoten ist
-// aufgeklappt, welcher geladen, was sind seine Kinder, woran scheiterte das
-// Laden. Bewusst OHNE `document` und ohne Backend-Aufruf -- nach dem Muster
-// von `tile-assignment.ts`. Jede Ebene dieses Baums kostet eine SSH-Runde;
-// die Entscheidung, ob eine noetig ist, faellt hier und muss deshalb ohne
-// Fenster und ohne VM pruefbar sein.
+// The bookkeeping of the directory tree: which node is expanded, which is
+// loaded, what its children are, why loading failed. On purpose WITHOUT
+// `document` and without backend calls, like `tile-assignment.ts`. Each
+// level of the tree costs an SSH round trip; whether one is needed is decided
+// here, so it has to be testable without a window and without a host.
 
 export interface DirNode {
   path: string;
-  /** Der letzte Pfadabschnitt. Die Wurzel hat keinen und traegt ihren Pfad. */
+  /** The last path segment. The root has none and carries its path. */
   name: string;
   depth: number;
   expanded: boolean;
   loaded: boolean;
   error: "notfound" | "notdir" | "denied" | "failed" | null;
-  /** VOLLE Pfade -- nicht die blossen Namen, die `setChildren` entgegennimmt.
-   * `nodes` ist nach Pfad geschluesselt, und `visible()` steigt ueber genau
-   * dieses Feld in die Karte ab; die Namen ein zweites Mal zusammenzusetzen
-   * hiesse, den Schluessel an zwei Stellen zu bilden. */
+  /** FULL paths -- not the bare names that `setChildren` accepts. `nodes` is
+   * keyed by path, and `visible()` walks down into the map through exactly
+   * this field; putting the names together a second time would mean building
+   * the key in two places. */
   children: string[];
 }
 
-/** Uebersetzt die rohe `Err(String)` von `list_directories` in eine Fehlerart.
+/** Turns the raw `Err(String)` of `list_directories` into an error kind.
  *
- * Durch diesen EINEN Rueckgabewert kommen ZWEI Kanaele: `remote::dirs::parse`
- * liefert die maschinenlesbaren Kuerzel `notfound`/`notdir`/`denied`, und
- * derselbe `Err` traegt daneben Prosa -- `"host not connected"`, beliebige
- * Transportfehler. Nur die drei Kuerzel sind ein bekannter Grund.
+ * TWO channels come through this ONE return value: `remote::dirs::ListError`
+ * gives the machine-readable codes `notfound`/`notdir`/`denied`, and
+ * `failed` for an answer of the script it does not know; the same `Err` also
+ * carries prose -- `"host not connected"`, any transport error. Only the three
+ * codes are a known reason.
  *
- * Alles andere wird `"failed"`. Das ist KEIN vierter Grund, sondern das
- * Eingestaendnis, keinen zu kennen. Der Zweig darf nicht raten: ein
- * Vorgabezweig auf `"denied"` wuerde jeder kuenftigen Antwort "kein
- * Leserecht" unterstellen -- die harmloseste der Diagnosen und damit die
- * irrefuehrendste. Genau diesen Defekt meidet auch das Rust-Gegenstueck;
- * er soll hier nicht spiegelverkehrt entstehen.
+ * Everything else becomes `"failed"`. That is NOT a fourth reason but the
+ * admission of knowing none. The branch must not guess: a default branch to
+ * `"denied"` would claim "no read permission" for every future answer -- the
+ * most harmless of the diagnoses, and so the most misleading one. The Rust
+ * side (`ListError::Failed`) avoids the same defect; it must not come back
+ * here the other way round.
  *
- * Verglichen wird auf Gleichheit, nicht auf Enthaltensein: `"Permission
- * denied (publickey)."` ist Prosa des Transports und traegt `denied` nur
- * zufaellig in sich. */
+ * The comparison is for equality, not containment: `"Permission denied
+ * (publickey)."` is transport prose and contains `denied` only by chance. */
 export function errorKind(raw: string): NonNullable<DirNode["error"]> {
   switch (raw) {
     case "notfound":
@@ -52,27 +51,27 @@ export function joinPath(parent: string, name: string): string {
   return parent.endsWith("/") ? `${parent}${name}` : `${parent}/${name}`;
 }
 
-/** Weshalb sich ein Ordner dieses Namens nicht anlegen laesst. */
+/** Why a folder of this name cannot be created. */
 export type FolderNameProblem = "empty" | "slash" | "dots" | "control" | "long" | "semicolon";
 
-/** Laengster Ordnername in Bytes, wie `FOLDER_NAME_MAX_BYTES` im Backend. */
+/** The longest folder name in bytes, as `FOLDER_NAME_MAX_BYTES` in the backend. */
 export const FOLDER_NAME_MAX_BYTES = 255;
 
-/** Weshalb `name` kein Ordnername ist, oder `null`. Erwartet den schon
- * getrimmten Namen.
+/** Why `name` is not a folder name, or `null`. Expects the name already
+ * trimmed.
  *
- * Dieselbe Regel wie `remote::dirs::folder_name_problem` im Backend, in
- * derselben Reihenfolge, und beide Seiten pruefen dieselbe Tabelle von
- * Faellen. Zweimal geschrieben, damit die Meldung am Feld steht, bevor etwas
- * zum Host geht; das Backend prueft trotzdem, denn das Frontend ist kein
- * Vertrauensanker.
+ * The rule of session-dialog spec 2026-12-06 §2.2, the same as
+ * `remote::dirs::folder_name_problem` in the backend, in the same order, and
+ * both sides check the same table of cases. Written twice so
+ * that the message stands at the field before anything is sent to the host;
+ * the backend checks anyway, because the frontend is no anchor of trust.
  *
- * Abgelehnt wird nur, was kein einzelnes Glied ist oder nachweislich
- * scheitert: ein `/`, die Namen `.` und `..`, Steuerzeichen (`\p{Cc}`, also
- * auch U+0080 bis U+009F wie `char::is_control` in Rust), mehr als 255 Bytes
- * und ein `;` am Ende. Ein solcher Ordner waere moeglich, tmux liest ein
- * Startverzeichnis mit diesem Ende aber als Trenner; der Dialog legte einen
- * Ordner an, in dem er danach keine Session startet. */
+ * Only what is not a single path segment or is known to fail is refused: a
+ * `/`, the names `.` and `..`, control characters (`\p{Cc}`, so also
+ * U+0080 to U+009F like `char::is_control` in Rust), more than 255 bytes, and
+ * a `;` at the end. Such a folder could exist, but tmux reads a start
+ * directory with this ending as a separator; the dialog would create a folder
+ * it then cannot start a session in. */
 export function folderNameProblem(name: string): FolderNameProblem | null {
   if (name === "") return "empty";
   if (name.includes("/")) return "slash";
@@ -83,16 +82,17 @@ export function folderNameProblem(name: string): FolderNameProblem | null {
   return null;
 }
 
-/** Die Antworten von `create_directory`, die ein Kuerzel sind. */
+/** The answers of `create_directory` that are a code. */
 export type CreateErrorKind = "exists" | "denied" | "notfound" | "notdir" | "failed" | "outcome_unknown";
 
-/** Uebersetzt die rohe `Err(String)` von `create_directory`: eines der sechs
- * Kuerzel von `remote::dirs::CreateError`, oder `null` fuer Prosa (die Regel
- * des Backends, "host not connected", ein Transportfehler).
+/** Turns the raw `Err(String)` of `create_directory` into one of the six
+ * codes of `remote::dirs::CreateError` (session-dialog spec 2026-12-06
+ * §2.3, messages in §2.5), or `null` for prose (the backend's name rule,
+ * "host not connected", a transport error).
  *
- * Auf Gleichheit wie `errorKind`. Anders als dort gibt es fuer Prosa keinen
- * Sammelgrund: der Dialog zeigt sie woertlich, denn sie nennt ihren Grund
- * selbst. */
+ * Compared for equality, like `errorKind`. Unlike there, prose gets no
+ * catch-all reason: the dialog shows it word for word, because it names its
+ * reason itself. */
 export function createErrorKind(raw: string): CreateErrorKind | null {
   switch (raw) {
     case "exists":
@@ -107,8 +107,9 @@ export function createErrorKind(raw: string): CreateErrorKind | null {
   }
 }
 
-/** Die Kette von der Wurzel bis zum Pfad, beide eingeschlossen. Spec §5
- * klappt den Baum beim Oeffnen darauf auf -- ein Aufruf je Glied. */
+/** The chain from the root to the path, both included. When the tree opens,
+ * it expands along this chain (`openOn` in `views/directory-tree.ts`) -- one
+ * call per segment. */
 export function ancestry(path: string): string[] {
   const chain = ["/"];
   let current = "/";
@@ -143,11 +144,10 @@ export class DirTree {
     this.nodes.set(rootPath, blankNode(rootPath, 0));
   }
 
-  /** Die sichtbare Reihenfolge, wie sie gezeichnet wird: rekursiv von der
-   * Wurzel, und NUR in aufgeklappte Knoten hinein. Ein flacher Lauf ueber
-   * alle geladenen Knoten der Karte wuerde Enkel zeigen, deren Elternteil
-   * zugeklappt ist -- die Karte behaelt zugeklappte Ebenen absichtlich
-   * (Spec §4.2, der Zwischenspeicher), sie sind nur nicht sichtbar. */
+  /** The visible order, as it is drawn: recursively from the root, and ONLY
+   * into expanded nodes. A flat pass over all loaded nodes of the map would
+   * show grandchildren whose parent is collapsed -- the map keeps collapsed
+   * levels on purpose (they are the cache), they are only not visible. */
   visible(): DirNode[] {
     const out: DirNode[] = [];
     this.collect(this.rootPath, out);
@@ -164,28 +164,27 @@ export class DirTree {
 
   setChildren(path: string, names: string[]): void {
     const node = this.nodes.get(path);
-    // Ein Pfad, den `nodes` noch nicht kennt, wird WORTLOS verworfen: Knoten
-    // entstehen ausschliesslich als Kinder ihres Elternteils (weiter unten),
-    // die Schnittstelle kennt kein Anlegen fuer sich.
+    // A path that `nodes` does not know yet is dropped SILENTLY: nodes come
+    // into being only as children of their parent (further down); the
+    // interface has no way to create one on its own.
     //
-    // AUFLAGE AN DEN AUFRUFER: Spec §5 holt die Ahnenkette nebenlaeufig. Die
-    // Aufrufe duerfen nebenlaeufig LAUFEN, ihre Ergebnisse muessen aber
-    // WURZELABWAERTS angewandt werden. Trifft die Antwort fuer
-    // `/home/u` vor der fuer `/home` ein und wird sofort angewandt, ist
-    // sie verloren -- ohne Meldung, und der Baum oeffnet nicht auf dem
-    // Feldwert. Niemand saehe, warum.
+    // A DUTY OF THE CALLER: the view fetches the ancestor chain concurrently
+    // (`openOn` in `views/directory-tree.ts`). The calls may RUN
+    // concurrently, but their results must be applied from the ROOT DOWN. If
+    // the answer for `/home/u` arrives before the one for `/home` and is
+    // applied at once, it is lost -- without a message, and the tree does not
+    // open on the value of the field. Nobody would see why.
     if (node === undefined) return;
     node.loaded = true;
-    // Ein geglueckter Versuch loescht den Hinweis des vorigen -- sonst stuende
-    // "kein Leserecht" neben den Kindern, die gerade angekommen sind. Der
-    // Fall ist erreichbar: Spec §4.2 laedt offene Ebenen beim Umlegen des
-    // Versteckt-Schalters neu, und ein erneutes Aufklappen wiederholt den
-    // Aufruf.
+    // A successful attempt clears the hint of the previous one -- otherwise
+    // "no read permission" would stand next to the children that have just
+    // arrived. The case is reachable: the hidden-entries switch reloads open
+    // levels, and expanding again repeats the call.
     node.error = null;
     node.children = names.map((name) => joinPath(path, name));
     for (const childPath of node.children) {
-      // Bestehende Kindknoten bleiben stehen: beim Neuladen einer Ebene soll
-      // ein bereits aufgeklapptes Kind aufgeklappt bleiben.
+      // Existing child nodes stay: when a level is reloaded, a child that is
+      // already expanded should stay expanded.
       if (!this.nodes.has(childPath)) {
         this.nodes.set(childPath, blankNode(childPath, node.depth + 1));
       }
@@ -194,46 +193,47 @@ export class DirTree {
 
   setError(path: string, error: NonNullable<DirNode["error"]>): void {
     const node = this.nodes.get(path);
-    // Dieselbe stille Verwerfung wie bei `setChildren` -- und dieselbe AUFLAGE
-    // AN DEN AUFRUFER, denn der Fall ist erreichbar: scheitert in der
-    // Ahnenkette ein Glied, das sein Elternteil gar nicht aufgelistet hat (weil
-    // der Filter es ausnahm oder es fort ist), gibt es keinen Knoten, an dem
-    // der Hinweis haengen koennte -- er verpufft, und keine Zeile sagt etwas.
-    // Wer hier einen Fehler meldet, muss also vorher wissen, dass der Pfad in
-    // `nodes` steht, sonst braucht er einen eigenen Kanal fuer die Meldung.
+    // The same silent drop as in `setChildren` -- and the same DUTY OF THE
+    // CALLER, because the case is reachable: if a segment of the ancestor
+    // chain fails that its parent did not list at all (because the filter left
+    // it out, or it is gone), there is no node the hint could hang on -- it
+    // vanishes, and no row says anything. Whoever reports an error here must
+    // know first that the path is in `nodes`, or needs a channel of its own
+    // for the message.
     if (node === undefined) return;
-    // Auch hier durch `errorKind`, obwohl die Signatur bereits eng ist: die
-    // Union existiert zur Laufzeit nicht. Eine rohe Zeichenkette aus dem
-    // Backend, per Zusicherung durchgereicht, landete sonst ungeprueft im
-    // Knoten und der Baum zeigte eine Rust-Meldung als Fehlerart an.
+    // Through `errorKind` here as well, although the signature is narrow
+    // already: the union does not exist at run time. A raw string from the
+    // backend, passed on with a type assertion, would otherwise end up in the
+    // node unchecked, and the tree would show a Rust message as an error kind.
     node.error = errorKind(error);
-    // Ein Knoten, den man nicht lesen darf, soll nicht aufgeklappt und leer
-    // dastehen (Spec §6): zugeklappt mit Hinweis, der uebrige Baum bleibt
-    // bedienbar. `loaded` bleibt unberuehrt -- ein gescheiterter Versuch
-    // macht den Knoten nicht geladen, sonst waere er nie wieder anzufordern.
+    // A node that may not be read should not stand expanded and empty:
+    // collapsed with a hint, and the rest of the tree stays usable. `loaded`
+    // stays as it is: after a failed first load the node is not loaded, so it
+    // can be requested again. A failed reload of a loaded level leaves it
+    // loaded, with its old children.
     node.expanded = false;
   }
 
-  /** `true` = der Aufrufer muss die Ebene holen.
+  /** `true` = the caller has to fetch the level.
    *
-   * Der Zwischenspeicher-Vertrag aus Spec §4.2 haengt allein an diesem
-   * Rueckgabewert: einmal geholte Kinder bleiben, solange der Dialog offen
-   * ist, also kostet Zuklappen und erneutes Aufklappen keinen Aufruf. Ein
-   * faelschliches `true` waere eine SSH-Runde je Klick. */
+   * The cache contract hangs on this return value alone: children once
+   * fetched stay while the dialog is open, so collapsing and expanding again
+   * costs no call. A wrong `true` would be an SSH round trip per click. */
   expand(path: string): boolean {
     const node = this.nodes.get(path);
-    // Ein unbekannter Pfad meldet "kein Ladebedarf". Das ist FORMGLEICH mit
-    // einem `_ => PermissionDenied`, wie es das Rust-Gegenstueck meidet: ein
-    // nicht darstellbarer Zustand faellt still auf die beruhigende Antwort. Es
-    // bleibt stehen, weil die Schnittstelle kein Anlegen vorsieht und ein hier
-    // erfundener Knoten weder Tiefe noch Elternteil kennte -- aber der Aufrufer
-    // muss wissen, dass `false` an dieser Stelle ZWEI Dinge heissen kann:
-    // "schon geladen" und "diesen Pfad gibt es im Baum gar nicht".
+    // An unknown path reports "nothing to load". That has the SAME SHAPE as
+    // a `_ => PermissionDenied`, which the Rust side avoids: a state the
+    // return value cannot express falls back silently to the reassuring
+    // answer. It stays
+    // because the interface has no way to create a node, and a node made up
+    // here would know neither its depth nor its parent -- but the caller has
+    // to know that `false` can mean TWO things here: "already loaded" and
+    // "this path is not in the tree at all".
     if (node === undefined) return false;
     node.expanded = true;
-    // `error` wird NICHT geloescht: bis die Antwort da ist, hat sich nichts
-    // Neues ergeben. Jeder Schreibzugriff auf `error` entspricht einer
-    // tatsaechlichen Nachricht vom Backend.
+    // `error` is NOT cleared: until the answer is there, nothing new is
+    // known. Every write to `error` matches an actual message from the
+    // backend.
     return !node.loaded;
   }
 
@@ -242,20 +242,18 @@ export class DirTree {
     if (node !== undefined) node.expanded = false;
   }
 
-  /** Verwirft die geholte Ebene, sodass `expand()` wieder Ladebedarf meldet.
+  /** Drops the fetched level, so that `expand()` reports a need to load
+   * again.
    *
-   * Ohne das kennt `loaded` nur den Weg auf `true`, und der
-   * Versteckt-Schalter reisst eine Luecke: Schalter AN, `/a` aufklappen,
-   * `/a` zuklappen, Schalter AUS. Spec §4.2 laedt nur die OFFENEN Ebenen
-   * neu, `/a` also nicht -- beim naechsten Aufklappen meldete `expand()`
-   * `false`, es wuerde nichts geholt, und `.x` stuende wieder da, obwohl der
-   * Schalter aus ist. Nach dem Buchstaben von §4.2 zulaessig, in der Wirkung
-   * ein Bruch von Abnahmekriterium 3.
+   * Without it, `loaded` is only ever set to `true`, and the hidden-entries
+   * switch leaves a gap: switch ON, expand `/a`, collapse `/a`, switch OFF.
+   * The switch reloads only the OPEN levels, so not `/a` -- on the next
+   * expand, `expand()` would report `false`, nothing would be fetched, and a
+   * hidden entry such as `.x` would show again although the switch is off.
    *
-   * Gehoert hierher und nicht in den Aufrufer: sonst muesste die Ansicht in
-   * die oeffentliche `nodes`-Karte hineingreifen, um `loaded` zurueckzu-
-   * setzen. `expanded` bleibt unberuehrt -- eine offene Ebene soll waehrend
-   * des Nachladens offen bleiben. */
+   * It belongs here and not in the caller: otherwise the view would have to
+   * reach into the public `nodes` map to reset `loaded`. `expanded` stays as
+   * it is -- an open level should stay open while it reloads. */
   invalidate(path: string): void {
     const node = this.nodes.get(path);
     if (node === undefined) return;

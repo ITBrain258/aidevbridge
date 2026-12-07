@@ -10,41 +10,40 @@ import {
 } from "./dir-tree";
 
 describe("joinPath", () => {
-  it("verdoppelt den Schraegstrich an der Wurzel nicht", () => {
+  it("does not double the slash at the root", () => {
     expect(joinPath("/", "home")).toBe("/home");
     expect(joinPath("/home", "u")).toBe("/home/u");
   });
 });
 
 describe("ancestry", () => {
-  it("liefert die Kette von der Wurzel bis zum Pfad", () => {
+  it("returns the chain from the root to the path", () => {
     expect(ancestry("/home/u/repo")).toEqual([
       "/", "/home", "/home/u", "/home/u/repo",
     ]);
   });
 
-  it("liefert fuer die Wurzel nur die Wurzel", () => {
+  it("returns only the root for the root", () => {
     expect(ancestry("/")).toEqual(["/"]);
   });
 });
 
 describe("DirTree", () => {
-  it("zeigt anfangs nur die Wurzel", () => {
+  it("shows only the root at first", () => {
     const t = new DirTree("/");
     expect(t.visible().map((n) => n.path)).toEqual(["/"]);
   });
 
-  it("expand meldet Ladebedarf nur beim ersten Mal", () => {
+  it("expand reports a need to load only the first time", () => {
     const t = new DirTree("/");
     expect(t.expand("/")).toBe(true);
     t.setChildren("/", ["home", "tmp"]);
     t.collapse("/");
-    // Der Kern des Zwischenspeichers (Spec §4.2): erneutes Aufklappen
-    // darf KEINEN zweiten Aufruf ausloesen.
+    // The core of the cache: expanding again must NOT cause a second call.
     expect(t.expand("/")).toBe(false);
   });
 
-  it("zeigt Kinder erst nach dem Aufklappen und wieder nicht danach", () => {
+  it("shows children only after expanding, and no longer after collapsing", () => {
     const t = new DirTree("/");
     t.expand("/");
     t.setChildren("/", ["home", "tmp"]);
@@ -53,19 +52,19 @@ describe("DirTree", () => {
     expect(t.visible().map((n) => n.name)).toEqual(["/"]);
   });
 
-  it("haelt Enkel verborgen, solange das Kind zugeklappt ist", () => {
+  it("hides grandchildren while the root is collapsed, although their parent is expanded", () => {
     const t = new DirTree("/");
     t.expand("/");
     t.setChildren("/", ["home"]);
     t.expand("/home");
     t.setChildren("/home", ["u"]);
     t.collapse("/");
-    // Ohne diese Zusicherung wuerde ein Baum, der `visible()` flach ueber
-    // alle geladenen Knoten baut, denselben Test bestehen.
+    // Without this assertion, a tree that builds `visible()` as a flat pass
+    // over all loaded nodes would pass this test too.
     expect(t.visible().map((n) => n.path)).toEqual(["/"]);
   });
 
-  it("merkt sich einen Fehler am Knoten und klappt ihn nicht auf", () => {
+  it("keeps an error at the node and collapses it", () => {
     const t = new DirTree("/");
     t.expand("/");
     t.setChildren("/", ["root"]);
@@ -74,89 +73,87 @@ describe("DirTree", () => {
     const node = t.nodes.get("/root")!;
     expect(node.error).toBe("denied");
     expect(node.expanded).toBe(false);
-    // Der uebrige Baum bleibt bedienbar (Spec §6).
+    // The rest of the tree stays usable.
     expect(t.visible().map((n) => n.path)).toEqual(["/", "/root"]);
   });
 });
 
-// `errorKind` bekommt einen eigenen Block, denn die acht Tests darueber
-// pruefen es nicht. Verbindlich ist ein Vorgabezweig auf "failed", und ein
-// Zweig ohne Test ist eine Behauptung.
+// The default branch to "failed" is binding, and a branch without a test is
+// only a claim.
 describe("errorKind", () => {
-  it("reicht die drei bekannten Kuerzel durch", () => {
+  it("passes the three known codes through", () => {
     expect(errorKind("notfound")).toBe("notfound");
     expect(errorKind("notdir")).toBe("notdir");
     expect(errorKind("denied")).toBe("denied");
   });
 
-  it("behauptet bei Prosa aus dem anderen Kanal keinen Grund", () => {
-    // Derselbe `Err(String)` traegt Kuerzel UND Prosa. Der letzte Fall ist
-    // der gefaehrliche: er enthaelt "denied" als Teilzeichenkette und wuerde
-    // einen Vergleich per `includes` ueberfuehren.
+  it("claims no reason for prose from the other channel", () => {
+    // The same `Err(String)` carries codes AND prose. The last case is the
+    // dangerous one: it contains "denied" as a substring, so it catches a
+    // comparison with `includes`.
     expect(errorKind("host not connected")).toBe("failed");
     expect(errorKind("")).toBe("failed");
     expect(errorKind("Permission denied (publickey).")).toBe("failed");
   });
 });
 
-describe("DirTree und der Versteckt-Schalter", () => {
-  it("meldet nach invalidate wieder Ladebedarf", () => {
+describe("DirTree and the hidden-entries switch", () => {
+  it("reports a need to load again after invalidate", () => {
     const t = new DirTree("/");
     t.expand("/");
     t.setChildren("/", ["a", ".x"]);
-    // Der Zwischenspeicher greift -- das ist der Normalfall aus Spec §4.2.
+    // The cache holds -- the normal case.
     expect(t.expand("/")).toBe(false);
-    // Spec §4.2 laedt beim Umlegen des Schalters nur die OFFENEN Ebenen neu.
-    // Eine zugeklappte behielte ihre Eintraege aus dem alten Schalterstand
-    // und zeigte `.x` wieder, obwohl der Schalter aus ist
-    // (Abnahmekriterium 3). `invalidate` ist der Weg zurueck.
+    // The switch reloads only the OPEN levels. A collapsed one would keep its
+    // entries from the old state of the switch and show `.x` again although
+    // the switch is off. `invalidate` is the way back.
     t.invalidate("/");
     expect(t.isLoaded("/")).toBe(false);
     expect(t.nodes.get("/")!.children).toEqual([]);
     expect(t.expand("/")).toBe(true);
   });
 
-  it("laesst eine offene Ebene beim Entwerten offen", () => {
+  it("leaves an open level open when invalidating it", () => {
     const t = new DirTree("/");
     t.expand("/");
     t.setChildren("/", ["a"]);
     t.invalidate("/");
-    // Der Schalter entwertet JEDEN geladenen Knoten, auch die offenen. Klappte
-    // `invalidate` sie dabei zu, fiele der Baum bei jedem Umschalten vor den
-    // Augen des Nutzers zusammen.
+    // The switch invalidates EVERY loaded node, the open ones too. If
+    // `invalidate` collapsed them, the tree would fold up in front of the
+    // user at every switch.
     //
-    // Direkt auf `expanded` geschaut, nicht ueber `visible()`: `invalidate`
-    // leert `children`, also liefert `visible()` danach ohnehin nur die
-    // Wurzel -- aufgeklappt wie zugeklappt. Ueber `visible()` liefe diese
-    // Zusicherung bloss mit, ohne etwas zu behaupten.
+    // Checked on `expanded` directly, not through `visible()`: `invalidate`
+    // empties `children`, so `visible()` returns only the root afterwards
+    // anyway -- expanded or collapsed. Through `visible()`, this assertion
+    // would only tag along without claiming anything.
     expect(t.nodes.get("/")!.expanded).toBe(true);
   });
 });
 
-describe("DirTree und der Fehlerkanal", () => {
-  it("loescht den Hinweis, sobald der naechste Versuch gelingt", () => {
+describe("DirTree and the error channel", () => {
+  it("clears the hint as soon as the next attempt succeeds", () => {
     const t = new DirTree("/");
     t.expand("/");
     t.setChildren("/", ["root"]);
     t.expand("/root");
     t.setError("/root", "denied");
-    // Ein gescheiterter Versuch macht den Knoten nicht "geladen" -- sonst
-    // koennte der Nutzer ihn nie erneut anfordern (Spec §6: der uebrige Baum
-    // bleibt bedienbar, dieser Knoten also auch).
+    // A failed attempt does not make the node "loaded" -- otherwise the user
+    // could never request it again (the rest of the tree stays usable, and so
+    // does this node).
     expect(t.isLoaded("/root")).toBe(false);
     expect(t.expand("/root")).toBe(true);
     t.setChildren("/root", ["bin"]);
-    // Sonst stuende "kein Leserecht" neben den Kindern, die gerade
-    // angekommen sind.
+    // Otherwise "no read permission" would stand next to the children that
+    // have just arrived.
     expect(t.nodes.get("/root")!.error).toBeNull();
   });
 });
 
-// Dieselbe Tabelle wie `die_namensregel_lehnt_ab_was_kein_einzelnes_glied_ist_
-// oder_scheitert` in `src-tauri/src/remote/dirs.rs`: was die eine Seite
-// ablehnt, lehnt die andere ab. Eine Abweichung hiesse, dass der Dialog einen
-// Namen durchlaesst, den das Backend mit seiner englischen Regel beantwortet,
-// oder einen ablehnt, den der Host angelegt haette.
+// The same table as `the_name_rule_refuses_what_is_not_one_component_or_fails`
+// in `src-tauri/src/remote/dirs.rs`: what one side refuses, the other refuses
+// too. A difference would mean that the dialog lets a name through that the
+// backend then refuses with its own message, or refuses one the host would
+// have created.
 describe("folderNameProblem", () => {
   it.each([
     ["", "empty"],
@@ -170,19 +167,19 @@ describe("folderNameProblem", () => {
     ["a\u0000b", "control"],
     ["a\u001bb", "control"],
     ["a\u007fb", "control"],
-    // C1: `char::is_control` in Rust zaehlt U+0080 bis U+009F mit.
+    // C1: `char::is_control` in Rust counts U+0080 to U+009F as well.
     ["a\u0085b", "control"],
     ["a\u009fb", "control"],
     ["x;", "semicolon"],
     [";", "semicolon"],
-  ] as const)("lehnt %j ab (%s)", (name, problem) => {
+  ] as const)("refuses %j (%s)", (name, problem) => {
     expect(folderNameProblem(name)).toBe(problem);
   });
 
-  it("zaehlt Bytes, nicht Zeichen: 255 gehen, 256 nicht", () => {
+  it("counts bytes, not characters: 255 pass, 256 do not", () => {
     expect(folderNameProblem("x".repeat(255))).toBeNull();
     expect(folderNameProblem("x".repeat(256))).toBe("long");
-    // `ä` belegt in UTF-8 zwei Bytes.
+    // U+00E4 needs two bytes in UTF-8.
     expect(folderNameProblem("ä".repeat(127))).toBeNull();
     expect(folderNameProblem("ä".repeat(128))).toBe("long");
     expect(FOLDER_NAME_MAX_BYTES).toBe(255);
@@ -190,19 +187,19 @@ describe("folderNameProblem", () => {
 
   it.each([
     "neu", "mit leer", "-rf", "--", ".venv", "...", "a;b", "a.b", "#1", "a$(id)", "~", "*", "Grün",
-  ])("laesst %j zu", (name) => {
+  ])("allows %j", (name) => {
     expect(folderNameProblem(name)).toBeNull();
   });
 });
 
 describe("createErrorKind", () => {
-  it("kennt genau die sechs Kuerzel des Backends", () => {
+  it("knows exactly the six codes of the backend", () => {
     for (const kind of ["exists", "denied", "notfound", "notdir", "failed", "outcome_unknown"]) {
       expect(createErrorKind(kind)).toBe(kind);
     }
   });
 
-  it("haelt Prosa fuer Prosa, auch wenn sie ein Kuerzel enthaelt", () => {
+  it("treats prose as prose, even when it contains a code", () => {
     expect(createErrorKind("host not connected")).toBeNull();
     expect(createErrorKind("Permission denied (publickey).")).toBeNull();
     expect(createErrorKind("folder name must not be empty")).toBeNull();

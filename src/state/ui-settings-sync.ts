@@ -1,25 +1,25 @@
-// Schreiber der [ui]-Felder von settings.toml (UX-Spec §6.7, §9.2): die
-// Terminal-Einstellungen (`terminal-prefs`), "Restore hosts and terminals" und
-// die Breite der Seitenleiste (UX-Spec §7.8). Das Thema hat seinen eigenen
-// Weg (Appearance), den Arbeitsplatz schreibt ein eigener Schreiber
-// (`state/workspace.ts`).
+// Writes the [ui] fields of settings.toml (UX spec §6.7, §9.2): the terminal
+// settings (`terminal-prefs`), "Restore hosts and terminals", the sidebar
+// width (UX spec §7.8) and "Icon rail when collapsed" (sidebar spec 2026-11-14
+// §2.3). The theme has its own path (`persistTheme` in `main.ts`), and the
+// workspace has its own writer (`state/workspace.ts`).
 //
-// Eine Feldtabelle bestimmt alles, was Felder betrifft: welche es gibt, wie ein
-// Wert geprueft wird (Zahlen ganzzahlig -- `ui_settings` lehnt Bruchzahlen ab)
-// und wo ein Feld in `terminal-prefs` steht. Geschrieben wird 500 ms nach der
-// letzten Aenderung, in einem Patch mit nur den Feldern, die settings.toml nach
-// unserem Wissen noch nicht so haelt (`stored`: aus dem Laden und jedem
-// gelungenen Schreiben). Das haelt das Echo des Ladens und jeden Hin-und-Rueckweg
-// heraus, und ohne gelesenen Stand geht nie ein unberuehrtes Feld mit -- dessen
-// Standard ueberschriebe sonst die Datei.
+// One field table decides everything about fields: which exist, how a value
+// is checked (numbers as integers -- `ui_settings` refuses fractions) and
+// where a field lives in `terminal-prefs`. The write is sent 500 ms after the
+// last change, as a patch with only the fields that settings.toml does not
+// hold yet as far as we know (`stored`: from loading and from every successful
+// write). That keeps out the echo of loading and every change that is undone
+// before the write, and without a loaded state no untouched field is
+// included -- its default would overwrite the file.
 import { clampFontSize, type TerminalPrefs } from "../terminal-prefs";
 import type { UiSettingsDto } from "../views/types";
 
-/** UX-Spec §6.7, §9.2: Ruhe vor dem Schreiben -- ein Zug am Mausrad oder ein
- * gehaltenes Strg+= schreibt einmal, nicht je Rastung. */
+/** UX spec §6.7, §9.2: quiet time before the write -- one turn of the wheel
+ * with Ctrl or a held Ctrl+= writes once, not once per step. */
 export const UI_SETTINGS_PERSIST_MS = 500;
 
-/** Die [ui]-Felder dieses Schreibers. */
+/** The [ui] fields of this writer. */
 export type UiField =
   | "terminal_font_size"
   | "copy_on_select"
@@ -30,14 +30,15 @@ export type UiField =
   | "screen_reader_mode"
   | "sidebar_rail";
 
-/** Ein Teil der [ui]-Felder, wie `ui_settings` ihn als Patch annimmt. */
+/** A part of the [ui] fields, as `ui_settings` accepts it as a patch. */
 export type UiFieldsPatch = { [F in UiField]?: UiSettingsDto[F] };
 
 interface FieldSpec<F extends UiField> {
-  /** Prueft einen Wert aus einer Antwort oder von einem Aufrufer; `undefined`
-   * heisst unbrauchbar. */
+  /** Checks a value from an answer or from a caller; `undefined` means
+   * unusable. */
   accept(value: unknown): UiSettingsDto[F] | undefined;
-  /** Nur fuer Felder aus `terminal-prefs`: lesen und schreiben dort. */
+  /** Only for fields from `terminal-prefs`: how to read and write them
+   * there. */
   pref?: {
     read(prefs: Readonly<TerminalPrefs>): UiSettingsDto[F];
     write(value: UiSettingsDto[F]): Partial<TerminalPrefs>;
@@ -48,10 +49,10 @@ function acceptBoolean(value: unknown): boolean | undefined {
   return typeof value === "boolean" ? value : undefined;
 }
 
-/** Die eine Tabelle der Felder. */
+/** The one table of the fields. */
 const FIELDS: { readonly [F in UiField]: FieldSpec<F> } = {
   terminal_font_size: {
-    // Ganzzahlig 10 bis 20, wie `setTerminalPrefs` es haelt.
+    // An integer from 10 to 20, as `setTerminalPrefs` keeps it.
     accept: (value) => (typeof value === "number" ? clampFontSize(value) : undefined),
     pref: { read: (prefs) => prefs.fontSize, write: (value) => ({ fontSize: value }) },
   },
@@ -73,9 +74,9 @@ const FIELDS: { readonly [F in UiField]: FieldSpec<F> } = {
     accept: acceptBoolean,
     pref: { read: (prefs) => prefs.screenReaderMode, write: (value) => ({ screenReaderMode: value }) },
   },
-  // Nur ganzzahlig; die Grenzen der Anzeige (208 bis 480) haelt der Ziehgriff
-  // (`views/sidebar-resize.ts`). Rust setzt alles ausserhalb von 200
-  // bis 480 auf 240.
+  // Integers only; the resize handle keeps the bounds of the display (208 to
+  // 480, `views/sidebar-resize.ts`). Rust sets anything outside 200 to 480 to
+  // 240.
   sidebar_width: {
     accept: (value) => (typeof value === "number" && Number.isFinite(value) ? Math.round(value) : undefined),
   },
@@ -87,29 +88,29 @@ function put<F extends UiField>(target: UiFieldsPatch, field: F, value: UiSettin
   target[field] = value;
 }
 
-/** Was eine Antwort von `ui_settings` fuer diesen Schreiber enthaelt. */
+/** What an answer of `ui_settings` holds for this writer. */
 export interface StoredUi {
-  /** Die brauchbaren [ui]-Felder. */
+  /** The usable [ui] fields. */
   fields: UiFieldsPatch;
-  /** Dieselben Werte als Patch fuer `setTerminalPrefs`. */
+  /** The same values as a patch for `setTerminalPrefs`. */
   prefs: Partial<TerminalPrefs>;
 }
 
 export interface UiSettingsSync {
-  /** Uebernimmt eine Antwort von `ui_settings` als gespeicherten Stand. Erst
-   * danach `setTerminalPrefs(prefs)` rufen, dann schreibt dessen Echo nichts. */
+  /** Records an answer of `ui_settings` as the stored state. Call
+   * `setTerminalPrefs(prefs)` only after it; then its echo writes nothing. */
   applyStored(dto: Partial<UiSettingsDto>): StoredUi;
-  /** Plant die Felder aus `terminal-prefs`, in denen sich `next` von
-   * `previous` unterscheidet. */
+  /** Plans the fields from `terminal-prefs` in which `next` differs from
+   * `previous`. */
   prefsChanged(previous: Readonly<TerminalPrefs>, next: Readonly<TerminalPrefs>): void;
-  /** Plant ein einzelnes Feld; Zahlen gehen ganzzahlig hinaus, ein
-   * unbrauchbarer Wert wird verworfen. */
+  /** Plans a single field; numbers are sent as integers, an unusable value
+   * is dropped. */
   schedule<F extends UiField>(field: F, value: UiSettingsDto[F]): void;
-  /** Verwirft einen ausstehenden Schreibvorgang. */
+  /** Drops a pending write. */
   dispose(): void;
 }
 
-/** `write` schickt einen Patch (in der App `invoke("ui_settings", { patch })`). */
+/** `write` sends a patch (in the app, `invoke("ui_settings", { patch })`). */
 export function createUiSettingsSync(
   write: (patch: UiFieldsPatch) => Promise<unknown>,
   delayMs = UI_SETTINGS_PERSIST_MS,
@@ -117,7 +118,7 @@ export function createUiSettingsSync(
   let stored: UiFieldsPatch = {};
   let pending: UiFieldsPatch = {};
   let timer: ReturnType<typeof setTimeout> | undefined;
-  /** Das laufende Schreiben; hoechstens eines zugleich. */
+  /** The write in progress; at most one at a time. */
   let writing: Promise<void> | null = null;
 
   function queue(patch: UiFieldsPatch): void {
@@ -134,12 +135,12 @@ export function createUiSettingsSync(
 
   function flush(): void {
     timer = undefined;
-    // Erst das laufende Schreiben abwarten, dann gegen sein Ergebnis
-    // vergleichen, wie der Schreiber des Arbeitsplatzes (`createWorkspaceWriter`):
-    // `stored` aendert sich erst mit der Antwort. Ein Feld, das waehrenddessen
-    // auf den alten Wert zurueckgeht, gliche sonst `stored` und ginge nie
-    // hinaus -- die Datei behielte den Wert des laufenden Schreibens. Hat
-    // inzwischen eine neue Aenderung den Zeitgeber gestellt, schreibt der.
+    // Wait for the write in progress first, then compare with its result, as
+    // the workspace writer does (`createWorkspaceWriter`): `stored` changes
+    // only with the answer. A field set back to the old value meanwhile would
+    // otherwise equal `stored` and never be written -- the file would keep
+    // the value of the write in progress. If a new change has set the timer
+    // meanwhile, that timer writes.
     if (writing !== null) {
       void writing.then(() => {
         if (timer === undefined) flush();
@@ -155,7 +156,7 @@ export function createUiSettingsSync(
         stored = { ...stored, ...patch };
       },
       (error: unknown) => {
-        // Wie beim Thema: kein Banner, die Einstellung gilt bis zum Neustart.
+        // As with the theme: no banner, the setting holds until the next start.
         console.warn(`[settings] ui_settings write failed: ${String(error)}`);
       },
     );
