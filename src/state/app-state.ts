@@ -33,20 +33,20 @@ export interface StatusFreshness {
 }
 const UNOBSERVED_STATUS: Readonly<StatusFreshness> = Object.freeze({ stale: false, observedAt: null });
 
-/** Statuswerte, die eine Aussage ueber den Agenten JETZT machen. Nur sie
- * werden bei ausgefallener Quelle festgehalten (UX-Spec §5.2). */
+/** Status values that say something about the agent NOW. Only these are
+ * kept when their source failed (UX spec §5.2). */
 function isLiveStatus(status: string | null | undefined): boolean {
   return status === "waiting" || status === "busy" || status === "idle";
 }
 
-/** Der Socket einer Session (Spec 2026-10-25 §5): der eigene der App oder
- * tmux' Standard-Socket des Nutzers. Ein fehlendes `socket` ist der eigene. */
+/** The socket of a session (spec 2026-10-25 §5): the app's own, or the
+ * user's default tmux socket. A missing `socket` means the own one. */
 export type SessionSocket = "app" | "default";
 
 export interface Session {
   name: string;
   hostId: string;
-  /** Nur bei einer Session des Standard-Sockets gesetzt. */
+  /** Set only for a session of the default socket. */
   socket?: SessionSocket;
   open: boolean;
   inputLocked: boolean;
@@ -58,104 +58,100 @@ export interface Session {
   panePid?: number | null;
   status?: string | null;
   statusReason?: string | null;
-  /** Warum die Liste keine Bindung lieferte (`SessionListItemDto.unverified`). */
+  /** Why the list gave no binding (`SessionListItemDto.unverified`). */
   unverified?: string | null;
-  /** Angehaengte Clients laut Inventar (Spec 2026-10-25 §10 Nr. 2). */
+  /** Attached clients according to the inventory (spec 2026-10-25 §10,
+   * item 2). */
   attached?: number | null;
 }
 
 export interface Host {
-  /** Die in `settings.toml` gespeicherte ID (`new_host_id()`,
-   * `commands/hosts.rs`). Sie aendert sich NIE, solange der Eintrag lebt -- daran
-   * haengen saemtliche Kachelschluessel (`sessionKey`) und saemtliche
-   * Fokusschluessel der Seitenleiste (`focusKey`, `sidebar.ts`). */
+  /** The ID stored in `settings.toml` (`new_host_id()`,
+   * `commands/hosts.rs`). It NEVER changes while the entry lives: every tile
+   * key (`sessionKey`) and every focus key of the sidebar (`focusKey`,
+   * `sidebar.ts`) hangs on it. */
   id: string;
-  /** Die beim erfolgreichen Aufbau uebernommene Laufzeit-ID oder `null`.
-   * `begin_connect` reserviert sie vor dem Netzwerkaufbau; bis zum Erfolg
-   * besitzt der jeweilige Connect-Auftrag sie separat, damit Abbruch und
-   * alte Kacheln nicht dieselbe Runtime-ID meinen.
+  /** The runtime ID taken over when a connection succeeds, or `null`.
+   * `begin_connect` reserves it before the network connection is made; until
+   * the connection succeeds, the connect attempt holds it on its own, so that
+   * a cancel and old tiles never mean the same runtime ID.
    *
-   * `null` heisst "unter dieser ID kann nichts mehr laufen" -- gesetzt beim
-   * ausdruecklichen Trennen (`setRuntimeId` unten). Bei `failed` bleibt die
-   * alte ID ABSICHTLICH stehen, obwohl die Verbindung tot ist: die Kachel
-   * soll mit ihrer Sperrleiste offen bleiben, und erst der naechste
-   * ERFOLGREICHE Aufbau tauscht die ID. Ein Feld, das nur "lebendig oder
-   * nicht" hiesse, koennte das nicht.
+   * `null` means "nothing can run under this ID any more"; it is set on an
+   * explicit disconnect (`setRuntimeId` below). On `failed` the old ID stays
+   * ON PURPOSE, although the connection is dead: the tile is to stay open with
+   * its lock strip, and only the next SUCCESSFUL connection swaps the ID. A
+   * field that only said "alive or not" could not do that.
    *
-   * Nur die Aufrufe ins Backend, die eine LEBENDE VERBINDUNG meinen,
-   * benutzen dieses Feld: `open_terminal`, `close_terminal`, `send_input`,
-   * `ack_output`, `resize_terminal`, `list_sessions`, `create_session`,
-   * `list_directories`, `create_directory`, `disconnect_host`. Die Aufrufe,
-   * die einen GESPEICHERTEN EINTRAG meinen (`remove_host`, `add_host`),
-   * nehmen `id`.
+   * Only the backend calls that mean a LIVE CONNECTION use this field, such as
+   * `open_terminal`, `send_input`, `list_sessions`, `poll_status`,
+   * `kill_session` and `disconnect_host`. The calls that mean the SAVED ENTRY
+   * (`update_host`, `remove_host`) take `id`.
    *
-   * Zwei getrennte Felder statt eines: truege `id` nach einem erfolgreichen
-   * Verbinden die Laufzeit-ID, verschoebe ein blosses Verbinden die
-   * Identitaet der Hostzeile unter dem Nutzer, denn `id` geht in jeden
-   * Fokus- und Kachelschluessel ein. */
+   * Two separate fields instead of one: if `id` carried the runtime ID after a
+   * successful connection, merely connecting would shift the identity of the
+   * host row under the user, because `id` goes into every focus and tile
+   * key. */
   runtimeId: string | null;
   label: string;
   hostname: string;
   user: string;
   port: number;
   keyPath: string | null;
-  /** Anmeldeart (Spec §4.8) -- ohne dieses Feld unterschiede sich ein
-   * per Passwort gespeicherter Host nach einem Neustart nicht von einem
-   * ssh-agent-Host: `keyPath` allein sagt nur "kein Schluessel gespeichert",
-   * nicht "der Nutzer wollte Passwort statt Agent". `hostFromEntry`
-   * (`main.ts`) fuellt dieses Feld beim Laden aus `HostEntry.auth_kind`, das
-   * nie `null`/fehlend ist (siehe dessen Kommentar, `types.ts`). Absichtlich
-   * PFLICHT, nicht optional wie `tmuxSocket`/`historyLimit` unten: die
-   * Anmeldeart steuert bereits die Laufzeitverbindung. Ein optionales Feld wuerde in
-   * `sidebar.ts` einen `host.authKind ?? "agent"`-Rueckfall erzwingen und
-   * damit genau den stillen Agent-Rueckfall wieder einfuehren, den dieses
-   * Feld verhindert. */
+  /** Sign-in kind (MVP spec §4.8). Without this field, a host saved with a
+   * password would look like an ssh-agent host after a restart: `keyPath`
+   * alone only says "no key saved", not "the user wanted a password instead of
+   * the agent". `hostFromEntry` (`main.ts`) fills it on load from
+   * `HostEntry.auth_kind`, which is never `null` or missing (see its comment
+   * in `views/types.ts`). REQUIRED on purpose, not optional like
+   * `tmuxSocket`/`historyLimit` below: the sign-in kind steers the runtime
+   * connection. An optional field would force a `host.authKind ?? "agent"`
+   * fallback in `sidebar.ts`, and so bring back exactly the silent fallback to
+   * the agent that this field prevents. */
   authKind: "key" | "agent" | "password";
   state: HostState;
   error: string | null;
-  /** Code des Fehlers in `error`: `ConnectError.code` des Backends oder
-   * `password_required` der lokalen Pruefung (`main.ts`). Er entscheidet, ob
-   * die Hinweisleiste nach einem Geheimnis fragt (`sidebar.ts`). Fehlt er,
-   * gilt der Fehler als keiner, dem ein Geheimnis hilft. Gesetzt wird er nur
-   * zusammen mit `error` (`setHostState`). */
+  /** Code of the error in `error`: `ConnectError.code` from the backend, or
+   * `password_required` from the local check (`main.ts`). It decides whether
+   * the host's notice asks for a secret (`sidebar.ts`). Without a code, the
+   * error counts as one that a secret does not help. It is set only together
+   * with `error` (`setHostState`). */
   errorCode?: string | null;
   sessions: Session[];
   expanded: boolean;
-  /** Verzeichnis der zuletzt in diesem Lauf erfolgreich angelegten Session
-   * (Spec §6.4), leer heisst Heimatverzeichnis. Das Feld selbst wird NICHT
-   * gespeichert; ueber einen Neustart traegt der Arbeitsplatz das zuletzt
-   * genutzte (`dirs[host].last`, UX-Spec §7.6). `main.ts` belegt den
-   * Sitzungsdialog mit dem ersten der beiden vor, das es gibt. */
+  /** Directory of the session last created successfully in this run; empty
+   * means the home directory. The field itself is NOT saved; across a restart
+   * the workspace carries the directory last used (`dirs[host].last`, UX spec
+   * §7.6). `main.ts` starts the session dialog in the first of the two that
+   * exists. */
   lastCwd: string;
-  /** `hostFromEntry` (`main.ts`) laedt beide Felder aus `list_hosts`;
-   * `editHost` erhaelt damit auch manuell gespeicherte Sonderwerte.
-   * Keine Laufzeitoptionen: Create/List/Attach/Kill nutzen den eigenen
-   * Socket, neue Panes die globale History-Vorgabe; `HostEntry.tmux_socket`
-   * bleibt ungelesen (Spec 2026-10-25 §2). Optional fuer Hosts, die ohne
-   * persistierten Eintrag konstruiert werden. */
+  /** `hostFromEntry` (`main.ts`) loads both fields from `list_hosts`, so
+   * `editHost` also keeps values that were saved by hand. They are no runtime
+   * options: create, list, attach and kill use the own socket, new panes the
+   * global history default; `HostEntry.tmux_socket` stays unread (spec
+   * 2026-10-25 §2). Optional for hosts built without a saved entry. */
   tmuxSocket?: string;
   historyLimit?: number;
-  /** Schalter "Show tmux sessions" (Spec 2026-10-25 §10.1): aus, liest die
-   * App den Standard-Socket dieses Hosts gar nicht. Fehlt er, gilt an. */
+  /** The switch "Show tmux sessions" (spec 2026-10-25 §10, item 1): when it
+   * is off, the app does not read this host's default socket at all. Missing
+   * means on. */
   showDefaultSocket?: boolean;
 }
 
-/** Die gespeicherten Felder eines Hosts, die "Edit host" aendern kann (UX-Spec
- * §7.7): alles aus settings.toml ausser der Kennung. */
+/** The saved fields of a host that "Edit host" can change (UX spec §7.7):
+ * everything in settings.toml except the ID. */
 export type HostSettings = Pick<
   Host,
   "label" | "hostname" | "user" | "port" | "keyPath" | "authKind" | "tmuxSocket" | "historyLimit" | "showDefaultSocket"
 >;
 
-/** Host-qualifiziert, weil zwei Hosts gleichnamige tmux-Sessions haben
- * duerfen (Spec §4.3). Ein unqualifizierter Name waere mehrdeutig -- genau
- * der Fehler, den `terminal.ts:389` heute noch macht (Spec §11.1).
+/** Host-qualified, because two hosts may have tmux sessions of the same
+ * name; a name alone would be ambiguous.
  *
- * Auch der Socket gehoert dazu (Spec 2026-10-25 §5): dieselbe Session kann auf
- * beiden heissen. Der eigene Schluessel bleibt "hostId/name", der des
- * Standard-Sockets ist "hostId/default:name"; ein tmux-Name enthaelt nie ":"
- * (tmux ersetzt es), also trifft keiner den anderen. Das Hostpraefix bleibt
- * fuer beide gleich, die Grenze je Host zaehlt sie zusammen. */
+ * The socket is part of it too (spec 2026-10-25 §5): a session of the same
+ * name can exist on both. The own key stays "hostId/name", that of the
+ * default socket is "hostId/default:name"; a tmux name never contains ":"
+ * (tmux replaces it), so neither form can match the other. The host prefix is
+ * the same for both, and the limit per host counts them together. */
 export function sessionKey(hostId: string, name: string, socket: SessionSocket = "app"): string {
   return socket === "default" ? `${hostId}/default:${name}` : `${hostId}/${name}`;
 }
@@ -164,22 +160,22 @@ export function socketOf(session: { socket?: SessionSocket }): SessionSocket {
   return session.socket ?? "app";
 }
 
-/** Eine Session des Standard-Sockets oeffnet nur mit ihrer vollstaendigen
- * Bindung (Spec 2026-10-25 §6.4); ohne sie lehnte das Backend ab. Die EINE
- * Regel fuer jeden Weg in eine Kachel: Seitenleiste, Schnelloeffnen, Spur,
- * Strg+Umschalt+A, das Oeffnen nach dem Verbinden und der Arbeitsplatz. */
+/** A session of the default socket opens only with its full binding (spec
+ * 2026-10-25 §6.4); without it the backend would refuse. The ONE rule for
+ * every way into a tile: sidebar, quick open, waiting lane, Ctrl+Shift+A, the
+ * open after connecting, and the workspace. */
 export function isOpenable(session: Session): boolean {
   if (socketOf(session) === "app") return true;
   return [session.sessionId, session.serverPid, session.serverStartTime, session.windowId, session.paneId, session.panePid]
     .every((value) => value != null);
 }
 
-/** `sessionKey` einer Session, mit ihrem Socket. */
+/** `sessionKey` of a session, with its socket. */
 export function sessionKeyOf(session: Pick<Session, "hostId" | "name" | "socket">): string {
   return sessionKey(session.hostId, session.name, socketOf(session));
 }
 
-/** Was eine Sessionwahl bewirkt hat (Spec 2026-10-19 §5.1, §5.2, §5.3). */
+/** What choosing a session did (spec 2026-10-19 §5.1, §5.2, §5.3). */
 export type OpenResult =
   | { kind: "focused"; tileId: number }
   | { kind: "added"; tileId: number }
@@ -188,41 +184,41 @@ export type OpenResult =
 
 export class AppState {
   hosts: Host[] = [];
-  /** Die Kacheln in Anzeigereihenfolge (Spec 2026-10-19 §4.1): die Position
-   * ist der Index, die Nummer im Kachelkopf Position + 1. Jede traegt eine
-   * Session; leere Plaetze gibt es nicht. */
+  /** The tiles in display order (spec 2026-10-19 §4.1): the position is the
+   * index, the number in the tile header is position + 1. Each carries a
+   * session; there are no empty tiles. */
   tiles: Tile[] = [];
-  /** `id` der maximierten Kachel. */
+  /** `id` of the maximized tile. */
   maximizedTile: number | null = null;
-  /** `id` der fokussierten Kachel. */
+  /** `id` of the focused tile. */
   focusedTile: number | null = null;
-  /** Merkstelle fuer Schritt 2 der Zielhost-Kette von Strg+Umschalt+N (UX-Spec
-   * §7.9): die zuletzt fokussierte Kachel und die Session, die sie dabei
-   * zeigte. Schliesst diese Kachel, gilt die Merkstelle nicht mehr. */
+  /** Memory for step 2 of the target host chain of Ctrl+Shift+N (UX spec
+   * §7.9): the tile focused last, and the session it showed then. When this
+   * tile closes, the memory no longer counts. */
   #lastOccupiedFocus: { id: number; key: string } | null = null;
-  /** Naechste Kachel-`id`. Nie wiederverwendet: eine `id` meint fuer die
-   * ganze Laufzeit genau eine Kachel, auch in Rueckrufen des Rasters. */
+  /** The next tile `id`. Never reused: for the whole run of the app an `id`
+   * means exactly one tile, also in callbacks of the grid. */
   #nextTileId = 1;
 
-  // Monotoner Zaehler statt `Date.now()`: zwei Fokuswechsel in derselben
-  // Millisekunde waeren sonst ununterscheidbar.
+  // A counter that only goes up, instead of `Date.now()`: two focus changes in
+  // the same millisecond would otherwise look the same.
   #clock = 0;
   #subscribers = new Set<() => void>();
   #sessionLists = new Map<string, Readonly<SessionListObservation>>();
   #controls = new Map<string, Readonly<ControlObservation>>();
   #statusFreshness = new Map<string, Readonly<StatusFreshness>>();
-  /** Je Host: Sessions, deren angezeigter Status festgehalten und damit
-   * Geschichte ist, mit dem Zeitpunkt seiner letzten echten Beobachtung. */
+  /** Per host and socket (`#scope`): the sessions whose shown status is
+   * kept, and so history, with the time of its last real observation. */
   #keptStatus = new Map<string, Map<string, number | null>>();
-  /** Hosts, deren Steuerverbindung gerade die Selbstreparatur durchlaeuft. */
+  /** Hosts whose control connection is going through self-repair. */
   #controlSelfRepairs = new Set<string>();
-  /** Hosts, die nach einem Verlust der Terminalverbindung neu verbunden werden. */
+  /** Hosts that are being reconnected after their terminal connection was lost. */
   #hostReconnects = new Set<string>();
-  /** Je Host die Version eines Servers auf dem Standard-Socket, an dem die App
-   * nicht anhaengt (Spec 2026-10-25 §6.2). */
+  /** Per host, the version of a server on the default socket that the app
+   * does not attach to (spec 2026-10-25 §6.2). */
   #unsupportedDefault = new Map<string, string>();
 
-  /** Die Hostzeile nennt sie als Grund, warum die Gruppe leer bleibt. */
+  /** The host row names it as the reason why the group stays empty. */
   unsupportedDefaultVersion(hostId: string): string | null {
     return this.#unsupportedDefault.get(hostId) ?? null;
   }
@@ -238,12 +234,12 @@ export class AppState {
     return this.#controls.get(hostId) ?? INITIAL_CONTROL;
   }
 
-  /** Laeuft fuer diesen Host die Reihe des Neuverbindens (UX-Spec §5.4)? Die
-   * Seitenleiste zeigt dann die ruhige Zeile "Reconnecting…" statt des
-   * Kastens, die Kacheln den ruhigen Hinweis statt der Sperrleiste. Den Ablauf
-   * fuehrt `state/reconnect.ts`; hier steht nur, was die Anzeige wissen muss.
-   * Die Reihe uebersteht die Zwischenzustaende ihrer Versuche ("connecting",
-   * "failed") und endet spaetestens, wenn der Host verbunden ist. */
+  /** Is this host in its reconnect series (UX spec §5.4)? The sidebar then
+   * shows the quiet line "Reconnecting…" instead of the box, and the tiles the
+   * quiet notice instead of the lock strip. `state/reconnect.ts` runs the
+   * series; this only holds what the display needs to know. The series
+   * outlasts the in-between states of its attempts ("connecting", "failed")
+   * and ends at the latest when the host is connected. */
   isHostReconnecting(hostId: string): boolean {
     return this.#hostReconnects.has(hostId);
   }
@@ -256,9 +252,10 @@ export class AppState {
     this.#notify();
   }
 
-  /** Laeuft fuer diesen Host die Reihe der Selbstreparatur (UX-Spec §5.3)?
-   * Die Seitenleiste zeigt dann die ruhige Zeile statt des Kastens. Den Ablauf
-   * fuehrt `main.ts`; hier steht nur, was die Anzeige wissen muss. */
+  /** Is this host in its self-repair series for the control connection (UX
+   * spec §5.3)? The sidebar then shows the quiet line instead of the box.
+   * `main.ts` runs the series; this only holds what the display needs to
+   * know. */
   isControlSelfRepairing(hostId: string): boolean {
     return this.#controlSelfRepairs.has(hostId);
   }
@@ -271,14 +268,14 @@ export class AppState {
     this.#notify();
   }
 
-  /** Schluessel der Zustaende, die je (Host, Socket) gelten (Spec 2026-10-25
-   * §6.3, §7): Listenzustand, Frische und gehaltener Status. Der eigene Socket
-   * behaelt den blossen Host. */
+  /** Key of the states that hold per (host, socket) (spec 2026-10-25 §6.3,
+   * §7): list state, freshness and kept status. The own socket keeps the bare
+   * host ID. */
   #scope(hostId: string, socket: SessionSocket): string {
     return socket === "default" ? `${hostId}\u0000default` : hostId;
   }
 
-  /** Beide Sockets eines Hosts, fuer alles, was den ganzen Host trifft. */
+  /** Both sockets of a host, for everything that hits the whole host. */
   #scopes(hostId: string): string[] {
     return [this.#scope(hostId, "app"), this.#scope(hostId, "default")];
   }
@@ -293,10 +290,10 @@ export class AppState {
     return this.#statusFreshness.get(this.#scope(hostId, socket)) ?? UNOBSERVED_STATUS;
   }
 
-  /** The ONE rule for "this host's agent status is current" (spec 4.4 step 1,
-   * 4.6): the host is connected and a status query succeeded after the last
-   * failed query, control breakdown or new connection. Otherwise the shown
-   * values are history. Window title, Ctrl+Shift+A and tiles all use it.
+  /** The ONE rule for "this host's agent status is current" (MVP spec §4.4
+   * step 1, §4.6): the host is connected and a status query succeeded after
+   * the last failed query, control breakdown or new connection. Otherwise the
+   * shown values are history. `isSessionStatusCurrent` builds on it.
    * Per socket (spec 2026-10-25 §6.3): a failure of the default socket never
    * makes the own sessions stale. */
   isStatusCurrent(hostId: string, socket: SessionSocket = "app"): boolean {
@@ -304,29 +301,28 @@ export class AppState {
     return host?.state === "connected" && !this.statusFreshnessForHost(hostId, socket).stale;
   }
 
-  /** Dieselbe Regel je Session: der Host ist aktuell UND ihr Wert wurde nicht
-   * nach einem Quellenausfall festgehalten (`keepStatusStale`). Seitenleiste,
-   * Kachel, Fenstertitel und Ctrl+Shift+A lesen den Status ueber diese Regel. */
+  /** The same rule per session: the host is current AND its value was not
+   * kept after a failed source (`keepStatusStale`). Sidebar, tile, window
+   * title and Ctrl+Shift+A read the status through this rule. */
   isSessionStatusCurrent(hostId: string, name: string, socket: SessionSocket = "app"): boolean {
     return (
       this.isStatusCurrent(hostId, socket) && !this.#keptStatus.get(this.#scope(hostId, socket))?.has(name)
     );
   }
 
-  /** Zeitpunkt der letzten Beobachtung des angezeigten Werts ("As of"): bei
-   * einem festgehaltenen Wert dessen eigene, sonst die des Hosts. */
+  /** Time of the last observation of the shown value ("As of"): for a kept
+   * value its own, otherwise the host's. */
   sessionStatusObservedAt(hostId: string, name: string, socket: SessionSocket = "app"): number | null {
     const kept = this.#keptStatus.get(this.#scope(hostId, socket));
     if (kept?.has(name)) return kept.get(name) ?? null;
     return this.statusFreshnessForHost(hostId, socket).observedAt;
   }
 
-  /** Behaelt den bisherigen Status dieser Sessions und markiert ihn veraltet;
-   * Seitenleiste und Kachel zeigen dann "As of HH:MM". Fuer eine Abfrage, deren
-   * zustaendige Quelle ausfiel (UX-Spec §5.2). Nur Wartend, Beschaeftigt und
-   * Leerlauf werden festgehalten; ein schon festgehaltener Wert behaelt seine
-   * Zeit. Die naechste echte Beobachtung (`patchSessionStatus`, eine Liste)
-   * hebt die Markierung auf. */
+  /** Keeps the status these sessions have and marks it stale; sidebar and
+   * tile then show "As of HH:MM". For a query whose source for these
+   * sessions failed (UX spec §5.2). Only waiting, busy and idle are kept; a
+   * value already kept keeps its time. The next real observation
+   * (`patchSessionStatus`, a list) lifts the mark. */
   keepStatusStale(hostId: string, sessionNames: string[], socket: SessionSocket = "app"): void {
     const observedAt = this.statusFreshnessForHost(hostId, socket).observedAt;
     if (this.#keepStatus(hostId, sessionNames, observedAt, socket)) this.#notify();
@@ -349,7 +345,7 @@ export class AppState {
     return changed;
   }
 
-  /** Eine echte Beobachtung dieser Session; true, wenn sie festgehalten war. */
+  /** A real observation of this session; true when it was kept. */
   #releaseKeptStatus(hostId: string, name: string, socket: SessionSocket): boolean {
     const scope = this.#scope(hostId, socket);
     const kept = this.#keptStatus.get(scope);
@@ -380,10 +376,10 @@ export class AppState {
   setControlState(hostId: string, observation: ControlObservation): void {
     if (!this.hosts.some((host) => host.id === hostId) ||
       observation.generation < this.controlForHost(hostId).generation) return;
-    // UX-Spec §5.2: veraltet ist die Liste nur bei degraded, reconnecting und
-    // authentication_required. Ein ready mit neuer Generation laesst sie, wie
-    // sie ist; neu laedt sie `main.ts` bei einer neuen Generation. Die
-    // Steuerverbindung traegt beide Sockets.
+    // UX spec §5.2: the list is stale only on degraded, reconnecting and
+    // authentication_required. A ready with a new generation leaves it as it
+    // is; `main.ts` reloads it on a new generation. The control connection
+    // carries both sockets.
     if (observation.state !== "ready") {
       for (const socket of ["app", "default"] as const) {
         const list = this.sessionListForHost(hostId, socket);
@@ -391,8 +387,8 @@ export class AppState {
           ...list,
           status: list.lastSuccessAt === null ? "never_loaded" : "stale",
         });
-        // Eine unterbrochene Steuerverbindung liefert keinen Status. Bei
-        // "ready" markiert eine gescheiterte Abfrage die Veraltung selbst.
+        // A broken control connection delivers no status. On "ready", a
+        // failed query marks the status stale itself.
         this.#setStatusStale(hostId, socket);
       }
     }
@@ -404,12 +400,11 @@ export class AppState {
     return this.#sessionLists.get(this.#scope(hostId, socket)) ?? UNLOADED_SESSION_LIST;
   }
 
-  /** Schreibt die Shell des Hosts Text auf die Standardausgabe, scheitert die
-   * eigene Liste mit `shell_stdout` (`commands/inventory.rs::SHELL_STDOUT`).
-   * tmux legte dort eine Session an, die App koennte sie aber weder
-   * bestaetigen noch zeigen. Seitenleiste und `main.ts` sperren daran
-   * "New session". Eine erfolgreiche Liste nimmt den Fehler und damit die
-   * Sperre wieder weg. */
+  /** If the host's shell writes text to standard output, the list of the own
+   * socket fails with `shell_stdout` (`commands/inventory.rs::SHELL_STDOUT`).
+   * On such a host tmux would create a session, but the app could neither
+   * confirm nor show it. Sidebar and `main.ts` block "New session" on this. A
+   * successful list takes the error, and with it the block, away again. */
   shellBlocksNewSession(hostId: string): boolean {
     return this.sessionListForHost(hostId, "app").error?.code === "shell_stdout";
   }
@@ -441,20 +436,20 @@ export class AppState {
     return () => this.#subscribers.delete(fn);
   }
 
-  /** Jeder Abonnent fuer sich: ein werfender haelt weder die uebrigen noch den
-   * Aufrufer der Aenderung an, dessen Zustand schon geaendert ist. Es bleibt
-   * die Iteration ueber das Set selbst, mit dessen Regeln: wer sich waehrend
-   * der Benachrichtigung abmeldet, wird danach nicht mehr gerufen. */
+  /** Each subscriber on its own: one that throws stops neither the others
+   * nor the caller of the change, whose state has already changed. The loop
+   * runs over the Set itself, with the Set's rules: a subscriber that
+   * unsubscribes during the notification is not called after that. */
   #notify(): void {
     for (const fn of this.#subscribers) {
       try {
         fn();
       } catch (error: unknown) {
-        // Nicht verschluckt: in einer eigenen Mikroaufgabe neu geworfen, damit
-        // er als unbehandelter Fehler in der Konsole steht. Bewusst das blosse
-        // globale `queueMicrotask`: in der WebView ist es das des Fensters,
-        // unter vitest das von Node, und dort laesst ein so geworfener Fehler
-        // den Testlauf scheitern, statt nur in einer Konsole zu landen.
+        // Not swallowed: thrown again in a microtask of its own, so that it
+        // shows in the console as an unhandled error. The plain global
+        // `queueMicrotask` on purpose: in the WebView it is the window's, under
+        // vitest it is Node's, and there an error thrown this way fails the
+        // test run instead of just landing in a console.
         queueMicrotask(() => {
           throw error;
         });
@@ -462,15 +457,15 @@ export class AppState {
     }
   }
 
-  /** Welche Kacheln der Nutzer gerade SIEHT: bei einer maximierten Kachel nur
-   * diese, sonst alle in Anzeigereihenfolge. Die uebrigen verbirgt das Raster
-   * nur, ihr Terminal bleibt (Spec 2026-10-19 §8.1, Schritt 3). */
+  /** The tiles the user SEES now: with a maximized tile only that one,
+   * otherwise all in display order. The grid only hides the others; their
+   * terminals stay (spec 2026-10-19 §8.1). */
   visibleTileIds(): number[] {
     if (this.maximizedTile !== null) return [this.maximizedTile];
     return this.tiles.map((tile) => tile.id);
   }
 
-  /** Position einer Kachel (0-basiert), `null`, wenn es sie nicht gibt. */
+  /** Position of a tile (0-based), `null` when there is no such tile. */
   tilePosition(id: number): number | null {
     const position = this.tiles.findIndex((tile) => tile.id === id);
     return position === -1 ? null : position;
@@ -480,47 +475,46 @@ export class AppState {
     return id === null ? null : (this.tiles.find((tile) => tile.id === id) ?? null);
   }
 
-  /** Die Kachel dieser Session -- es gibt hoechstens eine (§4.1). */
+  /** The tile of this session; there is at most one (§4.1). */
   tileForSession(key: string): Tile | null {
     return this.tiles.find((tile) => tile.sessionKey === key) ?? null;
   }
 
-  /** Session der fokussierten Kachel, `null` ohne Fokus. */
+  /** Session of the focused tile, `null` without focus. */
   focusedSessionKey(): string | null {
     return this.tileById(this.focusedTile)?.sessionKey ?? null;
   }
 
-  /** Host hinter einem Kachelschluessel. Das Format kommt aus `sessionKey`
-   * in DIESER Datei; ausserhalb bleibt der Schluessel opak. Gesucht wird ueber
-   * die Hosts, nicht ueber ihre Sessionlisten: die Grenze je Host zaehlt
-   * Kacheln, auch die einer Session, die gerade aus der Liste fiel. */
+  /** The host behind a tile key. The format comes from `sessionKey` in THIS
+   * file; outside it the key stays opaque. The search runs over the hosts,
+   * not their session lists: the limit per host counts tiles, also the tile
+   * of a session that just dropped out of the list. */
   #hostOfKey(key: string): string | null {
     return this.hosts.find((host) => key.startsWith(`${host.id}/`))?.id ?? null;
   }
 
   upsertHost(h: Host): void {
     const i = this.hosts.findIndex((x) => x.id === h.id);
-    // Ersetzen an gleicher Stelle statt entfernen+anhaengen: die
-    // Seitenleiste (`views/sidebar.ts`) verlaesst sich auf stabile
-    // Listenreihenfolge, sonst springt der Host beim naechsten Poll.
+    // Replace in place instead of remove and append: the sidebar
+    // (`views/sidebar.ts`) relies on a stable list order, otherwise the host
+    // row would jump.
     //
-    // Ersetzt DAS GANZE Host-Objekt, inklusive `sessions` -- also NICHT der
-    // richtige Aufruf fuer einen tmux-Poll, der nur die Sessionliste eines
-    // schon bekannten Hosts aktualisieren will. Dafuer ist `setSessions` da,
-    // die bestehende `open`/`inputLocked`-Flags erhaelt. `upsertHost` ist fuer
-    // neue Hosts und reine Metadatenaenderungen (Label, Zustand) gedacht.
+    // Replaces THE WHOLE host object, `sessions` included, so it is NOT the
+    // call for a new session list of a known host. That is
+    // `setSessionRecords`, which keeps the existing `open`/`inputLocked`
+    // flags. `upsertHost` is for new hosts; an edit goes through
+    // `updateHostSettings`, a change of state through `setHostState`.
     if (i === -1) this.hosts.push(h);
     else this.hosts[i] = h;
     this.#notify();
   }
 
-  /** Uebernimmt die gespeicherten Felder eines bearbeiteten Hosts an Ort und
-   * Stelle (UX-Spec §7.7): dasselbe Objekt, Verbindung, Sessions, Kacheln und
-   * Aufklappzustand bleiben. Nicht `upsertHost`: das ersetzt den ganzen Host,
-   * und sein Objekt ist in `main.ts` zugleich die Identitaet laufender
-   * Verbindungs- und Listenauftraege -- ein blosses Umbenennen verwuerfe sie.
-   * Feld fuer Feld zugewiesen, damit ein breiteres Objekt nie Kennung oder
-   * Zustand ueberschreibt. */
+  /** Takes over the saved fields of an edited host in place (UX spec §7.7):
+   * the same object; connection, sessions, tiles and the expanded state stay.
+   * Not `upsertHost`: that replaces the whole host, and in `main.ts` the host
+   * object is also the identity of running connection and list requests,
+   * which a mere rename would then throw away. Assigned field by field, so
+   * that a wider object never overwrites the ID or the state. */
   updateHostSettings(hostId: string, settings: HostSettings): void {
     const host = this.hosts.find((h) => h.id === hostId);
     if (!host) return;
@@ -536,9 +530,9 @@ export class AppState {
     this.#notify();
   }
 
-  /** Klappt einen Host in der Seitenleiste auf oder zu. Anzeigezustand, aber
-   * gespeichert (UX-Spec §7.1): darum ueber AppState und mit Benachrichtigung,
-   * damit der Arbeitsplatz davon erfaehrt. */
+  /** Expands or collapses a host in the sidebar. A display state, but saved
+   * (UX spec §7.1): so it goes through AppState with a notification, and the
+   * workspace learns of it. */
   setHostExpanded(hostId: string, expanded: boolean): void {
     const host = this.hosts.find((h) => h.id === hostId);
     if (!host || host.expanded === expanded) return;
@@ -557,10 +551,10 @@ export class AppState {
     this.#hostReconnects.delete(hostId);
     this.#unsupportedDefault.delete(hostId);
     this.hosts = this.hosts.filter((h) => h.id !== hostId);
-    // Nimmt jede Kachel des Hosts weg, auch wenn der Aufrufer sie nicht vorher
-    // geschlossen hat (`onRemoveHost` in `main.ts` trennt zuerst und schliesst
-    // sie dabei schon). Ueber eine Kopie, weil `splice` die Liste verkuerzt.
-    // Fokus und Maximiert raeumt `#forgetTile` wie beim Schliessen.
+    // Removes every tile of the host, also when the caller did not close them
+    // first (`onRemoveHost` in `main.ts` disconnects first, which closes them
+    // already). Over a copy, because `splice` shortens the list. `#forgetTile`
+    // clears focus and maximize as on close.
     for (const tile of [...this.tiles]) {
       if (!tile.sessionKey.startsWith(`${hostId}/`)) continue;
       const position = this.tiles.indexOf(tile);
@@ -570,19 +564,16 @@ export class AppState {
     this.#notify();
   }
 
-  /** Eine Session, deren Kachel geraeumt wird, ist weder offen noch
-   * gesperrt -- der Kanal, auf den sich BEIDE Flags beziehen, existiert
-   * danach nicht mehr (`grid.ts::reconcile` disposed den
-   * `TerminalHandle`, sobald `sessionKey` faellt). Bliebe `inputLocked`
-   * stehen, truege `setSessions` es durch jeden tmux-Poll weiter, also auch
-   * ueber ein "Sessions neu laden" hinweg. Die Seitenleiste
-   * (`sessionIndicator`) prueft `inputLocked` VOR `open` und zeigte dann
-   * dauerhaft Dreieck + "Input locked" statt des hohlen Quadrats + "Closed",
-   * das Designsystem §8.4 fuer eine geschlossene Session vorschreibt.
+  /** A session whose tile is cleared is neither open nor locked: the channel
+   * BOTH flags refer to no longer exists afterwards (the grid disposes the
+   * tile's terminal once the tile no longer carries the key). If `inputLocked`
+   * stayed, every new session list would carry it on, also across "Reload
+   * sessions". The sidebar (`sessionIndicator`) checks `inputLocked` BEFORE
+   * `open`, so it would show the closed session as locked for good.
    *
-   * Ueber `sessionKey()` und nicht per String-Zerlegung gesucht: der
-   * Schluessel ist ausserhalb dieser Datei ein opaker Wert, sein Format
-   * ("hostId/name") ist ein Implementierungsdetail von `sessionKey`. */
+   * Looked up through `sessionKeyOf()`, not by splitting the string: outside
+   * this file the key is an opaque value, and its format is a detail of
+   * `sessionKey`. */
   #releaseSession(key: string): void {
     for (const h of this.hosts) {
       const session = h.sessions.find((s) => sessionKeyOf(s) === key);
@@ -598,37 +589,34 @@ export class AppState {
     const host = this.hosts.find((h) => h.id === hostId);
     if (!host) return;
     if (host.state !== state && state !== "connected") this.#invalidateSessionList(hostId);
-    // Die Selbstreparatur gilt nur, solange die Terminalverbindung lebt.
+    // Self-repair holds only while the terminal connection lives.
     if (state !== "connected") this.#controlSelfRepairs.delete(hostId);
-    // Das Neuverbinden umgekehrt nur, solange sie fehlt.
+    // Reconnecting, the other way round, only while it is missing.
     if (state === "connected") this.#hostReconnects.delete(hostId);
     host.state = state;
-    // Fehlt `error` im Aufruf (undefined), wird er auf null zurueckgesetzt,
-    // NICHT stehen gelassen: sonst ueberlebt eine alte Fehlermeldung einen
-    // Zustandswechsel weg von "failed" und die UI zeigt einen Fehler an, der
-    // laengst nicht mehr gilt. Ein explizites `null` verhaelt sich gleich --
-    // beide Faelle heissen "kein Fehler".
+    // A call without `error` (undefined) resets it to null and does NOT leave
+    // it standing: otherwise an old error message would survive a change of
+    // state away from "failed", and the UI would show an error that no longer
+    // holds. An explicit `null` behaves the same; both mean "no error".
     host.error = error ?? null;
-    // Der Code nach derselben Regel: ein Anmeldecode darf keinen spaeteren
-    // Netzfehler ueberleben, sonst fragte die Hinweisleiste dort nach einem
-    // Geheimnis.
+    // The code by the same rule: a sign-in code must not survive a later
+    // network error, or the host's notice would ask for a secret there.
     host.errorCode = errorCode ?? null;
     this.#notify();
   }
 
-  /** Nimmt die SETTINGS-ID (wie jeder Mutator dieser Klasse) und legt die
-   * Laufzeit-ID daneben -- siehe `Host.runtimeId`.
+  /** Takes the SETTINGS ID (like every mutator of this class) and puts the
+   * runtime ID next to it; see `Host.runtimeId`.
    *
-   * Ein eigener Mutator statt `upsertHost`: das ersetzt das GANZE
-   * Host-Objekt samt `sessions` (siehe dort), beim Wiederverbinden eines
-   * Hosts mit bereits stehender Sessionliste waere das ein Verlust.
+   * A mutator of its own instead of `upsertHost`: that replaces the WHOLE host
+   * object, `sessions` included (see there), and reconnecting a host that
+   * already has a session list would lose it.
    *
-   * `null` heisst "keine lebende Verbindung mehr" und wird ausschliesslich beim
-   * ausdruecklichen Trennen gesetzt. Bei `failed` bleibt die alte ID bewusst
-   * STEHEN: die Kachel soll mit ihrer Sperrleiste offen bleiben (siehe
-   * `Host.runtimeId`), und erst der naechste ERFOLGREICHE Verbindungsaufbau
-   * tauscht die ID -- was `grid.ts::reconcile` als "andere Verbindung" erkennt
-   * und die Kachel neu montieren laesst. */
+   * `null` means "no live connection any more" and is set only on an explicit
+   * disconnect. On `failed` the old ID STAYS on purpose: the tile is to stay
+   * open with its lock strip (see `Host.runtimeId`), and only the next
+   * SUCCESSFUL connection swaps the ID. `grid.ts::reconcile` takes that as
+   * "another connection" and mounts the tile anew. */
   setRuntimeId(hostId: string, runtimeId: string | null): void {
     const host = this.hosts.find((h) => h.id === hostId);
     if (!host) return;
@@ -637,7 +625,7 @@ export class AppState {
     if (runtimeId !== host.runtimeId) this.#controlSelfRepairs.delete(hostId);
     if (runtimeId !== host.runtimeId) this.#invalidateSessionList(hostId);
     // Values of the previous connection are history until the new one lists.
-    // Der ganze Host ist jetzt Geschichte; Einzelmarken waeren doppelt.
+    // The whole host is history now; marks per session would be redundant.
     if (runtimeId !== host.runtimeId) {
       for (const socket of ["app", "default"] as const) {
         this.#setStatusStale(hostId, socket);
@@ -645,18 +633,15 @@ export class AppState {
       }
     }
     host.runtimeId = runtimeId;
-    // Eine FRISCHE Verbindung hebt die Eingabesperren dieses Hosts auf.
-    // `inputLocked` gehoert zum KANAL, und jeder Kanal der alten Verbindung
-    // ist mit ihrem Transport gestorben; `grid.ts::reconcile` montiert
-    // daraufhin neue, funktionierende Terminals. Ohne diese Zeile stuenden
-    // Sperrchip, 32-px-Streifen und "Reconnect" ueber einem Terminal, das
-    // laengst wieder Eingaben annimmt -- das Spiegelbild des Fehlers, den
-    // `#releaseSession` oben beschreibt, und ein Verstoss gegen
-    // Designsystem §8.4 (kein Zustand, den die Anzeige nicht meint).
+    // A FRESH connection lifts the input locks of this host. `inputLocked`
+    // belongs to the CHANNEL, and every channel of the old connection died
+    // with its transport; `grid.ts::reconcile` then mounts new, working
+    // terminals. Without this line, the lock and "Reconnect" would stay over a
+    // terminal that takes input again: the mirror image of the fault that
+    // `#releaseSession` above describes.
     //
-    // Nur bei einer ANDEREN ID: ein `setRuntimeId` mit demselben Wert ist
-    // keine neue Verbindung und darf eine gerade gesetzte Sperre nicht
-    // wegwischen.
+    // Only for a DIFFERENT ID: a `setRuntimeId` with the same value is no new
+    // connection and must not wipe out a lock that was just set.
     if (isNewConnection) {
       for (const session of host.sessions) session.inputLocked = false;
     }
@@ -671,14 +656,13 @@ export class AppState {
    * carries a session id) may end a session; the name-only fallback of an
    * unmeasured tmux version cannot. Names never bind a numeric status.
    *
-   * `keepUnknown` (UX-Spec §5.2): eine Quelle dieser Abfrage fiel aus. Eine
-   * Zeile `unknown` ueberschreibt dann keinen Live-Wert; der alte Wert bleibt
-   * und gilt als veraltet (`keepStatusStale`). Jede andere Zeile ist eine
-   * echte Beobachtung und hebt eine solche Markierung auf, auch wenn der Wert
-   * gleich bleibt.
+   * `keepUnknown` (UX spec §5.2): a source of this query failed. A row
+   * `unknown` then overwrites no live value; the old value stays and counts as
+   * stale (`keepStatusStale`). Every other row is a real observation and lifts
+   * such a mark, even when the value stays the same.
    *
-   * `socket` (Spec 2026-10-25 §6.3): die Abfrage eines Sockets trifft nur
-   * dessen Sessions, und nur dessen Frische. */
+   * `socket` (spec 2026-10-25 §6.3): the query of one socket touches only that
+   * socket's sessions, and only its freshness. */
   patchSessionStatus(
     hostId: string,
     updates: Array<{
@@ -703,7 +687,7 @@ export class AppState {
     );
     // One inventory has one server. Without a bound row it stays unknown.
     const resultServer = servers.size === 1 ? [...servers][0] : null;
-    // "As of" eines festgehaltenen Werts ist die Beobachtung VOR dieser Abfrage.
+    // "As of" for a kept value is the observation BEFORE this query.
     const previousObservedAt = this.statusFreshnessForHost(hostId, socket).observedAt;
     // A successful query is an observation even when no value changed.
     let changed = observedAt !== undefined && this.#markStatusObserved(hostId, observedAt, socket);
@@ -745,11 +729,11 @@ export class AppState {
     if (changed) this.#notify();
   }
 
-  /** Der Schalter "Show tmux sessions" ist aus (Spec 2026-10-25 §10.1): die
-   * Sessions dieses Sockets fallen weg samt ihren Kacheln, und sein
-   * Listenzustand gilt wieder als nie geladen. Gespeicherte Kacheln warten
-   * dann weiter, statt als gelistet und fehlend verworfen zu werden.
-   * Benachrichtigt nur, wenn es Sessions gab. */
+  /** The switch "Show tmux sessions" is off (spec 2026-10-25 §10, item 1):
+   * the sessions of this socket go, with their tiles, and its list state
+   * counts as never loaded again. Saved tiles then keep waiting instead of
+   * being dropped as listed and missing. Notifies only when there were
+   * sessions. */
   clearSocket(hostId: string, socket: SessionSocket): void {
     const host = this.hosts.find((h) => h.id === hostId);
     if (!host) return;
@@ -776,9 +760,9 @@ export class AppState {
    * (attention, tiles, terminal mount) sees the complete record. A field a
    * record leaves undefined keeps its previous value; `null` clears it.
    *
-   * Je Socket (Spec 2026-10-25 §7): die Liste eines Sockets ersetzt nur
-   * dessen Sessions und schliesst nur dessen verschwundene Kacheln. Die
-   * eigenen stehen vor denen des Standard-Sockets. */
+   * Per socket (spec 2026-10-25 §7): the list of one socket replaces only
+   * that socket's sessions and closes only its vanished tiles. The own
+   * sessions come before those of the default socket. */
   setSessionRecords(
     hostId: string,
     records: Array<
@@ -817,37 +801,34 @@ export class AppState {
     // This is an accepted inventory response, including a confirmed empty list.
     // It says nothing about input locks or the health of either SSH transport.
     this.#sessionLists.set(scope, { status: "current", lastSuccessAt: Date.now(), error: null });
-    // Eine Kachel, deren Session vom Host verschwunden ist, wird zur
-    // Sackgasse: `grid.ts::resolveSession` liefert `null`, der Kachelkopf
-    // zeigt einen LEEREN Titel ueber einem toten Terminal, und
-    // `requestClose` wie `requestReconnect` brechen beide bei `!resolved`
-    // ab -- weder das Kreuz im Kopf noch die beiden Knoepfe der Sperrleiste
-    // tun dann noch irgendetwas.
+    // A tile whose session has vanished from the host becomes a dead end:
+    // `grid.ts::resolveSession` returns `null`, the tile header shows an EMPTY
+    // title over a dead terminal, and `requestClose` and `requestReconnect`
+    // both stop at `!resolved`, so neither the cross in the header nor the
+    // two buttons of the lock strip do anything.
     //
-    // Ueber `closeTile` geraeumt und nicht per Hand: dort haengen
-    // `#releaseSession`, das Aufheben einer Maximierung DIESER Kachel und
-    // das Raeumen des Fokus mit dran. Ein zweiter Aufraeumweg daneben waere
-    // genau die Divergenz zwischen `open` und `inputLocked`, vor der
-    // `#releaseSession`s Kommentar warnt.
+    // Cleared through `closeTile` and not by hand: `#releaseSession`, ending
+    // a maximize of THIS tile and clearing the focus hang on it. A second way
+    // of clearing beside it would bring exactly the split between `open` and
+    // `inputLocked` that the comment of `#releaseSession` warns about.
     //
-    // VOR dem Neuaufbau von `host.sessions`, damit `closeTile`s
-    // `#releaseSession` die Session noch findet -- danach waere sie aus der
-    // Liste und der Aufruf liefe wirkungslos durch.
+    // BEFORE `host.sessions` is rebuilt, so that `#releaseSession` in
+    // `closeTile` still finds the session; after that it would be out of the
+    // list and the call would do nothing.
     //
-    // `closeTile` benachrichtigt selbst; die zusaetzlichen
-    // Benachrichtigungen sind hingenommen. Sie kosten ein Neuzeichnen, das
-    // ohnehin gleich faellig ist, und sie zu vermeiden hiesse, `closeTile`s
-    // Rumpf hier zu duplizieren.
+    // `closeTile` notifies on its own; the extra notifications are accepted.
+    // They cost a render that is due anyway, and avoiding them would mean
+    // copying the body of `closeTile` here.
     const mine = host.sessions.filter((s) => socketOf(s) === socket);
     const vanished = mine.filter((s) => !names.includes(s.name));
     for (const gone of vanished) {
       const tile = this.tileForSession(sessionKeyOf(gone));
       if (tile) this.closeTile(tile.id);
     }
-    // Abgleich gegen das, was das Backend gerade gemeldet hat: bestehende
-    // Sessions behalten ihre Flags (offen/gesperrt), damit ein tmux-Poll
-    // nicht laufend Kacheln zufaellt oder Sperren aufhebt. Neue Namen
-    // kommen frisch (beides false) dazu, verschwundene fallen raus.
+    // Matched against what the backend just reported: existing sessions keep
+    // their flags (open, locked), so that a new list does not keep closing
+    // tiles or lifting locks. New names come in fresh (both false), vanished
+    // ones drop out.
     const known = new Map(mine.map((s) => [s.name, s]));
     const listed: Session[] = names.map(
       (name) =>
@@ -881,20 +862,20 @@ export class AppState {
     this.#notify();
   }
 
-  /** Spec 2026-10-19 §5.1: Klick in Spur oder Liste, Enter im Schnelloeffnen,
-   * Strg+Umschalt+A und "New session". Steht die Session schon in einer
-   * Kachel, bekommt diese den Fokus, und ein Maximieren einer ANDEREN endet.
-   * Sonst kommt eine neue Kachel ans Ende, mit Fokus. An einer Grenze (§5.3)
-   * aendert sich nichts; das Ergebnis sagt, welche erreicht ist. */
+  /** Spec 2026-10-19 §5.1: a click in the waiting lane or the list, Enter in
+   * quick open, Ctrl+Shift+A and "New session". If the session is already in
+   * a tile, that tile gets the focus, and a maximize of ANOTHER tile ends.
+   * Otherwise a new tile goes to the end, with focus. At a limit (§5.3)
+   * nothing changes; the result says which limit was reached. */
   openSession(hostId: string, name: string, socket: SessionSocket = "app"): OpenResult {
     const plan = planOpen(this.tiles, sessionKey(hostId, name, socket), hostId, (other) => this.#hostOfKey(other));
     return this.#applyPlan(plan, hostId, name, socket);
   }
 
-  /** Strg+Klick in Spur oder Liste, Strg+Enter im Schnelloeffnen (Spec
-   * 2026-10-19 §5.2): die Session kommt in die fokussierte Kachel, an deren
-   * Platz; die alte laeuft in tmux weiter. Ohne fokussierte Kachel, oder ist
-   * die Session schon offen, gilt dasselbe wie bei `openSession`. */
+  /** Ctrl+click in the waiting lane or the list, Ctrl+Enter in quick open
+   * (spec 2026-10-19 §5.2): the session goes into the focused tile, in its
+   * place; the old session runs on in tmux. Without a focused tile, or when
+   * the session is already open, this does the same as `openSession`. */
   replaceFocusedTile(hostId: string, name: string, socket: SessionSocket = "app"): OpenResult {
     const key = sessionKey(hostId, name, socket);
     const plan = planReplace(this.tiles, key, hostId, (other) => this.#hostOfKey(other), this.focusedTile);
@@ -902,8 +883,8 @@ export class AppState {
     const tile = this.tileById(plan.tileId)!;
     const previousKey = tile.sessionKey;
     tile.sessionKey = key;
-    // Der Kanal der alten Session geht mit (`grid.ts::reconcile` montiert in
-    // derselben Kachel neu), sie selbst laeuft weiter.
+    // The channel of the old session goes (`grid.ts::reconcile` mounts anew
+    // in the same tile); the session itself runs on.
     this.#releaseSession(previousKey);
     this.#markOpened(hostId, name, socket);
     this.#endOtherMaximize(tile.id);
@@ -912,25 +893,25 @@ export class AppState {
     return { kind: "replaced", tileId: tile.id, previousKey };
   }
 
-  /** Spec 2026-10-19 §5.1 Nr. 2-3: die Grenze, an der `openSession` fuer diese
-   * Session scheitern wuerde, sonst `null` -- dieselbe Regel (`planOpen`),
-   * ohne etwas zu aendern. `main.ts` fragt so, bevor ein Klick einen
-   * getrennten Host verbindet. */
+  /** Spec 2026-10-19 §5.1 items 2-3: the limit at which `openSession` would
+   * stop for this session, otherwise `null`. The same rule (`planOpen`),
+   * without changing anything. `main.ts` asks this before a click connects a
+   * disconnected host. */
   openLimit(hostId: string, name: string, socket: SessionSocket = "app"): Extract<OpenResult, { kind: "limit" }> | null {
     const plan = planOpen(this.tiles, sessionKey(hostId, name, socket), hostId, (other) => this.#hostOfKey(other));
     return plan.kind === "limit" ? { kind: "limit", scope: plan.scope, hostId } : null;
   }
 
-  /** Dasselbe fuer "New session" (Spec 2026-10-19 §5.1 Nr. 3): eine neue
-   * Session steht in keiner Kachel, also zaehlen nur die beiden Grenzen aus
-   * `planOpen`. `main.ts` fragt so, bevor der Dialog aufgeht -- sonst legte
-   * tmux die Session an, und erst danach kaeme der Hinweis. */
+  /** The same for "New session" (spec 2026-10-19 §5.1 item 3): a new session
+   * is in no tile, so only the two limits of `planOpen` count. `main.ts` asks
+   * this before the dialog opens; otherwise tmux would create the session,
+   * and the notice would come only after that. */
   newSessionLimit(hostId: string): Extract<OpenResult, { kind: "limit" }> | null {
     const plan = planOpen(this.tiles, null, hostId, (other) => this.#hostOfKey(other));
     return plan.kind === "limit" ? { kind: "limit", scope: plan.scope, hostId } : null;
   }
 
-  /** Fuehrt einen Plan aus `planOpen` aus (Spec §5.1, §5.3). */
+  /** Carries out a plan from `planOpen` (spec §5.1, §5.3). */
   #applyPlan(plan: OpenPlan, hostId: string, name: string, socket: SessionSocket): OpenResult {
     if (plan.kind === "limit") return { kind: "limit", scope: plan.scope, hostId };
     if (plan.kind === "focus") {
@@ -948,19 +929,19 @@ export class AppState {
     return { kind: "added", tileId: tile.id };
   }
 
-  /** Legt gespeicherte Kacheln an, der Reihe nach, fuer den
-   * wiederhergestellten Arbeitsplatz (Spec 2026-10-19 §4.6), und benachrichtigt
-   * danach einmal: so montiert das Raster jede gleich mit ihrer Endgeometrie
-   * und meldet diese Groesse mit `open_terminal` (§4.5), statt die frueheren
-   * mit jeder weiteren neu zu vermessen. Beim Start kommen so die Kacheln
-   * aller Hosts, auf die er wartet, in einem Zug (`WorkspaceSync.hostListed`).
-   * Ohne Fokus: waehrend die Hosts nacheinander verbinden, tippt der Nutzer
-   * womoeglich schon in einer anderen Kachel. Je Session nur, wenn sie in der
-   * Liste ihres Hosts steht, in keiner Kachel liegt und keine Grenze erreicht
-   * ist (`planOpen`, die schon angelegten mitgezaehlt). `place` nennt die
-   * Position der neuen Kachel `id`, gefragt unmittelbar vor dem Einfuegen,
-   * also mit den schon angelegten in `tiles`; mehr als das Ende wird es nicht.
-   * Ohne neue Kachel keine Benachrichtigung. */
+  /** Adds saved tiles in order, for the restored workspace (spec 2026-10-19
+   * §4.6), and notifies once afterwards: so the grid mounts each one with its
+   * final geometry right away and reports that size with `open_terminal`
+   * (§4.5), instead of measuring the earlier ones again with each further one.
+   * At startup the tiles of all hosts that the startup waits for come in one
+   * go this way (`WorkspaceSync.hostListed`). Without focus: while the hosts
+   * connect one after another, the user may already be typing in another
+   * tile. Per session only when it is in its host's list and can be opened
+   * (`isOpenable`), is in no tile, and no limit is reached (`planOpen`,
+   * counting the tiles already added). `place` gives the position of the new
+   * tile `id`; it is asked right before inserting, so with the tiles already
+   * added in `tiles`. A position past the end counts as the end. Without a new
+   * tile, no notification. */
   restoreTiles<E extends { hostId: string; name: string; socket?: SessionSocket }>(
     entries: ReadonlyArray<E>,
     place: (entry: E, id: number) => number,
@@ -983,8 +964,8 @@ export class AppState {
     if (added) this.#notify();
   }
 
-  /** Schliesst eine Kachel (Spec 2026-10-19 §5.5): die Session laeuft in tmux
-   * weiter, die folgenden Kacheln ruecken auf. */
+  /** Closes a tile (spec 2026-10-19 §5.5): the session runs on in tmux, the
+   * following tiles move up. */
   closeTile(id: number): void {
     const position = this.tilePosition(id);
     if (position === null) return;
@@ -994,10 +975,9 @@ export class AppState {
     this.#notify();
   }
 
-  /** Nach dem Entfernen einer Kachel: ein Maximieren dieser Kachel endet --
-   * sonst zeigte das Raster eine leere Flaeche ohne Rueckweg --, und der
-   * Fokus geht an die Kachel, die jetzt an ihrer Position steht, sonst an die
-   * vorige (§5.5). */
+  /** After a tile was removed: a maximize of this tile ends (otherwise the
+   * grid would show an empty area with no way back), and the focus goes to
+   * the tile now at its position, otherwise to the one before (§5.5). */
   #forgetTile(id: number, position: number): void {
     if (this.maximizedTile === id) this.maximizedTile = null;
     if (this.#lastOccupiedFocus?.id === id) this.#lastOccupiedFocus = null;
@@ -1007,16 +987,16 @@ export class AppState {
     if (neighbor) this.#focus(neighbor.id);
   }
 
-  /** Nur der Fokus: der Weg von `focusin` und vom Klick auf den Kachelkopf. */
+  /** Only the focus: the path of `focusin` and of a click on the tile header. */
   focusTile(id: number): void {
     if (!this.tileById(id)) return;
     this.#focus(id);
     this.#notify();
   }
 
-  /** Strg+Umschalt+1-9 (Spec 2026-10-19 §5.7): die Kachel an `position`. Ein
-   * Maximieren einer anderen endet, sonst bliebe die gewaehlte unsichtbar.
-   * Liefert, ob es die Kachel gibt. */
+  /** Ctrl+Shift+1-9 (spec 2026-10-19 §5.7): the tile at `position`. A
+   * maximize of another tile ends, or the chosen one would stay invisible.
+   * Returns whether the tile exists. */
   focusTileAt(position: number): boolean {
     const tile = this.tiles[position];
     if (!tile) return false;
@@ -1026,8 +1006,8 @@ export class AppState {
     return true;
   }
 
-  /** Strg+Umschalt+Hoch/Runter (§5.7): Fokus zur vorigen oder naechsten
-   * Kachel, mit Umlauf; ohne Fokus faengt Runter vorn an und Hoch hinten. */
+  /** Ctrl+Shift+Up/Down (§5.7): focus to the previous or next tile, wrapping
+   * around; without focus, Down starts at the front and Up at the back. */
   focusAdjacentTile(delta: 1 | -1): boolean {
     const count = this.tiles.length;
     if (count === 0) return false;
@@ -1036,8 +1016,8 @@ export class AppState {
     return this.focusTileAt(next);
   }
 
-  /** Spec 2026-10-19 §5.4: tauscht die Positionen zweier Kacheln. Ids, Fokus
-   * und Maximieren bleiben; nur die Reihenfolge aendert sich. */
+  /** Spec 2026-10-19 §5.4: swaps the positions of two tiles. Ids, focus and
+   * maximize stay; only the order changes. */
   swapTiles(a: number, b: number): void {
     const from = this.tilePosition(a);
     const to = this.tilePosition(b);
@@ -1046,8 +1026,8 @@ export class AppState {
     this.#notify();
   }
 
-  /** Strg+Umschalt+Bild auf/ab (§5.4): eine Position nach vorn oder hinten,
-   * ohne Umlauf. Liefert die neue Position, am Rand `null`. */
+  /** Ctrl+Shift+Page Up/Down (§5.4): one position forward or back, without
+   * wrapping. Returns the new position, `null` at the edge. */
   moveTile(id: number, delta: 1 | -1): number | null {
     const from = this.tilePosition(id);
     if (from === null) return null;
@@ -1057,8 +1037,8 @@ export class AppState {
     return from + delta;
   }
 
-  /** Fokus mit frischem Zeitstempel; die Kachel wird die Merkstelle fuer
-   * Strg+Umschalt+N (`#lastOccupiedFocus`). */
+  /** Focus with a fresh timestamp; the tile becomes the memory for
+   * Ctrl+Shift+N (`#lastOccupiedFocus`). */
   #focus(id: number): void {
     const tile = this.tileById(id);
     if (!tile) return;
@@ -1071,10 +1051,10 @@ export class AppState {
     if (this.maximizedTile !== null && this.maximizedTile !== id) this.maximizedTile = null;
   }
 
-  /** Die Session einer NEUEN Kachel bekommt einen frischen Kanal: offen, und
-   * eine Sperre aus einem frueheren Kanal gilt nicht mehr. Wer eine schon
-   * gezeigte Session waehlt, ersetzt keinen Kanal; dort bleibt die
-   * Sperrleiste mit "Reconnect" stehen. */
+  /** A session that comes into a tile gets a fresh channel: it is open, and
+   * a lock from an earlier channel no longer holds. Choosing a session that is
+   * already shown replaces no channel; there the lock strip with "Reconnect"
+   * stays. */
   #markOpened(hostId: string, name: string, socket: SessionSocket): void {
     const session = this.#session(hostId, name, socket);
     if (!session) return;
@@ -1082,8 +1062,8 @@ export class AppState {
     session.inputLocked = false;
   }
 
-  /** Die zuletzt fokussierte Kachel (UX-Spec §7.9, Schritt 2), solange sie
-   * noch dieselbe Session zeigt; sonst `null`. */
+  /** The tile focused last (UX spec §7.9, step 2), as long as it still
+   * shows the same session; otherwise `null`. */
   lastFocusedOccupiedTile(): number | null {
     const memory = this.#lastOccupiedFocus;
     if (memory === null || this.tileById(memory.id)?.sessionKey !== memory.key) return null;
@@ -1092,26 +1072,26 @@ export class AppState {
 
   toggleMaximize(id: number): void {
     if (!this.tileById(id)) return;
-    // Erneuter Aufruf mit derselben Kachel hebt die Maximierung wieder auf;
-    // die Reihenfolge der Kacheln bleibt unberuehrt.
+    // Calling it again with the same tile ends the maximize; the order of the
+    // tiles stays as it is.
     this.maximizedTile = this.maximizedTile === id ? null : id;
     this.#notify();
   }
 
-  /** Sperrt die Eingabe fuer EINE Session -- gerufen aus `main.ts`, wenn ein
-   * Kanal stirbt (`terminal://connection-lost`) oder ein `open_terminal` gar
-   * nicht erst aufgeht.
+  /** Locks the input of ONE session. `main.ts` calls it when a channel dies
+   * (`terminal://connection-lost`), when the host's terminal connection is
+   * lost, or when an `open_terminal` fails.
    *
-   * Fruehausstieg statt bedingungsloser Benachrichtigung: beide Aufrufer
-   * koennen mehrfach fuer dieselbe, bereits gesperrte Session feuern (ein
-   * Transportabriss meldet jeden Kanal einzeln; ein erneutes Oeffnen
-   * derselben toten Session scheitert erneut). Ein Mutator, der ohne
-   * Aenderung benachrichtigt, kostet ein vollstaendiges Neuzeichnen fuer
-   * nichts.
+   * Returns early instead of notifying every time: the callers can fire
+   * several times for the same, already locked session (a lost transport
+   * reports every channel on its own; opening the same dead session again
+   * fails again). A mutator that notifies without a change costs a full
+   * render for nothing.
    *
-   * Die Gegenrichtung liegt NICHT hier, sondern in `applyInputLocks`: das
-   * Loesen haengt daran, ob eine Kachel gerade einen frischen Kanal bekommt,
-   * und das weiss nur das Raster (`grid.ts`: `reconcile`, `requestReconnect`). */
+   * Lifting the lock of a tile that stays is NOT here but in
+   * `applyInputLocks`: it depends on whether the tile is getting a fresh
+   * channel, and only the grid knows that (`grid.ts`: `reconcile`,
+   * `requestReconnect`). */
   lockInput(hostId: string, name: string, socket: SessionSocket = "app"): void {
     const session = this.#session(hostId, name, socket);
     if (!session || session.inputLocked) return;
@@ -1119,30 +1099,28 @@ export class AppState {
     this.#notify();
   }
 
-  /** Gleicht die Sperren in BEIDE Richtungen mit der Wirklichkeit ab, in
-   * einem Durchgang und mit hoechstens EINER Benachrichtigung.
+  /** Matches the locks with reality in BOTH directions, in one pass and with
+   * at most ONE notification.
    *
-   * Die Aufrufer sitzen im Raster, denn nur dort steht die noetige Auskunft:
-   * `inputLocked` gehoert zum KANAL, und ob eine Kachel gerade einen frischen
-   * Kanal bekommt -- oder ob sie umgekehrt gar keinen bekommen KANN --,
-   * entscheidet `grid.ts`. `render` ruft dies als allerletzte Anweisung eines
-   * Neuzeichnens (dort steht die Begruendung fuer die Stelle);
-   * `requestReconnect` loest die Sperre seiner Kachel unmittelbar bevor es
-   * ihr einen frischen Kanal montiert (Spec 2026-10-19 §5.8), damit das
-   * Terminal ohne Sperrleiste misst.
+   * The callers sit in the grid, because only the grid has the answer:
+   * `inputLocked` belongs to the CHANNEL, and `grid.ts` decides whether a
+   * tile is getting a fresh channel, or on the contrary CANNOT get one.
+   * `render` calls this as the very last statement of a render pass (the
+   * reason for that place is given there); `requestReconnect` lifts the lock
+   * of its tile right before it mounts a fresh channel in it (spec 2026-10-19
+   * §5.8), so that the terminal measures without the lock strip.
    *
-   * `lock` und `release` in einem Aufruf statt zwei Mutatoren: sonst
-   * benachrichtigten zwei aufeinanderfolgende Aufrufe zweimal, und der
-   * verschachtelte Renderdurchgang des ersten saehe einen halb abgeglichenen
-   * Zustand.
+   * `lock` and `release` in one call instead of two mutators: otherwise two
+   * calls in a row would notify twice, and the nested render pass of the
+   * first would see a half-matched state.
    *
-   * Benachrichtigt NUR bei tatsaechlicher Aenderung. Das ist keine
-   * Sparsamkeit, sondern Abbruchbedingung: der Aufruf aus `render` steht IN
-   * einem Neuzeichnen, ein bedingungsloses `#notify()` waere eine
-   * Endlosrekursion.
+   * Notifies ONLY on an actual change. That is a stop condition, not thrift:
+   * the call from `render` runs INSIDE a render pass, and each notification
+   * starts a nested one. `grid.ts` also guards against that recursion.
    *
-   * Schluessel statt `hostId`/`name`-Paaren: zwei Hosts duerfen gleichnamige
-   * tmux-Sessions haben (Spec §4.3), `sessionKey` ist die Unterscheidung. */
+   * Keys instead of `hostId`/`name` pairs: two hosts, or the two sockets of
+   * one host, may have tmux sessions of the same name, and `sessionKey`
+   * tells them apart. */
   applyInputLocks(lock: string[], release: string[]): void {
     let changed = false;
     for (const host of this.hosts) {

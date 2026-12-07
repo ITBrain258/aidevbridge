@@ -47,11 +47,11 @@ export function updateSeenWaiting(
   return { seen, newcomers };
 }
 
-/** Spec 2026-10-19 §7: seit wann jede Warte-Episode laeuft -- der Zeitpunkt
- * ihrer ersten Beobachtung in diesem Lauf. `seen` ist das Ergebnis von
- * `updateSeenWaiting`: eine Episode, die dort weiterlebt, behaelt ihren
- * Beginn, eine neue beginnt `now`, eine beendete faellt weg. Ein Neustart der
- * App beginnt neu. */
+/** Spec 2026-10-19 §7: since when each waiting episode has run, that is the
+ * time it was first observed in this run of the app. `seen` is the result of
+ * `updateSeenWaiting`: an episode that lives on there keeps its start, a new
+ * one starts at `now`, an ended one is dropped. A restart of the app starts
+ * afresh. */
 export function updateWaitingSince(
   previous: ReadonlyMap<string, number>,
   seen: ReadonlySet<string>,
@@ -62,9 +62,9 @@ export function updateWaitingSince(
   return since;
 }
 
-/** Die wartenden Sessions, die aelteste zuerst (Spec 2026-10-19 §7). Ohne
- * Beginn zaehlt `now`; gleich alte bleiben in der Reihenfolge der
- * Seitenleiste (`Array.prototype.sort` ist stabil). */
+/** The waiting sessions, the oldest first (spec 2026-10-19 §7). A session
+ * without a start counts as starting `now`; sessions of the same age keep the
+ * order of the sidebar (`Array.prototype.sort` is stable). */
 export function waitingByAge(
   hosts: Host[],
   isCurrent: StatusCurrent,
