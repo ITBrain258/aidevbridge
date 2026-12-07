@@ -34,6 +34,19 @@ This file tracks the batches and what they find.
 
 A pull request holds the batches of one area.
 
+## Lessons
+
+- `comment-only-diff.mjs` takes files, not directories: pass
+  `$(git ls-files <dir>)`.
+- The ratchet reads a version at the end of a sentence ("tmux 3.0.") as a
+  German date. Rephrase the sentence.
+- Two specs share the date 2026-10-25 (standard socket, macOS delivery).
+  Name the topic when citing them.
+- A text block in a Rust doc comment counts as code for the checker; change
+  it in the code commit.
+- Finding rate of the first wave: one false claim (inherited from the German)
+  and a handful of wording and pointer issues per batch.
+
 ## Text that tests read
 
 Comments in these files are bound: change them only with the test run.
@@ -54,9 +67,9 @@ top.
 
 | Id | Files | German lines | PR | Status |
 | --- | --- | ---: | --- | --- |
-| R1 | `src-tauri/src/tmux/`, `src-tauri/src/remote/` | 520 | | writing |
-| R2 | `ssh/auth.rs`, `ssh/keys.rs`, `ssh/key_files.rs`, `ssh/rsa_signer/` | 300 | | |
-| R3 | `ssh/known_hosts.rs`, `ssh/config_parser.rs` | 370 | | |
+| R1 | `src-tauri/src/tmux/`, `src-tauri/src/remote/` | 520 | #87 | merged |
+| R2 | `ssh/auth.rs`, `ssh/keys.rs`, `ssh/key_files.rs`, `ssh/rsa_signer/` | 300 | | writing |
+| R3 | `ssh/known_hosts.rs`, `ssh/config_parser.rs` | 370 | | writing |
 | R4 | `transport/`, `connection.rs`, `connection/`, `status.rs`, `paths.rs`, `lib.rs`, `build.rs`, `preflight.rs` | 590 | | |
 | R5 | `commands/inventory.rs`, `commands/hosts.rs`, `commands/*_tests.rs` | 540 | | |
 | R6 | `commands.rs` | 620 | | |
@@ -64,9 +77,9 @@ top.
 | R8 | `settings.rs` | 510 | | |
 | R9 | `tests/acceptance_vm.rs`, `tests/common/`, `tests/acl_runtime.rs`, `tests/capabilities_acl.rs` | 520 | | |
 | R10 | `tests/integration_commands.rs`, `tests/integration_tmux.rs` | 430 | | |
-| T1 | `src/state/app-state*`, `attention`, `retry-schedule`, `tile-assignment*` | 400 | | writing |
-| T2 | `src/state/workspace*`, `dir-tree*`, `reconnect*`, `ui-settings-sync*` | 430 | | |
-| T3 | `keyboard*`, `keymap.ts`, `touch-*`, `platform`, `icons*`, `i18n/`, `random-id*`, `version`, `globals.d.ts`, `theme*` | 430 | | |
+| T1 | `src/state/app-state*`, `attention`, `retry-schedule`, `tile-assignment*` | 400 | #86 | merged |
+| T2 | `src/state/workspace*`, `dir-tree*`, `reconnect*`, `ui-settings-sync*` | 430 | | writing |
+| T3 | `keyboard*`, `keymap.ts`, `touch-*`, `platform`, `icons*`, `i18n/`, `random-id*`, `version`, `globals.d.ts`, `theme*` | 430 | | writing |
 | T4 | `terminal-{clipboard,fit,open-queue,prefs}*`, `views/terminal-menu*`, `views/terminal-search*` | 410 | | |
 | T5 | `main.ts` | 830 | | |
 | T6 | `main.test.ts` | 1050 | | |
@@ -102,10 +115,46 @@ ratchet covers the whole code base.
 - `src/views/directory-tree.ts` says `.dir-tree-rows` holds about eight
   rows. `src/styles.css` sets ten (`--dir-rows`), seven for windows at most
   720 px high, five in the compact view. Batch T17.
+- `src/views/status-pill.ts` says `current` is `AppState.isStatusCurrent`;
+  `grid.ts` passes `isSessionStatusCurrent`. Batch T18.
+- `src/state/dir-tree.test.ts` names the Rust test
+  `die_namensregel_lehnt_ab_…`; R1 renamed it to
+  `the_name_rule_refuses_what_is_not_one_component_or_fails`. Batch T2.
+- `src/views/directory-tree.ts` cites drafts that are not in the repository
+  ("Entwurf 2026-07-29", "Entwurf 2026-07-31", "Abnahmekriterium N"). Batch
+  T17; the session dialog spec of 2026-12-06 may carry the rules now.
+- `main.ts`, `styles.test.ts` and `icons.test.ts` cite a bare "Spec
+  2026-11-14", which matches two specs. `settings.rs` cites a bare "Spec
+  §7.1" and "Spec §9.2".
 
 ## Findings: comment against code
 
 Code that looks wrong, found while rewriting. Each one needs a decision; none
 is fixed in this train.
 
-(none yet)
+1. **`known_hosts.rs` `lookup`, revoked lines** (R3): a host whose only entry
+   is a literal `@revoked` line gives `Mismatch` for another key of that
+   type; a hashed `@revoked` line for the host gives `Unknown`, so the app
+   asks. Not unsafe: OpenSSH ignores marker lines when it decides a key has
+   changed, so the literal case is only stricter than OpenSSH. The
+   difference is not documented.
+2. **Legacy encrypted PEM with a wrong passphrase** (R2, read from the
+   source, not run): a key from `ssh-keygen -m PEM` (`DEK-Info:
+   AES-128-CBC`) fails with "Padding error", which none of the texts in
+   `auth.rs` `classify_key_error` matches. The user sees "Key file could not
+   be read" instead of a wrong-passphrase message. No fixture covers it.
+3. **`key_files::public_key_of` and encrypted PKCS#8 or PuTTY files** (R2,
+   read from the source): such a file gets "The file is not a private key"
+   instead of the hint for an encrypted key. `auth.rs` has
+   `is_encrypted_pkcs8` for this; `key_files` does not use it.
+4. **`key_files::write_pair`, the `.pub` file** (R2, low risk): it is written
+   with `fs::write` after an `exists()` check, which races; on a write error
+   the code deletes a `.pub` it may not have created. The folder is private
+   to the app.
+5. **`classify_key_error` matches `"mac"`** (R2, speculative): any loader
+   text that contains "mac" reads as a wrong passphrase.
+6. **Directory tree after a failed reread** (T2): the reread after "New
+   folder" (`load()` in `views/directory-tree.ts`) can fail on a level that
+   is already loaded. `setError` then collapses the node but keeps
+   `loaded=true` and the old children. Expanding it again sends no request,
+   and the old children show next to the error hint.
