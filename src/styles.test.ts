@@ -928,8 +928,8 @@ describe("Kompakte Ansicht: Trefferflaechen, Dialoge und Banner", () => {
   /** Der Abschnitt der Datei, ohne Kommentare. Erst im Fall gelesen: fehlt
    * er, scheitern diese Faelle und nicht das Einsammeln der ganzen Datei. */
   function section(): string {
-    const start = css.indexOf("/* ===== Kompakte Ansicht: Trefferflaechen, Dialoge und Banner");
-    const end = css.indexOf("/* Auf Android rollt ein Zug mit dem Finger", start);
+    const start = css.indexOf("/* ===== Compact view: hit areas, dialogs and banner");
+    const end = css.indexOf("/* On Android a finger drag scrolls the terminal", start);
     if (start < 0 || end < 0) throw new Error("Abschnitt der kompakten Ansicht fehlt");
     return css.slice(start, end).replace(/\/\*[\s\S]*?\*\//g, "");
   }
