@@ -86,7 +86,7 @@ top.
 | R7 | `commands/tests.rs`, `tests/integration_{preflight,default_socket,status_title,transport,pty}.rs` | 460 | #101 | merged |
 | R8 | `settings.rs` | 510 | #95 | merged |
 | R9 | `tests/acceptance_vm.rs`, `tests/common/`, `tests/acl_runtime.rs`, `tests/capabilities_acl.rs` | 520 | #104 | CI |
-| R10 | `tests/integration_commands.rs`, `tests/integration_tmux.rs` | 430 |  | review |
+| R10 | `tests/integration_commands.rs`, `tests/integration_tmux.rs` | 430 | #109 | CI |
 | T1 | `src/state/app-state*`, `attention`, `retry-schedule`, `tile-assignment*` | 400 | #86 | merged |
 | T2 | `src/state/workspace*`, `dir-tree*`, `reconnect*`, `ui-settings-sync*` | 430 | #89 | merged |
 | T3 | `keyboard*`, `keymap.ts`, `touch-*`, `platform`, `icons*`, `i18n/`, `random-id*`, `version`, `globals.d.ts`, `theme*` | 430 | #90 | merged |
@@ -94,19 +94,19 @@ top.
 | T5 | `main.ts` | 830 | #103 | CI |
 | T6 | `main.test.ts` | 1050 | #106 | CI |
 | T7 | `terminal.ts` | 610 | #105 | CI |
-| T8 | `terminal.test.ts` | 590 |  | review |
+| T8 | `terminal.test.ts` | 590 | #110 | CI |
 | T9 | `views/sidebar.ts` | 830 | #107 | CI |
-| T10 | `views/sidebar.test.ts`, `views/sidebar-resize*`, `views/sidebar-rail*` | 640 |  | next |
-| T11 | `views/grid.ts` | 700 |  | review |
-| T12 | `views/grid.test.ts` | 480 |  | next |
-| T13 | `styles.css` | 940 |  | writing |
+| T10 | `views/sidebar.test.ts`, `views/sidebar-resize*`, `views/sidebar-rail*` | 640 |  | writing |
+| T11 | `views/grid.ts` | 700 | #111 | CI |
+| T12 | `views/grid.test.ts` | 480 |  | writing |
+| T13 | `styles.css` | 940 | #112 | CI |
 | T14 | `views/dialog*`, `views/session-dialog*` | 480 | #92 | merged |
 | T15 | `views/first-run*` | 450 | #96 | merged |
 | T16 | `views/host-form*`, `views/host-key-prompt*` | 460 | #97 | merged |
 | T17 | `views/directory-tree*` | 560 | #100 | merged |
 | T18 | the other small views, `views/types.ts`, `views/quick-open.test.ts`, `views/capacity-errors.contract.test.ts` | 390 | #99 | merged |
-| T19 | `views/settings-*`, `styles.test.ts`, `ipc.contract.test.ts`, `source-hygiene.test.ts`, `index.html`, `vite.config.ts`, `vitest.config.ts` | 440 |  | writing |
-| S1 | `scripts/`, `fastlane/store-graphics/` | 410 |  | writing |
+| T19 | `views/settings-*`, `styles.test.ts`, `ipc.contract.test.ts`, `source-hygiene.test.ts`, `index.html`, `vite.config.ts`, `vitest.config.ts` | 440 |  | review |
+| S1 | `scripts/`, `fastlane/store-graphics/` | 410 | #113 | CI |
 
 Files without German lines still get the pass for work history and join the
 ratchet with their directory.
@@ -198,6 +198,34 @@ ratchet covers the whole code base.
 - `src-tauri/src/tmux/client.rs` (about line 390): the `prepare_server`
   doc says `set -g remain-on-exit` kills the server (measured); spec
   2026-07-25 V21 says this could not be reproduced. Closing pass.
+- `src/styles.test.ts`: German text outside the comment scope stays for a
+  code pass: `" auf "` inside `${...}` of the contrast title, the `throw`
+  texts of the helpers. `src/source-hygiene.test.ts` turns its German
+  fixture rows into test titles through `%s`.
+- Dated lines in the license selection scripts
+  (`release-license-select-android.mjs`, `-macos.mjs`: "New with activity
+  1.13 (2026-11-05)" and similar). They pass the ratchet; decide in the
+  closing pass whether they are pointers to the dated release records or
+  history.
+- `styles.css` (T13 review, unsure): the scrollbar contrast rule stays,
+  though the terminal scrollbar is hidden; the host key banner and the
+  global banner overlap; the pointer to `docs/stand.md` point 18 can go
+  stale. `grid.ts` (T11): "not built yet … point 8" will go stale too;
+  grid spec §9 is the more durable pointer. During an automatic host
+  reconnect a tile shows "Reconnecting…", not the lock strip (inherited
+  claim near `lockedAtMount`).
+- Grid spec 2026-10-19 §8.4 (addendum) calls the tile a size container;
+  the code uses the `tile--narrow` class, and a test asserts there is no
+  container query. Spec text.
+- Runtime strings of the scripts stay German for now (error messages and
+  usage lines in `gen-icons.mjs`, `bump-version.mjs` with its test,
+  `readme-images/render.mjs`), as does the identifier `KEEP_BEFORE_0_3_9`
+  in `release-workflows.test.mjs`. Out of the comment scope; a later
+  decision.
+- `.github/workflows/packages.yml` (about line 91) and `android.yml` say
+  main takes only pull requests with green checks; an admin can bypass
+  the ruleset. `audit.yml`, `vendored.yml` (history dates) and
+  `dependabot.yml` still have German comments. Manual workflow pass.
 - The R1 files under `src-tauri/src/tmux/` (`attach_confirmation*`,
   `client*`, `inventory.rs`, `socket.rs`) cite "spec 2026-10-25 §6.x"
   without naming the topic; it is the standard-socket spec. Fix in the
@@ -342,3 +370,18 @@ is fixed in this train.
     - `killing_an_absent_session_is_success_not_a_failed_exit_code` never
       reaches the `can't find session` case on a running server (the test
       socket has no server), and its expect message still claims it.
+25. **Two script checks that need a decision** (S1, read from the code):
+    - `scripts/release-license-inventory-frontend.mjs`: the string F2 in
+      `historicalFindings` ("16 SVG geometries … 1.41.0") is the pinned
+      snapshot of 2026-09-12 and part of the output contract; the script
+      itself reads 24 names from `src/icons.ts` and lucide-static 1.69.0.
+      Whether F2 changes is a decision about that contract.
+    - `scripts/rust-toolchain.test.mjs`: the dependabot rule has no `min`,
+      and its regex `/Branches (\d+\.\d+\.\d+)/` matches the German
+      comment in `.github/dependabot.yml` ("Kopf des Branches 1.97.1"). Once
+      that comment is English, the check stops matching and passes
+      silently. Fix the rule together with the manual workflow pass.
+26. **The Node check of the Windows release** (T19, read from the code):
+    `scripts/release-windows-artifacts.mjs` (about line 448) checks only that
+    the major version is at least 24. `engines.node` in `package.json` is
+    `^24.15.0 || >=26`, so the script lets Node 25 and 24.0 to 24.14 through.
