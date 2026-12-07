@@ -295,13 +295,13 @@ describe("AppState", () => {
     s.upsertHost(host("h1", ["a", "b"]));
     s.openSession("h1", "a");
     s.openSession("h1", "b");
-    const vorher = s.tiles.map((t) => t.sessionKey);
+    const before = s.tiles.map((t) => t.sessionKey);
     s.toggleMaximize(s.tiles[0].id);
     expect(s.maximizedTile).toBe(s.tiles[0].id);
-    expect(s.tiles.map((t) => t.sessionKey)).toEqual(vorher);
+    expect(s.tiles.map((t) => t.sessionKey)).toEqual(before);
     s.toggleMaximize(s.tiles[0].id);
     expect(s.maximizedTile).toBeNull();
-    expect(s.tiles.map((t) => t.sessionKey)).toEqual(vorher);
+    expect(s.tiles.map((t) => t.sessionKey)).toEqual(before);
   });
 
   it("notifies subscribers on every change, and no longer after they unsubscribe", () => {
