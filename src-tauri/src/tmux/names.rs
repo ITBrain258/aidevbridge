@@ -33,10 +33,9 @@ pub fn new_session_name(rng: &mut impl rand::Rng) -> String {
 /// the name itself. But it ends the promise that a session name is only a
 /// name.
 ///
-/// A second measurement makes the list this narrow: a `$` creates a session
-/// this application can neither open nor end. tmux stores `$zznew` as
-/// `\$zznew`; neither `attach -t '$zznew'` nor the `=` form finds it. Only the
-/// internal session ID would reach it, and this application never learns it.
+/// A second measurement makes the list this narrow: tmux stores `$zznew` as
+/// `\$zznew`, so the name the user typed no longer addresses the session;
+/// neither `attach -t '$zznew'` nor `=$zznew` finds it.
 ///
 /// **Umlauts and other non-ASCII characters are left out on purpose**, even
 /// though they survive on 3.4: the preflight accepts tmux >= 3.0, and 3.3a
@@ -122,7 +121,7 @@ mod tests {
         let mut rng = rand::rngs::StdRng::seed_from_u64(7);
         for _ in 0..100 {
             let n = new_session_name(&mut rng);
-            // tmux silently replaces '.' and ':' with '_' (spec V13)
+            // tmux silently replaces '.' and ':' with '_' (spec 2026-07-25, V13)
             assert!(!n.contains('.') && !n.contains(':'));
         }
     }

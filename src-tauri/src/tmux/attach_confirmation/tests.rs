@@ -321,8 +321,9 @@ fn foreign_clients_of_any_kind_leave_the_own_row_standing() {
     );
 }
 
-/// The allowlist takes this one flag and no other: in the own row, other
-/// unknown flags and a repeated flag still fail the whole listing.
+/// The allowlist admits exactly this flag and nothing like it: in the own row,
+/// other unknown flags, another spelling and a repeated flag still fail the
+/// whole listing.
 #[test]
 fn other_unknown_or_repeated_client_flags_still_fail_the_listing() {
     for flags in [

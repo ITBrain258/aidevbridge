@@ -450,14 +450,14 @@ impl OwnTmuxClient {
     ///
     /// `; set -g exit-empty on` is on purpose part of the same tmux call as
     /// `new-session` (see `prepare_server` for the other direction): only when
-    /// `new-session` succeeded does a session exist, and only then may the
-    /// server end by itself again once that session is deleted (`kill_session`
-    /// expects this: "no server running" afterwards, without this type ever
-    /// calling `kill-server`). If `new-session` fails (a collision), tmux stops
-    /// the command chain BEFORE the second part: the number of sessions on the
-    /// socket has not changed, and `exit-empty` keeps its value (after
-    /// `prepare_server`, "off"). Putting it back is then the caller's job
-    /// ([`Self::restore_exit_empty`]).
+    /// `new-session` succeeded is there a session created by this call, and
+    /// only then may the server end by itself again once that session is
+    /// deleted (`kill_session` expects this: "no server running" afterwards,
+    /// without this type ever calling `kill-server`). If `new-session` fails
+    /// (a collision), tmux stops the command chain BEFORE the second part: the
+    /// number of sessions on the socket has not changed, and `exit-empty`
+    /// keeps its value (after `prepare_server`, "off"). Putting it back is
+    /// then the caller's job ([`Self::restore_exit_empty`]).
     pub async fn create_session(
         &self,
         t: &dyn Transport,

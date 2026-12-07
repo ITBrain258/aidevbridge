@@ -59,9 +59,9 @@ pub fn is_plain_socket_name(name: &str) -> bool {
 
 impl OwnSocket {
     /// Takes only a plain name ([`is_plain_socket_name`]) and never the
-    /// default socket's, in any case: no command that changes a server may
-    /// reach the user's server, not through a setting, a test environment or a
-    /// path in the name either.
+    /// default socket's, in any letter case (`Default`, `DEFAULT`): no command
+    /// that changes a server may reach the user's server, not through a
+    /// setting, a test environment or a path in the name either.
     pub fn new(name: impl Into<String>) -> Result<Self, NotAnOwnSocket> {
         let name = name.into();
         if !is_plain_socket_name(&name) || name.eq_ignore_ascii_case(DEFAULT_SOCKET_NAME) {

@@ -11,9 +11,10 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 /// This and the other `assert!`s in this file are programming invariants for
 /// the hard-wired literals of their callers (`"git"`, `"tmux"`, ...), not
 /// input validation. Host data that a user or a foreign tmux can supply
-/// (`cwd`, `path`, session names) is checked at the command boundary in
-/// `commands.rs` BEFORE it gets here: a panic here would leave the Tauri
-/// `invoke` hanging instead of giving the WebView an `Err(...)`.
+/// (`cwd`, `path`, session names) is checked at the command boundary in the
+/// `commands` module (`commands.rs`, `commands/inventory.rs`) BEFORE it gets
+/// here: a panic here would leave the Tauri `invoke` hanging instead of giving
+/// the WebView an `Err(...)`.
 #[track_caller]
 fn assert_argv_not_empty(argv: &[&str]) {
     assert!(
