@@ -2284,8 +2284,9 @@ async fn open_terminal_with_history<S: OutputSink>(
     // for `create_session`. Sessions created outside the app may carry
     // characters the allowlist refuses (punctuation, non-ASCII) and must
     // still open. `remote::build` carries any other string safely; refusing
-    // the empty name (no name at all, V13) and control characters keeps its
-    // NUL assert from panicking, which would hang the `invoke`.
+    // control characters (NUL among them) keeps its NUL assert from
+    // panicking, which would hang the `invoke`. The empty name (no name at
+    // all, V13) is refused too.
     if session.is_empty() || session.chars().any(char::is_control) {
         return Err("invalid session name".into());
     }
