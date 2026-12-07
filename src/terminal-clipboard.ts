@@ -1,19 +1,19 @@
-// Reine Entscheidungen der Zwischenablage im Terminal (Spec §6.1, §6.2): kein
-// DOM-Zugriff, kein xterm. `terminal.ts` fuehrt aus, was hier entschieden
-// wird.
+// Pure clipboard decisions for the terminal (UX spec §6.1, §6.2): no DOM
+// access, no xterm. `terminal.ts` carries out what is decided here.
 
 import type { TerminalPrefs } from "./terminal-prefs";
 
-/** Spec §6.2: mehr als 1 MiB nach dem Dekodieren wird verworfen. */
+/** UX spec §6.2: more than 1 MiB after decoding is dropped. */
 export const OSC52_MAX_BYTES = 1_048_576;
 
-/** `Pc` ist leer oder besteht aus c, p, q, s und 0-7. Welche Auswahl gemeint
- * ist, spielt keine Rolle: Windows hat nur eine Zwischenablage. */
+/** `Pc` is empty or made of c, p, q, s and 0-7. Which selection it names does
+ * not matter: the app writes to the one system clipboard. */
 const OSC52_SELECTION = /^[cpqs0-7]*$/;
 
-/** OSC 52 `Pc;Pd` -> Text zum Schreiben, oder null (verwerfen). Verworfen wird
- * ohne Antwort: eine Leseanfrage (`?`), leeres `Pd`, ungueltiges Base64 und
- * mehr als `OSC52_MAX_BYTES` nach dem Dekodieren. */
+/** OSC 52 `Pc;Pd` -> the text to write, or null (drop it). Dropped without an
+ * answer: data without `;`, a `Pc` outside the allowed set, a read request
+ * (`?`), an empty `Pd`, invalid Base64 and more than `OSC52_MAX_BYTES` after
+ * decoding. */
 export function decodeOsc52(data: string): string | null {
   const separator = data.indexOf(";");
   if (separator < 0) return null;
@@ -33,49 +33,49 @@ export function decodeOsc52(data: string): string | null {
   return new TextDecoder().decode(bytes);
 }
 
-/** C0-Steuerzeichen ausser TAB, LF und CR, dazu DEL und die C1-Zeichen
- * U+0080 bis U+009F. */
+/** C0 controls except TAB, LF and CR, plus DEL and the C1 characters U+0080
+ * to U+009F. */
 const PASTE_CONTROLS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g;
 
-/** Text aus der Zwischenablage, wie er ins Terminal geht: ohne die
- * Steuerzeichen, die eine Einfuegung nie braucht. Bracketed Paste schuetzt
- * nur, solange der Text die Endmarke `ESC [201~` nicht selbst traegt;
- * xterm klammert, filtert aber nichts. Ohne ESC kann keine Einfuegung ihre
- * Klammer vorzeitig schliessen, und was danach kaeme, liefe nicht als
- * getippte Eingabe. Das klassische xterm haelt es ebenso
- * (`allowPasteControls` aus). TAB, Zeilenumbrueche und jedes druckbare
- * Zeichen bleiben. */
+/** Clipboard text as it is sent to the terminal: without the control
+ * characters a paste never needs. Bracketed paste protects only as long as
+ * the text does not carry the end marker `ESC [201~` itself; xterm brackets
+ * but filters nothing. With ESC removed, no paste can close its bracket early,
+ * so nothing after it runs as if typed. Classic xterm does the same
+ * (`allowPasteControls` off). TAB, line breaks and every printable character
+ * stay. */
 export function sanitizePaste(text: string): string {
   return text.replace(PASTE_CONTROLS, "");
 }
 
 export type ClipboardKeyAction = "copy" | "paste-native" | "terminal";
 
-/** Entscheidet fuer ein keydown im Terminal (Tabelle in Spec §6.1).
- * `hasSelection` heisst: markierter TEXT ist da, nicht bloss ein Bereich --
- * xterm kappt Leerzeichen am Zeilenende, eine Markierung aus Leerraum liefert
- * "" (der Aufrufer fragt `getSelection() !== ""`).
+/** Decides a keydown in the terminal (the table in UX spec §6.1).
+ * `hasSelection` means that selected TEXT is there, not just a range: xterm
+ * trims the spaces at the end of each line, so a selection of blanks on one
+ * line gives "" (the caller asks `getSelection() !== ""`).
  *
- * - `"copy"`: Strg+C mit Markierung (abschaltbar), Strg+Umschalt+C und
- *   Strg+Einfg. Die beiden festen Tasten liefern das auch ohne Markierung;
- *   der Aufrufer kopiert dann nichts, schluckt die Taste aber.
- * - `"paste-native"`: Strg+V (abschaltbar), Strg+Umschalt+V und Umschalt+Einfg.
- *   Chromium fuegt selbst ein, sobald niemand `preventDefault` ruft.
- * - `"terminal"`: alles andere, auch keyup und keypress -- der Aufrufer geht
- *   seinen bisherigen Weg. */
+ * - `"copy"`: Ctrl+C with a selection (can be turned off), Ctrl+Shift+C and
+ *   Ctrl+Insert. The two fixed keys return it even without a selection; the
+ *   caller then copies nothing but still swallows the key.
+ * - `"paste-native"`: Ctrl+V (can be turned off), Ctrl+Shift+V and
+ *   Shift+Insert. The caller calls no `preventDefault`, so Chromium runs its
+ *   native paste and raises a `paste` event with the text, without asking
+ *   for read permission.
+ * - `"terminal"`: everything else, also keyup and keypress -- the caller
+ *   handles the key as it would without this rule. */
 export function clipboardKeyAction(
   event: KeyboardEvent,
   hasSelection: boolean,
   prefs: Readonly<TerminalPrefs>,
 ): ClipboardKeyAction {
   if (event.type !== "keydown") return "terminal";
-  // Strg+Alt und AltGr nie: auf deutscher Tastatur entstehen so @, das
-  // Euro-Zeichen, \, {, }, [, ], | und ~, und Windows meldet AltGr als
-  // Strg+Alt (siehe `isAppChord` in `keymap.ts`). Die Windows-Taste dazu
-  // macht daraus ebenfalls kein Kopieren.
+  // Never with Ctrl+Alt or AltGr: on a German keyboard they make @, the euro
+  // sign, \, {, }, [, ], | and ~, and Windows reports AltGr as Ctrl+Alt (see
+  // `isAppChord` in `keymap.ts`). Nor with Meta (the Windows key) added.
   if (event.altKey || event.metaKey || event.getModifierState("AltGraph")) return "terminal";
-  // Buchstaben nach dem Zeichen des Layouts wie in `keymap.ts`; mit Umschalt
-  // oder Feststelltaste kommt "C" statt "c".
+  // Letters by the layout's character, as in `keymap.ts`; with Shift or Caps
+  // Lock, `key` is "C" instead of "c".
   const key = event.key.toLowerCase();
   if (event.ctrlKey && event.shiftKey) {
     if (key === "c") return "copy";

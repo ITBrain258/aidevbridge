@@ -1,7 +1,7 @@
-// Das Terminal ohne Scrollbalken: `FitWithoutScrollbar` rechnet die Spalten
-// ueber die volle Breite, waehrend das echte `FitAddon` 14 px fuer den Balken
-// abzieht. Getestet gegen das echte Addon mit einem nachgebauten Terminal,
-// das nur hat, was das Addon liest; jsdom kennt Groessen nur aus `style`.
+// The terminal without a scrollbar: `FitWithoutScrollbar` computes the columns
+// over the full width, while the real `FitAddon` subtracts 14 px for the bar.
+// Tested against the real addon with a fake terminal that has only what the
+// addon reads; jsdom knows sizes only from `style`.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FitAddon } from "@xterm/addon-fit";
@@ -17,7 +17,7 @@ interface FakeTerminal {
   _core: { _renderService: { dimensions: { css: { cell: { width: number; height: number } } }; clear(): void } };
 }
 
-/** Ein Container 400 x 300 px, Zellen 8 x 17 px. */
+/** A 400 x 300 px container with 8 x 17 px cells. */
 function fakeTerminal(cell = { width: 8, height: 17 }, padding = "0px"): FakeTerminal {
   const parent = document.createElement("div");
   parent.style.width = "400px";
@@ -46,26 +46,26 @@ describe("FitWithoutScrollbar", () => {
     document.body.replaceChildren();
   });
 
-  it("gibt die 14 px des Scrollbalkens den Spalten: 50 statt 48 bei 400 px und 8 px je Zelle", () => {
+  it("gives the scrollbar's 14 px to the columns: 50 instead of 48 at 400 px and 8 px per cell", () => {
     const term = fakeTerminal();
 
     expect(load(new FitAddon(), term).proposeDimensions()).toEqual({ cols: 48, rows: 17 });
     expect(load(new FitWithoutScrollbar(), term).proposeDimensions()).toEqual({ cols: 50, rows: 17 });
   });
 
-  it("zieht den Innenabstand des Terminals ab wie das Addon", () => {
+  it("subtracts the terminal's padding as the addon does", () => {
     const term = fakeTerminal({ width: 8, height: 17 }, "0px 4px");
 
     expect(load(new FitWithoutScrollbar(), term).proposeDimensions()).toEqual({ cols: 49, rows: 17 });
   });
 
-  it("schlaegt nichts vor, solange xterm keine Zellgroesse kennt", () => {
+  it("proposes nothing while xterm knows no cell size", () => {
     const term = fakeTerminal({ width: 0, height: 0 });
 
     expect(load(new FitWithoutScrollbar(), term).proposeDimensions()).toBeUndefined();
   });
 
-  it("stellt das Terminal mit fit() auf die volle Breite", () => {
+  it("fit() resizes the terminal to the full width", () => {
     const term = fakeTerminal();
 
     load(new FitWithoutScrollbar(), term).fit();

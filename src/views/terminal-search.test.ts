@@ -1,8 +1,8 @@
-// Suchleiste im Terminal (UX-Spec §6.6): Aufbau, Suche beim Tippen (150 ms
-// entprellt, mit `decorations`), Zaehler, Tasten und Schliessen. Echte
-// DOM-Ereignisse unter jsdom, das SearchAddon ist durch eine Attrappe ersetzt:
-// geprueft wird, WAS die Leiste dem Addon sagt und was sie aus dessen
-// `onDidChangeResults` anzeigt, nicht die Suche selbst.
+// The search bar in the terminal (UX spec §6.6): structure, search while
+// typing (150 ms debounce, with `decorations`), counter, keys and closing.
+// Real DOM events under jsdom; the SearchAddon is replaced by a fake. The
+// tests check WHAT the bar tells the addon and what it shows from the addon's
+// `onDidChangeResults`, not the search itself.
 
 import css from "../styles.css?raw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -35,8 +35,8 @@ const DECORATIONS: SearchDecorations = {
   activeMatchColorOverviewRuler: "#2DD4BF",
 };
 
-/** Das Addon, soweit die Leiste es braucht. `fire` loest `onDidChangeResults`
- * aus wie das echte Addon nach einer Suche mit `decorations`. */
+/** The addon as far as the bar needs it. `fire` raises `onDidChangeResults`
+ * like the real addon after a search with `decorations`. */
 function fakeSearch() {
   const listeners = new Set<(event: ISearchResultChangeEvent) => void>();
   const onDidChangeResults: TerminalSearchEngine["onDidChangeResults"] = (listener) => {
@@ -89,7 +89,7 @@ const counter = (host: HTMLElement) => control<HTMLElement>(host, ".terminal-sea
 const button = (host: HTMLElement, action: "prev" | "next" | "matchCase" | "close") =>
   control<HTMLButtonElement>(host, `button[data-action="${action}"]`);
 
-/** Tippt in das Feld: Wert setzen und `input` feuern, wie der Browser. */
+/** Types into the field: sets the value and fires `input`, like the browser. */
 function type(host: HTMLElement, text: string): void {
   const input = field(host);
   input.value = text;
@@ -112,15 +112,15 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("createTerminalSearch: Aufbau", () => {
-  it("haengt nichts ein, solange die Leiste nicht geoeffnet ist", () => {
+describe("createTerminalSearch: structure", () => {
+  it("adds nothing while the bar is not open", () => {
     const { host, handle } = setup();
 
     expect(overlay(host)).toBeNull();
     expect(handle.isOpen()).toBe(false);
   });
 
-  it("baut das Overlay mit Feld, Zaehler und vier Knoepfen in dieser Reihenfolge", () => {
+  it("builds the overlay with field, counter and four buttons in this order", () => {
     const { host, handle } = setup();
 
     handle.openOrFocus();
@@ -136,7 +136,7 @@ describe("createTerminalSearch: Aufbau", () => {
     ).toEqual(["terminal-search-input", "terminal-search-count", "prev", "next", "matchCase", "close"]);
   });
 
-  it("gibt dem Feld den Platzhalter und einen eigenen Namen, ohne Browserhilfen", () => {
+  it("gives the field the placeholder and its own name, without browser helpers", () => {
     const { host, handle } = setup();
 
     handle.openOrFocus();
@@ -144,13 +144,13 @@ describe("createTerminalSearch: Aufbau", () => {
     const input = field(host);
     expect(input.type).toBe("text");
     expect(input.placeholder).toBe("Find");
-    // Ein Platzhalter allein ist kein verlaesslicher Name.
+    // A placeholder alone is no reliable name.
     expect(input.getAttribute("aria-label")).toBe("Find");
     expect(input.getAttribute("autocomplete")).toBe("off");
     expect(input.spellcheck).toBe(false);
   });
 
-  it("macht den Zaehler zur Live-Region und laesst ihn leer, bis es etwas zu sagen gibt", () => {
+  it("makes the counter a live region and leaves it empty until there is something to say", () => {
     const { host, handle } = setup();
 
     handle.openOrFocus();
@@ -159,7 +159,7 @@ describe("createTerminalSearch: Aufbau", () => {
     expect(counter(host).textContent).toBe("");
   });
 
-  it("beschriftet jeden Knopf mit Namen und Tooltip aus den Texten und gibt ihm sein Icon", () => {
+  it("labels each button with name and tooltip from the texts and gives it its icon", () => {
     const { host, handle } = setup();
 
     handle.openOrFocus();
@@ -180,7 +180,7 @@ describe("createTerminalSearch: Aufbau", () => {
     }
   });
 
-  it("zeigt \"Aa\" als Schalter, der anfangs nicht gedrueckt ist", () => {
+  it("shows \"Aa\" as a toggle that is not pressed at first", () => {
     const { host, handle } = setup();
 
     handle.openOrFocus();
@@ -191,7 +191,7 @@ describe("createTerminalSearch: Aufbau", () => {
     }
   });
 
-  it("legt den Fokus in das Feld", () => {
+  it("puts the focus into the field", () => {
     const { host, handle } = setup();
 
     handle.openOrFocus();
@@ -199,7 +199,7 @@ describe("createTerminalSearch: Aufbau", () => {
     expect(document.activeElement).toBe(field(host));
   });
 
-  it("oeffnet ohne Texte mit leeren Beschriftungen statt zu scheitern", () => {
+  it("opens without texts with empty labels instead of failing", () => {
     const { host, handle } = setup({ texts: EMPTY_SEARCH_TEXTS });
 
     handle.openOrFocus();
@@ -209,8 +209,8 @@ describe("createTerminalSearch: Aufbau", () => {
   });
 });
 
-describe("createTerminalSearch: Oeffnen, Umschalten, Entsorgen", () => {
-  it("openOrFocus() bei offener Leiste holt nur den Fokus zurueck, es schliesst nicht", () => {
+describe("createTerminalSearch: opening, toggling, disposing", () => {
+  it("openOrFocus() on an open bar only brings the focus back; it does not close", () => {
     const { host, handle, onClose } = setup();
     handle.openOrFocus();
     const elsewhere = document.createElement("input");
@@ -224,7 +224,7 @@ describe("createTerminalSearch: Oeffnen, Umschalten, Entsorgen", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it("toggle() oeffnet eine zu und schliesst eine offene Leiste", () => {
+  it("toggle() opens a closed bar and closes an open one", () => {
     const { host, handle, onClose } = setup();
 
     handle.toggle();
@@ -236,7 +236,7 @@ describe("createTerminalSearch: Oeffnen, Umschalten, Entsorgen", () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
-  it("oeffnet nach dem Schliessen frisch: leeres Feld, \"Aa\" aus, leerer Zaehler", () => {
+  it("opens fresh after closing: empty field, \"Aa\" off, empty counter", () => {
     const { host, handle, search } = setup();
     handle.openOrFocus();
     type(host, "abc");
@@ -251,7 +251,7 @@ describe("createTerminalSearch: Oeffnen, Umschalten, Entsorgen", () => {
     expect(counter(host).textContent).toBe("");
   });
 
-  it("close() bei geschlossener Leiste tut nichts", () => {
+  it("close() on a closed bar does nothing", () => {
     const { handle, search, onClose } = setup();
 
     handle.close();
@@ -260,7 +260,7 @@ describe("createTerminalSearch: Oeffnen, Umschalten, Entsorgen", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it("dispose() raeumt auf, ohne Rueckruf und ohne das Addon anzufassen", () => {
+  it("dispose() cleans up without a callback and without touching the addon", () => {
     const { host, handle, search, onClose } = setup();
     handle.openOrFocus();
     type(host, "abc");
@@ -271,12 +271,12 @@ describe("createTerminalSearch: Oeffnen, Umschalten, Entsorgen", () => {
     expect(onClose).not.toHaveBeenCalled();
     expect(search.clearDecorations).not.toHaveBeenCalled();
     expect(search.listenerCount()).toBe(0);
-    // Der noch ausstehende Suchlauf entfaellt.
+    // The pending search does not run.
     vi.advanceTimersByTime(1000);
     expect(search.findNext).not.toHaveBeenCalled();
   });
 
-  it("oeffnet nach dem Entsorgen nicht mehr", () => {
+  it("no longer opens after dispose()", () => {
     const { host, handle } = setup();
     handle.dispose();
 
@@ -288,8 +288,8 @@ describe("createTerminalSearch: Oeffnen, Umschalten, Entsorgen", () => {
   });
 });
 
-describe("createTerminalSearch: Suche beim Tippen", () => {
-  it("sucht erst 150 ms nach der letzten Eingabe, mit decorations und ohne Groesse/Kleinschreibung", () => {
+describe("createTerminalSearch: search while typing", () => {
+  it("searches only 150 ms after the last input, with decorations and ignoring case", () => {
     const { host, handle, search } = setup();
     handle.openOrFocus();
 
@@ -306,7 +306,7 @@ describe("createTerminalSearch: Suche beim Tippen", () => {
     expect(search.findPrevious).not.toHaveBeenCalled();
   });
 
-  it("startet die Frist bei jeder weiteren Eingabe neu und sucht nur einmal, mit dem letzten Stand", () => {
+  it("restarts the delay on every further input and searches only once, with the last value", () => {
     const { host, handle, search } = setup();
     handle.openOrFocus();
 
@@ -320,7 +320,7 @@ describe("createTerminalSearch: Suche beim Tippen", () => {
     expect(search.findNext).toHaveBeenCalledExactlyOnceWith("ab", expect.anything());
   });
 
-  it("liest die Farben bei jeder Suche neu (ein Themenwechsel im Betrieb gilt sofort)", () => {
+  it("reads the colours anew for each search (a theme change at runtime applies from the next search)", () => {
     const { host, handle, search, decorations } = setup();
     const other: SearchDecorations = { ...DECORATIONS, activeMatchBorder: "#FA9947" };
     decorations.mockReturnValueOnce(DECORATIONS).mockReturnValueOnce(other);
@@ -334,7 +334,7 @@ describe("createTerminalSearch: Suche beim Tippen", () => {
     expect(search.findNext.mock.calls.map(([, options]) => options?.decorations)).toEqual([DECORATIONS, other]);
   });
 
-  it("raeumt bei leerem Feld sofort auf, ohne zu suchen und ohne \"No results\"", () => {
+  it("clears at once when the field becomes empty, without searching and without \"No results\"", () => {
     const { host, handle, search } = setup();
     handle.openOrFocus();
     type(host, "abc");
@@ -344,14 +344,14 @@ describe("createTerminalSearch: Suche beim Tippen", () => {
 
     type(host, "");
 
-    // Sofort, nicht erst nach der Frist: es gibt nichts mehr zu finden.
+    // At once, not after the delay: there is nothing left to find.
     expect(search.clearDecorations).toHaveBeenCalledOnce();
     expect(counter(host).textContent).toBe("");
     vi.advanceTimersByTime(1000);
     expect(search.findNext).not.toHaveBeenCalled();
   });
 
-  it("verwirft eine ausstehende Suche, wenn das Feld vor Ablauf der Frist leer wird", () => {
+  it("drops a pending search when the field becomes empty before the delay ends", () => {
     const { host, handle, search } = setup();
     handle.openOrFocus();
 
@@ -364,7 +364,7 @@ describe("createTerminalSearch: Suche beim Tippen", () => {
   });
 });
 
-describe("createTerminalSearch: Zaehler", () => {
+describe("createTerminalSearch: counter", () => {
   function opened() {
     const ctx = setup();
     ctx.handle.openOrFocus();
@@ -373,7 +373,7 @@ describe("createTerminalSearch: Zaehler", () => {
     return ctx;
   }
 
-  it("zeigt den 1-basierten Treffer: resultIndex 2 von 17 ist \"3/17\"", () => {
+  it("shows the match counted from 1: resultIndex 2 of 17 is \"3/17\"", () => {
     const { host, search } = opened();
 
     search.fire({ resultIndex: 2, resultCount: 17 });
@@ -381,7 +381,7 @@ describe("createTerminalSearch: Zaehler", () => {
     expect(counter(host).textContent).toBe("3/17");
   });
 
-  it("zeigt ohne Treffer \"No results\"", () => {
+  it("shows \"No results\" without a match", () => {
     const { host, search } = opened();
 
     search.fire({ resultIndex: -1, resultCount: 0 });
@@ -389,7 +389,7 @@ describe("createTerminalSearch: Zaehler", () => {
     expect(counter(host).textContent).toBe("No results");
   });
 
-  it("zeigt bei unbekannter Lage (ueber der Hervorhebungsgrenze) nur die Anzahl", () => {
+  it("shows only the count when the addon gives no index (above its highlight limit)", () => {
     const { host, search } = opened();
 
     search.fire({ resultIndex: -1, resultCount: 1000 });
@@ -397,7 +397,7 @@ describe("createTerminalSearch: Zaehler", () => {
     expect(counter(host).textContent).toBe("1000");
   });
 
-  it("folgt jeder weiteren Meldung des Addons", () => {
+  it("follows every further report of the addon", () => {
     const { host, search } = opened();
 
     search.fire({ resultIndex: 0, resultCount: 17 });
@@ -407,7 +407,7 @@ describe("createTerminalSearch: Zaehler", () => {
     expect(counter(host).textContent).toBe("No results");
   });
 
-  it("zeigt bei leerem Feld nichts, auch wenn das Addon eine Meldung schickt", () => {
+  it("shows nothing with an empty field, even when the addon sends a report", () => {
     const { host, handle, search } = setup();
     handle.openOrFocus();
 
@@ -416,7 +416,7 @@ describe("createTerminalSearch: Zaehler", () => {
     expect(counter(host).textContent).toBe("");
   });
 
-  it("hoert nach dem Schliessen nicht mehr zu", () => {
+  it("stops listening after closing", () => {
     const { handle, search } = opened();
     expect(search.listenerCount()).toBe(1);
 
@@ -427,7 +427,7 @@ describe("createTerminalSearch: Zaehler", () => {
   });
 });
 
-describe("createTerminalSearch: Enter, Umschalt+Enter und die Pfeilknoepfe", () => {
+describe("createTerminalSearch: Enter, Shift+Enter and the arrow buttons", () => {
   function opened() {
     const ctx = setup();
     ctx.handle.openOrFocus();
@@ -439,7 +439,7 @@ describe("createTerminalSearch: Enter, Umschalt+Enter und die Pfeilknoepfe", () 
 
   const OPTIONS = { caseSensitive: false, decorations: DECORATIONS };
 
-  it("Enter springt zum naechsten Treffer, sofort und ohne den Browser reagieren zu lassen", () => {
+  it("Enter jumps to the next match at once, without letting the browser react", () => {
     const { host, search } = opened();
 
     const event = press(field(host), { key: "Enter" });
@@ -449,7 +449,7 @@ describe("createTerminalSearch: Enter, Umschalt+Enter und die Pfeilknoepfe", () 
     expect(search.findPrevious).not.toHaveBeenCalled();
   });
 
-  it("Umschalt+Enter springt zum vorigen Treffer", () => {
+  it("Shift+Enter jumps to the previous match", () => {
     const { host, search } = opened();
 
     press(field(host), { key: "Enter", shiftKey: true });
@@ -458,7 +458,7 @@ describe("createTerminalSearch: Enter, Umschalt+Enter und die Pfeilknoepfe", () 
     expect(search.findNext).not.toHaveBeenCalled();
   });
 
-  it("der Knopf nach unten sucht vorwaerts, der nach oben rueckwaerts", () => {
+  it("the down button searches forwards, the up button backwards", () => {
     const { host, search } = opened();
 
     button(host, "next").click();
@@ -468,7 +468,7 @@ describe("createTerminalSearch: Enter, Umschalt+Enter und die Pfeilknoepfe", () 
     expect(search.findPrevious).toHaveBeenCalledExactlyOnceWith("abc", OPTIONS);
   });
 
-  it("macht bei leerem Feld nichts: weder Enter noch die Knoepfe suchen", () => {
+  it("does nothing with an empty field: neither Enter nor the buttons search", () => {
     const { host, handle, search } = setup();
     handle.openOrFocus();
 
@@ -481,7 +481,7 @@ describe("createTerminalSearch: Enter, Umschalt+Enter und die Pfeilknoepfe", () 
     expect(search.findPrevious).not.toHaveBeenCalled();
   });
 
-  it("Enter vor Ablauf der Frist sucht sofort und genau einmal (die Frist wird verworfen)", () => {
+  it("Enter before the delay ends searches at once and exactly once (the delay is dropped)", () => {
     const { host, handle, search } = setup();
     handle.openOrFocus();
 
@@ -493,7 +493,7 @@ describe("createTerminalSearch: Enter, Umschalt+Enter und die Pfeilknoepfe", () 
     expect(search.findNext).toHaveBeenCalledExactlyOnceWith("abc", expect.anything());
   });
 
-  it("Enter waehrend einer IME-Eingabe bestaetigt nur die Eingabe", () => {
+  it("Enter during IME composition only confirms the composition", () => {
     const { host, search } = opened();
 
     const event = press(field(host), { key: "Enter", isComposing: true });
@@ -502,7 +502,7 @@ describe("createTerminalSearch: Enter, Umschalt+Enter und die Pfeilknoepfe", () 
     expect(search.findNext).not.toHaveBeenCalled();
   });
 
-  it("Enter auf einem fokussierten Knopf bleibt dem Knopf: die Leiste faengt ihn nicht ab", () => {
+  it("Enter on a focused button stays with the button: the bar does not intercept it", () => {
     const { host, search } = opened();
 
     const event = press(button(host, "prev"), { key: "Enter" });
@@ -514,11 +514,11 @@ describe("createTerminalSearch: Enter, Umschalt+Enter und die Pfeilknoepfe", () 
 
 });
 
-describe("createTerminalSearch: der Fokus bleibt im Feld", () => {
-  /** Ein Mausdruck samt dem, was der Browser danach tut, wenn ihn niemand
-   * anhaelt: der Fokus geht an das naechste fokussierbare Element ueber dem Ziel,
-   * sonst weg vom Feld auf <body>. jsdom macht das nicht von selbst -- ohne diese
-   * Nachbildung koennte keine der Zusicherungen unten fehlschlagen. */
+describe("createTerminalSearch: the focus stays in the field", () => {
+  /** A mouse press plus what the browser does next if nobody stops it: the
+   * focus moves to the target or its nearest focusable ancestor, otherwise
+   * away from the field to <body>. jsdom does not do that by itself -- without
+   * this imitation none of the assertions below could fail. */
   function mouseDown(target: Element, init: MouseEventInit = {}): MouseEvent {
     const event = new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, ...init });
     target.dispatchEvent(event);
@@ -537,15 +537,15 @@ describe("createTerminalSearch: der Fokus bleibt im Feld", () => {
   }
 
   const TARGETS: Array<[string, (host: HTMLElement) => Element]> = [
-    ["den Zaehler", counter],
-    ["den Rand der Leiste", (host) => overlay(host)!],
-    ["den Knopf nach oben", (host) => button(host, "prev")],
-    ["den Knopf nach unten", (host) => button(host, "next")],
+    ["the counter", counter],
+    ["the border of the bar", (host) => overlay(host)!],
+    ["the up button", (host) => button(host, "prev")],
+    ["the down button", (host) => button(host, "next")],
     ["\"Aa\"", (host) => button(host, "matchCase")],
-    ["den Knopf ✕", (host) => button(host, "close")],
+    ["the ✕ button", (host) => button(host, "close")],
   ];
 
-  it.each(TARGETS)("ein Druck auf %s nimmt dem Feld den Fokus nicht", (_name, targetOf) => {
+  it.each(TARGETS)("a press on %s keeps the focus in the field", (_name, targetOf) => {
     const { host } = opened();
     expect(document.activeElement).toBe(field(host));
 
@@ -555,7 +555,7 @@ describe("createTerminalSearch: der Fokus bleibt im Feld", () => {
     expect(document.activeElement).toBe(field(host));
   });
 
-  it("im Feld selbst bleibt der Druck, was er ist: Cursor setzen und markieren", () => {
+  it("in the field itself a press stays what it is: set the caret and select", () => {
     const { host } = opened();
 
     const event = mouseDown(field(host));
@@ -564,7 +564,7 @@ describe("createTerminalSearch: der Fokus bleibt im Feld", () => {
     expect(document.activeElement).toBe(field(host));
   });
 
-  it("die mittlere und die rechte Taste bleiben beim Browser (natives Bearbeitungsmenue)", () => {
+  it("the middle and right buttons stay with the browser (native edit menu)", () => {
     const { host } = opened();
 
     for (const button of [1, 2]) {
@@ -573,10 +573,10 @@ describe("createTerminalSearch: der Fokus bleibt im Feld", () => {
     }
   });
 
-  // Der Schaden, um den es geht: lag der Fokus nach dem Druck auf <body>, ging das
-  // Escape am Dokument vorbei an der Leiste und stellte dort eine maximierte
-  // Kachel wieder her, waehrend die Leiste offen blieb.
-  it("Esc nach einem Druck auf den Zaehler schliesst die Leiste, statt am Dokument anzukommen", () => {
+  // The harm at stake: with the focus on <body> after the press, Escape would
+  // bypass the bar, reach the document and restore a maximized tile there
+  // while the bar stays open.
+  it("Esc after a press on the counter closes the bar instead of reaching the document", () => {
     const { host, onClose } = opened();
     const atDocument = vi.fn();
     document.addEventListener("keydown", atDocument);
@@ -595,7 +595,7 @@ describe("createTerminalSearch: der Fokus bleibt im Feld", () => {
 });
 
 describe("createTerminalSearch: \"Aa\"", () => {
-  it("schaltet aria-pressed um und sucht sofort neu, mit caseSensitive", () => {
+  it("toggles aria-pressed and searches again at once, with caseSensitive", () => {
     const { host, handle, search } = setup();
     handle.openOrFocus();
     type(host, "abc");
@@ -621,10 +621,10 @@ describe("createTerminalSearch: \"Aa\"", () => {
     });
   });
 
-  // Dieselbe Eingabe mit anderen Optionen faengt das Addon als "weiter zum
-  // naechsten" auf, solange es sich den Suchbegriff merkt. Wer die Option
-  // umschaltet, will am aktuellen Treffer bleiben.
-  it("vergisst vor dem erneuten Suchen den gemerkten Begriff, damit der Treffer stehen bleibt", () => {
+  // As long as the addon remembers the term, it treats the same input with
+  // other options as "go on to the next". Whoever toggles the option wants to
+  // stay on the current match.
+  it("forgets the remembered term before searching again, so the match stays", () => {
     const { host, handle, search } = setup();
     handle.openOrFocus();
     type(host, "abc");
@@ -641,7 +641,7 @@ describe("createTerminalSearch: \"Aa\"", () => {
     expect(order).toEqual(["clear", "find"]);
   });
 
-  it("schaltet bei leerem Feld nur um und sucht nicht", () => {
+  it("with an empty field only toggles and does not search", () => {
     const { host, handle, search } = setup();
     handle.openOrFocus();
 
@@ -651,7 +651,7 @@ describe("createTerminalSearch: \"Aa\"", () => {
     expect(search.findNext).not.toHaveBeenCalled();
   });
 
-  it("gilt auch fuer die naechsten Eingaben, Enter und die Pfeilknoepfe", () => {
+  it("also applies to the next inputs, Enter and the arrow buttons", () => {
     const { host, handle, search } = setup();
     handle.openOrFocus();
     button(host, "matchCase").click();
@@ -665,7 +665,7 @@ describe("createTerminalSearch: \"Aa\"", () => {
     expect(search.findPrevious.mock.calls.map(([, options]) => options?.caseSensitive)).toEqual([true]);
   });
 
-  it("verwirft eine ausstehende Suche: das Umschalten innerhalb der Frist sucht genau einmal", () => {
+  it("drops a pending search: toggling within the delay searches exactly once", () => {
     const { host, handle, search } = setup();
     handle.openOrFocus();
 
@@ -678,14 +678,14 @@ describe("createTerminalSearch: \"Aa\"", () => {
   });
 });
 
-describe("createTerminalSearch: Schliessen", () => {
+describe("createTerminalSearch: closing", () => {
   function opened() {
     const ctx = setup();
     ctx.handle.openOrFocus();
     return ctx;
   }
 
-  it("der Knopf ✕ schliesst, raeumt die Hervorhebung weg und meldet es", () => {
+  it("the ✕ button closes, clears the highlighting and reports it", () => {
     const { host, handle, search, onClose } = opened();
 
     button(host, "close").click();
@@ -696,7 +696,7 @@ describe("createTerminalSearch: Schliessen", () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
-  it("Esc im Feld schliesst und raeumt weg, haelt das Ereignis an und laesst es nicht zum Dokument", () => {
+  it("Esc in the field closes and clears, prevents the default and keeps the event from the document", () => {
     const { host, search, onClose } = opened();
     const atDocument = vi.fn();
     document.addEventListener("keydown", atDocument);
@@ -706,9 +706,9 @@ describe("createTerminalSearch: Schliessen", () => {
       expect(overlay(host)).toBeNull();
       expect(search.clearDecorations).toHaveBeenCalledOnce();
       expect(onClose).toHaveBeenCalledOnce();
-      // Eine maximierte Kachel bleibt maximiert (UX-Spec §6.6, §8.2): beides,
-      // damit weder ein Lauscher mit `defaultPrevented`-Pruefung noch einer
-      // ohne sie das Escape noch sieht.
+      // A maximized tile stays maximized (UX spec §6.6, §8.2): both, so that
+      // neither a listener that checks `defaultPrevented` nor one that does not
+      // acts on the Escape.
       expect(event.defaultPrevented).toBe(true);
       expect(atDocument).not.toHaveBeenCalled();
     } finally {
@@ -716,7 +716,7 @@ describe("createTerminalSearch: Schliessen", () => {
     }
   });
 
-  it("Esc schliesst auch von einem Knopf der Leiste aus", () => {
+  it("Esc also closes from a button of the bar", () => {
     const { host, onClose } = opened();
     const atDocument = vi.fn();
     document.addEventListener("keydown", atDocument);
@@ -732,7 +732,7 @@ describe("createTerminalSearch: Schliessen", () => {
     }
   });
 
-  it("Strg+Umschalt+F im Feld schliesst ebenfalls", () => {
+  it("Ctrl+Shift+F in the field closes too", () => {
     const { host, search, onClose } = opened();
 
     const event = press(field(host), { key: "F", ctrlKey: true, shiftKey: true });
@@ -743,7 +743,7 @@ describe("createTerminalSearch: Schliessen", () => {
     expect(event.defaultPrevented).toBe(true);
   });
 
-  it("andere Akkorde und Tasten lassen die Leiste offen und das Zeichen beim Feld", () => {
+  it("other chords and keys leave the bar open and the character with the field", () => {
     const { host, onClose } = opened();
 
     const events = [
@@ -751,13 +751,14 @@ describe("createTerminalSearch: Schliessen", () => {
       press(field(host), { key: "f", ctrlKey: true }),
       press(field(host), { key: "a" }),
       press(field(host), { key: "Tab" }),
-      // AltGr+Q ergibt auf deutscher Tastatur @. Windows meldet AltGr als Strg+Alt,
-      // Chromium je nach Stand als AltGraph allein: in jeder Fassung Eingabe, nie
-      // ein Akkord der Leiste -- und nie angehalten, sonst fehlte das Zeichen im Feld.
+      // AltGr+Q gives @ on a German keyboard. Windows reports AltGr as
+      // Ctrl+Alt, Chromium depending on its version as AltGraph alone: in every
+      // form it is input, never a chord of the bar -- and never stopped, or the
+      // character would be missing from the field.
       press(field(host), { key: "@", ctrlKey: true, altKey: true, modifierAltGraph: true }),
       press(field(host), { key: "@", ctrlKey: true, altKey: true }),
       press(field(host), { key: "@", modifierAltGraph: true }),
-      // Auch mit Umschalt darauf: das ist kein Strg+Umschalt+F.
+      // Also with Shift on top: this is not Ctrl+Shift+F.
       press(field(host), { key: "F", ctrlKey: true, shiftKey: true, altKey: true, modifierAltGraph: true }),
     ];
 
@@ -766,7 +767,7 @@ describe("createTerminalSearch: Schliessen", () => {
     for (const event of events) expect(event.defaultPrevented, `${event.key} ${event.ctrlKey}`).toBe(false);
   });
 
-  it("Esc waehrend einer IME-Eingabe bricht nur die Eingabe ab: die Leiste bleibt offen", () => {
+  it("Esc during IME composition only cancels the composition: the bar stays open", () => {
     const { host, onClose } = opened();
 
     const event = press(field(host), { key: "Escape", isComposing: true });
@@ -776,7 +777,7 @@ describe("createTerminalSearch: Schliessen", () => {
     expect(event.defaultPrevented).toBe(false);
   });
 
-  it("verwirft eine ausstehende Suche: nach dem Schliessen entsteht keine Hervorhebung mehr", () => {
+  it("drops a pending search: no highlighting appears after closing", () => {
     const { host, handle, search } = opened();
 
     type(host, "abc");
@@ -785,21 +786,21 @@ describe("createTerminalSearch: Schliessen", () => {
     vi.advanceTimersByTime(1000);
 
     expect(search.findNext).not.toHaveBeenCalled();
-    // Genau das eine Aufraeumen beim Schliessen, kein spaeteres.
+    // Exactly the one clean-up on close, none later.
     expect(search.clearDecorations).toHaveBeenCalledOnce();
   });
 });
 
-describe("Suchleiste gegen das ausgelieferte Stylesheet", () => {
-  /** Alle Regeln, deren Selektor die Leiste nennt, samt Rumpf. Ohne
-   * Kommentare: sie nennen Selektoren und Farben woertlich. */
+describe("the search bar against the shipped stylesheet", () => {
+  /** All rules whose selector names the bar, with their bodies. Without the
+   * comments: they name selectors and colours literally. */
   const code = css.replace(/\/\*[\s\S]*?\*\//g, "");
   const rules = [...code.matchAll(/\n([^{}\n][^{}]*terminal-search[^{}]*)\{([^}]*)\}/g)].map((m) => ({
     selector: m[1].trim(),
     body: m[2],
   }));
 
-  it("hat Regeln fuer Huelle, Feld, Zaehler, Knoepfe und den gedrueckten Schalter", () => {
+  it("has rules for the bar, field, counter, buttons and the pressed toggle", () => {
     const selectors = rules.map((rule) => rule.selector);
 
     expect(selectors).toContain(".terminal-search-overlay");
@@ -809,20 +810,20 @@ describe("Suchleiste gegen das ausgelieferte Stylesheet", () => {
     expect(selectors).toContain('.terminal-search-btn[aria-pressed="true"]');
   });
 
-  it("benutzt Farben nur ueber Token, nie als Literal", () => {
+  it("uses colours only through tokens, never as literals", () => {
     expect(rules.length).toBeGreaterThan(0);
     for (const rule of rules) {
       expect(rule.body, rule.selector).not.toMatch(/#[0-9a-f]{3,8}\b|\brgba?\(|\bhsla?\(/i);
     }
   });
 
-  // Der Zaehler reserviert seine Breite, damit die Leiste nicht springt, wenn der
-  // erste Treffer eintrifft. Gemessen (WPF mit idealen Massen, 11 px, auf dem
-  // Entwicklungsrechner): "No results" 51,1 px in Segoe UI Variable Small, 49,2 px
-  // in Segoe UI; "999/999" 40,9 px. Die Zusicherung rechnet das Polster ab, denn
-  // `min-width` gilt mit `box-sizing: border-box` samt Polster, und laesst 15 %
-  // Luft fuer Ersatzschriften und Rundung.
-  it("laesst dem Zaehler neben dem Polster Platz fuer No results", () => {
+  // The counter reserves its width, so the bar does not jump when the first
+  // match arrives. Measured (WPF with ideal metrics, 11 px, on the development
+  // machine): "No results" 51.1 px in Segoe UI Variable Small, 49.2 px in
+  // Segoe UI; "999/999" 40.9 px. The assertion subtracts the padding, because
+  // with `box-sizing: border-box` the `min-width` includes it, and leaves 15 %
+  // room for fallback fonts and rounding.
+  it("leaves the counter room for No results besides its padding", () => {
     const NO_RESULTS_PX = 51.1;
     const rule = rules.find((r) => r.selector === ".terminal-search-count");
     expect(rule?.body).toMatch(/box-sizing:\s*border-box/);
@@ -836,7 +837,7 @@ describe("Suchleiste gegen das ausgelieferte Stylesheet", () => {
     expect(minWidth - 2 * padding).toBeGreaterThanOrEqual(NO_RESULTS_PX * 1.15);
   });
 
-  it("setzt die Huelle auf position: absolute oben rechts in der Kachel", () => {
+  it("gives the bar position: absolute by the shipped CSS", () => {
     const style = document.createElement("style");
     style.textContent = css;
     document.head.appendChild(style);
