@@ -1,11 +1,10 @@
-//! Drei Auth-Wege gegen den SSH-Server: Schluessel (mit optionaler
-//! Passphrase), ssh-agent, Passwort (Spec §8.4).
+//! Three ways to authenticate against the SSH server: a key (with an optional
+//! passphrase), ssh-agent, a password (spec 2026-07-25 §8.4).
 //!
-//! Der Entwickler dieses Projekts testet nur gegen den einfachsten Fall
-//! (Schluessel ohne Passphrase). Echte Nutzer haben Passphrasen,
-//! einen unter Windows 11 standardmaessig deaktivierten ssh-agent-Dienst
-//! und Passwort-Logins. Deshalb muss jeder Fehlschlag unterscheidbar sein:
-//! die Meldung allein muss dem Nutzer sagen, was zu tun ist (Spec §7.5).
+//! Real users have passphrases, an ssh-agent service that Windows 11 disables
+//! by default, and password logins. So every failure has to be
+//! distinguishable: the message alone has to tell the user what to do
+//! (spec 2026-07-25 §7.5).
 
 use super::rsa_signer::PreparedRsa;
 use russh::client::{self, Handle};
@@ -16,17 +15,16 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use zeroize::Zeroizing;
 
-/// Windows: Named Pipe des OpenSSH-`ssh-agent`-Windows-Dienstes. Der Dienst
-/// ist unter Windows 11 standardmaessig deaktiviert. Fehlt die Pipe (Dienst
-/// aus), meldet `connect_named_pipe` sofort einen `NotFound`-Fehler -- nur
-/// bei `ERROR_PIPE_BUSY` (Dienst laeuft, aber gerade beschaeftigt) wartet
-/// russh in einer Schleife (`connect_named_pipe`). Dieser Fall kann warten;
-/// der kontrollierte Transport begrenzt Pipeaufbau und alle Identitaeten
-/// gemeinsam durch sein einmaliges Auth-Budget.
+/// Windows: the named pipe of the OpenSSH `ssh-agent` Windows service, which
+/// Windows 11 disables by default. Without the pipe (service off),
+/// `connect_named_pipe` fails at once with `NotFound`; only on
+/// `ERROR_PIPE_BUSY` (the service runs but is busy) does russh wait in a
+/// loop. That case can wait: the controlled transport bounds the pipe connect
+/// and all identities together with its single auth budget.
 #[cfg(windows)]
 const WINDOWS_SSH_AGENT_PIPE: &str = r"\\.\pipe\openssh-ssh-agent";
 
-/// Eine der drei Auth-Methoden aus Spec §8.4.
+/// One of the three authentication methods (spec 2026-07-25 §8.4).
 #[derive(Clone)]
 pub enum AuthMethod {
     Key {
@@ -37,12 +35,10 @@ pub enum AuthMethod {
     Password(Zeroizing<String>),
 }
 
-// `Zeroizing<String>` leitet `Debug` ab und druckt den Klartext (siehe
-// zeroize-1.9.0/src/lib.rs: `#[derive(Debug, ...)] pub struct
-// Zeroizing<Z>(Z);` -- das Zeroizing betrifft nur `Drop`, nicht `Debug`).
-// Ein abgeleitetes `#[derive(Debug)]` auf `AuthMethod` wuerde Passphrase
-// und Passwort im Klartext in Logs/Panics ausgeben und damit genau den
-// Zweck von `zeroize` unterlaufen. Deshalb von Hand implementiert.
+// Written by hand so that passphrase and password never reach a log or a
+// panic. `Zeroizing` only zeroes on drop; up to zeroize 1.9.0 its derived
+// `Debug` printed the plaintext. 1.9.1 prints `Zeroizing { .. }`, but
+// Cargo.toml accepts any zeroize 1.x, so this type does not rely on that.
 impl std::fmt::Debug for AuthMethod {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -57,13 +53,14 @@ impl std::fmt::Debug for AuthMethod {
     }
 }
 
-/// Die versuchte Methode in `AuthError::MethodNotOffered`, wo `user_message`
-/// nach ihr unterscheidet. Der Weg mit Schluesseldatei traegt "publickey" und
-/// faellt dort in den allgemeinen Zweig.
+/// The attempted method in `AuthError::MethodNotOffered`, by which
+/// `user_message` picks its text. The key file way carries "publickey" and
+/// falls into the general branch there.
 const METHOD_PASSWORD: &str = "password";
 const METHOD_AGENT: &str = "publickey (agent)";
 
-/// Jede Variante braucht eine eigene, handlungsleitende Meldung (Spec §7.5).
+/// Each variant needs its own message that tells the user what to do
+/// (spec 2026-07-25 §7.5).
 #[derive(Debug, thiserror::Error)]
 pub enum AuthError {
     #[error("host unreachable")]
@@ -78,24 +75,23 @@ pub enum AuthError {
     PasswordWrong,
     #[error("agent unavailable: {0}")]
     AgentUnavailable(String),
-    /// Der Agent ist erreichbar, `request_identities()` liefert aber keine
-    /// Identitaet. Getrennt von `AgentUnavailable`, weil die richtige
-    /// Handlung eine andere ist: dort den Dienst starten (Windows:
-    /// `Start-Service ssh-agent`), hier einen Schluessel mit `ssh-add` laden.
-    /// Der Display-Text beginnt wie der von `AgentUnavailable`.
+    /// The agent is reachable, but `request_identities()` returns no
+    /// identity. Separate from `AgentUnavailable` because the right action
+    /// differs: there, start the service (Windows: `Start-Service ssh-agent`);
+    /// here, load a key with `ssh-add`. The display text starts like that of
+    /// `AgentUnavailable`.
     #[error("agent unavailable: no identities loaded: {0}")]
     AgentNoIdentities(String),
     #[error("method not offered: {0}")]
     MethodNotOffered(String),
-    /// `AuthResult::Failure.partial_success`: der Server hat GENAU DEN
-    /// VERSUCHTEN FAKTOR akzeptiert, verlangt aber laut RFC 4252 §5.1
-    /// mindestens einen weiteren (z. B. `AuthenticationMethods
-    /// publickey,password` in `sshd_config`). Der Faktor steht dann u. U.
-    /// nicht mehr in `remaining_methods`; "Methode nicht angeboten" oder
-    /// "falsches Passwort" waere eine Luege. Mehrfaktor-Anmeldung zu
-    /// unterstuetzen ist laut Spec kein Ziel dieser Version -- die Anwendung
-    /// muss das aber SAGEN. Der Display-Text beginnt wie der von
-    /// `MethodNotOffered`.
+    /// `AuthResult::Failure.partial_success`: the server accepted EXACTLY THE
+    /// FACTOR THAT WAS TRIED, but per RFC 4252 §5.1 requires at least one
+    /// more (for example `AuthenticationMethods publickey,password` in
+    /// `sshd_config`). The factor may then no longer be in
+    /// `remaining_methods`; "method not offered" or "wrong password" would be
+    /// a lie. Multi-factor sign-in is not a goal of this version
+    /// (spec 2026-07-25 §8.4), but the application has to SAY so. The display
+    /// text starts like that of `MethodNotOffered`.
     #[error("method not offered: partial-success: {0}")]
     MultiFactorRequired(String),
     #[error("secure signing failed")]
@@ -103,11 +99,11 @@ pub enum AuthError {
 }
 
 impl AuthError {
-    /// Jede Variante braucht eine eigene, handlungsleitende Meldung (Spec §7.5).
-    /// Der mitgefuehrte Text aendert die Meldung nie -- ausser bei
-    /// `MethodNotOffered`: dort ist er die VERSUCHTE Methode, die dieses Modul
-    /// selbst setzt (`METHOD_PASSWORD`, `METHOD_AGENT`, sonst der
-    /// Schluessel), kein Text des Servers.
+    /// Each variant needs its own message that tells the user what to do
+    /// (spec 2026-07-25 §7.5). The carried text never changes the message,
+    /// except for `MethodNotOffered`: there it is the ATTEMPTED method, which
+    /// this module sets itself (`METHOD_PASSWORD`, `METHOD_AGENT`, otherwise
+    /// "publickey" for the key file), not text from the server.
     pub fn user_message(&self) -> &'static str {
         match self {
             Self::HostUnreachable => "Host not reachable. Check hostname, port and network.",
@@ -118,9 +114,9 @@ impl AuthError {
             Self::SigningFailed => {
                 "Secure signing failed. Try again or choose another authentication method."
             }
-            // Der Weg zum Agent ist je System ein anderer: unter Windows der
-            // Dienst hinter der Named Pipe, unter macOS der Socket, den
-            // launchd in `SSH_AUTH_SOCK` setzt (`connect_agent`).
+            // The way to the agent differs per system: on Windows the
+            // service behind the named pipe, on macOS the socket that launchd
+            // puts into `SSH_AUTH_SOCK` (`connect_agent`).
             Self::AgentUnavailable(_) if cfg!(windows) => {
                 "ssh-agent not reachable. On Windows 11 the service is disabled by default — \
                  start it with: Set-Service ssh-agent -StartupType Automatic; Start-Service ssh-agent"
@@ -137,14 +133,14 @@ impl AuthError {
             Self::AgentNoIdentities(_) => {
                 "ssh-agent is reachable but has no keys loaded. Add one with: ssh-add"
             }
-            // Spec 2026-11-15 §3.4. Ein abgelehnter Schluessel ist der haeufigste
-            // erste Fehler eines neuen Nutzers (falscher Benutzername, oeffentlicher
-            // Schluessel fehlt auf dem Host), und "does not offer this
-            // authentication method" schickte ihn zur Serverkonfiguration statt zu
-            // `authorized_keys`. Der Klassifikator kann "abgelehnt" und "gar nicht
-            // angeboten" beim Schluessel nicht trennen
-            // (`classify_publickey_failure`); der erste Satz stimmt in beiden
-            // Faellen, der zweite nennt die wahrscheinliche Ursache.
+            // Spec 2026-11-15 §3.4: a refused key is the most common first
+            // error of a new user (wrong user name, public key missing on the
+            // host), and a message saying the server does not offer the
+            // method would send them to the server configuration instead of
+            // `authorized_keys`. For a key the classifier cannot tell
+            // "refused" from "not offered at all"
+            // (`classify_publickey_failure`); the first sentence holds in
+            // both cases, the second names the likely cause.
             Self::MethodNotOffered(method) if method == METHOD_PASSWORD => {
                 "This server doesn't accept password sign-in for this account. Sign in with \
                  an SSH key instead."
@@ -167,33 +163,28 @@ impl AuthError {
     }
 }
 
-/// Ordnet die Fehlertexte des Schluessel-Laders (`russh::keys::Error`, ueber
-/// `.to_string()`) den Varianten zu.
+/// Maps the error texts of the key loader (`russh::keys::Error`, through
+/// `.to_string()`) to the variants.
 ///
-/// Massgeblich sind die echten Fehlertexte, nicht erfundene Beispiele wie
-/// `"PEM error: ..."`: die tatsaechliche russh/ssh_key-Fehlerkette liefert
-/// andere Woerter -- durch Quellstudium (russh 0.62.4, ssh-key
-/// 0.7.0-rc.11) und einen hermetischen Test gegen echte Schluessel-Fixturen
-/// verifiziert (siehe Testmodul unten, `real_encrypted_key_*`):
+/// What counts are the real error texts, not made-up examples like
+/// `"PEM error: ..."`: the russh/ssh-key error chain uses other words. This is
+/// checked against the sources (the vendored russh, ssh-key) and by hermetic
+/// tests against real key fixtures (`real_encrypted_key_*` in the test module
+/// below, and the format tests of `rsa_signer`):
 ///
-/// - Kein Passwort angegeben, Schluessel verschluesselt:
-///   `russh::keys::Error::KeyIsEncrypted` -> `"The key is encrypted"`.
-///   Passt zu `contains("encrypted")`.
-/// - Falsches Passwort, OpenSSH-Format mit nicht-AEAD-Chiffre (z. B.
-///   `aes256-ctr`, ein von `ssh-keygen` verwendetes Standardformat): der
-///   Header-"Checkint"-Vergleich in
-///   `ssh_key::PrivateKey::decode_privatekey_comment_pair` schlaegt fehl
-///   mit `ssh_key::Error::Crypto` -> `"SshKey: cryptographic error"`.
-///   Das enthaelt WEDER `"decryption failed"` NOCH `"mac"` -- die zwei
-///   Substrings fuer eine falsche Passphrase. Ohne die zusaetzliche
-///   `contains("crypto")`-Klausel waere jede falsche Passphrase bei einem
-///   Standard-ed25519-Schluessel als `KeyUnreadable` eingeordnet worden:
-///   eine irrefuehrende Meldung ("Datei nicht lesbar" statt "falsche
-///   Passphrase").
-/// - `"decryption failed"` / `"mac"` bleiben fuer PKCS#8/PKCS#5-verschluesselte
-///   PEM-Schluessel (z. B. `ssh-keygen -m PEM`) erhalten, deren
-///   Fehlerketten ueber die `pkcs8`-Crate laufen und andere Formulierungen
-///   verwenden.
+/// - No passphrase given, key encrypted: `russh::keys::Error::KeyIsEncrypted`
+///   -> `"The key is encrypted"`, which `contains("encrypted")` matches.
+/// - Wrong passphrase, OpenSSH format with a non-AEAD cipher (such as
+///   `aes256-ctr`, the default of `ssh-keygen`): the "checkint" comparison
+///   in `ssh_key::PrivateKey::decode_privatekey_comment_pair` fails with
+///   `ssh_key::Error::Crypto` -> `"SshKey: cryptographic error"`. That holds
+///   NEITHER `"decryption failed"` NOR `"mac"`. Without the extra
+///   `contains("crypto")` clause, every wrong passphrase for a standard
+///   ed25519 key would be sorted as `KeyUnreadable`: a misleading message
+///   ("file not readable" instead of "wrong passphrase").
+/// - `"decryption failed"` is the text for encrypted PKCS#8 keys, whose
+///   errors come through the `pkcs8` crate (`"PKCS#5 decryption failed"`),
+///   and `"mac"` the one for encrypted PuTTY files (`"incorrect MAC"`).
 pub fn classify_key_error(msg: &str) -> AuthError {
     let m = msg.to_ascii_lowercase();
     if m.contains("encrypted") && !m.contains("decryption") {
@@ -205,9 +196,9 @@ pub fn classify_key_error(msg: &str) -> AuthError {
     }
 }
 
-/// Baut `MultiFactorRequired` fuer den `partial_success`-Fall -- gemeinsam
-/// fuer alle drei Auth-Wege, damit der Text fuer Schluessel-, Agent- und
-/// Passwort-Weg wortgleich aufgebaut ist.
+/// Builds `MultiFactorRequired` for the `partial_success` case, shared by all
+/// three ways, so that the text is built the same for key, agent and
+/// password.
 fn partial_success_error(method_label: &str) -> AuthError {
     AuthError::MultiFactorRequired(format!(
         "{method_label} was accepted by the server, but it requires an additional \
@@ -215,18 +206,16 @@ fn partial_success_error(method_label: &str) -> AuthError {
     ))
 }
 
-/// Ordnet ein gescheitertes `AuthResult` fuer die beiden Public-Key-Wege
-/// (Schluessel- und Agent-Auth, Spec §8.4) der richtigen Variante zu.
+/// Maps a failed `AuthResult` of the two public key ways (key and agent,
+/// spec 2026-07-25 §8.4) to the right variant.
 ///
-/// Prueft `partial_success` ZUERST, siehe `AuthError::MultiFactorRequired`.
-/// Ist `partial_success` falsch, bleibt es bei `MethodNotOffered`, ohne
-/// zusaetzliche Auswertung von `remaining_methods`. Anders als beim
-/// Passwort-Weg (`classify_password_failure`) gibt es hier keine
-/// `AuthError`-Variante, die "Schluessel korrekt entschluesselt, aber vom
-/// Server abgelehnt" von "Methode nicht angeboten" trennen wuerde -- beide
-/// Faelle bilden ohnehin auf `MethodNotOffered(method_label)` ab, eine
-/// `remaining_methods`-Auswertung haette hier keinen unterscheidbaren
-/// Zusatznutzen (bekannte Grenze).
+/// Checks `partial_success` FIRST, see `AuthError::MultiFactorRequired`. If
+/// `partial_success` is false, the result is `MethodNotOffered`, without
+/// reading `remaining_methods`. Unlike the password way
+/// (`classify_password_failure`), there is no `AuthError` variant that would
+/// tell "key decrypted correctly but refused by the server" from "method not
+/// offered": both map to `MethodNotOffered(method_label)` anyway, so reading
+/// `remaining_methods` would add nothing here (a known limit).
 fn classify_publickey_failure(partial_success: bool, method_label: &str) -> AuthError {
     if partial_success {
         return partial_success_error(method_label);
@@ -234,34 +223,31 @@ fn classify_publickey_failure(partial_success: bool, method_label: &str) -> Auth
     AuthError::MethodNotOffered(method_label.to_string())
 }
 
-/// Ordnet einen fehlgeschlagenen Passwort-Auth-Versuch der richtigen
-/// Variante zu, statt jeden Fehlschlag pauschal als "falsches Passwort" zu
-/// melden.
+/// Maps a failed password attempt to the right variant, instead of reporting
+/// every failure as "wrong password".
 ///
-/// Prueft `partial_success` ZUERST, siehe `AuthError::MultiFactorRequired`:
-/// ein akzeptiertes Passwort bei serverseitig erzwungener
-/// Mehrfaktor-Authentifizierung darf weder als `PasswordWrong` (das Passwort
-/// war korrekt) noch als generisches `MethodNotOffered` (die Methode wurde
-/// sehr wohl angeboten und akzeptiert) gemeldet werden.
+/// Checks `partial_success` FIRST, see `AuthError::MultiFactorRequired`: a
+/// password accepted under server-enforced multi-factor authentication must
+/// be reported neither as `PasswordWrong` (the password was right) nor as the
+/// generic `MethodNotOffered` (the method was offered and accepted).
 ///
-/// Erst danach greift die uebrige Logik: `remaining_methods` listet laut
-/// russh-Doc-Kommentar ("The server suggests to proceed with these auth
-/// methods") die Methoden, mit denen der Server einen weiteren Versuch fuer
-/// sinnvoll haelt -- deckungsgleich mit der "authentications that can
-/// continue"-Liste aus RFC 4252 §5.1. Fehlt `Password` darin, bietet der
-/// Server Passwort-Auth fuer diesen Account gar nicht an (z. B.
-/// `PasswordAuthentication no` in `sshd_config`) -- "falsches Passwort"
-/// waere hier irrefuehrend, das Passwort wurde nie tatsaechlich geprueft.
-/// Ist `Password` weiterhin enthalten, hat der Server konkret dieses
-/// Passwort abgelehnt, bietet die Methode aber grundsaetzlich an.
+/// Only then does the rest apply. Per russh's doc comment ("The server
+/// suggests to proceed with these auth methods"), `remaining_methods` lists
+/// the methods with which the server thinks a further attempt makes sense:
+/// the list RFC 4252 §5.1 calls "authentications that can continue". If
+/// `Password` is missing there, the server does not offer password
+/// authentication for this account at all (for example
+/// `PasswordAuthentication no` in `sshd_config`): "wrong password" would
+/// mislead, as the password was never checked. If `Password` is still there,
+/// the server refused this password but does offer the method.
 ///
-/// Nimmt bewusst `&MethodSet` und `bool` statt der ganzen `AuthResult`
-/// entgegen: ein `unreachable!()` fuer den `AuthResult::Success`-Fall waere
-/// nur an einer korrekt bewachten Aufrufstelle unerreichbar, also ein stiller
-/// Panic-Pfad bei Wiederverwendung. Mit dieser Signatur ist der Erfolgsfall am
-/// Aufrufer (`authenticate()`) strukturell ausgeschlossen -- es gibt keinen
-/// Wert dieser Parameter, der `AuthResult::Success` entspraeche, also auch
-/// keinen Panic-Pfad mehr, der wegdefiniert werden muesste.
+/// Takes `&MethodSet` and `bool` on purpose instead of the whole
+/// `AuthResult`: an `unreachable!()` for `AuthResult::Success` would only be
+/// unreachable at a correctly guarded call site, and so a silent panic path
+/// on reuse. With this signature the success case is ruled out by structure
+/// at the caller (`authenticate_prepared`): no value of these parameters
+/// stands for `AuthResult::Success`, so there is no panic path to define
+/// away.
 fn classify_password_failure(
     remaining_methods: &russh::MethodSet,
     partial_success: bool,
@@ -276,17 +262,16 @@ fn classify_password_failure(
     }
 }
 
-/// Bildet einen beliebigen Verbindungsfehler (Pipe/Socket nicht erreichbar,
-/// `SSH_AUTH_SOCK` nicht gesetzt, ...) auf `AuthError::AgentUnavailable` ab.
-/// Gemeinsam fuer Windows- und Unix-Zweig, damit die Fehlerklassifikation
-/// an einer Stelle steht statt dreifach dupliziert zu werden.
+/// Maps any connection error (pipe or socket not reachable, `SSH_AUTH_SOCK`
+/// not set, ...) to `AuthError::AgentUnavailable`. Shared by the Windows and
+/// Unix branches, so that the classification sits in one place.
 fn agent_unavailable(e: impl std::fmt::Display) -> AuthError {
     AuthError::AgentUnavailable(e.to_string())
 }
 
-/// Baut `AgentNoIdentities` fuer "Agent erreichbar, aber keine Identitaeten
-/// geladen". Als eigene Funktion ausgelagert, damit sie ohne echten
-/// Agent-Prozess unit-testbar ist (siehe Testmodul unten).
+/// Builds `AgentNoIdentities` for "agent reachable, but no identities
+/// loaded". A function of its own so that it can be unit-tested without a
+/// real agent process (see the test module below).
 fn agent_has_no_identities_error() -> AuthError {
     AuthError::AgentNoIdentities("agent is reachable but has no identities loaded".into())
 }
@@ -299,16 +284,13 @@ async fn connect_agent(
         .map_err(agent_unavailable)
 }
 
-/// Wie `connect_agent`, aber mit frei waehlbarem Unix-Socket-Pfad --
-/// Pendant zu `connect_agent_at` unter Windows (siehe dort), nur fuer
-/// Tests: die Produktionsfunktion `connect_agent` bleibt bewusst bei
-/// `connect_env()` (liest `SSH_AUTH_SOCK`, inklusive dessen
-/// `NotFound`-auf-`BadAuthSock`-Spezialbehandlung aus russh); ein Test
-/// braucht aber einen frei waehlbaren, garantiert nicht existierenden
-/// Pfad, unabhaengig vom tatsaechlichen Zustand von `SSH_AUTH_SOCK` auf der
-/// Build-Maschine. Deshalb separat und nur unter `#[cfg(test)]`, damit
-/// diese Variante in einem normalen (Nicht-Test-)Build kein totes,
-/// unbenutztes Symbol ist.
+/// Like `connect_agent`, but with a Unix socket path of the caller's choice;
+/// the counterpart of the Windows `connect_agent_at`, for tests only. The
+/// production `connect_agent` stays with `connect_env()` on purpose (it reads
+/// `SSH_AUTH_SOCK`, with russh's special mapping of `NotFound` to
+/// `BadAuthSock`), but a test needs a path that surely does not exist,
+/// whatever `SSH_AUTH_SOCK` is on the build machine. Hence separate and only
+/// under `#[cfg(test)]`, so that a normal build has no dead, unused symbol.
 #[cfg(all(unix, test))]
 async fn connect_agent_at(
     path: &str,
@@ -326,10 +308,9 @@ async fn connect_agent() -> Result<
     connect_agent_at(WINDOWS_SSH_AGENT_PIPE).await
 }
 
-/// Wie `connect_agent`, aber mit frei waehlbarem Pipe-Pfad -- ausgelagert,
-/// damit ein Test die "Dienst aus"-Situation deterministisch nachstellen
-/// kann, ohne vom tatsaechlichen Zustand des `ssh-agent`-Diensts auf der
-/// Build-Maschine abzuhaengen (siehe Testmodul unten).
+/// Like `connect_agent`, but with a pipe path of the caller's choice, so that
+/// a test can reproduce "service off" without depending on the state of the
+/// `ssh-agent` service on the build machine (see the test module below).
 #[cfg(windows)]
 async fn connect_agent_at(
     pipe: &str,
@@ -342,9 +323,9 @@ async fn connect_agent_at(
         .map_err(agent_unavailable)
 }
 
-/// Fragt die im Agent geladenen Identitaeten ab und probiert sie der Reihe
-/// nach durch. Generisch ueber den Stream-Typ, damit Unix-Socket und
-/// Windows-Named-Pipe dieselbe Logik teilen.
+/// Asks the agent for its loaded identities and tries them in turn. Generic
+/// over the stream type, so that the Unix socket and the Windows named pipe
+/// share the logic.
 async fn authenticate_with_agent<H, S>(
     handle: &mut Handle<H>,
     user: &str,
@@ -359,41 +340,41 @@ where
         .await
         .map_err(agent_unavailable)?;
     if ids.is_empty() {
-        // Der Agent IST erreichbar, ihm fehlen nur geladene Schluessel -- die
-        // richtige Handlung ist `ssh-add`, nicht ein Dienst-Neustart (siehe
+        // The agent IS reachable and only lacks loaded keys: the right action
+        // is `ssh-add`, not restarting a service (see
         // `AuthError::AgentNoIdentities`).
         return Err(agent_has_no_identities_error());
     }
-    // Ob der Agent eine Signatur verweigert hat; dann ist das, nicht die
-    // Ablehnung durch den Server, der Grund, wenn keine Identitaet passt.
+    // Whether the agent refused a signature; if no identity fits, that
+    // refusal, not the server's rejection, is the reason.
     let mut refused = false;
     for id in ids {
-        // Zertifikats-Identitaeten brauchen `authenticate_certificate_with`,
-        // einen eigenen Auth-Weg -- hier nicht Gegenstand (Spec §8.4 nennt
-        // nur Schluessel/Agent/Passwort, keine Zertifikate).
+        // Certificate identities need `authenticate_certificate_with`, a way
+        // of their own that is out of scope here (spec 2026-07-25 §8.4 names
+        // key, agent and password, no certificates).
         let AgentIdentity::PublicKey { key, .. } = id else {
             continue;
         };
-        // RSA-Hash nach server-sig-algs (Befund 3 der Bewertung 2026-09-04):
-        // `best_supported_rsa_hash()` wartet bis zu einer Sekunde auf EXT_INFO
-        // (RFC 8308) -- das darf einen ed25519-Login nicht verlangsamen,
-        // deshalb nur fuer RSA-Schluessel abgefragt.
+        // The RSA hash follows server-sig-algs. `best_supported_rsa_hash()`
+        // waits up to one second for EXT_INFO (RFC 8308), which must not
+        // slow down an ed25519 login, so it is only asked for RSA keys.
         let hash = if key.algorithm().is_rsa() {
             choose_rsa_hash(handle.best_supported_rsa_hash().await)
         } else {
             None
         };
-        // Verweigert der Agent die Signatur (SSH_AGENT_FAILURE, etwa nach
-        // abgelehnter `ssh-add -c`-Rueckfrage oder bei einem FIDO-Schluessel
-        // ohne Beruehrung), geht es wie bei OpenSSH mit der naechsten
-        // Identitaet weiter: Seit russh 0.65 (upstream #788) bleibt die
-        // Session danach nutzbar; bis 0.63 hing sie. Jeder andere Fehler
-        // bricht ab: Ohne Session (`Send`) oder mit einem gestoerten Agenten
-        // (IO- oder Protokollfehler) scheitert auch die naechste Identitaet.
-        // Beendet der Server die Session erst nach einer Verweigerung (etwa
-        // MaxAuthTries oder LoginGraceTime, waehrend die Rueckfrage offen
-        // war), bleibt die Verweigerung der Grund: `SigningFailed` haelt die
-        // automatische Wiederverbindung an, statt erneut nachzufragen.
+        // If the agent refuses the signature (SSH_AGENT_FAILURE, for example
+        // after a declined `ssh-add -c` confirmation or for a FIDO key that
+        // was not touched), the loop goes on with the next identity, as
+        // OpenSSH does. That needs russh 0.65 or later (upstream #788), which
+        // keeps the session usable after such a refusal; older versions left
+        // it hanging. Any other error ends the loop: without a session
+        // (`Send`) or with a broken agent (IO or protocol error), the next
+        // identity would fail too. If the server ends the session only after
+        // a refusal (for example MaxAuthTries, or LoginGraceTime while the
+        // confirmation was open), the refusal stays the reason:
+        // `SigningFailed` stops the automatic reconnect instead of asking
+        // again.
         let result = match handle
             .authenticate_publickey_with(user, key, hash, &mut agent)
             .await
@@ -410,11 +391,11 @@ where
         };
         match result {
             russh::client::AuthResult::Success => return Ok(()),
-            // partial_success ZUERST pruefen und sofort melden, statt weitere
-            // Identitaeten durchzuprobieren -- ein zweiter Schluessel behebt
-            // den fehlenden zweiten Faktor i. d. R. nicht (Spec verlangt kein
-            // 2FA-Handling), und ein ehrlicher Abbruch ist einer stillen
-            // weiteren Fehlschlagkette vorzuziehen.
+            // Check partial_success FIRST and report it at once instead of
+            // trying more identities: a second key does not usually supply
+            // the missing second factor (spec 2026-07-25 §8.4 leaves 2FA out
+            // of this version), and an honest stop beats a silent chain of
+            // further failures.
             russh::client::AuthResult::Failure {
                 partial_success: true,
                 ..
@@ -431,16 +412,15 @@ where
     Err(classify_publickey_failure(false, METHOD_AGENT))
 }
 
-/// Ordnet den Fehler einer Agent-Anmeldung zu. `Send` heisst, die
-/// SSH-Session selbst ist weg: ein Verbindungsfehler. `Key` kommt vom Agenten:
-/// eine verweigerte Signatur (SSH_AGENT_FAILURE, etwa nach abgelehnter
-/// `ssh-add -c`-Rueckfrage oder bei einem FIDO-Schluessel ohne Beruehrung),
-/// aber auch IO- und Protokollfehler des Agenten. Sie alle zaehlen als
-/// Signaturfehler; `SigningFailed` ist ein Anmeldefehler und beendet damit die
-/// automatische Wiederverbindung, statt bei jedem Versuch erneut nachzufragen.
-/// Eine verweigerte Signatur behandelt `authenticate_with_agent` selbst: Es
-/// probiert die naechste Identitaet und meldet `SigningFailed` erst, wenn
-/// keine passt.
+/// Maps the error of an agent sign-in. `Send` means the SSH session itself is
+/// gone: a connection error. `Key` comes from the agent: a refused signature
+/// (SSH_AGENT_FAILURE, for example after a declined `ssh-add -c` confirmation
+/// or for a FIDO key that was not touched), but also IO and protocol errors
+/// of the agent. All of them count as signing failures; `SigningFailed` is a
+/// sign-in error and so ends the automatic reconnect instead of asking again
+/// on every attempt. `authenticate_with_agent` handles a refused signature
+/// itself: it tries the next identity and reports `SigningFailed` only when
+/// none fits.
 fn agent_sign_error(error: russh::AgentAuthError) -> AuthError {
     match error {
         russh::AgentAuthError::Send(_) => AuthError::HostUnreachable,
@@ -448,23 +428,23 @@ fn agent_sign_error(error: russh::AgentAuthError) -> AuthError {
     }
 }
 
-/// Bildet `server-sig-algs` (aus `Handle::best_supported_rsa_hash()`, EXT_INFO
-/// nach RFC 8308) auf den Hash ab, der fuer eine RSA-Publickey-Auth benutzt
-/// werden soll. `None` (der Server sagt gar nichts, weil er kein EXT_INFO
-/// schickt oder das Warten dafuer scheitert): Rueckfall SHA-256, weil jeder
-/// OpenSSH >= 7.2 das kann und OpenSSH >= 8.8 das alte `ssh-rsa`/SHA-1
-/// ablehnt. `Some(None)`: der Server hat ausdruecklich geantwortet, kann aber
-/// nur `ssh-rsa` -- dann bleibt `hash_alg` bei `None` (kein anderer Weg
-/// bliebe uebrig). `Some(Some(h))`: der Server unterstuetzt `h`, das wird
-/// benutzt. `Err(_)`: die Abfrage selbst ist fehlgeschlagen (z. B.
-/// `SendError`) -- selbes Verhalten wie "Server sagt nichts", SHA-256.
+/// Maps `server-sig-algs` (from `Handle::best_supported_rsa_hash()`, EXT_INFO
+/// per RFC 8308) to the hash for an RSA public key sign-in. `None` (the server
+/// says nothing, because it sends no EXT_INFO or the wait for it fails): fall
+/// back to SHA-256, because every OpenSSH from 7.2 on can do it and OpenSSH
+/// from 8.8 on refuses the old `ssh-rsa`/SHA-1. `Some(None)`: the server did
+/// answer but can only do `ssh-rsa`; then `hash_alg` stays `None` (no other
+/// way would be left). `Some(Some(h))`: the server supports `h`, which is
+/// used. `Err(_)`: the query itself failed (for example `SendError`), handled
+/// like "the server says nothing": SHA-256.
 pub fn choose_rsa_hash(
     negotiated: Result<Option<Option<russh::keys::HashAlg>>, russh::Error>,
 ) -> Option<russh::keys::HashAlg> {
     match negotiated {
-        // `Some(None)` gibt es nur, wenn der Server kein rsa-sha2-* anbietet;
-        // dann signiert russh mit `ssh-rsa`/SHA-1. Dieser Rueckfall bleibt
-        // bewusst erhalten und steht in SECURITY.md als akzeptiertes Risiko.
+        // `Some(None)` only comes when the server lists no rsa-sha2-*; then
+        // the sign-in uses `ssh-rsa`/SHA-1 (signed by the agent, or by
+        // `LocalRsaSigner` for a key file). This fallback stays on purpose
+        // and is in SECURITY.md as an accepted risk.
         Ok(Some(inner)) => inner,
         Ok(None) | Err(_) => Some(russh::keys::HashAlg::Sha256),
     }
@@ -483,9 +463,9 @@ pub(crate) enum PreparedAuth {
     Agent,
 }
 
-/// russh 0.66.0, like 0.63.2, parses an encrypted PKCS#8 envelope as plaintext when no
-/// password is supplied. Recognize only a structurally valid envelope at
-/// the decoder boundary so the UI can request the missing passphrase.
+/// Without a password, russh (0.66.0) parses an encrypted PKCS#8 envelope as
+/// plaintext. So only a structurally valid envelope is recognised here, at
+/// the decoder boundary, and the UI can ask for the missing passphrase.
 fn decode_key_source(source: &str, passphrase: Option<&str>) -> Result<PrivateKey, AuthError> {
     if passphrase.is_none() && is_encrypted_pkcs8(source) {
         return Err(AuthError::PassphraseRequired);
@@ -493,9 +473,8 @@ fn decode_key_source(source: &str, passphrase: Option<&str>) -> Result<PrivateKe
     russh::keys::decode_secret_key(source, passphrase).map_err(|error| {
         let message = error.to_string();
         match classify_key_error(&message) {
-            // Ohne Passphrase kann keine falsch sein: Ein Pruefsummenfehler
-            // ("cryptographic error") heisst dann, dass die Datei selbst
-            // beschaedigt ist.
+            // Without a passphrase none can be wrong: a checksum error
+            // ("cryptographic error") then means the file itself is damaged.
             AuthError::PassphraseWrong if passphrase.is_none() => AuthError::KeyUnreadable(message),
             classified => classified,
         }
@@ -533,13 +512,13 @@ fn load_key(path: &Path, passphrase: Option<&str>) -> Result<PrivateKey, AuthErr
     decode_key_source(&source, passphrase)
 }
 
-/// Liest eine Schluesseldatei: nur eine regulaere Datei und hoechstens
-/// `MAX_KEY_FILE_BYTES`, wie der Import unter Android. Der Pfad kommt aus den
-/// Einstellungen oder aus einem Vorschlag der `~/.ssh/config`; ein
-/// `IdentityFile /dev/zero` oder eine sehr grosse Datei fuellte sonst den
-/// Speicher, und ein Geraet oder eine Pipe hielte einen der wenigen Plaetze
-/// der Vorbereitung fest. Der Puffer ist vorab gross genug: Ein wachsender
-/// liesse beim Umkopieren Teile des Schluessels ungeloescht zurueck.
+/// Reads a key file: only a regular file, and at most `MAX_KEY_FILE_BYTES`,
+/// the limit of the import on Android. The path comes from the settings or
+/// from a suggestion of `~/.ssh/config`; an `IdentityFile /dev/zero` or a
+/// very large file would otherwise fill the memory, and a device or a pipe
+/// would hold one of the few preparation workers. The buffer is large enough
+/// from the start: a growing one would leave parts of the key behind, not
+/// zeroed, when it is copied.
 fn read_key_file(path: &Path) -> Result<Zeroizing<String>, AuthError> {
     use crate::ssh::key_files::MAX_KEY_FILE_BYTES;
     let unreadable = |error: std::io::Error| AuthError::KeyUnreadable(error.to_string());
@@ -561,12 +540,11 @@ fn read_key_file(path: &Path) -> Result<Zeroizing<String>, AuthError> {
     Ok(source)
 }
 
-/// Nennt der Pfad unter Windows ein Geraet oder eine benannte Pipe
-/// (`\\.\pipe\...`, `\\?\pipe\...`, `\\server\pipe\...`)? Dort haelt
-/// `FileType::is_file()` alles fuer eine Datei, was weder Ordner noch
-/// Verknuepfung ist, und das Lesen einer stillen Pipe kaeme nie zurueck. Eine
-/// Schluesseldatei liegt auf einem Laufwerk oder einer Freigabe. Unter Unix
-/// erkennt `is_file()` Geraete und FIFOs selbst.
+/// Does the path name a device or a named pipe on Windows (`\\.\pipe\...`,
+/// `\\?\pipe\...`, `\\server\pipe\...`)? There `FileType::is_file()` takes
+/// anything that is neither folder nor link for a file, and reading a silent
+/// pipe would never return. A key file lives on a drive or a share. On Unix,
+/// `is_file()` is false for devices and FIFOs.
 #[cfg(windows)]
 fn names_device(path: &Path) -> bool {
     use std::path::{Component, Prefix};
@@ -793,9 +771,9 @@ mod tests {
         ));
     }
 
-    /// Der Pfad einer Schluesseldatei kommt auch aus einem Vorschlag der
-    /// `~/.ssh/config`. Gelesen wird nur eine regulaere Datei und nur bis zur
-    /// Grenze einer Schluesseldatei.
+    /// The path of a key file can also come from a suggestion of
+    /// `~/.ssh/config`. Only a regular file is read, and only up to the limit
+    /// of a key file.
     #[test]
     fn key_file_read_is_bounded_and_takes_regular_files_only() {
         use crate::ssh::key_files::MAX_KEY_FILE_BYTES;
@@ -817,16 +795,15 @@ mod tests {
             rand::random::<u64>()
         ));
         assert!(reason(&missing).contains("os error"));
-        // Die Grenze gilt auch auf dem Weg der Anmeldung selbst.
+        // The limit also holds on the sign-in path itself.
         assert!(matches!(
             prepare_auth_pair_owned(too_large.method(None)),
             Err(AuthError::KeyUnreadable(_))
         ));
     }
 
-    /// Unter Windows haelt `is_file()` eine benannte Pipe fuer eine Datei; ihr
-    /// Lesen kaeme nie zurueck. Solche Pfade lehnt die App ab, ohne sie
-    /// anzufassen.
+    /// On Windows `is_file()` takes a named pipe for a file, and reading it
+    /// would never return. The app refuses such paths without touching them.
     #[cfg(windows)]
     #[test]
     fn a_windows_device_or_pipe_path_is_not_a_key_file() {
@@ -1033,16 +1010,14 @@ mod tests {
         assert!(!is_encrypted_pkcs8(&format!("{ppk}\n{ENCRYPTED_PKCS8}")));
     }
 
-    // --- server-sig-algs -> Hash-Algorithmus fuer RSA (Befund 3 der
-    // Bewertung 2026-09-04). `hash_alg = None` bildet jeden RSA-Schluessel
-    // auf `ssh-rsa`/SHA-1 ab, das OpenSSH ab 8.8 ablehnt (VM 192.0.2.20
-    // laeuft OpenSSH 9.6).
+    // --- server-sig-algs -> hash algorithm for RSA. `hash_alg = None` maps
+    // every RSA key to `ssh-rsa`/SHA-1, which OpenSSH refuses from 8.8 on.
 
     #[test]
     fn choose_rsa_hash_falls_back_to_sha256_when_server_says_nothing() {
         use russh::keys::HashAlg;
         assert_eq!(choose_rsa_hash(Ok(None)), Some(HashAlg::Sha256));
-        assert_eq!(choose_rsa_hash(Ok(Some(None))), None); // Server kann nur ssh-rsa
+        assert_eq!(choose_rsa_hash(Ok(Some(None))), None); // the server can only do ssh-rsa
         assert_eq!(
             choose_rsa_hash(Ok(Some(Some(HashAlg::Sha512)))),
             Some(HashAlg::Sha512)
@@ -1055,7 +1030,8 @@ mod tests {
 
     #[test]
     fn passphrase_protected_key_reports_passphrase_required() {
-        // Ein Schluessel-Header ohne entschluesselbaren Body
+        // A made-up text (see `classify_key_error`); the real loader texts
+        // are tested in `real_encrypted_key_*` below.
         let err = classify_key_error("PEM error: encrypted private key");
         assert!(matches!(err, AuthError::PassphraseRequired));
     }
@@ -1100,12 +1076,12 @@ mod tests {
         );
     }
 
-    /// Ergaenzung zum Test der unterscheidbaren Varianten oben: dieselben
-    /// Meldungen, aber so, wie die Erzeuger sie tatsaechlich bauen
-    /// (`agent_has_no_identities_error`, `classify_password_failure` mit
-    /// `partial_success`) statt mit dem Platzhaltertext "x". Faellt auf, wenn
-    /// ein Erzeuger die falsche Variante waehlt und dadurch z. B. die
-    /// ssh-add-Meldung mit der generischen Agent-Meldung zusammenfaellt.
+    /// Complements the test of distinct variants above: the same messages,
+    /// but as their producers really build them
+    /// (`agent_has_no_identities_error`, `classify_password_failure` with
+    /// `partial_success`) instead of with the placeholder text "x". Fails when
+    /// a producer picks the wrong variant and so, for example, the ssh-add
+    /// message falls together with the generic agent message.
     #[test]
     fn reachable_user_messages_are_pairwise_distinct() {
         use std::collections::HashSet;
@@ -1132,15 +1108,14 @@ mod tests {
         );
     }
 
-    // --- Hermetische Belege fuer die echten Fehlertexte (siehe Doc-Kommentar
-    // von `classify_key_error`): echte russh-Schluessel-Fixturen statt
-    // erfundener Strings. Beide Konstanten stammen woertlich aus
-    // russh-0.62.4/src/keys/mod.rs (dortiges Testmodul), Passwort jeweils im
-    // Kommentar dokumentiert. Kein Netzwerk, keine VM, kein temporaeres
-    // Schluesseldateien-Anlegen noetig -- `decode_secret_key` nimmt den PEM-Text
-    // direkt entgegen.
+    // --- Hermetic evidence for the real error texts (see the doc comment of
+    // `classify_key_error`): real russh key fixtures instead of made-up
+    // strings. Both constants are copied verbatim from the test module of
+    // russh's `src/keys/mod.rs` (in `vendor/russh`), each with its password
+    // in its doc comment. The tests below need no network, no VM and no
+    // temporary key file: `decode_secret_key` takes the PEM text directly.
 
-    /// aes256-cbc, Passwort "blabla" (aus russh-Testsuite uebernommen).
+    /// aes256-cbc, password "blabla" (from russh's test suite).
     const ED25519_KEY: &str = "-----BEGIN OPENSSH PRIVATE KEY-----
 b3BlbnNzaC1rZXktdjEAAAAACmFlczI1Ni1jYmMAAAAGYmNyeXB0AAAAGAAAABDLGyfA39
 J2FcJygtYqi5ISAAAAEAAAAAEAAAAzAAAAC3NzaC1lZDI1NTE5AAAAIN+Wjn4+4Fcvl2Jl
@@ -1150,8 +1125,8 @@ e+JpiSq66Z6GIt0801skPh20jxOO3F52SoX1IeO5D5PXfZrfSZlw6S8c7bwyp2FHxDewRx
 7/wNsnDM0T7nLv/Q==
 -----END OPENSSH PRIVATE KEY-----";
 
-    /// aes256-ctr (nicht-AEAD, checkint-basierte Passwort-Pruefung),
-    /// Passwort "test" (aus russh-Testsuite uebernommen).
+    /// aes256-ctr (not AEAD, so the password is checked through the
+    /// checkint), password "test" (from russh's test suite).
     const ED25519_AESCTR_KEY: &str = "-----BEGIN OPENSSH PRIVATE KEY-----
 b3BlbnNzaC1rZXktdjEAAAAACmFlczI1Ni1jdHIAAAAGYmNyeXB0AAAAGAAAABD1phlku5
 A2G7Q9iP+DcOc9AAAAEAAAAAEAAAAzAAAAC3NzaC1lZDI1NTE5AAAAIHeLC1lWiCYrXsf/
@@ -1161,10 +1136,10 @@ dP3jryYgvsCIBAA5jMWSjrmnOTXhidqcOy4xYCrAttzSnZ/cUadfBenL+DQq6neffw7j8r
 sJWR7W+cGvJ/vLsw==
 -----END OPENSSH PRIVATE KEY-----";
 
-    /// Eine unverschluesselte OpenSSH-Schluesseldatei mit beschaedigtem
-    /// Pruefwert (die beiden "checkint" passen nicht zusammen) liefert
-    /// denselben "cryptographic error" wie eine falsche Passphrase. Ohne
-    /// Passphrase ist sie unlesbar, nicht falsch entsperrt.
+    /// An unencrypted OpenSSH key file with a damaged check value (the two
+    /// "checkint" values differ) gives the same "cryptographic error" as a
+    /// wrong passphrase. Without a passphrase it is unreadable, not wrongly
+    /// unlocked.
     #[test]
     fn a_damaged_unencrypted_key_is_unreadable_not_a_wrong_passphrase() {
         use base64::Engine;
@@ -1179,9 +1154,9 @@ sJWR7W+cGvJ/vLsw==
         let mut bytes = base64::engine::general_purpose::STANDARD
             .decode(body)
             .unwrap();
-        // Aufbau nach PROTOCOL.key: Magie, ciphername, kdfname, kdfoptions,
-        // Anzahl der Schluessel, oeffentlicher Schluessel, dann die Laenge
-        // des privaten Teils und darin zuerst die beiden checkints.
+        // Layout per PROTOCOL.key: magic, ciphername, kdfname, kdfoptions,
+        // number of keys, public key, then the length of the private part,
+        // and in it first the two checkints.
         let mut pos = b"openssh-key-v1\0".len();
         let skip = |bytes: &[u8], pos: &mut usize| {
             let len = u32::from_be_bytes(bytes[*pos..*pos + 4].try_into().unwrap()) as usize;
@@ -1213,7 +1188,7 @@ sJWR7W+cGvJ/vLsw==
         );
         let err = decode_key_source(&damaged, None).unwrap_err();
         assert!(matches!(err, AuthError::KeyUnreadable(_)), "{err:?}");
-        // Mit Passphrase bleibt die Meldung die einer falschen Passphrase.
+        // With a passphrase the message stays that of a wrong passphrase.
         let wrong = decode_key_source(ED25519_AESCTR_KEY, Some("definitely-wrong")).unwrap_err();
         assert!(matches!(wrong, AuthError::PassphraseWrong), "{wrong:?}");
     }
@@ -1231,9 +1206,9 @@ sJWR7W+cGvJ/vLsw==
 
     #[test]
     fn real_encrypted_key_with_wrong_password_yields_passphrase_wrong() {
-        // aes256-ctr: checkint-Vergleich schlaegt bei falschem Passwort fehl,
-        // die Fehlermeldung enthaelt "cryptographic error", NICHT
-        // "decryption failed" oder "mac" (siehe Doc-Kommentar oben).
+        // aes256-ctr: the checkint comparison fails on a wrong password, and
+        // the message holds "cryptographic error", NOT "decryption failed"
+        // or "mac" (see the doc comment of `classify_key_error`).
         let err = russh::keys::decode_secret_key(ED25519_AESCTR_KEY, Some("definitely-wrong"))
             .unwrap_err();
         let msg = err.to_string();
@@ -1246,17 +1221,15 @@ sJWR7W+cGvJ/vLsw==
 
     #[test]
     fn real_key_with_correct_password_decodes() {
-        // Gegenprobe zum vorigen Test: richtiges Passwort funktioniert,
-        // die Fixtur ist also tatsaechlich das, was sie zu sein behauptet.
+        // Counter-check to the previous test: the right password works, so
+        // the fixture really is what it claims to be.
         assert!(russh::keys::decode_secret_key(ED25519_AESCTR_KEY, Some("test")).is_ok());
         assert!(russh::keys::decode_secret_key(ED25519_KEY, Some("blabla")).is_ok());
     }
 
-    // --- Passwort-Zweig: Unit-Tests gegen die Fehlerklassifikation statt
-    // gegen die echte VM. `AuthResult` und `MethodSet` sind von aussen
-    // konstruierbar (russh::client::AuthResult re-exportiert
-    // crate::auth::AuthResult, siehe russh-0.62.4/src/client/mod.rs:60),
-    // deshalb ohne Netzwerkverbindung testbar.
+    // --- Password branch: unit tests against the error classification
+    // instead of a real host. `classify_password_failure` takes a `MethodSet`,
+    // which can be built from outside, so no network connection is needed.
 
     #[test]
     fn password_wrong_when_server_still_offers_password_auth() {
@@ -1270,10 +1243,10 @@ sJWR7W+cGvJ/vLsw==
 
     #[test]
     fn password_not_offered_when_server_drops_it_from_remaining_methods() {
-        // Server bietet laut Antwort nur noch publickey an -- Passwort-Auth
-        // war fuer diesen Account nie eine Option (z. B.
-        // `PasswordAuthentication no`). Das Passwort wurde nie geprueft,
-        // "falsches Passwort" waere hier die falsche Meldung.
+        // The server's answer offers only publickey: password authentication
+        // was never an option for this account (for example
+        // `PasswordAuthentication no`). The password was never checked, so
+        // "wrong password" would be the wrong message.
         let mut remaining = russh::MethodSet::empty();
         remaining.push(russh::MethodKind::PublicKey);
         match classify_password_failure(&remaining, false) {
@@ -1282,11 +1255,11 @@ sJWR7W+cGvJ/vLsw==
         }
     }
 
-    /// Spec 2026-11-15 §3.4: die Meldung zu einer abgelehnten Anmeldung nennt
-    /// je Weg, was der Nutzer als Naechstes prueft. Gebaut ueber die Erzeuger
-    /// (`classify_publickey_failure` mit den Marken beider Wege,
-    /// `classify_password_failure`), damit ein Erzeuger mit einer anderen
-    /// Marke nicht still in den allgemeinen Zweig faellt.
+    /// Spec 2026-11-15 §3.4: the message for a refused sign-in names, per way,
+    /// what the user checks next. Built through the producers
+    /// (`classify_publickey_failure` with the labels of both ways,
+    /// `classify_password_failure`), so that a producer with another label
+    /// does not silently fall into the general branch.
     #[test]
     fn a_refused_sign_in_names_the_next_check_for_its_method() {
         let key = classify_publickey_failure(false, "publickey").user_message();
@@ -1312,29 +1285,26 @@ sJWR7W+cGvJ/vLsw==
         assert_ne!(key, agent);
         assert_ne!(key, password);
         assert_ne!(agent, password);
-        // Keiner der drei Saetze behauptet mehr, der Server biete die Methode
-        // nicht an: beim Schluessel weiss das der Klassifikator nicht.
+        // Neither the key nor the agent message claims that the server does
+        // not offer the method: for public keys the classifier cannot know.
         for message in [key, agent] {
             assert!(!message.contains("does not offer"), "{message}");
         }
     }
 
-    // --- partial_success in allen drei Auth-Zweigen. Ein korrektes
-    // Passwort/Schluessel/Agent-Key bei serverseitig erzwungener
-    // Mehrfaktor-Authentifizierung (`AuthenticationMethods
-    // publickey,password`) liefert `AuthResult::Failure { partial_success:
-    // true, .. }` -- ohne die Pruefung unten waere das als
-    // `MethodNotOffered` (Passwort-/Schluessel-Zweig identisch) oder
-    // generisch als `PasswordWrong` fehlklassifiziert, obwohl der Faktor
-    // akzeptiert wurde.
+    // --- partial_success in all three auth branches. A correct password,
+    // key or agent key under server-enforced multi-factor authentication
+    // (`AuthenticationMethods publickey,password`) gives
+    // `AuthResult::Failure { partial_success: true, .. }`. Without the check
+    // it would be misclassified as `MethodNotOffered` (password and key
+    // branch alike) or as `PasswordWrong`, though the factor was accepted.
 
     #[test]
     fn password_partial_success_is_neither_wrong_password_nor_generic_not_offered() {
-        // Server hat ein KORREKTES Passwort akzeptiert, verlangt aber noch
-        // einen zweiten Faktor -- weder "falsches Passwort" (das Passwort
-        // war korrekt) noch die generische "Server bietet das nicht an"
-        // (er bietet es sehr wohl an und hat es akzeptiert) waere hier
-        // ehrlich.
+        // The server accepted a CORRECT password but still requires a second
+        // factor: neither "wrong password" (the password was right) nor the
+        // generic "the server does not offer this" (it does, and accepted
+        // it) would be honest here.
         let mut remaining = russh::MethodSet::empty();
         remaining.push(russh::MethodKind::PublicKey);
         let err = classify_password_failure(&remaining, true);
@@ -1357,7 +1327,7 @@ sJWR7W+cGvJ/vLsw==
 
     #[test]
     fn publickey_partial_success_is_reported_as_multi_factor_required() {
-        // Schluessel- und Agent-Weg teilen sich `classify_publickey_failure`.
+        // The key and agent ways share `classify_publickey_failure`.
         let err = classify_publickey_failure(true, "publickey");
         assert!(
             matches!(err, AuthError::MultiFactorRequired(_)),
@@ -1369,9 +1339,9 @@ sJWR7W+cGvJ/vLsw==
         );
     }
 
-    /// Display- und Nutzertext der Mehrfaktor- und der Leerer-Agent-Meldung
-    /// sind woertlich festgehalten: beide landen in Fehlerketten und beim
-    /// Nutzer, und eine Umstellung der Fehlertypen darf keinen davon aendern.
+    /// The display and user texts of the multi-factor and the empty-agent
+    /// errors are pinned word for word: both end up in error chains and with
+    /// the user, and a change of the error types must not change any of them.
     #[test]
     fn multi_factor_and_empty_agent_errors_keep_their_display_and_user_text() {
         let mut remaining = russh::MethodSet::empty();
@@ -1416,8 +1386,9 @@ sJWR7W+cGvJ/vLsw==
 
     #[test]
     fn publickey_failure_without_partial_success_stays_generic_method_not_offered() {
-        // Gegenprobe zum vorigen Test: ohne partial_success bleibt es beim
-        // generischen Verhalten.
+        // Counter-check to
+        // `publickey_partial_success_is_reported_as_multi_factor_required`:
+        // without partial_success the generic behaviour stays.
         let err = classify_publickey_failure(false, "publickey");
         match err {
             AuthError::MethodNotOffered(detail) => assert_eq!(detail, "publickey"),
@@ -1445,10 +1416,10 @@ sJWR7W+cGvJ/vLsw==
         );
     }
 
-    // --- "Agent nicht erreichbar" und "Agent erreichbar, aber keine
-    // Identitaeten geladen" muessen unterscheidbare Meldungen liefern -- die
-    // erste raet zum Dienst-Neustart, die zweite zu `ssh-add`. Vertauscht
-    // waeren beide Ratschlaege falsch.
+    // --- "Agent not reachable" and "agent reachable, but no identities
+    // loaded" must give distinct messages: the first names the way to the
+    // agent, the second advises `ssh-add`. Swapped, both pieces of advice
+    // would be wrong.
 
     #[test]
     fn agent_unreachable_is_distinct_from_agent_reachable_without_identities() {
@@ -1464,7 +1435,7 @@ sJWR7W+cGvJ/vLsw==
             "'Agent nicht erreichbar' und 'Agent ohne Identitaeten' duerfen nicht dieselbe \
              Meldung liefern"
         );
-        // Unter Windows der Dienst, sonst der Socket aus `SSH_AUTH_SOCK`.
+        // On Windows the service, otherwise the socket from `SSH_AUTH_SOCK`.
         let hint = if cfg!(windows) {
             "start-service"
         } else {
@@ -1491,13 +1462,12 @@ sJWR7W+cGvJ/vLsw==
     #[cfg(windows)]
     #[tokio::test]
     async fn agent_unavailable_when_pipe_does_not_exist() {
-        // Testet deterministisch die Windows-11-Standardsituation ("Dienst
-        // aus"), unabhaengig davon, ob auf der Build-Maschine zufaellig ein
-        // echter ssh-agent-Dienst laeuft: ein frei erfundener Pipe-Name
-        // existiert garantiert nicht. `connect_named_pipe` haengt dabei laut
-        // Quellstudium nicht (nur `ERROR_PIPE_BUSY` fuehrt zum Retry-Loop,
-        // `NotFound` bricht sofort ab) -- der Timeout ist trotzdem als Netz
-        // vorhanden, falls diese Annahme je nicht mehr stimmt.
+        // Tests the Windows 11 default ("service off") deterministically,
+        // whether or not a real ssh-agent service happens to run on the build
+        // machine: a made-up pipe name surely does not exist. Per the russh
+        // source, `connect_named_pipe` does not hang here (only
+        // `ERROR_PIPE_BUSY` leads to the retry loop, `NotFound` ends it at
+        // once); the timeout is still there as a net, in case that changes.
         let result = tokio::time::timeout(
             std::time::Duration::from_secs(5),
             connect_agent_at(r"\\.\pipe\aidevbridge-nonexistent-test-pipe"),
@@ -1507,12 +1477,11 @@ sJWR7W+cGvJ/vLsw==
         assert!(matches!(result, Err(AuthError::AgentUnavailable(_))));
     }
 
-    /// Unix-Pendant zu `agent_unavailable_when_pipe_does_not_exist` oben: der
-    /// `#[cfg(unix)]`-Zweig laeuft auf einer Windows-Entwicklungsmaschine
-    /// durch keinen Compiler -- dieser Test gibt dem Pfad wenigstens EINEN
-    /// Test, den die Ubuntu-CI tatsaechlich ausfuehrt (auf Windows ist er per
-    /// `cfg(unix)` komplett abwesend; den Linux-Uebersetzungsnachweis liefert
-    /// ein separates `cargo check`).
+    /// The Unix counterpart of `agent_unavailable_when_pipe_does_not_exist`
+    /// above. A Windows development machine never compiles the `#[cfg(unix)]`
+    /// code; this test runs it in the Linux and macOS CI. It calls the
+    /// test-only `connect_agent_at`: the production `connect_agent`
+    /// (`connect_env()`) runs only in the ignored VM acceptance suite.
     #[cfg(unix)]
     #[tokio::test]
     async fn agent_unavailable_when_socket_does_not_exist() {
@@ -1543,9 +1512,9 @@ sJWR7W+cGvJ/vLsw==
         }
     }
 
-    // --- Agent-Weg gegen einen echten russh-Server im Prozess. Server und
-    // Agent haengen an `tokio::io::duplex`, damit der Test ohne Socket, Pipe
-    // oder echten ssh-agent auch in der Windows-CI laeuft.
+    // --- The agent way against a real russh server in the process. Server
+    // and agent hang on `tokio::io::duplex`, so that the test runs without a
+    // socket, pipe or real ssh-agent, also in the Windows CI.
 
     struct AnyHostKey;
 
@@ -1559,10 +1528,10 @@ sJWR7W+cGvJ/vLsw==
         }
     }
 
-    /// Bietet jeden Schluessel per PK_OK an, sodass der Client wirklich
-    /// signieren muss. Eine Signatur nimmt er nur fuer `accept` an. Mit
-    /// `hang_up_at` beendet er die Session beim so vielten Angebot, wie ein
-    /// Server nach MaxAuthTries oder LoginGraceTime.
+    /// Answers every offered key with PK_OK, so that the client really has to
+    /// sign. It accepts a signature only for `accept`. With `hang_up_at` it
+    /// ends the session at that offer, counted from 1, like a server after
+    /// MaxAuthTries or LoginGraceTime.
     struct OfferingServer {
         offered: Arc<AtomicUsize>,
         accept: Option<russh::keys::PublicKey>,
@@ -1599,20 +1568,19 @@ sJWR7W+cGvJ/vLsw==
         }
     }
 
-    /// Was der Fixture-Agent auf eine Signaturanfrage fuer eine Identitaet
-    /// tut.
+    /// What the fixture agent does on a sign request for an identity.
     enum AgentAnswer {
-        /// SSH_AGENT_FAILURE, wie nach einer abgelehnten `ssh-add -c`-Rueckfrage
-        /// oder bei einem FIDO-Schluessel ohne Beruehrung.
+        /// SSH_AGENT_FAILURE, as after a declined `ssh-add -c` confirmation
+        /// or for a FIDO key that was not touched.
         Refuse,
-        /// Signiert mit dem privaten Schluessel.
+        /// Signs with the private key.
         Sign(Box<russh::keys::PrivateKey>),
-        /// Schliesst die Verbindung, wie ein abgestuerzter Agent.
+        /// Closes the connection, like a crashed agent.
         HangUp,
     }
 
-    /// Minimaler ssh-agent nach draft-miller-ssh-agent: listet die
-    /// Identitaeten und beantwortet jede Signaturanfrage nach `AgentAnswer`.
+    /// A minimal ssh-agent after draft-miller-ssh-agent: lists the identities
+    /// and answers each sign request according to `AgentAnswer`.
     async fn fixture_agent(
         mut io: tokio::io::DuplexStream,
         identities: Vec<(russh::keys::PublicKey, AgentAnswer)>,
@@ -1644,7 +1612,7 @@ sJWR7W+cGvJ/vLsw==
         loop {
             let mut length = [0u8; 4];
             if io.read_exact(&mut length).await.is_err() {
-                // Der Client hat seine Seite geschlossen.
+                // The client closed its side.
                 return Ok(());
             }
             let mut request = vec![0u8; u32::from_be_bytes(length) as usize];
@@ -1686,7 +1654,7 @@ sJWR7W+cGvJ/vLsw==
         }
     }
 
-    /// Die beiden ed25519-Schluessel der Fixtures, in fester Reihenfolge.
+    /// The two ed25519 keys of the fixtures, in a fixed order.
     fn agent_fixture_keys() -> [russh::keys::PrivateKey; 2] {
         [(ED25519_AESCTR_KEY, "test"), (ED25519_KEY, "blabla")].map(|(source, password)| {
             russh::keys::decode_secret_key(source, Some(password)).unwrap()
@@ -1699,8 +1667,8 @@ sJWR7W+cGvJ/vLsw==
         sign_requests: usize,
     }
 
-    /// Meldet sich mit dem Fixture-Agenten bei einem `OfferingServer` an und
-    /// prueft danach, dass Server und Agent das Ende sehen.
+    /// Signs in with the fixture agent at an `OfferingServer`, then checks
+    /// that server and agent see the end.
     async fn run_agent_auth(
         identities: Vec<(russh::keys::PublicKey, AgentAnswer)>,
         accept: Option<russh::keys::PublicKey>,
@@ -1820,8 +1788,8 @@ sJWR7W+cGvJ/vLsw==
         assert_eq!(run.sign_requests, 2);
     }
 
-    /// Lehnt der Server die zweite Identitaet ab, nachdem der Agent die erste
-    /// verweigert hat, bleibt die Verweigerung der Grund.
+    /// If the server rejects the second identity after the agent refused the
+    /// first, the refusal stays the reason.
     #[tokio::test]
     async fn a_refusal_outweighs_a_later_rejection_by_the_server() {
         let [first, second] = agent_fixture_keys();
@@ -1844,8 +1812,8 @@ sJWR7W+cGvJ/vLsw==
         assert_eq!(run.sign_requests, 2);
     }
 
-    /// Ein Agent, der mitten in der Anmeldung die Verbindung verliert, beendet
-    /// die Schleife: Auch die naechste Identitaet bekaeme keine Signatur.
+    /// An agent that loses the connection in the middle of the sign-in ends
+    /// the loop: the next identity would get no signature either.
     #[tokio::test]
     async fn an_agent_that_hangs_up_ends_the_identity_loop() {
         let [first, second] = agent_fixture_keys();
@@ -1869,9 +1837,9 @@ sJWR7W+cGvJ/vLsw==
         assert_eq!(run.sign_requests, 1);
     }
 
-    /// Beendet der Server die Session nach einer verweigerten Signatur, etwa
-    /// weil MaxAuthTries erreicht ist, bleibt die Verweigerung der Grund und
-    /// wird nicht zu "Host nicht erreichbar".
+    /// If the server ends the session after a refused signature, for example
+    /// because MaxAuthTries is reached, the refusal stays the reason and does
+    /// not turn into "host not reachable".
     #[tokio::test]
     async fn a_session_lost_after_a_refusal_stays_a_signing_failure() {
         let [first, second] = agent_fixture_keys();
