@@ -37,9 +37,9 @@ export interface TileLimits {
 
 export const TILE_LIMITS: TileLimits = Object.freeze({ total: MAX_TILES, perHost: MAX_TILES_PER_HOST });
 
-/** What choosing a session does (spec §5.1). Only Ctrl+click and Ctrl+Enter
- * replace (§5.2), so replacing has a wider type of its own (`ReplacePlan`):
- * `openSession` never has to handle that case. */
+/** What choosing a session does (spec 2026-10-19 §5.1). Only Ctrl+click and
+ * Ctrl+Enter replace (§5.2), so replacing has a wider type of its own
+ * (`ReplacePlan`): `openSession` never has to handle that case. */
 export type OpenPlan =
   | { kind: "focus"; tileId: number }
   | { kind: "add" }
@@ -52,11 +52,11 @@ function hostCount(tiles: readonly Tile[], hostId: string, hostOf: (key: string)
 }
 
 /** A click in the waiting lane or the list, Enter in quick open,
- * Ctrl+Shift+A, "New session" (spec §5.1): open -> focus, otherwise add, at a
- * limit nothing (§5.3). The limit per host comes before the total, because
- * its notice names the more precise reason. `key` is `null` for a session
- * that does not exist yet ("New session"): it is in no tile, and only the two
- * limits count. */
+ * Ctrl+Shift+A, "New session" (spec 2026-10-19 §5.1): open -> focus,
+ * otherwise add, at a limit nothing (§5.3). The limit per host comes before
+ * the total, because its notice names the more precise reason. `key` is
+ * `null` for a session that does not exist yet ("New session"): it is in no
+ * tile, and only the two limits count. */
 export function planOpen(
   tiles: readonly Tile[],
   key: string | null,
@@ -71,9 +71,10 @@ export function planOpen(
   return { kind: "add" };
 }
 
-/** Ctrl+click, Ctrl+Enter (spec §5.2): replaces the focused tile in its
- * place. The total does not change; the count per host changes only when the
- * focused tile belongs to another host, so only then does its limit apply. */
+/** Ctrl+click, Ctrl+Enter (spec 2026-10-19 §5.2): replaces the focused tile
+ * in its place. The total does not change; the count per host changes only
+ * when the focused tile belongs to another host, so only then does its limit
+ * apply. */
 export function planReplace(
   tiles: readonly Tile[],
   key: string,

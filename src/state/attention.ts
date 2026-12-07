@@ -3,7 +3,7 @@ import { sessionKeyOf, type Host, type Session } from "./app-state";
 /** Whether a session's agent status is a current observation. The rule lives
  * in `AppState.isSessionStatusCurrent`; callers pass it in. The last value of
  * a stale or disconnected host, or a value kept after a failed status source
- * (UX spec 5.2), is history, not a current waiting session. */
+ * (UX spec §5.2), is history, not a current waiting session. */
 export type StatusCurrent = (host: Host, session: Session) => boolean;
 
 export function waitingSessions(hosts: Host[], isCurrent: StatusCurrent): Session[] {

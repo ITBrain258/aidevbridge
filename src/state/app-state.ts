@@ -39,8 +39,9 @@ function isLiveStatus(status: string | null | undefined): boolean {
   return status === "waiting" || status === "busy" || status === "idle";
 }
 
-/** The socket of a session (spec 2026-10-25 §5): the app's own, or the
- * user's default tmux socket. A missing `socket` means the own one. */
+/** The socket of a session (standard-socket spec 2026-10-25 §5): the app's
+ * own, or the user's default tmux socket. A missing `socket` means the own
+ * one. */
 export type SessionSocket = "app" | "default";
 
 export interface Session {
@@ -60,8 +61,8 @@ export interface Session {
   statusReason?: string | null;
   /** Why the list gave no binding (`SessionListItemDto.unverified`). */
   unverified?: string | null;
-  /** Attached clients according to the inventory (spec 2026-10-25 §10,
-   * item 2). */
+  /** Attached clients according to the inventory (standard-socket spec
+   * 2026-10-25 §10, item 2). */
   attached?: number | null;
 }
 
@@ -73,8 +74,9 @@ export interface Host {
   id: string;
   /** The runtime ID taken over when a connection succeeds, or `null`.
    * `begin_connect` reserves it before the network connection is made; until
-   * the connection succeeds, the connect attempt holds it on its own, so that
-   * a cancel and old tiles never mean the same runtime ID.
+   * the connection succeeds, the connect attempt holds it on its own
+   * (`connectReservations` in `main.ts`, or `first-run.ts` for the first
+   * run), so that a cancel and old tiles never mean the same runtime ID.
    *
    * `null` means "nothing can run under this ID any more"; it is set on an
    * explicit disconnect (`setRuntimeId` below). On `failed` the old ID stays
@@ -127,13 +129,14 @@ export interface Host {
   /** `hostFromEntry` (`main.ts`) loads both fields from `list_hosts`, so
    * `editHost` also keeps values that were saved by hand. They are no runtime
    * options: create, list, attach and kill use the own socket, new panes the
-   * global history default; `HostEntry.tmux_socket` stays unread (spec
-   * 2026-10-25 §2). Optional for hosts built without a saved entry. */
+   * global history default; `HostEntry.tmux_socket` stays unread
+   * (standard-socket spec 2026-10-25 §2). Optional for hosts built without a
+   * saved entry. */
   tmuxSocket?: string;
   historyLimit?: number;
-  /** The switch "Show tmux sessions" (spec 2026-10-25 §10, item 1): when it
-   * is off, the app does not read this host's default socket at all. Missing
-   * means on. */
+  /** The switch "Show tmux sessions" (standard-socket spec 2026-10-25 §10,
+   * item 1): when it is off, the app does not read this host's default socket
+   * at all. Missing means on. */
   showDefaultSocket?: boolean;
 }
 
@@ -145,13 +148,14 @@ export type HostSettings = Pick<
 >;
 
 /** Host-qualified, because two hosts may have tmux sessions of the same
- * name; a name alone would be ambiguous.
+ * name; a name alone would be ambiguous (spec 2026-07-25 §4.3).
  *
- * The socket is part of it too (spec 2026-10-25 §5): a session of the same
- * name can exist on both. The own key stays "hostId/name", that of the
- * default socket is "hostId/default:name"; a tmux name never contains ":"
- * (tmux replaces it), so neither form can match the other. The host prefix is
- * the same for both, and the limit per host counts them together. */
+ * The socket is part of it too (standard-socket spec 2026-10-25 §5): a
+ * session of the same name can exist on both. The own key stays
+ * "hostId/name", that of the default socket is "hostId/default:name"; a tmux
+ * name never contains ":" (tmux replaces it), so neither form can match the
+ * other. The host prefix is the same for both, and the limit per host counts
+ * them together. */
 export function sessionKey(hostId: string, name: string, socket: SessionSocket = "app"): string {
   return socket === "default" ? `${hostId}/default:${name}` : `${hostId}/${name}`;
 }
@@ -160,8 +164,9 @@ export function socketOf(session: { socket?: SessionSocket }): SessionSocket {
   return session.socket ?? "app";
 }
 
-/** A session of the default socket opens only with its full binding (spec
- * 2026-10-25 §6.4); without it the backend would refuse. The ONE rule for
+/** A session of the default socket opens only with its full binding
+ * (standard-socket spec 2026-10-25 §6.4); without it the backend would
+ * refuse. The ONE rule for
  * every way into a tile: sidebar, quick open, waiting lane, Ctrl+Shift+A, the
  * open after connecting, and the workspace. */
 export function isOpenable(session: Session): boolean {
@@ -215,7 +220,7 @@ export class AppState {
   /** Hosts that are being reconnected after their terminal connection was lost. */
   #hostReconnects = new Set<string>();
   /** Per host, the version of a server on the default socket that the app
-   * does not attach to (spec 2026-10-25 §6.2). */
+   * does not attach to (standard-socket spec 2026-10-25 §6.2). */
   #unsupportedDefault = new Map<string, string>();
 
   /** The host row names it as the reason why the group stays empty. */
@@ -268,9 +273,9 @@ export class AppState {
     this.#notify();
   }
 
-  /** Key of the states that hold per (host, socket) (spec 2026-10-25 §6.3,
-   * §7): list state, freshness and kept status. The own socket keeps the bare
-   * host ID. */
+  /** Key of the states that hold per (host, socket) (standard-socket spec
+   * 2026-10-25 §6.3, §7): list state, freshness and kept status. The own
+   * socket keeps the bare host ID. */
   #scope(hostId: string, socket: SessionSocket): string {
     return socket === "default" ? `${hostId}\u0000default` : hostId;
   }
@@ -294,8 +299,8 @@ export class AppState {
    * step 1, §4.6): the host is connected and a status query succeeded after
    * the last failed query, control breakdown or new connection. Otherwise the
    * shown values are history. `isSessionStatusCurrent` builds on it.
-   * Per socket (spec 2026-10-25 §6.3): a failure of the default socket never
-   * makes the own sessions stale. */
+   * Per socket (standard-socket spec 2026-10-25 §6.3): a failure of the
+   * default socket never makes the own sessions stale. */
   isStatusCurrent(hostId: string, socket: SessionSocket = "app"): boolean {
     const host = this.hosts.find((h) => h.id === hostId);
     return host?.state === "connected" && !this.statusFreshnessForHost(hostId, socket).stale;
@@ -475,7 +480,7 @@ export class AppState {
     return id === null ? null : (this.tiles.find((tile) => tile.id === id) ?? null);
   }
 
-  /** The tile of this session; there is at most one (§4.1). */
+  /** The tile of this session; there is at most one (spec 2026-10-19 §4.1). */
   tileForSession(key: string): Tile | null {
     return this.tiles.find((tile) => tile.sessionKey === key) ?? null;
   }
@@ -661,8 +666,8 @@ export class AppState {
    * stale (`keepStatusStale`). Every other row is a real observation and lifts
    * such a mark, even when the value stays the same.
    *
-   * `socket` (spec 2026-10-25 §6.3): the query of one socket touches only that
-   * socket's sessions, and only its freshness. */
+   * `socket` (standard-socket spec 2026-10-25 §6.3): the query of one socket
+   * touches only that socket's sessions, and only its freshness. */
   patchSessionStatus(
     hostId: string,
     updates: Array<{
@@ -729,11 +734,11 @@ export class AppState {
     if (changed) this.#notify();
   }
 
-  /** The switch "Show tmux sessions" is off (spec 2026-10-25 §10, item 1):
-   * the sessions of this socket go, with their tiles, and its list state
-   * counts as never loaded again. Saved tiles then keep waiting instead of
-   * being dropped as listed and missing. Notifies only when there were
-   * sessions. */
+  /** The switch "Show tmux sessions" is off (standard-socket spec 2026-10-25
+   * §10, item 1): the sessions of this socket go, with their tiles, and its
+   * list state counts as never loaded again. Saved tiles then keep waiting
+   * instead of being dropped as listed and missing. Notifies only when there
+   * were sessions. */
   clearSocket(hostId: string, socket: SessionSocket): void {
     const host = this.hosts.find((h) => h.id === hostId);
     if (!host) return;
@@ -760,9 +765,9 @@ export class AppState {
    * (attention, tiles, terminal mount) sees the complete record. A field a
    * record leaves undefined keeps its previous value; `null` clears it.
    *
-   * Per socket (spec 2026-10-25 §7): the list of one socket replaces only
-   * that socket's sessions and closes only its vanished tiles. The own
-   * sessions come before those of the default socket. */
+   * Per socket (standard-socket spec 2026-10-25 §7): the list of one socket
+   * replaces only that socket's sessions and closes only its vanished tiles.
+   * The own sessions come before those of the default socket. */
   setSessionRecords(
     hostId: string,
     records: Array<
@@ -883,8 +888,8 @@ export class AppState {
     const tile = this.tileById(plan.tileId)!;
     const previousKey = tile.sessionKey;
     tile.sessionKey = key;
-    // The channel of the old session goes (`grid.ts::reconcile` mounts anew
-    // in the same tile); the session itself runs on.
+    // The old session's channel is closed (`grid.ts::reconcile` mounts a
+    // fresh one in the same tile); the session itself runs on.
     this.#releaseSession(previousKey);
     this.#markOpened(hostId, name, socket);
     this.#endOtherMaximize(tile.id);
@@ -911,7 +916,7 @@ export class AppState {
     return plan.kind === "limit" ? { kind: "limit", scope: plan.scope, hostId } : null;
   }
 
-  /** Carries out a plan from `planOpen` (spec §5.1, §5.3). */
+  /** Carries out a plan from `planOpen` (spec 2026-10-19 §5.1, §5.3). */
   #applyPlan(plan: OpenPlan, hostId: string, name: string, socket: SessionSocket): OpenResult {
     if (plan.kind === "limit") return { kind: "limit", scope: plan.scope, hostId };
     if (plan.kind === "focus") {
@@ -977,7 +982,8 @@ export class AppState {
 
   /** After a tile was removed: a maximize of this tile ends (otherwise the
    * grid would show an empty area with no way back), and the focus goes to
-   * the tile now at its position, otherwise to the one before (§5.5). */
+   * the tile now at its position, otherwise to the one before (spec
+   * 2026-10-19 §5.5). */
   #forgetTile(id: number, position: number): void {
     if (this.maximizedTile === id) this.maximizedTile = null;
     if (this.#lastOccupiedFocus?.id === id) this.#lastOccupiedFocus = null;
@@ -1006,8 +1012,9 @@ export class AppState {
     return true;
   }
 
-  /** Ctrl+Shift+Up/Down (§5.7): focus to the previous or next tile, wrapping
-   * around; without focus, Down starts at the front and Up at the back. */
+  /** Ctrl+Shift+Up/Down (spec 2026-10-19 §5.7): focus to the previous or next
+   * tile, wrapping around; without focus, Down starts at the front and Up at
+   * the back. */
   focusAdjacentTile(delta: 1 | -1): boolean {
     const count = this.tiles.length;
     if (count === 0) return false;
@@ -1026,8 +1033,8 @@ export class AppState {
     this.#notify();
   }
 
-  /** Ctrl+Shift+Page Up/Down (§5.4): one position forward or back, without
-   * wrapping. Returns the new position, `null` at the edge. */
+  /** Ctrl+Shift+Page Up/Down (spec 2026-10-19 §5.4): one position forward or
+   * back, without wrapping. Returns the new position, `null` at the edge. */
   moveTile(id: number, delta: 1 | -1): number | null {
     const from = this.tilePosition(id);
     if (from === null) return null;
@@ -1080,7 +1087,8 @@ export class AppState {
 
   /** Locks the input of ONE session. `main.ts` calls it when a channel dies
    * (`terminal://connection-lost`), when the host's terminal connection is
-   * lost, or when an `open_terminal` fails.
+   * lost, and when the grid reports a failed open of a tile that stays (a
+   * quiet reattach series reports only when it gives up).
    *
    * Returns early instead of notifying every time: the callers can fire
    * several times for the same, already locked session (a lost transport
@@ -1088,9 +1096,10 @@ export class AppState {
    * fails again). A mutator that notifies without a change costs a full
    * render for nothing.
    *
-   * Lifting the lock of a tile that stays is NOT here but in
-   * `applyInputLocks`: it depends on whether the tile is getting a fresh
-   * channel, and only the grid knows that (`grid.ts`: `reconcile`,
+   * Apart from a fresh connection, which lifts all locks of its host
+   * (`setRuntimeId`), lifting the lock of a tile that stays is in
+   * `applyInputLocks`: it depends on whether the tile is getting
+   * a fresh channel, and only the grid knows that (`grid.ts`: `reconcile`,
    * `requestReconnect`). */
   lockInput(hostId: string, name: string, socket: SessionSocket = "app"): void {
     const session = this.#session(hostId, name, socket);
@@ -1120,7 +1129,7 @@ export class AppState {
    *
    * Keys instead of `hostId`/`name` pairs: two hosts, or the two sockets of
    * one host, may have tmux sessions of the same name, and `sessionKey`
-   * tells them apart. */
+   * tells them apart (spec 2026-07-25 §4.3). */
   applyInputLocks(lock: string[], release: string[]): void {
     let changed = false;
     for (const host of this.hosts) {

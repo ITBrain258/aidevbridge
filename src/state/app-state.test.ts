@@ -28,7 +28,7 @@ describe("AppState", () => {
     expect(sessionKey("h1", "ab_x")).not.toBe(sessionKey("h2", "ab_x"));
   });
 
-  // `removeHost` takes the host's tiles itself, even when the caller has not
+  // `removeHost` removes the host's tiles itself, even when the caller has not
   // closed them: a tile whose host is gone would be a dead end, like the tile
   // of a vanished session (see `setSessionRecords`).
   it("removing a host clears its tiles and leaves those of the others", () => {
@@ -87,8 +87,9 @@ describe("AppState", () => {
   it("matches locks in both directions and notifies only on a change", () => {
     const s = new AppState();
     // Two hosts with sessions of the SAME name: that is what `sessionKey` is
-    // for. With different names, "first match by name" and "the session
-    // really meant" would be the same, and mixing them up would not show.
+    // for (spec 2026-07-25 §4.3). With different names, "first match by name"
+    // and "the session really meant" would be the same, and mixing them up
+    // would not show.
     s.upsertHost(host("h1", ["gleich"]));
     s.upsertHost(host("h2", ["gleich"]));
     s.lockInput("h1", "gleich");
@@ -466,7 +467,7 @@ describe("AppState: tile list (spec 2026-10-19 §4.1, §5.1, §5.5, §5.7)", () 
     expect(s.focusedTile).toBe(c);
   });
 
-  it("removeHost takes only that host's tiles; afterwards no reference points at a removed id", () => {
+  it("removeHost removes only that host's tiles; afterwards no reference points at a removed id", () => {
     const s = new AppState();
     s.upsertHost(host("h1", ["a", "b"]));
     s.upsertHost(host("h2", ["x"]));
@@ -833,7 +834,7 @@ describe("AppState: the occupied tile focused last (UX spec §7.9)", () => {
     expect(s.lastFocusedOccupiedTile()).toBe(s.tiles[0].id);
   });
 
-  it("when the last tile closes, none counts any more", () => {
+  it("when every tile is closed, no tile is remembered", () => {
     const s = new AppState();
     s.upsertHost(host("h1", ["a", "b"]));
     s.openSession("h1", "a");
@@ -1349,7 +1350,7 @@ describe("AppState: self-repair of the control connection (UX spec §5.3)", () =
     expect(state.isControlSelfRepairing("h1")).toBe(false);
   });
 
-  it("takes no series for an unknown host", () => {
+  it("starts no series for an unknown host", () => {
     const state = new AppState();
     state.setControlSelfRepairing("ghost", true);
     expect(state.isControlSelfRepairing("ghost")).toBe(false);
@@ -1398,7 +1399,7 @@ describe("AppState: reconnecting a host (UX spec §5.4)", () => {
     expect(state.isHostReconnecting("h1")).toBe(false);
   });
 
-  it("takes no series for an unknown or connected host", () => {
+  it("starts no series for an unknown or connected host", () => {
     const state = new AppState();
     state.upsertHost(host("live"));
     state.setHostReconnecting("ghost", true);
@@ -1429,7 +1430,7 @@ describe("AppState: workspace (UX spec §7.1, §7.2)", () => {
   });
 });
 
-describe("AppState: sessions of the default socket (spec 2026-10-25 §5, §6.3, §7)", () => {
+describe("AppState: sessions of the default socket (standard-socket spec 2026-10-25 §5, §6.3, §7)", () => {
   const binding = { sessionId: 1, serverPid: 10, serverStartTime: 20, windowId: 1, paneId: 1, panePid: 100 };
   const bound = (name: string, sessionId: number) => ({
     name,
