@@ -1215,8 +1215,8 @@ Die Nummern bleiben stabil, weil andere Dokumente sie nennen.
       (`remote::dirs::parse`). An einem leeren Host mit einer solchen Shell
       sagt die Liste „prints text on every SSH command“ und hängt die rohe
       Meldung „no server running“ an; für Leerzeilen trifft „text“ nicht
-      ganz. Die Ordnerliste behebt PR #80 (gemergt am 06.12. als
-      `a28e9c6`): Leerzeilen vor der Antwort werden übersprungen, auch bei
+      ganz (seit PR #85 heißt es dort „empty lines“). Die Ordnerliste
+      behebt PR #80 (gemergt am 06.12. als `a28e9c6`): Leerzeilen vor der Antwort werden übersprungen, auch bei
       „New folder“. Am 06.12. abends am echten Host bestätigt, mit einem
       neuen Wegwerfkonto auf der VM mit tmux 3.3a (danach entfernt, ohne
       Rest): Mit Leerzeilen auf der Standard- oder der Fehlerausgabe

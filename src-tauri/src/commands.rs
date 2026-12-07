@@ -1944,14 +1944,7 @@ pub async fn create_session_impl(
     // empty host it is the only way to a first session. They do keep tmux's
     // confirmation unreadable, and the error then says why.
     let create_error = |e: &anyhow::Error| {
-        let mut error = SessionError::operation(&transport, e);
-        if let Some(noise) = &noise {
-            if error.kind == "outcome_unknown" && is_binding_parse_error(e) {
-                error.message =
-                    unconfirmed_by_shell_message("The session was probably created", noise, e);
-            }
-        }
-        error
+        name_the_shell_after_create(SessionError::operation(&transport, e), noise.as_ref(), e)
     };
     // Jedes Mal, nicht einmalig gecacht: robuster gegen einen tmux-Server, der
     // zwischen zwei `create_session`-Aufrufen gestorben ist (V21b), auf Kosten
@@ -2763,10 +2756,27 @@ fn is_binding_parse_error(error: &anyhow::Error) -> bool {
         .any(|cause| cause.is::<crate::tmux::session_binding::ParseError>())
 }
 
-/// Message of an unbound end whose check failed. tmux answered, so the
-/// failure may be the shell's output around "no server running" after the
-/// last session: `tmux -V` is asked once more, only on this path, and a shell
-/// that prints there is named. A transport failure keeps its own message.
+/// The error of a failed create, naming the shell when its output (`noise`,
+/// from `tmux -V` before the create) made tmux's confirmation unreadable.
+/// Only an open outcome with a binding parse error qualifies: the create
+/// reaches that check only after tmux answered with exit 0.
+fn name_the_shell_after_create(
+    mut error: SessionError,
+    noise: Option<&ShellNoise>,
+    cause: &anyhow::Error,
+) -> SessionError {
+    if let Some(noise) = noise {
+        if error.kind == "outcome_unknown" && is_binding_parse_error(cause) {
+            error.message = unconfirmed_by_shell_message(Unconfirmed::Created, noise, cause);
+        }
+    }
+    error
+}
+
+/// Message of an unbound end that failed. Only when the check after the end
+/// got an answer from tmux and could not read it (`CheckUnread`), as after the
+/// last session with a shell that prints around "no server running", is
+/// `tmux -V` asked once more; a shell that prints there is named.
 async fn unbound_kill_error(
     client: &OwnTmuxClient,
     transport: &CommandTransport,
@@ -2783,14 +2793,26 @@ async fn name_the_shell_after_kill(
     error: &anyhow::Error,
     message: String,
 ) -> String {
-    // A transport failure says nothing about the shell, and a list that was
-    // read and still shows the session must not be called "may have ended".
-    if error.downcast_ref::<ExecError>().is_some() || error.is::<StillRunning>() {
+    if !error.is::<CheckUnread>() {
         return message;
     }
     match shell_noise(client, transport).await {
-        Some(noise) => unconfirmed_by_shell_message("It may already have ended", &noise, error),
+        Some(noise) => unconfirmed_by_shell_message(Unconfirmed::Ended, &noise, error),
         None => message,
+    }
+}
+
+/// The check after an end got an answer from tmux it could not read. A
+/// transport failure is not wrapped: `operation_error` classifies it by its
+/// own type. Display and source stay those of the inner error.
+#[derive(Debug, thiserror::Error)]
+#[error(transparent)]
+struct CheckUnread(anyhow::Error);
+
+fn check_unread(error: anyhow::Error) -> anyhow::Error {
+    match error.is::<ExecError>() {
+        true => error,
+        false => CheckUnread(error).into(),
     }
 }
 
@@ -2812,20 +2834,18 @@ async fn kill_session_and_verify(
     let remaining = match client.list_session_names(transport).await {
         Err(error) if asks_again_after_kill(&error) => {
             tokio::time::sleep(KILL_CHECK_PAUSE).await;
-            client.list_session_names(transport).await?
+            client.list_session_names(transport).await
         }
-        listed => listed?,
-    };
+        listed => listed,
+    }
+    .map_err(check_unread)?;
     if remaining.iter().any(|n| n == session) {
-        return Err(StillRunning(session.to_string()).into());
+        anyhow::bail!(
+            "the session {session:?} is still running on the host after the request to end it"
+        );
     }
     Ok(())
 }
-
-/// The check after an end read the list, and the session is in it.
-#[derive(Debug, thiserror::Error)]
-#[error("the session {0:?} is still running on the host after the request to end it")]
-struct StillRunning(String);
 
 /// Pause vor der zweiten Pruefliste nach einem Kill (`asks_again_after_kill`).
 const KILL_CHECK_PAUSE: Duration = Duration::from_millis(250);

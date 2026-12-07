@@ -300,21 +300,38 @@ pub(super) fn shell_output_message(noise: &ShellNoise, detail: Option<&anyhow::E
     message
 }
 
+/// What a mutation, whose check the shell's output made unreadable, did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Unconfirmed {
+    /// tmux answered the create with exit 0, so the session exists.
+    Created,
+    /// The check after an end could not read tmux's answer.
+    Ended,
+}
+
 /// A create or an end whose check failed because the shell's output framed
 /// tmux's answer. On a real host the mutation itself took effect every time;
 /// only the check could not read it. Status and history stay off on such a
 /// host, so the message names the shell instead of only "may have taken
-/// effect". `what` opens the message; `detail` is the raw failure, for
-/// "Copy diagnostics".
+/// effect". `detail` is the raw failure, for "Copy diagnostics".
 pub(super) fn unconfirmed_by_shell_message(
-    what: &str,
+    outcome: Unconfirmed,
     noise: &ShellNoise,
     detail: &anyhow::Error,
 ) -> String {
+    let cannot_read = format!(
+        "the app cannot read tmux's answer because the host's shell {}",
+        noise.prints()
+    );
+    // The end's message follows "Couldn't confirm that the session … ended:"
+    // in the frontend (`session.killFailed`), so it does not say "ended" again.
+    let opening = match outcome {
+        Unconfirmed::Created => format!("The session was probably created, but {cannot_read}."),
+        Unconfirmed::Ended => format!("The session may already be gone, but {cannot_read}."),
+    };
     format!(
-        "{what}, but the app cannot read tmux's answer: the host's shell {}. {} Status and \
-         history need a shell that stays silent there. {} ({detail})",
-        noise.prints(),
+        "{opening} {} Status and history need a shell that prints nothing on SSH commands. {} \
+         ({detail})",
         super::REFRESH_SESSION_LIST,
         crate::preflight::SHELL_OUTPUT_REMEDY
     )
@@ -324,7 +341,7 @@ pub(super) fn unconfirmed_by_shell_message(
 /// Shell auf der Fehlerausgabe nur als Namen gibt (Tooltip an "Unknown").
 fn shell_messages_reason(line: &str) -> String {
     match line.is_empty() {
-        // Nur Leerzeilen auf der Standardausgabe (`VersionAnswer::ShellMessages`).
+        // Only empty lines, on either output (`VersionAnswer::ShellMessages`).
         true => "the host's shell prints empty lines on every SSH command; status and history \
                  need a shell that stays silent there"
             .into(),

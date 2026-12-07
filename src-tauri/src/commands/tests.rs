@@ -4142,17 +4142,24 @@ fn shell_noise_follows_the_answer_to_tmux_version() {
 #[test]
 fn an_unconfirmed_create_or_end_names_the_shell_the_next_step_and_the_raw_text() {
     let raw = anyhow::anyhow!("incomplete tmux binding response: InvalidFrame");
+    let empty_lines = ShellNoise::Messages(String::new());
+    let rest = "Refresh the session list before trying again. Status and history need a shell \
+                that prints nothing on SSH commands. Remove that output from the shell startup \
+                file, for example ~/.bashrc or ~/.zshenv, or print it only in interactive shells. \
+                (incomplete tmux binding response: InvalidFrame)";
     assert_eq!(
-        unconfirmed_by_shell_message(
-            "The session was probably created",
-            &ShellNoise::Messages(String::new()),
-            &raw
-        ),
-        "The session was probably created, but the app cannot read tmux's answer: the host's \
-         shell prints empty lines on every SSH command. Refresh the session list before trying \
-         again. Status and history need a shell that stays silent there. Remove that output from \
-         the shell startup file, for example ~/.bashrc or ~/.zshenv, or print it only in \
-         interactive shells. (incomplete tmux binding response: InvalidFrame)"
+        unconfirmed_by_shell_message(Unconfirmed::Created, &empty_lines, &raw),
+        format!(
+            "The session was probably created, but the app cannot read tmux's answer because the \
+             host's shell prints empty lines on every SSH command. {rest}"
+        )
+    );
+    assert_eq!(
+        unconfirmed_by_shell_message(Unconfirmed::Ended, &empty_lines, &raw),
+        format!(
+            "The session may already be gone, but the app cannot read tmux's answer because the \
+             host's shell prints empty lines on every SSH command. {rest}"
+        )
     );
 }
 
@@ -4185,11 +4192,51 @@ async fn a_create_answer_framed_by_empty_lines_is_a_binding_parse_error() {
     )));
 }
 
+/// Only an open outcome whose cause is an unreadable binding frame, on a host
+/// whose shell prints, gets the shell's message; everything else keeps the
+/// message and the kind it had.
+#[test]
+fn a_failed_create_names_the_shell_only_for_an_unreadable_confirmation() {
+    let unknown = || SessionError {
+        kind: "outcome_unknown".into(),
+        message: "generic".into(),
+    };
+    let unreadable: anyhow::Error =
+        crate::tmux::session_binding::ParseError::TmuxError { code: 0 }.into();
+    let refused = anyhow::anyhow!("new-session failed: x");
+    let noise = ShellNoise::Messages(String::new());
+
+    let named = name_the_shell_after_create(unknown(), Some(&noise), &unreadable);
+    assert_eq!(named.kind, "outcome_unknown");
+    assert!(
+        named
+            .message
+            .starts_with("The session was probably created, but the app cannot read"),
+        "{}",
+        named.message
+    );
+    assert_eq!(
+        name_the_shell_after_create(unknown(), None, &unreadable).message,
+        "generic"
+    );
+    assert_eq!(
+        name_the_shell_after_create(unknown(), Some(&noise), &refused).message,
+        "generic"
+    );
+    let other = SessionError {
+        kind: "other".into(),
+        message: "generic".into(),
+    };
+    assert_eq!(
+        name_the_shell_after_create(other, Some(&noise), &unreadable).message,
+        "generic"
+    );
+}
+
 /// Ending the last session with a shell that prints empty lines, as a real
 /// host answered: tmux ends the session and the server, but "no server
 /// running" arrives with the shell's empty line, the check cannot read it and
-/// asks again. The message then names the shell. A silent shell, and a
-/// transport failure, keep the message they had.
+/// asks again. Then, and only then, `tmux -V` is asked and the shell named.
 #[tokio::test]
 async fn a_failed_check_after_the_last_session_ended_names_a_shell_that_prints_empty_lines() {
     let no_server = ExecResult {
@@ -4214,11 +4261,15 @@ async fn a_failed_check_after_the_last_session_ended_names_a_shell_that_prints_e
     let error = kill_session_and_verify(&client, &t, "dev")
         .await
         .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "tmux list-sessions failed (exit 1): no server running on /tmp/tmux-1000/sock"
+    );
     let message = name_the_shell_after_kill(&client, &t, &error, "generic".into()).await;
     assert!(
         message.starts_with(
-            "It may already have ended, but the app cannot read tmux's answer: the host's shell \
-             prints empty lines on every SSH command."
+            "The session may already be gone, but the app cannot read tmux's answer because the \
+             host's shell prints empty lines on every SSH command."
         ),
         "{message}"
     );
@@ -4229,6 +4280,10 @@ async fn a_failed_check_after_the_last_session_ended_names_a_shell_that_prints_e
         "{message}"
     );
     assert_eq!(*t.calls.lock().unwrap(), 4);
+    assert_eq!(
+        t.lines.lock().unwrap().last().map(String::as_str),
+        Some(client.version_command().as_str())
+    );
 
     let silent = ScriptedTransport::new(vec![ExecResult {
         stdout: "tmux 3.3a\n".into(),
@@ -4238,8 +4293,15 @@ async fn a_failed_check_after_the_last_session_ended_names_a_shell_that_prints_e
         name_the_shell_after_kill(&client, &silent, &error, "generic".into()).await,
         "generic"
     );
+}
 
-    // The list was read and still shows the session: no shell question.
+/// What is not an unreadable check keeps its message and asks nothing more:
+/// a list that was read and still shows the session, a kill command that
+/// tmux refused (even with a shell that prints), and a transport failure
+/// during the check.
+#[tokio::test]
+async fn an_end_that_is_not_an_unreadable_check_keeps_its_message() {
+    let client = OwnTmuxClient::new(&OwnSocket::new("sock").unwrap());
     let still_running = ScriptedTransport::new(vec![
         created(),
         ExecResult {
@@ -4250,23 +4312,39 @@ async fn a_failed_check_after_the_last_session_ended_names_a_shell_that_prints_e
     let listed = kill_session_and_verify(&client, &still_running, "dev")
         .await
         .unwrap_err();
-    assert_eq!(
-        name_the_shell_after_kill(&client, &still_running, &listed, "generic".into()).await,
-        "generic"
-    );
-    assert_eq!(*still_running.calls.lock().unwrap(), 2);
+    assert!(listed.to_string().contains("still running"));
 
-    let unasked = ScriptedTransport::new(Vec::new());
-    let transport_failure = anyhow::Error::new(ExecError {
+    let refused = ScriptedTransport::new(vec![ExecResult {
+        utf8_valid: true,
+        stdout: "\n".into(),
+        stderr: "error connecting to /tmp/tmux-1000/sock (Permission denied)\n".into(),
+        code: 1,
+    }]);
+    let kill_failed = kill_session_and_verify(&client, &refused, "dev")
+        .await
+        .unwrap_err();
+    assert!(kill_failed.to_string().contains("Permission denied"));
+
+    let transport_failure = check_unread(anyhow::Error::new(ExecError {
         phase: ExecPhase::Read,
         reason: ExecReason::Transport,
         submission: Submission::PossiblySubmitted,
-    });
-    assert_eq!(
-        name_the_shell_after_kill(&client, &unasked, &transport_failure, "generic".into()).await,
-        "generic"
-    );
-    assert_eq!(*unasked.calls.lock().unwrap(), 0);
+    }));
+    assert!(transport_failure.downcast_ref::<ExecError>().is_some());
+
+    for (error, t) in [
+        (listed, still_running),
+        (kill_failed, refused),
+        (transport_failure, ScriptedTransport::new(Vec::new())),
+    ] {
+        let calls = *t.calls.lock().unwrap();
+        assert_eq!(
+            name_the_shell_after_kill(&client, &t, &error, "generic".into()).await,
+            "generic",
+            "{error}"
+        );
+        assert_eq!(*t.calls.lock().unwrap(), calls, "{error}");
+    }
 }
 
 /// Namen ohne Bindung gibt es aus zwei Gruenden; jede Zeile nennt ihren.

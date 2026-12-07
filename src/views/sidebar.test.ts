@@ -4132,12 +4132,21 @@ describe("mountSidebar: inventory freshness", () => {
   // and the raw text with the quoted line stays behind "Details". Text on
   // standard output and messages or empty lines get different sentences.
   it("names the shell startup file when the host's shell writes into the answers", () => {
-    const raw = "The host's shell prints text on every SSH command (it starts with \"Welcome to build-box!\"), so the app cannot read exact answers.";
-    const sentences = {
-      shell_stdout: "This host's shell prints text on every SSH command, so the session list can't be read. Remove that output from the shell startup file (for example ~/.bashrc or ~/.zshenv), then retry.",
-      shell_output: "This host's shell prints messages or empty lines on every SSH command, so the session list can't be read. Remove that output from the shell startup file (for example ~/.bashrc or ~/.zshenv), then retry.",
-    };
-    for (const [code, sentence] of Object.entries(sentences)) {
+    const cases = [
+      {
+        code: "shell_stdout",
+        raw: "The host's shell prints text on every SSH command (it starts with \"Welcome to build-box!\"), so the app cannot read exact answers.",
+        quoted: "Welcome to build-box!",
+        sentence: "This host's shell prints text on every SSH command, so the session list can't be read. Remove that output from the shell startup file (for example ~/.bashrc or ~/.zshenv), then retry.",
+      },
+      {
+        code: "shell_output",
+        raw: "The host's shell prints messages on every SSH command (it starts with \"stty: 'standard input': Inappropriate ioctl for device\"), so the app cannot read exact answers.",
+        quoted: "Inappropriate ioctl for device",
+        sentence: "This host's shell prints messages or empty lines on every SSH command, so the session list can't be read. Remove that output from the shell startup file (for example ~/.bashrc or ~/.zshenv), then retry.",
+      },
+    ];
+    for (const { code, raw, quoted, sentence } of cases) {
       for (const socket of ["app", "default"] as const) {
         const state = new AppState();
         state.upsertHost(host("a"));
@@ -4145,7 +4154,7 @@ describe("mountSidebar: inventory freshness", () => {
         const { el } = mount(state);
         const notice = el.querySelector<HTMLElement>(".session-list-notice")!;
         expect(notice.querySelector(".host-notice-message")!.textContent).toBe(sentence);
-        expect(notice.querySelector<HTMLElement>(".host-notice-detail")!.textContent).toContain("Welcome to build-box!");
+        expect(notice.querySelector<HTMLElement>(".host-notice-detail")!.textContent).toContain(quoted);
       }
     }
   });
