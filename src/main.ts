@@ -2884,7 +2884,7 @@ export function main(): void {
    * UX spec §10: the sentence says what happened and what to do; the
    * backend's raw text (`details`) is only behind "Copy details", with the
    * version line before it as for "Copy diagnostics". Without raw text the
-   * button is missing. */
+   * button is hidden. */
   function mountGlobalErrorBanner(): (message: string, details?: string, tone?: BannerTone) => void {
     const banner = document.createElement("div");
     banner.className = "global-error-banner";
