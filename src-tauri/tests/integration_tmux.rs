@@ -1,11 +1,10 @@
-// Crate-Name `aidevbridge_lib` statt `aidevbridge` (siehe common/mod.rs).
-// Der `Transport`-Import ist noetig -- ohne ihn ist
-// `t.exec(...)` in `history_limit_is_set_before_sessions_exist` nicht
-// sichtbar (E0599, `exec` ist eine Trait-Methode).
+// Crate name `aidevbridge_lib`, not `aidevbridge` (see common/mod.rs).
+// The `Transport` import is needed: `exec` is a trait method, and without
+// the trait in scope `t.exec(...)` does not compile (E0599).
 use aidevbridge_lib::remote;
 use aidevbridge_lib::tmux::{CreateOutcome, OwnSocket, OwnTmuxClient};
 use aidevbridge_lib::transport::Transport;
-mod common; // stellt `connect_test_host()` bereit
+mod common; // provides `connect_test_host()`
 
 #[tokio::test]
 async fn create_list_and_kill_session() {
@@ -27,7 +26,8 @@ async fn create_list_and_kill_session() {
         .unwrap()
         .contains(&name.to_string()));
 
-    // Zweiter Versuch mit gleichem Namen ist eine Kollision, kein Attach (Spec §5.1)
+    // A second attempt with the same name is a collision, not an attach (spec
+    // 2026-07-25 §5.1).
     assert!(matches!(
         c.create_session(&t, name, "/tmp").await.unwrap(),
         CreateOutcome::DuplicateName
@@ -41,19 +41,18 @@ async fn create_list_and_kill_session() {
         .contains(&name.to_string()));
 }
 
-/// `kill_session` darf ein Praefixgeschwister nicht erwischen.
+/// `kill_session` must not hit a prefix sibling.
 ///
-/// **Der Schadenszustand ist "Ziel abwesend + Praefixgeschwister
-/// anwesend".** Ein Test, der beide Namen anlegt, kann den Fehler nicht
-/// sehen: tmux faende dann den exakten Treffer und raeumte den richtigen
-/// weg. Deshalb existiert `zz_b0kill` hier absichtlich NIE.
+/// **The harmful state is "target absent, prefix sibling present".** A test
+/// that creates both names cannot see the fault: tmux would then find the
+/// exact match and end the right session. So `zz_b0kill` NEVER exists here,
+/// on purpose.
 ///
-/// Ohne `=` meldet der Aufruf Exit 0 und `zz_b0kill2` ist weg (an der VM
-/// gemessen, tmux 3.4).
+/// Without `=`, the call exits 0 and `zz_b0kill2` is gone (measured with
+/// tmux 3.4).
 ///
-/// Eigener Socket, eigenes `zz_`-Praefix: dieser Test darf sich mit den
-/// `ab_*`-Sessions auf dem Produktivsocket unter keinen Umstaenden
-/// beruehren.
+/// Own socket and own `zz_` prefix: this test must never touch the app's
+/// `ab_*` sessions on the production socket.
 #[tokio::test]
 async fn kill_session_does_not_hit_a_prefix_sibling() {
     let Some(t) = common::connect_test_host().await else {
@@ -66,9 +65,9 @@ async fn kill_session_does_not_hit_a_prefix_sibling() {
     let sibling = "zz_b0kill2".to_string();
     c.create_session(&t, &sibling, "/tmp").await.unwrap();
 
-    // Positivkontrolle. Ohne sie waere ein Lauf, in dem gar keine Session
-    // entstanden ist, von einem geglueckten Test nicht zu unterscheiden --
-    // die Schlussassertion prueft schliesslich nur, dass etwas NOCH DA ist.
+    // Positive control. Without it, a run in which no session came into being
+    // at all could not be told from a passing test: the final assertion only
+    // checks that something is STILL THERE.
     assert!(
         c.list_session_names(&t).await.unwrap().contains(&sibling),
         "Vorbedingung: das Praefixgeschwister muss vor dem Kill existieren"
@@ -117,11 +116,13 @@ async fn history_limit_is_set_before_sessions_exist() {
     c.kill_session(&t, "ab_cc22dd").await.unwrap();
 }
 
-/// Der `exit-empty`-Bug hat beim ersten Testlauf ALLE VIER
-/// `prepare_server`-Kommandos wirkungslos gemacht, nicht nur `history-limit`
-/// -- nur `history-limit` hatte bis dahin eine eigene Probe. Ohne diesen Test
-/// waere `remain-on-exit` (Spec V21) undicht geblieben: `#{pane_dead}` koennte
-/// nie 1 werden, ohne dass irgendein Test das bemerkt.
+/// If the server ends between the separate calls of `prepare_server` (the
+/// `exit-empty` gap, see there), every later call finds no server and
+/// `new-session` starts a fresh one with tmux's defaults: in a test run none of
+/// the `prepare_server` commands had any effect, not only `history-limit`. Only
+/// `history-limit` has a probe of its own above. Without this test a missing
+/// `remain-on-exit` (spec 2026-07-25 §2, V21) would go unnoticed:
+/// `#{pane_dead}` could never become 1.
 #[tokio::test]
 async fn remain_on_exit_and_terminal_overrides_are_applied() {
     let Some(t) = common::connect_test_host().await else {
@@ -169,42 +170,37 @@ async fn remain_on_exit_and_terminal_overrides_are_applied() {
     c.kill_session(&t, "ab_ee33ff").await.unwrap();
 }
 
-/// Prueft den Rueckweg aus `create_session` (`; set -g exit-empty on`)
-/// direkt, nicht ueber `list_session_names`.
+/// Checks the way back from `create_session` (`; set -g exit-empty on`)
+/// directly, not through `list_session_names`.
 ///
-/// `list_session_names` liefert nach `kill_session` in ZWEI verschiedenen
-/// Situationen eine leere Liste: wenn gar kein Server mehr laeuft (der
-/// gewuenschte Zustand) und wenn ein Server mit null Sessions weiterlaeuft
-/// (genau der Fehlerzustand, den `exit-empty on` verhindern soll). Ein Test,
-/// der nur `!list_session_names(..).contains(name)` prueft (wie
-/// `create_list_and_kill_session` oben), sieht beide Faelle gleich und
-/// bliebe gruen, entfernte jemand `; set -g exit-empty on` aus
-/// `create_session` -- der Server liefe dann als verwaister Prozess auf der
-/// VM weiter, ohne dass irgendein Test das bemerkt.
+/// After `kill_session`, `list_session_names` returns an empty list in TWO
+/// different states: when no server runs any more (the wanted state) and
+/// when a server with zero sessions keeps running (exactly the fault that
+/// `exit-empty on` prevents). A test that checks only
+/// `!list_session_names(..).contains(name)` (like
+/// `create_list_and_kill_session` above) sees both alike. It would stay green
+/// if someone removed `; set -g exit-empty on` from `create_session`, and the
+/// server would keep running on the host as an orphan without any test
+/// noticing.
 ///
-/// Deshalb hier: direkte Serverzustandspruefung ueber `list-sessions` auf
-/// demselben Socket -- einmal VOR `kill_session` (Positivkontrolle: belegt,
-/// dass die Sonde ueberhaupt den richtigen Socket trifft und einen
-/// laufenden Server als Exit 0 erkennt -- ohne sie waere ein spaeteres
-/// "Exit != 0" nach `kill_session` mehrdeutig, es koennte ja auch ein
-/// falsch adressierter Socket sein statt ein toter Server) und einmal
-/// DANACH. Exit-Code und Fehlermeldung unterscheiden die beiden Zustaende
-/// empirisch eindeutig (verifiziert auf der Test-VM, tmux 3.3a): kein
-/// Server laeuft -> Exit != 0, Stderr "no server running on ..."; Server
-/// laeuft mit null Sessions weiter -> Exit 0, leeres Stdout. Genau diese
-/// Unterscheidung trifft `list_session_names` nicht (sie liefert in beiden
-/// Faellen `Ok(vec![])`), deshalb wird hier bewusst nicht darueber gegangen.
+/// So this test checks the server state directly with `list-sessions` on the
+/// same socket, once BEFORE `kill_session` and once AFTER. The check before
+/// is the positive control: it shows that the probe reaches the right socket
+/// and sees a running server as exit 0. Without it, a later exit other than
+/// 0 could also mean a wrongly addressed socket instead of a dead server.
+/// Exit code and message tell the two states apart (measured on a test host
+/// with tmux 3.3a): with no server the exit is not 0 and stderr says
+/// "no server running on ..."; a server with zero sessions gives exit 0 and
+/// empty stdout. `list_session_names` gives `Ok(vec![])` in both cases, so
+/// the test does not go through it.
 ///
-/// Alternative (verworfen): `show -g exit-empty` direkt nach
-/// `create_session` abfragen und auf "on" pruefen. Einfacher, aber nur eine
-/// Konfigurationsoption geprueft, nicht der tatsaechliche Serverzustand --
-/// ein Refactoring, das denselben Effekt (Server verschwindet nach der
-/// letzten Session) ueber einen anderen Mechanismus als die Option
-/// `exit-empty` erreicht, wuerde diesen Test grundlos rot machen. Vor allem
-/// aber beobachtet diese Variante nie beide Zustaende ("kein Server" und
-/// "Server mit null Sessions") im selben Testlauf, sondern prueft nur ein
-/// Konfigurationsdetail, aus dem der Serverzustand lediglich erschlossen
-/// wird -- genau das, was hier vermieden werden soll.
+/// Rejected alternative: read `show -g exit-empty` right after
+/// `create_session` and expect "on". Simpler, but it checks a setting, not
+/// the actual server state: a refactoring that makes the server go away after
+/// its last session by another means than `exit-empty` would turn this test
+/// red for no reason. Above all, that variant never observes both states
+/// ("no server" and "server with zero sessions") in the same run; it only
+/// infers the server state from a setting, which is what this test avoids.
 #[tokio::test]
 async fn kill_session_leaves_no_server_running_behind() {
     let Some(t) = common::connect_test_host().await else {
@@ -220,8 +216,8 @@ async fn kill_session_leaves_no_server_running_behind() {
         CreateOutcome::Created
     ));
 
-    // Positivkontrolle: solange die Session existiert, muss dieselbe Sonde
-    // einen laufenden Server mit Exit 0 sehen.
+    // Positive control: while the session exists, the same probe must see a
+    // running server with exit 0.
     let before = t
         .exec(&remote::build(&["tmux", "-L", &socket, "list-sessions"]))
         .await
@@ -239,10 +235,10 @@ async fn kill_session_leaves_no_server_running_behind() {
 
     c.kill_session(&t, name).await.unwrap();
 
-    // Trifft die Sonde den Server, waehrend er sich beendet, meldet tmux
-    // "server exited unexpectedly" statt "no server running". Auch das ist
-    // kein laufender Server; die Sonde fragt dann noch einmal, bis tmux
-    // keinen Server mehr findet.
+    // If the probe reaches the server while it shuts down, tmux reports
+    // "server exited unexpectedly" instead of "no server running". That is no
+    // running server either; the probe then asks again until tmux finds no
+    // server.
     let mut after = None;
     for _ in 0..20 {
         let probe = t
@@ -269,21 +265,22 @@ async fn kill_session_leaves_no_server_running_behind() {
     );
 }
 
-/// Ein `#` im Startordner bleibt woertlich: tmux wertet das Argument von
-/// `new-session -c` als Format aus. Ohne Verdopplung startete `C#Project`
-/// still im Home-Ordner, und ein Ordner `#(...)` fuehrte seinen Befehl auf dem
-/// Host aus (gemessen, docs/messungen/messung-2026-10-26-tmux-cwd-format.md).
+/// A `#` in the start directory stays literal: tmux expands the argument of
+/// `new-session -c` as a format. Without doubling, `C#Project` silently
+/// started in the home directory, and a directory `#(...)` ran its command on
+/// the host (measured, docs/messungen/messung-2026-10-26-tmux-cwd-format.md).
 ///
-/// Der Befehl im Ordnernamen legt die Marke per `cd` immer im Home-Ordner
-/// an, gleich in welchem Ordner tmux den Format-Job startet. Format-Jobs
-/// laufen asynchron; die Pause vor der Pruefung laesst einem faelschlich
-/// gestarteten Job Zeit.
+/// The command in the directory name uses `cd` to create the marker in the
+/// home directory, whatever directory tmux starts the format job in. Format
+/// jobs run asynchronously; the pause before the check gives a job started
+/// by mistake time to run.
 ///
-/// Die Faelle mit `[` pruefen die Ausnahme der Regel an der echten Funktion
-/// (`escape_cwd_format`): Eine `#`-Folge direkt vor `[` bleibt, wie sie ist.
-/// tmux 3.0 kennt die Stilmarke `##[` nicht und halbiert eine solche Folge
-/// aus mindestens zwei `#`; diese Faelle zaehlen dort nicht. Ein `;` mitten im
-/// Namen ist kein Trenner (docs/messungen/messung-2026-11-16-tmux-cwd-semikolon.md).
+/// The cases with `[` check the exception to the rule on the real function
+/// (`escape_cwd_format`): a run of `#` directly before `[` stays as it is.
+/// tmux 3.0 does not know the style marker `##[` and halves such a run of at
+/// least two `#`; the test skips these cases there. A `;` in the middle of the
+/// name is no separator
+/// (docs/messungen/messung-2026-11-16-tmux-cwd-semikolon.md).
 #[tokio::test]
 async fn a_hash_in_the_start_directory_stays_literal() {
     let Some(t) = common::connect_test_host().await else {
@@ -298,7 +295,8 @@ async fn a_hash_in_the_start_directory_stays_literal() {
     assert_eq!(base.code, 0, "mktemp: {}", base.stderr);
     let base = base.stdout.trim().to_string();
     let marker = format!("zz_cwdhash_marker_{}", std::process::id());
-    // Name der Session, Ordner, und ob der Ordner eine Stilmarke (`##[`) hat.
+    // Session name, directory, and whether the directory has a style marker
+    // (`##[`).
     let cases = [
         ("zz_cwdhash_c", format!("{base}/C#Project"), false),
         (
@@ -325,8 +323,8 @@ async fn a_hash_in_the_start_directory_stays_literal() {
     }
     tokio::time::sleep(std::time::Duration::from_secs(1)).await;
 
-    // tmux 3.0 kennt `#{session_path}` nicht und gibt dafuer eine leere Zeile
-    // aus; dort bleibt nur der Ordner der Pane zu pruefen.
+    // tmux 3.0 does not know `#{session_path}` and prints an empty line for
+    // it; there only the pane's directory can be checked.
     let version = t
         .exec(&remote::build(&[
             "tmux",
