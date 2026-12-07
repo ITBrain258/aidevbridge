@@ -388,9 +388,9 @@ describe("keyboard: browser keys stay out of the app (UX spec §8.1)", () => {
   // would fall through to WebView2, and BrowserRefresh would reload the app.
   it.each(MEDIA_KEYS)("%s is prevented everywhere, also in the terminal and with any modifier", (_name, init) => {
     const targets: [string, () => EventTarget][] = [
-      ["ausserhalb", () => document.body],
-      ["im Eingabefeld", () => textField()],
-      ["im Terminal", () => terminalTarget()],
+      ["outside", () => document.body],
+      ["in a text field", () => textField()],
+      ["in the terminal", () => terminalTarget()],
     ];
 
     for (const [where, makeTarget] of targets) {
@@ -439,7 +439,7 @@ describe("keyboard: browser keys stay out of the app (UX spec §8.1)", () => {
   });
 
   it.each([
-    ["Ctrl+R mit grossem R (Feststelltaste)", { key: "R", ctrlKey: true }],
+    ["Ctrl+R with a capital R (Caps Lock)", { key: "R", ctrlKey: true }],
     ["Shift+F5", { key: "F5", shiftKey: true }],
     ["Ctrl+Shift+F5", { key: "F5", ctrlKey: true, shiftKey: true }],
   ] as [string, KeyboardEventInit][])(
@@ -454,10 +454,10 @@ describe("keyboard: browser keys stay out of the app (UX spec §8.1)", () => {
   // alone. A character made with it (on other layouts, accented letters for
   // example) is input, never a browser key.
   it.each([
-    ["Strg+Alt mit AltGraph (altes Chromium)", { key: "s", ctrlKey: true, altKey: true, modifierAltGraph: true }],
-    ["Strg mit AltGraph", { key: "o", ctrlKey: true, modifierAltGraph: true }],
-    ["AltGraph allein", { key: "s", modifierAltGraph: true }],
-    ["Strg+Alt ohne AltGraph", { key: "s", ctrlKey: true, altKey: true }],
+    ["Ctrl+Alt with AltGraph (older Chromium)", { key: "s", ctrlKey: true, altKey: true, modifierAltGraph: true }],
+    ["Ctrl with AltGraph", { key: "o", ctrlKey: true, modifierAltGraph: true }],
+    ["AltGraph alone", { key: "s", modifierAltGraph: true }],
+    ["Ctrl+Alt without AltGraph", { key: "s", ctrlKey: true, altKey: true }],
   ] as [string, KeyboardEventInit][])(
     "a character made with AltGr is never a browser key: %s",
     (_name, init) => {
@@ -599,10 +599,10 @@ describe("keyboard: Ctrl+, opens the settings (UX spec §8.3)", () => {
   });
 
   it.each([
-    ["Strg+Umschalt+,", { key: ",", code: "Comma", ctrlKey: true, shiftKey: true }],
-    ["Strg+Alt+,", { key: ",", code: "Comma", ctrlKey: true, altKey: true }],
-    ["Strg mit AltGraph", { key: ",", code: "Comma", ctrlKey: true, modifierAltGraph: true }],
-    ["Komma allein", { key: ",", code: "Comma" }],
+    ["Ctrl+Shift+,", { key: ",", code: "Comma", ctrlKey: true, shiftKey: true }],
+    ["Ctrl+Alt+,", { key: ",", code: "Comma", ctrlKey: true, altKey: true }],
+    ["Ctrl with AltGraph", { key: ",", code: "Comma", ctrlKey: true, modifierAltGraph: true }],
+    ["a comma alone", { key: ",", code: "Comma" }],
   ] as [string, KeyboardEventInit][])("%s does not open the settings", (_name, init) => {
     keydown(document.body, init);
 
@@ -641,14 +641,14 @@ describe("keyboard: Ctrl+Shift+P opens Quick open (UX spec §7.5)", () => {
 // input fields outside `.xterm` and an open dialog.
 describe("keyboard: font size (UX spec §6.7)", () => {
   const FONT_KEYS: [string, KeyboardEventInit, FontSizeChange][] = [
-    ["Strg+=", { key: "=", code: "Equal", ctrlKey: true }, "larger"],
-    ["Strg++", { key: "+", code: "BracketRight", ctrlKey: true }, "larger"],
-    ["Strg+Umschalt+= (US: +)", { key: "+", code: "Equal", ctrlKey: true, shiftKey: true }, "larger"],
-    ["Strg+Num+", { key: "+", code: "NumpadAdd", ctrlKey: true }, "larger"],
-    ["Strg+-", { key: "-", code: "Minus", ctrlKey: true }, "smaller"],
-    ["Strg+Num-", { key: "-", code: "NumpadSubtract", ctrlKey: true }, "smaller"],
-    ["Strg+0", { key: "0", code: "Digit0", ctrlKey: true }, "reset"],
-    ["Strg+Num0", { key: "0", code: "Numpad0", ctrlKey: true }, "reset"],
+    ["Ctrl+=", { key: "=", code: "Equal", ctrlKey: true }, "larger"],
+    ["Ctrl++", { key: "+", code: "BracketRight", ctrlKey: true }, "larger"],
+    ["Ctrl+Shift+= (US: +)", { key: "+", code: "Equal", ctrlKey: true, shiftKey: true }, "larger"],
+    ["Ctrl+Num+", { key: "+", code: "NumpadAdd", ctrlKey: true }, "larger"],
+    ["Ctrl+-", { key: "-", code: "Minus", ctrlKey: true }, "smaller"],
+    ["Ctrl+Num-", { key: "-", code: "NumpadSubtract", ctrlKey: true }, "smaller"],
+    ["Ctrl+0", { key: "0", code: "Digit0", ctrlKey: true }, "reset"],
+    ["Ctrl+Num0", { key: "0", code: "Numpad0", ctrlKey: true }, "reset"],
   ];
 
   it.each(FONT_KEYS)("%s (event %s) calls changeFontSize with its change and prevents the default", (_name, init, change) => {
@@ -686,13 +686,13 @@ describe("keyboard: font size (UX spec §6.7)", () => {
   // AltGr on Windows is Ctrl+Alt; AltGr+0 gives `}` on the German keyboard and
   // has to go to the terminal.
   it.each([
-    ["Strg+Alt+0", { key: "0", code: "Digit0", ctrlKey: true, altKey: true }],
-    ["AltGr+0 als Strg+Alt mit AltGraph", { key: "}", code: "Digit0", ctrlKey: true, altKey: true, modifierAltGraph: true }],
-    ["Strg mit AltGraph", { key: "0", code: "Digit0", ctrlKey: true, modifierAltGraph: true }],
-    ["Strg+Alt+= ", { key: "=", code: "Equal", ctrlKey: true, altKey: true }],
-    ["Strg+Meta+0", { key: "0", code: "Digit0", ctrlKey: true, metaKey: true }],
-    ["0 ohne Strg", { key: "0", code: "Digit0" }],
-    ["Strg+Num0 ohne NumLock (Insert)", { key: "Insert", code: "Numpad0", ctrlKey: true }],
+    ["Ctrl+Alt+0", { key: "0", code: "Digit0", ctrlKey: true, altKey: true }],
+    ["AltGr+0 as Ctrl+Alt with AltGraph", { key: "}", code: "Digit0", ctrlKey: true, altKey: true, modifierAltGraph: true }],
+    ["Ctrl with AltGraph", { key: "0", code: "Digit0", ctrlKey: true, modifierAltGraph: true }],
+    ["Ctrl+Alt+= ", { key: "=", code: "Equal", ctrlKey: true, altKey: true }],
+    ["Ctrl+Meta+0", { key: "0", code: "Digit0", ctrlKey: true, metaKey: true }],
+    ["0 without Ctrl", { key: "0", code: "Digit0" }],
+    ["Ctrl+Num0 without Num Lock (Insert)", { key: "Insert", code: "Numpad0", ctrlKey: true }],
   ] as [string, KeyboardEventInit][])("%s has no effect, in the terminal or outside", (_name, init) => {
     const inTerminal = keydown(terminalTarget(), init);
     const outside = keydown(document.body, init);
