@@ -86,7 +86,7 @@ top.
 | R7 | `commands/tests.rs`, `tests/integration_{preflight,default_socket,status_title,transport,pty}.rs` | 460 | #101 | merged |
 | R8 | `settings.rs` | 510 | #95 | merged |
 | R9 | `tests/acceptance_vm.rs`, `tests/common/`, `tests/acl_runtime.rs`, `tests/capabilities_acl.rs` | 520 | #104 | CI |
-| R10 | `tests/integration_commands.rs`, `tests/integration_tmux.rs` | 430 |  | writing |
+| R10 | `tests/integration_commands.rs`, `tests/integration_tmux.rs` | 430 |  | review |
 | T1 | `src/state/app-state*`, `attention`, `retry-schedule`, `tile-assignment*` | 400 | #86 | merged |
 | T2 | `src/state/workspace*`, `dir-tree*`, `reconnect*`, `ui-settings-sync*` | 430 | #89 | merged |
 | T3 | `keyboard*`, `keymap.ts`, `touch-*`, `platform`, `icons*`, `i18n/`, `random-id*`, `version`, `globals.d.ts`, `theme*` | 430 | #90 | merged |
@@ -94,19 +94,19 @@ top.
 | T5 | `main.ts` | 830 | #103 | CI |
 | T6 | `main.test.ts` | 1050 | #106 | CI |
 | T7 | `terminal.ts` | 610 | #105 | CI |
-| T8 | `terminal.test.ts` | 590 |  | writing |
-| T9 | `views/sidebar.ts` | 830 |  | review |
-| T10 | `views/sidebar.test.ts`, `views/sidebar-resize*`, `views/sidebar-rail*` | 640 | | |
-| T11 | `views/grid.ts` | 700 |  | writing |
-| T12 | `views/grid.test.ts` | 480 | | |
+| T8 | `terminal.test.ts` | 590 |  | review |
+| T9 | `views/sidebar.ts` | 830 | #107 | CI |
+| T10 | `views/sidebar.test.ts`, `views/sidebar-resize*`, `views/sidebar-rail*` | 640 |  | next |
+| T11 | `views/grid.ts` | 700 |  | review |
+| T12 | `views/grid.test.ts` | 480 |  | next |
 | T13 | `styles.css` | 940 |  | writing |
 | T14 | `views/dialog*`, `views/session-dialog*` | 480 | #92 | merged |
 | T15 | `views/first-run*` | 450 | #96 | merged |
-| T16 | `views/host-form*`, `views/host-key-prompt*` | 460 | #97 | CI |
+| T16 | `views/host-form*`, `views/host-key-prompt*` | 460 | #97 | merged |
 | T17 | `views/directory-tree*` | 560 | #100 | merged |
 | T18 | the other small views, `views/types.ts`, `views/quick-open.test.ts`, `views/capacity-errors.contract.test.ts` | 390 | #99 | merged |
-| T19 | `views/settings-*`, `styles.test.ts`, `ipc.contract.test.ts`, `source-hygiene.test.ts`, `index.html`, `vite.config.ts`, `vitest.config.ts` | 440 | | |
-| S1 | `scripts/`, `fastlane/store-graphics/` | 410 | | |
+| T19 | `views/settings-*`, `styles.test.ts`, `ipc.contract.test.ts`, `source-hygiene.test.ts`, `index.html`, `vite.config.ts`, `vitest.config.ts` | 440 |  | writing |
+| S1 | `scripts/`, `fastlane/store-graphics/` | 410 |  | writing |
 
 Files without German lines still get the pass for work history and join the
 ratchet with their directory.
@@ -195,6 +195,9 @@ ratchet covers the whole code base.
   the two can differ when the focus is outside the list. UI v2 spec places
   the host notice's submit in `credential-field.ts`; Retry is built in
   `sidebar.ts`.
+- `src-tauri/src/tmux/client.rs` (about line 390): the `prepare_server`
+  doc says `set -g remain-on-exit` kills the server (measured); spec
+  2026-07-25 V21 says this could not be reproduced. Closing pass.
 - The R1 files under `src-tauri/src/tmux/` (`attach_confirmation*`,
   `client*`, `inventory.rs`, `socket.rs`) cite "spec 2026-10-25 §6.x"
   without naming the topic; it is the standard-socket spec. Fix in the
@@ -330,3 +333,12 @@ is fixed in this train.
     `if (disposed) return;` before `onOpenFailed` (about line 1455) cannot
     matter, since nothing between the two checks can dispose the view.
     Harmless.
+24. **Two integration tests check less than their names say** (R10, read
+    from the code, `src-tauri/tests/integration_commands.rs`):
+    - the stall test's control check and its second assertion run
+      `create_session` on the control connection, while the stalled channel
+      is on the terminal connection; a second terminal open would show
+      whether the terminal connection is held up;
+    - `killing_an_absent_session_is_success_not_a_failed_exit_code` never
+      reaches the `can't find session` case on a running server (the test
+      socket has no server), and its expect message still claims it.
