@@ -1,11 +1,11 @@
 use super::*;
 
-// --- TofuPolicy (TOFU, Spec §8.1) ---
+// --- TofuPolicy (TOFU, spec 2026-07-25 §8.1) ---
 //
-// Policy-Tests laufen auf Tokios einzelner Test-Worker-Thread-Runtime.
-// `decide` wartet asynchron auf Antwort, Frist oder Connect-Abbruch.
-// Bestehende Antwortthreads bedienen nur begrenzte std-Kanaele; ihr
-// Join liegt in spawn_blocking und blockiert keinen Tokio-Worker.
+// The policy tests run on Tokio's current-thread test runtime. `decide`
+// waits asynchronously for an answer, the deadline or a cancelled connect.
+// Responder threads read std channels only with `recv_timeout`; they are
+// joined inside `spawn_blocking`, which blocks no Tokio worker.
 
 const KH: &str = "192.0.2.10 ssh-ed25519 AAAAKNOWNKEY\n";
 const UNKNOWN_KEY: &str = "AAAAC3NzaC1lZDI1NTE5AAAAIAD1+Ea/eX8XGszB1Ee5udPD85hQSr6XBZCh4YIzFLng";
@@ -18,9 +18,8 @@ fn unique_temp_known_hosts_path(tag: &str) -> PathBuf {
     std::env::temp_dir().join(format!("aidevbridge_test_tofu_known_hosts_{tag}_{nanos}"))
 }
 
-/// Sink, der nie erreicht werden sollte -- jeder Aufruf ist ein
-/// Testfehlschlag. Genutzt fuer `Known`, wo `decide` gar nicht fragen
-/// darf.
+/// A sink that should never be reached: every call fails the test. Used for
+/// `Known`, where `decide` must not ask at all.
 struct PanicSink;
 impl HostKeyRequestSink for PanicSink {
     fn request(&self, req: &HostKeyRequest) -> bool {
@@ -28,10 +27,9 @@ impl HostKeyRequestSink for PanicSink {
     }
 }
 
-/// Zeichnet jede gestellte Anfrage in einem geteilten `Vec` auf, ohne
-/// selbst zu antworten (liefert `true` = "zugestellt"). Fuer den
-/// Mismatch- und den Zeitablauf-Test: beide muessen zaehlen koennen,
-/// WIE OFT tatsaechlich gefragt wurde.
+/// Records every request in a shared `Vec` without answering it (returns
+/// `true`, "delivered"). For the tests that must count HOW OFTEN `decide`
+/// actually asked.
 struct RecordingSink(Arc<std::sync::Mutex<Vec<HostKeyRequest>>>);
 impl HostKeyRequestSink for RecordingSink {
     fn request(&self, req: &HostKeyRequest) -> bool {
@@ -40,10 +38,9 @@ impl HostKeyRequestSink for RecordingSink {
     }
 }
 
-/// Leitet jede gestellte Anfrage ueber einen `mpsc`-Kanal weiter -- fuer
-/// die Tests, die tatsaechlich antworten muessen (ein zweiter,
-/// unabhaengiger `std::thread` liest von hier und ruft
-/// `respond_host_key_impl` auf, WAEHREND `decide()` asynchron wartet).
+/// Passes every request on through an `mpsc` channel, for the tests that
+/// must really answer (a second, independent `std::thread` reads from it and
+/// calls `respond_host_key_impl` WHILE `decide()` waits asynchronously).
 struct ChannelSink(std::sync::mpsc::Sender<HostKeyRequest>);
 impl HostKeyRequestSink for ChannelSink {
     fn request(&self, req: &HostKeyRequest) -> bool {
@@ -77,8 +74,8 @@ fn lifecycle_sink() -> (Arc<LifecycleSink>, mpsc::UnboundedReceiver<HostKeyReque
     )
 }
 
-// Pollt die Policy bis zu ihrer Rueckfrage, ohne die wartende Future
-// danach abzubrechen oder den einzigen Tokio-Test-Worker zu blockieren.
+// Polls the policy up to its question, without dropping the waiting future
+// afterwards or blocking the single Tokio test worker.
 async fn prompt_while_pending<F>(
     decision: &mut F,
     requests: &mut mpsc::UnboundedReceiver<HostKeyRequest>,
@@ -138,17 +135,11 @@ async fn tofu_policy_accepts_known_and_records_the_decision_without_ever_prompti
     assert_eq!(p.last_decision(), Some(HostKeyDecision::Known));
 }
 
-/// `Mismatch` loest NIEMALS eine Rueckfrage aus. Geprueft werden ZWEI
-/// unabhaengige Aspekte -- kein Prompt UND keine Spur in `known_hosts` (die
-/// Datei existiert danach immer noch nicht, siehe
+/// `Mismatch` NEVER raises a question. Two independent aspects are checked:
+/// no prompt AND no trace in `known_hosts` (the file still does not exist
+/// afterwards; see
 /// `tofu_policy_mismatch_leaves_an_existing_known_hosts_file_byte_identical`
-/// fuer die Variante mit VORHANDENEM Inhalt).
-///
-/// GEGENPROBE: mit dem `Mismatch`-Zweig in `decide`
-/// probeweise auf denselben Pfad wie `Unknown` umgeleitet (`Mismatch |
-/// Unknown => { ... }`), wurde dieser Test rot --
-/// `recorded.lock().unwrap().is_empty()` schlug fehl (eine Anfrage
-/// wurde aufgezeichnet). Fix zurueckgesetzt, Test wieder gruen.
+/// for the variant with EXISTING content).
 #[tokio::test]
 async fn tofu_policy_rejects_mismatch_without_ever_prompting_or_touching_known_hosts() {
     let recorded = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -178,10 +169,9 @@ async fn tofu_policy_rejects_mismatch_without_ever_prompting_or_touching_known_h
     );
 }
 
-/// Variante mit VORHANDENEM known_hosts-Inhalt: belegt zusaetzlich zu
-/// "kein Prompt", dass die Datei durch einen Mismatch-Entscheid nicht
-/// einmal indirekt (z. B. durch ein "hilfreiches" Neuschreiben)
-/// veraendert wird -- byte-identisch vorher/nachher.
+/// The variant with EXISTING known_hosts content: besides "no prompt", it
+/// shows that a mismatch decision does not change the file even indirectly
+/// (such as by a "helpful" rewrite): byte-identical before and after.
 #[tokio::test]
 async fn tofu_policy_mismatch_leaves_an_existing_known_hosts_file_byte_identical() {
     let known_hosts_path = unique_temp_known_hosts_path("mismatch_untouched");
@@ -244,15 +234,15 @@ async fn tofu_policy_rejects_unsupported_revocation_without_prompt_or_file_chang
     }
 }
 
-/// Wie bei OpenSSH: steht der Host nur gehasht in known_hosts (wie nach
-/// `HashKnownHosts yes`), nimmt ein anderer Schluessel denselben Weg wie ein
-/// Klartext-Mismatch: keine Rueckfrage, die Datei bleibt, wie sie war, und
-/// die Entscheidung `Mismatch` fuehrt in `classify_connect_error` zur Meldung
-/// "The host key of ... has changed".
+/// As in OpenSSH: when the host is in known_hosts only hashed (as after
+/// `HashKnownHosts yes`), another key takes the same path as a plain-text
+/// mismatch: no question, the file stays as it was, and the decision
+/// `Mismatch` leads in `classify_connect_error` to the message "The host key
+/// of ... has changed".
 #[tokio::test]
 async fn tofu_policy_rejects_a_changed_key_behind_a_hashed_entry_without_prompting() {
-    // `node.example.test`, mit `ssh-keygen -F` gegengeprueft (siehe die
-    // Tests zu gehashten Hostfeldern in `ssh::known_hosts`).
+    // `node.example.test`, cross-checked with `ssh-keygen -F` (see the tests
+    // on hashed host fields in `ssh::known_hosts`).
     let text = "|1|KSorLC0uLzAxMjM0NTY3ODk6Ozw=|PF+6EwBlzN80tHgE6xcOVDraMSU= ssh-ed25519 AAAAHASHEDKNOWNKEY\n";
     let path = unique_temp_known_hosts_path("hashed_mismatch");
     std::fs::write(&path, text).unwrap();
@@ -278,25 +268,24 @@ async fn tofu_policy_rejects_a_changed_key_behind_a_hashed_entry_without_prompti
     std::fs::remove_file(path).unwrap();
 }
 
-/// `Unknown` stellt genau EINE Rueckfrage, und ein expliziter
-/// `respond_host_key(..., true)` laesst `decide()` mit `true` zurueckkehren
-/// UND persistiert den akzeptierten Schluessel tatsaechlich in `known_hosts`
-/// (`append_entry`). Ein zweiter `std::thread` antwortet, waehrend `decide()`
-/// asynchron wartet. Die Verbindung darf erst nach der ausdruecklichen Antwort
-/// fortgesetzt werden.
+/// `Unknown` asks exactly ONE question, and an explicit
+/// `respond_host_key(..., true)` makes `decide()` return `true` AND really
+/// persists the accepted key in `known_hosts` (`append_entry`). A second
+/// `std::thread` answers while `decide()` waits asynchronously. The
+/// connection may go on only after the explicit answer.
 #[tokio::test]
 async fn tofu_policy_prompts_on_unknown_and_an_explicit_accept_persists_the_key() {
     let (req_tx, req_rx) = std::sync::mpsc::channel::<HostKeyRequest>();
     let known_hosts_path = unique_temp_known_hosts_path("accept");
     assert!(!known_hosts_path.exists());
 
-    // Eigener `Arc<AppState>`-Handle (nicht ueber `policy_with`, das
-    // seinen `AppState` intern verkapselt): dieser Test braucht
-    // `state`, um `respond_host_key_impl` von einem ZWEITEN Thread aus
-    // aufzurufen, WAEHREND `decide()` noch asynchron wartet.
+    // An own `Arc<AppState>` handle (not through `policy_with`, which keeps
+    // its `AppState` inside): this test needs `state` to call
+    // `respond_host_key_impl` from a SECOND thread WHILE `decide()` still
+    // waits asynchronously.
     let state = Arc::new(AppState::default());
     let p = TofuPolicy::new(
-        String::new(), // kein Eintrag -> Unknown
+        String::new(), // no entry -> Unknown
         known_hosts_path.clone(),
         state.clone(),
         Arc::new(ChannelSink(req_tx)),
@@ -341,8 +330,8 @@ async fn tofu_policy_prompts_on_unknown_and_an_explicit_accept_persists_the_key(
     let _ = std::fs::remove_file(&known_hosts_path);
 }
 
-/// Gegenstueck: ein expliziter Reject laesst `decide()` `false`
-/// liefern und persistiert NICHTS.
+/// The counterpart: an explicit reject makes `decide()` return `false` and
+/// persists NOTHING.
 #[tokio::test]
 async fn tofu_policy_prompts_on_unknown_and_an_explicit_reject_does_not_persist() {
     let (req_tx, req_rx) = std::sync::mpsc::channel::<HostKeyRequest>();
@@ -383,24 +372,18 @@ async fn tofu_policy_prompts_on_unknown_and_an_explicit_reject_does_not_persist(
     );
 }
 
-/// Ein Zeitablauf OHNE jede Antwort ist eine Ablehnung. Drei unabhaengige
-/// Assertions, keine davon allein wuerde reichen:
-///   (a) `decide()` liefert `false`,
-///   (b) es wurde tatsaechlich GENAU EINE Rueckfrage gestellt -- der
-///       Nutzer haette also wirklich die Chance gehabt zu antworten
-///       (eine Implementierung, die `Unknown` weiterhin sofort UND
-///       ohne jede Rueckfrage ablehnt, waere sonst nicht von einer
-///       echten TOFU-Rueckfrage zu unterscheiden),
-///   (c) die verstrichene Zeit ist mindestens der konfigurierte
-///       Timeout -- eine Implementierung, die vorzeitig `false`
-///       zurueckgibt, waere sonst nicht von "hat wirklich gewartet" zu
-///       unterscheiden.
+/// A timeout WITHOUT any answer is a refusal. Independent assertions, none
+/// of which would be enough alone:
 ///
-/// Historische GEGENPROBE: der damalige synchrone
-/// Timeout-Zweig wurde probeweise auf `true` statt `false` gesetzt
-/// (simuliert einen Zeitablauf-als-Annahme-Bug). Dieser Test wurde rot
-/// (`assert!(!accepted, ...)` schlug fehl: "false-Erwartung, bekam
-/// true"). Fix zurueckgesetzt, Test wieder gruen.
+/// - `decide()` returns `false`;
+/// - EXACTLY ONE question was really asked, so the user really had the
+///   chance to answer (otherwise an implementation that refuses `Unknown`
+///   at once AND without any question could not be told from a real TOFU
+///   question);
+/// - the time that passed is at least the configured timeout (otherwise an
+///   implementation that returns `false` early could not be told from one
+///   that really waited);
+/// - the refused key is not persisted.
 #[tokio::test]
 async fn tofu_policy_times_out_as_rejection_when_nobody_responds() {
     let recorded = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -415,10 +398,9 @@ async fn tofu_policy_times_out_as_rejection_when_nobody_responds() {
     );
 
     let start = std::time::Instant::now();
-    // Muss gueltiges Base64 sein (Laenge Vielfaches von 4) -- sonst
-    // schlaegt schon `known_hosts::fingerprint` fehl und `decide` lehnt
-    // VOR dem Stellen der Rueckfrage ab (ein anderer, hier nicht
-    // gemeinter Codepfad, siehe
+    // Must be valid base64 (length a multiple of 4): otherwise
+    // `known_hosts::fingerprint` already fails and `decide` refuses BEFORE
+    // asking (another code path, not meant here; see
     // `tofu_policy_rejects_undecodable_key_instead_of_prompting_with_a_placeholder`).
     let accepted = p
         .decide("10.0.9.12", 22, "ssh-ed25519", "AAAATIMEDOUTKEY0")
@@ -476,8 +458,8 @@ async fn tofu_policy_cancel_closes_only_its_prompt_and_rejects_a_late_accept() {
     assert_eq!(state.pending_host_key.lock().unwrap().len(), 2);
 
     control.cancel();
-    // Auch vor dem naechsten Poll der Policy darf Cancel nicht mehr
-    // durch eine spaete positive IPC-Antwort ueberholt werden.
+    // Even before the policy's next poll, a late positive IPC answer must
+    // not overtake the cancel.
     assert!(respond_host_key_impl(&state, cancelled_request.request_id, true).is_err());
     assert!(!tokio::time::timeout(Duration::from_secs(1), cancelled)
         .await
@@ -575,8 +557,9 @@ async fn tofu_policy_shorter_prompt_deadline_closes_pending_and_rejects_late_acc
     let state = Arc::new(AppState::default());
     let (sink, mut requests) = lifecycle_sink();
     let path = unique_temp_known_hosts_path("short_prompt_deadline");
-    // Die Promptfrist ist absichtlich kuerzer als TOFU- und Gesamtbudget:
-    // Die Policy muss dieselbe Frist abwarten, die sie dem Overlay meldet.
+    // The prompt deadline is shorter than the TOFU and total budgets on
+    // purpose: the policy must wait for the same deadline it reports to the
+    // overlay.
     let prompt_timeout = Duration::from_millis(60);
     let control = ConnectControl::new(ConnectLimits {
         tofu: Duration::from_secs(5),
@@ -633,9 +616,9 @@ async fn tofu_policy_expired_request_rejects_accept_before_the_policy_is_polled_
     assert!(!path.exists());
 }
 
-/// Ein Schluessel, dessen Base64 sich nicht dekodieren laesst, wird
-/// abgelehnt, statt mit einem Platzhalter zur Bestaetigung angezeigt
-/// zu werden (siehe `known_hosts::fingerprint`s Doc-Kommentar).
+/// A key whose base64 cannot be decoded is refused instead of being shown
+/// with a placeholder for confirmation (see the doc comment on
+/// `known_hosts::fingerprint`).
 #[tokio::test]
 async fn tofu_policy_rejects_undecodable_key_instead_of_prompting_with_a_placeholder() {
     let recorded = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -656,11 +639,10 @@ async fn tofu_policy_rejects_undecodable_key_instead_of_prompting_with_a_placeho
     );
 }
 
-/// `respond_host_key_impl` lehnt eine `request_id` ab, die nie registriert
-/// wurde (z. B. ein Tippfehler, ein veralteter Client, oder ein Aufruf, der
-/// aus einer anderen Instanz stammt). Ohne diese Pruefung koennte
-/// `resolve_host_key_request`s `bool`-Rueckgabewert stillschweigend ignoriert
-/// werden, ohne dass ein Test das je bemerken wuerde.
+/// `respond_host_key_impl` refuses a `request_id` that was never registered
+/// (such as a typo, an outdated client, or a call from another instance).
+/// Without this check, the `bool` that `resolve_host_key_request` returns
+/// could be ignored silently, and no test would ever notice.
 #[test]
 fn respond_host_key_impl_returns_an_error_for_an_unknown_request_id() {
     let state = Arc::new(AppState::default());
@@ -671,13 +653,13 @@ fn respond_host_key_impl_returns_an_error_for_an_unknown_request_id() {
     );
 }
 
-/// Eine bereits beantwortete Anfrage darf kein ZWEITES Mal aufgeloest werden
-/// -- `resolve_host_key_request` entfernt den Eintrag beim ersten Erfolg
-/// (`HashMap::remove`), ein zweiter Aufruf mit derselben `id` findet ihn nicht
-/// mehr. Deckt denselben Codepfad ab, den auch eine per Zeitablauf laengst
-/// vergessene Anfrage traefe (siehe `forget_host_key_request`s Doc-Kommentar)
-/// -- beide raeumen denselben Map-Eintrag weg, bevor ein zweiter
-/// `respond_host_key`-Aufruf ihn noch vorfaende.
+/// A request that was already answered must not be resolved a SECOND time:
+/// `resolve_host_key_request` removes the entry on the first answer
+/// (`HashMap::remove`), and a second call with the same `id` no longer finds
+/// it. This covers the same code path that a request long forgotten after
+/// its timeout would hit (see the doc comment on `forget_host_key_request`):
+/// both remove the same map entry before a second `respond_host_key` call
+/// could find it.
 #[test]
 fn respond_host_key_impl_returns_an_error_when_the_same_request_id_is_answered_twice() {
     let state = Arc::new(AppState::default());
@@ -703,11 +685,10 @@ fn now_unix_ms() -> u64 {
         .as_millis() as u64
 }
 
-/// Das Overlay muss die Restzeit anzeigen koennen -- dafuer muss
-/// `expires_at_unix_ms` ungefaehr `jetzt + prompt_timeout` sein, gemessen zum
-/// Zeitpunkt der Anfrage (nicht z. B. zum Zeitpunkt einer spaeteren Antwort).
-/// Anfrage und wartende Policy werden auf derselben Runtime gepollt; kein
-/// Kanalempfang blockiert sie.
+/// The overlay must be able to show the time left, so `expires_at_unix_ms`
+/// must be roughly `now + prompt_timeout`, measured when the request is made
+/// (not, say, when a later answer comes). The request and the waiting policy
+/// are polled on the same runtime; no channel receive blocks them.
 #[tokio::test]
 async fn tofu_policy_sets_the_requests_deadline_to_roughly_now_plus_the_configured_timeout() {
     let timeout = Duration::from_millis(200);
@@ -738,11 +719,10 @@ async fn tofu_policy_sets_the_requests_deadline_to_roughly_now_plus_the_configur
     assert!(!decision.await);
 }
 
-/// Sink, der Anfragen ueber einen Kanal weiterleitet (wie `ChannelSink` oben)
-/// UND zusaetzlich jeden `notify_persist_failed`-Aufruf aufzeichnet -- fuer
-/// die beiden Tests unten, die belegen muessen, dass DIESES Ereignis genau
-/// dann und nur dann ausgeloest wird, wenn `append_entry` tatsaechlich
-/// fehlschlaegt.
+/// A sink that passes requests on through a channel (like `ChannelSink`
+/// above) AND also records every `notify_persist_failed` call: for the two
+/// tests below, which must show that THIS event fires if and only if
+/// `append_entry` really fails.
 struct ChannelAndPersistFailureSink {
     req_tx: std::sync::mpsc::Sender<HostKeyRequest>,
     persist_failures: Arc<std::sync::Mutex<Vec<(String, u16)>>>,
@@ -759,21 +739,19 @@ impl HostKeyRequestSink for ChannelAndPersistFailureSink {
     }
 }
 
-/// Legt fuer die Dauer des Tests ein leeres Verzeichnis an den
-/// known_hosts-Pfad, damit `known_hosts::append_entry`s
-/// `OpenOptions::create(true).append(true).open(..)` garantiert
-/// fehlschlaegt: unter Linux und macOS mit EISDIR, und zwar auch fuer
-/// root, der ein Schreibschutzbit einfach uebergehen wuerde; unter
-/// Windows mit "Zugriff verweigert", weil sich ein Verzeichnis ohne
-/// `FILE_FLAG_BACKUP_SEMANTICS` nicht oeffnen laesst.
+/// Puts an empty directory at the known_hosts path for the length of the
+/// test, so that the `OpenOptions::create(true).append(true).open(..)` in
+/// `known_hosts::append_entry` is sure to fail: on Linux and macOS with
+/// EISDIR, for root too, who would simply ignore a read-only bit; on
+/// Windows with "access denied", because a directory cannot be opened
+/// without `FILE_FLAG_BACKUP_SEMANTICS`.
 ///
-/// Scheitern darf dabei nur das Oeffnen zum Anhaengen:
-/// `TofuPolicy::decide` entscheidet ueber den uebergebenen
-/// known_hosts-Text im Speicher und fasst den Pfad dafuer nicht an, und
-/// `append_entry` liest den Pfad vor dem Oeffnen nur, um ueber einen
-/// fuehrenden Zeilenumbruch zu entscheiden; der Lesefehler am Verzeichnis
-/// laesst erst das Oeffnen scheitern. `Drop` entfernt das Verzeichnis mit
-/// `remove_dir`, das ausschliesslich leere Verzeichnisse loescht.
+/// Only the open for appending may fail: `TofuPolicy::decide` decides on
+/// the known_hosts text it was given in memory and does not touch the path
+/// for that, and `append_entry` reads the path before the open only to
+/// decide on a leading line break; the read error on the directory leaves
+/// the failure to the open. `Drop` removes the directory with `remove_dir`,
+/// which deletes only empty directories.
 struct KnownHostsDirectoryGuard(PathBuf);
 impl KnownHostsDirectoryGuard {
     fn new(path: PathBuf) -> Self {
@@ -787,10 +765,8 @@ impl Drop for KnownHostsDirectoryGuard {
     }
 }
 
-/// GEGENPROBE: mit `self.sink.notify_persist_failed(..)`
-/// probeweise entfernt (nur noch `eprintln!`), wurde dieser Test rot --
-/// `persist_failures.lock().unwrap().as_slice()` war leer statt der
-/// erwarteten einen Zeile. Fix zurueckgesetzt, Test wieder gruen.
+/// A failed `append_entry` is reported through the sink; the connection the
+/// user has already confirmed still goes ahead.
 #[tokio::test]
 async fn tofu_policy_notifies_the_sink_when_append_entry_fails_but_still_accepts_the_connection() {
     let known_hosts_path = unique_temp_known_hosts_path("persist_fail");
@@ -843,12 +819,10 @@ async fn tofu_policy_notifies_the_sink_when_append_entry_fails_but_still_accepts
     );
 }
 
-/// Gegenstueck zum Test oben: ein ERFOLGREICHES `append_entry` darf
-/// `notify_persist_failed` NICHT ausloesen. Ohne diesen Test wuerde ein
-/// zu grosszuegiger Fix (der den Sink bei JEDEM Accept benachrichtigt,
-/// nicht nur bei einem tatsaechlichen Fehlschlag) den Test oben
-/// trotzdem bestehen -- dieser Test schliesst genau diese Verwechslung
-/// aus.
+/// The counterpart of the test above: a SUCCESSFUL `append_entry` must NOT
+/// fire `notify_persist_failed`. Without this test, an implementation that
+/// notifies the sink on EVERY accept, not only on a real failure, would
+/// still pass the test above.
 #[tokio::test]
 async fn tofu_policy_does_not_notify_persist_failure_when_append_entry_succeeds() {
     let known_hosts_path = unique_temp_known_hosts_path("persist_ok");

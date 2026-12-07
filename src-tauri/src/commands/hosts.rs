@@ -1,19 +1,18 @@
-//! Hostverwaltung: Hosts vorschlagen, auflisten, anlegen, aendern und
-//! entfernen, die Antwort auf die Hostschluessel-Frage und die Host-Pruefung.
-//! Dazu die Einstellungen der Oberflaeche und die SSH-Schluessel auf Android.
-//! Teil des Moduls `commands`; die Huellen-Regel aus dessen Kopf gilt auch
-//! hier.
+//! Host management: suggest, list, add, change and remove hosts, the answer
+//! to the host key question and the host check. Also the UI settings, the
+//! list of SSH keys, and creating and importing keys on Android. Part of the
+//! `commands` module; the wrapper rule from its head applies here too.
 
 use super::*;
 
 // ---------------------------------------------------------------------
-// Hostverwaltung und TOFU-Rueckfrage.
+// Host management and the TOFU question.
 // ---------------------------------------------------------------------
 
-/// Liest `~/.ssh/config` und schlaegt daraus konkrete Hosts fuer den
-/// Erststart vor (`src/views/first-run.ts`). Fehlt die Datei, ist das KEIN
-/// Fehler -- eine leere Vorschlagsliste ist ein gueltiges Bild (der Nutzer
-/// nutzt dann nur das manuelle Formular).
+/// Reads `~/.ssh/config` and suggests concrete hosts from it for the first
+/// run (`src/views/first-run.ts`). A missing or unreadable file is NOT an
+/// error: an empty list of suggestions is a valid state (the user then fills
+/// in the form by hand).
 pub fn suggest_hosts_impl() -> Result<Vec<crate::ssh::SshConfigHost>, String> {
     let path = crate::paths::ssh_dir()
         .ok_or_else(|| "could not determine home directory".to_string())?
@@ -27,30 +26,28 @@ pub fn suggest_hosts() -> Result<Vec<crate::ssh::SshConfigHost>, String> {
     suggest_hosts_impl()
 }
 
-/// Liefert die in `settings.toml` gespeicherten Hosts (fuer `src/views/sidebar.ts`).
-/// Ein Ladefehler (z. B. eine Datei aus einer neueren Version, siehe
-/// `settings::parse_settings`) wird an den Aufrufer durchgereicht, NICHT
-/// stillschweigend als leere Liste behandelt -- eine leere Liste wuerde dem
-/// Nutzer einen Erststart vortaeuschen, obwohl in Wirklichkeit eine
-/// unlesbare `settings.toml` vorliegt.
+/// Returns the hosts saved in `settings.toml` (read at start by `main.ts`
+/// and by the first run). A load error (such as a file from a newer version,
+/// see `settings::parse_settings`) goes to the caller and is NOT treated as
+/// an empty list: an empty list would show the user a first run while in
+/// fact `settings.toml` cannot be read.
 ///
-/// Nimmt `settings_path` bewusst als Parameter entgegen (dasselbe Muster wie
-/// `connect_host_with_known_hosts` gegenueber `connect_host_impl`, und wie
-/// `settings::load_from(path)`): ohne diesen Parameter
-/// waere diese Funktion nur gegen die ECHTE `%APPDATA%\io.github.itbrain258.aidevbridge\
-/// settings.toml` testbar -- Unit-Tests duerften diese Datei aber nicht
-/// anfassen (dieselbe Sonderregel wie fuer `~/.ssh/known_hosts`, auf die
-/// gleiche Weise geloest).
+/// Takes `settings_path` as a parameter on purpose (the same pattern as
+/// `connect_host_with_known_hosts` next to `connect_host_impl`, and as
+/// `settings::load_from(path)`): without it, this function could only be
+/// tested against the REAL
+/// `%APPDATA%\io.github.itbrain258.aidevbridge\settings.toml`, and unit
+/// tests must not touch that file (the same rule as for
+/// `~/.ssh/known_hosts`, solved the same way).
 pub fn list_hosts_impl(settings_path: &Path) -> Result<Vec<HostEntry>, String> {
     settings::load_from(settings_path)
         .map(|s| {
-            // Spec §4.8: `auth_kind` kommt hier IMMER als `Some(..)` an, egal
-            // was in `settings.toml` tatsaechlich steht -- eine aeltere Datei
-            // hat das Feld nie geschrieben (`None`), `add_host_impl` speichert
-            // zwar immer `Some(..)`, aber ein von Hand bearbeiteter Eintrag
-            // koennte das Feld ebenso weglassen. `types.ts`s
-            // `HostEntry.auth_kind` ist NICHT optional -- das Frontend darf an
-            // dieser Grenze nie `null` sehen.
+            // MVP spec §4.8: `auth_kind` ALWAYS leaves here as `Some(..)`,
+            // whatever `settings.toml` holds. An older file never wrote the
+            // field (`None`), and although `add_host_impl` always saves
+            // `Some(..)`, a hand-edited entry may leave it out too.
+            // `HostEntry.auth_kind` in `types.ts` is NOT optional: the
+            // frontend must never see `null` at this boundary.
             s.hosts
                 .into_iter()
                 .map(|mut h| {
@@ -68,9 +65,10 @@ pub fn list_hosts() -> Result<Vec<HostEntry>, String> {
     list_hosts_impl(&path)
 }
 
-/// DTO aus dem manuellen Formular in `first-run.ts`/`host-form.ts`. Anders
-/// als `HostEntry` traegt es keine `id` -- die vergibt `add_host_impl`
-/// selbst (siehe `new_host_id`).
+/// The values of the host form (`host-form.ts`), as `first-run.ts` sends
+/// them to `add_host` and `session-dialog.ts` to `update_host`. Unlike
+/// `HostEntry` it carries no `id`: `add_host_impl` assigns one itself (see
+/// `new_host_id`).
 #[derive(serde::Deserialize)]
 pub struct NewHostEntryDto {
     pub label: String,
@@ -80,25 +78,22 @@ pub struct NewHostEntryDto {
     pub port: u16,
     pub tmux_socket: Option<String>,
     pub history_limit: Option<u32>,
-    // Ohne dieses Feld verloere `finishAndPersist` (first-run.ts) den
-    // Schluesselpfad beim Speichern -- ein Nutzer, der sich mit
-    // Schluesseldatei verbindet und den Host speichert, landete ab dem
-    // zweiten Start stillschweigend auf ssh-agent. `#[serde(default)]`:
-    // Anmeldearten ohne Schluesseldatei lassen das Feld weg.
+    // Without this field, `finishAndPersist` (first-run.ts) would lose the
+    // key path on saving: a user who connects with a key file and saves the
+    // host would silently end up on ssh-agent from the next start on.
+    // `#[serde(default)]`: sign-in kinds without a key file leave it out.
     #[serde(default)]
     pub key_path: Option<String>,
-    // Spec §4.8: die vom Nutzer GEWAEHLTE Anmeldeart --
-    // `host-form.ts`s `AuthChoice.kind` uebersetzt direkt hierher (die Werte
-    // sind bereits deckungsgleich, siehe `AuthKind`s `rename_all =
-    // "lowercase"`). `#[serde(default)]`: ein aelterer Frontend-Build (oder
-    // ein Test, der diese Zeile noch nicht kennt) darf dieses Feld weglassen,
-    // `add_host_impl` leitet die Anmeldeart dann aus `key_path` ab (siehe
-    // dort), genau wie `HostEntry::effective_auth_kind()` es fuer eine alte
-    // `settings.toml` tut.
+    // MVP spec §4.8: the sign-in kind the user CHOSE. `AuthChoice.kind` in
+    // `host-form.ts` maps straight onto it (the values already match, see
+    // `rename_all = "lowercase"` on `AuthKind`). `#[serde(default)]`: a
+    // caller may leave the field out, and `add_host_impl` then derives the
+    // kind from `key_path` (see there), as `HostEntry::effective_auth_kind()`
+    // does for an old `settings.toml`.
     #[serde(default)]
     pub auth_kind: Option<AuthKind>,
-    /// Fehlt es, behaelt `update_host` den gespeicherten Wert, und `add_host`
-    /// schaltet an (Spec 2026-10-25 §10.1).
+    /// When it is missing, `update_host` keeps the saved value and `add_host`
+    /// turns it on (default socket spec 2026-10-25 §10, item 1).
     #[serde(default)]
     pub show_default_socket: Option<bool>,
 }
@@ -107,36 +102,30 @@ fn default_port_dto() -> u16 {
     22
 }
 
-/// Zufaellige, von den Laufzeit-`host_id`s (`h0`, `h1`, ... aus
-/// `next_host_id`) UNABHAENGIGE Kennung fuer einen dauerhaft in
-/// `settings.toml` gespeicherten Host (Doc-Kommentar auf `next_host_id`
-/// weiter oben kuendigt das bereits an). Nutzt den vorhandenen
-/// `seed_rng()`-Helfer statt `rand::rng()` (`ThreadRng`) -- hier zwar ohne
-/// Async-Grund (keine `.await`-Grenze zu ueberqueren), aber konsistent mit
-/// der einzigen anderen Zufallsquelle dieser Datei, keine zweite Quelle
-/// ohne Nutzen.
+/// A random id for a host saved in `settings.toml`, INDEPENDENT of the
+/// runtime `host_id`s (`h0`, `h1`, ... from `next_host_id` in `commands.rs`).
+/// Uses the `seed_rng()` helper instead of `rand::rng()` (`ThreadRng`): there
+/// is no async reason here (no `.await` to cross), but it is the one random
+/// source of the `commands` module, and a second one would gain nothing.
 fn new_host_id() -> String {
-    // `RngExt` (nicht `Rng`) traegt `.random()` in rand 0.10 -- siehe
-    // `tmux::names`s identischer Kommentar/Import fuer `.random_range()`.
+    // In rand 0.10 `.random()` lives in `RngExt`, not `Rng`; see the same
+    // import in `tmux::names` for `.random_range()`.
     use rand::RngExt as _;
     let mut rng = seed_rng();
     format!("host_{:016x}", rng.random::<u64>())
 }
 
-/// Fuegt einen Host zu `settings.toml` hinzu und speichert sofort (keine
-/// Session-artige "add now, save later"-Zwischenablage -- Hosts SIND die
-/// Voreinstellungen, die laut Randbedingung dauerhaft in `settings.toml`
-/// leben). Lesen-Aendern-Schreiben ueber `settings::update_at`: Ein Host, den
-/// eine zweite Instanz inzwischen gespeichert hat, bleibt erhalten. Ladefehler
-/// werden durchgereicht, NIEMALS mit einem frischen Default ueberschrieben
-/// (siehe `settings::load_from`) -- eine zu neue `settings.toml` bleibt
-/// schreibgeschuetzt, `add_host` schlaegt dann fehl, statt sie zu
-/// ueberschreiben.
+/// Adds a host to `settings.toml` and saves at once (no "add now, save
+/// later" stage as for sessions: hosts ARE the presets, which by design live
+/// in `settings.toml`). Read-modify-write through `settings::update_at`: a
+/// host that a second instance saved in the meantime stays. Load errors are
+/// passed on and NEVER overwritten with a fresh default (see
+/// `settings::load_from`): a `settings.toml` from a newer version stays
+/// untouched, and `add_host` fails instead of overwriting it.
 ///
-/// `settings_path` explizit als Parameter (siehe `list_hosts_impl`s
-/// Kommentar zur selben Entscheidung).
+/// `settings_path` is a parameter for the reason given at `list_hosts_impl`.
 pub fn add_host_impl(settings_path: &Path, entry: NewHostEntryDto) -> Result<HostEntry, String> {
-    // Ein Host, der nie verbinden koennte, wird gar nicht erst gespeichert.
+    // A host that could never connect is not saved at all.
     usable_hostname(&entry.hostname)?;
     let mut host_entry = HostEntry {
         id: new_host_id(),
@@ -152,17 +141,14 @@ pub fn add_host_impl(settings_path: &Path, entry: NewHostEntryDto) -> Result<Hos
         auth_kind: entry.auth_kind,
         show_default_socket: entry.show_default_socket.unwrap_or(true),
     };
-    // Spec §4.8: IMMER ein konkretes `Some(..)` speichern (und damit
-    // auch zurueckgeben, siehe `first-run.ts::finishAndPersist`/
-    // `session-dialog.ts::editHost`, die beide direkt mit diesem
-    // Rueckgabewert weiterarbeiten, OHNE einen `list_hosts`-Umweg) --
-    // dieselbe `effective_auth_kind()`-Ableitung, die `list_hosts_impl` fuer
-    // eine bereits gespeicherte, aeltere `settings.toml` braucht, gilt auch
-    // hier: ein DTO ohne `auth_kind` (aelterer Frontend-Build) darf trotzdem
-    // NIE einen Host mit `auth_kind: None` erzeugen, sonst saehe das
-    // Frontend fuer GENAU DIESEN einen Moment (bis zum naechsten
-    // `list_hosts`) ein `null`, das `types.ts`s `HostEntry.auth_kind`
-    // ausdruecklich ausschliesst.
+    // MVP spec §4.8: ALWAYS save a concrete `Some(..)`, and so return one:
+    // `finishAndPersist` in `first-run.ts` goes on with this return value
+    // directly, WITHOUT a detour through `list_hosts`. The same
+    // `effective_auth_kind()` derivation that `list_hosts_impl` needs for an
+    // older `settings.toml` applies here: a DTO without `auth_kind` must
+    // NEVER create a host with `auth_kind: None`, or the frontend would see,
+    // until the next `list_hosts`, a `null` that `HostEntry.auth_kind` in
+    // `types.ts` rules out.
     host_entry.auth_kind = Some(host_entry.effective_auth_kind());
     settings::update_at(settings_path, |current| {
         current.hosts.push(host_entry.clone());
@@ -177,18 +163,18 @@ pub async fn add_host(entry: NewHostEntryDto) -> Result<HostEntry, String> {
     off_main_thread(move |path| add_host_impl(path, entry)).await
 }
 
-/// Aendert einen gespeicherten Host an Ort und Stelle, per Lesen-Aendern-
-/// Schreiben ueber `settings::update_at`. Id, Listenplatz und weggelassene
-/// Socket-/Verlaufswerte bleiben; Hosts einer zweiten Instanz bleiben
-/// erhalten. Ein gescheitertes Schreiben laesst die bisherige Datei
-/// unberuehrt.
+/// Changes a saved host in place, read-modify-write through
+/// `settings::update_at`. The id, the place in the list and the socket,
+/// history and default socket values the DTO leaves out stay; hosts of a
+/// second instance stay too. A failed write leaves the existing file
+/// untouched.
 pub fn update_host_impl(
     settings_path: &Path,
     id: &str,
     entry: NewHostEntryDto,
 ) -> Result<HostEntry, String> {
-    // Gilt auch fuer einen unveraendert uebernommenen Namen: mit ihm koennte
-    // der Host nie verbinden, und erst ein gueltiger Name repariert ihn.
+    // This holds for an unchanged name too: the host could never connect
+    // with it, and only a valid name repairs it.
     usable_hostname(&entry.hostname)?;
     settings::update_at(settings_path, |current| {
         let host = current
@@ -211,6 +197,9 @@ pub fn update_host_impl(
         if let Some(show) = entry.show_default_socket {
             host.show_default_socket = show;
         }
+        // MVP spec §4.8: as in `add_host_impl`, the answer carries a concrete
+        // `auth_kind`. `main.ts` takes this return value straight into its
+        // host state (`settingsFromEntry`), without a `list_hosts`.
         host.auth_kind = Some(host.effective_auth_kind());
         Ok(host.clone())
     })
@@ -222,37 +211,38 @@ pub async fn update_host(id: String, entry: NewHostEntryDto) -> Result<HostEntry
     off_main_thread(move |path| update_host_impl(path, &id, entry)).await
 }
 
-/// Eine Kachel des Arbeitsplatzes auf dem Draht (`settings::TileEntry`).
+/// One tile of the workspace on the wire (`settings::TileEntry`).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TileEntryDto {
     #[serde(deserialize_with = "settings::lenient_int")]
     pub slot: u8,
     pub host_id: String,
     pub session: String,
-    /// Fremde Kachel (`settings::TileEntry::foreign_session`); fehlt sonst.
+    /// A foreign tile (`settings::TileEntry::foreign_session`); missing
+    /// otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub foreign_session: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub socket: Option<String>,
 }
 
-/// Verzeichnisse eines Hosts auf dem Draht (`settings::HostDirs`). `last` ist
-/// `null`, wenn es keines gibt.
+/// The directories of a host on the wire (`settings::HostDirs`). `last` is
+/// `null` when there is none.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct HostDirsDto {
     pub last: Option<String>,
     pub recent: Vec<String>,
 }
 
-/// Der Arbeitsplatz auf dem Draht (`settings::Workspace`). Im Patch ersetzt
-/// er den gespeicherten als Ganzes: darum sind alle Felder Pflicht. Ein
-/// vergessenes Feld soll als Fehler auffallen, nicht stillschweigend den Rest
-/// (z. B. die Verzeichnisse) auf Standard zuruecksetzen.
+/// The workspace on the wire (`settings::Workspace`). In a patch it replaces
+/// the saved one as a whole, so every field is required: a forgotten field
+/// should show up as an error, not silently reset the rest (such as the
+/// directories) to the defaults.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct WorkspaceDto {
     #[serde(deserialize_with = "settings::lenient_int")]
     pub layout: u8,
-    /// `settings::TILES_VERSION_*`; Pflicht wie jedes Feld hier.
+    /// `settings::TILES_VERSION_*`; required like every field here.
     #[serde(deserialize_with = "settings::lenient_int")]
     pub tiles_version: u8,
     pub sidebar_collapsed: bool,
@@ -334,11 +324,11 @@ impl From<WorkspaceDto> for settings::Workspace {
     }
 }
 
-/// Antwort von `ui_settings` (UI-v2-Spec §12.4, UX-Ueberarbeitung §9.2).
-/// Bewusst ein eigener Typ statt `settings::UiSettings`: das DTO ist die
-/// Schnittstelle zum WebView, das Settings-Struct das Dateiformat -- heute
-/// gleich, muessen es nicht bleiben. Die Werte sind immer geklemmt: auch der
-/// WebView sieht nie einen Wert ausserhalb des Bereichs.
+/// The answer of `ui_settings` (UI v2 spec §12.4, UX spec §9.2). A type of
+/// its own instead of `settings::UiSettings` on purpose: the DTO is the
+/// interface to the WebView, the settings struct is the file format; they
+/// match today but need not stay that way. The values are always clamped:
+/// the WebView never sees a value out of range either.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct UiSettingsDto {
     pub theme: String,
@@ -351,7 +341,7 @@ pub struct UiSettingsDto {
     pub screen_reader_mode: bool,
     pub sidebar_rail: bool,
     pub workspace: WorkspaceDto,
-    /// Pfad der `settings.toml` fuer die Anzeige unter About.
+    /// The path of `settings.toml`, shown under About.
     pub settings_path: String,
 }
 
@@ -374,10 +364,10 @@ impl UiSettingsDto {
     }
 }
 
-/// Patch von `ui_settings`: nur optionale Felder, jedes wird einzeln
-/// angewendet; fehlt eines, bleibt der gespeicherte Wert. `workspace` ersetzt
-/// den gespeicherten Arbeitsplatz als Ganzes, wenn es mitkommt (Spec §9.2).
-/// `{ theme }` allein funktioniert wie vor der UX-Ueberarbeitung.
+/// The patch of `ui_settings`: optional fields only, each applied on its
+/// own; a missing field keeps the saved value. `workspace`, when present,
+/// replaces the saved workspace as a whole (UX spec §9.2). A patch of only
+/// `{ theme }` stays valid.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
 #[serde(default)]
 pub struct UiSettingsPatchDto {
@@ -396,8 +386,8 @@ pub struct UiSettingsPatchDto {
 }
 
 impl UiSettingsPatchDto {
-    /// Wendet jedes gesetzte Feld an. Klemmen und Verwerfen uebernimmt
-    /// `Settings::normalize_for_save` danach.
+    /// Applies every field that is set. Clamping and dropping are left to
+    /// `Settings::normalize_for_save` afterwards.
     fn apply(self, settings: &mut settings::Settings) {
         let ui = &mut settings.ui;
         if let Some(theme) = self.theme {
@@ -433,24 +423,25 @@ impl UiSettingsPatchDto {
     }
 }
 
-/// Fehlertext eines Settings-Commands (Spec §9.2): die volle Ursachenkette
-/// (`{error:#}`), nicht nur der aeusserste Kontext. `settings::load_from` und
-/// `update_at` nennen den Pfad der Datei in jedem ihrer Fehler, bei einer
-/// kaputten Datei steht also hier, welche Datei es ist und welche Zeile und
-/// Spalte `toml` beanstandet. Ohne Endzeilenumbruch: `toml` haengt einen an.
+/// The error text of a settings command (UX spec §9.2): the whole chain of
+/// causes (`{error:#}`), not only the outermost context.
+/// `settings::load_from` and `update_at` name the file's path in each of
+/// their errors, so for a broken file the text says which file it is and
+/// which line and column `toml` objects to. Without the trailing line break
+/// that `toml` appends.
 fn settings_error(error: anyhow::Error) -> String {
     format!("{error:#}").trim_end().to_string()
 }
 
-/// Ohne `patch` lesen, mit `patch` Lesen-Aendern-Schreiben ueber
-/// `settings::update_at` (wie `add_host_impl`), immer den neuen Stand
-/// liefern. Eine fehlende Datei ist ein Erststart (`load_from` liefert
-/// `Settings::default()`), Lesen legt sie NICHT an. Hat eine zweite Instanz
-/// inzwischen gespeichert, kommt der Patch auf deren Stand: Ihre Hosts
-/// bleiben, und `[ui]`/`[workspace]` tragen danach die Werte des Patches.
+/// Without `patch` it reads; with `patch` it does read-modify-write through
+/// `settings::update_at` (like `add_host_impl`). It always returns the new
+/// state. A missing file is a first run (`load_from` returns
+/// `Settings::default()`), and reading does NOT create it. If a second
+/// instance saved in the meantime, the patch lands on that state: its hosts
+/// stay, and `[ui]` and `[workspace]` then carry the patch's values.
 ///
-/// `settings_path` explizit als Parameter, dieselbe Entscheidung wie bei
-/// `list_hosts_impl`/`add_host_impl` (testbar ohne Konfigurationsverzeichnis).
+/// `settings_path` is a parameter for the reason given at `list_hosts_impl`:
+/// testable without the config folder.
 pub fn ui_settings_impl(
     settings_path: &Path,
     patch: Option<UiSettingsPatchDto>,
@@ -461,25 +452,25 @@ pub fn ui_settings_impl(
     };
     settings::update_at(settings_path, |current| {
         patch.clone().apply(current);
-        // Die Antwort zeigt den Stand, der in die Datei geht.
+        // The answer shows the state that goes into the file.
         current.normalize_for_save();
         Ok(UiSettingsDto::from_settings(current, settings_path))
     })
     .map_err(settings_error)
 }
 
-/// Die Commands, die `settings.toml` schreiben (`add_host`, `update_host`,
-/// `remove_host`, `ui_settings`), sind `async` und schreiben auf dem
-/// Blocking-Pool. Synchrone Commands laufen auf dem Hauptthread, der auch das
-/// Fenster zeichnet, und jedes Speichern wartet auf `sync_all` fuer Datei und
-/// Ordner (unter macOS `F_FULLFSYNC`): Als synchroner Command liesse es das
-/// Fenster so lange stehen.
-/// Gleichzeitige Speichervorgaenge schliesst `settings::update_at` gegenseitig
-/// aus (Spec §12.4), haelt aber nicht ihre Reihenfolge ein: Wer zuerst die
-/// Sperre bekommt, schreibt zuerst. Das Frontend schickt `ui_settings` deshalb
-/// erst nach der Antwort auf den vorigen Aufruf (`writeUiSettings` in
-/// `main.ts`); die Host-Commands kommen aus Dialogen, die auf ihre Antwort
-/// warten.
+/// The commands that write `settings.toml` (`add_host`, `update_host`,
+/// `remove_host`, `ui_settings`) are `async` and write on the blocking pool.
+/// Synchronous commands run on the main thread, which also draws the window,
+/// and every save waits for `sync_all` on file and folder (`F_FULLFSYNC` on
+/// macOS): as a synchronous command, a save would freeze the window that
+/// long.
+///
+/// `settings::update_at` runs concurrent saves one at a time, but does not
+/// keep their order: whoever gets the lock first writes first. So the
+/// frontend sends `ui_settings` only after the answer to the previous call
+/// (`writeUiSettings` in `main.ts`); the host commands come from dialogs
+/// that wait for their answer.
 async fn off_main_thread<T: Send + 'static>(
     work: impl FnOnce(&Path) -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
@@ -496,31 +487,30 @@ pub async fn ui_settings(patch: Option<UiSettingsPatchDto>) -> Result<UiSettings
     off_main_thread(move |path| ui_settings_impl(path, patch)).await
 }
 
-/// Entfernt einen Host aus `settings.toml` per `id`. Kein Fehler, wenn `id`
-/// nicht (mehr) existiert -- dasselbe idempotente Muster wie
-/// `close_terminal_impl`/`TmuxClient::kill_session`.
+/// Removes a host from `settings.toml` by `id`. No error when `id` does not
+/// exist (any more): the same idempotent pattern as `close_terminal_impl`
+/// and `OwnTmuxClient::kill_session`.
 ///
-/// Mit dem Host fallen auch seine Eintraege im Arbeitsplatz weg
-/// (UX-Ueberarbeitung, Spec §7.1): `expanded`, `connected`, `tiles` und
-/// `dirs`. Layout und Seitenleiste gehoeren keinem Host und bleiben.
+/// The host's entries in the workspace go with it (UX spec §7.1):
+/// `expanded`, `connected`, `tiles` and `dirs`. The layout and the sidebar
+/// belong to no host and stay.
 ///
-/// Lesen-Aendern-Schreiben ueber `settings::update_at`: Hosts, die eine
-/// zweite Instanz inzwischen gespeichert hat, bleiben erhalten.
+/// Read-modify-write through `settings::update_at`: hosts that a second
+/// instance saved in the meantime stay.
 ///
-/// `settings_path` explizit als Parameter (siehe `list_hosts_impl`s
-/// Kommentar zur selben Entscheidung).
+/// `settings_path` is a parameter for the reason given at `list_hosts_impl`.
 ///
-/// Auf Android vergisst die App dabei auch den Hostschluessel
-/// (`forget_host_key_path`, Nachtrag vom 13.11.2026 zur Android-Spec).
+/// On Android the app also forgets the host key (`forget_host_key_path`;
+/// Android spec 2026-10-27, addendum of 2026-11-13).
 pub fn remove_host_impl(settings_path: &Path, id: &str) -> Result<(), String> {
     remove_host_forgetting_key(settings_path, id, forget_host_key_path().as_deref())
 }
 
-/// Die `known_hosts`, deren Eintrag eines entfernten Hosts die App vergisst:
-/// nur auf Android. Dort liegt die Datei im privaten Speicher der App, niemand
-/// kommt mit `ssh-keygen -R` an sie heran, und ein Host mit neuem
-/// Serverschluessel bliebe sonst unerreichbar. Auf dem Desktop teilt sich die
-/// App die Datei mit OpenSSH und haengt nur an (`docs/guide/data.md`).
+/// The `known_hosts` in which the app forgets the entry of a removed host:
+/// on Android only. There the file lies in the app's private storage, nobody
+/// can reach it with `ssh-keygen -R`, and a host with a new server key would
+/// otherwise stay unreachable. On the desktop the app shares the file with
+/// OpenSSH and only appends to it (`docs/guide/data.md`).
 pub(super) fn forget_host_key_path() -> Option<PathBuf> {
     if cfg!(target_os = "android") {
         crate::paths::ssh_dir().map(|dir| dir.join("known_hosts"))
@@ -529,18 +519,17 @@ pub(super) fn forget_host_key_path() -> Option<PathBuf> {
     }
 }
 
-/// `remove_host_impl` mit ausdruecklicher `known_hosts`; `None` laesst sie
-/// unberuehrt. Der Schluessel faellt VOR dem Host weg: scheitert das, bleibt
-/// der Host gespeichert, und der Nutzer kann es noch einmal versuchen. Faellt
-/// danach das Speichern aus, fragt die naechste Verbindung wie beim
-/// Erstkontakt -- die Seite, auf der nichts ungeprueft durchgeht.
+/// `remove_host_impl` with an explicit `known_hosts`; `None` leaves it
+/// untouched. The key goes BEFORE the host: if that fails, the host stays
+/// saved, and the user can try again. If saving fails afterwards, the next
+/// connection asks as on first contact: the side on which nothing passes
+/// unchecked.
 ///
-/// Der Schluessel faellt auch dann, wenn ein anderer gespeicherter Host
-/// denselben Namen und Port nutzt (etwa ein zweites Konto): Er sieht denselben
-/// Server und denselben Schluessel. Bliebe der Eintrag dann stehen, fuehrte
-/// der Weg aus der Meldung zu einem geaenderten Schluessel ("remove the host
-/// ... add it again") im Kreis; so fragt der andere Host beim naechsten
-/// Verbinden einmal neu, mit Fingerabdruck.
+/// The key goes even when another saved host uses the same name and port
+/// (such as a second account): it sees the same server and the same key. If
+/// the entry stayed, the way out that the message for a changed key gives
+/// ("remove the host ... add it again") would go in a circle; this way the
+/// other host asks once more on its next connect, with the fingerprint.
 pub(super) fn remove_host_forgetting_key(
     settings_path: &Path,
     id: &str,
@@ -561,8 +550,8 @@ pub(super) fn remove_host_forgetting_key(
     }
     settings::update_at(settings_path, |current| {
         current.hosts.retain(|h| h.id != id);
-        // Verteidigung in der Tiefe: `update_at` verwirft die Eintraege
-        // unbekannter Hosts ohnehin, also auch die des eben entfernten.
+        // Defence in depth: `update_at` drops the entries of unknown hosts
+        // anyway, so also those of the host just removed.
         current.workspace.forget_host(id);
         Ok(())
     })
@@ -574,13 +563,12 @@ pub async fn remove_host(id: String) -> Result<(), String> {
     off_main_thread(move |path| remove_host_impl(path, &id)).await
 }
 
-/// Serialisierbare Sicht auf `preflight::PreflightReport` fuer den WebView
-/// (`first-run.ts`: "Haekchen je Pruefung" plus die
-/// blockierende Meldung aus `blocking_problem()`). `blocking_problem` wird
-/// HIER (im Backend) einmalig berechnet und mitgeschickt, statt die drei
-/// Rohfelder im WebView erneut zu interpretieren -- eine zweite,
-/// abweichende Auswertung der Regeln aus `preflight.rs` im TypeScript waere
-/// eine zweite Quelle, die driften koennte.
+/// A serializable view of `preflight::PreflightReport` for the WebView
+/// (`first-run.ts`: a tick per check, plus the blocking message from
+/// `blocking_problem()`). `blocking_problem` is computed HERE, in the
+/// backend, once and sent along, instead of reading the three raw fields
+/// again in the WebView: a second evaluation of the rules of `preflight.rs`
+/// in TypeScript would be a second source that could drift.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct PreflightReportDto {
     pub tmux_version: Option<String>,
@@ -624,11 +612,11 @@ pub async fn run_preflight(
     run_preflight_impl(state.inner(), host_id).await
 }
 
-/// Beantwortet eine per `hostkey://request` gestellte TOFU-Rueckfrage
-/// (`src/views/host-key-prompt.ts`). Liefert einen Fehler, wenn
-/// `request_id` nicht (mehr) bekannt ist -- bereits beantwortet oder per
-/// Zeitablauf schon von `TofuPolicy::decide` selbst aufgegeben (siehe
-/// `AppState::forget_host_key_request`).
+/// Answers a TOFU question raised through `hostkey://request`
+/// (`src/views/host-key-prompt.ts`). Returns an error when `request_id` is
+/// not known (any more): already answered, past its deadline, or given up
+/// by `TofuPolicy::decide` itself, for example when its connect attempt was
+/// cancelled (see `AppState::forget_host_key_request`).
 ///
 /// Synchronous because it only resolves an owned oneshot under short locks.
 /// The policy awaits that answer without blocking a runtime worker.
@@ -658,24 +646,23 @@ pub fn respond_host_key(
 }
 
 // ---------------------------------------------------------------------
-// Verwaltungsschale: Schluesselauswahl fuer die Anmeldemaske.
+// SSH keys for the sign-in form.
 // ---------------------------------------------------------------------
 
-/// Listet benutzbare Schluessel in `~/.ssh`. Oeffnet AUSSCHLIESSLICH
-/// `.pub`-Dateien -- eine Liste zu bauen ist kein Anlass, Schluesselmaterial
-/// anzufassen (Spec §8.2). Dieses Projekt verbietet Tests den Zugriff auf
-/// `known_hosts`; derselbe Massstab gilt im Produktivpfad.
+/// Lists the usable keys in `~/.ssh`. Opens ONLY `.pub` files: building a
+/// list is no reason to touch key material. The same restraint the tests
+/// keep toward the real `known_hosts` holds here in the product.
 #[tauri::command]
 pub async fn list_ssh_keys() -> Result<Vec<crate::ssh::keys::SshKeyDto>, String> {
     let dir = crate::paths::ssh_dir().ok_or_else(|| "Home directory not found".to_string())?;
     Ok(crate::ssh::keys::list_keys_in(&dir))
 }
 
-/// Schluessel erzeugen und uebernehmen gibt es nur auf Android (Spec
-/// 2026-10-27 §5.3). Auf dem Desktop ruft die Oberflaeche beides nie auf;
-/// die Wache haelt eine uebernommene Seite davon ab, darueber in das echte
-/// `~/.ssh` zu schreiben oder beliebige Pfade zu oeffnen (unter Windows auch
-/// UNC-Pfade, die eine SMB-Anmeldung samt NTLM-Hash ausloesen).
+/// Creating and importing keys exist only on Android (Android spec
+/// 2026-10-27 §5.3). On the desktop the UI never calls either; the guard
+/// keeps a hijacked page from using them to write into the real `~/.ssh` or
+/// to open any path (on Windows also UNC paths, which trigger an SMB sign-in
+/// that sends the NTLM hash).
 fn android_only() -> Result<(), String> {
     if cfg!(target_os = "android") {
         Ok(())
@@ -684,10 +671,10 @@ fn android_only() -> Result<(), String> {
     }
 }
 
-/// Android (Spec 2026-10-27 §5.3): erzeugt einen ed25519-Schluessel im
-/// `.ssh`-Ordner der App und liefert die Zeile fuer `authorized_keys`. Der
-/// Kommentar nennt App und Datum, damit der Schluessel auf dem Host
-/// wiederzuerkennen ist.
+/// Android (Android spec 2026-10-27 §5.3): creates an ed25519 key in the
+/// app's `.ssh` folder and returns the line for `authorized_keys`. The
+/// trimmed `comment` ends that line, so the key can be recognized on the
+/// host; the frontend sends `aidevbridge@android`.
 #[tauri::command]
 pub async fn generate_ssh_key(
     comment: String,
@@ -701,10 +688,10 @@ pub async fn generate_ssh_key(
     .map_err(|error| error.to_string())?
 }
 
-/// Android (Spec 2026-10-27 §5.3): uebernimmt die in der Dateiauswahl
-/// gewaehlte Schluesseldatei in den `.ssh`-Ordner der App. `source` ist dort
-/// eine `content://`-URI, die nur das fs-Plugin oeffnen kann; auf dem Desktop
-/// ein Pfad.
+/// Android (Android spec 2026-10-27 §5.3): copies the key file chosen in the
+/// file picker into the app's `.ssh` folder. There `source` is a
+/// `content://` URI that only the fs plugin can open; on the desktop it
+/// would be a path.
 #[tauri::command]
 pub async fn import_ssh_key<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
@@ -720,8 +707,9 @@ pub async fn import_ssh_key<R: tauri::Runtime>(
     .map_err(|error| error.to_string())?
 }
 
-/// Liest hoechstens eine Schluesseldatei mehr als erlaubt, damit
-/// `import_into` eine zu grosse Datei erkennt, ohne sie ganz zu laden.
+/// Reads at most one byte more than a key file may have, so that
+/// `import_into` recognizes a file that is too large without loading all of
+/// it.
 fn read_picked_file<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     source: &str,
@@ -741,8 +729,8 @@ fn read_picked_file<R: tauri::Runtime>(
         let _ = app;
         std::fs::File::open(source)
     };
-    // Vorab gross genug: Ein wachsender Vec liesse beim Umkopieren Teile des
-    // Schluessels ungeloescht im freigegebenen Speicher.
+    // Large enough up front: a growing Vec would leave parts of the key
+    // behind, not zeroed, in freed memory when it copies itself.
     let mut bytes = zeroize::Zeroizing::new(Vec::with_capacity(
         crate::ssh::key_files::MAX_KEY_FILE_BYTES + 1,
     ));
@@ -754,8 +742,6 @@ fn read_picked_file<R: tauri::Runtime>(
     Ok(bytes)
 }
 
-// Befund der Durchsicht vom 29.10.: Beide Befehle waren auch auf dem Desktop
-// erreichbar.
 #[cfg(all(test, not(target_os = "android")))]
 mod android_only_tests {
     #[test]
