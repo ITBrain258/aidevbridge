@@ -79,8 +79,10 @@ fn failed_exec(stderr: &str) -> ExecResult {
     }
 }
 
-/// Spec 2026-10-25 §6.3: Beide Sockets in einer Abfrage, der eigene zuerst,
-/// jeder mit seinem Inventar und seinen Titeln; claude einmal.
+/// Default socket spec 2026-10-25 §6.3: both sockets in one poll, each with
+/// its own inventory and titles; claude only once. The scripted transport
+/// answers at once, so the own socket's commands go out first here; in the
+/// app the two sockets run side by side.
 #[tokio::test]
 async fn one_poll_reads_both_sockets_and_claude_once() {
     let default = TmuxSocket::default_named("dflt");
@@ -109,7 +111,8 @@ async fn one_poll_reads_both_sockets_and_claude_once() {
         .map(|line| crate::remote::command::decoded_argv(line))
         .collect();
     assert_eq!(&lines[1][4..6], ["-L", "sock"]);
-    // claude kommt vor dem Standard-Socket.
+    // claude runs in the own socket's branch, so here it comes before the
+    // default socket.
     assert!(
         lines[3].iter().any(|arg| arg.contains("claude")),
         "{:?}",
@@ -135,9 +138,8 @@ async fn one_poll_reads_both_sockets_and_claude_once() {
     );
 }
 
-/// Antwortet nach dem Inhalt der Zeile statt nach ihrer Reihenfolge und
-/// haelt das Inventar des eigenen Sockets fest, bis der Standard-Socket
-/// gefragt wurde.
+/// Answers by the content of the line, not by its order, and holds back the
+/// own socket's inventory until the default socket was asked.
 struct GatedPollTransport {
     default_asked: tokio::sync::Notify,
 }
@@ -170,9 +172,10 @@ impl Transport for GatedPollTransport {
     async fn dispose(&self) {}
 }
 
-/// Abnahme vom 25.10.: Nacheinander verlaengerte der Standard-Socket jede
-/// Abfrage um seine eigene Dauer. Er laeuft jetzt neben dem eigenen
-/// Socket; nacheinander wartete das eigene Inventar hier ewig.
+/// One after the other, the default socket lengthened every poll by its own
+/// duration (`messung-2026-10-25-m31-abnahme.md`). So it runs alongside the
+/// own socket; read one after the other, the own inventory here would wait
+/// forever.
 #[tokio::test]
 async fn the_default_socket_is_read_while_the_own_socket_waits() {
     let default = TmuxSocket::default_named("dflt");
@@ -195,7 +198,8 @@ async fn the_default_socket_is_read_while_the_own_socket_waits() {
     assert_eq!(polled.default.unwrap().unwrap().sessions.len(), 1);
 }
 
-// --- Bestaetigung nach dem Anhaengen (Abnahme vom 25.10., Befund 1) ---
+// --- Check after attaching (`messung-2026-10-25-m31-abnahme.md`, its first
+// finding) ---
 
 const CONFIRM_LIST: &str = "L|50|1000|$0|dev\n";
 const CONFIRM_RESOLVE: &str = "R|50|1000|$0|@0|%0|10|1|1\n";
@@ -216,7 +220,7 @@ fn confirm_binding() -> SocketBinding {
     SocketBinding::from_responses(&named, &named, selected, SocketKind::App).unwrap()
 }
 
-/// Eine Runde der fuenf Lesungen; `last_list` ist die zweite Liste.
+/// One round of the five reads; `last_list` is the second list.
 fn confirm_round(resolved_after: &str, last_list: &str) -> Vec<ExecResult> {
     [
         CONFIRM_LIST,
@@ -256,7 +260,7 @@ async fn the_attach_check_gives_up_after_its_attempts() {
     assert_eq!(*t.calls.lock().unwrap(), 5 * CONFIRM_ATTEMPTS);
 }
 
-/// Aendert sich die gewaehlte Session selbst, bleibt es bei einer Runde.
+/// If the selected session itself changed, the check ends after one round.
 #[tokio::test]
 async fn a_changed_selected_session_fails_the_attach_check_at_once() {
     let t = ScriptedTransport::new(confirm_round("R|50|1000|$0|@0|%3|12|1|1\n", CONFIRM_LIST));
@@ -267,9 +271,9 @@ async fn a_changed_selected_session_fails_the_attach_check_at_once() {
     assert_eq!(*t.calls.lock().unwrap(), 5);
 }
 
-/// Kein Server auf dem Standard-Socket ist ein vollstaendiges, leeres
-/// Ergebnis, wenn tmux genau den vorhergesagten Pfad nennt; jeder andere
-/// Fehler dort trifft nur diesen Socket (Spec 2026-10-25 §6.3).
+/// No server on the default socket is a complete, empty result if tmux names
+/// exactly the predicted path; any other error there affects only this
+/// socket (default socket spec 2026-10-25 §6.3).
 #[tokio::test]
 async fn the_default_socket_fails_or_ends_on_its_own() {
     let default = TmuxSocket::default_named("dflt");
@@ -391,8 +395,9 @@ async fn status_poll_without_titles_still_reports_the_cli_status() {
     );
 }
 
-/// tmux 3.6 (Ubuntu 26.04, gemessen am 2026-10-11) geht wie 3.4 durch die
-/// Abfrage: dieselben Befehle, derselbe Inventarweg, dasselbe Ergebnis.
+/// tmux 3.6 (Ubuntu 26.04, `messung-2026-10-11-tmux36.md`) goes through the
+/// poll like 3.4: the same commands, the same inventory path, the same
+/// result.
 #[tokio::test]
 async fn status_poll_runs_the_measured_tmux_3_6_exactly_like_3_4() {
     let mut polls = Vec::new();
@@ -417,8 +422,8 @@ async fn status_poll_runs_the_measured_tmux_3_6_exactly_like_3_4() {
 
 #[tokio::test]
 async fn status_poll_on_an_unmeasured_tmux_version_claims_nothing() {
-    // 3.5/3.5a und das unveraendert gebaute Upstream-3.6a sind nicht
-    // gemessen; `tmux 3.6\r\n` ist nicht die gemessene Antwort.
+    // 3.5, 3.5a and upstream 3.6a built without changes are not measured;
+    // `tmux 3.6\r\n` is not the measured answer.
     for version in ["tmux 3.5a\n", "tmux 3.5\n", "tmux 3.6a\n", "tmux 3.6\r\n"] {
         let t = ScriptedTransport::new(vec![poll_exec(version)]);
         let poll = poll_status_with(&t, &sock(), tokio::time::Instant::now() + COMMAND_TIMEOUT)
@@ -456,16 +461,16 @@ async fn status_poll_fails_when_the_inventory_is_not_a_complete_snapshot() {
     assert_eq!(*t.calls.lock().unwrap(), 2);
 }
 
-// --- Restzeiten der Statusabfrage, in virtueller Zeit ---
+// --- Time left in the status poll, in virtual time ---
 
-/// Eine Antwort, die nach `elapsed` virtueller Zeit eintrifft.
+/// An answer that arrives after `elapsed` of virtual time.
 struct TimedStep {
     result: Result<ExecResult, ExecError>,
     elapsed: Duration,
 }
 
-/// Wie in `tmux/client_observation_tests.rs`: spielt Antworten ab, stellt
-/// die angehaltene Uhr je Antwort vor und merkt sich Zeile und Frist.
+/// As in `tmux/client_observation_tests.rs`: plays back answers, moves the
+/// paused clock forward per answer and records each line and timeout.
 struct TimedTransport {
     steps: StdMutex<VecDeque<TimedStep>>,
     calls: StdMutex<Vec<(String, Duration)>>,
@@ -521,14 +526,14 @@ fn failed(reason: ExecReason) -> TimedStep {
     }
 }
 
-/// Titelbefehl fuer die beiden aktiven Panes aus `POLL_INVENTORY`.
+/// The title command for the two active panes of `POLL_INVENTORY`.
 fn title_line() -> String {
     crate::status::title::details_command(&sock(), &[(PaneId(0), 10), (PaneId(1), 20)]).unwrap()
 }
 
-/// Poll mit 5 s Gesamtfrist; Version sofort, das Inventar verbraucht
-/// `spent`. Jede Antwort in `rest` muss abgerufen werden, jeder weitere
-/// Befehl scheitert an `TimedTransport`.
+/// A poll with a total deadline of 5 s; the version answers at once, the
+/// inventory takes `spent`. Every answer in `rest` must be fetched; any
+/// further command fails in `TimedTransport`.
 async fn timed_poll(spent: Duration, rest: Vec<TimedStep>) -> (StatusPollDto, TimedTransport) {
     let mut steps = vec![
         answered(poll_exec("tmux 3.4\n"), Duration::ZERO),
@@ -550,12 +555,12 @@ async fn timed_poll(spent: Duration, rest: Vec<TimedStep>) -> (StatusPollDto, Ti
 
 #[tokio::test(start_paused = true)]
 async fn poll_skips_titles_when_less_than_500ms_remain() {
-    // 499 ms nach dem Inventar: weder Titel noch claude.
+    // 499 ms after the inventory: neither titles nor claude.
     let (poll, t) = timed_poll(ms(4501), vec![]).await;
     assert!(poll.complete);
     assert_eq!((poll.titles_ok, poll.agents_ok), (false, false));
     assert_eq!(t.calls().len(), 2);
-    // Genau 500 ms reichen, mit der Restzeit als Frist.
+    // Exactly 500 ms are enough, with the time left as the timeout.
     let (poll, t) = timed_poll(ms(4500), vec![answered(poll_exec(""), ms(0))]).await;
     assert!(poll.titles_ok);
     assert_eq!(t.calls()[2], (title_line(), ms(500)));
@@ -567,7 +572,7 @@ async fn poll_skips_claude_when_less_than_1500ms_remain() {
     assert_eq!((poll.titles_ok, poll.agents_ok), (true, false));
     assert_eq!(t.calls().len(), 3);
     assert_eq!(t.calls()[2], (title_line(), ms(1000)));
-    // Genau 1500 ms: claude startet mit 1500 - 700 = 800 ms.
+    // Exactly 1500 ms: claude starts with 1500 - 700 = 800 ms.
     let (poll, t) = timed_poll(
         ms(3500),
         vec![
@@ -580,10 +585,10 @@ async fn poll_skips_claude_when_less_than_1500ms_remain() {
     assert_eq!(t.calls()[3], (crate::status::agents_command(), ms(800)));
 }
 
-/// UX-Spec §5.2, Nachtrag vom 23.11.2026: In Pane %0 laeuft laut
-/// Programmpfad Claude, %1 ist eine Shell. Antwortet `claude agents --json`
-/// mit Exitcode ungleich 0 oder ohne lesbares JSON, nennt nur Session 0 den
-/// Grund; `agents_ok` bleibt `true`, denn claude hat geantwortet.
+/// UX spec §5.2, addendum of 2026-11-23: by its program path, pane %0 runs
+/// Claude, %1 is a shell. If `claude agents --json` exits non-zero or gives
+/// no readable JSON, only session 0 names the reason; `agents_ok` stays
+/// `true`, because claude answered.
 #[tokio::test(start_paused = true)]
 async fn a_failed_claude_answer_names_its_reason_in_the_claude_pane() {
     let titles = format!(
@@ -620,7 +625,7 @@ async fn a_failed_claude_answer_names_its_reason_in_the_claude_pane() {
             "no agent source is attached yet"
         );
     }
-    // Eine gueltige, leere Liste ist kein Fehler.
+    // A valid, empty list is not an error.
     let (poll, _) = timed_poll(
         ms(0),
         vec![
@@ -635,14 +640,15 @@ async fn a_failed_claude_answer_names_its_reason_in_the_claude_pane() {
     );
 }
 
-/// Ein Agent mit pid 11: Er bindet nur ueber seinen Elternprozess an die
-/// Pane mit pid 10.
+/// An agent with pid 11: it binds to the pane with pid 10 only through its
+/// parent process.
 fn busy_agent() -> ExecResult {
     poll_exec(r#"[{"kind":"interactive","pid":11,"status":"busy"}]"#)
 }
 
-/// 3 s vor claude: Frist min(4 s, 3 s - 700 ms) = 2,3 s. Antwortet claude
-/// erst am Ende dieser Frist, bleiben den Elternprozessen genau 700 ms.
+/// 3 s left before claude: its timeout is min(4 s, 3 s - 700 ms) = 2.3 s. If
+/// claude answers only at the end of that timeout, the parents read gets
+/// exactly 700 ms.
 #[tokio::test(start_paused = true)]
 async fn claude_timeout_leaves_700ms_for_parents() {
     let (poll, t) = timed_poll(
@@ -664,11 +670,12 @@ async fn claude_timeout_leaves_700ms_for_parents() {
     assert_eq!(poll.sessions[0].status, "busy");
 }
 
-/// Echt haelt die 700-ms-Reserve den Eltern genug Zeit frei; nur eine
-/// verspaetete Skriptantwort von claude erreicht diesen Zweig.
+/// With a real transport the 700 ms reserve leaves the parents read enough
+/// time; only a scripted claude answer later than its timeout reaches this
+/// branch.
 #[tokio::test(start_paused = true)]
 async fn poll_skips_parents_when_less_than_500ms_remain() {
-    // 5 s - 2 s - 2,501 s = 499 ms: kein Elternbefehl, die Quelle fehlt.
+    // 5 s - 2 s - 2.501 s = 499 ms: no parents command, the source is missing.
     let (poll, t) = timed_poll(
         ms(2000),
         vec![
@@ -679,7 +686,7 @@ async fn poll_skips_parents_when_less_than_500ms_remain() {
     .await;
     assert!(!poll.agents_ok);
     assert_eq!(t.calls().len(), 4);
-    // Genau 500 ms reichen, mit der Restzeit als Frist.
+    // Exactly 500 ms are enough, with the time left as the timeout.
     let (poll, t) = timed_poll(
         ms(2000),
         vec![
@@ -703,7 +710,7 @@ async fn parents_read_failure_sets_agents_ok_false() {
     for (parents, agents_ok) in [
         (failed(ExecReason::Transport), false),
         (failed(ExecReason::Timeout), false),
-        // Eine Antwort zaehlt, gleich mit welchem Exitcode.
+        // An answer counts, whatever its exit code.
         (answered(refused, ms(0)), true),
     ] {
         let (poll, t) = timed_poll(
@@ -720,7 +727,7 @@ async fn parents_read_failure_sets_agents_ok_false() {
             crate::status::parents_command(&[11]).unwrap()
         );
         assert_eq!(poll.agents_ok, agents_ok);
-        // Ohne Eltern bindet die Agentenzeile nicht.
+        // Without the parents the agent line does not bind.
         assert_eq!(poll.sessions[0].status, "unknown");
     }
 }
@@ -750,14 +757,14 @@ async fn claude_exit_127_counts_as_answered() {
     )
     .await;
     assert!(poll.agents_ok);
-    // Ohne Agentenzeile gibt es keine Elternabfrage.
+    // Without an agent line there is no parents read.
     assert_eq!(t.calls().len(), 4);
     assert!(poll.sessions.iter().all(|row| row.status == "unknown"));
 }
 
 #[tokio::test(start_paused = true)]
 async fn claude_transport_error_sets_agents_ok_false() {
-    // Ein Fristfehler zaehlt wie ein Transportfehler.
+    // A timeout counts like a transport error.
     for reason in [ExecReason::Transport, ExecReason::Timeout] {
         let (poll, t) =
             timed_poll(ms(0), vec![answered(poll_exec(""), ms(0)), failed(reason)]).await;
@@ -767,7 +774,7 @@ async fn claude_transport_error_sets_agents_ok_false() {
     }
 }
 
-/// Fuer die Panetitel gilt dieselbe Regel wie fuer claude.
+/// The pane titles follow the same rule as claude.
 #[tokio::test(start_paused = true)]
 async fn title_answer_with_any_exit_code_counts_a_transport_error_does_not() {
     let mut refused = poll_exec("");
@@ -798,12 +805,8 @@ use zeroize::Zeroizing;
 
 // --- resolve_auth_method ---
 //
-// `AuthMethod` hat kein `PartialEq` (siehe dessen Doc-Kommentar in
-// `ssh/auth.rs` -- Geheimnisse in `Zeroizing`-Feldern sollen nicht
-// versehentlich ueber eine abgeleitete Gleichheitspruefung verglichen
-// werden). Assertions unten entpacken deshalb per `match`/`matches!`,
-// wie es der Rest der Codebasis fuer `AuthMethod`/`AuthError` bereits
-// durchgaengig tut (siehe `ssh/auth.rs`s Testmodul).
+// `AuthMethod` has no `PartialEq`, so the assertions below unpack it with
+// `match`/`matches!`.
 
 #[test]
 fn resolve_auth_method_uses_agent_when_neither_key_path_nor_password_is_given() {
@@ -823,8 +826,9 @@ fn resolve_auth_method_uses_key_without_passphrase_when_only_key_path_is_given()
     }
 }
 
-/// `AuthMethod::Key{passphrase: Some(..)}` entsteht ausserhalb der Modultests
-/// nur hier, aus `HostSpecDto` (siehe `ssh/auth.rs` fuer die Methode selbst).
+/// Outside tests, `AuthMethod::Key { passphrase: Some(..) }` comes only from
+/// `resolve_auth_method`, for `HostSpecDto` and `RepairAuthDto` (see
+/// `ssh/auth.rs` for the method itself).
 #[test]
 fn resolve_auth_method_uses_key_with_passphrase_when_both_are_given() {
     let m = resolve_auth_method(
@@ -846,8 +850,8 @@ fn resolve_auth_method_uses_key_with_passphrase_when_both_are_given() {
     }
 }
 
-/// `AuthMethod::Password` entsteht ausserhalb der Modultests ebenfalls nur
-/// hier.
+/// Outside tests, `AuthMethod::Password` too comes only from
+/// `resolve_auth_method`.
 #[test]
 fn resolve_auth_method_uses_password_when_no_key_path_is_given() {
     let m = resolve_auth_method(None, None, Some(Zeroizing::new("hunter2".to_string())));
@@ -857,10 +861,9 @@ fn resolve_auth_method_uses_password_when_no_key_path_is_given() {
     }
 }
 
-/// Vorrangregel (siehe Doc-Kommentar an `resolve_auth_method`): ein
-/// gesetzter Schluesselpfad gewinnt IMMER gegen ein ebenfalls gesetztes
-/// Passwort -- ein Formular, das beide Felder gleichzeitig ausgefuellt
-/// zeigt, darf nicht zufaellig das eine oder andere waehlen.
+/// The precedence rule (see the doc comment of `resolve_auth_method`): a key
+/// path that is set ALWAYS wins over a password that is set as well; a form
+/// that shows both fields filled must not pick one of them by chance.
 #[test]
 fn resolve_auth_method_prefers_key_path_over_password_when_both_are_given() {
     let m = resolve_auth_method(
@@ -871,19 +874,18 @@ fn resolve_auth_method_prefers_key_path_over_password_when_both_are_given() {
     assert!(matches!(m, AuthMethod::Key { .. }));
 }
 
-/// Gegenprobe zur Vorrangregel aus der anderen Richtung: eine Passphrase
-/// OHNE Schluesselpfad wird stillschweigend verworfen, nicht als Passwort
-/// missverstanden (Spec §8.4: Passphrase gehoert ausschliesslich zu
-/// Schluessel-Auth).
+/// The precedence rule from the other side: a passphrase WITHOUT a key path
+/// is silently dropped, not taken for a password (spec 2026-07-25 §8.4: a
+/// passphrase belongs only to key authentication).
 #[test]
 fn resolve_auth_method_ignores_a_passphrase_without_a_key_path() {
     let m = resolve_auth_method(None, Some(Zeroizing::new("hunter2".to_string())), None);
     assert!(matches!(m, AuthMethod::Agent));
 }
 
-// --- HostSpecDto ueber den tatsaechlichen Draht (JSON), nicht nur
-// per Rust-Struct-Literal -- belegt, dass die Geheimnisfelder auch beim
-// ECHTEN `invoke()`-Aufruf aus dem WebView ankommen. ---
+// --- HostSpecDto over the real wire (JSON), not only as a Rust struct
+// literal: shows that the secret fields also arrive with a REAL `invoke()`
+// call from the WebView. ---
 
 #[test]
 fn host_spec_dto_deserializes_passphrase_and_password_from_json() {
@@ -903,10 +905,9 @@ fn host_spec_dto_deserializes_passphrase_and_password_from_json() {
     );
 }
 
-/// Gegenprobe: ein Formular ohne Schluesseldatei (first-run.ts' Zweig
-/// ohne `keyPath`) sendet `passphrase`/`password` NICHT als literales
-/// `null`, sondern laesst die Schluessel ganz weg -- `#[serde(default)]`
-/// muss das ohne Fehler in `None` uebersetzen.
+/// A payload that leaves out `passphrase` and `password` entirely, instead of
+/// sending `null` as the frontend does, must still deserialize to `None`
+/// without an error (`#[serde(default)]`).
 #[test]
 fn host_spec_dto_defaults_passphrase_and_password_to_none_when_the_keys_are_absent() {
     let json = r#"{
@@ -920,16 +921,15 @@ fn host_spec_dto_defaults_passphrase_and_password_to_none_when_the_keys_are_abse
     assert!(dto.password.is_none());
 }
 
-// --- OutputEvent: der Kern des Bytepfads ---
+// --- OutputEvent: the core of the byte path ---
 
-/// Belegt die zentrale Zusicherung des Bytepfads: `bytes` ueberlebt
-/// eine Serde-Rundreise (wie sie ein `app.emit` durchlaeuft) auch dann
-/// byteidentisch, wenn der Puffer an einer Mehrbyte-UTF-8-Grenze
-/// zerschnitten ist -- `[0xE2, 0x82]` allein ist keine gueltige
-/// UTF-8-Sequenz (der Anfang von `€` = `[0xE2, 0x82, 0xAC]` ohne das
-/// dritte Byte). `serde_json` serialisiert `Vec<u8>` ohne `serde_bytes`
-/// als JSON-Array roher Zahlenwerte, nicht als Text -- deshalb betrifft
-/// UTF-8-Gueltigkeit die Serialisierung ueberhaupt nicht.
+/// Proves the central promise of the byte path: `bytes` survives a serde
+/// round trip (as an `app.emit` makes) byte for byte even when the buffer is
+/// cut at a multi-byte UTF-8 boundary. `[0xE2, 0x82]` alone is not a valid
+/// UTF-8 sequence (the start of `€` = `[0xE2, 0x82, 0xAC]` without its third
+/// byte). Without `serde_bytes`, `serde_json` serializes `Vec<u8>` as a JSON
+/// array of raw numbers, not as text, so UTF-8 validity does not affect the
+/// serialization at all.
 #[test]
 fn output_event_round_trips_bytes_exactly_even_across_a_split_utf8_boundary() {
     let bytes = vec![b'x', 0xE2, 0x82, b'y', 0xE2, 0x82, 0xAC, b'z'];
@@ -974,7 +974,7 @@ fn session_key_distinguishes_pairs_that_would_collide_under_naive_concatenation(
 
 #[test]
 fn belongs_to_host_requires_the_separator_not_just_a_prefix() {
-    // h1 darf NICHT als Praefix von h10 durchgehen.
+    // h1 must NOT pass as a prefix of h10.
     assert!(!belongs_to_host("h10:ab_x", "h1"));
     assert!(belongs_to_host("h1:ab_x", "h1"));
     assert!(!belongs_to_host("h1:ab_x", "h10"));
@@ -992,13 +992,12 @@ fn next_host_id_produces_distinct_increasing_ids() {
     assert_ne!(a, b);
 }
 
-// --- owns_current_entry (Wiedereroeffnen-Wettrennen) ---
+// --- owns_current_entry (the reopen race) ---
 
 #[test]
 fn stale_pump_task_does_not_remove_a_reopened_entrys_slot() {
-    // Generation 1 ist fertig, aber die Map zeigt inzwischen Generation
-    // 2 (ein zwischenzeitliches close+open) -- Generation 1 darf NICHT
-    // aufraeumen.
+    // Generation 1 is done, but the map shows generation 2 by now (a close
+    // and an open in between): generation 1 must NOT clean up.
     assert!(!owns_current_entry(Some(2), 1));
 }
 
@@ -1012,19 +1011,19 @@ fn pump_task_for_an_already_removed_entry_does_nothing() {
     assert!(!owns_current_entry(None, 3));
 }
 
-// --- auth_error_message (Design §4.2/§4.5) ---
+// --- auth_error_message ---
 //
-// Hermetisch, ohne VM und ohne AIDEVBRIDGE_TEST_HOST. Bewusst NICHT
-// ueber `key_auth_error_survives_the_anyhow_boundary` abgedeckt: der
-// belegt `KeyUnreadable`, nicht `PassphraseRequired`, und laeuft ohne
-// gesetzte Umgebungsvariable als No-Op durch -- genau die Zitierweise,
-// die dieses Projekt achtmal bestraft hat.
+// Hermetic, without a VM and without AIDEVBRIDGE_TEST_HOST. On purpose NOT
+// left to `key_auth_error_survives_the_anyhow_boundary`
+// (tests/integration_transport.rs): that test shows `KeyUnreadable`, not
+// `PassphraseRequired`, and passes as a no-op without the environment
+// variable.
 
-/// Die Kerneigenschaft: der Nutzer bekommt die handlungsleitende
-/// Meldung, nicht `anyhow`s knappen `Display`-Text. Die zweite
-/// Zusicherung ist die diskriminierende -- ohne sie waere der Test auch
-/// dann gruen, wenn `user_message()` denselben Text wie `Display`
-/// zurueckgaebe (dann wuerde er nichts ueber die Verdrahtung sagen).
+/// The core property: the user gets the message that says what to do, not
+/// `anyhow`'s terse `Display` text. The second assertion is the one that
+/// tells them apart: without it the test would also be green if
+/// `user_message()` returned the same text as `Display` (and it would say
+/// nothing about the wiring).
 #[test]
 fn auth_error_message_prefers_the_user_message_over_the_terse_display() {
     let e = anyhow::Error::from(AuthError::PassphraseRequired);
@@ -1039,12 +1038,11 @@ fn auth_error_message_prefers_the_user_message_over_the_terse_display() {
     );
 }
 
-/// Der wichtigste Einzelfall (Design §4.5): Windows 11 liefert den
-/// ssh-agent standardmaessig deaktiviert aus. `AgentUnavailable`s
-/// `user_message()` nennt dort den PowerShell-Befehl, der ihn startet; der
-/// Test haelt fest, dass `auth_error_message` genau diese Meldung liefert.
-/// Unter macOS und Linux gibt es diesen Befehl nicht: dort nennt die Meldung
-/// `SSH_AUTH_SOCK` und `ssh-add -l`.
+/// The most important single case: Windows 11 ships the ssh-agent disabled.
+/// There, `AgentUnavailable`'s `user_message()` names the PowerShell command
+/// that starts it; the test pins that the message from `auth_error_message`
+/// contains it. macOS and Linux have no such command: there the message
+/// names `SSH_AUTH_SOCK` and `ssh-add -l`.
 #[test]
 fn auth_error_message_carries_the_actionable_ssh_agent_instruction() {
     let e = anyhow::Error::from(AuthError::AgentUnavailable(
@@ -1065,10 +1063,9 @@ fn auth_error_message_carries_the_actionable_ssh_agent_instruction() {
     }
 }
 
-/// Zwei Nicht-Regressionen in einem: eine `AuthError`-Variante bleibt
-/// auch hinter einer `.context()`-Schicht findbar (heute fuegt niemand
-/// eine hinzu -- das soll auch dann noch gelten, wenn jemand es tut),
-/// und ein Fehler, der KEIN `AuthError` ist, behaelt seinen Text.
+/// Two non-regressions in one: an `AuthError` variant stays findable behind
+/// a `.context()` layer, so that a context added later does not hide it, and
+/// an error that is NOT an `AuthError` keeps its text.
 #[test]
 fn auth_error_message_survives_context_and_falls_back_for_other_errors() {
     let wrapped = anyhow::Error::from(AuthError::PasswordWrong).context("connect failed");
@@ -1081,14 +1078,13 @@ fn auth_error_message_survives_context_and_falls_back_for_other_errors() {
     assert_eq!(auth_error_message(&unrelated), "something else entirely");
 }
 
-// --- classify_connect_error (Spec §4.8) -- ein ungetesteter
-// Klassifikator waere in dieser Datei ein Fremdkoerper (siehe die
-// Testdichte um `auth_error_message` direkt oberhalb). Deckt die
-// Abbildungstabelle ab: die zehn `AuthError`-Faelle und die beiden
-// Host-Key-Sonderfaelle.
+// --- classify_connect_error (MVP spec §4.8) ---
+//
+// Covers the mapping table: the ten `AuthError` cases and the two host key
+// cases.
 
-/// Der Host, den `classify_connect_error` in der Hostschluesselmeldung
-/// nennt (nur dort); die uebrigen Tests brauchen irgendeinen Wert.
+/// The host that `classify_connect_error` names in the host key message (and
+/// only there); the other tests need any value.
 const CLASSIFY_HOST: &str = "192.0.2.20";
 
 #[test]
@@ -1137,9 +1133,9 @@ fn classify_connect_error_maps_method_not_offered_key_unreadable_and_agent_unava
     }
 }
 
-/// Ein Fehler, der KEIN `AuthError` ist (z. B. ein TCP-Verbindungsfehler
-/// ohne Host-Key-Entscheidung), faellt auf `"other"` -- dieselbe
-/// Rueckfallkategorie, die `auth_error_message` fuer diesen Fall waehlt.
+/// An error that is NOT an `AuthError` falls back to `"other"` and keeps its
+/// own text, as `auth_error_message` does. A failed TCP connect is not such
+/// a case: it carries `AuthError::HostUnreachable`.
 #[test]
 fn classify_connect_error_falls_back_to_other_for_a_non_auth_error() {
     let e = anyhow::anyhow!("connection reset by peer");
@@ -1148,15 +1144,16 @@ fn classify_connect_error_falls_back_to_other_for_a_non_auth_error() {
     assert_eq!(classified.message, "connection reset by peer");
 }
 
-/// Host-Key-Ablehnung gewinnt VOR jeder Auth-Klassifikation. Die beiden
-/// Meldungstexte sind die aus Spec §10 (UX-Ueberarbeitung) -- Satz fuer
-/// Satz, denn der Nutzer liest sie unveraendert im Verbindungsfeld. Der
-/// `code` bleibt `host_key_rejected`: das Frontend wertet nur ihn aus,
-/// nie den Text.
+/// A refused host key (`Unknown` or `Mismatch`) goes BEFORE any sign-in
+/// classification; only a `ConnectFailure` is checked earlier. The two
+/// messages are those of UX spec §10, word for word apart from the app's
+/// name, because the user reads them unchanged in the connection field. The
+/// `code` stays `host_key_rejected`: the frontend reads only the code, never
+/// the text.
 #[test]
 fn classify_connect_error_prefers_host_key_decision_over_auth_classification() {
-    // Ein frei erfundener zugrundeliegender Fehler -- die Klassifikation
-    // soll ihn bei gesetzter Host-Key-Entscheidung gar nicht erst ansehen.
+    // A made-up underlying error: with a refused host key, the
+    // classification looks at it only for a `ConnectFailure`.
     let e = anyhow::anyhow!("irrelevant underlying error");
 
     let unknown = classify_connect_error(&e, Some(HostKeyDecision::Unknown), CLASSIFY_HOST);
@@ -1177,10 +1174,10 @@ fn classify_connect_error_prefers_host_key_decision_over_auth_classification() {
     );
 }
 
-/// Der Host in der Meldung ist der Name, unter dem `known_hosts` ihn fuehrt
-/// (`known_hosts::host_token`, so ruft `connect_host_core` es auf): ohne
-/// Port auf 22 der Host selbst, sonst `[host]:port`, auch ein IPv6-Literal.
-/// Unter diesem Namen sucht der Nutzer den alten Eintrag zum Entfernen.
+/// The host in the message is the name under which `known_hosts` lists it
+/// (`known_hosts::host_token`, as `connect_host_core` calls it): the host
+/// itself on port 22, `[host]:port` otherwise, an IPv6 literal too. That is
+/// the name under which the user looks for the old entry to remove.
 #[test]
 fn a_changed_host_key_names_the_known_hosts_token() {
     let e = anyhow::anyhow!("irrelevant underlying error");
@@ -1218,7 +1215,7 @@ fn rsa_signing_failure_survives_context_and_does_not_request_passphrase() {
     }
 }
 
-// --- AckWindow (reine Buchhaltung) ---
+// --- AckWindow (bookkeeping only) ---
 
 #[test]
 fn ack_window_has_room_up_to_capacity() {
@@ -1255,20 +1252,19 @@ fn ack_window_oversized_chunk_still_blocks_a_second_chunk_until_acked() {
 fn ack_window_release_saturates_instead_of_underflowing() {
     let mut w = AckWindow::new(100);
     w.reserve(10);
-    w.release(999); // zu grosser/doppelter Ack
+    w.release(999); // an oversized or repeated ack
     assert_eq!(w.in_flight(), 0);
     assert!(w.has_room(100));
 }
 
-// --- AckGate (die eigentliche Bremse, async) ---
+// --- AckGate (the actual brake, async) ---
 
-/// Der wichtigste Test der Bremse: belegt, dass `wait_for_room`
-/// TATSAECHLICH blockiert, nicht bloss Buchhaltung fuehrt, und dass ein
-/// `ack()` es tatsaechlich wieder freigibt.
+/// The most important test of the brake: shows that `wait_for_room` REALLY
+/// blocks, not only counts bytes, and that an `ack()` really releases it.
 #[tokio::test]
 async fn ack_gate_actually_restrains_and_then_releases() {
     let gate = Arc::new(AckGate::new(10));
-    gate.wait_for_room(10).await; // Fenster komplett ausgeschoepft
+    gate.wait_for_room(10).await; // window fully used up
 
     let g = gate.clone();
     let mut waiter = tokio::spawn(async move {
@@ -1290,11 +1286,10 @@ async fn ack_gate_actually_restrains_and_then_releases() {
     );
 }
 
-// --- ack_output_impl gegen einen bereits entfernten Eintrag (Befund 9 der
-// Bewertung 2026-09-04): die Pumpaufgabe entfernt den Terminaleintrag, BEVOR
-// das WebView das Ack fuer den letzten Chunk aus seinem `write()`-Callback
-// schickt. Dasselbe nachlaufende Ack trifft dann ins Leere -- kein Fehler,
-// dieselbe Idempotenz wie `disconnect_host_impl`. ---
+// --- ack_output_impl for an entry that is already gone: the pump task
+// removes the terminal entry BEFORE the WebView sends the ack for the last
+// chunk from its `write()` callback. That late ack then finds nothing: no
+// error, the same idempotence as in `disconnect_host_impl`. ---
 
 #[tokio::test]
 async fn ack_for_an_unknown_terminal_is_ok_not_an_error() {
@@ -1306,26 +1301,22 @@ async fn ack_for_an_unknown_terminal_is_ok_not_an_error() {
     );
 }
 
-// --- wait_for_room_cancel_or_stall (Design §2.4:
-// Abbruchsignal gegen das Verwaisen der Pumpaufgabe, wenn ihre Session
-// waehrend eines Wartens in `wait_for_room` abgeraeumt wird; Stillstands-
-// Zeitlimit gegen einen Renderer, der nicht mehr ackt) ---
+// --- wait_for_room_cancel_or_stall: a cancel signal so that the pump task
+// is not orphaned when its session is cleaned up while it waits in
+// `wait_for_room`; a stall limit against a renderer that no longer acks ---
 
-/// Der eigentliche Beweis fuer das Abbruchsignal: ohne Kredit UND ohne
-/// Abbruch haengt die Funktion. Kommt ein Abbruchsignal, MUSS sie
-/// zurueckkehren -- und mit `Cancelled`, nicht `Proceed`: eine
-/// Implementierung, die bei Abbruch faelschlich `Proceed` liefert, wuerde
-/// den Pump-Loop `sink.send()` aufrufen lassen, obwohl kein Kredit
-/// reserviert wurde (Buchhaltung liefe aus dem Ruder).
+/// The actual proof of the cancel signal: without credit AND without a
+/// cancel the function hangs. When a cancel signal comes, it MUST return, and
+/// with `Cancelled`, not `Proceed`: an implementation that wrongly gave
+/// `Proceed` on a cancel would let the pump loop call `sink.send()` although
+/// no credit was reserved (the bookkeeping would go wrong).
 ///
-/// `stall_timeout` bewusst eine Stunde: dieser Test prueft den
-/// Abbruchpfad, nicht den Waechter. Waere der Wert hier klein, koennte
-/// der Test gruen bleiben, weil der WAECHTER zurueckkehrt -- und die
-/// Abbrucheigenschaft waere ungeprueft.
+/// `stall_timeout` is an hour on purpose: this test checks the cancel path,
+/// not the guard, so the guard must not be what ends the wait.
 #[tokio::test]
 async fn wait_for_room_cancel_or_stall_returns_cancelled_instead_of_hanging_forever() {
     let gate = Arc::new(AckGate::new(10));
-    gate.wait_for_room(10).await; // Fenster ausgeschoepft, niemand wird je acken
+    gate.wait_for_room(10).await; // window used up, nobody will ever ack
 
     let cancel = Arc::new(Notify::new());
     let g = gate.clone();
@@ -1353,15 +1344,16 @@ async fn wait_for_room_cancel_or_stall_returns_cancelled_instead_of_hanging_fore
     );
 }
 
-/// Gegenprobe zur `notify_one`-Entscheidung (siehe `AckGate::ack`s
-/// Kommentar): ein Abbruchsignal, das VOR dem Warten ankommt, darf nicht
-/// verloren gehen.
+/// The `notify_one` choice from the cancel side: `close_entry` sends the
+/// cancel with `notify_one`, which stores a wake-up (the doc comment of
+/// `AckGate` gives the same reasoning for `ack`), so a cancel signal that
+/// arrives BEFORE the wait must not get lost.
 #[tokio::test]
 async fn wait_for_room_cancel_or_stall_does_not_lose_a_cancel_sent_before_waiting() {
     let gate = AckGate::new(10);
-    gate.wait_for_room(10).await; // ausgeschoepft
+    gate.wait_for_room(10).await; // used up
     let cancel = Notify::new();
-    cancel.notify_one(); // Abbruch VOR dem Aufruf
+    cancel.notify_one(); // cancel BEFORE the call
 
     let decision = tokio::time::timeout(
         Duration::from_millis(200),
@@ -1376,9 +1368,10 @@ async fn wait_for_room_cancel_or_stall_does_not_lose_a_cancel_sent_before_waitin
     );
 }
 
-/// Kredit vorhanden -> `Proceed`. Der langweiligste Fall, und trotzdem
-/// noetig: ohne ihn koennte eine Implementierung, die IMMER `Stalled`
-/// liefert, die beiden Abbruchtests oben bestehen.
+/// Credit available -> `Proceed`. The dullest case, and still needed:
+/// without it an implementation that never answers `Proceed` (that waits
+/// only for a cancel or the stall limit) could pass the two cancel tests
+/// above.
 #[tokio::test]
 async fn wait_for_room_cancel_or_stall_proceeds_when_there_is_room() {
     let gate = AckGate::new(1000);
@@ -1388,15 +1381,14 @@ async fn wait_for_room_cancel_or_stall_proceeds_when_there_is_room() {
     assert_eq!(decision, PumpDecision::Proceed);
 }
 
-/// Der Waechter selbst: Fenster voll, niemand ackt, kein Abbruch --
-/// nach `stall_timeout` MUSS `Stalled` kommen statt zu haengen. Das ist
-/// die Eigenschaft, die verhindert, dass eine einzige ungeackte Session
-/// den geteilten russh-Dispatch-Loop der ganzen Verbindung staut
-/// (Design §2.1, empirisch belegt in §2.2).
+/// The guard itself: window full, nobody acks, no cancel; after
+/// `stall_timeout`, `Stalled` MUST come instead of a hang. That lets the pump
+/// end a terminal whose renderer no longer acks (after `STALL_TIMEOUT`)
+/// instead of waiting for it forever.
 #[tokio::test]
 async fn wait_for_room_cancel_or_stall_reports_stalled_when_no_ack_ever_arrives() {
     let gate = AckGate::new(10);
-    gate.wait_for_room(10).await; // ausgeschoepft
+    gate.wait_for_room(10).await; // used up
     let cancel = Notify::new();
 
     let started = std::time::Instant::now();
@@ -1416,66 +1408,43 @@ async fn wait_for_room_cancel_or_stall_reports_stalled_when_no_ack_ever_arrives(
     );
 }
 
-/// Die andere Richtung, und der wichtigere der beiden Waechter-Tests:
-/// ein langsam aber STETIG ackender Renderer darf ueber eine
-/// Gesamtdauer von deutlich MEHR als `stall_timeout` hinweg NICHT
-/// abgeschossen werden. Das Zeitlimit gilt pro Aufruf, nicht fuer die
-/// Lebensdauer der Session.
+/// The other direction, and the more important of the two guard tests: a
+/// renderer that acks slowly but STEADILY must NOT be cut off over a total
+/// time well beyond `stall_timeout`. The limit applies per call, not to the
+/// session's lifetime; measured across calls, every session that lives under
+/// backpressure longer than `STALL_TIMEOUT` would die.
 ///
-/// Ohne diesen Test bliebe eine spaeter naheliegend aussehende
-/// Umstrukturierung gruen -- das Zeitlimit AUSSERHALB der Pumpschleife
-/// aufzuspannen -- und wuerde die Bedeutung lautlos zu "jede Session,
-/// die unter Rueckstau laenger als STALL_TIMEOUT lebt, stirbt"
-/// verschieben.
-///
-/// Praezisierung, was dieser Test NICHT beweist: er ruft die Pumpschleife in
-/// `TerminalPump` selbst nicht auf, sondern ausschliesslich
-/// `wait_for_room_cancel_or_stall` direkt -- eine ausserhalb der Schleife
-/// aufgespannte Deadline waere fuer diesen Test unsichtbar. Was der Test
-/// tatsaechlich beweist: ein stetig ackender Aufrufer bekommt ueber
-/// WIEDERHOLTE Aufrufe hinweg nie `Stalled`, UND die Gesamtdauer
-/// ueberschreitet `stall_timeout` (siehe die Assertion unten) -- die
-/// Pro-Aufruf-Semantik selbst folgt bereits aus der Signatur (die Funktion ist
-/// zustandslos, jeder Aufruf spannt sein eigenes `tokio::time::sleep` auf; die
-/// Gegenprobe dazu bestaetigt nur, dass ein kleinerer `stall_timeout`-Wert
-/// Runde 0 rot werden laesst, nicht, dass das Zeitlimit ueber Aufrufe hinweg
-/// zusammenhaengt). Dass die Pumpschleife dieses Pro-Aufruf-Verhalten nicht
-/// versehentlich in ein Pro-Session-Verhalten verwandelt, sichert stattdessen
-/// der Integrationstest
-/// `a_stalled_session_does_not_take_the_whole_connection_down` gegen die echte
-/// Schleife ab. Ein spaeterer Umbau auf ein deadline-basiertes statt ein
-/// pro-Aufruf-Zeitlimit wuerde die Signatur aendern (kein `stall_timeout:
-/// Duration`-Parameter mehr) -- dieser Test wuerde dann ohnehin neu
-/// geschrieben, nicht lautlos gruen bleiben.
+/// What this test does NOT prove: it calls `wait_for_room_cancel_or_stall`
+/// directly, not the pump loop (`TerminalPump::forward`), so a deadline
+/// spanned outside the loop would be invisible to it. What it proves: a
+/// steadily acking caller never gets `Stalled` over REPEATED calls, AND the
+/// total time exceeds `stall_timeout` (see the assertion below). Each call
+/// starts its own `tokio::time::sleep`.
 #[tokio::test]
 async fn wait_for_room_cancel_or_stall_budget_is_per_call_not_per_session() {
-    // Zeitverhaeltnisse mit Absicht weit auseinander: jede EINZELNE
-    // Wartezeit hat gegen das Zeitlimit einen Faktor 20 Luft (25 ms gegen
-    // 500 ms), damit der Test auf einer belasteten Maschine nicht
-    // flackert -- die SUMME (25 x 25 ms = 625 ms) ueberschreitet das
-    // Limit trotzdem. Genau diese Kombination ist der Punkt: mit einem
-    // globalen Zeitlimit waere der Test rot, mit einem Pro-Aufruf-Limit
-    // gruen.
+    // The time ratios are far apart on purpose: each SINGLE wait has a
+    // factor of 20 headroom against the limit (25 ms against 500 ms), so the
+    // test does not flake on a busy machine; the SUM (25 x 25 ms = 625 ms)
+    // still exceeds the limit. That combination is the point: with one limit
+    // across calls the test would fail, with a per-call limit it passes.
     let gate = Arc::new(AckGate::new(100));
     let cancel = Notify::new();
     let stall_timeout = Duration::from_millis(500);
     const ROUNDS: usize = 25;
     const ACK_DELAY: Duration = Duration::from_millis(25);
 
-    // Fenster zuerst ausschoepfen, damit ab Runde 0 wirklich gewartet
-    // wird. Ohne das laesst `has_room`s `in_flight == 0`-Notausgang die
-    // erste Runde sofort durch, und der Test prueeft eine Runde weniger,
-    // als er zu pruefen behauptet.
+    // Use up the window first, so that round 0 really waits. Otherwise the
+    // empty window lets the first round through at once, and the test checks
+    // one round fewer than it claims to.
     gate.wait_for_room(100).await;
 
     let started = std::time::Instant::now();
     for round in 0..ROUNDS {
-        // Genau EIN Acker je Runde, der genau die reservierte Menge
-        // freigibt -- danach ist `in_flight` wieder 0 und die Runde
-        // reserviert erneut 100. Keine ueberzaehligen Acks, die
-        // `release`s saturierende Subtraktion stillschweigend
-        // verschluckt: die Buchhaltung bleibt fuer den naechsten Leser
-        // nachvollziehbar.
+        // Exactly ONE acker per round, which frees exactly the reserved
+        // amount: after it `in_flight` is 0 again and the round reserves
+        // 100 again. No surplus acks that the saturating subtraction in
+        // `release` would swallow silently: the bookkeeping stays easy to
+        // follow.
         let g = gate.clone();
         tokio::spawn(async move {
             tokio::time::sleep(ACK_DELAY).await;
@@ -1496,7 +1465,7 @@ async fn wait_for_room_cancel_or_stall_budget_is_per_call_not_per_session() {
     );
 }
 
-// --- read_known_hosts_text (H5, Kritikrunde) ---
+// --- read_known_hosts_text ---
 
 #[tokio::test]
 async fn read_known_hosts_text_missing_file_is_empty_not_an_error() {
@@ -1514,14 +1483,11 @@ async fn read_known_hosts_text_missing_file_is_empty_not_an_error() {
     assert_eq!(text, "", "eine fehlende Datei zaehlt als leerer Inhalt");
 }
 
-/// Der eigentliche Beleg fuer H5: eine Datei, die zwar EXISTIERT, aber
-/// nicht gelesen werden kann (hier: ein Verzeichnis unter demselben
-/// Pfad -- `read_to_string` auf ein Verzeichnis schlaegt mit einem
-/// Fehler fehl, der NICHT `NotFound` ist), darf NICHT wie eine leere
-/// Datei behandelt werden. Vor der H5-Behebung verschluckte
-/// `unwrap_or_default()` genau diesen Fall -- ein Host waere dann immer
-/// `Unknown` statt dass ein tatsaechlich veraenderter Schluessel als
-/// `Mismatch` erkannt wird.
+/// The actual proof: a file that EXISTS but cannot be read (here a folder
+/// under the same path; `read_to_string` on a folder fails with an error
+/// that is NOT `NotFound`) must NOT be treated like an empty file. Otherwise
+/// every host would be `Unknown`, and a key that really changed would not be
+/// recognized as `Mismatch`.
 #[tokio::test]
 async fn read_known_hosts_text_unreadable_path_is_an_error_naming_the_path() {
     let path = std::env::temp_dir().join(format!(
@@ -1544,11 +1510,11 @@ async fn read_known_hosts_text_unreadable_path_is_an_error_naming_the_path() {
     let _ = std::fs::remove_dir(&path);
 }
 
-// --- Hostverwaltung: list_hosts_impl/add_host_impl/remove_host_impl
-// -- alle drei nehmen `settings_path` explizit entgegen,
-// damit diese Tests niemals die echte `%APPDATA%\io.github.itbrain258.aidevbridge\
-// settings.toml` des Bedienrechners anfassen (dasselbe Muster wie
-// `settings::load_from`/`update_at`, die den Pfad ebenfalls mitbekommen).
+// --- Host management: the commands (`list_hosts_impl`, `add_host_impl`,
+// `update_host_impl`, `remove_host_impl`, `ui_settings_impl`) take
+// `settings_path` as a parameter, so these tests never touch the real
+// `settings.toml` in the app's config folder (the same pattern as
+// `settings::load_from` and `update_at`, which get the path too).
 
 fn unique_temp_settings_path(tag: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now()
@@ -1611,7 +1577,7 @@ fn add_host_impl_twice_produces_two_distinct_ids_and_keeps_both() {
     let _ = std::fs::remove_file(&path);
 }
 
-// --- UI v2 (Spec §12.4, §16.3): ui_settings_impl ---
+// --- UI v2 spec §12.4, §16.3: ui_settings_impl ---
 
 #[test]
 fn ui_settings_impl_reads_the_default_without_creating_a_file() {
@@ -1647,8 +1613,8 @@ fn ui_settings_impl_patch_writes_the_ui_section_and_keeps_hosts() {
     let _ = std::fs::remove_file(&path);
 }
 
-// --- UX-Ueberarbeitung (Spec §7.1, §9.2): Terminal-Voreinstellungen und
-// Arbeitsplatz ueber `ui_settings` ---
+// --- UX spec §7.1, §9.2: terminal defaults and the workspace through
+// `ui_settings` ---
 
 fn theme_patch(theme: &str) -> UiSettingsPatchDto {
     UiSettingsPatchDto {
@@ -1674,7 +1640,7 @@ fn dirs(last: Option<&str>, recent: &[&str]) -> HostDirsDto {
     }
 }
 
-/// Ein Arbeitsplatz, der auf beide Hosts verweist.
+/// A workspace that points at both hosts.
 fn busy_workspace(a: &str, b: &str) -> WorkspaceDto {
     WorkspaceDto {
         layout: 4,
@@ -1693,9 +1659,9 @@ fn busy_workspace(a: &str, b: &str) -> WorkspaceDto {
 fn empty_workspace() -> WorkspaceDto {
     WorkspaceDto {
         layout: 1,
-        // wie Workspace::default(): diesen Stand liest
+        // as Workspace::default(): the state that
         // ui_settings_impl_reads_every_default_and_names_the_settings_file
-        // aus einer fehlenden Datei
+        // reads from a missing file
         tiles_version: settings::TILES_VERSION_SLOTS,
         sidebar_collapsed: false,
         expanded: Vec::new(),
@@ -1733,7 +1699,8 @@ fn ui_settings_impl_patch_with_only_the_theme_changes_nothing_else() {
     let path = unique_temp_settings_path("ui_settings_theme_only");
     let a = add_host_impl(&path, new_host_dto("192.0.2.61")).unwrap();
     let b = add_host_impl(&path, new_host_dto("192.0.2.62")).unwrap();
-    // Erst alles vom Standard wegsetzen, damit "unveraendert" etwas heisst.
+    // First move everything off the default, so that "unchanged" means
+    // something.
     let before = ui_settings_impl(
         &path,
         Some(UiSettingsPatchDto {
@@ -1815,7 +1782,7 @@ fn ui_settings_impl_applies_each_patched_field_alone() {
     let mut expected = ui_settings_impl(&path, None).unwrap();
     for patch in patches {
         let got = ui_settings_impl(&path, Some(patch.clone())).unwrap();
-        // Genau das gepatchte Feld aendert sich.
+        // Exactly the patched field changes.
         if let Some(value) = patch.terminal_font_size {
             expected.terminal_font_size = value;
         }
@@ -1863,7 +1830,7 @@ fn ui_settings_impl_clamps_patched_values_and_returns_what_was_stored() {
         }),
     )
     .unwrap();
-    // Die Antwort zeigt den gespeicherten Stand, nicht den gesendeten.
+    // The answer shows the stored state, not the one sent.
     assert_eq!(dto.terminal_font_size, 13);
     assert_eq!(dto.right_click, "menu");
     assert_eq!(dto.sidebar_width, 240);
@@ -1892,8 +1859,8 @@ fn ui_settings_impl_patch_with_a_workspace_replaces_the_whole_workspace() {
     .unwrap();
     assert_eq!(dto.workspace, first);
 
-    // Ein zweiter, ganz anderer Arbeitsplatz ersetzt den ersten
-    // vollstaendig -- nichts davon wird eingemischt.
+    // A second, entirely different workspace replaces the first one
+    // completely; nothing of the first is mixed in.
     let second = WorkspaceDto {
         layout: 2,
         tiles_version: 2,
@@ -1914,7 +1881,7 @@ fn ui_settings_impl_patch_with_a_workspace_replaces_the_whole_workspace() {
     assert_eq!(dto.workspace, second);
     assert_eq!(ui_settings_impl(&path, None).unwrap().workspace, second);
 
-    // Ohne `workspace` im Patch bleibt er, wie er ist.
+    // Without `workspace` in the patch, it stays as it is.
     let dto = ui_settings_impl(&path, Some(theme_patch("slate"))).unwrap();
     assert_eq!(dto.workspace, second);
     let _ = std::fs::remove_file(&path);
@@ -1966,7 +1933,7 @@ fn remove_host_impl_removes_the_host_from_expanded_connected_tiles_and_dirs() {
         workspace.dirs,
         BTreeMap::from([(b.id.clone(), dirs(None, &["/srv/b"]))])
     );
-    // Layout und Seitenleiste gehoeren keinem Host.
+    // Layout and sidebar belong to no host.
     assert_eq!(workspace.layout, 4);
     assert!(workspace.sidebar_collapsed);
     let text = std::fs::read_to_string(&path).unwrap();
@@ -1975,8 +1942,8 @@ fn remove_host_impl_removes_the_host_from_expanded_connected_tiles_and_dirs() {
     let _ = std::fs::remove_file(&path);
 }
 
-/// Spec §9.2: die Fehlermeldungen nennen die volle Ursachenkette und den
-/// Pfad -- eine kaputte Datei zeigt Zeile, Spalte und welche Datei es ist.
+/// UX spec §9.2: the error messages name the full cause chain and the path;
+/// a broken file shows line, column and which file it is.
 #[test]
 fn settings_commands_name_the_file_and_the_toml_position_of_a_broken_file() {
     let path = unique_temp_settings_path("broken");
@@ -2015,8 +1982,8 @@ fn settings_commands_name_the_file_and_the_toml_position_of_a_broken_file() {
     let _ = std::fs::remove_file(&path);
 }
 
-/// Die Form auf dem Draht: `types.ts` spiegelt genau diese Schluessel
-/// (snake_case, `last` als `null`, wenn es fehlt).
+/// The shape on the wire: `types.ts` mirrors exactly these keys (snake_case,
+/// `last` as `null` when it is missing).
 #[test]
 fn ui_settings_dto_serializes_with_the_snake_case_keys_the_frontend_mirrors() {
     let dto = UiSettingsDto {
@@ -2066,8 +2033,8 @@ fn ui_settings_dto_serializes_with_the_snake_case_keys_the_frontend_mirrors() {
     );
 }
 
-/// Die Formen, die `main.ts` heute schickt, gelten unveraendert: Lesen mit
-/// `{ patch: null }`, Themenwechsel mit `{ patch: { theme } }`.
+/// Two shapes that `main.ts` sends are accepted as they are: reading with
+/// `{ patch: null }`, a theme change with `{ patch: { theme } }`.
 #[test]
 fn ui_settings_patch_accepts_what_the_current_frontend_sends() {
     let read: Option<UiSettingsPatchDto> = serde_json::from_value(serde_json::json!(null)).unwrap();
@@ -2077,16 +2044,16 @@ fn ui_settings_patch_accepts_what_the_current_frontend_sends() {
         serde_json::from_value(serde_json::json!({ "theme": "slate" })).unwrap();
     assert_eq!(write, Some(theme_patch("slate")));
 
-    // Alle Felder sind optional; unbekannte (ein anderer Frontend-Stand)
-    // werden uebergangen.
+    // All fields are optional; unknown ones (from another frontend build)
+    // are skipped.
     let empty: UiSettingsPatchDto = serde_json::from_value(serde_json::json!({})).unwrap();
     assert_eq!(empty, UiSettingsPatchDto::default());
     let extra: UiSettingsPatchDto =
         serde_json::from_value(serde_json::json!({ "theme": "slate", "future": 1 })).unwrap();
     assert_eq!(extra, theme_patch("slate"));
 
-    // Ein Wert, der nicht in den Zahlentyp passt, klemmt spaeter wie jeder
-    // andere ungueltige Wert, statt den Aufruf zu verwerfen.
+    // A value that does not fit the number type is treated later like any
+    // other invalid value, instead of refusing the call.
     let path = unique_temp_settings_path("ui_settings_wide_numbers");
     let wide: UiSettingsPatchDto = serde_json::from_value(serde_json::json!({
         "terminal_font_size": 300,
@@ -2099,8 +2066,8 @@ fn ui_settings_patch_accepts_what_the_current_frontend_sends() {
     let _ = std::fs::remove_file(&path);
 }
 
-/// Ein unvollstaendiger Arbeitsplatz im Patch wird abgelehnt, statt den Rest
-/// stillschweigend auf Standard zu setzen: `workspace` ersetzt als Ganzes.
+/// An incomplete workspace in the patch is refused instead of silently
+/// setting the rest to the default: `workspace` replaces as a whole.
 #[test]
 fn ui_settings_patch_rejects_an_incomplete_workspace() {
     let error = serde_json::from_value::<UiSettingsPatchDto>(serde_json::json!({
@@ -2110,8 +2077,9 @@ fn ui_settings_patch_rejects_an_incomplete_workspace() {
     .to_string();
     assert!(error.contains("missing field"), "{error}");
 
-    // Auch `tiles_version` ist Pflicht: fehlte es still, gaelte ein Stand
-    // der Kachelliste als altes Platzmodell (Spec 2026-10-19 §4.6).
+    // `tiles_version` is required too: if it were silently missing, a state
+    // of the tile list would count as the old placement model (grid spec
+    // 2026-10-19 §4.6).
     let error = serde_json::from_value::<UiSettingsPatchDto>(serde_json::json!({
         "workspace": {
             "layout": 2,
@@ -2127,7 +2095,7 @@ fn ui_settings_patch_rejects_an_incomplete_workspace() {
     assert!(error.contains("missing field `tiles_version`"), "{error}");
 }
 
-// --- Spec §4.8: add_host_impl/list_hosts_impl und auth_kind ---
+// --- MVP spec §4.8: add_host_impl/list_hosts_impl and auth_kind ---
 
 #[test]
 fn add_host_impl_stores_the_chosen_auth_kind_and_returns_it_immediately() {
@@ -2135,8 +2103,8 @@ fn add_host_impl_stores_the_chosen_auth_kind_and_returns_it_immediately() {
     let mut dto = new_host_dto("192.0.2.55");
     dto.auth_kind = Some(AuthKind::Password);
     let entry = add_host_impl(&path, dto).unwrap();
-    // Sofort im Rueckgabewert, OHNE einen list_hosts-Umweg --
-    // `first-run.ts`/`session-dialog.ts` arbeiten direkt damit weiter.
+    // Right in the return value, WITHOUT a detour through list_hosts:
+    // `finishAndPersist` in `first-run.ts` uses it directly.
     assert_eq!(entry.auth_kind, Some(AuthKind::Password));
 
     let hosts = list_hosts_impl(&path).unwrap();
@@ -2144,10 +2112,9 @@ fn add_host_impl_stores_the_chosen_auth_kind_and_returns_it_immediately() {
     let _ = std::fs::remove_file(&path);
 }
 
-/// Ein DTO OHNE `auth_kind` (aelterer Frontend-Build) darf trotzdem
-/// NIE einen Host mit `auth_kind: None` erzeugen -- `add_host_impl`
-/// leitet dann aus `key_path` ab, dieselbe Regel wie
-/// `HostEntry::effective_auth_kind()`.
+/// A DTO WITHOUT `auth_kind` (an older frontend build) must still NEVER
+/// create a host with `auth_kind: None`: `add_host_impl` then derives it from
+/// `key_path`, the same rule as `HostEntry::effective_auth_kind()`.
 #[test]
 fn add_host_impl_derives_auth_kind_from_key_path_when_the_dto_omits_it() {
     let path = unique_temp_settings_path("add_missing_auth_kind");
@@ -2162,12 +2129,12 @@ fn add_host_impl_derives_auth_kind_from_key_path_when_the_dto_omits_it() {
     let _ = std::fs::remove_file(&path);
 }
 
-/// Belegt Spec §4.8 direkt an der Command-Grenze (nicht nur ueber
-/// `HostEntry::effective_auth_kind()`, siehe `settings.rs`s Testmodul):
-/// eine ECHTE, bereits existierende `settings.toml` ohne `auth_kind`
-/// bleibt lesbar, UND `list_hosts_impl` liefert dafuer nie `None` --
-/// `types.ts`s `HostEntry.auth_kind` ist nicht optional, das Frontend
-/// darf an dieser Grenze nie `null` sehen.
+/// Proves MVP spec §4.8 right at the command boundary (not only through
+/// `HostEntry::effective_auth_kind()`, see the test module of `settings.rs`):
+/// a REAL, existing `settings.toml` without `auth_kind` stays readable, AND
+/// `list_hosts_impl` never gives `None` for it. `HostEntry.auth_kind` in
+/// `types.ts` is not optional; the frontend must never see `null` at this
+/// boundary.
 #[test]
 fn list_hosts_impl_never_returns_a_missing_auth_kind_even_for_an_old_settings_file() {
     let path = unique_temp_settings_path("list_old_format");
@@ -2261,8 +2228,8 @@ fn update_host_impl_failed_temp_write_preserves_the_complete_settings_file() {
     std::fs::remove_file(path).unwrap();
 }
 
-/// Wie eine zweite Instanz der App speichern wuerde: die Datei lesen,
-/// einen eigenen Host anhaengen, ersetzen. Liefert die geschriebenen Bytes.
+/// What a second instance of the app would do to save: read the file, append
+/// a host of its own, replace the file. Returns the bytes written.
 fn other_instance_adds_host(path: &Path, id: &str) -> Vec<u8> {
     let mut current = settings::load_from(path).unwrap();
     current.hosts.push(HostEntry {
@@ -2289,9 +2256,8 @@ fn saved_host_ids(path: &Path) -> Vec<String> {
         .collect()
 }
 
-/// Laesst eine zweite Instanz genau einmal dazwischen speichern: beim
-/// naechsten Schreibvorgang, nachdem die temporaere Datei fertig ist und
-/// bevor sie die Datei ersetzt.
+/// Lets a second instance save in between exactly once: at the next write,
+/// after the temporary file is complete and before it replaces the file.
 fn another_instance_adds_host_once(path: &Path, id: &str) -> settings::write_hook::Guard {
     let path = path.to_path_buf();
     let mut pending = Some(id.to_string());
@@ -2305,8 +2271,8 @@ fn another_instance_adds_host_once(path: &Path, id: &str) -> settings::write_hoo
     })
 }
 
-/// Eine zweite Instanz speichert einen Host, waehrend `add_host_impl`
-/// zwischen Lesen und Ersetzen steht: Beide Hosts bleiben erhalten.
+/// A second instance saves a host while `add_host_impl` is between reading
+/// and replacing: both hosts stay.
 #[test]
 fn add_host_impl_keeps_a_host_another_instance_saved_meanwhile() {
     let path = unique_temp_settings_path("add_concurrent");
@@ -2325,9 +2291,9 @@ fn add_host_impl_keeps_a_host_another_instance_saved_meanwhile() {
     std::fs::remove_file(path).unwrap();
 }
 
-/// Dasselbe fuer `update_host_impl`, `ui_settings_impl` und
-/// `remove_host_impl`: Jeder Command wendet nur seine eigene Aenderung auf
-/// den neuesten Stand an.
+/// The same for `update_host_impl`, `ui_settings_impl` and
+/// `remove_host_impl`: each command applies only its own change to the
+/// newest state.
 #[test]
 fn every_settings_command_keeps_a_host_another_instance_saved_meanwhile() {
     let path = unique_temp_settings_path("commands_concurrent");
@@ -2357,9 +2323,9 @@ fn every_settings_command_keeps_a_host_another_instance_saved_meanwhile() {
     std::fs::remove_file(path).unwrap();
 }
 
-/// Schreibt die andere Instanz bei jedem Versuch dazwischen, gibt der
-/// Command nach drei Versuchen mit einer Meldung auf. Die Datei traegt
-/// dann den Stand der anderen Instanz, und keine temporaere Datei bleibt.
+/// If the other instance writes in between on every attempt, the command
+/// fails after three attempts with a message. The file then holds the other
+/// instance's state, and no temporary file is left.
 #[test]
 fn add_host_impl_gives_up_after_three_attempts_when_another_instance_keeps_writing() {
     let path = unique_temp_settings_path("add_contended");
@@ -2411,9 +2377,9 @@ fn add_host_impl_refuses_an_impossible_host_name_without_writing() {
     std::fs::remove_file(path).unwrap();
 }
 
-/// Auch ein unveraendert uebernommener, schon gespeicherter Name wird
-/// abgewiesen: mit ihm koennte der Host nie verbinden. Ein gueltiger
-/// Name repariert denselben Eintrag.
+/// An impossible host name is refused even when it is already stored and
+/// comes back unchanged: the host could never connect with it. A valid name
+/// repairs the same entry.
 #[test]
 fn update_host_impl_refuses_an_impossible_host_name_even_when_it_is_unchanged() {
     let path = unique_temp_settings_path("update_refused_name");
@@ -2486,7 +2452,7 @@ fn remove_host_impl_for_an_unknown_id_is_not_an_error() {
     let _ = std::fs::remove_file(&path);
 }
 
-// --- Hostschluessel vergessen (Android, Nachtrag vom 13.11.2026) ---------
+// --- Forgetting host keys (Android spec 2026-10-27, addendum of 2026-11-13)
 
 fn unique_temp_known_hosts(tag: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now()
@@ -2496,8 +2462,8 @@ fn unique_temp_known_hosts(tag: &str) -> PathBuf {
     std::env::temp_dir().join(format!("aidevbridge_test_cmd_known_hosts_{tag}_{nanos}"))
 }
 
-// Auf dem Desktop teilt sich die App `known_hosts` mit OpenSSH und haengt nur
-// an: `remove_host_impl` beruehrt die Datei dort nie.
+// On the desktop the app shares `known_hosts` with OpenSSH and only appends:
+// `remove_host_impl` never touches the file there.
 #[test]
 #[cfg(not(target_os = "android"))]
 fn remove_host_impl_never_touches_known_hosts_on_the_desktop() {
@@ -2529,9 +2495,9 @@ fn removing_a_host_forgets_its_key_so_the_next_connection_asks_again() {
     let _ = std::fs::remove_file(&kh);
 }
 
-// Ein zweiter gespeicherter Host mit demselben Namen und Port (etwa ein
-// anderes Konto) sieht denselben Server und denselben Schluessel. Bliebe der
-// Eintrag, fuehrte "remove the host ... add it again" im Kreis.
+// A second stored host with the same name and port (another account, say)
+// sees the same server and the same key. If the entry stayed, "remove the
+// host ... add it again" would go in a circle.
 #[test]
 fn removing_a_host_forgets_the_key_also_when_another_saved_host_uses_it() {
     let settings = unique_temp_settings_path("remove_shared");
@@ -2555,8 +2521,8 @@ fn removing_a_host_forgets_the_key_also_when_another_saved_host_uses_it() {
     let _ = std::fs::remove_file(&kh);
 }
 
-// Derselbe Name unter einem anderen Port ist ein anderer Eintrag
-// (`[host]:port`) und bleibt; ein unbekannter Host vergisst nichts.
+// The same name under another port is another entry (`[host]:port`) and
+// stays; an unknown host forgets nothing.
 #[test]
 fn removing_a_host_forgets_only_its_own_port() {
     let settings = unique_temp_settings_path("forget_port");
@@ -2591,13 +2557,12 @@ fn removing_a_host_forgets_only_its_own_port() {
     let _ = std::fs::remove_file(&kh);
 }
 
-// Scheitert das Vergessen, bleibt der Host gespeichert, und der Nutzer kann es
-// noch einmal versuchen.
+// If forgetting fails, the host stays stored, and the user can try again.
 #[test]
 fn a_failure_to_forget_the_key_keeps_the_host() {
     let settings = unique_temp_settings_path("remove_forget_fails");
     let a = add_host_impl(&settings, new_host_dto("192.0.2.83")).unwrap();
-    // Ein Ordner an der Stelle der Datei laesst sich nicht als Text lesen.
+    // A folder in place of the file cannot be read as text.
     let kh = unique_temp_known_hosts("remove_forget_fails");
     std::fs::create_dir_all(&kh).unwrap();
 
@@ -2633,19 +2598,18 @@ fn the_changed_key_message_names_the_way_out_of_each_platform() {
     assert!(!android.contains("known_hosts"), "{android}");
 }
 
-/// Deckt denselben Vertrag ab wie `settings::load_from_a_newer_version_
-/// file_propagates_the_error_instead_of_defaulting`, jetzt end-to-end
-/// ueber die Command-Huellen: eine `settings.toml` aus einer neueren
-/// Version darf kein Hostverwaltungs-Command
-/// stillschweigend ueberschreiben -- alle muessen den Fehler
-/// durchreichen.
+/// Covers the same contract as the test
+/// `load_from_a_newer_version_file_propagates_the_error_instead_of_defaulting`
+/// in `settings.rs`, here end to end through the command wrappers: no host
+/// management command may silently overwrite a `settings.toml` from a newer
+/// version; all of them must pass the error on.
 #[test]
 fn a_settings_file_from_a_newer_version_blocks_all_host_management_operations() {
     let path = unique_temp_settings_path("newer_version");
     std::fs::write(&path, "version = 99\n").unwrap();
 
-    // Der Nutzer liest die Ursache aus `settings::parse_settings` (Spec
-    // §10) hinter dem Pfad; der genaue Wortlaut ist dort festgehalten.
+    // The user reads the cause from `settings::parse_settings` (UX spec §10)
+    // after the path; the exact wording is tested in `settings.rs`.
     let error = list_hosts_impl(&path).unwrap_err();
     assert!(
         error.contains(&path.display().to_string())
@@ -2657,14 +2621,14 @@ fn a_settings_file_from_a_newer_version_blocks_all_host_management_operations() 
     assert!(update_host_impl(&path, "anything", new_host_dto("192.0.2.56")).is_err());
     assert!(remove_host_impl(&path, "anything").is_err());
 
-    // Und der wichtigste Teil: die Datei selbst wurde durch keinen der
-    // fehlgeschlagenen Aufrufe angetastet.
+    // And the most important part: none of the failed calls touched the
+    // file itself.
     let content = std::fs::read_to_string(&path).unwrap();
     assert_eq!(content, "version = 99\n");
     let _ = std::fs::remove_file(&path);
 }
 
-// --- create_session_with_retry (abgespielter Transport, wie tmux::client) ---
+// --- create_session_with_retry (scripted transport, as in tmux::client) ---
 
 struct ScriptedTransport {
     responses: StdMutex<VecDeque<ExecResult>>,
@@ -2745,8 +2709,8 @@ async fn successful_kill_with_failed_verification_does_not_report_success() {
         stderr: "error connecting to /tmp/tmux-1000/sock (Permission denied)\n".into(),
         ..created()
     };
-    // Die Pruefliste fragt einmal nach (`asks_again_after_kill`); scheitert
-    // auch die zweite, bleibt es ein Fehler.
+    // The check reads the list once more (`asks_again_after_kill`); if the
+    // second read fails too, it stays an error.
     let t = ScriptedTransport::new(vec![
         created(),
         verification_failure.clone(),
@@ -2875,8 +2839,8 @@ async fn end_last_bound_session(prediction: &str) -> (anyhow::Result<()>, u32) {
         stdout: prediction.into(),
         ..created()
     };
-    // Zwei Runden: Eine unbewiesene Abwesenheit bekommt eine zweite Liste
-    // (`asks_again_after_kill`); eine bewiesene braucht nur die erste.
+    // Two rounds: an unproven absence gets a second list
+    // (`asks_again_after_kill`); a proven one needs only the first.
     let t = ScriptedTransport::new(vec![
         created(),
         version,
@@ -2921,11 +2885,11 @@ async fn ending_the_last_bound_session_rejects_an_unproven_absence() {
     );
 }
 
-/// Endet mit der letzten Session der Server, kann die Pruefliste ihn noch
-/// beim Herunterfahren erreichen. tmux meldet dann einen eigenen Fehler
-/// (unter Last gesehen: "server exited unexpectedly") statt "no server
-/// running". Das beweist nichts; die zweite Liste kommt danach, und erst sie
-/// beweist das Ende.
+/// If the server ends with the last session, the check's list can still
+/// reach it while it shuts down. tmux then reports an error of its own (seen
+/// under load: "server exited unexpectedly") instead of "no server running".
+/// That proves nothing; the second list comes after it, and only that one
+/// proves the end.
 fn server_going_down() -> ExecResult {
     ExecResult {
         utf8_valid: true,
@@ -2968,7 +2932,8 @@ async fn ending_the_last_bound_session_asks_again_while_the_server_goes_down() {
     );
 }
 
-/// Nur ein zweiter Versuch: Scheitert auch er, bleibt das Ende unbewiesen.
+/// The check retries only once: if the second attempt fails too, the end
+/// stays unproven.
 #[tokio::test]
 async fn ending_a_bound_session_asks_again_only_once() {
     let version = ExecResult {
@@ -2986,8 +2951,8 @@ async fn ending_a_bound_session_asks_again_only_once() {
     assert_eq!(*t.calls.lock().unwrap(), 4, "kill, version and two lists");
 }
 
-/// Dasselbe ohne Bindung: Die Namensliste fragt nach dem Kill ein zweites
-/// Mal, wenn tmux statt einer Liste einen Fehler meldet.
+/// The same without a binding: the name list asks a second time after the
+/// kill if tmux reports an error instead of a list.
 #[tokio::test]
 async fn killing_by_name_asks_again_while_the_server_goes_down() {
     let listing = ExecResult {
@@ -3006,8 +2971,8 @@ async fn killing_by_name_asks_again_while_the_server_goes_down() {
     assert_eq!(*t.calls.lock().unwrap(), 3);
 }
 
-/// Nach einem gelungenen gebundenen Kill erlaubt nur ein gemessenes
-/// `tmux -V` die Pruefliste. Jede andere Antwort laesst den Ausgang offen.
+/// After a successful bound kill, only a measured `tmux -V` allows the
+/// check's list. Any other answer leaves the outcome open.
 async fn end_bound_session_with_version(version: ExecResult) -> (anyhow::Result<()>, u32) {
     let t = ScriptedTransport::new(vec![created(), version]);
     let result = end_bound_session(&t).await;
@@ -3029,8 +2994,9 @@ async fn end_bound_session(transport: &dyn Transport) -> anyhow::Result<()> {
     .await
 }
 
-/// Nur die Ursache: Die Bitte um eine frische Liste setzt die
-/// Command-Grenze davor oder dahinter, genau einmal.
+/// Only the cause. The command boundary adds the request for a fresh list
+/// exactly once, in front (`operation_error`) or after the cause
+/// (`bound_kill_error`).
 fn assert_unverified_bound_kill(error: &anyhow::Error) {
     assert_eq!(
         error.to_string(),
@@ -3064,9 +3030,9 @@ async fn ending_a_bound_session_on_an_unmeasured_tmux_is_not_reported_done() {
     assert_eq!(calls, 2, "kill and version, no list");
 }
 
-/// Scheitert die Versionsabfrage selbst, hier an ihrer Frist, bleibt das
-/// Ende ebenso unbewiesen. Der `ExecError` bleibt unter der Meldung in der
-/// Kette: `operation_error` ordnet den Fehler danach ein.
+/// If the version query itself fails, here at its deadline, the end stays
+/// unproven too. The `ExecError` stays in the chain below the message:
+/// `operation_error` classifies the error by it.
 #[tokio::test]
 async fn ending_a_bound_session_whose_version_query_fails_is_not_reported_done() {
     let t = TimedTransport {
@@ -3119,9 +3085,9 @@ async fn gives_up_after_max_attempts_consecutive_collisions() {
 
 #[tokio::test]
 async fn does_not_retry_on_a_real_error() {
-    // Ein echter Fehlschlag (kein "duplicate session" im Stderr) ist
-    // KEINE Namenskollision -- die Schleife darf nicht weiterwuerfeln,
-    // sie muss sofort mit dem echten Fehler abbrechen.
+    // A real failure (no "duplicate session" in stderr) is NOT a name
+    // collision: the loop must not roll a new name, it must stop at once
+    // with the real error.
     let t = ScriptedTransport::new(vec![real_failure()]);
     let client = OwnTmuxClient::new(&OwnSocket::new("irrelevant").unwrap());
     let mut rng = rand::rngs::StdRng::seed_from_u64(42);
@@ -3136,15 +3102,15 @@ async fn does_not_retry_on_a_real_error() {
     );
 }
 
-// --- is_acceptable_remote_path (H6/H9): Hostdaten, die in eine
-// Fernzeile gehen (cwd, path, Sessionname), werden AN DER COMMAND-GRENZE
-// geprueft, nicht erst per `assert!` in `remote::build` -- ein Panic dort
-// haengt den Tauri-`invoke` (der WebView bekaeme nie eine Antwort), statt
-// einen `Err(...)` aufzuloesen. ---
+// --- is_acceptable_remote_path: host data that goes into a remote command
+// line (cwd, path, session name) is checked AT THE COMMAND BOUNDARY, not
+// only by an `assert!` in `remote::build`: a panic there would leave the
+// Tauri `invoke` hanging (the WebView would never get an answer) instead of
+// resolving to an `Err(...)`. ---
 
-/// Die Regel selbst (und ihr vollstaendiger Test) steht in
-/// `settings::is_absolute_remote_path`; dies sind die Grenzfaelle an der
-/// Command-Grenze, `is_acceptable_remote_path` ruft sie auf.
+/// The rule itself (and its full test) is in
+/// `settings::is_absolute_remote_path`; these are the edge cases at the
+/// command boundary, where `is_acceptable_remote_path` calls it.
 #[test]
 fn remote_paths_must_be_absolute_and_free_of_control_chars() {
     assert!(is_acceptable_remote_path("/"));
@@ -3158,10 +3124,10 @@ fn remote_paths_must_be_absolute_and_free_of_control_chars() {
     assert!(!is_acceptable_remote_path("/tmp/a\x1bb"));
 }
 
-/// Der eigentliche Beleg: ein relatives `cwd` liefert schon an der
-/// Command-Grenze einen `Err(..)` MIT erklaerendem Text (H6/H9). Laeuft
-/// OHNE VM -- die Pruefung steht vor dem ersten Zugriff auf `state.hosts`,
-/// deshalb genuegt ein nicht verbundener `host_id`.
+/// The actual proof: a relative `cwd` already gives an `Err(..)` WITH a
+/// text that explains it at the command boundary. Runs WITHOUT a VM: the check
+/// comes before the first access to `state.hosts`, so a `host_id` that is not
+/// connected is enough.
 #[tokio::test]
 async fn create_session_rejects_a_relative_cwd_with_an_error_not_a_panic() {
     let state = Arc::new(AppState::default());
@@ -3172,11 +3138,11 @@ async fn create_session_rejects_a_relative_cwd_with_an_error_not_a_panic() {
     );
 }
 
-/// Ein Startordner mit `;` am Ende scheitert mit einer Meldung, die den
-/// Grund nennt, ebenfalls vor dem Host-Lookup und damit vor `prepare_server`:
-/// tmux startete sonst still in einem anderen Ordner
-/// (docs/messungen/messung-2026-11-16-tmux-cwd-semikolon.md). Ein `;` mitten
-/// im Namen kommt durch die Pruefung und scheitert erst am fehlenden Host.
+/// A start folder that ends in `;` fails with a message that names the
+/// reason, also before the host lookup and so before `prepare_server`: tmux
+/// would otherwise start silently in another folder
+/// (docs/messungen/messung-2026-11-16-tmux-cwd-semikolon.md). A `;` inside
+/// the path passes the check and fails only at the missing host.
 #[tokio::test]
 async fn create_session_rejects_a_start_folder_that_ends_in_a_semicolon() {
     let state = Arc::new(AppState::default());
@@ -3194,14 +3160,13 @@ async fn create_session_rejects_a_start_folder_that_ends_in_a_semicolon() {
     );
 }
 
-/// Pinnt die bewusste Ausnahme in `list_directories_impl`: der LEERE Pfad
-/// ist der einzige Weg des Frontends zum Heimatverzeichnis (Spec §3.3,
-/// `directory-tree.ts` Zeile 687) und muss deshalb die Pruefung
-/// passieren -- er kommt hier als "host not connected" heraus (also erst
-/// NACH der Pruefung gescheitert), waehrend ein relativer Pfad weiterhin
-/// mit "absolute" im Text abgelehnt wird, VOR jedem Host-Lookup. Ohne
-/// diesen Test waere die Ausnahme mit einer gestrichenen Zeile lautlos
-/// wieder verschwunden.
+/// Pins the deliberate exception in `list_directories_impl`: the EMPTY path
+/// is how the frontend asks for the home directory (`request("")` in
+/// `directory-tree.ts`), so it must pass the check. It comes out here as
+/// "host not connected" (failed only AFTER the check), while a relative path
+/// is still refused with "absolute" in the text, BEFORE any host lookup.
+/// Without this test, deleting one line would silently remove the
+/// exception.
 #[tokio::test]
 async fn list_directories_lets_the_empty_home_path_past_the_boundary_check() {
     let state = Arc::new(AppState::default());
@@ -3220,12 +3185,12 @@ async fn list_directories_lets_the_empty_home_path_past_the_boundary_check() {
     );
 }
 
-// --- create_directory (Spec 2026-12-06 §2) ---
+// --- create_directory (session dialog spec 2026-12-06 §2) ---
 
-/// Elternordner und Name werden VOR dem Host-Lookup geprueft: mit einem
-/// unbekannten Host kommt ein gueltiger Auftrag als "host not connected"
-/// heraus, ein ungueltiger mit seiner Regel. Der leere Elternordner, den
-/// `list_directories` als Heimatverzeichnis liest, gilt hier nicht.
+/// Parent folder and name are checked BEFORE the host lookup: with an unknown
+/// host a valid request comes out as "host not connected", an invalid one
+/// with its rule. The empty parent folder, which `list_directories` reads as
+/// the home directory, is not accepted here.
 #[tokio::test]
 async fn create_directory_checks_parent_and_name_before_the_host_lookup() {
     let state = Arc::new(AppState::default());
@@ -3237,7 +3202,7 @@ async fn create_directory_checks_parent_and_name_before_the_host_lookup() {
         create("/srv", "neu").await.unwrap_err(),
         "host not connected"
     );
-    // Getrimmt vor der Pruefung: Randleerzeichen sind kein Fehler.
+    // Trimmed before the check: spaces at the edges are not an error.
     assert_eq!(
         create("/srv", "  neu  ").await.unwrap_err(),
         "host not connected"
@@ -3263,7 +3228,7 @@ async fn create_directory_checks_parent_and_name_before_the_host_lookup() {
     assert!(error.contains("255"), "{error}");
 }
 
-/// Antwortet genau einmal und nur auf `exec_mutation`.
+/// Answers exactly once, and only to `exec_mutation`.
 struct MkdirTransport {
     answer: StdMutex<Option<Result<ExecResult, ExecError>>>,
     mutations: StdMutex<Vec<Vec<String>>>,
@@ -3358,7 +3323,7 @@ async fn create_directory_passes_each_answer_of_the_host_on_as_its_code() {
         ("ERR notfound\n", "notfound"),
         ("ERR notdir\n", "notdir"),
         ("ERR failed\n", "failed"),
-        // Unlesbar: Text der Shell vor der Antwort, oder gar nichts.
+        // Unreadable: text of the shell before the answer, or nothing at all.
         ("Welcome back\nOK\n", "outcome_unknown"),
         ("", "outcome_unknown"),
     ] {
@@ -3372,9 +3337,9 @@ async fn create_directory_passes_each_answer_of_the_host_on_as_its_code() {
     }
 }
 
-/// Ging der Aufruf vielleicht hinaus, ist der Ausgang offen und nicht die
-/// Prosa des Transportfehlers; ging nichts hinaus, bleibt die Prosa, denn
-/// dann ist sicher nichts entstanden.
+/// If the call may have gone out, the outcome is open, not the transport
+/// error's prose; if nothing went out, the prose stays, because then nothing
+/// was created for sure.
 #[tokio::test]
 async fn create_directory_reports_an_unconfirmed_send_as_outcome_unknown() {
     let t = MkdirTransport::failing(ExecReason::Timeout, Submission::PossiblySubmitted);
@@ -3392,20 +3357,19 @@ async fn create_directory_reports_an_unconfirmed_send_as_outcome_unknown() {
     );
 }
 
-// --- `open_terminal_impl` und `kill_session_impl` pruefen den Sessionnamen
-// NICHT gegen die Allowlist aus `session_name_is_acceptable` -- die prueft nur
-// Namen, die in `create_session` eingetippt werden. Von Hand in tmux angelegte
-// Sessions duerfen Punkte und Nicht-ASCII tragen und muessen sich trotzdem
-// oeffnen und beenden lassen; gegen H6 reicht der Ausschluss von leerem Namen
-// und Steuerzeichen. Die folgenden zwei Tests belegen fuer beide
-// Funktionen, was fuer `create_session_impl`/`list_directories_impl` oben
-// bereits gilt: die Namenspruefung steht VOR dem Host-Lookup und ist ohne VM
-// erreichbar. ---
+// --- `open_terminal_impl` and `kill_session_impl` do NOT check the session
+// name against the allowlist of `session_name_is_acceptable`: that one
+// checks only names typed for `create_session`. Sessions made by hand in
+// tmux may carry characters the allowlist refuses and must still open and
+// end; refusing the empty name and control characters is enough to keep
+// `remote::build`'s NUL assert from panicking. The two tests below show for
+// both functions what holds for `create_session_impl` and
+// `list_directories_impl` above: the check comes BEFORE the host lookup and
+// can be reached without a VM. ---
 
-/// Test-Doppelgaenger fuer `OutputSink`: in beiden Faellen unten
-/// scheitert `open_terminal_impl` entweder an der Namenspruefung oder am
-/// Host-Lookup, lange bevor je etwas gesendet wuerde -- die Methode
-/// existiert nur, weil der Trait sie verlangt.
+/// Test double for `OutputSink`: in both calls below `open_terminal_impl`
+/// fails at the name check or at the host lookup, long before anything would
+/// be sent; the method exists only because the trait requires it.
 struct NullSink;
 impl OutputSink for NullSink {
     fn send(&self, _host_id: &str, _session: &str, _bytes: Vec<u8>) -> bool {
@@ -3432,10 +3396,10 @@ async fn open_terminal_checks_the_session_name_before_the_host_lookup() {
         "ein Steuerzeichen im Namen muss VOR dem Host-Lookup abgelehnt werden"
     );
 
-    // "my.project": ein Punkt ist hier erlaubt -- die Allowlist aus
-    // `session_name_is_acceptable` gilt nicht fuer von Hand angelegte
-    // Sessions. Ohne Verbindung scheitert der Aufruf trotzdem, aber ERST am
-    // Host-Lookup, nicht an der Namenspruefung.
+    // "my.project", a name the allowlist refuses, passes the name check
+    // here: the allowlist of `session_name_is_acceptable` is only for typed
+    // names. Without a connection the call still fails, but only at the host
+    // lookup, not at the name check.
     let r = open_terminal_impl(
         &state,
         NullSink,
@@ -3472,8 +3436,8 @@ async fn kill_session_checks_the_session_name_before_the_host_lookup() {
         "ein Steuerzeichen im Namen muss VOR dem Host-Lookup abgelehnt werden"
     );
 
-    // "Projekt-Ä": Nicht-ASCII ist hier erlaubt, aus demselben Grund wie
-    // oben bei `open_terminal_impl` (siehe `open_terminal_with_history`).
+    // A non-ASCII name passes here, for the same reason as with
+    // `open_terminal_impl` above (see `open_terminal_with_history`).
     let r = kill_session_impl(
         &state,
         "no-such-host".into(),
@@ -3491,7 +3455,7 @@ async fn kill_session_checks_the_session_name_before_the_host_lookup() {
     );
 }
 
-// --- open_link (UX-Ueberarbeitung, Spec §6.5) ---
+// --- open_link (UX spec §6.5) ---
 
 #[test]
 fn validate_link_accepts_http_and_https_links() {
@@ -3500,14 +3464,13 @@ fn validate_link_accepts_http_and_https_links() {
         "http://x",
         "https://de.wikipedia.org/wiki/Ärger",
         "https://example.com/a?b=c&d=e#f",
-        // RFC 3986 §3.1: das Schema ist unabhaengig von Gross- und
-        // Kleinschreibung.
+        // RFC 3986 §3.1: the scheme is case-insensitive.
         "HTTPS://EXAMPLE.COM",
         "Http://x",
-        // Internationalisierte Domain, unkodiert.
+        // An internationalized domain, not encoded.
         "https://bücher.de/x",
-        // Nutzerangabe, Port und IPv6-Literal sind Teil der Autoritaet,
-        // der Host dahinter ist nicht leer.
+        // User info, port and an IPv6 literal belong to the authority; the
+        // host behind them is not empty.
         "https://user@example.com",
         "https://example.com:8080/x",
         "http://x:80",
@@ -3541,7 +3504,7 @@ fn validate_link_rejects_a_link_without_host() {
         "https:///etc/passwd",
         "https://?q",
         "https://#f",
-        // Nach Abzug von `userinfo@` und `:port` bleibt kein Host.
+        // After removing `userinfo@` and `:port`, no host is left.
         "https://:80",
         "https://@",
         "https://user@",
@@ -3552,8 +3515,8 @@ fn validate_link_rejects_a_link_without_host() {
     }
 }
 
-/// Unsichtbare Format- und Bidi-Zeichen (Trojan Source): Der Link saehe
-/// im Terminal anders aus, als er geoeffnet wird.
+/// Invisible format and bidi characters (Trojan Source): the link would look
+/// different in the terminal from what is opened.
 #[test]
 fn validate_link_rejects_invisible_format_characters() {
     let invisible = ('\u{200B}'..='\u{200F}')
@@ -3602,16 +3565,15 @@ fn validate_link_allows_at_most_2048_characters() {
     assert_eq!(longest.chars().count(), 2048);
     assert_eq!(validate_link(&longest), Ok(()));
     assert_eq!(validate_link(&format!("{longest}a")), Err(LINK_TOO_LONG));
-    // Zeichen, nicht Bytes: 2048 Zeichen mit Umlauten sind laenger als
-    // 2048 Bytes und bleiben erlaubt.
+    // Characters, not bytes: 2048 characters with umlauts are longer than
+    // 2048 bytes and stay allowed.
     let umlauts = format!("{prefix}{}", "ä".repeat(MAX_LINK_CHARS - prefix.len()));
     assert!(umlauts.len() > MAX_LINK_CHARS);
     assert_eq!(validate_link(&umlauts), Ok(()));
 }
 
-/// Der Command selbst lehnt ab, bevor etwas geoeffnet wird. Nur der
-/// Fehlerpfad ist so pruefbar -- ein gueltiger Link oeffnete den
-/// Browser.
+/// The command itself refuses before anything is opened. Only the error path
+/// can be tested this way: a valid link would open the browser.
 #[tokio::test]
 async fn open_link_rejects_a_forbidden_link_before_opening_anything() {
     assert_eq!(
@@ -3624,9 +3586,9 @@ async fn open_link_rejects_a_forbidden_link_before_opening_anything() {
     );
 }
 
-/// `ready_host` liefert nur eine fertige Verbindung: ein unbekannter Host
-/// und ein noch reservierter Versuch geben `None`, ein `Ready`-Eintrag
-/// genau dessen Verbindung. `has_host` folgt derselben Antwort.
+/// `ready_host` gives only a finished connection: an unknown host and an
+/// attempt that is still reserved give `None`, a `Ready` entry exactly its
+/// connection. `has_host` gives the same answer.
 #[tokio::test]
 async fn ready_host_finds_only_a_ready_connection() {
     let state = Arc::new(AppState::default());
@@ -3666,9 +3628,9 @@ async fn ready_host_finds_only_a_ready_connection() {
     fixture.finish(2).await;
 }
 
-/// Schreibt die Shell Text auf die Standardausgabe, scheitert die Liste mit
-/// dem eigenen Code `shell_stdout` (nicht `shell_output` wie bei Meldungen auf
-/// der Fehlerausgabe): An ihm sperrt das Frontend "New session".
+/// If the shell writes text to standard output, the list fails with its own
+/// code `shell_stdout` (not `shell_output` as for messages on standard
+/// error): the frontend locks "New session" on it.
 #[tokio::test]
 async fn shell_output_on_stdout_fails_the_list_with_its_own_code() {
     let fixture = crate::connection::tests::Fixture::start(2, false, false, false).await;
@@ -3707,10 +3669,10 @@ async fn shell_output_on_stdout_fails_the_list_with_its_own_code() {
     fixture.finish(2).await;
 }
 
-/// Scheitert schon der Befehl `tmux -V` (hier: der Server lehnt sein Kanal-Open
-/// ab, wie bei einem Engpass), scheitert die Liste mit diesem Grund. Sie gibt
-/// die eigenen Sessions nicht als "ungemessen" ohne Bindung aus, und kein
-/// weiterer Befehl geht hinaus.
+/// If the `tmux -V` command itself fails (here the server refuses its channel
+/// open, as under a bottleneck), the list fails with that reason. It does not
+/// show the own sessions as "unmeasured" without a binding, and no further
+/// command goes out.
 #[tokio::test]
 async fn a_failed_version_command_fails_the_list_instead_of_reporting_unmeasured() {
     let fixture = crate::connection::tests::Fixture::start(2, false, false, false).await;
@@ -3744,10 +3706,10 @@ async fn a_failed_version_command_fails_the_list_instead_of_reporting_unmeasured
     fixture.finish(2).await;
 }
 
-/// Meldungen der Shell auf der Fehlerausgabe: Die eigene Liste gibt es nur
-/// als Namen, jede Zeile mit dem Code `shell_output`; der Standard-Socket
-/// wird gar nicht gelesen und scheitert mit demselben Code. Gesperrt wird
-/// nichts, das bleibt `shell_stdout` vorbehalten.
+/// Shell messages on standard error: the own list comes only as names, each
+/// row with the code `shell_output`; the default socket is not read at all
+/// and fails with the same code. Nothing is locked; that is left to
+/// `shell_stdout`.
 #[tokio::test]
 async fn shell_messages_name_both_sockets_with_the_shell_output_code() {
     let fixture = crate::connection::tests::Fixture::start(2, false, false, false).await;
@@ -3809,9 +3771,9 @@ async fn shell_messages_name_both_sockets_with_the_shell_output_code() {
     fixture.finish(2).await;
 }
 
-/// Legt an einem Host mit vorgegebenen Antworten der Steuerverbindung an und
-/// gibt das Ergebnis und die Befehle zurueck, die hinausgingen. Befehle ohne
-/// Vorgabe beantwortet die Fixture mit "fixture-result" und Exit 0.
+/// Creates a session on a host with scripted answers on the control
+/// connection and returns the result and the commands that went out. The
+/// fixture answers unscripted commands with exit 0 and "fixture-result".
 async fn create_on_scripted_host(
     replies: Vec<(Option<u32>, &str, &str)>,
 ) -> (Result<String, SessionError>, Vec<String>) {
@@ -3845,12 +3807,12 @@ async fn create_on_scripted_host(
     (created, commands)
 }
 
-/// Schreibt die Shell Text auf die Standardausgabe, legt das Backend nichts
-/// an. tmux legte die Session sonst an, keine Liste zeigte sie, und jeder
-/// weitere Versuch legte noch eine an. Die Sperre des Frontends haengt an der
-/// letzten Liste, und die kann fehlen: direkt nach dem Verbinden oder nach
-/// einem Listenfehler anderer Art. Die Pruefung hier haengt an der Antwort
-/// von eben.
+/// If the shell writes text to standard output, the backend creates nothing.
+/// Otherwise tmux would create the session, no list would show it, and every
+/// further attempt would create another one. The frontend's lock depends on
+/// the last list, and that can be missing: right after connecting, or after
+/// a list error of another kind. The check here depends on the answer just
+/// given.
 #[tokio::test]
 async fn create_session_refuses_a_host_whose_shell_prints_on_stdout() {
     let (created, commands) =
@@ -3866,9 +3828,8 @@ async fn create_session_refuses_a_host_whose_shell_prints_on_stdout() {
     assert_eq!(commands.len(), 1, "only tmux -V went out: {commands:?}");
 }
 
-/// Meldungen auf der Fehlerausgabe und Leerzeilen sperren nichts: Die Liste
-/// zeigt eine neue Session dort mit ihrem Namen. Nach `tmux -V` geht das
-/// Anlegen weiter.
+/// Messages on standard error and empty lines lock nothing: the list shows a
+/// new session there by its name. After `tmux -V`, the create goes on.
 #[tokio::test]
 async fn create_session_goes_on_past_shell_messages_and_empty_lines() {
     for (stdout, stderr) in [
@@ -3887,8 +3848,8 @@ async fn create_session_goes_on_past_shell_messages_and_empty_lines() {
     }
 }
 
-/// Scheitert schon `tmux -V`, ist nichts angelegt; die Meldung behauptet
-/// keinen offenen Ausgang.
+/// If `tmux -V` itself fails, nothing is created; the message claims no open
+/// outcome.
 #[tokio::test]
 async fn create_session_stops_when_its_version_question_fails() {
     let fixture = crate::connection::tests::Fixture::start(2, false, false, false).await;
@@ -3922,9 +3883,9 @@ async fn create_session_stops_when_its_version_question_fails() {
     fixture.finish(2).await;
 }
 
-/// Eine Panik unter einer Registersperre vergiftet sie. Bisher scheiterte
-/// danach jeder Befehl mit `lock().unwrap()` bis zum Neustart, auch Trennen
-/// und Schliessen; jetzt arbeiten sie weiter (`registry`).
+/// A panic under a registry lock poisons it. Commands keep working after
+/// that (`registry`), disconnecting and closing included; with
+/// `lock().unwrap()` every one of them would fail until a restart.
 #[tokio::test]
 async fn commands_keep_working_after_a_panic_poisoned_the_registries() {
     let state = Arc::new(AppState::default());
@@ -3970,26 +3931,25 @@ fn version_answer(stdout: &str, stderr: &str, code: u32) -> VersionAnswer {
     })
 }
 
-/// Die Entscheidung der Sessionliste ueber die Antwort auf "tmux -V". Eine
-/// Startdatei der Shell, die vor jedem SSH-Befehl schreibt, sah bisher aus
-/// wie eine ungemessene tmux-Version, und ihre Zeilen standen als Sessions
-/// in der Liste.
+/// How the session list decides from the answer to "tmux -V". A shell
+/// startup file that writes before every SSH command must not look like an
+/// unmeasured tmux version, with its lines shown as sessions in the list.
 #[test]
 fn the_version_answer_tells_shell_text_from_an_unmeasured_tmux() {
     let stty = "stty: 'standard input': Inappropriate ioctl for device\n";
     for (stdout, stderr, code, expected) in [
-        // Die genaue Antwort einer gemessenen Version: die strenge Liste.
+        // The exact answer of a measured version: the strict list.
         (
             "tmux 3.4\n",
             "",
             0,
             VersionAnswer::Measured(MeasuredVersion::V3_4),
         ),
-        // Eine Zeile "tmux …" einer ungemessenen Version: Namen, wie bisher.
+        // A "tmux …" line of an unmeasured version: names only.
         ("tmux 3.5a\n", "", 0, VersionAnswer::Unmeasured),
         ("tmux next-3.7\n", "", 0, VersionAnswer::Unmeasured),
-        // Dieselbe Zeile, daneben Text auf der Fehlerausgabe: Namen mit Grund,
-        // auch wenn die Version selbst gemessen waere.
+        // The same line with text on standard error beside it: names with a
+        // reason, even if the version itself were measured.
         (
             "tmux 3.4\n",
             stty,
@@ -4004,9 +3964,9 @@ fn the_version_answer_tells_shell_text_from_an_unmeasured_tmux() {
             0,
             VersionAnswer::ShellMessages("warn".into()),
         ),
-        // Leerzeilen neben der einen Zeile "tmux …": Die Namen bleiben genau,
-        // die strenge Rahmung nicht. Getragen wird keine Zeile; der Grund
-        // nennt die Shell, nicht die Version von tmux.
+        // Empty lines beside the one "tmux …" line: the names stay exact,
+        // the strict framing does not. No line is quoted; the reason names
+        // the shell, not the tmux version.
         (
             "\ntmux 3.4\n",
             "",
@@ -4037,8 +3997,8 @@ fn the_version_answer_tells_shell_text_from_an_unmeasured_tmux() {
             0,
             VersionAnswer::ShellMessages("warn".into()),
         ),
-        // Anderes auf der Standardausgabe: keine Liste, genannt wird die
-        // erste fremde Zeile.
+        // Anything else on standard output: no list; the first foreign line
+        // is named.
         (
             "Welcome to build-box!\ntmux 3.4\n",
             "",
@@ -4058,7 +4018,7 @@ fn the_version_answer_tells_shell_text_from_an_unmeasured_tmux() {
             VersionAnswer::ShellOutput("Welcome".into()),
         ),
         ("\u{7}\n", "", 0, VersionAnswer::ShellOutput(String::new())),
-        // Leere Standardausgabe oder ein gescheiterter Befehl: wie bisher.
+        // Empty standard output or a failed command: unmeasured.
         ("", "", 0, VersionAnswer::Unmeasured),
         ("", stty, 0, VersionAnswer::Unmeasured),
         (
@@ -4347,7 +4307,7 @@ async fn an_end_that_is_not_an_unreadable_check_keeps_its_message() {
     }
 }
 
-/// Namen ohne Bindung gibt es aus zwei Gruenden; jede Zeile nennt ihren.
+/// Names without a binding have two reasons; each row names its own.
 #[test]
 fn a_name_list_says_whether_the_tmux_version_or_the_shell_is_the_reason() {
     let rows = |shell_messages: Option<&str>| {
@@ -4387,7 +4347,8 @@ fn a_name_list_says_whether_the_tmux_version_or_the_shell_is_the_reason() {
             "tmux version is not a measured 3.0/3.3a/3.4/3.6 inventory"
         );
     }
-    // Nur Leerzeilen der Shell: kein Zitat, und der Grund nennt die Shell.
+    // Only empty lines from the shell: no quote, and the reason names the
+    // shell.
     for row in rows(Some("")) {
         assert_eq!(row.unverified.as_deref(), Some("shell_output"));
         assert_eq!(
@@ -4398,9 +4359,9 @@ fn a_name_list_says_whether_the_tmux_version_or_the_shell_is_the_reason() {
     }
 }
 
-/// Nur mit Restzeit traegt die Meldung den Text, an dem das Frontend die
-/// Shell als moeglichen Grund nennt; nach Ablauf der Frist oder einem
-/// Abbruch nicht.
+/// Only with time left does the message carry the text by which the frontend
+/// names the shell as a possible cause; not after the deadline ran out or a
+/// cancel.
 #[tokio::test]
 async fn an_unconfirmed_attach_points_at_the_shell_only_with_time_left() {
     let live = OperationControl::new(Duration::from_secs(5));

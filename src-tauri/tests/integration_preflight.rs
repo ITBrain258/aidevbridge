@@ -1,14 +1,13 @@
-// Crate-Name `aidevbridge_lib` statt `aidevbridge` (siehe common/mod.rs).
+// Crate name `aidevbridge_lib`, not `aidevbridge` (see common/mod.rs).
 use aidevbridge_lib::preflight;
 use aidevbridge_lib::transport::Transport;
 mod common;
 
-/// Belegt `run()` gegen die echte Test-VM (siehe `common::spec()`): dort
-/// laeuft tmux 3.3a, base64 ist vorhanden, `/tmp` ist beschreibbar -- alle
-/// drei abbrechenden Voraussetzungen aus Spec §6.9 muessen erfuellt sein.
-/// Ohne `AIDEVBRIDGE_TEST_HOST` wird der Test uebersprungen, statt rot zu
-/// werden -- sonst waere die CI ohne VM dauerhaft rot (Muster aus
-/// `tests/integration_transport.rs` uebernommen).
+/// Checks `run()` against a real test host (`common::spec()`) that has tmux,
+/// base64 and a writable socket folder: all three blocking requirements of
+/// spec 2026-07-25 §6.9 must be met there. Without `AIDEVBRIDGE_TEST_HOST`
+/// the test is skipped, like the other live tests, so that runners without a
+/// test host stay green (`.github/workflows/ci.yml`).
 #[tokio::test]
 async fn run_finds_all_three_blocking_requirements_satisfied_on_the_real_vm() {
     let Some(t) = common::connect_test_host().await else {
