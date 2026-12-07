@@ -128,9 +128,9 @@ export interface TerminalError {
  * clipboard here (UX spec §6.3). */
 export interface MountOptions {
   /** Ctrl+Shift+W, "close terminal (session keeps running)" (spec 2026-07-25
-   * §7.4). Does NOT call `dispose()` on the handle: the caller (`views/grid.ts`)
-   * passes it on to `main.ts`, which closes the tile, and the grid then
-   * disposes the handle. */
+   * §7.4). Does NOT call `dispose()` on the handle: the caller
+   * (`views/grid.ts`) passes it on to `main.ts`, which closes the tile, and
+   * the grid then disposes the handle. */
   onCloseTerminal?: () => void;
   /** The two entries of the terminal menu that move the tile one position
    * earlier (-1) or later (1) (spec 2026-10-19 §5.4). The tile belongs to the
@@ -726,8 +726,8 @@ export function mountTerminal(
   // the inner sequence on to us. tmux before 3.3 always passes it on,
   // whatever `set-clipboard` says (SECURITY.md, "Known limitations and
   // accepted risks"). Without window focus the browser refuses the write,
-  // and the app reports nothing. `true` also for what is dropped: there is no other handler,
-  // and no answer ever goes out.
+  // and the app reports nothing. `true` also for what is dropped: there is
+  // no other handler, and no answer ever goes out.
   term.parser.registerOscHandler(52, (data) => {
     const text = decodeOsc52(data);
     if (text !== null) writeToClipboard(text, false);
@@ -817,9 +817,9 @@ export function mountTerminal(
   // xterm's element: a stop there cuts off xterm's own listeners before they
   // see the event. The ones on the document and the window (dragging over
   // the edge, below) are the exception. `dispose()` removes them all through
-  // `listeners`: `views/grid.ts` later mounts the same tile into the same element
-  // again, and a listener on the document would otherwise stay for good,
-  // with the old terminal.
+  // `listeners`: `views/grid.ts` later mounts the same tile into the same
+  // element again, and a listener on the document would otherwise stay for
+  // good, with the old terminal.
   const listeners = new AbortController();
   const { signal } = listeners;
   let menu: { close(): void } | null = null;
@@ -1370,10 +1370,10 @@ export function mountTerminal(
       // caller throws in `onQueued`, the error stays here: it is logged, not
       // passed on. That `release()` is the first step of the other view's
       // answer to `open_terminal` and of its `dispose()`; an error from the
-      // caller would skip the rest and leave that view unattached (`attached`, the size catch-up,
-      // `onOpened`) or half disposed. This view's `open_terminal` goes out
-      // all the same: its slot is already counted, and only the answer frees
-      // it.
+      // caller would skip the rest and leave that view unattached
+      // (`attached`, the size catch-up, `onOpened`) or half disposed. This
+      // view's `open_terminal` goes out all the same: its slot is already
+      // counted, and only the answer frees it.
       try {
         options?.onQueued?.(false);
       } catch (error: unknown) {
