@@ -9,16 +9,16 @@ describe("randomId", () => {
     vi.unstubAllGlobals();
   });
 
-  it("nimmt crypto.randomUUID, wo es das gibt", () => {
+  it("uses crypto.randomUUID where it exists", () => {
     vi.spyOn(crypto, "randomUUID").mockReturnValue("10000000-0000-4000-8000-000000000001");
     expect(randomId()).toBe("10000000-0000-4000-8000-000000000001");
   });
 
-  // Eine Webansicht vor Safari 15.4 oder Chrome 92: kein `randomUUID`, aber
+  // A WebView older than Safari 15.4 or Chrome 92: no `randomUUID`, but
   // `getRandomValues`.
-  describe("ohne crypto.randomUUID", () => {
-    /** Ein `crypto` ohne `randomUUID`, dessen Zufall jedes Byte auf `fill`
-     * setzt. */
+  describe("without crypto.randomUUID", () => {
+    /** A `crypto` without `randomUUID`, whose randomness sets every byte to
+     * `fill`. */
     function withoutRandomUuid(fill: number): void {
       vi.stubGlobal("crypto", {
         getRandomValues: <T extends ArrayBufferView>(array: T): T => {
@@ -28,17 +28,17 @@ describe("randomId", () => {
       });
     }
 
-    it("setzt Version und Variante auch bei lauter Einsen", () => {
+    it("sets version and variant with all bits set too", () => {
       withoutRandomUuid(0xff);
       expect(randomId()).toBe("ffffffff-ffff-4fff-bfff-ffffffffffff");
     });
 
-    it("setzt Version und Variante auch bei lauter Nullen", () => {
+    it("sets version and variant with all bits clear too", () => {
       withoutRandomUuid(0x00);
       expect(randomId()).toBe("00000000-0000-4000-8000-000000000000");
     });
 
-    it("liefert die Form einer UUID v4, die das Backend als Kennung annimmt", () => {
+    it("returns the form of a UUID v4, which the backend accepts as an identifier", () => {
       const real = crypto;
       vi.stubGlobal("crypto", { getRandomValues: real.getRandomValues.bind(real) });
       const ids = new Set(Array.from({ length: 50 }, () => randomId()));

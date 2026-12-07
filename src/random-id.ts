@@ -1,14 +1,14 @@
-// Zufallskennungen im Format einer UUID v4 (RFC 9562 §5.4).
+// Random identifiers in the form of a UUID v4 (RFC 9562 §5.4).
 
-/** Eine neue UUID v4 in Kleinbuchstaben. `crypto.randomUUID` gibt es erst
- * ab Safari 15.4 und Chrome 92 und nur in einem sicheren Kontext. Fehlt es,
- * entsteht dieselbe Form aus `crypto.getRandomValues`, das es ueberall gibt;
- * eine Webansicht unter dem Mindeststand (macOS 12.4, Android System WebView
- * 105) oeffnet so trotzdem Terminals. */
+/** A new UUID v4 in lower case. `crypto.randomUUID` exists only from Safari
+ * 15.4 and Chrome 92 on, and only in a secure context. Without it the same
+ * form comes from `crypto.getRandomValues`, which exists everywhere, so a
+ * WebView below the minimum (macOS 12.4, Android System WebView 105) still
+ * opens terminals. */
 export function randomId(): string {
   if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
   const bytes = crypto.getRandomValues(new Uint8Array(16));
-  // Version 4 im oberen Halbbyte von Byte 6, Variante 10xx in Byte 8.
+  // Version 4 in the high nibble of byte 6, variant 10xx in byte 8.
   bytes[6] = (bytes[6] & 0x0f) | 0x40;
   bytes[8] = (bytes[8] & 0x3f) | 0x80;
   const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");

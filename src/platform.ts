@@ -1,20 +1,20 @@
-// Laeuft die Oberflaeche auf Android (Spec 2026-10-27 §5)? Dort kommen die
-// kompakte Ansicht, die Touch-Leiste und die Schluessel auf dem Geraet dazu,
-// und es gibt keinen ssh-agent. Der Desktop sieht von alledem nichts.
+// Does the UI run on Android (spec 2026-10-27 §5)? There it adds the compact
+// view, the touch bar and the SSH keys stored on the device, and there is no
+// ssh-agent. The desktop sees none of this.
 //
-// Erkannt am User-Agent des WebViews: Androids System-WebView traegt immer
-// "Android", WebView2 unter Windows und WKWebView unter macOS nie. Eine
-// Abfrage an das Backend braeuchte ein weiteres Recht und kaeme erst nach dem
-// ersten Bild.
+// Detected from the user agent of the WebView: Android's System WebView
+// always carries "Android", WebView2 on Windows and WKWebView on macOS never.
+// Asking the backend would need one more permission, and the answer would
+// come only after the first frame.
 
 export function isAndroid(userAgent: string = navigator.userAgent): boolean {
   return /\bAndroid\b/.test(userAgent);
 }
 
-// Laeuft die Oberflaeche unter macOS? WKWebView traegt im User-Agent immer
-// "Macintosh", WebView2 und Androids WebView nie. Dort gelten Option statt
-// Umschalt fuer das Markieren trotz Mausmodus (xterm), Option+Pfeil als
-// Wortsprung und die Pfade und Befehle von macOS in den Texten.
+// Does the UI run on macOS? WKWebView always carries "Macintosh" in its user
+// agent, WebView2 and Android's WebView never. On macOS, Option instead of
+// Shift selects text while a program uses the mouse (xterm), Option+Arrow
+// jumps by word, and the texts name the macOS paths.
 export function isMacOS(userAgent: string = navigator.userAgent): boolean {
   return /\bMacintosh\b/.test(userAgent);
 }

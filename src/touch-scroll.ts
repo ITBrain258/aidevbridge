@@ -1,35 +1,33 @@
-// Wischen im Terminal (Spec 2026-10-27 §5.5). xterm.js 6 bringt die
-// Touch-Geste von VS Code mit, haengt sie aber an kein Element: Ein Finger
-// rollt dort nichts. Dieses Modul macht aus einem senkrechten Zug ganze Zeilen
-// und laesst ein schnelles Loslassen auslaufen wie eine Android-Liste. Was eine
-// Zeile bewirkt, entscheidet der Aufrufer (`TouchScrollSink.scroll` in
-// `terminal.ts`).
+// Swiping in the terminal (spec 2026-10-27 §5.5). xterm.js 6 ships the touch
+// gesture of VS Code but attaches it to no element: a finger scrolls nothing
+// there. This module turns a vertical drag into whole rows and lets a fast
+// release coast on like an Android list. What a row does is up to the caller
+// (`TouchScrollSink.scroll` in `terminal.ts`).
 //
-// Ein Tipp bleibt ein Tipp: Erst ab `SLOP_PX` ist ein Zug Wischen. Ab dann
-// unterdrueckt `preventDefault` die Mausereignisse, die der Browser sonst
-// nachschoebe; ein Wischen oeffnet also weder die Tastatur, noch klickt es in
-// tmux.
+// A tap stays a tap: only from `SLOP_PX` on is a drag a swipe. From then on
+// `preventDefault` suppresses the mouse events the browser would otherwise
+// send after it, so a swipe neither opens the keyboard nor clicks into tmux.
 
-/** Ab dieser Strecke in CSS-Pixeln ist ein Zug Wischen statt Tipp (Android
- * nimmt 8 dp). */
+/** From this distance in CSS pixels a drag is a swipe, not a tap (Android
+ * uses 8 dp). */
 export const SLOP_PX = 8;
 
-/** Ab dieser Geschwindigkeit beim Loslassen (px/ms) laeuft die Bewegung aus. */
+/** From this speed at the release (px/ms) on, the movement coasts on. */
 export const FLING_MIN_PX_PER_MS = 0.3;
 
-/** Zeitkonstante des Auslaufs in ms: In dieser Zeit faellt die
- * Geschwindigkeit auf rund ein Drittel (1/e). */
+/** Time constant of the coasting in ms: in this time the speed falls to
+ * about a third (1/e). */
 export const FLING_DECAY_MS = 325;
 
-/** Darunter (px/ms) endet der Auslauf. */
+/** Below this speed (px/ms) the coasting ends. */
 const FLING_STOP_PX_PER_MS = 0.02;
 
-/** Die Geschwindigkeit beim Loslassen misst nur die letzten so vielen ms des
- * Zugs: Ein Finger, der vor dem Loslassen stehen blieb, wirft nichts. */
+/** The speed at the release counts only the last this many ms of the drag:
+ * a finger that stopped before it lifted starts no coast. */
 const VELOCITY_WINDOW_MS = 100;
 
-/** Wo der Finger aufsetzte. Dorthin richtet `terminal.ts` Mausrad-Ereignisse
- * fuer tmux, das daran den Bereich (Pane) waehlt, der rollt. */
+/** Where the finger touched down. `terminal.ts` aims mouse wheel events
+ * there for tmux, which picks the pane that scrolls by that point. */
 export interface TouchOrigin {
   target: EventTarget | null;
   clientX: number;
@@ -37,14 +35,14 @@ export interface TouchOrigin {
 }
 
 export interface TouchScrollSink {
-  /** Hoehe einer Zeile in CSS-Pixeln, gelesen, wenn ein Finger aufsetzt. */
+  /** Height of a row in CSS pixels, read when a finger touches down. */
   rowHeight(): number;
-  /** Rollt um `rows` Zeilen: negativ zur aelteren Ausgabe (Finger nach
-   * unten), positiv zur neueren. */
+  /** Scrolls by `rows` rows: negative towards older output (finger down),
+   * positive towards newer. */
   scroll(rows: number, origin: TouchOrigin): void;
 }
 
-/** Uhr und Bildtakt; die Tests setzen eigene ein. */
+/** Clock and frame timer; the tests put in their own. */
 export interface TouchScrollClock {
   now(): number;
   requestFrame(callback: () => void): number;
@@ -62,15 +60,15 @@ interface Gesture {
   startY: number;
   lastY: number;
   rowHeight: number;
-  /** Strecke unter einer Zeile, die noch keine ausgeloest hat. */
+  /** Distance below one row that has not scrolled a row yet. */
   rest: number;
   swiping: boolean;
-  /** Die juengsten Positionen mit Zeit, fuer die Geschwindigkeit. */
+  /** The latest positions with their time, for the speed. */
   samples: Array<{ t: number; y: number }>;
 }
 
-/** Haengt das Wischen an `el`. `signal` meldet alles wieder ab und haelt einen
- * laufenden Auslauf an. */
+/** Attaches swiping to `el`. `signal` removes it all and stops a running
+ * coast. */
 export function attachTouchScroll(
   el: HTMLElement,
   sink: TouchScrollSink,
@@ -85,13 +83,13 @@ export function attachTouchScroll(
     frame = null;
   }
 
-  /** Rechnet eine Strecke in ganze Zeilen um; der Rest wartet auf die naechste. */
+  /** Turns a distance into whole rows; the rest waits for the next one. */
   function advance(g: Gesture, dy: number): void {
     g.rest += dy;
     const rows = Math.trunc(g.rest / g.rowHeight);
     if (rows === 0) return;
     g.rest -= rows * g.rowHeight;
-    // Der Finger nach unten holt aeltere Zeilen herein, wie in jeder Liste.
+    // A finger moving down brings older rows in, as in any list.
     sink.scroll(-rows, g.origin);
   }
 
@@ -122,10 +120,10 @@ export function attachTouchScroll(
   el.addEventListener(
     "touchstart",
     (event) => {
-      // Ein neuer Finger haelt einen Auslauf an, wie in jeder Liste.
+      // A new finger stops a coast, as in any list.
       stopFling();
       gesture = null;
-      // Zwei Finger sind keine Rollbewegung.
+      // Two fingers are not a scroll.
       if (event.touches.length !== 1) return;
       const touch = event.touches[0];
       const rowHeight = sink.rowHeight();
@@ -156,7 +154,8 @@ export function attachTouchScroll(
       if (!g.swiping) {
         if (Math.abs(y - g.startY) < SLOP_PX) return;
         g.swiping = true;
-        // Ab der Schwelle rollt es, ohne um die Schwelle selbst zu springen.
+        // From the threshold on it scrolls, without jumping by the threshold
+        // itself.
         g.lastY = g.startY + Math.sign(y - g.startY) * SLOP_PX;
       }
       if (event.cancelable) event.preventDefault();
@@ -190,9 +189,9 @@ export function attachTouchScroll(
     { signal },
   );
 
-  // Langes Druecken oeffnet das Terminalmenue; was der Finger danach tut,
-  // rollt nicht. Capture, weil `terminal.ts` das Ereignis am selben Element
-  // anhaelt.
+  // A long press opens the terminal menu; what the finger does after that
+  // does not scroll. Capture, because `terminal.ts` stops the event at the
+  // same element.
   el.addEventListener(
     "contextmenu",
     () => {

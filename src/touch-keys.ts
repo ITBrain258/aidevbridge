@@ -1,14 +1,13 @@
-// Tastenleiste fuer Touch-Geraete (Spec 2026-10-27 §5.2): Tasten, die eine
-// Bildschirmtastatur nicht hat oder nur umstaendlich erreicht -- Esc, Tab,
-// Pfeile, Pos1/Ende, Bild auf/ab und ein paar Zeichen der Shell --, und die
-// beiden Umschalter Strg und Alt.
+// Key bar for touch devices (spec 2026-10-27 §5.2): keys that a screen
+// keyboard lacks or reaches only with effort -- Esc, Tab, the arrows,
+// Home/End, Page Up/Down and a few characters of the shell -- and the two
+// modifiers Ctrl and Alt.
 //
-// Strg und Alt rasten ein: Ein Tipp merkt den Umschalter vor, er gilt fuer die
-// naechste Taste, ob aus der Leiste oder von der Bildschirmtastatur, und faellt
-// danach von selbst ab. Der Merker ist einer fuer die ganze App, denn es gibt
-// nur eine Leiste und nur eine fokussierte Kachel. `terminal.ts` wendet ihn in
-// `term.onData` an (`consumeModifiers`), die Leiste zeigt ihn an
-// (`onModifiersChanged`).
+// Ctrl and Alt latch: a tap marks the modifier, it applies to the next key,
+// from the bar or from the screen keyboard, and then drops by itself. There
+// is one latch for the whole app, as there is only one bar and only one
+// focused tile. `terminal.ts` applies it in `term.onData`
+// (`consumeModifiers`), and the bar shows it (`onModifiersChanged`).
 
 export type TouchKeyId =
   | "esc"
@@ -32,12 +31,12 @@ export type Modifier = "ctrl" | "alt";
 
 export interface TouchKey {
   id: TouchKeyId;
-  /** Die Beschriftung auf der Taste; Zeichen und Pfeile sind sprachneutral. */
+  /** The label on the key; characters and arrows need no translation. */
   label: string;
 }
 
-/** Die Reihenfolge der Leiste: zuerst, was die Shell und die Agenten am
- * haeufigsten brauchen. Die Leiste rollt waagerecht, wenn sie nicht passt. */
+/** The order of the bar: first what the shell and the agents need most. The
+ * bar scrolls sideways when it does not fit. */
 export const TOUCH_KEYS: readonly TouchKey[] = [
   { id: "esc", label: "Esc" },
   { id: "tab", label: "Tab" },
@@ -82,10 +81,14 @@ const CHARACTER: Partial<Record<TouchKeyId, string>> = {
   dash: "-",
 };
 
-/** Die Bytes einer Taste der Leiste, wie xterm sie fuer die echte Taste
- * schickte: Pfeile im Anwendungsmodus (DECCKM) als SS3, sonst als CSI, mit
- * Umschaltern als `CSI 1;<m>` nach xterm-Art. Fuer Strg und Alt selbst `""`:
- * sie senden nichts. */
+/** The bytes of a bar key. Without a modifier they are what xterm.js sends
+ * for the real key: arrows, Home and End in application cursor mode (DECCKM)
+ * as SS3, otherwise as CSI. On arrows, Home and End a modifier is encoded
+ * the xterm way as `CSI 1;<m>`, on Page Up/Down as `CSI 5;<m>~`/`CSI 6;<m>~`;
+ * Alt puts an ESC before Esc, Tab and the characters, and Ctrl turns a
+ * character into a control character (`ctrlChar`). Unlike xterm.js 6, Alt
+ * also counts on Tab, and on Page Up/Down without Ctrl. For Ctrl and Alt
+ * themselves `""`: they send nothing. */
 export function keySequence(id: TouchKeyId, mods: Readonly<Record<Modifier, boolean>>, applicationCursor: boolean): string {
   const modifierParam = 1 + (mods.alt ? 2 : 0) + (mods.ctrl ? 4 : 0);
   const final = CURSOR_FINAL[id];
@@ -101,7 +104,8 @@ export function keySequence(id: TouchKeyId, mods: Readonly<Record<Modifier, bool
     case "esc":
       return mods.alt ? "\x1b\x1b" : "\x1b";
     case "tab":
-      // Umschalt+Tab hat keine Taste; Alt+Tab schickt, was xterm schickt.
+      // Shift+Tab has no key on the bar. Alt+Tab sends ESC Tab, the Alt prefix
+      // as for a character; xterm.js 6 would send a plain Tab.
       return mods.alt ? "\x1b\t" : "\t";
     case "ctrl":
     case "alt":
@@ -111,24 +115,25 @@ export function keySequence(id: TouchKeyId, mods: Readonly<Record<Modifier, bool
   return applyToFirst(character, mods);
 }
 
-/** Strg plus Zeichen nach der Tabelle der Terminals: Buchstaben und `@[\]^_`
- * werden zum Steuerzeichen, Leertaste zu NUL, `?` zu DEL und `/` wie `_` zu
- * US. Fuer alles andere `null`: das Zeichen geht dann ohne Strg hinaus. */
+/** Ctrl plus a character, by the usual table of terminals: letters and
+ * `@[\]^_` become control characters, Space becomes NUL, `?` DEL, and `/`
+ * US like `_`. For anything else `null`: the character then goes out without
+ * Ctrl. */
 export function ctrlChar(ch: string): string | null {
   if (ch === " ") return "\x00";
   if (ch === "?") return "\x7f";
   if (ch === "/") return "\x1f";
-  // Nur ASCII: `toUpperCase` machte sonst aus dem scharfen S (U+00DF) ein
-  // `SS` und daraus ^S.
+  // ASCII only: `toUpperCase` would otherwise turn the sharp s (U+00DF) into
+  // `SS`, and that into ^S.
   if (ch.length !== 1 || ch.charCodeAt(0) > 0x7f) return null;
   const code = ch.toUpperCase().charCodeAt(0);
   if (code >= 0x40 && code <= 0x5f) return String.fromCharCode(code & 0x1f);
   return null;
 }
 
-/** Wendet die Umschalter auf das erste Zeichen von `data` an; der Rest bleibt.
- * Eine Bildschirmtastatur liefert nach einem Wort mitunter mehrere Zeichen auf
- * einmal, gemeint ist trotzdem nur das erste. */
+/** Applies the modifiers to the first character of `data`; the rest stays as
+ * it is. After a word, a screen keyboard sometimes delivers several
+ * characters at once; only the first is meant. */
 function applyToFirst(data: string, mods: Readonly<Record<Modifier, boolean>>): string {
   const first = Array.from(data)[0];
   if (first === undefined) return data;
@@ -146,19 +151,19 @@ function notify(): void {
   for (const listener of listeners) listener();
 }
 
-/** Der aktuelle Merker, zum Anzeigen. */
+/** The current latch, for display. */
 export function latchedModifiers(): Readonly<Record<Modifier, boolean>> {
   return { ...latched };
 }
 
-/** Ein Tipp auf Strg oder Alt: vormerken oder, wenn schon vorgemerkt, wieder
- * loesen. */
+/** A tap on Ctrl or Alt: latch it, or release it when it is latched
+ * already. */
 export function toggleModifier(modifier: Modifier): void {
   latched[modifier] = !latched[modifier];
   notify();
 }
 
-/** Loest beide Umschalter, etwa wenn die Leiste verschwindet. */
+/** Releases both modifiers, e.g. when the bar goes away. */
 export function clearModifiers(): void {
   if (!latched.ctrl && !latched.alt) return;
   latched.ctrl = false;
@@ -171,8 +176,8 @@ export function onModifiersChanged(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** Die Bytes einer Taste der Leiste mit dem Merker; danach ist er geloest.
- * Fuer Strg und Alt `null`: sie schalten nur den Merker um. */
+/** The bytes of a bar key with the latch applied; the latch is released
+ * afterwards. For Ctrl and Alt `null`: they only toggle the latch. */
 export function takeKeySequence(id: TouchKeyId, applicationCursor: boolean): string | null {
   if (isModifier(id)) {
     toggleModifier(id);
@@ -183,11 +188,11 @@ export function takeKeySequence(id: TouchKeyId, applicationCursor: boolean): str
   return sequence;
 }
 
-/** Fuer `term.onData`: getippte Eingabe mit dem Merker, danach ist er
- * geloest. Ohne Merker unveraendert. Eine Escape-Folge bleibt immer
- * unveraendert und loest nichts: sie ist eine Antwort von xterm an das
- * Programm (etwa auf eine Abfrage der Cursorposition) oder eine Taste einer
- * echten Tastatur, die ihre Umschalter schon traegt. */
+/** For `term.onData`: typed input with the latch applied; the latch is
+ * released afterwards. Without a latch the input is unchanged. An escape
+ * sequence always stays unchanged and releases nothing: it is an answer of
+ * xterm to the program (to a cursor position query, for example) or a key of
+ * a real keyboard that carries its own modifiers. */
 export function consumeModifiers(data: string): string {
   if ((!latched.ctrl && !latched.alt) || data.startsWith("\x1b") || data.length === 0) return data;
   const result = applyToFirst(data, latched);

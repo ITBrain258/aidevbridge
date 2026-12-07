@@ -1,93 +1,92 @@
-// Dokumentweite Tastenlauscher, eigenes Modul neben main.ts, damit die
-// Tastenregeln ohne den ganzen Anwendungszustand pruefbar sind: der
-// Akkord-Handler, die Tasten der Schriftgroesse (UX-Spec §6.7) und das
-// Escape fuer die maximierte Kachel. Dazu kommen die Grenzen zum
-// Browser (UX-Spec §8.1, §8.2): Tasten und Kontextmenue, die WebView2 sonst wie
-// eine Webseite behandelt, und die Akkorde in Textfeldern. Was eine Aktion
-// bewirkt, entscheidet main.ts -- dieses Modul kennt weder `AppState` noch das
-// DOM ausser dem Ereignisziel und reicht jede Aktion an genau eine
-// Abhaengigkeit weiter.
+// Document-wide key listeners, in a module of their own next to main.ts so
+// that the key rules can be tested without the whole app state: the chord
+// handler, the font size keys (UX spec §6.7) and Escape for the maximized
+// tile. Then the borders to the browser (UX spec §8.1, §8.2): the keys and
+// the context menu that WebView2 would otherwise handle as on a web page, and
+// the chords in text fields. What an action does is up to main.ts: this
+// module knows neither `AppState` nor the DOM beyond the event target, and
+// passes each action to exactly one dependency.
 import { fontSizeKeyChange, isAppChord, isPlainCtrlAppKey, matchAction, type FontSizeChange } from "./keymap";
 import { isMacOS } from "./platform";
 
-/** Je Aktion ein Rueckruf in den Zustand von main.ts. */
+/** One callback per action into the state of main.ts. */
 export interface KeyboardDeps {
-  /** `session.new`: Session auf dem Zielhost (UX-Spec §7.9, zuerst der Host der
-   * fokussierten Kachel). */
+  /** `session.new`: a session on the target host (UX spec §7.9; first the
+   * host of the focused tile). */
   newSession(): void;
   /** `sidebar.toggle` */
   toggleSidebar(): void;
   /** `sidebar.focus` */
   focusSidebar(): void;
-  /** `tile.maximize`: die fokussierte Kachel maximieren/wiederherstellen. */
+  /** `tile.maximize`: maximize or restore the focused tile. */
   toggleMaximize(): void;
-  /** `tile.moveEarlier`/`tile.moveLater`: die fokussierte Kachel eine
-   * Position nach vorn (-1) oder hinten (1) (Spec 2026-10-19 §5.4). */
+  /** `tile.moveEarlier`/`tile.moveLater`: move the focused tile one position
+   * earlier (-1) or later (1) (spec 2026-10-19 §5.4). */
   moveTile(delta: 1 | -1): void;
-  /** `session.select.N`: die Kachel an Position N fokussieren (Spec 2026-10-19 §5.7). */
+  /** `session.select.N`: focus the tile at position N (spec 2026-10-19
+   * §5.7). */
   selectTile(n: number): void;
-  /** `session.prev`: Fokus zur vorigen Kachel. */
+  /** `session.prev`: focus the previous tile. */
   prevSession(): void;
-  /** `session.next`: Fokus zur naechsten Kachel. */
+  /** `session.next`: focus the next tile. */
   nextSession(): void;
   /** `session.nextWaiting` */
   nextWaiting(): void;
-  /** `settings.open` (Strg+,, UX-Spec §8.3): den Einstellungsdialog oeffnen. */
+  /** `settings.open` (Ctrl+,, UX spec §8.3): open the settings dialog. */
   openSettings(): void;
-  /** `quickOpen` (Strg+Umschalt+P, UX-Spec §7.5): das Schnelloeffnen zeigen. */
+  /** `quickOpen` (Ctrl+Shift+P, UX spec §7.5): show Quick open. */
   openQuickOpen(): void;
-  /** Schriftgroesse aller Terminals (UX-Spec §6.7): groesser, kleiner oder
-   * zurueck auf den Standard. */
+  /** Font size of all terminals (UX spec §6.7): larger, smaller or back to
+   * the default. */
   changeFontSize(change: FontSizeChange): void;
-  /** Escape: holt eine maximierte Kachel zurueck; `true`, wenn es eine gab. */
+  /** Escape: restores a maximized tile; `true` if there was one. */
   restoreMaximized(): boolean;
-  /** Steht eine Dialog-Ueberlagerung oder die TOFU-Rueckfrage offen? Dann
-   * gehoert ihr die Tastatur. */
+  /** Is a dialog overlay or the host key prompt (TOFU) open? Then the
+   * keyboard belongs to it. */
   isDialogOpen(): boolean;
 }
 
-/** `<input>`-Typen, in die getippt wird und die deshalb das native
- * Bearbeitungsmenue und ihre Editiertasten behalten. Schalter, Knoepfe und
- * Regler gehoeren nicht dazu: dort gibt es nichts zu bearbeiten. */
+/** `<input>` types that take typing and so keep the native edit menu and
+ * their editing keys. Checkboxes, buttons and sliders are not among them:
+ * there is nothing to edit. */
 const TEXT_INPUT_TYPES = new Set(["text", "search", "url", "tel", "email", "password", "number"]);
 
-/** Liegt `target` im Terminal? xterm.js haengt sein Wurzelelement `.xterm` samt
- * Hilfstextfeld in den Container der Kachel (siehe `terminal.ts`). */
+/** Is `target` in the terminal? xterm.js puts its root element `.xterm`,
+ * with the helper textarea, into the tile's container (see `terminal.ts`). */
 function inTerminal(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest(".xterm") !== null;
 }
 
-/** Das Hilfstextfeld des Terminals: das einzige Element, an dem xterm Tasten
- * annimmt und ans Programm schickt (`CoreBrowserTerminal`). Mit "Screen reader
- * support" legt xterm im `.xterm`-Teilbaum zusaetzlich Zeilen an, die einen
- * Fokus tragen koennen (`tabIndex = -1`; ein Bildschirmleser setzt ihn dorthin).
- * Eine Taste auf einer solchen Zeile erreicht kein Programm; die
- * Browsertasten bleiben dort deshalb gesperrt wie ausserhalb des Terminals,
- * sonst luede Strg+R die App neu. */
+/** The terminal's helper textarea: the only element where xterm takes keys
+ * and sends them to the program (`CoreBrowserTerminal`). With "Screen reader
+ * support", xterm also adds rows to the `.xterm` subtree that can hold the
+ * focus (`tabIndex = -1`; a screen reader puts it there). A key on such a row
+ * reaches no program, so the browser keys stay blocked there as outside the
+ * terminal; otherwise Ctrl+R would reload the app. */
 function isTerminalInput(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLTextAreaElement && target.classList.contains("xterm-helper-textarea") && inTerminal(target)
   );
 }
 
-/** Ein Feld der Oberflaeche, in das getippt wird. Xterms Hilfstextfeld ist
- * ebenfalls ein `<textarea>`, gehoert aber zum Terminal (`inTerminal`). */
+/** A field of the UI that takes typing. xterm's helper textarea is a
+ * `<textarea>` too, but belongs to the terminal (`inTerminal`). */
 function isTextField(target: EventTarget | null): boolean {
   if (inTerminal(target)) return false;
   if (target instanceof HTMLTextAreaElement) return true;
   return target instanceof HTMLInputElement && TEXT_INPUT_TYPES.has(target.type);
 }
 
-/** Funktionstasten, die WebView2 wie eine Webseite behandelt (UX-Spec §8.1):
- * neu laden (F5), in der Seite suchen (F3) und Caret-Browsing (F7). Mit jedem
- * Modifikator, denn Umschalt+F3 sucht rueckwaerts und Strg+F5 laedt ohne
- * Zwischenspeicher neu. Im Terminal gehoeren sie dem Programm. */
+/** Function keys that WebView2 handles as on a web page (UX spec §8.1):
+ * reload (F5), find in page (F3) and caret browsing (F7). With any modifier,
+ * since Shift+F3 searches backwards and Ctrl+F5 reloads without the cache. In
+ * the terminal they belong to the program. */
 const BROWSER_FUNCTION_KEYS = new Set(["F5", "F3", "F7"]);
 
-/** Die Medientasten des Browsers (UX-Spec §8.1). Anders als alle anderen
- * Browsertasten sind sie ueberall gesperrt, auch im Terminal: xterm schickt sie
- * nicht ans Programm, und ohne Sperre fielen sie zu WebView2 durch --
- * BrowserRefresh luede die App neu. Mit jedem Modifikator. */
+/** The browser's media keys (UX spec §8.1). They are blocked everywhere, also
+ * in the terminal and with any modifier: xterm does not send them to the
+ * program, and without the block they would fall through to WebView2 --
+ * BrowserRefresh would reload the app. */
 const BROWSER_MEDIA_KEYS = new Set([
   "BrowserBack",
   "BrowserForward",
@@ -98,105 +97,97 @@ const BROWSER_MEDIA_KEYS = new Set([
   "BrowserFavorites",
 ]);
 
-/** Strg+Buchstabe mit Browserfunktion: neu laden (R), drucken (P), in der Seite
- * suchen (F, G), speichern (S), oeffnen (O), Quelltext (U), Downloads (J).
- * Strg+H (Verlauf) fehlt mit Absicht, siehe `isBrowserKey`. */
+/** Ctrl+letter with a browser function: reload (R), print (P), find in page
+ * (F, G), save (S), open (O), view source (U), downloads (J). Ctrl+H
+ * (history) is missing on purpose, see `isBrowserKey`. */
 const BROWSER_CTRL_LETTERS = new Set(["r", "p", "f", "g", "s", "o", "u", "j"]);
 
-/** Ist das eine Taste des Browsers, die ausserhalb des Terminals in der App
- * nichts verloren hat? Die Bearbeitungstasten (Strg+C/V/X/A/Z/Y, Pfeile) und
- * F12 gehoeren nie dazu; die Medientasten sperrt `onBrowserKeydown` vorher,
- * auch im Terminal.
+/** Is this a browser key that has no business in the app outside the
+ * terminal? The editing keys (Ctrl+C/V/X/A/Z/Y, arrows) and F12 never are;
+ * `onBrowserKeydown` blocks the media keys before this, also in the terminal.
  *
- * Strg+Buchstabe bleibt auch mit Umschalt eine Browsertaste: Strg+Umschalt+R
- * laedt ebenfalls neu, und ein Strg+Umschalt-Akkord ohne App-Aktion bliebe im
- * Textfeld sonst beim Browser (UX-Spec §8.2). Belegte App-Akkorde wie
- * Strg+Umschalt+F oder G laufen zusaetzlich durch den Akkord-Handler unten. */
+ * Ctrl+letter stays a browser key with Shift too: Ctrl+Shift+R also reloads,
+ * and in a text field a Ctrl+Shift chord without an app action would
+ * otherwise be left to the browser (UX spec §8.2). Bound app chords such as
+ * Ctrl+Shift+F or P also go through the chord handler below. */
 function isBrowserKey(event: KeyboardEvent): boolean {
   if (BROWSER_FUNCTION_KEYS.has(event.key)) return true;
-  // Die billigen Pruefungen zuerst: ein keydown, das kein echtes KeyboardEvent
-  // ist (etwa von Autofill), darf hier nicht werfen.
+  // The cheap checks first: a keydown that is not a real KeyboardEvent (from
+  // autofill, for example) must not throw here.
   if (!event.ctrlKey && !event.altKey) return false;
-  // AltGr (unter Windows Strg+Alt) erzeugt auf der deutschen Tastatur @, das
-  // Eurozeichen, Backslash und die Klammern, auf anderen Layouts Buchstaben mit
-  // Akzent. Das ist Eingabe und nie eine Browsertaste, auch wenn die
-  // Buchstabentaste in der Liste steht. Ob Chromium dabei Strg und Alt
-  // loescht oder nicht: die Taste faellt hier in beiden Faellen heraus (siehe
-  // `isAppChord`).
+  // AltGr (Ctrl+Alt on Windows) types @, the euro sign, backslash and the
+  // brackets on the German keyboard, and accented letters on other layouts.
+  // That is input and never a browser key, even when the letter key is on the
+  // list. Whether Chromium clears Ctrl and Alt for it or not, the key drops
+  // out here in both cases (see `isAppChord`).
   if (event.metaKey || event.getModifierState("AltGraph")) return false;
   if (event.altKey) {
-    // Zurueck und vor sind genau Alt+Pfeil, nur ausserhalb von macOS: dort ist
-    // Option+Pfeil der Wortsprung im Textfeld, und WKWebView kennt diese
-    // Browsertaste nicht.
+    // Back and forward are exactly Alt+Arrow, and only outside macOS: there
+    // Option+Arrow jumps by word in a text field, and WKWebView has no such
+    // browser key.
     if (isMacOS()) return false;
     return !event.ctrlKey && !event.shiftKey && (event.key === "ArrowLeft" || event.key === "ArrowRight");
   }
-  // Mit Umschalt oder Feststelltaste kommt "R" statt "r".
+  // With Shift or Caps Lock the key is "R", not "r".
   const letter = event.key.toLowerCase();
   if (BROWSER_CTRL_LETTERS.has(letter)) return true;
-  // Strg+H (Verlauf) nur ausserhalb von Eingabefeldern (UX-Spec §8.1). Erst hier
-  // wird das Ziel auf ein Feld geprueft: nur diese Taste braucht die Antwort.
+  // Ctrl+H (history) only outside input fields (UX spec §8.1). Only here is
+  // the target checked for a field: only this key needs the answer.
   return letter === "h" && !isTextField(event.target);
 }
 
-/** Haengt die Lauscher an `document` und `window` und liefert die Abmeldung. */
+/** Attaches the listeners to `document` and `window` and returns the function
+ * that removes them. */
 export function installKeyboard(deps: KeyboardDeps): () => void {
-  // Designsystem §7.5: dokumentweiter Akkord-Handler fuer alle Aktionen, die
-  // `AppState`/Sidebar-DOM brauchen und deshalb NICHT in `terminal.ts` (das
-  // bewusst nichts ausser `KeyboardEvent`-Logik importiert -- siehe dortiger
-  // Kopfkommentar) verdrahtet werden koennen: `session.prev`/`.next`/
-  // `.select.N` (die Zuordnung steht in `keymap.ts`) und
-  // `tile.maximize`/`sidebar.toggle`/`sidebar.focus`.
+  // A document-wide chord handler for the actions that need `AppState` or the
+  // sidebar and grid, which `terminal.ts` has no access to: every action with
+  // a branch in the `switch` below. Design system §7.5 introduced it for the
+  // tile and sidebar actions; the bindings are in `keymap.ts`.
   //
-  // Faengt JEDEN Ctrl+Shift-Akkord GENAU EIN zweites Mal ab, auch wenn eine
-  // Terminal-Kachel fokussiert ist: `terminal.ts`s `attachCustomKeyEventHandler`
-  // ruft zwar `event.preventDefault()`, aber nie `stopPropagation()` (siehe
-  // dessen `default`-Zweig-Kommentar) -- das `keydown` erreicht `document`
-  // also in JEDEM Fall, ob Terminal, Sidebar oder gar nichts gerade fokussiert
-  // ist. `clipboard.copy`/`search.local`/`session.close` bleiben trotzdem
-  // ALLEIN `terminal.ts`s Sache (das hat `term`/`SearchAddon`, hier gibt es
-  // dafuer keinen Griff), `clipboard.paste` erledigt Chromium selbst, im
-  // Terminal (UX-Spec §6.1) wie in einem Textfeld (§8.2) -- der `switch` unten
-  // hat fuer sie deshalb keinen eigenen Zweig, `default: break` laesst sie
-  // unangetastet.
-  // `session.new` ist die Ausnahme: es hat hier einen eigenen Zweig UND in
-  // `terminal.ts` keinen.
+  // It sees EVERY Ctrl+Shift chord a second time, also when a terminal tile
+  // has the focus: the key handler of `terminal.ts` returns `false` to xterm
+  // for these chords and never calls `stopPropagation()`, so the `keydown`
+  // reaches `document` whatever has the focus. Copy, search and close
+  // (`clipboard.copy`, `search.local`, `session.close`) stay with
+  // `terminal.ts`, which holds `term` and the `SearchAddon`; Chromium pastes
+  // by itself (`clipboard.paste`), in the terminal (UX spec §6.1) as in a text
+  // field (§8.2). So the `switch` has no branch for these four. `session.new`
+  // is wired only here: wired in `terminal.ts` too, one press would create
+  // two sessions.
   //
-  // UX-Spec §8.3: neben dem Strg+Umschalt-Raum gehoert der App Strg allein auf
-  // den Tasten der Ausnahmeliste -- aber nur mit einer Aktion (Strg+,).
-  // Strg+=, Strg+- und Strg+0 haben keine; sie sind die festen Tasten der
-  // Schriftgroesse (`onFontSizeKeydown` unten) und bleiben hier unberuehrt.
-  // Mit Fokus im Terminal kommt Strg+, ebenfalls hier an: `terminal.ts` gibt
-  // xterm `false` und stoppt nichts.
+  // UX spec §8.3: besides all Ctrl+Shift chords, Ctrl alone belongs to the
+  // app on the keys of the exception list, but only one of them has an action
+  // (Ctrl+,). Ctrl+=, Ctrl+- and Ctrl+0 have none; they are the fixed font
+  // size keys (`onFontSizeKeydown` below) and are left alone here. With the
+  // focus in the terminal, Ctrl+, arrives here too: `terminal.ts` returns
+  // `false` to xterm and stops nothing.
   function onAppChordKeydown(event: KeyboardEvent): void {
     const chord = isAppChord(event);
     if (!chord && !isPlainCtrlAppKey(event)) return;
     const action = matchAction(event);
     if (!chord && action === null) return;
-    // UX-Spec §8.2: In einem Textfeld ausserhalb des Terminals gehoert ein
-    // Akkord der App nur, wenn er eine Aktion hat. Ohne Aktion bleibt er beim
-    // Feld: Strg+Umschalt+Pfeil, Pos1, Ende und Z markieren und wiederholen dort.
-    // Die Browsertasten (Strg+Umschalt+R, P, ...) haelt `onBrowserKeydown` unten
-    // unabhaengig davon an.
+    // UX spec §8.2: in a text field outside the terminal, a chord belongs to
+    // the app only if it has an action. Without one it stays with the field:
+    // Ctrl+Shift+Arrow, Home, End and Z select and redo there.
+    // `onBrowserKeydown` below blocks the browser keys (Ctrl+Shift+R, P, ...)
+    // regardless.
     if (action === null && isTextField(event.target)) return;
-    // Sonst gehoert der gesamte Ctrl+Shift-Raum der App (siehe keymap.ts), auch
-    // ein (noch) unbelegter Akkord -- ein Browser-Vorgabeverhalten (z. B.
-    // Chromiums eigenes Ctrl+Shift+B fuer die Lesezeichenleiste) darf nie
-    // durchschlagen, unabhaengig davon, ob unten eine Aktion ausgeloest
-    // wird. Einzige Ausnahme ist das Einfuegen: im Terminal (UX-Spec §6.1) IST
-    // das Vorgabeverhalten gewollt -- Chromium fuegt in xterms Hilfstextfeld
-    // ein, ohne Leserecht, und `terminal.ts` laesst die Taste dafuer ebenfalls
-    // unverhindert durch --, und in einem Textfeld (§8.2) fuegt Chromium als
-    // reinen Text ein. Strg+Umschalt+C bleibt abgefangen. Das Textfeld wird nur
-    // fuer diese Aktion geprueft.
+    // Otherwise all Ctrl+Shift chords belong to the app (see keymap.ts), an
+    // unbound chord too: a browser default (such as Chromium's own
+    // Ctrl+Shift+B for the bookmarks bar) must never come through, whether or
+    // not an action runs below. The one exception is paste. In the terminal
+    // (UX spec §6.1) the default IS wanted: Chromium pastes into xterm's
+    // helper textarea without a clipboard read permission, and `terminal.ts`
+    // leaves the key unprevented for that too. In a text field (§8.2)
+    // Chromium pastes as plain text. Ctrl+Shift+C stays caught. The text
+    // field is checked only for this action.
     const nativePaste =
       action === "clipboard.paste" && (inTerminal(event.target) || isTextField(event.target));
     if (!nativePaste) event.preventDefault();
-    // Waehrend ein Dialog offen ist, gehoert die Tastatur der Fokus-Falle
-    // (`onDialogKeydown` in `views/dialog.ts`) -- ein Akkord, der im
-    // Hintergrund `state.hosts`/`state.tiles` aendert, waere fuer den Dialog
-    // unsichtbar und liesse die Seitenleiste/das Raster hinter dem Scrim
-    // driften.
+    // While a dialog is open, the keyboard belongs to its focus trap
+    // (`onDialogKeydown` in `views/dialog.ts`): a chord that changes
+    // `state.hosts` or `state.tiles` in the background would be invisible to
+    // the dialog and let the sidebar or grid drift behind the scrim.
     if (deps.isDialogOpen()) return;
 
     if (!action) return;
@@ -247,26 +238,24 @@ export function installKeyboard(deps: KeyboardDeps): () => void {
         deps.openQuickOpen();
         break;
       default:
-        // clipboard.copy/paste, search.local, session.close: bleiben
-        // `terminal.ts`s bzw. Chromiums Sache (siehe Kopfkommentar oben).
-        // Ausserhalb eines fokussierten Terminals bewusst wirkungslos: ohne
-        // Terminal gibt es nichts zu kopieren, zu durchsuchen oder zu
-        // schliessen.
+        // clipboard.copy/paste, search.local, session.close: left to
+        // `terminal.ts` or Chromium (see above). Without a focused terminal,
+        // copy, search and close do nothing on purpose: there is nothing to
+        // copy, search or close.
         break;
     }
   }
 
-  // Schriftgroesse (UX-Spec §6.7): feste Tasten ausserhalb der Tabelle, nach
-  // `event.key` (`fontSizeKeyChange` in keymap.ts). Sie wirken ueberall, auch mit
-  // Fokus im Terminal: dessen Hilfstextfeld zaehlt nicht als Eingabefeld, und
-  // `terminal.ts` laesst die Tasten zum Dokument durch. Ausgenommen sind
-  // Eingabefelder ausserhalb von `.xterm` und ein offener Dialog; dort bleibt die
-  // Taste unverhindert. `defaultPrevented` zaehlt hier nicht: `+` ist auf der
-  // US-Tastatur Strg+Umschalt+=, also ein Strg+Umschalt-Akkord ohne Aktion, und
-  // den verhindert `onAppChordKeydown` oben (frueher angemeldet) schon vor
-  // diesem Lauscher. `terminal.ts` verhindert ihn nicht: dessen Tastenhandler
-  // gibt fuer die Tasten der Schriftgroesse `false` zurueck, bevor er zum Zweig
-  // der Akkorde kommt.
+  // Font size (UX spec §6.7): fixed keys outside the table, read from
+  // `event.key` (`fontSizeKeyChange` in keymap.ts). They work everywhere, also
+  // with the focus in the terminal: its helper textarea does not count as an
+  // input field, and `terminal.ts` lets the keys through to the document. The
+  // exceptions are input fields outside `.xterm` and an open dialog; there the
+  // key is not prevented. `defaultPrevented` does not count here: on the US
+  // keyboard `+` is Ctrl+Shift+=, a Ctrl+Shift chord without an action, which
+  // `onAppChordKeydown` above (registered earlier) has already prevented.
+  // `terminal.ts` does not prevent it: its key handler returns `false` for the
+  // font size keys before it reaches the chord branch.
   function onFontSizeKeydown(event: KeyboardEvent): void {
     const change = fontSizeKeyChange(event);
     if (change === null) return;
@@ -275,35 +264,27 @@ export function installKeyboard(deps: KeyboardDeps): () => void {
     deps.changeFontSize(change);
   }
 
-  // Zweiter, unabhaengiger Escape-Handler (Designsystem §7.4): stellt eine
-  // maximierte Kachel wieder her. NICHT Teil von `onDialogKeydown` (dessen
-  // Escape-Zweig nur waehrend eines offenen Dialogs am `document` haengt,
-  // siehe `openDialog`/`closeDialog` in `views/dialog.ts`) -- eine maximierte
-  // Kachel kann bestehen, OHNE dass ein Dialog offen ist, dieser Handler muss
-  // also immer aktiv sein. Kollidiert trotzdem nicht mit `onDialogKeydown`:
-  // Escape bei offenem Dialog UND maximierter Kachel soll den Dialog
-  // schliessen, nicht die Kachel wiederherstellen (beide gleichzeitig waere
-  // verwirrend) -- `if (deps.isDialogOpen()) return` unten macht das
-  // unabhaengig von der Registrierungsreihenfolge der beiden Listener
-  // verbindlich.
+  // A second, separate Escape handler (design system §7.4): it restores a
+  // maximized tile. It is not part of `onDialogKeydown`, whose Escape branch
+  // is on `document` only while a dialog is open (`openDialog`/`closeDialog`
+  // in `views/dialog.ts`); a tile can be maximized with no dialog open, so
+  // this handler is always attached. With a dialog open AND a tile maximized,
+  // Escape closes the dialog and leaves the tile as it is (doing both at once
+  // would confuse): `if (deps.isDialogOpen()) return` below makes that hold
+  // whatever the order the two listeners were registered in.
   //
-  // `event.target`-Wache gegen den `.xterm`-Teilbaum (Designsystem §7.4,
-  // wortwoertlich gefordert): `attachCustomKeyEventHandler` in `terminal.ts`
-  // reicht ein einfaches Escape unveraendert ans Terminal durch (kein
-  // Ctrl+Shift-Akkord, `isAppChord` liefert `false`) UND das Ereignis
-  // blubbert trotzdem bis `document` (siehe `onAppChordKeydown`s
-  // Kopfkommentar: kein `stopPropagation()` irgendwo im Pfad) -- ohne diese
-  // Wache wuerde JEDES Escape in einem laufenden `vim` innerhalb einer
-  // maximierten Kachel diese zusaetzlich wiederherstellen, obwohl vim sein
-  // Escape laengst bekommen hat. Ctrl+Shift+M bleibt davon unberuehrt: es
-  // ist ein App-Akkord (`isAppChord` liefert `true`) und damit "der Weg
-  // heraus, wenn der Fokus im Terminal liegt" (Designsystem §7.5), genau wie
-  // vorgesehen.
+  // The guard against the `.xterm` subtree (design system §7.4 asks for it):
+  // an Escape in the terminal is meant for the program, a running vim for
+  // example, and must never restore the tile as well. On its helper textarea
+  // xterm handles a plain Escape itself and stops it (`preventDefault()` and
+  // `stopPropagation()`), so from there it does not even reach `document`;
+  // the guard covers the whole subtree regardless, the screen reader rows
+  // included. Ctrl+Shift+M is not affected: it is an app chord and so "the
+  // way out when the focus is in the terminal" (design system §7.5).
   //
-  // `defaultPrevented` (UX-Spec §8.2): wer dieses Escape fuer sich gebraucht
-  // hat -- ein Feld oder eine Leiste, die es schliesst --, ruft
-  // `preventDefault()`, und die Kachel bleibt maximiert. Dafuer braucht der
-  // andere Lauscher kein `stopPropagation()`.
+  // `defaultPrevented` (UX spec §8.2): a field or bar that needed this Escape
+  // for itself, to close, calls `preventDefault()`, and the tile stays
+  // maximized. The other listener needs no `stopPropagation()` for that.
   function onMaximizedEscapeKeydown(event: KeyboardEvent): void {
     if (event.key !== "Escape") return;
     if (event.defaultPrevented) return;
@@ -312,41 +293,42 @@ export function installKeyboard(deps: KeyboardDeps): () => void {
     if (deps.restoreMaximized()) event.preventDefault();
   }
 
-  // Browsertasten (UX-Spec §8.1): ein Lauscher in der Capture-Phase am `window`,
-  // damit er vor jedem Lauscher der Oberflaeche laeuft und auch dann greift, wenn
-  // einer davon die Weitergabe stoppt. Ohne ihn laedt F5 oder Strg+R die ganze
-  // App neu -- alle Terminals und Verbindungen der Oberflaeche gehen verloren --,
-  // und Strg+P, Strg+F oder Strg+S oeffnen Dialoge einer Webseite. Verhindert wird
-  // nur das Vorgabeverhalten; das Ereignis laeuft weiter.
+  // Browser keys (UX spec §8.1): one listener in the capture phase on
+  // `window`, so that it runs before every listener of the UI and works even
+  // when one of them stops propagation. Without it F5 or Ctrl+R reloads the
+  // whole app -- the UI loses all its terminals and connections -- and
+  // Ctrl+P, Ctrl+F or Ctrl+S open the dialogs of a web page. Only the default
+  // is prevented; the event goes on.
   //
-  // Im Hilfstextfeld des Terminals schickt xterm die Funktions- und Strg-Tasten
-  // ans Programm: Strg+R ist dort die Rueckwaertssuche der Shell und darf nicht
-  // angehalten werden. Die Medientasten stehen davor, sie gelten auch dort. Die
-  // Zeilen des Bildschirmlesers liegen zwar im Terminal, nehmen aber keine Taste
-  // an (`isTerminalInput`); dort gilt die Regel von ausserhalb.
+  // In the terminal's helper textarea, xterm sends the Ctrl and Alt keys to
+  // the program (Ctrl+R is the reverse search of the shell), so they are left
+  // alone there; only F5, F3, F7 and Shift+Tab have their default prevented,
+  // see below. The media keys come first: they apply there too. The screen
+  // reader rows are inside the terminal but take no key (`isTerminalInput`);
+  // the rule from outside applies there.
   function onBrowserKeydown(event: KeyboardEvent): void {
     if (BROWSER_MEDIA_KEYS.has(event.key)) {
       event.preventDefault();
       return;
     }
     if (isTerminalInput(event.target)) {
-      // Mit "Screen reader support" haelt xterm eine Taste ohne Strg oder Alt
-      // nicht mehr selbst an, damit der Bildschirmleser das Hilfstextfeld liest
-      // (`CoreBrowserTerminal._keyDown`). F5, F3 und F7 fielen dann zu WebView2
-      // durch -- F5 luede die App neu --, und Umschalt+Tab nahme dem Terminal
-      // den Fokus. xterm wertet `defaultPrevented` nicht aus: das Programm
-      // bekommt die Taste trotzdem.
+      // With "Screen reader support", xterm does not prevent a key without
+      // Ctrl or Alt itself, except Tab, Enter and Escape, so that the screen
+      // reader reads the helper textarea (`CoreBrowserTerminal._keyDown`).
+      // F5, F3 and F7 would then fall through to WebView2 (F5 would reload
+      // the app), and Shift+Tab would take the focus from the terminal. xterm
+      // does not look at `defaultPrevented`: the program still gets the key.
       if (BROWSER_FUNCTION_KEYS.has(event.key) || (event.key === "Tab" && event.shiftKey)) event.preventDefault();
       return;
     }
     if (isBrowserKey(event)) event.preventDefault();
   }
 
-  // Das Browsermenue ("Reload", "Print") gibt es in der App nicht (UX-Spec §8.1).
-  // Ausgenommen sind Textfelder, die ihr natives Bearbeitungsmenue behalten,
-  // und das Terminal, das sein eigenes Menue oeffnet (`terminal.ts`, §6.3):
-  // dort ruft der Container selbst `preventDefault()`, dieser Lauscher ist dafuer
-  // weder noetig noch beteiligt.
+  // The browser menu ("Reload", "Print") does not exist in the app (UX spec
+  // §8.1). Text fields keep their native edit menu, and the terminal opens its
+  // own menu (`terminal.ts`, §6.3): there the container calls
+  // `preventDefault()` itself, and this listener is neither needed nor
+  // involved.
   function onContextMenu(event: MouseEvent): void {
     if (inTerminal(event.target) || isTextField(event.target)) return;
     event.preventDefault();

@@ -16,7 +16,7 @@ const NONE = { ctrl: false, alt: false };
 afterEach(() => clearModifiers());
 
 describe("keySequence", () => {
-  it("schickt Pfeile als CSI und im Anwendungsmodus als SS3", () => {
+  it("sends arrows as CSI, and as SS3 in application cursor mode", () => {
     expect(keySequence("up", NONE, false)).toBe("\x1b[A");
     expect(keySequence("left", NONE, false)).toBe("\x1b[D");
     expect(keySequence("up", NONE, true)).toBe("\x1bOA");
@@ -24,7 +24,7 @@ describe("keySequence", () => {
     expect(keySequence("end", NONE, true)).toBe("\x1bOF");
   });
 
-  it("traegt Umschalter an Pfeilen und Bild auf/ab nach xterm-Art", () => {
+  it("encodes modifiers on arrows and Page Up/Down the xterm way", () => {
     expect(keySequence("right", { ctrl: true, alt: false }, true)).toBe("\x1b[1;5C");
     expect(keySequence("left", { ctrl: false, alt: true }, false)).toBe("\x1b[1;3D");
     expect(keySequence("up", { ctrl: true, alt: true }, false)).toBe("\x1b[1;7A");
@@ -32,7 +32,7 @@ describe("keySequence", () => {
     expect(keySequence("pageDown", { ctrl: true, alt: false }, false)).toBe("\x1b[6;5~");
   });
 
-  it("schickt Esc, Tab und die Zeichen, Strg und Alt selbst nichts", () => {
+  it("sends Esc, Tab and the characters; Ctrl and Alt themselves send nothing", () => {
     expect(keySequence("esc", NONE, false)).toBe("\x1b");
     expect(keySequence("tab", NONE, false)).toBe("\t");
     expect(keySequence("pipe", NONE, false)).toBe("|");
@@ -42,7 +42,7 @@ describe("keySequence", () => {
     expect(keySequence("alt", NONE, false)).toBe("");
   });
 
-  it("hat fuer jede Taste der Leiste eine Beschriftung und eine eindeutige Id", () => {
+  it("has a label and a unique id for every key of the bar", () => {
     const ids = TOUCH_KEYS.map((key) => key.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const key of TOUCH_KEYS) expect(key.label.length).toBeGreaterThan(0);
@@ -50,7 +50,7 @@ describe("keySequence", () => {
 });
 
 describe("ctrlChar", () => {
-  it("macht Buchstaben und @[\\]^_ zum Steuerzeichen", () => {
+  it("turns letters and @[\\]^_ into control characters", () => {
     expect(ctrlChar("c")).toBe("\x03");
     expect(ctrlChar("C")).toBe("\x03");
     expect(ctrlChar("a")).toBe("\x01");
@@ -62,54 +62,54 @@ describe("ctrlChar", () => {
     expect(ctrlChar("/")).toBe("\x1f");
   });
 
-  // Befund der Durchsicht vom 29.10.: `toUpperCase` machte aus Zeichen
-  // ausserhalb von ASCII Buchstaben (`ß` -> `SS`, also ^S = XOFF).
-  it("laesst Zeichen ausserhalb von ASCII unberuehrt, auch wenn ihr Grossbuchstabe ASCII ist", () => {
+  // `toUpperCase` turns some characters outside ASCII into ASCII letters
+  // (U+00DF into `SS`, and so ^S, which is XOFF).
+  it("leaves characters outside ASCII alone, even when their upper case is ASCII", () => {
     expect(ctrlChar("ß")).toBeNull();
     expect(ctrlChar("ǰ")).toBeNull();
     expect(ctrlChar("ﬁ")).toBeNull();
   });
 
-  it("laesst alles andere ohne Strg", () => {
+  it("leaves everything else without Ctrl", () => {
     expect(ctrlChar("1")).toBeNull();
     expect(ctrlChar("ä")).toBeNull();
     expect(ctrlChar("ab")).toBeNull();
   });
 });
 
-describe("Merker fuer Strg und Alt", () => {
-  it("gilt fuer genau eine getippte Eingabe und faellt dann ab", () => {
+describe("latch for Ctrl and Alt", () => {
+  it("applies to exactly one typed input and then drops", () => {
     toggleModifier("ctrl");
     expect(consumeModifiers("c")).toBe("\x03");
     expect(latchedModifiers()).toEqual(NONE);
     expect(consumeModifiers("c")).toBe("c");
   });
 
-  it("wirkt nur auf das erste Zeichen einer Eingabe aus mehreren", () => {
+  it("acts only on the first character of an input of several", () => {
     toggleModifier("alt");
     expect(consumeModifiers("bc")).toBe("\x1bbc");
   });
 
-  it("laesst Escape-Folgen unveraendert und den Merker stehen", () => {
+  it("leaves escape sequences unchanged and keeps the latch", () => {
     toggleModifier("ctrl");
     expect(consumeModifiers("\x1b[0n")).toBe("\x1b[0n");
     expect(latchedModifiers().ctrl).toBe(true);
   });
 
-  it("geht an die naechste Taste der Leiste und loest sich dort", () => {
+  it("goes to the next key of the bar and is released there", () => {
     expect(takeKeySequence("ctrl", false)).toBeNull();
     expect(latchedModifiers().ctrl).toBe(true);
     expect(takeKeySequence("left", false)).toBe("\x1b[1;5D");
     expect(latchedModifiers()).toEqual(NONE);
   });
 
-  it("ein zweiter Tipp loest den Umschalter wieder", () => {
+  it("a second tap releases the modifier", () => {
     takeKeySequence("alt", false);
     takeKeySequence("alt", false);
     expect(latchedModifiers()).toEqual(NONE);
   });
 
-  it("meldet jede Aenderung, bis abgemeldet", () => {
+  it("reports every change until unsubscribed", () => {
     const listener = vi.fn();
     const off = onModifiersChanged(listener);
     toggleModifier("ctrl");
