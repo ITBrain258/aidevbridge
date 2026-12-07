@@ -1,16 +1,15 @@
-// Gegenprobe fuer `directory-tree.ts` (Verzeichnisauswahl-Task 3). Neben acht
-// Grundfaellen prueft sie drei verbindliche Auflagen eigens
-// (Versteckt-Schalter, `errorKind` statt eigenem `switch`,
-// Nebenlaeufigkeit) -- denn dieses Repository hat mehrfach protokolliert,
-// dass eine richtig umgesetzte Anforderung ohne Zusicherung genauso
-// verschwindet wie eine gar nicht umgesetzte.
+// Tests for `directory-tree.ts`. Besides the basic cases they check the three
+// duties named in its header on their own (the hidden-entries switch,
+// `errorKind` instead of a `switch` of its own, the concurrent ancestor
+// chain): a requirement that is built right but asserted by no test
+// disappears as easily as one never built.
 //
-// Die Attrappe fuer `@tauri-apps/api/core` folgt `host-form.test.ts`; sie
-// loest allerdings NICHT von selbst auf, sondern reiht jede Anfrage in
-// `pending` ein. Nur so lassen sich zwei Dinge pruefen, die eine sofort
-// aufloesende Attrappe verdeckt: dass alle vier Ahnenanfragen abgesetzt
-// sind, BEVOR die erste beantwortet ist, und dass die Antworten auch dann
-// wurzelabwaerts angewandt werden, wenn sie verdreht eintreffen.
+// The mock of `@tauri-apps/api/core` follows `host-form.test.ts`, but it does
+// NOT resolve by itself: it queues every request in `pending`. Only so can two
+// things be checked that a mock resolving at once would hide: that all four
+// requests of the ancestor chain are sent BEFORE the first is answered, and
+// that the answers are applied from the root down even when they arrive in
+// reverse order.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mountDirectoryTree, type DirectoryTreeHandle } from "./directory-tree";
@@ -18,9 +17,9 @@ import { mountDirectoryTree, type DirectoryTreeHandle } from "./directory-tree";
 const invokeMock = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invokeMock(...a) }));
 
-/** Das Dateisystem der Attrappe. `.cache` liegt bewusst unter
- * `/home/u`: der Versteckt-Schalter braucht einen Punkt-Eintrag auf
- * einer Ebene, die der Baum von sich aus aufklappt. */
+/** The mock's file system. `.cache` lies under `/home/u` on purpose: the
+ * hidden-entries switch needs a dot entry on a level that the tree expands
+ * by itself. */
 const FS: Record<string, string[]> = {
   "/": ["home", "root", "tmp"],
   "/home": ["u"],
@@ -33,12 +32,12 @@ const FS: Record<string, string[]> = {
   "/tmp": [],
 };
 
-/** Das Heimatverzeichnis des Anmeldebenutzers, das `list_directories` bei
- * leerem `path` aufloest (Spec §3.3). Bewusst NICHT `/`: der Baum wurzelt
- * immer bei `/` (die Ahnenkette beginnt dort, und `setChildren` verwirft
- * jeden Pfad, der kein Kind eines bekannten Knotens ist), und die
- * Zusicherung `row(el, "/")` im Rueckfall-Test unterscheidet nur dann etwas,
- * wenn das Heimatverzeichnis eben nicht selbst die Wurzel ist. */
+/** The login user's home directory, which `list_directories` resolves for an
+ * empty `path`. On purpose NOT `/`: the tree is always rooted at `/` (the
+ * ancestor chain starts there, and `setChildren` drops every path that is
+ * not a child of a known node), and the assertion `row(el, "/")` in the
+ * fallback test only tells something when the home directory is not the root
+ * itself. */
 const HOME = "/home/u";
 
 interface Call {
@@ -55,25 +54,25 @@ interface Pending {
 let calls: Call[] = [];
 let pending: Pending[] = [];
 let order: "as-called" | "deepest-first" = "as-called";
-/** Pfade der Zeilen, auf denen `scrollIntoView` gerufen wurde. jsdom kennt
- * die Methode NICHT (nachgemessen: `typeof … === "undefined"`), sie muss
- * hier also erst entstehen -- ohne diese Attrappe liefe die Zusicherung ins
- * Leere, weil der optionale Aufruf in `applyRoving` einfach nichts taete. */
+/** Paths of the rows `scrollIntoView` was called on. jsdom does NOT
+ * implement the method (`typeof … === "undefined"`), so it has to be created
+ * here -- without this mock the assertion would check nothing, because the
+ * optional call in `applyRoving` would simply do nothing. */
 let scrolled: string[] = [];
 
-/** Eine Makrotask: leert die gesamte Mikrotask-Schlange, ohne dass sie
- * abgezaehlt werden muss (`await Promise.resolve()` je Kettenglied waere bei
- * vier nacheinander abgewarteten Antworten eine Rechnung, die bei jeder
- * Codeaenderung neu aufgeht). */
+/** A macrotask: drains the whole microtask queue without counting it out
+ * (`await Promise.resolve()` per segment of the chain would be, with four
+ * answers awaited one after another, a sum that has to be redone on every
+ * code change). */
 const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
-/** Beantwortet, was gerade offen ist -- und dann, was daraus neu entstand
- * (eine aufgeklappte Ebene kann die naechste ausloesen).
+/** Answers what is pending now -- and then what came out of it (an expanded
+ * level can trigger the next one).
  *
- * Es wird bewusst nicht ueber eine KOPIE der Schlange gelaufen: eine
- * Umsetzung, die ihre Anfragen nacheinander absetzt, haette sonst nach dem
- * ersten Durchlauf niemanden mehr, der ihre zweite Anfrage beantwortet --
- * der Test liefe in den Zeitablauf statt in eine lesbare Zusicherung. */
+ * On purpose it does not walk over a COPY of the queue: an implementation
+ * that sends its requests one after another would otherwise have nobody left
+ * after the first pass to answer its second request, and the test would run
+ * into the timeout instead of a readable assertion. */
 async function flush(): Promise<void> {
   await tick();
   for (let guard = 0; guard < 50 && pending.length > 0; guard += 1) {
@@ -92,11 +91,12 @@ interface MountArgs {
   onSelect?: (path: string) => void;
   denyFor?: string;
   notFoundFor?: string;
-  /** Pfad -> rohe `Err(String)`, die NICHT eines der drei Kuerzel ist. */
+  /** Path -> a raw `Err(String)` that is NOT one of the three codes. */
   failFor?: { path: string; raw: string };
   resolveOrder?: "as-called" | "deepest-first";
-  /** Was `create_directory` antwortet: `"OK"` (die Vorgabe) legt im
-   * Dateisystem der Attrappe an, alles andere ist die rohe `Err(String)`. */
+  /** What `create_directory` answers: `"OK"` (the default) creates the
+   * folder in the mock's file system, anything else is the raw
+   * `Err(String)`. */
   createAnswer?: (parent: string, name: string) => string;
 }
 
@@ -106,14 +106,14 @@ interface CreateCall {
   name: string;
 }
 
-/** Die Aufrufe von `create_directory` und ihre noch offenen Antworten. Wie
- * `pending`: nichts loest von selbst auf, damit der Zustand WAEHREND des
- * Anlegens pruefbar ist. */
+/** The calls of `create_directory` and their pending answers. As with
+ * `pending`, nothing resolves by itself, so that the state WHILE creating
+ * can be checked. */
 let creates: CreateCall[] = [];
 let pendingCreates: Array<() => void> = [];
 
-/** Beantwortet das offene Anlegen und danach alles, was daraus entsteht (das
- * Neulesen des Elternordners). */
+/** Answers the pending create and then everything that comes out of it (the
+ * reload of the parent folder). */
 async function settleCreate(): Promise<void> {
   const batch = pendingCreates;
   pendingCreates = [];
@@ -142,8 +142,8 @@ beforeEach(() => {
   };
 });
 
-/** Mountet, ohne zu warten -- fuer die Zusicherung ueber die
- * Nebenlaeufigkeit, die genau den Zustand VOR der ersten Antwort braucht. */
+/** Mounts without waiting -- for the checks that need the state BEFORE the
+ * first answer. */
 function open(args: MountArgs): Parts {
   order = args.resolveOrder ?? "as-called";
   const errors = new Map<string, string>();
@@ -151,8 +151,8 @@ function open(args: MountArgs): Parts {
   if (args.notFoundFor !== undefined) errors.set(args.notFoundFor, "notfound");
   if (args.failFor !== undefined) errors.set(args.failFor.path, args.failFor.raw);
 
-  // Eine eigene Kopie je Baum: `create_directory` legt darin an, und der
-  // naechste Fall soll davon nichts sehen.
+  // A copy of its own per tree: `create_directory` creates folders in it,
+  // and the next case should see none of them.
   const fs: Record<string, string[]> = Object.fromEntries(
     Object.entries(FS).map(([path, entries]) => [path, [...entries]]),
   );
@@ -180,12 +180,12 @@ function open(args: MountArgs): Parts {
     const path = params.path as string;
     const includeHidden = params.includeHidden as boolean;
     calls.push({ hostId: params.hostId as string, path, includeHidden });
-    // Spec §3.3: der leere Pfad loest das Heimatverzeichnis auf, und der
-    // Rueckgabewert sagt, welches es war.
+    // The empty path resolves to the home directory, and the result says
+    // which one it was.
     const resolved = path === "" ? HOME : path;
-    // Der Stand BEIM ABSETZEN, wie auf einem Host: eine Liste, die vor dem
-    // Anlegen gelesen wurde, kennt den neuen Ordner nicht, auch wenn ihre
-    // Antwort erst danach eintrifft.
+    // The state WHEN THE REQUEST IS SENT, as on a host: a list read before
+    // the create does not know the new folder, even if its answer arrives
+    // only afterwards.
     const entries = [...(fs[resolved] ?? [])];
     return new Promise((resolve, reject) => {
       pending.push({
@@ -218,9 +218,9 @@ async function mount(args: MountArgs): Promise<Parts> {
   return parts;
 }
 
-/** Ueber die Eigenschaft verglichen statt per Attributselektor -- ein
- * Verzeichnisname darf jedes Zeichen tragen, ein Selektorstring muesste
- * dafuer maskiert werden (dasselbe Vorgehen wie in `sidebar.ts`). */
+/** Compared through the property instead of an attribute selector -- a
+ * directory name may contain any character, and a selector string would have
+ * to escape it (the same approach as in `sidebar.ts`). */
 function row(el: HTMLElement, path: string): HTMLElement | null {
   return (
     Array.from(el.querySelectorAll<HTMLElement>("[data-path]")).find(
@@ -242,9 +242,9 @@ function press(el: HTMLElement, key: string): void {
   target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
 }
 
-/** Liest den ECHTEN Fokus, nicht die rollende Tabulatorstation: dass beide
- * zusammenlaufen, ist die eigentliche Behauptung. Die Zusicherung ueber
- * `tabindex` steht getrennt im Test "ist EINE Tabulatorstation". */
+/** Reads the REAL focus, not the roving tab stop: that the two go together
+ * is the actual claim. The assertion on `tabindex` stands apart, in the test
+ * "is ONE tab stop". */
 function focusedPath(el: HTMLElement): string | undefined {
   const active = document.activeElement;
   return active instanceof HTMLElement && el.contains(active) ? active.dataset.path : undefined;
@@ -261,20 +261,20 @@ function setHidden(el: HTMLElement, on: boolean): void {
 }
 
 describe("mountDirectoryTree", () => {
-  it("holt die Ahnenkette des Startpfads nebenlaeufig", async () => {
-    // Spec §5: vier Ebenen, vier Aufrufe, eine Rundrufdauer.
+  it("requests the ancestor chain of the start path, one call per level from the root", async () => {
+    // Four levels, four calls.
     const { calls } = await mount({ initialPath: "/home/u/repo" });
     expect(calls.map((c) => c.path)).toEqual([
       "/", "/home", "/home/u", "/home/u/repo",
     ]);
   });
 
-  it("setzt alle vier Anfragen ab, bevor die erste beantwortet ist", async () => {
-    // Der Test darueber prueft die REIHENFOLGE der Aufrufe -- eine
-    // Umsetzung, die jede Ebene erst nach der Antwort der vorigen anfordert,
-    // besteht ihn. Spec §5 verlangt aber ausdruecklich EINE Rundrufdauer
-    // statt vier; das ist hier die Zusicherung: nichts ist beantwortet, und
-    // trotzdem stehen schon alle vier Anfragen an.
+  it("sends all four requests before the first is answered", async () => {
+    // The test above checks the ORDER of the calls -- an implementation that
+    // requests each level only after the answer to the previous one passes
+    // it. The point, though, is ONE round-trip time instead of four, and
+    // this is its assertion: nothing is answered, and all four requests are
+    // already out.
     open({ initialPath: "/home/u/repo" });
     await tick();
     expect(calls.map((c) => c.path)).toEqual([
@@ -282,19 +282,19 @@ describe("mountDirectoryTree", () => {
     ]);
   });
 
-  it("ruft beim zweiten Aufklappen NICHT erneut", async () => {
+  it("does NOT call again when a level is expanded a second time", async () => {
     const { el, calls } = await mount({ initialPath: "/" });
     const before = calls.length;
-    toggle(el, "/home");          // aufklappen
+    toggle(el, "/home");          // expand
     await flush();
-    toggle(el, "/home");          // zuklappen
-    toggle(el, "/home");          // wieder auf
+    toggle(el, "/home");          // collapse
+    toggle(el, "/home");          // expand again
     await flush();
     expect(calls.length).toBe(before + 1);
   });
 
-  it("laesst den Baum bedienbar, wenn ein Knoten kein Leserecht hat", async () => {
-    // Auf einer fremden VM ist das der Normalfall (Spec §6).
+  it("keeps the tree usable when a node has no read permission", async () => {
+    // On a host the user does not administer, this is the normal case.
     const { el } = await mount({ initialPath: "/", denyFor: "/root" });
     toggle(el, "/root");
     await flush();
@@ -302,24 +302,24 @@ describe("mountDirectoryTree", () => {
     expect(row(el, "/home")).not.toBeNull();
   });
 
-  it("ist EINE Tabulatorstation", async () => {
+  it("is ONE tab stop", async () => {
     const { el } = await mount({ initialPath: "/" });
     const tabbable = el.querySelectorAll('[tabindex="0"]');
     expect(tabbable).toHaveLength(1);
   });
 
-  it("bewegt den Fokus mit den Pfeiltasten statt mit Tabulator", async () => {
+  it("moves the focus with the arrow keys instead of Tab", async () => {
     const { el } = await mount({ initialPath: "/" });
     press(el, "ArrowDown");
     expect(focusedPath(el)).toBe("/home");
-    press(el, "ArrowRight");      // aufklappen
+    press(el, "ArrowRight");      // expand
     await flush();
-    press(el, "ArrowLeft");       // zuklappen
-    press(el, "ArrowLeft");       // zum Elternknoten
+    press(el, "ArrowLeft");       // collapse
+    press(el, "ArrowLeft");       // to the parent node
     expect(focusedPath(el)).toBe("/");
   });
 
-  it("waehlt mit Enter und meldet den Pfad", async () => {
+  it("chooses with Enter and reports the path", async () => {
     const onSelect = vi.fn();
     const { el } = await mount({ initialPath: "/", onSelect });
     press(el, "ArrowDown");
@@ -327,26 +327,26 @@ describe("mountDirectoryTree", () => {
     expect(onSelect).toHaveBeenCalledWith("/home");
   });
 
-  it("faellt aufs Heimatverzeichnis zurueck, wenn der Startpfad fort ist", async () => {
-    // Spec §5: ein Arbeitsverzeichnis, das zwischen zwei Sitzungen
-    // verschwindet, ist kein Fehler des Nutzers -- der Baum darf deshalb
-    // nicht leer dastehen, muss den Wechsel aber SAGEN.
+  it("falls back to the home directory when the start path is gone", async () => {
+    // A working directory that disappears between two sessions is not the
+    // user's mistake -- so the tree must not stand there empty, but it has to
+    // SAY that it switched.
     const { el } = await mount({ initialPath: "/weg", notFoundFor: "/weg" });
     expect(el.textContent).toContain("home directory");
     expect(row(el, "/")).not.toBeNull();
   });
 
-  it("wendet die Ahnenkette wurzelabwaerts an, auch wenn die Antworten verdreht eintreffen", async () => {
-    // Der Test oben prueft die REIHENFOLGE DER AUFRUFE. Diese hier prueft die
-    // Reihenfolge der ANWENDUNG -- ein `Promise.all`, das jede Antwort beim
-    // Eintreffen einspielt, besteht jenen und faellt durch diesen.
+  it("applies the ancestor chain from the root down, even when the answers arrive in reverse order", async () => {
+    // The test above checks the ORDER OF THE CALLS. This one checks the order
+    // in which they are APPLIED -- a `Promise.all` that applies each answer
+    // as it arrives passes that test and fails this one.
     //
-    // Warum das zaehlt: `new DirTree("/")` kennt anfangs nur `/`. Knoten
-    // entstehen ausschliesslich als Kinder ihres Elternteils, und
-    // `setChildren` verwirft einen unbekannten Pfad WORTLOS (siehe den
-    // Kommentar an `setChildren`). Trifft die Antwort fuer `/home/u`
-    // vor der fuer `/home` ein und wird sofort angewandt, ist sie verloren,
-    // der Baum oeffnet nicht auf dem Feldwert, und nichts meldet es.
+    // Why it matters: `new DirTree("/")` knows only `/` at first. Nodes come
+    // into being only as children of their parent, and `setChildren` drops
+    // an unknown path SILENTLY (see the comment at `setChildren`). If the
+    // answer for `/home/u` arrives before the one for `/home` and is applied
+    // at once, it is lost, the tree does not open on the field value, and
+    // nothing reports it.
     const { el } = await mount({
       initialPath: "/home/u/repo",
       resolveOrder: "deepest-first",
@@ -354,7 +354,7 @@ describe("mountDirectoryTree", () => {
     expect(row(el, "/home/u/repo")).not.toBeNull();
   });
 
-  it("UI v2: Chevron als Icon im 16er-Kasten, wechselt mit dem Aufklappzustand", async () => {
+  it("draws the chevron as an icon in the 16 px box, changing with the expanded state", async () => {
     const { el } = await mount({ initialPath: "/home" });
     const before = row(el, "/home")!.querySelector<HTMLElement>(".chev")!;
     expect(before.classList.contains("icon-box")).toBe(true);
@@ -370,14 +370,15 @@ describe("mountDirectoryTree", () => {
   });
 });
 
-// Ab hier: die verbindlichen Auflagen. Punkt 1-3 sind Auflagen aus Task 3,
-// Punkt 4-6 stehen in Spec §7 bzw. §4.
-describe("mountDirectoryTree und der Versteckt-Schalter", () => {
-  it("blendet die Punkt-Eintraege auf den offenen Ebenen ein und wieder aus", async () => {
-    // Abnahmekriterium 3, unmittelbar. Nebenbei die Auflage aus Task 2:
-    // `invalidate` darf die offenen Ebenen nicht zuklappen -- taete es das,
-    // waere `.cache` nach dem Umschalten selbst dann nicht sichtbar, wenn es
-    // korrekt nachgeladen wurde.
+// From here on: the hidden-entries switch (duty 2 in the header of
+// `directory-tree.ts`) and the filter state it leaves on a level, `errorKind`
+// (duty 3), then operation and lifecycle. The chain order (duty 1) is checked
+// above.
+describe("mountDirectoryTree and the hidden-entries switch", () => {
+  it("shows and hides the dot entries on the expanded levels", async () => {
+    // Also: `invalidate` must not collapse the expanded levels -- if it did,
+    // `.cache` would not be visible after the toggle even when it was
+    // reloaded correctly.
     const { el } = await mount({ initialPath: "/home/u" });
     expect(row(el, "/home/u/.cache")).toBeNull();
 
@@ -390,13 +391,13 @@ describe("mountDirectoryTree und der Versteckt-Schalter", () => {
     expect(row(el, "/home/u/.cache")).toBeNull();
   });
 
-  it("laedt beim Umschalten NUR die offenen Ebenen nach", async () => {
-    // Alle entwerteten Ebenen sofort nachzuholen waere eine SSH-Runde je
-    // zugeklappter Ebene -- gegen den Sinn des Zwischenspeichers (§4.2).
+  it("reloads ONLY the expanded levels on a toggle", async () => {
+    // Fetching every invalidated level at once would cost an SSH round trip
+    // per collapsed level, against the point of the cache.
     const { el, calls } = await mount({ initialPath: "/" });
     toggle(el, "/home");
     await flush();
-    toggle(el, "/home");          // geladen, aber wieder zugeklappt
+    toggle(el, "/home");          // loaded, but collapsed again
     const before = calls.length;
 
     setHidden(el, true);
@@ -405,11 +406,11 @@ describe("mountDirectoryTree und der Versteckt-Schalter", () => {
     expect(calls.slice(before).map((c) => c.path)).toEqual(["/"]);
   });
 
-  it("holt eine zugeklappte Ebene nach dem Umschalten frisch statt aus dem Speicher", async () => {
-    // Die andere Haelfte derselben Auflage: entwertet wird JEDER geladene
-    // Knoten, auch der zugeklappte. Ohne das meldete `expand()` fuer ihn
-    // `false`, es wuerde nichts geholt, und er zeigte weiter den alten
-    // Schalterstand (Abnahmekriterium 3).
+  it("fetches a collapsed level afresh after a toggle instead of from the cache", async () => {
+    // The other half of the same duty: EVERY loaded node is invalidated, the
+    // collapsed one too. Without that, `expand()` would report `false` for
+    // it, nothing would be fetched, and it would go on showing the old state
+    // of the switch.
     const { el, calls } = await mount({ initialPath: "/" });
     toggle(el, "/home");
     await flush();
@@ -426,73 +427,71 @@ describe("mountDirectoryTree und der Versteckt-Schalter", () => {
   });
 });
 
-// Abschlussreview: der Baum fuehrt nirgends Buch darueber, WELCHER
-// Filterstand die Kinder einer Ebene erzeugt hat. `request()` schliesst den
-// aktuellen Wert beim Absetzen ein, danach weiss es niemand mehr. Befund 1
-// ist das Lesen dieser fehlenden Invariante, Befund 2 der Wettlauf darauf.
-describe("mountDirectoryTree und der Filterstand einer Ebene", () => {
-  it("oeffnet auf einem Pfad mit Punkt-Glied und legt den Schalter sichtbar um", async () => {
-    // Abschlussreview, Important 1. Der Entwurf nennt `.git` selbst als
-    // Motiv fuer den Schalter -- ein gespeicherter Arbeitspfad mit einem
-    // Punkt-Glied ist also kein Kuriosum. Mit `includeHidden: false` filtert
-    // das Backend `.cache` aus der Liste von `/home/u`, der Knoten
-    // entsteht nie, `setChildren` verwirft das gueltige Listing der naechsten
-    // Ebene WORTLOS, und `openOn` meldet keinen Fehler -- die Anfrage ist ja
-    // geglueckt. Vier SSH-Runden, und der Feldwert kommt im Baum nicht vor.
+// No node records WHICH filter state produced its children: `request()`
+// captures the current value when it is sent, and afterwards only the request
+// itself knows it (`askedWith` in `load` and `openOn`). These tests cover a
+// start path below a dot segment, a toggle racing a pending request, and the
+// safety net in `openOn` for a segment that its parent does not list.
+describe("mountDirectoryTree and the filter state of a level", () => {
+  it("opens on a path with a dot segment and turns the switch on visibly", async () => {
+    // A saved working path with a dot segment is no oddity: folders such as
+    // `.git` are what the switch is for. With `includeHidden: false` the
+    // backend filters `.cache` out of the list of `/home/u`, the node never
+    // comes into being, and the tree can only report that it cannot open
+    // there, although the path exists.
     const { el, calls } = await mount({ initialPath: "/home/u/.cache" });
 
     expect(row(el, "/home/u/.cache")).not.toBeNull();
-    // Sichtbar umgelegt: der Nutzer hat den Pfad selbst gespeichert, dass er
-    // ihn sehen will, ist keine Vermutung -- aber der Schalter muss es dann
-    // auch sagen, sonst steht er auf "aus" und zeigt Verstecktes.
+    // Turned on visibly: the user saved the path themselves, so it is no
+    // guess that they want to see it -- but then the switch has to say so
+    // too, otherwise it stands on "off" while hidden entries show.
     expect(hiddenBox(el).checked).toBe(true);
     expect(calls.every((c) => c.includeHidden)).toBe(true);
   });
 
-  it("sagt es, wenn der Baum auf dem Feldwert NICHT oeffnen kann", async () => {
-    // Die Auffanglinie zu Important 1: gibt der Host ein Glied der Kette
-    // nicht in der Liste seines Elternteils zurueck, entsteht der Knoten
-    // nicht, und jedes `setChildren`/`setError` darauf verpufft. Wortlos
-    // danebenstehen ist die eine Moeglichkeit, die ausscheidet.
+  it("says so when the tree can NOT open on the field value", async () => {
+    // The safety net in `openOn`: if the host does not return a segment of
+    // the chain in its parent's list, the node does not come into being, and
+    // every `setChildren`/`setError` on it comes to nothing. Standing beside
+    // it without a word is the one option ruled out.
     const { el } = await mount({ initialPath: "/home/ghost" });
     expect(el.textContent).toContain("/home/ghost");
     expect(row(el, "/home")).not.toBeNull();
   });
 
-  it("laesst die AHNENKETTE nicht im alten Filterstand haengen, wenn waehrend ihrer Anfrage umgelegt wird", async () => {
-    // Nachpruefung: dieselbe Luecke wie beim Nachladen einer Ebene, nur ueber
-    // den Ahnenketten-Pfad. `openOn` setzt seine vier Anfragen direkt ueber
-    // `request()` ab; ein Kettenglied ist waehrend seines Fluges nicht
-    // `loaded` und wird von `setIncludeHidden` genau deshalb uebersprungen.
-    // Ohne eigene Buchfuehrung landen die vier Antworten mit dem ALTEN Stand
-    // und `expand()` meldet fuer sie ab da ewig `false`.
+  it("does not leave the ANCESTOR CHAIN in the old filter state when the switch is toggled during its requests", async () => {
+    // The same gap as for the reload of a level, here in the requests of the
+    // ancestor chain. `openOn` sends its four requests through `request()`
+    // directly; a segment of the chain is not `loaded` while in flight, and
+    // that is why `setIncludeHidden` skips it. Without bookkeeping of its
+    // own, the four answers land with the OLD state, and `expand()` reports
+    // `false` for them from then on.
     const { el } = open({ initialPath: "/home/u/repo" });
-    setHidden(el, true);          // umlegen, BEVOR eine Kettenantwort da ist
+    setHidden(el, true);          // toggle before any answer of the chain
     await flush();
 
     expect(row(el, "/home/u/.cache")).not.toBeNull();
 
-    // Auch hier raeumt der Zwischenspeicher es nicht auf.
+    // Here too the cached level holds the new state.
     toggle(el, "/home/u");
     toggle(el, "/home/u");
     await flush();
     expect(row(el, "/home/u/.cache")).not.toBeNull();
   });
 
-  it("sagt es auch, wenn das fehlende Kettenglied mit einem FEHLER antwortet", async () => {
-    // Die Knotenpruefung stand hinter dem Fehlerzweig -- also unerreichbar
-    // fuer genau den Fall, den sie abfangen soll: `setError` verwirft einen
-    // Pfad ohne Knoten ebenso wortlos wie `setChildren`, und der Baum stand
-    // stumm eine Ebene zu hoch.
+  it("also says so when the missing segment of the chain answers with an ERROR", async () => {
+    // The node check has to come before the error branch: `setError` drops a
+    // path without a node as silently as `setChildren`, and the tree would
+    // stand one level too high without a word.
     const { el } = await mount({ initialPath: "/home/ghost", denyFor: "/home/ghost" });
     expect(el.textContent).toContain("/home/ghost");
     expect(row(el, "/home")).not.toBeNull();
   });
 
-  it("raeumt den Hinweis wieder weg, sobald eine Navigation glueckt", async () => {
-    // Einmal gesetzt, ueberlebte er jede spaetere erfolgreiche Navigation:
-    // der Nutzer haengelt sich von Hand zum richtigen Ordner, und darunter
-    // steht weiter, der Baum habe es nicht gekonnt.
+  it("clears the notice as soon as a navigation succeeds", async () => {
+    // Otherwise it would survive every later successful navigation: the user
+    // works their way to the right folder by hand, and the notice still says
+    // the tree could not get there.
     const { el } = await mount({ initialPath: "/home/ghost" });
     expect(el.textContent).toContain("/home/ghost");
 
@@ -502,21 +501,21 @@ describe("mountDirectoryTree und der Filterstand einer Ebene", () => {
     expect(el.textContent).not.toContain("/home/ghost");
   });
 
-  it("laesst eine Ebene nicht im alten Filterstand haengen, wenn waehrend ihrer Anfrage umgelegt wird", async () => {
-    // Abschlussreview, Important 2. `onHiddenToggle` ueberspringt per
-    // `!node.loaded` jeden Knoten mit offener Anfrage: weder entwertet noch
-    // nachgeladen. Landet die Antwort, setzt `setChildren` `loaded = true`
-    // mit den Kindern des ALTEN Filterstands.
+  it("does not leave a level in the old filter state when the switch is toggled during its request", async () => {
+    // `setIncludeHidden` skips every node with a pending request through
+    // `!node.loaded`: neither invalidated nor reloaded. When the answer lands,
+    // `setChildren` would set `loaded = true` with the children of the OLD
+    // filter state.
     const { el } = await mount({ initialPath: "/home" });
-    toggle(el, "/home/u");   // Anfrage laeuft mit includeHidden=false
-    setHidden(el, true);          // umlegen, BEVOR sie beantwortet ist
+    toggle(el, "/home/u");   // the request runs with includeHidden=false
+    setHidden(el, true);          // toggle BEFORE it is answered
     await flush();
 
     expect(row(el, "/home/u/.cache")).not.toBeNull();
 
-    // Und der Zwischenspeicher raeumt es NICHT auf: `expand()` meldet fuer
-    // die Ebene ab jetzt ewig `false`, zuklappen und wieder aufklappen holt
-    // sie also nicht zurueck. Nur ein zweites Umlegen taete es.
+    // And the cache would not repair a stale level: `expand()` would report
+    // `false` for it from then on, so collapsing and expanding again would
+    // not fetch it. Only a second toggle would.
     toggle(el, "/home/u");
     toggle(el, "/home/u");
     await flush();
@@ -524,11 +523,11 @@ describe("mountDirectoryTree und der Filterstand einer Ebene", () => {
   });
 });
 
-describe("mountDirectoryTree und der Fehlerkanal", () => {
-  it("behauptet bei Prosa aus dem Transportkanal kein fehlendes Leserecht", async () => {
-    // Verbindlich fuer diese Aufgabe: uebersetzt wird ausschliesslich
-    // mit `errorKind`. Die Nadel ist mit Bedacht gewaehlt -- sie TRAEGT
-    // "denied" in sich und ueberfuehrt jeden Vergleich per `includes`.
+describe("mountDirectoryTree and the error channel", () => {
+  it("does not claim a missing read permission for prose from the transport", async () => {
+    // The raw error is translated with `errorKind` only. The needle is chosen
+    // with care: it CONTAINS "denied" and exposes any comparison by
+    // `includes`.
     const { el } = await mount({
       initialPath: "/",
       failFor: { path: "/tmp", raw: "Permission denied (publickey)." },
@@ -541,20 +540,20 @@ describe("mountDirectoryTree und der Fehlerkanal", () => {
   });
 });
 
-describe("mountDirectoryTree, Bedienung und Lebenszyklus", () => {
-  it("waehlt auch per Mausklick und meldet den Pfad", async () => {
-    // Abnahmekriterium 6 hat zwei Haelften; `Enter` deckt nur die eine ab.
+describe("mountDirectoryTree, operation and lifecycle", () => {
+  it("also chooses with a mouse click and reports the path", async () => {
+    // Choosing has two ways; `Enter` covers only one of them.
     const onSelect = vi.fn();
     const { el } = await mount({ initialPath: "/", onSelect });
     toggle(el, "/home");
     expect(onSelect).toHaveBeenCalledWith("/home");
   });
 
-  it("meldet Aufklappbarkeit nur, wo es etwas aufzuklappen gibt", async () => {
-    // Review Runde 2, Minor: `/tmp` ist geladen und leer -- ein Blatt.
-    // `aria-expanded="false"` daran schickte Hilfsmittel nach Kindern, die
-    // es nicht gibt. `/home` ist noch ungeladen, dort ist das Gegenteil
-    // unbekannt und das Merkmal bleibt.
+  it("reports expandability only where there is something to expand", async () => {
+    // `/tmp` is loaded and empty -- a leaf. `aria-expanded="false"` on it
+    // would send assistive technology looking for children that do not
+    // exist. `/home` is not loaded yet; there the opposite is unknown, and
+    // the attribute stays.
     const { el } = await mount({ initialPath: "/" });
     expect(row(el, "/home")!.hasAttribute("aria-expanded")).toBe(true);
 
@@ -564,7 +563,7 @@ describe("mountDirectoryTree, Bedienung und Lebenszyklus", () => {
     expect(row(el, "/tmp")!.hasAttribute("aria-expanded")).toBe(false);
   });
 
-  it("springt mit Home und End an die Enden der sichtbaren Liste", async () => {
+  it("jumps to the ends of the visible list with Home and End", async () => {
     const { el } = await mount({ initialPath: "/" });
     press(el, "End");
     expect(focusedPath(el)).toBe("/tmp");
@@ -572,27 +571,27 @@ describe("mountDirectoryTree, Bedienung und Lebenszyklus", () => {
     expect(focusedPath(el)).toBe("/");
   });
 
-  it("oeffnet bei leerem Startpfad auf dem Heimatverzeichnis", async () => {
-    // Spec §3.3/§4: der leere Pfad ist der EINZIGE Weg dorthin -- dieses
-    // Projekt loest Tilden nirgends auf.
+  it("opens on the home directory for an empty start path", async () => {
+    // The empty path is the ONLY way there -- the app never resolves a tilde
+    // in a remote path.
     const { el, calls } = await mount({ initialPath: "" });
     expect(calls[0].path).toBe("");
     expect(row(el, HOME)).not.toBeNull();
     expect(row(el, "/")).not.toBeNull();
   });
 
-  it("raeumt beim Entsorgen alles aus dem Behaelter", async () => {
+  it("empties the container on dispose", async () => {
     const { el, handle } = await mount({ initialPath: "/" });
     handle.dispose();
     expect(el.textContent).toBe("");
   });
 
-  it("setzt nach dem Entsorgen keine einzige weitere Anfrage mehr ab", async () => {
-    // Review Runde 2, Important 1. "Dialog auf, sofort Esc" ist kein
-    // Randfall -- und der leere Startpfad ist der laengste Weg: die Antwort
-    // auf `list_directories("")` steht noch aus, und aus ihr entsteht erst
-    // die ganze Ahnenkette. Ohne Wache sind das drei SSH-Runden fuer einen
-    // Dialog, den niemand mehr sieht.
+  it("sends not a single further request after dispose", async () => {
+    // "Open the dialog, press Esc at once" is no edge case -- and the empty
+    // start path is the longest way: the answer to `list_directories("")` is
+    // still pending, and only from it does the whole ancestor chain arise.
+    // Without a guard that would be three SSH round trips here, for a dialog
+    // nobody sees any more.
     const { calls, handle } = open({ initialPath: "" });
     handle.dispose();
     const before = calls.length;
@@ -602,18 +601,16 @@ describe("mountDirectoryTree, Bedienung und Lebenszyklus", () => {
     expect(calls.slice(before).map((c) => c.path)).toEqual([]);
   });
 
-  it("laesst eine Ebene verfallen, deren Antwort erst nach dem Entsorgen eintrifft", async () => {
-    // Review Runde 3: der EIGENE Bedienweg von `load()` -- Ordner
-    // aufklappen, dann den Dialog schliessen, bevor die Antwort da ist.
-    // Derselbe Normalfall wie "Dialog auf, sofort Esc", nur einen Klick
-    // spaeter, und bis hierher von keinem Test beruehrt.
+  it("drops a level whose answer arrives only after dispose", async () => {
+    // The sequence of `load()` itself: expand a folder, then close the
+    // dialog before the answer is there. The same normal case as "open the
+    // dialog, press Esc at once", only one click later.
     //
-    // WAS DIESER TEST NICHT LEISTET -- nachgemessen, nicht vermutet: er wird
-    // NICHT rot, wenn man die beiden `disposed`-Wachen in `load()` entfernt
-    // (Mutation per `git diff --stat` belegt, 22 gruen). Er haelt den
-    // Bedienweg als GANZES fest -- eine Runde je Aufklappen, danach nichts
-    // mehr, und der Behaelter ist leer --, nicht jene Wachen. Warum die
-    // nicht pinnbar sind, steht am Aufruf von `load()` selbst.
+    // WHAT THIS TEST DOES NOT DO: it does NOT turn red when the two
+    // `disposed` guards in `load()` are removed. It pins the sequence as a
+    // WHOLE -- one round trip per expand, nothing after that, and the
+    // container is empty -- not those guards. Why they are not pinned is
+    // said at `load()` itself.
     const { el, calls, handle } = await mount({ initialPath: "/" });
     toggle(el, "/home");
     const before = calls.length;
@@ -625,15 +622,14 @@ describe("mountDirectoryTree, Bedienung und Lebenszyklus", () => {
     expect(el.textContent).toBe("");
   });
 
-  it("haelt den Tastaturfokus ueber das Umlegen des Versteckt-Schalters", async () => {
-    // Review Runde 2, Important 2. Der Schalter laesst `visible()`
-    // voruebergehend auf die Wurzel schrumpfen; wird die Erinnerung dabei
-    // ueberschrieben, verliert ein Tastaturnutzer bei JEDEM Umlegen seine
-    // Stelle (Abnahmekriterium 5).
+  it("keeps the keyboard focus across a toggle of the hidden-entries switch", async () => {
+    // The switch briefly shrinks `visible()` to the root; if the memory were
+    // overwritten then, a keyboard user would lose their place on EVERY
+    // toggle.
     //
-    // Die Ursache ist NICHT `invalidate`: jedes voruebergehende Schrumpfen
-    // von `visible()` trifft dieselbe Zeile -- auch ein Knoten, der wirklich
-    // vom entfernten Rechner verschwindet.
+    // The cause is NOT `invalidate`: every brief shrinking of `visible()`
+    // would cost the same -- also a node that really disappears from the
+    // remote machine.
     const { el } = await mount({ initialPath: "/home/u/repo" });
     press(el, "Home");
     press(el, "ArrowDown");
@@ -647,22 +643,23 @@ describe("mountDirectoryTree, Bedienung und Lebenszyklus", () => {
     expect(focusedPath(el)).toBe("/home/u/repo");
   });
 
-  it("holt die aufgeklappte Zeile ins Bild, ohne den Fokus an sich zu reissen", async () => {
-    // Review Runde 2: Abnahmekriterium 2 waere sonst erfuellt UND unsichtbar
-    // -- `.dir-tree-rows` fasst rund acht Zeilen, das Ziel steht bei
-    // realistischem `/`-Inhalt darunter. Der Erstlauf nimmt bewusst keinen
-    // Fokus (er wuerde ihn dem Textfeld daneben entreissen), scrollen muss
-    // er trotzdem.
+  it("brings the expanded row into view without taking the focus", async () => {
+    // Otherwise the tree would open on its target and leave it out of sight
+    // -- `.dir-tree-rows` shows ten rows (seven in a window at most 720 px
+    // high, five in the compact view), and with a realistic `/` the target
+    // stands below them. The first run takes no focus on purpose (it would
+    // take it from the text field next to the tree), but it still has to
+    // scroll.
     const { el } = await mount({ initialPath: "/home/u/repo" });
     expect(scrolled[scrolled.length - 1]).toBe("/home/u/repo");
     expect(focusedPath(el)).toBeUndefined();
   });
 });
 
-// UX-Spec §7.6, Aufgabe 17: ein Klick in der Liste
-// "Recent" waehlt wie ein Klick im Baum, und der Baum oeffnet dort.
-describe("mountDirectoryTree: von aussen gewaehlt (reveal)", () => {
-  it("klappt auf dem gewaehlten Pfad auf, ohne ihn zu melden und ohne den Fokus zu nehmen", async () => {
+// UX spec §7.6: a click in the list "Recent" chooses like a click in the
+// tree, and the tree opens there.
+describe("mountDirectoryTree: chosen from outside (reveal)", () => {
+  it("expands on the chosen path without reporting it and without taking the focus", async () => {
     const onSelect = vi.fn();
     const { el, calls, handle } = await mount({ initialPath: "/", onSelect });
     const before = calls.length;
@@ -674,23 +671,23 @@ describe("mountDirectoryTree: von aussen gewaehlt (reveal)", () => {
     expect(row(el, "/home/u/repo")).not.toBeNull();
     expect(el.querySelector<HTMLElement>('[tabindex="0"]')?.dataset.path).toBe("/home/u/repo");
     expect(scrolled[scrolled.length - 1]).toBe("/home/u/repo");
-    // Wer von aussen waehlt, hat schon gewaehlt: keine zweite Meldung.
+    // A caller choosing from outside has already chosen: no second report.
     expect(onSelect).not.toHaveBeenCalled();
     expect(focusedPath(el)).toBeUndefined();
   });
 
-  it("gewinnt gegen ein Aufklappen, das noch unterwegs ist", async () => {
+  it("wins over an expansion still under way", async () => {
     const { el, handle } = open({ initialPath: "/home/u/repo" });
     handle.reveal("/tmp");
     await flush();
 
-    // Die Antworten des Starts kommen nach der Wahl an und wirken nicht mehr.
+    // The answers of the start arrive after the choice and have no effect.
     expect(row(el, "/home/u")).toBeNull();
     expect(el.querySelector<HTMLElement>('[tabindex="0"]')?.dataset.path).toBe("/tmp");
     expect(el.querySelector(".dir-row-note")).toBeNull();
   });
 
-  it("legt bei einem Punkt-Glied den Versteckt-Schalter um", async () => {
+  it("turns the hidden-entries switch on for a dot segment", async () => {
     const { el, handle } = await mount({ initialPath: "/" });
     handle.reveal("/home/u/.cache");
     await flush();
@@ -698,7 +695,7 @@ describe("mountDirectoryTree: von aussen gewaehlt (reveal)", () => {
     expect(row(el, "/home/u/.cache")).not.toBeNull();
   });
 
-  it("faellt aufs Heimatverzeichnis zurueck, wenn der Pfad fort ist", async () => {
+  it("falls back to the home directory when the path is gone", async () => {
     const { el, handle } = await mount({ initialPath: "/", notFoundFor: "/weg" });
     handle.reveal("/weg");
     await flush();
@@ -706,7 +703,7 @@ describe("mountDirectoryTree: von aussen gewaehlt (reveal)", () => {
     expect(el.querySelector<HTMLElement>('[tabindex="0"]')?.dataset.path).toBe(HOME);
   });
 
-  it("nimmt die Hinweise des vorigen Aufklappens weg", async () => {
+  it("clears the notices of the previous expansion", async () => {
     const gone = await mount({ initialPath: "/weg", notFoundFor: "/weg" });
     expect(gone.el.textContent).toContain("home directory");
     gone.handle.reveal("/tmp");
@@ -721,7 +718,7 @@ describe("mountDirectoryTree: von aussen gewaehlt (reveal)", () => {
     expect(ghost.el.querySelector<HTMLElement>(".dir-tree-notice")?.hidden).toBe(true);
   });
 
-  it("setzt nach dem Entsorgen keine Anfrage mehr ab", async () => {
+  it("sends no request after dispose", async () => {
     const { calls, handle } = await mount({ initialPath: "/" });
     handle.dispose();
     const before = calls.length;
@@ -732,7 +729,8 @@ describe("mountDirectoryTree: von aussen gewaehlt (reveal)", () => {
 });
 
 // ---------------------------------------------------------------------
-// Leiste, Auswahlmarke und "New folder" (Spec 2026-12-06 §2 und §3.2).
+// Toolbar, selection mark and "New folder" (session dialog spec 2026-12-06
+// §2 and §3.2).
 // ---------------------------------------------------------------------
 
 function homeButton(el: HTMLElement): HTMLButtonElement {
@@ -763,7 +761,7 @@ function createMessage(el: HTMLElement): HTMLElement {
   return el.querySelector(".dir-new-msg") as HTMLElement;
 }
 
-/** Tippt wie ein Nutzer: Wert und `input`-Ereignis. */
+/** Types like a user: the value and an `input` event. */
 function type(input: HTMLInputElement, value: string): void {
   input.value = value;
   input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -775,14 +773,14 @@ function key(target: HTMLElement, name: string, init: KeyboardEventInit = {}): K
   return event;
 }
 
-/** Die Pfade der Zeilen mit Auswahlmarke. */
+/** The paths of the rows with the selection mark. */
 function marked(el: HTMLElement): string[] {
   return Array.from(el.querySelectorAll<HTMLElement>('[data-path][aria-current="true"]')).map(
     (node) => node.dataset.path ?? "",
   );
 }
 
-/** Der Pfad der Zeile mit der Tabulatorstation. */
+/** The path of the row with the tab stop. */
 function station(el: HTMLElement): string | undefined {
   return el.querySelector<HTMLElement>('[data-path][tabindex="0"]')?.dataset.path;
 }
@@ -791,8 +789,8 @@ function notice(el: HTMLElement): HTMLElement {
   return el.querySelector(".dir-tree-notice") as HTMLElement;
 }
 
-describe("mountDirectoryTree: Leiste und Auswahlmarke", () => {
-  it("die Leiste traegt Home, New folder und den Schalter, in dieser Reihenfolge", async () => {
+describe("mountDirectoryTree: toolbar and selection mark", () => {
+  it("the toolbar holds Home, New folder and the switch, in this order", async () => {
     const { el } = await mount({ initialPath: "/home/u/repo" });
     const tools = el.querySelector(".dir-tree-tools") as HTMLElement;
     expect(Array.from(tools.children).map((child) => child.className)).toEqual([
@@ -801,11 +799,11 @@ describe("mountDirectoryTree: Leiste und Auswahlmarke", () => {
       "dir-tree-hidden",
     ]);
     expect(homeButton(el).textContent).toBe("Home");
-    // Der Name steht am Knopf: in der kompakten Ansicht ist das Wort fort.
+    // The name is on the button: the compact view hides the word.
     expect(homeButton(el).getAttribute("aria-label")).toBe("Home folder");
     expect(newButton(el).textContent).toBe("New folder");
     expect(newButton(el).hasAttribute("aria-label")).toBe(false);
-    // Die Leiste steht ueber dem Hinweis und ueber den Zeilen.
+    // The toolbar stands above the notice and above the rows.
     expect(Array.from((el.firstElementChild as HTMLElement).children).map((child) => child.className)).toEqual([
       "dir-tree-tools",
       "dir-tree-notice",
@@ -813,9 +811,10 @@ describe("mountDirectoryTree: Leiste und Auswahlmarke", () => {
     ]);
   });
 
-  it("kein Knopf des Baums kann ein Formular absenden", async () => {
-    // Der Baum haengt im `<form>` des Sitzungsdialogs; ein `<button>` ohne
-    // Typ ist dort ein Absendeknopf. Auch die Knoepfe der Eingabezeile.
+  it("no button of the tree can submit a form", async () => {
+    // The tree sits in the `<form>` of the session dialog; a `<button>`
+    // without a type is a submit button there. The buttons of the input row
+    // too.
     const { el } = await mount({ initialPath: "/home/u/repo" });
     newButton(el).click();
     const buttons = Array.from(el.querySelectorAll("button"));
@@ -823,7 +822,7 @@ describe("mountDirectoryTree: Leiste und Auswahlmarke", () => {
     for (const button of buttons) expect(button.type, button.className).toBe("button");
   });
 
-  it("jede Zeile traegt ein Ordnerzeichen hinter dem Dreieck", async () => {
+  it("every row carries a folder icon after the chevron", async () => {
     const { el } = await mount({ initialPath: "/home/u/repo" });
     for (const node of el.querySelectorAll<HTMLElement>("[data-path]")) {
       expect(Array.from(node.children).slice(0, 3).map((child) => child.className)).toEqual([
@@ -835,23 +834,23 @@ describe("mountDirectoryTree: Leiste und Auswahlmarke", () => {
     }
   });
 
-  it("die Zeile des Startpfads traegt die Marke, keine andere", async () => {
+  it("the row of the start path carries the mark, and no other row", async () => {
     const { el } = await mount({ initialPath: "/home/u/repo" });
     expect(marked(el)).toEqual(["/home/u/repo"]);
   });
 
-  it("ein Schraegstrich am Ende des Startpfads aendert die Marke nicht", async () => {
+  it("a trailing slash on the start path does not change the mark", async () => {
     const { el } = await mount({ initialPath: "/home/u/repo/" });
     expect(marked(el)).toEqual(["/home/u/repo"]);
   });
 
-  it("ein Klick setzt die Marke um", async () => {
+  it("a click moves the mark", async () => {
     const { el } = await mount({ initialPath: "/home/u/repo" });
     toggle(el, "/tmp");
     expect(marked(el)).toEqual(["/tmp"]);
   });
 
-  it("Pfeiltasten bewegen die Station, nicht die Marke; Enter setzt die Marke nach", async () => {
+  it("arrow keys move the tab stop, not the mark; Enter then moves the mark to it", async () => {
     const { el, onSelect } = await mount({ initialPath: "/home/u/repo" });
     press(el, "ArrowUp");
     expect(station(el)).toBe("/home/u");
@@ -863,10 +862,11 @@ describe("mountDirectoryTree: Leiste und Auswahlmarke", () => {
     expect(onSelect).toHaveBeenLastCalledWith("/home/u");
   });
 
-  it("der Fokus rollt nicht selbst: den Ausschnitt waehlt allein der zeilenweise Bildlauf", async () => {
-    // Chromium stellt ein fokussiertes Element ausserhalb des Ausschnitts in
-    // dessen Mitte. Eine Pfeiltaste ueber den Rand spraenge damit um einen
-    // halben Kasten, statt um eine Zeile zu rollen (im Browser gemessen).
+  it("the focus does not scroll by itself: only the row-by-row scrolling picks the visible part", async () => {
+    // Chromium puts a focused element outside the visible part into its
+    // middle. An arrow key past the edge would then jump by half a box
+    // instead of scrolling by one row (measured in the browser, session
+    // dialog spec 2026-12-06 §10.1, item 5).
     const { el } = await mount({ initialPath: "/home/u/repo" });
     const focus = vi.spyOn(HTMLElement.prototype, "focus");
     try {
@@ -875,7 +875,7 @@ describe("mountDirectoryTree: Leiste und Auswahlmarke", () => {
       expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
       expect(scrolled).toEqual(["/home/u/repo/src"]);
 
-      // Ebenso das Feld der Eingabezeile.
+      // The same for the field of the input row.
       focus.mockClear();
       scrolled = [];
       newButton(el).click();
@@ -887,7 +887,7 @@ describe("mountDirectoryTree: Leiste und Auswahlmarke", () => {
     }
   });
 
-  it("mark() setzt die Marke auf den Pfad des Felds, ohne Aufruf, Fokus oder Bildlauf", async () => {
+  it("mark() puts the mark on the field's path, without a call, focus or scrolling", async () => {
     const { el, calls, handle } = await mount({ initialPath: "/home/u/repo" });
     const before = calls.length;
     const rowsBefore = Array.from(el.querySelectorAll("[data-path]"));
@@ -895,14 +895,14 @@ describe("mountDirectoryTree: Leiste und Auswahlmarke", () => {
 
     handle.mark("/home/u");
     expect(marked(el)).toEqual(["/home/u"]);
-    // Das Feld darf einen Schraegstrich am Ende tragen.
+    // The field may end in a slash.
     handle.mark("/home/");
     expect(marked(el)).toEqual(["/home"]);
     handle.mark("/");
     expect(marked(el)).toEqual(["/"]);
 
-    // Was im Feld steht, muss es im Baum nicht geben: dann traegt keine
-    // Zeile die Marke, statt dass sie auf der alten stehen bleibt.
+    // What is in the field need not exist in the tree: then no row carries
+    // the mark, instead of the mark staying on the old row.
     handle.mark("/home/u/rep");
     expect(marked(el)).toEqual([]);
     handle.mark("");
@@ -911,12 +911,12 @@ describe("mountDirectoryTree: Leiste und Auswahlmarke", () => {
     expect(calls.length).toBe(before);
     expect(station(el)).toBe("/home/u/repo");
     expect(scrolled).toEqual([]);
-    // Dieselben Elemente: `mark` laeuft bei jedem Tastendruck im Feld und
-    // zeichnet nicht neu.
+    // The same elements: `mark` runs on every keystroke in the field and does
+    // not redraw.
     expect(Array.from(el.querySelectorAll("[data-path]"))).toEqual(rowsBefore);
   });
 
-  it("eine Marke ohne Zeile erscheint, sobald die Zeile entsteht", async () => {
+  it("a mark without a row appears as soon as the row comes into being", async () => {
     const { el, handle } = await mount({ initialPath: "/home/u/repo" });
     handle.mark("/root/secret");
     expect(marked(el)).toEqual([]);
@@ -928,7 +928,7 @@ describe("mountDirectoryTree: Leiste und Auswahlmarke", () => {
     expect(marked(el)).toEqual(["/root/secret"]);
   });
 
-  it("reveal() setzt die Marke auf sein Ziel", async () => {
+  it("reveal() puts the mark on its target", async () => {
     const { el, handle } = await mount({ initialPath: "/home/u/repo" });
     handle.reveal("/root/secret");
     await flush();
@@ -936,19 +936,19 @@ describe("mountDirectoryTree: Leiste und Auswahlmarke", () => {
     expect(station(el)).toBe("/root/secret");
   });
 
-  it("nach dem Rueckfall aufs Heimatverzeichnis traegt keine Zeile die Marke", async () => {
-    // Das Feld des Aufrufers nennt weiter den Pfad, den es nicht mehr gibt.
-    // Die Station steht auf dem Heimatverzeichnis, die Marke nirgends: sie
-    // behauptete sonst, das Feld nenne diesen Ordner.
+  it("after the fallback to the home directory no row carries the mark", async () => {
+    // The caller's field still names the path that no longer exists. The tab
+    // stop is on the home directory, the mark nowhere: otherwise it would
+    // claim that the field names this folder.
     const { el } = await mount({ initialPath: "/home/u/weg", notFoundFor: "/home/u/weg" });
     expect(notice(el).hidden).toBe(false);
     expect(station(el)).toBe(HOME);
     expect(marked(el)).toEqual([]);
   });
 
-  it("ein leerer Startpfad traegt keine Marke, bis der Aufrufer sie setzt", async () => {
-    // `onInitialPath` ist ein Vorschlag; ob er im Feld landet, weiss nur der
-    // Aufrufer (der Nutzer kann inzwischen getippt haben).
+  it("with an empty start path no row carries the mark until the caller sets it", async () => {
+    // `onInitialPath` is a suggestion; only the caller knows whether it lands
+    // in the field (the user may have typed in the meantime).
     const { el, handle } = await mount({ initialPath: "" });
     expect(station(el)).toBe(HOME);
     expect(marked(el)).toEqual([]);
@@ -956,14 +956,14 @@ describe("mountDirectoryTree: Leiste und Auswahlmarke", () => {
     expect(marked(el)).toEqual([HOME]);
   });
 
-  it("Home fragt das Heimatverzeichnis an, waehlt es und klappt darauf auf", async () => {
+  it("Home requests the home directory, chooses it and expands on it", async () => {
     const { el, calls, onSelect } = await mount({ initialPath: "/tmp" });
     const before = calls.length;
     homeButton(el).click();
     await flush();
 
-    // Der leere Pfad ist der einzige Weg zum Heimatverzeichnis; danach die
-    // Ahnenkette darauf.
+    // The empty path is the only way to the home directory; then the
+    // ancestor chain on it.
     expect(calls.slice(before).map((c) => c.path)).toEqual(["", "/", "/home", HOME]);
     expect(onSelect).toHaveBeenCalledTimes(1);
     expect(onSelect).toHaveBeenLastCalledWith(HOME);
@@ -973,7 +973,7 @@ describe("mountDirectoryTree: Leiste und Auswahlmarke", () => {
     expect(notice(el).hidden).toBe(true);
   });
 
-  it("scheitert Home, bleibt der Baum stehen und der Hinweis sagt es", async () => {
+  it("when Home fails, the tree stays as it is and the notice says so", async () => {
     const { el, onSelect } = await mount({
       initialPath: "/home/u/repo",
       failFor: { path: "", raw: "host not connected" },
@@ -986,22 +986,22 @@ describe("mountDirectoryTree: Leiste und Auswahlmarke", () => {
     expect(notice(el).textContent).toBe(
       "The home folder could not be opened. Try again, or type the path into the field above.",
     );
-    // Die Wurzel traegt keinen Fehler und bleibt offen: der Baum, den der
-    // Nutzer vor sich hat, faellt nicht zusammen.
+    // The root carries no error and stays expanded: the tree the user has in
+    // front of them does not collapse.
     expect(Array.from(el.querySelectorAll<HTMLElement>("[data-path]")).map((n) => n.dataset.path)).toEqual(before);
     expect(row(el, "/")!.querySelector(".dir-row-error")).toBeNull();
     expect(marked(el)).toEqual(["/home/u/repo"]);
     expect(onSelect).not.toHaveBeenCalled();
 
-    // Die naechste Navigation loest den Hinweis ab.
+    // The next navigation clears the notice.
     toggle(el, "/tmp");
     expect(notice(el).hidden).toBe(true);
   });
 
-  it("ein Klick waehrend Home laeuft gewinnt: die spaete Antwort waehlt nichts mehr", async () => {
+  it("a click while Home runs wins: the late answer chooses nothing", async () => {
     const { el, onSelect } = await mount({ initialPath: "/tmp" });
     homeButton(el).click();
-    // Die Antwort auf den leeren Pfad steht noch aus.
+    // The answer for the empty path is still pending.
     toggle(el, "/root");
     await flush();
     expect(onSelect).toHaveBeenCalledTimes(1);
@@ -1012,16 +1012,16 @@ describe("mountDirectoryTree: Leiste und Auswahlmarke", () => {
 });
 
 describe("mountDirectoryTree: New folder", () => {
-  it("oeffnet die Eingabezeile unter der Zeile mit der Station, mit Fokus im Feld", async () => {
+  it("opens the input row below the row with the tab stop, with the focus in the field", async () => {
     const { el, calls } = await mount({ initialPath: "/home/u/repo" });
     const before = calls.length;
     newButton(el).click();
 
     const line = createRow(el)!;
     expect(line.previousElementSibling).toBe(row(el, "/home/u/repo"));
-    // Erstes Kind: die vorhandenen Kinder stehen darunter.
+    // The first child: the existing children follow below it.
     expect(line.nextElementSibling).toBe(row(el, "/home/u/repo/src"));
-    // Eingerueckt wie die Kinder ihres Ordners.
+    // Indented like the children of its folder.
     expect(line.style.getPropertyValue("--dir-depth")).toBe("4");
 
     const input = nameField(el);
@@ -1033,13 +1033,13 @@ describe("mountDirectoryTree: New folder", () => {
     expect(cancelButton(el).textContent).toBe("Cancel");
     expect(createMessage(el).getAttribute("role")).toBe("status");
     expect(createMessage(el).textContent).toBe("");
-    // Ein schon offener, geladener Ordner kostet keinen Aufruf.
+    // A folder already expanded and loaded costs no call.
     expect(calls.length).toBe(before);
-    // Die Zeile wird ins Bild geholt.
+    // The row is brought into view.
     expect(scrolled[scrolled.length - 1]).toBe("");
   });
 
-  it("legt im Ordner mit der Station an, nicht in dem mit der Marke", async () => {
+  it("creates in the folder with the tab stop, not in the one with the mark", async () => {
     const { el } = await mount({ initialPath: "/home/u/repo" });
     press(el, "ArrowUp");
     expect(marked(el)).toEqual(["/home/u/repo"]);
@@ -1048,7 +1048,7 @@ describe("mountDirectoryTree: New folder", () => {
     expect(nameField(el).getAttribute("aria-label")).toBe("Name of the new folder in /home/u");
   });
 
-  it("klappt einen zugeklappten Ordner auf und laedt ihn", async () => {
+  it("expands and loads a collapsed folder", async () => {
     const { el, calls } = await mount({ initialPath: "/home/u/repo" });
     press(el, "ArrowDown");
     press(el, "ArrowDown");
@@ -1062,9 +1062,9 @@ describe("mountDirectoryTree: New folder", () => {
     expect(createRow(el)!.nextElementSibling).toBe(row(el, "/root/secret"));
   });
 
-  it("steht auch unter einem Ordner, der sich nicht lesen laesst", async () => {
-    // Leserecht und Schreibrecht sind zweierlei; ob das Anlegen geht, sagt
-    // erst der Host.
+  it("the input row also opens below a folder that cannot be read", async () => {
+    // Read and write permission are two different things; only the host can
+    // say whether the create works.
     const { el } = await mount({ initialPath: "/home/u/repo", denyFor: "/root" });
     press(el, "ArrowDown");
     press(el, "ArrowDown");
@@ -1075,31 +1075,31 @@ describe("mountDirectoryTree: New folder", () => {
     expect(nameField(el).getAttribute("aria-label")).toBe("Name of the new folder in /root");
   });
 
-  it("Create bleibt aus, solange der getrimmte Name leer ist", async () => {
+  it("Create stays disabled while the trimmed name is empty", async () => {
     const { el } = await mount({ initialPath: "/home/u/repo" });
     newButton(el).click();
     type(nameField(el), "   ");
     expect(createButton(el).disabled).toBe(true);
-    // Enter mit leerem Namen legt nichts an, haelt das Formular aber an.
+    // Enter with an empty name creates nothing, but still stops the form.
     expect(key(nameField(el), "Enter").defaultPrevented).toBe(true);
     expect(creates).toEqual([]);
     type(nameField(el), " x ");
     expect(createButton(el).disabled).toBe(false);
   });
 
-  it("Enter legt an; danach ist der neue Ordner gewaehlt wie nach einem Klick", async () => {
+  it("Enter creates; then the new folder is chosen as after a click", async () => {
     const { el, calls, onSelect } = await mount({ initialPath: "/home/u/repo" });
     newButton(el).click();
     const input = nameField(el);
     type(input, "  neu  ");
     const before = calls.length;
 
-    // Das Feld haengt im `<form>` des Dialogs: Enter darf es nicht absenden.
+    // The field sits in the dialog's `<form>`: Enter must not submit it.
     expect(key(input, "Enter").defaultPrevented).toBe(true);
-    // Getrimmt, mit dem Host des Baums.
+    // Trimmed, with the tree's host.
     expect(creates).toEqual([{ hostId: "h1", parent: "/home/u/repo", name: "neu" }]);
 
-    // Waehrend des Anlegens: nichts laesst sich aendern, kein zweiter Auftrag.
+    // While creating: nothing can be changed, and no second request.
     expect(input.readOnly).toBe(true);
     expect(createButton(el).disabled).toBe(true);
     expect(cancelButton(el).disabled).toBe(true);
@@ -1116,20 +1116,20 @@ describe("mountDirectoryTree: New folder", () => {
     await settleCreate();
 
     expect(createRow(el)).toBeNull();
-    // Der Elternordner wurde neu gelesen, einmal.
+    // The parent folder was read again, once.
     expect(calls.slice(before).map((c) => c.path)).toEqual(["/home/u/repo"]);
     const fresh = row(el, "/home/u/repo/neu")!;
     expect(marked(el)).toEqual(["/home/u/repo/neu"]);
     expect(station(el)).toBe("/home/u/repo/neu");
     expect(document.activeElement).toBe(fresh);
-    // Nicht aufgeklappt, aber aufklappbar: sein Inhalt ist ungelesen.
+    // Not expanded, but expandable: its content has not been read.
     expect(fresh.getAttribute("aria-expanded")).toBe("false");
     expect(onSelect).toHaveBeenCalledTimes(1);
     expect(onSelect).toHaveBeenLastCalledWith("/home/u/repo/neu");
     expect(newButton(el).disabled).toBe(false);
   });
 
-  it("der Knopf Create legt an wie Enter", async () => {
+  it("the Create button creates like Enter", async () => {
     const { el, onSelect } = await mount({ initialPath: "/tmp" });
     newButton(el).click();
     type(nameField(el), "projekt");
@@ -1140,7 +1140,7 @@ describe("mountDirectoryTree: New folder", () => {
     expect(marked(el)).toEqual(["/tmp/projekt"]);
   });
 
-  it("unter der Wurzel entsteht kein doppelter Schraegstrich", async () => {
+  it("below the root no double slash appears", async () => {
     const { el, onSelect } = await mount({ initialPath: "/" });
     newButton(el).click();
     type(nameField(el), "srv");
@@ -1161,7 +1161,7 @@ describe("mountDirectoryTree: New folder", () => {
       "x;",
       "The name must not end with a semicolon (;): tmux could not start a session in that folder. Pick another name.",
     ],
-  ])("lehnt den Namen %j am Feld ab, ohne den Host zu fragen", async (name, text) => {
+  ])("refuses the name %j at the field without asking the host", async (name, text) => {
     const { el, calls } = await mount({ initialPath: "/home/u/repo" });
     newButton(el).click();
     const input = nameField(el);
@@ -1173,7 +1173,7 @@ describe("mountDirectoryTree: New folder", () => {
     expect(creates).toEqual([]);
     expect(calls.length).toBe(before);
     expect(createMessage(el).textContent).toBe(text);
-    // Mit der Meldung waechst die Zeile: sie wird wieder ins Bild geholt.
+    // The row grows with the message: it is brought into view again.
     expect(scrolled).toEqual([""]);
     expect(input.getAttribute("aria-invalid")).toBe("true");
     expect(input.getAttribute("aria-describedby")).toBe(createMessage(el).id);
@@ -1181,7 +1181,7 @@ describe("mountDirectoryTree: New folder", () => {
     expect(document.activeElement).toBe(input);
     expect(input.value).toBe(name);
 
-    // Mit dem ersten getippten Zeichen gilt die Meldung nicht mehr.
+    // With the first character typed, the message no longer applies.
     type(input, "neu");
     expect(createMessage(el).textContent).toBe("");
     expect(input.hasAttribute("aria-invalid")).toBe(false);
@@ -1201,9 +1201,10 @@ describe("mountDirectoryTree: New folder", () => {
       "outcome_unknown",
       "The app could not confirm that 'neu' was created. The list was reloaded; check it before trying again.",
     ],
-    // Prosa (die Regel des Backends, ein Transportfehler) steht woertlich da.
+    // Prose (the backend's name rule, "host not connected", a transport
+    // error) appears word for word.
     ["host not connected", "Could not create the folder: host not connected"],
-  ])("zeigt die Antwort %j am Feld und liest den Elternordner neu", async (raw, text) => {
+  ])("shows the answer %j at the field and reads the parent folder again", async (raw, text) => {
     const { el, calls, onSelect } = await mount({
       initialPath: "/home/u/repo",
       createAnswer: () => raw,
@@ -1216,7 +1217,7 @@ describe("mountDirectoryTree: New folder", () => {
     await settleCreate();
 
     expect(createMessage(el).textContent).toBe(text);
-    // Die Zeile bleibt mit dem Namen stehen, und der Nutzer schreibt weiter.
+    // The row stays with the name, and the user keeps typing.
     expect(createRow(el)).not.toBeNull();
     expect(input.value).toBe("neu");
     expect(input.readOnly).toBe(false);
@@ -1226,15 +1227,15 @@ describe("mountDirectoryTree: New folder", () => {
     expect(createButton(el).disabled).toBe(false);
     expect(cancelButton(el).disabled).toBe(false);
     expect(newButton(el).disabled).toBe(false);
-    // Nach JEDER Antwort: die Liste zeigt, was auf dem Host gilt.
+    // After EVERY answer: the list shows what holds on the host.
     expect(calls.slice(before).map((c) => c.path)).toEqual(["/home/u/repo"]);
     expect(onSelect).not.toHaveBeenCalled();
     expect(marked(el)).toEqual(["/home/u/repo"]);
-    // Es ist ein `status` am Feld, keine zweite Alarmstelle.
+    // It is a `status` at the field, not a second alert node.
     expect(el.querySelector('[role="alert"]')).toBeNull();
   });
 
-  it("ein Punktname schaltet Show hidden entries ein, bevor neu gelesen wird", async () => {
+  it("a dot name turns Show hidden entries on before the reload", async () => {
     const { el, calls, onSelect } = await mount({ initialPath: "/home/u/repo" });
     expect(hiddenBox(el).checked).toBe(false);
     newButton(el).click();
@@ -1245,8 +1246,8 @@ describe("mountDirectoryTree: New folder", () => {
 
     expect(hiddenBox(el).checked).toBe(true);
     const after = calls.slice(before);
-    // Jede Ebene genau einmal, und alle mit Verstecktem: der Elternordner
-    // wird nicht doppelt geholt (einmal vom Schalter, einmal vom Neulesen).
+    // Every level exactly once, and all with hidden entries: the parent
+    // folder is not fetched twice (once by the switch, once by the reload).
     expect(after.map((c) => c.path).sort()).toEqual(["/", "/home", "/home/u", "/home/u/repo"]);
     expect(after.every((c) => c.includeHidden)).toBe(true);
     expect(row(el, "/home/u/repo/.env")).not.toBeNull();
@@ -1255,10 +1256,10 @@ describe("mountDirectoryTree: New folder", () => {
     expect(onSelect).toHaveBeenLastCalledWith("/home/u/repo/.env");
   });
 
-  it("Escape schliesst nur die Eingabezeile und gibt den Fokus an New folder zurueck", async () => {
+  it("Escape closes only the input row and gives the focus back to New folder", async () => {
     const { el } = await mount({ initialPath: "/home/u/repo" });
-    // Die Huelle des Dialogs hoert am `document` auf Escape und schloesse
-    // den ganzen Dialog.
+    // The dialog shell listens for Escape at `document` and would close the
+    // whole dialog.
     const onDocument = vi.fn();
     document.addEventListener("keydown", onDocument);
     try {
@@ -1271,7 +1272,7 @@ describe("mountDirectoryTree: New folder", () => {
       expect(document.activeElement).toBe(newButton(el));
       expect(creates).toEqual([]);
 
-      // Auch von einem der beiden Knoepfe aus.
+      // From one of the two buttons as well.
       newButton(el).click();
       cancelButton(el).focus();
       key(cancelButton(el), "Escape");
@@ -1282,14 +1283,14 @@ describe("mountDirectoryTree: New folder", () => {
     }
   });
 
-  it("waehrend des Anlegens haelt Escape den Dialog offen und laesst die Zeile stehen", async () => {
+  it("while creating, Escape keeps the dialog open and leaves the row in place", async () => {
     const { el } = await mount({ initialPath: "/home/u/repo" });
     const onDocument = vi.fn();
     newButton(el).click();
     type(nameField(el), "neu");
     key(nameField(el), "Enter");
-    // Erst jetzt gehorcht: Enter laeuft durch (nur seine Vorgabe ist
-    // angehalten), Escape nicht.
+    // Listening only from here on: Enter passes through (only its default is
+    // prevented), Escape does not.
     document.addEventListener("keydown", onDocument);
     try {
       const escape = key(nameField(el), "Escape");
@@ -1303,7 +1304,7 @@ describe("mountDirectoryTree: New folder", () => {
     }
   });
 
-  it("Cancel schliesst die Eingabezeile und gibt den Fokus zurueck", async () => {
+  it("Cancel closes the input row and gives the focus back", async () => {
     const { el } = await mount({ initialPath: "/home/u/repo" });
     newButton(el).click();
     type(nameField(el), "halb");
@@ -1313,7 +1314,7 @@ describe("mountDirectoryTree: New folder", () => {
     expect(creates).toEqual([]);
   });
 
-  it("waehrend einer IME-Komposition gehoeren Enter und Escape dem Feld", async () => {
+  it("during an IME composition, Enter and Escape belong to the field", async () => {
     const { el } = await mount({ initialPath: "/home/u/repo" });
     newButton(el).click();
     type(nameField(el), "にほん");
@@ -1325,7 +1326,7 @@ describe("mountDirectoryTree: New folder", () => {
     expect(createRow(el)).not.toBeNull();
   });
 
-  it("hoechstens eine Eingabezeile: ein Klick auf eine Zeile schliesst sie, New folder setzt sie neu", async () => {
+  it("at most one input row: a click on a row closes it, New folder starts it anew", async () => {
     const { el } = await mount({ initialPath: "/home/u/repo" });
     newButton(el).click();
     type(nameField(el), "halb");
@@ -1337,12 +1338,12 @@ describe("mountDirectoryTree: New folder", () => {
     type(nameField(el), "halb");
     newButton(el).click();
     expect(el.querySelectorAll(".dir-new")).toHaveLength(1);
-    // Neu gesetzt: leer, mit Fokus.
+    // Started anew: empty, with the focus.
     expect(nameField(el).value).toBe("");
     expect(document.activeElement).toBe(nameField(el));
   });
 
-  it("Home und reveal() schliessen die Eingabezeile", async () => {
+  it("Home and reveal() close the input row", async () => {
     const { el, handle } = await mount({ initialPath: "/home/u/repo" });
     newButton(el).click();
     homeButton(el).click();
@@ -1355,14 +1356,14 @@ describe("mountDirectoryTree: New folder", () => {
     await flush();
   });
 
-  it("die Eingabezeile ueberlebt ein Neuzeichnen: dasselbe Feld, sein Wert, sein Fokus", async () => {
+  it("the input row survives a redraw: the same field, its value, its focus", async () => {
     const { el } = await mount({ initialPath: "/home/u/repo" });
     newButton(el).click();
     const input = nameField(el);
     type(input, "abc");
 
-    // Der Schalter entwertet jede Ebene und laedt die offenen nach; der Baum
-    // zeichnet dabei mehrfach neu, zwischendurch ohne die Zeile des Ordners.
+    // The switch invalidates every level and reloads the expanded ones; the
+    // tree redraws several times, in between without the folder's row.
     setHidden(el, true);
     expect(nameField(el)).toBe(input);
     expect(document.activeElement).toBe(input);
@@ -1373,16 +1374,16 @@ describe("mountDirectoryTree: New folder", () => {
     expect(input.value).toBe("abc");
     expect(document.activeElement).toBe(input);
     expect(createRow(el)!.previousElementSibling).toBe(row(el, "/home/u/repo"));
-    // Die Station steht weiter auf genau einer Zeile.
+    // The tab stop is still on exactly one row.
     expect(el.querySelectorAll('[data-path][tabindex="0"]')).toHaveLength(1);
   });
 
-  it("Tasten in der Eingabezeile bewegen weder die Station noch waehlen sie", async () => {
+  it("keys in the input row neither move the tab stop nor choose", async () => {
     const { el, onSelect } = await mount({ initialPath: "/home/u/repo" });
     newButton(el).click();
     const input = nameField(el);
     for (const name of ["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End"]) {
-      // Nicht angehalten: der Cursor im Feld soll sich bewegen.
+      // Not prevented: the cursor in the field should move.
       expect(key(input, name).defaultPrevented, name).toBe(false);
     }
     expect(station(el)).toBe("/home/u/repo");
@@ -1390,11 +1391,11 @@ describe("mountDirectoryTree: New folder", () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
-  it("eine aeltere Liste ueberschreibt die neu gelesene nicht", async () => {
-    // "New folder" auf einem zugeklappten Ordner setzt dessen erste Liste ab.
-    // Wer schnell tippt, legt an, bevor sie da ist; das Neulesen ist dann
-    // die zweite Anfrage auf denselben Pfad. Trifft die erste zuletzt ein,
-    // kennt sie den neuen Ordner nicht.
+  it("an older list does not overwrite the reloaded one", async () => {
+    // "New folder" on a collapsed folder sends that folder's first list
+    // request. A quick typist creates before it is answered; the reload is
+    // then the second request for the same path. If the first one arrives
+    // last, it does not know the new folder.
     const { el } = await mount({ initialPath: "/home/u/repo" });
     press(el, "ArrowDown");
     press(el, "ArrowDown");
@@ -1419,7 +1420,7 @@ describe("mountDirectoryTree: New folder", () => {
     expect(row(el, "/root")!.querySelector(".dir-row-note")).toBeNull();
   });
 
-  it("nach dem Entsorgen tut die spaete Antwort des Anlegens nichts mehr", async () => {
+  it("after dispose, the late answer of the create does nothing", async () => {
     const { el, calls, onSelect, handle } = await mount({ initialPath: "/home/u/repo" });
     newButton(el).click();
     type(nameField(el), "neu");
