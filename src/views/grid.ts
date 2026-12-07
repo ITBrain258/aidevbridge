@@ -1,28 +1,29 @@
-// Kachelraster: rechter Hauptbereich mit bis zu neun Kacheln, die sich nach
-// ihrer Zahl selbst anordnen (Spec 2026-10-19 §4), und Maximieren. Jede
-// Kachel hat eine feste `id`; dieses Modul fuehrt alles je `id` (`views`
-// unten), legt die Kacheln absolut nach `layoutTiles` und mountet
-// `TerminalHandle`s nur fuer sichtbare Kacheln; eine verborgene behaelt ihren
-// (Spec 2026-10-19 §8.1, Schritt 3). `state.tiles` ruehrt es nie an --
-// welche Session wohin kommt, entscheiden `AppState` und `tile-assignment.ts`.
+// The tile grid: the main area on the right with up to nine tiles that
+// arrange themselves by their number (grid spec 2026-10-19 §4), and maximize.
+// Each tile has a fixed `id`; this module keeps everything per `id` (`views`
+// below), places the tiles absolutely by `layoutTiles` and mounts
+// `TerminalHandle`s only for visible tiles; a hidden tile keeps its handle
+// (grid spec 2026-10-19 §8.1). It never writes `state.tiles` itself: which
+// session goes into which tile is decided by `AppState` and
+// `tile-assignment.ts`, and swaps and moves go through `AppState` methods.
 //
-// Drei Punkte, die dieses Modul falsch machen KANN, ohne dass ein Test
-// sofort rot wird:
-//  1. Ein sichtbar bleibendes Terminal darf NIE erneut gemountet werden --
-//     auch nicht, wenn sich seine Position aendert. `dispose()` schliesst den
-//     PTY-Kanal (`terminal.ts`), ein Remount waere ein frischer `tmux attach`
-//     mit vollem Repaint fuer nichts.
-//  2. Eine Kachel, die verborgen wird (Maximieren einer ANDEREN), behaelt
-//     ihren TerminalHandle samt Kanal und WebGL-Kontext; `setHidden` haelt nur
-//     das Messen an. Zurueckholen schliesst nichts und oeffnet nur, was
-//     inzwischen keinen lebenden Kanal mehr hat (Neuverbinden des Hosts,
-//     abgerissener Kanal; Spec 2026-10-19 §8.1, §10.2): Entsorgen und
-//     Neumontieren braeuchte mit N Kacheln eines Hosts bis zu 2N - 1 Kanaele,
-//     mit acht also 15 gegen acht PTY-Plaetze je Verbindung.
-//  3. Jede Aenderung, die die Pixelgroesse einer Kachel aendert, laeuft ueber
-//     GENAU EINEN entprellten Pfad: `TerminalHandle.refit()` (`terminal.ts`)
-//     -- niemals ein zweiter, eigener Entpreller hier und niemals ein
-//     direkter `resize_terminal`-Aufruf (Designsystem §5.5).
+// Three things this module CAN get wrong without a test failing at once:
+//  1. A terminal that stays visible must NEVER be mounted again, not even
+//     when its position changes. `dispose()` closes the PTY channel
+//     (`terminal.ts`); a remount would be a fresh `tmux attach` with a full
+//     repaint for nothing.
+//  2. A tile that becomes hidden (because ANOTHER tile is maximized) keeps
+//     its `TerminalHandle` with its channel and WebGL context; `setHidden`
+//     only stops the measuring. Restoring closes nothing and opens only what
+//     has lost its live channel meanwhile (a reconnected host, a dropped
+//     channel; grid spec 2026-10-19 §8.1, §10.2). Disposing and mounting
+//     again would need up to 2N - 1 channels for N tiles of a host (same
+//     spec, §3), so 15 for eight tiles, against eight PTY slots per
+//     connection (`owned_operations.rs`).
+//  3. Every change to the pixel size of a tile goes through EXACTLY ONE
+//     debounced path, `TerminalHandle.refit()` (`terminal.ts`): never a
+//     second debounce of its own here, and never a direct `resize_terminal`
+//     call (design system §5.5).
 
 import {
   AppState,
@@ -61,137 +62,141 @@ import { t } from "../i18n/t";
 import { isMacOS } from "../platform";
 import type { TranslationKey } from "../i18n/t";
 
-/** Unter dieser Breite in px zeigt der Kachelkopf nur das Noetigste
- * (`.tile--narrow` in styles.css): der Host weicht, Pille und Groessenchip
- * behalten ihr Zeichen. */
+/** Below this width in px the tile header shows only what it must
+ * (`.tile--narrow` in styles.css, grid spec 2026-10-19 §8.4): the host gives
+ * way, the status pill keeps only its dot and the size chip only the size.
+ * The class comes from here and not from a container query, which WKWebView
+ * supports only from Safari 16 (see styles.css). */
 export const NARROW_TILE_WIDTH = 260;
 
 export interface GridOptions {
-  /** Ein Fehler eines Terminals: `text` ist der Satz fuer seine Art (UX-Spec
-   * §6.9, §10), `detail` der Rohtext der Ursache fuer "Copy details". */
+  /** An error of a terminal: `text` is the sentence to show (UX spec §6.9,
+   * §10), `detail` the raw text of the cause, for "Copy details". */
   onTerminalError: (text: string, detail: string) => void;
-  /** Alle Rueckrufe zu einer Session nennen zuletzt ihren Socket (Spec
-   * 2026-10-25 §5): gleichnamige Sessions beider Sockets sind verschiedene. */
+  /** Every callback about a session names its socket last
+   * (standard-socket spec 2026-10-25 §5): sessions of the same name on the
+   * two sockets are different sessions. */
   onCloseTerminal: (hostId: string, name: string, socket: SessionSocket) => void;
-  /** Eine ausgefallene Hostverbindung wieder aufbauen; Anmeldung lebt in main.ts. */
+  /** Builds a failed host connection up again; signing in lives in
+   * `main.ts`. */
   onReconnectHost: (hostId: string) => void;
-  /** Design §11.2: "New session" aus dem Leerzustand
-   * der Rasterflaeche. Den Host waehlt main.ts mit derselben Zielhost-Kette
-   * wie Strg+Umschalt+N (UX-Spec §7.9) -- sonst stimmte der Tooltip "New
-   * session (Ctrl+Shift+N)" am Knopf nicht. Diese Datei entscheidet weder den
-   * Host noch, was der Klick bewirkt. */
+  /** "New session" in the empty grid. `main.ts` picks the host with the same
+   * target host chain as Ctrl+Shift+N (UX spec §7.9); otherwise the button's
+   * tooltip "New session (Ctrl+Shift+N)" would not be true. This file decides
+   * neither the host nor what the click does. */
   onNewSession: () => void;
-  /** Ein Terminalkanal endete, ohne dass ihn jemand geschlossen hat
-   * (`terminal://connection-lost`). Die Sperre setzt diese Datei nicht
-   * selbst -- sie meldet den Verlust; daran haengt eine Rueckfrage beim Host,
-   * und Backend-Aufrufe leben in main.ts.
+  /** A terminal channel ended without anyone closing it
+   * (`terminal://connection-lost`). This file does not set the lock itself;
+   * it reports the loss. `main.ts` locks the session (unless it reattaches)
+   * and asks the host for its session list; the backend calls live there.
    *
-   * `reattaching`: die Verbindung des Hosts lebt, und die Kachel haengt sich
-   * still neu an (UX-Spec §5.5). Dann zeigt sie "Reconnecting…" und darf
-   * nicht gesperrt werden; scheitert die Reihe, meldet sie das ueber
+   * `reattaching`: the host's connection is alive, and the tile reattaches
+   * itself silently (UX spec §5.5). It then shows "Reconnecting…" and must
+   * not be locked; if the series fails, the grid reports that through
    * `onTerminalOpenFailed`. */
   onConnectionLost: (hostId: string, name: string, reattaching: boolean, socket: SessionSocket) => void;
-  /** `open_terminal` wurde abgelehnt -- dieser Kanal ist gar nicht erst
-   * entstanden. Getrennt von `onTerminalError`, weil dort auch eine
-   * abgelehnte Zwischenablage und ein fehlgeschlagenes `resize_terminal`
-   * landen (siehe `MountOptions.onOpenFailed`); der Aufrufer sperrt daraufhin
-   * die Eingabe, und das darf ein Ctrl+Shift+V nicht ausloesen. Diese Datei
-   * entscheidet daraus wieder NICHTS -- sie meldet es, wie bei
-   * `onConnectionLost`. */
+  /** `open_terminal` was refused, so the channel never came into being, or a
+   * silent reattach series gave up (`giveUpReattach`). Separate from
+   * `onTerminalError`, because a failed copy or paste and a failed
+   * `resize_terminal` land there as well (see `MountOptions.onOpenFailed`):
+   * the caller locks the input on this one, and a failed paste must not do
+   * that. As with `onConnectionLost`, this file decides NOTHING from it; it
+   * only reports. */
   onTerminalOpenFailed: (hostId: string, name: string, socket: SessionSocket) => void;
-  /** Spec 2026-10-19 §8.3: das allererste `open_terminal` einer frisch
-   * geoeffneten Kachel scheiterte an einer Kanalgrenze. Statt `onTerminalError`
-   * und `onTerminalOpenFailed`; `detail` ist der Rohtext fuer "Copy details".
-   * Jede andere Kachel bleibt und meldet den Satz ueber `onTerminalError` samt
-   * Sperre (Spec §1 Nr. 1): eine, die schon einen Kanal hatte, die beim
-   * Montieren schon gesperrt war oder die der Nutzer mit "Reconnect" neu
-   * anhaengen liess. Ein stilles Wiederanhaengen meldet das nicht (seine Reihe
-   * entscheidet). */
+  /** The very first `open_terminal` of a newly opened tile failed at a
+   * channel limit (grid spec 2026-10-19 §8.3). Called instead of
+   * `onTerminalError` and `onTerminalOpenFailed`; `detail` is the raw text
+   * for "Copy details". Every other tile stays and reports the sentence
+   * through `onTerminalError`, with the lock (same spec, §1, item 1): one
+   * that had a channel already, one that was locked when it mounted, and one
+   * the user had reattached with "Reconnect" (`closesOnCapacity`). A silent
+   * reattach does not call this; its series decides (`giveUpReattach`). */
   onTerminalCapacity: (hostId: string, name: string, detail: string, socket: SessionSocket) => void;
 }
 
 export interface GridHandle {
   dispose(): void;
-  /** Der EINE entprellte Refit-Pfad (Designsystem §5.5) fuer alles, was diese
-   * Datei selbst nicht ausloest -- vor allem das Ziehen der Seitenleiste:
-   * der Ziehgriff committet auf `pointerup`, ruft danach
-   * dies hier. Ruft die Lage neu und `TerminalHandle.refit()` auf jeder
-   * sichtbaren Kachel auf -- der eigentliche Entpreller lebt in `terminal.ts`,
-   * nicht hier (ein zweiter eigener Timer waere der zweite Pfad, den §5.5
-   * verbietet). */
+  /** The ONE debounced refit path (design system §5.5) for everything this
+   * file does not cause itself, above all the sidebar: its resize handle
+   * when the user lets go (`onCommit`), collapsing and expanding it. Lays
+   * the tiles out again and calls `TerminalHandle.refit()` on every visible
+   * tile. The debounce itself lives in `terminal.ts`, not here: a second
+   * timer of its own would be the second path that design system §5.5
+   * forbids. */
   refit(): void;
-  /** Nur die Lage neu, ohne ein Terminal zu vermessen: `main.ts` ruft sie,
-   * solange die Seitenleiste gezogen wird (`SidebarResizeOptions.onInput`,
-   * Spec 2026-10-19 §4.5); vermessen wird einmal beim Loslassen ueber
+  /** Only the layout, without measuring a terminal: `main.ts` calls it while
+   * the sidebar is dragged (`SidebarResizeOptions.onInput`, grid spec
+   * 2026-10-19 §4.5); the terminals measure once on release, through
    * `refit`. */
   relayout(): void;
-  /** Legt den Tastaturfokus in das Terminal der aktuell fokussierten Kachel
-   * (Designsystem §7.5). Wirkungslos, wenn keine Kachel fokussiert ist, die
-   * fokussierte gerade unsichtbar ist oder in ihr kein Terminal montiert ist.
+  /** Puts the keyboard focus into the terminal of the focused tile (design
+   * system §7.5). Does nothing when no tile is focused, the focused one is
+   * hidden, or no terminal is mounted in it.
    *
-   * Der Aufrufer entscheidet WANN -- und das ist der ganze Auftrag: gerufen
-   * wird nur aus einer BENUTZERABSICHT heraus (`main.ts`: Sessionwahl,
-   * Maximieren, eine frisch angelegte Session), NIE aus `render()`,
-   * `reconcile()` oder dem Abonnenten. Der vierte Fokusweg liegt in dieser
-   * Datei selbst und braucht diesen Einstieg nicht: `requestReconnect`
-   * fokussiert seinen frischen Handle direkt, aus demselben Grund. Die eine
-   * Ausnahme in `reconcile` nimmt keinen Fokus, sie haelt ihn: lag er im
-   * Terminal einer Kachel, das gerade entsorgt wird, bekommt ihn das frische
-   * Terminal derselben Kachel (stilles Wiederanhaengen, neue Verbindung). Ein Fokusaufruf im Neuzeichnen
-   * bestuende zwar jede naive Zusicherung ("nach Ctrl+Shift+2 hat Terminal B
-   * den Fokus") und risse dem Nutzer trotzdem bei jeder im Hintergrund
-   * eintreffenden Sessionliste den Cursor aus der Seitenleiste. Dasselbe
-   * Vokabular wie das `takeFocus`-Flag der Roving-Umsetzungen
-   * (`sidebar.ts`, `directory-tree.ts`): der Fokuswunsch reist mit der
-   * Aktion, nicht mit dem Zustand. Ein Kachelziel setzt er nicht (UX-Spec
-   * §7.4): das `focusin` des Terminals ist nur ein Fokuswechsel. */
+   * The caller decides WHEN, and that is the whole point: it is called only
+   * from a USER ACTION (in `main.ts`: choosing a session, a newly created
+   * session, Ctrl+Shift+1-9, maximizing and others), NEVER from `render()`,
+   * `reconcile()` or the subscriber. A focus call in the redraw would pass
+   * every naive assertion ("after Ctrl+Shift+2 terminal B has the focus")
+   * and still pull the cursor out of the sidebar whenever a session list
+   * arrives in the background. The same idea as the `takeFocus` flag of the
+   * roving tab stops (`sidebar.ts`, `directory-tree.ts`): the wish for the
+   * focus travels with the action, not with the state.
+   *
+   * This file also focuses directly: on a user action (a press on the
+   * header, the maximize button, `requestReconnect`), and to keep a focus
+   * that would otherwise fall to <body> (the fresh terminal of the same tile
+   * in `reconcile`, the neighbour after a close in `renderPass`). It sets no
+   * tile target; there is none (grid spec 2026-10-19 §4.7). */
   focusActiveTile(): void;
-  /** Spec 2026-10-27 §5.2: eine Taste der Touch-Leiste an das Terminal der
-   * fokussierten, sichtbaren Kachel. Nimmt keinen Fokus: eine Taste wie Esc
-   * soll die Bildschirmtastatur nicht oeffnen. */
+  /** A key of the touch bar for the terminal of the focused, visible tile
+   * (Android spec 2026-10-27 §5.2). Takes no focus: a key such as Esc must
+   * not open the on-screen keyboard. */
   sendTouchKey(key: TouchKeyId): void;
-  /** Spec §12.2: reicht das Thema an jede gemountete Kachel durch. Kein fit(),
-   * kein resize_terminal -- xterm zeichnet nur den sichtbaren Schirm neu. */
+  /** Passes the theme on to every mounted tile (UI v2 spec §12.2). No fit(),
+   * no `resize_terminal`: xterm only redraws the visible screen. */
   applyTerminalTheme(theme: ThemeId): void;
-  /** UX-Spec §6.7: reicht die Schriftgroesse an jede gemountete Kachel durch.
-   * Anders als das Thema aendert sie Spalten und Zeilen; jede Kachel passt sich
-   * deshalb selbst ueber ihren entprellten Pfad an (`TerminalHandle.setFontSize`),
-   * hier gibt es keinen zweiten Timer. Eine spaeter gemountete Kachel liest die
-   * Groesse beim Bau aus `terminal-prefs`. */
+  /** Passes the font size on to every mounted tile (UX spec §6.7). Unlike
+   * the theme it changes columns and rows, so each tile adapts itself
+   * through its debounced path (`TerminalHandle.setFontSize`); there is no
+   * second timer here. A tile mounted later reads the size from
+   * `terminal-prefs` when it is built. */
   applyTerminalFontSize(size: number): void;
-  /** Spec 2026-10-19 §5.4: schiebt die fokussierte Kachel eine Position nach
-   * vorn (-1) oder hinten (1); die Live-Region sagt es an. Der Tastaturfokus
-   * bleibt im Terminal: sein Knoten bewegt sich nicht. */
+  /** Moves the focused tile one position earlier (-1) or later (1) (grid
+   * spec 2026-10-19 §5.4); the live region announces it. The keyboard focus
+   * stays in the terminal: its node does not move. */
   moveFocusedTile(delta: 1 | -1): void;
-  /** Spec 2026-10-19 §6.2: macht eine gewaehlte Kachel wiederfindbar. Gerufen
-   * nur aus einer Benutzerabsicht (Wahl einer Session, Strg+Umschalt+1-9,
-   * Hoch/Runter), nie aus `render`; ein Klick in eine Kachel loest es nicht
-   * aus. */
+  /** Makes a chosen tile easy to find (grid spec 2026-10-19 §6.2). Called
+   * only from a user action (choosing a session, Ctrl+Shift+1-9,
+   * Ctrl+Shift+Up/Down), never from `render`; a click into a tile does not
+   * cause it. */
   revealTile(id: number): void;
 }
 
-/** UX-Spec §6.1: so lange steht der Chip "Copied" im Kachelkopf. */
+/** How long the chip "Copied" stays in the tile header (UX spec §6.1). */
 const COPIED_CHIP_MS = 1200;
 
-/** Spec 2026-10-19 §5.4: erst ab so viel Bewegung wird ein Druck auf den
- * Kachelkopf ein Zug; darunter bleibt er ein Klick. */
+/** From this much movement in px on, a press on the tile header becomes a
+ * drag; below it, it stays a click (grid spec 2026-10-19 §5.4). */
 const HEAD_DRAG_THRESHOLD = 4;
 
-/** Spec 2026-10-19 §6.3: so lange leuchtet die Kontur beim Wiederfinden. */
+/** How long the outline lights up when a tile is revealed (grid spec
+ * 2026-10-19 §6.3). */
 const FLASH_MS = 600;
 
-/** Spec 2026-10-19 §8.4: darunter gilt eine Kachel als schmal. */
+/** Below these, a tile counts as narrow (grid spec 2026-10-19 §8.4). */
 const NARROW_COLS = 80;
 const NARROW_ROWS = 20;
 
-/** Feste Tasten der Zwischenablage (UX-Spec §8.3): sie stehen nicht in
- * `DEFAULT_KEYMAP`, weil sie ohne Umschalt gelten (`terminal-clipboard.ts`) --
- * wie die Esc-Zeile der Shortcuts-Seite. */
+/** The fixed keys of the clipboard (UX spec §6.1, §8.3). They are not in
+ * `DEFAULT_KEYMAP`, because they work without Shift (`terminal-clipboard.ts`),
+ * like the Esc row of the Shortcuts page. */
 const CLIPBOARD_COPY_KEY = "Ctrl+C";
 const CLIPBOARD_PASTE_KEY = "Ctrl+V";
 
-/** UX-Spec §6.9, §10: der Satz fuer jeden Fehlerpfad des Terminals.
- * `terminal.ts` meldet nur die Art; Texte und Sessionname kennt diese Datei. */
+/** The sentence for each error path of the terminal (UX spec §6.9, §10).
+ * `terminal.ts` reports only the kind; this file knows the texts and the
+ * session name. */
 function terminalErrorText(kind: TerminalErrorKind, session: string, detail: string): string {
   switch (kind) {
     case "open":
@@ -209,14 +214,16 @@ function terminalErrorText(kind: TerminalErrorKind, session: string, detail: str
   }
 }
 
-/** Spec 2026-10-19 §8.3: die Rohtexte der Kanalgrenzen, wie das Frontend sie
- * sieht (`open_terminal` liefert `Result<(), String>`): Oeffnungen je Host
- * (commands.rs), schliessende Pumpen (connection.rs), Exec- und PTY-Kanaele
- * (owned_operations.rs). Backend-Tests legen den Wortlaut aller vier fest
- * (`terminal_ownership_tests.rs`, `connection/tests.rs`, `operation_control.rs`,
- * `operation_tests.rs`); aendert er sich trotzdem, faellt die Meldung auf den
- * allgemeinen Satz zurueck. Dass jeder Eintrag dort woertlich steht, prueft
- * `capacity-errors.contract.test.ts`. */
+/** The raw texts of the channel limits as the frontend sees them
+ * (`open_terminal` returns `Result<(), String>`; grid spec 2026-10-19 §8.3):
+ * pending opens per host (`commands.rs`), closing pumps (`connection.rs`),
+ * exec and PTY channels (`owned_operations.rs`, worded in
+ * `operation_control.rs`). Backend tests pin the wording of all four
+ * (`terminal_ownership_tests.rs`, `connection/tests.rs`,
+ * `operation_control.rs`, `operation_tests.rs`); if it changes all the same,
+ * the message falls back to the general sentence.
+ * `capacity-errors.contract.test.ts` checks that each entry appears verbatim
+ * in the Rust sources. */
 export const CAPACITY_ERRORS: readonly string[] = [
   "too many terminal setups are already pending for this host",
   "too many terminal output tasks are still closing",
@@ -228,22 +235,24 @@ export function isCapacityError(detail: string): boolean {
   return CAPACITY_ERRORS.some((text) => detail.includes(text));
 }
 
-/** Rohtexte des Backends, hinter denen oft die Shell des Hosts steckt:
- * tmux hat den Attach nicht bestaetigt, obwohl noch Zeit war
- * (`ATTACH_NOT_CONFIRMED` in commands.rs). Gemessen am 16.11.: Schreibt die
- * Shell nur mit Terminal, bemerken Host-Pruefung und Liste nichts, und das
- * Oeffnen scheitert so. Dass jeder Eintrag in den Rust-Quellen steht, prueft
- * `capacity-errors.contract.test.ts`. */
+/** Raw backend texts that often have the host's shell behind them: tmux did
+ * not confirm the attach although there was time left
+ * (`ATTACH_NOT_CONFIRMED` in `commands.rs`). Measured on a real host: if the
+ * shell prints only when it has a terminal, the host check and the session
+ * list notice nothing, and opening fails this way (shell output report
+ * 2026-11-16 in `docs/messungen/`, section 1).
+ * `capacity-errors.contract.test.ts` checks that each entry appears in the
+ * Rust sources. */
 export const SHELL_TERMINAL_ERRORS: readonly string[] = ["attach wrapper was not confirmed"];
 
 export function isShellTerminalError(detail: string): boolean {
   return SHELL_TERMINAL_ERRORS.some((text) => detail.includes(text));
 }
 
-/** Texte und Kuerzel des Terminalmenues (UX-Spec §6.3). `terminal.ts` kennt
- * weder `en.json` noch eine Kuerzeltabelle und bekommt alles von hier: die
- * Kuerzel fuer Suchen und die festen Tasten mit Umschalt kommen aus der
- * Tabelle, Strg+C und Strg+V sind die festen Tasten oben. */
+/** The labels and shortcuts of the terminal menu (UX spec §6.3).
+ * `terminal.ts` does not know `en.json` and gets them all from here: the
+ * shortcuts come from `DEFAULT_KEYMAP`, except plain Ctrl+C and Ctrl+V, the
+ * fixed keys above. */
 function terminalMenuTexts(): TerminalMenuTexts {
   return {
     items: {
@@ -262,10 +271,10 @@ function terminalMenuTexts(): TerminalMenuTexts {
   };
 }
 
-/** Texte der Suchleiste (UX-Spec §6.6). `terminal.ts` kennt weder `en.json` noch
- * die Platzhalterersetzung und bekommt alles fertig von hier; den Zaehler als
- * Funktion, damit die Vorlage `{current}/{total}` durch `t` geht wie jede
- * andere. */
+/** The labels of the search bar (UX spec §6.6). `terminal.ts` knows neither
+ * `en.json` nor the placeholder filling and gets them finished from here; the
+ * counter as a function, so that the template `{current}/{total}` goes
+ * through `t` like any other. */
 function terminalSearchTexts(): TerminalSearchTexts {
   return {
     placeholder: t("terminal.search.placeholder"),
@@ -280,44 +289,43 @@ function terminalSearchTexts(): TerminalSearchTexts {
 }
 
 interface ResolvedSession {
-  /** Die `settings.toml`-ID -- geht an die Rueckrufe zurueck, die in
-   * `main.ts`/`app-state.ts` landen (`AppState` denkt ausschliesslich in
-   * diesem Raum, siehe `Host.runtimeId`). */
+  /** The `settings.toml` ID. It goes back to the callbacks that end in
+   * `main.ts` and `app-state.ts` (`AppState` thinks only in this ID space,
+   * see `Host.runtimeId`). */
   hostId: string;
-  /** Die Laufzeit-ID derselben Verbindung, oder `null`, wenn dieser Host
-   * gerade keine hat. Geht an `mountTerminal`, weil JEDER Aufruf dort eine
-   * lebende Verbindung meint -- und sie ist zugleich das Merkmal, an dem
-   * `reconcile` erkennt, dass eine Kachel an einer ANDEREN Verbindung haengt
-   * als der aktuellen. */
+  /** The runtime ID of the same host's connection, or `null` when the host
+   * has none. It goes to `mountTerminal`, because EVERY call there means a
+   * live connection, and it is also how `reconcile` tells that a tile hangs
+   * on a DIFFERENT connection than the current one. */
   runtimeHostId: string | null;
-  /** Der Zustand dieses Hosts, aus derselben Quelle wie `runtimeHostId` --
-   * kein zweiter Suchlauf.
+  /** The state of this host, from the same lookup as `runtimeHostId`, with
+   * no second search.
    *
-   * `reconcile` montiert nur bei `connected`. Eine Laufzeit-ID allein reicht
-   * nicht: bei `failed` bleibt die alte ID ABSICHTLICH stehen (siehe
-   * `Host.runtimeId`), eine Kachel ohne Terminal -- etwa eine
-   * verborgene, deren Kanal mit der vorigen Verbindung ging -- montierte beim
-   * Zurueckholen sonst gegen eine TOTE Verbindung.
+   * `reconcile` mounts only on `connected`. A runtime ID alone is not
+   * enough: on `failed` the old ID stays ON PURPOSE (see `Host.runtimeId`),
+   * and a tile without a terminal (say, a hidden one whose channel went with
+   * the previous connection) would otherwise mount against a DEAD connection
+   * when it is shown again.
    *
-   * VERBOT, ausgesprochen statt vorausgesetzt: dieses Feld beeinflusst
-   * AUSSCHLIESSLICH die Montagebedingung -- nie den zweiteiligen Early-Out
-   * in `reconcile`, nie `mountedKey`/`mountedRuntimeId`. Geriete es in den
-   * Vergleich, waere die Folge unmittelbar zerstoererisch: `onConnectHost`
-   * setzt `setHostState(..., "connecting")` VOR dem `connect_host`-Aufruf --
-   * ein Druck auf "Retry" entsorgte dann sofort jede Kachel dieses Hosts,
-   * samt der letzten sichtbaren Ausgabe, fuer die die Sperrleiste ueberhaupt
-   * existiert. */
+   * A rule, stated rather than assumed: this field must never enter the
+   * two-part early exit in `reconcile`, nor `mountedKey` or
+   * `mountedRuntimeId`. In that comparison it would be destructive at once:
+   * `connectHost` in `main.ts` sets the host to `connecting` BEFORE it calls
+   * `connect_host`, so a press on "Retry" would dispose every tile of this
+   * host at once, with the last visible output that the lock strip exists
+   * for. */
   hostState: HostState;
-  /** UX-Spec §5.4: der Host wird gerade neu verbunden. Seine Kacheln zeigen
-   * dann "Reconnecting…" statt der Sperrleiste. */
+  /** The host is being reconnected (UX spec §5.4). Its tiles then show
+   * "Reconnecting…" instead of the lock strip. */
   hostReconnecting: boolean;
   name: string;
-  /** Spec 2026-10-25 §5: der Socket der Session, fuer Montage und Rueckrufe. */
+  /** The session's socket, for mounting and for the callbacks
+   * (standard-socket spec 2026-10-25 §5). */
   socket: SessionSocket;
   hostLabel: string;
-  /** `updateTileHead` braucht dieses Feld, um die
-   * Sperrleiste zu zeigen -- ueber denselben Aufloeser wie Titel/Hostname,
-   * statt eines zweiten Suchlaufs durch `state.hosts`. */
+  /** For the lock strip in `updateTileHead`, and for `reconcile`: from the
+   * same lookup as the title and the host name, with no second search
+   * through `state.hosts`. */
   inputLocked: boolean;
   sessionId: number | null;
   serverPid: number | null;
@@ -329,7 +337,7 @@ interface ResolvedSession {
   statusReason: string | null;
 }
 
-/** Die numerische Identitaet, mit der eine Kachel montiert wurde. */
+/** The numeric identity a tile was mounted with. */
 interface BoundIdentity {
   sessionId: number;
   serverPid: number | null;
@@ -342,11 +350,12 @@ function boundIdentity(session: ResolvedSession): BoundIdentity | null {
     : { sessionId: session.sessionId, serverPid: session.serverPid, serverStartTime: session.serverStartTime };
 }
 
-/** Steht unter dem Namen inzwischen eine andere Session -- eine andere ID
- * oder ein anderer tmux-Server? Der Name ist nie Identitaet (MVP-Spec,
- * Nachtrag 2026-09-13): eine Neuanlage gleichen Namens ist eine neue
- * Session, die alte ist beendet. Ohne numerische Bindung auf einer der
- * beiden Seiten laesst sich das nicht sagen. */
+/** Does the name stand for another session by now: another session ID, or
+ * another tmux server (compared only when both sides know its PID and start
+ * time)? The name is never the identity (MVP spec §4.2 and its addendum of
+ * 2026-09-13): a new session of the same name is a new session, and the old
+ * one has ended. Unless both sides carry a numeric binding, there is no
+ * telling. */
 function replacedSince(identity: BoundIdentity | null, now: ResolvedSession): boolean {
   if (identity === null || now.sessionId === null) return false;
   if (now.sessionId !== identity.sessionId) return true;
@@ -357,9 +366,9 @@ function replacedSince(identity: BoundIdentity | null, now: ResolvedSession): bo
   );
 }
 
-/** Ueber `sessionKey()` verglichen, nicht per String-Zerlegung -- der
- * Schluessel ist ausserhalb von `app-state.ts` ein opaker Wert (dasselbe
- * Muster wie `AppState.closeTile`). */
+/** Compared through `sessionKeyOf()`, not by taking the key apart: outside
+ * `app-state.ts` the key is an opaque value (the same pattern as
+ * `#releaseSession` in `app-state.ts`). */
 function resolveSession(state: AppState, key: string): ResolvedSession | null {
   for (const host of state.hosts) {
     const session = host.sessions.find((s) => sessionKeyOf(s) === key);
@@ -394,59 +403,61 @@ interface TileRefs {
   focusedFlag: HTMLSpanElement;
   title: HTMLSpanElement;
   host: HTMLSpanElement;
-  /** Spec 2026-10-25 §7: "tmux" neben dem Host bei einer Session des
-   * Standard-Sockets; im schmalen Kopf bleibt nur das Symbol. */
+  /** "tmux" next to the host for a session of the default socket
+   * (standard-socket spec 2026-10-25 §7); in the narrow header only the
+   * symbol stays. */
   tmuxMark: HTMLSpanElement;
-  /** Designsystem §8.3, Punkt 1: Warndreieck + Text
-   * rechts im Kachelkopf, neben den Kopf-Schaltflaechen. */
+  /** A warning triangle and "Disconnected" on the right of the tile header,
+   * next to its buttons (design system §8.3, item 1). */
   lockChip: HTMLSpanElement;
-  /** UX-Spec §5.4, §5.5: der ruhige Hinweis "Reconnecting…" mit Drehsymbol,
-   * an der Stelle von `lockChip` und STATT der Sperrleiste. Er sitzt im Kopf,
-   * damit sein Kommen und Gehen die Terminalgroesse nicht aendert: ein
-   * Resize direkt nach dem Wiederanhaengen kostete einen inline rendernden
-   * Agenten den Verlauf (V12) und verschoebe den gerade gelieferten Verlauf
-   * (§5.6). */
+  /** The quiet notice "Reconnecting…" with a spinner, in the place of
+   * `lockChip` and INSTEAD of the lock strip (UX spec §5.4, §5.5). It sits
+   * in the header, so that its coming and going does not change the
+   * terminal's size. A resize right after reattaching would make an agent
+   * that renders inline lose its history (V12 of spec 2026-07-25), and it
+   * would shift the history just delivered (UX spec §5.6). */
   quietChip: HTMLSpanElement;
-  /** Sein Text: "Reconnecting…" oder, solange das Terminal auf einen Platz
-   * wartet, "Opening…" (Spec 2026-10-19 §8.1, `updateTileHead`). */
+  /** Its text: "Reconnecting…", or "Opening…" while the terminal waits for a
+   * slot (grid spec 2026-10-19 §8.1, `updateTileHead`). */
   quietText: HTMLSpanElement;
-  /** UX-Spec §6.1: Haekchen + "Copied" nach jedem Kopieren, links vom
-   * `lockChip`. Leer, solange nichts anzuzeigen ist (`showCopied`). */
+  /** A check mark and "Copied" after every copy, left of `lockChip` (UX spec
+   * §6.1). Empty while there is nothing to show (`showCopied`). */
   copiedChip: HTMLSpanElement;
-  /** Spec 2026-10-19 §8.4: "{cols}×{rows} · narrow" im Kopf. */
+  /** "{cols}×{rows} · narrow" in the header (grid spec 2026-10-19 §8.4). */
   narrowChip: HTMLSpanElement;
-  /** Sein Text, der in einer schmalen Kachel kuerzt (`chipText`). */
+  /** Its text, shortened in a narrow tile (`chipText`). */
   narrowText: HTMLSpanElement;
-  /** UI v2 8.2: der Agentenplatz zwischen Titel und Host (M1.2-Pille). */
+  /** The agent slot between the title and the host, for the status pill
+   * (UI v2 spec §8.2 and its addendum on the agent status pill). */
   agentSlot: HTMLSpanElement;
   maximizeBtn: HTMLButtonElement;
-  /** Spec 8.2: der Icon-Kasten, dessen Inhalt zwischen `maximize-2` und
-   * `minimize-2` wechselt (`swapIcon`). */
+  /** The icon box whose content switches between `maximize-2` and
+   * `minimize-2` (`swapIcon`; UI v2 spec §8.2). */
   maximizeIcon: HTMLSpanElement;
   maximizeLabel: Text;
   closeBtn: HTMLButtonElement;
-  /** Designsystem §8.3, Punkt 2: der 32-px-Streifen
-   * zwischen Kopf und Terminal-Viewport. */
+  /** The 32 px strip between the header and the terminal's viewport (design
+   * system §8.3, item 2). */
   lockStrip: HTMLDivElement;
-  /** Die Meldungszeile der Leiste: fettes "Disconnected" plus `lockMessage`.
-   * Sie kuerzt in einer schmalen Kachel und traegt dafuer ihren vollen Text
-   * als Tooltip. */
+  /** The message line of the strip: a bold "Disconnected" and then
+   * `lockMessage`. It is shortened when the tile is too narrow, and so it
+   * carries its full text as a tooltip. */
   lockText: HTMLSpanElement;
   lockMessage: Text;
-  /** Fehlt bei einer beendeten Session: dort gibt es nichts mehr anzuhaengen
-   * (UX-Spec §5.5). */
+  /** Hidden for a session that has ended or been replaced: there is nothing
+   * left to attach to (UX spec §5.5). */
   lockReconnectBtn: HTMLButtonElement;
   terminal: HTMLDivElement;
 }
 
-/** Tastenhinweis als Chip: <kbd>Ctrl+Shift+N</kbd> plus Wort (Spec 8.1, 10).
+/** A key hint as a chip: <kbd>Ctrl+Shift+N</kbd> and a word (UI v2 spec
+ * §10).
  *
- * `wrap` ist der TRAEGER des Chips, nicht bloss ein Vorgabewert: im
- * Leerzustand das `<li>` selbst, ohne Angabe ein eigenes `<span>`. Die
- * Schnittstelle verlangt dort `li > kbd + span` -- eine
- * zusaetzliche Huelle im `<li>` waere der erste `span`-Nachfahre und damit
- * genau das, was ein `li.querySelector("span")` faende: die Huelle mit
- * Kuerzel UND Wort statt des Wortes allein. */
+ * `wrap` is the element that IS the chip, not merely a default: in the empty
+ * grid the `<li>` itself, without it a new `<span>`. The empty grid's list
+ * is `li > kbd + span` (`grid.test.ts` reads the word as the first `span` of
+ * each `li`); an extra wrapper in the `<li>` would be that first `span`, with
+ * the key AND the word instead of the word alone. */
 function keyHint(
   action: KeymapAction,
   wordKey: TranslationKey,
@@ -462,10 +473,11 @@ function keyHint(
   return wrap;
 }
 
-/** Der Text eines Kopfchips: in eigenem Element, denn
- * `text-overflow` wirkt nur in einem Blockcontainer. Direkt im Flex-Chip waere
- * der Text ein anonymes Element und wuerde in einer schmalen Kachel bloss
- * abgeschnitten statt mit Ellipse gekuerzt (styles.css, `.tile-chip-text`). */
+/** The text of a header chip, in an element of its own, because
+ * `text-overflow` works only in a block container. Directly in the flex chip
+ * the text would be an anonymous box, and in a narrow tile it would merely
+ * be cut off instead of shortened with an ellipsis (`.tile-chip-text` in
+ * styles.css). */
 function chipText(text: string): HTMLSpanElement {
   const span = document.createElement("span");
   span.className = "tile-chip-text";
@@ -473,9 +485,10 @@ function chipText(text: string): HTMLSpanElement {
   return span;
 }
 
-/** Icon im 16er-Kasten mit `data-icon` fuer Tests und Wechsel. Dasselbe
- * Muster wie der Aufklapppfeil der Seitenleiste: das SVG selbst traegt nur
- * Pfade, der Name gehoert deshalb als Datenattribut daneben. */
+/** An icon in a box of fixed size, with `data-icon` for the tests and for
+ * swapping. The same pattern as the chevron of the sidebar's host row: the
+ * SVG itself carries only paths, so the name goes next to it as a data
+ * attribute. */
 function iconBox(name: IconName, size = 16): HTMLSpanElement {
   const box = document.createElement("span");
   box.className = "icon-box";
@@ -502,25 +515,23 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
   gridEl.className = "grid";
   root.appendChild(gridEl);
 
-  // Design §11.2, Designsystem §5.6: "Host verbunden, keine Session" zeigt
-  // keine schwarze, leere Rasterflaeche ohne Text und Aktion, sondern diese
-  // Karte. §5.6 verbietet ausdruecklich leere Kachelrahmen in
-  // diesem Zustand ("Die Grid-Flaeche zeigt KEINE leeren Kachelrahmen"), also
-  // ersetzt diese Karte das GANZE Raster, nicht nur eine einzelne Kachel.
-  // `.grid-empty[hidden]` (styles.css) sorgt dafuer, dass `hidden` hier
-  // tatsaechlich greift -- eine Autoren-`display`-Regel wuerde die
-  // UA-`[hidden]`-Regel sonst ueberstimmen (siehe die globale
-  // `[hidden]`-Regel in styles.css). `.grid` hat keine eigene
-  // `display`-Regel, dort greift die UA-Regel ohnehin.
+  // With no tile open, the grid area shows this card, not a black, empty
+  // area without text or action (design system §5.6, UI v2 spec §10).
+  // Design system §5.6 forbids empty tile frames ("The grid area shows NO
+  // empty tile frames"), so the card replaces the WHOLE grid, not a single
+  // tile. `hidden` works on it: styles.css sets its `display` only for
+  // `.grid-empty:not([hidden])`, with `.grid-empty[hidden]` and the global
+  // `[hidden]` rule as a backup, since an author `display` rule would beat
+  // the UA rule for `[hidden]`. `.grid` has no `display` rule of its own, so
+  // the UA rule is enough there.
   const emptyState = document.createElement("div");
   emptyState.className = "grid-empty";
   emptyState.hidden = true;
 
-  // Vertikale Position "etwas oberhalb der Mitte" (Designsystem §5.6, 38%
-  // statt 50% Hoehe) -- zwei Abstandshalter mit Wachstumsverhaeltnis 38:62
-  // teilen die verfuegbare HOEHE korrekt auf (anders als prozentuales
-  // Padding, das sich laut Spezifikation auf die BREITE des umgebenden
-  // Blocks bezieht, hier also die falsche Achse traefe).
+  // Placed "a little above the middle" (design system §5.6: at 38 % of the
+  // height, not 50 %). Two spacers that grow 38:62 split the available
+  // HEIGHT; percentage padding would refer to the WIDTH of the containing
+  // block, the wrong axis here.
   const emptySpacerTop = document.createElement("div");
   emptySpacerTop.className = "grid-empty-spacer";
   emptySpacerTop.style.flexGrow = "38";
@@ -543,24 +554,25 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
   emptyButton.type = "button";
   emptyButton.className = "btn btn--primary";
   emptyButton.textContent = t("grid.empty.newSession");
-  // UX-Spec §8.4: der Tooltip nennt Strg+Umschalt+N, und das stimmt, weil der
-  // Klick dieselbe Zielhost-Kette nimmt wie das Kuerzel (§7.9, main.ts).
+  // The tooltip names Ctrl+Shift+N (UX spec §8.4), and that is true because
+  // the click takes the same target host chain as the shortcut (UX spec
+  // §7.9, `main.ts`).
   emptyButton.title = titleWithShortcut(t("grid.empty.newSession"), "session.new");
   emptyButton.addEventListener("click", () => {
     if (!disposed) opts.onNewSession();
   });
   emptyCard.appendChild(emptyButton);
-  // Spec 10: ohne verbundenen Host statt der Pille ein gedaempfter Satz. Ein
-  // ausgegrauter Knopf verspraeche eine Handlung, die hier nicht bloss gerade
-  // gesperrt ist -- es gibt nichts, worauf sie wirken koennte.
+  // With no connected host, a muted sentence instead of the button (UI v2
+  // spec §10). A greyed-out button would promise an action that is not
+  // merely unavailable for now: there is nothing it could act on.
   const emptyConnectFirst = document.createElement("p");
   emptyConnectFirst.className = "grid-empty-connect-first";
   emptyConnectFirst.textContent = t("grid.empty.connectFirst");
   emptyCard.appendChild(emptyConnectFirst);
-  // UX-Spec §7.9: der Leerzustand zeigt nur Kuerzel, die hier wirken -- Suchen
-  // und Maximieren brauchen ein Terminal und fehlen deshalb. "All shortcuts"
-  // ist Strg+,: die Einstellungen fuehren die ganze Liste. Das `<li>` IST der
-  // Chip (siehe `keyHint`), keine zusaetzliche Huelle.
+  // The empty grid shows only shortcuts that work here (UX spec §7.9):
+  // search and maximize need a terminal and are left out. "All shortcuts"
+  // opens the settings (`settings.open`), which carry the whole list. The
+  // `<li>` IS the chip (see `keyHint`), with no extra wrapper.
   const emptyKeys = document.createElement("ul");
   emptyKeys.className = "grid-empty-keys";
   const KEY_ROWS: ReadonlyArray<readonly [KeymapAction, TranslationKey]> = [
@@ -582,16 +594,18 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
 
   root.appendChild(emptyState);
 
-  /** Steht der Knopf "New session" oder der Satz "Connect a host ..." (Spec
-   * 10)? Welcher Host die Session bekommt, entscheidet main.ts (§7.9). */
+  /** Does the empty grid show the button "New session" or the sentence
+   * "Connect a host …" (UI v2 spec §10)? Which host gets the session is
+   * decided by `main.ts` (UX spec §7.9). */
   function hasConnectedHost(): boolean {
     return state.hosts.some((h) => h.state === "connected");
   }
 
-  // Designsystem §7.2: einmalige Ansage beim Maximieren. Eigenes,
-  // dauerhaftes Element statt eines pro Ereignis neu erzeugten Knotens --
-  // ein neu eingefuegter `aria-live`-Knoten wird nicht zuverlaessig
-  // vorgelesen, nur eine Textaenderung an einem bereits vorhandenen.
+  // The live region of the grid: the one-time announcement on maximize
+  // (design system §7.2), moved tiles and revealed tiles. One lasting element
+  // instead of a node created per event: a newly inserted `aria-live` node is
+  // not read out reliably, only a change of text in one that is already
+  // there.
   const announce = document.createElement("div");
   announce.className = "ab-visually-hidden";
   announce.setAttribute("aria-live", "polite");
@@ -599,82 +613,85 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
 
   el.appendChild(root);
 
-  /** Eine laufende Reihe des stillen Wiederanhaengens (siehe unten). */
+  /** A running series of silent reattaching (see below). */
   interface ReattachEntry {
     key: string;
     hostId: string;
     name: string;
     socket: SessionSocket;
-    /** Die Verbindung, auf der der Kanal verloren ging. */
+    /** The connection on which the channel was lost. */
     runtimeId: string;
-    /** Die Session, an der der verlorene Kanal hing. Haengt unter dem Namen
-     * inzwischen eine andere, ist diese beendet (`replacedSince`). */
+    /** The session the lost channel was attached to. If the name stands for
+     * another session by now, this one has ended (`replacedSince`). */
     identity: BoundIdentity | null;
     series: TileReattach;
-    /** Die zuletzt still gehaltene Fehlermeldung eines Versuchs -- fuer die
-     * Konsole, wenn die Reihe aufgibt. */
+    /** The last error of an attempt, held back quietly: for the console when
+     * the series gives up, or for the capacity message if it was a channel
+     * limit (`giveUpReattach`). */
     lastError: string | null;
   }
 
-  /** Alles, was das Raster je Kachel fuehrt -- je `id`, nicht je Position:
-   * Tauschen und Verschieben aendern die Position, nie diese Buchhaltung
-   * (Spec 2026-10-19 §4.3). `mountedKey` und `mountedRuntimeId` bewegen sich
-   * IMMER zusammen (gesetzt beim Mounten, geleert beim Entsorgen); den Grund
-   * fuer beide nennt `reconcile`. */
+  /** Everything the grid keeps per tile, per `id` and not per position:
+   * swapping and moving change the position, never this bookkeeping (grid
+   * spec 2026-10-19 §4.3). `mountedKey` and `mountedRuntimeId` are set
+   * together when a handle is mounted and cleared together when it is
+   * disposed; `reconcile` gives the reason for both. `requestReconnect` and
+   * `attemptReattach` clear only `mountedKey`, which makes the next
+   * `reconcile` dispose the handle and mount a fresh one. */
   interface TileView {
     id: number;
     refs: TileRefs;
     handle: TerminalHandle | null;
-    /** Der Schluessel, MIT dem `handle` gemountet wurde. */
+    /** The key that `handle` was mounted WITH. */
     mountedKey: string | null;
-    /** Die Laufzeit-ID, mit der `handle` gemountet wurde. */
+    /** The runtime ID that `handle` was mounted with. */
     mountedRuntimeId: string | null;
-    /** Sessionschluessel, dessen entsorgtes Terminal den Tastaturfokus hatte,
-     * bis dort ein frisches Terminal derselben Session montiert ist. */
+    /** The session key whose disposed terminal had the keyboard focus, until
+     * a fresh terminal of the same session is mounted in this tile. */
     refocus: string | null;
     reattach: ReattachEntry | null;
-    /** Der Timer, der den Chip "Copied" wieder leert. */
+    /** The timer that clears the chip "Copied" again. */
     copiedTimer: number | undefined;
-    /** Timer, der das Aufleuchten beendet. */
+    /** The timer that ends the lighting up. */
     flashTimer: number | undefined;
-    /** Sperrzustand aus dem vorigen Render (`render` refittet bei Wechsel). */
+    /** The lock state of the previous render (`render` refits on a change). */
     lastLocked: boolean;
-    /** Hatte diese Kachel je einen Kanal (ein gelungenes `open_terminal`)? Eine
-     * Kachel mit Kanal bleibt an einer Kanalgrenze mit Sperrleiste und
-     * "Reconnect" (`closesOnCapacity`; Spec 2026-10-19 §1 Nr. 1, §5.8, §8.3). */
+    /** Did this tile ever have a channel (a successful `open_terminal`)? A
+     * tile that had one stays at a channel limit, with the lock strip and
+     * "Reconnect" (`closesOnCapacity`; grid spec 2026-10-19 §1, item 1,
+     * and §5.8). */
     hadChannel: boolean;
-    /** Wurde die Session dieser Kachel durch eine gleichnamige ersetzt? Dann
-     * nennt die Sperrleiste sie beendet und bietet kein "Reconnect" an, das an
-     * die neue haengen wuerde. Faellt mit dem naechsten angehaengten Kanal. */
+    /** Was this tile's session replaced by one of the same name? Then the
+     * lock strip calls it ended and offers no "Reconnect", which would attach
+     * to the new one. Cleared by the next channel that attaches. */
     replaced: boolean;
-    /** Hat der Nutzer diese Kachel mit "Reconnect" neu anhaengen lassen? Die
-     * Sperre faellt dabei vor dem frischen Terminal (`requestReconnect`), das
-     * Montieren sieht sie also nicht mehr; die Marke haelt fest, dass die Kachel
-     * den Weg zurueck angeboten hat, auch wenn sie nie einen Kanal hatte, weil
-     * ihr erstes Oeffnen anders scheiterte (`closesOnCapacity`; Spec 2026-10-19
-     * §1 Nr. 1, §8.3). */
+    /** Did the user have this tile reattached with "Reconnect"? The lock is
+     * lifted before the fresh terminal mounts (`requestReconnect`), so the
+     * mount no longer sees it; this mark records that the tile has offered
+     * the way back, even if it never had a channel because its first open
+     * failed for another reason (`closesOnCapacity`; grid spec 2026-10-19 §1,
+     * item 1). */
     reconnectRequested: boolean;
-    /** Spec 2026-10-19 §8.1 (Schritt 3): wartet das Terminal dieser Kachel auf
-     * einen Platz fuer sein `open_terminal` (`MountOptions.onQueued`)? Dann
-     * steht "Opening…" im Kopf, und die Eingabe ist gesperrt
-     * (`updateTileHead`). Gehoert zum Handle: wo `view.handle = null` steht,
-     * steht auch `view.queued = false`. */
+    /** Does this tile's terminal wait for a slot for its `open_terminal`
+     * (`MountOptions.onQueued`; grid spec 2026-10-19 §8.1)? Then the header
+     * shows "Opening…" and the input is locked (`updateTileHead`). Belongs to
+     * the handle: wherever `view.handle = null` is set, so is
+     * `view.queued = false`. */
     queued: boolean;
-    /** Lage der letzten `updateLayout`, `null`, solange verborgen. */
+    /** The rectangle of the last `updateLayout`; `null` while hidden. */
     rect: Rect | null;
   }
   const views = new Map<number, TileView>();
 
-  /** Spec 2026-10-19 §8.1 (Schritt 3): hoechstens vier `open_terminal` je Host
-   * zugleich, der Rest wartet. EINE Schlange fuer alle Terminals dieses
-   * Rasters; Schluessel ist die Laufzeit-ID, unter der `mountTerminal`
-   * einreiht. Erstes Montieren, "Reconnect", stilles Wiederanhaengen und eine
-   * neue Verbindung montieren alle in `reconcile` und reihen sich darum alle
-   * hier ein. */
+  /** At most four `open_terminal` calls per host at once; the rest wait
+   * (grid spec 2026-10-19 §8.1). ONE queue for all terminals of this grid;
+   * the key is the runtime ID that `mountTerminal` queues under. The first
+   * mount, "Reconnect", a silent reattach and a new connection all mount in
+   * `reconcile`, so all of them queue here. */
   const openQueue = createOpenQueue();
 
-  /** Lebt diese Ansicht noch? Rueckrufe eines Terminals koennen nach dem
-   * Schliessen seiner Kachel eintreffen. */
+  /** Is this view still live? Callbacks of a terminal can arrive after its
+   * tile has closed. */
   function isLive(view: TileView): boolean {
     return !disposed && views.get(view.id) === view;
   }
@@ -683,53 +700,55 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     const tileRoot = document.createElement("div");
     tileRoot.className = "tile";
     tileRoot.dataset.tileId = String(id);
-    // `focusin` bubbelt sowohl bei einem Klick (xterm fokussiert sein
-    // internes `<textarea>` programmatisch, das loest `focusin` aus) als
-    // auch bei Tab-Navigation zu einer der beiden Kopf-Schaltflaechen --
-    // EIN Mechanismus fuer Maus UND Tastatur statt zweier getrennter
-    // Click-/Keydown-Pfade. Er setzt NUR den Fokus, kein Kachelziel (UX-Spec
-    // §7.4): auch `focusActiveTile` nach jedem Oeffnen kommt hier an, und als
-    // Zielklick ersetzte die naechste Sessionwahl die eben geoeffnete (A-03).
+    // `focusin` bubbles both on a click (xterm focuses its inner `<textarea>`
+    // from code, which fires `focusin`) and on Tab to a button of the tile:
+    // ONE mechanism for mouse AND keyboard instead of separate click and
+    // keydown paths. It sets ONLY the focus; there is no tile target (grid
+    // spec 2026-10-19 §4.7), and `focusActiveTile` after every open arrives
+    // here as well.
     tileRoot.addEventListener("focusin", () => {
       if (disposed) return;
-      // Spec 2026-10-19 §4.3: die DOM-Reihenfolge folgt der Entstehung, nicht
-      // der Anzeige. Wandert der Tastaturfokus (etwa per Tab) in eine ANDERE
-      // Kachel, nennt die Live-Region darum Nummer und Session -- ohne
-      // Aufleuchten, das gehoert der Wahl (§6.2). Wege, die den Fokus in `state`
-      // schon vorher gesetzt haben, sagen selbst an und hier nichts doppelt an:
-      // eine Wahl und Strg+Umschalt+1-9 (`revealTile`, mit Aufleuchten), der
-      // Druck auf den Kopf (`pointerdown` unten) und das Schliessen einer
-      // Kachel (`render`).
+      // The DOM order follows creation, not display (grid spec 2026-10-19
+      // §4.3). So when the keyboard focus moves into ANOTHER tile (say, by
+      // Tab), the live region names its number and session. The tile does
+      // not light up: that is for choosing a tile (same spec, §6.2). Paths
+      // that set the focus in `state` beforehand announce on their own, and
+      // nothing is announced twice here: choosing a session and
+      // Ctrl+Shift+1-9 (`revealTile`, which lights up), a press on the header
+      // (`pointerdown` below) and closing a tile (`render`).
       const entering = state.focusedTile !== id;
       state.focusTile(id);
       if (entering) announceTile(id);
     });
-    // Spec 2026-10-19 §4.7, §5.4: ein Druck auf den Kopf fokussiert die Kachel
-    // und kann ein Zug zum Tauschen werden. Nicht die Kopfknoepfe (Befehle),
-    // nicht das Terminal (das fokussiert ueber `focusin`), nur die Haupttaste.
+    // A press on the header focuses the tile and can become a drag that swaps
+    // it (grid spec 2026-10-19 §4.7, §5.4). Not on the header's buttons
+    // (commands), not in the terminal (it focuses through `focusin`), and only
+    // with the main button.
     tileRoot.addEventListener("pointerdown", (event) => {
       if (disposed || event.button !== 0) return;
       const target = event.target instanceof Element ? event.target : null;
       if (!target?.closest(".tile-head") || target.closest(".tile-btn")) return;
-      // `preventDefault` laesst den Tastaturfokus, wo er war (wie am Griff der
-      // Seitenleiste, `sidebar-resize.ts`); ohne es schoebe der Browser ihn
-      // nach diesem Lauscher auf <body> und machte das `focus()` unten
-      // zunichte. Darum legt der Klick ihn selbst in diese Kachel (Spec
-      // 2026-10-19 §4.7 "fokussiert", wie Strg+Umschalt+1-9) -- sonst gingen
-      // die Tasten weiter in das Terminal der vorher fokussierten Kachel,
-      // waehrend diese hier fokussiert aussieht. Klick und Doppelklick kommen
-      // trotzdem durch.
+      // `preventDefault` leaves the keyboard focus where it was (as at the
+      // sidebar's resize handle, `sidebar-resize.ts`); without it the browser
+      // would move it to <body> after this listener and undo the `focus()`
+      // below. So the press puts the focus into this tile itself (grid spec
+      // 2026-10-19 §4.7: the click "focuses", like Ctrl+Shift+1-9); otherwise
+      // the keys would still go into the terminal of the tile focused before,
+      // while this one looks focused. Click and double click still get
+      // through.
       //
-      // Ohne Terminal in dieser Kachel (der Host ist ausgefallen, getrennt oder
-      // verbindet noch) gibt es nichts zu fokussieren, und `preventDefault`
-      // liesse den Fokus im Terminal der vorigen Kachel: Eingabe und die
-      // Terminal-Akkorde (Strg+Umschalt+W/F/C, in `terminal.ts`) wirkten dort
-      // weiter. Darum faellt er wie ohne `preventDefault` auf <body>.
+      // With no terminal in this tile (the host has failed, is disconnected
+      // or still connecting) there is nothing to focus, and `preventDefault`
+      // would leave the focus in the terminal of the previous tile: typing
+      // and the terminal's chords (Ctrl+Shift+W/F/C, in `terminal.ts`) would
+      // still act there. So the focus falls to <body>, as without
+      // `preventDefault`.
       //
-      // Der Fokus steht in `state`, bevor das Terminal ihn bekommt: dessen
-      // `focusin` sieht keinen Wechsel, und ohne Terminal gibt es keins. Wechselt
-      // der Druck die Kachel, sagt darum er selbst Nummer und Session an (Spec
-      // §4.3), ohne Aufleuchten, das gehoert der Wahl (§6.2).
+      // The focus is set in `state` before the terminal gets it, so the
+      // terminal's `focusin` sees no change (and without a terminal there is
+      // none). When the press changes the tile, it announces the number and
+      // session itself (grid spec 2026-10-19 §4.3). The tile does not light
+      // up: that is for choosing a tile (same spec, §6.2).
       event.preventDefault();
       const entering = state.focusedTile !== id;
       state.focusTile(id);
@@ -742,14 +761,14 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
 
     const head = document.createElement("div");
     head.className = "tile-head";
-    // Spec §7.2: "Doppelklick auf den Kachelkopf ODER Ctrl+Shift+M"
-    // maximiert -- der Knopf unten deckt dieselbe Aktion bereits ab, aber
-    // der Doppelklick ist die im Entwurf vorgefuehrte, von Kachelsystemen
-    // erwartete Geste. `closest(".tile-btn")` schliesst Doppelklicks AUF
-    // eine der beiden Kopf-Schaltflaechen aus -- sonst wuerde ein
-    // Doppelklick auf "Schliessen" zusaetzlich die Kachel maximieren, und
-    // ein Doppelklick auf "Maximieren" den Zustand zweimal umschalten
-    // (deren eigener `click`-Handler feuert dabei ohnehin schon zweimal).
+    // A double click on the header maximizes, like the button and
+    // Ctrl+Shift+M (grid spec 2026-10-19 §5.4, §5.6): the button below covers
+    // the same action, but the double click is the gesture people expect
+    // from tiling layouts. `closest(".tile-btn")` leaves out double clicks ON
+    // one of the header's buttons: otherwise a double click on Close would
+    // also maximize the tile, and a double click on Maximize would toggle a
+    // third time, since the button's own `click` handler already runs
+    // twice.
     head.addEventListener("dblclick", (event) => {
       if (disposed) return;
       if (event.target instanceof Element && event.target.closest(".tile-btn")) return;
@@ -760,8 +779,8 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     badge.className = "badge";
     head.appendChild(badge);
 
-    // Designsystem §6.2: "nicht sichtbar, aber gefordert" -- Screenreader-
-    // Text zusaetzlich zu `aria-current` auf der Kachel selbst.
+    // Design system §6.2: "not visible, but required": text for the screen
+    // reader, in addition to `aria-current` on the tile itself.
     const focusedFlag = document.createElement("span");
     focusedFlag.className = "ab-visually-hidden";
     focusedFlag.hidden = true;
@@ -771,8 +790,8 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     title.className = "tile-title";
     head.appendChild(title);
 
-    // UI v2 8.2: der Agentenplatz steht zwischen Titel und Host. Ohne
-    // Statusdaten ist er `hidden` und nimmt so auch keine Flex-Luecke ein.
+    // The agent slot sits between the title and the host (UI v2 spec §8.2).
+    // Without status data it is `hidden`, so it takes no flex gap either.
     const agentSlot = document.createElement("span");
     agentSlot.className = "tile-agent";
     agentSlot.hidden = true;
@@ -792,11 +811,11 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     tmuxMark.append(icon("terminal", 12), tmuxWord);
     head.appendChild(tmuxMark);
 
-    // Designsystem §8.3, Punkt 1: "rechts erscheint ein
-    // Chip: Warndreieck + Text 'Input locked'" -- vor den Kopf-Schaltflaechen
-    // eingefuegt, damit er wie diese von `.tile-acts`s `margin-left: auto`
-    // an den rechten Rand gezogen wird (dasselbe Prinzip wie der
-    // Maximiert-Chip, der stattdessen in `maximizeBtn` selbst lebt).
+    // Design system §8.3, item 1: on the right a chip appears, a warning
+    // triangle and a text ("Disconnected", `tile.inputLocked`, UX spec §10).
+    // It goes into `.tile-acts` before the header's buttons, so that the
+    // group's `margin-left: auto` pulls it to the right edge with them (the
+    // same idea as the maximized chip, which lives in `maximizeBtn` itself).
     const lockChip = document.createElement("span");
     lockChip.className = "tile-lock-chip";
     lockChip.hidden = true;
@@ -804,15 +823,15 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     lockChipInd.className = "ind ind-warn";
     lockChip.appendChild(lockChipInd);
     lockChip.appendChild(chipText(t("tile.inputLocked")));
-    // UX-Spec §6.1: "Copied" nach jedem Kopieren, auch ueber OSC 52. Der Chip
-    // ist selbst die Live-Region und bleibt dauerhaft im Baum, nur sein
-    // Inhalt kommt und geht (`showCopied`) -- ein eben erst eingeblendeter
-    // aria-live-Knoten wird nicht zuverlaessig vorgelesen (siehe `announce`).
+    // "Copied" after every copy, also through OSC 52 (UX spec §6.1). The chip
+    // is the live region itself and stays in the tree for good; only its
+    // content comes and goes (`showCopied`), because an `aria-live` node that
+    // has just appeared is not read out reliably (see `announce`).
     const copiedChip = document.createElement("span");
     copiedChip.className = "tile-copied";
     copiedChip.setAttribute("aria-live", "polite");
-    // Dieselbe Form wie die ruhige Zeile der Seitenleiste (UX-Spec §5.7):
-    // gedaempfter Text mit Drehsymbol, ohne Rahmen und ohne Flaeche.
+    // The same form as the sidebar's quiet line (UX spec §5.7): muted text
+    // with a spinner, without a border and without a background.
     const quietChip = document.createElement("span");
     quietChip.className = "tile-quiet";
     quietChip.hidden = true;
@@ -823,8 +842,9 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     quietChip.append(quietSpinner, quietText);
     const acts = document.createElement("span");
     acts.className = "tile-acts";
-    // Spec 2026-10-19 §8.4: zeigt die Groesse, solange die Kachel nach dem Fit
-    // unter 80 Spalten oder 20 Zeilen hat (`updateNarrow`); sonst verborgen.
+    // Shows the size while the tile has fewer than 80 columns or 20 rows
+    // after the fit (`updateNarrow`, grid spec 2026-10-19 §8.4); otherwise
+    // hidden.
     const narrowChip = document.createElement("span");
     narrowChip.className = "tile-narrow";
     narrowChip.hidden = true;
@@ -844,46 +864,46 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     maximizeBtn.appendChild(maximizeLabel);
     maximizeBtn.addEventListener("click", () => {
       if (disposed) return;
-      // Spec 2026-10-19 §8.1 (Schritt 3): Maximieren verbirgt die uebrigen
-      // Kacheln, ihre Terminals bleiben. Strg+Umschalt+W und Strg+Umschalt+M
-      // wirken auf die fokussierte Kachel in `AppState`; die muss die dieses
-      // Knopfes sein, nicht eine, die er gleich verbirgt. Ein Druck auf einen
-      // Kopfknopf setzt den Fokus nicht selbst (`pointerdown` nimmt die Knoepfe
-      // aus), und der Knopf nimmt ihn nicht in jedem Weg an (`click()` aus der
-      // Hilfstechnik). Darum wie der Druck auf den Kopf: Fokus in `state`, dann
-      // ins Terminal -- bevor maximiert wird. Ohne Ansage der Kachel: die des
-      // Maximierens nennt sie schon.
+      // Maximizing hides the other tiles; their terminals stay (grid spec
+      // 2026-10-19 §8.1). Ctrl+Shift+M acts on the focused tile in
+      // `AppState`, and Ctrl+Shift+W on the terminal that has the keyboard
+      // focus (`terminal.ts`); both must be this button's tile, not one it is
+      // about to hide. A press on a header button does not set the focus
+      // (`pointerdown` leaves the buttons out), and the button does not take
+      // it on every path (`click()` from assistive technology). So, as for a
+      // press on the header: the focus goes into `state`, then into the
+      // terminal, before the tile is maximized. The tile is not announced:
+      // the maximize announcement names it already.
       state.focusTile(id);
       views.get(id)?.handle?.focus();
-      // Direkt auf `AppState`, keine Rueckruf-Vermittlung: Maximieren ist
-      // reiner UI-Zustand ohne Backend-Seiteneffekt (anders als Schliessen
-      // unten, das den PTY-Kanal betrifft und deshalb dem Aufrufer gehoert).
+      // Straight to `AppState`, with no callback in between: maximizing is UI
+      // state with no effect on the backend. Closing goes through the caller
+      // (`requestClose`).
       state.toggleMaximize(id);
     });
     acts.appendChild(maximizeBtn);
 
-    // Gemeinsame Schliessen-Logik fuer die Kopf-Schaltflaeche UND die
-    // Sperrleiste (Designsystem §8.3 Punkt 2, "Close terminal"
-    // sekundaer) -- dieselbe Aufloesung, ein einziger Aufrufer von
-    // `opts.onCloseTerminal`.
+    // The close of the header button AND of the lock strip (design system
+    // §8.3, item 2: "Close terminal" as the secondary button), with one
+    // lookup for both. Ctrl+Shift+W reaches `opts.onCloseTerminal` through
+    // `MountOptions.onCloseTerminal` in `reconcile`.
     function requestClose(): void {
       if (disposed) return;
       const key = state.tileById(id)?.sessionKey;
       if (!key) return;
       const resolved = resolveSession(state, key);
-      // Delegiert an den Aufrufer statt selbst `state.closeTile` zu rufen:
-      // main.ts entscheidet, was "geschlossen" ausser der
-      // Zustandsaenderung noch bedeutet. Die eigentliche Entsorgung des
-      // `TerminalHandle` laeuft trotzdem ueber `render()`: sobald der
-      // Aufrufer die Kachel schliesst, sieht die naechste
-      // Zustandsbenachrichtigung das und entsorgt hier (`syncViews`).
+      // Handed to the caller instead of calling `state.closeTile` here; the
+      // caller decides what closing means (`closeSessionTile` in `main.ts`).
+      // The `TerminalHandle` is still disposed through `render()`: once the
+      // caller has closed the tile, the next notification of the state sees
+      // it, and `syncViews` disposes the handle.
       if (resolved) opts.onCloseTerminal(resolved.hostId, resolved.name, resolved.socket);
     }
 
-    /** Lebender Host: den Kanal an Ort und Stelle ersetzen. Ausgefallener
-     * Host: die Verbindung samt Anmeldung wieder aufbauen und die letzte
-     * Ausgabe bis dahin behalten. Ein laufender Verbindungsversuch wird nicht
-     * verdoppelt. */
+    /** A live host: replace the channel in place. A host without a
+     * connection: build the connection up again, signing in included, and
+     * keep the last output until then. A connection attempt under way is not
+     * started twice. */
     function requestReconnect(): void {
       if (disposed) return;
       const key = state.tileById(id)?.sessionKey;
@@ -893,37 +913,38 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
       if (resolved.hostState === "connecting") return;
       const view = views.get(id);
       if (!view) return;
-      // Spec 2026-10-19 §1 Nr. 1, §8.3: ab hier hat der Nutzer diese Kachel neu
-      // anhaengen lassen. Scheitert das an einer Kanalgrenze, bleibt sie
-      // stehen, selbst wenn sie nie einen Kanal hatte, weil ihr erstes Oeffnen
-      // anders scheiterte: sie bietet den Weg zurueck schon an
-      // (`closesOnCapacity`). Die Marke gilt fuer beide Wege unten: bei einem
-      // lebenden Host faellt die Sperre noch VOR dem frischen Terminal und ist
-      // beim Montieren nicht mehr zu sehen; beim ausgefallenen bleibt sie bis
-      // zur neuen Verbindung, und das Montieren sieht sie selbst.
+      // From here on, the user has had this tile reattached (grid spec
+      // 2026-10-19 §1, item 1). If that fails at a channel limit, the tile
+      // stays, even if it never had a channel because its first open failed
+      // for another reason: it offers the way back already
+      // (`closesOnCapacity`). The mark counts for both paths below: on a live
+      // host the lock is lifted BEFORE the fresh terminal and is gone when it
+      // mounts; on a failed host it stays until the new connection, and the
+      // mount sees it itself.
       view.reconnectRequested = true;
       if (resolved.hostState !== "connected") {
         opts.onReconnectHost(resolved.hostId);
         return;
       }
-      // Spec 2026-10-19 §5.8: wie das stille Wiederanhaengen -- `reconcile`
-      // entsorgt das gesperrte Terminal und montiert in DIESER Kachel ein
-      // frisches. Position, Fokus und Maximieren bleiben -- nicht ueber
-      // `closeTile` und `openSession`, das koennte die Kachel verschieben.
+      // Like a silent reattach (grid spec 2026-10-19 §5.8): `reconcile`
+      // disposes the locked terminal and mounts a fresh one in THIS tile.
+      // Position, focus and maximize stay. Not through `closeTile` and
+      // `openSession`: those could move the tile.
       //
-      // Die Reihenfolge ist eine Korrektheitsbedingung: erst `mountedKey`
-      // leeren, dann die Sperre loesen. Deren Benachrichtigung faehrt das
-      // Neuzeichnen, das die Sperrleiste ausblendet, BEVOR `reconcile`
-      // montiert -- das frische Terminal misst ohne den 32-px-Streifen, meldet
-      // seine Endgroesse mit `open_terminal` und braucht keinen Refit (Spec
-      // §4.5). Umgekehrt refittete jenes Neuzeichnen den alten, toten Handle.
-      // Das `render()` danach wirkt nur, wenn keine Sperre zu loesen war: dann
-      // benachrichtigt `applyInputLocks` nicht.
+      // The order is needed for correctness: first clear `mountedKey`, then
+      // lift the lock. The lock's notification runs the redraw that hides
+      // the lock strip BEFORE `reconcile` mounts, so the fresh terminal
+      // measures without the 32 px strip, reports its final size with
+      // `open_terminal` and needs no refit (same spec, §4.5). In the other
+      // order, that redraw would refit the old, dead handle. The `render()`
+      // after it acts only when there was no lock to lift: then
+      // `applyInputLocks` does not notify.
       view.mountedKey = null;
       state.applyInputLocks([], [key]);
       render();
-      // Dieselbe Benutzerabsicht wie jede andere Sessionwahl, also derselbe
-      // Fokusweg (Designsystem §7.5); der Handle ist hier schon der neue.
+      // The same user action as any other choice of a session, so the same
+      // path for the focus (design system §7.5); the handle here is the new
+      // one already.
       view.handle?.focus();
     }
 
@@ -931,10 +952,10 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     closeBtn.type = "button";
     closeBtn.className = "tile-btn btn btn--text";
     closeBtn.setAttribute("aria-label", t("tile.close"));
-    // UX-Spec §8.4: der Tooltip nennt das Kuerzel, der Name bleibt schlicht.
+    // The tooltip names the shortcut; the name stays plain (UX spec §8.4).
     closeBtn.title = titleWithShortcut(t("tile.close"), "session.close");
-    // Icon statt Textglyphe (Spec 13.1) -- reines Ornament, der Name steckt
-    // weiterhin in `aria-label`/`title`.
+    // An icon instead of a text glyph (UI v2 spec §13.1), pure ornament: the
+    // name is in `aria-label` and `title`.
     closeBtn.appendChild(iconBox("x"));
     closeBtn.addEventListener("click", requestClose);
     acts.appendChild(closeBtn);
@@ -942,37 +963,35 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     head.appendChild(acts);
     tileRoot.appendChild(head);
 
-    // Designsystem §8.3, Punkt 2: "Reconnect"
-    // (primaer) neben "Close terminal" (sekundaer). Ein `TerminalHandle`
-    // laesst sich nicht an Ort und Stelle entsperren -- aber genau dafuer
-    // gibt es das Entsorgen-und-neu-Mounten, das `reconcile()` ohnehin
-    // ueberall benutzt. Reconnect ersetzt den Kanal an Ort und Stelle
-    // (`requestReconnect`, Spec 2026-10-19 §5.8).
+    // Design system §8.3, item 2: "Reconnect" (primary) next to "Close
+    // terminal" (secondary). A `TerminalHandle` cannot be unlocked in place,
+    // but disposing it and mounting a fresh one, as `reconcile()` does
+    // everywhere, replaces the channel in place (`requestReconnect`, grid
+    // spec 2026-10-19 §5.8).
     //
-    // Darum laeuft der Knopf nicht ueber `openSession`: `openSession` loescht
-    // `inputLocked` NICHT fuer eine Session, die schon in einer Kachel steht
-    // -- sonst hoebe ein blosser Klick auf die Sessionzeile die Sperre optisch
-    // auf, ohne einen Kanal zu ersetzen. Die Sperre faellt nur, wo
-    // tatsaechlich ein frischer Kanal kommt: hier unmittelbar davor
-    // (`requestReconnect`), sonst nach der Montage in `reconcile`.
+    // So the button does not go through `openSession`: `openSession` does
+    // NOT clear `inputLocked` for a session that is in a tile already;
+    // otherwise a mere click on the session row would lift the lock on
+    // screen without replacing a channel. Apart from a fresh connection,
+    // which lifts all locks of its host (`setRuntimeId` in `app-state.ts`),
+    // the lock is lifted only where a fresh channel really comes: here right
+    // before it (`requestReconnect`), otherwise after the mount in
+    // `reconcile`.
     //
-    // Ob das `open_terminal` danach ERFOLGREICH ist, entscheidet das
-    // Backend: die Pumpaufgabe entfernt bei einem Verbindungsverlust nur den
-    // `terminals`-Eintrag, NIE den Transport aus `AppState::hosts`
-    // (commands.rs) -- `open_terminal_impl` findet ihn also und ruft
-    // `open_attach` -> `channel_open_session()`. Ist die SSH-Verbindung
-    // wirklich tot, schlaegt das fehl, die Ablehnung laeuft ueber
-    // `terminal.ts`s `onError` in `opts.onTerminalError` und damit sichtbar
-    // in den globalen Fehlerhinweis (main.ts) -- kein stiller Fehlschlag,
-    // der nur so AUSSIEHT, als haette er gewirkt.
+    // Whether the new `open_terminal` succeeds is up to the backend. When a
+    // channel ends, the pump removes only that channel's entry in
+    // `terminals`, never the host's connection (`commands.rs`), so
+    // `open_terminal_tagged_impl` finds the host and opens a new SSH channel.
+    // If the connection is really dead, that fails, and the refusal shows in
+    // the error banner (`onError` in `terminal.ts`, then
+    // `opts.onTerminalError`): no silent failure that only LOOKS as if it
+    // worked.
     //
-    // Der i18n-Schluessel heisst `tile.reconnect`, nicht wie in Designsystem
-    // §8.5 aufgefuehrt `error.terminal.reconnect`: `en.json` hat keinen
-    // `error.*`-Namensraum, und §8.5s Namen wurden bei der Umsetzung
-    // durchgehend an die tatsaechliche Struktur angeglichen (dort
-    // `sidebar.session.open`, hier `sidebar.state.sessionOpen`). Dieser
-    // Knopf sitzt im selben Streifen wie `tile.close` und traegt deshalb
-    // dessen Praefix -- Angleichung, keine Abweichung aus Versehen.
+    // The i18n key is `tile.reconnect`, not `error.terminal.reconnect` as in
+    // design system §8.5: `en.json` has no `error.*` namespace, and its keys
+    // follow its own structure rather than that list
+    // (`sidebar.state.sessionOpen` instead of `sidebar.session.open`). The
+    // button sits in the same strip as `tile.close` and so takes its prefix.
     const lockStrip = document.createElement("div");
     lockStrip.className = "tile-lock";
     lockStrip.hidden = true;
@@ -1040,8 +1059,8 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     if (!isLive(view)) return;
     const chip = view.refs.copiedChip;
     window.clearTimeout(view.copiedTimer);
-    // Ein zweites Kopieren, solange der Chip steht, verlaengert nur die
-    // Anzeige -- der Inhalt bleibt, die Region sagt nichts doppelt an.
+    // A second copy while the chip shows only makes it stay longer: the
+    // content stays, so the region announces nothing twice.
     if (!chip.hasChildNodes()) {
       const check = iconBox("check", 14);
       check.classList.add("icon-box--sm");
@@ -1056,8 +1075,8 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     view.refs.copiedChip.replaceChildren();
   }
 
-  /** Spec 2026-10-19 §8.4: unter 80 Spalten oder 20 Zeilen sagt der Kopf es.
-   * Die App verkleinert nie selbst und schliesst nichts. */
+  /** Below 80 columns or 20 rows the header says so (grid spec 2026-10-19
+   * §8.4). The app never makes anything smaller itself and closes nothing. */
   function updateNarrow(view: TileView, cols: number, rows: number): void {
     if (!isLive(view)) return;
     const narrow = cols < NARROW_COLS || rows < NARROW_ROWS;
@@ -1067,9 +1086,9 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
       view.refs.narrowChip.removeAttribute("title");
       return;
     }
-    // Zwei Teile, damit eine schmale Kachel nur die Groesse zeigt (styles.css):
-    // die Groesse und der Rest des Satzes. Steht die Groesse in einer
-    // Uebersetzung nicht vorn, bleibt der Satz ganz.
+    // Two parts, the size and the rest of the sentence, so that a narrow tile
+    // shows only the size (styles.css). If a translation does not put the
+    // size first, the sentence stays whole.
     const params = { cols: String(cols), rows: String(rows) };
     const full = t("tile.narrow", params);
     const size = t("tile.narrow.size", params);
@@ -1088,49 +1107,48 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     view.refs.narrowChip.title = full;
   }
 
-  /** Spec 2026-10-19 §8.1 (Schritt 3): das Terminal der Kachel wartet auf
-   * einen Platz fuer sein `open_terminal` oder hat ihn bekommen. Waehrend
-   * `render` laeuft (ein Terminal reiht sich beim Montieren ein; eine
-   * entsorgte Kachel gibt ihren Platz frei) zeichnet das nicht selbst neu
-   * (`rendering`), und die Koepfe stimmen trotzdem: Kommt die Meldung in
-   * `syncViews`, sehen die Koepfe, die `render` danach berechnet, sie schon;
-   * kommt sie in `reconcile`, stehen die Koepfe davor schon, und `render`
-   * zieht sie nach dem Abgleich nach. Sonst, etwa wenn ein anderes Oeffnen
-   * antwortet und den Platz freigibt, zeichnet es neu. */
+  /** The tile's terminal waits for a slot for its `open_terminal`, or has got
+   * one (grid spec 2026-10-19 §8.1). While `render` runs (a terminal joins
+   * the queue when it mounts; a disposed tile frees its slot) this does not
+   * redraw itself (`rendering`), and the headers are right all the same: a
+   * report in `syncViews` comes before `render` computes the headers, so
+   * they see it; a report in `reconcile` comes after, and `render` updates
+   * those headers after the reconcile. Otherwise, say when another open
+   * answers and frees its slot, this redraws. */
   function setQueued(view: TileView, queued: boolean): void {
     if (view.queued === queued) return;
     view.queued = queued;
     if (!rendering) render();
   }
 
-  // --- Stilles Wiederanhaengen (UX-Spec §5.5) ---------------------------
+  // --- Silent reattach (UX spec §5.5) -------------------------------------
   //
-  // Verliert eine Kachel ihren Kanal, waehrend die Verbindung ihres Hosts
-  // lebt, haengt sie sich bis zu dreimal selbst neu an (Zeitplan in
-  // `tile-reattach.ts`). Ein Versuch ist ein frisches Terminal in DERSELBEN
-  // Kachel, also ein neues `open_terminal` mit Verlauf (§5.6) -- dieselbe
-  // Aktion wie "Reconnect" (`requestReconnect`), nur ohne dessen
-  // Fokuswechsel: ein Versuch im Hintergrund darf den Platz der Kachel nicht
-  // aendern und den Fokus nirgends hinziehen. Lag der Fokus im alten
-  // Terminal, bekommt ihn das frische zurueck (`reconcile`) -- sonst fiele er
-  // mit dem entsorgten auf <body>.
-  // Gegen einen toten Host versucht die Kachel nichts; dort verbindet main.ts
-  // den Host neu (§5.4), und die neue Laufzeit-ID montiert die Kachel ohnehin.
-  // Eine verborgene Kachel (eine andere ist maximiert) behaelt ihre Reihe; der
-  // faellige Versuch wartet, bis Fenster und Kachel wieder zu sehen sind
-  // (Spec 2026-10-19 §8.1, Schritt 3): verborgen montiert `reconcile` nicht.
+  // When a tile loses its channel while its host's connection is alive, it
+  // reattaches itself up to three times (the schedule is in
+  // `tile-reattach.ts`). An attempt is a fresh terminal in the SAME tile, so
+  // a new `open_terminal` with history (UX spec §5.6): the same action as
+  // "Reconnect" (`requestReconnect`), only without its focus call. An
+  // attempt in the background must not change the tile's place nor pull the
+  // focus anywhere. If the focus was in the old terminal, the fresh one gets
+  // it back (`reconcile`); otherwise it would fall to <body> with the
+  // disposed one.
+  // Against a dead host the tile tries nothing; there `main.ts` reconnects
+  // the host (UX spec §5.4), and the new runtime ID mounts the tile anyway.
+  // A hidden tile (another one is maximized) keeps its series; the due
+  // attempt waits until the window and the tile can be seen again (grid spec
+  // 2026-10-19 §8.1), because `reconcile` does not mount a hidden tile.
 
-  /** Kann die Kachel gerade nicht angehaengt werden, weil man sie nicht sieht?
-   * Das Fenster ist verborgen, oder eine andere Kachel ist maximiert. */
+  /** Is the tile out of reach for an attempt because it cannot be seen? The
+   * window is hidden, or another tile is maximized. */
   function reattachHidden(view: TileView): boolean {
     return document.hidden || !state.visibleTileIds().includes(view.id);
   }
 
-  /** Ruft `callback` einmal, sobald Fenster UND Kachel wieder zu sehen sind:
-   * beim naechsten `visibilitychange` oder bei der naechsten Benachrichtigung
-   * des Zustands, die die Kachel zeigt (Zurueckholen). Dieser Abonnent kommt
-   * erst nach `render` an die Reihe, das Neuzeichnen steht dann schon. Liefert
-   * die Abmeldung. */
+  /** Calls `callback` once, as soon as the window AND the tile can be seen
+   * again: on the next `visibilitychange`, or on the next notification of
+   * the state that shows the tile (restoring). This subscriber comes after
+   * `render`, so the redraw is done by then. Returns the unsubscribe
+   * function. */
   function whenVisible(view: TileView, callback: () => void): () => void {
     const check = (): void => {
       if (reattachHidden(view)) return;
@@ -1146,7 +1164,7 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     return stop;
   }
 
-  /** `terminal://connection-lost` einer Kachel. */
+  /** `terminal://connection-lost` of a tile. */
   function onTerminalLost(view: TileView, mounted: ResolvedSession, runtimeId: string): void {
     if (!isLive(view)) return;
     const key = sessionKey(mounted.hostId, mounted.name, mounted.socket);
@@ -1171,13 +1189,12 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     const reattaching = alive && entry !== null && entry.series.lost();
     if (!reattaching) cancelReattach(view);
     opts.onConnectionLost(mounted.hostId, mounted.name, reattaching, mounted.socket);
-    // Der Hinweis erscheint ohne Zustandsaenderung in `AppState`.
+    // The notice appears without a change of state in `AppState`.
     render();
   }
 
-  /** Der faellige Versuch. Eine beendete Session wird gar nicht erst
-   * angehaengt, auch keine, an deren Namen inzwischen eine neue haengt; ihre
-   * Kachel behaelt die letzte Ausgabe. */
+  /** The due attempt. An ended session is not attached at all, nor one whose
+   * name stands for a new session by now; its tile keeps the last output. */
   function attemptReattach(view: TileView): void {
     const entry = view.reattach;
     if (!isLive(view) || !entry) return;
@@ -1193,13 +1210,13 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
       giveUpReattach(view, entry, true);
       return;
     }
-    // Der Abgleich entsorgt den alten Kanal und montiert in derselben Kachel
-    // einen frischen -- samt Fokus, wenn er im alten lag (siehe `reconcile`).
+    // The reconcile disposes the old channel and mounts a fresh one in the
+    // same tile, with the focus if it was in the old one (see `reconcile`).
     view.mountedKey = null;
     render();
   }
 
-  /** Das frische Terminal eines Versuchs konnte nicht anhaengen. */
+  /** The fresh terminal of an attempt could not attach. */
   function onReattachFailed(view: TileView, entry: ReattachEntry): void {
     const resolved = resolveSession(state, entry.key);
     const replaced = resolved !== null && replacedSince(entry.identity, resolved);
@@ -1212,18 +1229,19 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     giveUpReattach(view, entry, ended);
   }
 
-  /** Drei Fehlschlaege oder eine beendete Session: die Sperrleiste erscheint.
-   * Sperren ist Sache von main.ts, derselbe Weg wie ein abgelehntes Oeffnen.
-   * Ein Banner gibt es nicht -- die Reihe war still; den Grund des letzten
-   * Versuchs nennt die Konsole. Nur eine Kanalgrenze bekommt ihr Banner (Spec
-   * 2026-10-19 §8.3). Eine beendete Session nennt ihren Grund in der
-   * Sperrleiste. */
+  /** Three failed attempts, or the session has ended or been replaced: the
+   * lock strip appears. Locking is up to `main.ts`, by the same path as a
+   * refused open. There is no banner, because the series was silent; the
+   * console names the reason of the last attempt. Only a channel limit gets
+   * its banner (grid spec 2026-10-19 §8.3). An ended session names its
+   * reason in the lock strip. */
   function giveUpReattach(view: TileView, entry: ReattachEntry, ended: boolean): void {
     cancelReattach(view);
     if (!ended && entry.lastError !== null && isCapacityError(entry.lastError)) {
-      // Spec 2026-10-19 §8.3: auch nach einer stillen Reihe nennt das Banner
-      // die Kanalgrenze, der Rohtext steht hinter "Copy details"; die
-      // Sperrleiste bleibt, wie die Reihe es vorsieht.
+      // After a silent series, too, the banner names the channel limit
+      // (grid spec 2026-10-19 §8.3), with the raw text behind "Copy
+      // details"; the tile still gets the lock strip, like any series that
+      // gives up.
       const host = state.hosts.find((candidate) => candidate.id === entry.hostId);
       opts.onTerminalError(t("terminal.capacity", { host: host?.label ?? entry.hostId }), entry.lastError);
     } else if (!ended) {
@@ -1238,10 +1256,10 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     view.reattach = null;
   }
 
-  /** Zeigt die Kachel noch diese Session auf derselben, lebenden Verbindung?
-   * Eine Sperre, die inzwischen jemand anderes gesetzt hat, beendet die Reihe
-   * ebenfalls: die Reihe sperrt selbst nie, und ueber einer Sperre steht die
-   * Sperrleiste, nicht "Reconnecting…". */
+  /** Does the tile still show this session, on the same live connection? A
+   * lock that someone else has set meanwhile ends the series as well: the
+   * series never locks itself, and a locked tile shows the lock strip, not
+   * "Reconnecting…". */
   function reattachTarget(view: TileView, entry: ReattachEntry): ResolvedSession | null {
     if (state.tileById(view.id)?.sessionKey !== entry.key) return null;
     const resolved = resolveSession(state, entry.key);
@@ -1249,10 +1267,11 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     return resolved.inputLocked ? null : resolved;
   }
 
-  /** Vor jedem Neuzeichnen: eine Reihe endet, sobald ihre Kachel etwas
-   * anderes zeigt oder der Host seine Verbindung verliert. Den Host uebernimmt
-   * dann das Neuverbinden (§5.4) oder die Sperrleiste. Verborgen zu werden
-   * beendet sie nicht: der faellige Versuch wartet (`reattachHidden`). */
+  /** Before every redraw: a series ends as soon as its tile shows something
+   * else, the session gets locked, or the host loses its connection (see
+   * `reattachTarget`). The reconnect of the host (UX spec §5.4) or the lock
+   * strip takes over then. Being hidden does not end it: the due attempt
+   * waits (`reattachHidden`). */
   function dropStaleReattaches(): void {
     for (const view of views.values()) {
       const entry = view.reattach;
@@ -1260,168 +1279,163 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     }
   }
 
-  /** Spec 2026-10-19 §1 Nr. 1, §8.3: geht die Kachel, wenn ihr `open_terminal`
-   * an einer Kanalgrenze scheitert? Nur beim allerersten Oeffnen einer frisch
-   * geoeffneten Kachel: sie zeigt noch nichts, und ein neuer Klick auf die
-   * Session versucht es wieder. Jede Kachel, die schon einen Weg zurueck
-   * bietet, bleibt -- mit Sperrleiste, dem Satz im Banner und dem Rohtext hinter
-   * "Copy details". Nicht mehr frisch ist eine Kachel, die
-   *  - je einen Kanal hatte (`hadChannel`),
-   *  - beim Montieren schon gesperrt war (`lockedAtMount`: die Sperre in
-   *    `resolved` von damals, `reconcile` loest sie erst mit dem frischen
-   *    Terminal) und damit die Sperrleiste mit "Reconnect" zeigte, etwa weil ihr
-   *    Host sich selbst neu verband, oder
-   *  - der Nutzer mit "Reconnect" neu anhaengen liess (`reconnectRequested`);
-   *    die Sperre faellt dabei schon VOR dem Montieren (`requestReconnect`). */
+  /** Does the tile close when its `open_terminal` fails at a channel limit
+   * (grid spec 2026-10-19 §1, item 1, and §8.3)? Only on the very first open
+   * of a newly opened tile: it shows nothing yet, and another click on the
+   * session tries again. Every tile that offers a way back already stays,
+   * with the lock strip, the sentence in the banner and the raw text behind
+   * "Copy details". A tile is no longer new if
+   *  - it ever had a channel (`hadChannel`),
+   *  - it was locked when it mounted (`lockedAtMount`: the lock in `resolved`
+   *    at that time; `reconcile` lifts it only with the fresh terminal), so it
+   *    showed the lock strip with "Reconnect", say because its host
+   *    reconnected by itself, or
+   *  - the user had it reattached with "Reconnect" (`reconnectRequested`);
+   *    the lock is lifted BEFORE that mount (`requestReconnect`). */
   function closesOnCapacity(view: TileView, lockedAtMount: boolean): boolean {
     return !view.hadChannel && !view.reconnectRequested && !lockedAtMount;
   }
 
-  /** Der EINE Ort, an dem `TerminalHandle`s entstehen und -- ausser beim
-   * Schliessen einer Kachel (`syncViews`) -- vergehen. Fuer jede Kachel: welche
-   * Session zeigt sie, und haengt ihr Terminal noch an DERSELBEN Verbindung?
-   * Weicht eines von beidem vom zuletzt Gemounteten ab, wird genau einmal
-   * entsorgt -- auch bei einer verborgenen Kachel, ihr Kanal gehoert dann zu
-   * einer anderen Session oder starb mit der alten Verbindung -- und neu
-   * gemountet, aber nur, wenn die Kachel sichtbar ist. Eine verborgene (eine
-   * andere ist maximiert) wartet ohne Terminal und ohne Sperre aufs
-   * Zurueckholen und montiert dann mit ihrer Endgeometrie: verborgen gibt es
-   * nichts zu messen, sie oeffnete in einer Groesse, die sie nie hat, und das
-   * Zurueckholen kostete ein `resize_terminal` (Spec 2026-10-19 §4.5, §8.1).
-   * Sonst bleibt der bestehende Handle unangetastet, sichtbar oder verborgen
-   * (Anforderung 1 und 2).
+  /** The ONE place where `TerminalHandle`s come into being and, apart from
+   * closing a tile (`syncViews`) and disposing the grid, go away. For each
+   * tile: which session does it show, and is its terminal still on the SAME
+   * connection? If either differs from what was mounted last, the handle is
+   * disposed exactly once (also for a hidden tile: its channel then belongs
+   * to another session or died with the old connection) and mounted again,
+   * but only if the tile is visible. A hidden tile (another one is
+   * maximized) waits for restoring without a terminal and without a lock,
+   * and then mounts with its final geometry: hidden, there is nothing to
+   * measure, it would open at a size it never has, and restoring would cost
+   * a `resize_terminal` (grid spec 2026-10-19 §4.5, §8.1). Otherwise the
+   * existing handle stays untouched, visible or hidden (points 1 and 2 at the
+   * top of this file).
    *
-   * Ehrlich dazugesagt: der `resolveSession`-Suchlauf steht VOR dem Abkuerzen
-   * und laeuft damit auch fuer unveraenderte Kacheln, bei jeder
-   * Benachrichtigung. Bewusst hingenommen: der Lauf geht ueber eine Handvoll
-   * Hosts mal eine Handvoll Sessions, einmal je Kachel und Neuzeichnen. Die
-   * Alternative waere ein drittes Buchhaltungsfeld (die settings.toml-ID je
-   * Kachel, um den Host ohne Sessionsuche zu finden); das kostet mehr
-   * Verstaendlichkeit, als es an Arbeit spart. Wer das spaeter misst und anders
-   * entscheidet, findet hier die Begruendung, die er umstossen muss. */
+   * Note that the `resolveSession` lookup comes BEFORE the early exit, so
+   * it runs for unchanged tiles too, on every notification. Accepted on
+   * purpose: it walks a handful of hosts times a handful of sessions, once
+   * per tile and redraw. The alternative would be a third bookkeeping field
+   * (the settings ID per tile, to find the host without searching the
+   * sessions), which costs more clarity than it saves work. Whoever measures
+   * this later and decides otherwise finds here the reasoning to overturn. */
   function reconcile(): { lock: string[]; release: string[]; mounted: Set<number> } {
     const lock: string[] = [];
     const release: string[] = [];
-    /** Kacheln, die in diesem Durchgang frisch montiert wurden: sie haben mit
-     * ihrer Endgeometrie gemessen, `render` refittet sie nicht. */
+    /** Tiles mounted fresh in this pass: they measured with their final
+     * geometry, so `render` does not refit them. */
     const mounted = new Set<number>();
     const visible = new Set(state.visibleTileIds());
     for (const tile of state.tiles) {
       const view = views.get(tile.id);
       if (!view) continue;
-      // Spec 2026-10-19 §8.1 (Schritt 3): auch eine verborgene Kachel will ihre
-      // Session -- ihr Terminal bleibt, waehrend eine andere maximiert ist.
+      // A hidden tile wants its session as well: its terminal stays while
+      // another tile is maximized (grid spec 2026-10-19 §8.1).
       const wantKey = tile.sessionKey;
-      // `resolved` ist nur `null`, wenn `state.hosts` und `state.tiles`
-      // kurzzeitig auseinanderlaufen -- sollte ueber die bestehenden
-      // `AppState`-Mutatoren nicht vorkommen, ein fehlender Eintrag darf
-      // hier aber nie werfen.
+      // `resolved` is `null` only when `state.hosts` and `state.tiles` drift
+      // apart for a moment. The `AppState` mutators should not allow that,
+      // but a missing entry must never throw here.
       const resolved = resolveSession(state, wantKey);
-      // Zweiteilig: derselbe Schluessel an einer ANDEREN Laufzeit-ID heisst,
-      // dass die Session zwar dieselbe ist, die VERBINDUNG darunter aber eine
-      // neue -- der alte PTY-Kanal ist mit dem alten Transport gestorben.
-      // Ohne diesen zweiten Vergleich saehe die Kachel nach einem erneuten
-      // Verbinden gesund aus und verschluckte trotzdem jede Eingabe.
+      // Two parts: the same key on a DIFFERENT runtime ID means the session
+      // is the same but the CONNECTION under it is new, and the old PTY
+      // channel died with the old transport. Without this second comparison
+      // the tile would look healthy after a reconnect and still swallow every
+      // keystroke.
       if (view.mountedKey === wantKey && view.mountedRuntimeId === (resolved?.runtimeHostId ?? null)) {
         continue;
       }
 
       const stale = view.handle;
-      // Lag der Tastaturfokus in diesem Terminal (im Hilfstextfeld von xterm
-      // oder im Suchfeld), nimmt `dispose()` ihn mit, und er fiele auf
-      // <body>. Das frische Terminal derselben Session in DERSELBEN Kachel
-      // bekommt ihn unten zurueck -- beim stillen Wiederanhaengen (§5.5) im
-      // selben Durchgang, nach einer neuen Verbindung des Hosts (§5.4) erst im
-      // naechsten: dort kommt die Laufzeit-ID noch waehrend "connecting", und
-      // montiert wird erst bei "connected". Das haelt den Fokus, es nimmt ihn
-      // nicht: lag er woanders, oder hat ihn inzwischen etwas anderes, bleibt
-      // er dort.
+      // If the keyboard focus was in this terminal (in xterm's helper text
+      // field or in the search field), `dispose()` takes it along, and it
+      // would fall to <body>. The fresh terminal of the same session in the
+      // SAME tile gets it back below: for a silent reattach (UX spec §5.5) in
+      // the same pass, after a new connection of the host (UX spec §5.4) only
+      // in the next one, because the runtime ID arrives while the host is
+      // still "connecting", and the mount waits for "connected". This keeps
+      // the focus; it does not take it. If the focus was elsewhere, or
+      // something else has it by now, it stays there.
       if (stale && view.refs.terminal.contains(document.activeElement)) view.refocus = wantKey;
       else if (view.refocus !== wantKey) view.refocus = null;
       if (stale) {
-        // Spec 2026-10-19 §8.1 (Schritt 3): das Warten gehoert dem Terminal und
-        // endet mit ihm; ein frisches meldet sich selbst (`onQueued`). Vor
-        // `dispose()`: meldet das entsorgte dabei noch etwas, aendert es nichts.
+        // The waiting belongs to the terminal and ends with it; a fresh one
+        // reports for itself (`onQueued`; grid spec 2026-10-19 §8.1). Set
+        // before `dispose()`, so that anything the disposed terminal still
+        // reports changes nothing.
         view.queued = false;
         stale.dispose();
         view.handle = null;
         view.mountedKey = null;
         view.mountedRuntimeId = null;
-        // Ein "Copied" der alten Ansicht gehoert nicht ueber die naechste.
+        // A "Copied" of the old view does not belong over the next one.
         hideCopied(view);
       }
 
-      // Verborgen wartet die Kachel ohne Terminal aufs Zurueckholen (Spec
-      // 2026-10-19 §8.1): kein Montieren, und auch keine Sperre -- montieren
-      // kann sie, nur nicht jetzt. Sichtbar geworden, kommt sie wieder hier
-      // vorbei, mit ihrer Endgeometrie.
+      // A hidden tile waits for restoring without a terminal (grid spec
+      // 2026-10-19 §8.1): no mount, and no lock either, because it can mount,
+      // only not now. Once visible, it comes past here again, with its final
+      // geometry.
       if (!visible.has(tile.id)) continue;
 
-      // Ohne Laufzeit-ID gibt es nichts zu oeffnen: `open_terminal`
-      // scheiterte sicher, und eine Kachel mit einem Handle an einer toten
-      // Verbindung ist genau der Zustand, den diese Bedingung ausschliesst.
+      // Without a runtime ID there is nothing to open: `open_terminal` would
+      // fail for sure, and a tile with a handle on a dead connection is just
+      // the state this condition rules out.
       //
-      // Der Hostzustand kommt dazu: bei `failed` bleibt die
-      // Laufzeit-ID absichtlich stehen (siehe `ResolvedSession.hostState`),
-      // die ID allein beweist also nichts. Montiert wird nur, wenn ein
-      // LEBENDER Kanal moeglich ist.
+      // The host state as well: on `failed` the runtime ID stays on purpose
+      // (see `ResolvedSession.hostState`), so the ID alone proves nothing.
+      // The tile mounts only when a LIVE channel is possible.
       const runtimeHostId = resolved?.runtimeHostId;
       const canMount = Boolean(resolved && runtimeHostId && resolved.hostState === "connected");
       if (resolved && !canMount && !resolved.inputLocked) {
-        // Eine Kachel, die gerade nicht montiert
-        // werden kann, traegt die Sperre. Ohne sie naehme die
-        // Montagebedingung dem Nutzer den Rueckweg: Sperrleiste und
-        // "Reconnect", der einzige Knopf, der zurueckfuehrt, waeren weg, und
-        // uebrig blieben Kachelkopf und ein leeres schwarzes Rechteck, ohne
-        // jede Meldung. "Reconnect" selbst loest die Sperre nur auf einem
-        // verbundenen Host, an Ort und Stelle und unmittelbar vor dem frischen
-        // Kanal (`requestReconnect`, Spec 2026-10-19 §5.8); auf einem
-        // ausgefallenen Host verbindet es den Host neu, und die Sperre bleibt.
-        // Faellt sie auf anderem Weg, ohne dass ein Kanal kommen kann (etwa
-        // durch eine neue Laufzeit-ID, die `setRuntimeId` noch vor
-        // "connected" setzt), setzt diese Zeile sie wieder.
+        // A tile that cannot be mounted right now carries the lock. Without
+        // it, the mount condition would take the way back from the user: the
+        // lock strip and "Reconnect", the only button that leads back, would
+        // be gone, leaving the tile header over an empty black rectangle with
+        // no message at all. "Reconnect" lifts the lock only on a connected
+        // host, in place and right before the fresh channel
+        // (`requestReconnect`, grid spec 2026-10-19 §5.8); on a failed host it
+        // reconnects the host, and the lock stays. If the lock goes some other
+        // way while no channel can come (say, through a new runtime ID that
+        // `setRuntimeId` sets before "connected"), this line sets it again.
         lock.push(wantKey);
       }
       if (resolved && runtimeHostId && canMount) {
-        // Ein Versuch des stillen Wiederanhaengens (`attemptReattach`): seine
-        // Fehler bleiben bis zum Anhaengen still -- ob es weitergeht,
-        // entscheidet die Reihe, nicht das Banner. Die letzte Meldung behaelt
-        // sie fuer die Konsole. Die Eingabe sperrt `render` (Hinweis steht).
+        // An attempt of a silent reattach (`attemptReattach`): its errors stay
+        // quiet until it attaches, because the series decides whether to go
+        // on, not the banner. The series keeps the last error (`lastError`).
+        // `render` locks the input while the notice shows.
         const reattach = view.reattach;
         const attempt = reattach !== null && reattach.series.attaching &&
           reattach.key === wantKey && reattach.runtimeId === runtimeHostId;
-        // Ebenso still: eine beendete Session, etwa die wiederhergestellte
-        // Kachel einer toten Pane nach dem Neustart. Ihr Oeffnen scheitert am
-        // Waechter, und die Sperrleiste nennt den Grund schon (UX-Spec §5.5);
-        // ein Banner daneben sagte dasselbe noch einmal (M1-Tor, Schritt 8).
+        // Quiet as well: an ended session, say the restored tile of a session
+        // whose pane has died. Its open fails, and the lock strip names the
+        // reason already (UX spec §5.5); a banner next to it would say the
+        // same again.
         let quietErrors = attempt || resolved.status === "ended";
         const ownAttempt = (): ReattachEntry | null =>
           attempt && view.reattach === reattach && reattach.series.attaching ? reattach : null;
         let capacityDetail: string | null = null;
-        // Das Terminal, dem die Rueckrufe unten gehoeren. `null`, solange
-        // `mountTerminal` noch baut: bei voller Schlange meldet es dort schon
-        // `onQueued(true)`, und `handle` liesse sich da noch nicht lesen (eine
-        // `const` vor ihrer Zuweisung wirft).
+        // The terminal the callbacks below belong to. `null` while
+        // `mountTerminal` is still building: with a full queue it reports
+        // `onQueued(true)` in there already, and `handle` could not be read
+        // yet (a `const` read before its assignment throws).
         let own: TerminalHandle | null = null;
-        // Die Sperre faellt mit diesem Terminal (`release` unten), die
-        // Sperrleiste darum schon vor dem Messen: sonst maesse `mountTerminal`
-        // 32 px zu niedrig, und ihr Verschwinden im verschachtelten Durchgang
-        // kostete ein zweites `resize_terminal`, etwa nach dem Neuverbinden des
-        // Hosts (Spec 2026-10-19 §4.5). "Reconnect" loest die Sperre schon vor
-        // dem Montieren (`requestReconnect`).
+        // The lock is lifted with this terminal (`release` below), so the lock
+        // strip is hidden before the measuring: otherwise `mountTerminal`
+        // would measure 32 px too short, and hiding the strip in the nested
+        // pass would cost a second `resize_terminal`, say after the host has
+        // reconnected (grid spec 2026-10-19 §4.5). "Reconnect" lifts the lock
+        // before the mount already (`requestReconnect`).
         if (resolved.inputLocked) view.refs.lockStrip.hidden = true;
         const handle = mountTerminal(
           view.refs.terminal,
-          // Hier verlaeuft die Grenze: unterhalb von `mountTerminal` gilt
-          // die LAUFZEIT-ID (jeder `invoke` dort meint eine lebende
-          // Verbindung, und `terminal://connection-lost` meldet ebenfalls
-          // sie), oberhalb -- in den beiden Rueckrufen unten -- die
-          // settings.toml-ID.
+          // The boundary runs here: below `mountTerminal` the RUNTIME ID
+          // counts (every `invoke` there means a live connection, and
+          // `terminal://connection-lost` reports it too); above it, in the
+          // callbacks below, the settings ID.
           runtimeHostId,
           resolved.name,
           (error) => {
             if (!quietErrors && error.kind === "open" && isCapacityError(error.detail)) {
-              // `terminal.ts` ruft danach `onOpenFailed`; dort geht es weiter.
+              // `terminal.ts` calls `onOpenFailed` next; it goes on there.
               capacityDetail = error.detail;
               return;
             }
@@ -1441,11 +1455,10 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
               const position = state.tilePosition(view.id);
               return position !== null && state.tiles[position + delta] !== undefined;
             },
-            // Diese Ansicht ist der einzige Ort, der `mountTerminal`
-            // aufruft und das Signal damit ueberhaupt aufnehmen kann. Sie
-            // entscheidet nur, ob die Kachel sich still neu anhaengt
-            // (UX-Spec §5.5), und meldet es weiter (siehe
-            // `GridOptions.onConnectionLost`).
+            // This view is the only place that calls `mountTerminal`, and so
+            // the only one that can receive the signal. It decides only
+            // whether the tile reattaches itself silently (UX spec §5.5), and
+            // passes the loss on (see `GridOptions.onConnectionLost`).
             onConnectionLost: () => onTerminalLost(view, resolved, runtimeHostId),
             onOpened: () => {
               quietErrors = false;
@@ -1453,18 +1466,18 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
               view.replaced = false;
               const entry = ownAttempt();
               entry?.series.opened();
-              // Spec 2026-10-19 §8.1 (Schritt 3): wer angehaengt hat, wartet
-              // nicht mehr. Gewoehnlich hat `onQueued(false)` das schon vor dem
-              // Senden gemeldet; ohne diese Zeilen bliebe "Opening…" sonst
-              // stehen, bis etwas anderes neu zeichnet.
+              // A terminal that has attached waits no more (grid spec
+              // 2026-10-19 §8.1). Normally `onQueued(false)` has reported that
+              // before the sending; these lines are a safeguard, without which
+              // "Opening…" would stay until something else redraws.
               const wasQueued = view.queued;
               view.queued = false;
               if (entry || wasQueued) render();
             },
-            // Spec 2026-10-19 §8.1 (Schritt 3): dieselbe Schlange fuer jedes
-            // Terminal dieses Rasters (`openQueue`). Ob es auf einen Platz
-            // wartet, meldet es selbst; ein entsorgtes Terminal meldet nichts
-            // mehr, das diese Kachel angeht.
+            // The same queue for every terminal of this grid (`openQueue`,
+            // grid spec 2026-10-19 §8.1). The terminal reports itself whether
+            // it waits for a slot; a disposed terminal reports nothing more
+            // that concerns this tile.
             openQueue,
             onQueued: (queued) => {
               if (!isLive(view) || (own !== null && view.handle !== own)) return;
@@ -1477,21 +1490,22 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
             windowId: resolved.windowId,
             paneId: resolved.paneId,
             panePid: resolved.panePid,
-            // Dieselbe Closure wie `onCloseTerminal` daher auch dieselbe
-            // Zusicherung: Host und Session stehen vom MOUNTZEITPUNKT fest,
-            // nicht vom Zeitpunkt der Ablehnung. Der Rueckruf kann also
-            // keine inzwischen andere Kachel treffen. Ein gescheiterter
-            // Versuch der Reihe sperrt erst, wenn sie aufgibt.
+            // The same closure as `onCloseTerminal`, so the same promise: host
+            // and session are those of the MOUNT, not of the moment of the
+            // refusal, so the callback cannot hit a session the tile shows
+            // only by now. A failed attempt of the series locks only when the
+            // series gives up.
             onOpenFailed: () => {
               const entry = ownAttempt();
               if (entry) onReattachFailed(view, entry);
               else if (capacityDetail !== null && closesOnCapacity(view, resolved.inputLocked)) {
                 opts.onTerminalCapacity(resolved.hostId, resolved.name, capacityDetail, resolved.socket);
               } else if (capacityDetail !== null) {
-                // Spec 2026-10-19 §1 Nr. 1, §5.8: keine frische Kachel (siehe
-                // `closesOnCapacity`) geht. Sie bleibt -- mit Sperrleiste und
-                // "Reconnect"; das Banner nennt die Kanalgrenze, der Rohtext
-                // steht hinter "Copy details".
+                // A tile that is not new (see `closesOnCapacity`) does not
+                // close (grid spec 2026-10-19 §1, item 1, and §5.8). It stays,
+                // with the lock strip and "Reconnect"; the banner names the
+                // channel limit (same spec, §8.3), with the raw text behind
+                // "Copy details".
                 opts.onTerminalError(t("terminal.capacity", { host: resolved.hostLabel }), capacityDetail);
                 opts.onTerminalOpenFailed(resolved.hostId, resolved.name, resolved.socket);
               } else opts.onTerminalOpenFailed(resolved.hostId, resolved.name, resolved.socket);
@@ -1500,42 +1514,39 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
         );
         own = handle;
         view.handle = handle;
-        // Beide Buchhaltungsfelder zusammen -- siehe `TileView`.
+        // Both bookkeeping fields together; see `TileView`.
         view.mountedKey = wantKey;
         view.mountedRuntimeId = runtimeHostId;
         mounted.add(view.id);
         const active = document.activeElement;
         if (view.refocus === wantKey && (active === null || active === document.body)) handle.focus();
         view.refocus = null;
-        // Eine frisch montierte xterm-Instanz hat
-        // `disableStdin` NIE gesetzt -- sie nimmt Eingaben an, ganz gleich,
-        // was am Sessioneintrag steht. Ohne die Freigabe stuende dauerhaft
-        // "Input locked" ueber einem Terminal, in dem der Nutzer voellig
-        // normal tippt: der Handle geht (etwa mit der alten Verbindung eines
-        // neu verbundenen Hosts), der `sessionKey` (und mit ihm die Sperre)
-        // bleibt stehen, und montiert wird frisch.
+        // The lock belongs to the old channel; the fresh terminal gets a new
+        // one. Without the release, the lock strip would stay for good over a
+        // terminal that works: the handle goes (say, with the old connection
+        // of a reconnected host), the `sessionKey` and its lock stay, and the
+        // mount is fresh.
         //
-        // Gesammelt werden nur die Schluessel, deren Sperre dadurch
-        // TATSAECHLICH faellt -- nicht alle frisch montierten. Sonst liefe
-        // bei jedem gewoehnlichen Oeffnen ein zweiter, leerer
-        // Renderdurchgang.
+        // Only the keys whose lock this REALLY lifts are collected, not every
+        // fresh mount, so the lock sync at the end of `renderPass` runs only
+        // when there is a lock to change.
         //
-        // Eine Zustandsbedingung braucht es hier nicht: wegen `canMount`
-        // impliziert ein frischer Kanal einen verbundenen Host.
+        // No condition on the host state is needed here: because of
+        // `canMount`, a fresh channel implies a connected host.
         if (resolved.inputLocked) release.push(wantKey);
       }
     }
     return { lock, release, mounted };
   }
 
-  /** Lag der Tastaturfokus in einer Kachel, die gerade entfernt wurde? */
+  /** Was the keyboard focus in a tile that has just been removed? */
   let focusAfterClose = false;
 
-  /** Legt fuer jede neue Kachel ihre Ansicht an und entsorgt die jeder
-   * geschlossenen -- der einzige Ort, an dem Kachelknoten entstehen und
-   * vergehen. Neue Knoten haengen hinten an: die DOM-Reihenfolge folgt der
-   * Entstehung, nicht der Anzeige (Spec 2026-10-19 §4.3); darum nennt die
-   * Live-Region bei jedem Wechsel Nummer und Session. */
+  /** Creates the view of each new tile and disposes that of each closed one:
+   * the only place where tile nodes come and go (apart from disposing the
+   * grid). New nodes are appended: the DOM order follows creation, not
+   * display (grid spec 2026-10-19 §4.3), which is why the live region names
+   * number and session when the focus moves to another tile. */
   function syncViews(): void {
     const live = new Set(state.tiles.map((tile) => tile.id));
     for (const [id, view] of views) {
@@ -1570,7 +1581,7 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
 
   function disposeView(view: TileView): void {
     cancelReattach(view);
-    // Wie in `reconcile`: das Warten geht mit dem Terminal.
+    // As in `reconcile`: the waiting goes with the terminal.
     view.queued = false;
     view.handle?.dispose();
     view.handle = null;
@@ -1579,15 +1590,16 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     view.refs.root.remove();
   }
 
-  /** Spalt-Anteile (Spec 2026-10-19 §4.4): sie leben im Raster, nicht in der
-   * Datei, und gelten nur fuer die Kachelzahl, fuer die sie gezogen wurden. */
+  /** The shares set at the splits (grid spec 2026-10-19 §4.4). They live in
+   * the grid, not in the settings file, and hold only for the number of
+   * tiles they were dragged for. */
   let fractions: TileFractions = EQUAL_FRACTIONS;
   let fractionsCount = 0;
-  /** Die Spalte der letzten Lage; ein Spalt-Element nennt seinen Index. */
+  /** The splits of the last layout; a split element names its index. */
   let currentSplits: Split[] = [];
   const splitEls: HTMLDivElement[] = [];
 
-  /** Jede sichtbare Kachel durch den EINEN entprellten Pfad (`terminal.ts`). */
+  /** Every visible tile, through the ONE debounced path (`terminal.ts`). */
   function refitVisible(): void {
     for (const id of state.visibleTileIds()) views.get(id)?.handle?.refit();
   }
@@ -1597,8 +1609,9 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     if (existing) return existing;
     const el = document.createElement("div");
     el.className = "tile-split";
-    // Nur fuer den Zeiger. Die Tastatur ordnet ueber Strg+Umschalt+Bild auf/ab,
-    // die Groesse folgt sonst der Kachelzahl.
+    // For the pointer only. The keyboard reorders with
+    // Ctrl+Shift+PageUp/PageDown; otherwise the size follows the number of
+    // tiles.
     el.setAttribute("aria-hidden", "true");
     el.addEventListener("pointerdown", (event) => onSplitPointerDown(event, el));
     el.addEventListener("dblclick", resetFractions);
@@ -1607,7 +1620,7 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     return el;
   }
 
-  /** Die Anteile nach einem Zug am Spalt `split` um `deltaPx`. */
+  /** The shares after a drag of `deltaPx` at the split `split`. */
   function movedFractions(base: TileFractions, split: Split, deltaPx: number): TileFractions {
     const counts = rowCounts(state.tiles.length);
     if (split.kind === "row") {
@@ -1627,13 +1640,15 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     if (disposed || event.button !== 0) return;
     const split = currentSplits[Number(el.dataset.split)];
     if (!split) return;
-    // Sonst markierte der Zug Text in den Kacheln (wie am Seitenleistengriff).
+    // Otherwise the drag would select text in the tiles (as at the sidebar's
+    // resize handle).
     event.preventDefault();
     const start = fractions;
-    // Eine andere Kachelzahl mitten im Zug (eine Session verschwindet, eine
-    // Kachel kommt dazu): `updateLayout` hat die Anteile schon zurueckgesetzt
-    // (Spec §4.4), und `start` und `split` beschreiben eine Lage, die es nicht
-    // mehr gibt. Der Zug aendert dann nichts mehr; vermessen hat die neue Zahl.
+    // Another number of tiles in the middle of a drag (a session goes away, a
+    // tile is added): `updateLayout` has reset the shares already (grid spec
+    // 2026-10-19 §4.4), and `start` and `split` describe a layout that no
+    // longer exists. The drag then changes nothing more; the render for the
+    // new number has measured.
     const count = state.tiles.length;
     const outdated = (): boolean => state.tiles.length !== count;
     trackPointerDrag(el, event, 0, {
@@ -1642,15 +1657,15 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
       },
       move(_moveEvent, dx, dy) {
         if (outdated()) return;
-        // Die Kacheln folgen dem Zeiger; vermessen wird erst beim Loslassen.
+        // The tiles follow the pointer; the terminals measure on release.
         fractions = movedFractions(start, split, split.kind === "col" ? dx : dy);
         updateLayout();
       },
       end(_upEvent, dx, dy) {
         el.classList.remove("tile-split--dragging");
         if (outdated()) return;
-        // Die Lage des Loslassens gilt, nicht die der letzten (womoeglich
-        // zusammengefassten) Bewegung -- wie am Griff der Seitenleiste.
+        // The position at release counts, not that of the last (possibly
+        // coalesced) move, as at the sidebar's resize handle.
         fractions = movedFractions(start, split, split.kind === "col" ? dx : dy);
         updateLayout();
         refitVisible();
@@ -1664,7 +1679,8 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     });
   }
 
-  /** Doppelklick auf einen Spalt (Spec §4.4): wieder alle gleich gross. */
+  /** A double click on a split: all tiles the same size again (grid spec
+   * 2026-10-19 §4.4). */
   function resetFractions(): void {
     if (disposed || fractions === EQUAL_FRACTIONS) return;
     fractions = EQUAL_FRACTIONS;
@@ -1672,12 +1688,12 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     refitVisible();
   }
 
-  /** Spec 2026-10-19 §5.4: ein Zug am Kachelkopf tauscht zwei Kacheln. Die
-   * Quelle wird blass, das Ziel bekommt die Kontur; erst beim Loslassen
-   * aendert sich die Reihenfolge. */
+  /** A drag at the tile header swaps two tiles (grid spec 2026-10-19 §5.4).
+   * The source turns pale, the target gets the outline; the order changes
+   * only on release. */
   function startHeadDrag(id: number, event: PointerEvent): void {
     const view = views.get(id);
-    // Maximiert ist nur eine Kachel zu sehen, es gibt nichts zum Tauschen.
+    // Maximized, only one tile can be seen, so there is nothing to swap.
     if (!view || state.maximizedTile !== null) return;
     let target: TileView | null = null;
     const setTarget = (next: TileView | null): void => {
@@ -1699,8 +1715,8 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
         setTarget(hit !== view ? hit : null);
       },
       end(upEvent) {
-        // Das Ziel ist die Kachel unter dem Loslassen, nicht unter der
-        // letzten (womoeglich zusammengefassten) Bewegung.
+        // The target is the tile under the release, not under the last
+        // (possibly coalesced) move.
         const hit = viewAt(upEvent.clientX, upEvent.clientY);
         setTarget(hit !== view ? hit : null);
         const other = target;
@@ -1714,9 +1730,9 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     });
   }
 
-  /** Die sichtbare Kachel unter einem Punkt in Fensterkoordinaten -- ueber die
-   * Lage aus `updateLayout`, nicht ueber `elementFromPoint`: die Quelle liegt
-   * selbst unter dem Zeiger. */
+  /** The visible tile under a point in window coordinates, found through the
+   * rectangles of `updateLayout`, not through `elementFromPoint`: the source
+   * itself lies under the pointer. */
   function viewAt(clientX: number, clientY: number): TileView | null {
     const origin = gridEl.getBoundingClientRect();
     const x = clientX - origin.left;
@@ -1728,9 +1744,9 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     return null;
   }
 
-  /** Spec §5.4: nach einem Tausch oder Verschieben nennt die Live-Region
-   * Session und neue Position. Die DOM-Reihenfolge folgt der Entstehung, ein
-   * Screenreader erfuehre den Wechsel sonst nicht. */
+  /** After a swap or a move the live region names the session and its new
+   * position (grid spec 2026-10-19 §5.4). The DOM order follows creation, so
+   * a screen reader would not learn of the change otherwise. */
   function announceMoved(id: number): void {
     const position = state.tilePosition(id);
     const key = state.tileById(id)?.sessionKey;
@@ -1739,8 +1755,10 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     announce.textContent = t("tile.moved", { session: name, index: String(position + 1) });
   }
 
-  /** Spec 2026-10-19 §6.3, Schritt 1: die Kontur leuchtet 600 ms in
-   * `--ab-focus-ring` auf. Das Zeichnen des Rahmens folgt in Schritt 2. */
+  /** The outline lights up for 600 ms in `--ab-focus-ring` (grid spec
+   * 2026-10-19 §6.3). The drawn frame (same spec, §6.2) is not built yet:
+   * it belongs to the motion step, which is still open (docs/stand.md,
+   * point 8). */
   function flashTile(view: TileView): void {
     window.clearTimeout(view.flashTimer);
     view.refs.root.classList.add("tile--flash");
@@ -1750,8 +1768,8 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     }, FLASH_MS);
   }
 
-  /** Spec 2026-10-19 §4.3, §6.3: die Live-Region nennt Nummer und Session
-   * einer Kachel ("Terminal 2: api"). */
+  /** The live region names a tile's number and session ("Terminal 2: api";
+   * grid spec 2026-10-19 §4.3, §6.3). */
   function announceTile(id: number): void {
     const position = state.tilePosition(id);
     const key = state.tileById(id)?.sessionKey;
@@ -1760,9 +1778,9 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     announce.textContent = t("tile.revealed", { index: String(position + 1), session: name });
   }
 
-  /** Wiederfinden (§6.2): eine gewaehlte Kachel leuchtet auf, und die
-   * Live-Region nennt Nummer und Session -- auch im Kontrastmodus, in dem
-   * die Kontur kaum zu sehen ist. */
+  /** Finding a tile again (grid spec 2026-10-19 §6.2, §6.3): a chosen tile
+   * lights up, and the live region names its number and session, which
+   * also works in contrast mode, where the outline can hardly be seen. */
   function revealTile(id: number): void {
     const view = views.get(id);
     if (!view || state.tilePosition(id) === null) return;
@@ -1770,24 +1788,26 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     announceTile(id);
   }
 
-  /** Strg+Umschalt+Bild auf/ab und das Terminalmenue (§5.4). */
+  /** Ctrl+Shift+PageUp/PageDown and the terminal menu (grid spec 2026-10-19
+   * §5.4). */
   function moveTileByUser(id: number, delta: 1 | -1): void {
     if (disposed) return;
     if (state.moveTile(id, delta) === null) return;
     announceMoved(id);
-    // Auch die verschobene Kachel leuchtet auf (§6.2).
+    // The moved tile lights up as well (same spec, §6.2).
     const moved = views.get(id);
     if (moved) flashTile(moved);
   }
 
-  /** Lage aller Kacheln aus der gemessenen Flaeche (Spec 2026-10-19 §4.2,
-   * §4.3): sichtbare absolut nach `layoutTiles`, verborgene mit
-   * `display: none` und angehaltenem Messen (`setHidden`, §8.1 Schritt 3),
-   * dazu die Spalte dazwischen. Muss vor `reconcile` laufen -- `mountTerminal`
-   * misst beim Bau synchron (siehe `render`). */
+  /** Places all tiles in the measured area (grid spec 2026-10-19 §4.2,
+   * §4.3): visible ones absolutely, by `layoutTiles`; hidden ones with
+   * `display: none` and their measuring paused (`setHidden`, same spec,
+   * §8.1); and the splits between them. Must run before `reconcile`, because
+   * `mountTerminal` measures synchronously while it builds (see `render`). */
   function updateLayout(): void {
-    // Eine neue Kachelzahl: wieder alle gleich gross (Spec §4.4). Maximieren
-    // aendert die Zahl der Kacheln nicht, nur die der sichtbaren.
+    // A new number of tiles: all the same size again (grid spec 2026-10-19
+    // §4.4). Maximizing does not change the number of tiles, only that of
+    // the visible ones.
     if (state.tiles.length !== fractionsCount) {
       fractions = EQUAL_FRACTIONS;
       fractionsCount = state.tiles.length;
@@ -1806,8 +1826,8 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
       const style = view.refs.root.style;
       const rect = rects[i];
       style.display = "";
-      // Wieder sichtbar misst sie beim naechsten Refit; den loest `render`
-      // aus, denn mit dem Maximieren aendert sich die Signatur.
+      // Visible again, it measures at the next refit; `render` starts that,
+      // because restoring changes the signature.
       view.handle?.setHidden(false);
       style.left = `${rect.x}px`;
       style.top = `${rect.y}px`;
@@ -1819,7 +1839,8 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     for (const [id, view] of views) {
       if (shown.has(id)) continue;
       view.refs.root.style.display = "none";
-      // Terminal und Kanal bleiben; verborgen misst und sendet es nur nicht.
+      // The terminal and its channel stay; hidden, it only does not measure
+      // and send its size.
       view.handle?.setHidden(true);
       view.rect = null;
     }
@@ -1837,28 +1858,28 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     for (let i = splits.length; i < splitEls.length; i++) splitEls[i].hidden = true;
   }
 
-  /** Was die Pixelgroesse der Kacheln bestimmt, ausser Fenster und
-   * Seitenleiste: Zahl und Reihenfolge der Kacheln und das Maximieren. */
+  /** What sets the pixel size of the tiles in `render`: the number and order
+   * of the tiles and the maximize. The window, the sidebar and a drag at a
+   * split refit on their own paths. */
   function layoutSignature(): string {
     return `${state.tiles.map((tile) => tile.id).join(",")}|${state.maximizedTile ?? ""}`;
   }
 
-  /** Liefert, ob die Kachel gerade eine gesperrte Eingabe zeigt (`locked`,
-   * mit Sperrleiste) oder den ruhigen Hinweis -- "Reconnecting…" oder,
-   * solange ihr Terminal auf einen Platz wartet, "Opening…" (`quiet`) --, und
-   * mit welchem `view.queued` das berechnet ist (`queued`: aendert der Abgleich
-   * es, zieht `render` den Kopf nach). `render()` sammelt das ueber alle
-   * Kacheln, um danach GENAU die Kacheln zu refitten,
-   * deren Sperrzustand sich in diesem Render geaendert hat (Designsystem §8.3:
-   * der Streifen kostet zwei Terminalzeilen, sein Erscheinen/Verschwinden
-   * AENDERT die Kachelgroesse tatsaechlich; der Hinweis im Kopf aendert sie
-   * nicht), und um in beiden Faellen die Eingabe zu sperren. */
+  /** Returns whether the tile shows locked input (`locked`, with the lock
+   * strip) or the quiet notice (`quiet`: "Reconnecting…", or "Opening…"
+   * while its terminal waits for a slot), and the `view.queued` this was
+   * computed with (`queued`: if the reconcile changes it, `render` updates the
+   * header). `render()` collects this for all tiles, to refit the tiles whose
+   * lock state changed in this render (design system §8.3: the strip costs
+   * terminal rows, so its coming and going really CHANGES the size of the
+   * terminal; the notice in the header does not), and to lock the input in
+   * both cases. */
   function updateTileHead(view: TileView): { locked: boolean; quiet: boolean; queued: boolean } {
     const refs = view.refs;
     const position = state.tilePosition(view.id);
     refs.root.dataset.position = position === null ? "" : String(position);
-    // Spec 2026-10-19 §4.1: die Nummer ist Position + 1 -- dieselbe, die
-    // Strg+Umschalt+1-9 trifft.
+    // The number is the position + 1, the same that Ctrl+Shift+1-9 reaches
+    // (grid spec 2026-10-19 §4.1).
     if (position !== null) {
       refs.badge.textContent = String(position + 1);
       refs.badge.setAttribute("aria-label", t("tile.index", { index: String(position + 1) }));
@@ -1873,10 +1894,11 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     refs.host.textContent = resolved?.hostLabel ?? "";
     refs.tmuxMark.hidden = resolved?.socket !== "default";
 
-    // Spec 8.4, Signal 1+2 (Akzentkontur innen per CSS ueber `.tile.focused`,
-    // Kopf-Flaechenstufe+Titelgewicht ebenfalls per CSS ueber dieselbe
-    // Klasse). Signal 3 (Abzeichen hohl->gefuellt) folgt unten aus derselben
-    // Klasse -- alle drei aus EINER Quelle, nicht drei einzeln gepflegten.
+    // The three focus signals (UI v2 spec §8.4): the inner accent outline and
+    // the header's surface step and title weight come from CSS on
+    // `.tile.focused`, and so does the third, the badge going from hollow to
+    // filled (`.tile.focused .badge`). All three come from ONE source, not
+    // three kept apart.
     const focused = state.focusedTile === view.id;
     refs.root.classList.toggle("focused", focused);
     if (focused) {
@@ -1893,61 +1915,62 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     swapIcon(refs.maximizeIcon, maximized ? "minimize-2" : "maximize-2");
     refs.maximizeBtn.classList.toggle("tile-btn--wide", maximized);
     if (maximized) {
-      // Designsystem §7.2: "Chip ist Text plus Glyphe, nie nur Icon" --
-      // anders als beim allgemeinen Icon-plus-Tooltip-Fall unten (Designsystem
-      // §9 Punkt 11 erlaubt dort Tooltip ODER Text) ist hier sichtbarer Text
-      // verbindlich. Kein separates `aria-label`: der zugaengliche Name
-      // ergibt sich aus dem sichtbaren Text selbst (WCAG 2.5.3, "Label in
-      // Name") -- ein davon abweichendes `aria-label` waere fuer
-      // Sprachsteuerung irrefuehrend.
-      // UX-Spec §7.9: "Maximized · Ctrl+Shift+M", das Kuerzel aus der Tabelle.
-      // Escape ausserhalb des Terminals stellt weiterhin auch wieder her.
+      // Design system §7.2: the chip is text plus glyph, never an icon
+      // alone. Unlike the general case of an icon with a tooltip below (design
+      // system §9, item 11 allows a tooltip OR text there), visible text is
+      // required here. No separate `aria-label`: the accessible name comes
+      // from the visible text itself (WCAG 2.5.3, "Label in Name"), and an
+      // `aria-label` that differs from it would mislead voice control.
+      // "Maximized · Ctrl+Shift+M" (UX spec §7.9), with the shortcut from
+      // `DEFAULT_KEYMAP`. Escape outside the terminal restores as well
+      // (`keyboard.ts`).
       refs.maximizeLabel.textContent = t("tile.maximized.hint", { maximize: DEFAULT_KEYMAP["tile.maximize"] });
       refs.maximizeBtn.removeAttribute("aria-label");
       refs.maximizeBtn.title = titleWithShortcut(t("tile.restore"), "tile.maximize");
     } else {
       refs.maximizeLabel.textContent = "";
       refs.maximizeBtn.setAttribute("aria-label", t("tile.maximize"));
-      // UX-Spec §8.4: Tooltip mit Kuerzel, der zugaengliche Name ohne.
+      // The tooltip with the shortcut, the accessible name without it (UX
+      // spec §8.4).
       refs.maximizeBtn.title = titleWithShortcut(t("tile.maximize"), "tile.maximize");
     }
 
-    // Designsystem §8.3: drei Kanaele fuer denselben
-    // Zustand -- Kachelkopf-Flaeche (CSS ueber `.tile.locked`), der Chip im
-    // Kopf, der Streifen darunter. "Kein Zustand allein ueber Farbe" gilt
-    // auch hier: Geometrie (Dreieck statt Quadrat, siehe `.ind-warn`) UND
-    // Text ("Disconnected", UX-Spec §10 -- er benennt eine Lage, keinen
-    // MECHANISMUS) tragen es zusaetzlich zur `--ab-warn`-Faerbung.
+    // Design system §8.3: three channels for the same state, the header's
+    // surface (CSS on `.tile.locked`), the chip in the header and the strip
+    // below it. "No state by colour alone" holds here too: shape (a triangle
+    // instead of a square, see `.ind-warn`) AND text ("Disconnected", UX spec
+    // §10, which names a situation, not a MECHANISM) carry it in addition to
+    // the `--ab-warn` colour.
     //
-    // Kanaltrennung (Designsystem §8.3, letzter Absatz): `.locked` faerbt
-    // NUR den Kopf um (CSS), nie die Fokuskontur der Kachel -- die bleibt
-    // ausschliesslich `.tile.focused`s Sache, unabhaengig davon, ob diese
-    // Kachel zusaetzlich gesperrt ist.
-    // UX-Spec §5.4, §5.5: haengt sich die Kachel still neu an oder wird ihr
-    // Host neu verbunden, steht der ruhige Hinweis "Reconnecting…" im Kopf --
-    // STATT der Sperre, nicht zusaetzlich zu ihr. Die Eingabe bleibt dabei
-    // gesperrt (`render`, nach dem Abgleich).
+    // Separate channels (the rule in design system §8.3): `.locked` changes
+    // the colour of the header ONLY (CSS), never the tile's focus outline;
+    // that belongs to `.tile.focused` alone, whether or not the tile is also
+    // locked.
+    // When the tile reattaches itself silently or its host is reconnected,
+    // the header shows the quiet notice "Reconnecting…" INSTEAD of the lock,
+    // not in addition to it (UX spec §5.4, §5.5). The input stays locked
+    // meanwhile (`render`, after the reconcile).
     const reconnecting = resolved !== null && (resolved.hostReconnecting || (view.reattach?.series.active ?? false));
     const locked = !reconnecting && (resolved?.inputLocked ?? false);
-    // Spec 2026-10-19 §8.1 (Schritt 3): wartet das Terminal auf einen Platz
-    // fuer sein `open_terminal`, sagt derselbe Chip "Opening…", und die Kachel
-    // traegt `tile--opening` (fuer Abnahme und Messung). "Reconnecting…" und
-    // "Disconnected" gehen vor, in dieser Reihenfolge: eine wartende Kachel
-    // eines ausgefallenen Hosts zeigt "Reconnecting…" oder die Sperrleiste mit
-    // dem Weg zurueck, und ihr Warten besteht dahinter weiter. Die Eingabe ist
-    // auch beim Warten gesperrt (`render`).
+    // While the terminal waits for a slot for its `open_terminal`, the same
+    // chip says "Opening…" (grid spec 2026-10-19 §8.1), and the tile carries
+    // `tile--opening` (for acceptance checks and measurements).
+    // "Reconnecting…" and "Disconnected" come first, in this order: a waiting
+    // tile of a failed host shows "Reconnecting…" or the lock strip with the
+    // way back, and its waiting goes on behind it. The input is locked while
+    // it waits as well (`render`).
     const opening = view.queued && !locked && !reconnecting;
     const quiet = reconnecting || opening;
     refs.quietChip.hidden = !quiet;
-    // Auch verborgen gesetzt: der Chip traegt immer einen der beiden Texte.
+    // Set even while hidden: the chip always carries one of the two texts.
     refs.quietText.textContent = t(opening ? "terminal.opening" : "terminal.reconnecting");
     refs.root.classList.toggle("tile--opening", opening);
     refs.root.classList.toggle("locked", locked);
     refs.lockChip.hidden = !locked;
-    // Dieselbe Pille wie in der Seitenleiste (status-pill.ts). Eine gesperrte
-    // Kachel zeigt nur die Sperre; ihr Kanal ist fort, der Status waere dort
-    // ohnehin keine Aussage ueber das, was man sieht. Ebenso steht der ruhige
-    // Chip allein -- auch "Opening…": die wartende Kachel zeigt noch nichts.
+    // The same pill as in the sidebar (`status-pill.ts`). A locked tile shows
+    // only the lock: its channel is gone, so the status would say nothing
+    // about what can be seen. The quiet chip stands alone as well, "Opening…"
+    // included: the waiting tile shows nothing yet.
     const pill =
       locked || quiet || resolved === null
         ? null
@@ -1959,29 +1982,29 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
           );
     refs.agentSlot.hidden = pill === null;
     if (pill) {
-      // In einer schmalen Kachel zeigt die Pille nur ihren Punkt (styles.css);
-      // ihr Wort steht darum auch im Tooltip, vor dem Grund.
+      // In a narrow tile the pill shows only its dot (styles.css), so its
+      // word is in the tooltip as well, before the reason.
       const element = buildStatusPill(pill);
       if (pill.title !== pill.word) element.title = `${pill.word} · ${pill.title}`;
       refs.agentSlot.replaceChildren(element);
     } else refs.agentSlot.replaceChildren();
     refs.lockStrip.hidden = !locked;
-    // Ohne `{host}`, und das ist die Aussage: die Meldung nennt den Host
-    // nicht als Schuldigen, denn im haeufigen Fall ist genau EIN Kanal
-    // gestorben -- der Host antwortet, die Sessionliste kommt durch, andere
-    // Kacheln desselben Hosts arbeiten weiter. Sie sagt, was gilt und was
-    // zurueckfuehrt.
+    // Without `{host}`, on purpose: the message does not blame the host,
+    // because in the common case exactly ONE channel has died; the host
+    // answers, the session list comes through, other tiles of the same host
+    // go on working. It says what has happened and how to get back.
     //
-    // UX-Spec §5.5: ist die Session auf dem Host beendet (die Statusabfrage
-    // fand sie in keiner vollstaendigen Liste mehr), nennt die Leiste diesen
-    // Grund, und "Reconnect" faellt weg -- es gibt nichts mehr anzuhaengen.
+    // If the session has ended on the host (the status query no longer found
+    // it in a complete list), or a session of the same name has replaced it
+    // (`view.replaced`), the strip names that reason, and "Reconnect" goes
+    // away: there is nothing left to attach to (UX spec §5.5).
     const ended = locked && (resolved?.status === "ended" || view.replaced);
     refs.lockMessage.textContent = locked
       ? ` — ${t(ended ? "terminal.sessionEnded" : "terminal.connectionLost")}`
       : "";
-    // Die Meldung bleibt auf einer Zeile und kuerzt in einer
-    // schmalen Kachel (styles.css); den vollen Text samt "Disconnected" traegt
-    // der Tooltip, hier an der einzigen Stelle, die ihn setzt.
+    // The message stays on one line and is cut short in a narrow tile
+    // (styles.css); the tooltip carries the full text with "Disconnected",
+    // set here and nowhere else.
     if (locked) refs.lockText.title = refs.lockText.textContent ?? "";
     else refs.lockText.removeAttribute("title");
     refs.lockReconnectBtn.hidden = ended;
@@ -2003,26 +2026,25 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
 
   let lastSignature = "";
 
-  /** Steht auf `true`, waehrend der Sperrabgleich am Ende von `render()`
-   * laeuft -- siehe dort. */
+  /** `true` while the lock sync at the end of `render()` runs; see there. */
   let syncingLocks = false;
 
-  /** Spec 2026-10-19 §8.1 (Schritt 3): steht auf `true`, solange `render()`
-   * laeuft. Meldet ein Terminal darin, ob es auf einen Platz wartet (beim
-   * Montieren in `reconcile`, oder weil eine entsorgte Kachel ihren Platz
-   * freigibt, in `syncViews` und `reconcile`), zeichnet `setQueued` nicht
-   * selbst neu: ein Neuzeichnen mitten im Abgleich montierte dieselbe Kachel
-   * ein zweites Mal, denn ihr `mountTerminal` ist dann noch nicht
-   * zurueckgekehrt; und gibt die Kachel beim Entsorgen ihren Platz frei,
-   * entsorgte es sie ein zweites Mal, denn ihr `handle` steht dann noch. Was
-   * `syncViews` meldet, sehen die Koepfe danach schon; was `reconcile`
-   * meldet, zieht `renderPass` nach dem Abgleich nach. */
+  /** `true` while `render()` runs (grid spec 2026-10-19 §8.1). If a terminal
+   * reports in there whether it waits for a slot (when it mounts in
+   * `reconcile`, or because a disposed tile frees its slot, in `syncViews`
+   * and `reconcile`), `setQueued` does not redraw itself: a redraw in the
+   * middle of the reconcile would mount the same tile a second time, since
+   * its `mountTerminal` has not returned yet; and if a tile frees its slot
+   * while it is disposed, the redraw would dispose it a second time, since
+   * its `handle` is still set then. What `syncViews` reports, the headers
+   * see already; what `reconcile` reports, `renderPass` catches up on after
+   * the reconcile. */
   let rendering = false;
 
   function render(): void {
     if (disposed) return;
-    // Gesichert statt bloss geleert: der Sperrabgleich am Ende faehrt einen
-    // verschachtelten Durchgang, und erst danach endet der aeussere.
+    // Saved and restored rather than just cleared: the lock sync at the end
+    // runs a nested pass, and the outer one ends only after it.
     const outer = rendering;
     rendering = true;
     try {
@@ -2033,83 +2055,87 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
   }
 
   function renderPass(): void {
-    // Vor dem Kachelkopf: der Hinweis "Reconnecting…" darf eine Reihe nicht
-    // ueberleben, die mit diesem Zustand endet (siehe dort).
+    // Before the tile headers: the notice "Reconnecting…" must not outlive a
+    // series that ends with this state (see there).
     dropStaleReattaches();
     syncViews();
 
-    // MUSS vor `updateLayout()` entschieden UND
-    // angewendet werden -- dieselbe Korrektheitsbedingung wie der Kommentar
-    // darunter beschreibt, nur eine Ebene hoeher. Wechselt dieses Render von
-    // leer auf belegt (die erste Session wird angelegt), muss `.grid` schon
-    // VOR `updateLayout()`s Messung sichtbar sein -- sonst maesse
-    // `updateLayout()` gegen eine per `hidden` kollabierte Box, und
-    // `reconcile()`s `mountTerminal` fittete direkt im Anschluss gegen
-    // dieselbe falsche Groesse (derselbe Fall wie die Reihenfolge unten).
+    // MUST be decided AND applied before `updateLayout()`: the same condition
+    // for correctness as in the comment further down, one level higher. When
+    // this render goes from empty to occupied (the first session is added),
+    // `.grid` must be visible BEFORE `updateLayout()` measures; otherwise
+    // `updateLayout()` would measure a box collapsed by `hidden`, and the
+    // `mountTerminal` of `reconcile()` right after would fit to the same
+    // wrong size (the same case as the order further down).
     const gridEmpty = state.tiles.length === 0;
     gridEl.hidden = gridEmpty;
     emptyState.hidden = !gridEmpty;
-    // Spec 10: die Pille steht NUR bei verbundenem Host, sonst der Satz, der
-    // sagt, was zuerst zu tun ist -- nie beides, nie keins von beidem.
+    // The button shows ONLY with a connected host, otherwise the sentence
+    // that says what to do first: never both, never neither (UI v2 spec
+    // §10).
     const connected = hasConnectedHost();
     emptyButton.hidden = !connected;
     emptyConnectFirst.hidden = connected;
-    // UI-v2-Spec, Sichtpruefung 2026-09-07, Punkt D: ohne verbundenen Host
-    // bleibt EIN Satz stehen. "Pick a
-    // session from the sidebar, or start a new one." verweist dann auf zwei
-    // Dinge, die es noch gar nicht gibt -- zwei Saetze uebereinander, von
-    // denen der erste in die Irre fuehrt.
+    // Without a connected host ONE sentence remains (UI v2 spec, addendum on
+    // the visual check of 2026-09-07, item D). "Pick a session from the
+    // sidebar, or start a new one." would then point to two things that do
+    // not exist yet: two sentences on top of each other, the first of which
+    // misleads.
     emptyBody.hidden = !connected;
 
-    // Reihenfolge ist eine Korrektheitsbedingung: Lage
-    // und Kachelkopf stehen fest, BEVOR `reconcile` montiert. `mountTerminal`
-    // misst beim Bau synchron und meldet genau diese Groesse mit
-    // `open_terminal` (Spec 2026-10-19 §4.5: eine neue Kachel montiert mit
-    // ihrer Endgeometrie).
+    // The order is needed for correctness: the layout and the tile headers
+    // are set BEFORE `reconcile` mounts. `mountTerminal` measures
+    // synchronously while it builds and reports exactly this size with
+    // `open_terminal` (grid spec 2026-10-19 §4.5: a new tile mounts with its
+    // final geometry).
     updateLayout();
     const heads = new Map<number, { locked: boolean; quiet: boolean; queued: boolean }>();
     for (const view of views.values()) heads.set(view.id, updateTileHead(view));
 
     const locks = reconcile();
 
-    // Spec 2026-10-19 §8.1 (Schritt 3): der Abgleich kann eine Kachel in die
-    // Schlange stellen (ihr frisches Terminal meldet das noch in
-    // `mountTerminal`) oder herausnehmen (entsorgt, oder eine entsorgte gab
-    // ihr den Platz). Ihr Kopf stand dann auf dem Stand davor und zieht hier
-    // nach, im selben Durchgang. Lage und Sperrleiste bleiben dabei, wie
-    // `mountTerminal` sie gemessen hat: das Warten zeigt nur der Chip im Kopf.
+    // The reconcile can put a tile into the queue (its fresh terminal reports
+    // that inside `mountTerminal`) or take it out (disposed, or a disposed
+    // tile gave it its slot; grid spec 2026-10-19 §8.1). Its header then
+    // shows the state before and is brought up to date here, in the same
+    // pass. Only the chip in the header shows the waiting; the layout stays
+    // as `mountTerminal` measured it. The lock strip may show again here
+    // over a tile whose lock its fresh mount lifts; the nested pass at the
+    // end hides it again in the same task, before anything is painted.
     for (const view of views.values()) {
       if (heads.get(view.id)?.queued !== view.queued) heads.set(view.id, updateTileHead(view));
     }
 
-    // UX-Spec §5.4, §5.5: wo "Reconnecting…" oder die Sperrleiste steht, nimmt
-    // das Terminal keine Eingabe an -- auch wenn sein Kanal den Verlust noch
-    // nicht selbst gemeldet hat (etwa weil ein Versuch die alte Verbindung
-    // trennt, bevor jedes Terminal ihn melden konnte). Nach `reconcile`, damit
-    // auch ein eben montiertes Terminal die Sperre bekommt; der verschachtelte
-    // Durchgang am Ende (`applyInputLocks`) zieht sie fuer frisch entsperrte
-    // Kacheln wieder zurueck. Ebenso bei "Opening…" (`quiet`, Spec 2026-10-19
-    // §8.1): das wartende Terminal hat noch keinen Kanal, und solange es
-    // wartet, geht keine Eingabe hinaus.
+    // Where "Reconnecting…" or the lock strip shows, the terminal takes no
+    // input (UX spec §5.4, §5.5), even if its channel has not reported the
+    // loss itself yet (say, because an attempt drops the old connection
+    // before every terminal could report it). After `reconcile`, so that a
+    // terminal just mounted gets the lock as well; the nested pass at the end
+    // (`applyInputLocks`) lifts it again for tiles that were just unlocked.
+    // The same for "Opening…" (`quiet`, grid spec 2026-10-19 §8.1): the
+    // waiting terminal has no channel yet, and while it waits, no input goes
+    // out.
     for (const view of views.values()) {
       const head = heads.get(view.id);
       view.handle?.setInputLocked(Boolean(head?.locked || head?.quiet));
     }
 
-    // Spec 2026-10-19 §5.5: lag der Tastaturfokus in einer geschlossenen
-    // Kachel, folgt er der Kachel, die jetzt den Fokus hat; sonst fiele er auf
-    // <body>. Das haelt den Fokus, es nimmt ihn nicht (wie `refocus`). Den
-    // Fokuswechsel hat `AppState` beim Schliessen schon gemacht, das `focusin`
-    // der Nachbarin sieht darum keinen und bliebe stumm (§4.3): hier nennt die
-    // Live-Region Nummer und Session, ohne Aufleuchten, das gehoert der Wahl
-    // (§6.2). Hat die Nachbarin kein Terminal, faellt der Fokus auf <body>;
-    // dann folgt ihm nichts, und es gibt nichts anzusagen.
+    // If the keyboard focus was in a closed tile, it follows to the tile that
+    // has the focus now (grid spec 2026-10-19 §5.5); otherwise it would fall
+    // to <body>. This keeps the focus; it does not take it (like `refocus`).
+    // `AppState` has already moved the focus on close, so the neighbour's
+    // `focusin` sees no change and would stay silent (same spec, §4.3): here
+    // the live region names number and session. The tile does not light up:
+    // that is for choosing a tile (same spec, §6.2). If the neighbour has no
+    // terminal, the focus falls to <body>; then nothing follows it, and there
+    // is nothing to announce.
     //
-    // Spec 2026-10-19 §8.1 (Schritt 3): wie in `focusActiveTile` bekommt nur
-    // eine sichtbare Kachel Fokus und Ansage. Verborgene behalten ihr Terminal,
-    // und `AppState` gibt den Fokus beim Schliessen auch an eine verborgene
-    // Nachbarin. Schliesst die maximierte Kachel, endet das Maximieren, und alle
-    // sind sichtbar; die Wache greift nur, wenn eine verborgene den Fokus hielt.
+    // As in `focusActiveTile`, only a visible tile gets the focus and the
+    // announcement (same spec, §8.1). Hidden tiles keep their terminal, and
+    // on close `AppState` hands the focus to a hidden neighbour as well. When
+    // the maximized tile closes, the maximize ends and all tiles are
+    // visible; the check acts only when a hidden tile still held the
+    // keyboard focus.
     if (focusAfterClose) {
       focusAfterClose = false;
       const id = state.focusedTile;
@@ -2122,17 +2148,16 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
 
     maybeAnnounceMaximize();
 
-    // Spec 2026-10-19 §4.5: neu vermessen nach jeder Aenderung von Zahl oder
-    // Reihenfolge der Kacheln und beim Maximieren, und je Kachel, deren
-    // Sperrleiste kommt oder geht (der 32-px-Streifen kostet Zeilen,
-    // Designsystem §8.3). Ein Fokuswechsel aendert nichts davon. `refit()`
-    // laeuft durch den EINEN entprellten Pfad in `terminal.ts`, und der
-    // schickt `resize_terminal` nur, wenn sich Spalten oder Zeilen aendern --
-    // "alle sichtbaren" heisst darum genau "jede Kachel, deren Groesse sich
-    // aendert". Frisch montierte haben schon mit ihrer Endgeometrie gemessen.
-    // Verborgene refittet das Raster nie; Zurueckholen aendert die Signatur
-    // und refittet so jede wieder sichtbare Kachel genau einmal (Spec
-    // 2026-10-19 §8.1).
+    // Refit after every change of the number or order of the tiles and on
+    // maximize (grid spec 2026-10-19 §4.5), and per tile whose lock strip
+    // comes or goes (the 32 px strip costs rows, design system §8.3). A
+    // change of focus changes none of these. `refit()` runs through the ONE
+    // debounced path in `terminal.ts`, which sends `resize_terminal` only
+    // when the columns or rows change, so "all visible tiles" comes down to
+    // "every tile whose size changes". Freshly mounted tiles have measured
+    // with their final geometry already. The grid never refits hidden tiles;
+    // restoring changes the signature and so refits each tile that is
+    // visible again exactly once (same spec, §8.1).
     const signature = layoutSignature();
     const sizeRelevantChange = signature !== lastSignature;
     for (const id of state.visibleTileIds()) {
@@ -2144,27 +2169,25 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     for (const view of views.values()) view.lastLocked = heads.get(view.id)?.locked ?? false;
     lastSignature = signature;
 
-    // ALLERLETZTE Anweisung, und das ist eine Korrektheitsbedingung, keine
-    // Ordnungsliebe: `applyInputLocks` benachrichtigt, `render` ist der
-    // Abonnent -- der Aufruf faehrt einen verschachtelten Renderdurchgang.
-    // Stuende er vor den Buchhaltungsschreibern darueber,
-    // ueberschriebe der AEUSSERE Durchlauf nach der Rueckkehr des
-    // verschachtelten dessen frische Werte mit veralteten, und das naechste
-    // Render faehrt einen ueberfluessigen Refit.
+    // The VERY LAST statement, and that is a condition for correctness, not
+    // tidiness: `applyInputLocks` notifies, `render` is the subscriber, so
+    // the call runs a nested render pass. If it came before the bookkeeping
+    // writes above, the OUTER pass would, once the nested one has returned,
+    // overwrite its fresh values with stale ones, and the next render would
+    // run a needless refit.
     //
-    // Genau dieser verschachtelte Durchlauf ist auch der Grund, warum der
-    // Nutzer die Sperrleiste nicht kurz flackern sieht: beide Durchlaeufe
-    // liegen in EINEM JS-Task, dazwischen wird nicht gemalt. Und er ist es,
-    // der die frisch entsperrte Kachel refittet (der 32-px-Streifen
-    // verschwindet, die Kachel gewinnt zwei Zeilen) -- `view.lastLocked`
-    // steht dafuer schon auf dem Wert DIESES Durchlaufs.
+    // This nested pass is also why the user does not see the lock strip
+    // flicker: both passes run in ONE JS task, and nothing is painted in
+    // between. It also refits a tile whose lock it changes (the 32 px strip
+    // comes or goes); for that, `view.lastLocked` already holds the value of
+    // THIS pass. A tile unlocked by a fresh mount measured without the strip
+    // already (`reconcile` hides it first), so its refit changes no size.
     //
-    // Die Wache ist bewusst KEIN Verlass auf den Terminierungsbeweis
-    // ("der zweite Durchgang sammelt nichts mehr, weil die Sperren jetzt
-    // stimmen"). Der Beweis gilt fuer den Code von heute; die Wache gilt
-    // auch fuer den naechsten, der die Montagebedingung anfasst. Ohne sie
-    // waere eine Endlosrekursion eine stille Aenderung an einer ganz
-    // anderen Zeile.
+    // The guard deliberately does NOT rely on the proof that this ends ("the
+    // second pass collects nothing, because the locks are right now"). The
+    // proof holds for today's code; the guard holds for the next change to
+    // the mount condition as well. Without it, an endless recursion would be
+    // a silent change in some quite different line.
     if (!syncingLocks && (locks.lock.length > 0 || locks.release.length > 0)) {
       syncingLocks = true;
       try {
@@ -2175,11 +2198,14 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     }
   }
 
-  // Ein echter Fenster-Resize aendert `state` nicht, `render()` liefe also
-  // nicht erneut. Hier entsteht nur die neue Lage; jedes Terminal refittet
-  // ueber seinen eigenen `window`-Lauscher in `terminal.ts` (derselbe
-  // entprellte Pfad), ein verborgenes misst dabei nicht (`setHidden`) und holt
-  // es beim Zurueckholen nach. Bewusst kein `ResizeObserver` (Spec §4.5).
+  // A real window resize does not change `state`, so `render()` would not
+  // run again. Only the new layout comes about here; every terminal refits
+  // through its own `window` listener in `terminal.ts` (the same debounced
+  // path). A hidden one does not measure then (`setHidden`); the grid refits
+  // it when it is restored. No `ResizeObserver`, on purpose: it would fire
+  // whenever a container is hidden or shown, and a resize can delete the
+  // tmux scrollback of an agent that renders inline (`RESIZE_DEBOUNCE_MS`
+  // in `terminal.ts`, design system §7.1).
   const onWindowResize = () => {
     if (!disposed) updateLayout();
   };
@@ -2189,16 +2215,17 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
   render();
 
   return {
-    // Seitenleiste losgelassen oder eingeklappt (`main.ts`): neue Flaeche,
-    // neue Lage, und jede sichtbare Kachel durch den entprellten Pfad.
+    // The sidebar has been released after a drag, collapsed or expanded, or
+    // got its stored width (`main.ts`): a new area, a new layout, and every
+    // visible tile through the debounced path.
     refit() {
       if (disposed) return;
       updateLayout();
       refitVisible();
     },
-    // Spec 2026-10-19 §4.5, §6.1: waehrend die Seitenleiste gezogen wird,
-    // folgen die Kacheln der Flaeche sofort -- ihre Lage steht inline in px,
-    // CSS ordnet nichts mehr nach. Vermessen wird erst beim Loslassen (`refit`).
+    // While the sidebar is dragged, the tiles follow the area at once (grid
+    // spec 2026-10-19 §4.5, §6.1): their layout is inline in px, and CSS
+    // arranges nothing. The terminals measure only on release (`refit`).
     relayout() {
       if (disposed) return;
       updateLayout();
@@ -2207,31 +2234,29 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
       if (disposed) return;
       const id = state.focusedTile;
       if (id === null) return;
-      // Spec 2026-10-19 §8.1 (Schritt 3): eine verborgene Kachel behaelt ihr
-      // Terminal. Fokussiert wird trotzdem nur eine sichtbare -- Tasten in ein
-      // Terminal, das niemand sieht, waeren Eingabe ohne Rueckmeldung. Die
-      // Wege des Nutzers fokussieren eine Kachel, bevor sie sie maximieren;
-      // `AppState` erzwingt das aber nicht.
+      // A hidden tile keeps its terminal (grid spec 2026-10-19 §8.1), but
+      // only a visible one gets the focus: keys into a terminal nobody sees
+      // would be input without feedback. The user's paths focus a tile before
+      // they maximize it, but `AppState` does not enforce that.
       if (!state.visibleTileIds().includes(id)) return;
       views.get(id)?.handle?.focus();
     },
     sendTouchKey(key) {
-      // Dieselbe Wahl wie `focusActiveTile`: nur die fokussierte, sichtbare
-      // Kachel bekommt die Taste; ohne sie geht sie nirgends hin.
+      // The same choice as in `focusActiveTile`: only the focused, visible
+      // tile gets the key; without one it goes nowhere.
       if (disposed) return;
       const id = state.focusedTile;
       if (id === null || !state.visibleTileIds().includes(id)) return;
       views.get(id)?.handle?.sendTouchKey(key);
     },
     applyTerminalTheme(theme) {
-      // Wache wie bei `focusActiveTile`: nach dem Entsorgen sind die Handles
-      // veraltete Referenzen, ein Themenwechsel danach darf sie nicht mehr
-      // anfassen.
+      // A guard as in `focusActiveTile`: after disposing, the handles are
+      // stale references, and a change of theme must not touch them.
       if (disposed) return;
       for (const view of views.values()) view.handle?.setTheme(theme);
     },
     applyTerminalFontSize(size) {
-      // Wache wie bei `applyTerminalTheme`.
+      // A guard as in `applyTerminalTheme`.
       if (disposed) return;
       for (const view of views.values()) view.handle?.setFontSize(size);
     },
@@ -2246,7 +2271,8 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
       disposed = true;
       window.removeEventListener("resize", onWindowResize);
       unsubscribe();
-      // Zeitgeber und `visibilitychange`-Lauscher laufender Reihen gehen mit.
+      // The timers and `visibilitychange` listeners of running series go
+      // with it.
       for (const view of views.values()) {
         cancelReattach(view);
         view.handle?.dispose();
