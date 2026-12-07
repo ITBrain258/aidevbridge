@@ -1,30 +1,14 @@
-// Gegenprobe fuer `session-dialog.ts` (Shell-Task 9b, Spec §6.4/§9.3; ab
-// Verzeichnisauswahl-Task 4 zusaetzlich der eingebundene Verzeichnisbaum).
-// Die Faelle des ersten Blocks stammen aus Shell-Task 9b (Schritt 1) und
-// Verzeichnisauswahl-Task 4.
+// Tests for `session-dialog.ts` (UX spec §7.6 and §7.7, session dialog spec
+// 2026-12-06). The dialog mounts the directory tree, which calls
+// `list_directories`, so the `@tauri-apps/api/core` mock (`vi.mock` is
+// hoisted) serves the whole file and answers from a small file system.
 //
-// Der frueher hier stehende Satz "bewusst OHNE `@tauri-apps/api/core`-Mock
-// in diesem Block: `mountSessionDialog` darf `invoke` nie aufrufen" ist mit
-// Task 4 HINFAELLIG: der Dialog bindet `mountDirectoryTree` ein, und der
-// ruft `list_directories`. Die Attrappe gilt (`vi.mock` wird gehoisted)
-// ohnehin fuer die ganze Datei; seit Task 4 wird sie im ersten Block auch
-// bestueckt.
+// Two mount helpers, the same pair as `open` and `mount` in
+// `directory-tree.test.ts`: `openDialog` mounts synchronously, and
+// `mountDialog` waits until the tree has loaded.
 //
-// Zu den drei Faellen aus Task 4:
-//  - Fall 1 braucht den geladenen Baum und wartet auf `mountDialog(...)`,
-//    die Faelle 2 und 3 kaemen mit einem synchronen `const { el } =
-//    mountDialog(...)` aus. Beides zugleich ginge nur mit
-//    einem Objekt, das nebenbei ein `then` traegt. Stattdessen dasselbe
-//    Paar wie in `directory-tree.test.ts`: `openDialog` synchron,
-//    `mountDialog` als abwartende Huelle darum -- Faelle 2 und 3 sind
-//    deshalb `async`.
-//  - Die Faelle 2 und 3 sind wortgleich mit zwei bereits bestehenden
-//    Faellen dieser Datei. Sie stehen NICHT ein zweites Mal da; die
-//    bestehenden tragen jetzt die Titel aus Task 4 und behalten ihre
-//    staerkeren Zusicherungen.
-//
-// `editHost` (zweiter Block) prueft die Absendereihenfolge aus Schritt 5
-// von Shell-Task 9b.
+// Besides `mountSessionDialog`, the file tests `suggestSessionName` and the
+// helpers for "Edit": `editHost`, `changesConnection` and `reconnectSecret`.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -40,9 +24,9 @@ import type { Host } from "../state/app-state";
 const invokeMock = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invokeMock(...a) }));
 
-/** Das Dateisystem der Attrappe -- klein gehalten, der Baum selbst ist in
- * `directory-tree.test.ts` abgedeckt. Hier zaehlt nur, was der DIALOG mit
- * ihm macht. */
+/** The mock's file system, kept small: the tree itself is covered in
+ * `directory-tree.test.ts`. What counts here is only what the DIALOG does
+ * with it. */
 const FS: Record<string, string[]> = {
   "/": ["home", "srv", "tmp"],
   "/home": ["u"],
@@ -53,12 +37,12 @@ const FS: Record<string, string[]> = {
   "/tmp": [],
 };
 
-/** Was `list_directories` bei leerem Pfad aufloest (Spec §3.3).
+/** What `list_directories` resolves an empty path to: the home directory.
  *
- * Bewusst NICHT der Feldwert irgendeines Falls: sonst landete ein Baum, der
- * faelschlich mit leerem `initialPath` startet, zufaellig am selben Ort, und
- * die Zusicherung ueber die Ahnenkette fasste ihn nur noch an der einen
- * ueberzaehligen Runde (Befund aus dem Review dieser Aufgabe). */
+ * On purpose NOT the start path (`initialCwd`) of any test: otherwise a tree
+ * that wrongly starts with an empty `initialPath` would happen to land in the
+ * same place, and the check of the ancestor chain would catch it only by the
+ * one extra request. */
 const HOME = "/srv/projekt";
 
 interface Call {
@@ -69,9 +53,9 @@ interface Call {
 let calls: Call[] = [];
 let handles: SessionDialogHandle[] = [];
 
-/** Eine Makrotask: die Attrappe loest sofort auf, also ist die gesamte
- * Mikrotask-Schlange danach abgearbeitet -- auch die Ahnenkette, die der
- * Baum Glied fuer Glied abwartet. */
+/** One macrotask: the mock resolves at once, so afterwards the whole
+ * microtask queue has run, including the ancestor chain that the tree awaits
+ * link by link. */
 const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 beforeEach(() => {
@@ -89,10 +73,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  // Jede gemountete Ansicht wird entsorgt, BEVOR der naechste Fall die
-  // Attrappe zuruecksetzt. Ein stehengelassener Baum liefe sonst spaeter in
-  // ein `invoke`, das kein Versprechen mehr liefert -- eine unbehandelte
-  // Ablehnung, die einen fremden Fall rot faerbt.
+  // Every mounted view is disposed of BEFORE the next test resets the mock. A
+  // tree left standing would later run into an `invoke` that returns no
+  // promise any more: an unhandled rejection that turns another test red.
   for (const handle of handles) handle.dispose();
 });
 
@@ -112,8 +95,8 @@ interface Parts {
   calls: Call[];
 }
 
-/** Mountet, OHNE abzuwarten -- fuer den Entsorgungsfall, der genau den
- * Zustand vor der ersten Antwort braucht. */
+/** Mounts WITHOUT waiting, for the tests that need the state before the
+ * first answer. */
 function openDialog(args: DialogArgs = {}): Parts {
   const el = document.createElement("div");
   document.body.appendChild(el);
@@ -139,9 +122,8 @@ async function mountDialog(args: DialogArgs = {}): Promise<Parts> {
 }
 
 function cwdInput(el: HTMLElement): HTMLInputElement {
-  // Ueber den Namen, nicht ueber die Position: der Baum bringt eine zweite
-  // `<input>` mit (den Versteckt-Schalter), `querySelector("input")` waere
-  // seit Task 4 nur noch zufaellig richtig.
+  // By name, not by position: the name field comes first, and the tree
+  // brings inputs of its own (the hidden toggle, the "New folder" field).
   return el.querySelector("input[name=cwd]") as HTMLInputElement;
 }
 
@@ -159,8 +141,8 @@ function alertText(el: HTMLElement): string {
   return el.querySelector("[role=alert]")?.textContent ?? "";
 }
 
-/** Ueber die Eigenschaft verglichen statt per Attributselektor -- ein
- * Verzeichnisname darf jedes Zeichen tragen (dasselbe Vorgehen wie in
+/** Compared through the property rather than an attribute selector: a
+ * directory name may hold any character (the same approach as in
  * `directory-tree.test.ts`). */
 function selectInTree(el: HTMLElement, path: string): void {
   const row = Array.from(el.querySelectorAll<HTMLElement>("[data-path]")).find(
@@ -170,70 +152,69 @@ function selectInTree(el: HTMLElement, path: string): void {
   row.click();
 }
 
-// B2: Sessionnamen. Ohne eigenen Namen weiss nach zwei Tagen niemand mehr,
-// was `ab_64d3b4` war -- und erst mit sprechenden Namen bekommt
-// Ctrl+Shift+1..9 eine Bedeutung, die man sich merken kann.
-describe("mountSessionDialog: eigener Sessionname", () => {
+// Session names: without a name of its own, nobody remembers after two days
+// what `ab_64d3b4` was.
+describe("mountSessionDialog: a session name of one's own", () => {
   function nameInput(el: HTMLElement): HTMLInputElement {
     return el.querySelector("input[name=sessionName]") as HTMLInputElement;
   }
 
-  it("gibt null weiter, wenn das Feld leer bleibt -- das Backend erzeugt dann einen Namen", async () => {
+  it("passes null on when the field stays empty; the backend then makes up a name", async () => {
     const { el, onSubmit } = await mountDialog({ initialCwd: "/tmp" });
     submit(el);
     expect(onSubmit).toHaveBeenCalledWith("/tmp", null);
   });
 
-  it("gibt einen eingetippten Namen unveraendert weiter", async () => {
+  it("passes a typed name on unchanged", async () => {
     const { el, onSubmit } = await mountDialog({ initialCwd: "/tmp" });
     nameInput(el).value = "deploy log 2";
     submit(el);
     expect(onSubmit).toHaveBeenCalledWith("/tmp", "deploy log 2");
   });
 
-  it("behandelt einen nach dem Trimmen leeren Namen als 'kein Name'", async () => {
-    // `list_session_names` trimmt jede Zeile und filtert leere -- ein
-    // Nur-Leerzeichen-Name verschwaende komplett aus jeder Liste, und ein
-    // Name mit Randleerzeichen hiesse dort anders als bei der Anlage.
+  it("treats a name that is empty after trimming as 'no name'", async () => {
+    // `list_session_names` trims every line and drops empty ones: a name of
+    // only spaces would vanish from the session list, and a name with spaces
+    // at the edges would be called differently there than at creation.
     const { el, onSubmit } = await mountDialog({ initialCwd: "/tmp" });
     nameInput(el).value = "   ";
     submit(el);
     expect(onSubmit).toHaveBeenCalledWith("/tmp", null);
   });
 
-  it("trimmt Randleerzeichen eines sonst gueltigen Namens", async () => {
+  it("trims spaces at the edges of an otherwise valid name", async () => {
     const { el, onSubmit } = await mountDialog({ initialCwd: "/tmp" });
     nameInput(el).value = "  deploy  ";
     submit(el);
     expect(onSubmit).toHaveBeenCalledWith("/tmp", "deploy");
   });
 
-  // Zugesichert wird, dass GAR NICHT abgesendet wird -- nicht nur, dass eine
-  // Meldung erscheint. Ein Formular, das ablehnt UND absendet, saehe an der
-  // Meldung allein richtig aus.
+  // The check is that NOTHING is submitted, not only that a message appears.
+  // A form that refuses AND submits would look right by its message alone.
   //
-  // Jeder Fall ist an der VM gemessen (siehe `tmux::names`): `#H` wird zum
-  // Hostnamen, `#(...)` fuehrt ein Kommando aus, `$` erzeugt eine Session,
-  // die diese Anwendung weder oeffnen noch beenden kann, `.`/`:` werden
-  // still ersetzt, und ein Umlaut heisst je nach tmux-Version anders.
-  for (const [beschreibung, hostile] of [
-    ["ein #", "log#H"],
-    ["ein $", "log$x"],
-    ["einen Punkt", "log.1"],
-    ["einen Doppelpunkt", "log:1"],
-    ["einen Umlaut", "büro"],
+  // Each case is measured (`tmux::names`, spec 2026-07-25 V13): `#H` becomes
+  // the host name, `#(...)` runs a command, a name with `$` is stored so that
+  // the app can neither open nor end the session by its name, `.` and `:` are
+  // replaced silently, and an umlaut is stored differently depending on the
+  // tmux version.
+  for (const [description, hostile] of [
+    ["a #", "log#H"],
+    ["a $", "log$x"],
+    ["a dot", "log.1"],
+    ["a colon", "log:1"],
+    ["an umlaut", "büro"],
   ] as const) {
-    it(`lehnt ${beschreibung} ab, BEVOR abgesendet wird`, async () => {
+    it(`refuses ${description} BEFORE submitting`, async () => {
       const { el, onSubmit } = await mountDialog({ initialCwd: "/tmp" });
       nameInput(el).value = hostile;
       submit(el);
       expect(onSubmit).not.toHaveBeenCalled();
-      // Die Meldung nennt die REGEL, nicht nur "ungueltig" (UX-Spec §10).
+      // The message names the RULE, not only "invalid" (UX spec §10).
       expect(alertText(el)).toBe("Use only letters, digits, spaces, _ and -. tmux would change other characters.");
     });
   }
 
-  it("lehnt einen bereits vergebenen Namen ab, BEVOR abgesendet wird", async () => {
+  it("refuses a name that is already taken, BEFORE submitting", async () => {
     const { el, onSubmit } = await mountDialog({
       initialCwd: "/tmp",
       existingSessions: ["deploy", "ab_64d3b4"],
@@ -246,35 +227,34 @@ describe("mountSessionDialog: eigener Sessionname", () => {
 });
 
 describe("mountSessionDialog", () => {
-  it("uebernimmt den vorbelegten Wert", async () => {
+  it("shows the initial value", async () => {
     const { el } = await mountDialog({ initialCwd: "/home/u/repo" });
     expect(cwdInput(el).value).toBe("/home/u/repo");
   });
 
-  it("schreibt eine Auswahl aus dem Baum ins Feld", async () => {
-    // Abnahmekriterium 6, erste Haelfte: der Baum ist der zweite Weg zum
-    // Pfad, das Feld bleibt der erste.
+  it("writes a choice in the tree into the field", async () => {
+    // Session dialog spec 2026-12-06 §4: the tree is the second way to a
+    // path, and the field stays the first.
     const { el } = await mountDialog({ initialCwd: "/home/u" });
     selectInTree(el, "/home/u/repo");
     expect(cwdInput(el).value).toBe("/home/u/repo");
   });
 
-  it("oeffnet den Baum auf dem Feldwert und mit der Host-ID des Aufrufers", async () => {
-    // Die beiden Werte, die diese Datei durchreicht -- und beide sind still
-    // falsch zu bekommen. Ein Baum, der auf dem Heimatverzeichnis statt auf
-    // dem Feldwert oeffnet (Abnahmekriterium 2), sieht bedienbar aus; eine
-    // durchgereichte settings.toml-ID statt der LAUFZEIT-ID (`main.ts`,
-    // Kopfkommentar zu den zwei ID-Raeumen) faellt erst auf der VM auf, mit
-    // "host not connected" an jeder Zeile.
+  it("opens the tree on the field value and with the caller's host ID", async () => {
+    // The two values this file passes through, and both can be wrong without
+    // a sign. A tree that opens on the home directory instead of the field
+    // value (UX spec §7.6) looks usable; a settings ID passed through instead
+    // of the RUNTIME ID (`main.ts`, the comment on the two ID spaces) shows
+    // only on a real host, where the tree then reads no folder at all.
     const { calls } = await mountDialog({ initialCwd: "/home/u", hostId: "h7" });
     expect(calls.map((c) => c.path)).toEqual(["/", "/home", "/home/u"]);
     expect(calls.map((c) => c.hostId)).toEqual(["h7", "h7", "h7"]);
   });
 
-  it("laesst den Baum unberuehrt, waehrend im Feld getippt wird", async () => {
-    // Ein Baum, der dem Feld nachfuehrt, kostet eine SSH-Runde JE ZEICHEN.
-    // Das Feld bleibt der Weg fuer alle, die den Pfad
-    // kennen -- es fuehrt den Baum nicht.
+  it("leaves the tree alone while the field is typed in", async () => {
+    // A tree that tracked the field would cost an SSH round trip PER
+    // CHARACTER. The field stays the way for everyone who knows the path; it
+    // does not steer the tree.
     const { el, calls } = await mountDialog({ initialCwd: "/tmp" });
     const before = calls.length;
 
@@ -285,12 +265,11 @@ describe("mountSessionDialog", () => {
     expect(calls.slice(before)).toEqual([]);
   });
 
-  it("nimmt der Ablehnung ihre Grundlage, wenn der Baum den Pfad ersetzt", async () => {
-    // Zweite Haelfte von `onSelect`: der Baum schreibt am `input`-Ereignis
-    // VORBEI (eine Zuweisung an `.value` loest keines aus), die
-    // Frischentscheidung des Feldes greift hier also nicht von selbst.
-    // Ohne die Zeile bliebe die rote Ablehnung ueber einem Pfad stehen, den
-    // der Nutzer gerade durch einen gueltigen ersetzt hat.
+  it("clears the refusal when the tree replaces the path", async () => {
+    // The second half of `onSelect`: the tree writes PAST the `input` event
+    // (assigning `.value` fires none), so the field's own clearing on `input`
+    // does not run here. Without that line the red refusal would stay above a
+    // path the user has just replaced with a valid one.
     const { el } = await mountDialog({ initialCwd: "/home/u" });
     cwdInput(el).value = "repo/unterordner";
     submit(el);
@@ -301,15 +280,14 @@ describe("mountSessionDialog", () => {
     expect(alertText(el)).toBe("");
   });
 
-  it("haelt Enter auf dem Versteckt-Schalter an", async () => {
-    // Der Schalter steht IM `<form>`, und ein echter Browser macht aus
-    // `Enter` auf einem Formularelement die implizite Absendung: Tabulator
-    // auf "Show hidden entries", `Enter` in der Erwartung umzuschalten --
-    // und die Session ist angelegt. jsdom bildet die implizite Absendung
-    // NICHT ab, eine Zusicherung auf "hat nicht abgesendet" waere hier also
-    // leer. Zugesichert ist die Abwehr, die es verhindert (der Behandler
-    // sitzt in `directory-tree.ts`, die Gefahr entsteht durch diese
-    // Einbettung).
+  it("stops Enter on the hidden toggle", async () => {
+    // The toggle stands IN the `<form>`, and a real browser turns `Enter` on
+    // a form control into an implicit submission: Tab to "Show hidden
+    // entries", `Enter` expecting to toggle, and the session is created.
+    // jsdom does NOT model implicit submission, so a check for "has not
+    // submitted" would be empty here. The check is on the guard that
+    // prevents it (the handler sits in `directory-tree.ts`; the danger comes
+    // from this embedding).
     const { el } = await mountDialog({ initialCwd: "/home/u" });
     const event = new KeyboardEvent("keydown", {
       key: "Enter",
@@ -322,13 +300,12 @@ describe("mountSessionDialog", () => {
     expect(event.defaultPrevented).toBe(true);
   });
 
-  it("laesst Space auf dem Versteckt-Schalter durch", async () => {
-    // Die andere Haelfte derselben Abwehr, und ohne sie ist die erste
-    // gefaehrlich: angehalten wird NUR `Enter`. `Space` ist die einzige
-    // Taste, mit der eine Checkbox ueberhaupt bedient wird -- eine Wache
-    // ohne Tastenpruefung (`if (disposed) return`) legte den Schalter fuer
-    // Tastaturnutzer still, und der Fall darueber bliebe dabei gruen
-    // (nachgemessen, Review dieser Aufgabe: 268/268).
+  it("lets Space through on the hidden toggle", async () => {
+    // The other half of the same guard, and without it the first is
+    // dangerous: ONLY `Enter` is stopped. `Space` is the one key that works a
+    // checkbox at all. A guard without a key check (`if (disposed) return`)
+    // would lock keyboard users out of the toggle, and the test above would
+    // stay green.
     const { el } = await mountDialog({ initialCwd: "/home/u" });
     const event = new KeyboardEvent("keydown", {
       key: " ",
@@ -341,18 +318,17 @@ describe("mountSessionDialog", () => {
     expect(event.defaultPrevented).toBe(false);
   });
 
-  it("laesst den Fokus im Feld, waehrend der Baum sich oeffnet", async () => {
-    // Die andere Haelfte von "das Feld bleibt der erste Weg": es reicht
-    // nicht, dass der getippte Wert stehen bleibt -- er muss auch weiter
-    // tippbar sein. Der Baum klappt sich waehrenddessen selbst auf und
-    // ruft dabei `applyRoving`, das eine Zeile fokussieren KANN. Genau
-    // dieser Fall entsteht erst dadurch, dass der Baum neben einem
-    // Textfeld steht; `directory-tree.test.ts` mountet ihn allein.
+  it("keeps the focus in the field while the tree opens", async () => {
+    // The other half of "the field stays the first way": it is not enough
+    // that the typed value stays; the field has to stay typable too.
+    // Meanwhile the tree expands itself and calls `applyRoving`, which CAN
+    // focus a row. This case arises only because the tree stands next to a
+    // text field; `directory-tree.test.ts` mounts it alone.
     //
-    // In `main.ts` ist es die Schliessen-Schaltflaeche, die den Fokus beim
-    // Oeffnen bekommt (`openDialog` ruft `closeButton.focus()` NACH
-    // `build(body)`) -- das Feld hier ist der schaerfere Fall: der Nutzer
-    // tippt bereits, waehrend die Ahnenkette noch unterwegs ist.
+    // In the app the focus starts in the name field (`focusName` after
+    // `openDialog` in `main.ts`). This test puts it into the directory field,
+    // where the user may be typing while the ancestor chain is still on its
+    // way.
     const { el } = openDialog({ initialCwd: "/home/u" });
     cwdInput(el).focus();
     expect(document.activeElement).toBe(cwdInput(el));
@@ -362,24 +338,20 @@ describe("mountSessionDialog", () => {
     expect(document.activeElement).toBe(cwdInput(el));
   });
 
-  it("laesst einen direkt getippten Pfad unveraendert durch", async () => {
-    // Spec E4, und zugleich der zweite Fall aus Task 4: der Umbau
-    // darf den getippten Pfad nicht anfassen. Frueherer Titel: "laesst
-    // einen absoluten Pfad durch" -- selbe Zusicherung, schaerferer Name.
+  it("passes a typed path through unchanged", async () => {
+    // The field stays the first way to a path (session dialog spec
+    // 2026-12-06 §4): the tree must not touch a typed path.
     const { el, onSubmit } = await mountDialog();
     cwdInput(el).value = "/srv/projekt";
     submit(el);
-    // Zweites Argument seit B2: der Sessionname, hier ungesetzt.
+    // The second argument is the session name, not set here.
     expect(onSubmit).toHaveBeenCalledWith("/srv/projekt", null);
   });
 
-  it("weist einen relativen Pfad weiterhin ab", async () => {
-    // `remote::command::build_in_dir` prueft `cwd.starts_with('/')` mit
-    // einem `assert!`. Ein relativer Pfad wuerde den Rust-Prozess ZUM
-    // ABSTURZ bringen -- es gaebe keine Fehlermeldung, das Fenster waere
-    // einfach weg. Deshalb muss der Dialog abfangen, nicht das Backend;
-    // "weiterhin" ist die Auflage an Task 4, diese Pruefung beim Einbinden
-    // des Baums nicht zu verlieren.
+  it("refuses a relative path", async () => {
+    // The backend refuses a relative path too (`create_session_impl`), but
+    // only after the dialog has closed, in the general error banner. The
+    // dialog refuses it at the field, before anything is sent.
     const { el, onSubmit } = await mountDialog();
     cwdInput(el).value = "repo/unterordner";
     submit(el);
@@ -387,11 +359,11 @@ describe("mountSessionDialog", () => {
     expect(el.querySelector("[role=alert]")?.textContent ?? "").not.toBe("");
   });
 
-  // tmux nimmt ein `;` am Ende des Arguments als Trenner und startet die
-  // Session in einem anderen Ordner, ohne Fehler
-  // (docs/messungen/messung-2026-11-16-tmux-cwd-semikolon.md). Ein `;` im
-  // Namen ist woertlich und bleibt erlaubt.
-  it("lehnt einen Ordner ab, der auf ; endet, und nennt den Grund am Feld", async () => {
+  // tmux reads a `;` at the end of the argument as a separator and starts the
+  // session in another folder, with no error
+  // (docs/messungen/messung-2026-11-16-tmux-cwd-semikolon.md). A `;`
+  // elsewhere in the path is literal and stays allowed.
+  it("refuses a folder that ends in ; and gives the reason at the field", async () => {
     const { el, onSubmit } = await mountDialog();
     cwdInput(el).value = "/srv/job;";
     submit(el);
@@ -406,23 +378,22 @@ describe("mountSessionDialog", () => {
     expect(onSubmit).toHaveBeenCalledWith("/srv/a;b", null);
   });
 
-  it("lehnt eine Tilde ab", async () => {
-    // `~` wird nirgends aufgeloest: die Argumente werden base64
-    // transportiert (Spec §8.2), eine Tilde kaeme WOERTLICH auf der VM an
-    // und `build_in_dir` wuerde ohnehin auf dem fehlenden `/` scheitern.
-    // KEINE eigene Tilde-Regel in der Implementierung -- die Ablehnung
-    // FOLGT aus `startsWith("/")` (kein String beginnt mit beidem), siehe
-    // `isAcceptableRemotePath` in `session-dialog.ts` samt Gegenprobe.
+  it("refuses a tilde", async () => {
+    // `~` is expanded nowhere: arguments travel base64-encoded (spec
+    // 2026-07-25 §8.2), so a tilde would arrive LITERALLY on the host, and
+    // the backend refuses a path without a leading `/` anyway. There is NO
+    // tilde rule of its own in the code: the refusal FOLLOWS from
+    // `startsWith("/")` (no string starts with both), see
+    // `isAcceptableRemotePath` in `session-dialog.ts`.
     const { el, onSubmit } = await mountDialog();
     cwdInput(el).value = "~/repo";
     submit(el);
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it("ruft onCancel beim Abbrechen-Knopf, ohne das Formular abzusenden", async () => {
-    // Auf `.session-dialog-actions` eingeschraenkt: seit Task 4 ist die
-    // ERSTE `type="button"`-Schaltflaeche im Teilbaum eine Baumzeile, nicht
-    // mehr "Cancel".
+  it("calls onCancel on the Cancel button without submitting the form", async () => {
+    // Limited to `.session-dialog-actions`: the FIRST `type="button"` in the
+    // dialog is a button of the tree, not "Cancel".
     const { el, onSubmit, onCancel } = await mountDialog();
     const cancelButton = Array.from(
       el.querySelectorAll<HTMLButtonElement>(".session-dialog-actions button"),
@@ -432,17 +403,16 @@ describe("mountSessionDialog", () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it("entsorgt den Baum mit dem Dialog", async () => {
-    // `dispose()` des Baums haelt die noch offenen SSH-Runden auf (siehe
-    // dessen Doc-Kommentar). Der LEERE Startpfad ist der laengste Weg
-    // dorthin: beim Mounten steht nur `list_directories("")` an, und erst
-    // aus dessen Antwort entsteht die ganze Ahnenkette. Mit "/tmp" waeren
-    // beide Anfragen schon vor dem Entsorgen abgesetzt -- der Fall haette
-    // keine Zaehne.
+  it("disposes of the tree with the dialog", async () => {
+    // The tree's `dispose()` stops the requests a late answer would still
+    // start (see its doc comment). The EMPTY start path is the longest way
+    // there: at mount only `list_directories("")` is pending, and only its
+    // answer starts the whole ancestor chain. With "/tmp" both requests would
+    // already be out before the dispose, and the test would have no teeth.
     //
-    // In `main.ts` fuehren ALLE Wege aus dem Dialog (Abbrechen, Escape, das
-    // Kreuz in der Kopfzeile, erfolgreiches Absenden) durch `closeDialog()`
-    // und damit durch genau dieses `dispose()`.
+    // In `main.ts` EVERY way out of the dialog ("Cancel", Escape, the close
+    // button in the head, a submit that passes the form's checks) leads
+    // through `closeDialog()` and so through exactly this `dispose()`.
     const { handle, calls } = openDialog({ initialCwd: "" });
     handle.dispose();
     const before = calls.length;
@@ -477,24 +447,17 @@ describe("editHost", () => {
     invokeMock.mockReset();
   });
 
-  // Paket 2.5: hier standen drei Tests, die `["disconnect_host",
-  // "remove_host", "add_host"]` verlangten. Sie prueften nur die
-  // BEFEHLSNAMEN und blieben deshalb gruen, obwohl der Aufruf seit der
-  // Identitaetsumkehr garantiert wirkungslos war: er nahm `host.id`, und das
-  // ist jetzt immer die `settings.toml`-ID, unter der das Backend keine
-  // Verbindung kennt. `main.ts` ruderte mit einer Kopie (`state:
-  // "disconnected"`) ausdruecklich an dem Zweig vorbei.
-  //
-  // Getrennt wird jetzt beim Aufrufer, wo die Laufzeit-ID lebt (`main.ts::
-  // submitEdit` ueber `onDisconnectHost`, mit eigenem Test dort). Diese
-  // Funktion trennt gar nicht mehr -- und DAS ist die Zusicherung, die hier
-  // haelt, ueber jeden Zustand hinweg.
-  it("trennt selbst NICHT, in keinem Hostzustand", async () => {
+  // `editHost` calls `update_host` and nothing else, in every host state.
+  // `host.id` is the `settings.toml` ID, under which the backend knows no
+  // connection, so a disconnect from here could never work. Disconnecting is
+  // the caller's job, where the runtime ID lives (`submitEdit` in `main.ts`
+  // through `onDisconnectHost`, tested in `main.test.ts`).
+  it("does NOT disconnect by itself, in any host state", async () => {
     for (const state of ["connected", "connecting", "disconnected", "failed"] as const) {
-      const rufe: string[] = [];
+      const calls: string[] = [];
       invokeMock.mockReset();
       invokeMock.mockImplementation((cmd: string) => {
-        rufe.push(cmd);
+        calls.push(cmd);
         return Promise.resolve();
       });
       await editHost(host({ state }), {
@@ -504,7 +467,7 @@ describe("editHost", () => {
         port: 22,
         auth: { kind: "agent" },
       });
-      expect(rufe).toEqual(["update_host"]);
+      expect(calls).toEqual(["update_host"]);
     }
   });
 
@@ -535,10 +498,9 @@ describe("editHost", () => {
     });
   });
 
-  it("reicht tmux_socket/history_limit vom gespeicherten Host durch, statt sie zurueckzusetzen", async () => {
-    // Review-Nachtrag: ein per Hand in `settings.toml` gesetzter Wert ging
-    // vorher beim ersten "Edit" stillschweigend auf die Vorgabe verloren
-    // (Durchreichen statt Zuruecksetzen).
+  it("passes tmux_socket and history_limit of the saved host through instead of resetting them", async () => {
+    // A value set by hand in `settings.toml` has to survive an "Edit";
+    // resetting it to the default would lose it without a word.
     invokeMock.mockResolvedValue(undefined);
     await editHost(
       host({ id: "h1", state: "disconnected", tmuxSocket: "custom-sock", historyLimit: 5000 }),
@@ -566,8 +528,8 @@ describe("editHost", () => {
   });
 });
 
-// UX-Spec §7.7 (Aufgabe 18): nur Hostname, Benutzer, Port, Anmeldeart und
-// Schluesselpfad betreffen die Verbindung -- der Name nicht.
+// UX spec §7.7: only hostname, user, port, auth method and key path concern
+// the connection, not the name.
 describe("changesConnection", () => {
   const saved = host({ hostname: "10.0.0.1", user: "u", port: 22, authKind: "key", keyPath: "C:/keys/a" });
   const same = {
@@ -578,12 +540,12 @@ describe("changesConnection", () => {
     auth: { kind: "key", path: "C:/keys/a", passphrase: "" },
   } as const;
 
-  it("nein, wenn sich nur der Name aendert -- auch nicht durch eine eingetippte Passphrase", () => {
+  it("no when only the name changes, and not for a typed passphrase either", () => {
     expect(changesConnection(saved, { ...same, label: "Build VM" })).toBe(false);
     expect(changesConnection(saved, { ...same, auth: { kind: "key", path: "C:/keys/a", passphrase: "geheim" } })).toBe(false);
   });
 
-  it("ja bei Hostname, Benutzer, Port, Anmeldeart oder Schluesselpfad", () => {
+  it("yes for hostname, user, port, auth method or key path", () => {
     expect(changesConnection(saved, { ...same, hostname: "10.0.0.2" })).toBe(true);
     expect(changesConnection(saved, { ...same, user: "root" })).toBe(true);
     expect(changesConnection(saved, { ...same, port: 2222 })).toBe(true);
@@ -592,55 +554,54 @@ describe("changesConnection", () => {
   });
 });
 
-// Fix-Runde 1 (Aufgabe 18): ein im Bearbeiten-Formular
-// getipptes Passwort oder eine Passphrase traegt genau den einen Aufbau nach
-// "Save"; ein leeres Feld ist keins.
+// UX spec §7.7: a password or passphrase typed in the edit form carries
+// exactly the one connection attempt after "Save"; an empty field is none.
 describe("reconnectSecret", () => {
   const base = { label: "alt", hostname: "10.0.0.1", user: "u", port: 22 };
 
-  it("nimmt ein getipptes Passwort oder eine getippte Passphrase", () => {
+  it("returns a typed password or a typed passphrase", () => {
     expect(reconnectSecret({ ...base, auth: { kind: "password", password: "pw" } })).toEqual({ password: "pw" });
     expect(reconnectSecret({ ...base, auth: { kind: "key", path: "C:/keys/a", passphrase: "pp" } })).toEqual({
       passphrase: "pp",
     });
   });
 
-  it("liefert nichts fuer leere Felder und fuer ssh-agent", () => {
+  it("returns nothing for empty fields and for ssh-agent", () => {
     expect(reconnectSecret({ ...base, auth: { kind: "password", password: "" } })).toBeUndefined();
     expect(reconnectSecret({ ...base, auth: { kind: "key", path: "C:/keys/a", passphrase: "" } })).toBeUndefined();
     expect(reconnectSecret({ ...base, auth: { kind: "agent" } })).toBeUndefined();
   });
 });
 
-// --- Startwert Heimatverzeichnis --------------------------------------
+// --- The home directory as the start path ----------------------------
 //
-// `main.ts` gibt neuen Hosts einen LEEREN `lastCwd` mit. Leer heisst fuer
-// Baum und Fernskript "Heimatverzeichnis" -- aber das Textfeld weiss davon
-// nichts, und die Absendepruefung verlangt einen Pfad mit fuehrendem `/`.
-// Ohne die Meldung des aufgeloesten Pfades stuende der Baum also richtig,
-// waehrend "Anlegen" blockiert bliebe.
-describe("mountSessionDialog: leerer Startpfad", () => {
-  it("traegt das aufgeloeste Heimatverzeichnis ins Feld", async () => {
+// `main.ts` passes an EMPTY `initialCwd` for a host whose last directory it
+// does not know. To the tree and the remote script empty means "home
+// directory", but the text field knows nothing of it, and the submit check
+// needs a path with a leading `/`. Without the report of the resolved path,
+// the tree would already show the right folder while "Create session" stayed
+// blocked.
+describe("mountSessionDialog: empty start path", () => {
+  it("fills the resolved home directory into the field", async () => {
     const { el } = await mountDialog({ initialCwd: "" });
     expect(cwdInput(el).value).toBe(HOME);
   });
 
-  it("laesst danach absenden, ohne dass der Nutzer etwas tippen muss", async () => {
+  it("then allows submitting without the user typing anything", async () => {
     const { el, onSubmit } = await mountDialog({ initialCwd: "" });
     submit(el);
     expect(onSubmit).toHaveBeenCalledWith(HOME, null);
   });
 
-  it("ueberschreibt eine Eingabe nicht, die vor der Aufloesung kam", async () => {
-    // Der Baum braucht zwei SSH-Runden, bis er das Heimatverzeichnis kennt.
-    // Wer in dieser Zeit selbst tippt, hat entschieden -- eine nachtraeglich
-    // eintreffende Aufloesung darf das nicht wegwischen.
+  it("does not overwrite input that came before the resolution", async () => {
+    // The tree knows the home directory only after a round trip to the host.
+    // A user who types in the meantime has decided, and a resolution that
+    // arrives later must not wipe that away.
     const { el } = openDialog({ initialCwd: "" });
     const input = cwdInput(el);
-    // MUSS ein anderer Pfad als `HOME` sein, sonst unterscheidet die
-    // Zusicherung nichts: die erste Fassung tippte hier `/srv/projekt` --
-    // exakt den Wert, den der Baum gleich meldet -- und bestand deshalb auch
-    // ohne die Wache. Gefunden von der Gegenprobe, die nicht rot wurde.
+    // HAS to be a path other than `HOME`, or the check tells nothing apart:
+    // with the value the tree is about to report, the test would pass
+    // without the guard too.
     input.value = "/home/u/repo";
     input.dispatchEvent(new Event("input", { bubbles: true }));
     await flush();
@@ -648,8 +609,8 @@ describe("mountSessionDialog: leerer Startpfad", () => {
     expect(input.value).not.toBe(HOME);
   });
 
-  /** Haelt die Antwort auf das Heimatverzeichnis zurueck, bis der Fall sie
-   * freigibt; jede andere Anfrage antwortet sofort. */
+  /** Holds back the answer for the home directory until the test releases
+   * it; every other request answers at once. */
   function holdHomeAnswer(): () => void {
     let answer: () => void = () => {};
     invokeMock.mockImplementation((cmd: string, params?: Record<string, unknown>) => {
@@ -666,9 +627,9 @@ describe("mountSessionDialog: leerer Startpfad", () => {
     return () => answer();
   }
 
-  // Die Wurzelzeile steht schon da, bevor der Baum das Heimatverzeichnis
-  // kennt. Wer von dort aus waehlt, hat entschieden wie mit einer Eingabe.
-  it("ueberschreibt eine Wahl im Baum nicht, die vor der Aufloesung kam", async () => {
+  // The root row is there before the tree knows the home directory. A user
+  // who chooses from there has decided, as with typed input.
+  it("does not overwrite a choice in the tree that came before the resolution", async () => {
     const answerHome = holdHomeAnswer();
     const { el } = openDialog({ initialCwd: "" });
     selectInTree(el, "/");
@@ -683,9 +644,9 @@ describe("mountSessionDialog: leerer Startpfad", () => {
     expect(cwdInput(el).value).not.toBe(HOME);
   });
 
-  // Hier haelt der Baum selbst: `reveal` beendet seinen Start, die Meldung
-  // des Heimatverzeichnisses kommt dann nicht mehr.
-  it("ueberschreibt eine Wahl in 'Recent' nicht, die vor der Aufloesung kam", async () => {
+  // Here the tree itself is the guard: `reveal` ends its start, and the
+  // report of the home directory never comes.
+  it("does not overwrite a choice in 'Recent' that came before the resolution", async () => {
     const answerHome = holdHomeAnswer();
     const { el } = openDialog({ initialCwd: "", recentDirs: ["/home/u/repo"] });
     el.querySelector<HTMLButtonElement>(".session-dialog-recent button")!.click();
@@ -698,72 +659,71 @@ describe("mountSessionDialog: leerer Startpfad", () => {
     expect(cwdInput(el).value).toBe("/home/u/repo");
   });
 
-  it("meldet nichts, wenn ein Pfad vorgegeben war", async () => {
-    // Der Feldwert IST dann schon der Startpfad -- eine Meldung darueber
-    // waere bestenfalls wirkungslos und schlimmstenfalls ein zweiter
-    // Schreiber auf demselben Feld.
+  it("keeps a given start path in the field", async () => {
+    // The field value IS the start path then: a report would at best have no
+    // effect and at worst be a second writer on the same field.
     const { el } = await mountDialog({ initialCwd: "/home/u" });
     expect(cwdInput(el).value).toBe("/home/u");
   });
 });
 
-// --- Aufgabe 17 (UX-Spec §7.6): Namensvorschlag, Liste "Recent", Fokus ---
+// --- UX spec §7.6: name suggestion, the list "Recent", focus -------------
 
 function nameField(el: HTMLElement): HTMLInputElement {
   return el.querySelector("input[name=sessionName]") as HTMLInputElement;
 }
 
-/** Tippt einen Pfad ins Feld: jede Eingabe loest ein `input` aus. */
+/** Types a path into the field: every input fires an `input` event. */
 function typePath(el: HTMLElement, value: string): void {
   cwdInput(el).value = value;
   cwdInput(el).dispatchEvent(new Event("input", { bubbles: true }));
 }
 
 describe("suggestSessionName", () => {
-  it("nimmt den Ordnernamen und macht Zeichen ausserhalb der Regel zu '-'", () => {
+  it("starts from the folder name and turns characters outside the rule into '-'", () => {
     expect(suggestSessionName("/home/u/Projekt/agent bridge.v2", new Set())).toBe("agent bridge-v2");
     expect(suggestSessionName("/srv/my_app", new Set())).toBe("my_app");
   });
 
-  it("haengt -2, -3 an, wenn es den Namen auf dem Host schon gibt", () => {
+  it("adds -2, -3 when the name already exists on the host", () => {
     expect(suggestSessionName("/home/u/Projekt/agent bridge.v2", new Set(["agent bridge-v2"]))).toBe(
       "agent bridge-v2-2",
     );
     expect(suggestSessionName("/srv/app", new Set(["app", "app-2"]))).toBe("app-3");
   });
 
-  it("liefert nichts fuer die Wurzel und fuer einen Ordner ohne ein erlaubtes Zeichen", () => {
+  it("returns nothing for the root and for a folder without an allowed character", () => {
     expect(suggestSessionName("/", new Set())).toBe("");
     expect(suggestSessionName("", new Set())).toBe("");
     expect(suggestSessionName("/srv/...", new Set())).toBe("");
   });
 
-  it("fasst Wiederholungen zusammen und nimmt Rand-'-' und Leerzeichen weg", () => {
+  it("merges runs of '-' and drops '-' and spaces at the edges", () => {
     expect(suggestSessionName("/srv/--my..app--", new Set())).toBe("my-app");
     expect(suggestSessionName("/srv/ (draft) ", new Set())).toBe("draft");
-    // Ein Schraegstrich am Ende gehoert nicht zum Ordnernamen.
+    // A trailing slash is not part of the folder name.
     expect(suggestSessionName("/home/u/repo/", new Set())).toBe("repo");
   });
 
-  it("haelt die Laengengrenze von 40 Zeichen ein, das Suffix eingeschlossen", () => {
+  it("keeps to the limit of 40 characters, the suffix included", () => {
     const long = "a".repeat(50);
     expect(suggestSessionName(`/srv/${long}`, new Set())).toBe("a".repeat(40));
     expect(suggestSessionName(`/srv/${long}`, new Set(["a".repeat(40)]))).toBe(`${"a".repeat(38)}-2`);
-    // Endet der gekuerzte Name auf einem Leerzeichen oder '-', faellt es weg --
-    // auch dann, wenn erst das Suffix den Schnitt dorthin legt.
+    // If the shortened name ends in a space or '-', that is dropped, also
+    // when only the suffix moves the cut there.
     expect(suggestSessionName(`/srv/${"x".repeat(39)} yy`, new Set())).toBe("x".repeat(39));
     const taken = new Set([`${"x".repeat(37)}-yy`]);
     expect(suggestSessionName(`/srv/${"x".repeat(37)}-yy`, taken)).toBe(`${"x".repeat(37)}-2`);
   });
 });
 
-describe("mountSessionDialog: Namensvorschlag (UX-Spec §7.6)", () => {
-  it("schlaegt beim Oeffnen nichts vor: das Verzeichnis hat sich noch nicht geaendert", async () => {
+describe("mountSessionDialog: name suggestion (UX spec §7.6)", () => {
+  it("suggests nothing on opening: the directory has not changed yet", async () => {
     const { el } = await mountDialog({ initialCwd: "/home/u/repo" });
     expect(nameField(el).value).toBe("");
   });
 
-  it("die Wahl eines Ordners im Baum setzt den Vorschlag", async () => {
+  it("choosing a folder in the tree sets the suggestion", async () => {
     const { el, onSubmit } = await mountDialog({ initialCwd: "/home/u" });
     selectInTree(el, "/home/u/repo");
     expect(nameField(el).value).toBe("repo");
@@ -771,17 +731,17 @@ describe("mountSessionDialog: Namensvorschlag (UX-Spec §7.6)", () => {
     expect(onSubmit).toHaveBeenCalledWith("/home/u/repo", "repo");
   });
 
-  it("ein stehender Vorschlag folgt dem naechsten Verzeichnis, auch einem getippten", async () => {
+  it("a suggestion in the field follows the next directory, a typed one too", async () => {
     const { el } = await mountDialog({ initialCwd: "/home/u" });
     selectInTree(el, "/home/u/repo");
     typePath(el, "/srv/projekt");
     expect(nameField(el).value).toBe("projekt");
-    // Jede Eingabe zaehlt; der Ordnername ist das letzte Glied.
+    // Every input counts; the folder name is the last component.
     typePath(el, "/srv/proj");
     expect(nameField(el).value).toBe("proj");
   });
 
-  it("ueberschreibt keinen eigenen Namen", async () => {
+  it("does not overwrite a name of the user's own", async () => {
     const { el, onSubmit } = await mountDialog({ initialCwd: "/home/u" });
     nameField(el).value = "deploy";
     selectInTree(el, "/home/u/repo");
@@ -791,7 +751,7 @@ describe("mountSessionDialog: Namensvorschlag (UX-Spec §7.6)", () => {
     expect(onSubmit).toHaveBeenCalledWith("/srv/projekt", "deploy");
   });
 
-  it("fuellt ein Feld, das der Nutzer wieder geleert hat", async () => {
+  it("fills a field the user has emptied again", async () => {
     const { el } = await mountDialog({ initialCwd: "/home/u" });
     nameField(el).value = "deploy";
     selectInTree(el, "/home/u/repo");
@@ -800,16 +760,16 @@ describe("mountSessionDialog: Namensvorschlag (UX-Spec §7.6)", () => {
     expect(nameField(el).value).toBe("projekt");
   });
 
-  it("vermeidet die Namen, die der Dialog auf dem Host kennt", async () => {
+  it("avoids the names the dialog knows on the host", async () => {
     const { el } = await mountDialog({ initialCwd: "/home/u", existingSessions: ["repo"] });
     selectInTree(el, "/home/u/repo");
     expect(nameField(el).value).toBe("repo-2");
   });
 
-  // Eine neue Session entsteht auf dem eigenen Socket der App. Ein Name, den
-  // es nur auf tmux' Standard-Socket gibt (`otherSessions`), ist dort frei:
-  // der Vorschlag weicht ihm aus, getippt geht er durch.
-  it("meidet im Vorschlag auch die Namen des Standard-Sockets, lehnt sie getippt aber nicht ab", async () => {
+  // A new session is created on the app's own socket. A name that exists
+  // only on tmux's default socket (`otherSessions`) is free there: the
+  // suggestion avoids it, and typed it is accepted.
+  it("avoids the default socket's names in the suggestion but does not refuse them typed", async () => {
     const { el, onSubmit } = await mountDialog({ initialCwd: "/home/u", existingSessions: ["api"], otherSessions: ["repo"] });
     selectInTree(el, "/home/u/repo");
     expect(nameField(el).value).toBe("repo-2");
@@ -821,7 +781,7 @@ describe("mountSessionDialog: Namensvorschlag (UX-Spec §7.6)", () => {
     expect(onSubmit).toHaveBeenCalledWith("/home/u/repo", "repo");
   });
 
-  it("leert ein Feld mit altem Vorschlag, wenn das neue Verzeichnis keinen Namen hergibt", async () => {
+  it("empties a field holding an old suggestion when the new directory yields no name", async () => {
     const { el, onSubmit } = await mountDialog({ initialCwd: "/home/u" });
     selectInTree(el, "/home/u/repo");
     selectInTree(el, "/");
@@ -831,28 +791,28 @@ describe("mountSessionDialog: Namensvorschlag (UX-Spec §7.6)", () => {
   });
 });
 
-describe("mountSessionDialog: Liste 'Recent' (UX-Spec §7.6)", () => {
+describe("mountSessionDialog: the list 'Recent' (UX spec §7.6)", () => {
   function recentRows(el: HTMLElement): HTMLButtonElement[] {
     return Array.from(el.querySelectorAll<HTMLButtonElement>(".session-dialog-recent button"));
   }
 
-  it("zeigt hoechstens fuenf Eintraege in der gegebenen Reihenfolge, zwischen Feld und Baum", async () => {
+  it("shows at most five entries in the given order, between the field and the tree", async () => {
     const { el } = await mountDialog({ recentDirs: ["/a", "/b", "/c", "/d", "/e", "/f", "/g"] });
     expect(recentRows(el).map((row) => row.textContent)).toEqual(["/a", "/b", "/c", "/d", "/e"]);
     const list = el.querySelector(".session-dialog-recent")!;
     expect(list.textContent).toContain("Recent");
     expect(cwdInput(el).compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(list.compareDocumentPosition(el.querySelector(".dir-tree")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // Im Formular: ein Klick darf nicht absenden.
+    // Inside the form: a click must not submit.
     expect(recentRows(el).every((row) => row.type === "button")).toBe(true);
   });
 
-  it("fehlt ohne letzte Verzeichnisse", async () => {
+  it("is left out without last directories", async () => {
     const { el } = await mountDialog({ recentDirs: [] });
     expect(el.querySelector(".session-dialog-recent")).toBeNull();
   });
 
-  it("ein Klick waehlt wie im Baum: Pfad, Vorschlag, und der Baum oeffnet dort", async () => {
+  it("a click chooses as in the tree: path, suggestion, and the tree opens there", async () => {
     const { el, calls, onSubmit } = await mountDialog({
       initialCwd: "/home/u",
       recentDirs: ["/srv/projekt", "/tmp"],
@@ -874,7 +834,7 @@ describe("mountSessionDialog: Liste 'Recent' (UX-Spec §7.6)", () => {
     expect(onSubmit).toHaveBeenCalledWith("/srv/projekt", "projekt");
   });
 
-  it("ein Klick laesst einen eigenen Namen stehen", async () => {
+  it("a click leaves a name of the user's own in place", async () => {
     const { el } = await mountDialog({ recentDirs: ["/srv/projekt"] });
     nameField(el).value = "deploy";
     recentRows(el)[0].click();
@@ -882,30 +842,30 @@ describe("mountSessionDialog: Liste 'Recent' (UX-Spec §7.6)", () => {
   });
 });
 
-describe("mountSessionDialog: Fokus (UX-Spec §7.6)", () => {
-  it("focusName legt den Fokus ins Namensfeld", async () => {
+describe("mountSessionDialog: focus (UX spec §7.6)", () => {
+  it("focusName puts the focus into the name field", async () => {
     const { el, handle } = await mountDialog({ initialCwd: "/home/u" });
     handle.focusName();
     expect(document.activeElement).toBe(nameField(el));
   });
 });
 
-// UX-Spec §11: ein Feldfehler markiert genau sein Feld -- `aria-invalid` und
-// `aria-describedby` auf die eine Meldung des Dialogs.
-describe("mountSessionDialog: Feldfehler (UX-Spec §11)", () => {
+// UX spec §11: a field error marks exactly its field, with `aria-invalid` and
+// `aria-describedby` pointing to the dialog's one message.
+describe("mountSessionDialog: field errors (UX spec §11)", () => {
   function describedText(field: HTMLElement): string | undefined {
     const id = field.getAttribute("aria-describedby");
     return id ? (document.getElementById(id)?.textContent ?? undefined) : undefined;
   }
 
   it.each([
-    ["ein ungueltiges Zeichen", { name: "log#H" }, "Use only letters, digits, spaces, _ and -. tmux would change other characters."],
+    ["an invalid character", { name: "log#H" }, "Use only letters, digits, spaces, _ and -. tmux would change other characters."],
     [
-      "einen vergebenen Namen",
+      "a name that is taken",
       { name: "deploy", existing: ["deploy"] },
       "A session named 'deploy' already exists on this host. Pick a different name, or open the existing session from the sidebar.",
     ],
-  ] as const)("markiert das Namensfeld fuer %s", async (_label, args, text) => {
+  ] as const)("marks the name field for %s", async (_label, args, text) => {
     const { el } = await mountDialog({ initialCwd: "/tmp", existingSessions: "existing" in args ? [...args.existing] : [] });
     nameField(el).value = args.name;
     submit(el);
@@ -915,7 +875,7 @@ describe("mountSessionDialog: Feldfehler (UX-Spec §11)", () => {
     expect(cwdInput(el).hasAttribute("aria-invalid")).toBe(false);
   });
 
-  it("markiert das Verzeichnisfeld fuer einen relativen Pfad, und die Markierung faellt mit der naechsten Eingabe", async () => {
+  it("marks the directory field for a relative path, and the next input removes the mark", async () => {
     const { el } = await mountDialog();
     cwdInput(el).value = "repo";
     submit(el);
@@ -931,7 +891,7 @@ describe("mountSessionDialog: Feldfehler (UX-Spec §11)", () => {
     expect(cwdInput(el).hasAttribute("aria-describedby")).toBe(false);
   });
 
-  it("ein neuer Fehler nimmt die Markierung vom vorigen Feld", async () => {
+  it("a new error removes the mark from the previous field", async () => {
     const { el } = await mountDialog();
     nameField(el).value = "log#H";
     submit(el);
@@ -945,9 +905,9 @@ describe("mountSessionDialog: Feldfehler (UX-Spec §11)", () => {
     expect(cwdInput(el).getAttribute("aria-invalid")).toBe("true");
   });
 
-  // Wie beim Verzeichnisfeld: wer den Namen aendert, hat entschieden, und die
-  // Ablehnung ist gegenstandslos -- nicht erst beim naechsten Absenden.
-  it("eine Eingabe ins Namensfeld nimmt dessen Fehler zurueck, einen Fehler des Verzeichnisfelds nicht", async () => {
+  // As with the directory field: a user who changes the name has decided,
+  // and the refusal is moot at once, not only at the next submit.
+  it("input in the name field clears its own error but not one of the directory field", async () => {
     const { el } = await mountDialog();
     nameField(el).value = "log#H";
     submit(el);
@@ -970,10 +930,10 @@ describe("mountSessionDialog: Feldfehler (UX-Spec §11)", () => {
   });
 });
 
-// Der Baum selbst ist in `directory-tree.test.ts` abgedeckt. Hier steht, was
-// erst im Dialog entsteht: die Marke folgt dem Feld, der angelegte Ordner
-// landet im Feld, und nichts am Baum sendet das Formular ab.
-describe("mountSessionDialog: Auswahlmarke und New folder (Spec 2026-12-06)", () => {
+// The tree itself is covered in `directory-tree.test.ts`. Here is what
+// arises only in the dialog: the mark follows the field, the created folder
+// lands in the field, and nothing in the tree submits the form.
+describe("mountSessionDialog: selection mark and New folder (session dialog spec 2026-12-06 §2, §10.1)", () => {
   function marked(el: HTMLElement): string[] {
     return Array.from(el.querySelectorAll<HTMLElement>('[data-path][aria-current="true"]')).map(
       (node) => node.dataset.path ?? "",
@@ -1000,8 +960,9 @@ describe("mountSessionDialog: Auswahlmarke und New folder (Spec 2026-12-06)", ()
     return event;
   }
 
-  /** Die Attrappe von oben, dazu `create_directory`: ohne `refusal` legt sie
-   * im eigenen Dateisystem an, sonst lehnt sie mit dieser `Err(String)` ab. */
+  /** The mock from above, plus `create_directory`: without `refusal` it
+   * creates in its own file system, otherwise it refuses with this
+   * `Err(String)`. */
   function withCreate(refusal?: string): Array<{ hostId: string; parent: string; name: string }> {
     const fs: Record<string, string[]> = Object.fromEntries(
       Object.entries(FS).map(([path, entries]) => [path, [...entries]]),
@@ -1027,25 +988,25 @@ describe("mountSessionDialog: Auswahlmarke und New folder (Spec 2026-12-06)", ()
     return creates;
   }
 
-  it("die Marke steht auf dem Ordner im Feld und folgt dem Tippen, ohne Aufruf zum Host", async () => {
+  it("the mark stands on the folder in the field and follows typing, without a call to the host", async () => {
     const { el, calls } = await mountDialog({ initialCwd: "/home/u/repo" });
     expect(marked(el)).toEqual(["/home/u/repo"]);
     const before = calls.length;
 
     typeCwd(el, "/home/u");
     expect(marked(el)).toEqual(["/home/u"]);
-    // Randleerzeichen und ein Schraegstrich am Ende meinen denselben Ordner.
+    // Spaces at the edges and a trailing slash mean the same folder.
     typeCwd(el, "  /home/  ");
     expect(marked(el)).toEqual(["/home"]);
-    // Steht im Feld etwas, das der Baum nicht zeigt, traegt keine Zeile die
-    // Marke: sie behauptete sonst einen Ordner, den das Feld nicht nennt.
+    // When the field holds something the tree does not show, no row carries
+    // the mark: it would claim a folder the field does not name.
     typeCwd(el, "/home/u/rep");
     expect(marked(el)).toEqual([]);
 
     expect(calls.length).toBe(before);
   });
 
-  it("eine Wahl im Baum und in Recent setzt die Marke", async () => {
+  it("a choice in the tree and in Recent sets the mark", async () => {
     const { el } = await mountDialog({ initialCwd: "/home/u/repo", recentDirs: ["/srv/projekt"] });
     selectInTree(el, "/tmp");
     expect(marked(el)).toEqual(["/tmp"]);
@@ -1054,15 +1015,15 @@ describe("mountSessionDialog: Auswahlmarke und New folder (Spec 2026-12-06)", ()
     expect(marked(el)).toEqual(["/srv/projekt"]);
   });
 
-  it("bei leerem Startpfad traegt das uebernommene Heimatverzeichnis die Marke", async () => {
+  it("with an empty start path, the adopted home directory carries the mark", async () => {
     const { el } = await mountDialog({ initialCwd: "" });
     expect(cwdInput(el).value).toBe(HOME);
     expect(marked(el)).toEqual([HOME]);
   });
 
-  it("wer vor der Aufloesung tippt, bekommt keine Marke auf dem Heimatverzeichnis", async () => {
-    // Das Feld behaelt die Eingabe (siehe "leerer Startpfad" oben); der Baum
-    // oeffnet trotzdem auf dem Heimatverzeichnis. Die Marke gehoert dem Feld.
+  it("typing before the resolution leaves no mark on the home directory", async () => {
+    // The field keeps the input (see "empty start path" above); the tree
+    // still opens on the home directory. The mark belongs to the field.
     const { el } = openDialog({ initialCwd: "" });
     typeCwd(el, "/tmp/neu");
     await flush();
@@ -1071,7 +1032,7 @@ describe("mountSessionDialog: Auswahlmarke und New folder (Spec 2026-12-06)", ()
     expect(marked(el)).toEqual([]);
   });
 
-  it("nach New folder steht der neue Ordner im Feld, mit Namensvorschlag", async () => {
+  it("after New folder the new folder is in the field, with a name suggestion", async () => {
     const creates = withCreate();
     const { el, onSubmit } = await mountDialog({ initialCwd: "/home/u/repo" });
     (el.querySelector(".dir-tree-new") as HTMLButtonElement).click();
@@ -1084,14 +1045,14 @@ describe("mountSessionDialog: Auswahlmarke und New folder (Spec 2026-12-06)", ()
     expect(nameField(el).value).toBe("shop-api");
     expect(marked(el)).toEqual(["/home/u/repo/shop-api"]);
     expect(el.querySelector(".dir-new")).toBeNull();
-    // Angelegt ist der Ordner, nicht die Session.
+    // The folder is created, not the session.
     expect(onSubmit).not.toHaveBeenCalled();
 
     submit(el);
     expect(onSubmit).toHaveBeenCalledWith("/home/u/repo/shop-api", "shop-api");
   });
 
-  it("der neue Ordner nimmt einer Ablehnung des Verzeichnisfelds die Grundlage", async () => {
+  it("the new folder clears a refusal of the directory field", async () => {
     withCreate();
     const { el } = await mountDialog({ initialCwd: "/home/u/repo" });
     cwdInput(el).value = "relativ";
@@ -1107,7 +1068,7 @@ describe("mountSessionDialog: Auswahlmarke und New folder (Spec 2026-12-06)", ()
     expect(cwdInput(el).hasAttribute("aria-invalid")).toBe(false);
   });
 
-  it("eine Absage steht in der Eingabezeile; der Dialog behaelt genau eine, leere Alarmstelle", async () => {
+  it("a refusal stands in the input row; the dialog keeps exactly one alert node, and it stays empty", async () => {
     withCreate("exists");
     const { el, onSubmit } = await mountDialog({ initialCwd: "/home/u/repo" });
     (el.querySelector(".dir-tree-new") as HTMLButtonElement).click();
@@ -1120,15 +1081,15 @@ describe("mountSessionDialog: Auswahlmarke und New folder (Spec 2026-12-06)", ()
     );
     expect(el.querySelectorAll("[role=alert]")).toHaveLength(1);
     expect(alertText(el)).toBe("");
-    // Feld und Vorschlag bleiben, wie sie waren.
+    // The field and the suggestion stay as they were.
     expect(cwdInput(el).value).toBe("/home/u/repo");
     expect(nameField(el).value).toBe("");
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it("kein Knopf des Baums sendet das Formular ab", async () => {
-    // jsdom sendet beim Klick auf einen Absendeknopf ab, und ein `<button>`
-    // ohne Typ ist einer.
+  it("no button of the tree submits the form", async () => {
+    // jsdom submits on a click on a submit button, and a `<button>` without
+    // a type is one.
     withCreate();
     const { el, onSubmit } = await mountDialog({ initialCwd: "/home/u/repo" });
     const submitted = vi.fn((event: Event) => event.preventDefault());
@@ -1148,8 +1109,8 @@ describe("mountSessionDialog: Auswahlmarke und New folder (Spec 2026-12-06)", ()
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it("die Eingabezeile gehoert nicht zu den Feldern, die der Dialog prueft oder absendet", async () => {
-    // Ein halb getippter Ordnername haelt "Create session" nicht auf.
+  it("the input row is not one of the fields the dialog checks or submits", async () => {
+    // A half-typed folder name does not hold up "Create session".
     withCreate();
     const { el, onSubmit } = await mountDialog({ initialCwd: "/home/u/repo" });
     (el.querySelector(".dir-tree-new") as HTMLButtonElement).click();

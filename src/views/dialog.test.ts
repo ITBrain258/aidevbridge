@@ -1,7 +1,7 @@
-// Gegenprobe fuer `src/views/dialog.ts`: die Dialoghuelle allein, ohne
-// `main()` -- Fokus-Falle, dokumentweites Escape und Fokusrueckgabe. Die
-// Verdrahtung in main.ts (TOFU-Rueckfrage, die Formular-Ablaeufe) prueft
-// weiter `main.test.ts`.
+// Tests for `src/views/dialog.ts`: the dialog shell alone, without `main()`
+// -- the focus trap, Escape on the document and the return of the focus. The
+// wiring in main.ts (the host key prompt, the dialogs themselves) is tested in
+// `main.test.ts`.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mountDialogShell, type DialogShell } from "./dialog";
 
@@ -22,8 +22,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  // Eine offen gebliebene Ueberlagerung nimmt ihren Escape-Horcher sonst
-  // nicht vom `document`, und der naechste Test erbte ihn.
+  // An overlay left open would otherwise keep its Escape listener on the
+  // `document`, and the next test would inherit it.
   shell.closeDialog();
   document.body.replaceChildren();
 });
@@ -40,7 +40,7 @@ function closeButton(): HTMLButtonElement {
   return button;
 }
 
-/** Ein Inhalt mit Feld und Knopf -- der Knopf ist das letzte Tab-Ziel. */
+/** Content with a field and a button; the button is the last tab stop. */
 function formContent(dispose: () => void = () => {}) {
   const field = document.createElement("input");
   const submit = document.createElement("button");
@@ -52,8 +52,8 @@ function formContent(dispose: () => void = () => {}) {
   return { field, submit, build };
 }
 
-describe("dialog: Huelle mit Fokus-Falle (Review-Nachtrag Important 3)", () => {
-  it("setzt den Fokus auf das Schliessen-Kreuz, sperrt #app und wickelt Tab/Shift+Tab im Panel", () => {
+describe("dialog: shell with a focus trap", () => {
+  it("focuses the close button, makes #app inert and wraps Tab and Shift+Tab inside the panel", () => {
     opener.focus();
     const { submit, build } = formContent();
     shell.openDialog({ title: "Edit host" }, build);
@@ -71,9 +71,9 @@ describe("dialog: Huelle mit Fokus-Falle (Review-Nachtrag Important 3)", () => {
     expect(document.activeElement).toBe(submit);
   });
 
-  // UX-Spec §11: jeder Dialog traegt seinen Namen ueber aria-labelledby auf
-  // die Ueberschrift -- in der Huelle, damit kein Inhalt es vergessen kann.
-  it("benennt das Panel ueber aria-labelledby nach seiner Ueberschrift, je Dialog mit eigener Kennung", () => {
+  // UX spec §11: every dialog is named after its heading through
+  // aria-labelledby, set in the shell so that no content can forget it.
+  it("names the panel after its heading through aria-labelledby, with an ID of its own for each dialog", () => {
     shell.openDialog({ title: "Edit host" }, formContent().build);
     const panel = () => dialogRoot.querySelector<HTMLElement>(".dialog-panel")!;
     const heading = () => dialogRoot.querySelector<HTMLElement>(".dialog-head h2")!;
@@ -88,7 +88,7 @@ describe("dialog: Huelle mit Fokus-Falle (Review-Nachtrag Important 3)", () => {
     expect(secondId).not.toBe(firstId);
   });
 
-  it("holt einen Fokus, der ausserhalb des Panels steht, mit Tab zurueck", () => {
+  it("pulls a focus that is outside the panel back in on Tab", () => {
     const { submit, build } = formContent();
     shell.openDialog({ title: "Add host" }, build);
     submit.focus();
@@ -102,13 +102,13 @@ describe("dialog: Huelle mit Fokus-Falle (Review-Nachtrag Important 3)", () => {
   });
 });
 
-describe("dialog: Escape und Fokusrueckgabe", () => {
-  it("schliesst ueber ein Escape am document, raeumt den Inhalt ab und gibt Fokus und #app zurueck", () => {
+describe("dialog: Escape and the return of the focus", () => {
+  it("closes on an Escape at the document, disposes of the content and gives back the focus and #app", () => {
     opener.focus();
     const dispose = vi.fn();
     const { field, build } = formContent(dispose);
     shell.openDialog({ title: "Add host" }, build);
-    // Escape greift unabhaengig davon, wo der Fokus im Panel steht.
+    // Escape acts wherever the focus is in the panel.
     field.focus();
 
     press("Escape");
@@ -120,9 +120,9 @@ describe("dialog: Escape und Fokusrueckgabe", () => {
     expect(document.activeElement).toBe(opener);
   });
 
-  // Escape bricht in einem Feld die laufende IME-Komposition ab; der Dialog
-  // samt Eingaben bleibt.
-  it("laesst ein Escape waehrend einer IME-Komposition beim Feld", () => {
+  // In a field, Escape cancels a running IME composition; the dialog and its
+  // input stay.
+  it("leaves an Escape during an IME composition to the field", () => {
     const dispose = vi.fn();
     const { field, build } = formContent(dispose);
     shell.openDialog({ title: "New session" }, build);
@@ -139,13 +139,13 @@ describe("dialog: Escape und Fokusrueckgabe", () => {
     expect(shell.isDialogOpen()).toBe(false);
   });
 
-  it("gibt den Fokus an fallbackFocus, wenn der Oeffner beim Schliessen nicht mehr im Dokument steht", () => {
+  it("gives the focus to fallbackFocus when the opener is no longer in the document at close time", () => {
     const row = document.createElement("button");
     row.type = "button";
     app.appendChild(row);
     opener.focus();
     shell.openDialog({ title: "Edit host", fallbackFocus: () => row }, formContent().build);
-    // Die Seitenleiste zeichnet sich neu, waehrend der Dialog offen ist.
+    // The sidebar redraws itself while the dialog is open.
     opener.remove();
 
     closeButton().click();
@@ -153,12 +153,12 @@ describe("dialog: Escape und Fokusrueckgabe", () => {
     expect(document.activeElement).toBe(row);
   });
 
-  it("DialogHandle.close schliesst nur die eigene Ueberlagerung, nicht ihre Nachfolgerin", () => {
+  it("DialogHandle.close closes only its own overlay, not its successor", () => {
     const disposeFirst = vi.fn();
     const disposeSecond = vi.fn();
     const first = shell.openDialog({ title: "First" }, formContent(disposeFirst).build);
     const second = shell.openDialog({ title: "Second" }, formContent(disposeSecond).build);
-    // Das zweite Oeffnen hat die erste Ueberlagerung bereits abgeraeumt.
+    // Opening the second overlay has already disposed of the first.
     expect(disposeFirst).toHaveBeenCalledTimes(1);
 
     first.close();
@@ -175,11 +175,11 @@ describe("dialog: Escape und Fokusrueckgabe", () => {
   });
 });
 
-// Die Tastenlauscher (`keyboard.ts`) fragen `isDialogOpen`, bevor ein Akkord
-// oder Escape hinter einer Ueberlagerung wirkt. Die TOFU-Rueckfrage liegt
-// ueber allem und zaehlt deshalb mit, auch ohne Ueberlagerung darunter.
-describe("dialog: die TOFU-Rueckfrage zaehlt als offener Dialog", () => {
-  it("isDialogOpen folgt der Rueckfrage, auch ohne Ueberlagerung", () => {
+// The key listeners (`keyboard.ts`) ask `isDialogOpen` before a chord or
+// Escape acts behind an overlay. The host key prompt (TOFU) lies above
+// everything and so counts too, even with no overlay below it.
+describe("dialog: the host key prompt counts as an open dialog", () => {
+  it("isDialogOpen follows the prompt, even without an overlay", () => {
     expect(shell.isDialogOpen()).toBe(false);
 
     shell.setHostKeyPromptOpen(true);
@@ -189,7 +189,7 @@ describe("dialog: die TOFU-Rueckfrage zaehlt als offener Dialog", () => {
     expect(shell.isDialogOpen()).toBe(false);
   });
 
-  it("bleibt offen, solange die Ueberlagerung oder die Rueckfrage steht", () => {
+  it("stays open while the overlay or the prompt is open", () => {
     shell.openDialog({ title: "Add host" }, formContent().build);
     shell.setHostKeyPromptOpen(true);
 
