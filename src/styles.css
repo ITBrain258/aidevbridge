@@ -58,7 +58,7 @@
   --ab-font-ui-small: "Segoe UI Variable Small", "Segoe UI", system-ui, sans-serif;
   --ab-font-mono:     "Cascadia Mono", "Cascadia Code", Consolas, "Segoe UI Mono", ui-monospace, monospace;
 
-  --ab-fs-2xs: 10px; --ab-lh-2xs: 12px; /* initials, tile numbers, waiting count */
+  --ab-fs-2xs: 10px; --ab-lh-2xs: 12px; /* initials, tile numbers, lane count */
   --ab-fs-xs:  11px; --ab-lh-xs:  14px;
   --ab-fs-sm:  12px; --ab-lh-sm:  16px;
   --ab-fs-md:  13px; --ab-lh-md:  18px;
@@ -127,8 +127,8 @@
   color: var(--ab-text-primary);
   /* UX spec §8.5: the surface sits on html (= :root). Together with the
      `color-scheme` meta tag in index.html and the window's `backgroundColor`
-     (tauri.conf.json; both #15171C, the graphite `--ab-bg-canvas`) there is
-     no white flash at startup. */
+     in tauri.conf.json (#15171C, the same as the graphite `--ab-bg-canvas`)
+     there is no white flash at startup. */
   background-color: var(--ab-bg-canvas);
   /* Colour choice spec 2026-09-14 §2, rule 8: checkboxes and radios follow
      the chosen accent. */
@@ -406,8 +406,8 @@ textarea,
    parent (UX spec §11). Rules further down turn the ring inwards
    (`outline-offset: -2px`) where a scrolling box or a neighbour would cut
    it off or cover it: the rows of the sidebar and of the directory tree,
-   the settings tabs and panel, the drag handle and the buttons of
-   `.tile-head`. */
+   the settings tabs and panel, the drag handle, the buttons of the icon
+   rail and the buttons of `.tile-head`. */
 :where(button, a, input, select, [tabindex], .ab-row):focus-visible {
   outline: var(--ab-focus-w) solid var(--ab-focus-ring);
   outline-offset: 2px;
@@ -1190,8 +1190,9 @@ html.compact .global-error-banner .btn--row {
 }
 
 /* Sign-in branch and error surface below a suggestion row (UI v2 spec
-   §9.3). The 46 px indent keeps the surface clear of the initials square
-   (6 px padding + 24 px) and puts it under the TEXT of the row. */
+   §9.3). The row text starts at 38 px (6 px padding, 24 px initials square,
+   8 px gap); the 46 px indent keeps the surface clear of the initials square
+   and under the TEXT of the row. */
 .first-run-suggestion-followup {
   display: flex;
   flex-direction: column;
@@ -1274,8 +1275,8 @@ html.compact .global-error-banner .btn--row {
    first submit, and a second one goes through. So warning colours instead
    of the error colour of the global `[role=alert]` rule further down; the
    higher specificity (class and attribute) wins within this view. The same
-   node also shows the form's one field error (no authentication chosen),
-   in the same colours. */
+   node also shows the form's one field error (no authentication chosen) and
+   a failed key generation or import, in the same colours. */
 .host-form-view [role="alert"] {
   margin: 0;
   padding: var(--ab-space-4) var(--ab-space-5);
@@ -1728,9 +1729,9 @@ html.compact .global-error-banner .btn--row {
   position: relative;
   /* Both parts of the shape take the fixed light `--ab-connecting`, not the
      accent (colour choice spec 2026-09-14 §2, rule 2): lighter than the
-     resting "disconnected" (`.ind-off`), which in `--ab-text-muted` it
-     could be told from only by the arc, and with a green accent it cannot
-     be mistaken for "connected". */
+     resting "disconnected" (`.ind-off`, `--ab-text-muted`; in that colour
+     the two shapes differed only by the arc), and with a green accent it
+     cannot be mistaken for "connected". */
   border: 1.5px solid var(--ab-connecting);
 }
 .ind-connecting::after {
@@ -1802,13 +1803,12 @@ html.compact .global-error-banner .btn--row {
    the 14 px box plus a word. Every state has a shape of its own; none
    looks like a channel shape (filled or hollow circle, triangle).
 
-   Status display spec 2026-11-14 §3: only what needs the user is loud.
-   "Waiting" and "Ended" carry a pill tinted in their colour. "Busy",
-   "Idle", "Unknown" and a stale value stand on the neutral veil
-   `--ab-chip-bg` with the word in `--ab-text-secondary`; for "Busy" the
-   sign is blue, for "Idle" grey and the word not semibold. A muted word
-   would not keep 4.5:1 on the veil. So in a long list the waiting
-   sessions stand out first. */
+   Status display spec 2026-11-14 §3: only what needs the user's attention
+   stands out. "Waiting" and "Ended" carry a pill tinted in their colour.
+   "Busy", "Idle", "Unknown" and a stale value stand on the neutral veil
+   `--ab-chip-bg` with the word in `--ab-text-secondary`; for "Busy" the sign is
+   blue, for "Idle" grey and the word not semibold. A muted word would not keep
+   4.5:1 on the veil. So in a long list the waiting sessions stand out first. */
 .st {
   flex: none;
   display: inline-flex;
@@ -3023,14 +3023,14 @@ kbd {
   color: var(--ab-text-muted);
 }
 
-/* Below 260 px of tile width, status pill and size chip leave no room for
-   title and host. Then the host gives way completely, the pill shows only
-   its sign (its word stands in the tooltip, grid.ts) and the size chip
-   only the size, in the warning colour. Word and "narrow" stay in the tree
-   for screen readers, with the clipping technique of
-   `.ab-visually-hidden`. `grid.ts` sets the class from the width it sets
-   inline anyway (`NARROW_TILE_WIDTH`): WKWebView knows container queries
-   only from Safari 16, and the app runs from macOS 12.4 (Safari 15.5). */
+/* Grid spec 2026-10-19 §8.4 (addendum): below 260 px of tile width, status pill
+   and size chip leave no room for title and host. Then the host gives way
+   completely, the pill shows only its sign (its word stands in the tooltip,
+   grid.ts) and the size chip only the size, in the warning colour. Word and
+   "narrow" stay in the tree for screen readers, with the clipping technique of
+   `.ab-visually-hidden`. `grid.ts` sets the class from the width it sets inline
+   anyway (`NARROW_TILE_WIDTH`): WKWebView knows container queries only from
+   Safari 16, and the app runs from macOS 12.4 (Safari 15.5). */
 .tile--narrow .tile-host {
   display: none;
 }
@@ -3871,9 +3871,9 @@ input.terminal-search-input:not([type="checkbox"]):not([type="radio"]) {
 }
 
 /* The bar above the tree (session dialog spec 2026-12-06 §3.1): "Home" and
-   "New folder" on the left, the hidden toggle on the right. It wraps
-   before it pushes the dialog wider; the toggle then stands on the right
-   in the second line. */
+   "New folder" on the left, the "Show hidden entries" toggle on the right.
+   It wraps before it pushes the dialog wider; the toggle then stands on the
+   right in the second line. */
 .dir-tree-tools {
   display: flex;
   flex-wrap: wrap;
@@ -3913,9 +3913,9 @@ input.terminal-search-input:not([type="checkbox"]):not([type="radio"]) {
    selector stands in `:where(...)`, and `:where` adds ZERO specificity --
    it LOOKS highly specific and is not (`0,1,0`, from `:focus-visible`
    alone). This selector lies above it with `0,2,1`, so `all: revert`
-   would also win for `outline` and `outline-offset`. Not to `outline:
-   none` -- Chromium's own ring would remain; what would be lost is the
-   promise of the design system (accent ring with a 2px gap).
+   would also win for `outline` and `outline-offset`: `all: revert` would
+   set the outline back to Chromium's own ring, not to none, and the app's
+   focus ring (2 px `--ab-focus-ring` with a 2 px gap) would be lost.
 
    The focus rule sets only `outline` and `outline-offset`; the
    `border-radius: revert` below does not touch the focus ring.
@@ -5034,7 +5034,7 @@ input.terminal-search-input:not([type="checkbox"]):not([type="radio"]) {
 /* Status display spec 2026-11-14 §3, like the agent pills: "Online" is the
    normal case and stands quietly, with a green dot (`.ind-on`) and a
    neutral word; "Offline" steps back (grey ring, word not semibold).
-   Tinted stays what needs attention: "Connecting" and "Failed". */
+   Only what needs attention keeps a tint: "Connecting" and "Failed". */
 .state-pill--connected    { background-color: var(--ab-chip-bg);    color: var(--ab-text-secondary); }
 .state-pill--connecting   { background-color: var(--ab-connecting-bg); color: var(--ab-connecting); }
 .state-pill--disconnected { background-color: var(--ab-chip-bg);    color: var(--ab-text-secondary); font-weight: var(--ab-fw-regular); }
