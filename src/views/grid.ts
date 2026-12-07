@@ -272,9 +272,9 @@ function terminalMenuTexts(): TerminalMenuTexts {
 }
 
 /** The labels of the search bar (UX spec §6.6). `terminal.ts` knows neither
- * `en.json` nor the placeholder filling and gets them finished from here; the
- * counter as a function, so that the template `{current}/{total}` goes
- * through `t` like any other. */
+ * `en.json` nor how `{…}` placeholders are filled in, and gets them finished
+ * from here; the counter as a function, so that the template
+ * `{current}/{total}` goes through `t` like any other. */
 function terminalSearchTexts(): TerminalSearchTexts {
   return {
     placeholder: t("terminal.search.placeholder"),
@@ -444,8 +444,9 @@ interface TileRefs {
    * carries its full text as a tooltip. */
   lockText: HTMLSpanElement;
   lockMessage: Text;
-  /** Hidden for a session that has ended or been replaced: there is nothing
-   * left to attach to (UX spec §5.5). */
+  /** Hidden for a session that has ended (nothing left to attach to, UX spec
+   * §5.5) or been replaced (it would attach to the new session; see
+   * `TileView.replaced`). */
   lockReconnectBtn: HTMLButtonElement;
   terminal: HTMLDivElement;
 }
@@ -454,10 +455,10 @@ interface TileRefs {
  * §10).
  *
  * `wrap` is the element that IS the chip, not merely a default: in the empty
- * grid the `<li>` itself, without it a new `<span>`. The empty grid's list
- * is `li > kbd + span` (`grid.test.ts` reads the word as the first `span` of
- * each `li`); an extra wrapper in the `<li>` would be that first `span`, with
- * the key AND the word instead of the word alone. */
+ * grid the `<li>` itself; when the argument is left out, a new `<span>`. The
+ * empty grid's list is `li > kbd + span` (`grid.test.ts` reads the word as the
+ * first `span` of each `li`); an extra wrapper in the `<li>` would be that
+ * first `span`, with the key AND the word instead of the word alone. */
 function keyHint(
   action: KeymapAction,
   wordKey: TranslationKey,
@@ -704,8 +705,8 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     // from code, which fires `focusin`) and on Tab to a button of the tile:
     // ONE mechanism for mouse AND keyboard instead of separate click and
     // keydown paths. It sets ONLY the focus; there is no tile target (grid
-    // spec 2026-10-19 §4.7), and `focusActiveTile` after every open arrives
-    // here as well.
+    // spec 2026-10-19 §4.7). `focusActiveTile` fires it after every open
+    // too, so it must do no more than focus.
     tileRoot.addEventListener("focusin", () => {
       if (disposed) return;
       // The DOM order follows creation, not display (grid spec 2026-10-19
@@ -1492,9 +1493,9 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
             panePid: resolved.panePid,
             // The same closure as `onCloseTerminal`, so the same promise: host
             // and session are those of the MOUNT, not of the moment of the
-            // refusal, so the callback cannot hit a session the tile shows
-            // only by now. A failed attempt of the series locks only when the
-            // series gives up.
+            // refusal, so the callback cannot hit a session the tile has come
+            // to show since the mount. A failed attempt of the series locks
+            // only when the series gives up.
             onOpenFailed: () => {
               const entry = ownAttempt();
               if (entry) onReattachFailed(view, entry);
@@ -1939,8 +1940,8 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     // surface (CSS on `.tile.locked`), the chip in the header and the strip
     // below it. "No state by colour alone" holds here too: shape (a triangle
     // instead of a square, see `.ind-warn`) AND text ("Disconnected", UX spec
-    // §10, which names a situation, not a MECHANISM) carry it in addition to
-    // the `--ab-warn` colour.
+    // §10; the word names a situation, not a MECHANISM) carry it in addition
+    // to the `--ab-warn` colour.
     //
     // Separate channels (the rule in design system §8.3): `.locked` changes
     // the colour of the header ONLY (CSS), never the tile's focus outline;
@@ -1997,7 +1998,8 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     // If the session has ended on the host (the status query no longer found
     // it in a complete list), or a session of the same name has replaced it
     // (`view.replaced`), the strip names that reason, and "Reconnect" goes
-    // away: there is nothing left to attach to (UX spec §5.5).
+    // away: an ended session leaves nothing to attach to (UX spec §5.5), and
+    // for a replaced one it would attach to the new session.
     const ended = locked && (resolved?.status === "ended" || view.replaced);
     refs.lockMessage.textContent = locked
       ? ` — ${t(ended ? "terminal.sessionEnded" : "terminal.connectionLost")}`
@@ -2056,7 +2058,7 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
 
   function renderPass(): void {
     // Before the tile headers: the notice "Reconnecting…" must not outlive a
-    // series that ends with this state (see there).
+    // series that ends with this state (see `dropStaleReattaches`).
     dropStaleReattaches();
     syncViews();
 
@@ -2134,8 +2136,8 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     // announcement (same spec, §8.1). Hidden tiles keep their terminal, and
     // on close `AppState` hands the focus to a hidden neighbour as well. When
     // the maximized tile closes, the maximize ends and all tiles are
-    // visible; the check acts only when a hidden tile still held the
-    // keyboard focus.
+    // visible; the check matters only when the focus in `state` lands on a
+    // hidden tile.
     if (focusAfterClose) {
       focusAfterClose = false;
       const id = state.focusedTile;
@@ -2215,9 +2217,9 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
   render();
 
   return {
-    // The sidebar has been released after a drag, collapsed or expanded, or
-    // got its stored width (`main.ts`): a new area, a new layout, and every
-    // visible tile through the debounced path.
+    // The sidebar has been released after a drag, collapsed or expanded, the
+    // icon rail came or went, or the stored width arrived (`main.ts`): a new
+    // area, a new layout, and every visible tile through the debounced path.
     refit() {
       if (disposed) return;
       updateLayout();
