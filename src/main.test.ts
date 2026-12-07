@@ -1506,7 +1506,9 @@ describe("main: Disconnect while connecting", () => {
     // The state stays disconnected: no jump back to "connected".
     expect(hostIndicatorClass("h1")).toContain("ind-off");
     // The connection that has come about meanwhile is closed at once, WITH
-    // the real runtime ID: no leak in the backend.
+    // the real runtime ID: no leak in the backend. The cancel above has
+    // already sent this call, so this assertion cannot tell the close after
+    // the resolve from it.
     expect(invokeMock).toHaveBeenCalledWith("disconnect_host", { hostId: "r1" });
   });
 });
@@ -1985,7 +1987,7 @@ function submitEditForm(hostname: string): void {
 // through the generation counter, and the connection is closed by its
 // runtime ID.
 describe("main: 'Edit' during 'connecting' leaves no SSH session behind", () => {
-  it("ends the running attempt through the generation counter and closes the connection that still comes up by its RUNTIME ID", async () => {
+  it("ends the running attempt through the generation counter and closes, by its RUNTIME ID, the connection that still comes up", async () => {
     const entry = hostEntry(); // settings.toml ID "s1"
     const renamed = hostEntry({ hostname: "10.0.0.9" });
     let resolveConnect!: (id: string) => void;
@@ -2032,6 +2034,8 @@ describe("main: 'Edit' during 'connecting' leaves no SSH session behind", () => 
     await flush();
 
     // It is closed by its RUNTIME ID, the only ID the backend knows it by.
+    // Saving the edit has already sent this call through the reservation,
+    // so this assertion cannot tell the close after the resolve from it.
     expect(invokeMock).toHaveBeenCalledWith("disconnect_host", { hostId: "r1" });
   });
 });
@@ -2047,7 +2051,7 @@ describe("main: 'Edit' during 'connecting' leaves no SSH session behind", () => 
 describe("main: after a successful connect_host, Remove and Edit use the right one of the two IDs", () => {
   /** A saved host (settings.toml ID "s1"), connected successfully;
    * `begin_connect` reserves the runtime ID "r1" for it, independent of the
-   * first. */
+   * settings.toml ID. */
   async function connectSavedHost(): Promise<void> {
     invokeMock.mockImplementation((command: string) => {
       if (command === "list_hosts") return Promise.resolve([hostEntry()]);
@@ -4120,7 +4124,7 @@ describe("main: the host identity stays fixed", () => {
     await flush();
 
     // Precondition: the host is no longer connected, and the runtime ID "r1"
-    // was NOT dropped on the way (the tile stays with its lock strip). Nothing
+    // was NOT dropped on the way (the tile stays). Nothing
     // may have been disconnected yet, or the assertion below would say
     // nothing.
     expect(hostIndicatorClass("h1")).not.toContain("ind-on");
@@ -4431,9 +4435,9 @@ function globalErrorText(): string {
 
 // --- The keyboard focus follows the tile ---
 //
-// The focus signals of a tile (edge, head, badge, `aria-current`) say "my key
-// presses land here" (design system spec 2026-07-27 §6.2). So whatever moves
-// them, such as Ctrl+Shift+1-9 (grid spec 2026-10-19 §5.7), must move the
+// The three focus signals of a tile (edge, head, badge; design system spec
+// 2026-07-27 §6.2) say "my key presses land here". So whatever moves them
+// and `aria-current`, such as Ctrl+Shift+1-9 (grid spec 2026-10-19 §5.7), must move the
 // DOM focus into that tile's terminal as well; otherwise every key press
 // would still land in the terminal before.
 
@@ -4563,9 +4567,8 @@ describe("main: a session of a disconnected host: the keyboard opens nothing, a 
 
   // The other half of the same question: a guard must not shut out a mere
   // focus change. Both tests above use `disconnected`, where the disconnect
-  // has closed the host's tiles. With `failed` the tile stays with its lock
-  // bar (see `Host.runtimeId`), and the user must be able to come back to
-  // it.
+  // has closed the host's tiles. With `failed` the tile stays (see
+  // `Host.runtimeId`), and the user must be able to come back to it.
   it("switches to a tile already visible, even when the host has failed", async () => {
     setupSavedHost({ failSessionCall: 2 });
     main();
@@ -8129,7 +8132,7 @@ describe("main: reconnect after a lost terminal connection (UX spec §5.4)", () 
     expect(calls("connect_host")).toHaveLength(3);
   });
 
-  it("ends the series after the fifth attempt for a host that loses every new connection at once", async () => {
+  it("ends the series after the fifth attempt for a host that loses every new connection again right away", async () => {
     await connectAndOpen(KEY_HOST, () => Promise.resolve("ok"));
     emitTransportLost("r1");
     let runtime = 1;
@@ -9851,7 +9854,7 @@ describe("main: sessions of the default socket (standard-socket spec 2026-10-25 
   // The lock after a lost transport names the socket. Without it, the lock
   // would hit the session of the same name on the own socket, which is not
   // open at all, and its row would show "Disconnected".
-  it("on a lost terminal connection locks the open session on its own socket", async () => {
+  it("on a lost terminal connection locks the open session on its socket, not the same-named one on the own socket", async () => {
     const foreign = {
       ...sessionItem({ display_name: "main", session_id: 1 }),
       server_pid: 60,
@@ -10414,7 +10417,7 @@ describe("main: connection outcomes are announced", () => {
   });
 
   // `connectHost` announces the sentence of an expired host key prompt itself
-  // (see the test of the expired host key prompt further up), with the host
+  // (see "... and announces it once" further up), with the host
   // in front like any failed connection; the comparison of host states does
   // not write the same sentence into the region a second time.
   it("writes the sentence of an expired host key prompt into the region exactly once", async () => {
