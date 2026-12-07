@@ -13,7 +13,8 @@ name: Android
 # The build job has no secrets: it runs npm, the Gradle plugins and every
 # build script and proc macro of the Rust tree. The signing key only reaches
 # the sign job, which gets the finished files and runs nothing but the SDK's
-# signing tools (SECURITY.md, the same rule as U2 for macOS).
+# signing tools (SECURITY.md; the same rule as for the planned Developer ID
+# signing on macOS).
 #
 # A push or pull request that changes only prose does not build, with the
 # same paths as packages.yml: the docs outside docs/release/ and the Markdown
@@ -93,11 +94,12 @@ jobs:
             exit 1
           fi
       # A tag can point at any commit, also at the head of a branch that was
-      # never merged, while main only takes pull requests with green checks.
-      # So a run that can publish builds only a commit of main: the script
-      # fetches main (the repository is public, it needs no token) and asks
-      # git whether the checked-out commit is main or one of its ancestors.
-      # The sign job, which holds the key, only runs after this job.
+      # never merged, while main takes changes only through pull requests with
+      # green checks; an admin can bypass that ruleset. So a run that can
+      # publish builds only a commit of main: the script fetches main (the
+      # repository is public, it needs no token) and asks git whether the
+      # checked-out commit is main or one of its ancestors. The sign job,
+      # which holds the key, only runs after this job.
       - name: The commit to publish is on main
         if: env.PUBLISH_TAG != ''
         run: node scripts/release-on-main.mjs
@@ -263,7 +265,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     # The signing secrets live in this environment, not in the repository, so
-    # that no other job can read them.
+    # that only a job that names the environment, in a run on a tag v*, can
+    # read them. The play job names it too, but takes only the Play secret.
     environment: android-release
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

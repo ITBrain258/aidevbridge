@@ -1,13 +1,11 @@
 name: Vendored russh
-# Fuehrt die Tests des eingebetteten russh unter vendor/russh aus. Es ist kein
-# Mitglied des Workspace (Cargo.toml bindet es nur ueber [patch.crates-io]
-# ein), darum testet `cargo test --all` in ci.yml es nicht, und seine Tests
-# liefen bis jetzt in keiner CI: src/tests/channel_end_observer.rs
-# kompilierte vom 21.10. bis zum 30.10. nicht (AGENTBRIDGE-PATCH.md). Laeuft
-# bei jeder Aenderung am vendorten russh, an Cargo.lock, Cargo.toml,
-# src-tauri/Cargo.toml, rust-toolchain.toml oder an dieser Datei und auf
-# Abruf. Wie audit.yml kein Teil der Pruefungen, die ein Pull Request
-# bestehen muss (die laufen in ci.yml).
+# Runs the tests of the embedded russh under vendor/russh. It is not a member
+# of the workspace (Cargo.toml pulls it in only through [patch.crates-io]), so
+# `cargo test --all` in ci.yml does not test it, and without this workflow a
+# vendored test that stops compiling would go unnoticed. Runs on every change
+# to the vendored russh, Cargo.lock, Cargo.toml, src-tauri/Cargo.toml,
+# rust-toolchain.toml or this file, and on demand. Like audit.yml, not one of
+# the checks a pull request must pass (those run in ci.yml).
 on:
   push:
     branches: [main]
@@ -28,20 +26,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: dtolnay/rust-toolchain@59a558e8c538bf4a23bbffa19e5a278b703f2920 # 1.97.1
-      # Im Wurzel-Workspace bricht `cargo test -p russh` ab, weil russh dort
-      # kein Mitglied ist. Darum laeuft der Test in einer Kopie in einem
-      # eigenen Workspace unter $RUNNER_TEMP, und vendor/ bleibt unberuehrt.
-      # Die mitkopierte Cargo.lock der App laesst die
-      # Produktionsabhaengigkeiten auf den Versionen der App; die
-      # Dev-Dependencies loest cargo dazu auf, darum ohne --locked. Seit
-      # 0.65.1 kompilieren auch die upstream-Integrationstests
-      # tests/test_window_adjust.rs und tests/auth_signer_failure.rs, darum
-      # --lib und --tests (AGENTBRIDGE-PATCH.md). Die Features sind
-      # die der App: Die Liste muss der russh-Zeile in src-tauri/Cargo.toml
-      # folgen, scripts/vendored-workflow.test.mjs gleicht beide ab.
+      # In the root workspace `cargo test -p russh` fails, because russh is not
+      # a member there. So the test runs in a copy, in a workspace of its own
+      # under $RUNNER_TEMP, and vendor/ stays untouched. The copied Cargo.lock
+      # of the app keeps the production dependencies at the app's versions;
+      # cargo resolves the dev-dependencies on top, hence no --locked.
+      # --lib and --tests run the library tests and upstream's integration
+      # tests under tests/ (vendor/russh/AGENTBRIDGE-PATCH.md). The features
+      # are those of the app: the list must follow the russh line in
+      # src-tauri/Cargo.toml, and scripts/vendored-workflow.test.mjs compares
+      # the two.
       - name: Library and integration tests of the vendored russh with the app features
-        # Dev-Dependencies bevorzugt in Versionen, deren rust-version zu der
-        # von russh passt (cargo >= 1.84).
+        # Prefer dev-dependency versions whose rust-version fits the one of
+        # russh (needs cargo 1.84 or newer).
         env:
           CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: fallback
         run: |

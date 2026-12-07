@@ -1,22 +1,23 @@
 version: 2
 updates:
-  # Nur die Actions: Sie sind per Commit gepinnt, und Dependabot zieht Commit
-  # und Versionskommentar nach. Cargo und npm bleiben aussen vor, weil die
-  # Lizenzauswahlen unter docs/release/ Cargo.lock und package-lock.json per
-  # Hash binden und jedes Update dort erst neu gebunden werden muss.
-  # Sicherheitsmeldungen zu Cargo und npm kommen weiter ueber die
-  # Dependabot-Alerts.
+  # Only the actions: they are pinned by commit, and Dependabot updates the
+  # commit and the version comment. Cargo and npm stay out, because the
+  # license selections under docs/release/ bind Cargo.lock and
+  # package-lock.json by hash, and every update there has to be bound again
+  # first. Security advisories for Cargo and npm still come through the
+  # Dependabot alerts.
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
     commit-message:
       prefix: ci
-    # Eine Gruppe fuer alle Actions: Die Updates einer Woche kommen als ein
-    # Pull Request statt als einer je Action.
+    # One group for all actions: the updates of a week come as one pull
+    # request instead of one per action.
     groups:
       actions:
         patterns: ['*']
     ignore:
-      # Kopf des Branches 1.97.1, von Hand gehoben; master braeuchte die Eingabe toolchain.
+      # The workflows pin the head of the branch 1.97.1, raised by hand with
+      # rust-toolchain.toml; master would need the input `toolchain`.
       - dependency-name: dtolnay/rust-toolchain

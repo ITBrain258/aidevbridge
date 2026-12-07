@@ -1,30 +1,29 @@
 <#
 .SYNOPSIS
-Hinterlegt den Android-Signaturschluessel und optional den Zugang zu Google
-Play als Secrets im GitHub-Environment "android-release".
+Stores the Android signing key and, optionally, the access to Google Play as
+secrets in the GitHub environment "android-release".
 
 .DESCRIPTION
-Der Workflow .github/workflows/android.yml signiert ein Release nur im Job
-"sign" und laedt es nur im Job "play" zu Google Play hoch; beide lesen ihre
-Secrets aus dem Environment "android-release" und sonst niemand
-(docs/specs/2026-10-27-android-design.md §6). Dieses Skript legt das
-Environment an, falls es fehlt, laesst es nur noch von Tags v* benutzen und
-setzt
+The workflow .github/workflows/android.yml signs a release only in the job
+"sign" and uploads it to Google Play only in the job "play"; both read their
+secrets from the environment "android-release", and no other job does
+(docs/specs/2026-10-27-android-design.md §6). This script creates the
+environment if it is missing, allows it for tags v* only, and sets
 
   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS,
-  ANDROID_KEY_PASSWORD   aus <SigningDir>\keystore.properties und der .jks
-  PLAY_SERVICE_ACCOUNT_JSON   nur mit -PlayServiceAccountJson
+  ANDROID_KEY_PASSWORD   from <SigningDir>\keystore.properties and the .jks
+  PLAY_SERVICE_ACCOUNT_JSON   only with -PlayServiceAccountJson
 
-Die Regel "nur Tags v*" ist der eigentliche Schutz: Ohne sie koennte jeder
-Workflow eines Branches im Repository das Environment nennen und den
-Schluessel lesen. Mit -RequireApproval wartet zudem jeder Lauf, der es
-benutzt, auf deine Freigabe in GitHub Actions (je Release zweimal: Signieren
-und Upload zu Play).
+The rule "tags v* only" is the actual protection: without it, any workflow on
+any branch of the repository could name the environment and read the key.
+With -RequireApproval, every run that uses the environment also waits for
+your approval in GitHub Actions (twice per release: signing and the upload to
+Play).
 
-Kein Wert erscheint auf der Kommandozeile eines Prozesses: Jedes Secret geht
-ueber die Standardeingabe an `gh secret set`.
+No value appears on the command line of a process: each secret goes to
+`gh secret set` through standard input.
 
-Voraussetzung: GitHub CLI, angemeldet mit Schreibrecht auf das Repository
+Requires the GitHub CLI, signed in with write access to the repository
 (`gh auth login`).
 
 .EXAMPLE
@@ -63,8 +62,8 @@ function Set-Secret([string]$Name, [string]$Value) {
   if ($LASTEXITCODE -ne 0) { throw "$Name liess sich nicht setzen." }
 }
 
-# Die Escapes einer .properties-Datei, wie Gradle sie beim lokalen Bau liest
-# (java.util.Properties): \\ \: \= \t \n \uXXXX und so weiter.
+# The escapes of a .properties file, as Gradle reads it in a local build
+# (java.util.Properties): \\ \: \= \t \n \uXXXX and so on.
 function ConvertFrom-PropertiesValue([string]$Value) {
   [regex]::Replace($Value, '\\(u[0-9a-fA-F]{4}|.)', {
       param($m)
@@ -74,8 +73,8 @@ function ConvertFrom-PropertiesValue([string]$Value) {
     })
 }
 
-# Legt das Environment an (oder behaelt ein vorhandenes) und erlaubt es nur
-# noch Tags v*; mit -RequireApproval wartet jeder Lauf auf dich.
+# Creates the environment (or keeps an existing one) and allows it for tags v*
+# only; with -RequireApproval every run waits for you.
 $settings = @{ deployment_branch_policy = @{ protected_branches = $false; custom_branch_policies = $true } }
 if ($RequireApproval) {
   $me = (& gh api user --jq .id)
@@ -105,8 +104,8 @@ if (-not $SkipKeystore) {
   if (-not [System.IO.Path]::IsPathRooted($store)) { $store = Join-Path $SigningDir $store }
   if (-not (Test-Path $store)) { throw "Der Schluessel $store fehlt." }
 
-  # Einzeln ueber die Standardeingabe: Eine dotenv-Datei deutete `$`, `#`
-  # und Anfuehrungszeichen in einem Passwort.
+  # One at a time through standard input: a dotenv file would interpret `$`,
+  # `#` and quotes in a password.
   Set-Secret ANDROID_KEYSTORE_BASE64 ([Convert]::ToBase64String([System.IO.File]::ReadAllBytes($store)))
   Set-Secret ANDROID_KEYSTORE_PASSWORD $props['storePassword']
   Set-Secret ANDROID_KEY_ALIAS $props['keyAlias']

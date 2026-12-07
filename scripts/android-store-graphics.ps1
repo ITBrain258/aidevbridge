@@ -1,14 +1,14 @@
 <#
 .SYNOPSIS
-Rendert die Grafiken des Play-Store-Eintrags aus fastlane/store-graphics.
+Renders the graphics of the Play Store listing from fastlane/store-graphics.
 
 .DESCRIPTION
-Schreibt fuer jede Sprache unter fastlane/metadata/android
-  images/icon.png            512 x 512, aus play-icon.svg
-  images/featureGraphic.png  1024 x 500, aus feature-graphic.html
-Gerendert mit Microsoft Edge im Headless-Modus, der auf jedem Windows 10 und
-11 vorhanden ist. Die Bildschirmfotos (images/phoneScreenshots) entstehen
-nicht hier, sondern auf einem Geraet oder im Emulator, vorlaeufig mit
+Writes, for every language under fastlane/metadata/android,
+  images/icon.png            512 x 512, from play-icon.svg
+  images/featureGraphic.png  1024 x 500, from feature-graphic.html
+Rendered with Microsoft Edge in headless mode, which every Windows 10 and 11
+has. The screenshots (images/phoneScreenshots) are not made here but on a
+device or in the emulator; the provisional ones come from
 scripts/readme-images/render.mjs (docs/android-veroeffentlichung.md).
 
 .EXAMPLE
@@ -26,7 +26,8 @@ if (-not $edge) { throw 'Microsoft Edge fehlt.' }
 $work = Join-Path ([System.IO.Path]::GetTempPath()) "aidevbridge-store-graphics-$PID"
 New-Item -ItemType Directory -Force $work | Out-Null
 try {
-  # Das SVG in eine Seite ohne Rand, damit Edge es pixelgenau auf 512 rendert.
+  # The SVG goes into a page without margins, so that Edge renders it at
+  # exactly 512 pixels.
   $svg = Get-Content -Raw (Join-Path $source 'play-icon.svg')
   $iconPage = Join-Path $work 'icon.html'
   Set-Content -Encoding utf8 $iconPage "<!doctype html><html><head><style>html,body{margin:0;width:512px;height:512px;overflow:hidden}svg{display:block;width:512px;height:512px}</style></head><body>$svg</body></html>"

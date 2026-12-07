@@ -51,7 +51,8 @@ env:
   # branch of the same name first; every job that uses it checks it before
   # checkout and build.
   SOURCE_REF: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.sha }}
-  # The tag whose release receives the packages; empty for previews and test runs.
+  # The tag whose release receives the packages; empty for previews and test
+  # runs.
   PUBLISH_TAG: ${{ inputs.tag || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || '' }}
   RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.release == true || (inputs.tag || '') != '' }}
 jobs:
@@ -88,11 +89,12 @@ jobs:
             exit 1
           fi
       # A tag can point at any commit, also at the head of a branch that was
-      # never merged, while main only takes pull requests with green checks.
-      # So a run that can publish builds only a commit of main: the script
-      # fetches main (the repository is public, it needs no token) and asks
-      # git whether the checked-out commit is main or one of its ancestors.
-      # Before the build, which gets the Apple signing secrets.
+      # never merged, while main takes changes only through pull requests with
+      # green checks; an admin can bypass that ruleset. So a run that can
+      # publish builds only a commit of main: the script fetches main (the
+      # repository is public, it needs no token) and asks git whether the
+      # checked-out commit is main or one of its ancestors. Before the build,
+      # which gets the Apple signing secrets.
       - name: The commit to publish is on main
         if: env.PUBLISH_TAG != ''
         run: node scripts/release-on-main.mjs
@@ -233,8 +235,8 @@ jobs:
             exit 1
           fi
       # What one start leaves under ~/Library, for the storage list in
-      # PRIVACY.md (docs/stand.md point 13). Without a connection or any use;
-      # the hand acceptance (section 11, step 5) checks the rest. A listing
+      # PRIVACY.md. Without a connection or any use; the hand acceptance
+      # (docs/abnahme-handarbeit.md §11, step 5) checks the rest. A listing
       # only: a failed find (a protected folder, a file that vanishes while
       # WebKit helpers end) must not stop the release.
       - name: List what the app left under ~/Library
@@ -431,7 +433,8 @@ jobs:
             echo "::error::The named tag must have the form v<major>.<minor>.<patch>"
             exit 1
           fi
-      # The release-notes script of the workflow's own ref, also for a named tag.
+      # The release-notes script of the workflow's own ref, also for a named
+      # tag.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -479,7 +482,7 @@ jobs:
             echo "notes=false" >> "$GITHUB_OUTPUT"
           fi
       # GitHub expressions compare strings without regard to case, so they
-      # would take a run on refs/tags/V0.2.4 for one on the tag v0.2.4. The
+      # would take a run on refs/tags/V0.2.4 for one on the tag v0.2.4, so the
       # decision is made here in bash, which compares exactly.
       - name: Check whether the run's ref is the tag to publish
         id: ref
