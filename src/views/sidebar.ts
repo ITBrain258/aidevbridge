@@ -16,7 +16,8 @@
 // `<a>` for "Retry" and "Copy diagnostics". A link without `href` is no tab
 // stop and does not react to Enter or Space, and everything here has to work
 // by keyboard. The buttons carry the class `host-notice-link`, which the
-// tests look for.
+// tests look for and which gives the text buttons their hover underline
+// (styles.css).
 
 import { AppState, isOpenable, sessionKeyOf, socketOf, type Host, type HostState, type Session, type SessionSocket } from "../state/app-state";
 import { waitingSessions } from "../state/attention";
@@ -102,10 +103,11 @@ export interface SidebarOptions {
 
 export interface SidebarHandle {
   dispose(): void;
-  /** Closes an open host menu. `main.ts` calls it on every collapse of the
-   * sidebar (`setSidebarCollapsed`) and before Ctrl+Shift+E moves the focus
-   * into the list. The sidebar cannot notice the collapse itself: it only
-   * toggles a class on `#app` and sends no state notification. Idempotent. */
+  /** Closes an open host menu. `main.ts` calls it on every collapse or
+   * expand of the sidebar (`setSidebarCollapsed`) and before Ctrl+Shift+E
+   * moves the focus into the list. The sidebar cannot notice the collapse
+   * itself: the collapse only toggles a class on `#app` and sends no state
+   * notification. Idempotent. */
   closeMenu(): void;
   /** Shows the form that repairs the control connection, without taking the
    * focus. `main.ts` calls it when the self-repair ends at
@@ -142,7 +144,8 @@ function focusKey(scope: string, id: string, part: string): string {
 /** The error codes after which a host's notice asks for a secret: a missing
  * or wrong passphrase, a refused or missing password (also from the local
  * check in `main.ts`), and `auth_rejected`, which covers a key or agent the
- * host did not accept as well as a key or agent the app could not use
+ * host did not accept, a key or agent the app could not use, and a sign-in
+ * method the host does not offer or that needs a second factor
  * (`commands.rs`). After a network, host key or other error no secret
  * helps. */
 const SECRET_FAILURE_CODES: ReadonlySet<string> = new Set([
@@ -199,8 +202,8 @@ function appendIconLabel(button: HTMLButtonElement, label: string, iconName: Ico
 }
 
 /** The pill says "Online" and "Offline", not "Connected" and "Disconnected":
- * next to the long words the host name had too little room in a sidebar of
- * 240 px, and IP addresses were cut off (implementation addendum of the UI v2
+ * next to the long words the host name would have too little room in a
+ * sidebar of 240 px, and IP addresses would be cut off (implementation addendum of the UI v2
  * spec). The keys `sidebar.pill.*` contain the pill words. "Connecting…" and
  * "Failed" are short already and keep their own keys. */
 function hostIndicator(state: HostState): { cls: string; label: string } {
@@ -221,7 +224,7 @@ function hostIndicator(state: HostState): { cls: string; label: string } {
  * variant of "open" (design system §8.4). That is why it wins over
  * `session.open` here: for the user, a session whose channel lost the
  * connection is neither "open" (it takes no more input) nor "not open" (it
- * keeps running on the host), and a shape of its own says exactly that.
+ * still has its tile), and a shape of its own says exactly that.
  *
  * The exception (UX spec §5.4): while the app reconnects the host by itself,
  * the row gives no warning. Host row and tile then say "Reconnecting…"
@@ -468,7 +471,10 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     // registers this listener SYNCHRONOUSLY, so it still catches the same
     // event when that bubbles on to the document (checked in jsdom and in the
     // browser). Deferring the registration with `queueMicrotask` is no way
-    // around it: for a click dispatched by script, as in the tests, the
+    // around it: for a user's click the browser runs the microtasks after
+    // each listener, so the deferred listener would still be registered
+    // before the click reaches the document. For a click dispatched by
+    // script, as in the tests, the
     // microtask runs only after the whole dispatch, so the tests would never
     // run this half of the guard, and a test that clicks outside right after
     // opening, without an `await` in between, would find no listener yet.
@@ -684,7 +690,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     return button;
   }
 
-  /** Visible buttons plus a menu. Visible stays what is needed in daily use:
+  /** Visible buttons plus a menu. What is needed in daily use stays visible:
    * the connection toggle, "New session" and "Reload sessions" (UX spec
    * §7.8), the last two as icon buttons. The `⋯` menu has what is used
    * rarely (Edit, Remove).
@@ -746,7 +752,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
    * Usable only on a connected host, like "New session" next to it: the click
    * would do nothing otherwise, since `refreshSessions` (main.ts) sends no
    * request for a host without a connection; that check stays as a second
-   * line. Also disabled while the control connection is not ready (UX spec
+   * guard. Also disabled while the control connection is not ready (UX spec
    * §7.8): the reload would fail on it, and its quiet line or box already
    * says that the list is not keeping up. */
   function buildReloadButton(host: Host): HTMLButtonElement {
@@ -821,7 +827,8 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
 
   /** Focuses an element that MAY be a session action. The detour is needed
    * because `.session-acts` is hidden with `visibility: hidden` while the row
-   * is neither selected nor hovered nor has the focus, and a browser
+   * is neither selected nor hovered nor has the focus (except in the compact
+   * view, where it is always visible), and a browser
    * focuses nothing under `visibility: hidden`. Both paths that focus one of
    * these buttons by script (`closeKillConfirm` and the focus restore in
    * `render()`) start with NO focus in the row: the `render()` before them
@@ -1559,7 +1566,8 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     wrap.appendChild(row);
 
     // The two actions are in ONE container on the right, over the row
-    // (positioned absolutely, see styles.css), not next to it. Always
+    // (positioned absolutely, see styles.css; in the compact view it stands
+    // in the row's flow), not next to it. Always
     // appended, even when it stays empty (a closed session of a disconnected
     // host, for example): one more condition would save an empty, invisible
     // `<span>` here and cost a special case in every lookup below.
@@ -1603,8 +1611,8 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     // destructive button first. (On a closed session it is the only one and
     // so has to be the first; there the question alone protects the user.)
     // Standard-socket spec 2026-10-25 §3: the app never ends a session on
-    // the default socket, so there is no button there (the row's tooltip
-    // says to end it in tmux).
+    // the default socket, so there is no button there (on a bound session
+    // the row's tooltip says to end it in tmux).
     if (host.state !== "connected" || foreign) return wrap;
 
     const killButton = buildActionButton(
@@ -1752,7 +1760,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     //
     // UX spec §7.8: if a session there is waiting, a Waiting pill with the
     // number of waiting sessions appears instead of the number, built like
-    // the status pill. Counted with `waitingSessions`, as the window title is
+    // the status pill. Counted with `waitingSessions`, like the window title
     // (only a current, not a stale `waiting` status): no second way of
     // counting.
     const count = host.sessions.length;
@@ -2026,9 +2034,10 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     // no buffer. A run of characters would need a timer to clear it again.
     //
     // Space is left out: the rows are `<button>`, and there it activates the
-    // row. Keys with Ctrl, Alt or Meta are left alone too: they belong to the
-    // app's shortcuts (`isAppChord` in keymap.ts), and without this guard
-    // Ctrl+Shift+E would also jump to "e".
+    // row. Keys with Ctrl, Alt or Meta are left alone too: Ctrl+Shift
+    // belongs to the app's shortcuts (`isAppChord` in keymap.ts), and without
+    // this guard Ctrl+Shift+E would also jump to "e"; other modifier keys are
+    // not letters to jump by.
     if (event.key.length !== 1 || event.key === " ") return;
     if (event.ctrlKey || event.altKey || event.metaKey) return;
     const wanted = event.key.toLowerCase();
@@ -2039,7 +2048,8 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
       const index = (current + step) % entries.length;
       // Against `.row-label`, not the row: the row's `textContent` contains
       // more text, on a host row the initials at the front and the state
-      // word at the end, so "b" would never find "beta" there.
+      // word at the end, so "v" would never find "vm-build-01" (initials
+      // "B1") there.
       const label = entries[index].querySelector(".row-label")?.textContent ?? "";
       if (!label.toLowerCase().startsWith(wanted)) continue;
       event.preventDefault();
@@ -2123,8 +2133,8 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
   /** Marks the active host on its block, and the held block during a press.
    * Every host shows its toolbar (status display spec 2026-11-14 §2), and
    * styles.css has no rule for either class. The mark is read by the tests
-   * and by the `pointerdown` handler below, which freezes it. Removing both
-   * is open in docs/stand.md, point 18. */
+   * and by the `pointerdown` handler below, which freezes it. Removing the
+   * two classes is open in docs/stand.md, point 18. */
   function applyActiveHostClass(): void {
     // During a press the frozen mark applies (see "A press in the list"
     // below), also to blocks a redraw has just rebuilt; the same goes for the
@@ -2167,8 +2177,8 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
   list.addEventListener("pointerdown", (event) => {
     if (disposed || event.button !== 0) return;
     // A press on the list itself (its scrollbar) or in a `select` does not
-    // reliably deliver its release to the window; the mark would then stay
-    // frozen.
+    // reliably deliver its release to the window; the press would then never
+    // end, and every redraw would wait `PENDING_RENDER_MAX_MS`.
     const target = event.target;
     if (target === list || (target instanceof Element && target.closest("select"))) return;
     window.clearTimeout(pressEndTimer);
@@ -2241,8 +2251,8 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
    * the next timer, does the held-back redraw catch up. With touch and pen
    * Chromium delivers `mousedown`, the focus change and the click only from
    * the tap gesture, after `pointerup`: ending the press there would run the
-   * held-back redraw before the click, and it could remove the tapped row,
-   * so the tap would be lost. Such a press therefore ends only with its
+   * held-back redraw before the click, and it could remove or move the
+   * tapped row, so the tap could land on another row or be lost. Such a press therefore ends only with its
    * click (`onTapClick`), or, without a click (dragged or held long), after
    * `TAP_CLICK_WAIT_MS`. The press also ends when the window loses focus: a
    * release after Alt+Tab never arrives here, and the press would otherwise
@@ -2553,8 +2563,8 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
       if (!renderedCredentials.has(key)) credentialDrafts.delete(key);
     }
 
-    // UI v2 spec §9.1: an empty list says what will appear here and where it
-    // comes from, instead of an empty surface next to an equally empty grid.
+    // UI v2 spec §9.1: an empty list says what will appear here and points to
+    // the first-run view on the right.
     // In the flow of the list (no control of its own): the way there is the
     // "Add host" button in the head, which is a tab stop anyway.
     if (state.hosts.length === 0) {
