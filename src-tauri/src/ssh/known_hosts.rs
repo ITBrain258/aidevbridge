@@ -10,10 +10,12 @@ use std::path::Path;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HostKeyDecision {
-    /// `known_hosts` lists the host with exactly this key.
+    /// `known_hosts` lists the host with exactly this key, and no `@revoked`
+    /// line covers the key (see `lookup`).
     Known,
-    /// No entry lists this host with this key type (CA lines and patterns do
-    /// not count): the user is asked (TOFU).
+    /// No line lists this host with this key type, and no `@revoked` line
+    /// covers the key: the user is asked (TOFU). CA lines, patterns and hashed
+    /// `@revoked` fields do not list a host.
     Unknown,
     /// A different or explicitly revoked key. Never accept it silently or let
     /// the user confirm it through TOFU.
@@ -48,15 +50,16 @@ const NEVER_IN_A_HOSTNAME: &[char] = &[',', '*', '?', '!', '[', ']', '|', '@', '
 /// this before it connects or saves a host, because `format_entry` writes the
 /// name raw into `known_hosts`. If the resolver did lead such a name to a
 /// server, then after the confirmation the file would hold a line that
-/// OpenSSH reads as a pattern or a list, with `*` for every host. Whether it
-/// does depends on the platform (glibc reads `*` as an empty name and returns
-/// loopback as soon as a service is given); the check does not depend on it.
+/// OpenSSH reads as a pattern or a list, with `*` for every host. Whether a
+/// resolver does that depends on the platform (glibc reads `*` as an empty
+/// name and returns loopback as soon as a service is given); the check does
+/// not depend on it.
 ///
 /// On purpose only a denylist of values that can never be valid: empty, with
 /// whitespace (it separates the fields of a line, a line break the lines),
 /// with control characters, or with a character from `NEVER_IN_A_HOSTNAME`.
 /// Everything else stays allowed, so that no working setup is lost:
-/// internationalised names, `_`, a trailing dot, `:` for IPv6 and `%` for the
+/// internationalized names, `_`, a trailing dot, `:` for IPv6 and `%` for the
 /// zone ID.
 pub(crate) fn is_acceptable_hostname(host: &str) -> bool {
     !host.is_empty()
@@ -65,7 +68,7 @@ pub(crate) fn is_acceptable_hostname(host: &str) -> bool {
             .any(|c| c.is_whitespace() || c.is_control() || NEVER_IN_A_HOSTNAME.contains(&c))
 }
 
-/// Serialises the writers of this file within the process: `append_entry`
+/// Serializes the writers of this file within the process: `append_entry`
 /// and `forget_host`. Without it, a line appended between the read and the
 /// replace in `forget_host` would be lost with the replace. It does not cover
 /// other processes (OpenSSH, a second instance); that is why the app forgets
@@ -233,7 +236,7 @@ pub fn fingerprint(key_b64: &str) -> anyhow::Result<String> {
 /// key comparison would be a security hole.
 ///
 /// `@revoked` lines (see `sshd(8)`) mark a key for a host as explicitly
-/// revoked. The marker is recognised and split off, then host and key are
+/// revoked. The marker is recognized and split off, then host and key are
 /// compared as usual. If host *and* key of a `@revoked` line match, the
 /// result is `Mismatch`, never `Known` and never `Unknown`, even if a plain
 /// line elsewhere in the same file has the same key (a revocation beats any
@@ -258,9 +261,9 @@ pub fn fingerprint(key_b64: &str) -> anyhow::Result<String> {
 ///
 /// Hashed host fields (`|1|salt|hash`, as `HashKnownHosts yes` and
 /// `ssh-keygen -H` write them) are evaluated by `host_field_matches` as
-/// OpenSSH does: a hashed entry for the host counts like a plain one, so
-/// another key of the same type behind it is `Mismatch`, not a first contact.
-/// That holds for positive lines; a hashed `@revoked` field takes the
+/// OpenSSH does: a hashed entry for the host counts like a plain one, so a
+/// presented key of the same type that differs from the hashed entry's key is
+/// `Mismatch`, not a first contact. That holds for positive lines; a hashed `@revoked` field takes the
 /// conservative way above.
 ///
 /// Apart from that, host fields stay literal alias lists: wildcards
@@ -367,10 +370,11 @@ pub fn lookup(
 /// The key types `known_hosts` already lists the host with (marker lines left
 /// out). The host key negotiation puts their algorithms first, as OpenSSH
 /// does (`HostKeyPolicy::known_key_types`, `host_key_order` in the russh
-/// transport). If the server presents another type anyway, `lookup` gives
-/// `Unknown`, not `Mismatch`; the TOFU question then names the types the
-/// host is already known with, so that the user does not take it for a plain
-/// first contact.
+/// transport). If the server presents a type that is not in this list anyway,
+/// `lookup` gives `Unknown`, not `Mismatch`, unless a `@revoked` line names
+/// the host with that type or covers the key. The TOFU question then names
+/// the listed types, so that the user does not take it for a plain first
+/// contact.
 pub fn key_types_for(known_hosts: &str, host: &str, port: u16) -> Vec<String> {
     let token = host_token(host, port);
     let mut types = Vec::new();
@@ -409,9 +413,9 @@ const HASHED_HOST_SALT_LEN: usize = 20;
 /// `literal_aliases_match`); russh's `match_hostname` also checks each entry
 /// on its own, though literal ones exactly. OpenSSH (`match_maybe_hashed`)
 /// reads a field that starts with `|` as a single hash and never writes hashed
-/// names into a list. So every match of a purely literal comparison stays a
-/// match here, and a hashed entry in a list still matches only if its HMAC
-/// fits exactly this token.
+/// names into a list. Counting each entry on its own keeps every match a
+/// purely literal comparison gives, and a hashed entry in a list still matches
+/// only if its HMAC fits exactly this token.
 fn host_field_matches(host_field: &str, token: &str) -> bool {
     host_field
         .split(',')
@@ -637,7 +641,7 @@ mod tests {
     //
     // `HashKnownHosts yes` (the default on Debian and Ubuntu) and
     // `ssh-keygen -H` write the host only as HMAC-SHA1 with a random salt.
-    // Both fields are checked against OpenSSH with
+    // Both fields were verified against OpenSSH with
     // `ssh-keygen -F <host> -f <file>` (OpenSSH for Windows and OpenSSH
     // 10.5p1): the first is `node.example.test` (salt 0x29..0x3c), the second
     // `[node.example.test]:2222` (salt 0x15..0x28).
@@ -746,9 +750,10 @@ mod tests {
         );
     }
 
-    /// As with plain entries: the app treats another type behind the hashed
-    /// entry as a new key, not as a change, and the question names the type
-    /// already known (OpenSSH refuses it; see SECURITY.md).
+    /// As with plain entries: when the host's hashed entry has another type,
+    /// the app treats the presented key as a new key, not as a change, and the
+    /// question names the type already known (OpenSSH refuses it; see
+    /// SECURITY.md).
     #[test]
     fn hashed_entry_of_another_type_is_unknown_and_listed_as_known_type() {
         let kh = hashed_line(HASHED_NODE, "ecdsa-sha2-nistp256", "AAAAecdsa");
@@ -1198,8 +1203,8 @@ mod tests {
     }
 
     // Wildcard patterns (`*.example.com`) are not supported: the host field is
-    // compared literally (apart from letter case), not read as a glob. A
-    // characterisation test with no safeguard to remove: it records the
+    // compared literally (apart from letter case), not read as a glob. Unlike
+    // the tests above, no check in the code makes it pass; it records the
     // deliberate limit instead of proving a specific bug.
     const KH_WILDCARD: &str = "*.example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIWILD\n";
 
@@ -1368,11 +1373,11 @@ mod tests {
     // --- fingerprint (TOFU, spec 2026-07-25 §8.1) ---
 
     /// A known vector that can be recomputed independently: SHA256("") in
-    /// base64 (without padding) is the often quoted constant
+    /// base64 without padding is the often quoted constant
     /// "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU", recomputed independently
-    /// with `[Convert]::ToBase64String([SHA256]::Create().ComputeHash(@()))`.
-    /// `key_b64 = ""` decodes to empty raw bytes, whose SHA256 is exactly this
-    /// value.
+    /// with `[Convert]::ToBase64String([SHA256]::Create().ComputeHash(@()))`,
+    /// which prints it with the padding `=` at the end. `key_b64 = ""` decodes
+    /// to empty raw bytes, whose SHA256 is exactly this value.
     #[test]
     fn fingerprint_matches_known_sha256_of_empty_input() {
         assert_eq!(

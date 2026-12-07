@@ -16,10 +16,10 @@ pub struct SshConfigHost {
 /// `User`, `Port` and `IdentityFile`; the many other keywords of the real
 /// `ssh_config` (`ProxyJump` and `Include`, among others) are left out on
 /// purpose. The function reads only the text it is given; the caller does the
-/// file I/O. One exception: `IdentityFile` resolves a leading tilde against
+/// file I/O. One exception: `IdentityFile` resolves a leading `~/` against
 /// `crate::paths::home_dir()` (see `resolve_identity_file`). It is a LOCAL
-/// path that only this process can resolve, so a literal tilde must not leave
-/// it.
+/// path that only this process can resolve, so a literal `~/` must not leave
+/// this process.
 ///
 /// As far as the suggestions are concerned, lines are read as OpenSSH reads
 /// them: a suggestion can connect directly on the first start, so a value
@@ -243,17 +243,18 @@ fn is_concrete_pattern(pattern: &str) -> bool {
 /// layer, where a tilde passed on literally would just be a file name that
 /// does not exist.
 ///
-/// Returns `None` for a `~/` path when the home directory is unknown; any
-/// other value comes back unchanged. Without the field, a
-/// suggestion that connects directly uses the SSH agent (`AuthMethod::Agent`,
-/// see `resolve_auth_method`): known to be inconvenient (on Windows the agent
-/// service is off by default), but at least an HONEST state. Passing a
-/// literal tilde on silently would be the worse choice: it would look like a
-/// valid path and fail only on connecting, with a misleading "file not found".
+/// Returns `None` for a `~/` path when the home directory is unknown (on
+/// Android, `crate::paths::home_dir()` knows none before the app's `setup`);
+/// any other value comes back unchanged. Without the field, a suggestion that
+/// connects directly uses the SSH agent (`AuthMethod::Agent`, see
+/// `resolve_auth_method`): known to be inconvenient (on Windows the agent
+/// service is off by default), but at least an HONEST state. Passing the `~/`
+/// on literally would be the worse choice: it would look like a valid path and
+/// fail only on connecting, with a misleading "file not found".
 ///
 /// Only the leading `~/` form is handled, the only one common for
-/// `IdentityFile` in real `ssh_config` files. No globbing, no multiple values,
-/// no `IdentitiesOnly`.
+/// `IdentityFile` in real `ssh_config` files; `~`, `~user/` and `~\` pass
+/// unchanged. No globbing, no multiple values, no `IdentitiesOnly`.
 fn resolve_identity_file(raw: &str, home: Option<&Path>) -> Option<String> {
     match raw.strip_prefix("~/") {
         Some(rest) => home.map(|home| home.join(rest).to_string_lossy().into_owned()),
