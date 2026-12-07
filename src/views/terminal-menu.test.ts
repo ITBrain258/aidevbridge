@@ -537,12 +537,12 @@ describe("placeTerminalMenu", () => {
   const size = { width: 200, height: 100 };
 
   it.each([
-    ["passt unter den Zeiger: dort", { x: 50, y: 60 }, { width: 500, height: 400 }, { left: 50, top: 60 }],
-    ["rechts zu knapp: so weit nach links, dass die rechte Kante am Rand liegt", { x: 450, y: 60 }, { width: 500, height: 400 }, { left: 300, top: 60 }],
-    ["unten zu knapp: nach oben, die Unterkante am Zeiger", { x: 50, y: 350 }, { width: 500, height: 400 }, { left: 50, top: 250 }],
-    ["rechts UND unten zu knapp", { x: 480, y: 390 }, { width: 500, height: 400 }, { left: 300, top: 290 }],
-    ["nach oben geklappt, aber ueber dem Fensterrand: oben bei 0", { x: 50, y: 60 }, { width: 500, height: 100 }, { left: 50, top: 0 }],
-    ["breiter als das Fenster: links bei 0", { x: 50, y: 60 }, { width: 150, height: 400 }, { left: 0, top: 60 }],
+    ["fits below the pointer: there", { x: 50, y: 60 }, { width: 500, height: 400 }, { left: 50, top: 60 }],
+    ["too little room on the right: moved left until its right edge is at the border", { x: 450, y: 60 }, { width: 500, height: 400 }, { left: 300, top: 60 }],
+    ["too little room below: flipped up, its bottom edge at the pointer", { x: 50, y: 350 }, { width: 500, height: 400 }, { left: 50, top: 250 }],
+    ["too little room on the right AND below", { x: 480, y: 390 }, { width: 500, height: 400 }, { left: 300, top: 290 }],
+    ["flipped up, but beyond the top of the window: top at 0", { x: 50, y: 60 }, { width: 500, height: 100 }, { left: 50, top: 0 }],
+    ["wider than the window: left at 0", { x: 50, y: 60 }, { width: 150, height: 400 }, { left: 0, top: 60 }],
   ])("%s", (_name, pointer, viewport, expected) => {
     expect(placeTerminalMenu(pointer, size, viewport)).toEqual(expected);
   });

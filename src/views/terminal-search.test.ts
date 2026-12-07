@@ -537,12 +537,12 @@ describe("createTerminalSearch: the focus stays in the field", () => {
   }
 
   const TARGETS: Array<[string, (host: HTMLElement) => Element]> = [
-    ["den Zaehler", counter],
-    ["den Rand der Leiste", (host) => overlay(host)!],
-    ["den Knopf nach oben", (host) => button(host, "prev")],
-    ["den Knopf nach unten", (host) => button(host, "next")],
+    ["the counter", counter],
+    ["the border of the bar", (host) => overlay(host)!],
+    ["the up button", (host) => button(host, "prev")],
+    ["the down button", (host) => button(host, "next")],
     ["\"Aa\"", (host) => button(host, "matchCase")],
-    ["den Knopf ✕", (host) => button(host, "close")],
+    ["the ✕ button", (host) => button(host, "close")],
   ];
 
   it.each(TARGETS)("a press on %s keeps the focus in the field", (_name, targetOf) => {
