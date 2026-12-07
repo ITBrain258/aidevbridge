@@ -1,22 +1,20 @@
-// Anmeldungsmenue statt drei Feldern (Spec §9): EIN Menue mit den gefundenen
-// Schluesseln, `ssh-agent`, `Password` und `Choose file...` statt
-// Schluesselpfad/Passphrase/Passwort.
+// The host form with ONE authentication menu (the keys found, `ssh-agent`,
+// `Password` and `Choose file…`) instead of three fields for key path,
+// passphrase and password.
 //
-// Warum: `resolve_auth_method` (commands.rs) gibt einem gefuellten
-// Schluesselpfad STILLEN Vorrang vor einem Passwort, und ein LEERES
-// Schluesselfeld bedeutet "ssh-agent" -- ein unter Windows 11 ab Werk
-// DEAKTIVIERTER Dienst. Bei drei gleichzeitig sichtbaren Feldern ist diese
-// Regel fuer den Nutzer unsichtbar; am 2026-07-28 landete die Abnahme
-// deshalb zweimal auf einem gespeicherten Host, der sich nie verbinden liess.
-// `resolve_auth_method` bleibt die Rueckfallabsicherung, falls doch einmal
-// mehrere Felder ankommen.
+// Why: `resolve_auth_method` (commands.rs) gives a key path SILENT precedence
+// over a password, and with neither it signs in with ssh-agent, a service
+// that Windows 11 ships DISABLED. With three fields on screen at once, that
+// rule is invisible to the user, and a host saved that way may never connect.
+// `resolve_auth_method` stays the fallback in case several fields do arrive.
 //
-// `initial.auth` ist die Konsumstelle fuer `SshConfigHost.identity_file`:
-// ein Aufrufer, der einen Vorschlag mit gesetzter `IdentityFile` uebernimmt
-// (`first-run.ts`), reicht `{kind: "key", path: identity_file, passphrase:
-// ""}` als `initial.auth` herein, und `applyPreselection()` unten gibt ihr
-// Vorrang vor der Erkennungsreihenfolge. Diese Datei verdrahtet
-// `identity_file` NICHT selbst gegen `suggest_hosts`.
+// `initial.auth` is the preselection a caller passes in: the stored
+// authentication of a saved host (`storedAuthChoice`, for the edit form in
+// `main.ts` and the control repair in `sidebar.ts`), or the `IdentityFile` of
+// a suggestion from the SSH config, which `first-run.ts` passes as `{kind:
+// "key", path: identity_file, passphrase: ""}`. `applyPreselection()` below
+// gives it precedence over the detection order. This file does NOT read
+// `SshConfigHost.identity_file` from `suggest_hosts` itself.
 
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -28,11 +26,11 @@ export type AuthChoice =
   | { kind: "agent" }
   | { kind: "password"; password: string };
 
-/** Die gespeicherte Anmeldeart eines Hosts als Vorauswahl fuer das Formular,
- * ohne Passphrase und ohne Passwort. Ein Schluessel-Host ohne Pfad faellt wie
- * bisher auf ssh-agent zurueck. Der `switch` ohne `default` laesst `tsc`
- * melden, wenn eine neue Anmeldeart keinen Zweig hat. Der Parametertyp ist
- * strukturell, damit diese Ansicht nicht aus `state/` importiert. */
+/** The stored authentication of a host as the form's preselection, without
+ * passphrase or password. A key host without a path falls back to ssh-agent.
+ * The `switch` without a `default` makes `tsc` report a new authentication
+ * kind that has no branch. The parameter type is structural so that this view
+ * does not import from `state/`. */
 export function storedAuthChoice(stored: { authKind: "key" | "agent" | "password"; keyPath: string | null }): AuthChoice {
   switch (stored.authKind) {
     case "key":
@@ -50,16 +48,16 @@ export interface HostFormValue {
   user: string;
   port: number;
   auth: AuthChoice;
-  /** Schalter "Show tmux sessions" (Spec 2026-10-25 §10.1). Die Reparatur
-   * der Steuerung zeigt ihn nicht und laesst das Feld weg. */
+  /** The "Show tmux sessions" switch (standard socket spec 2026-10-25 §10,
+   * decision 1). The control repair does not show it and leaves the field
+   * out. */
   showDefaultSocket?: boolean;
 }
 
-/** Deckungsgleich mit `ssh::keys::SshKeyDto` (`serde::Serialize`) --
- * `list_ssh_keys` liefert die Liste bereits sortiert `ed25519 -> ecdsa ->
- * rsa`, alphabetisch innerhalb einer Gruppe (Spec §9.2). Diese Ansicht
- * sortiert NICHT nach -- eine zweite Sortierung hier koennte von der
- * Rust-Seite abdriften. */
+/** Matches `ssh::keys::SshKeyDto` (`serde::Serialize`). `list_ssh_keys`
+ * returns the list already sorted: ed25519, ecdsa, rsa, then other types, and
+ * by file name within a type. This view does NOT sort again: a second sort
+ * here could drift from the Rust side. */
 interface SshKeyDto {
   path: string;
   file_name: string;
@@ -70,11 +68,11 @@ interface SshKeyDto {
 export interface HostFormOptions {
   /** `control-repair`: reuse the authentication controls without editable
    * endpoint metadata. `edit`: a saved host is edited; the submit button
-   * says "Save" (UX-Spec §7.7). Without a mode the form adds a host. */
+   * says "Save" (UX spec §7.7). Without a mode the form adds a host. */
   mode?: "control-repair" | "edit";
-  /** Spec 2026-10-27 §5.3: das Menue fuer Android -- ohne ssh-agent, mit
-   * "Generate new key..." und mit einem "Choose file...", das die gewaehlte
-   * Datei in die App uebernimmt. Ohne Angabe entscheidet `isAndroid()`. */
+  /** The menu for Android (Android spec 2026-10-27 §5.3): no ssh-agent, a
+   * "Generate new key…" entry, and a "Choose file…" that copies the chosen
+   * file into the app. Without a value, `isAndroid()` decides. */
   android?: boolean;
   initial?: Partial<HostFormValue>;
   existing: { hostname: string; user: string; port: number }[];
@@ -83,29 +81,26 @@ export interface HostFormOptions {
 
 export interface HostFormHandle {
   dispose(): void;
-  /** Der Aufrufer (`first-run.ts`) sperrt damit den Absenden-Knopf fuer die
-   * Dauer eines laufenden `connect_host` -- ohne diese Sperre startete ein
-   * gewoehnlicher Doppelklick (oder ein zweites Enter) auf "Connect" einen
-   * ZWEITEN `connect_host`-Aufruf, bevor der erste aufgeloest hatte, und der
-   * AELTERE der beiden Aufrufe koennte beim spaeteren Aufloesen die vom
-   * juengeren bereits uebernommene Verbindung kommentarlos ueberschreiben --
-   * derselbe Lecktyp wie der dispose()-waehrend-in-flight-Fall, nur ueber einen
-   * anderen Ausloeser erreicht. */
+  /** The caller (`first-run.ts`) disables the submit button with this while
+   * a connect runs, so the button looks unavailable and a second submit does
+   * not reach `opts.onSubmit`. A second guard: `connectInFlight` in
+   * `first-run.ts` already stops a second connect before the first `await`. */
   setSubmitDisabled(disabled: boolean): void;
 }
 
-/** Zaehler fuer die Kennung der Meldung, auf die `aria-describedby` zeigt --
- * je Formular eine eigene, denn Erststart und Hinweisleiste koennen zugleich
- * eines tragen. */
+/** Counter for the ids of the nodes `aria-describedby` points to: each form
+ * gets its own, because several can be mounted at once (a control repair
+ * form in a host's notice in the sidebar, next to the form of the first run
+ * or of a dialog). */
 let hostForms = 0;
 
 const KEY_VALUE_PREFIX = "key:";
 const AGENT_VALUE = "agent";
 const PASSWORD_VALUE = "password";
 const CHOOSE_FILE_VALUE = "choose-file";
-/** Nur auf Android (Spec 2026-10-27 §5.3). */
+/** Android only (Android spec 2026-10-27 §5.3). */
 const GENERATE_VALUE = "generate-key";
-/** Kein Eintrag, sondern das Fehlen einer Wahl -- siehe `ensurePlaceholderOption`. */
+/** Not an entry but the absence of a choice; see `ensurePlaceholderOption`. */
 const PLACEHOLDER_VALUE = "";
 
 function authChoiceToValue(auth: AuthChoice): string {
@@ -119,21 +114,20 @@ function authChoiceToValue(auth: AuthChoice): string {
   }
 }
 
-/** Letztes Pfadsegment, ueber `\` UND `/` -- Windows-Pfade in dieser App
- * verwenden `\`, aber weder `list_ssh_keys` noch der native Dateidialog
- * garantieren das (der Dialog liefert, was das Betriebssystem liefert). */
+/** The last path segment, split at `\` AND `/`. Windows paths in this app use
+ * `\`, but neither `list_ssh_keys` nor the native file dialog promises that
+ * (the dialog returns what the operating system returns). */
 function baseName(path: string): string {
   const normalised = path.replace(/\\/g, "/");
   const segments = normalised.split("/");
   return segments[segments.length - 1] || path;
 }
 
-/** Dieselbe Dreifachpruefung (Hostname/User/Port) braucht `first-run.ts` fuer
- * den direkten Verbindungspfad eines Vorschlags mit `user` ein zweites Mal.
- * `mountHostForm`s eigenes `isDuplicate` unten ist ueber `opts.existing`
- * geschlossen und laesst sich deshalb nicht direkt exportieren -- diese
- * modul-oeffentliche Fassung nimmt die Liste als Parameter und dient beiden
- * Aufrufern. */
+/** `first-run.ts` needs the same triple check (hostname, user, port) a second
+ * time, for the direct connect of a suggestion that has a `user`.
+ * `mountHostForm`'s own `isDuplicate` below closes over `opts.existing` and
+ * cannot be exported; this module-level version takes the list as a parameter
+ * and serves both. */
 export function matchesExistingHost(
   entry: { hostname: string; user: string; port: number },
   existing: { hostname: string; user: string; port: number }[],
@@ -151,25 +145,25 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
   const root = document.createElement("div");
   root.className = "host-form-view";
 
-  // Laufende Nummer dieses Formulars, fuer die `id` der Knoten, auf die
-  // `aria-describedby` zeigt.
+  // The number of this form, for the `id` of the nodes `aria-describedby`
+  // points to.
   const formNumber = ++hostForms;
 
   const form = document.createElement("form");
 
-  // UX-Spec §7.7: der Anzeigename, optional und oben -- beim Anlegen wie beim
-  // Bearbeiten. Leer ergibt der Hostname das Label, darum ist er der
-  // Platzhalter. `name="label"` wie das Feld in `HostFormValue`; ein Feld
-  // namens "name" verdeckte `form.name`.
+  // UX spec §7.7: the display name, optional and at the top, when adding and
+  // when editing. An empty field makes the hostname the label, so the
+  // hostname is the placeholder. `name="label"` like the field in
+  // `HostFormValue`; a field named "name" would shadow `form.name`.
   const nameLabel = document.createElement("label");
   nameLabel.textContent = t("hostForm.name.label");
   const nameInput = document.createElement("input");
   nameInput.name = "label";
   nameInput.autocomplete = "off";
-  // Ein Label, das nur den Hostnamen wiederholt, ist kein eigener Name: das
-  // Feld bleibt leer und der Platzhalter zeigt ihn. Sonst stuende der
-  // Hostname zweimal da, und ein geaenderter Hostname liesse den alten als
-  // Namen zurueck.
+  // A label that only repeats the hostname is no name of its own: the field
+  // stays empty and the placeholder shows the hostname. Otherwise the hostname
+  // would show twice, and a changed hostname would leave the old one behind as
+  // the name.
   const initialLabel = opts.initial?.label ?? "";
   nameInput.value = initialLabel === (opts.initial?.hostname ?? "") ? "" : initialLabel;
   nameLabel.appendChild(nameInput);
@@ -181,13 +175,13 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
   hostnameInput.name = "hostname";
   hostnameInput.required = true;
   hostnameInput.autocomplete = "off";
-  // Spec 2026-11-15 §5.2: ein Beispiel im leeren Feld, hier und am Benutzer.
+  // First-run spec 2026-11-15 §5.2: an example in the empty field, here and
+  // in the user field.
   hostnameInput.placeholder = t("connect.hostname.placeholder");
   hostnameInput.value = opts.initial?.hostname ?? "";
   hostnameLabel.appendChild(hostnameInput);
   form.appendChild(hostnameLabel);
 
-  // Der Platzhalter folgt dem Hostnamen, waehrend er getippt wird.
   function syncNamePlaceholder(): void {
     nameInput.placeholder = hostnameInput.value.trim();
   }
@@ -221,13 +215,11 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
     for (const input of [nameInput, hostnameInput, userInput, portInput]) input.disabled = true;
   }
 
-  // Einmal ausgelesen statt mehrfach `opts.initial?.auth` verkettet -- eine
-  // einzelne lokale Variable narrowt zuverlaessig ueber `.kind`, ein
-  // wiederholter optionaler Verkettungsausdruck ist dafuer nicht noetig und
-  // schwerer zu lesen.
+  // Read once into a local: it narrows reliably on `.kind` and reads more
+  // easily than a repeated `opts.initial?.auth` chain.
   const initialAuth = opts.initial?.auth;
 
-  // --- Anmeldungsmenue (Spec §9, §9.2) ---
+  // --- Authentication menu ---
   const authLabel = document.createElement("label");
   authLabel.textContent = t("hostForm.auth.label");
   const authSelect = document.createElement("select");
@@ -239,13 +231,12 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
 
   const authHint = document.createElement("p");
   authHint.className = "host-form-hint";
-  /** Der Hinweis unter dem Menue. Auf dem Desktop sagt er, woher die Liste der
-   * Schluessel kommt -- oder, wenn `list_ssh_keys` keinen fand, dass dort
-   * keiner liegt und was stattdessen geht (Spec 2026-11-15 §5.3). "Found in
-   * ..." ueber einem Menue ohne einen gefundenen Schluessel war falsch. Bis
-   * zur Antwort steht der bisherige Satz da: die meisten Rechner haben
-   * Schluessel, und ein Satz, der erst "none" sagt und dann umspringt, waere
-   * die schlechtere Vorgabe. */
+  /** The hint below the menu. On the desktop it says where the list of keys
+   * comes from or, when `list_ssh_keys` found none, that there are none and
+   * what to do instead (first-run spec 2026-11-15 §5.3). Until the answer
+   * arrives, the "Found in …" sentence shows: most computers have keys, and a
+   * sentence that first says "none" and then changes would be the worse
+   * default. On Android it always names the keys stored in the app. */
   function showAuthHint(keysFound: boolean): void {
     if (android) authHint.textContent = t("hostForm.auth.keyHintAndroid");
     else if (!keysFound) {
@@ -255,18 +246,18 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
   showAuthHint(true);
   form.appendChild(authHint);
 
-  // Deaktivierter Platzhalter: NUR eingefuegt, wenn `applyPreselection()` unten
-  // keine sinnvolle Vorauswahl hat -- siehe dort. Nicht von Anfang an im DOM,
-  // damit der Normalfall (Schluessel gefunden oder identity_file vorhanden)
-  // keinen zusaetzlichen, nie ausgewaehlten Eintrag im Menue zeigt.
+  // Disabled placeholder: inserted ONLY when `applyPreselection()` below has no
+  // sensible preselection (see there). Not in the DOM from the start, so that
+  // the usual case (keys found, or an `initial.auth`) shows no extra entry
+  // that is never chosen.
   const placeholderOption = document.createElement("option");
   placeholderOption.value = PLACEHOLDER_VALUE;
   placeholderOption.disabled = true;
   placeholderOption.textContent = t("hostForm.auth.placeholder");
 
-  // Feste Eintraege sofort da -- unabhaengig davon, wie lange `list_ssh_keys`
-  // braucht. Die gefundenen Schluessel werden spaeter VOR `separatorOption`
-  // eingefuegt (siehe `addKeyOption`/`findOrAddKeyOption`).
+  // The fixed entries are there at once, however long `list_ssh_keys` takes.
+  // The keys found are inserted later, BEFORE `separatorOption` (see
+  // `addKeyOption` and `findOrAddKeyOption`).
   const separatorOption = document.createElement("option");
   separatorOption.disabled = true;
   separatorOption.textContent = "──────────";
@@ -283,8 +274,8 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
   chooseFileOption.value = CHOOSE_FILE_VALUE;
   chooseFileOption.textContent = t("hostForm.auth.chooseFile");
 
-  // Android (Spec 2026-10-27 §5.3): dort gibt es keinen ssh-agent, dafuer
-  // einen Schluessel, den die App selbst erzeugt.
+  // Android (Android spec 2026-10-27 §5.3): no ssh-agent there, but a key the
+  // app generates itself.
   const generateOption = document.createElement("option");
   generateOption.value = GENERATE_VALUE;
   generateOption.textContent = t("hostForm.auth.generate");
@@ -295,9 +286,9 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
     authSelect.append(separatorOption, agentOption, passwordOption, chooseFileOption);
   }
 
-  // Der oeffentliche Schluessel eines eben erzeugten Schluessels, zum
-  // Kopieren nach `authorized_keys` auf dem Host. Schreibgeschuetzt, aber
-  // markierbar, falls die Zwischenablage nicht erreichbar ist.
+  // The public key of a key just generated, to copy into `authorized_keys` on
+  // the host. Read-only but selectable, in case the clipboard is not
+  // available.
   const publicKeyBox = document.createElement("div");
   publicKeyBox.className = "host-form-public-key";
   publicKeyBox.hidden = true;
@@ -322,14 +313,13 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
       .catch(() => {});
   });
   publicKeyBox.append(publicKeyLabel, copyPublicKey);
-  // Nur auf Android: Der Desktop erzeugt keine Schluessel, sein DOM bleibt.
+  // Android only: the desktop does not generate keys, so its form stays
+  // without the box.
   if (android) form.appendChild(publicKeyBox);
 
-  // Passphrase-/Passwortfeld werden bei Bedarf tatsaechlich aus dem DOM
-  // entfernt statt nur per `.hidden` versteckt -- ein verstecktes, aber
-  // vorhandenes Feld bliebe eine Tab-Station (Designsystem §8.6: "ein
-  // deaktiviertes Feld ist Tastaturnavigations-Rauschen", dasselbe gilt fuer
-  // ein unsichtbares).
+  // The passphrase and password fields are inserted and removed as needed,
+  // never disabled: Tab skips a disabled field, but a screen reader's browse
+  // mode still reads it out as noise (design system spec 2026-07-27 §8.6).
   const passphraseLabel = document.createElement("label");
   passphraseLabel.textContent = t("hostForm.passphrase.label");
   const passphraseInput = document.createElement("input");
@@ -355,13 +345,9 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
     opts.mode === "control-repair" ? "control.repairSubmit" : opts.mode === "edit" ? "hostForm.save" : "connect.submit",
   );
 
-  // Eigener rechtsbuendiger Aktionen-Container statt eines direkten
-  // Form-Kindes: das Formular ist Spalten-Flex, ein Knopf direkt darin rendert
-  // volle Breite -- derselbe Container wie bei
-  // `.host-key-prompt-actions`/`.session-dialog-actions` (siehe dortige Regel
-  // weiter unten in styles.css).
-  // Spec 2026-10-25 §10.1: ob die App die Sessions auf tmux' Standard-Socket
-  // dieses Hosts zeigt. Vorgabe an, auch fuer bestehende Hosts.
+  // Whether the app shows the sessions on tmux's default socket of this host
+  // (standard socket spec 2026-10-25 §10, decision 1). On by default, also for
+  // existing hosts.
   const showDefaultLabel = document.createElement("label");
   showDefaultLabel.className = "host-form-check";
   const showDefaultBox = document.createElement("input");
@@ -369,9 +355,9 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
   showDefaultBox.name = "showDefaultSocket";
   showDefaultBox.checked = opts.initial?.showDefaultSocket !== false;
   showDefaultLabel.append(showDefaultBox, document.createTextNode(t("hostForm.showDefaultSocket")));
-  // Spec 2026-11-15 §5.4: welche Sessions der Schalter meint. Die Seitenleiste
-  // nennt die Gruppe "tmux sessions"; wer die App zum ersten Mal sieht, kennt
-  // die Gruppe noch nicht.
+  // First-run spec 2026-11-15 §5.4: which sessions the switch means. The
+  // sidebar calls the group "tmux sessions"; someone who sees the app for the
+  // first time does not know the group yet.
   const showDefaultHint = document.createElement("p");
   showDefaultHint.className = "host-form-hint";
   showDefaultHint.id = `host-form-default-hint-${formNumber}`;
@@ -379,19 +365,26 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
   showDefaultBox.setAttribute("aria-describedby", showDefaultHint.id);
   if (opts.mode !== "control-repair") form.append(showDefaultLabel, showDefaultHint);
 
+  // An actions container of its own, aligned right, instead of a direct child
+  // of the form: the form is a column flex box, and a button directly in it
+  // would take the full width. The same kind of container as
+  // `.host-key-prompt-actions` and `.session-dialog-actions`; one rule in
+  // styles.css styles all three.
   const actions = document.createElement("div");
   actions.className = "host-form-actions";
   actions.appendChild(submitButton);
   form.appendChild(actions);
-  // Die Felder der Anmeldeart kommen vor den Schalter.
+  // The fields of the authentication method go before the switch (in the
+  // control repair, before the actions).
   const fieldsEnd = opts.mode === "control-repair" ? actions : showDefaultLabel;
 
   root.appendChild(form);
 
-  // Genau EIN [role=alert]-Knoten im Teilbaum -- die Duplikat-Warnung
-  // (Spec §9.4). Ein zweiter (z. B. fuer einen fehlgeschlagenen
-  // `list_ssh_keys`-Aufruf) wuerde `el.querySelector("[role=alert]")`
-  // verfaelschen, das immer den ERSTEN Treffer liefert.
+  // Exactly ONE [role=alert] node in the subtree: the form's one message, which
+  // is the duplicate warning, a missing authentication method, or a failed key
+  // import or generation. A second alert node (for a failed `list_ssh_keys`,
+  // say) would mislead `el.querySelector("[role=alert]")` in the tests, which
+  // returns the FIRST match.
   const warningEl = document.createElement("p");
   warningEl.setAttribute("role", "alert");
   warningEl.id = `host-form-warning-${formNumber}`;
@@ -399,21 +392,20 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
 
   el.appendChild(root);
 
-  /** UX-Spec §11: der eine Feldfehler dieses Formulars -- keine Anmeldeart
-   * gewaehlt. Das Menue traegt ihn fuer Hilfstechnik (`aria-invalid`) und
-   * verweist auf die Meldung. Die Duplikat-Warnung im selben Knoten ist kein
-   * Feldfehler: ein zweites Absenden geht durch. */
+  /** UX spec §11: the one field error of this form, no authentication method
+   * chosen. The menu carries it for assistive technology (`aria-invalid`) and
+   * points to the message. The duplicate warning in the same node is no field
+   * error: a second submit goes through. */
   function showAuthRequired(): void {
     warningEl.textContent = t("hostForm.auth.required");
     authSelect.setAttribute("aria-invalid", "true");
     authSelect.setAttribute("aria-describedby", warningEl.id);
   }
 
-  /** Steht in der Meldung, dass Erzeugen oder Uebernehmen scheiterte? Das gilt
-   * nur bis zur naechsten Wahl im Menue (`clearAuthRequired`). */
+  /** Does the message say that generating or importing a key failed? That
+   * holds only until the next choice in the menu (`clearAuthRequired`). */
   let keyFailureShown = false;
 
-  /** Leert die Meldung und nimmt die Markierung vom Menue. */
   function clearWarning(): void {
     keyFailureShown = false;
     warningEl.textContent = "";
@@ -425,9 +417,9 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
     const isKey = value.startsWith(KEY_VALUE_PREFIX);
     const isPassword = value === PASSWORD_VALUE;
 
-    // `insertBefore(..., actions)`, nicht `submitButton`: der Knopf steckt
-    // im Aktionen-Container (oben), nicht direkt im Formular -- `submitButton`
-    // waere hier kein gueltiger Referenzknoten von `form`.
+    // `insertBefore(..., fieldsEnd)`: the switch, or in the control repair the
+    // actions container. Not `submitButton`: it sits inside that container,
+    // not directly in the form, so it is no valid reference node of `form`.
     if (isKey) {
       if (!passphraseLabel.isConnected) form.insertBefore(passphraseLabel, fieldsEnd);
     } else {
@@ -441,7 +433,6 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
     }
   }
 
-  /** Beschriftet die Option eines Schluessels aus `list_ssh_keys`. */
   function describeKeyOption(option: HTMLOptionElement, key: SshKeyDto): void {
     option.title = key.path;
     option.textContent = key.comment
@@ -451,8 +442,8 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
 
   function addKeyOption(key: SshKeyDto, before: HTMLOptionElement = separatorOption): void {
     const value = `${KEY_VALUE_PREFIX}${key.path}`;
-    // Ein eben erzeugter Schluessel kann schon im Menue stehen, wenn die Liste
-    // erst danach ankommt.
+    // A key just generated can already be in the menu when the list arrives
+    // after it.
     if (Array.from(authSelect.options).some((option) => option.value === value)) return;
     const option = document.createElement("option");
     option.value = value;
@@ -460,10 +451,9 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
     authSelect.insertBefore(option, before);
   }
 
-  /** Liefert den `<option>`-Wert fuer `path` und legt ihn an, falls er noch
-   * nicht existiert -- etwa fuer eine `IdentityFile`, die ausserhalb der von
-   * `list_ssh_keys` durchsuchten `~/.ssh` liegt, oder eine per "Choose
-   * file..." gewaehlte Datei. */
+  /** Returns the `<option>` value for `path` and creates the option if it does
+   * not exist yet: for an `IdentityFile` outside the `~/.ssh` that
+   * `list_ssh_keys` searches, say, or for a file chosen with "Choose file…". */
   function findOrAddKeyOption(path: string): string {
     const value = `${KEY_VALUE_PREFIX}${path}`;
     const exists = Array.from(authSelect.options).some((option) => option.value === value);
@@ -477,9 +467,9 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
     return value;
   }
 
-  /** Setzt den deaktivierten Platzhalter ins Menue (falls noch nicht
-   * geschehen) und liefert seinen Wert. Aufgerufen ausschliesslich aus dem
-   * Zweig in `applyPreselection()`, der keine sinnvolle Vorauswahl hat. */
+  /** Puts the disabled placeholder into the menu (unless it is there already)
+   * and returns its value. Called only from the branch of
+   * `applyPreselection()` that has no sensible preselection. */
   function ensurePlaceholderOption(): string {
     if (!placeholderOption.isConnected) {
       authSelect.insertBefore(placeholderOption, authSelect.firstChild);
@@ -488,27 +478,24 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
   }
 
   let discoveredKeys: SshKeyDto[] = [];
-  // Der erste waehlbare Eintrag: ssh-agent auf dem Desktop, Password auf
-  // Android (dort gibt es keinen ssh-agent).
+  // The first entry that can be chosen: ssh-agent on the desktop, Password on
+  // Android (no ssh-agent there).
   let lastSelectedValue = authSelect.value;
-  /** Hat der Nutzer im Menue gewaehlt, bevor `list_ssh_keys` antwortete? Dann
-   * ueberschreibt die Vorauswahl seine Wahl nicht mehr. */
+  /** Did the user choose in the menu before `list_ssh_keys` answered? Then
+   * the preselection no longer overrides that choice. */
   let userChose = false;
-  /** Die Option eines mitgegebenen Schluessels (`initial.auth`), die schon vor
-   * der Antwort von `list_ssh_keys` im Menue steht; sonst `null`. */
+  /** The option of a key passed in `initial.auth`; that option is in the menu
+   * before `list_ssh_keys` answers. Otherwise `null`. */
   let presetKeyOption: HTMLOptionElement | null = null;
 
-  // Vorauswahl (Spec §9.2): eine `initial.auth`-Angabe (siehe Modulkommentar
-  // oben -- der Konsum von `identity_file`) gewinnt VOR der
-  // Erkennungsreihenfolge `ed25519 -> ecdsa -> rsa`, die `list_ssh_keys`
-  // bereits liefert. KEIN STILLES DURCHPROBIEREN: diese Funktion waehlt nur
-  // VOR, sie loest nichts im Hintergrund aus -- ein passphrasengeschuetzter
-  // Schluessel wird nicht angefasst, nur seine Option markiert.
+  // Preselection: an `initial.auth` (see the comment at the top of this file)
+  // wins over the detection order ed25519, ecdsa, rsa that `list_ssh_keys`
+  // already returns. NO SILENT TRYING: this function only PRESELECTS and
+  // starts nothing in the background. A key with a passphrase is not touched;
+  // only its option is selected.
   //
-  // Gegenprobe-Marker: wird die Bevorzugung von `opts.initial?.auth` unten
-  // entfernt, muss GENAU der Test "bevorzugt eine IdentityFile-Angabe vor
-  // der Erkennungsreihenfolge" rot werden -- die anderen Faelle pruefen
-  // diesen Vorrang nicht und muessen gruen bleiben.
+  // Without the precedence of `initial.auth` below, the test "prefers an
+  // IdentityFile over the detection order" fails, among others.
   function applyPreselection(): void {
     let value: string;
     if (initialAuth) {
@@ -519,20 +506,17 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
     } else if (discoveredKeys.length > 0) {
       value = `${KEY_VALUE_PREFIX}${discoveredKeys[0].path}`;
     } else {
-      // Weder eine identity_file-Angabe noch ein gefundener Schluessel -- es
-      // gibt KEINE sinnvolle Vorauswahl. Auf `ssh-agent` zurueckzufallen
-      // hiesse, dem Nutzer eine Entscheidung unterzuschieben, die er nicht
-      // getroffen hat, UND ihn genau auf den unter Windows 11 ab Werk
-      // deaktivierten Dienst zu lenken -- die Sackgasse, gegen die dieses Menue
-      // existiert (Spec §9.2: "ssh-agent bleibt ein gleichrangiger Eintrag im
-      // Menue -- eine Wahl, keine Voreinstellung"). Das Menue steht stattdessen
-      // auf einem deaktivierten Platzhalter; der submit-Handler unten weist ein
-      // Absenden in diesem Zustand zurueck.
+      // Neither an `initial.auth` nor a key found: there is NO sensible
+      // preselection. Falling back to `ssh-agent` would make a choice the
+      // user did not make, AND steer them to the very service that Windows 11
+      // ships disabled, the dead end this menu is meant to prevent. ssh-agent
+      // stays an equal entry in the menu: a choice, not a default. The menu
+      // shows a disabled placeholder instead; the submit handler below refuses
+      // a submit in this state.
       //
-      // Gegenprobe-Marker: wird dieser Zweig durch `value = AGENT_VALUE;`
-      // ersetzt, muss GENAU der Test "laesst das Menue auf einem
-      // Platzhalter, wenn weder identity_file noch ein Schluessel vorliegt"
-      // rot werden.
+      // With `value = AGENT_VALUE;` in place of this branch, the test "leaves
+      // the menu on a placeholder when there is neither an identity_file nor
+      // a key" fails, among others.
       value = ensurePlaceholderOption();
     }
     authSelect.value = value;
@@ -545,20 +529,21 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
     try {
       keys = await invoke<SshKeyDto[]>("list_ssh_keys");
     } catch (error) {
-      // Ein unlesbares/fehlendes ~/.ssh ist kein Fehler dieses Formulars --
-      // das Menue bleibt bei ssh-agent/Password/Choose file stehen, genau
-      // wie auf einem frischen System ohne Schluessel. Bewusst KEINE zweite
-      // [role=alert]-Meldung dafuer (siehe `warningEl`s Kommentar oben).
+      // A failed `list_ssh_keys` (no home directory, or the IPC call failed)
+      // is no error of this form: the menu keeps its fixed entries, as on a
+      // system without keys. A missing or unreadable `~/.ssh` does not get
+      // here; the backend lists no keys for it. Deliberately NO second
+      // [role=alert] message for this (see the comment on `warningEl`).
       void error;
     }
     if (disposed) return;
     discoveredKeys = keys;
     showAuthHint(keys.length > 0);
-    // Die Option der mitgegebenen Anmeldeart steht seit dem Mounten im Menue
-    // (`presetKeyOption`). Sie bleibt, wo sie ist -- so bleibt sie gewaehlt --,
-    // und das Menue sieht danach aus, als waere die Liste zuerst gekommen:
-    // die gefundenen Schluessel in ihrer Reihenfolge und mit ihrer
-    // Beschriftung, ein Schluessel ausserhalb der Liste dahinter.
+    // The option of the passed authentication has been in the menu since the
+    // mount (`presetKeyOption`). It stays where it is, so it stays chosen, and
+    // afterwards the menu looks as if the list had come first: the keys found
+    // in their order and with their labels, a key outside the list after
+    // them.
     let before = presetKeyOption ?? separatorOption;
     for (const key of keys) {
       if (presetKeyOption !== null && presetKeyOption.value === `${KEY_VALUE_PREFIX}${key.path}`) {
@@ -571,10 +556,10 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
     if (!userChose) applyPreselection();
   }
 
-  // Eine mitgegebene Anmeldeart gilt ab dem Mounten, nicht erst mit der
-  // Antwort von `list_ssh_keys`: bis dahin stuende das Menue auf seinem ersten
-  // Eintrag (ssh-agent), und ein Absenden in dieser Zeit ersetzte beim
-  // Bearbeiten den gespeicherten Schluessel still durch ssh-agent.
+  // A passed authentication applies from the mount on, not only once
+  // `list_ssh_keys` answers: until then the menu would show its first
+  // entry (ssh-agent on the desktop, Password on Android), and a submit in
+  // that time would silently replace an edited host's stored key with it.
   if (initialAuth) {
     applyPreselection();
     if (initialAuth.kind === "key") {
@@ -583,9 +568,9 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
   }
   void loadKeys();
 
-  /** Eine gewaehlte Anmeldeart behebt den Feldfehler "keine Anmeldeart" und
-   * eine Meldung ueber ein gescheitertes Erzeugen oder Uebernehmen; eine
-   * Duplikat-Warnung im selben Knoten bleibt dagegen stehen. */
+  /** A chosen authentication method clears the field error "no
+   * authentication method" and a message about a failed key generation or
+   * import; a duplicate warning in the same node stays. */
   function clearAuthRequired(): void {
     if (authSelect.getAttribute("aria-invalid") === "true" || keyFailureShown) clearWarning();
   }
@@ -615,17 +600,15 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
         title: t("hostForm.auth.chooseFile"),
       });
     } catch (error) {
-      // Ein Fehlschlag des nativen Dialogs (z. B. vom Nutzer weggeklickt)
-      // ist kein Formularfehler -- die Auswahl faellt auf den vorherigen
-      // Eintrag zurueck, genau wie ein regulaeres Abbrechen (`picked ===
-      // null`).
+      // A failure of the native dialog is no form error: the menu returns to
+      // the previous entry, as on a cancel (`picked === null`).
       void error;
     }
     if (disposed) return;
     if (typeof picked === "string" && picked.length > 0 && android) {
-      // Spec 2026-10-27 §5.3: Die Wahl ist eine `content://`-URI, die nach
-      // dieser Wahl nicht mehr lesbar ist; die App uebernimmt die Datei in
-      // ihren `.ssh`-Ordner und meldet sich mit dem neuen Pfad.
+      // Android spec 2026-10-27 §5.3: the choice is a `content://` URI that
+      // can be read only during this choice; the app copies the file into its
+      // `.ssh` folder and answers with the new path.
       await importKey(picked, previous);
       return;
     }
@@ -639,8 +622,8 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
     updateVisibleFields(authSelect.value);
   }
 
-  /** Waehlt einen neuen Schluessel der App im Menue, sonst den vorigen
-   * Eintrag; der Fehler steht dann in der einen Meldung des Formulars. */
+  /** Selects a new key of the app in the menu, or else the previous entry,
+   * and puts `failure`, if any, into the form's one message. */
   function selectNewKey(key: SshKeyDto | null, previous: string, failure: string | null): void {
     if (disposed) return;
     if (key) {
@@ -689,10 +672,10 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
 
   let duplicateAcknowledged = false;
 
-  // Eine Aenderung an hostname/user/port macht eine vorherige Warnung
-  // gegenstandslos -- die naechste Absendung ist wieder eine FRISCHE
-  // Entscheidung (Spec §9.4: "Warnung statt Ablehnung", nicht "einmal
-  // warnen, dann fuer immer stumm").
+  // A change to hostname, user or port makes an earlier warning moot: the
+  // next submit is checked again (a warning instead of a refusal, but not
+  // "warn once, then silent for good"). `clearWarning()` empties the one
+  // message, whatever it says, and takes the field error mark off the menu.
   function clearDuplicateWarning(): void {
     duplicateAcknowledged = false;
     clearWarning();
@@ -712,25 +695,23 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
     }
     if (value === AGENT_VALUE) return { kind: "agent" };
     if (value === PASSWORD_VALUE) return { kind: "password", password: passwordInput.value };
-    // Platzhalter (kein Schluessel gefunden, keine identity_file, noch nichts
-    // gewaehlt), Trennlinie oder "choose-file": kein gueltiger Absendezustand.
-    // Der Platzhalter-Fall wird im submit-Handler in eine sichtbare Meldung
-    // uebersetzt (`hostForm.auth.required`) und ist getestet;
-    // Trennlinie/"choose-file" bleiben reine Absicherung -- der change-Handler
-    // loest "choose-file" sofort wieder auf (siehe `handleChooseFile`), beide
-    // sind im Test nicht erreichbar.
+    // The placeholder (no key found, no `initial.auth`, nothing chosen yet),
+    // the separator, or "choose-file" or "generate-key" while the file dialog
+    // or the key command is still pending: no valid state to submit. The
+    // submit handler turns this into a visible message
+    // (`hostForm.auth.required`).
     return null;
   }
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     if (disposed) return;
-    // Waehrend der Knopf gesperrt ist, laeuft bereits ein Aufruf fuer eine
-    // vorherige Absendung -- ein zweites `submit` (Doppelklick, zweites Enter,
-    // oder wie im Test direkt dispatcht) darf `opts.onSubmit` kein zweites Mal
-    // aufrufen. Ueber den Knopf selbst geprueft (keine zweite, separat
-    // gefuehrte `submitting`-Variable): der Aufrufer setzt/loescht exakt dieses
-    // Attribut per `setSubmitDisabled`, ein einziger Wahrheitsort.
+    // While the button is disabled, the caller's call for an earlier submit
+    // is still running: a second `submit` (a double click, a second Enter, or
+    // dispatched directly as in the test) must not call `opts.onSubmit` again.
+    // Checked on the button itself, not on a separate `submitting` flag: the
+    // caller sets and clears exactly this attribute through
+    // `setSubmitDisabled`, one source of truth.
     if (submitButton.disabled) return;
 
     const hostname = opts.mode === "control-repair" ? opts.initial?.hostname ?? "" : hostnameInput.value.trim();
@@ -739,7 +720,7 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
 
     if (isDuplicate(hostname, user, port) && !duplicateAcknowledged) {
       duplicateAcknowledged = true;
-      // Die Meldung beschreibt ab hier kein Feld mehr.
+      // From here on the message describes no field.
       clearWarning();
       warningEl.textContent = t("hostForm.duplicate.warning", {
         hostname,
@@ -751,31 +732,25 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
 
     const auth = buildAuth();
     if (!auth) {
-      // Platzhalter (kein Schluessel gefunden, keine identity_file) oder
-      // Trennlinie: dieselbe Mechanik wie die Duplikat-Warnung -- eine
-      // Meldung statt eines stillen Nicht-Absendens, kein `onSubmit`-Aufruf.
+      // No valid choice (see `buildAuth`): the same mechanics as the
+      // duplicate warning, a message instead of a silent non-submit, and no
+      // `onSubmit` call.
       showAuthRequired();
       return;
     }
 
-    // Geheimnis-Disziplin (Spec §8.5): der Wert steckt bereits im gerade
-    // gebauten `auth`-Objekt -- das Eingabefeld selbst muss ihn ab jetzt nicht
-    // mehr im DOM vorhalten. Das raeumt HIER, nach erfolgreicher LOKALER
-    // Validierung und VOR jedem Verbindungsversuch, nicht erst nach einer
-    // erfolgreichen Verbindung: `onSubmit` ist synchron (feste Schnittstelle),
-    // diese Funktion sieht das Ergebnis eines spaeteren `connect_host` gar
-    // nicht. Schlaegt die Verbindung danach an einem falschen Passwort fehl,
-    // muss der Nutzer es neu eintippen -- anders als ein Weg, der erst nach
-    // ERFOLGREICHEM Verbinden raeumt und bei einem Fehlschlag ausdruecklich
-    // stehen laesst. Der Unterschied ist architektonisch durch die synchrone
-    // `onSubmit`-Signatur bedingt, nicht durch eine andere Haltung zu
-    // Geheimnissen.
+    // The secret is in the `auth` object just built, so the fields need not
+    // keep it in the DOM any longer. They are cleared HERE, after the local
+    // checks pass and BEFORE any connect attempt, not after a successful
+    // connection: `onSubmit` is synchronous, and this function never sees
+    // the result of a later `connect_host`. If the connection then fails on a
+    // wrong password, the user types it again.
     passphraseInput.value = "";
     passwordInput.value = "";
 
     clearWarning();
-    // UX-Spec §7.7: der eingetragene Name, sonst der Hostname. Die
-    // Reparatur der Steuerung zeigt das Feld nicht und behaelt den Namen.
+    // UX spec §7.7: the entered name, or else the hostname. The control
+    // repair does not show the field and keeps the name.
     const label = opts.mode === "control-repair" ? (opts.initial?.label ?? hostname) : nameInput.value.trim() || hostname;
     const showDefault = opts.mode === "control-repair" ? {} : { showDefaultSocket: showDefaultBox.checked };
     opts.onSubmit({ label, hostname, user, port, auth, ...showDefault });

@@ -1,6 +1,7 @@
-// Das Anmeldungsmenue auf Android (Spec 2026-10-27 §5.3): kein ssh-agent,
-// "Choose file..." uebernimmt die gewaehlte Datei in die App, und "Generate
-// new key..." erzeugt einen Schluessel samt Zeile fuer `authorized_keys`.
+// The authentication menu on Android (Android spec 2026-10-27 §5.3): no
+// ssh-agent, "Choose file…" copies the chosen file into the app, and
+// "Generate new key…" generates a key and shows its line for
+// `authorized_keys`.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mountHostForm } from "./host-form";
@@ -47,8 +48,8 @@ function choose(auth: HTMLSelectElement, value: string): void {
   auth.dispatchEvent(new Event("change"));
 }
 
-describe("Anmeldungsmenue auf Android", () => {
-  it("bietet keinen ssh-agent, dafuer einen neuen Schluessel", async () => {
+describe("the authentication menu on Android", () => {
+  it("offers no ssh-agent but a new key", async () => {
     const { el, auth } = await mount();
     const values = Array.from(auth.options).map((option) => option.value);
     expect(values).not.toContain("agent");
@@ -57,14 +58,14 @@ describe("Anmeldungsmenue auf Android", () => {
     expect(el.querySelector(".host-form-hint")?.textContent).toContain("authorized_keys");
   });
 
-  it("der Desktop behaelt sein Menue", async () => {
+  it("the desktop keeps its menu", async () => {
     const { auth } = await mount(false);
     const values = Array.from(auth.options).map((option) => option.value);
     expect(values).toContain("agent");
     expect(values).not.toContain("generate-key");
   });
 
-  it("uebernimmt eine gewaehlte Datei in die App und waehlt den neuen Pfad", async () => {
+  it("imports a chosen file into the app and selects the new path", async () => {
     openMock.mockResolvedValue("content://com.android.providers.downloads.documents/document/42");
     invokeMock.mockImplementation((cmd: string) =>
       cmd === "import_ssh_key" ? Promise.resolve(IMPORTED) : Promise.resolve([]),
@@ -78,7 +79,7 @@ describe("Anmeldungsmenue auf Android", () => {
     expect(auth.value).toBe(`key:${IMPORTED.path}`);
   });
 
-  it("meldet einen gescheiterten Import und kehrt zur vorigen Wahl zurueck", async () => {
+  it("reports a failed import and returns to the previous choice", async () => {
     openMock.mockResolvedValue("content://x/1");
     invokeMock.mockImplementation((cmd: string) =>
       cmd === "import_ssh_key" ? Promise.reject("The file is not a private key") : Promise.resolve([]),
@@ -93,7 +94,7 @@ describe("Anmeldungsmenue auf Android", () => {
     );
   });
 
-  it("erzeugt einen Schluessel, waehlt ihn und zeigt die Zeile fuer authorized_keys", async () => {
+  it("generates a key, selects it and shows the line for authorized_keys", async () => {
     invokeMock.mockImplementation((cmd: string) =>
       cmd === "generate_ssh_key"
         ? Promise.resolve({ key: APP_KEY, public_key: "ssh-ed25519 AAAAC3Nz aidevbridge@android" })
@@ -112,13 +113,12 @@ describe("Anmeldungsmenue auf Android", () => {
     );
   });
 
-  it("der Desktop hat das Feld fuer den oeffentlichen Schluessel nicht im DOM", async () => {
+  it("the desktop has no public key field in the DOM", async () => {
     const { el } = await mount(false);
     expect(el.querySelector(".host-form-public-key")).toBeNull();
   });
 
-  // Befunde der Durchsicht vom 29.10.
-  it("nimmt die Meldung eines gescheiterten Imports weg, sobald ein Schluessel gewaehlt ist", async () => {
+  it("removes the message of a failed import once a key is chosen", async () => {
     openMock.mockResolvedValue("content://x/1");
     invokeMock.mockImplementation((cmd: string) => {
       if (cmd === "import_ssh_key") return Promise.reject("The file is not a private key");
@@ -137,7 +137,7 @@ describe("Anmeldungsmenue auf Android", () => {
     expect(el.querySelector("[role=alert]")?.textContent).toBe("");
   });
 
-  it("behaelt einen Schluessel, der vor der Schluesselliste erzeugt wurde, und fuehrt ihn nur einmal", async () => {
+  it("keeps a key generated before the key list arrived, and lists it once", async () => {
     let answerList: (keys: unknown[]) => void = () => undefined;
     invokeMock.mockImplementation((cmd: string) => {
       if (cmd === "list_ssh_keys") return new Promise((resolve) => (answerList = resolve));
@@ -156,7 +156,7 @@ describe("Anmeldungsmenue auf Android", () => {
     expect(Array.from(auth.options).filter((option) => option.value === `key:${APP_KEY.path}`)).toHaveLength(1);
   });
 
-  it("faellt nach einem gescheiterten Erzeugen vor der Schluesselliste auf Password zurueck", async () => {
+  it("falls back to Password after a failed generation before the key list arrived", async () => {
     invokeMock.mockImplementation((cmd: string) => {
       if (cmd === "list_ssh_keys") return new Promise(() => undefined);
       if (cmd === "generate_ssh_key") return Promise.reject("disk full");
