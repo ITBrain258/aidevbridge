@@ -24,8 +24,8 @@ export interface TileReattachDeps {
   clearTimer: (handle: unknown) => void;
   /** Is the window (`document.hidden`) or the tile hidden? */
   isHidden: () => boolean;
-  /** Calls `callback` the next time it becomes visible; returns the
-   * unsubscribe function. */
+  /** Calls `callback` once the window and the tile are both visible again;
+   * returns the unsubscribe function. */
   onVisible: (callback: () => void) => () => void;
 }
 

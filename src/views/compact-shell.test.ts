@@ -137,7 +137,7 @@ describe("compact view (Android spec 2026-10-27 §5.1)", () => {
 
   it("the back gesture closes the open drawer; otherwise nothing listens", async () => {
     const { app, state, onBackButton, unregister, back } = setup();
-    // Without a tile the gesture keeps its default and leaves the app.
+    // Without a tile no listener is registered; Android handles the gesture.
     expect(onBackButton).not.toHaveBeenCalled();
     state.openSession("h1", "a");
     app.querySelector<HTMLButtonElement>(".compact-bar-toggle")!.click();

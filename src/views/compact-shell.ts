@@ -85,8 +85,8 @@ export function mountCompactShell(opts: CompactShellOptions): CompactShellHandle
   /** The user's choice while there are tiles; without a tile,
    * `sessionsShown()` decides. */
   let open = false;
-  /** The tile this view maximized itself; on leaving, it releases only that
-   * one. */
+  /** The tile this view maximized itself; on leaving the compact view, it
+   * releases only that one. */
   let ownMaximize: number | null = null;
   let lastFocused = state.focusedTile;
   let lastTileCount = state.tiles.length;
@@ -168,7 +168,9 @@ export function mountCompactShell(opts: CompactShellOptions): CompactShellHandle
 
   /** While the drawer is open with a tile behind it, the back gesture closes
    * it. Otherwise no listener is registered, and the gesture keeps its
-   * default: Tauri hands it back to Android, which leaves the app. */
+   * default: Tauri passes it to Android, which moves the app to the
+   * background (on Android 7 to 11 it ends the activity, Android spec
+   * 2026-10-27 §5.6). */
   function syncBackButton(wanted: boolean): void {
     if (backPending) return;
     if (wanted && backListener === null) {

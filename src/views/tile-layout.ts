@@ -5,7 +5,7 @@
 
 /** The gap between two tiles, 8 px (spec 2026-10-19 §4.2). */
 export const TILE_GAP = 8;
-/** The minimum size of a tile when a split is dragged (a starting value,
+/** The minimum size of a tile when a split is dragged (a provisional value,
  * spec 2026-10-19 §4.4). */
 export const MIN_TILE_WIDTH = 200;
 export const MIN_TILE_HEIGHT = 120;

@@ -92,8 +92,8 @@ export function createWaitingLane(list: HTMLElement, opts: WaitingLaneOptions): 
   };
   const onFocusOut = (event: FocusEvent): void => {
     if (inLane(event.relatedTarget)) return;
-    // Only after the change: when the sidebar renders, it brings the focus
-    // back to the same row.
+    // Checked only once the focus has moved: when the sidebar re-renders, it
+    // brings the focus back to the same row.
     window.setTimeout(() => {
       if (disposed) return;
       focusInside = inLane(document.activeElement);
@@ -127,11 +127,12 @@ export function createWaitingLane(list: HTMLElement, opts: WaitingLaneOptions): 
     row.tabIndex = -1;
     row.dataset.laneKey = key;
     row.dataset.focusKey = `lane:${key}:row`;
-    // The row sits in no host block. `owningHostId` (sidebar.ts) reads its
-    // host from here -- otherwise, with the list's roving position in the
-    // lane, no host's button bar would get the bars' single tab stop
-    // (`data-host-id` belongs to the host row alone, hence a name of its
-    // own).
+    // The row sits in no host block, so it carries its host itself.
+    // `owningHostId` (sidebar.ts) reads it here -- otherwise, with the list's
+    // roving position in the lane, no host's button bar would get the bars'
+    // single tab stop. The sidebar's focus restore reads it too: when a lane
+    // row disappears, the focus goes to its host row. (`data-host-id` belongs
+    // to the host row alone, hence a name of its own.)
     row.dataset.ownerHostId = session.hostId;
     const tile = state.tileForSession(key);
     const position = tile ? state.tilePosition(tile.id) : null;
@@ -276,8 +277,8 @@ export function createWaitingLane(list: HTMLElement, opts: WaitingLaneOptions): 
 }
 
 /** The options of a choice: `socket` only for the default socket. A session
- * of the app's own socket leaves it out, which the callers read as the app
- * socket. */
+ * of the app's own socket leaves it out, and the `onOpenSession` handler
+ * (`main.ts`) reads a missing `socket` as the app socket. */
 export function openOptions(
   replace: boolean,
   session: Pick<Session, "socket">,
