@@ -42,6 +42,9 @@ A pull request holds the batches of one area.
   `$(git ls-files <dir>)`.
 - The ratchet reads a version at the end of a sentence ("tmux 3.0.") as a
   German date. Rephrase the sentence.
+- The ratchet flags "und" inside a file name such as
+  `messung-2026-11-16-shell-ausgabe-und-listenfrist.md`; the writers cite
+  that report by description. Exempt file names in the closing pass.
 - Two specs share the date 2026-10-25 (standard socket, macOS delivery).
   Name the topic when citing them.
 - A text block in a Rust doc comment counts as code for the checker; change
@@ -77,18 +80,18 @@ top.
 | R1 | `src-tauri/src/tmux/`, `src-tauri/src/remote/` | 520 | #87 | merged |
 | R2 | `ssh/auth.rs`, `ssh/keys.rs`, `ssh/key_files.rs`, `ssh/rsa_signer/` | 300 | #88 | merged |
 | R3 | `ssh/known_hosts.rs`, `ssh/config_parser.rs` | 370 | #88 | merged |
-| R4 | `transport/`, `connection.rs`, `connection/`, `status.rs`, `paths.rs`, `lib.rs`, `build.rs`, `preflight.rs` | 590 | | review fixes |
-| R5 | `commands/inventory.rs`, `commands/hosts.rs`, `commands/*_tests.rs` | 540 | | review fixes |
-| R6 | `commands.rs` | 620 | | |
-| R7 | `commands/tests.rs`, `tests/integration_{preflight,default_socket,status_title,transport,pty}.rs` | 460 | | |
-| R8 | `settings.rs` | 510 | | |
+| R4 | `transport/`, `connection.rs`, `connection/`, `status.rs`, `paths.rs`, `lib.rs`, `build.rs`, `preflight.rs` | 590 | #94 | merged |
+| R5 | `commands/inventory.rs`, `commands/hosts.rs`, `commands/*_tests.rs` | 540 | #93 | CI |
+| R6 | `commands.rs` | 620 | #98 | CI |
+| R7 | `commands/tests.rs`, `tests/integration_{preflight,default_socket,status_title,transport,pty}.rs` | 460 |  | writing |
+| R8 | `settings.rs` | 510 | #95 | CI |
 | R9 | `tests/acceptance_vm.rs`, `tests/common/`, `tests/acl_runtime.rs`, `tests/capabilities_acl.rs` | 520 | | |
 | R10 | `tests/integration_commands.rs`, `tests/integration_tmux.rs` | 430 | | |
 | T1 | `src/state/app-state*`, `attention`, `retry-schedule`, `tile-assignment*` | 400 | #86 | merged |
-| T2 | `src/state/workspace*`, `dir-tree*`, `reconnect*`, `ui-settings-sync*` | 430 | #89 | CI |
+| T2 | `src/state/workspace*`, `dir-tree*`, `reconnect*`, `ui-settings-sync*` | 430 | #89 | merged |
 | T3 | `keyboard*`, `keymap.ts`, `touch-*`, `platform`, `icons*`, `i18n/`, `random-id*`, `version`, `globals.d.ts`, `theme*` | 430 | #90 | CI |
-| T4 | `terminal-{clipboard,fit,open-queue,prefs}*`, `views/terminal-menu*`, `views/terminal-search*` | 410 | #91 | CI |
-| T5 | `main.ts` | 830 | | |
+| T4 | `terminal-{clipboard,fit,open-queue,prefs}*`, `views/terminal-menu*`, `views/terminal-search*` | 410 | #91 | merged |
+| T5 | `main.ts` | 830 |  | writing |
 | T6 | `main.test.ts` | 1050 | | |
 | T7 | `terminal.ts` | 610 | | |
 | T8 | `terminal.test.ts` | 590 | | |
@@ -98,10 +101,10 @@ top.
 | T12 | `views/grid.test.ts` | 480 | | |
 | T13 | `styles.css` | 940 | | |
 | T14 | `views/dialog*`, `views/session-dialog*` | 480 | #92 | CI |
-| T15 | `views/first-run*` | 450 | | |
-| T16 | `views/host-form*`, `views/host-key-prompt*` | 460 | | |
-| T17 | `views/directory-tree*` | 560 | | |
-| T18 | the other small views, `views/types.ts`, `views/quick-open.test.ts`, `views/capacity-errors.contract.test.ts` | 390 | | |
+| T15 | `views/first-run*` | 450 | #96 | CI |
+| T16 | `views/host-form*`, `views/host-key-prompt*` | 460 | #97 | CI |
+| T17 | `views/directory-tree*` | 560 |  | writing |
+| T18 | the other small views, `views/types.ts`, `views/quick-open.test.ts`, `views/capacity-errors.contract.test.ts` | 390 |  | writing |
 | T19 | `views/settings-*`, `styles.test.ts`, `ipc.contract.test.ts`, `source-hygiene.test.ts`, `index.html`, `vite.config.ts`, `vitest.config.ts` | 440 | | |
 | S1 | `scripts/`, `fastlane/store-graphics/` | 410 | | |
 
@@ -154,10 +157,20 @@ ratchet covers the whole code base.
 - `src/styles.css`: the scrollbar block carries a date. Batch T13.
 - `src-tauri/src/commands/tests.rs` (about line 3198) cites a management
   shell spec that is not in the repository. Batch R7.
-- `src-tauri/src/commands.rs` carries the review labels "H6/H9" and a bare
-  "Spec §10" (about line 857). Batch R6.
-- `src-tauri/src/settings.rs` cites a bare "Spec §7.1/§9.2"; it is the UX
-  spec. Batch R8.
+- `src/terminal.test.ts` (about line 18) says `@types/node` is not
+  installed; it is, only `tsconfig.json` loads no Node types. Batch T8.
+- `src/styles.css` (about lines 1014-1019) says `.sb-head h1` uses
+  `--ab-fs-sm`; the rule uses `--ab-fs-md`. Batch T13.
+- `src-tauri/tests/integration_commands.rs` (about line 1419) says
+  `create_session_impl` creates on `settings::default_socket()`; it uses
+  `state.own_socket`. Batch R10.
+- `src-tauri/src/commands/tests.rs` cites "Design §2.1/§2.2/§2.4/§4.2/§4.5"
+  (no such document in the repository), "H5, Kritikrunde" and a bare
+  "Spec §4.8". Batch R7.
+- The R1 files under `src-tauri/src/tmux/` (`attach_confirmation*`,
+  `client*`, `inventory.rs`, `socket.rs`) cite "spec 2026-10-25 §6.x"
+  without naming the topic; it is the standard-socket spec. Fix in the
+  closing pass.
 
 ## Findings: comment against code
 
@@ -210,3 +223,22 @@ is fixed in this train.
 11. **The opener plugin** (R4, unsure): `lib.rs` registers the opener plugin,
     but `open_link` calls the free function `open_url`; the registration may
     not be needed. No comment gives a reason for it.
+12. **Leftover temp files of `known_hosts`** (R8): `ssh/known_hosts.rs`
+    writes through `replace_durably`, but `remove_stale_temp_files` looks
+    only beside `settings.toml`, so a leftover `known_hosts.*.tmp` is never
+    removed. Low risk.
+13. **Spec text, not code** (R8): UX spec §9.3 still names the old
+    `AGENTBRIDGE_*` variables; spec 2026-07-25 §12.1 still says the app
+    starts read-only with a newer settings file, which it does not (loading
+    fails with a message).
+14. **An empty password in first run** (T15, read from the code):
+    "Password" chosen with an empty field sends `password: null`, which
+    `resolve_auth_method` reads as ssh-agent, while the host is saved with
+    `auth_kind` "password". `main.ts` `connectHost` guards this for saved
+    hosts; first run does not (`first-run.ts` `specFieldsFromAuth`,
+    `host-form.ts` `buildAuth`).
+15. **Typing clears more than the duplicate warning** (T16):
+    `clearDuplicateWarning` in `host-form.ts` runs on input in hostname,
+    user or port and also clears the "choose an authentication method"
+    error, its `aria-invalid`, and a key import or generation failure,
+    although the authentication did not change. Low impact.
