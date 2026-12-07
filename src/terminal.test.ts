@@ -1,7 +1,8 @@
 // Tests of `mountTerminal`. xterm.js, its addons and the Tauri API are
 // mocked completely: what counts here is only the wiring in `mountTerminal`,
-// not xterm.js's own rendering, which no mock can check. Among them, the
-// three properties of flow control (spec 2026-07-25 §9.1):
+// not xterm.js's own rendering, which no mock can check. Three of the tests
+// pin the flow control (spec 2026-07-25 §9.1; for 3, the doc comment of
+// `mountTerminal`):
 //   1. Bytes are never decoded before `term.write()`.
 //   2. `ack_output` fires only in the `write()` callback, with the size of
 //      THIS chunk, not a running total (spec 2026-07-25 V31; the comment on
@@ -16,8 +17,10 @@
 
 // `node:fs` and `node:path` are Node built-in modules and `process` is a Node
 // global; `tsc` does not know them here: `tsconfig.json` loads no Node types
-// (only `tsconfig.node.json` does, for the scripts). Vitest runs the tests
-// under Node, where they exist. Hence the `@ts-expect-error` on each use.
+// (only `tsconfig.node.json` does, for the scripts and the Vite configs).
+// Vitest runs the tests under Node, where they exist. Hence the
+// `@ts-expect-error` on the imports and on `process` (`nodeProcess` uses a
+// cast instead).
 // @ts-expect-error 'node:fs' is a Node built-in module, see the comment above
 import { readFileSync } from "node:fs";
 // @ts-expect-error 'node:path' is a Node built-in module, see the comment above
@@ -36,8 +39,8 @@ interface MockBufferRange {
 // always passes the range of the visible text as well.
 interface MockTerminalOptions {
   disableStdin: boolean;
-  /** The theme that `terminal.ts` builds the terminal with and later
-   * replaces with `setTheme`; the search bar reads the match colours from it. */
+  /** The theme that `terminal.ts` builds the terminal with and later replaces
+   * with `setTheme`; the search bar reads the match colours from it. */
   theme?: Record<string, string | undefined>;
   linkHandler?: {
     activate: (event: MouseEvent, text: string, range: MockBufferRange) => void;
@@ -50,8 +53,9 @@ const hoisted = vi.hoisted(() => {
   return {
     writeCalls: [] as Array<{ data: string | Uint8Array; callback?: () => void }>,
     webglShouldThrow: false,
-    /** The mock's WebGL addon: the callbacks registered with `onContextLoss`,
-     * and how often it was disposed (spec 2026-10-19 §8.2). */
+    /** The mock's WebGL addon: the callbacks registered with `onContextLoss`
+     * (a loss at runtime), how often it was disposed, and how often it was
+     * created. */
     webgl: { lossListeners: [] as Array<() => void>, disposeCalls: 0, created: 0 },
     /** What the WebGL2 probe (`webgl2Available`) sees: whether a canvas
      * gives the context, and how often a probe context was released again. */
@@ -110,8 +114,8 @@ const hoisted = vi.hoisted(() => {
     focusCalls: 0,
     searchCalls: [] as Array<{ type: "next" | "prev"; term: string }>,
     /** The options (`caseSensitive`, `decorations`) of each search, in the
-     * same order as `searchCalls`; kept apart so that their shape stays the
-     * same. */
+     * same order as `searchCalls`; kept apart so that the shape of
+     * `searchCalls` stays the same. */
     searchOptions: [] as Array<Record<string, unknown> | undefined>,
     /** The `search.onDidChangeResults` callbacks: the test fires them as the
      * real addon does after a search with `decorations`. */
@@ -1473,7 +1477,7 @@ describe("mountTerminal: reattaching (UX spec §5.5)", () => {
     expect(hoisted.lastOptions?.disableStdin).toBe(true);
   });
 
-  it("has no effect after dispose", () => {
+  it("setInputLocked has no effect after dispose", () => {
     const handle = mount(document.createElement("div"), "host-1", "sess-1");
     handle.dispose();
     handle.setInputLocked(true);
@@ -2692,8 +2696,9 @@ describe("mountTerminal: opening through the queue of each host (spec 2026-10-19
 // instead of disposing them. A hidden tile does not measure, reports no size
 // and sends no `resize_terminal`; the grid triggers the refit when the tile is
 // shown again. The mock always reads `term.cols`/`term.rows` from
-// `hoisted.size`, even without a fit, so the tests set a new window size only
-// where the real xterm would measure it.
+// `hoisted.size`, even without a fit, so a test sets a new size only where
+// the real xterm would measure it, or where it checks that nothing is
+// measured (the hidden tile).
 describe("mountTerminal: a hidden tile (spec 2026-10-19 §8.1)", () => {
   function resizeCalls(): unknown[][] {
     return invokeMock.mock.calls.filter(([command]) => command === "resize_terminal");
@@ -2888,7 +2893,7 @@ describe("mountTerminal: font size (UX spec §6.7)", () => {
   });
 
   // Otherwise xterm would pass the wheel on: with `mouse on` as a wheel to
-  // tmux (its listener does not check `defaultPrevented`), else it would
+  // tmux (xterm's listener does not check `defaultPrevented`), else it would
   // scroll the scrollback.
   it("stops the event before xterm: listeners in the terminal and on the document do not see it", () => {
     const container = document.createElement("div");
@@ -5004,10 +5009,10 @@ describe("mountTerminal: terminal://connection-lost", () => {
 
     const handle = mount(document.createElement("div"), "host-2", "gleich", undefined, {});
 
-    // Two hosts may have tmux sessions of the same name. A filter that
-    // compared only `session` would apply this event to the terminal of
-    // "host-2" as well; so `terminal.ts` also compares `event.payload.host_id`
-    // with its own `hostId`.
+    // Two hosts may have tmux sessions of the same name (spec 2026-07-25 §4.3).
+    // A filter that compared only `session` would apply this event to the
+    // terminal of "host-2" as well; so `terminal.ts` also compares
+    // `event.payload.host_id` with its own `hostId`.
     capturedLostListener?.({ payload: { open_id: FIXED_OPEN_ID, host_id: "host-1", session: "gleich" } });
 
     expect(hoisted.lastOptions?.disableStdin).not.toBe(true);
@@ -5046,9 +5051,9 @@ describe("mountTerminal: terminal://connection-lost", () => {
 });
 
 // `terminal://output` compares the host too, as `terminal://connection-lost`
-// does (test above): two hosts may have tmux sessions of the same name, and a
-// filter that checked only `session` would write another host's output into
-// this tile.
+// does (test above): two hosts may have tmux sessions of the same name (spec
+// 2026-07-25 §4.3), and a filter that checked only `session` would write
+// another host's output into this tile.
 describe("mountTerminal: terminal://output compares the host too", () => {
   it("does NOT write output of another host with a session of the same name into the terminal", () => {
     type OutputListener = (event: {
@@ -5084,8 +5089,8 @@ function showInBuffer(visible: string): MockBufferRange {
 // `open_link` (Rust checks the scheme, the characters and the length once
 // more). Two ways lead there: the WebLinks addon for text that looks like a
 // URL, and the `linkHandler` for OSC 8 links (`ESC]8;;url`). Both follow the
-// same rule. A click without Ctrl does nothing, and the browser is never
-// opened through a window of its own: WebView2 swallows that.
+// same rule. A click without Ctrl does nothing, and a link never opens
+// through `window.open`: WebView2 swallows that.
 //
 // An attacker can steer terminal output (spec 2026-07-25 §8.3). The
 // `linkHandler` replaces xterm's `defaultActivate` COMPLETELY (see
@@ -5792,8 +5797,8 @@ describe("terminalTheme is bound to the tokens in styles.css (UI v2 spec §5.5)"
    * colour, so the comparison ignores white space. */
   const norm = (value: string): string => value.replace(/\s+/g, "");
 
-  // Colour spec §5, with the six bases of spec 2026-11-14 §4: each of the 42
-  // variants is `:root` + base + accent (`--ab-scrollbar` and
+  // Colour spec §5, with the six bases of the sidebar spec 2026-11-14 §4: each
+  // of the 42 variants is `:root` + base + accent (`--ab-scrollbar` and
   // `--ab-scrollbar-hover` are only in `:root`).
   const baseBlock = (id: BaseId) =>
     tokenBlock(id === "graphite" ? ':root, [data-base="graphite"]' : `[data-base="${id}"]`);
