@@ -64,7 +64,7 @@ pub struct Listing {
 /// would be worse than one that needs a loop.
 ///
 /// The path appears ONLY in braces (`${d}`), never as a bare `$d`.
-/// `das_skript_setzt_den_pfad_nie_in_die_kommandozeile_ein` insists on it
+/// `the_script_never_puts_the_path_into_the_command_line` insists on it
 /// (`!contains("$d")`): whoever "simplifies" here turns that test red. The
 /// braces mean the same in POSIX; they are a WRITING RULE, and its use is
 /// that the test's assertion sees every use of the path.
@@ -280,7 +280,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parse_liest_pfad_und_eintraege() {
+    fn parse_reads_the_path_and_the_entries() {
         let out = "OK /home/u\nrepo\ndotfiles\n.cache\n";
         let l = parse(out).expect("gueltige Ausgabe");
         assert_eq!(l.path, "/home/u");
@@ -288,7 +288,7 @@ mod tests {
     }
 
     #[test]
-    fn parse_unterscheidet_die_drei_fehlerarten() {
+    fn parse_tells_the_three_error_kinds_apart() {
         // Why they are told apart: "no read permission" is normal on a
         // foreign VM and must not break the tree, while "does not exist"
         // makes the saved path worthless.
@@ -337,7 +337,7 @@ mod tests {
     }
 
     #[test]
-    fn das_skript_setzt_den_pfad_nie_in_die_kommandozeile_ein() {
+    fn the_script_never_puts_the_path_into_the_command_line() {
         // The path arrives as a POSITIONAL ARGUMENT ($1), never interpolated.
         // That, together with `remote::build` encoding every argument in
         // base64, is what makes a directory name with `;` or `$(...)`
@@ -412,13 +412,13 @@ mod tests {
     /// this fallback, whether this block runs at all would depend on the shell
     /// `cargo test` was started from, and a skipped test looks like a passed
     /// one in the report.
-    const SH_KANDIDATEN: &[&str] = &[
+    const SH_CANDIDATES: &[&str] = &[
         "sh",
         r"C:\Program Files\Git\usr\bin\sh.exe",
         r"C:\Program Files\Git\bin\sh.exe",
     ];
 
-    /// Runs `script()` through a real `sh` against `pfad`: the same call form
+    /// Runs `script()` through a real `sh` against `path`: the same call form
     /// as on the VM (`sh -c <script> sh <path>`), only without SSH in
     /// between.
     ///
@@ -427,18 +427,18 @@ mod tests {
     /// failure. Every OTHER start error panics: silently skipping an `sh`
     /// that exists but cannot start would be exactly the pattern this block
     /// stands against.
-    fn run_sh(pfad: &str) -> Option<String> {
-        run_sh_with(script(), &[pfad])
+    fn run_sh(path: &str) -> Option<String> {
+        run_sh_with(script(), &[path])
     }
 
     /// The same for any script of this module and its positional arguments.
-    fn run_sh_with(skript: &str, argumente: &[&str]) -> Option<String> {
-        for prog in SH_KANDIDATEN {
+    fn run_sh_with(script: &str, args: &[&str]) -> Option<String> {
+        for prog in SH_CANDIDATES {
             match std::process::Command::new(prog)
                 .arg("-c")
-                .arg(skript)
+                .arg(script)
                 .arg("sh")
-                .args(argumente)
+                .args(args)
                 .output()
             {
                 Ok(out) => return Some(String::from_utf8_lossy(&out.stdout).into_owned()),
@@ -447,7 +447,7 @@ mod tests {
             }
         }
         eprintln!(
-            "UEBERSPRUNGEN: keine POSIX-sh gefunden (gesucht: {SH_KANDIDATEN:?}) -- das \
+            "UEBERSPRUNGEN: keine POSIX-sh gefunden (gesucht: {SH_CANDIDATES:?}) -- das \
              Fernskript wurde NICHT ausgefuehrt, nur seine Zeichenkette geprueft"
         );
         None
@@ -458,7 +458,7 @@ mod tests {
     }
 
     #[test]
-    fn skript_listet_verzeichnisse_und_keine_dateien() {
+    fn the_script_lists_directories_and_no_files() {
         let d = tmpdir("inhalt");
         std::fs::create_dir(d.join("src")).unwrap();
         std::fs::create_dir(d.join(".git")).unwrap();
@@ -472,14 +472,14 @@ mod tests {
     }
 
     #[test]
-    fn skript_meldet_ein_fehlendes_verzeichnis_als_notfound() {
+    fn the_script_reports_a_missing_directory_as_notfound() {
         let d = tmpdir("fehlt").join("gibtesnicht");
         let Some(out) = run_script(&d) else { return };
         assert!(matches!(parse(&out), Err(ListError::NotFound)));
     }
 
     #[test]
-    fn skript_meldet_eine_datei_als_notdir() {
+    fn the_script_reports_a_file_as_notdir() {
         let d = tmpdir("keindir");
         let f = d.join("datei");
         std::fs::write(&f, b"x").unwrap();
@@ -488,7 +488,7 @@ mod tests {
     }
 
     #[test]
-    fn skript_loest_den_leeren_pfad_zum_heimatverzeichnis_auf() {
+    fn the_script_resolves_the_empty_path_to_the_home_directory() {
         let Some(out) = run_sh("") else { return };
         let l = parse(&out).expect("gueltige Ausgabe");
         assert!(
@@ -504,7 +504,7 @@ mod tests {
     // -----------------------------------------------------------------
 
     #[test]
-    fn parse_create_liest_die_eine_antwortzeile() {
+    fn parse_create_reads_the_one_answer_line() {
         assert_eq!(parse_create("OK\n"), Ok(()));
         assert_eq!(parse_create("ERR exists\n"), Err(CreateError::Exists));
         assert_eq!(
@@ -542,7 +542,7 @@ mod tests {
     }
 
     #[test]
-    fn die_meldungen_des_anlegens_sind_genau_die_kuerzel_des_dialogs() {
+    fn the_create_answers_are_exactly_the_codes_of_the_dialog() {
         // `createErrorKind` in `src/state/dir-tree.ts` knows exactly these
         // six; everything else counts there as the prose of a transport
         // error.
@@ -555,7 +555,7 @@ mod tests {
     }
 
     #[test]
-    fn das_anlegeskript_setzt_weder_pfad_noch_namen_in_die_kommandozeile_ein() {
+    fn the_create_script_puts_neither_path_nor_name_into_the_command_line() {
         let s = create_script();
         assert!(
             s.contains("p=$1"),
@@ -572,7 +572,7 @@ mod tests {
     /// The same table as in `src/state/dir-tree.test.ts`
     /// (`folderNameProblem`): what one side refuses, the other refuses too.
     #[test]
-    fn die_namensregel_lehnt_ab_was_kein_einzelnes_glied_ist_oder_scheitert() {
+    fn the_name_rule_refuses_what_is_not_one_component_or_fails() {
         for name in [
             "", "a/b", "/a", "a/", ".", "..", "a\nb", "a\tb", "a\u{0}b", "a\u{1b}b", "a\u{7f}b",
             // C1: `char::is_control` counts U+0080 to U+009F as well.
@@ -609,7 +609,7 @@ mod tests {
     }
 
     #[test]
-    fn child_path_rechnet_wie_der_baum() {
+    fn child_path_computes_like_the_tree() {
         assert_eq!(child_path("/", "srv"), "/srv");
         assert_eq!(child_path("/home/u", "neu"), "/home/u/neu");
         assert_eq!(child_path("/home/u", "mit leer"), "/home/u/mit leer");
@@ -621,7 +621,7 @@ mod tests {
     }
 
     #[test]
-    fn anlegeskript_legt_genau_einen_ordner_an_und_meldet_den_zweiten_versuch_als_exists() {
+    fn the_create_script_makes_exactly_one_folder_and_reports_a_second_try_as_exists() {
         let d = tmpdir("anlegen");
         let Some(out) = run_create(&d, "neu") else {
             return;
@@ -639,7 +639,7 @@ mod tests {
     }
 
     #[test]
-    fn anlegeskript_meldet_eine_datei_gleichen_namens_als_exists() {
+    fn the_create_script_reports_a_file_of_the_same_name_as_exists() {
         let d = tmpdir("anlegen_datei");
         std::fs::write(d.join("belegt"), b"x").unwrap();
         let Some(out) = run_create(&d, "belegt") else {
@@ -650,7 +650,7 @@ mod tests {
     }
 
     #[test]
-    fn anlegeskript_nimmt_jeden_namen_woertlich() {
+    fn the_create_script_takes_every_name_literally() {
         // A leading dash is no option, a space separates nothing, and
         // `$(...)` is not run: every name becomes exactly this one folder.
         //
@@ -661,8 +661,8 @@ mod tests {
         // arrives base64-encoded, and `tests/integration_commands.rs` creates
         // a folder `~` there.
         let d = tmpdir("anlegen_namen");
-        let namen = ["-rf", "--", "mit leer", "a;b$(id)", ".hidden", "#1"];
-        for name in namen {
+        let names = ["-rf", "--", "mit leer", "a;b$(id)", ".hidden", "#1"];
+        for name in names {
             let Some(out) = run_create(&d, name) else {
                 return;
             };
@@ -671,13 +671,13 @@ mod tests {
         }
         assert_eq!(
             std::fs::read_dir(&d).unwrap().count(),
-            namen.len(),
+            names.len(),
             "kein Name darf etwas Zweites angelegt haben"
         );
     }
 
     #[test]
-    fn anlegeskript_unterscheidet_fehlenden_elternordner_datei_und_tiefen_namen() {
+    fn the_create_script_tells_a_missing_parent_a_file_and_a_nested_name_apart() {
         let d = tmpdir("anlegen_fehler");
 
         let Some(out) = run_create(&d.join("gibtesnicht"), "neu") else {
@@ -689,9 +689,9 @@ mod tests {
             "ohne `-p` entsteht kein Elternordner"
         );
 
-        let datei = d.join("datei");
-        std::fs::write(&datei, b"x").unwrap();
-        let out = run_create(&datei, "neu").expect("sh war eben noch da");
+        let file = d.join("datei");
+        std::fs::write(&file, b"x").unwrap();
+        let out = run_create(&file, "neu").expect("sh war eben noch da");
         assert_eq!(parse_create(&out), Err(CreateError::NotADirectory));
 
         // The name rule refuses `a/b` before this. Should it arrive anyway,
@@ -705,7 +705,7 @@ mod tests {
     /// Windows does not create symbolic links without a special privilege.
     #[cfg(unix)]
     #[test]
-    fn anlegeskript_meldet_einen_verweis_ins_leere_als_exists() {
+    fn the_create_script_reports_a_dangling_link_as_exists() {
         let d = tmpdir("anlegen_verweis");
         std::os::unix::fs::symlink(d.join("ziel_fehlt"), d.join("verweis")).unwrap();
         let Some(out) = run_create(&d, "verweis") else {
@@ -719,7 +719,7 @@ mod tests {
     /// `OK`). There the test says visibly that it does not check the branch;
     /// the Linux run in CI and the live test cover it.
     #[test]
-    fn anlegeskript_meldet_fehlendes_schreibrecht_als_denied() {
+    fn the_create_script_reports_a_missing_write_permission_as_denied() {
         #[cfg(not(unix))]
         eprintln!(
             "UEBERSPRUNGEN: fehlendes Schreibrecht laesst sich unter Windows nicht herstellen -- \
@@ -740,22 +740,22 @@ mod tests {
                 return;
             }
             let d = tmpdir("anlegen_recht");
-            let zu = d.join("zu");
-            std::fs::create_dir(&zu).unwrap();
-            std::fs::create_dir(zu.join("vorhanden")).unwrap();
-            std::fs::set_permissions(&zu, std::fs::Permissions::from_mode(0o555)).unwrap();
+            let locked = d.join("zu");
+            std::fs::create_dir(&locked).unwrap();
+            std::fs::create_dir(locked.join("vorhanden")).unwrap();
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
 
-            let out = run_create(&zu, "neu").expect("sh war eben noch da");
-            let vorhanden = run_create(&zu, "vorhanden").expect("sh war eben noch da");
+            let out = run_create(&locked, "neu").expect("sh war eben noch da");
+            let existing = run_create(&locked, "vorhanden").expect("sh war eben noch da");
 
             // Restored before the assertions, so that `tmpdir` can delete the
             // folder again on the next run.
-            std::fs::set_permissions(&zu, std::fs::Permissions::from_mode(0o755)).unwrap();
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
 
             assert_eq!(parse_create(&out), Err(CreateError::PermissionDenied));
-            assert!(!zu.join("neu").exists());
+            assert!(!locked.join("neu").exists());
             // "Already exists" comes before "no permission".
-            assert_eq!(parse_create(&vorhanden), Err(CreateError::Exists));
+            assert_eq!(parse_create(&existing), Err(CreateError::Exists));
         }
     }
 }

@@ -525,7 +525,7 @@ impl OwnTmuxClient {
     /// $ tmux -L zzb3 list-sessions -F '#{session_name}'
     /// zz_b3\$esc
     /// $ tmux -L zzb3 kill-session -t '=zz_b3\$esc'
-    /// exit=0        # und die Session ist weg
+    /// exit=0        # and the session is gone
     /// ```
     ///
     /// The listed name carries the escaping, and with it `=` finds the
