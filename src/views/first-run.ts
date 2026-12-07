@@ -16,10 +16,11 @@
 // "Add a host manually" and is open from the start only when there are no
 // suggestions.
 //
-// The form is the authentication menu of `host-form.ts`. A suggestion with an
-// `identity_file` passes its key on as `initial.auth`. Without it the menu
-// would preselect the first key found in `~/.ssh` or the placeholder, and the
-// key the suggestion named would be lost.
+// The form is `host-form.ts` with its authentication menu. When a suggestion
+// opens the form (no user, a saved host, Edit details), its `identity_file`
+// goes in as `initial.auth`. Without it the menu would preselect the first key
+// found in `~/.ssh` or the placeholder, and the key the suggestion named would
+// be lost.
 //
 // UI v2 spec §9.3 to §9.5, with the changes of first-run spec 2026-11-15: what
 // happens AFTER Connect stays in the same card. The `code` of a failed
@@ -33,9 +34,9 @@
 // The three checks are evaluated from the raw fields of the DTO for display
 // ONLY. Whether the host is blocked comes from `blocking_problem` alone,
 // computed by the backend (see the doc comment of `PreflightReportDto` in
-// `commands/hosts.rs`): a second evaluation here, such as an own version
-// comparison, could drift from the rules of `preflight.rs` (tmux builds from
-// Git `master` report themselves as "next-3.5", for example).
+// `commands/hosts.rs`): a second evaluation here, such as a version
+// comparison of its own, could drift from the rules of `preflight.rs` (tmux
+// builds from Git `master` report themselves as "next-3.5", for example).
 
 import { invoke } from "@tauri-apps/api/core";
 import { t } from "../i18n/t";
@@ -78,8 +79,9 @@ export interface FirstRunOptions {
    * `hostId` and shows the host. `entry` is the full `HostEntry` the backend
    * returned. Its `id` is the settings ID, which differs from `hostId`, the
    * runtime ID that `begin_connect` reserved (see the comment on the two ID
-   * spaces at the top of main.ts): editing and removing the host use the
-   * settings ID, every call on the live connection the runtime ID.
+   * spaces before `SESSION_STATUS_POLL_MS` in main.ts): editing and removing
+   * the host use the settings ID, every call on the live connection the
+   * runtime ID.
    *
    * `usedSecret`: the connection needed a passphrase or a password. main.ts
    * does not reconnect such a host by itself after a transport loss (UX spec
@@ -566,8 +568,8 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
     if (disposed) return;
 
     // A failed `suggest_hosts` is no error of this view: only the suggestion
-    // list stays empty. (A missing `~/.ssh/config` is no error at all; the
-    // backend then returns an empty list.)
+    // list stays empty. (A missing or unreadable `~/.ssh/config` is no error
+    // at all; the backend then returns an empty list.)
     const hosts = suggestedResult.status === "fulfilled" ? suggestedResult.value : [];
     lastSuggestions = hosts;
     renderSuggestions(hosts);
@@ -620,10 +622,10 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
     // Enter started, so a second submit right after it (an ordinary double
     // click) meets the `submitButton.disabled` guard of `host-form.ts` before
     // any further `connect_host`. Two overlapping attempts must not happen:
-    // each would reserve its own runtime ID and connect, `attemptGeneration`
-    // lets only the newer one go further and closes the older connection as
-    // soon as it is up, and the `finally` of the older attempt would enable
-    // the buttons while the newer one still runs.
+    // the newer one bumps `attemptGeneration`, the older one stops at its
+    // next check (releasing a reservation it already holds), and its
+    // `finally` would enable the buttons and clear `connectInFlight` while
+    // the newer one still runs.
     //
     // `connectInFlight` keeps the same state outside the DOM; the button
     // alone keeps it only until the next `mountForm`, see the comment there.
@@ -769,9 +771,9 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
     resetPreflight();
     errorEl.textContent = "";
     statusEl.textContent = t("connect.connected", { alias });
-    // UI v2 spec §9.3: the heading names the host being checked; the
-    // suggestion row that showed the name has just been hidden. `goBack()`
-    // sets the neutral text again.
+    // UI v2 spec §9.3: the heading names the host being checked; after a
+    // connect from a suggestion, the row that showed the name is hidden by
+    // now. `goBack()` sets the neutral text again.
     preflightHeading.textContent = t("firstRun.checking", { alias });
     const running = document.createElement("li");
     running.textContent = t("firstRun.preflight.running");
@@ -925,12 +927,13 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
     field.input.focus();
   }
 
-  /** UI v2 spec §9.3: every failure that does not ask for a secret
-   * (`host_unreachable`, `host_key_rejected`, `auth_rejected` after a key or a
-   * password, the `connect_*` codes, `other`, an error without a code) gets
-   * an error box in the row with Retry, Edit details and Copy diagnostics.
-   * `text` is the sentence for the user, `message` the backend's raw text for
-   * the diagnostics (UX spec §10). */
+  /** Every failure that does not ask for a secret (`host_unreachable`,
+   * `host_key_rejected`, `auth_rejected` after a key or a password, the
+   * `connect_*` codes, `other`, an error without a code) gets an error box in
+   * the row with Retry, Edit details and Copy diagnostics (UI v2 spec §9.3;
+   * Edit details from first-run spec 2026-11-15 §3.2). `text` is the sentence
+   * for the user, `message` the backend's raw text for the diagnostics (UX
+   * spec §10). */
   function showErrorFollowup(
     source: Extract<ConnectSource, { kind: "suggestion" }>,
     value: HostFormValue,
@@ -987,7 +990,8 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
       alias,
     });
     preflightList.replaceChildren();
-    // tmux first: a new host most often fails on it, and the footer names it
+    // tmux first: a new host most often fails on it (first-run spec
+    // 2026-11-15 §4.2), and the list behind "What gets checked" names it
     // first as well.
     preflightList.appendChild(
       checkRow(

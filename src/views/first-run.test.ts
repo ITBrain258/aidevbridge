@@ -497,9 +497,9 @@ describe("mountFirstRun: connecting and the host check", () => {
 
   // The form is hidden only AFTER `connect_host` resolves, so its submit
   // button is still there while the call runs. An ordinary double click (or
-  // a second Enter) must not start a second, overlapping `connect_host`: it
-  // would reserve a second runtime ID and open a connection only to close it
-  // again.
+  // a second Enter) must not start a second, overlapping attempt: the older
+  // one would be dropped, and its `finally` would enable the form again while
+  // the newer one runs.
   it("starts only ONE connect_host for two submits right after each other", async () => {
     invokeMock.mockImplementation(scriptedInvoke());
 
@@ -563,7 +563,7 @@ describe("mountFirstRun: connecting and the host check", () => {
 
     // Second layer: an event that bypasses the disabled state (dispatched
     // directly) meets `connectInFlight`, a guard outside the DOM that
-    // outlives every redraw.
+    // outlives every remount of the form.
     buttons[1].dispatchEvent(new Event("click", { bubbles: true }));
     await flush();
     expect(invokeMock.mock.calls.filter(([command]) => command === "connect_host")).toHaveLength(1);
