@@ -1,43 +1,38 @@
-// Sitzungsdialog (Spec §6.4): fragt vor JEDER neuen Session nach dem
-// Arbeitsverzeichnis auf dem Host, vorbelegt mit dem zuletzt genutzten
-// (`initialCwd`, leer heisst Heimatverzeichnis). Unter dem Feld steht ein
-// Verzeichnisbaum (`directory-tree.ts`, Verzeichnisauswahl, Entwurf
-// 2026-07-29): das Feld bleibt der erste Weg zum Pfad (Entwurf E4), der Baum
-// ist der zweite fuer alle, die nicht wissen, was auf der VM liegt. Nach
-// UX-Spec §7.6 steht dazwischen die Liste "Recent" mit den letzten
-// Verzeichnissen, und jede Wahl eines Verzeichnisses schlaegt einen
-// Sessionnamen aus dem Ordnernamen vor (`suggestSessionName`).
+// The session dialog (UX spec §7.6, session dialog spec 2026-12-06): asks for
+// the working directory on the host before EVERY new session, filled in with
+// the one used last (`initialCwd`; empty means the home directory). Below the
+// field stands a directory tree (`directory-tree.ts`): the field stays the
+// first way to a path, and the tree is the second, for everyone who does not
+// know what is on the host (session dialog spec 2026-12-06 §4). Between the
+// two stands the list "Recent" with the last directories, and every choice of
+// a directory suggests a session name from the folder name
+// (`suggestSessionName`, UX spec §7.6).
 //
-// Woher die Vorbelegung und die Liste kommen und wohin der benutzte Pfad
-// zurueckgeht, weiss diese Datei NICHT -- `mountSessionDialog` kennt weder
-// `Host` noch `AppState` noch den Arbeitsplatz, nur `initialCwd`,
-// `recentDirs` und `onSubmit`. Beides ist Sache des Aufrufers (`main.ts`).
+// This file does NOT know where the initial value and the list come from, or
+// where the used path is recorded: `mountSessionDialog` knows neither `Host`
+// nor `AppState` nor the workspace, only `initialCwd`, `recentDirs` and
+// `onSubmit`. Both are up to the caller (`main.ts`).
 //
-// Die Pfadpruefung hier ist keine Formularhoeflichkeit:
-// `remote::command::build_in_dir` (`src-tauri/src/remote/command.rs`)
-// prueft `cwd.starts_with('/')` per `assert!` -- ein relativer Pfad bringt
-// den Rust-PROZESS zum Absturz, ohne Fehlermeldung, das Fenster ist
-// einfach weg. Diese Ansicht faengt das ab, BEVOR der Wert das Backend je
-// erreicht.
+// The working directory has to be an absolute path: it reaches tmux on the
+// host as the argument of `new-session -c`. The backend refuses anything else
+// before it contacts the host (`create_session_impl` in `commands.rs`), but by
+// then the dialog has closed, and the message appears in the general error
+// banner. This view refuses it at the field, before the value ever reaches
+// the backend.
 //
-// Eine Tilde wird ebenfalls abgelehnt -- aber durch KEINE eigene Regel:
-// Argumente werden base64 transportiert (Spec §8.2), `~` kaeme woertlich auf
-// der VM an, und `build_in_dir` schlaegt ohnehin am fehlenden `/` fehl. Die
-// Absolutpruefung unten faengt das schon ab (kein String beginnt mit `/`
-// UND `~`), eine zweite Klausel dafuer waere toter Code (siehe
-// `isAcceptableRemotePath`). Anders als bei `IdentityFile` (`host-form.ts`),
-// wo eine Tilde ein LOKALER Pfad ist, den dieser Prozess selbst aufloesen
-// kann -- ein Arbeitsverzeichnis liegt auf der REMOTE-Maschine und muss
-// absolut ankommen.
+// A tilde is refused as well, but through NO rule of its own: arguments
+// travel base64-encoded (spec 2026-07-25 §8.2), so `~` would arrive literally
+// on the host, and the absolute check below already refuses it (no string
+// starts with both `/` and `~`; see `isAcceptableRemotePath`). Unlike an
+// `IdentityFile` in the SSH config, a LOCAL path that the app expands itself
+// (`ssh/config_parser.rs`), a working directory lives on the REMOTE host and
+// has to arrive absolute.
 //
-// Diese Datei traegt zusaetzlich `editHost`: die Absendereihenfolge fuer "Edit"
-// an einem gespeicherten Host (Spec §9.3). Kein eigener Dialog-Mount dafuer --
-// der Knopf in `sidebar.ts` ruft bereits `opts.onEditHost(hostId)`, das
-// eigentliche Oeffnen von `mountHostForm` mit `initial` aus dem gespeicherten
-// Host ist Sache des Aufrufers (`main.ts`). Diese Datei liefert die getestete,
-// wiederverwendbare Absendelogik dafuer; der Aufrufer in main.ts verwaltet
-// Formular und Laufzeitverbindung, der Helper speichert nur die neuen
-// Hostwerte.
+// This file also holds the helpers for "Edit" on a saved host (UX spec §7.7):
+// `changesConnection`, `reconnectSecret` and `editHost`. They mount nothing:
+// the "Edit…" item of the sidebar's host menu calls `onEditHost(hostId)`, and
+// `main.ts` opens `mountHostForm` with the saved values and manages the form
+// and the runtime connection. `editHost` only saves the new host values.
 
 import { invoke } from "@tauri-apps/api/core";
 import { mountDirectoryTree } from "./directory-tree";
@@ -48,72 +43,71 @@ import type { HostEntry } from "./types";
 import { t } from "../i18n/t";
 
 export interface SessionDialogOptions {
-  /** Die LAUFZEIT-ID des Hosts (die von `connect_host`), NICHT die in
-   * `settings.toml` gespeicherte: `list_directories_impl` schlaegt den Host
-   * in derselben Tabelle nach wie `create_session` und `open_terminal`
-   * (`commands.rs`). Mit der settings.toml-ID kaeme an jeder Baumzeile
-   * "host not connected" an. `main.ts` reicht den Wert durch und traegt
-   * dort die Erklaerung der beiden ID-Raeume. */
+  /** The host's RUNTIME ID (`Host.runtimeId`), NOT the ID stored in
+   * `settings.toml`: `list_directories` and `create_directory` look the host
+   * up in the same table as `create_session` and `open_terminal`
+   * (`ready_host` in `commands.rs`). With the settings ID every request of
+   * the tree would fail with "host not connected", and the tree would read
+   * no folder at all. `main.ts` passes the value through and explains the
+   * two ID spaces. */
   hostId: string;
   initialCwd: string;
-  /** Die auf diesem Host BEKANNTEN Sessionnamen -- fuer die Duplikatpruefung
-   * im Formular. Der Aufrufer nennt die des eigenen Sockets der App: dort
-   * entsteht die neue Session, und nur dort kann ihr Name vergeben sein.
+  /** The session names KNOWN on this host, for the duplicate check in the
+   * form. The caller names those of the app's own socket: the new session is
+   * created there, and only there can its name be taken.
    *
-   * Ausdruecklich BEST EFFORT: es gibt keinen periodischen Poll, und ein
-   * fremder tmux-Klient kann jederzeit gleichnamig anlegen. Die Pruefung
-   * spart den Umweg ueber den Host, sie ersetzt ihn nicht -- verbindlich ist
-   * die Pruefung im Backend, die den strukturierten `duplicate`-Fehler
-   * liefert. */
+   * Explicitly BEST EFFORT: the list is what the app knew when the dialog
+   * opened, and another tmux client can create a session of the same name at
+   * any time. The check saves the round trip to the host; it does not
+   * replace it. The binding check is the backend's, which answers with the
+   * `duplicate` error kind. */
   existingSessions: string[];
-  /** Weitere bekannte Namen auf diesem Host, die den Namen NICHT vergeben:
-   * die Sessions auf tmux' Standard-Socket. Der Vorschlag meidet auch sie --
-   * zwei gleichnamige Zeilen in der Seitenleiste schlaegt er nicht vor --,
-   * getippt bleibt ein solcher Name erlaubt. */
+  /** More names known on this host that do NOT count as taken: the sessions
+   * on tmux's default socket. The suggestion avoids them too, so that it never
+   * proposes two sidebar rows of the same name; typed, such a name stays
+   * allowed. */
   otherSessions?: readonly string[];
-  /** Die letzten Verzeichnisse dieses Hosts, neueste zuerst (UX-Spec §7.6).
-   * Der Dialog zeigt hoechstens fuenf als Liste "Recent" ueber dem Baum; ohne
-   * Eintrag fehlt sie. */
+  /** This host's last directories, newest first (UX spec §7.6). The dialog
+   * shows at most five as the list "Recent" above the tree; with no entry,
+   * the list is left out. */
   recentDirs: readonly string[];
-  /** `name` ist `null`, wenn der Nutzer das Feld leer gelassen hat (oder nur
-   * Leerzeichen eingetippt hat) -- dann erzeugt das Backend
-   * `ab_<6 hex>`. */
+  /** `name` is `null` when the user left the field empty (or typed only
+   * spaces); the backend then creates `ab_<6 hex>`. */
   onSubmit: (cwd: string, name: string | null) => void;
   onCancel: () => void;
 }
 
 export interface SessionDialogHandle {
-  /** Legt den Fokus ins Namensfeld (UX-Spec §7.6). Erst rufen, wenn
-   * `openDialog` zurueckgekehrt ist: die Huelle legt ihren eigenen Fokus NACH
-   * dem Aufbau auf das Schliessen-Kreuz. */
+  /** Puts the focus into the name field (UX spec §7.6). Call it only after
+   * `openDialog` has returned: the shell moves its own focus to the close
+   * button AFTER `build`. */
   focusName(): void;
   dispose(): void;
 }
 
-/** Hoechstens so lang ist ein Namensvorschlag, das Suffix (`-2`, `-3` ...)
- * eingeschlossen (UX-Spec §7.6). Nur der Vorschlag: einen getippten Namen
- * begrenzen weder dieser Dialog noch das Backend. */
+/** The longest name suggestion, the suffix (`-2`, `-3` ...) included
+ * (UX spec §7.6). Only the suggestion: neither this dialog nor the backend
+ * limits a typed name. */
 export const SESSION_NAME_SUGGESTION_MAX = 40;
 
-/** Die Liste "Recent" braucht eine Kennung fuer `aria-labelledby`, je Dialog
- * eine eigene. */
+/** The list "Recent" needs an ID for `aria-labelledby`, one per dialog. */
 let recentLists = 0;
 
-/** Ebenso die Meldung, auf die ein Feld mit Fehler per `aria-describedby`
- * zeigt (UX-Spec §11). */
+/** So does the message that a field with an error points to through
+ * `aria-describedby` (UX spec §11). */
 let errorMessages = 0;
 
 function trimSuggestionEdges(value: string): string {
   return value.replace(/^[- ]+|[- ]+$/g, "");
 }
 
-/** Der Namensvorschlag fuer eine Session in `dir` (UX-Spec §7.6). Grundlage ist
- * der Ordnername, das letzte Glied des Pfads. Jedes Zeichen ausserhalb der
- * Regel von `isAcceptableSessionName` wird zu `-`, mehrere `-` werden einer,
- * Rand-`-` und Leerzeichen fallen weg -- ein Vorschlag ist also immer ein
- * gueltiger Name oder leer (die Wurzel `/`). Kennt `taken` ihn schon, kommt
- * `-2`, `-3` ... dazu. Hoechstens `SESSION_NAME_SUGGESTION_MAX` Zeichen samt
- * Suffix. */
+/** The name suggestion for a session in `dir` (UX spec §7.6). It starts
+ * from the folder name, the last component of the path. Every character
+ * outside the rule of `isAcceptableSessionName` becomes `-`, runs of `-`
+ * become one, and `-` and spaces at the edges are dropped, so a suggestion is
+ * always a valid name or empty (for the root `/`). If `taken` already holds
+ * it, `-2`, `-3` ... is added. At most `SESSION_NAME_SUGGESTION_MAX`
+ * characters, the suffix included. */
 export function suggestSessionName(dir: string, taken: ReadonlySet<string>): string {
   const segments = dir.split("/").filter((segment) => segment !== "");
   const folder = segments[segments.length - 1] ?? "";
@@ -121,39 +115,37 @@ export function suggestSessionName(dir: string, taken: ReadonlySet<string>): str
   if (base === "") return "";
   for (let n = 1; ; n += 1) {
     const suffix = n === 1 ? "" : `-${n}`;
-    // Erst kuerzen, dann die Raender erneut putzen: der Schnitt kann auf ein
-    // Leerzeichen oder `-` fallen. Das Suffix passt so immer hinein.
+    // Cut first, then trim the edges again: the cut can fall on a space or a
+    // `-`. This way the suffix always fits.
     const candidate = trimSuggestionEdges(base.slice(0, SESSION_NAME_SUGGESTION_MAX - suffix.length)) + suffix;
     if (!taken.has(candidate)) return candidate;
   }
 }
 
-/** Nur `/`: absoluter Pfad auf dem Remote-Host (siehe Kopfkommentar). KEINE
- * eigene `!value.startsWith("~")`-Klausel -- eine Tilde wird bereits durch
- * DIESE Bedingung abgelehnt, denn kein String beginnt gleichzeitig mit `/`
- * und `~`. Eine eigene Tilde-Klausel wuerde hier NIE etwas ablehnen, was
- * `startsWith("/")` nicht schon ablehnt: toter Code, der einen kuenftigen
- * Leser glauben liesse, er sichere eine eigene Regel ab: die Ablehnung von
- * `~/repo` FOLGT aus der Absolutheitsforderung, sie ist keine eigene Regel.
- * Der Test "lehnt eine Tilde ab" bleibt trotzdem bestehen: er sichert eine
- * echte, aus Nutzersicht relevante Zusage zu (eine Tilde wird abgelehnt),
- * auch wenn dafuer keine eigene Codezeile existiert. */
+/** Only `/`: an absolute path on the remote host (see the header comment).
+ * There is NO separate `!value.startsWith("~")` clause: this condition
+ * already refuses a tilde, because no string starts with both `/` and `~`. A
+ * tilde clause could never refuse anything more, and dead code would make a
+ * reader believe it guards a rule of its own. The refusal of `~/repo`
+ * FOLLOWS from the demand for an absolute path. The test "refuses a tilde"
+ * stays all the same: it keeps a promise the user sees, even with no line of
+ * code of its own behind it. */
 function isAcceptableRemotePath(value: string): boolean {
   return value.startsWith("/");
 }
 
-/** Dieselbe ALLOWLIST wie `tmux::names::session_name_is_acceptable` im
- * Backend -- `A-Z`, `a-z`, `0-9`, Leerzeichen, `_`, `-`.
+/** The same ALLOWLIST as `tmux::names::session_name_is_acceptable` in the
+ * backend: `A-Z`, `a-z`, `0-9`, space, `_`, `-`.
  *
- * Bewusst zweimal geschrieben, statt sie ueber einen Command zu holen: die
- * Regel muss beim Tippen greifen, ohne SSH-Runde. Die Begruendung, warum
- * gerade DIESE Zeichen, steht einmal -- im Backend, an der gemessenen
- * Tabelle. Dass beide Seiten dieselbe Regel fahren, ist damit eine Zusage
- * dieses Kommentars und der Tests, nicht des Typsystems.
+ * Written twice on purpose instead of fetched through a command: the rule
+ * has to act at submit without a call to the backend. The reason for exactly
+ * THESE characters is written once, in the backend, next to the measured
+ * table. That both sides apply the same rule is therefore a promise of this
+ * comment and of the tests, not of the type system.
  *
- * Warum ueberhaupt hier, wo das Backend ohnehin prueft: der Nutzer soll die
- * Regel LESEN, bevor er absendet -- nicht danach ein Banner bekommen. Und
- * ein abgelehnter Name kostet sonst eine volle Runde ueber den Host. */
+ * Why check here at all, when the backend checks anyway: the user should READ
+ * the rule at the field while the dialog is open, not get a banner after it
+ * has closed. */
 function isAcceptableSessionName(value: string): boolean {
   return /^[A-Za-z0-9 _-]+$/.test(value);
 }
@@ -167,9 +159,9 @@ export function mountSessionDialog(el: HTMLElement, opts: SessionDialogOptions):
 
   const form = document.createElement("form");
 
-  // UEBER dem Arbeitsverzeichnis: der Name ist das, was der Nutzer sich
-  // merkt, und das Verzeichnis ist vorbelegt. Nicht `required` -- leer
-  // heisst "erzeug mir einen".
+  // ABOVE the working directory: the name is what the user remembers, and the
+  // directory is filled in already. Not `required`: empty means "make one up
+  // for me".
   const nameLabel = document.createElement("label");
   nameLabel.textContent = t("sessionDialog.name.label");
   const nameInput = document.createElement("input");
@@ -186,18 +178,18 @@ export function mountSessionDialog(el: HTMLElement, opts: SessionDialogOptions):
   cwdInput.required = true;
   cwdInput.autocomplete = "off";
   cwdInput.value = opts.initialCwd;
-  /** Hat der Nutzer das Verzeichnis selbst bestimmt -- getippt oder im Baum
-   * gewaehlt? Entscheidet unten, ob die spaet eintreffende Aufloesung des
-   * Heimatverzeichnisses noch eingetragen werden darf. Muss VOR dem Mounten
-   * des Baums stehen -- dessen `onInitialPath` liest es. */
+  /** Has the user chosen the directory themselves, typed or picked in the
+   * tree? Decides below whether the home directory, resolved late, may still
+   * be filled in. Read in the tree's `onInitialPath`, set in its `onSelect`
+   * and in the field's `input` handler. */
   let cwdEdited = false;
   cwdLabel.appendChild(cwdInput);
   form.appendChild(cwdLabel);
 
-  // UX-Spec §7.6: die letzten Verzeichnisse als kompakte Liste zwischen Feld
-  // und Baum. Ohne Eintrag fehlt sie ganz -- eine Ueberschrift ueber nichts
-  // sagte nichts. Ihre Zeilen sind `type="button"`: ein Klick waehlt, er
-  // sendet nicht ab.
+  // UX spec §7.6: the last directories as a compact list between the field
+  // and the tree. With no entry it is left out entirely: a heading over
+  // nothing would say nothing. Its rows are `type="button"`: a click chooses,
+  // it does not submit.
   const recentDirs = opts.recentDirs.slice(0, RECENT_DIRS_LIMIT);
   if (recentDirs.length > 0) {
     const recent = document.createElement("div");
@@ -212,7 +204,7 @@ export function mountSessionDialog(el: HTMLElement, opts: SessionDialogOptions):
       const row = document.createElement("button");
       row.type = "button";
       row.className = "ab-row session-dialog-recent-row";
-      // Ein langer Pfad wird abgeschnitten; der Tooltip traegt ihn ganz.
+      // A long path is cut off; the tooltip carries all of it.
       row.title = dir;
       const label = document.createElement("span");
       label.className = "row-label";
@@ -229,13 +221,12 @@ export function mountSessionDialog(el: HTMLElement, opts: SessionDialogOptions):
     form.appendChild(recent);
   }
 
-  // Der Baum steht INNERHALB des Formulars, direkt unter dem Feld (und der
-  // Liste "Recent"): damit laeuft die Tabulatorreihenfolge Feld -> letzte
-  // Verzeichnisse -> Versteckt-Schalter -> Baum -> Abbrechen -> Absenden, ohne
-  // dass hier ein einziges `tabindex` gesetzt werden muss (der Baum belegt
-  // zwei Stationen, siehe seinen Kopfkommentar). Fuers Absenden
-  // ungefaehrlich: seine Zeilen sind `type="button"`, und `Enter` haelt er
-  // selbst an.
+  // The tree stands INSIDE the form, right below the field (and the list
+  // "Recent"). The tab order then runs name field -> directory field ->
+  // recent directories -> the tree's four stops ("Home", "New folder", the
+  // hidden toggle, the tree; see its header comment) -> "Cancel" -> "Create
+  // session", without a single `tabindex` set here. Harmless for submitting:
+  // its buttons are `type="button"`, and it stops `Enter` itself.
   const treeHost = document.createElement("div");
   form.appendChild(treeHost);
 
@@ -243,8 +234,8 @@ export function mountSessionDialog(el: HTMLElement, opts: SessionDialogOptions):
   actions.className = "session-dialog-actions";
 
   const cancelButton = document.createElement("button");
-  // `type="button"`, NICHT die Vorgabe "submit" -- sonst loest ein Klick auf
-  // "Cancel" dasselbe `submit`-Ereignis wie "Create session" aus.
+  // `type="button"`, NOT the default "submit": otherwise a click on "Cancel"
+  // would fire the same `submit` event as "Create session".
   cancelButton.type = "button";
   cancelButton.className = "btn btn--secondary";
   cancelButton.textContent = t("sessionDialog.cancel");
@@ -262,10 +253,11 @@ export function mountSessionDialog(el: HTMLElement, opts: SessionDialogOptions):
   form.appendChild(actions);
   root.appendChild(form);
 
-  // Genau EIN [role=alert]-Knoten im Teilbaum (dasselbe Muster wie
-  // `host-form.ts`s `warningEl`) -- `el.querySelector("[role=alert]")`
-  // liefert immer den ERSTEN Treffer, ein zweiter wuerde diesen Test
-  // verfaelschen.
+  // Exactly ONE [role=alert] node in the dialog (the same pattern as
+  // `warningEl` in `host-form.ts`). The tree's message for "New folder" is a
+  // `status` for that reason (session dialog spec 2026-12-06 §2.5):
+  // `querySelector("[role=alert]")` returns the FIRST match, and a second
+  // alert node would mislead every check that looks this one up.
   const errorEl = document.createElement("p");
   errorEl.setAttribute("role", "alert");
   errorEl.id = `session-dialog-error-${++errorMessages}`;
@@ -273,8 +265,8 @@ export function mountSessionDialog(el: HTMLElement, opts: SessionDialogOptions):
 
   el.appendChild(root);
 
-  /** UX-Spec §11: ein Feldfehler markiert genau sein Feld -- `aria-invalid`
-   * und `aria-describedby` auf die eine Meldung des Dialogs. */
+  /** UX spec §11: a field error marks exactly its field, with `aria-invalid`
+   * and `aria-describedby` pointing to the dialog's one message. */
   function showFieldError(field: HTMLInputElement, text: string): void {
     clearFieldError();
     errorEl.textContent = text;
@@ -282,7 +274,7 @@ export function mountSessionDialog(el: HTMLElement, opts: SessionDialogOptions):
     field.setAttribute("aria-describedby", errorEl.id);
   }
 
-  /** Leert die Meldung und nimmt die Markierung von beiden Feldern. */
+  /** Empties the message and removes the mark from both fields. */
   function clearFieldError(): void {
     errorEl.textContent = "";
     for (const field of [nameInput, cwdInput]) {
@@ -291,13 +283,12 @@ export function mountSessionDialog(el: HTMLElement, opts: SessionDialogOptions):
     }
   }
 
-  // UX-Spec §7.6: jede Wahl eines Verzeichnisses -- Baum, Liste "Recent",
-  // getippter Pfad -- traegt den Vorschlag ins Namensfeld, solange es leer
-  // ist oder noch den letzten Vorschlag haelt. Das Oeffnen selbst waehlt
-  // nichts: wer sofort absendet, bekommt einen erzeugten Namen.
-  // "Vergeben" heisst, was der Dialog kennt -- die Liste der
-  // Duplikatpruefung beim Absenden und dazu die Namen des Standard-Sockets
-  // (`otherSessions`).
+  // UX spec §7.6: every choice of a directory (tree, list "Recent", typed
+  // path) puts the suggestion into the name field while it is empty or still
+  // holds the last suggestion. Opening the dialog chooses nothing: a user who
+  // submits right away gets a generated name. "Taken" means what the dialog
+  // knows: the list of the duplicate check at submit, plus the names of the
+  // default socket (`otherSessions`).
   const taken = new Set([...opts.existingSessions, ...(opts.otherSessions ?? [])]);
   let lastSuggestion = "";
   function suggestFor(dir: string): void {
@@ -306,11 +297,11 @@ export function mountSessionDialog(el: HTMLElement, opts: SessionDialogOptions):
     nameInput.value = lastSuggestion;
   }
 
-  /** Ein Klick in "Recent" waehlt wie ein Klick im Baum, und der Baum oeffnet
-   * dort. */
+  /** A click in "Recent" chooses like a click in the tree, and the tree
+   * opens there. */
   function chooseRecent(dir: string): void {
     cwdInput.value = dir;
-    // Wie bei `onSelect` unten von Hand: `.value` loest kein `input` aus.
+    // By hand, as in `onSelect` below: setting `.value` fires no `input`.
     clearFieldError();
     suggestFor(dir);
     tree.reveal(dir);
@@ -318,70 +309,70 @@ export function mountSessionDialog(el: HTMLElement, opts: SessionDialogOptions):
 
   const tree = mountDirectoryTree(treeHost, {
     hostId: opts.hostId,
-    // Der FELDWERT ist der Startpfad (Entwurf E3/§5): der Baum oeffnet
-    // aufgeklappt auf dessen Ahnenkette. Gelesen wird er hier genau EINMAL,
-    // beim Mounten -- absichtlich, siehe den `input`-Behandler unten.
+    // The FIELD VALUE is the start path: the tree opens expanded on its
+    // ancestor chain (UX spec §7.6). It is read here exactly ONCE, at mount,
+    // on purpose; see the `input` handler below.
     initialPath: cwdInput.value,
-    // Der Baum loest einen LEEREN Startpfad auf das Heimatverzeichnis auf und
-    // meldet ihn hier -- ohne das bliebe das Feld leer, waehrend der Baum
-    // richtig steht, und die Absendepruefung (`isAcceptableRemotePath`)
-    // blockierte "Anlegen".
+    // The tree resolves an EMPTY start path to the home directory and
+    // reports it here. Without this the field would stay empty while the tree
+    // stands right, and the submit check (`isAcceptableRemotePath`) would
+    // block "Create session".
     //
-    // BEDINGT uebernommen, anders als `onSelect`: die Meldung trifft erst
-    // nach zwei SSH-Runden ein. Wer in dieser Zeit selbst getippt oder im
-    // Baum gewaehlt hat, hat entschieden, und seine Wahl wegzuwischen waere
-    // die schlimmere Ueberraschung -- gerade weil hier ein Verzeichnis auf
-    // einem fremden Rechner drinsteht. Eine Wahl in "Recent" braucht die
-    // Wache nicht: `reveal` beendet den Start des Baums, die Meldung kommt
-    // dann gar nicht mehr.
+    // Adopted CONDITIONALLY, unlike `onSelect`: the report arrives only
+    // after a round trip to the host. A user who typed or chose in the tree in
+    // the meantime has decided, and wiping that choice away would be the
+    // worse surprise, all the more for a directory on another machine. A
+    // choice in "Recent" needs no guard: `reveal` ends the tree's start, and
+    // the report then never comes.
     onInitialPath: (path) => {
       if (cwdEdited) return;
       cwdInput.value = path;
       clearFieldError();
-      // Der Baum weiss nicht, ob sein Vorschlag ins Feld kam; erst damit
-      // traegt die Zeile des Heimatverzeichnisses die Auswahlmarke.
+      // The tree does not know whether its path reached the field; only
+      // this call puts the selection mark on the home directory's row.
       tree.mark(path);
     },
     onSelect: (path) => {
-      // Die Wurzelzeile steht schon vor der Antwort da; ein Klick dort (und
-      // von dort weiter hinab) ist eine Wahl wie eine Eingabe ins Feld.
+      // The root row is there before the answer arrives; a click there (and
+      // further down from there) is a choice, like typing in the field.
       cwdEdited = true;
       cwdInput.value = path;
-      // Von Hand nachgezogen, weil eine Zuweisung an `.value` KEIN
-      // `input`-Ereignis ausloest: ohne diese Zeile bliebe eine vorherige
-      // Ablehnung stehen, obwohl der Wert sich gerade geaendert hat.
+      // Done by hand, because assigning `.value` fires NO `input` event:
+      // without this line an earlier refusal would stay, though the value has
+      // just changed.
       clearFieldError();
       suggestFor(path);
     },
-    // Keine eigene `disposed`-Wache an `onSelect`: `dispose()` unten
-    // entsorgt den Baum, und der ruft danach keinen Rueckruf mehr -- er
-    // haengt seine Behandler ab und leert seinen Behaelter.
+    // No `disposed` guard of its own on `onSelect`: `dispose()` below
+    // disposes of the tree, and the tree calls no callback after that. It
+    // removes its handlers and empties its container, and its asynchronous
+    // paths check `disposed`.
   });
 
-  // Eine vorherige Ablehnung wird gegenstandslos, sobald der Nutzer den Wert
-  // aendert -- dieselbe Frischentscheidung wie `host-form.ts`s
-  // `clearDuplicateWarning`, hier fuer eine harte Ablehnung statt einer
-  // Warnung.
+  // An earlier refusal is moot as soon as the user changes the value: the
+  // same fresh decision as `clearDuplicateWarning` in `host-form.ts`, here
+  // for a hard refusal instead of a warning.
   //
-  // Der Baum klappt dabei NICHT nach: fuehrte er dem Feld nach, kostete jedes
-  // Zeichen eine SSH-Runde. Er ist nicht die Anzeige des Feldwerts, sondern
-  // ein zweiter Weg zu einem. Nur seine Auswahlmarke folgt (`mark`, ohne
-  // Aufruf zum Host): sie steht auf der Zeile, deren Pfad im Feld steht, und
-  // auf keiner, solange dort etwas anderes steht.
+  // The tree does NOT follow: if it tracked the field, every character would
+  // cost an SSH round trip (session dialog spec 2026-12-06 §4). It is not a
+  // display of the field value but a second way to one. Only its selection
+  // mark follows (`mark`, no call to the host;
+  // session dialog spec 2026-12-06 §10.1, item 1): it stands on the row whose
+  // path is in the field, and on none while something else is there.
   cwdInput.addEventListener("input", () => {
-    // Merkt sich, dass der Nutzer selbst Hand angelegt hat -- gelesen von
-    // `onInitialPath` oben. Bewusst nirgends zurueckgenommen: einmal getippt
-    // heisst getippt, auch wenn das Feld danach wieder leer ist.
+    // Remembers that the user chose themselves, for `onInitialPath` above.
+    // Never reset, on purpose: typed once is typed, even if the field is
+    // empty again afterwards.
     cwdEdited = true;
     clearFieldError();
     tree.mark(cwdInput.value.trim());
-    // Jede Eingabe ist eine Wahl; der Ordnername ist das letzte Glied.
+    // Every input is a choice; the folder name is the last component.
     suggestFor(cwdInput.value.trim());
   });
 
-  // Dieselbe Frischentscheidung fuer das Namensfeld: wer den Namen aendert,
-  // hat die Ablehnung des Namens beantwortet. Ein Fehler des Verzeichnisfelds
-  // bleibt dagegen stehen -- er betrifft ein anderes Feld.
+  // The same fresh decision for the name field: a user who changes the name
+  // has answered its refusal. An error of the directory field stays: it
+  // concerns another field.
   nameInput.addEventListener("input", () => {
     if (nameInput.getAttribute("aria-invalid") === "true") clearFieldError();
   });
@@ -390,10 +381,9 @@ export function mountSessionDialog(el: HTMLElement, opts: SessionDialogOptions):
     event.preventDefault();
     if (disposed) return;
 
-    // Getrimmt VOR jeder Pruefung, und leer heisst "kein Name": das
-    // Backend trimmt genauso, und `list_session_names` filtert leere Zeilen
-    // -- ein Nur-Leerzeichen-Name verschwaende sonst komplett aus jeder
-    // Liste.
+    // Trimmed BEFORE any check, and empty means "no name": the backend trims
+    // the same way, and `list_session_names` drops empty lines, so a name of
+    // only spaces would vanish from the list entirely.
     const typedName = nameInput.value.trim();
     if (typedName !== "" && !isAcceptableSessionName(typedName)) {
       showFieldError(nameInput, t("sessionDialog.error.nameChars"));
@@ -409,11 +399,11 @@ export function mountSessionDialog(el: HTMLElement, opts: SessionDialogOptions):
       showFieldError(cwdInput, t("sessionDialog.error.absolute"));
       return;
     }
-    // tmux liest ein Argument, das auf `;` endet, als Trenner und startet die
-    // Session ohne Meldung in einem anderen Ordner
-    // (docs/messungen/messung-2026-11-16-tmux-cwd-semikolon.md). Das Backend
-    // lehnt denselben Fall ab (`start_directory_ends_in_separator`); hier
-    // steht die Meldung am Feld statt im allgemeinen Fehlerbanner.
+    // tmux reads an argument that ends in `;` as a separator and starts the
+    // session in another folder without a word
+    // (docs/messungen/messung-2026-11-16-tmux-cwd-semikolon.md). The backend
+    // refuses the same case (`start_directory_ends_in_separator`); here the
+    // message stands at the field instead of in the general error banner.
     if (value.endsWith(";")) {
       showFieldError(cwdInput, t("sessionDialog.error.endsInSemicolon"));
       return;
@@ -428,37 +418,35 @@ export function mountSessionDialog(el: HTMLElement, opts: SessionDialogOptions):
     },
     dispose() {
       disposed = true;
-      // Der AUFRUF muss sein, und zwar auf jedem Weg aus dem Dialog:
-      // `dispose()` des Baums setzt die Sperre, hinter der eine spaet
-      // eintreffende `list_directories`-Antwort keine weiteren Runden mehr
-      // ausloest -- `el.replaceChildren()` allein haengt nur das DOM ab und
-      // liesse die Ahnenkette weiterlaufen (Doc-Kommentar an
-      // `DirectoryTreeHandle.dispose`; gemessen: drei zusaetzliche Runden
-      // nach dem Schliessen).
+      // The CALL is required, on every way out of the dialog: the tree's
+      // `dispose()` sets the lock behind which a late `list_directories`
+      // answer starts no further requests. `el.replaceChildren()` alone only
+      // detaches the DOM and would let the ancestor chain run on (doc comment
+      // of `DirectoryTreeHandle.dispose`; the test "disposes of the tree with
+      // the dialog" counts the requests).
       //
-      // Die REIHENFOLGE der beiden Zeilen ist dagegen ohne Wirkung und von
-      // keinem Test gehalten: `tree.dispose()` raeumt `treeHost`, und dem
-      // ist gleichgueltig, ob ein Vorfahre schon geleert wurde. Sie steht
-      // hier oben, weil sie die einzige der beiden mit Folgen ist -- nicht,
-      // weil andersherum etwas braeche.
+      // The ORDER of the two lines, on the other hand, has no effect, and no
+      // test holds it: `tree.dispose()` empties `treeHost`, which does not
+      // care whether an ancestor was emptied already. It comes first because
+      // it is the only one of the two with consequences, not because the
+      // other order would break anything.
       //
-      // Dass wirklich jeder Weg hier ankommt, ist Sache des Aufrufers:
-      // `closeDialog()` der Dialoghuelle (`dialog.ts`) ruft
-      // `dialogHandle?.dispose()`, und
-      // Abbrechen, Escape, das Kreuz in der Kopfzeile und ein
-      // erfolgreiches Absenden fuehren allesamt dorthin. Diese Datei
-      // schliesst sich NICHT selbst (siehe `onCancel`).
+      // That every way out really ends here is up to the caller: the shell's
+      // `closeDialog()` (`dialog.ts`) calls `dispose()` of the content, and in
+      // `main.ts` "Cancel", Escape, the close button in the head and a submit
+      // that passes the form's checks all lead there. This file does NOT close
+      // itself (see `onCancel`).
       tree.dispose();
       el.replaceChildren();
     },
   };
 }
 
-/** Aendert die Bearbeitung, wie die App den Host erreicht (UX-Spec §7.7)?
- * Hostname, Benutzer, Port, Anmeldeart oder Schluesselpfad -- nicht der Name,
- * und auch kein eingetipptes Passwort oder eine Passphrase (beides wird nie
- * gespeichert). Nur dann trennt `main.ts` nach dem gelungenen Speichern einen
- * Host, der eine Verbindung will, und verbindet ihn neu. */
+/** Does the edit change how the app reaches the host (UX spec §7.7)?
+ * Hostname, user, port, auth method or key path; not the name, and not a
+ * typed password or passphrase either (neither is ever saved). Only then does
+ * `main.ts`, after a successful save, disconnect a host that wants a
+ * connection and connect it again. */
 export function changesConnection(host: Host, values: HostFormValue): boolean {
   const keyPath = values.auth.kind === "key" ? values.auth.path : null;
   return (
@@ -470,24 +458,23 @@ export function changesConnection(host: Host, values: HostFormValue): boolean {
   );
 }
 
-/** Das im Bearbeiten-Formular getippte Geheimnis -- ein Passwort oder eine
- * Passphrase, ein leeres Feld ist keins -- fuer genau den einen Aufbau nach
- * "Save" (UX-Spec §7.7). Gespeichert wird
- * es nie; `main.ts` reicht es nur an diesen Aufbau weiter. */
+/** The secret typed in the edit form, a password or a passphrase (an empty
+ * field is none), for exactly the one connection attempt after "Save"
+ * (UX spec §7.7). It is never saved; `main.ts` only passes it to that
+ * attempt. */
 export function reconnectSecret(values: HostFormValue): { password?: string; passphrase?: string } | undefined {
   if (values.auth.kind === "password" && values.auth.password !== "") return { password: values.auth.password };
   if (values.auth.kind === "key" && values.auth.passphrase !== "") return { passphrase: values.auth.passphrase };
   return undefined;
 }
 
-/** Speichert eine Bearbeitung mit einem einzigen Befehl und behaelt die
- * settings.toml-ID. Der Aufrufer fuellt das Formular mit dem gespeicherten
- * Namen und der Anmeldeart und nimmt diesen Host von der Duplikatpruefung aus;
- * ob die Laufzeitverbindung nach einem gelungenen Speichern getrennt und neu
- * aufgebaut wird, entscheidet ebenfalls er (`changesConnection`, UX-Spec
- * §7.7). Eigene Socket- und Verlaufswerte und die gewaehlte Anmeldeart
- * bleiben erhalten; Passwoerter und Passphrasen gehen nie an den
- * Speicherbefehl. */
+/** Saves an edit with a single command (`update_host`) and keeps the
+ * `settings.toml` ID. The caller fills the form with the saved name and auth
+ * method and leaves this host out of the duplicate check; it also decides
+ * whether the runtime connection is closed and made again after a successful
+ * save (`changesConnection`, UX spec §7.7). The host's own socket and history
+ * values stay as they are, the auth method is the one chosen in the form, and
+ * passwords and passphrases never reach the save command. */
 export async function editHost(host: Host, newValues: HostFormValue): Promise<HostEntry> {
   return invoke<HostEntry>("update_host", {
     id: host.id,

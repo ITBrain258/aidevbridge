@@ -1,40 +1,37 @@
-// Dialoghuelle: die generische Ueberlagerung in `#dialog-root` mit Kopfzeile,
-// Fokus-Falle, `inert` auf `#app`, dokumentweitem Escape und Fokusrueckgabe.
+// The dialog shell: the generic overlay in `#dialog-root` with a head, a focus
+// trap, `inert` on `#app`, Escape on the whole document and the return of the
+// focus.
 //
-// Den Zustand haelt die Huelle, die `mountDialogShell` anlegt, nicht das Modul:
-// `main()` legt je Lauf eine eigene an. `main.test.ts` ruft `main()` je Test
-// auf demselben `document` auf -- ein Modulzustand liesse eine offen gebliebene
-// Ueberlagerung oder einen spaeten Rueckruf eines frueheren Laufs in den
-// naechsten hineinwirken. Einzige Ausnahme ist der Zaehler fuer die Kennungen
-// der Ueberschriften (`dialogTitles`): er haelt Kennungen im ganzen Dokument
-// eindeutig und wirkt auf keinen Lauf.
+// The shell that `mountDialogShell` creates holds the state, not the module:
+// `main()` creates its own for each run. `main.test.ts` calls `main()` for
+// each test on the same `document`, and module state would let an overlay left
+// open or a late callback of an earlier run reach into the next one. The one
+// exception is the counter for the heading IDs (`dialogTitles`): it keeps IDs
+// unique across the document and affects no run.
 import { t } from "../i18n/t";
 import { icon } from "../icons";
 
-/** Alle Elemente in `root`, die per Tastatur einen eigenen Tab-Stopp
- * darstellen -- fuer den Fokus-Falle-Umlauf in `openDialog` unten
- * gebraucht. Filtert versteckte Vorfahren UND `disabled`-Elemente heraus:
- * `first-run.ts` haengt z. B. ganze Abschnitte per `hidden` ein-/aus (das
- * Formular waehrend des Preflight, "Continue" waehrend eines blockierenden
- * Befunds) -- ein per `hidden` verstecktes, aber weiterhin im DOM
- * vorhandenes Element darf die Falle nicht als Tab-Ziel behandeln, sonst
- * landet Tab auf einem unsichtbaren Knopf. Bewusst ueber `.hidden`
- * (reflektiertes Attribut) statt `getComputedStyle`/`offsetParent` geprueft
- * -- Letztere liefern unter jsdom (Testumgebung) keine echte Layout-
- * Auskunft, `.hidden` dagegen ist ein einfacher DOM-Zustand, unter jsdom
- * wie im echten Browser gleich verlaesslich.
+/** Every element in `root` that is a tab stop of its own, for the focus trap
+ * in `openDialog` below. It leaves out `disabled` elements and elements below
+ * a `hidden` or `inert` ancestor: `first-run.ts`, for example, shows and hides
+ * whole sections with `hidden` (the form during the host check, "Save host"
+ * while the check reports a blocking problem), and an element that is hidden
+ * but still in the DOM must not count, or Tab would land on an invisible
+ * button. Checked through `.hidden` on purpose rather than `getComputedStyle`
+ * or `offsetParent`: those give no real layout under jsdom (the test
+ * environment), while `.hidden` is plain DOM state, as reliable under jsdom
+ * as in the browser.
  *
- * Zweiter Durchgang: eine RADIOGRUPPE ist genau EIN Tab-Halt. HTML legt
- * fest, dass von einer Gruppe (gleicher `name` am selben Formular bzw. --
- * ohne Formular -- im selben Dokument) nur das gewaehlte Radio in der
- * sequentiellen Fokusreihenfolge steht; ist keines gewaehlt, ist es das
- * erste nicht deaktivierte. Der nackte `input`-Selektor oben zaehlte sonst
- * beide Themenradios des Einstellungsdialogs (Spec 12.1) und die Falle
- * rechnete mit einem `last`, das der Browser nie fokussiert -- Tab aus dem
- * gewaehlten Radio verliesse das Panel unbemerkt, Shift+Tab aus "Close"
- * landete auf dem NICHT gewaehlten Radio. Exportiert, damit
- * `main.test.ts` genau diese Zaehlung pruefen kann (Spec 16.2) -- main.ts
- * reicht es dafuer weiter und braucht es selbst fuer `focusSidebar`. */
+ * Second pass: a radio GROUP is ONE tab stop. The browser puts only the
+ * checked radio of a group (same `name` in the same form, or in the same
+ * document without a form) into the sequential focus order; with none
+ * checked, this code picks the first one that is not disabled. The bare
+ * `input` selector above would otherwise count every radio of a group, like
+ * those of the settings dialog, and the trap would compute a `last` the
+ * browser never focuses: Tab from the checked radio would leave the panel
+ * unnoticed, and Shift+Tab from "Close" would land on a radio that is not
+ * checked. Exported for `focusSidebar` in `main.ts` and for the tests that
+ * count tab stops; `main.ts` passes it on to `main.test.ts`. */
 export function focusableElements(root: HTMLElement): HTMLElement[] {
   const candidates = Array.from(
     root.querySelectorAll<HTMLElement>(
@@ -50,12 +47,12 @@ export function focusableElements(root: HTMLElement): HTMLElement[] {
   });
   return visible.filter((el) => {
     if (!(el instanceof HTMLInputElement) || el.type !== "radio") return true;
-    // Ein Radio ohne `name` bildet keine Gruppe und bleibt sein eigener
-    // Tab-Halt.
+    // A radio without a `name` forms no group and stays a tab stop of its
+    // own.
     if (el.name === "") return true;
-    // Gruppenumfang BEWUSST ueber Formular/Dokument statt ueber `root`: der
-    // Browser bildet die Gruppe genau so, und die Falle muss dieselbe
-    // Reihenfolge sehen wie er.
+    // The group spans the form or the document, not `root`, on purpose: the
+    // browser forms the group that way, and the trap has to see the same
+    // order as the browser.
     const scope: ParentNode = el.form ?? el.ownerDocument;
     const group = Array.from(
       scope.querySelectorAll<HTMLInputElement>('input[type="radio"]'),
@@ -64,118 +61,106 @@ export function focusableElements(root: HTMLElement): HTMLElement[] {
   });
 }
 
-/** Zaehler fuer die Kennung der Ueberschrift, die `aria-labelledby` nennt --
- * je Oeffnen eine neue, im ganzen Dokument eindeutig (dasselbe Muster wie
+/** A counter for the ID of the heading that `aria-labelledby` names: a new
+ * one for each opening, unique across the document (the same pattern as
  * `settingsId` in `settings-rows.ts`). */
 let dialogTitles = 0;
 
 export interface DialogOptions {
-  /** Ueberschrift im Kopf der Ueberlagerung. */
+  /** The heading in the head of the overlay. */
   title: string;
-  /** Breite Huelle (Spec 11.1), siehe `openDialog`. */
+  /** A wide shell (UI v2 spec §11.1), see `openDialog`. */
   wide?: boolean;
-  /** Grosse Huelle mit fester Hoehe (Einstellungs-Spec §2), siehe `openDialog`. */
+  /** A large shell with a fixed height (settings dialog spec 2026-09-14 §2),
+   * see `openDialog`. */
   large?: boolean;
-  /** Rueckkehrziel fuer den Fokus, wenn das Element, das die Ueberlagerung
-   * geoeffnet hat, beim Schliessen nicht mehr im Dokument steht (oder
-   * `document.body` war). */
+  /** Where the focus returns when the element that opened the overlay is no
+   * longer in the document at close time (or was `document.body`). */
   fallbackFocus?: () => HTMLElement | null;
 }
 
 export interface DialogHandle {
-  /** Der Koerper der Ueberlagerung, in den `build` den Inhalt gelegt hat. */
+  /** The body of the overlay, into which `build` put the content. */
   body: HTMLElement;
-  /** Schliesst genau diese Ueberlagerung. Ist sie schon zu oder durch eine
-   * neue ersetzt, geschieht nichts. */
+  /** Closes exactly this overlay. If it is already closed or replaced by a
+   * new one, nothing happens. */
   close(): void;
 }
 
 export interface DialogShell {
-  /** Oeffnet eine Ueberlagerung und schliesst vorher eine offene.
-   * `build` legt den Inhalt in den Koerper; dessen `dispose()` laeuft auf
-   * jedem Weg hinaus (Schliessen-Kreuz, Escape, `closeDialog`, Ersetzen). */
+  /** Opens an overlay and closes an open one first. `build` puts the content
+   * into the body; its `dispose()` runs on every way out (the close button,
+   * Escape, `closeDialog`, `DialogHandle.close`, replacement). */
   openDialog(options: DialogOptions, build: (container: HTMLElement) => { dispose(): void }): DialogHandle;
-  /** Schliesst die offene Ueberlagerung, gleich welche. */
+  /** Closes the open overlay, whichever it is. */
   closeDialog(): void;
-  /** Steht eine Ueberlagerung oder eine TOFU-Rueckfrage offen? Beide legen
-   * `#app` still; die Tastenlauscher (`keyboard.ts`) fragen danach, damit
-   * kein Akkord und kein Escape dahinter wirkt. */
+  /** Is an overlay or a host key prompt (TOFU) open? Both make `#app` inert;
+   * the key listeners (`keyboard.ts`) ask, so that no chord and no Escape
+   * acts behind them. */
   isDialogOpen(): boolean;
-  /** Meldet eine erscheinende oder verschwindende TOFU-Rueckfrage
-   * (`mountHostKeyPrompt`s `onOpenChange`), siehe `hostKeyPromptOpen`. */
+  /** Reports a host key prompt that opens or closes (`onOpenChange` of
+   * `mountHostKeyPrompt`), see `hostKeyPromptOpen`. */
   setHostKeyPromptOpen(open: boolean): void;
 }
 
-/** Legt die Dialoghuelle ueber `dialogRoot` (`#dialog-root`) an und legt
- * waehrend einer offenen Ueberlagerung `app` (`#app`) still. Beim Anlegen
- * geschieht noch nichts am DOM. */
+/** Creates the dialog shell over `dialogRoot` (`#dialog-root`) and makes
+ * `app` (`#app`) inert while an overlay is open. Creating it changes nothing
+ * in the DOM yet. */
 export function mountDialogShell(dialogRoot: HTMLElement, app: HTMLElement): DialogShell {
-  /** Der Inhalt der offenen Ueberlagerung, `null`, solange keine offen ist. */
+  /** The content of the open overlay; `null` while none is open. */
   let dialogHandle: { dispose(): void } | null = null;
 
-  // `aria-modal="true"` behauptet Screenreadern, ALLES ausserhalb der
-  // Ueberlagerung sei inert -- von selbst stimmt das nicht: `#dialog-root`
-  // liegt im DOM NACH `#app` (index.html), die Seitenleiste bleibt vollstaendig
-  // gemountet und ihre Knoepfe blieben tab-erreichbar, der Scrim blockiert nur
-  // die Maus, nicht den Tastaturfokus. Ein Tastaturnutzer koennte so hinter dem
-  // Scrim z. B. "Remove" auf einem unsichtbaren Host ausloesen. Diese drei
-  // Stuecke (Fokus-Falle, `#app.inert`, dokumentweiter statt Panel-gebundener
-  // Escape-Handler) machen die Zusage `aria-modal` erst wahr, statt sie nur zu
-  // behaupten. `lastFocusedBeforeDialog` merkt sich, WOHER der Fokus kam, damit
-  // er beim Schliessen dorthin zurueckkehrt (WAI-ARIA-Dialog-Muster), statt
-  // irgendwo (oder nirgends) zu landen.
+  // `aria-modal="true"` tells screen readers that EVERYTHING outside the
+  // overlay is inert. That is not true by itself: `#dialog-root` comes AFTER
+  // `#app` in the DOM (index.html), the sidebar stays mounted and its buttons
+  // would stay reachable with Tab, and the scrim blocks only the mouse, not the
+  // keyboard focus. A keyboard user could trigger "Remove…" on a host behind
+  // the scrim. Three pieces make the promise of `aria-modal` true: the focus
+  // trap, `#app.inert`, and an Escape handler on the document instead of the
+  // panel. `lastFocusedBeforeDialog` remembers WHERE the focus came from, so
+  // that it returns there on close (WAI-ARIA dialog pattern) instead of
+  // landing anywhere or nowhere.
   let lastFocusedBeforeDialog: HTMLElement | null = null;
   let dialogFocusFallback: (() => HTMLElement | null) | null = null;
 
-  /** Steht gerade eine TOFU-Rueckfrage? Gesetzt ueber
-   * `setHostKeyPromptOpen` unten, das main.ts als `onOpenChange` an
-   * `mountHostKeyPrompt` reicht.
+  /** Is a host key prompt (TOFU) open? Set through `setHostKeyPromptOpen`
+   * below, which main.ts passes to `mountHostKeyPrompt` as `onOpenChange`.
    *
-   * Truegen `#host-key-prompt-root` und `#dialog-root` denselben `z-index`,
-   * malte die Ueberlagerung ueber die Rueckfrage, weil `#dialog-root` in
-   * index.html spaeter steht. Der naive Weg -- Seitenleiste "+ Add host" ->
-   * Formular -> Absenden -- fuehrte damit in eine Minute Nichts und danach in
-   * "Connection failed": das Backend blockiert den Handshake in `recv_timeout`,
-   * bis jemand antwortet oder `HOST_KEY_PROMPT_TIMEOUT` (60 s) ablaeuft, und
-   * ein Zeitablauf zaehlt als Ablehnung. Der Fingerabdruck, den der Nutzer
-   * pruefen SOLL, waere dabei zwar gerendert, aber weder sichtbar noch
-   * erreichbar.
+   * The prompt can appear over an open overlay: "Add host" connects from
+   * inside one. The backend holds the SSH handshake until someone answers or
+   * `HOST_KEY_PROMPT_TIMEOUT` (60 s, `commands.rs`) runs out, and then the
+   * attempt ends without a connection. The fingerprint the user is meant to
+   * check has to be visible and reachable all that time.
    *
-   * Die Ebene allein (200 gegen 100, siehe die Stapelleiter in
-   * styles.css) behebt Maus und Sichtbarkeit. Sie behebt NICHT die beiden
-   * Dinge, die diese Datei beisteuert: die Fokus-Falle unten holt den
-   * Fokus in `.dialog-panel` zurueck, egal wo er steht, und `#dialog-root`
-   * bliebe tab-erreichbar. Beides wird stillgelegt, solange eine
-   * Rueckfrage steht.
+   * The stacking level alone (200 against 100, see the stacking ladder in
+   * styles.css) fixes the mouse and the visibility. It does NOT fix the two
+   * things this file adds: the focus trap below pulls the focus back into
+   * `.dialog-panel` wherever it is, and `#dialog-root` would stay reachable
+   * with Tab. Both are switched off while a prompt is open.
    *
-   * Warum die Ueberlagerung dabei NICHT geschlossen wird (die naheliegende
-   * Alternative): sie zeigt in diesem Moment `first-run.ts` mit einem noch
-   * laufenden `connect_host`. Dessen `dispose()` setzt `disposed`, und der
-   * Waechter hinter dem `await` in `first-run.ts` schliesst die Verbindung
-   * dann sofort wieder, sobald sie zustande kommt. Ein Schliessen wuerde
-   * also genau die Verbindung wegwerfen, die der Nutzer mit "Trust and
-   * continue" gerade freigibt -- er beantwortete eine Sicherheitsfrage,
-   * deren einziges Ergebnis waere, dass nichts passiert, und haette
-   * nebenbei seine Eingaben verloren. Auch nicht ausgeblendet
-   * (`hidden`): die Rueckfrage bringt ihren eigenen fensterfuellenden
-   * Scrim mit und verdeckt die Ueberlagerung ohnehin; sichtbar bleiben
-   * darf sie, weil ihr "Connecting..." erklaert, WARUM gerade nach einem
-   * Hostschluessel gefragt wird. Also: ueberlagert und stillgelegt, nicht
-   * geschlossen. */
+   * Why the overlay is NOT closed then (the obvious alternative): over "Add
+   * host" it shows `first-run.ts` with a `connect_host` still running, and
+   * its `dispose()` releases that connection (`releaseConnection`). Closing
+   * would throw away exactly the connection the user is about to allow with
+   * "Trust and continue": they would answer a security question whose only
+   * result is that nothing happens, and lose their input on top. Not hidden
+   * (`hidden`) either: the prompt brings its own window-filling scrim and
+   * covers the overlay anyway, and the overlay may stay visible, because its
+   * "Connecting…" explains WHY a host key is being asked for. So: covered and
+   * inert, not closed. */
   let hostKeyPromptOpen = false;
 
   function onDialogKeydown(event: KeyboardEvent): void {
-    // Solange eine TOFU-Rueckfrage steht, gehoert die Tastatur IHR (siehe
-    // `hostKeyPromptOpen` oben) -- inklusive Escape: das schloesse sonst
-    // die Ueberlagerung und waere der einzige, voellig unbeschilderte Weg zu
-    // einer bedienbaren Rueckfrage. Ein Escape, das mitten in der
-    // Entscheidung die Verbindung dahinter verwirft, ist als Fluchtweg
-    // schlechter als gar keiner -- die Rueckfrage selbst hat mit "Reject"
-    // einen benannten.
+    // While a host key prompt is open, the keyboard belongs to IT (see
+    // `hostKeyPromptOpen` above), Escape included: Escape would otherwise
+    // close the overlay and be the only, entirely unlabelled way to a usable
+    // prompt. An Escape that throws away the connection behind it in the
+    // middle of the decision is a worse way out than none; the prompt has a
+    // named one, "Reject".
     if (hostKeyPromptOpen) return;
     if (event.key === "Escape") {
-      // Waehrend einer IME-Komposition bricht Escape die Komposition ab; es
-      // gehoert dem Feld, nicht dem Dialog (wie in `terminal-search.ts`).
+      // During an IME composition, Escape cancels the composition; it
+      // belongs to the field, not the dialog (as in `terminal-search.ts`).
       if (event.isComposing) return;
       closeDialog();
       return;
@@ -190,9 +175,9 @@ export function mountDialogShell(dialogRoot: HTMLElement, app: HTMLElement): Dia
     const last = focusables[focusables.length - 1];
     const active = document.activeElement;
 
-    // Wickelt am jeweils anderen Ende weiter, UND holt den Fokus zurueck in
-    // die Falle, falls er (z. B. programmatisch) bereits ausserhalb steht --
-    // `!panel.contains(active)` deckt beides mit derselben Zeile ab.
+    // Wraps around at the other end, AND pulls the focus back into the trap
+    // if it is already outside (moved there by code, say);
+    // `!panel.contains(active)` covers both in the same line.
     if (event.shiftKey) {
       if (active === first || !panel.contains(active)) {
         event.preventDefault();
@@ -206,39 +191,35 @@ export function mountDialogShell(dialogRoot: HTMLElement, app: HTMLElement): Dia
     }
   }
 
-  /** Generische Ueberlagerung fuer die drei Formular-Ablaeufe, die den
-   * Rasterbereich NICHT verdraengen duerfen (Add/Edit host, neue Session --
-   * anders als der Erststart bei null Hosts, siehe `showFirstRunInGrid` in
-   * main.ts): `dialogRoot` (`#dialog-root`) liegt ausserhalb von `#app`
-   * (index.html), also ausserhalb von `#grid`, ein bereits gemountetes
-   * Raster samt seiner laufenden Terminals bleibt unberuehrt. `host-form.ts`
-   * und `first-run.ts` bieten selbst keine Abbrechen-Schaltflaeche (nur
-   * `session-dialog.ts` hat "Cancel") -- die Kopfzeile hier mit einer
-   * Schliessen-Schaltflaeche UND Escape schafft fuer alle drei denselben
-   * Fluchtweg, statt ihn dreimal einzeln nachzuruesten.
+  /** The generic overlay for "Add host", "Edit host", "New session", the
+   * settings and quick open. Unlike the first run with no hosts
+   * (`showFirstRunInGrid` in main.ts), it must NOT displace the grid:
+   * `dialogRoot` (`#dialog-root`) lies outside `#app` (index.html), and so
+   * outside `#grid`, and a mounted grid with its running terminals stays
+   * untouched. `host-form.ts` and `first-run.ts` have no cancel button of
+   * their own; the close button in the head AND Escape give every dialog the
+   * same way out, instead of adding one to each.
    *
-   * `options.wide` (Spec 11.1): der Sessiondialog traegt den
-   * Verzeichnisbaum und braucht dafuer 520 statt 480 Pixel -- die Breite
-   * gehoert der Huelle, nicht dem Inhalt, deshalb ein Schalter hier statt
-   * einer Regel in `session-dialog.ts`.
+   * `options.wide` (UI v2 spec §11.1): the session dialog carries the
+   * directory tree and needs 520 instead of 480 pixels. The width belongs to
+   * the shell, not the content, hence a switch here instead of a rule in
+   * `session-dialog.ts`.
    *
-   * `options.large` (Einstellungs-Spec §2): 760 x 540 mit fester Hoehe fuer
-   * den Einstellungsdialog mit Navigation -- ein Bereichswechsel laesst den
-   * Dialog nicht springen, das Panel darin scrollt selbst. */
+   * `options.large` (settings dialog spec 2026-09-14 §2): 760 x 540 with a
+   * fixed height for the settings dialog with its navigation. Switching
+   * sections does not make the dialog jump; the settings panel inside scrolls
+   * by itself. */
   function openDialog(
     options: DialogOptions,
     build: (container: HTMLElement) => { dispose(): void },
   ): DialogHandle {
-    // `closeDialog()` raeumt `dialogRoot` bereits leer, falls eine
-    // vorherige Ueberlagerung noch offen war -- kein zweiter Aufruf hier
-    // noetig.
     closeDialog();
 
     lastFocusedBeforeDialog = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     dialogFocusFallback = options.fallbackFocus ?? null;
-    // Siehe den Kommentar zu `aria-modal` oben: solange die Ueberlagerung
-    // offen ist, ist der Rest der Anwendung fuer Tastatur UND Hilfstechnik
-    // tatsaechlich unerreichbar, nicht nur behauptet.
+    // See the comment on `aria-modal` above: while the overlay is open, the
+    // rest of the app really is out of reach for the keyboard AND assistive
+    // technology, not only claimed to be.
     app.inert = true;
 
     const panel = document.createElement("div");
@@ -252,8 +233,8 @@ export function mountDialogShell(dialogRoot: HTMLElement, app: HTMLElement): Dia
     head.className = "dialog-head";
     const heading = document.createElement("h2");
     heading.textContent = options.title;
-    // UX-Spec §11: der Dialog heisst wie seine Ueberschrift -- hier in der
-    // Huelle, damit jeder Inhalt den Namen bekommt, ohne daran zu denken.
+    // UX spec §11: a dialog is named by its heading. Done here in the shell,
+    // so that every content gets the name without having to think of it.
     heading.id = `dialog-title-${++dialogTitles}`;
     panel.setAttribute("aria-labelledby", heading.id);
     head.appendChild(heading);
@@ -263,10 +244,10 @@ export function mountDialogShell(dialogRoot: HTMLElement, app: HTMLElement): Dia
     closeButton.className = "dialog-close-btn";
     closeButton.setAttribute("aria-label", t("app.close"));
     closeButton.title = t("app.close");
-    // Icon statt eines "✕"-Zeichens (Spec 13): ein Ornament, der
-    // Name steckt weiter in aria-label/title (dasselbe Muster wie tile.close
-    // in grid.ts). Der Kasten haelt die 16 Pixel, `icon()` liefert das SVG
-    // bereits mit `aria-hidden`.
+    // An icon instead of a "✕" character (UI v2 spec §13.2): an ornament,
+    // and the name stays in aria-label and title (the same pattern as the
+    // tile's close button in grid.ts). The box holds the 16 px icon, and
+    // `icon()` already returns the SVG with `aria-hidden`.
     const closeIcon = document.createElement("span");
     closeIcon.className = "icon-box";
     closeIcon.setAttribute("aria-hidden", "true");
@@ -281,33 +262,31 @@ export function mountDialogShell(dialogRoot: HTMLElement, app: HTMLElement): Dia
     panel.appendChild(body);
 
     dialogRoot.appendChild(panel);
-    // Der umgekehrte Fall zu `setHostKeyPromptOpen` unten: eine
-    // Ueberlagerung, die aufgeht, WAEHREND eine Rueckfrage schon steht (per
-    // Tastatur aus der Seitenleiste heraus moeglich). Ohne diese Zeile waere
-    // sie die einzige Ueberlagerung, die nicht stillgelegt ist.
+    // The reverse case of `setHostKeyPromptOpen` below: an overlay that opens
+    // WHILE a prompt is already open. Without this line it would be the only
+    // overlay that is not inert.
     dialogRoot.inert = hostKeyPromptOpen;
 
     const contentHandle = build(body);
     dialogHandle = contentHandle;
 
-    // Escape haengt am `document`, NICHT am `panel` (siehe den Kommentar zu
-    // `aria-modal` oben): ein Panel-gebundener Handler greift nur, solange
-    // der Fokus noch INNERHALB des Panels steht -- steht er ausserhalb, genau
-    // der Fall, gegen den Fokus-Falle und `inert` antreten, bliebe Escape
-    // wirkungslos. Auf `keydown` statt `keyup`, dasselbe Ereignis, an dem auch
-    // der Tab-Umlauf oben haengt.
+    // Escape listens on the `document`, NOT on the `panel` (see the comment
+    // on `aria-modal` above): a handler on the panel acts only while the
+    // focus is INSIDE it. When it is outside, the very case the focus trap and
+    // `inert` are there for, Escape would do nothing. On `keydown` rather
+    // than `keyup`: the same event the Tab wrap above listens to.
     document.addEventListener("keydown", onDialogKeydown);
 
-    // Fokus als ERSTES Bedienelement in die Ueberlagerung (WAI-ARIA-
-    // Dialog-Muster) -- die Schliessen-Schaltflaeche ist im DOM tatsaechlich
-    // das erste Tab-Ziel (Kopfzeile vor Koerper), kein Sonderfall.
+    // The focus moves to the FIRST control of the overlay (WAI-ARIA dialog
+    // pattern): the close button really is the first tab stop in the DOM
+    // (head before body), no special case.
     closeButton.focus();
 
     return {
       body,
-      // `closeDialog()` leert `dialogRoot`: haengt das Panel dort nicht
-      // mehr, ist diese Ueberlagerung schon zu oder ersetzt, und ein spaeter
-      // Aufruf darf nicht ihre Nachfolgerin schliessen.
+      // `closeDialog()` empties `dialogRoot`: when the panel no longer hangs
+      // there, this overlay is already closed or replaced, and a late call
+      // must not close its successor.
       close: () => {
         if (panel.parentNode === dialogRoot) closeDialog();
       },
@@ -319,15 +298,15 @@ export function mountDialogShell(dialogRoot: HTMLElement, app: HTMLElement): Dia
     dialogHandle = null;
     dialogRoot.replaceChildren();
     document.removeEventListener("keydown", onDialogKeydown);
-    // NICHT unbedingt `false`: steht gerade eine TOFU-Rueckfrage offen, haelt
-    // SIE #app weiter fest -- sonst waere die Seitenleiste dahinter fuer die
-    // Dauer der Rueckfrage wieder per Tab erreichbar, nur weil diese generische
-    // Ueberlagerung zufaellig gleichzeitig geschlossen wurde.
+    // NOT simply `false`: while a host key prompt is open, IT keeps #app
+    // inert. Otherwise the sidebar behind it would be reachable with Tab for
+    // the rest of the prompt, only because this overlay closed at the same
+    // time.
     app.inert = hostKeyPromptOpen;
-    // Fokus zurueck auf das Element, das die Ueberlagerung geoeffnet hat
-    // (WAI-ARIA-Dialog-Muster) -- `document.contains` schuetzt gegen ein
-    // inzwischen aus dem DOM entferntes Element (z. B. ein Sidebar-Eintrag,
-    // dessen Host in der Zwischenzeit entfernt wurde).
+    // The focus returns to the element that opened the overlay (WAI-ARIA
+    // dialog pattern). `document.contains` guards against an element that has
+    // left the DOM since, such as a sidebar row whose host was removed in the
+    // meantime; then `fallbackFocus` decides.
     const originalTarget = lastFocusedBeforeDialog;
     const returnTarget = originalTarget && originalTarget !== document.body && document.contains(originalTarget)
       ? originalTarget
@@ -339,30 +318,27 @@ export function mountDialogShell(dialogRoot: HTMLElement, app: HTMLElement): Dia
     lastFocusedBeforeDialog = null;
   }
 
-  /** Siehe `hostKeyPromptOpen` oben fuer die volle Begruendung. `inert`
-   * deckt beide Kanaele auf einmal ab, die ein z-index nicht erreicht:
-   * kein Klick und kein Tab-Stopp mehr in der Ueberlagerung, und sie ist
-   * fuer Hilfstechnik weg -- dasselbe Werkzeug, mit dem `openDialog`
-   * bereits `#app` stilllegt, nur eine Ebene weiter oben angesetzt. */
+  /** See `hostKeyPromptOpen` above for the full reason. `inert` covers at
+   * once both channels a z-index cannot reach: no click and no tab stop in
+   * the overlay any more, and it is gone for assistive technology. The same
+   * tool `openDialog` uses to make `#app` inert, one level higher. */
   function setHostKeyPromptOpen(open: boolean): void {
     hostKeyPromptOpen = open;
     dialogRoot.inert = open;
-    // Auch die Anwendung selbst, nicht nur die Dialogebene: sonst ist die
-    // Seitenleiste hinter dem Scrim per Tab erreichbar, bis hin zu "Remove".
-    // Frei nur, wenn AUCH kein generischer Dialog offen ist (`dialogHandle`,
-    // siehe `openDialog`/`closeDialog` oben) -- eine TOFU-Rueckfrage, die
-    // schliesst, waehrend "Add host" noch offen ist, darf #app nicht vorzeitig
-    // freigeben.
+    // The app too, not only the dialog layer: otherwise the sidebar behind
+    // the scrim is reachable with Tab, up to "Remove…". Released only when no
+    // generic dialog is open EITHER (`dialogHandle`, see `openDialog` and
+    // `closeDialog` above): a host key prompt that closes while "Add host" is
+    // still open must not release #app early.
     app.inert = open || dialogHandle !== null;
   }
 
   return {
     openDialog,
     closeDialog,
-    // Auch die Rueckfrage zaehlt: sie liegt ueber allem und haelt `#app` wie
-    // eine Ueberlagerung fest. Ohne sie holte Escape hinter ihrem Scrim eine
-    // maximierte Kachel zurueck, und Strg+Umschalt+N oder P oeffneten Dialoge
-    // darunter.
+    // The prompt counts too: it lies above everything and keeps `#app` inert
+    // like an overlay. Without it, Escape behind its scrim would restore a
+    // maximized tile, and Ctrl+Shift+N or P would open dialogs below it.
     isDialogOpen: () => dialogHandle !== null || hostKeyPromptOpen,
     setHostKeyPromptOpen,
   };
