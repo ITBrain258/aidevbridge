@@ -12,10 +12,27 @@ const ENGLISH = [
   'scripts/comment-only-diff.mjs',
   'scripts/comment-only-diff.test.mjs',
   'scripts/comment-language.test.mjs',
+  'src-tauri/build.rs',
+  'src-tauri/src/commands/connect_tests.rs',
+  'src-tauri/src/commands/history_tests.rs',
+  'src-tauri/src/commands/hosts.rs',
+  'src-tauri/src/commands/inventory.rs',
+  'src-tauri/src/commands/terminal_ownership_tests.rs',
+  'src-tauri/src/commands/tofu_tests.rs',
+  'src-tauri/src/connection.rs',
+  'src-tauri/src/connection/',
+  'src-tauri/src/lib.rs',
   'src-tauri/src/local_network.rs',
+  'src-tauri/src/main.rs',
+  'src-tauri/src/paths.rs',
+  'src-tauri/src/preflight.rs',
   'src-tauri/src/remote/',
+  'src-tauri/src/settings.rs',
   'src-tauri/src/ssh/',
+  'src-tauri/src/status.rs',
+  'src-tauri/src/status/',
   'src-tauri/src/tmux/',
+  'src-tauri/src/transport/',
   'src/globals.d.ts',
   'src/i18n/',
   'src/icons.test.ts',
@@ -29,6 +46,14 @@ const ENGLISH = [
   'src/random-id.test.ts',
   'src/random-id.ts',
   'src/state/',
+  'src/terminal-clipboard.test.ts',
+  'src/terminal-clipboard.ts',
+  'src/terminal-fit.test.ts',
+  'src/terminal-fit.ts',
+  'src/terminal-open-queue.test.ts',
+  'src/terminal-open-queue.ts',
+  'src/terminal-prefs.test.ts',
+  'src/terminal-prefs.ts',
   'src/theme.test.ts',
   'src/theme.ts',
   'src/touch-keys.test.ts',
@@ -37,7 +62,16 @@ const ENGLISH = [
   'src/touch-scroll.ts',
   'src/version.test.ts',
   'src/version.ts',
+  'src/views/dialog.test.ts',
+  'src/views/dialog.ts',
   'src/views/quick-open.ts',
+  'src/views/session-dialog.test.ts',
+  'src/views/session-dialog.ts',
+  'src/views/terminal-menu.test.ts',
+  'src/views/terminal-menu.ts',
+  'src/views/terminal-search.addon.test.ts',
+  'src/views/terminal-search.test.ts',
+  'src/views/terminal-search.ts',
 ];
 
 // Words that are common in German and do not occur in English prose.
@@ -50,12 +84,16 @@ const GERMAN =
 const HISTORY =
   /\bPR #\d+|\bPunkt \d+|\bBefund\b|\bDurchsicht\b|\b\d{1,2}\.\d{1,2}\.(?:20\d\d)?(?![\w.])|\bPhase [A-D]\b|\bZ\d\.\d+\b|\breview round\b|\bfinding \d+/i;
 
+// A cited file name keeps its German words (`messung-...-und-...md`); only
+// the prose around it has to be English.
+const FILE_NAME = /[\w./-]+\.(?:md|jsonl?|rs|ts|mjs|css|html|toml|ya?ml)\b/g;
+
 /** @param {string} comment @returns {string[]} */
 export function problems(comment) {
   /** @type {string[]} */
   const found = [];
   for (const line of comment.split('\n')) {
-    const german = GERMAN.exec(line);
+    const german = GERMAN.exec(line.replace(FILE_NAME, ''));
     if (german) found.push(`German "${german[0]}" in ${JSON.stringify(line.trim())}`);
     const history = HISTORY.exec(line);
     if (history) found.push(`history "${history[0]}" in ${JSON.stringify(line.trim())}`);
@@ -69,6 +107,7 @@ test('German words and work history are found', () => {
   assert.equal(problems('/* changed in PR #12 */').length, 1);
   assert.equal(problems('// seit dem 05.11. so').length, 2);
   assert.equal(problems('// see Punkt 15').length, 1);
+  assert.equal(problems('// Messung in messung-2026-10-25-m31-abnahme.md, und mehr').length, 1);
   assert.deepEqual(problems('// works with tmux 3.3a and version 1.2.10 since 0.3.9'), []);
 });
 
@@ -78,6 +117,7 @@ test('English comments pass, also with words German shares', () => {
     '/** Reads the file (spec 2026-10-25 §6.3). */',
     '// tmux 3.3a and 3.6 answer the same; see messung-2026-11-16-shell.md.',
     '// An empty name is refused before the host is asked.',
+    '// Measured on a real host (`messung-2026-11-16-shell-ausgabe-und-listenfrist.md`).',
   ]) {
     assert.deepEqual(problems(comment), [], comment);
   }
