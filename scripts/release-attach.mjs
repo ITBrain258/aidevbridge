@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Welche Pakete der Veroeffentlichungsjob an das GitHub-Release seines Tags
-// haengt. Eine schon veroeffentlichte Datei wird nie durch andere Bytes
-// ersetzt; im Zweifel bricht der Lauf ab, statt etwas hochzuladen.
+// Which packages the publish job attaches to the GitHub release of its tag. A
+// file already published is never replaced by other bytes; when in doubt the
+// run stops instead of uploading anything.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,26 +11,26 @@ const ensure = (condition, message) => { if (!condition) throw new Error(message
 const SHA256 = /^[a-f0-9]{64}$/;
 const sha256Of = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 
-// groups: je Plattform die Dateien des neuen Baus, { name, sha256, path }.
-// assets: die Dateien am Release, { name, digest }, digest "sha256:<hex>"
-// oder null (GitHub fuehrt nicht fuer jedes Asset einen digest).
+// groups: for each platform the files of the new build, { name, sha256, path }.
+// assets: the files on the release, { name, digest }, with digest
+// "sha256:<hex>" or null (GitHub does not keep a digest for every asset).
 //
-// Entschieden wird je Gruppe, weil der Releasetext die Hashes einer Plattform
-// als Block nennt:
-// - Alle Dateien sind da: die Gruppe bleibt, wie sie ist, auch wenn der neue
-//   Bau andere Hashes hat. Ein Neubau desselben Tags ist selten bitgleich,
-//   und ein Handlauf, der den Tag nennt, soll trotzdem die fehlende andere
-//   Plattform anhaengen koennen. Haben alle genau die Bytes des neuen Baus,
-//   schreibt der Lauf ihren Abschnitt im Text noch einmal: Brach ein frueherer
-//   Lauf nach dem Hochladen und vor dem Text ab, etwa beim Wiederholen des
-//   Publish-Jobs mit denselben Artefakten, fehlten dort sonst ihre Hashes.
-// - Keine Datei ist da: die ganze Gruppe wird hochgeladen.
-// - Ein Teil ist da: nur wenn jede vorhandene Datei genau die Bytes des neuen
-//   Baus hat, kommen die fehlenden dazu. Ein abweichender oder fehlender
-//   digest ist ein Konflikt, denn sonst mischte das Release zwei Builds und der
-//   neue Text nennte fuer die alte Datei einen falschen Hash. Es gibt keinen
-//   Ersatzweg ueber das Herunterladen der Datei.
-// Ein Konflikt irgendwo leert den ganzen Plan.
+// The decision is made per group, because the release text names the hashes
+// of a platform as one block:
+// - All files are there: the group stays as it is, even if the new build has
+//   other hashes. A rebuild of the same tag is rarely bit for bit the same,
+//   and a manual run that names the tag must still be able to attach the
+//   missing other platform. If all of them have exactly the bytes of the new
+//   build, the run writes their section of the text again: a run that stopped
+//   after the upload and before the text (when the publish job is re-run with
+//   the same artifacts, say) would otherwise leave their hashes out.
+// - No file is there: the whole group is uploaded.
+// - Some are there: the missing ones are added only if every file present has
+//   exactly the bytes of the new build. A different or missing digest is a
+//   conflict, because otherwise the release would mix two builds and the new
+//   text would name a wrong hash for the old file. There is no fallback that
+//   downloads the file.
+// A conflict anywhere empties the whole plan.
 export function attachPlan({ groups, assets }) {
   ensure(Array.isArray(groups) && groups.length > 0, 'No platform group to attach');
   ensure(Array.isArray(assets), 'The release assets are missing');
@@ -64,11 +64,11 @@ export function attachPlan({ groups, assets }) {
   return conflicts.length > 0 ? { upload: [], notes: [], skipped, conflicts } : { upload, notes, skipped, conflicts };
 }
 
-// Die Dateien einer Plattform aus ihrem release-manifest.json. Jede lokale
-// Datei muss die Bytes haben, die das Manifest nennt, sonst vergliche der Plan
-// etwas anderes, als hochgeladen wird. Zum Disk-Image gehoert die Datei
-// <dmg>.sha256 mit dem Hash aus dem Manifest; sie steht in keinem Manifest
-// und wird hier gehasht.
+// The files of one platform from its release-manifest.json. Every local file
+// must have the bytes the manifest names, or the plan would compare something
+// other than what is uploaded. The disk image comes with the file
+// <dmg>.sha256, which holds the hash from the manifest; it is in no manifest
+// and is hashed here.
 function manifestGroup(name, manifestFile) {
   const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
   ensure(Array.isArray(manifest.artifacts) && manifest.artifacts.length > 0, `${manifestFile} names no artifacts`);

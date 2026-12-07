@@ -5,8 +5,9 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-// Das Inventar liest diesen Checkout so, wie er ist: installierte node_modules, Git und src/.
-// Ohne Git-Checkout (Quell-ZIP) gibt es nichts zu inventarisieren; dann werden die Tests uebersprungen.
+// The inventory reads this checkout as it is: installed node_modules, git and
+// src/. Without a git checkout (source ZIP) there is nothing to inventory, and
+// the tests are skipped.
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const script = path.join(repository, 'scripts', 'release-license-inventory-frontend.mjs');
 let skip = false;

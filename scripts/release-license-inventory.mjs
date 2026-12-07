@@ -17,10 +17,11 @@ if (process.argv.slice(2).some(x => x !== '--write')) throw new Error('Only --wr
 const sha = b => crypto.createHash('sha256').update(b).digest('hex');
 const slash = p => p.replaceAll('\\', '/');
 const relative = p => slash(path.relative(root, p));
-// R6.2: keine Profilpfade im Inventar. Dateien unter CARGO_HOME und RUSTUP_HOME
-// erscheinen als $CARGO_HOME/... und $RUSTUP_HOME/..., Dateien im Checkout relativ
-// zu ihm. `neutral` tut dasselbe in jedem Text der Ausgabe (Rohausgaben von cargo,
-// Build-Belege, Paket-IDs), in jeder Schreibweise; die Lizenztexte bleiben unberuehrt.
+// No profile paths in the inventory. Files under CARGO_HOME and RUSTUP_HOME
+// appear as $CARGO_HOME/... and $RUSTUP_HOME/..., files in the checkout
+// relative to it. `neutral` does the same in every text of the output (raw
+// output of cargo, build evidence, package IDs), in any case and with either
+// slash; the license texts stay untouched.
 const cargoHome = path.resolve(process.env.CARGO_HOME ?? path.join(os.homedir(), '.cargo'));
 const rustupHome = path.resolve(process.env.RUSTUP_HOME ?? path.join(os.homedir(), '.rustup'));
 const homes = [[cargoHome, '$CARGO_HOME'], [rustupHome, '$RUSTUP_HOME']];

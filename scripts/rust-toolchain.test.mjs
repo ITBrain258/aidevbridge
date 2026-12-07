@@ -5,18 +5,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// rust-toolchain.toml legt die Rust-Version fest, aber sie steht noch an
-// vielen anderen Stellen: als TOOLCHAIN in den Release-Skripten (der
-// Windows-Bau setzt damit RUSTUP_TOOLCHAIN und uebergeht die Toolchain-Datei),
-// in den Lizenzauswahlen, in den dtolnay-Pins der Workflows und in der
-// Anleitung. Dieser Test liest alle diese Stellen nur als Text, importiert
-// keines der Skripte und meldet jede, die von rust-toolchain.toml abweicht.
+// rust-toolchain.toml sets the Rust version, but it also appears in many other
+// places: as TOOLCHAIN in the release scripts (the Windows and macOS builds
+// set RUSTUP_TOOLCHAIN from it, which overrides the toolchain file), in the
+// license selections, in the dtolnay pins and "Rust x.y.z" mentions of the
+// workflows, in .github/dependabot.yml and in the building guide. This test
+// reads all these places as text only, imports none of the scripts and
+// reports each one that differs from rust-toolchain.toml.
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORKFLOWS = '.github/workflows';
 const DTOLNAY = 'dtolnay/rust-toolchain@';
 
-// Genau eine TOOLCHAIN-Konstante je Release-Skript.
+// Exactly one TOOLCHAIN constant per release script.
 const TOOLCHAIN_CONSTANT = { pattern: /^(?:export )?const TOOLCHAIN = '([^']+)';/m, count: 1 };
 const LICENSE_SCOPE = { json: ['scope', 'rust_toolchain'] };
 const RULES = {
@@ -34,8 +35,9 @@ const RULES = {
     { pattern: /--toolchain (\d+\.\d+\.\d+)/g, min: 1 },
   ],
 };
-// Fuer jede Datei unter .github/workflows: Jede Zeile mit dem dtolnay-Pin muss
-// Commit und Versionskommentar tragen, und jede Erwaehnung "Rust x.y.z" zaehlt.
+// For every file under .github/workflows: each line with the dtolnay pin must
+// carry the commit and a version comment, and each mention "Rust x.y.z"
+// counts.
 const WORKFLOW_RULES = [
   { marker: DTOLNAY, pattern: /dtolnay\/rust-toolchain@([0-9a-f]{40}) # (\S+)\s*$/ },
   { pattern: /\bRust (\d+\.\d+\.\d+)\b/g },
@@ -44,9 +46,9 @@ const WORKFLOW_RULES = [
 const lineAt = (text, index) => text.slice(0, index).split('\n').length;
 const where = mention => (mention.line ? `${mention.file}:${mention.line}` : mention.file);
 
-// Alle Versionsangaben einer Datei nach ihren Regeln, als { file, line,
-// value } (bei einem dtolnay-Pin dazu sha), und als errors jede Pflichtstelle,
-// die fehlt, doppelt ist oder nicht die erwartete Form hat. CRLF zaehlt wie LF.
+// Every version mention of a file by its rules, as { file, line, value } (plus
+// sha for a dtolnay pin), and as errors each required place that is missing,
+// doubled or not in the expected form. CRLF counts as LF.
 function toolchainMentions(name, text, rules) {
   const normal = text.replaceAll('\r\n', '\n');
   const mentions = [];
@@ -88,9 +90,9 @@ function toolchainMentions(name, text, rules) {
   return { mentions, errors };
 }
 
-// Jede Abweichung als eine Zeile: fehlende Pflichtstellen, jede Version
-// ungleich channel und jeder dtolnay-Pin auf einem anderen Commit als die
-// meisten Pins.
+// Each deviation as one line: missing required places, every version other
+// than channel, and every dtolnay pin on a commit other than that of most
+// pins.
 function deviations(channel, results) {
   const problems = results.flatMap(result => result.errors);
   const mentions = results.flatMap(result => result.mentions);
@@ -124,7 +126,7 @@ function repositoryMentions() {
   for (const [relative, rules] of Object.entries(RULES)) scan(relative, rules);
   const workflows = fs.readdirSync(path.join(ROOT, ...WORKFLOWS.split('/'))).filter(name => /\.ya?ml$/.test(name)).sort();
   for (const name of workflows) scan(`${WORKFLOWS}/${name}`, WORKFLOW_RULES);
-  // Ohne einen einzigen Pin wuerde der Abgleich der Workflows nichts pruefen.
+  // Without a single pin the check of the workflows would check nothing.
   if (!results.some(result => result.mentions.some(mention => mention.sha))) {
     results.push({ mentions: [], errors: [`${WORKFLOWS}: no ${DTOLNAY.slice(0, -1)} pin found`] });
   }
@@ -132,7 +134,7 @@ function repositoryMentions() {
 }
 
 test('rust-toolchain.toml pins an exact Rust version', () => {
-  // Ein Kanal wie stable oder 1.97 wuerde jeden Abgleich unten aushebeln.
+  // A channel such as stable or 1.97 would defeat every comparison below.
   assert.match(readChannel(), /^\d+\.\d+\.\d+$/);
 });
 
@@ -142,7 +144,8 @@ test('every pinned Rust version matches rust-toolchain.toml', () => {
   assert.equal(problems.length, 0, `Rust version pins disagree with rust-toolchain.toml (${channel}):\n${problems.join('\n')}`);
 });
 
-// Die Selbsttests zeigen mit synthetischem Text, dass der Abgleich beisst.
+// The self-tests show with synthetic text that the check catches what it
+// should.
 const SHA_A = 'a'.repeat(40);
 const SHA_B = 'b'.repeat(40);
 const workflow = (sha, version) => `jobs:\n  rust:\n    steps:\n      - uses: ${DTOLNAY}${sha} # ${version}\n`;

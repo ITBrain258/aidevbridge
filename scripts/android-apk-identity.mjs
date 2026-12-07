@@ -1,27 +1,27 @@
 #!/usr/bin/env node
-// Prueft, wer die gebaute APK ist. Dateinamen, Releasetext und Store-Eintrag
-// nehmen die Version aus package.json und dem Tag; die APK selbst nimmt sie
-// aus tauri.properties, das die Tauri-CLI beim Bau erzeugt. Fehlt diese Datei,
-// faellt src-tauri/gen/android/app/build.gradle.kts ohne Meldung auf
-// versionCode 1 und versionName "1.0" zurueck. Darum fragt der Build-Job von
-// android.yml die APK selbst: `aapt2 dump badging` aus den Build-Tools des SDK
-// nennt in der Zeile `package:` Paketname, versionCode und versionName, und
-// dieses Skript vergleicht sie mit package.json (versionCode nach der Formel
-// von Tauri, android-version.mjs).
+// Checks the identity of the built APK. File names, release text and store
+// listing take the version from package.json and the tag; the APK itself
+// takes it from tauri.properties, which the Tauri CLI generates during the
+// build. Without that file, src-tauri/gen/android/app/build.gradle.kts falls
+// back to versionCode 1 and versionName "1.0" without a word. So the build
+// job of android.yml asks the APK itself: `aapt2 dump badging` from the SDK's
+// build tools names the package name, versionCode and versionName in its
+// `package:` line, and this script compares them with package.json (the
+// versionCode by Tauri's formula, android-version.mjs).
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { versionCode } from './android-version.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-// Die Anwendungs-ID: identifier in src-tauri/tauri.conf.json, applicationId in
-// build.gradle.kts und PACKAGE_NAME in android.yml (der Test gleicht sie ab).
+// The application ID: identifier in src-tauri/tauri.conf.json, applicationId
+// in build.gradle.kts and PACKAGE_NAME in android.yml (the test compares them).
 export const PACKAGE_NAME = 'io.github.itbrain258.aidevbridge';
 
-// Die Attribute der einen Zeile `package: name='...' versionCode='...' ...`
-// aus der Ausgabe von `aapt2 dump badging`. Die Schluessel zaehlen genau, damit
-// platformBuildVersionName nicht fuer versionName gehalten wird. Unter Windows
-// endet jede Zeile der Ausgabe mit CRLF.
+// The attributes of the one line `package: name='...' versionCode='...' ...`
+// in the output of `aapt2 dump badging`. Keys match exactly, so that
+// platformBuildVersionName is not taken for versionName. On Windows every line
+// of the output ends with CRLF.
 /**
  * @param {string} output
  * @returns {Record<string, string>}
@@ -32,10 +32,10 @@ export function badgingPackage(output) {
   return Object.fromEntries([...found[0].matchAll(/\s([A-Za-z][\w-]*)='([^']*)'/g)].map(match => [match[1], match[2]]));
 }
 
-// Jede Abweichung der APK von der erwarteten Identitaet als eine Zeile; leer,
-// wenn Paketname, versionName und versionCode stimmen.
+// Each way the APK differs from the expected identity, one line each; empty
+// when package name, versionName and versionCode match.
 /**
- * @param {string} output Ausgabe von `aapt2 dump badging`
+ * @param {string} output output of `aapt2 dump badging`
  * @param {{ version: string, packageName?: string }} expected
  * @returns {string[]}
  */
@@ -51,11 +51,11 @@ export function identityProblems(output, { version, packageName = PACKAGE_NAME }
   return problems;
 }
 
-// Als Programm gestartet? Verglichen werden die echten Pfade: Ueber einen Pfad
-// mit Symlink oder Junction gestartet, nennt import.meta.url den echten Pfad
-// und process.argv[1] den angegebenen. Ein Vergleich der beiden Texte
-// uebersprange dann die Pruefung ohne Ausgabe und mit Exit 0, und der Build-Job
-// hielte die APK fuer geprueft.
+// Started as a program? The real paths are compared: started through a path
+// with a symlink or junction, import.meta.url names the real path and
+// process.argv[1] the one given. Comparing the two as text would then skip the
+// check with no output and exit 0, and the build job would take the APK as
+// checked.
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
   try {
     const [file, ...rest] = process.argv.slice(2);

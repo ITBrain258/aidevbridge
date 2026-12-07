@@ -4,23 +4,23 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// packages.yml und android.yml veroeffentlichen nur bei einem Release, ihre
-// Schritte dafuer laufen in keinem Pull Request. Dieser Test liest die beiden
-// Dateien als Text, ohne YAML-Bibliothek, und haelt fest, was dort stehen
-// muss:
-// - Jeder Job, der fuer ein Release baut, prueft vor dem Bau, dass der Commit
-//   auf main liegt (scripts/release-on-main.mjs), und nur in Laeufen, die
-//   veroeffentlichen koennen. Der Schritt besteht aus genau diesem Aufruf, und
-//   der Job checkt genau einmal aus, davor.
-// - Wer signiert, installiert oder veroeffentlicht, haengt ueber `needs` an
-//   den Jobs davor.
-// - Ein Release entsteht nie als "Latest"; die Marke setzt erst der Schritt
-//   nach der Pruefung auf Vollstaendigkeit (scripts/release-latest.mjs), deren
-//   Ergebnis nur dieses Skript schreibt. Wer davor den Text des Release
-//   schreibt, laesst die Marke, wo sie ist.
-// - Der Build-Job von android.yml fragt die gebaute APK nach ihrer Identitaet.
-// - Jedes Skript, das ein Workflow aufruft, gibt es. CRLF zaehlt wie LF, eine
-//   mit `\` fortgesetzte Zeile wie eine einzige.
+// packages.yml and android.yml publish only for a release, and their steps for
+// that run in no pull request. This test reads the two files as text, without
+// a YAML library, and pins down what has to be there:
+// - Every job that builds for a release checks before the build that the
+//   commit is on main (scripts/release-on-main.mjs), and only in runs that can
+//   publish. The step consists of exactly this call, and the job checks out
+//   exactly once, before it.
+// - The jobs that sign, install or publish depend on the jobs before them
+//   through `needs`.
+// - A release is never created as "Latest"; only the step after the check for
+//   completeness (scripts/release-latest.mjs) sets the mark, and only that
+//   script writes the check's result. A step before it that writes the text of
+//   the release leaves the mark where it is.
+// - The build job of android.yml asks the built APK for its identity and
+//   records the evidence of its native libraries.
+// - Every script a workflow runs exists. CRLF counts as LF, and a line
+//   continued with `\` as a single one.
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORKFLOWS = '.github/workflows';
@@ -28,19 +28,21 @@ const PUBLISHING = "if: env.PUBLISH_TAG != ''";
 const GATE = 'run: node scripts/release-on-main.mjs';
 const COMPLETE = "if: steps.complete.outputs.latest == 'true'";
 const MARK = 'run: gh release edit "$PUBLISH_TAG" --latest';
-// Die zwei Zeilen vor `gh release edit ... "$keep"`: Sie geben dem Aufruf die
-// Marke mit, die das Release gerade hat. Nur "HTTP 404" heisst, dass kein
-// Release die Marke traegt; jeder andere Fehler bricht ab, statt sie zu nehmen.
+// The two lines before `gh release edit ... "$keep"`: they make the call keep
+// the mark as the release has it now. Only "HTTP 404" means that no release
+// carries the mark; any other error stops the step instead of taking the mark
+// away.
 const KEEP = [
   `latest=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name 2> "$RUNNER_TEMP/latest-tag.err") || { grep -qF '(HTTP 404)' "$RUNNER_TEMP/latest-tag.err" || { cat "$RUNNER_TEMP/latest-tag.err" >&2; exit 1; }; latest=; }`,
   'if [ "$latest" = "$tag" ]; then keep=--latest; else keep=--latest=false; fi',
 ];
 const KEEP_LINES = KEEP.join('\n            ');
-// Bis 0.3.8: Ein Fehler der Abfrage galt als "kein Release ist das neueste".
+// A one-line form in which a failed query counts as "no release is the latest
+// one"; the check refuses it.
 const KEEP_BEFORE_0_3_9 = 'if [ "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name 2> /dev/null || true)" = "$tag" ]; then keep=--latest; else keep=--latest=false; fi';
-// Je Workflow: die Jobs, die fuer ein Release bauen, mit ihrem Baubefehl, der
-// Job, der veroeffentlicht, und die Jobs, die auf andere warten, mit genau
-// diesen.
+// For each workflow: the jobs that build for a release, with their build
+// command; the job that publishes; and the jobs that wait for others, with
+// exactly those.
 const RELEASE = {
   'packages.yml': {
     builds: { 'macos-package': 'npm run build:macos', 'windows-package': 'npm run build:windows' },
@@ -52,21 +54,20 @@ const RELEASE = {
 
 /** @param {string} text */
 const lines = text => text.replaceAll('\r\n', '\n').split('\n');
-// Entfernt einen Kommentar: ab einem `#` am Zeilenanfang oder nach Leerraum,
-// ausserhalb von Anfuehrungszeichen. So lesen ihn YAML und die Shell; ein `#`
-// in einem Wort (`${tag#v}`, `a#b`) beginnt keinen. Bleibt in der Zeile ein
-// Anfuehrungszeichen offen (ein Text ueber mehrere Zeilen), bleibt sie ganz
-// stehen: Der Abgleich sieht dann eher einen Kommentar zu viel als einen
-// Befehl zu wenig.
+// Removes a comment: from a `#` at the start of the line or after white space,
+// outside quotes. That is how YAML and the shell read it; a `#` inside a word
+// (`${tag#v}`, `a#b`) starts none. If a quote stays open in the line (a text
+// over several lines), the whole line stays: the check would rather see one
+// comment too many than one command too few.
 /** @param {string} line */
 const stripComment = line => {
   const [, code, rest] = /^((?:(?:[^\s"'#]|"[^"]*"|'[^']*')#*|\s)*)(.*)$/.exec(line) ?? ['', line, ''];
   return (rest.startsWith('#') ? code : line).trimEnd();
 };
 
-// Die Zeilen ohne Kommentare. Eine Zeile, die mit `\` endet, setzt die Shell
-// in der naechsten fort; beide zaehlen hier als eine, mit der Einrueckung der
-// ersten. Ein `\` in einem Kommentar setzt nichts fort.
+// The lines without comments. The shell continues a line that ends with `\`
+// in the next one; here both count as one, with the indentation of the first.
+// A `\` in a comment continues nothing.
 /**
  * @param {string} text
  * @returns {string[]}
@@ -86,11 +87,11 @@ function logicalLines(text) {
   return joined;
 }
 
-// Die Jobs eines Workflows: je Job, worauf er wartet (`needs`, als ein Name,
-// als Liste in eckigen Klammern oder als Liste mit Spiegelstrichen), und seine
-// Schritte, jeder als seine Zeilen ohne Kommentare in der Reihenfolge der
-// Datei. Jobs stehen mit zwei Leerzeichen unter `jobs:`, ihre Schluessel mit
-// vier, Schritte beginnen mit `      - ` unter `steps:`.
+// The jobs of a workflow: for each job, what it waits for (`needs`, as one
+// name, as a list in square brackets or as a list of dashed items), and its
+// steps, each as its lines without comments, in the order of the file. Jobs
+// are indented by two spaces under `jobs:`, their keys by four, and steps
+// begin with `      - ` under `steps:`.
 /**
  * @typedef {{ needs: string[], steps: string[][] }} Job
  * @param {string} text
@@ -127,13 +128,13 @@ function workflowJobs(text) {
 
 /** @param {string[][]} steps @param {string} needle */
 const stepsWith = (steps, needle) => steps.map((step, index) => ({ step, index })).filter(({ step }) => step.some(line => line.includes(needle)));
-// Ob der Schritt den Eintrag (Schluessel und Wert) genau so hat: als eigene
-// Zeile auf der Ebene des Schritts und ohne tiefer eingerueckte Zeile danach,
-// die YAML an den Wert haengt (`|| true` in der Folgezeile).
+// Whether the step has the entry (key and value) exactly like this: as a line
+// of its own at the step's level, and without a more deeply indented line
+// after it, which YAML would append to the value (`|| true` on the next line).
 /** @param {string[]} step @param {string} entry */
 const hasEntry = (step, entry) => step.some((line, index) => (line === `        ${entry}` || line === `      - ${entry}`) && !/^ {9,}\S/.test(step[index + 1] ?? ''));
 
-// Jede Abweichung eines Workflows als eine Zeile.
+// Each deviation of a workflow as one line.
 /**
  * @param {string} name
  * @param {string} text
@@ -152,20 +153,21 @@ function deviations(name, text, expected) {
     else {
       const gate = gates[0];
       if (!hasEntry(gate.step, PUBLISHING)) problems.push(`${name}: the main check of job ${job} must run with "${PUBLISHING}"`);
-      // `|| true`, continue-on-error, eine andere Shell: Alles, was den
-      // Schritt bestehen laesst, obwohl das Skript scheitert, steht in der
-      // Zeile `run` oder in einer weiteren Zeile.
+      // `|| true`, continue-on-error, another shell: anything that lets the
+      // step pass although the script fails is in the `run` line or in a line
+      // of its own.
       if (!hasEntry(gate.step, GATE)) problems.push(`${name}: the main check of job ${job} must be exactly "${GATE}"`);
       const extra = gate.step.map((line, index) => (index === 0 ? line.replace(/^ {6}- /, '        ') : line)).filter(line => !/^ {8}(?:name|if|run): /.test(line));
       if (extra.length > 0) problems.push(`${name}: the main check of job ${job} must have nothing but its name, "if" and "run", found "${extra[0].trim()}"`);
       if (builds.length > 0 && gate.index > builds[0].index) problems.push(`${name}: the main check of job ${job} must come before "${command}"`);
-      // Die Pruefung gilt dem ausgecheckten Commit; ein zweiter Checkout nach
-      // ihr baute einen anderen.
+      // The check is about the checked-out commit; a second checkout after it
+      // would build a different one.
       if (checkouts.length !== 1) problems.push(`${name}: job ${job} must check out the source once, found ${checkouts.length} checkout steps`);
       else if (checkouts[0].index > gate.index) problems.push(`${name}: job ${job} must check out the source before the main check, which tests the checked-out commit`);
     }
   }
-  // Ohne `needs` liefe ein Job neben dem, der prueft, statt nach ihm.
+  // Without `needs` a job would run beside the one that checks instead of
+  // after it.
   for (const [job, needed] of Object.entries(expected.needs)) {
     const needs = jobs.get(job)?.needs;
     if (!needs) problems.push(`${name}: no job ${job}`);
@@ -183,8 +185,8 @@ function deviations(name, text, expected) {
   if (checks.length !== 1 || !hasEntry(checks[0].step, 'id: complete')) problems.push(`${name}: job ${expected.publish} needs one step with id "complete" that runs scripts/release-latest.mjs`);
   else {
     if (uploads.length === 0 || checks[0].index < uploads.at(-1).index) problems.push(`${name}: the check for a complete release must come after the upload`);
-    // `|| echo latest=true >> "$GITHUB_OUTPUT"` machte aus jedem Fehler der
-    // Pruefung ein vollstaendiges Release.
+    // `|| echo latest=true >> "$GITHUB_OUTPUT"` would turn every failure of
+    // the check into a complete release.
     const writers = checks[0].step.filter(line => /GITHUB_OUTPUT|set-output/.test(line));
     if (writers.length !== 1 || !writers[0].includes('node scripts/release-latest.mjs') || writers[0].split('GITHUB_OUTPUT').length !== 2 || !/\s--output "\$GITHUB_OUTPUT"(\s|$)/.test(writers[0])) {
       problems.push(`${name}: in the step with id "complete" only scripts/release-latest.mjs may write the output, with --output "$GITHUB_OUTPUT"`);
@@ -194,10 +196,10 @@ function deviations(name, text, expected) {
   else if (checks.length === 1 && marks[0].index < checks[0].index) problems.push(`${name}: the release is marked as latest before the check for a complete release`);
   const others = all.flat().filter(line => /gh release edit .*\s--latest(?!=false)(?:[\s=]|$)/.test(line)).length - marks.length;
   if (others > 0) problems.push(`${name}: the release is marked as latest outside the step that follows the check`);
-  // gh sendet make_latest nur mit --latest, und was GitHub ohne das Feld mit
-  // der Marke eines veroeffentlichten Release tut, ist nicht zugesagt. Darum
-  // nennt jeder weitere Aufruf die Marke: --latest=false, oder "$keep" aus
-  // den zwei Zeilen davor, die nachsehen, welches Release sie gerade hat.
+  // gh sends make_latest only with --latest, and what GitHub does with the
+  // mark of a published release without that field is not documented. So
+  // every other call names the mark: --latest=false, or "$keep" from the two
+  // lines before it, which look up which release has the mark now.
   for (const step of all) {
     step.forEach((line, index) => {
       if (!line.includes('gh release edit') || /\s--latest(?:[\s=]|$)/.test(line)) return;
@@ -224,7 +226,7 @@ test('android.yml asks the built APK for its identity in the build job, before a
   assert.ok(identity[0].step.some(line => line.includes('aapt2" dump badging')));
   assert.ok(built.length === 1 && built[0].index < identity[0].index, 'the identity check must follow the build');
   assert.ok(collected.length >= 1 && identity[0].index < collected[0].index, 'the identity check must come before the files leave the job');
-  // Der Job mit dem Schluessel fuehrt nur die Signierwerkzeuge aus.
+  // The job with the key runs nothing but the signing tools.
   assert.deepEqual(stepsWith(jobs.get('sign')?.steps ?? [], 'node scripts/'), []);
 });
 
@@ -234,14 +236,15 @@ test('android.yml records the evidence of every native library it builds, in the
   const evidence = stepsWith(build, 'node scripts/android-native-evidence.mjs'), built = stepsWith(build, 'npm run tauri -- android build');
   assert.equal(evidence.length, 1);
   assert.ok(built.length === 1 && built[0].index < evidence[0].index, 'the evidence must follow the build');
-  // Ein Release baut drei ABIs; die Liste der Belege muss dieselben drei nennen.
+  // A release builds three ABIs; the list of evidence has to name the same
+  // three.
   const release = built[0].step.find(line => line.includes('--aab'));
   assert.match(release ?? '', /--target aarch64 armv7 x86_64$/);
   assert.ok(evidence[0].step.some(line => line.includes('targets=(aarch64-linux-android armv7-linux-androideabi x86_64-linux-android)')));
   const upload = stepsWith(build, 'name: android-native-evidence');
   assert.ok(upload.length === 1 && upload[0].index > evidence[0].index, 'the evidence file must leave the job as its own artifact');
-  // Scheitert der Vergleich, braucht die Ableitung genau diese Datei: Das
-  // Hochladen laeuft auch dann, aber nur, wenn die Datei da ist.
+  // When the comparison fails, `npm run licenses:derive` needs exactly this
+  // file: the upload runs then too, but only when the file is there.
   assert.ok(
     upload[0].step.some(line => line.trim() === "- if: ${{ !cancelled() && hashFiles('native-evidence.json') != '' }}"),
     'the evidence file must be uploaded after a failed comparison too',
@@ -263,7 +266,8 @@ test('every script a workflow runs exists', () => {
   assert.ok(found >= 10, `expected the workflows to run scripts, found ${found} calls`);
 });
 
-// Die Selbsttests zeigen mit synthetischem Text, dass der Abgleich beisst.
+// The self-tests show with synthetic text that the check catches what it
+// should.
 const CHECKOUT = '      - uses: actions/checkout@0000000000000000000000000000000000000000 # v1\n';
 const GATE_STEP = `      - name: The commit to publish is on main\n        ${PUBLISHING}\n        ${GATE}\n`;
 const workflow = ({
@@ -296,7 +300,7 @@ const expected = RELEASE['android.yml'];
 
 test('the check passes on a workflow with every safeguard, with LF and with CRLF', () => {
   for (const eol of ['\n', '\r\n']) assert.deepEqual(deviations('android.yml', workflow().replaceAll('\n', eol), expected), []);
-  // `needs` als Liste mit Spiegelstrichen und mit Anfuehrungszeichen.
+  // `needs` as a list of dashed items and with quotes.
   assert.deepEqual(deviations('android.yml', workflow({ signNeeds: '    needs:\n      - build\n', publishNeeds: "    needs: ['sign']\n" }), expected), []);
 });
 
@@ -304,7 +308,7 @@ test('a comment starts at a # after white space only, and a line that ends with 
   assert.equal(stripComment('        run: x # node scripts/release-on-main.mjs'), '        run: x');
   assert.equal(stripComment('      # run: x'), '');
   assert.equal(stripComment('          version="${tag#v}" # "quoted" comment'), '          version="${tag#v}"');
-  // Kein Kommentar: ein `#` in einem Wort, und eine Zeile mit offenem Anfuehrungszeichen.
+  // No comment: a `#` inside a word, and a line with an open quote.
   assert.equal(stripComment('          v=${tag#v}; echo x >> $GITHUB_OUTPUT'), '          v=${tag#v}; echo x >> $GITHUB_OUTPUT');
   assert.equal(stripComment("          node -e ' # kein Kommentar"), "          node -e ' # kein Kommentar");
   assert.deepEqual(logicalLines('a \\\n    b \\\n  c\nd # e \\\nf\r\ng \\\r\n  h'), ['a b c', 'd', 'f', 'g h']);
@@ -328,11 +332,11 @@ test('the check reports a main check that passes although the script fails', () 
   /** @param {string} line */
   const nothingBut = line => `android.yml: the main check of job build must have nothing but its name, "if" and "run", found "${line}"`;
   assert.deepEqual(deviations('android.yml', workflow({ gateRun: `        ${GATE} || true\n` }), expected), [exactly]);
-  // Kein Kommentar: YAML und die Shell lesen `#x || true` als Teil des Befehls.
+  // No comment: YAML and the shell read `#x || true` as part of the command.
   assert.deepEqual(deviations('android.yml', workflow({ gateRun: `        ${GATE}#x || true\n` }), expected), [exactly]);
   assert.deepEqual(deviations('android.yml', workflow({ gateRun: `        ${GATE}\n        continue-on-error: true\n` }), expected), [nothingBut('continue-on-error: true')]);
   assert.deepEqual(deviations('android.yml', workflow({ gateRun: `        ${GATE}\n        shell: bash -c "true" {0}\n` }), expected), [nothingBut('shell: bash -c "true" {0}')]);
-  // Eine tiefer eingerueckte Folgezeile haengt YAML an den Wert davor.
+  // YAML appends a more deeply indented next line to the value before it.
   assert.deepEqual(deviations('android.yml', workflow({ gateRun: `        ${GATE}\n          || true\n` }), expected), [exactly, nothingBut('|| true')]);
   assert.deepEqual(deviations('android.yml', workflow({ gateIf: `        ${PUBLISHING}\n          && false\n` }), expected), [
     `android.yml: the main check of job build must run with "${PUBLISHING}"`,
@@ -361,7 +365,8 @@ test('the check reports a job that no longer waits for the jobs before it', () =
   assert.deepEqual(deviations('android.yml', workflow({ signNeeds: '' }), expected), ['android.yml: job sign must need exactly build, found none']);
   assert.deepEqual(deviations('android.yml', workflow({ publishNeeds: '    needs: build\n' }), expected), ['android.yml: job publish must need exactly sign, found build']);
   assert.deepEqual(deviations('android.yml', workflow({ playNeeds: '    needs: [build, sign]\n' }), expected), ['android.yml: job play must need exactly sign, found build, sign']);
-  // Mehrere Jobs, wie bei publish in packages.yml: Jeder zaehlt, die Reihenfolge nicht.
+  // Several jobs, as for publish in packages.yml: each one counts, their order
+  // does not.
   const both = { ...expected, needs: { publish: ['build', 'sign'] } };
   assert.deepEqual(deviations('android.yml', workflow({ publishNeeds: '    needs: [sign, build]\n' }), both), []);
   assert.deepEqual(deviations('android.yml', workflow(), both), ['android.yml: job publish must need exactly build, sign, found sign']);
@@ -377,7 +382,7 @@ test('the check reports a release that would be created or marked as latest too 
   assert.deepEqual(deviations('android.yml', workflow({ create: 'gh release create "$tag" "$apk" --latest=false' }), expected), [
     'android.yml: "gh release create" without --verify-tag',
   ]);
-  // Ueber zwei Zeilen fortgesetzt, zaehlt der Aufruf wie in einer.
+  // Continued over two lines, the call counts as if it were on one.
   assert.deepEqual(deviations('android.yml', workflow({ create: 'gh release create "$tag" "$apk" --verify-tag \\\n              --latest=false --title "x"' }), expected), []);
   assert.deepEqual(deviations('android.yml', workflow({ create: 'gh release create "$tag" "$apk" --verify-tag \\\n              --title "x"' }), expected), [
     'android.yml: "gh release create" without --latest=false would make a half-finished release the latest one',
@@ -387,11 +392,11 @@ test('the check reports a release that would be created or marked as latest too 
   ]);
   assert.deepEqual(deviations('android.yml', workflow({ markIf: '' }), expected), [marking]);
   assert.deepEqual(deviations('android.yml', workflow({ markIf: `        ${COMPLETE}\n          || true\n` }), expected), [marking]);
-  // --latest=false ist nicht die Marke, auch wenn der Aufruf sonst derselbe ist.
+  // --latest=false is not the mark, even when the call is otherwise the same.
   assert.deepEqual(deviations('android.yml', workflow({ markRun: `        ${MARK}=false\n` }), expected), [marking]);
   assert.deepEqual(deviations('android.yml', workflow({ markRun: `        ${MARK} || true\n` }), expected), [marking, outside]);
-  // Die Marke beim Schreiben des Textes zu setzen, kaeme vor der Pruefung;
-  // --latest=false dort ist erlaubt.
+  // Setting the mark while writing the text would come before the check;
+  // --latest=false there is allowed.
   assert.deepEqual(deviations('android.yml', workflow({ edit: 'gh release edit "$tag" --latest --notes-file notes.md' }), expected), [outside]);
   assert.deepEqual(deviations('android.yml', workflow({ edit: 'gh release edit "$tag" --notes-file notes.md --latest' }), expected), [outside]);
   assert.deepEqual(deviations('android.yml', workflow({ edit: 'gh release edit "$tag" --notes-file notes.md \\\n              --latest' }), expected), [outside]);
@@ -408,14 +413,15 @@ test('the check reports a release that would be created or marked as latest too 
 test('the check reports a release text written without a word about the mark', () => {
   const unsaid = 'android.yml: "gh release edit" must say what becomes of the mark: --latest=false, or "$keep" from the lines before it that ask which release is the latest one now';
   assert.deepEqual(deviations('android.yml', workflow({ edit: 'gh release edit "$tag" --notes-file notes.md' }), expected), [unsaid]);
-  // "$keep" zaehlt nur mit der Zeile, die nachsieht, direkt davor.
+  // "$keep" counts only with the two lines that look up the mark right before
+  // it.
   assert.deepEqual(deviations('android.yml', workflow({ edit: 'gh release edit "$tag" --notes-file notes.md "$keep"' }), expected), [unsaid]);
   assert.deepEqual(deviations('android.yml', workflow({ edit: 'keep=--latest\n            gh release edit "$tag" --notes-file notes.md "$keep"' }), expected), [unsaid]);
   assert.deepEqual(deviations('android.yml', workflow({ edit: `${KEEP_LINES}\n            keep=--latest\n            gh release edit "$tag" --notes-file notes.md "$keep"` }), expected), [unsaid]);
   assert.deepEqual(deviations('android.yml', workflow({ edit: `${KEEP_LINES}\n            gh release edit "$tag" --notes-file notes.md $flag` }), expected), [unsaid]);
-  // Ein Fehler der Abfrage nimmt die Marke nicht: weder die Form bis 0.3.8
-  // noch die Entscheidung ohne die Abfrage davor oder mit einer, die Fehler
-  // verschluckt.
+  // A failed query must not take the mark away: refused are the one-line form
+  // that swallows errors, the decision without the query before it, and a
+  // query that swallows errors.
   assert.deepEqual(deviations('android.yml', workflow({ edit: `${KEEP_BEFORE_0_3_9}\n            gh release edit "$tag" --notes-file notes.md "$keep"` }), expected), [unsaid]);
   assert.deepEqual(deviations('android.yml', workflow({ edit: `${KEEP[1]}\n            gh release edit "$tag" --notes-file notes.md "$keep"` }), expected), [unsaid]);
   assert.deepEqual(deviations('android.yml', workflow({ edit: `latest=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name 2> /dev/null || true)\n            ${KEEP[1]}\n            gh release edit "$tag" --notes-file notes.md "$keep"` }), expected), [unsaid]);
@@ -426,18 +432,19 @@ test('the check reports a second writer of the result of the check for a complet
   assert.deepEqual(deviations('android.yml', workflow({ written: ' || echo latest=true >> "$GITHUB_OUTPUT"' }), expected), [writer]);
   assert.deepEqual(deviations('android.yml', workflow({ written: '\n          echo latest=true >> "$GITHUB_OUTPUT"' }), expected), [writer]);
   assert.deepEqual(deviations('android.yml', workflow({ written: ' \\\n            || echo latest=true >> "$GITHUB_OUTPUT"' }), expected), [writer]);
-  // Hinter dem `#` von ${...#v} beginnt kein Kommentar, der die Zeile verdeckt.
+  // The `#` of ${...#v} starts no comment that would hide the rest of the
+  // line.
   assert.deepEqual(deviations('android.yml', workflow({ written: '\n          v=${PUBLISH_TAG#v}; echo latest=true >> $GITHUB_OUTPUT' }), expected), [writer]);
   assert.deepEqual(deviations('android.yml', workflow({ written: '\n          echo "::set-output name=latest::true"' }), expected), [writer]);
   const elsewhere = '      - name: Check whether the release has every package\n        id: complete\n        run: |\n          node scripts/release-latest.mjs "${PUBLISH_TAG#v}" --output "$RUNNER_TEMP/out"\n          echo latest=true >> "$GITHUB_OUTPUT"\n';
   assert.deepEqual(deviations('android.yml', workflow({ check: elsewhere }), expected), [writer]);
 });
 
-// packages.yml und android.yml bauen nicht, wenn ein Push oder Pull Request
-// nur Prosa aendert. Ausnahmen davon bleiben die Eingaben, die die
-// Lizenzauswahlen binden (docs/release/ und THIRD_PARTY_LICENSES.md). Push und
-// Pull Request filtern gleich, beide Workflows auch; ein Tag baut immer, weil
-// GitHub Pfadfilter bei Tags nicht anwendet.
+// packages.yml and android.yml do not build when a push or pull request
+// changes only prose. The exceptions are the inputs the license selections
+// bind (docs/release/ and THIRD_PARTY_LICENSES.md). Push and pull request
+// filter the same paths, and so do both workflows; a tag always builds,
+// because GitHub does not apply path filters to tags.
 /** @param {string} text @param {string} event */
 const pathsOf = (text, event) => {
   const block = new RegExp(`^  ${event}:\n((?: {4}.*\n)*)`, 'm').exec(lines(text).join('\n') + '\n')?.[1] ?? '';
@@ -452,8 +459,8 @@ for (const name of ['packages.yml', 'android.yml']) test(`${name} skips prose-on
   assert.ok(push, 'push has a paths list');
   assert.deepEqual(pullRequest, push, 'push and pull_request filter the same paths');
   assert.equal(push[0], '**', 'everything builds unless excluded');
-  // Spaetere Eintraege gehen frueheren vor: Die Wiederaufnahme steht hinter
-  // dem Ausschluss, der sie sonst verdeckte.
+  // Later entries win over earlier ones: the re-inclusion comes after the
+  // exclusion that would otherwise hide it.
   assert.ok(push.indexOf('docs/release/**') > push.indexOf('!docs/**'), 'docs/release/** comes back after !docs/**');
   assert.ok(push.indexOf('THIRD_PARTY_LICENSES.md') > push.indexOf('!*.md'), 'THIRD_PARTY_LICENSES.md comes back after !*.md');
   assert.deepEqual(push.filter(entry => entry.startsWith('!')).sort(), ['!*.md', '!docs/**'], 'only prose is excluded');

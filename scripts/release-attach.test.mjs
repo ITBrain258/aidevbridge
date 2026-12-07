@@ -27,7 +27,7 @@ const macos = {
 };
 const groups = [windows, macos];
 const paths = group => group.files.map(f => f.path);
-// Ein Asset, wie es die GitHub-API meldet: digest "sha256:<hex>" oder null.
+// An asset as the GitHub API reports it: digest "sha256:<hex>" or null.
 const asset = (f, digest = `sha256:${f.sha256}`) => ({ name: f.name, digest });
 
 test('a release without any of the files gets every group', () => {
@@ -54,9 +54,9 @@ test('a release that has every file gets nothing, whatever their digests', () =>
 });
 
 test('a complete group from an earlier build is kept and the missing group still attached', () => {
-  // Ein Handlauf, der den Tag nennt, baut Windows neu; die neuen Hashes weichen
-  // von den veroeffentlichten ab. Die veroeffentlichten Dateien bleiben, und
-  // die fehlende macOS-Gruppe kommt trotzdem dazu.
+  // A manual run that names the tag rebuilds Windows; the new hashes differ
+  // from the published ones. The published files stay, and the missing macOS
+  // group is still added.
   const assets = windows.files.map(f => asset(f, `sha256:${sha('9')}`));
   const plan = attachPlan({ groups, assets });
   assert.deepEqual(plan.upload, paths(macos));
@@ -66,8 +66,8 @@ test('a complete group from an earlier build is kept and the missing group still
 });
 
 test('a complete group with the same bytes keeps its files and gets its section written again', () => {
-  // Der Publish-Job wird mit denselben Artefakten wiederholt, nachdem der
-  // erste Versuch Windows hochlud und vor dem Releasetext abbrach.
+  // The publish job is re-run with the same artifacts after the first attempt
+  // uploaded Windows and stopped before the release text.
   const assets = windows.files.map(f => asset(f));
   const plan = attachPlan({ groups, assets });
   assert.deepEqual(plan.upload, paths(macos));
@@ -86,7 +86,7 @@ test('a release that has every file with the same bytes gets no upload, only the
 });
 
 test('a partial group with the same bytes gets only its missing files', () => {
-  // Gross- und Kleinschreibung des Hex-Werts zaehlt nicht.
+  // The case of the hex value does not count.
   const assets = [asset(macos.files[0], `sha256:${sha('d').toUpperCase()}`), asset(windows.files[1])];
   const plan = attachPlan({ groups, assets });
   assert.deepEqual(plan.upload, [windows.files[0].path, windows.files[2].path, macos.files[1].path]);
@@ -129,10 +129,10 @@ test('the inputs are checked before anything is planned', () => {
   assert.throws(() => attachPlan({ groups: [{ name: 'macos', files: [{ ...macos.files[0], name: 'mac/x.dmg' }] }], assets: [] }), /Invalid file name/);
 });
 
-// Das Programm, wie es der Veroeffentlichungsjob aufruft: win/ und mac/ mit je
-// einem release-manifest.json und den Dateien, die es nennt, dazu die Antwort
-// der Release-API als Datei. Die Pfade sind relativ zum Arbeitsverzeichnis wie
-// im Workflow; path.join gibt sie auf Windows mit Backslash zurueck.
+// The program as the publish job calls it: win/ and mac/, each with a
+// release-manifest.json and the files it names, plus the response of the
+// release API as a file. The paths are relative to the working directory, as
+// in the workflow; path.join returns them with backslashes on Windows.
 const SCRIPT = fileURLToPath(new URL('./release-attach.mjs', import.meta.url));
 const sha256Of = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const WINDOWS = [
@@ -188,7 +188,7 @@ test('the program writes the upload list and the notes arguments for every missi
 
 test('the program leaves out a group the release already has and says so', t => {
   const { cwd } = workspace(t);
-  // Von einem frueheren Bau: der Text nennt schon dessen Hashes.
+  // From an earlier build: the text already names its hashes.
   const run = attach(cwd, WINDOWS.map(([name]) => ({ name, digest: `sha256:${'9'.repeat(64)}` })));
   assert.equal(run.status, 0);
   assert.match(run.stdout, /The Windows packages are attached already\./);

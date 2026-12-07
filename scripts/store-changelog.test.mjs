@@ -5,31 +5,31 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { versionCode } from './android-version.mjs';
 
-// Google Play zeigt unter "Neuigkeiten" changelogs/<versionCode>.txt jeder
-// Sprache aus fastlane/metadata; fehlt die Datei, nimmt android.yml
-// changelogs/default.txt ("Erste Android-Version"), ohne den Tag scheitern zu
-// lassen. Darum prueft dieser Test fuer die Version in package.json, dass
-// jede Sprache ihre Datei hat, nicht leer und hoechstens 500 Zeichen lang
-// (die Grenze von Google Play). versionCode wie Tauri und android.yml:
+// Google Play shows changelogs/<versionCode>.txt of each language from
+// fastlane/metadata under "What's new"; when that file is missing, android.yml
+// takes changelogs/default.txt ("First Android release") and does not fail the
+// tag. So this test checks, for the version in package.json, that each
+// language has its file, not empty and at most 500 characters long (the limit
+// of Google Play). The versionCode as Tauri and android.yml compute it:
 // major * 1000000 + minor * 1000 + patch (android-version.mjs). android.yml
-// rechnet die Formel in bash ein zweites Mal; der Test vergleicht den Text
-// beider Stellen, damit sie nicht unbemerkt auseinanderlaufen.
+// computes the formula a second time in bash; the test compares the text of
+// both places, so they cannot drift apart unnoticed.
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const METADATA = path.join(ROOT, 'fastlane', 'metadata', 'android');
 const PLAY_LIMIT = 500;
-// Die Formel als Text, wie sie in android-version.mjs und in android.yml steht
-// (in JavaScript und in der Arithmetik von bash derselbe Ausdruck), und die
-// Zeile von android.yml, die den Tag davor in major, minor und patch zerlegt.
+// The formula as text, as it appears in android-version.mjs and in android.yml
+// (the same expression in JavaScript and in bash arithmetic), and the line of
+// android.yml before it that splits the tag into major, minor and patch.
 const FORMULA = 'major * 1000000 + minor * 1000 + patch';
 const SPLIT = 'IFS=. read -r major minor patch <<< "${PUBLISH_TAG#v}"';
 
-// Jede Abweichung der beiden Stellen von der Formel als eine Zeile. Leerraum
-// zaehlt nicht: in der Formel gar nicht, in der Zeile mit `read` nicht seine
-// Menge. CRLF zaehlt wie LF.
+// Each way the two places differ from the formula, one line each. Whitespace
+// does not count: in the formula not at all, in the `read` line not its
+// amount. CRLF counts as LF.
 /**
- * @param {string} moduleText Text von scripts/android-version.mjs
- * @param {string} workflowText Text von .github/workflows/android.yml
+ * @param {string} moduleText text of scripts/android-version.mjs
+ * @param {string} workflowText text of .github/workflows/android.yml
  * @returns {string[]}
  */
 function formulaProblems(moduleText, workflowText) {
@@ -69,7 +69,7 @@ test('android.yml computes the versionCode for the store texts with the formula 
   assert.deepEqual(formulaProblems(read('scripts/android-version.mjs'), read('.github/workflows/android.yml')), []);
 });
 
-// Der Selbsttest aendert den echten Text beider Dateien nur im Speicher.
+// The self-test changes the real text of both files in memory only.
 test('the comparison reports a formula that differs in android.yml or in android-version.mjs', () => {
   const module = read('scripts/android-version.mjs'), workflow = read('.github/workflows/android.yml');
   /** @param {string} text @param {string} from @param {string} to */
@@ -78,7 +78,7 @@ test('the comparison reports a formula that differs in android.yml or in android
     return text.replace(from, () => to);
   };
   const bash = `code=$((${FORMULA}))`;
-  // Leerraum und CRLF aendern nichts.
+  // Whitespace and CRLF change nothing.
   assert.deepEqual(formulaProblems(module.replaceAll('\n', '\r\n'), workflow.replaceAll('\n', '\r\n')), []);
   assert.deepEqual(formulaProblems(module, changed(workflow, bash, 'code=$(( major*1000000 + minor*1000 + patch ))')), []);
   assert.deepEqual(formulaProblems(module, changed(workflow, SPLIT, SPLIT.replace('read -r major', 'read  -r  major'))), []);
@@ -88,12 +88,13 @@ test('the comparison reports a formula that differs in android.yml or in android
   assert.deepEqual(formulaProblems(module, changed(workflow, `          ${bash}\n`, '')), [
     `.github/workflows/android.yml: the versionCode for the store texts must be "${bash}", found []`,
   ]);
-  // Dieselbe Formel mit vertauschten Teilen der Version rechnet etwas anderes.
+  // The same formula with the parts of the version swapped computes something
+  // else.
   const swapped = SPLIT.replace('major minor patch', 'minor major patch');
   assert.deepEqual(formulaProblems(module, changed(workflow, SPLIT, swapped)), [
     `.github/workflows/android.yml: the line before the versionCode must be ${JSON.stringify(SPLIT)}, found ${JSON.stringify(swapped)}`,
   ]);
-  // Aendert sich die Formel im Modul, muss android.yml folgen.
+  // When the formula changes in the module, android.yml has to follow.
   const moved = changed(module, `return ${FORMULA};`, 'return major * 10000 + minor * 100 + patch;');
   assert.deepEqual(formulaProblems(moved, workflow), [
     `scripts/android-version.mjs: versionCode must return "${FORMULA}", found ["return major * 10000 + minor * 100 + patch;"]`,

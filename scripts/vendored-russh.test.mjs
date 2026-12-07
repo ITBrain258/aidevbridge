@@ -6,18 +6,17 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-// vendor/russh ist das veroeffentlichte russh mit einem dokumentierten lokalen
-// Patch. UPSTREAM-SHA256SUMS nennt die SHA-256 jeder Datei des unveraenderten
-// Archivs, AGENTBRIDGE-PATCH.md unter "Changed files" die geaenderten und die
-// hinzugefuegten Dateien. Dieser Test gleicht den Baum mit beiden ab:
-// - Eine Upstream-Datei darf nur dann von ihrer Summe abweichen, wenn das
-//   Patch-Dokument sie als geaendert nennt.
-// - Eine als geaendert genannte Datei, die bytegleich mit Upstream ist, zeigt
-//   ein veraltetes Dokument.
-// - Jede versionierte Datei unter vendor/russh steht in den Summen oder ist
-//   als hinzugefuegt genannt.
-// .gitattributes (`* text=auto eol=lf`) haelt den Arbeitsbaum auch unter
-// Windows auf LF, darum zaehlen die Bytes der Dateien, wie sie dort liegen.
+// vendor/russh is the published russh with a documented local patch.
+// UPSTREAM-SHA256SUMS names the SHA-256 of every file of the unchanged
+// archive, and AGENTBRIDGE-PATCH.md names the changed and the added files
+// under "Changed files". This test checks the tree against both:
+// - An upstream file may differ from its sum only if the patch document names
+//   it as changed.
+// - A file named as changed that is byte-identical with upstream shows a stale
+//   document.
+// - Every tracked file under vendor/russh is in the sums or named as added.
+// .gitattributes (`* text=auto eol=lf`) keeps the working tree at LF on
+// Windows too, so the files count with the bytes they have on disk.
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const VENDORED = 'vendor/russh';
@@ -29,8 +28,8 @@ const lines = text => text.replaceAll('\r\n', '\n').split('\n');
 /** @param {crypto.BinaryLike} bytes */
 const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 
-// UPSTREAM-SHA256SUMS im Format von sha256sum: 64 Hex-Zeichen, zwei
-// Leerzeichen, Pfad relativ zum Paket mit `/`.
+// UPSTREAM-SHA256SUMS in the format of sha256sum: 64 hex characters, two
+// spaces, the path relative to the package with `/`.
 /**
  * @param {string} text
  * @returns {{ sums: Map<string, string>, errors: string[] }}
@@ -49,10 +48,10 @@ function upstreamSums(text) {
   return { sums, errors };
 }
 
-// Die beiden Listen unter "## Changed files". Ein Absatz mit "modified"
-// leitet die geaenderten Dateien ein, einer mit "added" die hinzugefuegten.
-// Ein Listenpunkt nennt seine Pfade in Backticks vor einer Klammer; was in
-// der Klammer oder auf einer Folgezeile steht, erlaeutert nur
+// The two lists under "## Changed files". A paragraph with "modified"
+// introduces the changed files, one with "added" the added files. A list item
+// names its paths in backticks before a parenthesis; text in the parenthesis
+// or on a following line only explains
 // ("`src/lib_inner.rs` (re-exports `ChannelEndObserver` ...").
 /**
  * @param {string} text
@@ -71,7 +70,7 @@ function patchLists(text) {
     const line = all[index];
     if (/^\s*$/.test(line)) continue;
     if (!line.startsWith('- ')) {
-      // Folgezeile eines Listenpunkts oder ein Absatz zwischen den Listen.
+      // A following line of a list item, or a paragraph between the lists.
       if (/^\s/.test(line)) continue;
       if (/\bmodified\b/.test(line)) kind = 'changed';
       else if (/\badded\b/.test(line)) kind = 'added';
@@ -91,8 +90,8 @@ function patchLists(text) {
   return { ...lists, errors: [...new Set(errors)] };
 }
 
-// Jede Abweichung als eine Zeile. `files` sind die versionierten Dateien des
-// Baums mit ihrer SHA-256, die Pfade relativ zu vendor/russh.
+// Each deviation as one line. `files` are the tracked files of the tree with
+// their SHA-256, the paths relative to vendor/russh.
 /**
  * @param {{ sums: Map<string, string>, changed: string[], added: string[], files: Map<string, string> }} tree
  * @returns {string[]}
@@ -119,8 +118,8 @@ function deviations({ sums, changed, added, files }) {
   return problems;
 }
 
-// Die versionierten Dateien unter vendor/russh. Ohne Git (ein entpacktes
-// Quellarchiv) zaehlt jede Datei, die dort liegt.
+// The tracked files under vendor/russh. Without git (an unpacked source
+// archive) every file in the directory counts.
 /** @returns {string[]} */
 function trackedFiles() {
   try {
@@ -128,7 +127,7 @@ function trackedFiles() {
     const files = output.split('\0').filter(Boolean).map(file => file.slice(VENDORED.length + 1));
     if (files.length > 0) return files;
   } catch {
-    // Kein Git oder kein Repository: weiter mit dem Verzeichnis.
+    // No git, or no repository: go on with the directory.
   }
   const base = path.join(ROOT, ...VENDORED.split('/'));
   return fs.readdirSync(base, { recursive: true, withFileTypes: true })
@@ -144,8 +143,8 @@ test('vendor/russh is the published archive except for the files its patch docum
   const { changed, added, errors: patchErrors } = patchLists(read(PATCH).toString('utf8'));
   assert.deepEqual([...sumErrors, ...patchErrors], []);
   const files = new Map();
-  // Eine versionierte Datei, die im Arbeitsbaum fehlt, bleibt ohne Eintrag
-  // und erscheint unten als fehlend.
+  // A tracked file that is missing from the working tree gets no entry and
+  // shows up below as missing.
   for (const file of trackedFiles()) {
     try {
       files.set(file, sha256(read(file)));
@@ -155,12 +154,13 @@ test('vendor/russh is the published archive except for the files its patch docum
   }
   const problems = deviations({ sums, changed, added, files });
   assert.equal(problems.length, 0, `${VENDORED} disagrees with ${SUMS} and ${PATCH}:\n${problems.join('\n')}`);
-  // Ohne eine einzige geaenderte und eine unveraenderte Datei pruefte der
-  // Abgleich nichts.
+  // Without at least one changed and one unchanged file the check would check
+  // nothing.
   assert.ok(changed.length > 0 && sums.size > changed.length);
 });
 
-// Die Selbsttests zeigen mit synthetischem Text, dass der Abgleich beisst.
+// The self-tests show with synthetic text that the check catches what it
+// should.
 const hash = (/** @type {string} */ c) => c.repeat(64);
 const SUMS_TEXT = `${hash('a')}  Cargo.toml\n${hash('b')}  src/lib.rs\n${hash('c')}  src/client/mod.rs\n${hash('d')}  .cargo_vcs_info.json\n`;
 const PATCH_TEXT = [
@@ -193,8 +193,8 @@ test('the sums and the two lists of the patch document are read, with LF and wit
     const { sums, errors } = upstreamSums(SUMS_TEXT.replaceAll('\n', eol));
     assert.deepEqual(errors, []);
     assert.deepEqual([...sums], [['Cargo.toml', hash('a')], ['src/lib.rs', hash('b')], ['src/client/mod.rs', hash('c')], ['.cargo_vcs_info.json', hash('d')]]);
-    // Namen in der Klammer und auf der Folgezeile sind keine Pfade, und was
-    // vor dem Abschnitt steht, zaehlt nicht.
+    // Names in the parenthesis and on the following line are not paths, and
+    // text before the section does not count.
     assert.deepEqual(patchLists(PATCH_TEXT.replaceAll('\n', eol)), {
       changed: ['src/client/mod.rs', 'src/lib.rs'],
       added: ['src/channels/window_credit.rs', 'AGENTBRIDGE-PATCH.md', 'LICENSE-APACHE', 'UPSTREAM-SHA256SUMS'],

@@ -1,17 +1,17 @@
 // @ts-nocheck -- not yet checked through checkJs (tsconfig.node.json)
-// scripts/bump-version.mjs  -- Aufruf: node scripts/bump-version.mjs 0.1.1
+// scripts/bump-version.mjs -- usage: npm run bump 0.1.1
 import { readFileSync, writeFileSync } from "node:fs";
 import { execSync } from "node:child_process";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { setSelectionVersion, WINDOWS_SELECTION } from "./release-version.mjs";
 
-// Fuenf Dateien tragen die Version. npm schreibt die ersten beiden selbst,
-// cargo die letzte; die beiden in der Mitte ersetzt dieses Skript per Regex.
-// Dazu setzt es die Version des eigenen Pakets in der Windows-Lizenzauswahl
-// (acht Stellen, setSelectionVersion); macOS und Android leitet
-// `npm run licenses:derive` daraus ab. Was danach noch fehlt, listet
-// `node scripts/release-version.mjs`.
+// Five files carry the version. npm writes the first two itself, cargo the
+// last; this script replaces the two in the middle by regex. It also sets the
+// version of the own package in the Windows license selection (eight places,
+// setSelectionVersion); `npm run licenses:derive` derives macOS and Android
+// from it. `node scripts/release-version.mjs` lists what is still missing
+// after that.
 const PACKAGE_JSON = "package.json";
 const PACKAGE_LOCK = "package-lock.json";
 const TAURI_CONF = "src-tauri/tauri.conf.json";
@@ -22,19 +22,19 @@ const FILES = [PACKAGE_JSON, PACKAGE_LOCK, TAURI_CONF, CARGO_TOML, CARGO_LOCK, W
 const CONF_VERSION = /"version": "[^"]+"/;
 const CARGO_VERSION = /^version = "[^"]+"/m;
 
-/** Anzahl Treffer von `pattern` in `text`, unabhaengig vom g-Flag. */
+/** The number of matches of `pattern` in `text`, with or without the g flag. */
 function countMatches(text, pattern) {
   const flags = pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`;
   return (text.match(new RegExp(pattern.source, flags)) ?? []).length;
 }
 
-/** `text` als woertlicher Teil eines regulaeren Ausdrucks. */
+/** `text` as a literal part of a regular expression. */
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
- * Traegt `lockText` (eine Cargo.lock) fuer das Paket `crateName` genau die
- * Version `version`? Name und Version gehen maskiert in den Ausdruck ein: ein
- * Punkt der Version passt nur auf einen Punkt, nicht auf jedes Zeichen.
+ * Does `lockText` (a Cargo.lock) give the package `crateName` exactly the
+ * version `version`? Name and version enter the expression escaped: a dot in
+ * the version matches only a dot, not any character.
  */
 export function cargoLockHasVersion(lockText, crateName, version) {
   const entry = new RegExp(
@@ -51,17 +51,17 @@ function main() {
     process.exit(1);
   }
 
-  // Schnappschuss ALLER sechs Dateien vor dem ersten Schreibzugriff. Scheitert
-  // unten irgendein Schritt, kommt jede Datei auf diesen Stand zurueck; ein
-  // halb gebumpter Baum entsteht so nicht, egal welcher Schritt bricht.
+  // A snapshot of ALL six files before the first write. If any step below
+  // fails, every file goes back to this state, so no half-bumped tree is left,
+  // whichever step breaks.
   const before = new Map(FILES.map((file) => [file, readFileSync(file, "utf8")]));
   function restoreAll() {
     for (const [file, text] of before) writeFileSync(file, text);
   }
 
-  // 1. Erst pruefen, nichts schreiben. Kein Treffer waere ein still
-  //    uebersprungenes Feld (etwa nach einer Umbenennung des Schluessels), mehr
-  //    als einer eine Ersetzung an unbekannter Stelle -- beides bricht hier ab.
+  // 1. Check first, write nothing. No match would be a silently skipped field
+  //    (after the key was renamed, say), more than one a replacement at an
+  //    unknown place -- both abort here.
   for (const [file, pattern] of [
     [TAURI_CONF, CONF_VERSION],
     [CARGO_TOML, CARGO_VERSION],
@@ -75,17 +75,17 @@ function main() {
     }
   }
 
-  // Der Paketname aus Cargo.toml, damit die Cargo.lock-Gegenprobe unten eine
-  // Umbenennung des Crates ueberlebt.
+  // The package name from Cargo.toml, so that the Cargo.lock check below
+  // survives a rename of the crate.
   const crateName = /^name = "([^"]+)"/m.exec(before.get(CARGO_TOML))?.[1];
   if (!crateName) {
     console.error(`${CARGO_TOML}: kein Paketname gefunden. Abgebrochen, nichts geschrieben.`);
     process.exit(1);
   }
 
-  // Die Windows-Auswahl steht auf der bisherigen Version aus package.json;
-  // setSelectionVersion bricht ab, wenn nicht oder wenn eine Stelle eine
-  // unbekannte Form hat. Hier nur rechnen, geschrieben wird unten.
+  // The Windows selection is at the current version from package.json;
+  // setSelectionVersion throws if it is not, or if a place has an unknown
+  // form. Only computed here; it is written below.
   const previous = JSON.parse(before.get(PACKAGE_JSON)).version;
   let selection;
   try {
@@ -95,17 +95,17 @@ function main() {
     process.exit(1);
   }
 
-  // 2. Dann schreiben, in Abhaengigkeitsreihenfolge: `cargo update` liest die
-  //    Version aus Cargo.toml und traegt sie in Cargo.lock ein. Es muss also
-  //    NACH der Ersetzung in Cargo.toml laufen, sonst bleibt Cargo.lock auf
-  //    der alten Version und `cargo test --locked` bricht ab.
+  // 2. Then write, in dependency order: `cargo update` reads the version from
+  //    Cargo.toml and writes it into Cargo.lock. So it has to run AFTER the
+  //    replacement in Cargo.toml, or Cargo.lock stays at the old version and
+  //    `cargo test --locked` fails.
   try {
     execSync(`npm version ${version} --no-git-tag-version --allow-same-version`, { stdio: "inherit" });
     writeFileSync(TAURI_CONF, before.get(TAURI_CONF).replace(CONF_VERSION, `"version": "${version}"`));
     writeFileSync(CARGO_TOML, before.get(CARGO_TOML).replace(CARGO_VERSION, `version = "${version}"`));
     execSync("cargo update --workspace --offline", { stdio: "inherit", cwd: "src-tauri" });
 
-    // 3. Gegenprobe: steht die neue Version wirklich in Cargo.lock?
+    // 3. Cross-check: is the new version really in Cargo.lock?
     if (!cargoLockHasVersion(readFileSync(CARGO_LOCK, "utf8"), crateName, version)) {
       throw new Error(`${CARGO_LOCK} traegt fuer ${crateName} nicht die Version ${version}`);
     }

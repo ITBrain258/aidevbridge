@@ -1,18 +1,17 @@
 #!/usr/bin/env node
-// Wann ein Release die Marke "Latest" bekommt. packages.yml und android.yml
-// haengen ihre Pakete getrennt an dasselbe Release; wer zuerst fertig ist,
-// legt es an. GitHub wuerde es dabei sofort als "Latest" fuehren, und der
-// Download-Link der README zeigt auf /releases/latest: Minuten lang, oder bis
-// ein gescheiterter Workflow repariert ist, stuende dort nur die APK oder nur
-// die Desktop-Pakete. Darum legen die Workflows das Release mit --latest=false
-// an, und jeder fragt nach seinem eigenen Upload dieses Skript, ob das Release
-// jetzt alle Pakete seiner Version hat. Erst dann setzt er die Marke.
+// When a release gets the "Latest" mark. packages.yml and android.yml attach
+// their packages to the same release separately; whichever finishes first
+// creates it. GitHub would list it as "Latest" at once, and the README's
+// download link points at /releases/latest: for minutes, or until a failed
+// workflow is repaired, it would offer only the APK or only the desktop
+// packages. So the workflows create the release with --latest=false, and
+// after its own upload each one asks this script whether the release now has
+// every package of its version. Only then does it set the mark.
 //
-// Die Veroeffentlichungsjobs beider Workflows teilen eine concurrency-Gruppe
-// je Tag und laufen darum nacheinander: Der zweite sieht die Dateien des
-// ersten und setzt die Marke; ein wiederholter Lauf fuer ein vollstaendiges
-// Release setzt sie nach, falls sie noch fehlt. Ein aelteres Release nimmt
-// einem neueren die Marke nie weg.
+// The publish jobs of both workflows share a concurrency group per tag and so
+// run one after the other: the second one sees the files of the first and
+// sets the mark; a repeated run for a complete release sets the mark if it is
+// still missing. An older release never takes the mark from a newer one.
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -21,12 +20,12 @@ import { pathToFileURL } from 'node:url';
 const ensure = (condition, message) => { if (!condition) throw new Error(message); };
 const VERSION = /^(\d+)\.(\d+)\.(\d+)$/;
 
-// Die Dateien eines vollstaendigen Release, mit den Namen, unter denen die
-// Builds sie schreiben: MSI, Setup-EXE und ZIP aus
-// release-windows-artifacts.mjs, das Disk-Image aus release-macos-artifacts.mjs
-// (artifactName) mit der Datei <dmg>.sha256 daneben (packages.yml,
-// release-attach.mjs) und die signierte APK aus dem Job sign von android.yml.
-// release-notes.mjs verlangt dieselben Namen; der Test gleicht sie ab.
+// The files of a complete release, under the names the builds write them
+// with: MSI, setup EXE and ZIP from release-windows-artifacts.mjs, the disk
+// image from release-macos-artifacts.mjs (artifactName) with the file
+// <dmg>.sha256 next to it (packages.yml, release-attach.mjs), and the signed
+// APK from the sign job of android.yml. release-notes.mjs requires the same
+// names; the test compares them.
 /**
  * @param {string} version
  * @returns {string[]}
@@ -43,9 +42,9 @@ export function expectedAssets(version) {
   ];
 }
 
-// Welche Dateien dem Release noch fehlen. `assets` sind die Assets, wie die
-// Release-API sie meldet; nur fertig hochgeladene zaehlen (state "uploaded"),
-// ein abgebrochener Upload hinterlaesst eines im Zustand "open".
+// Which files the release still lacks. `assets` are the assets as the release
+// API reports them; only those uploaded completely count (state "uploaded"),
+// as an aborted upload leaves one in the state "open".
 /**
  * @param {string} version
  * @param {{ name?: unknown, state?: unknown }[]} assets
@@ -64,11 +63,10 @@ function compareVersions(a, b) {
   return 0;
 }
 
-// Ob der Lauf das Release jetzt als "Latest" markiert, mit der Begruendung
-// fuer das Protokoll. `release` ist die Antwort von
-// GET /repos/{owner}/{repo}/releases/tags/v<version>, `latestTag` der Tag des
-// Release, das GitHub gerade als "Latest" fuehrt, oder null, wenn es keines
-// gibt.
+// Whether the run marks the release as "Latest" now, with the reason for the
+// log. `release` is the response of
+// GET /repos/{owner}/{repo}/releases/tags/v<version>, `latestTag` the tag of
+// the release GitHub lists as "Latest" now, or null if there is none.
 /**
  * @param {{ version: string, release: { tag_name?: unknown, draft?: unknown, prerelease?: unknown, assets?: any }, latestTag?: string | null }} state
  * @returns {{ latest: boolean, missing: string[], reason: string }}
