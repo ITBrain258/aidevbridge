@@ -140,8 +140,8 @@ describe("nextWaitingSession", () => {
   });
 });
 
-describe("updateWaitingSince (Spec 2026-10-19 §7)", () => {
-  it("eine laufende Episode behaelt ihren Beginn, eine neue beginnt jetzt, eine beendete faellt weg", () => {
+describe("updateWaitingSince (spec 2026-10-19 §7)", () => {
+  it("a running episode keeps its start, a new one starts now, an ended one is dropped", () => {
     const previous = new Map([
       ["a", 100],
       ["gone", 50],
@@ -155,8 +155,8 @@ describe("updateWaitingSince (Spec 2026-10-19 §7)", () => {
   });
 });
 
-describe("waitingByAge (Spec 2026-10-19 §7)", () => {
-  it("die aelteste zuerst; ohne Beginn zaehlt jetzt, gleich alte in der Reihenfolge der Seitenleiste", () => {
+describe("waitingByAge (spec 2026-10-19 §7)", () => {
+  it("puts the oldest first; without a start it counts now, the same age keeps the sidebar order", () => {
     const h1 = host("h1", [session("h1", "a", "waiting"), session("h1", "b", "waiting"), session("h1", "c", "busy")]);
     const h2 = host("h2", [session("h2", "x", "waiting")]);
     const since = new Map([
@@ -167,7 +167,7 @@ describe("waitingByAge (Spec 2026-10-19 §7)", () => {
     expect(names).toEqual(["b", "x", "a"]);
   });
 
-  it("nextWaitingSession folgt mit Beginn der Reihenfolge der Spur", () => {
+  it("nextWaitingSession with start times follows the order of the waiting lane", () => {
     const h1 = host("h1", [session("h1", "a", "waiting"), session("h1", "b", "waiting")]);
     const since = new Map([
       [waitingKey(h1.sessions[0]), 200],

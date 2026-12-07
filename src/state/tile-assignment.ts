@@ -1,32 +1,32 @@
-// Die Regeln aus Spec 2026-10-19 §5.1-§5.3. Bewusst REINE Funktionen ohne
-// Zustand und ohne DOM: sie entscheiden, ob eine Wahl eine Kachel anlegt,
-// fokussiert, ersetzt oder an einer Grenze scheitert -- die Stelle, an der eine
-// falsche Entscheidung dem Nutzer sichtbar wehtut, und sie muss deshalb ohne
-// Fenster und ohne Backend pruefbar sein.
+// The rules of §5.1-§5.3 in spec 2026-10-19, as pure functions on purpose,
+// without state and without the DOM: they decide whether a choice adds a tile,
+// focuses one, replaces one or stops at a limit. A wrong decision here is one
+// the user sees, so it has to be testable without a window and without the
+// backend.
 
-/** Eine Kachel (Spec 2026-10-19 §4.1). */
+/** A tile (spec 2026-10-19 §4.1). */
 export interface Tile {
-  /** Fest fuer die Lebensdauer der Kachel. Fokus und Maximiert verweisen
-   * darauf; die Position ist der Index in `AppState.tiles`. */
+  /** Fixed for the lifetime of the tile. Focus and maximize refer to it; the
+   * position is the index in `AppState.tiles`. */
   id: number;
-  /** `${hostId}/${name}` -- host-qualifiziert, weil zwei Hosts gleichnamige
-   * tmux-Sessions haben duerfen. Leere Plaetze gibt es nicht. */
+  /** The `sessionKey` of the session (`app-state.ts`). It names the host,
+   * because two hosts may have tmux sessions of the same name. There are no
+   * empty tiles. */
   sessionKey: string;
-  /** Monoton steigender Zaehler, NICHT `Date.now()`: zwei Fokuswechsel
-   * innerhalb derselben Millisekunde waeren sonst ununterscheidbar.
-   * `app-state.ts` vergibt ihn. */
+  /** A counter that only goes up, NOT `Date.now()`: two focus changes in the
+   * same millisecond would otherwise look the same. `app-state.ts` sets it. */
   lastFocusedAt: number;
 }
 
-/** Spec 2026-10-19 §8.1, ab Schritt 3: hoechstens neun Kacheln
- * (Strg+Umschalt+1-9), hoechstens acht je Host -- so viele PTY-Kanaele hat die
- * Terminalverbindung eines Hosts (`owned_operations.rs`); ein Ersetzen an der
- * Grenze wartet dort, bis der alte Kanal frei ist (`SLOT_WAIT`). Mehr als vier
- * je Host tragen erst die Oeffnungs-Warteschlange (`terminal-open-queue.ts`,
- * hoechstens vier `open_terminal` je Host zugleich) und das Verbergen beim
- * Maximieren: die anderen Kacheln behalten ihre Kanaele. Zurueckholen
- * schliesst nichts und oeffnet nur, was inzwischen keinen lebenden Kanal mehr
- * hat (Neuverbinden des Hosts, abgerissener Kanal). */
+/** Spec 2026-10-19 §8.1: at most nine tiles (Ctrl+Shift+1-9), at most eight
+ * per host. Eight is the number of PTY channels the terminal connection of a
+ * host has (`owned_operations.rs`); replacing a tile at the limit waits there
+ * until the old channel is free (`SLOT_WAIT`). More than four per host work
+ * only with the open queue (`terminal-open-queue.ts`, at most four
+ * `open_terminal` per host at once) and because maximizing only hides the
+ * other tiles: they keep their channels. Un-maximizing closes nothing and
+ * opens only what has lost its live channel meanwhile (a reconnected host, a
+ * dropped channel). */
 export const MAX_TILES = 9;
 export const MAX_TILES_PER_HOST = 8;
 
@@ -37,9 +37,9 @@ export interface TileLimits {
 
 export const TILE_LIMITS: TileLimits = Object.freeze({ total: MAX_TILES, perHost: MAX_TILES_PER_HOST });
 
-/** Was eine Sessionwahl bewirkt (Spec §5.1). Ersetzen kennt nur Strg+Klick
- * und Strg+Enter (§5.2), darum ein eigener, weiterer Typ: `openSession` muss
- * den Fall gar nicht erst behandeln. */
+/** What choosing a session does (spec 2026-10-19 §5.1). Only Ctrl+click and
+ * Ctrl+Enter replace (§5.2), so replacing has a wider type of its own
+ * (`ReplacePlan`): `openSession` never has to handle that case. */
 export type OpenPlan =
   | { kind: "focus"; tileId: number }
   | { kind: "add" }
@@ -51,12 +51,12 @@ function hostCount(tiles: readonly Tile[], hostId: string, hostOf: (key: string)
   return tiles.filter((tile) => hostOf(tile.sessionKey) === hostId).length;
 }
 
-/** Klick in Spur oder Liste, Enter im Schnelloeffnen, Strg+Umschalt+A, New
- * session (Spec §5.1): offen -> fokussieren, sonst hinzufuegen, an einer
- * Grenze nichts (§5.3). Die Grenze je Host geht vor der Gesamtgrenze, weil
- * ihr Hinweis den genaueren Grund nennt. `key` ist `null` fuer eine Session,
- * die es noch nicht gibt ("New session"): sie steht in keiner Kachel, es
- * zaehlen nur die beiden Grenzen. */
+/** A click in the waiting lane or the list, Enter in quick open,
+ * Ctrl+Shift+A, "New session" (spec 2026-10-19 §5.1): open -> focus,
+ * otherwise add, at a limit nothing (§5.3). The limit per host comes before
+ * the total, because its notice names the more precise reason. `key` is
+ * `null` for a session that does not exist yet ("New session"): it is in no
+ * tile, and only the two limits count. */
 export function planOpen(
   tiles: readonly Tile[],
   key: string | null,
@@ -71,9 +71,10 @@ export function planOpen(
   return { kind: "add" };
 }
 
-/** Strg+Klick, Strg+Enter (Spec §5.2): ersetzt die fokussierte Kachel an
- * ihrem Platz. Die Gesamtzahl aendert sich dabei nicht; die Grenze je Host nur,
- * wenn die fokussierte Kachel zu einem anderen Host gehoert. */
+/** Ctrl+click, Ctrl+Enter (spec 2026-10-19 §5.2): replaces the focused tile
+ * in its place. The total does not change; the count per host changes only
+ * when the focused tile belongs to another host, so only then does its limit
+ * apply. */
 export function planReplace(
   tiles: readonly Tile[],
   key: string,
