@@ -110,11 +110,11 @@ const terminalHoisted = vi.hoisted(() => ({
   // as for `listeners` further down.
   lostByKey: new Map<string, () => void>(),
   /** Like `lostByKey`, but for the callback that ONLY a rejected
-   * `open_terminal` fires. Two separate maps, because `terminal.ts`
-   * guarantees exactly that separation: an error from the clipboard or from
-   * `resize_terminal` must NOT land here. `terminal.test.ts` checks that with the real
-   * `mountTerminal`; here the mock would decide, and the test would only
-   * prove that the mock calls itself correctly. */
+   * `open_terminal` fires. Two separate maps, because `terminal.ts` guarantees
+   * exactly that separation: an error from the clipboard or from
+   * `resize_terminal` must NOT land here. `terminal.test.ts` checks that with
+   * the real `mountTerminal`; here the mock would decide, and the test would
+   * only prove that the mock calls itself correctly. */
   openFailedByKey: new Map<string, () => void>(),
   /** The GENERIC error channel (`onError`) through which `terminal.ts`
    * reports, among others, a rejected `open_terminal`, with the kind of the
@@ -4436,9 +4436,9 @@ function globalErrorText(): string {
 // --- The keyboard focus follows the tile ---
 //
 // The three focus signals of a tile (edge, head, badge; design system spec
-// 2026-07-27 §6.2) say "my key presses land here". So whatever moves them
-// and `aria-current`, such as Ctrl+Shift+1-9 (grid spec 2026-10-19 §5.7), must move the
-// DOM focus into that tile's terminal as well; otherwise every key press
+// 2026-07-27 §6.2) say "my key presses land here". So whatever moves them and
+// `aria-current`, such as Ctrl+Shift+1-9 (grid spec 2026-10-19 §5.7), must move
+// the DOM focus into that tile's terminal as well; otherwise every key press
 // would still land in the terminal before.
 
 /** How often `focus()` was called on this session's terminal in the running
