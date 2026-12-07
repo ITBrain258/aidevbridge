@@ -94,12 +94,12 @@ top.
 | T5 | `main.ts` | 830 | #103 | merged |
 | T6 | `main.test.ts` | 1050 | #106 | CI |
 | T7 | `terminal.ts` | 610 | #105 | merged |
-| T8 | `terminal.test.ts` | 590 | #110 | CI |
+| T8 | `terminal.test.ts` | 590 | #110 | merged |
 | T9 | `views/sidebar.ts` | 830 | #107 | merged |
-| T10 | `views/sidebar.test.ts`, `views/sidebar-resize*`, `views/sidebar-rail*` | 640 |  | review |
-| T11 | `views/grid.ts` | 700 | #111 | CI |
-| T12 | `views/grid.test.ts` | 480 |  | review |
-| T13 | `styles.css` | 940 | #112 | CI |
+| T10 | `views/sidebar.test.ts`, `views/sidebar-resize*`, `views/sidebar-rail*` | 640 | #116 | CI |
+| T11 | `views/grid.ts` | 700 | #111 | merged |
+| T12 | `views/grid.test.ts` | 480 | #115 | CI |
+| T13 | `styles.css` | 940 | #112 | merged |
 | T14 | `views/dialog*`, `views/session-dialog*` | 480 | #92 | merged |
 | T15 | `views/first-run*` | 450 | #96 | merged |
 | T16 | `views/host-form*`, `views/host-key-prompt*` | 460 | #97 | merged |
@@ -107,6 +107,8 @@ top.
 | T18 | the other small views, `views/types.ts`, `views/quick-open.test.ts`, `views/capacity-errors.contract.test.ts` | 390 | #99 | merged |
 | T19 | `views/settings-*`, `styles.test.ts`, `ipc.contract.test.ts`, `source-hygiene.test.ts`, `index.html`, `vite.config.ts`, `vitest.config.ts` | 440 | #114 | CI |
 | S1 | `scripts/`, `fastlane/store-graphics/` | 410 | #113 | CI |
+| M1 | workflows, `dependabot.yml`, `.gitignore`, PowerShell, Python | 170 |  | review |
+| M2 | `src-tauri/Cargo.toml`, the Android project (Gradle, Kotlin, XML, properties) | 110 |  | review |
 
 Files without German lines still get the pass for work history and join the
 ratchet with their directory.
@@ -224,6 +226,15 @@ ratchet covers the whole code base.
 - Grid spec 2026-10-19 §8.4 (addendum) calls the tile a size container;
   the code uses the `tile--narrow` class, and a test asserts there is no
   container query. Spec text.
+- German `throw` and `Write-Host` texts stay in
+  `scripts/android-github-secrets.ps1` and `android-store-graphics.ps1`;
+  `gradle/wrapper/gradle-wrapper.properties` keeps a comment with a CI run
+  number and a date (generated file); the `proguard-rules.pro` header is
+  the Android template's.
+- Files that the license selections bind and train 2 changed (own drift,
+  rebinding before the next release): among them `src-tauri/Cargo.toml`,
+  `app/build.gradle.kts`, `AndroidManifest.xml`, `android.yml`,
+  `release-windows.ps1`.
 - Runtime strings of the scripts stay German for now (error messages and
   usage lines in `gen-icons.mjs`, `bump-version.mjs` with its test,
   `readme-images/render.mjs`), as does the identifier `KEEP_BEFORE_0_3_9`
@@ -398,3 +409,16 @@ is fixed in this train.
     `setHidden` and `setTheme` have. A call after `dispose()` would start a
     timer that `dispose()` no longer clears, and it would call `fit.fit()` on
     a disposed terminal. Whether the grid ever does that is open.
+28. **Build settings that look wrong** (M1, M2, read from the code, not
+    changed):
+    - `dirs` is a dependency for every target in `src-tauri/Cargo.toml`,
+      but it is used only under `cfg(not(mobile))`.
+    - `RustPlugin.kt` (lines 20-26) still lists x86 among the default ABIs,
+      which Android spec 2026-10-27 §4.1 drops; the CLI passes its own list.
+    - `scripts/m1-error-profile.py` (lines 31-32) names
+      `m1-probe-agents.py` and `m1-snapshot-session.py` as inputs, and
+      `m1-claude-hooks.py` points to the first; neither is in the
+      repository.
+    - A manual run of `android.yml` from a branch would have `sign` and
+      `play` refused, because `android-release` allows tags v* only
+      (inferred from the policy, not observed).
