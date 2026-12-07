@@ -184,6 +184,7 @@
   "sidebar.sessions.stale": "Session list out of date",
   "sidebar.sessions.loadFailed": "Couldn't load the session list. Retry — your terminals keep working.",
   "sidebar.sessions.shellOutput": "This host's shell prints text on every SSH command, so the session list can't be read. Remove that output from the shell startup file (for example ~/.bashrc or ~/.zshenv), then retry.",
+  "sidebar.sessions.shellMessages": "This host's shell prints messages or empty lines on every SSH command, so the session list can't be read. Remove that output from the shell startup file (for example ~/.bashrc or ~/.zshenv), then retry.",
   "sidebar.action.newSessionShellOutput": "New session isn't possible while this host's shell prints text on every SSH command.",
   "sessionDialog.shellOutput": "New session is blocked on {host}: its shell prints text on every SSH command, so the app could neither confirm nor show a new session. Remove that output from the shell startup file (for example ~/.bashrc or ~/.zshenv), then reload the sessions.",
   "sidebar.sessions.notLoaded": "Sessions have not been loaded yet.",

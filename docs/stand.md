@@ -1215,14 +1215,14 @@ Die Nummern bleiben stabil, weil andere Dokumente sie nennen.
       (`remote::dirs::parse`). An einem leeren Host mit einer solchen Shell
       sagt die Liste „prints text on every SSH command“ und hängt die rohe
       Meldung „no server running“ an; für Leerzeilen trifft „text“ nicht
-      ganz. Die Ordnerliste behebt PR #80 (gemergt am 06.12. als
-      `a28e9c6`): Leerzeilen vor der Antwort werden übersprungen, auch bei
+      ganz (seit PR #85 heißt es dort „empty lines“). Die Ordnerliste
+      behebt PR #80 (gemergt am 06.12. als `a28e9c6`): Leerzeilen vor der Antwort werden übersprungen, auch bei
       „New folder“. Am 06.12. abends am echten Host bestätigt, mit einem
       neuen Wegwerfkonto auf der VM mit tmux 3.3a (danach entfernt, ohne
       Rest): Mit Leerzeilen auf der Standard- oder der Fehlerausgabe
       klappen Ordnerliste, „New folder“, „exists“, ein versteckter Ordner
       und die Liste eines Unterordners wie bei einer stillen Shell.
-    - **Offen, am selben Host gemessen, älter als 0.3.9:** Mit einer Shell,
+    - **Am selben Host gemessen, älter als 0.3.9:** Mit einer Shell,
       die Leerzeilen schreibt (Standard- oder Fehlerausgabe), endet „New
       session“ jedes Mal mit „outcome could not be confirmed“, obwohl die
       Session entsteht (`incomplete tmux binding response: InvalidFrame`
@@ -1230,10 +1230,21 @@ Die Nummern bleiben stabil, weil andere Dokumente sie nennen.
       Session ebenso. Die Liste zeigt die Sessions als unbestätigt und nennt
       die Shell als Grund. Am leeren Host sagt die Liste „prints text on
       every SSH command“ und hängt die rohe Meldung „no server running“ an.
-      Die Erkennung von „kein Server“ verlangt eine leere Standardausgabe,
-      und das mit Absicht; ob die Bindung und diese Erkennung Leerzeilen
-      dulden dürfen, ist eine eigene Frage. Die Rohdaten liegen unter
-      `docs/lokal/`.
+      Die Rohdaten liegen unter `docs/lokal/`.
+      - **Geprüft am 07.12.:** So gebaut, kein Defekt. Status, Verlauf und
+        Bestätigung brauchen genaue Antworten; schreibt die Shell etwas
+        dazwischen (Meldungen auf der Fehlerausgabe oder Leerzeilen), zeigt
+        die Liste nur Namen und nennt die Shell. Laut Code gilt dasselbe für
+        Meldungen wie die von `stty` ohne Terminal; gemessen ist das nicht.
+        Selten: Mit einer unveränderten `~/.bashrc` schreibt die Shell
+        nichts.
+      - **Entscheidung des Maintainers am 07.12.: Weg A.** Nur die Meldungen
+        werden richtig, das Verhalten bleibt. „New session“ und das Beenden
+        der letzten Session nennen die Shell, die Liste sagt „messages or
+        empty lines“, die Rohmeldung „empty lines“. Verworfen: B (Leerzeilen
+        überall dulden, mehrere strenge Prüfungen für einen seltenen Fall).
+        Für später vorgemerkt: C, eine Startmarke vor jeder Antwort, damit
+        keine Ausgabe der Shell mehr stört (eigene Spec, nach Zug 2).
 22. **Dialog „New session“ (Spec vom 06.12.):** Variante A und „New folder“
     sind gebaut ([Spec](specs/2026-12-06-sitzungsdialog-design.md) §10),
     ausgeliefert mit 0.3.10 (PR #79 und #80). Der

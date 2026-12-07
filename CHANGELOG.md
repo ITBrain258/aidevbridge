@@ -6,6 +6,10 @@ dem Namen agentbridge.
 
 ## [Unreleased]
 
+### Changed
+
+- Shell mit Meldungen oder Leerzeilen: Schreibt die Shell eines Hosts bei jedem SSH-Befehl Meldungen auf die Fehlerausgabe oder nur Leerzeilen, sagen die Meldungen jetzt, was los ist. "New session" meldet, dass die Session wahrscheinlich angelegt ist und die App die Antwort von tmux wegen der Shell nicht lesen kann, statt nur "may have taken effect". Scheitert nach dem Beenden einer Session die Pruefliste, fragt die App einmal `tmux -V` und sagt dann, dass die Session vielleicht schon weg ist, und nennt die Shell. Die Sessionliste spricht von "messages or empty lines" statt von "text", und die Rohmeldung sagt "empty lines", wenn die Shell nur Leerzeilen schreibt. Status und Verlauf brauchen weiter eine stille Shell.
+
 ## [0.3.10] - 2026-12-06
 
 Der Dialog "New session" ist aufgeraeumt und legt auf Wunsch einen Ordner auf dem Host an. Die Verzeichnisauswahl scheitert nicht mehr an einer Shell, die bei jedem SSH-Befehl Leerzeilen schreibt.
