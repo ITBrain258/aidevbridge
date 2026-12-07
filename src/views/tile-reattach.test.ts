@@ -6,7 +6,7 @@ import {
   type TileReattach,
 } from "./tile-reattach";
 
-describe("createTileReattach (UX-Spec §5.5)", () => {
+describe("createTileReattach (UX spec §5.5)", () => {
   let attach: ReturnType<typeof vi.fn<() => void>>;
   let hidden: boolean;
   let visibleListeners: Set<() => void>;
@@ -40,11 +40,11 @@ describe("createTileReattach (UX-Spec §5.5)", () => {
     for (const listener of [...visibleListeners]) listener();
   }
 
-  it("veroeffentlicht die Wartezeiten 0,5, 2 und 5 s", () => {
+  it("exports the delays 0.5, 2 and 5 s", () => {
     expect(REATTACH_DELAYS_MS).toEqual([500, 2000, 5000]);
   });
 
-  it("haengt 500 ms nach dem Verlust neu an und zeigt bis zum Anhaengen den Hinweis", () => {
+  it("reattaches 500 ms after the loss and shows the notice until it has attached", () => {
     expect(reattach.lost()).toBe(true);
     expect(reattach.active).toBe(true);
     expect(reattach.attaching).toBe(false);
@@ -61,7 +61,7 @@ describe("createTileReattach (UX-Spec §5.5)", () => {
     expect(attach).toHaveBeenCalledTimes(1);
   });
 
-  it("versucht es nach 2 s und 5 s erneut und gibt nach dem dritten Fehlschlag auf", () => {
+  it("tries again after 2 s and 5 s and stops after the third failure", () => {
     reattach.lost();
     vi.advanceTimersByTime(500);
     expect(attach).toHaveBeenCalledTimes(1);
@@ -82,7 +82,7 @@ describe("createTileReattach (UX-Spec §5.5)", () => {
     expect(attach).toHaveBeenCalledTimes(3);
   });
 
-  it("wartet bei verborgenem Fenster auf das Sichtbarwerden und versucht es dann sofort", () => {
+  it("with a hidden window, waits until it is visible and then tries at once", () => {
     hidden = true;
     reattach.lost();
     vi.advanceTimersByTime(60_000);
@@ -93,7 +93,7 @@ describe("createTileReattach (UX-Spec §5.5)", () => {
     expect(visibleListeners.size).toBe(0);
   });
 
-  it("meldet sich beim Abbruch vom Sichtbarwerden ab", () => {
+  it("unsubscribes from visibility on cancel", () => {
     hidden = true;
     reattach.lost();
     vi.advanceTimersByTime(500);
@@ -105,7 +105,7 @@ describe("createTileReattach (UX-Spec §5.5)", () => {
     expect(attach).not.toHaveBeenCalled();
   });
 
-  it("versucht nach einem Abbruch in der Wartezeit nichts mehr", () => {
+  it("tries nothing more after a cancel during the delay", () => {
     reattach.lost();
     vi.advanceTimersByTime(200);
     reattach.cancel();
@@ -113,12 +113,12 @@ describe("createTileReattach (UX-Spec §5.5)", () => {
     expect(attach).not.toHaveBeenCalled();
   });
 
-  it("zaehlt einen Verlust kurz nach dem Anhaengen weiter, statt von vorn zu beginnen", () => {
+  it("continues the count after a loss shortly after attaching, instead of starting over", () => {
     reattach.lost();
     vi.advanceTimersByTime(500);
     reattach.opened();
-    // Der frische Kanal stirbt gleich wieder: die Reihe geht weiter (2 s),
-    // sonst haengte sich eine immer wieder sterbende Kachel endlos neu an.
+    // The fresh channel dies again right away: the series goes on (2 s);
+    // otherwise a tile that keeps dying would reattach endlessly.
     vi.advanceTimersByTime(REATTACH_STABLE_MS - 1);
     expect(reattach.lost()).toBe(true);
     vi.advanceTimersByTime(1999);
@@ -130,12 +130,12 @@ describe("createTileReattach (UX-Spec §5.5)", () => {
     vi.advanceTimersByTime(5000);
     expect(attach).toHaveBeenCalledTimes(3);
     reattach.opened();
-    // Alle drei Versuche sind verbraucht.
+    // All three attempts are used up.
     expect(reattach.lost()).toBe(false);
     expect(reattach.active).toBe(false);
   });
 
-  it("beginnt nach einem stabilen Anhaengen wieder bei 500 ms", () => {
+  it("starts at 500 ms again after a stable attach", () => {
     reattach.lost();
     vi.advanceTimersByTime(500);
     reattach.failed();
@@ -147,7 +147,7 @@ describe("createTileReattach (UX-Spec §5.5)", () => {
     expect(attach).toHaveBeenCalledTimes(3);
   });
 
-  it("wertet einen Verlust waehrend des Anhaengens als Fehlschlag dieses Versuchs", () => {
+  it("counts a loss while attaching as a failure of that attempt", () => {
     reattach.lost();
     vi.advanceTimersByTime(500);
     expect(reattach.lost()).toBe(true);
@@ -155,7 +155,7 @@ describe("createTileReattach (UX-Spec §5.5)", () => {
     expect(attach).toHaveBeenCalledTimes(2);
   });
 
-  it("ignoriert eine zweite Verlustmeldung waehrend der Wartezeit", () => {
+  it("ignores a second loss report during the delay", () => {
     reattach.lost();
     vi.advanceTimersByTime(300);
     expect(reattach.lost()).toBe(true);

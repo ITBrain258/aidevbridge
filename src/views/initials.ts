@@ -1,22 +1,23 @@
-// Kuerzel fuer das Hostquadrat (UI-v2-Spec §7.3). Traegt nur Identitaet,
-// keinen Zustand; das Element dazu ist `aria-hidden`, der Name steht daneben.
+// Initials for the host square (UI v2 spec §7.3). They carry identity only,
+// no state; their element is `aria-hidden`, and the name is shown next to it.
 //
-// Regel: Alias an `-`, `_`, `.` und Leerzeichen teilen; reine Ziffernteile
-// sind keine Wortteile.
-//  (a) Wortteile vorhanden und letzter Teil reine Ziffern -> Anfangsbuchstabe
-//      des letzten Wortteils plus letzte Ziffer   (vm-build-01 -> B1)
-//  (b) sonst zwei oder mehr Wortteile -> Anfangsbuchstaben der ersten zwei
-//                                                  (dev-box -> DB)
-//  (c) genau ein Wortteil -> dessen erste zwei Zeichen (dev -> DE)
-//  (d) keine Wortteile -> erste zwei Zeichen des Alias (2024 -> 20)
-//  Kein Alias -> erste zwei Zeichen des Hostnamens. Alles in Versalien.
-//  Sonderfall vor allem anderen: eine IPv4-Adresse ergibt ihr LETZTES Oktett
-//  (192.0.2.20 -> 20, Sichtpruefung 2026-09-07 der UI-v2-Spec, Punkt C).
-//  Es zaehlen nur Buchstaben und Ziffern: andere Zeichen in einem Teil werden
-//  uebergangen, ein Teil ohne Buchstaben und Ziffern entfaellt, und ein Alias
-//  ganz ohne sie gilt wie kein Alias. So ergibt "VM 20 (accept)" VA statt "V(".
+// Rule: split the alias at `-`, `_`, `.` and spaces; parts of digits only are
+// not word parts.
+//  (a) word parts present and the last part digits only -> first letter of
+//      the last word part plus the last digit        (vm-build-01 -> B1)
+//  (b) else two or more word parts -> first letters of the first two
+//                                                     (dev-box -> DB)
+//  (c) exactly one word part -> its first two characters (dev -> DE)
+//  (d) no word parts -> the first two characters of the alias (2024 -> 20)
+//  No alias -> the first two characters of the hostname. All upper case.
+//  Special case for an alias, before it is split: an IPv4 address gives its
+//  LAST octet (192.0.2.20 -> 20). The implementation addendum of the UI v2
+//  spec sets this rule; its §7.3 still shows the older example.
+//  Only letters and digits count: other characters in a part are skipped, a
+//  part without letters and digits drops out, and an alias without any counts
+//  as no alias. So "VM 20 (accept)" gives VA, not "V(".
 
-/** Nur die Buchstaben und Ziffern eines Textes, in jeder Schrift. */
+/** Only the letters and digits of a text, in any script. */
 function lettersAndDigits(text: string): string {
   return text.replace(/[^\p{L}\p{N}]+/gu, "");
 }
@@ -29,9 +30,9 @@ export function hostInitials(alias: string, hostname: string): string {
   const name = alias.trim();
   if (name.length === 0) return hostnameInitials(hostname);
 
-  // VOR dem Zerlegen: zwei Hosts im selben Netz unterscheiden sich nur
-  // hinten. Die ersten zwei Zeichen gaeben beiden dasselbe Kuerzel ("19"),
-  // und das Quadrat traegt genau eine Aufgabe -- Identitaet.
+  // BEFORE the split: two hosts in the same network differ only at the end.
+  // The first two characters would give both the same initials ("19"), and
+  // the square has exactly one job -- identity.
   if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(name)) return name.slice(name.lastIndexOf(".") + 1);
 
   const parts = name

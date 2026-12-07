@@ -1,16 +1,17 @@
-// Die Auf-/Abklapp-Entscheidung des Hostmenues. Bewusst eine REINE Funktion
-// ohne DOM: `getBoundingClientRect()` liefert unter jsdom (Testumgebung)
-// ausschliesslich Nullen, der Zweig "klappt nach oben" waere in einem
-// DOM-Test also nie erreichbar -- und genau diese eine Rechnung ist die, die
-// man falsch machen kann. Dieselbe Latte wie bei `state/tile-assignment.ts`
-// und `tile-layout.ts::layoutTiles`, das aus demselben Grund ausserhalb von
-// `grid.ts` steht (dort: `clientWidth`/`clientHeight` immer 0).
+// Whether a menu opens downward or upward: the host menu (sidebar.ts) and
+// the terminal menu (terminal-menu.ts). A PURE function without the DOM on
+// purpose: under jsdom (the test environment) `getBoundingClientRect()`
+// returns only zeros, so a DOM test could never reach the "opens upward"
+// branch -- and this one calculation is the one that can go wrong. The same
+// approach as `state/tile-assignment.ts` and `layoutTiles` in
+// `tile-layout.ts`, which sits outside `grid.ts` for the same reason (there:
+// `clientWidth`/`clientHeight` are always 0).
 
 export interface MenuAnchor {
   left: number;
-  /** Oberkante des Ankers -- die Unterkante des nach OBEN geklappten Menues. */
+  /** The anchor's top edge -- the bottom edge of a menu that opens UPWARD. */
   top: number;
-  /** Unterkante des Ankers -- die Oberkante des nach UNTEN geklappten Menues. */
+  /** The anchor's bottom edge -- the top edge of a menu that opens DOWNWARD. */
   bottom: number;
 }
 
@@ -25,8 +26,8 @@ export function computeMenuPosition(
   menuHeight: number,
   viewportHeight: number,
 ): MenuPlacement {
-  // `<=`, nicht `<`: passt das Menue GENAU bis zur Unterkante, gibt es
-  // keinen Grund, es nach oben zu klappen.
+  // `<=`, not `<`: if the menu fits EXACTLY down to the bottom edge, there is
+  // no reason to open it upward.
   const fitsBelow = anchor.bottom + menuHeight <= viewportHeight;
   return {
     left: anchor.left,

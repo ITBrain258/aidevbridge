@@ -23,7 +23,7 @@ let handle: HTMLElement;
 
 beforeEach(() => {
   handle = document.createElement("div");
-  // jsdom kennt keine Zeigererfassung (wie in sidebar-resize.test.ts).
+  // jsdom has no pointer capture (as in sidebar-resize.test.ts).
   handle.setPointerCapture = vi.fn();
   document.body.appendChild(handle);
 });
@@ -32,8 +32,8 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-describe("trackPointerDrag (Spec 2026-10-19 §4.4, §5.4)", () => {
-  it("beginnt erst ab der Schwelle; davor bleibt es ein Klick", () => {
+describe("trackPointerDrag (spec 2026-10-19 §4.4, §5.4)", () => {
+  it("starts only at the threshold; below it, a press stays a click", () => {
     const h = handlers();
     trackPointerDrag(handle, pointer(handle, "pointerdown", 10, 10), 4, h);
     pointer(handle, "pointermove", 12, 11);
@@ -42,7 +42,7 @@ describe("trackPointerDrag (Spec 2026-10-19 §4.4, §5.4)", () => {
     expect(h.end).not.toHaveBeenCalled();
   });
 
-  it("meldet Start, Bewegung und Ende mit dem Weg seit dem Druecken", () => {
+  it("reports start, move and end with the distance since the press", () => {
     const h = handlers();
     trackPointerDrag(handle, pointer(handle, "pointerdown", 10, 10), 4, h);
     pointer(handle, "pointermove", 20, 10);
@@ -50,12 +50,12 @@ describe("trackPointerDrag (Spec 2026-10-19 §4.4, §5.4)", () => {
     expect(h.move).toHaveBeenLastCalledWith(expect.any(PointerEvent), 10, 0);
     pointer(handle, "pointerup", 30, 15);
     expect(h.end).toHaveBeenCalledWith(expect.any(PointerEvent), 20, 5);
-    // Nach dem Ende bewegt nichts mehr.
+    // After the end, nothing moves any more.
     pointer(handle, "pointermove", 50, 15);
     expect(h.move).toHaveBeenCalledTimes(1);
   });
 
-  it("Esc bricht einen laufenden Zug ab und gehoert dann dem Zug", () => {
+  it("Esc aborts a running drag and belongs to the drag", () => {
     const h = handlers();
     trackPointerDrag(handle, pointer(handle, "pointerdown", 10, 10), 0, h);
     pointer(handle, "pointermove", 40, 10);
@@ -67,7 +67,7 @@ describe("trackPointerDrag (Spec 2026-10-19 §4.4, §5.4)", () => {
     expect(h.end).not.toHaveBeenCalled();
   });
 
-  it("Esc vor dem Start bleibt frei", () => {
+  it("Esc before the start is left alone", () => {
     const h = handlers();
     trackPointerDrag(handle, pointer(handle, "pointerdown", 10, 10), 4, h);
     const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
@@ -76,7 +76,7 @@ describe("trackPointerDrag (Spec 2026-10-19 §4.4, §5.4)", () => {
     expect(h.cancel).not.toHaveBeenCalled();
   });
 
-  it("pointercancel vor dem Start meldet nichts und beendet die Verfolgung", () => {
+  it("pointercancel before the start reports nothing and ends the tracking", () => {
     const h = handlers();
     trackPointerDrag(handle, pointer(handle, "pointerdown", 10, 10), 4, h);
     pointer(handle, "pointercancel", 11, 10);
@@ -85,9 +85,9 @@ describe("trackPointerDrag (Spec 2026-10-19 §4.4, §5.4)", () => {
     expect(h.start).not.toHaveBeenCalled();
   });
 
-  it("Esc im Zug erreicht kein Feld im Dokument, danach wieder", () => {
+  it("Esc during a drag reaches no field in the document, and does again afterwards", () => {
     const h = handlers();
-    // Etwa das Hilfstextfeld von xterm: ihm soll der Esc des Zugs nicht ins Terminal laufen.
+    // Such as the helper textarea of xterm: the drag's Esc must not reach the terminal.
     const field = document.createElement("textarea");
     document.body.appendChild(field);
     const seen = vi.fn();
@@ -101,7 +101,7 @@ describe("trackPointerDrag (Spec 2026-10-19 §4.4, §5.4)", () => {
     expect(seen).toHaveBeenCalledTimes(1);
   });
 
-  it("pointercancel, Verlust der Erfassung und eine losgelassene Taste brechen ab", () => {
+  it("pointercancel, a loss of the capture and a released button abort", () => {
     for (const finish of [
       () => pointer(handle, "pointercancel", 40, 10),
       () => handle.dispatchEvent(new PointerEvent("lostpointercapture", { pointerId: 1 })),
@@ -116,7 +116,7 @@ describe("trackPointerDrag (Spec 2026-10-19 §4.4, §5.4)", () => {
     }
   });
 
-  it("ohne Zeigererfassung gibt es keinen Zug", () => {
+  it("without pointer capture there is no drag", () => {
     const h = handlers();
     handle.setPointerCapture = () => {
       throw new Error("no capture");
@@ -126,18 +126,18 @@ describe("trackPointerDrag (Spec 2026-10-19 §4.4, §5.4)", () => {
     expect(h.start).not.toHaveBeenCalled();
   });
 
-  it("verschwindet der Griff mitten im Zug, bricht der Verlust der Erfassung am Dokument ihn ab", () => {
+  it("when the handle disappears mid-drag, the loss of the capture at the document aborts the drag", () => {
     const h = handlers();
     trackPointerDrag(handle, pointer(handle, "pointerdown", 10, 10), 0, h);
     pointer(handle, "pointermove", 40, 10);
-    // Etwa Strg+Umschalt+W waehrend des Zugs: die Kachel samt Kopf geht.
-    // Der Browser schickt `lostpointercapture` dann an das Dokument.
+    // Ctrl+Shift+W during the drag, say: the tile goes, head and all. The
+    // browser then sends `lostpointercapture` to the document.
     handle.remove();
     document.dispatchEvent(new PointerEvent("lostpointercapture", { pointerId: 2 }));
     expect(h.cancel).not.toHaveBeenCalled();
     document.dispatchEvent(new PointerEvent("lostpointercapture", { pointerId: 1 }));
     expect(h.cancel).toHaveBeenCalledTimes(1);
-    // Danach gehoert Esc nicht mehr dem Zug.
+    // After that, Esc no longer belongs to the drag.
     const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
     document.dispatchEvent(escape);
     expect(escape.defaultPrevented).toBe(false);

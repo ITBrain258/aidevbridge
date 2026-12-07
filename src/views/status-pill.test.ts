@@ -28,7 +28,7 @@ describe("agentStatusView", () => {
     });
   });
 
-  it("shows a live value of a stale host as history, with the time of its observation", () => {
+  it("shows a live value that is not current as stale, with the time of its observation", () => {
     const at = new Date(2026, 8, 14, 14, 2).getTime();
     const view = agentStatusView("waiting", "permission prompt", false, at)!;
     expect(view.kind).toBe("stale");
@@ -44,7 +44,7 @@ describe("agentStatusView", () => {
     });
   });
 
-  it("keeps ended and unknown on a stale host; they make no live claim", () => {
+  it("keeps ended and unknown when not current; they make no live claim", () => {
     expect(agentStatusView("ended", null, false, 1000)).toMatchObject({ kind: "ended", word: "Ended" });
     expect(agentStatusView("unknown", null, false, 1000)).toMatchObject({ kind: "unknown", word: "Unknown" });
   });

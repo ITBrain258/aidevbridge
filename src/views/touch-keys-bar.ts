@@ -1,12 +1,11 @@
-// Die Touch-Leiste unter dem Raster (Spec 2026-10-27 §5.2): eine Zeile von
-// Tasten, die waagerecht rollt, wenn sie nicht passt. Die Bytes jeder Taste
-// und den Merker fuer Strg und Alt fuehrt `touch-keys.ts`; diese Datei baut
-// nur die Knoepfe und zeigt den Merker an.
+// The touch keys bar below the grid (Android spec 2026-10-27 §5.2): one row
+// of keys that scrolls sideways when it does not fit. `touch-keys.ts` holds
+// the bytes of each key and the latch for Ctrl and Alt; this file only builds
+// the buttons and shows the latch.
 //
-// Kein Knopf nimmt den Fokus: Ein Tipp darf weder das Terminal verlassen noch
-// die Bildschirmtastatur schliessen. `pointerdown` mit `preventDefault`
-// verhindert das Fokussieren und die nachgeahmten Mausereignisse, der Klick
-// kommt trotzdem.
+// No button takes the focus: a tap must neither leave the terminal nor close
+// the on-screen keyboard. `pointerdown` with `preventDefault` prevents the
+// focus change and the emulated mouse events; the click still arrives.
 
 import {
   clearModifiers,
@@ -23,8 +22,9 @@ export interface TouchKeysBarHandle {
   dispose(): void;
 }
 
-/** Haengt die Leiste an `parent` an; `onKey` bekommt jede Taste ausser den
- * Umschaltern (`GridHandle.sendTouchKey`), die schalten den Merker selbst. */
+/** Appends the bar to `parent`. `onKey` (in the app,
+ * `GridHandle.sendTouchKey`) gets every key except the modifiers, which
+ * toggle the latch themselves. */
 export function mountTouchKeysBar(parent: HTMLElement, onKey: (id: TouchKeyId) => void): TouchKeysBarHandle {
   const bar = document.createElement("div");
   bar.id = "touch-keys";
@@ -42,7 +42,7 @@ export function mountTouchKeysBar(parent: HTMLElement, onKey: (id: TouchKeyId) =
     button.addEventListener("pointerdown", (event) => event.preventDefault());
     const id = key.id;
     if (isModifier(id)) {
-      // Der Merker gilt auch, solange noch keine Kachel fokussiert ist.
+      // The latch works even while no tile is focused yet.
       button.classList.add("touch-key--modifier");
       button.addEventListener("click", () => toggleModifier(id));
       modifierButtons.set(id, button);

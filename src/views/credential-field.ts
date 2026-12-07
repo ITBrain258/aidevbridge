@@ -1,6 +1,10 @@
-// Passwort-/Passphrasenfeld fuer Hinweisleiste (sidebar.ts) und Erststart
-// (first-run.ts), UI-v2-Spec §9.3/§11.3. Ein Modul, damit beide Wege dasselbe
-// Feld, dieselbe Beschriftung und dieselbe Leer-Regel teilen.
+// The password or passphrase field (UI v2 spec §9.3, §11.3) for the host
+// notice in the sidebar (sidebar.ts) and for the first run (first-run.ts).
+// One module, so that both paths share the same field, the same default
+// labels and the same rule for an empty field. Only the field is shared:
+// unlike UI v2 spec §9.3, error text and submit stay with each caller
+// (`buildHostNotice` in sidebar.ts, `showCredentialFollowup` in
+// first-run.ts).
 import { t } from "../i18n/t";
 import type { TranslationKey } from "../i18n/t";
 
@@ -8,10 +12,10 @@ export type CredentialKind = "passphrase" | "password";
 
 export interface CredentialFieldOptions {
   kind: CredentialKind;
-  /** `data-focus-key` fuer die Fokusrettung der Seitenleiste; der Erststart laesst es weg. */
+  /** `data-focus-key` for the sidebar's focus restore; the first run leaves it out. */
   focusKey?: string;
-  /** Eine Beschriftung statt der Vorgabe der Seitenleiste. Der Erststart
-   * weiss, warum er fragt, und sagt es (Spec 2026-11-15 §3.3). */
+  /** A label instead of the sidebar's default. The first run knows why it
+   * asks and says so (first-run spec 2026-11-15 §3.3). */
   label?: string;
 }
 
@@ -19,8 +23,8 @@ export interface CredentialField {
   readonly kind: CredentialKind;
   readonly root: HTMLLabelElement;
   readonly input: HTMLInputElement;
-  /** Getippter Wert, oder `undefined` bei leerem Feld -- ein leerer String
-   * waere auf der Rust-Seite ein ANGEGEBENES leeres Geheimnis, kein Weglassen. */
+  /** The typed value, or `undefined` for an empty field -- an empty string
+   * would be a GIVEN empty secret on the Rust side, not an omitted one. */
   value(): string | undefined;
 }
 
@@ -37,8 +41,8 @@ export function buildCredentialField(opts: CredentialFieldOptions): CredentialFi
   const input = document.createElement("input");
   input.type = "password";
   input.name = opts.kind;
-  // Kein Browser-Autofill fuer SSH-Geheimnisse -- der Passwortmanager des
-  // WebView hat hier nichts zu tun.
+  // No browser autofill for SSH secrets -- the WebView's password manager has
+  // no business here.
   input.autocomplete = "off";
   if (opts.focusKey !== undefined) input.dataset.focusKey = opts.focusKey;
   root.appendChild(input);

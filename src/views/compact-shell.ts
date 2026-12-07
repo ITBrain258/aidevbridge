@@ -1,52 +1,54 @@
-// Kompakte Ansicht fuer schmale Bildschirme, vor allem Telefone (Spec
+// The compact view for narrow screens, mainly phones (Android spec
 // 2026-10-27 §5.1).
 //
-// Unter `COMPACT_QUERY` hat `#app` nur eine Spalte: oben eine Kopfleiste,
-// darunter das Raster ueber die ganze Breite. Die Seitenleiste wird eine
-// Schublade, die das Raster ueberdeckt, statt es zu verkleinern -- so behalten
-// die Terminals ihre Groesse, und Oeffnen und Schliessen schickt kein
-// `resize_terminal` (V12). Das Raster zeigt genau eine Kachel: die
-// fokussierte, maximiert. Die Kacheln selbst bleiben, wie sie sind; die
-// Seitenleiste fuehrt sie mit Nummer, ein Tipp auf eine Session holt sie nach
-// vorn und schliesst die Schublade.
+// Under `COMPACT_QUERY`, `#app` has a single column: a header bar on top, the
+// grid below it at full width. The sidebar becomes a drawer that covers the
+// grid instead of shrinking it -- so the terminals keep their size, and
+// opening and closing it sends no `resize_terminal` (a resize can cost an
+// agent such as Codex its tmux scrollback: V12 in spec 2026-07-25 §2). The
+// grid shows exactly one tile: the focused one, maximized. The tiles
+// themselves stay as they are; the sidebar lists them with their number, and
+// a tap on a session brings it to the front and closes the drawer.
 //
-// Breitere Fenster (Tablet quer, jeder Desktop: dort ist das Fenster
-// mindestens 1100 px breit) sehen davon nichts.
+// `main.ts` mounts this view on Android only, never on the desktop. On
+// Android, a wider window (a tablet in landscape) sees none of it.
 
 import { onBackButtonPress } from "@tauri-apps/api/app";
 import type { AppState } from "../state/app-state";
 import { icon } from "../icons";
 import { t } from "../i18n/t";
 
-/** Kompakt ist die Ansicht bis 720 px Breite (jedes Telefon hochkant) und bei
- * einem Bildschirm bis 500 px Hoehe (jedes Telefon quer: 780 bis 930 px
- * breit, aber kaum 430 px hoch; Seitenleiste und Leinwandrand liessen dem
- * Terminal zu wenig). Gemessen wird dafuer der Bildschirm (`device-height`),
- * nicht das Fenster: Die Tastatur verkleinert das Fenster, und ein Tablet quer
- * sprang sonst bei jedem Tippen in die kompakte Ansicht. */
+/** The view is compact up to 720 px of width (any phone in portrait) and on
+ * a screen up to 500 px high (any phone in landscape: about 780 to 930 px
+ * wide but hardly 430 px high, where the sidebar and the canvas margin would
+ * leave the terminal too little). The height is that of the screen
+ * (`device-height`), not of the window: the on-screen keyboard shrinks the
+ * window, and a tablet in landscape would otherwise jump into the compact
+ * view whenever the user types. */
 export const COMPACT_QUERY = "(max-width: 720px), (max-device-height: 500px)";
 
 export interface CompactShellOptions {
-  /** `#app`: traegt die Klassen `compact` und `compact-sessions-open`. Die
-   * Klasse `compact` steht zugleich an `<html>`: Dialoge, die Rueckfrage zum
-   * Hostschluessel und das globale Banner liegen ausserhalb von `#app`, und
-   * ihre Regeln fuer schmale Bildschirme brauchen einen Vorfahren. */
+  /** `#app`: gets the classes `compact` and `compact-sessions-open`. The class
+   * `compact` is also set on `<html>`: dialogs, the host key prompt and the
+   * global banner sit outside `#app`, and their rules for narrow screens need
+   * an ancestor. */
   app: HTMLElement;
   state: AppState;
-  /** Zahl der wartenden Sessions, wie sie der Fenstertitel zaehlt. */
+  /** The number of waiting sessions, counted as for the window title. */
   waitingCount(): number;
-  /** Name der Session in der fokussierten Kachel, sonst `null`. */
+  /** The header bar's title for the session in the focused tile, `null`
+   * without one. */
   focusedLabel(): string | null;
-  /** Fuer Tests: der Abgleich mit der Medienabfrage. */
+  /** For tests: the media query match. */
   matchMedia?: (query: string) => MediaQueryList;
-  /** Fuer Tests: die Zurueck-Geste von Android. */
+  /** For tests: Android's back gesture. */
   onBackButton?: typeof onBackButtonPress;
 }
 
 export interface CompactShellHandle {
-  /** Ist die Ansicht gerade kompakt? */
+  /** Is the view compact right now? */
   isCompact(): boolean;
-  /** Ist die Schublade offen? Ausserhalb der kompakten Ansicht nie. */
+  /** Is the drawer open? Never outside the compact view. */
   sessionsOpen(): boolean;
   setSessionsOpen(open: boolean): void;
   dispose(): void;
@@ -80,11 +82,11 @@ export function mountCompactShell(opts: CompactShellOptions): CompactShellHandle
   bar.append(toggle, title);
   app.prepend(bar);
 
-  /** Die Wahl des Nutzers, solange es Kacheln gibt; ohne Kachel gilt
-   * `sessionsShown()`. */
+  /** The user's choice while there are tiles; without a tile,
+   * `sessionsShown()` decides. */
   let open = false;
-  /** Die Kachel, die diese Ansicht selbst maximiert hat; nur sie gibt sie beim
-   * Verlassen wieder frei. */
+  /** The tile this view maximized itself; on leaving the compact view, it
+   * releases only that one. */
   let ownMaximize: number | null = null;
   let lastFocused = state.focusedTile;
   let lastTileCount = state.tiles.length;
@@ -96,9 +98,9 @@ export function mountCompactShell(opts: CompactShellOptions): CompactShellHandle
     return query.matches;
   }
 
-  /** Ist die Schublade offen? Ohne Kachel liegt hinter ihr nichts zu sehen:
-   * Dann ist sie offen, sobald es Hosts gibt, und ohne Host zu, damit der
-   * Erststart im Raster sichtbar ist. */
+  /** Is the drawer open? Without a tile there is nothing to see behind it:
+   * then it is open as soon as there are hosts, and closed without a host, so
+   * that the first run in the grid is visible. */
   function sessionsShown(): boolean {
     if (!compact()) return false;
     if (state.tiles.length === 0) return state.hosts.length > 0;
@@ -112,8 +114,8 @@ export function mountCompactShell(opts: CompactShellOptions): CompactShellHandle
     render();
   }
 
-  /** Genau eine Kachel sichtbar: die fokussierte, sonst die erste. Maximiert
-   * nur, wo es mehr als eine gibt; eine einzelne fuellt das Raster ohnehin. */
+  /** Exactly one tile visible: the focused one, else the first. Maximizes
+   * only where there is more than one; a single tile fills the grid anyway. */
   function keepOneTile(): void {
     if (!compact() || state.tiles.length < 2) return;
     const target = state.focusedTile ?? state.tiles[0].id;
@@ -122,8 +124,9 @@ export function mountCompactShell(opts: CompactShellOptions): CompactShellHandle
     state.toggleMaximize(target);
   }
 
-  /** Beim Verlassen der kompakten Ansicht zeigt das Raster wieder alle
-   * Kacheln, ausser jemand hat inzwischen selbst maximiert. */
+  /** On leaving the compact view, releases only the maximize this view set:
+   * the grid shows all tiles again, unless a tile is maximized that this
+   * view did not maximize. */
   function releaseMaximize(): void {
     if (ownMaximize !== null && state.maximizedTile === ownMaximize) state.toggleMaximize(ownMaximize);
     ownMaximize = null;
@@ -135,7 +138,7 @@ export function mountCompactShell(opts: CompactShellOptions): CompactShellHandle
     const tileAdded = state.tiles.length > lastTileCount;
     lastFocused = state.focusedTile;
     lastTileCount = state.tiles.length;
-    // Eine gewaehlte oder neu geoeffnete Session soll man sehen.
+    // A chosen or newly opened session should be visible.
     if (focusedChanged || tileAdded) open = false;
     keepOneTile();
     render();
@@ -163,9 +166,11 @@ export function mountCompactShell(opts: CompactShellOptions): CompactShellHandle
     syncBackButton(showSessions && state.tiles.length > 0);
   }
 
-  /** Solange die Schublade offen ist und eine Kachel dahinter liegt, schliesst
-   * die Zurueck-Geste sie. Sonst ist kein Zuhoerer angemeldet, und Android
-   * tut, was es immer tut: die App in den Hintergrund legen. */
+  /** While the drawer is open with a tile behind it, the back gesture closes
+   * it. Otherwise no listener is registered, and the gesture keeps its
+   * default: Tauri passes it to Android, which moves the app to the
+   * background (on Android 7 to 11 it ends the activity, Android spec
+   * 2026-10-27 §5.6). */
   function syncBackButton(wanted: boolean): void {
     if (backPending) return;
     if (wanted && backListener === null) {
@@ -177,7 +182,8 @@ export function mountCompactShell(opts: CompactShellOptions): CompactShellHandle
           if (disposed || !(sessionsShown() && state.tiles.length > 0)) releaseBack();
         })
         .catch(() => {
-          // Auf dem Desktop gibt es die Geste nicht; der Knopf genuegt.
+          // No listener could be registered: the drawer still closes with
+          // its button.
           backPending = false;
         });
     } else if (!wanted && backListener !== null) {

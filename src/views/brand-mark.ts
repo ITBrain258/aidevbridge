@@ -1,7 +1,7 @@
-// Das Markenzeichen der Seitenleiste (Spec 2026-11-14 §3): ein kleines
-// Quadrat im Akzent mit dem Prompt-Zeichen `>_` darin, dem Motiv des
-// App-Icons. Es folgt dem gewaehlten Akzent und ist reine Zier: den Namen
-// traegt der Knopf, in dem es steht.
+// The brand mark in the sidebar footer and the icon rail (sidebar spec
+// 2026-11-14 §2.2, §3): a small square in the accent colour with the prompt
+// sign `>_` in it, the motif of the app icon. It follows the chosen accent and
+// is decoration only: the button it sits in carries the name.
 import { icon } from "../icons";
 
 export function buildBrandMark(): HTMLSpanElement {

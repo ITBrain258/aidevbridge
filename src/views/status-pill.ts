@@ -1,14 +1,15 @@
-/* Agent status as ONE pill (UI v2 7.6/8.2, M1.2 addendum of 2026-09-14): a
+/* Agent status as ONE pill (UI v2 spec §7.6, §8.2 and its M1.2 addendum): a
  * CSS shape in the 14-px box plus a short word on a tinted pill. The sidebar
- * row and the tile head both render through here, so shapes, words and
- * tooltips cannot drift apart. */
+ * row, the tile head and quick open all render through here, so shapes, words
+ * and tooltips cannot drift apart. */
 import { t } from "../i18n/t";
 import type { TranslationKey } from "../i18n/t";
 
 export type AgentStatusKind = "waiting" | "busy" | "idle" | "ended" | "unknown";
 
 export interface AgentStatusView {
-  /** Pill color and meaning. "stale": a live value that is history now. */
+  /** Pill colour and meaning. "stale": a live value that is no longer
+   * current. */
   kind: AgentStatusKind | "stale";
   /** Shape of the (last) value. */
   shape: AgentStatusKind;
@@ -26,7 +27,7 @@ const WORDS: Readonly<Record<AgentStatusKind, TranslationKey>> = {
 const KINDS = Object.keys(WORDS) as AgentStatusKind[];
 
 /** `null` renders no pill: nothing observed yet, or a value this UI does not
- * know. `current` is `AppState.isStatusCurrent` for the session's host. */
+ * know. `current` is `AppState.isSessionStatusCurrent` for the session. */
 export function agentStatusView(
   status: string | null | undefined,
   reason: string | null | undefined,
@@ -36,7 +37,7 @@ export function agentStatusView(
   if (!status || !KINDS.includes(status as AgentStatusKind)) return null;
   const kind = status as AgentStatusKind;
   const word = t(WORDS[kind]);
-  // Spec 4.4 step 1: a live claim of a stale host is only its last
+  // MVP spec §4.4 step 1: a live claim that is not current is only its last
   // observation. Ended and unknown make no live claim and stay as they are.
   const live = kind === "waiting" || kind === "busy" || kind === "idle";
   if (live && !current) {
@@ -66,8 +67,9 @@ export function buildStatusPill(view: AgentStatusView): HTMLSpanElement {
   shape.className = view.kind === "stale" ? `ag ag-${view.shape} ag-stale` : `ag ag-${view.shape}`;
   box.appendChild(shape);
   pill.appendChild(box);
-  // In eigenem Element: in einer schmalen Kachel blendet styles.css das Wort
-  // nur fuer das Auge aus, der Bildschirmleser liest es weiter.
+  // In its own element, so that styles.css can hide the word from the eye
+  // alone (in a narrow tile, and in the sidebar row of the focused tile next
+  // to its buttons); screen readers still read it.
   const word = document.createElement("span");
   word.className = "st-word";
   word.textContent = view.word;

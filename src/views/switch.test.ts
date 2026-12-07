@@ -1,5 +1,5 @@
-// Schalter der Einstellungen (UX-Spec §9.1): `button[role="switch"]` mit
-// `aria-checked`. Leertaste und Enter schalten um, ebenso ein Klick.
+// The switch of the settings (UX spec §9.1): `button[role="switch"]` with
+// `aria-checked`. Space and Enter toggle it, and so does a click.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSwitch } from "./switch";
 
@@ -20,8 +20,8 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-describe("createSwitch (UX-Spec §9.1)", () => {
-  it("ist ein Knopf mit role=switch, aria-checked und Beschriftung", () => {
+describe("createSwitch (UX spec §9.1)", () => {
+  it("is a button with role=switch, aria-checked and a label", () => {
     const { el } = mount(true, "hint-id");
 
     expect(el.tagName).toBe("BUTTON");
@@ -34,14 +34,14 @@ describe("createSwitch (UX-Spec §9.1)", () => {
     expect(el.querySelector(".ab-switch-thumb")).not.toBeNull();
   });
 
-  it("ohne Hinweis kein aria-describedby; aus heisst aria-checked=false", () => {
+  it("no aria-describedby without a hint; off means aria-checked=false", () => {
     const { el } = mount(false);
 
     expect(el.hasAttribute("aria-describedby")).toBe(false);
     expect(el.getAttribute("aria-checked")).toBe("false");
   });
 
-  it("ein Klick schaltet um und meldet den neuen Wert", () => {
+  it("a click toggles and reports the new value", () => {
     const { el, onChange } = mount(true);
 
     el.click();
@@ -54,9 +54,9 @@ describe("createSwitch (UX-Spec §9.1)", () => {
     expect(onChange).toHaveBeenCalledTimes(2);
   });
 
-  // Ohne preventDefault klickte der Browser selbst noch einmal (Enter beim
-  // Druecken, Leertaste beim Loslassen), und der Schalter sprang zurueck.
-  it("Leertaste und Enter schalten je einmal um und verhindern den eigenen Klick des Browsers", () => {
+  // Without preventDefault the browser would click once more by itself (Enter
+  // on press, Space on release), and the switch would flip back.
+  it("Space and Enter toggle once each and prevent the browser's own click", () => {
     const { el, onChange } = mount(false);
 
     const space = key(el, "keydown", { key: " ", code: "Space" });
@@ -73,7 +73,7 @@ describe("createSwitch (UX-Spec §9.1)", () => {
     expect(onChange).toHaveBeenLastCalledWith(false);
   });
 
-  it("eine gehaltene Taste schaltet nicht immer wieder um", () => {
+  it("a held key does not toggle again and again", () => {
     const { el, onChange } = mount(false);
 
     key(el, "keydown", { key: "Enter" });
@@ -83,7 +83,7 @@ describe("createSwitch (UX-Spec §9.1)", () => {
     expect(onChange).toHaveBeenCalledTimes(1);
   });
 
-  it("andere Tasten tun nichts", () => {
+  it("other keys do nothing", () => {
     const { el, onChange } = mount(true);
 
     for (const k of ["a", "Tab", "ArrowRight", "Escape"]) {
@@ -93,7 +93,7 @@ describe("createSwitch (UX-Spec §9.1)", () => {
     expect(el.getAttribute("aria-checked")).toBe("true");
   });
 
-  it("setChecked zeigt einen Wert von aussen, ohne onChange zu rufen", () => {
+  it("setChecked shows a value from outside without calling onChange", () => {
     const { el, handle, onChange } = mount(true);
 
     handle.setChecked(false);
