@@ -273,7 +273,8 @@ Two things stay German:
 - The German store texts under `fastlane/metadata/android/de-DE/`.
 
 `scripts/comment-language.test.mjs` keeps the comments of every file outside
-`docs/` and `vendor/` English and free of work history. Some test data and
+`docs/`, `vendor/` and the files tools write English and free of work
+history; its header names what it cannot read. Some test data and
 some messages of tests and scripts are still German; write new ones in
 English.
 
@@ -301,9 +302,9 @@ check which of the two is wrong.
 
 Keep comments short; doc comments on public items stay.
 - `src/source-hygiene.test.ts` keeps references to private work steps
-  (numbered tasks, fix rounds, expert reports) out of the comments under
-  `src/`; `scripts/comment-language.test.mjs` keeps out German and other
-  work history everywhere outside `docs/` and `vendor/`.
+  (numbered tasks, fix rounds, expert reports) out of the comments of the
+  production code under `src/`; `scripts/comment-language.test.mjs` keeps
+  German words and work history out of the comments everywhere else too.
 - A pull request that only rewrites comments runs
   `node scripts/comment-only-diff.mjs`. It shows that no code changed, and in
   test files nothing but the titles.

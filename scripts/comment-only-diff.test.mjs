@@ -335,6 +335,7 @@ test('the style of HTML and SVG is read as CSS, Android resource styles are not'
   assert.deepEqual(commentsOf('res/values/themes.xml', '<style name="T"><item name="a">/* no */</item></style>'), []);
   assert.throws(() => commentsOf('a.html', '<style>/* open</style>'), /unterminated comment/);
   assert.throws(() => commentsOf('icons/a.svg', '<svg><style>/* lost */</svg>'), /unterminated <style>/);
+  assert.deepEqual(commentsOf('a.html', '<style-x>/* no */</style-x><!-- one -->'), ['<!-- one -->']);
 });
 
 test('a file without a comment reader is named as such', () => {

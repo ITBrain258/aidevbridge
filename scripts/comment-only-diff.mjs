@@ -734,6 +734,8 @@ const SYNTAX = {
     ],
     line: '#',
     block: { open: '<#', close: '#>' },
+    // `=` counts as a token start, so a bare argument such as `a=#b` gives
+    // `#b`: wrong, but on the safe side.
     tokenStart: true,
   },
   // Kotlin and the Gradle Kotlin DSL: raw strings, chars, nested block
@@ -779,11 +781,11 @@ function styleComments(text) {
   /** @type {string[]} */
   const comments = [];
   const outside = text.replace(/<!--[\s\S]*?-->/g, ' ');
-  const element = /<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi;
+  const element = /<style(?=[\s>/])[^>]*>([\s\S]*?)<\/style\s*>/gi;
   for (const [, css] of outside.matchAll(element)) {
     comments.push(...cssCode(css.replace(/<!\[CDATA\[|\]\]>/g, ' ')).comments);
   }
-  if (/<style\b/i.test(outside.replace(element, ''))) throw new Error('unterminated <style>');
+  if (/<style(?=[\s>/])/i.test(outside.replace(element, ''))) throw new Error('unterminated <style>');
   return comments;
 }
 
