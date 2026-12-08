@@ -1,19 +1,19 @@
-// Symbolleiste der eingeklappten Seitenleiste (Spec 2026-11-14 §2): ein
-// schmaler Streifen an ihrer Stelle. Oben der Zaehler der wartenden Sessions,
-// darunter je Host sein Kuerzelquadrat mit Zustand, unten Einstellungen, Marke
-// und der Knopf zum Ausklappen. Sie zeigt nur an und fuehrt zurueck: ein Klick
-// auf einen Host klappt die Seitenleiste aus und setzt den Fokus auf seine
-// Zeile. Verbinden, Sessions und Hinweise bleiben in der Seitenleiste.
+// The icon rail of the collapsed sidebar (sidebar spec 2026-11-14 §2.2): a
+// narrow strip in its place. At the top the count of waiting sessions, below
+// it each host's initials square with its state, at the bottom settings, the
+// brand and the expand button. It only shows and leads back: a click on a
+// host expands the sidebar and puts the focus on that host's row. Connecting,
+// sessions and notices stay in the sidebar.
 //
-// `main.ts` haengt sie als eigenes Kind in `#app`, hinter `#sidebar`, und
-// schaltet sie ueber `setHidden`. Eingeklappt ohne Symbolleiste (Einstellung
-// "Icon rail" aus) und in der kompakten Ansicht ist sie nicht zu sehen.
+// `main.ts` mounts it after `#sidebar`, as a separate child of `#app`, and
+// switches it with `setHidden`. It is not shown when the sidebar is collapsed
+// with the setting "Icon rail when collapsed" off, nor in the compact view.
 //
-// Anders als die Seitenleiste baut sie bei einer Benachrichtigung nichts neu:
-// jeder Host behaelt seinen Knopf, nur Text und Attribute aendern sich. Ein
-// Knopf, der zwischen Druecken und Loslassen aus dem Dokument fiele, bekaeme
-// keinen Klick (gemessen am 13.11.2026, siehe `requestRender` in sidebar.ts);
-// hier faellt keiner heraus, solange es seinen Host gibt.
+// Unlike the sidebar, it rebuilds nothing on a notification: every host
+// keeps its button, and only text and attributes change. A button that left
+// the document between press and release would get no click in Chromium
+// (measured, see sidebar spec 2026-11-14 §2.2 and `requestRender` in
+// sidebar.ts); here none leaves as long as its host exists.
 import { sessionKeyOf, socketOf, type AppState, type Host, type HostState } from "../state/app-state";
 import { waitingSessions } from "../state/attention";
 import { icon, type IconName } from "../icons";
@@ -25,28 +25,29 @@ import type { SettingsSectionId } from "./settings-dialog";
 import { titleWithShortcut } from "./shortcut-title";
 
 export interface SidebarRailOptions {
-  /** Klappt die Seitenleiste aus (derselbe Weg wie Strg+Umschalt+B). */
+  /** Expands the sidebar (the same path as Ctrl+Shift+B). */
   onExpand: () => void;
-  /** Klappt aus und zeigt diesen Host in der Seitenleiste. */
+  /** Expands the sidebar and shows this host there. */
   onShowHost: (hostId: string) => void;
-  /** Springt zur naechsten wartenden Session (Strg+Umschalt+A). */
+  /** Jumps to the next waiting session (Ctrl+Shift+A). */
   onNextWaiting: () => void;
   onOpenSettings: (section?: SettingsSectionId) => void;
 }
 
 export interface SidebarRailHandle {
-  /** Verborgen zeichnet die Leiste nicht mit; beim Zeigen holt sie auf. */
+  /** While hidden, the rail does not redraw; when shown, it catches up. */
   setHidden(hidden: boolean): void;
-  /** Setzt den Fokus auf den Knopf zum Ausklappen. `false`, wenn die Leiste
-   * nicht zu sehen ist: verborgen oder in der kompakten Ansicht. */
+  /** Puts the focus on the expand button. `false` when the rail is not
+   * visible: hidden, or in the compact view. */
   focusExpand(): boolean;
-  /** Steht `node` in der Leiste? Fuer Aufrufer, die wissen muessen, ob der
-   * Fokus mit ihr verschwindet. */
+  /** Is `node` in the rail? For callers that need to know whether the focus
+   * disappears with it. */
   contains(node: Node | null): boolean;
   dispose(): void;
 }
 
-/** Form und Wort je Hostzustand, wie die Pille der Hostzeile (sidebar.ts). */
+/** Shape and word per host state, as in the pill of the host row
+ * (`hostIndicator` in sidebar.ts); Online and Offline in the small size. */
 function hostShape(state: HostState): { cls: string; label: string } {
   switch (state) {
     case "connected":
@@ -68,8 +69,8 @@ interface HostEntry {
   text: HTMLSpanElement;
 }
 
-/** Schreibt nur, was sich geaendert hat: die Leiste hoert jede
- * Zustandsmeldung, und die meisten betreffen sie nicht. */
+/** Writes only what changed: the rail hears every state notification, and
+ * most of them do not concern it. */
 function setText(node: HTMLElement, value: string): void {
   if (node.textContent !== value) node.textContent = value;
 }
@@ -82,8 +83,9 @@ function setAttr(node: HTMLElement, name: string, value: string | null): void {
   }
 }
 
-/** Ein Icon-Knopf der Leiste: Glyphe, Name in `title` (mit Kuerzel, wenn es
- * eins gibt) und visuell versteckt als Text (v2 §13.2). */
+/** An icon button of the rail: the glyph, and the name in `title` (with the
+ * shortcut, if there is one) and as visually hidden text (UI v2 spec
+ * §13.2). */
 function railButton(
   iconName: IconName,
   label: string,
@@ -103,12 +105,13 @@ function railButton(
   return button;
 }
 
-/** Haengt die Leiste hinter `after` (in der App `#sidebar`) in dessen
- * Elternelement. Sie beginnt verborgen. */
+/** Inserts the rail after `after` (in the app `#sidebar`), into the same
+ * parent. It starts hidden. */
 export function mountSidebarRail(after: HTMLElement, state: AppState, opts: SidebarRailOptions): SidebarRailHandle {
   let disposed = false;
   let hidden = true;
-  /** Eine Benachrichtigung kam, waehrend die Leiste verborgen war. */
+  /** The rail does not show the current state: it has not drawn yet, or a
+   * notification came while it was hidden. */
   let stale = true;
 
   const root = document.createElement("div");
@@ -117,8 +120,9 @@ export function mountSidebarRail(after: HTMLElement, state: AppState, opts: Side
   root.setAttribute("role", "group");
   root.setAttribute("aria-label", t("rail.label"));
 
-  // Der Zaehler der Wartenden: Raute und Zahl wie die Waiting-Pille, das Wort
-  // dazu versteckt als Text. Ohne Wartende ist er nicht da.
+  // The count of waiting sessions: diamond and number as in the Waiting pill,
+  // and the word as visually hidden text. Without waiting sessions it is
+  // hidden.
   const waitingButton = document.createElement("button");
   waitingButton.type = "button";
   waitingButton.className = "sb-rail-waiting";
@@ -177,8 +181,8 @@ export function mountSidebarRail(after: HTMLElement, state: AppState, opts: Side
     const avatar = document.createElement("span");
     avatar.className = "sb-avatar";
     avatar.setAttribute("aria-hidden", "true");
-    // Der Zustand als Form in der Ecke des Quadrats, auf einem Kreis in der
-    // Flaeche der Leiste, der sie vom Quadrat absetzt.
+    // The state as a shape on the corner of the square, on a circle in the
+    // rail's surface colour that sets it off from the square.
     const badge = document.createElement("span");
     badge.className = "sb-rail-state";
     badge.setAttribute("aria-hidden", "true");
@@ -191,8 +195,8 @@ export function mountSidebarRail(after: HTMLElement, state: AppState, opts: Side
     const flagShape = document.createElement("span");
     flagShape.className = "ag ag-waiting";
     flag.appendChild(flagShape);
-    // Form und Fuellung zeigt das Abzeichen; das Wort dazu steht hier als
-    // Text und im Tooltip -- nie die Farbe allein (Designsystem §8.4).
+    // The badge shows shape and fill; the word is here as text and in the
+    // tooltip, never the colour alone (design system §8.4).
     const text = document.createElement("span");
     text.className = "ab-visually-hidden";
     button.append(avatar, badge, flag, text);
@@ -202,12 +206,12 @@ export function mountSidebarRail(after: HTMLElement, state: AppState, opts: Side
     return { button, avatar, shape, flag, text };
   }
 
-  /** Meldet, wie viele Sessions dieses Hosts warten. */
+  /** Returns how many sessions of this host are waiting. */
   function updateEntry(entry: HostEntry, host: Host, focusedHostId: string | null): number {
     setText(entry.avatar, hostInitials(host.label, host.hostname));
-    // UX-Spec §5.4, wie die Hostzeile: verbindet die App selbst neu, steht
-    // zwischen zwei Versuchen die Form von "Offline" statt des Dreiecks, und
-    // das Wort sagt "Reconnecting…".
+    // UX spec §5.4, as in the host row: while the app reconnects the host by
+    // itself, the shape of "Offline" stands between two attempts instead of
+    // the triangle, and the word says "Reconnecting…".
     const reconnecting = host.state !== "connected" && state.isHostReconnecting(host.id);
     const shown: HostState = reconnecting && host.state === "failed" ? "disconnected" : host.state;
     const { cls, label } = hostShape(shown);
@@ -231,14 +235,14 @@ export function mountSidebarRail(after: HTMLElement, state: AppState, opts: Side
         : t("rail.hostDetail", { host: host.label, state: stateWord, detail });
     setText(entry.text, name);
     setAttr(entry.button, "title", name);
-    // Der Host der fokussierten Kachel, wie die gewaehlte Session der Liste.
+    // The host of the focused tile, as the list marks the session row of the
+    // focused tile.
     setAttr(entry.button, "aria-current", host.id === focusedHostId ? "true" : null);
     return waiting;
   }
 
-  /** Der Host, dessen Session die fokussierte Kachel zeigt. Ueber die
-   * Sessionlisten gesucht: der Kachelschluessel bleibt ausserhalb von
-   * `app-state.ts` opak. */
+  /** The host whose session the focused tile shows. Looked up through the
+   * session lists: the tile key stays opaque outside `app-state.ts`. */
   function hostOfFocusedTile(): string | null {
     const key = state.focusedSessionKey();
     if (key === null) return null;
@@ -256,8 +260,8 @@ export function mountSidebarRail(after: HTMLElement, state: AppState, opts: Side
     }
     stale = false;
 
-    // Erst die Knoepfe entfernter Hosts: stuende einer noch vorn, haengte die
-    // Schleife darunter jeden folgenden Knopf um.
+    // The buttons of removed hosts go first: if one were still at the front,
+    // the loop below would move every button after it.
     const known = new Set(state.hosts.map((host) => host.id));
     for (const [hostId, entry] of entries) {
       if (known.has(hostId)) continue;
@@ -275,16 +279,16 @@ export function mountSidebarRail(after: HTMLElement, state: AppState, opts: Side
         entries.set(host.id, entry);
       }
       waiting += updateEntry(entry, host, focusedHostId);
-      // Nur umhaengen, wenn die Reihenfolge nicht stimmt: ein Knopf, der
-      // schon richtig steht, bleibt im Dokument (siehe Kopfkommentar).
+      // Move a button only when the order is wrong: a button already in its
+      // place stays in the document (see the comment at the top).
       const expected: Element | null = previous ? previous.nextElementSibling : hostsEl.firstElementChild;
       if (expected !== entry.button) hostsEl.insertBefore(entry.button, expected);
       previous = entry.button;
     }
 
-    // Der Zaehler ist die Summe der Hosts. Verschwindet er, waehrend der
-    // Fokus auf ihm steht, geht der Fokus auf den Knopf zum Ausklappen: ein
-    // verborgener Knopf haelt keinen, und er fiele sonst aus der Leiste.
+    // The count is the sum over the hosts. If it disappears while it has the
+    // focus, the focus goes to the expand button: a hidden button cannot keep
+    // the focus, which would otherwise leave the rail.
     if (waiting === 0 && document.activeElement === waitingButton) expandButton.focus();
     waitingButton.hidden = waiting === 0;
     if (waiting > 0) {
@@ -307,8 +311,8 @@ export function mountSidebarRail(after: HTMLElement, state: AppState, opts: Side
     focusExpand() {
       if (disposed || hidden) return false;
       expandButton.focus();
-      // In der kompakten Ansicht nimmt das Stylesheet die Leiste heraus; ein
-      // Knopf ohne Box nimmt keinen Fokus an.
+      // In the compact view the stylesheet takes the rail out of the box
+      // tree; a button without a box takes no focus.
       return document.activeElement === expandButton;
     },
     contains(node) {
