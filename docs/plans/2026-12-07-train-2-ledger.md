@@ -119,7 +119,7 @@ top.
 | P3 | `docs/abnahme-handarbeit.md` | 910 | #121 | merged |
 | P4 | `docs/stand.md` as a status table, the German text archived as `docs/plans/2026-12-08-stand-archiv.md` | 1390 | #123 | merged |
 | C1 | closing pass: the comments known to be wrong | – | #125 | merged |
-| C2 | the ratchet over every kind of file, the umlaut rule, labels and identifiers in tests | – | #126 | CI |
+| C2 | the ratchet over every kind of file, the umlaut rule, labels and identifiers in tests | – | #126 | merged |
 
 Files without German lines still get the pass for work history and join the
 ratchet with their directory.
