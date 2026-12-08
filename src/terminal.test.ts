@@ -3962,7 +3962,7 @@ function menuItem(label: string): HTMLElement {
   const found = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(
     (i) => i.querySelector(".terminal-menu-label")?.textContent === label,
   );
-  if (!found) throw new Error(`Menueeintrag "${label}" fehlt`);
+  if (!found) throw new Error(`menu item "${label}" is missing`);
   return found;
 }
 
@@ -5103,7 +5103,7 @@ describe("mountTerminal: links only with Ctrl+click (UX spec §6.5)", () => {
   /** The callback, or a loud error: a callback that was never registered
    * would let every "does nothing" assertion below pass by itself. */
   function must(callback: LinkEvent | undefined, what: string): LinkEvent {
-    if (!callback) throw new Error(`${what} ist nicht angemeldet`);
+    if (!callback) throw new Error(`${what} is not registered`);
     return callback;
   }
 
@@ -5111,7 +5111,7 @@ describe("mountTerminal: links only with Ctrl+click (UX spec §6.5)", () => {
    * range of the visible text. Here the text shows exactly the target, the
    * case in which the same rule holds as for the addon. */
   function mustShowingUri(callback: OscLinkEvent | undefined, what: string): LinkEvent {
-    if (!callback) throw new Error(`${what} ist nicht angemeldet`);
+    if (!callback) throw new Error(`${what} is not registered`);
     return (event, uri) => callback(event, uri, showInBuffer(uri));
   }
 
@@ -5123,9 +5123,9 @@ describe("mountTerminal: links only with Ctrl+click (UX spec §6.5)", () => {
   }> = [
     {
       name: "WebLinks addon",
-      activate: () => must(hoisted.webLinks.handler, "WebLinks-Addon"),
-      hover: () => must(hoisted.webLinks.options?.hover, "hover des WebLinks-Addons"),
-      leave: () => must(hoisted.webLinks.options?.leave, "leave des WebLinks-Addons"),
+      activate: () => must(hoisted.webLinks.handler, "WebLinks addon"),
+      hover: () => must(hoisted.webLinks.options?.hover, "hover of the WebLinks addon"),
+      leave: () => must(hoisted.webLinks.options?.leave, "leave of the WebLinks addon"),
     },
     {
       name: "OSC 8 link (linkHandler)",
@@ -5281,7 +5281,7 @@ describe("mountTerminal: an OSC 8 link whose text does not show its target", () 
    * the visible text. */
   function activate(event: MouseEvent, uri: string, range: MockBufferRange): void {
     const callback = hoisted.lastOptions?.linkHandler?.activate;
-    if (!callback) throw new Error("linkHandler.activate ist nicht angemeldet");
+    if (!callback) throw new Error("linkHandler.activate is not registered");
     callback(event, uri, range);
   }
 
@@ -5430,7 +5430,7 @@ describe("mountTerminal: an OSC 8 link whose text does not show its target", () 
   it("names the target in the tooltip already, before the hint", () => {
     setupTile({ linkHint: en["terminal.link.hint"] });
     const hover = hoisted.lastOptions?.linkHandler?.hover;
-    if (!hover) throw new Error("linkHandler.hover ist nicht angemeldet");
+    if (!hover) throw new Error("linkHandler.hover is not registered");
 
     hover(new MouseEvent("mousemove"), TARGET, showInBuffer("Click here"));
 
@@ -5466,7 +5466,7 @@ describe("mountTerminal: search bar (UX spec §6.6)", () => {
     const tile = setupTile({ searchTexts: SEARCH_TEXTS, ...extra });
     fireKey({ key: "f", ctrlKey: true, shiftKey: true });
     const input = tile.container.querySelector<HTMLInputElement>(".terminal-search-input");
-    if (!input) throw new Error("Suchfeld fehlt");
+    if (!input) throw new Error("search field is missing");
     return { ...tile, input };
   }
 
@@ -5771,7 +5771,7 @@ describe("terminalTheme is bound to the tokens in styles.css (UI v2 spec §5.5)"
    * method as in `styles.test.ts`. */
   function ruleBody(selector: string): string {
     const start = cssText.indexOf(`\n${selector} {`);
-    if (start < 0) throw new Error(`Regel ${selector} fehlt`);
+    if (start < 0) throw new Error(`rule ${selector} is missing`);
     return cssText.slice(start, cssText.indexOf("}", start));
   }
 
@@ -5788,7 +5788,7 @@ describe("terminalTheme is bound to the tokens in styles.css (UI v2 spec §5.5)"
   function resolveOnce(tokens: Record<string, string>, value: string): string {
     return value.replace(/var\((--ab-[a-z0-9-]+)\)/g, (_, name: string) => {
       const token = tokens[name];
-      if (token === undefined) throw new Error(`Token ${name} fehlt`);
+      if (token === undefined) throw new Error(`token ${name} is missing`);
       return token;
     });
   }

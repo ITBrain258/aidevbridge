@@ -213,7 +213,7 @@ describe("AppState", () => {
     const s = new AppState();
     s.upsertHost(host("h1", ["a"]));
     const opened = s.openSession("h1", "a");
-    if (opened.kind !== "added") throw new Error("Vorbedingung");
+    if (opened.kind !== "added") throw new Error("precondition");
     s.closeTile(opened.tileId);
     expect(s.tiles).toEqual([]);
     expect(s.hosts[0].sessions[0].open).toBe(false);
@@ -227,7 +227,7 @@ describe("AppState", () => {
     const s = new AppState();
     s.upsertHost(host("h1", ["a"]));
     const opened = s.openSession("h1", "a");
-    if (opened.kind !== "added") throw new Error("Vorbedingung");
+    if (opened.kind !== "added") throw new Error("precondition");
     s.lockInput("h1", "a");
     // The precondition is checked explicitly: without it the assertion below
     // would only check that a flag that was never set is still false.
@@ -248,7 +248,7 @@ describe("AppState", () => {
     const s = new AppState();
     s.upsertHost(host("h1", ["a"]));
     const opened = s.openSession("h1", "a"); // openSession focuses the tile
-    if (opened.kind !== "added") throw new Error("Vorbedingung");
+    if (opened.kind !== "added") throw new Error("precondition");
     s.toggleMaximize(opened.tileId);
     expect(s.maximizedTile).toBe(opened.tileId);
     expect(s.focusedTile).toBe(opened.tileId);
@@ -263,7 +263,7 @@ describe("AppState", () => {
     const s = new AppState();
     s.upsertHost(host("h1", ["a"]));
     const opened = s.openSession("h1", "a");
-    if (opened.kind !== "added") throw new Error("Vorbedingung");
+    if (opened.kind !== "added") throw new Error("precondition");
     s.toggleMaximize(opened.tileId);
     expect(s.maximizedTile).toBe(opened.tileId);
     s.closeTile(opened.tileId);
@@ -274,7 +274,7 @@ describe("AppState", () => {
     const s = new AppState();
     s.upsertHost(host("h1", ["a"]));
     const opened = s.openSession("h1", "a"); // openSession focuses the new tile
-    if (opened.kind !== "added") throw new Error("Vorbedingung");
+    if (opened.kind !== "added") throw new Error("precondition");
     expect(s.focusedTile).toBe(opened.tileId);
     s.closeTile(opened.tileId);
     expect(s.focusedTile).toBeNull();
@@ -409,7 +409,7 @@ describe("AppState: tile list (spec 2026-10-19 §4.1, §5.1, §5.5, §5.7)", () 
     const s = new AppState();
     s.upsertHost(host("h1", ["a", "b"]));
     const first = s.openSession("h1", "a");
-    if (first.kind !== "added") throw new Error("Vorbedingung");
+    if (first.kind !== "added") throw new Error("precondition");
     s.closeTile(first.tileId);
     const second = s.openSession("h1", "b");
     expect(second.kind).toBe("added");

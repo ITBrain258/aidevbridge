@@ -39,7 +39,7 @@ function items(): HTMLElement[] {
 
 function itemByLabel(label: string): HTMLElement {
   const found = items().find((i) => i.querySelector(".terminal-menu-label")?.textContent === label);
-  if (!found) throw new Error(`Eintrag "${label}" fehlt`);
+  if (!found) throw new Error(`item "${label}" is missing`);
   return found;
 }
 

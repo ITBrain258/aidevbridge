@@ -482,9 +482,9 @@ jobs:
           else
             echo "notes=false" >> "$GITHUB_OUTPUT"
           fi
-      # GitHub expressions compare strings without regard to case, so they
-      # would take a run on refs/tags/V0.2.4 for one on the tag v0.2.4. The
-      # decision is made here in bash, which compares exactly.
+      # GitHub expressions compare strings without regard to case: to them,
+      # refs/tags/V0.2.4 and the tag v0.2.4 are the same ref. So bash, which
+      # compares exactly, decides here.
       - name: Check whether the run's ref is the tag to publish
         id: ref
         run: |

@@ -4,7 +4,7 @@ import { SIDEBAR_WIDTH_DEFAULT } from "./views/sidebar-resize";
 
 function ruleBody(selector: string): string {
   const start = css.indexOf(`\n${selector} {`);
-  if (start < 0) throw new Error(`Regel ${selector} fehlt`);
+  if (start < 0) throw new Error(`rule ${selector} is missing`);
   const end = css.indexOf("}", start);
   return css.slice(start, end);
 }
@@ -58,7 +58,7 @@ function resolveVar(tokens: Record<string, string>, value: string): string {
   for (let i = 0; i < 3 && /var\(/.test(v); i++) {
     v = v.replace(/var\((--ab-[a-z0-9-]+)\)/g, (_, name: string) => {
       const t = tokens[name];
-      if (t === undefined) throw new Error(`Token ${name} fehlt`);
+      if (t === undefined) throw new Error(`token ${name} is missing`);
       return t;
     });
   }
@@ -80,7 +80,7 @@ function parseColor(value: string): { rgb: Rgb; alpha: number } {
       alpha: fn[4] === undefined ? 1 : parseFloat(fn[4]),
     };
   }
-  throw new Error(`Farbe nicht lesbar: ${value}`);
+  throw new Error(`colour not readable: ${value}`);
 }
 
 /** Blends a colour (translucent or not) over an opaque surface. */
@@ -233,7 +233,7 @@ describe("contrast of all 42 colour variants (UI v2 spec §5.4, colour choice sp
     for (const accent of ACCENT_IDS) {
       const tokens = variantTokens(accent, base);
       for (const [fg, bg, tint, min] of [...CONTRAST_PAIRS, ...CONNECTING_PAIRS]) {
-        it(`${accent}/${base}: ${[fg + " auf " + bg, ...tintLayers(tint)].join(" + ")} ≥ ${min}`, () => {
+        it(`${accent}/${base}: ${[fg + " on " + bg, ...tintLayers(tint)].join(" + ")} ≥ ${min}`, () => {
           expect(contrastOf(tokens, fg, bg, tint)).toBeGreaterThanOrEqual(min);
         });
       }
@@ -399,7 +399,7 @@ describe("optical centre: trimmed labels show whole glyphs (UI v2 spec §6, item
   /** The elements whose text box is trimmed to cap height and baseline. */
   function trimmed(): string[] {
     const start = code.indexOf(head);
-    if (start < 0) throw new Error(`Block ${head} fehlt`);
+    if (start < 0) throw new Error(`block ${head} is missing`);
     const list = code.slice(start + head.length, code.indexOf("{", start + head.length));
     return splitSelectors(list);
   }
@@ -939,7 +939,7 @@ describe("compact view: hit areas, dialogs and banner", () => {
   function section(): string {
     const start = css.indexOf("/* ===== Compact view: hit areas, dialogs and banner");
     const end = css.indexOf("/* On Android a finger drag scrolls the terminal", start);
-    if (start < 0 || end < 0) throw new Error("Abschnitt der kompakten Ansicht fehlt");
+    if (start < 0 || end < 0) throw new Error("section of the compact view is missing");
     return css.slice(start, end).replace(/\/\*[\s\S]*?\*\//g, "");
   }
 
@@ -1188,7 +1188,7 @@ function mediaBlock(query: string): string {
 /** The same for any group rule with the head `head` (such as `@supports`). */
 function atRuleBlock(head: string): string {
   const start = code.indexOf(head);
-  if (start < 0) throw new Error(`Block ${head} fehlt`);
+  if (start < 0) throw new Error(`block ${head} is missing`);
   let depth = 1;
   let i = start + head.length;
   for (; i < code.length && depth > 0; i++) {
@@ -1201,7 +1201,7 @@ function atRuleBlock(head: string): string {
 /** The declarations of the rule `selector` inside a block. */
 function blockRule(block: string, selector: string): string {
   const start = block.indexOf(`${selector} {`);
-  if (start < 0) throw new Error(`Regel ${selector} fehlt im Block`);
+  if (start < 0) throw new Error(`rule ${selector} is missing in the block`);
   return block.slice(start, block.indexOf("}", start));
 }
 

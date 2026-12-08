@@ -139,7 +139,7 @@ fn every_registered_command_passes_the_real_acl_resolver() {
         .expect("Webview liess sich nicht bauen");
 
     let mut denied: BTreeSet<String> = BTreeSet::new();
-    let mut erfolgreich = 0;
+    let mut succeeded = 0;
     for cmd in COMMANDS {
         match invoke_and_get_error(&webview, cmd) {
             Some(err) => {
@@ -147,7 +147,7 @@ fn every_registered_command_passes_the_real_acl_resolver() {
                     denied.insert(format!("{cmd}: {err}"));
                 }
             }
-            None => erfolgreich += 1,
+            None => succeeded += 1,
         }
     }
 
@@ -162,7 +162,7 @@ fn every_registered_command_passes_the_real_acl_resolver() {
     // be green if all calls went through without complaint: it would then
     // only check that nothing falls into a set nothing ever falls into.
     assert_eq!(
-        erfolgreich, 0,
+        succeeded, 0,
         "kein Command darf erfolgreich sein -- dieser Test registriert \
          bewusst keinen Handler. Erfolgreiche Aufrufe bedeuten, dass \
          irgendwo doch einer haengt, und dann ist die Aussage dieses Tests \

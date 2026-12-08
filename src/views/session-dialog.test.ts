@@ -148,7 +148,7 @@ function selectInTree(el: HTMLElement, path: string): void {
   const row = Array.from(el.querySelectorAll<HTMLElement>("[data-path]")).find(
     (node) => node.dataset.path === path,
   );
-  if (row === undefined) throw new Error(`keine Baumzeile fuer ${path}`);
+  if (row === undefined) throw new Error(`no tree row for ${path}`);
   row.click();
 }
 

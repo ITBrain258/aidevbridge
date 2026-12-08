@@ -1526,24 +1526,24 @@ vm_test!(
         assert_eq!(
             l.entries,
             {
-                let mut sortiert = l.entries.clone();
-                sortiert.sort_by_key(|e| e.to_lowercase());
-                sortiert
+                let mut sorted = l.entries.clone();
+                sorted.sort_by_key(|e| e.to_lowercase());
+                sorted
             },
             "die Liste muss ohne Ruecksicht auf Gross-/Kleinschreibung sortiert sein -- `Zebra` \
              und `apfel` in der Fixtur unterscheiden das von einer ASCII-Sortierung"
         );
 
         // --- 2. With hidden entries ---
-        let mit_versteckt: ListingResponse = invoke_ok(
+        let with_hidden: ListingResponse = invoke_ok(
             &wv,
             "list_directories",
             serde_json::json!({"hostId": host_id, "path": base, "includeHidden": true}),
         );
         assert!(
-            mit_versteckt.entries.contains(&".versteckt".to_string()),
+            with_hidden.entries.contains(&".versteckt".to_string()),
             "mit includeHidden muss der Punkteintrag erscheinen: {:?}",
-            mit_versteckt.entries
+            with_hidden.entries
         );
 
         // --- 3. No read permission: an ERROR, not a crash ---

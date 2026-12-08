@@ -80,7 +80,7 @@ function overlay(host: HTMLElement): HTMLElement | null {
 
 function control<T extends HTMLElement>(host: HTMLElement, selector: string): T {
   const found = host.querySelector<T>(selector);
-  if (!found) throw new Error(`${selector} fehlt`);
+  if (!found) throw new Error(`${selector} is missing`);
   return found;
 }
 
@@ -569,7 +569,7 @@ describe("createTerminalSearch: the focus stays in the field", () => {
 
     for (const button of [1, 2]) {
       const event = mouseDown(counter(host), { button });
-      expect(event.defaultPrevented, `Taste ${button}`).toBe(false);
+      expect(event.defaultPrevented, `button ${button}`).toBe(false);
     }
   });
 
@@ -833,7 +833,7 @@ describe("the search bar against the shipped stylesheet", () => {
     const padding = Number(new RegExp(`${paddingToken}:\\s*(\\d+)px`).exec(code)?.[1]);
 
     expect(minWidth, "min-width in px").toBeGreaterThan(0);
-    expect(padding, `Polster ${paddingToken}`).toBeGreaterThan(0);
+    expect(padding, `padding ${paddingToken}`).toBeGreaterThan(0);
     expect(minWidth - 2 * padding).toBeGreaterThanOrEqual(NO_RESULTS_PX * 1.15);
   });
 

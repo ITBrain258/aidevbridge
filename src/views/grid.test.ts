@@ -974,9 +974,9 @@ describe("mountGrid: maximize and the tile assignment", () => {
 
     mount(document.createElement("div"), state);
 
-    const vorher = state.tiles.map((t) => t.sessionKey);
+    const before = state.tiles.map((t) => t.sessionKey);
     state.toggleMaximize(state.tiles[1].id);
-    expect(state.tiles.map((t) => t.sessionKey)).toEqual(vorher);
+    expect(state.tiles.map((t) => t.sessionKey)).toEqual(before);
   });
 });
 
@@ -3452,7 +3452,7 @@ describe("mountGrid: the Copied chip in the tile header (UX spec §6.1)", () => 
 
   function copiedChip(el: HTMLElement): HTMLElement {
     const chip = tilesByPosition(el)[0]?.querySelector<HTMLElement>(".tile-head .tile-copied");
-    if (!chip) throw new Error("Chip fehlt");
+    if (!chip) throw new Error("chip is missing");
     return chip;
   }
 
