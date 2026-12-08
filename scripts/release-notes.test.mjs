@@ -94,10 +94,10 @@ test('the Android part comes after the desktop parts and only from a signed buil
   assert.equal(releaseBody({ version: '0.3.0', body: merged, parts: sections({ version: '0.3.0', windows: windowsManifest }) }), merged);
 });
 
-test('a release the workflow creates links the changelog of its tag and says it is German; an existing text is kept', () => {
+test('a release the workflow creates links the changelog of its tag; an existing text is kept', () => {
   const parts = sections({ version: '0.3.0', windows: windowsManifest, macos: macosManifest });
   const created = releaseBody({ version: '0.3.0', parts });
-  assert.equal(created, `aidevbridge 0.3.0. All changes are in the [CHANGELOG](https://github.com/ITBrain258/aidevbridge/blob/v0.3.0/CHANGELOG.md), which is written in German.\n\n${win()}\n\n${mac()}\n`);
+  assert.equal(created, `aidevbridge 0.3.0. All changes are in the [CHANGELOG](https://github.com/ITBrain258/aidevbridge/blob/v0.3.0/CHANGELOG.md).\n\n${win()}\n\n${mac()}\n`);
   assert.equal(releaseBody({ version: '0.3.0', body: 'Hand-written.\n', parts: [parts[0]] }), `Hand-written.\n\n${win()}\n`);
   // Without a usable summary the text is the same line.
   assert.equal(releaseBody({ version: '0.3.0', parts, note: null }), created);
@@ -111,10 +111,10 @@ const CHANGELOG = '[CHANGELOG](https://github.com/ITBrain258/aidevbridge/blob/v0
 const NOTE = 'Typing over slow connections responds faster.\n\n- **Errors:** a message stays until you close it.';
 const count = (text, part) => text.split(part).length - 1;
 
-test('the introduction carries the English summary as "What\'s new" before the link to the German changelog', () => {
+test('the introduction carries the summary as "What\'s new" before the link to the changelog', () => {
   assert.equal(introduction({ version: '0.3.0', note: `\r\n${NOTE.replaceAll('\n', '\r\n')}\r\n` }),
-    `## What's new\n\n${NOTE}\n\nAll changes are in the ${CHANGELOG}, which is written in German.\n`);
-  assert.equal(introduction({ version: '0.3.0' }), `aidevbridge 0.3.0. All changes are in the ${CHANGELOG}, which is written in German.\n`);
+    `## What's new\n\n${NOTE}\n\nAll changes are in the ${CHANGELOG}.\n`);
+  assert.equal(introduction({ version: '0.3.0' }), `aidevbridge 0.3.0. All changes are in the ${CHANGELOG}.\n`);
   assert.throws(() => introduction({ version: 'v0.3.0', note: NOTE }), /Invalid version/);
 });
 
@@ -139,11 +139,11 @@ test('the summary stands in the release text once, whichever workflow creates th
   for (const [first, second] of [[desktop, mobile], [mobile, desktop]]) {
     // The first workflow finds no release and creates it with the introduction.
     const created = releaseBody({ version: '0.3.0', parts: first, note: NOTE });
-    assert.ok(created.startsWith(`## What's new\n\n${NOTE}\n\nAll changes are in the ${CHANGELOG}, which is written in German.\n\n<!-- aidevbridge:`));
+    assert.ok(created.startsWith(`## What's new\n\n${NOTE}\n\nAll changes are in the ${CHANGELOG}.\n\n<!-- aidevbridge:`));
     // The second one passes the current text and only adds its own part.
     const merged = releaseBody({ version: '0.3.0', body: created, parts: second, note: NOTE });
     assert.ok(merged.startsWith(created.trimEnd()));
-    for (const once of ["## What's new", NOTE, 'written in German', '## Windows', '## macOS', '## Android']) assert.equal(count(merged, once), 1, once);
+    for (const once of ["## What's new", NOTE, 'All changes are in the', '## Windows', '## macOS', '## Android']) assert.equal(count(merged, once), 1, once);
     // A repeated run of either workflow changes nothing.
     assert.equal(releaseBody({ version: '0.3.0', body: merged, parts: first, note: NOTE }), merged);
     assert.equal(releaseBody({ version: '0.3.0', body: merged, parts: second, note: NOTE }), merged);
@@ -165,9 +165,9 @@ test('the summary of a version is its file under docs/release/notes, or nothing'
   assert.equal(releaseNote(root, '0.3.2'), null);
 });
 
-// Each release has its English summary: the changelog is German. The release
-// pull request writes the file with the version bump; without it the release
-// text would only link the changelog.
+// Each release has its summary for the release text. The release pull request
+// writes the file with the version bump; without it the release text would only
+// link the changelog.
 test('the version in package.json has its English summary for the release text', () => {
   const { version } = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   const file = path.join(ROOT, ...NOTE_DIRECTORY.split('/'), `${version}.md`);
@@ -190,7 +190,7 @@ test('the program writes the summary of this checkout into a release it creates,
   const created = run();
   assert.equal(created.stderr, '');
   assert.equal(created.status, 0);
-  assert.ok(created.stdout.startsWith(`## What's new\n\n${note}\n\nAll changes are in the [CHANGELOG](https://github.com/ITBrain258/aidevbridge/blob/v${version}/CHANGELOG.md), which is written in German.\n\n${markers('android')[0]}\n`));
+  assert.ok(created.stdout.startsWith(`## What's new\n\n${note}\n\nAll changes are in the [CHANGELOG](https://github.com/ITBrain258/aidevbridge/blob/v${version}/CHANGELOG.md).\n\n${markers('android')[0]}\n`));
   assert.equal(count(created.stdout, "## What's new"), 1);
   // The other workflow passes the text the release has by then.
   fs.writeFileSync(body, created.stdout);

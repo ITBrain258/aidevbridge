@@ -168,7 +168,7 @@ Sessions you started with plain `tmux` show up as well, under **tmux sessions**.
 | [Build and test](docs/guide/building.md) | Building from source, tests, release packages |
 
 What changed is in the [CHANGELOG](CHANGELOG.md), where the project stands in
-[docs/stand.md](docs/stand.md) (both in German).
+[docs/stand.md](docs/stand.md) (in German).
 
 ## Contributing
 
