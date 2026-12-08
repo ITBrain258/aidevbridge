@@ -766,7 +766,9 @@ const SYNTAX = {
 function xmlComments(text) {
   const outside = text.replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, (cdata) => cdata.replace(/[^\n]/g, ' '));
   const comments = outside.match(/<!--[\s\S]*?-->/g) ?? [];
-  if (outside.replace(/<!--[\s\S]*?-->/g, '').includes('<!--')) throw new Error('unterminated comment');
+  // A space, not nothing, in place of each comment: the text on both sides
+  // must not join into a new `<!--`.
+  if (outside.replace(/<!--[\s\S]*?-->/g, ' ').includes('<!--')) throw new Error('unterminated comment');
   return comments;
 }
 
@@ -785,7 +787,7 @@ function styleComments(text) {
   for (const [, css] of outside.matchAll(element)) {
     comments.push(...cssCode(css.replace(/<!\[CDATA\[|\]\]>/g, ' ')).comments);
   }
-  if (/<style(?=[\s>/])/i.test(outside.replace(element, ''))) throw new Error('unterminated <style>');
+  if (/<style(?=[\s>/])/i.test(outside.replace(element, ' '))) throw new Error('unterminated <style>');
   return comments;
 }
 
