@@ -10,9 +10,9 @@ This file tracks the batches and what they find.
 - **Release:** PR #85 gets no release of its own; it ships with the next one
   (maintainer, 2026-12-07).
 - **Exception to the freeze:** serde_json 1.0.157 for RUSTSEC-2026-0649 and
-  -0650 (PR #119, maintainer, 2026-12-08); whether a release follows is
-  decided separately. Until it is merged, the audit job is red on every
-  pull request that runs it.
+  -0650 (PR #119, maintainer, 2026-12-08, merged the same day as
+  41b364f); whether a release follows is decided separately. #113 and #117
+  were rebased onto it, so their audit job runs on the new lock file.
 
 ## How a batch runs
 
@@ -100,9 +100,9 @@ top.
 | T7 | `terminal.ts` | 610 | #105 | merged |
 | T8 | `terminal.test.ts` | 590 | #110 | merged |
 | T9 | `views/sidebar.ts` | 830 | #107 | merged |
-| T10 | `views/sidebar.test.ts`, `views/sidebar-resize*`, `views/sidebar-rail*` | 640 | #116 | CI |
+| T10 | `views/sidebar.test.ts`, `views/sidebar-resize*`, `views/sidebar-rail*` | 640 | #116 | merged |
 | T11 | `views/grid.ts` | 700 | #111 | merged |
-| T12 | `views/grid.test.ts` | 480 | #115 | CI |
+| T12 | `views/grid.test.ts` | 480 | #115 | merged |
 | T13 | `styles.css` | 940 | #112 | merged |
 | T14 | `views/dialog*`, `views/session-dialog*` | 480 | #92 | merged |
 | T15 | `views/first-run*` | 450 | #96 | merged |
@@ -112,10 +112,11 @@ top.
 | T19 | `views/settings-*`, `styles.test.ts`, `ipc.contract.test.ts`, `source-hygiene.test.ts`, `index.html`, `vite.config.ts`, `vitest.config.ts` | 440 | #114 | merged |
 | S1 | `scripts/`, `fastlane/store-graphics/` | 410 | #113 | CI |
 | M1 | workflows, `dependabot.yml`, `.gitignore`, PowerShell, Python | 170 | #117 | CI |
-| M2 | `src-tauri/Cargo.toml`, the Android project (Gradle, Kotlin, XML, properties) | 110 | #118 | CI |
-| P1 | `CHANGELOG.md`, the release text in `scripts/release-notes.mjs` | 290 | #122 | CI |
-| P2 | `docs/lizenzen-pflegen.md`, `docs/android-veroeffentlichung.md` | 440 | #120 | CI |
-| P3 | `docs/abnahme-handarbeit.md` | 910 | #121 | CI |
+| M2 | `src-tauri/Cargo.toml`, the Android project (Gradle, Kotlin, XML, properties) | 110 | #118 | merged |
+| P1 | `CHANGELOG.md`, the release text in `scripts/release-notes.mjs` | 290 | #122 | merged |
+| P2 | `docs/lizenzen-pflegen.md`, `docs/android-veroeffentlichung.md` | 440 | #120 | merged |
+| P3 | `docs/abnahme-handarbeit.md` | 910 | #121 | merged |
+| P4 | `docs/stand.md` as a status table, the German text archived as `docs/plans/2026-12-08-stand-archiv.md` | 1390 | #123 | CI |
 
 Files without German lines still get the pass for work history and join the
 ratchet with their directory.
@@ -137,9 +138,9 @@ parses it (`scripts/store-changelog.test.mjs`, the release scripts).
 - `docs/release/` stays German: every file there is a dated record, and
   the license selections or the release scripts bind most of them. It
   belongs to the archive, like specs, plans and measurement reports.
-- Still open: `stand.md` as an English status table with the point
-  numbers kept (code, workflows and `.gitignore` cite points 8, 13 and
-  18; the release scripts read its header line).
+- P4 makes `stand.md` an English status table with the point numbers
+  kept (code, workflows and `.gitignore` cite points 8, 13 and 18). The
+  release scripts read its header line, now `**Status:** Version`.
 
 **At the end:** the umlaut rule in `src/source-hygiene.test.ts` falls, and the
 ratchet covers the whole code base.
