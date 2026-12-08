@@ -330,7 +330,7 @@ mod tests {
     }
 
     #[test]
-    fn parse_akzeptiert_ein_leeres_verzeichnis() {
+    fn parse_accepts_an_empty_directory() {
         let l = parse("OK /tmp/leer\n").expect("gueltige Ausgabe");
         assert_eq!(l.path, "/tmp/leer");
         assert!(l.entries.is_empty());
@@ -350,7 +350,7 @@ mod tests {
     }
 
     #[test]
-    fn parse_behauptet_bei_einer_unbekannten_antwort_keinen_grund() {
+    fn parse_claims_no_reason_for_an_unknown_answer() {
         // A future kind of `ERR` must NOT pass as "no read permission": that
         // is the most harmless of the three diagnoses and so the most
         // misleading one.
@@ -369,14 +369,14 @@ mod tests {
     /// lines stay: one broken line must not take the rest of the listing
     /// with it.
     #[test]
-    fn eine_zeile_mit_steuerzeichen_wird_verworfen_die_uebrigen_bleiben() {
+    fn a_line_with_control_characters_is_dropped_and_the_others_stay() {
         let out = "OK /home/u\nrepo\nbo\0se\nprojekt\nesc\x1bape\ndotfiles\n";
         let l = parse(out).expect("gueltige Ausgabe");
         assert_eq!(l.entries, vec!["repo", "projekt", "dotfiles"]);
     }
 
     #[test]
-    fn die_meldungen_sind_genau_die_kuerzel_auf_die_sich_der_baum_stuetzt() {
+    fn the_messages_are_exactly_the_codes_the_tree_relies_on() {
         // `DirNode.error` in `src/state/dir-tree.ts` is exactly this union.
         // A prose sentence could not be told apart in the frontend from a
         // transport error or from "host not connected": all of them travel
@@ -520,7 +520,7 @@ mod tests {
     }
 
     #[test]
-    fn parse_create_behauptet_bei_einer_unlesbaren_antwort_weder_erfolg_noch_scheitern() {
+    fn parse_create_claims_neither_success_nor_failure_for_an_unreadable_answer() {
         // Empty: the script did not run, or its answer did not arrive.
         assert_eq!(parse_create(""), Err(CreateError::OutcomeUnknown));
         // Text of the shell BEFORE the answer: `mkdir` may have succeeded.

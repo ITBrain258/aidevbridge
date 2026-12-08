@@ -98,8 +98,8 @@ describe("mountSidebar", () => {
 
     // Precondition: the locked state is really shown; otherwise the check
     // below would only test a starting state that was never reached.
-    const vorher = el.querySelector('[data-session-key="h1/a"]') as HTMLElement;
-    expect(vorher.textContent).toContain("Disconnected");
+    const before = el.querySelector('[data-session-key="h1/a"]') as HTMLElement;
+    expect(before.textContent).toContain("Disconnected");
 
     s.closeTile(s.tiles[0].id);
 
@@ -126,9 +126,9 @@ describe("mountSidebar", () => {
     const h = handlers();
     mountSidebar(el, s, h);
 
-    const zeile = el.querySelector('[data-session-key="h2/gleich"]') as HTMLButtonElement;
-    expect(zeile).not.toBeNull();
-    zeile.click();
+    const row = el.querySelector('[data-session-key="h2/gleich"]') as HTMLButtonElement;
+    expect(row).not.toBeNull();
+    row.click();
 
     expect(h.onOpenSession).toHaveBeenCalledWith("h2", "gleich", { replace: false });
     expect(h.onOpenSession).not.toHaveBeenCalledWith("h1", "gleich", expect.anything());
@@ -161,9 +161,9 @@ describe("mountSidebar", () => {
     s.upsertHost(host("h1", ["a", "b"]));
     mountSidebar(el, s, handlers());
 
-    const zeilen = el.querySelectorAll(".ab-row");
-    expect(zeilen.length).toBeGreaterThan(0);
-    zeilen.forEach((r) => expect(r.tagName).toBe("BUTTON"));
+    const rows = el.querySelectorAll(".ab-row");
+    expect(rows.length).toBeGreaterThan(0);
+    rows.forEach((r) => expect(r.tagName).toBe("BUTTON"));
   });
 
   it("redraws when the state changes", () => {
@@ -704,10 +704,10 @@ describe("mountSidebar: the keyboard focus survives a redraw", () => {
   // styles.css has no rule for the class; the test reads it at the moment of
   // the `focus()`.
   it.each([
-    ["den Umschaltknopf, wenn sein Host verbindet", "host:h1:toggle", false, (s: AppState) => s.setHostState("h1", "connecting")],
-    ["den ⋯-Knopf, wenn ein anderer Host zuklappt", "host:h1:more", false, (s: AppState) => s.setHostExpanded("h2", false)],
+    ["the toggle when its host connects", "host:h1:toggle", false, (s: AppState) => s.setHostState("h1", "connecting")],
+    ["the ⋯ button when another host collapses", "host:h1:more", false, (s: AppState) => s.setHostExpanded("h2", false)],
     [
-      "den Umschaltknopf, waehrend eine Kachel eines anderen Hosts die fokussierte ist",
+      "the toggle while a tile of another host is the focused one",
       "host:h1:toggle",
       true,
       (s: AppState) => s.setHostState("h1", "connecting"),
@@ -753,21 +753,21 @@ describe("mountSidebar: the keyboard focus survives a redraw", () => {
     // sidebar.
     const el = document.createElement("div");
     document.body.appendChild(el);
-    const aussen = document.createElement("button");
-    document.body.appendChild(aussen);
+    const outside = document.createElement("button");
+    document.body.appendChild(outside);
 
     const s = new AppState();
     s.upsertHost(host("h1"));
     mountSidebar(el, s, handlers());
 
-    aussen.focus();
-    expect(document.activeElement).toBe(aussen);
+    outside.focus();
+    expect(document.activeElement).toBe(outside);
 
     s.setHostState("h1", "connecting");
 
-    expect(document.activeElement).toBe(aussen);
+    expect(document.activeElement).toBe(outside);
     el.remove();
-    aussen.remove();
+    outside.remove();
   });
 
   // `focus()` on a disabled button does nothing, and the focus would fall to
@@ -793,8 +793,8 @@ describe("mountSidebar: the keyboard focus survives a redraw", () => {
   );
 
   it.each([
-    ["Retry in einem Hinweis, der verschwindet", "notice"],
-    ["eine Sessionzeile, deren Session verschwindet", "session"],
+    ["Retry in a notice that goes away", "notice"],
+    ["a session row whose session goes away", "session"],
   ] as const)("falls back to the host row when %s had the focus", (_label, kind) => {
     const s = new AppState();
     s.upsertHost(kind === "notice" ? { ...host("h1"), state: "failed", error: "boom" } : host("h1", ["a", "b"]));
@@ -2630,11 +2630,11 @@ describe("mountSidebar: the End session question keeps its promise", () => {
     // the list falls apart into pieces that match nothing, and the screen
     // reader then says only "Cancel".
     for (const id of ids) {
-      expect(document.getElementById(id), `unaufloesbare Kennung: ${id}`).not.toBeNull();
+      expect(document.getElementById(id), `unresolvable id: ${id}`).not.toBeNull();
     }
     // And the sentence that really counts hangs on one of them.
-    const beschreibung = ids.map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
-    expect(beschreibung).toContain("cannot be undone");
+    const description = ids.map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
+    expect(description).toContain("cannot be undone");
   });
 
   it("closes the question when Tab leaves it", () => {
