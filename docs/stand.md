@@ -3,8 +3,10 @@
 **Status:** Version `0.3.10` of 2026-12-06 (tag `v0.3.10` on the merge commit of the release pull request).
 
 What each release brought is in the [CHANGELOG](../CHANGELOG.md). `main` is
-protected by a ruleset; pure docs may go straight to `main` since 2026-11-15.
-Push, tag and release are the maintainer's decision each time. The repository
+protected by a ruleset. Since 2026-11-15 pure prose may go straight to `main`;
+code and files that a license selection binds, a script generates or a test
+reads still go through a pull request. Push, tag and release are the
+maintainer's decision each time. The repository
 has been public since 2026-10-22 and starts with a single initial commit;
 versions 0.1.1 and 0.1.2 were private, under the name agentbridge.
 
@@ -13,7 +15,7 @@ versions 0.1.1 and 0.1.2 were private, under the name agentbridge.
 The numbers stay: code, workflows and other documents cite them. Status is
 one of `open`, `decision` (waits for the maintainer's decision), `hands`
 (waits for the maintainer's hands: a hand check, a console click, an admin
-step), `deferred`, `upstream` (waits for a project outside) or `done`.
+step), `deferred` or `done`.
 Train 2 (comments and docs in English, with a code freeze since 2026-12-07)
 is tracked in the [train 2 ledger](plans/2026-12-07-train-2-ledger.md); the
 packages Z3.x and Z4.x are in the [roadmap](plans/2026-11-23-fahrplan.md).
@@ -34,16 +36,16 @@ The full German text of each point, as of 2026-12-08, is in the
 | 10 | Review of 2026-10-26 | hands | Hand acceptance §10; the maintainer may still object to U1 and U2 and confirm the `#` rule. |
 | 11 | Android | hands | A device test of `STALL_TIMEOUT`; the Play Console steps wait for testers. |
 | 12 | Dependencies | open | Merge serde_json 1.0.157 (PR #119); Jackson 2.18.11 (Z1.5) waits for a device test of the APK. |
-| 13 | Review of 2026-11-03, deferred | deferred | Hand acceptance §11 step 5 checks the macOS storage list of `PRIVACY.md`. |
+| 13 | Review of 2026-11-03, deferred | deferred | None until `IdentityAgent` (Z3.4) or Linux packages (Z4.8) bring it back; the macOS part is hand acceptance §11 step 5. |
 | 14 | Review of 2026-11-07 | open | Removing an old host key in the desktop app (Z3.8) comes before the wildcards. |
-| 15 | Review of 2026-11-10 | open | The strict rule for a host key of another type (Z3.12) comes before winget. |
+| 15 | Review of 2026-11-10 | open | The strict rule for a host key of another type (Z3.12) comes before winget; the maintainer turns on the GitHub setting "Keep my email addresses private". |
 | 16 | Review of 2026-11-13 | decision | The maintainer decides Shift+F10 with "Screen reader support", best after a real screen reader test. |
 | 17 | Sidebar and backgrounds (spec 2026-11-14) | hands | The six window checks of spec §7 (hand acceptance §12). |
 | 18 | Status display and host toolbar (spec 2026-11-14) | open | After the code freeze, remove the unstyled classes from `sidebar.ts`; window checks of spec §8. |
 | 19 | First run (spec 2026-11-15) | hands | The five window checks of spec §10 (hand acceptance §12). |
 | 20 | CodeQL for Rust | hands | One click in the repository settings (see the note). |
 | 21 | Review of 2026-11-28 | open | After train 2: the small items and test gaps; option C needs its own spec. |
-| 22 | "New session" dialog (spec 2026-12-06) | hands | Check it at the real window, on an Android device and with a screen reader. |
+| 22 | "New session" dialog (spec 2026-12-06) | hands | Check it at the real window, on an Android device and with a screen reader; the dot-name rule (spec §9 item 5) awaits a decision. |
 
 ## Notes
 
@@ -63,22 +65,33 @@ The full German text of each point, as of 2026-12-08, is in the
 - **6.** The [Windows](release/license-selection.windows-x64.json),
   [macOS](release/license-selection.macos-universal.json) and
   [Android](release/license-selection.android-universal.json) selections are
-  bound ([license guide](lizenzen-pflegen.md)). The installer acceptance is
-  due again with NSIS 3.13; until then each manifest reports five installer
-  checks as `pending`. Train 2 changed bound files: rebind before the release.
+  bound ([license guide](lizenzen-pflegen.md)). The installer acceptance
+  (passed on 0.2.0) is due again with NSIS 3.13. Each manifest reports its
+  five installer checks as `pending` by design, because a build cannot know
+  them (`scripts/release-windows-artifacts.mjs`). Train 2 changed bound
+  files: rebind before the release.
 - **7.** The [hand acceptance](abnahme-handarbeit.md) on Windows (keyboard,
   right click, 100 and 150 % scaling, standby, network change, screen reader,
-  42 colour themes, §10 to §12); the UI v2 gate
-  ([spec](specs/2026-09-05-ui-v2-design.md) §17; density is given up, see 18);
-  a second computer: install from the README only, sign in with `id_rsa`,
-  ed25519 and password, a session with status, uninstall.
+  42 colour themes, §10 to §12). The open points of the UI v2 gate
+  ([spec](specs/2026-09-05-ui-v2-design.md) §17): WebGL under 10 minutes of
+  flooding, 125 and 150 % scaling, a colour change with running tiles, a real
+  first run, the keyboard in the fingerprint and session dialogs; its density
+  point is given up (see 18). A second computer: install from the README only,
+  sign in with `id_rsa`, ed25519 and password, a session started by hand with
+  status, uninstall.
 - **8.** Step 3 (eight tiles per host) is
   [accepted](messungen/messung-2026-10-21-acht-kacheln.md). Step 2, the
   motion ([grid spec](specs/2026-10-19-dynamisches-raster-design.md) §6 and
-  §9), is still open; `src/views/grid.ts` cites this. Known bugs: a host
-  listed after the 5 s start window resizes the other tiles
-  ([limits](guide/limits.md); Z4.4), eight flooding tiles make the interface
-  sluggish (Z4.5), a large paste stalls the page for about 0.33 s per MB.
+  §9), is still open; `src/views/grid.ts` cites this. Not seen at the window:
+  150 %, a second screen (spec §8.6), docking and undocking, the waiting lane
+  with a Claude session that really waits, whether the Windows animation
+  effects are off; the sidebar click fix of 2026-11-13 is not reproduced in
+  the running app. Known bugs: a host listed after the 5 s start window
+  resizes the other tiles and Codex loses its history
+  ([limits](guide/limits.md); Z4.4); eight flooding tiles make the interface
+  sluggish (Z4.5; candidate F2, the lock in `TerminalPump::forward`, in the
+  [plan of 2026-10-26](plans/2026-10-26-review-umsetzung.md)); a large paste
+  stalls the page for about 0.33 s per MB.
 - **9.** CI builds and test-installs on Apple silicon and Intel. Open at a
   Mac window ([macOS spec §9](specs/2026-10-25-macos-lieferung-design.md#9-offen)):
   key, ssh-agent and password, the local network prompt, copy and paste,
@@ -87,16 +100,21 @@ The full German text of each point, as of 2026-12-08, is in the
 - **10.** [Hand acceptance §10](abnahme-handarbeit.md#10-änderungen-aus-dem-code-review-vom-2610)
   also settles U5. U1 (the ZIP keeps the WiX and NSIS sources) and U2 (Apple
   signing in a job of its own) stand unless the maintainer objects. The `#`
-  rule in the start folder ([measurement](messungen/messung-2026-10-26-tmux-cwd-format.md))
-  awaits his confirmation; tmux 3.1 to 3.3 are unmeasured (Z3.1).
-  `integration_default_socket.rs` needs tmux 3.3a or 3.6 (CI has 3.4).
+  rule for the working directory
+  ([measurement](messungen/messung-2026-10-26-tmux-cwd-format.md)) awaits his
+  confirmation; tmux 3.1 to 3.3 are unmeasured (Z3.1), and the hand acceptance
+  has no case with `[`. `integration_default_socket.rs` needs tmux 3.3a or 3.6
+  (CI has 3.4).
 - **11.** Play Console: the closed test with 12 testers over 14 days
   (testers are missing, likely for months; until then the app is an APK on
   GitHub for own use), the privacy URL, the first App Bundle upload
   ([Android guide](android-veroeffentlichung.md)). The signed App Bundle of
-  0.3.10 is the artifact `android-signed` of run 47668714026 until 2027-03-06.
-  On a device: `STALL_TIMEOUT` (before Z4.6), the old WebView hint, the local
-  network points of 2026-11-06.
+  0.3.10 is the artifact `android-signed` of run 47668714026 until 2027-03-06;
+  after that a manual `android.yml` run with the input `tag` rebuilds (and,
+  with a service account, uploads) it. On a device: `STALL_TIMEOUT` in the
+  background (before Z4.6), the old WebView hint, the local network points of
+  2026-11-06. In code: the `prepare` name lookup runs outside the bounded
+  pool, is abandoned after 10 s but keeps running, and ignores cancellation.
 - **12.** Each update is its own pull request (build provenance and license
   records bind it). Open: serde_json for RUSTSEC-2026-0649 and -0650 (PR #119,
   an exception to the freeze; audit red until merged); Jackson 2.15.3 on
@@ -105,18 +123,23 @@ The full German text of each point, as of 2026-12-08, is in the
   `// @ts-nocheck`. A comment on Eugeny/russh#806 (the second close case of
   our [patch](../vendor/russh/AGENTBRIDGE-PATCH.md)) is held back since 2026-11-15.
 - **13.** Writing hashed `known_hosts` entries is deferred since 2026-11-05;
-  the app reads them, the [limits](guide/limits.md) name `ssh-keygen -H`.
+  the app reads them, the [limits](guide/limits.md) name `ssh-keygen -H`. If
+  it comes back: write hashed when the file already has hashed entries,
+  without a setting (recommendation of 2026-11-08, closed PR #36).
   After a start without a connection, `~/Library` holds only
   `WebKit/<id>/WebsiteData` and `Caches/<id>/WebKit`, as `PRIVACY.md` says;
-  `packages.yml` lists it on each run, and [hand acceptance §11](abnahme-handarbeit.md#11-änderungen-aus-dem-code-review-vom-0311)
+  `packages.yml` lists it on each run, and
+  [hand acceptance §11](abnahme-handarbeit.md#11-änderungen-aus-dem-code-review-vom-0311)
   step 5 checks what connections and use add.
 - **14.** Hosts known only through a pattern or `/etc/ssh/ssh_known_hosts`
   are asked about as on first contact; this is deferred (2026-11-07) until the
   desktop app can remove a host's old key entry (Android can since
-  2026-11-13). Also open: build target `safari15.5`/`chrome105`, the full
-  license check on own sources, approval for `android-release`, `main.ts` in
-  controllers, one error type for the commands, `IdentityAgent` (Z3.4), Linux
-  packages (Z4.8), more tmux versions.
+  2026-11-13). Also open: build target `safari15.5`/`chrome105` with a new
+  license record; the full license check also when own sources change;
+  CHANGELOG entries per pull request; the approval for `android-release`;
+  split `main.ts` into controllers with teardown; one error type for the
+  commands; `IdentityAgent` (Z3.4); Linux packages (Z4.8); test hosts with
+  more tmux versions and shells (Z3.1).
 - **15.** The app asks about a host key of another type where OpenSSH
   refuses (`check_hostkeys_by_key_or_type`; a limit in
   [`SECURITY.md`](../SECURITY.md)). The session list has 60 s per walk and
@@ -124,7 +147,16 @@ The full German text of each point, as of 2026-12-08, is in the
   ([measurement](messungen/messung-2026-11-16-shell-ausgabe-und-listenfrist.md));
   the concurrent call (Z3.2) needs a measurement on tmux 3.0, 3.3a, 3.4 and
   3.6. "Screen reader support" and the phone view are not checked on real
-  hardware. Smaller backend, release, frontend and docs items: see the archive.
+  hardware. Merge commits carry the maintainer's own address. Parked:
+  - Second connection and repair resolve the host name again (round-robin DNS).
+  - `close_terminal` may overtake its `open_terminal` (suspected, narrow window).
+  - No `[profile.release]`; a change would touch every release EXE.
+  - The Windows packages wait for the macOS jobs (`publish` needs all four).
+  - No APK start test in an emulator (Android 17 runner image, `e4f5444`).
+  - `release-manifest.json` is kept 90 days as an artifact, not on the release.
+  - The Play secret would share the signing key's environment; split it first.
+  - Node is pinned only to `24`.
+  - `main()` does not tear down everything (sidebar, dialog shell, prompt).
 - **16.** Low priority: the poisoned-lock helper for the inner locks; whether
   the fix of `tests/socket_abort_probe.rs` holds on macOS (watch CI); moving
   the tests of `settings.rs`. Done: the IPC contract test (Z1.4), no package
@@ -136,31 +168,61 @@ The full German text of each point, as of 2026-12-08, is in the
   The classes `sb-host-block--active`, `sb-host-block--held` and
   `sb-list--pressing` have no styling any more and can go; `frozenHostId`
   stays as the flag "a press is running" for the held-back redraw.
-  `src/styles.css` and `src/views/sidebar.ts` cite this. In `sidebar-rail.ts`
-  the host state mapping duplicates `hostIndicator`.
+  `src/styles.css` and `src/views/sidebar.ts` cite this. Also open:
+  - `sidebar-rail.ts` repeats the host state mapping of `hostIndicator` and,
+    a third time, the focused tile's host lookup; and it still renders in the
+    compact view, where the stylesheet hides it.
+  - Given up: the UI v2 density gate (four hosts, twenty sessions under
+    760 px); with a toolbar per host it takes about 850 px (spec §5).
+  - Contrast theme: the word carries the state; the focused tile's row shows
+    only the shape, so there only "Idle" and "Unknown" stay visible.
+  - Not built (spec §7): other words ("Needs input", "Working"), motion on
+    "Busy", a stripe on waiting tiles, an overview row, a status filter.
 - **19.** Shipped with 0.3.6 ([spec](specs/2026-11-15-erststart-design.md)).
   The phone key bar without an open terminal is Z3.9. Small items: the tmux
-  line of the host check ticks a too old version (`tmux_ok`, Z3.1); "Check
-  again" on a dead connection should offer only "Back"; `MethodNotOffered`
-  compares strings; the password field shows after any agent `auth_rejected`.
+  line of the host check shows a tick even when the tmux version is too old
+  (`tmux_ok`, Z3.1); "Check again" on a dead connection should offer only
+  "Back"; `MethodNotOffered` compares strings; the password field shows after
+  any agent `auth_rejected`.
 - **20.** Settings → Advanced Security → Code scanning → CodeQL analysis →
   "⋯" → View CodeQL configuration → Edit → tick Rust → Save. Then
   `gh api "repos/ITBrain258/aidevbridge/code-scanning/analyses?ref=refs/heads/main"`
-  must list `/language:rust` (on 2026-12-08 only `actions` and
-  `javascript-typescript`). Without Rust in the dialog, a workflow of its own
-  replaces the default setup. New Rust findings: fix them in `src-tauri/src`;
-  in tests close them as "used in tests"; in `vendor/russh` fix only the lines
-  of our patch, else report upstream or close as a false positive.
+  must list `/language:rust` with an empty `error` (on 2026-12-08 it lists
+  only `actions` and `javascript-typescript`). Without Rust in the dialog, a
+  workflow of its own replaces the default setup. New Rust findings: fix in
+  `src-tauri/src`; in tests close as "used in tests"; in `vendor/russh` fix
+  only our patch lines, else report upstream or close as a false positive.
 - **21.** PR #76 (0.3.9) and PR #80 (0.3.10) fixed the findings with an
-  effect for users. For a shell with messages or empty lines the maintainer
-  chose way A on 2026-12-07: only the messages change (PR #85, ships with the
-  next release); option C, a start marker before each answer, gets a spec
-  after train 2. The `rename` retry, test gaps and small items: see the archive.
+  effect for users, PR #76 also the two latent "Kill" bugs. For a shell with
+  messages or empty lines the maintainer chose way A on 2026-12-07: only the
+  messages change (PR #85, ships with the next release); option C, a start
+  marker before each answer, gets a spec after train 2. Still open:
+  - Latent: the `rename` retry on Windows does not help when another process
+    also locks the file for reading (no regression).
+  - Test gaps: the Claude reason in the list path, object fields in the IPC
+    contract test, `a_stalled_session_does_not_take_the_whole_connection_down`.
+  - Small items: Claude's stderr is lost; the reason on the disabled button is
+    only in `title`; "retry" and "reload" name the same thing.
 - **22.** Variant A and "New folder"
   ([spec](specs/2026-12-06-sitzungsdialog-design.md) §10) shipped with 0.3.10;
   the maintainer accepted it in a browser preview, and it was checked at a
-  real host on 2026-12-06. The `denied` branch runs only in the Ubuntu CI job.
-  Not built: variant B, the other dialogs, the app's key on the host (§7).
+  real host on 2026-12-06. The `denied` branch runs only in Ubuntu CI. Not
+  built: variant B, the other dialogs, placing the app's key on the host (§7).
+  The host test cleans up only when all assertions hold and does not check
+  after "denied" that nothing was created. Open decision (spec §9 item 5): a
+  leading dot switches on "Show hidden entries" by itself, never discussed.
+
+## Last check
+
+At release 0.3.10 (2026-12-06, tag `v0.3.10` on `b9a214f`):
+- The dry runs with **release**, the tag runs and the six release assets
+  were green and consistent (checksums, attestations, APK versionCode 3010).
+- Live run on both test VMs: 817 of 817 and the acceptance 11 of 11.
+  Skipped: password (no password set), ssh-agent (agent empty) and RSA (no
+  key in `authorized_keys`).
+- Not checked: the real window with 0.3.10, an Android device, a screen
+  reader on the new dialog. Earlier checks are in the
+  [archive](plans/2026-12-08-stand-archiv.md).
 
 ## Standing rules
 
@@ -193,12 +255,12 @@ From the specs and their addenda; where they differ, the spec applies.
 - Every copy passed on carries the license notices (point 6).
 - The gate is the local checks of the [build guide](guide/building.md#tests);
   `.github/workflows/ci.yml` runs them on every push and pull request.
-- The repository is public (decision of 2026-10-31). Details of machines,
-  accounts and test VMs go to the git-ignored `docs/lokal/`; the repository
-  carries placeholders (test hosts are 192.0.2.x), and pictures show sample
-  data. The maintainer's name stays where license and package data name the
-  author. Commits already published are not rewritten, because tags, releases
-  and build provenance depend on them.
+- Because the repository is public, details of machines, accounts and test
+  VMs go to the git-ignored `docs/lokal/`; the repository carries
+  placeholders (decision of 2026-10-31). Test hosts are 192.0.2.x, and
+  pictures show sample data. The maintainer's name stays where license and
+  package data name the author. Commits already published are not rewritten,
+  because tags, releases and build provenance depend on them.
 
 <a id="wo-was-steht"></a>
 ## Where things are
@@ -216,6 +278,10 @@ From the specs and their addenda; where they differ, the spec applies.
   of 2026-10-19: up to 9 tiles, limits per host, swapping, gap, motion,
   waiting lane, the load measurement (§12). It takes precedence over the
   older specs where it contradicts them (§11).
+- [Standard socket spec](specs/2026-10-25-standard-socket-design.md) of
+  2026-10-25: sessions on tmux's default socket (M3.1, since 0.2.2).
+- [Android spec](specs/2026-10-27-android-design.md) of 2026-10-27 with its
+  addenda: Android 7.0 and up, compact view and touch bar, target SDK 37.
 - [Overall spec](specs/2026-07-25-agentbridge-design.md): transport, tmux,
   channel model; it applies where the MVP spec says nothing else.
 - [UI v2 spec](specs/2026-09-05-ui-v2-design.md) with mockup, and the specs on
@@ -241,9 +307,9 @@ From the specs and their addenda; where they differ, the spec applies.
   history; this repository starts with an initial commit.
 - Delivery under `release/`: the
   [license selection](release/license-selection.windows-x64.json) with the
-  decision reports and inventories it binds, the shipped license texts, the
-  source archives of the installer tools and the installer and ZIP texts;
-  also `THIRD_PARTY_LICENSES.md` in the root folder. The dated records of
+  reports and inventories it binds, the shipped license texts, the installer
+  tools' source archives and the installer and ZIP texts; also
+  `THIRD_PARTY_LICENSES.md` in the root folder. The dated records of
   2026-09-12, the license selection and the inventory scripts under
   `scripts/` name commits of the private history as their origin; they are
   hash-bound and stay as they are.

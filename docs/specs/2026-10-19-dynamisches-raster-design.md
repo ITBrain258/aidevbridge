@@ -372,7 +372,7 @@ Gruppe mit Höchstdauer, als Animationen genau `ab-sidebar-spin` und
   Spur zugeklappt bei höchstens rund 260 px; das Dichte-Tor aus UI v2 gilt
   weiter für die Liste.
 - **Klick** nach §5.1, **Strg+Klick** nach §5.2.
-- **Die Spur öffnet nie selbst Kacheln** (`docs/stand.md`, „Feste Vorgaben“).
+- **Die Spur öffnet nie selbst Kacheln** (`docs/stand.md`, „Standing rules“).
 - **Liste darunter:** Eine offene Session zeigt statt des Kanalpunkts ihre
   Kachelnummer (14 px, fokussiert gefüllt). Sonst bleibt die Liste wie heute;
   die Hostköpfe gehören zur Optik-Runde.
