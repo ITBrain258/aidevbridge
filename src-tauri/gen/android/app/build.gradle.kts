@@ -14,11 +14,12 @@ val tauriProperties = Properties().apply {
     }
 }
 
-// Signatur des Release-Baus mit dem Upload-Schluessel (Spec 2026-10-27 §6.2).
-// Lokal aus `keystore.properties` neben settings.gradle (nicht im Repository,
-// siehe .gitignore), in der CI aus den Umgebungsvariablen. Fehlt beides,
-// bleibt der Release-Bau unsigniert; die Vorschau-Builds der CI brauchen
-// keinen Schluessel.
+// Signs the release build with the upload key (Android spec 2026-10-27
+// §6.2): from `keystore.properties` next to settings.gradle (not in the
+// repository, see .gitignore) or from the environment variables below.
+// Without either, the release build stays unsigned. CI always builds
+// unsigned: its build job gets no secrets, and the sign job of android.yml
+// signs the finished APK and App Bundle with apksigner and jarsigner.
 val keystoreProperties = Properties().apply {
     val propFile = rootProject.file("keystore.properties")
     if (propFile.exists()) {
@@ -31,8 +32,8 @@ fun signingValue(property: String, env: String): String? =
 
 android {
     compileSdk = 37
-    // Dasselbe NDK wie fuer die Rust-Bibliothek (android.yml, NDK_VERSION);
-    // es zieht auch die Symboltabelle fuer Play heraus (release unten).
+    // The same NDK as for the Rust library (android.yml, NDK_VERSION); it
+    // also extracts the symbol table for Play (release below).
     ndkVersion = "29.0.14206865"
     signingConfigs {
         val storePath = signingValue("storeFile", "ANDROID_KEYSTORE_PATH")
@@ -60,16 +61,16 @@ android {
             isDebuggable = true
             isJniDebuggable = true
             isMinifyEnabled = false
-            // Hier stand aus der Tauri-Vorlage `packaging { jniLibs
-            // .keepDebugSymbols... }`. `packaging` gilt aber fuer alle
-            // Build-Typen, nicht nur fuer diesen: Auch die Release-App behielt
-            // die Symboltabelle, und fuer Play wurde nichts herausgezogen.
+            // No `packaging { jniLibs.keepDebugSymbols... }` here, unlike
+            // Tauri's template: `packaging` applies to every build type, not
+            // only to this one, so the release app would keep the symbol
+            // table too, and nothing would be extracted for Play.
         }
         getByName("release") {
             signingConfigs.findByName("release")?.let { signingConfig = it }
-            // Die Symboltabelle der Rust-Bibliothek geht ins App Bundle, nicht
-            // in die App: Play zeigt Abstuerze im nativen Teil dann mit
-            // Funktionsnamen statt nur mit Adressen.
+            // The symbol table of the Rust library goes into the App Bundle,
+            // not into the app: Play then shows crashes in the native part
+            // with function names instead of bare addresses.
             ndk.debugSymbolLevel = "SYMBOL_TABLE"
             isMinifyEnabled = true
             proguardFiles(
@@ -98,11 +99,11 @@ rust {
     rootDirRel = "../../../"
 }
 
-// Jede Java- und Kotlin-Bibliothek der App steht mit Version in
-// `gradle.lockfile`; weicht die Aufloesung davon ab, bricht der Bau ab. Die
-// Android-Lizenzauswahl bindet diese Datei (Spec 2026-10-27 §8): Eine neue
-// oder geaenderte Bibliothek braucht eine neue Lizenzentscheidung.
-// Neu schreiben: `gradlew :app:dependencies --write-locks`.
+// Every Java and Kotlin library of the app is listed with its version in
+// `gradle.lockfile`; if resolution differs from it, the build fails. The
+// Android license selection binds that file (Android spec 2026-10-27 §8): a
+// new or changed library needs a new license decision.
+// Rewrite the lockfile with `gradlew :app:dependencies --write-locks`.
 dependencyLocking {
     lockAllConfigurations()
 }

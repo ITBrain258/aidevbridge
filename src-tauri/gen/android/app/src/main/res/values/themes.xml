@@ -1,6 +1,6 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- Dunkel wie die App, auch hinter Status- und Navigationsleiste und
-         beim Start, bevor der WebView sein erstes Bild zeigt. -->
+    <!-- Dark like the app, also behind the status and navigation bars and at
+         start-up, before the WebView shows its first frame. -->
     <style name="Theme.aidevbridge" parent="Theme.MaterialComponents.NoActionBar">
         <item name="android:windowBackground">@color/canvas</item>
         <item name="colorPrimary">@color/accent</item>

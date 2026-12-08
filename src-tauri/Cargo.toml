@@ -26,93 +26,91 @@ tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.22"
-# default-features = false + "ring" statt des russh-Defaults "aws-lc-rs":
-# aws-lc-sys braucht auf Windows/MSVC einen NASM-Assembler; fehlt er, bricht
-# der Bau mit "NASM command not found or failed to execute" ab. Das
-# "ring"-Backend kommt fuer per-crates.io bezogene Builds ohne NASM aus (ring
-# liefert dafuer vormontierte Assembly-Objekte im Krate mit; nasm wird nur
-# beim Bauen aus einem Git-Checkout von ring selbst aufgerufen). Funktional
-# aequivalent als Krypto-Backend fuer russh -- siehe russh/src/lib.rs: beide
-# Features sind gleichwertig zulaessig ("requires enabling either the `ring`
-# or `aws-lc-rs` feature").
+# default-features = false and "ring" instead of russh's default "aws-lc-rs":
+# aws-lc-sys needs the NASM assembler on Windows/MSVC, and without it the
+# build stops with "NASM command not found or failed to execute". ring from
+# crates.io builds without NASM: the crate ships pre-assembled objects, and
+# only a build from a git checkout of ring itself runs nasm. russh accepts
+# either as its crypto backend (vendor/russh/src/lib.rs: "requires enabling
+# either the `ring` or `aws-lc-rs` feature").
 # The workspace supplies four reviewed local patches: channel Close handling,
 # the ChannelEndObserver API, a manual receive window for terminal channels and
 # reporting a session that ends during authentication as an error (scope:
 # vendor/russh/AGENTBRIDGE-PATCH.md). Keep the exact version until a tested
 # upstream release includes all four; a broader range could silently select
 # an unpatched release during update.
-# Since 0.66.0 russh puts its algorithms behind features, and without the
-# defaults each one must be named. The list keeps exactly the set of 0.65.4:
-# everything but the new post-quantum NIST hybrid key exchange
-# ("kex-mlkem-nistp") and ML-DSA keys ("key-mldsa"), which 0.66.0 adds to its
-# defaults, and the insecure or pre-release ones (3DES, DSA, sntrup), which it
-# leaves off. `transport::russh_transport` tests that russh's default lists
-# stay the same. One line: scripts/vendored-workflow.test.mjs reads it.
+# russh 0.66 builds most algorithms only with their feature, so without the
+# defaults each of those must be named. The list is the algorithm set of
+# russh 0.65.4: russh's defaults (with "ring" for "aws-lc-rs", see above)
+# without the post-quantum NIST hybrid key exchange ("kex-mlkem-nistp") and
+# ML-DSA keys ("key-mldsa"); the insecure or pre-release ones (3DES, DSA,
+# sntrup) are not among the defaults.
+# `transport::russh_transport` tests that russh's default lists stay that
+# set. One line: scripts/vendored-workflow.test.mjs reads it.
 russh = { version = "=0.66.0", default-features = false, features = ["ring", "flate2", "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "kex-mlkem", "key-ecdsa", "key-rsa", "key-encryption", "hash-sha1"] }
 # Use the already locked RSA implementation directly for blinded SSH signatures
 # ("pkcs1v15") and for reading encrypted PKCS#8 keys ("encoding"). Its SHA-2
-# reexport uses digest 0.11; the fingerprint dependency below is 0.10.
+# reexport, which `ssh::rsa_signer` uses, is the same sha2 0.11 as the
+# fingerprint dependency below.
 rsa = { version = "=0.10.0", default-features = false, features = ["pkcs1v15", "encoding"] }
 # Preserve the explicitly negotiated legacy ssh-rsa/SHA-1 authentication case.
 sha1 = { version = "0.11", default-features = false, features = ["oid"] }
-# Gehashte known_hosts-Eintraege (`|1|salt|hash`) sind HMAC-SHA1, siehe
-# `ssh::known_hosts::host_field_matches`. "0.13" liegt ueber russh schon im
-# Lockfile und nutzt dasselbe digest 0.11 wie `sha1` oben.
+# Hashed known_hosts entries (`|1|salt|hash`) are HMAC-SHA1, see
+# `ssh::known_hosts::host_field_matches`. "0.13" is in the lockfile through
+# russh already and uses the same digest 0.11 as `sha1` above.
 hmac = "0.13"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "io-util", "net"] }
 async-trait = "0.1"
 anyhow = "1"
-# "serde": `HostSpecDto`s `password`/`passphrase`-Felder deserialisieren
-# direkt in `Zeroizing<String>`, damit das Geheimnis AB DER DESERIALISIERUNG in
-# keinem gewoehnlichen, nicht ueberschreibenden `String` mehr liegt
-# (Spec §8.5). Nicht davor: Tauri reicht Befehlsargumente aus einem bereits
-# materialisierten `serde_json::Value` herein -- die vollstaendige Begruendung,
-# warum das so bleibt, steht am `HostSpecDto` selbst. Ohne dieses Feature
-# bietet `zeroize` keine `Deserialize`-Implementierung fuer `Zeroizing<T>` an
-# (siehe zeroize-1.x/src/lib.rs, `#[cfg(feature = "serde")]`).
+# "serde": the `password` and `passphrase` fields of `HostSpecDto` and
+# `RepairAuthDto` deserialize straight into `Zeroizing<String>`, so from
+# deserialization on, the secret is never in a plain `String`, which nothing
+# zeroes (spec 2026-07-25 §8.5). Not before that: Tauri hands command
+# arguments over from an already built `serde_json::Value`; `HostSpecDto`
+# gives the full reason why that stays. Without this feature `zeroize` has no
+# `Deserialize` for `Zeroizing<T>` (zeroize 1.x, src/lib.rs,
+# `#[cfg(feature = "serde")]`).
 zeroize = { version = "1", features = ["serde"] }
 thiserror = "2"
-# rand "0.10" statt "0.9": russh zieht bereits rand 0.10.2
-# transitiv (siehe Cargo.lock, u.a. ueber ed25519-dalek/curve25519-dalek).
-# "0.9" haette als eigene Major-Version NEBEN 0.10 in den Baum gedoppelt --
-# zwei rand-Implementierungen mit eigenem RNG-Zustand im selben Binary,
-# ohne Nutzen. `random_range`/`StdRng`/`SeedableRng` sind zwischen 0.9 und
-# 0.10 identisch (gegen den lokalen Registry-Cache geprueft), daher "0.10":
-# dedupliziert mit der ohnehin vorhandenen Version, keine Verhaltensaenderung.
+# "0.10" because russh, num-bigint and pageant already pull rand 0.10
+# (Cargo.lock). Another major version would put a second rand, with RNG state
+# of its own, into the same binary for no gain.
 rand = "0.10"
-# Home-Verzeichnis-Lookup im Produktivpfad (~/.ssh/known_hosts fuer
-# `connect_host`, Vorgabe-Schluesselpfad) und in den Testhelfern
-# (~/.ssh/id_ed25519) -- deshalb unter [dependencies] statt zusaetzlich unter
-# [dev-dependencies].
+# Finds the home folder (`~/.ssh` with known_hosts, the ssh config and the
+# keys) and the configuration folder (settings.toml) on the desktop, through
+# `paths.rs`, and the home folder in the test helpers (~/.ssh/id_ed25519).
+# Hence here under [dependencies] and not also under [dev-dependencies].
 dirs = "7"
-# SHA-256 fuer TOFU (Spec §8.1: Fingerabdruck ueber die rohen
-# Schluesselbytes, siehe `ssh::known_hosts::fingerprint`) und fuer den
-# Fingerabdruck von settings.toml (`settings::update_at`). "0.11" wie russh,
-# rsa und ed25519-dalek; sha2 0.10 bleibt in Cargo.lock nur fuer den Bau
-# (tauri-codegen).
+# SHA-256 for TOFU (spec 2026-07-25 §8.1; the fingerprint over the raw key
+# bytes, see `ssh::known_hosts::fingerprint`) and for the fingerprint of
+# settings.toml (`settings::update_at`). "0.11" like russh, rsa and
+# ed25519-dalek; sha2 0.10 stays in Cargo.lock only through wry, which uses
+# it on Android.
 sha2 = "0.11"
-# `settings.toml` (Hosts/Voreinstellungen, siehe `settings.rs`).
-# Dieselbe Hauptversion wie Tauri (tauri-utils); toml 0.8 bleibt in
-# Cargo.lock nur fuer den Bau unter Linux (system-deps).
+# `settings.toml` (hosts and defaults, see `settings.rs`). The same major
+# version as Tauri (tauri-utils); toml 0.8 stays in Cargo.lock only for the
+# Linux build (system-deps).
 toml = "1"
 tauri-plugin-dialog = "2.7.2"
 
-# Fensterlage und -groesse gibt es nur auf dem Desktop; der Krate ist auf
-# Android und iOS leer (`#![cfg(not(any(target_os = "android", ...)))]`).
+# Window position and size exist only on the desktop; the crate is empty on
+# Android and iOS (`#![cfg(not(any(target_os = "android", ...)))]`).
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-window-state = "2"
 
-# Android: Die Dateiauswahl liefert eine `content://`-URI statt eines Pfads.
-# Nur die Rust-Seite liest sie, ueber `FsExt::fs().open` (`ssh::key_files`);
-# der WebView bekommt kein `fs:`-Recht. Dieselbe Version, die
-# tauri-plugin-dialog ohnehin zieht (Cargo.lock), also kein neuer Krate.
+# Android: the file picker returns a `content://` URI instead of a path. Only
+# the Rust side reads it, through `FsExt::fs().open`
+# (`commands::hosts::read_picked_file`); the WebView gets no `fs:` permission
+# (Android spec 2026-10-27 §4.3). tauri-plugin-dialog pulls the same version
+# anyway (Cargo.lock), so this adds no crate.
 [target.'cfg(target_os = "android")'.dependencies]
 tauri-plugin-fs = "2.5.1"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "test-util"] }
-# Nur fuer `tests/acl_runtime.rs`: `tauri::test` (MockRuntime,
-# `get_ipc_response`) liegt hinter dem Feature "test". Als DEV-Abhaengigkeit,
-# damit `cargo build --release` unveraendert bleibt -- dev-dependencies
-# gehen nicht in den Binaerbau ein.
+# For `tests/acl_runtime.rs` and `tests/acceptance_vm.rs`: `tauri::test`
+# (MockRuntime, `get_ipc_response`) is behind the feature "test". As a
+# dev-dependency the feature stays out of `cargo build --release`: resolver 2
+# (workspace Cargo.toml) does not unify dev-dependency features into normal
+# builds.
 tauri = { version = "2", features = ["test"] }

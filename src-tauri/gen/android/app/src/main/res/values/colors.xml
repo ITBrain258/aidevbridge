@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Leinwand und Akzent des Standardthemas (ab-bg-canvas, ab-accent in src/styles.css). -->
+    <!-- Canvas and accent of the default theme (ab-bg-canvas of Graphite,
+         ab-accent of Turquoise in src/styles.css). -->
     <color name="canvas">#FF15171C</color>
     <color name="accent">#FF2DD4BF</color>
 </resources>

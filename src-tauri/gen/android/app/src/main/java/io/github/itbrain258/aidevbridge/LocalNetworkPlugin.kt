@@ -11,17 +11,17 @@ import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 
-// Spec 2026-10-27 §7.3: Ab Android 17 sperrt das System fuer Apps mit
-// targetSdk 37 jede Verbindung ins lokale Netz, bis der Nutzer diese
-// Berechtigung erlaubt (Gruppe "Geraete in der Naehe"). Die Sperre gilt auch
-// fuer die Sockets der Rust-Bibliothek. `src-tauri/src/local_network.rs` ruft
-// die beiden Befehle vor dem Verbindungsaufbau auf.
+// Android spec 2026-10-27 §7.3: from Android 17 on, the system blocks every
+// connection into the local network for apps with targetSdk 37 until the
+// user allows this permission (group "Nearby devices"). The block also
+// applies to the sockets of the Rust library.
+// `src-tauri/src/local_network.rs` calls the two commands before it connects.
 private const val ACCESS_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
 private const val ALIAS = "localNetwork"
 
-// Android 17 ist API 37. Davor gibt es die Berechtigung nicht, und INTERNET
-// genuegt; eine Abfrage meldete dort fuer die unbekannte Berechtigung immer
-// "abgelehnt".
+// Android 17 is API 37. Before it the permission does not exist and INTERNET
+// is enough; asking there would always report the unknown permission as
+// denied.
 private const val ANDROID_17 = 37
 
 @TauriPlugin(permissions = [Permission(strings = [ACCESS_LOCAL_NETWORK], alias = ALIAS)])
@@ -35,15 +35,15 @@ class LocalNetworkPlugin(activity: Activity) : Plugin(activity) {
     invoke.resolve(result)
   }
 
-  /** Nur der Stand, ohne Dialog. */
+  /** Only the current state, without a dialog. */
   @Command
   fun checkLocalNetwork(invoke: Invoke) {
     answer(invoke)
   }
 
-  /** Zeigt den Systemdialog, solange die Berechtigung fehlt. Hat der Nutzer
-   * zweimal abgelehnt, antwortet Android ohne Dialog mit "abgelehnt"; dann
-   * hilft nur noch die Einstellung der App. */
+  /** Shows the system dialog while the permission is missing. Once the user
+   * has denied it twice, Android answers "denied" without a dialog; then only
+   * the app's settings help. */
   @Command
   fun requestLocalNetwork(invoke: Invoke) {
     if (granted()) {

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 12 und neuer: nichts aus dem privaten Speicher verlaesst das
-     Geraet, weder als Cloud-Sicherung noch beim Umzug auf ein neues Geraet
-     (Spec 2026-10-27 §4.5). -->
+<!-- Android 12 and newer: nothing from the private storage leaves the
+     device, neither as a cloud backup nor in a transfer to a new device
+     (Android spec 2026-10-27 §4.5). -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="root" path="." />
