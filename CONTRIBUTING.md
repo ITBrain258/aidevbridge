@@ -276,8 +276,8 @@ The switch is under way (train 2 of the
   and changed comments in English everywhere.
 - `scripts/comment-language.test.mjs` lists the converted paths and keeps
   them English.
-- The changelog and `docs/stand.md` stay German until they are rewritten.
-  Until then, new entries follow the language of the file.
+- `docs/stand.md` stays German until it is rewritten. Until then, new
+  entries follow the language of the file.
 
 ## Comments
 

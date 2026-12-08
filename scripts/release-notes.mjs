@@ -185,15 +185,14 @@ export function releaseNote(root, version) {
   } catch { return null; }
 }
 
-// The first lines of a release text the workflow creates. The changelog is
-// German by project decision, so the English reader gets the summary of the
-// version under "What's new" and is told what language the full list is in.
-// Without a summary only that line remains.
+// The first lines of a release text the workflow creates: the summary of the
+// version under "What's new", then the link to the full list in the
+// changelog. Without a summary only that line remains.
 export function introduction({ version, note }) {
   checkVersion(version);
   const changelog = `[CHANGELOG](${REPOSITORY}/blob/v${version}/CHANGELOG.md)`;
-  if (!note || noteProblem(note)) return `aidevbridge ${version}. All changes are in the ${changelog}, which is written in German.\n`;
-  return `## What's new\n\n${note.replace(/\r\n?/g, '\n').trim()}\n\nAll changes are in the ${changelog}, which is written in German.\n`;
+  if (!note || noteProblem(note)) return `aidevbridge ${version}. All changes are in the ${changelog}.\n`;
+  return `## What's new\n\n${note.replace(/\r\n?/g, '\n').trim()}\n\nAll changes are in the ${changelog}.\n`;
 }
 
 // The release text: the current one, or for a release the workflow creates
