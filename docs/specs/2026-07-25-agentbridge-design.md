@@ -740,8 +740,8 @@ nur zu, wenn Microsofts Dienst ihn als sicher einschätzt
 ([Smart App Control overview](https://learn.microsoft.com/windows/apps/develop/smart-app-control/overview)).
 Gegen Smart App Control hilft nur eine Signatur mit einem Zertifikat aus dem Trusted Root
 Program oder gewachsene Reputation. Die Risikotabelle in Abschnitt 15 gilt entsprechend.
-Zu Updater und SignPath siehe die Entscheidung E11 in `docs/stand.md` (Entscheidungen
-vom 23.11.2026).
+Zu Updater und SignPath siehe die Entscheidung E11 im Stand-Archiv
+`docs/plans/2026-12-08-stand-archiv.md` (Entscheidungen vom 23.11.2026).
 
 ### 11.3 CI
 
