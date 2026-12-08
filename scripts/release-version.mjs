@@ -200,7 +200,7 @@ export function versionProblems(root) {
   for (const locale of STORE_LOCALES) {
     expectFile(`store notes ${locale} (versionCode ${code})`, `fastlane/metadata/android/${locale}/changelogs/${code}.txt`);
   }
-  expect('docs/stand.md: header "**Stand:** Version `…`"', /^\*\*Stand:\*\* Version `([^`]+)`/m.exec(read('docs/stand.md'))?.[1]);
+  expect('docs/stand.md: header "**Status:** Version `…`"', /^\*\*Status:\*\* Version `([^`]+)`/m.exec(read('docs/stand.md'))?.[1]);
   const minor = version.split('.').slice(0, 2).join('.');
   expect(
     'SECURITY.md: supported versions "Latest release (x.y.x)"',

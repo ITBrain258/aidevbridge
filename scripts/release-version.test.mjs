@@ -131,7 +131,7 @@ function fixture(t) {
   write('CHANGELOG.md', '# Changelog\n\n## [Unreleased]\n\n## [1.2.3] - 2026-11-11\n\n## [1.2.2] - 2026-11-10\n');
   write('docs/release/notes/1.2.3.md', 'What changed.\n');
   for (const locale of ['de-DE', 'en-US']) write(`fastlane/metadata/android/${locale}/changelogs/1002003.txt`, 'Text\n');
-  write('docs/stand.md', '# Stand\n\n**Stand:** Version `1.2.3` vom 11.11.2026.\n');
+  write('docs/stand.md', '# Status\n\n**Status:** Version `1.2.3` of 2026-11-11.\n');
   write('SECURITY.md', '| Version | Supported |\n| --- | --- |\n| Latest release (1.2.x) | Yes |\n| Older releases | No |\n');
   return { root, write, edit: (file, from, to) => write(file, fs.readFileSync(path.join(root, file), 'utf8').replace(from, to)) };
 }
