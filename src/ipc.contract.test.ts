@@ -1,37 +1,38 @@
 // @vitest-environment node
 
-// Der Vertrag zwischen Frontend und Backend: jeder `invoke(...)`-Aufruf in den
-// Produktionsquellen unter `src/` nennt einen `#[tauri::command]` aus
-// `src-tauri/src`, und seine Argumente passen zu dessen Parametern. Tauri
-// erwartet die Parameternamen in camelCase (`host_id` -> `hostId`), und
-// Parameter, die Tauri selbst einsetzt (`State`, `AppHandle`, Fenster), kommen
-// nicht vom Frontend. Ein `Option<...>` darf fehlen, jeder andere Parameter
-// muss da sein, und kein Argument darf es auf der Rust-Seite nicht geben.
+// The contract between frontend and backend: every `invoke(...)` call in the
+// production sources under `src/` names a `#[tauri::command]` from
+// `src-tauri/src`, and its arguments fit that command's parameters. Tauri
+// expects the parameter names in camelCase (`host_id` -> `hostId`), and
+// parameters Tauri fills in itself (`State`, `AppHandle`, windows) do not come
+// from the frontend. An `Option<...>` may be missing, every other parameter
+// must be there, and every argument must exist as a parameter on the Rust
+// side.
 //
-// Die Frontend-Tests ersetzen `invoke` durch Attrappen; ein umbenannter
-// Command oder Parameter faellt dort nicht auf, erst zur Laufzeit. Dieser Test
-// liest beide Seiten als Quelltext, ohne Rust zu bauen. Die Liste der
-// registrierten Commands (`generate_handler!` in `lib.rs`) haelt
-// `src-tauri/tests/capabilities_acl.rs` mit der ACL zusammen; hier dient sie
-// als Gegenprobe, dass die Zerlegung jeden Command gefunden hat.
+// The frontend tests replace `invoke` with mocks, so they do not notice a
+// renamed command or parameter; it shows only when the app runs. This test
+// reads both sides as source text, without building Rust.
+// `src-tauri/tests/capabilities_acl.rs` keeps the list of registered commands
+// (`generate_handler!` in `lib.rs`) in step with the ACL; here the list is a
+// cross-check that the parsing found every command.
 
-// `node:fs`/`node:path`/`process` sind Node-Globals ohne Typdeklaration in
-// diesem browserorientierten Projekt -- dasselbe Muster wie in
+// `node:fs`, `node:path` and `process` come from Node, and the type check of
+// `src/` (tsconfig.json) loads no Node types: the same pattern as in
 // `source-hygiene.test.ts`.
-// @ts-expect-error 'node:fs' ist ein Node-Global, siehe Kommentar oben
+// @ts-expect-error no Node types in src/, see the comment above
 import { readdirSync, readFileSync } from "node:fs";
-// @ts-expect-error 'node:path' ist ein Node-Global, siehe Kommentar oben
+// @ts-expect-error no Node types in src/, see the comment above
 import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
-// @ts-expect-error 'process' ist ein Node-Global, siehe Kommentar oben
+// @ts-expect-error no Node types in src/, see the comment above
 const ROOT: string = process.cwd();
 
 interface RustCommand {
   name: string;
   file: string;
-  /** camelCase-Name -> Pflichtparameter? */
+  /** camelCase name -> required parameter? */
   params: Map<string, boolean>;
 }
 
@@ -39,15 +40,15 @@ interface InvokeCall {
   file: string;
   line: number;
   name: string;
-  /** Die ausgeschriebenen Schluessel des Argumentobjekts. */
+  /** The keys written out in the argument object. */
   keys: string[];
-  /** Schluessel aus `...`-Ausdruecken: sie koennen fehlen. */
+  /** Keys from `...` spreads: they may be missing. */
   spreadKeys: string[];
-  /** Was sich nicht lesen liess (kein Objektliteral, unbekannter Spread). */
+  /** What could not be read (no object literal, an unknown spread). */
   unreadable: string[];
 }
 
-/** Typen, die Tauri selbst einsetzt; sie kommen nie vom Frontend. */
+/** Types Tauri fills in itself; they never come from the frontend. */
 const INJECTED = /^(?:tauri::)?(?:State|AppHandle|Window|WebviewWindow|Webview)\b/;
 
 const camel = (snake: string): string => snake.replace(/_([a-z0-9])/g, (_m, c: string) => c.toUpperCase());
@@ -58,7 +59,7 @@ function rustFiles(): Array<{ file: string; text: string }> {
   return files.map((file) => ({ file, text: readFileSync(path.join(root, file), "utf-8") as string }));
 }
 
-/** Teilt an Kommas der obersten Ebene, nicht in `<...>`, `(...)`, `[...]`. */
+/** Splits at top-level commas, not inside `<...>`, `(...)`, `[...]`. */
 function splitTopLevel(text: string): string[] {
   const parts: string[] = [];
   let depth = 0;
@@ -80,10 +81,10 @@ function splitTopLevel(text: string): string[] {
 function rustCommands(): RustCommand[] {
   const commands: RustCommand[] = [];
   for (const { file, text } of rustFiles()) {
-    // Zeilenweise statt einer Regex ueber die ganze Datei (CodeQL js/redos).
-    // Das Attribut steht allein auf seiner Zeile; in Kommentaren steht es
-    // mitten im Satz. Bis zum `fn` duerfen weitere Attribute
-    // (`#[allow(...)]`) und Kommentarzeilen folgen.
+    // Line by line instead of one regular expression over the whole file
+    // (CodeQL js/redos). The attribute stands alone on its line; in comments
+    // it stands in the middle of a sentence. Further attributes
+    // (`#[allow(...)]`) and comment lines may follow before the `fn`.
     const lines = text.split("\n");
     const lineStarts: number[] = [];
     let offset = 0;
@@ -97,7 +98,7 @@ function rustCommands(): RustCommand[] {
       while (j < lines.length && /^\s*(?:#\[|\/\/)/.test(lines[j])) j++;
       const signature = /^\s*(?:pub(?:\([^)]*\))? )?(?:async )?fn (\w+)[^(]*\(/.exec(lines[j] ?? "");
       if (!signature) throw new Error(`${file}:${i + 1}: #[tauri::command] without a readable fn line`);
-      // Die Parameterliste bis zur passenden Klammer.
+      // The parameter list up to the matching parenthesis.
       const start = lineStarts[j] + signature[0].length;
       let depth = 1;
       let end = start;
@@ -120,7 +121,7 @@ function rustCommands(): RustCommand[] {
   return commands;
 }
 
-/** Die Namen in `tauri::generate_handler![...]` (`lib.rs`). */
+/** The names in `tauri::generate_handler![...]` (`lib.rs`). */
 function registeredCommands(): string[] {
   const lib = readFileSync(path.join(ROOT, "src-tauri/src/lib.rs"), "utf-8") as string;
   const start = lib.indexOf("generate_handler![") + "generate_handler![".length;
@@ -134,7 +135,7 @@ function registeredCommands(): string[] {
     .filter((name) => name !== "");
 }
 
-/** Die Schluessel der Objektliterale, die ein Ausdruck liefern kann. */
+/** The keys of the object literals an expression can yield. */
 function literalKeys(node: ts.Node, source: ts.SourceFile): string[] {
   const keys: string[] = [];
   const visit = (inner: ts.Node): void => {
@@ -148,9 +149,9 @@ function literalKeys(node: ts.Node, source: ts.SourceFile): string[] {
   return keys;
 }
 
-/** Ein Spread wie `...socketArg` oder `...includeDefaultArg(hostId)`: der
- * Name wird in derselben Datei aufgeloest, als Konstante mit Initialisierer
- * oder als Funktion, deren `return`s Objektliterale liefern. */
+/** A spread such as `...socketArg` or `...includeDefaultArg(hostId)`: the
+ * name is resolved in the same file, as a constant with an initializer or as
+ * a function whose `return`s yield object literals. */
 function resolveSpread(expression: ts.Expression, source: ts.SourceFile): string[] | null {
   const name = ts.isIdentifier(expression)
     ? expression.text
@@ -222,18 +223,18 @@ function invokeCalls(): InvokeCall[] {
   return calls;
 }
 
-describe("IPC-Vertrag: invoke-Aufrufe gegen die Tauri-Commands", () => {
+describe("IPC contract: invoke calls against the Tauri commands", () => {
   const commands = rustCommands();
   const byName = new Map(commands.map((command) => [command.name, command]));
   const calls = invokeCalls();
 
-  it("findet jeden registrierten Command und nur diese", () => {
+  it("finds every registered command and only those", () => {
     const registered = registeredCommands();
     expect(registered.length).toBeGreaterThan(20);
     expect(commands.map((command) => command.name).sort()).toEqual([...registered].sort());
   });
 
-  it("jeder Aufruf nennt einen Command der Rust-Seite", () => {
+  it("every call names a command of the Rust side", () => {
     expect(calls.length).toBeGreaterThan(20);
     const unknown = calls
       .filter((call) => !byName.has(call.name))
@@ -241,16 +242,16 @@ describe("IPC-Vertrag: invoke-Aufrufe gegen die Tauri-Commands", () => {
     expect(unknown).toEqual([]);
   });
 
-  // Der Test sieht nur Aufrufe ueber den Namen `invoke`. Ruft eine Datei einen
-  // Command ueber einen anderen Namen oder eine Eigenschaft auf, fehlt er
-  // hier, statt still ungeprueft zu bleiben. Ein Command ohne Aufruf aus dem
-  // Frontend braeuchte eine Ausnahme mit Begruendung.
-  it("jeder registrierte Command hat einen gelesenen Aufruf", () => {
+  // The test sees only calls through the name `invoke`. If a file calls a
+  // command through another name or a property, the command is missing here
+  // instead of staying unchecked without notice. A command without a call
+  // from the frontend would need an exception with its reason.
+  it("every registered command has a call that was read", () => {
     const invoked = new Set(calls.map((call) => call.name));
     expect(registeredCommands().filter((name) => !invoked.has(name))).toEqual([]);
   });
 
-  it("die Argumente passen zu den Parametern", () => {
+  it("the arguments fit the parameters", () => {
     const problems: string[] = [];
     for (const call of calls) {
       const command = byName.get(call.name);
@@ -267,9 +268,10 @@ describe("IPC-Vertrag: invoke-Aufrufe gegen die Tauri-Commands", () => {
     expect(problems).toEqual([]);
   });
 
-  // Gegenprobe der Zerlegung: Pflicht, Option und eingesetzte Parameter, ein
-  // Command mit weiterem Attribut, und beide Arten von Spread.
-  it("liest Pflicht, Option, eingesetzte Parameter und Spreads", () => {
+  // A cross-check of the parsing: required, optional and filled-in
+  // parameters, a command with a further attribute, and both kinds of
+  // spread.
+  it("reads required, optional and filled-in parameters and spreads", () => {
     expect(Object.fromEntries(byName.get("create_session")!.params)).toEqual({ hostId: true, cwd: true, name: false });
     expect(byName.get("begin_connect")!.params.size).toBe(0);
     expect(byName.get("open_terminal")!.params.get("socket")).toBe(false);

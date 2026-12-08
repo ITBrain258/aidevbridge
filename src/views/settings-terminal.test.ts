@@ -1,6 +1,7 @@
-// Einstellungen, Bereich "Terminal" (UX-Spec §9.1): Karten "Text" (Schriftgroesse)
-// und "Clipboard" (zwei Schalter, Rechtsklick). Der Bereich liest und schreibt
-// `terminal-prefs`; was daraus folgt (Kacheln, settings.toml), macht main.ts.
+// Settings, section "Terminal" (UX spec §9.1): the cards "Text" (font size),
+// "Clipboard" (two switches, right click) and "Accessibility" (screen reader
+// support). The section reads and writes `terminal-prefs`; what follows from
+// that (settings.toml, the font size of the tiles) is up to main.ts.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_TERMINAL_PREFS, setTerminalPrefs, terminalPrefs } from "../terminal-prefs";
 import { mountTerminalSection } from "./settings-terminal";
@@ -12,7 +13,7 @@ function mount() {
   return { container, handle };
 }
 
-/** Der Text des Elements, auf das `attribute` (eine Id) zeigt. */
+/** The text of the element that `attribute` (an id) points to. */
 function referencedText(el: Element, attribute: string): string | null {
   const id = el.getAttribute(attribute);
   return id ? (document.getElementById(id)?.textContent ?? null) : null;
@@ -55,8 +56,8 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-describe("settings-terminal: Karten und Texte (UX-Spec §9.1)", () => {
-  it("drei Karten: Text, Clipboard und Accessibility", () => {
+describe("settings-terminal: cards and texts (UX spec §9.1)", () => {
+  it("three cards: Text, Clipboard and Accessibility", () => {
     const { container } = mount();
 
     expect(
@@ -64,7 +65,7 @@ describe("settings-terminal: Karten und Texte (UX-Spec §9.1)", () => {
     ).toEqual(["Text", "Clipboard", "Accessibility"]);
   });
 
-  it("Font size: Stepper mit Wert, benannten Knoepfen, Reset und Hinweis", () => {
+  it("Font size: a stepper with value, named buttons, Reset and hint", () => {
     const { container } = mount();
     const { group, decrease, increase, value, reset } = stepper(container);
 
@@ -77,7 +78,7 @@ describe("settings-terminal: Karten und Texte (UX-Spec §9.1)", () => {
     expect(referencedText(group, "aria-describedby")).toBe("Ctrl+mouse wheel or Ctrl+= / Ctrl+− / Ctrl+0 over a terminal.");
   });
 
-  it("Clipboard: zwei Schalter mit den Standards, Rechtsklick als Segmentwahl, Hinweis zum Markieren", () => {
+  it("Clipboard: two switches with their defaults, right click as a segmented choice, a hint about selecting", () => {
     const { container } = mount();
 
     expect(switchNamed(container, "Copy on select").getAttribute("aria-checked")).toBe("false");
@@ -101,7 +102,7 @@ describe("settings-terminal: Karten und Texte (UX-Spec §9.1)", () => {
 });
 
 describe("settings-terminal: Screen reader support", () => {
-  it("ein Schalter mit Hinweis, Standard aus; er schreibt terminal-prefs und folgt Aenderungen von aussen", () => {
+  it("a switch with a hint, off by default; it writes terminal-prefs and follows changes made elsewhere", () => {
     const { container } = mount();
     const toggle = switchNamed(container, "Screen reader support");
     expect(toggle.getAttribute("aria-checked")).toBe("false");
@@ -116,8 +117,8 @@ describe("settings-terminal: Screen reader support", () => {
   });
 });
 
-describe("settings-terminal: Schriftgroesse (UX-Spec §6.7)", () => {
-  it("plus und minus aendern die Schrift um je 1 px", () => {
+describe("settings-terminal: font size (UX spec §6.7)", () => {
+  it("plus and minus change the font size by 1 px each", () => {
     const { container } = mount();
     const { decrease, increase, value } = stepper(container);
 
@@ -131,7 +132,7 @@ describe("settings-terminal: Schriftgroesse (UX-Spec §6.7)", () => {
     expect(value()).toBe("12");
   });
 
-  it("an den Grenzen 10 und 20 ist der Knopf als wirkungslos markiert und bleibt fokussierbar", () => {
+  it("at the bounds 10 and 20 the button is marked as having no effect and stays focusable", () => {
     setTerminalPrefs({ fontSize: 20 });
     const { container } = mount();
     const { decrease, increase, value } = stepper(container);
@@ -149,7 +150,7 @@ describe("settings-terminal: Schriftgroesse (UX-Spec §6.7)", () => {
     expect(terminalPrefs().fontSize).toBe(10);
   });
 
-  it("Reset setzt 13", () => {
+  it("Reset sets 13", () => {
     setTerminalPrefs({ fontSize: 18 });
     const { container } = mount();
     const { reset, value } = stepper(container);
@@ -160,9 +161,9 @@ describe("settings-terminal: Schriftgroesse (UX-Spec §6.7)", () => {
     expect(value()).toBe("13");
   });
 
-  // Strg+Mausrad und die Tasten schreiben `terminal-prefs` auch bei offenem
-  // Bereich (Ladevorgang beim Start, Rad in einem Terminal).
-  it("folgt einer Aenderung von aussen", () => {
+  // Other writers change `terminal-prefs` too. With the dialog open, that is
+  // the stored settings arriving at start (see settings-terminal.ts).
+  it("follows a change made elsewhere", () => {
     const { container } = mount();
 
     setTerminalPrefs({ fontSize: 17 });
@@ -171,8 +172,8 @@ describe("settings-terminal: Schriftgroesse (UX-Spec §6.7)", () => {
   });
 });
 
-describe("settings-terminal: Zwischenablage (UX-Spec §6.1, §6.3, §6.4)", () => {
-  it("die Schalter schreiben ihre Einstellung", () => {
+describe("settings-terminal: clipboard (UX spec §6.1, §6.3, §6.4)", () => {
+  it("the switches write their setting", () => {
     const { container } = mount();
 
     switchNamed(container, "Copy on select").click();
@@ -184,7 +185,7 @@ describe("settings-terminal: Zwischenablage (UX-Spec §6.1, §6.3, §6.4)", () =
     expect(terminalPrefs().ctrlCvClipboard).toBe(false);
   });
 
-  it("die Segmentwahl schreibt Menu oder Copy/Paste", () => {
+  it("the segmented choice writes Menu or Copy/Paste", () => {
     const { container } = mount();
 
     choose(radio(container, "paste"));
@@ -194,7 +195,7 @@ describe("settings-terminal: Zwischenablage (UX-Spec §6.1, §6.3, §6.4)", () =
     expect(terminalPrefs().rightClick).toBe("menu");
   });
 
-  it("folgt Aenderungen von aussen", () => {
+  it("follows changes made elsewhere", () => {
     const { container } = mount();
 
     setTerminalPrefs({ copyOnSelect: true, ctrlCvClipboard: false, rightClick: "paste" });
@@ -207,7 +208,7 @@ describe("settings-terminal: Zwischenablage (UX-Spec §6.1, §6.3, §6.4)", () =
 });
 
 describe("settings-terminal: dispose", () => {
-  it("entfernt den Bereich und hoert nicht mehr zu", () => {
+  it("removes the section and stops listening", () => {
     const { container, handle } = mount();
     const valueEl = container.querySelector(".settings-stepper-value")!;
 

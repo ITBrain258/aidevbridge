@@ -20,8 +20,8 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-describe("settings-shortcuts (Einstellungs-Spec §6)", () => {
-  it("jede Aktion steht genau einmal im Katalog", () => {
+describe("settings-shortcuts (settings framework spec 2026-09-14 §6)", () => {
+  it("every action is in the catalogue exactly once", () => {
     const listed: string[] = [];
     for (const group of SHORTCUT_GROUPS) {
       for (const row of group.rows) {
@@ -37,16 +37,16 @@ describe("settings-shortcuts (Einstellungs-Spec §6)", () => {
     expect(listed.sort()).toEqual(Object.keys(DEFAULT_KEYMAP).sort());
   });
 
-  it("bindingKeys zerlegt eine Belegung in einzelne Tasten", () => {
+  it("bindingKeys splits a binding into single keys", () => {
     expect(bindingKeys("Ctrl+Shift+N")).toEqual(["Ctrl", "Shift", "N"]);
     expect(bindingKeys(" Ctrl + Shift+ Up ")).toEqual(["Ctrl", "Shift", "Up"]);
     expect(bindingKeys("Ctrl++Shift+F")).toEqual(["Ctrl", "Shift", "F"]);
   });
 
-  it("Einleitungssatz, fuenf Karten mit Titel und der Hinweis an der Terminal-Karte", () => {
+  it("intro sentence, five cards with titles and the note on the terminal card", () => {
     const { container } = mount();
-    // UX-Spec §8.3; die Kuerzel am Ende wie im Hinweis zur Schriftgroesse
-    // durch " / " getrennt.
+    // UX spec §8.3; the shortcuts at the end are separated by " / " as in
+    // the font size hint.
     expect(container.querySelector(".settings-intro")?.textContent).toBe(
       "App shortcuts use Ctrl+Shift. Ctrl+C copies when text is selected and Ctrl+V pastes; you can turn both off under Terminal. Ctrl+, / Ctrl+= / Ctrl+− / Ctrl+0 never reach the terminal.",
     );
@@ -67,7 +67,7 @@ describe("settings-shortcuts (Einstellungs-Spec §6)", () => {
     ]);
   });
 
-  it("jede Zeile nennt ihre Aktion und zeigt jede Taste als eigenen Chip", () => {
+  it("every row names its action and shows each key as a chip of its own", () => {
     const { container } = mount();
     expect(rows(container)).toEqual([
       ["Open settings", ["Ctrl", ","]],
@@ -92,11 +92,12 @@ describe("settings-shortcuts (Einstellungs-Spec §6)", () => {
     ]);
   });
 
-  // UX-Spec §9.1: Zeilen mit mehreren Belegungen zeigen jede als eigene
-  // Chipgruppe. Kopieren und Einfuegen trennen Alternativen durch "or" (Strg+C
-  // kopiert nur mit Markierung); die Schriftgroesse reiht groesser, kleiner und
-  // zurueck mit " / " wie in der Spec -- das sind keine Alternativen.
-  it("Zeilen mit mehreren Belegungen: 'or' fuer Alternativen, ' / ' fuer die Schriftgroesse", () => {
+  // UX spec §9.1: rows with several bindings show each as a chip group of its
+  // own. Copy and paste separate alternatives with "or" (Ctrl+C copies only
+  // with a selection); the text size lists larger, smaller and reset with "/"
+  // as in the spec, because they are not alternatives; the wheel uses the
+  // same separator.
+  it("rows with several bindings: 'or' for alternatives, '/' for the text size", () => {
     const { container } = mount();
     const row = (label: string) =>
       Array.from(container.querySelectorAll<HTMLElement>(".settings-row")).find(
@@ -115,19 +116,19 @@ describe("settings-shortcuts (Einstellungs-Spec §6)", () => {
     expect(row("Copy").querySelector(".settings-keys-note")?.textContent).toBe("with selection");
   });
 
-  it("der Einleitungssatz nennt Strg+, aus der uebergebenen Belegung", () => {
+  it("the intro sentence names Ctrl+, from the key bindings passed in", () => {
     const { container } = mount({ ...DEFAULT_KEYMAP, "settings.open": "Ctrl+Shift+O" });
     expect(container.querySelector(".settings-intro")?.textContent).toContain(
       "Ctrl+Shift+O / Ctrl+= / Ctrl+− / Ctrl+0 never reach the terminal.",
     );
   });
 
-  it("Kopieren und Einfuegen mit Umschalt kommen aus der uebergebenen Belegung", () => {
+  it("Ctrl+Shift+C for Copy comes from the key bindings passed in", () => {
     const { container } = mount({ ...DEFAULT_KEYMAP, "clipboard.copy": "Ctrl+Shift+Y" });
     expect(new Map(rows(container)).get("Copy")).toEqual(["Ctrl", "C", "Ctrl", "Shift", "Y", "Ctrl", "Insert"]);
   });
 
-  it("die Tasten kommen aus der uebergebenen Belegung, nicht aus der Standardtabelle", () => {
+  it("the keys come from the key bindings passed in, not from the default table", () => {
     const { container } = mount({
       ...DEFAULT_KEYMAP,
       "session.new": "Ctrl+Shift+J",
@@ -139,12 +140,12 @@ describe("settings-shortcuts (Einstellungs-Spec §6)", () => {
     expect(byLabel.get("Focus terminal 1–9")).toEqual(["Ctrl", "Shift", "5–8"]);
   });
 
-  it("auch Strg+, kommt aus der uebergebenen Belegung", () => {
+  it("Ctrl+, also comes from the key bindings passed in", () => {
     const { container } = mount({ ...DEFAULT_KEYMAP, "settings.open": "Ctrl+Shift+O" });
     expect(new Map(rows(container)).get("Open settings")).toEqual(["Ctrl", "Shift", "O"]);
   });
 
-  it("dispose entfernt die Uebersicht", () => {
+  it("dispose removes the overview", () => {
     const { container, handle } = mount();
     handle.dispose();
     expect(container.childElementCount).toBe(0);

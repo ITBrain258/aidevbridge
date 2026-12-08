@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appVersionLine } from "../version";
 import { mountAboutSection } from "./settings-about";
 
-// jsdom kennt `navigator.clipboard` nicht von sich aus (siehe
-// sidebar.test.ts), darum derselbe Ersatz.
+// jsdom has no `navigator.clipboard` of its own, so this is the same stand-in
+// as in sidebar.test.ts.
 const writeText = vi.fn<(text: string) => Promise<void>>();
 Object.defineProperty(globalThis.navigator, "clipboard", {
   value: { writeText },
@@ -21,7 +21,7 @@ function mount(settingsPath: string | null = SETTINGS_PATH) {
   return { container, handle, button };
 }
 
-/** Laesst die Zusage aus `writeText` und ihr `.then` ablaufen. */
+/** Lets the promise from `writeText` and its `.then` run. */
 async function settle(): Promise<void> {
   await Promise.resolve();
   await Promise.resolve();
@@ -37,8 +37,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("settings-about (Einstellungs-Spec §7)", () => {
-  it("eine Karte mit Produktname, Version, Commit, Lizenz und der Einstellungsdatei", () => {
+describe("settings-about (settings framework spec 2026-09-14 §7)", () => {
+  it("one card with product name, version, commit, license and the settings file", () => {
     const { container } = mount();
     expect(container.querySelector(".settings-card > h3.settings-card-title")?.textContent).toBe("aidevbridge");
     const pairs = Array.from(container.querySelectorAll(".settings-row"), (row) => [
@@ -54,8 +54,9 @@ describe("settings-about (Einstellungs-Spec §7)", () => {
     expect(container.querySelector("dd.settings-value--mono")?.textContent).toBe("test");
   });
 
-  // UX-Spec §9.1: der Pfad steht markierbar in Monospace-Schrift.
-  it("der Pfad steht in Monospace und ist markierbar", () => {
+  // UX spec §9.1: the path is selectable and in a monospace font. The class
+  // `settings-value--path` makes it selectable (styles.test.ts).
+  it("the path is in monospace and carries the class of the selectable path", () => {
     const { container } = mount();
     const path = container.querySelector<HTMLElement>("dd.settings-value--path")!;
 
@@ -63,9 +64,9 @@ describe("settings-about (Einstellungs-Spec §7)", () => {
     expect(path.classList.contains("settings-value--mono")).toBe(true);
   });
 
-  // Der Pfad kommt aus der ersten Antwort von `ui_settings`; scheitert sie,
-  // gibt es keine Zeile statt einer leeren.
-  it("ohne bekannten Pfad keine Zeile Settings file", () => {
+  // The path comes from the first answer of `ui_settings`; if that fails,
+  // there is no row instead of an empty one.
+  it("without a known path there is no Settings file row", () => {
     const { container } = mount(null);
 
     expect(Array.from(container.querySelectorAll(".settings-row dt"), (dt) => dt.textContent)).toEqual([
@@ -75,7 +76,7 @@ describe("settings-about (Einstellungs-Spec §7)", () => {
     ]);
   });
 
-  it("der Knopf kopiert die Versionszeile und zeigt 2000 ms lang 'Copied'", async () => {
+  it("the button copies the version line and shows 'Copied' for 2000 ms", async () => {
     vi.useFakeTimers();
     const { button } = mount();
     expect(button.textContent).toBe("Copy version info");
@@ -89,7 +90,7 @@ describe("settings-about (Einstellungs-Spec §7)", () => {
     expect(button.textContent).toBe("Copy version info");
   });
 
-  it("ein erneuter Klick startet die Zeit neu", async () => {
+  it("another click restarts the time", async () => {
     vi.useFakeTimers();
     const { button } = mount();
     button.click();
@@ -103,7 +104,7 @@ describe("settings-about (Einstellungs-Spec §7)", () => {
     expect(button.textContent).toBe("Copy version info");
   });
 
-  it("ein Fehler beim Kopieren bleibt still", async () => {
+  it("a failure to copy stays silent", async () => {
     writeText.mockRejectedValue(new Error("denied"));
     const { button } = mount();
     button.click();
@@ -111,7 +112,7 @@ describe("settings-about (Einstellungs-Spec §7)", () => {
     expect(button.textContent).toBe("Copy version info");
   });
 
-  it("dispose loescht den Zeitgeber und entfernt die Karte", async () => {
+  it("dispose clears the timer and removes the card", async () => {
     vi.useFakeTimers();
     const { container, handle, button } = mount();
     button.click();

@@ -61,10 +61,10 @@ export default defineConfig(async () => ({
     target: TARGET,
     rolldownOptions: { output: { comments: { legal: true } } },
   },
-  // `__APP_VERSION__`/`__APP_COMMIT__`: globale Konstanten fuer
-  // `src/version.ts` (Deklaration in `src/globals.d.ts`). `vitest.config.ts`
-  // setzt dieselben Namen auf feste Testwerte -- diese Datei laeuft in
-  // Tests nicht, `git rev-parse` waere dort nur unnoetige Umgebungslast.
+  // `__APP_VERSION__` and `__APP_COMMIT__`: global constants for
+  // `src/version.ts` (declared in `src/globals.d.ts`). `vitest.config.ts`
+  // sets the same names to fixed test values: tests do not load this file,
+  // and `git rev-parse` would only make them depend on the environment.
   define: {
     __APP_VERSION__: JSON.stringify(process.env.npm_package_version ?? "0.0.0"),
     __APP_COMMIT__: JSON.stringify(
@@ -97,25 +97,21 @@ export default defineConfig(async () => ({
     watch: {
       // 3. tell Vite to ignore watching `src-tauri`
       //
-      // Ebenso ignoriert: `docs/` und `.superpowers/`. Beide enthalten
-      // keinerlei Quelltext des Frontends, aber sehr wohl `.html`-Dateien
-      // (Entwuerfe, Mockups). Eine Aenderung dort loeste bisher ein
-      // vollstaendiges `page reload` des WebViews aus -- waehrend einer
-      // laufenden Sitzung wirft das den gesamten Frontend-Zustand weg
-      // (`AppState` aus `src/state/app-state.ts` samt Kacheln und Terminals),
-      // WAEHREND das Rust-Backend seine Hosts und offenen PTY-Kanaele
-      // behaelt. Frontend und Backend laufen danach auseinander, und die
-      // Oberflaeche zeigt einen Zustand, den kein Bedienweg erzeugen kann.
-      // Genau das ist am 2026-07-27 waehrend des Rauchgas-Tors passiert
-      // und hat einen Befund vorgetaeuscht.
+      // `docs/` and `.superpowers/` are ignored too. They hold no frontend
+      // source, but they do hold `.html` files (drafts, mockups), and a
+      // change there makes Vite reload the whole page in the WebView. In a
+      // running session that throws away the whole frontend state
+      // (`AppState` from `src/state/app-state.ts` with its tiles and
+      // terminals) WHILE the Rust backend keeps its hosts and open PTY
+      // channels. Frontend and backend then drift apart, and the window
+      // shows a state no user action can produce, which can pass for a bug.
       //
-      // `target/` ebenfalls: `cargo` legt sein Build-Verzeichnis im
-      // Wurzelverzeichnis an, NICHT nur unter `src-tauri/` -- der
-      // `src-tauri/**`-Ausschluss greift dafuer also nicht. Vite versuchte
-      // dort `aidevbridge_lib.dll` zu ueberwachen, die waehrend eines
-      // laufenden Baus vom Linker gehalten wird, und starb mit
-      // `EBUSY: resource busy or locked`. Der Dev-Server kam damit gar
-      // nicht erst hoch.
+      // `target/` as well: `cargo` puts its build directory in the project
+      // root (the workspace's `Cargo.toml` is there), NOT only under
+      // `src-tauri/`, so the `src-tauri/**` exclusion does not cover it.
+      // Vite tried to watch `aidevbridge_lib.dll` there, which the linker
+      // holds during a build, and died with `EBUSY: resource busy or
+      // locked`; the dev server did not even start.
       ignored: [
         "**/src-tauri/**",
         "**/target/**",

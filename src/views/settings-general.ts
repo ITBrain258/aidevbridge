@@ -1,14 +1,15 @@
-// Einstellungen, Bereich "General" (UX-Spec §9.1): eine Karte "Startup" mit dem
-// Schalter "Restore hosts and terminals" (`ui.restore_workspace`, Standard an).
-// Was der Schalter beim Start bewirkt, regelt UX-Spec §7.2; hier wird er nur
-// angezeigt und gemeldet, main.ts schreibt ihn entprellt (§9.2).
+// Settings, section "General" (UX spec §9.1): a "Startup" card with the switch
+// "Restore hosts and terminals" (`ui.restore_workspace`, on by default). UX
+// spec §7.2 says what the switch does at start; this section only shows and
+// reports it. main.ts writes it debounced (`state/ui-settings-sync.ts`, UX
+// spec §9.2).
 import { t } from "../i18n/t";
 import { settingsCard, switchRow } from "./settings-rows";
 
 export interface GeneralOptions {
-  /** "Restore hosts and terminals", wie in settings.toml gespeichert. */
+  /** "Restore hosts and terminals" as stored in settings.toml. */
   restoreWorkspace: boolean;
-  /** Bei jedem Umschalten, mit dem neuen Wert. */
+  /** On every toggle, with the new value. */
   onRestoreWorkspaceChange: (value: boolean) => void;
 }
 

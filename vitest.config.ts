@@ -1,41 +1,39 @@
 import { configDefaults, defineConfig } from "vitest/config";
 
-// Separate von `vite.config.ts`: dessen `server.port`/`strictPort` sind fuer
-// `cargo tauri dev` gedacht (fester Port 1420) und fuer Tests weder noetig
-// noch gewuenscht. `environment: "jsdom"` gibt `terminal.test.ts` ein
-// `document`/`window`, ohne dass `cargo tauri dev` je laufen muss -- die
-// beiden hier geprueften Eigenschaften (Byte-Behandlung, Ack-Reihenfolge)
-// haengen nicht von einem echten Renderer ab, siehe die Mocks dort.
+// Separate from `vite.config.ts`: its `server.port` and `strictPort` are for
+// `tauri dev` (the fixed port 1420) and are neither needed nor wanted in
+// tests, and its `define` runs `git rev-parse` (see below). `environment:
+// "jsdom"` gives the frontend tests a `document` and a `window` without
+// `tauri dev` ever having to run.
 export default defineConfig({
-  // Auf oberster Ebene, nicht unter `test`: `define` ist eine Vite-Option
-  // (vitest reicht seine Konfiguration an Vite durch), nicht eine von
-  // vitest selbst gelesene. Feste Werte statt `vite.config.ts`s `git
-  // rev-parse` -- Tests brauchen kein echtes Repo-HEAD, siehe
-  // `src/version.test.ts`.
+  // At the top level, not under `test`: `define` is a Vite option (vitest
+  // hands its configuration on to Vite), not one vitest reads itself. Fixed
+  // values instead of the `git rev-parse` of `vite.config.ts`: tests need no
+  // real HEAD of the repository, see `src/version.test.ts`.
   define: {
     __APP_VERSION__: '"0.0.0-test"',
     __APP_COMMIT__: '"test"',
   },
   test: {
     environment: "jsdom",
-    // Node 25+ (hier 26) exponiert standardmaessig ein globales
-    // `localStorage` (Flag `--experimental-webstorage`, seit Node 25 an; ohne
-    // `--localstorage-file` aktiv aber funktionsunfaehig: jeder Zugriff
-    // wirft). Dieser Deskriptor liegt schon auf `globalThis`, BEVOR vitest
-    // jsdoms `window`-Eigenschaften hinueberkopiert, und ueberdeckt damit
-    // jsdoms echte `Storage`-Instanz -- `localStorage` in einem Test traf
-    // dann Nodes kaputten Stub statt jsdoms Implementierung. `test.env`
-    // setzt `NODE_OPTIONS` als Prozessumgebung der Worker, bevor der
-    // Worker-Prozess selbst startet und die Variable auswertet; ein
-    // `execArgv` unter `poolOptions` griff dagegen nicht (verifiziert).
+    // From Node 25 on, Node exposes a global `localStorage` by default (the
+    // flag `--experimental-webstorage` has been on since Node 25), but without
+    // `--localstorage-file` it does not work: every access throws. That
+    // descriptor is on `globalThis` BEFORE vitest copies jsdom's `window`
+    // properties over, and it hides jsdom's real `Storage` instance:
+    // `localStorage` in a test reached Node's broken stub instead of jsdom's
+    // implementation. `test.env` sets `NODE_OPTIONS` in the environment of
+    // the workers before the worker process starts and reads the variable;
+    // an `execArgv` under `poolOptions` did not take effect (checked).
     //
-    // ANGEHAENGT statt gesetzt: ein `NODE_OPTIONS` aus der Umgebung (CI,
-    // `--max-old-space-size`, ein Debugger) ging sonst still verloren.
-    // Die Flagge gibt es erst ab Node 22.4 -- eine aeltere Laufzeit kennt sie
-    // nicht und bricht den Worker beim Start ab. `package.json` verlangt
-    // ohnehin Node 24 oder neuer (`engines.node`, wie README und
-    // `scripts/release-windows-artifacts.mjs`); unter Node 24 ist Web Storage
-    // noch aus, dort aendert die Flagge nichts.
+    // APPENDED rather than set: a `NODE_OPTIONS` from the environment (CI,
+    // `--max-old-space-size`, a debugger) would otherwise be lost without
+    // notice. The flag exists only from Node 22.4 on; an older runtime does
+    // not know it and aborts the worker at start. `package.json` requires
+    // Node 24.15 or newer, but not 25, anyway (`engines.node`, as in
+    // CONTRIBUTING.md; `scripts/release-windows-artifacts.mjs` checks for 24
+    // or newer). On Node 24 web storage is still off, and the flag changes
+    // nothing.
     env: {
       NODE_OPTIONS: [
         process.env.NODE_OPTIONS,
@@ -44,37 +42,35 @@ export default defineConfig({
         .filter(Boolean)
         .join(" "),
     },
-    // `.claude/worktrees/` liegt INNERHALB des Projektverzeichnisses (so legt
-    // die Worktree-Hilfe sie an, und `.gitignore` deckt sie ab). Vitests
-    // Standardsuche findet die Testdateien eines Worktrees deshalb mit: nach
-    // dem Bau von Paket 2 meldete `npm test` auf `main` 712 statt 356 Tests --
-    // exakt das Doppelte, jede Datei zweimal.
+    // `.claude/worktrees/` lies INSIDE the project directory (that is where
+    // the worktree tool puts them, and `.gitignore` covers them). Vitest's
+    // default search would find a worktree's test files too, and every test
+    // file would run twice.
     //
-    // Harmlos, solange beide Seiten gruen sind, aber irrefuehrend: die Zahl
-    // im Tor gehoert dann nicht mehr zu dem Baum, in dem man steht, und ein
-    // Fehlschlag im Worktree faerbt das Tor von `main` rot. Ausserdem doppelte
-    // Laufzeit.
+    // Harmless while both sides pass, but misleading: the test count no
+    // longer belongs to the tree one stands in, and a failure in a worktree
+    // turns the run on `main` red. It also doubles the run time.
     //
-    // `configDefaults.exclude` wird mitgenommen, weil eine eigene
-    // `exclude`-Liste die Vorgaben ERSETZT statt sie zu ergaenzen --
-    // `node_modules/` und `dist/` fielen sonst wieder in die Suche.
+    // `configDefaults.exclude` is kept, because an `exclude` list of our own
+    // REPLACES the defaults instead of adding to them: `node_modules/` and
+    // `dist/` would fall back into the search.
     //
-    // `scripts/*.test.mjs` benutzen `node:test`, nicht vitest; vitest meldete
-    // sie als "No test suite found" und `npm test` endete rot. Sie laufen
-    // ueber `npm run test:scripts`.
+    // `scripts/*.test.mjs` use `node:test`, not vitest; vitest reported them
+    // as "No test suite found" and `npm test` failed. They run through `npm
+    // run test:scripts`.
     exclude: [...configDefaults.exclude, "**/.claude/**", "scripts/**"],
-    // vitests eingebautes `CSSEnablerPlugin` blendet JEDEN Import, dessen id
-    // auf `.css` (gefolgt von Ende oder `?`) passt, standardmaessig zu
-    // `export default ""` aus -- auch `?raw`-Importe, denn die Pruefung
-    // gilt der Dateiendung, nicht der Query. `styles.test.ts`s
-    // `import css from "./styles.css?raw"` bekam so leeren String
-    // (`css.length === 0`), waehrend Vites eigene Pipeline (ausserhalb von
-    // vitest, per `ssrLoadModule` nachgestellt) den echten Inhalt liefert.
-    // `include` schaltet nur `?raw`-Importe frei, nicht pauschal alle
-    // CSS-Importe: `main.test.ts` haengt ueber `./main` an `./terminal`,
-    // das `@xterm/xterm/css/xterm.css` importiert -- dort mockt nur
-    // `terminal.test.ts` diesen Import weg, ein globales `css: true`
-    // liesse ihn in den anderen Dateien durch die echte Pipeline laufen.
+    // Vitest's built-in `CSSEnablerPlugin` turns EVERY import whose id
+    // matches `.css` (followed by the end or `?`) into `export default ""` by
+    // default, `?raw` imports included, because the check looks at the file
+    // extension, not the query. `import css from "./styles.css?raw"` in
+    // `styles.test.ts` got an empty string (`css.length === 0`), while
+    // Vite's own pipeline (reproduced outside vitest with `ssrLoadModule`)
+    // delivers the real content. `include` enables only `?raw` imports, not
+    // all CSS imports: `views/capacity-errors.contract.test.ts` loads the
+    // real `./terminal` through `./grid`, and `terminal.ts` imports
+    // `@xterm/xterm/css/xterm.css`. Only `terminal.test.ts` mocks that import
+    // away; a global `css: true` would send it through the real pipeline
+    // there.
     css: { include: [/\?raw\b/] },
   },
 });

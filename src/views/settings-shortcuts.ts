@@ -1,29 +1,29 @@
-// Einstellungen, Bereich "Shortcuts" (Einstellungs-Spec §6, UX-Spec §9.1): eine
-// reine Uebersicht der App-Kuerzel. Katalog (Karten, Zeilen, Texte) und Tasten
-// sind getrennt: die Tasten kommen aus der uebergebenen Belegung, nie direkt aus
-// `DEFAULT_KEYMAP` -- ein spaeterer Editor fuer eigene Kuerzel reicht hier
-// seine Tabelle durch (dasselbe Muster wie `matchAction(event, bindings)`).
+// Settings, section "Shortcuts" (settings framework spec 2026-09-14 §6, UX
+// spec §9.1): an overview of the app shortcuts, nothing to edit. The catalogue
+// (cards, rows, texts) and the keys are kept apart: the keys of the actions
+// come from the key bindings passed in, never straight from `DEFAULT_KEYMAP`
+// (the same pattern as `matchAction(event, bindings)`), so that the tests can
+// pass their own.
 import { t } from "../i18n/t";
 import type { TranslationKey } from "../i18n/t";
 import type { KeymapAction } from "../keymap";
 
-/** Eine Taste einer festen Belegung: ihr Name (`"Ctrl"`, `"Insert"`, `"Esc"`)
- * oder ein Wort aus en.json fuer eine Mausgeste (`Wheel`, `Drag`). */
+/** A key of a fixed binding: its name (`"Ctrl"`, `"Insert"`, `"Esc"`) or a
+ * word from en.json for a mouse gesture (`Wheel`, `Drag`). */
 export type CatalogKey = string | { textKey: TranslationKey };
 
-/** Eine von mehreren Belegungen einer Zeile: aus der Belegung (`action`) oder
- * fest (`keys`), mit einem Zusatz wie "with selection" (`noteKey`). */
+/** One of several bindings in a row: from the key bindings (`action`) or
+ * fixed (`keys`), with a note such as "with selection" (`noteKey`). */
 export type KeyAlternative = { action: KeymapAction } | { keys: readonly CatalogKey[]; noteKey?: TranslationKey };
 
-/** `action`: eine Aktion. `range`: mehrere Aktionen in einer Zeile, gezeigt
- * als Modifikatoren der ersten plus "erste–letzte" Taste; der Bereich muss
- * zusammenhaengen, ein Editor zeigt die Aktionen spaeter einzeln. `fixed`:
- * Tasten, die nicht aus der Belegung kommen und auch spaeter nicht belegbar
- * sind (Esc, Umschalt+Ziehen). `alternatives`: mehrere Belegungen in einer
- * Zeile, je eine Chipgruppe (UX-Spec §9.1: Kopieren, Einfuegen,
- * Schriftgroesse). Getrennt durch "or", wenn es Alternativen fuer dieselbe
- * Wirkung sind; `separatorKey` waehlt ein anderes Trennzeichen, etwa " / " fuer
- * die Schriftgroesse (groesser, kleiner, zurueck). */
+/** `action`: one action. `range`: several actions in one row, shown as the
+ * modifiers of the first plus a "first–last" key; the range must be
+ * contiguous. `fixed`: keys that do not come from the key bindings (Esc,
+ * Shift+drag). `alternatives`: several bindings in one row, one chip group
+ * each (UX spec §9.1: copy, paste, text size). They are separated by "or"
+ * when they are alternatives for the same effect; `separatorKey` chooses
+ * another separator, such as "/" for the text size (larger, smaller, reset,
+ * wheel). */
 export type ShortcutRow =
   | { kind: "action"; action: KeymapAction; labelKey: TranslationKey }
   | { kind: "range"; actions: readonly KeymapAction[]; labelKey: TranslationKey }
@@ -43,7 +43,8 @@ export interface ShortcutGroup {
 
 export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
   {
-    // Kuerzel, die ueberall gelten (UX-Spec §8.3), auch das Schnelloeffnen (§7.5).
+    // Shortcuts that work everywhere (UX spec §8.3), quick open among them
+    // (UX spec §7.5).
     titleKey: "settings.shortcuts.group.general",
     rows: [
       { kind: "action", action: "settings.open", labelKey: "settings.shortcut.settings.open" },
@@ -81,11 +82,12 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { kind: "action", action: "tile.moveLater", labelKey: "settings.shortcut.tile.moveLater" },
       { kind: "action", action: "tile.maximize", labelKey: "settings.shortcut.tile.maximize" },
       { kind: "fixed", keys: ["Esc"], labelKey: "settings.shortcut.tile.restoreEsc" },
-      // UX-Spec §6.7: feste Tasten ausserhalb der Belegung, sie wirken ueberall
-      // ausser in Feldern und Dialogen; das Rad ueber einem Terminal. Das Minus
-      // als Rechenzeichen wie in der Spec, auf der Taste steht `-`. Getrennt
-      // durch " / " wie in UX-Spec §9.1: groesser, kleiner und zurueck sind
-      // keine Alternativen.
+      // UX spec §6.7: fixed keys outside the key bindings. They work
+      // everywhere except in input fields outside the terminal and while a
+      // dialog is open (keyboard.ts); the wheel works over a terminal. The
+      // minus is the minus sign as in the spec; the key itself shows `-`.
+      // Separated by "/" as in UX spec §9.1: larger, smaller and reset are
+      // not alternatives.
       {
         kind: "alternatives",
         alternatives: [
@@ -110,9 +112,9 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
     titleKey: "settings.shortcuts.group.terminal",
     noteKey: "settings.shortcuts.group.terminal.note",
     rows: [
-      // UX-Spec §6.1: Strg+C und Strg+V sind die festen Tasten der
-      // Zwischenablage (abschaltbar, `terminal-clipboard.ts`), Strg+Umschalt+C/V
-      // kommen aus der Belegung, Strg+Einfg und Umschalt+Einfg sind fest.
+      // UX spec §6.1: Ctrl+C and Ctrl+V are the fixed clipboard keys (they
+      // can be turned off, `terminal-clipboard.ts`), Ctrl+Shift+C/V come from
+      // the key bindings, Ctrl+Insert and Shift+Insert are fixed.
       {
         kind: "alternatives",
         alternatives: [
@@ -129,8 +131,8 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       },
       { kind: "action", action: "search.local", labelKey: "settings.shortcut.search.local" },
       { kind: "action", action: "session.close", labelKey: "settings.shortcut.session.close" },
-      // UX-Spec §6.4: xterm markiert mit Umschalt lokal, auch wenn ein Programm
-      // die Maus nutzt.
+      // UX spec §6.4: with Shift, xterm selects locally, even while a program
+      // uses the mouse.
       {
         kind: "fixed",
         keys: ["Shift", { textKey: "settings.shortcuts.key.drag" }],
@@ -140,7 +142,8 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
   },
 ];
 
-/** "Ctrl+Shift+N" -> ["Ctrl", "Shift", "N"], ohne Leerraum und leere Teile. */
+/** "Ctrl+Shift+N" -> ["Ctrl", "Shift", "N"], without whitespace and empty
+ * parts. */
 export function bindingKeys(binding: string): string[] {
   return binding
     .split("+")
@@ -148,7 +151,7 @@ export function bindingKeys(binding: string): string[] {
     .filter((part) => part.length > 0);
 }
 
-/** Eine Chipgruppe einer Zeile: je Taste ein Chip, dazu ein Zusatz. */
+/** A chip group of a row: one chip per key, plus a note. */
 interface KeyGroup {
   keys: string[];
   note?: string;
@@ -188,9 +191,9 @@ export function mountShortcutsSection(
   const root = document.createElement("div");
   root.className = "settings-shortcuts";
 
-  // UX-Spec §8.3: die Regel samt Ausnahmen. Strg+, steht in der Belegung und
-  // kommt deshalb von dort; die Tasten der Schriftgroesse und der
-  // Zwischenablage sind fest und stehen im Text.
+  // UX spec §8.3: the rule with its exceptions. Ctrl+, is in the key
+  // bindings and so comes from there; the text size and clipboard keys are
+  // fixed and are written into the text.
   const intro = document.createElement("p");
   intro.className = "settings-intro";
   intro.textContent = t("settings.shortcuts.intro", { settings: keymap["settings.open"] });

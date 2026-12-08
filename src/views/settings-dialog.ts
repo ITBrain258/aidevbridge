@@ -1,13 +1,13 @@
-// Einstellungsdialog (Einstellungs-Spec §2-§4): links die Bereiche als
-// senkrechte Tabs (WAI-ARIA APG, automatische Aktivierung -- jeder Bereich
-// erscheint sofort und ohne Laden), rechts der gewaehlte Bereich. Ein neuer
-// Bereich ist ein Eintrag in SETTINGS_SECTIONS plus eine Datei. Gemountet
-// von main.ts ueber `openDialog({ ..., large: true }, ...)` (`dialog.ts`);
-// Escape und Fokusrueckkehr erledigt die Huelle.
+// The settings dialog (settings framework spec 2026-09-14 §2 to §4): the
+// sections as vertical tabs on the left (WAI-ARIA APG, automatic activation:
+// every section appears at once, with nothing to load), the chosen section on
+// the right. A new section is an entry in SETTINGS_SECTIONS plus a file.
+// main.ts mounts it through `openDialog({ ..., large: true }, ...)`
+// (`dialog.ts`); the dialog shell handles Escape and the return of the focus.
 //
-// Fuenf Bereiche in der Reihenfolge der UX-Spec §9.1: General, Appearance,
-// Terminal, Shortcuts, About. Der Dialog oeffnet auf dem ersten, ausser der
-// Aufrufer nennt einen (`initialSection`).
+// Five sections in the order of UX spec §9.1: General, Appearance, Terminal,
+// Shortcuts, About. The dialog opens on the first unless the caller names one
+// (`initialSection`).
 import en from "../i18n/en.json";
 import type { TranslationKey } from "../i18n/t";
 import { DEFAULT_KEYMAP, type KeymapAction } from "../keymap";
@@ -18,34 +18,36 @@ import { mountGeneralSection } from "./settings-general";
 import { mountShortcutsSection } from "./settings-shortcuts";
 import { mountTerminalSection } from "./settings-terminal";
 
-/** Die Werte kommen als Lesefunktionen, gelesen bei jedem Mounten eines
- * Bereichs: ein Wechsel des Bereichs entsorgt den alten und mountet den neuen.
- * Mit Werten vom Oeffnen des Dialogs zeigte ein Bereich nach dem Rueckweg einen
- * veralteten Stand (ein umgelegter Schalter, eine gewaehlte Farbe), und eine
- * spaete Antwort von `ui_settings` kaeme nie an. Die Bereiche selbst bekommen
- * davon nur den Stand zum Zeitpunkt ihres Mountens. */
+/** The values come as getters, read each time a section mounts: switching
+ * sections disposes of the old one and mounts the new one. With values taken
+ * when the dialog opened, a section would show a stale state after switching
+ * back (a toggled switch, a chosen colour), and a late answer of
+ * `ui_settings` would never arrive. The sections themselves get only the
+ * state at the time they mount. */
 export interface SettingsDialogOptions {
-  /** Das angewandte Thema (Appearance). */
+  /** The applied theme (Appearance). */
   currentTheme: () => ThemeId;
-  /** Rohwert aus settings.toml, wenn er kein bekanntes Thema war; sonst null. */
+  /** The raw value from settings.toml when it was no known theme; otherwise
+   * null. */
   unknownStoredTheme: () => string | null;
-  /** Sofort bei jeder Wahl einer Farbe. */
+  /** At once on every choice of a colour. */
   onThemeChange: (theme: ThemeId) => void;
-  /** Nach 150 ms Ruhe, spaetestens beim Verlassen von Appearance. */
+  /** After 150 ms without a change, at the latest when Appearance is left. */
   onPersist: (theme: ThemeId) => void;
   /** "Restore hosts and terminals" (General). */
   restoreWorkspace: () => boolean;
   onRestoreWorkspaceChange: (value: boolean) => void;
-  /** "Icon rail when collapsed" (Appearance, Spec 2026-11-14 §2). */
+  /** "Icon rail when collapsed" (Appearance, sidebar spec 2026-11-14 §2.3). */
   sidebarRail: () => boolean;
   onSidebarRailChange: (value: boolean) => void;
-  /** Pfad von settings.toml fuer About; `null`, solange er unbekannt ist. */
+  /** The path of settings.toml for About; `null` while it is unknown. */
   settingsPath: () => string | null;
-  /** Belegung fuer die Uebersicht; ohne Angabe die Standardbelegung. Ein
-   * spaeterer Editor fuer eigene Kuerzel reicht hier seine Tabelle durch. */
+  /** The key bindings for the Shortcuts overview and for the shortcut in the
+   * hint of the icon rail switch (Appearance). `main.ts` passes none, so the
+   * default bindings apply; tests pass their own. */
   keymap?: Readonly<Record<KeymapAction, string>>;
-  /** Der Bereich, auf dem der Dialog oeffnet; ohne Angabe der erste. Die Marke
-   * im Fuss der Seitenleiste oeffnet so auf About. */
+  /** The section the dialog opens on; the first when not given. This is how
+   * the brand mark (in the sidebar footer and in the icon rail) opens About. */
   initialSection?: SettingsSectionId;
 }
 
@@ -85,8 +87,9 @@ const SETTINGS_SECTIONS: readonly SettingsSection[] = [
         keymap: o.keymap ?? DEFAULT_KEYMAP,
       }),
   },
-  // Der Terminalbereich liest und schreibt `terminal-prefs` selbst; main.ts
-  // fuehrt jede Aenderung von dort weiter.
+  // The Terminal section reads and writes `terminal-prefs` itself. main.ts
+  // has every change written to settings.toml and passes a new font size to
+  // the tiles.
   { id: "terminal", labelKey: "settings.terminal", mount: (c) => mountTerminalSection(c) },
   { id: "shortcuts", labelKey: "settings.shortcuts", mount: (c, o) => mountShortcutsSection(c, o.keymap ?? DEFAULT_KEYMAP) },
   { id: "about", labelKey: "settings.about", mount: (c, o) => mountAboutSection(c, { settingsPath: o.settingsPath() }) },
@@ -109,7 +112,7 @@ export function mountSettingsDialog(
   panel.className = "settings-panel";
   panel.id = "settings-panel";
   panel.setAttribute("role", "tabpanel");
-  // Auch ohne eigene Bedienelemente (Shortcuts) per Tastatur scrollbar.
+  // Scrollable by keyboard even when a section has no controls (Shortcuts).
   panel.tabIndex = 0;
 
   let current = -1;
@@ -128,8 +131,8 @@ export function mountSettingsDialog(
     return tab;
   });
 
-  /** Entsorgt den offenen Bereich (Appearance schreibt dabei einen offenen
-   * Themenwert sofort), mountet den neuen und haengt die Beschriftung um. */
+  /** Disposes of the open section (Appearance writes a pending theme at
+   * once), mounts the new one and moves the panel's label to its tab. */
   function select(index: number): void {
     if (index === current) return;
     handle?.dispose();
@@ -169,7 +172,7 @@ export function mountSettingsDialog(
     tabs[next].focus();
   });
 
-  // Ein unbekannter Bereich faellt auf den ersten.
+  // An unknown section falls back to the first.
   select(Math.max(0, SETTINGS_SECTIONS.findIndex((section) => section.id === opts.initialSection)));
   root.append(nav, panel);
   container.appendChild(root);
