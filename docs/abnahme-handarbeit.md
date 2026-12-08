@@ -1,949 +1,927 @@
-# Abnahme von Hand
+# Hand acceptance
 
-Was die automatischen Tests nicht prüfen können: Wahrnehmungsfragen wie
-Farben, Maus und Bracketed Paste, ob das Fenster unter Dauerlast einfriert,
-was beim harten Verbindungsabriss und beim Wiederverbinden auf dem Bildschirm
-passiert und ob Status und Aufmerksamkeit richtig ankommen. Dazu kommen die
-echte Windows-Zwischenablage, Tastatur und Skalierung, Standby und
-Netzwechsel, Bildschirmleser und Kontrastdesign. Dafür muss ein Mensch einmal
-vor dem echten Fenster sitzen.
+What the automatic tests cannot check: questions of perception such as
+colours, the mouse and bracketed paste, whether the window freezes under
+sustained load, what happens on screen when the connection drops hard and when
+it reconnects, and whether status and attention arrive correctly. Add to that
+the real Windows clipboard, keyboard and scaling, standby and network changes,
+screen readers and contrast themes. For these, a person has to sit in front of
+the real window once.
 
-Die Liste bleibt kurz: nur, was `src-tauri/tests/acceptance_vm.rs` und die
-Frontendtests strukturell nicht erreichen. Befehle, Anmeldezweige, TOFU und
-Sitzungsablauf deckt `acceptance_vm.rs` ab.
+The list stays short: only what `src-tauri/tests/acceptance_vm.rs` and the
+frontend tests structurally cannot reach. Commands, sign-in branches, TOFU and
+the session flow are covered by `acceptance_vm.rs`.
 
-## Voraussetzungen
+## Prerequisites
 
-- Die Release-EXE (`npm run build:app`, dann `target/release/aidevbridge.exe`)
-  oder `npm run tauri dev`. Beides öffnet ein echtes WebView2-Fenster, keinen
-  Browser-Tab.
-- Ein erreichbarer Testhost mit entbehrlichen Testsessions. Keine produktiven
-  Agent-Sessions beenden. `192.0.2.10` (tmux 3.3a) und `192.0.2.20` (tmux 3.6)
-  stehen hier und im Log für die beiden eigenen Test-VMs (Platzhalter nach
-  RFC 5737).
-- Für den Verbindungsabriss (Punkt 5) eine Möglichkeit, die Route zur VM kurz
-  zu kappen, etwa eine Firewall-Regel für ihre IP oder den getrennten
-  Netzwerkadapter der VM. Die App zu beenden ist kein Abriss.
-- Für Punkt 5 und 6 ein Host mit Schlüsseldatei oder ssh-agent ohne
-  Passphrase (er heilt sich selbst), nach Möglichkeit dazu ein Passwort-Host.
-- Für Punkt 2 ein Host mit `set -g mouse on` in `~/.tmux.conf`, etwa
-  192.0.2.20 (tmux 3.6), und ein zweites Windows-Programm zum Einfügen, etwa
-  den Editor.
-- Windows-Skalierung 100, 125 und 150 % (Einstellungen → System →
-  Bildschirm) für Punkt 1 und 2.
-- Wer die eigene `settings.toml` und den Socket `agentbridge` schonen will,
-  startet einen Debug-Bau mit `AIDEVBRIDGE_SETTINGS_DIR` und
-  `AIDEVBRIDGE_TMUX_SOCKET` (UX-Spec §9.3). Eine solche Testinstanz übernimmt
-  keine alten Einstellungen, außer `AIDEVBRIDGE_LEGACY_SETTINGS_DIR` nennt
-  einen alten Testordner (absoluter Pfad, darin eine `settings.toml` wie in
-  `%APPDATA%\agentbridge\`). Der Release-Bau überliest alle drei.
+- The release EXE (`npm run build:app`, then `target/release/aidevbridge.exe`)
+  or `npm run tauri dev`. Both open a real WebView2 window, not a browser tab.
+- A reachable test host with expendable test sessions. Do not end agent
+  sessions that do real work. `192.0.2.10` (tmux 3.3a) and `192.0.2.20`
+  (tmux 3.6) stand here and in the log for the project's two test VMs
+  (placeholders per RFC 5737).
+- For the connection loss (section 5), a way to cut the route to the VM for a
+  short time, for example a firewall rule for its IP or disconnecting the VM's
+  network adapter. Quitting the app is not a connection loss.
+- For sections 5 and 6, a host with a key file or ssh-agent and no passphrase
+  (it heals itself), and if possible a password host as well.
+- For section 2, a host with `set -g mouse on` in `~/.tmux.conf`, for example
+  192.0.2.20 (tmux 3.6), and a second Windows program to paste into, for
+  example Notepad.
+- Windows scaling at 100, 125 and 150 % (Settings → System → Display) for
+  sections 1 and 2.
+- To spare your own `settings.toml` and the socket `agentbridge`, start a
+  debug build with `AIDEVBRIDGE_SETTINGS_DIR` and `AIDEVBRIDGE_TMUX_SOCKET`
+  (UX spec §9.3). Such a test instance takes over no old settings, unless
+  `AIDEVBRIDGE_LEGACY_SETTINGS_DIR` names an old test folder (absolute path,
+  with a `settings.toml` in it as in `%APPDATA%\agentbridge\`). The release
+  build ignores all three.
 
-## Wo das Ergebnis eingetragen wird
+## Where to record the result
 
-Im Log am Ende: je Durchlauf eine Zeile mit Datum, Person und Build (Version
-und Commit aus Einstellungen → About, „Copy version info“; die Marke im Fuß
-der Seitenleiste öffnet den Bereich), jeder Punkt mit bestanden oder abweichend.
-Ein Befund, der den Release blockiert, kommt zusätzlich unter „Offen bis zum
-Release“ in [`docs/stand.md`](stand.md).
+In the log at the end: one row per run with date, person and build (version
+and commit from Settings → About, "Copy version info"; the brand in the foot
+of the sidebar opens that section), each section marked passed or deviating.
+A finding that blocks the release also goes under "Open until the release" in
+[`docs/stand.md`](stand.md).
 
 ---
 
-## 1. Farben und Darstellung
+## 1. Colours and display
 
-**Was zu tun ist:** Unter Einstellungen → Appearance die sechs Grundtöne
-(Graphite, Slate, Midnight, Mocha, Plum, Pine) und die sieben Akzente
-durchschalten. Die App hat nur dunkle
-Varianten und folgt nicht dem Windows-Design. Je Variante Seitenleiste,
-Kachelraster, Terminaltext, Statuspillen, Suchtreffer (Ctrl+Shift+F), die
-TOFU-Rückfrage (provozieren wie in Punkt 7) und den Verbindungsverlust
-(Punkt 5) ansehen. Einmal ein Windows-Kontrastdesign einschalten
-(Einstellungen → Barrierefreiheit → Kontrastdesigns). Bei 100, 125 und 150 %
-Skalierung das Terminalmenü (Rechtsklick), Einstellungen → Terminal sowie
-Knöpfe, Pillen und Chips ansehen.
+**What to do:** Under Settings → Appearance, switch through the six
+backgrounds (Graphite, Slate, Midnight, Mocha, Plum, Pine) and the seven
+accents. The app has only dark variants and does not follow the Windows
+theme. For each variant, look at the sidebar, the tile grid, the terminal
+text, the status pills, search matches (Ctrl+Shift+F), the TOFU prompt
+(provoke it as in section 7) and the connection loss (section 5). Turn on a
+Windows contrast theme once (Settings → Accessibility → Contrast themes). At
+100, 125 and 150 % scaling, look at the terminal menu (right click),
+Settings → Terminal, and the buttons, pills and chips.
 
-**Was zu sehen sein muss:** Text ist auf jedem Grund lesbar. Terminalgrund und
-xterm-Palette passen zur Oberfläche, kein Element bleibt in einer anderen
-Variante hängen. Suchtreffer sind in allen 42 Varianten zu erkennen.
-Gefahrknöpfe bleiben auch mit rotem Akzent erkennbar (Warnsymbol),
-„Connecting“ wirkt auch mit grünem Akzent nicht wie verbunden. Im
-Kontrastdesign ist der Fokus durchgezogen und die Auswahl (Tab, Session,
-Farbfeld, Grundtonkarte) gestrichelt, beides in der Systemfarbe Highlight;
-die Linie des Seitenleisten-Griffs bleibt sichtbar. Bei jeder Skalierung
-liegen Menü, Schalter, Stepper und Segmentwahl sauber und ungeschnitten, und
-Text sitzt in Knöpfen, Pillen und Chips optisch mittig (E-10,
-`text-box-trim`). Unterlängen (g, j, p, y) und Klammern in Host- und
-Sessionnamen, im Verzeichnisbaum und in den Kachelköpfen sind vollständig;
-lange Namen enden in der Seitenleiste und in schmalen Kachelköpfen (fünf oder
-mehr Kacheln, drei in einer Reihe) mit „…“.
+**What you must see:** Text is readable on every background. The terminal
+background and the xterm palette match the interface; no element stays stuck
+in another variant. Search matches can be made out in all 42 variants. Danger
+buttons stay recognizable with a red accent too (warning symbol), and
+"Connecting" does not look connected with a green accent either. In the
+contrast theme the focus is drawn solid and the selection (tab, session,
+colour swatch, background card) dashed, both in the system colour Highlight;
+the line of the sidebar handle stays visible. At every scaling the menu,
+switches, steppers and segmented controls sit cleanly and uncut, and text
+sits optically centred in buttons, pills and chips (E-10, `text-box-trim`).
+Descenders (g, j, p, y) and brackets in host and session names, in the
+directory tree and in the tile heads are complete; long names end with "…"
+in the sidebar and in narrow tile heads (five or more tiles, three in a row).
 
-**Wo eintragen:** Spalte „Farben“: geprüfte Varianten und Skalierungen und ob
-etwas unlesbar war oder schief saß, mit Screenshot-Pfad, falls einer gemacht
-wurde.
+**Where to record:** Column "Colours": the variants and scalings checked and
+whether anything was unreadable or misaligned, with the screenshot path if one
+was taken.
 
-## 2. Maus und Zwischenablage
+## 2. Mouse and clipboard
 
-**Was zu tun ist:**
+**What to do:**
 
-- Eine Kachel per Klick fokussieren, eine Kachel über ihren Knopf maximieren
-  und wiederherstellen.
-- Im Terminal mit der Maus markieren, mit Ctrl+C kopieren und im Editor
-  einfügen; ohne Markierung Ctrl+C in einem laufenden `sleep 100` drücken.
-  Text aus dem Editor mit Ctrl+V, Ctrl+Shift+V und Shift+Insert ins Terminal
-  einfügen. Ctrl+Shift+C und Ctrl+Insert kopieren ebenso.
-- Rechts ins Terminal klicken, das Menü mit Pfeilen, Enter und Esc bedienen,
-  einmal „Paste“ wählen; einmal mit der Menütaste der Tastatur öffnen. Unter
-  Einstellungen → Terminal „Right click“ auf „Copy/Paste“ stellen, je einmal
-  mit und ohne Markierung rechts klicken, danach zurück auf „Menu“.
-- „Copy on select“ einschalten und markieren. Dann im Terminal drücken, mitten
-  im Ziehen per Alt+Tab das Fenster wechseln und dort loslassen.
-- Auf dem Host mit `mouse on` ohne Shift ziehen, danach mit Shift.
-- AltGr-Zeichen (`@ € \ { } [ ] | ~`) eingeben, während im Terminal eine
-  Markierung besteht.
-- Fenster über 30 s minimieren, während ein Agent arbeitet; danach stimmt die
-  Anzeige und die Kachel ist ohne Neuaufbau da.
-- Mit `echo https://example.org` einen Link ausgeben, ihn überfahren, einmal
-  klicken, dann mit Ctrl klicken.
-- Die Suche (Ctrl+Shift+F) bedienen: tippen, ↑ und ↓, „Aa“, ✕; einmal auf den
-  Zähler klicken, weiter tippen, Enter und Esc drücken; einmal in einer
-  schmalen Kachel (fünf oder mehr Kacheln, drei in einer Reihe).
-- Ctrl+Mausrad über einem Terminal Rastung für Rastung drehen, einmal per
-  Touchpad zoomen; Ctrl+Mausrad auch über der Seitenleiste.
-- Den Griff am rechten Rand der Seitenleiste bis zum Anschlag ziehen und per
-  Doppelklick zurücksetzen, mit so vielen Hosts, dass die Liste scrollt.
-- Text in der Sperrleiste einer Kachel und im Hinweis zum Schlüsselordner im
-  Hostformular zu markieren versuchen.
+- Focus a tile with a click; maximize a tile with its button and restore it.
+- Select with the mouse in the terminal, copy with Ctrl+C and paste into
+  Notepad; with no selection, press Ctrl+C in a running `sleep 100`. Paste
+  text from Notepad into the terminal with Ctrl+V, Ctrl+Shift+V and
+  Shift+Insert. Ctrl+Shift+C and Ctrl+Insert copy as well.
+- Right-click in the terminal, work the menu with the arrow keys, Enter and
+  Esc, and choose "Paste" once; open it once with the keyboard's menu key.
+  Under Settings → Terminal, set "Right click" to "Copy/Paste", right-click
+  once with and once without a selection, then set it back to "Menu".
+- Turn on "Copy on select" and select. Then press the mouse button in the
+  terminal, switch windows with Alt+Tab in the middle of the drag and release
+  there.
+- On the host with `mouse on`, drag without Shift, then with Shift.
+- Type AltGr characters (`@ € \ { } [ ] | ~`) while a selection exists in the
+  terminal.
+- Minimize the window for over 30 s while an agent works; afterwards the
+  display is right and the tile is there without a rebuild.
+- Print a link with `echo https://example.org`, hover over it, click once,
+  then click with Ctrl.
+- Use the search (Ctrl+Shift+F): type, ↑ and ↓, "Aa", ✕; click the counter
+  once, keep typing, press Enter and Esc; once in a narrow tile (five or more
+  tiles, three in a row).
+- Turn Ctrl+mouse wheel over a terminal notch by notch, zoom once with the
+  touchpad; Ctrl+mouse wheel over the sidebar too.
+- Drag the handle on the right edge of the sidebar to its stop and reset it
+  with a double click, with so many hosts that the list scrolls.
+- Try to select text in the lock strip of a tile and in the key folder hint
+  in the host form.
 
-**Was zu sehen sein muss:**
+**What you must see:**
 
-- Jede Aktion reagiert sofort und eindeutig. Die Markierung sieht aus wie in
-  jedem anderen Terminal (zusammenhängender Block, keine abgeschnittenen
-  Zeilen).
-- Ctrl+C mit Markierung kopiert, hebt die Markierung auf und schickt nichts
-  ans Terminal; ohne Markierung bricht es `sleep` ab. Einfügen fragt nie nach
-  einer Erlaubnis. Jede Kopie zeigt im Kachelkopf kurz „Copied“, ein
-  Bildschirmleser (Sprachausgabe) sagt es an.
-- Rechtsklick zeigt nie das Browsermenü und auf `mouse on`-Hosts kein
-  tmux-Menü darüber; das Menü kommt, obwohl die App das rechte `mouseup`
-  abfängt. Es liegt bei 100, 125 und 150 % ganz im Fenster und zeigt einen
-  Fokusring; die Menütaste öffnet es an einer sinnvollen Stelle.
-  „Copy/Paste“ kopiert mit Markierung und fügt sonst ein.
-- Copy on select kopiert beim Loslassen. Nach Alt+Tab mitten im Ziehen bleibt
-  die Zwischenablage unverändert.
-- `mouse on`: Ziehen markiert in tmux, beim Loslassen liegt der Text in der
-  Windows-Zwischenablage. Shift+Ziehen markiert lokal, und das Menü nennt
-  dort „Shift+drag selects text while a program uses the mouse“.
-- Auf einem Host mit `mouse on` markiert Ziehen in tmux und kopiert beim
-  Loslassen (Chip „Copied“). Ein Strg+C direkt danach findet keine Markierung
-  im Terminal und geht als ^C an die Shell (Spec §6.1/§6.4). Beurteilen, ob
-  das im Alltag stört.
-- Mit bestehender Markierung kommen die AltGr-Zeichen ebenso im Terminal an;
-  das Tippen selbst löst kein neues „Copied“ aus.
-- Der Link zeigt das Windows-Tooltip „Ctrl+click to open“; ein Klick ohne
-  Ctrl tut nichts, Ctrl+Klick öffnet den Standardbrowser.
-- Die Suche zeigt „n/m“ oder „No results“; nach dem Klick auf den Zähler
-  landen Tippen, Enter und Esc weiter in der Suche. Die Leiste passt in die
-  schmale Kachel.
-- Ctrl+Mausrad ändert die Schrift genau eine Stufe je Rastung, bei 100, 125
-  und 150 %; Touchpad-Zoom wirkt ebenso. Die Seite selbst zoomt nie, auch
-  nicht über der Seitenleiste.
-- Die Liste der Seitenleiste scrollt. Beim Ziehen des Griffs wird kein Text
-  markiert, der Zeiger bleibt der Doppelpfeil (`col-resize`), die Linie ist
-  beim Überfahren gut zu sehen. Die Aktionsleiste jedes Hosts bleibt bei 208
-  und 240 px einzeilig, mit und ohne Scrollbalken.
-- Die Sperrleiste ist absichtlich nicht markierbar, der Hinweis zum
-  Schlüsselordner schon.
+- Every action responds at once and unambiguously. The selection looks as in
+  any other terminal (one contiguous block, no cut-off lines).
+- Ctrl+C with a selection copies, clears the selection and sends nothing to
+  the terminal; without a selection it interrupts `sleep`. Pasting never asks
+  for permission. Every copy shows "Copied" briefly in the tile head, and a
+  screen reader (Narrator) announces it.
+- Right-click never shows the browser menu, and on `mouse on` hosts no tmux
+  menu on top of it; the menu appears although the app intercepts the right
+  `mouseup`. At 100, 125 and 150 % it lies fully inside the window and shows
+  a focus ring; the menu key opens it at a sensible place. "Copy/Paste"
+  copies when there is a selection and pastes otherwise.
+- Copy on select copies on release. After Alt+Tab in the middle of a drag the
+  clipboard stays unchanged.
+- `mouse on`: dragging selects in tmux, and on release the text is in the
+  Windows clipboard. Shift+drag selects locally, and the menu there says
+  "Shift+drag selects text while a program uses the mouse".
+- On a host with `mouse on`, dragging selects in tmux and copies on release
+  (chip "Copied"). A Ctrl+C right after that finds no selection in the
+  terminal and goes to the shell as ^C (UX spec §6.1/§6.4). Judge whether
+  that gets in the way in daily use.
+- With a selection in place, the AltGr characters reach the terminal just the
+  same; the typing itself triggers no new "Copied".
+- The link shows the Windows tooltip "Ctrl+click to open"; a click without
+  Ctrl does nothing, Ctrl+click opens the default browser.
+- The search shows "n/m" or "No results"; after the click on the counter,
+  typing, Enter and Esc still go to the search. The bar fits into the narrow
+  tile.
+- Ctrl+mouse wheel changes the font by exactly one step per notch, at 100,
+  125 and 150 %; touchpad zoom works the same. The page itself never zooms,
+  not over the sidebar either.
+- The sidebar list scrolls. Dragging the handle selects no text, the pointer
+  stays the double arrow (`col-resize`), and the line is easy to see on
+  hover. The toolbar of each host stays on one line at 208 and 240 px, with
+  and without a scrollbar.
+- The lock strip cannot be selected, on purpose; the key folder hint can.
 
-**Wo eintragen:** Spalte „Maus“.
+**Where to record:** Column "Mouse".
 
 ## 3. Bracketed Paste
 
-**Was zu tun ist:** Mehrzeiligen Text in die Zwischenablage legen, etwa ein
-kleines Shell-Skript mit drei oder vier Zeilen, darunter mindestens eine
-eingerückte. Per Ctrl+V in ein laufendes Terminal einfügen, einmal in eine
-reine Shell (`bash`), einmal in ein Programm, das Bracketed Paste selbst
-auswertet (etwa ein Python-REPL, `nano` oder `vim`). Einmal zusätzlich über
-„Paste“ im Rechtsklickmenü.
+**What to do:** Put multi-line text on the clipboard, for example a small
+shell script of three or four lines, at least one of them indented. Paste it
+with Ctrl+V into a running terminal, once into a plain shell (`bash`), once
+into a program that handles bracketed paste itself (for example a Python
+REPL, `nano` or `vim`). Once more through "Paste" in the right-click menu.
 
-**Was zu sehen sein muss:** Der Text kommt als ein zusammenhängender Block an
-und wird nicht Zeile für Zeile ausgeführt. Im Programm mit Bracketed Paste
-bringt er Einrückung und Vervollständigung des Editors nicht durcheinander.
+**What you must see:** The text arrives as one contiguous block and is not
+run line by line. In the program with bracketed paste it does not upset the
+editor's indentation and completion.
 
-**Wo eintragen:** Spalte „Bracketed Paste“: welches Programm, ob der Text als
-Block ankam.
+**Where to record:** Column "Bracketed Paste": which program, whether the text
+arrived as a block.
 
-## 4. Fenster mehr als 10 Minuten minimiert unter Dauerausgabe
+## 4. Window minimized for more than 10 minutes under continuous output
 
-**Was zu tun ist:** Eine Session öffnen und eine Dauerausgabe starten, die
-mindestens 10 Minuten läuft (etwa `yes | pv -L 200k` oder
-`while true; do date; sleep 0.2; done`). Das Fenster minimieren, nicht
-schließen, mindestens 10 Minuten warten, dann wiederherstellen.
+**What to do:** Open a session and start continuous output that runs for at
+least 10 minutes (for example `yes | pv -L 200k` or
+`while true; do date; sleep 0.2; done`). Minimize the window, do not close
+it, wait at least 10 minutes, then restore it.
 
-**Was zu sehen sein muss:** Die App reagiert nach dem Wiederherstellen sofort,
-ohne mehrsekündiges Einfrieren; Windows meldet währenddessen nie „Keine
-Rückmeldung“ (im Task-Manager prüfbar). Das Terminal zeigt den aktuellen Stand
-der Ausgabe. Hat die Kachel im minimierten Fenster ihren Kanal verloren, zeigt
-sie nach dem Wiederherstellen kurz „Reconnecting…“ und hängt sich ohne Klick
-mit Verlauf wieder an; die Sperrleiste „Disconnected“ erscheint dabei nicht.
-Der Arbeitsspeicher von `aidevbridge.exe` und den WebView2-Prozessen ist nach
-den 10 Minuten nicht um ein Vielfaches gewachsen (grobe Kontrolle der
-Rückstaubremse aus Spec §9.1 unter echter Minimierung).
+**What you must see:** The app responds at once after the restore, without
+freezing for several seconds; Windows never reports "Not responding" in the
+meantime (you can check this in Task Manager). The terminal shows the current
+state of the output. If the tile lost its channel while the window was
+minimized, it shows "Reconnecting…" briefly after the restore and reattaches
+with its history without a click; the lock strip "Disconnected" does not
+appear. The memory of `aidevbridge.exe` and the WebView2 processes has not
+grown several times over after the 10 minutes (a rough check of the
+backpressure from design spec 2026-07-25 §9.1 under a real minimize).
 
-**Wo eintragen:** Spalte „Dauerlast“: Speicherwert vorher und nachher, ob ein
-Einfrieren auftrat.
+**Where to record:** Column "Sustained load": memory before and after, whether
+a freeze occurred.
 
-## 5. Harter Verbindungsabriss
+## 5. Hard connection loss
 
-**Was zu tun ist:** Auf dem Host mit Schlüsseldatei oder ssh-agent eine
-Session öffnen, etwas tippen, dann die Route zur VM hart kappen. Nicht über
-„Disconnect“ in der Oberfläche; diesen gewollten Pfad decken
-`acceptance_vm.rs` und `integration_commands.rs` ab. Danach im Terminal weiter
-tippen und die Route mindestens fünf Minuten gekappt lassen. Falls vorhanden,
-mit dem Passwort-Host wiederholen.
+**What to do:** On the host with a key file or ssh-agent, open a session, type
+something, then cut the route to the VM hard. Not through "Disconnect" in the
+interface; `acceptance_vm.rs` and `integration_commands.rs` cover that
+intended path. Then keep typing in the terminal and leave the route cut for at
+least five minutes. If you have one, repeat with the password host.
 
-**Was zu sehen sein muss:** Die App friert nicht ein; andere Kacheln und die
-Seitenleiste bleiben bedienbar, kein unbehandelter Fehlerdialog. Die
-Statuspillen zeigen „As of HH:MM“ statt des letzten Werts. Binnen weniger
-Sekunden steht unter der Hostzeile die ruhige Zeile
-„Reconnecting live updates…“, kein Kasten. Spätestens nach rund einer Minute
-ohne Antwort (SSH-Keepalive alle 15 s) steht dort „Reconnecting…“, und jede
-Kachel des Hosts zeigt im Kopf „Reconnecting…“ statt der Sperrleiste;
-Eingaben sind gesperrt, die Zeilenzahl des Terminals bleibt gleich. Die
-Versuche laufen nach 2, 5, 15, 30 und 60 s (je ±20 %). Nach dem fünften
-Fehlschlag steht am Host „Connection failed“ mit „Retry“, an den Kacheln die
-Sperrleiste „Disconnected“ mit „Reconnect“. Der Passwort-Host versucht nichts
-selbst: Binnen weniger Sekunden erscheint der Kasten „Live updates stopped“
-mit „Restore updates“, mit dem Ende der Terminalverbindung gleich
-„Connection failed“ mit „Retry“ und an den Kacheln die Sperrleiste.
+**What you must see:** The app does not freeze; other tiles and the sidebar
+stay usable, no unhandled error dialog. The status pills show "As of HH:MM"
+instead of the last value. Within a few seconds the quiet line
+"Reconnecting live updates…" stands under the host row, not a box. After
+about a minute without an answer at the latest (SSH keepalive every 15 s), it
+says "Reconnecting…" there, and every tile of the host shows "Reconnecting…"
+in its head instead of the lock strip; input is locked, and the terminal's
+row count stays the same. The attempts run after 2, 5, 15, 30 and 60 s (each
+±20 %). After the fifth failure the host shows "Connection failed" with
+"Retry", and the tiles show the lock strip "Disconnected" with "Reconnect".
+The password host does not try on its own: within a few seconds the box
+"Live updates stopped" with "Restore updates" appears, and when the terminal
+connection ends, "Connection failed" with "Retry" at once and the lock strip
+on the tiles.
 
-**Wo eintragen:** Spalte „Abriss“: wie lange bis „Reconnecting…“ und bis zum
-Ende der Versuche, ob die App bedienbar blieb.
+**Where to record:** Column "Connection loss": how long until "Reconnecting…"
+and until the end of the attempts, whether the app stayed usable.
 
-## 6. Wiederverbinden
+<a id="6-wiederverbinden"></a>
+## 6. Reconnecting
 
-**Was zu tun ist:**
+**What to do:**
 
-- Punkt 5 wiederholen und die Route freigeben, solange der Host
-  „Reconnecting…“ zeigt; nichts anklicken. Einmal das Fenster direkt nach der
-  Freigabe in den Vordergrund holen.
-- Nach dem Ende der Versuche (Punkt 5) die Route freigeben und „Retry“ in der
-  Seitenleiste oder „Reconnect“ in der Kachel wählen. Beim Passwort-Host zeigt
-  das erste „Retry“ das Passwortfeld; Passwort eingeben und erneut „Retry“.
-- Nur die Steuerung trennen: auf der VM den sshd-Prozess der
-  Kontrollverbindung beenden (wie in Punkt 9, Schritt 6), einmal am Schlüssel-
-  oder Agent-Host, einmal am Passwort-Host.
-- Den Rechner mit offenen Kacheln mindestens 10 Minuten in den Standby
-  schicken und aufwecken; einmal das WLAN oder das VPN wechseln.
-- Bei einem verbundenen Passwort-Host eine Verbindungsangabe ändern und
-  „Save“ wählen, während das Speichern scheitert (etwa mit
-  schreibgeschützter `settings.toml`; den Pfad zeigt Einstellungen → About).
-  Danach ohne Schutz erneut „Save“ wählen.
-- Mindestens einen Arbeitstag mit laufenden Terminals arbeiten.
+- Repeat section 5 and restore the route while the host shows
+  "Reconnecting…"; click nothing. Once, bring the window to the foreground
+  right after restoring the route.
+- After the end of the attempts (section 5), restore the route and choose
+  "Retry" in the sidebar or "Reconnect" in the tile. On the password host the
+  first "Retry" shows the password field; enter the password and choose
+  "Retry" again.
+- Cut only the control: on the VM, end the sshd process of the control
+  connection (as in section 9, step 6), once on the key or agent host, once
+  on the password host.
+- Send the computer into standby with open tiles for at least 10 minutes and
+  wake it; once, switch the Wi-Fi or the VPN.
+- On a connected password host, change a connection detail and choose "Save"
+  while saving fails (for example with a read-only `settings.toml`;
+  Settings → About shows the path). Then choose "Save" again without the
+  protection.
+- Work for at least one working day with running terminals.
 
-**Was zu sehen sein muss:**
+**What you must see:**
 
-- Der Schlüssel- oder Agent-Host verbindet sich ohne Klick wieder, beim
-  nächsten Versuch oder sofort, sobald das Fenster den Fokus bekommt oder das
-  Netz zurück ist. Seine Kacheln hängen sich mit Verlauf wieder an (nach oben
-  scrollen: die alte Ausgabe ist da, keine Zeile doppelt) und behalten den
-  Fokus. Nach der ersten gelungenen Abfrage zeigen die Pillen wieder aktuelle
-  Werte; kein Neustart der App nötig.
-- „Retry“ und „Reconnect“ ergeben eine funktionierende Verbindung; eine neue
-  Session anlegen oder eine bestehende öffnen gelingt. Bei Passwort oder
-  Passphrase erscheint die passende Abfrage. Eine tote Kachel bleibt als
-  verloren erkennbar oder lässt sich schließen und sieht nie lebendig aus,
-  ohne es zu sein.
-- Nur Steuerung: Am Schlüssel- oder Agent-Host steht unter der Hostzeile
-  „Reconnecting live updates…“, kein Kasten; Terminals bleiben bedienbar,
-  nach wenigen Sekunden sind die Werte wieder aktuell. Am Passwort-Host
-  erscheint der Kasten „Live updates stopped“ mit „Restore updates“.
-- Nach Standby und Netzwechsel dasselbe ohne Klick: verbunden, der Verlauf ist
-  lesbar (Tor von M2).
-- Das gescheiterte Speichern nennt Datei und Ursache, Verbindung und Kacheln
-  bleiben unberührt. Beim zweiten „Save“ trennt der Host, behält seine
-  Kacheln und fragt in der Seitenleiste nach dem Passwort.
-- Über den Arbeitstag erscheint in der Hostzeile keine Verbindungsmeldung,
-  solange das Terminal läuft.
+- The key or agent host reconnects without a click, at the next attempt or at
+  once when the window gets the focus or the network is back. Its tiles
+  reattach with their history (scroll up: the old output is there, no line
+  twice) and keep the focus. After the first successful query the pills show
+  current values again; no restart of the app is needed.
+- "Retry" and "Reconnect" give a working connection; creating a new session
+  or opening an existing one succeeds. With a password or passphrase the
+  matching prompt appears. A dead tile stays recognizable as lost or can be
+  closed, and never looks alive without being so.
+- Control only: on the key or agent host the line
+  "Reconnecting live updates…" stands under the host row, not a box;
+  terminals stay usable, and after a few seconds the values are current
+  again. On the password host the box "Live updates stopped" with
+  "Restore updates" appears.
+- After standby and a network change the same without a click: connected, the
+  history readable (M2 gate).
+- The failed save names the file and the cause; connection and tiles stay
+  untouched. At the second "Save" the host disconnects, keeps its tiles and
+  asks for the password in the sidebar.
+- Over the working day no connection message appears in the host row as long
+  as the terminal runs.
 
-**Wo eintragen:** Spalte „Wiederverbinden“.
+**Where to record:** Column "Reconnecting".
 
-## 7. Nur Tastatur, mit TOFU
+## 7. Keyboard only, with TOFU
 
-**Was zu tun ist:** Maus weglegen. Den Host per Tab und Enter verbinden, eine
-TOFU-Rückfrage provozieren (den Eintrag aus einer Kopie von `known_hosts`
-entfernen, nie aus dem Original) und bei offener Rückfrage mit Tab durch das
-Fenster gehen. Danach mit Ctrl+Shift+1 bis 9 und Ctrl+Shift+↑/↓ zwischen den
-Kacheln wechseln, mit Ctrl+Shift+Bild↑/↓ eine verschieben, mit Ctrl+Shift+A
-zur nächsten wartenden Session springen und die Einstellungen mit Ctrl+,
-öffnen: Pfeiltasten, Pos1 und Ende wechseln dort den Bereich; einen Schalter
-einmal mit der Leertaste und einmal mit Enter umschalten. Weiter:
+**What to do:** Put the mouse away. Connect the host with Tab and Enter,
+provoke a TOFU prompt (remove the entry from a copy of `known_hosts`, never
+from the original) and, with the prompt open, go through the window with Tab.
+Then switch between the tiles with Ctrl+Shift+1 to 9 and Ctrl+Shift+↑/↓, move
+one with Ctrl+Shift+PageUp/PageDown, jump to the next waiting session with
+Ctrl+Shift+A and open the settings with Ctrl+,: there the arrow keys, Home and
+End change the section; toggle a switch once with Space and once with Enter.
+Next:
 
-- Ctrl+Shift+P: tippen, mit ↑ und ↓ wählen, Enter. Ctrl+Shift+N, im Dialog
-  mit Tab über die bis zu fünf Einträge „Recent“ gehen.
-- Im Terminal auf deutscher Tastatur mit AltGr `@ € \ { } [ ] | ~` tippen,
-  dann Ctrl+= Ctrl+- und Ctrl+0 drücken, zuletzt Ctrl+, (öffnet die
-  Einstellungen; mit Esc schließen). Ctrl+= und Ctrl+- auch einmal mit Fokus
-  in der Seitenleiste drücken.
-- Außerhalb des Terminals, auch in einem Eingabefeld, F5, Ctrl+R und
-  Ctrl+Shift+R drücken; im Terminal Ctrl+R. Hat die Tastatur Medientasten für
-  Zurück, Vor oder Aktualisieren, diese drücken.
-- Die App schließen und neu starten.
+- Ctrl+Shift+P: type, choose with ↑ and ↓, Enter. Ctrl+Shift+N, and in the
+  dialog go with Tab over the up to five "Recent" entries.
+- In the terminal, on a German keyboard, type `@ € \ { } [ ] | ~` with AltGr,
+  then press Ctrl+= Ctrl+- and Ctrl+0, and last Ctrl+, (opens the settings;
+  close them with Esc). Press Ctrl+= and Ctrl+- once with the focus in the
+  sidebar too.
+- Outside the terminal, also in an input field, press F5, Ctrl+R and
+  Ctrl+Shift+R; in the terminal, Ctrl+R. If the keyboard has media keys for
+  Back, Forward or Refresh, press them.
+- Close the app and start it again.
 
-**Was zu sehen sein muss:** Hinter dem Dialog bekommt kein Element den Fokus.
-Escape oder „Reject“ schließt, der Fokus kehrt an den Ausgangspunkt zurück.
-Die Kürzel treffen die Kachel mit dieser Nummer, im Terminal erscheint dabei
-kein Zeichen. Ein Schalter wechselt je Druck genau einmal. Alle AltGr-Zeichen
-kommen im Terminal an; Ctrl+= Ctrl+- Ctrl+0 und Ctrl+, erzeugen dort keine
-Eingabe, Ctrl+= und Ctrl+- ändern nur die Schrift der Terminals und zoomen nie
-die Seite, auch nicht mit Fokus in der Seitenleiste. F5, Ctrl+R und
-Ctrl+Shift+R laden außerhalb des Terminals nichts neu, im Terminal startet
-Ctrl+R die Rückwärtssuche der Shell. Medientasten lösen nichts aus. Ob die
-fünf „Recent“-Einträge als einzelne Tab-Halte stören, notieren. Nach dem
-Neustart stehen Fenstergröße und -lage wie zuvor, Schlüssel- und Agent-Hosts
-verbinden sich, ihre Kacheln kommen zurück, Passwort-Hosts bleiben offline.
+**What you must see:** Behind the dialog no element gets the focus. Escape or
+"Reject" closes it, and the focus returns to where it started. The shortcuts
+reach the tile with that number, and no character appears in the terminal.
+A switch changes exactly once per press. All AltGr characters reach the
+terminal; Ctrl+= Ctrl+- Ctrl+0 and Ctrl+, produce no input there, Ctrl+= and
+Ctrl+- change only the font of the terminals and never zoom the page, not
+with the focus in the sidebar either. F5, Ctrl+R and Ctrl+Shift+R reload
+nothing outside the terminal; in the terminal Ctrl+R starts the reverse
+search of the shell. Media keys trigger nothing. Note whether the five
+"Recent" entries get in the way as separate tab stops. After the restart,
+window size and position are as before, key and agent hosts connect, their
+tiles come back, and password hosts stay offline.
 
-**Wo eintragen:** Spalte „Tastatur“.
+**Where to record:** Column "Keyboard".
 
-## 8. Status und Aufmerksamkeit
+## 8. Status and attention
 
-**Was zu tun ist:** Auf dem Testhost je eine entbehrliche Session mit Claude
-Code und Codex (Grok vorerst nicht, Entscheidung vom 23.10.) von Hand
-starten, mit Rückfragen wie in Punkt 9, und jeden Agent einmal arbeiten, auf
-eine Freigabe warten und ruhen lassen; mindestens einen davon auf einem Host
-mit tmux 3.6 (192.0.2.20). Das Fenster zwischendurch in den Hintergrund legen.
-Einen Host mit wartender Session in der Seitenleiste zuklappen, bei 208 und
-240 px Breite. Zum Schluss einen Agent beenden und eine Pane schließen.
+**What to do:** On the test host, start one expendable session each with
+Claude Code and Codex by hand (Grok not for now, decision of 2026-10-23), set
+up to ask before they act as in section 9, and let each agent work once, wait
+for an approval and rest; at least one of them on a host with tmux 3.6
+(192.0.2.20). Put the window in the background now and then. Collapse a host
+with a waiting session in the sidebar, at 208 and 240 px width. Finally, end
+an agent and close a pane.
 
-**Was zu sehen sein muss:** Die Pille in Sessionzeile und Kachelkopf zeigt
-Busy, Waiting und Idle mit Form und Wort, der Tooltip nennt den Grund. Getönt
-ist nur „Waiting“ (und „Ended“); „Busy“ trägt blaue Punkte, „Idle“ eine graue
-Raute, beide auf neutraler Fläche. Die Zeile der fokussierten Kachel zeigt
-das Zeichen ihres Status links neben ihren Knöpfen. Auf
-tmux 3.6 öffnet die Session ohne Verzögerung, nimmt Eingaben an und zeigt
-einen Status statt „Unknown“. Nach dem Beenden des Agents steht „Unknown“,
-nach dem Ende der Pane „Ended“. Der Fenstertitel zählt die wartenden
-Sessions, beim ersten Warten blinkt die Taskleiste einmal, Ctrl+Shift+A
-springt hin. Der zugeklappte Host zeigt „1 waiting“ an der Stelle der
-Zustandspille, sein Name bleibt daneben lesbar. Die Sessionliste ändert sich
-dabei nicht von selbst. Oben in der Seitenleiste führt die Wartet-Spur, eine
-Karte mit dem Kopf „Waiting for you“ und der Zahl der Wartenden, die
-wartenden Sessions, die älteste zuerst, mit Wartezeit und Grund; sie öffnet von
-selbst keine Kachel. Bei 208 px Breite fehlt im Kopf nur das Kürzel
-Ctrl+Shift+A, Titel und Zahl bleiben. Sind zwei Hosts aufgeklappt, zeigt
-jeder seine Knopfleiste, und „New session“, „Reload sessions“ und
-„Disconnect“ wirken am eigenen Host, ohne dass vorher eine seiner Zeilen
-angeklickt wurde. „Disconnect“ ist grün gerahmt und beschriftet, solange der
-Host „Online“ zeigt, und nur dann: während „Connecting…“ heißt der Knopf schon
-„Disconnect“, leuchtet aber nicht, und „Connect“ ist ein ruhiger Knopf.
+**What you must see:** The pill in the session row and in the tile head shows
+Busy, Waiting and Idle with shape and word, and the tooltip names the reason.
+Only "Waiting" is tinted (and "Ended"); "Busy" carries blue dots, "Idle" a
+grey diamond, both on a neutral surface. The row of the focused tile shows
+the sign of its status to the left of its buttons. On tmux 3.6 the session
+opens without delay, accepts input and shows a status instead of "Unknown".
+After the agent ends it says "Unknown", after the pane ends "Ended". The
+window title counts the waiting sessions, at the first wait the taskbar
+flashes once, and Ctrl+Shift+A jumps there. The collapsed host shows
+"1 waiting" in place of the state pill, and its name stays readable next to
+it. The session list does not change by itself while this happens. At the
+top of the sidebar the waiting lane, a card with the head "Waiting for you"
+and the number of waiting sessions, lists the waiting sessions, oldest first,
+with wait time and reason; it opens no tile by itself. At 208 px width only
+the shortcut Ctrl+Shift+A is missing from the head; title and number stay.
+With two hosts expanded, each shows its toolbar, and "New session",
+"Reload sessions" and "Disconnect" act on their own host without one of its
+rows being clicked first. "Disconnect" has a green border and green text
+while the host shows "Online", and only then: while "Connecting…" the button
+already says "Disconnect" but does not light up, and "Connect" is a quiet
+button.
 
-**Wo eintragen:** Spalte „Status“: Agent und Version, welche Zustände richtig
-ankamen.
+**Where to record:** Column "Status": agent and version, which states arrived
+correctly.
 
-## 9. M1-Tor
+<a id="9-m1-tor"></a>
+## 9. M1 gate
 
-Einmal vor dem Tag `v0.2.0`, zu zweit: eine Person am Fenster, eine per SSH
-auf den VMs (nur mitlesend, außer in Schritt 6). Die Bedingungen stehen in der
-[MVP-Spec](specs/2026-09-05-mvp-und-statuspunkt-design.md) §3.4 mit den
-Nachträgen vom 13.09. und 14.09., für das Raster (Schritte 3, 4 und 10 bis 12)
-in der [Raster-Spec](specs/2026-10-19-dynamisches-raster-design.md) §10.2.
-Zuletzt gemessen am 23.10.: Claude Code 2.1.309, Codex 0.163.0 und 0.164.0
-([Messung](messungen/messung-2026-10-23-agentversionen.md)); Schritt 1 belegt
-die Versionen am Tag des Tors. Grok ist vorerst nicht Teil des Tors
-(Entscheidung des Maintainers vom 23.10.). API-Fehler lassen sich am Fenster
-nicht auslösen, dafür gelten die Fehlermessungen vom 12.09. (nicht im
-öffentlichen Repository).
+Once before the tag `v0.2.0`, with two people: one at the window, one on the
+VMs over SSH (only watching, except in step 6). The conditions are in the
+[MVP spec](specs/2026-09-05-mvp-und-statuspunkt-design.md) §3.4 with the
+addenda of 2026-09-13 and 2026-09-14, for the grid (steps 3, 4 and 10 to 12)
+in the [grid spec](specs/2026-10-19-dynamisches-raster-design.md) §10.2. Last
+measured on 2026-10-23: Claude Code 2.1.309, Codex 0.163.0 and 0.164.0
+([measurement](messungen/messung-2026-10-23-agentversionen.md)); step 1
+records the versions on the day of the gate. Grok is not part of the gate for
+now (the maintainer's decision of 2026-10-23). API errors cannot be triggered
+at the window; for them the error measurements of 2026-09-12 apply (not in
+the public repository).
 
-**Vorbereitung**
+**Preparation**
 
-- Frische Release-EXE vom aktuellen `main`, Version und Commit aus der
-  Seitenleiste ins Log.
-- Beide VMs verbinden: `192.0.2.10` (tmux 3.3a) und `192.0.2.20` (tmux 3.6).
-- Für Schritt 10 einen dritten Hosteintrag anlegen: `192.0.2.20` ein zweites
-  Mal unter dem Namen `m1-drei` (die App fragt nach, ob ein zweiter Eintrag
-  für dieselbe Verbindung gewollt ist), mit Schlüssel oder ssh-agent; ein
-  Passwort-Host bliebe beim Neustart in Schritt 10 offline. Den Eintrag erst in
-  Schritt 10 verbinden: er teilt den tmux-Server mit `192.0.2.20`, verbunden
-  zeigte er dieselben Sessions ein zweites Mal und zählte Wartende doppelt.
-- Eine Uhr mit Sekunden sichtbar halten, etwa die Taskleistenuhr
-  (Einstellungen → Personalisierung → Taskleiste).
-- Dreizehn Sessions über „New session“ anlegen, Arbeitsordner `/tmp`, und in
-  den Agent-Sessions den Agent von Hand starten. Jede neue Session öffnet
-  eine Kachel; zeigt „New session“ an einer Grenze statt des Dialogs den
-  Hinweis, erst Kacheln schließen:
+- A fresh release EXE from the current `main`; version and commit from the
+  sidebar into the log.
+- Connect both VMs: `192.0.2.10` (tmux 3.3a) and `192.0.2.20` (tmux 3.6).
+- For step 10, add a third host entry: `192.0.2.20` a second time under the
+  name `m1-drei` (the app asks whether a second entry for the same connection
+  is wanted), with a key or ssh-agent; a password host would stay offline at
+  the restart in step 10. Connect the entry only in step 10: it shares the
+  tmux server with `192.0.2.20`, and once connected it would show the same
+  sessions a second time and count waiting sessions twice.
+- Keep a clock with seconds in view, for example the taskbar clock
+  (Settings → Personalization → Taskbar).
+- Create thirteen sessions through "New session", working directory `/tmp`,
+  and start the agent by hand in the agent sessions. Each new session opens a
+  tile; if "New session" shows the limit notice instead of the dialog, close
+  tiles first:
 
-  | Host | Flut | Agents |
+  | Host | Flood | Agents |
   |---|---|---|
   | 192.0.2.10 | `m1-f1`, `m1-f2` | `m1-claude1` (`claude`), `m1-codex1` (`codex`) |
-  | 192.0.2.20 | `m1-f3` bis `m1-f9` | `m1-claude2` (`claude`), `m1-codex` (`codex`) |
+  | 192.0.2.20 | `m1-f3` to `m1-f9` | `m1-claude2` (`claude`), `m1-codex` (`codex`) |
 
-  `m1-f5` ist die eigene Session von `m1-drei`: Sie liegt auf demselben
-  tmux-Server, geöffnet wird sie aber nur in Schritt 10 und nur über `m1-drei`.
-  `m1-f6` bis `m1-f9` braucht erst Schritt 10: Mit ihnen zeigt 192.0.2.20 acht
-  Kacheln.
+  `m1-f5` is the own session of `m1-drei`: it lives on the same tmux server,
+  but it is opened only in step 10 and only through `m1-drei`. `m1-f6` to
+  `m1-f9` are needed only from step 10: with them 192.0.2.20 shows eight
+  tiles.
 
-  Die Agents so starten, dass sie zurückfragen: `claude --permission-mode
-  default` und `codex -a on-request`. Ein Auto-Modus gibt Befehle selbst
-  frei, und es gibt nichts zu warten.
-- Vor Schritt 3 alle übrigen Kacheln schließen; danach öffnet jeder Klick eine
-  Kachel dazu.
+  Start the agents so that they ask before they act: `claude --permission-mode
+  default` and `codex -a on-request`. An auto mode approves commands by
+  itself, and there is nothing to wait for.
+- Before step 3, close all other tiles; after that, every click opens one
+  more tile.
 
-**Schritte**
+**Steps**
 
-1. **Claude-Zustände.** In `m1-claude1`: „Führe
-   `sleep 20 && touch /tmp/m1-probe && echo fertig` mit Bash aus.“
-   Freigeben. Danach denselben Auftrag mit „No“ ablehnen, ein drittes Mal
-   freigeben und während der Arbeit Esc drücken. (Ohne `touch` führt Claude
-   Code 2.1.309 den Befehl ohne Rückfrage aus.)
-   Erwartung: Busy beim Nachdenken, Waiting bei jeder Freigabe, Busy
-   während `sleep`, Idle nach dem Ende, nach „No“ und nach Esc. Pille in
-   Sessionzeile und Kachelkopf gleich, der Tooltip nennt den Grund. Per SSH
-   werden dabei `claude agents --json` und der Pane-Inhalt mit Zeitstempel
-   aufgezeichnet; daraus folgt die Signalverzögerung des Agents getrennt von
-   der App.
-2. **Freigabe bei geschlossener Kachel.** In `m1-claude1`: „Führe
-   nacheinander einzeln mit Bash aus: `sleep 15 && touch /tmp/m1-a`,
-   `sleep 15 && touch /tmp/m1-b`, `touch /tmp/m1-c`.“ Die erste Freigabe
-   erteilen, die Kachel schließen, das Fenster in den Hintergrund legen.
-   Erwartung: Bei der zweiten Freigabe zeigt die Sessionzeile Waiting, der
-   Fenstertitel zählt sie, die Taskleiste blinkt einmal, Ctrl+Shift+A
-   springt hin. Freigeben, Kachel wieder schließen; bei der dritten
-   Freigabe dasselbe.
-3. **BEL und Resize.** In `m1-f1`: `printf '\a'`. In `m1-f2`:
+1. **Claude states.** In `m1-claude1`: "Run
+   `sleep 20 && touch /tmp/m1-probe && echo fertig` with Bash."
+   Approve. Then refuse the same request with "No", approve it a third time
+   and press Esc during the work. (Without `touch`, Claude Code 2.1.309 runs
+   the command without asking.)
+   Expected: Busy while thinking, Waiting at every approval, Busy during
+   `sleep`, Idle after the end, after "No" and after Esc. The pill in the
+   session row and in the tile head the same, and the tooltip names the
+   reason. Over SSH, `claude agents --json` and the pane content are recorded
+   with timestamps; from them follows the signal delay of the agent, separate
+   from the app.
+2. **Approval with the tile closed.** In `m1-claude1`: "Run these one at a
+   time with Bash: `sleep 15 && touch /tmp/m1-a`,
+   `sleep 15 && touch /tmp/m1-b`, `touch /tmp/m1-c`." Give the first
+   approval, close the tile, put the window in the background.
+   Expected: at the second approval the session row shows Waiting, the window
+   title counts it, the taskbar flashes once, Ctrl+Shift+A jumps there.
+   Approve, close the tile again; at the third approval the same.
+3. **BEL and resize.** In `m1-f1`: `printf '\a'`. In `m1-f2`:
    `bash -c 'trap "echo WINCH" WINCH; while :; do sleep 1 & wait $!; done'`
-   (in der interaktiven Shell selbst liefe `sleep` als eigene
-   Vordergrundgruppe, und das Signal käme nie an). Nur `m1-f1` und
-   `m1-f2` sind offen. Mit Ctrl+Shift+1 und 2 und per Klick zwischen den
-   Kacheln wechseln, danach `m1-f2` maximieren und wiederherstellen, dann
-   `m1-f3` öffnen und wieder schließen.
-   Erwartung: BEL ändert keinen Status. Beim Wechsel erscheint in `m1-f2`
-   kein „WINCH“; beim Maximieren, beim Wiederherstellen und beim Öffnen und
-   Schließen von `m1-f3` je eines, denn dabei ändert sich die Größe der
-   Kachel (Spec 2026-10-19 §4.5). Danach die Schleife mit Ctrl+C beenden.
-4. **Vier flutende Kacheln.** In `m1-claude2`: „Schreibe ein Gedicht mit
-   40 Zeilen über Leuchttürme und speichere es als `/tmp/m1-gedicht.txt`.“
-   Gleich danach `m1-f3` und `m1-f4` per Klick öffnen (`m1-f1` und `m1-f2`
-   sind aus Schritt 3 noch offen) und in allen vier Flut-Kacheln `yes`
-   starten.
-   Erwartung: Die Sessionzeile von `m1-claude2` springt auf Waiting und
-   steht oben in der Wartet-Spur, sobald Claude um Freigabe fragt; die
-   Sekunde notieren. Per SSH wird sie mit dem Zeitpunkt aus
-   `claude agents --json` verglichen, der Uhrabstand der VMs wird
-   herausgerechnet.
-   Ziel: binnen 4 s. Das Fenster bleibt bedienbar. Danach `yes` in allen
-   vier Kacheln mit Ctrl+C beenden und Claude mit „No“ antworten.
-5. **Codex.** In `m1-codex1` und `m1-codex` je eine kleine Aufgabe geben,
-   in `m1-codex` eine mit Freigabe: „Lege `/var/tmp/m1-codex-probe.txt` mit
-   dem Inhalt ok an, mit einem einzigen Shellbefehl.“ Falls vorhanden, kurz
-   `opencode` oder `agy` in einer Flut-Session starten.
-   Erwartung: Codex vor dem ersten Auftrag Unknown, Busy während der
-   Arbeit, Waiting bei der Freigabe, danach Idle; `opencode` und `agy`
-   Unknown mit Grund.
-6. **Kontrollausfall.** Per SSH wird auf 192.0.2.20 gezielt der sshd-Prozess
-   der Kontrollverbindung der App beendet; vorher wird er der Person am
-   Fenster gezeigt.
-   Erwartung: Die Pillen des Hosts zeigen „As of hh:mm“, Liste und
-   Terminals bleiben, Tippen in einer Kachel wirkt weiter. Mit Schlüssel
-   oder ssh-agent steht unter der Hostzeile nur die ruhige Zeile
-   „Reconnecting live updates…“, kein Kasten; ohne Klick ist die Steuerung
-   nach wenigen Sekunden zurück, nach der ersten Abfrage stimmen die Werte
-   wieder. Erst nach fünf gescheiterten Versuchen, bei einem Passwort-Host
-   sofort, erscheint der Kasten „Live updates stopped“ mit „Restore
-   updates“.
-7. **Neuanlage gleichen Namens.** In `m1-f3`:
+   (in the interactive shell itself `sleep` would run as a foreground group of
+   its own, and the signal would never arrive). Only `m1-f1` and `m1-f2` are
+   open. Switch between the tiles with Ctrl+Shift+1 and 2 and by click, then
+   maximize `m1-f2` and restore it, then open `m1-f3` and close it again.
+   Expected: BEL changes no status. On switching, no "WINCH" appears in
+   `m1-f2`; one each on maximizing, on restoring, and on opening and closing
+   `m1-f3`, because the size of the tile changes then (grid spec 2026-10-19
+   §4.5). Then end the loop with Ctrl+C.
+4. **Four flooding tiles.** In `m1-claude2`: "Write a 40-line poem about
+   lighthouses and save it as `/tmp/m1-gedicht.txt`."
+   Right after that, open `m1-f3` and `m1-f4` by click (`m1-f1` and `m1-f2`
+   are still open from step 3) and start `yes` in all four flood tiles.
+   Expected: the session row of `m1-claude2` jumps to Waiting and stands at
+   the top of the waiting lane as soon as Claude asks for approval; note the
+   second. Over SSH it is compared with the time from
+   `claude agents --json`, with the clock offset of the VMs taken out.
+   Target: within 4 s. The window stays usable. Then end `yes` in all four
+   tiles with Ctrl+C and answer Claude with "No".
+5. **Codex.** Give `m1-codex1` and `m1-codex` a small task each, in
+   `m1-codex` one that needs approval: "Create `/var/tmp/m1-codex-probe.txt`
+   with the content ok, with a single shell command." If available, briefly
+   start `opencode` or `agy` in a flood session.
+   Expected: Codex Unknown before the first task, Busy during the work,
+   Waiting at the approval, Idle after that; `opencode` and `agy` Unknown
+   with a reason.
+6. **Control failure.** Over SSH, the sshd process of the app's control
+   connection on 192.0.2.20 is ended on purpose; it is shown to the person at
+   the window first.
+   Expected: the pills of the host show "As of hh:mm", list and terminals
+   stay, typing in a tile still works. With a key or ssh-agent only the quiet
+   line "Reconnecting live updates…" stands under the host row, not a box;
+   without a click the control is back after a few seconds, and after the
+   first query the values are right again. Only after five failed attempts,
+   and at once on a password host, does the box "Live updates stopped" with
+   "Restore updates" appear.
+7. **Recreated under the same name.** In `m1-f3`:
    `tmux -L agentbridge kill-session -t m1-f4 && tmux -L agentbridge new-session -d -s m1-f4`.
-   Erwartung: Die Kachel von `m1-f4` lebt nicht weiter: Sperrleiste „This
-   session has ended on the host“, ohne Reconnect, kein tmux-Client an der
-   neuen Session. Die alte Zeile `m1-f4` zeigt Ended, solange die Liste
-   ihres Eintrags nicht neu gelesen ist; der Host der Kachel liest sie nach
-   dem Kanalverlust selbst neu und zeigt dann die neue Session. Nach
-   „Reload sessions“ steht `m1-f4` als neue Session da, ohne den alten
-   Status.
-8. **Neustart.** In `m1-claude1` Claude mit `/exit` beenden, dann wieder
-   `claude` starten. Die Shell in `m1-f1` mit `exit` beenden. Die App
-   schließen, neu starten und beide Hosts verbinden.
-   Erwartung: Unknown nach dem Beenden, Idle nach dem Neustart, Ended für
-   `m1-f1`; nach dem App-Neustart ist der Status wieder da.
-9. **Kein Überwachungsprozess.** Per SSH wird während des Laufs und nach
-   „Disconnect“ auf beiden Hosts mit `ps` geprüft, dass zwischen den
-   Abfragen und nach dem Trennen kein Prozess der App auf der VM bleibt.
-10. **Neun Kacheln.** Beide Hosts und den Eintrag `m1-drei` verbinden und
-    alle offenen Kacheln schließen. Auf 192.0.2.20 acht Kacheln öffnen:
-    `m1-f3`, `m1-f4`, `m1-f6` bis `m1-f9`, `m1-claude2` und `m1-codex`; dazu
-    `m1-f5` über `m1-drei`. Die App neu starten (einen Passwort-Host danach
-    von Hand verbinden; seine Kacheln erscheinen dann an ihrem Platz).
-    Erwartung: alle neun öffnen in ihrer Reihenfolge, keine Abweisung, kein
-    „Capacity“, keine Kachel schließt sich. Von den acht Kacheln von
-    192.0.2.20 öffnen höchstens vier zugleich; die übrigen zeigen kurz
-    „Opening…“, bis sie dran sind. Ein Klick auf `m1-f5` in der Liste von
-    192.0.2.20, die neunte Kachel dieses Hosts, zeigt den Hinweis an der
-    Grenze je Host („… already shows 8 terminals, the limit per host.“);
-    eine zehnte Wahl auf einem anderen Eintrag (etwa `m1-codex` über
-    `m1-drei`) den an der Gesamtgrenze („9 terminals are open, the
-    limit.“). Beide neutral, nichts schließt.
-11. **Tausch und Maximieren.** In zwei gleich großen Kacheln
+   Expected: the tile of `m1-f4` does not live on: lock strip
+   "This session has ended on the host", without Reconnect, no tmux client on
+   the new session. The old row `m1-f4` shows Ended as long as the list of its
+   entry has not been read again; the host of the tile reads it again by
+   itself after the channel loss and then shows the new session. After
+   "Reload sessions", `m1-f4` stands there as a new session, without the old
+   status.
+8. **Restart.** In `m1-claude1`, end Claude with `/exit`, then start `claude`
+   again. End the shell in `m1-f1` with `exit`. Close the app, start it again
+   and connect both hosts.
+   Expected: Unknown after ending, Idle after the restart, Ended for `m1-f1`;
+   after the app restart the status is back.
+9. **No monitoring process.** Over SSH, during the run and after
+   "Disconnect", `ps` on both hosts checks that no process of the app stays on
+   the VM between the queries and after disconnecting.
+10. **Nine tiles.** Connect both hosts and the entry `m1-drei` and close all
+    open tiles. On 192.0.2.20 open eight tiles: `m1-f3`, `m1-f4`, `m1-f6` to
+    `m1-f9`, `m1-claude2` and `m1-codex`; and `m1-f5` through `m1-drei`.
+    Restart the app (connect a password host by hand after that; its tiles
+    then appear in their place).
+    Expected: all nine open in their order, no refusal, no "Capacity", no
+    tile closes. Of the eight tiles of 192.0.2.20 at most four open at once;
+    the others show "Opening…" briefly until their turn comes. A click on
+    `m1-f5` in the list of 192.0.2.20, the ninth tile of this host, shows the
+    notice at the per-host limit ("… already shows 8 terminals, the limit per
+    host."); a tenth choice on another entry (for example `m1-codex` through
+    `m1-drei`) shows the one at the total limit ("9 terminals are open, the
+    limit."). Both neutral, nothing closes.
+11. **Swap and maximize.** In two tiles of the same size start
     `bash -c 'trap "echo WINCH" WINCH; while :; do sleep 1 & wait $!; done'`
-    starten (siehe Schritt 3), die
-    beiden per Zug am Kopf tauschen, dann eine Kachel maximieren und
-    zurückholen. Per SSH läuft vor und nach dem Tausch auf den VMs
+    (see step 3), swap the two by dragging the head, then maximize a tile and
+    bring it back. Over SSH, before and after the swap, the VMs run
     `tmux -L agentbridge list-clients -F '#{client_tty} #{client_created}'`.
-    Erwartung: Beim Tausch erscheint in keiner der beiden „WINCH“ (kein
-    `resize_terminal`), und `list-clients` zeigt vor und nach dem Tausch
-    dieselben Clients (kein neues `open_terminal`); Maximieren und
-    Zurückholen ohne „Capacity“.
-12. **M2-Aufwachen mit neun Kacheln, acht davon auf einem Host.** Das
-    Notebook 10 Minuten in den Standby legen, mit den neun Kacheln aus
-    Schritt 10 (acht auf 192.0.2.20, eine über `m1-drei`).
-    Erwartung: alle Kacheln hängen sich wieder an, ohne Sperrleiste und ohne
-    „Capacity“; solange die Kacheln von 192.0.2.20 nacheinander anhängen,
-    zeigen die wartenden kurz „Reconnecting…“ oder „Opening…“.
+    Expected: on the swap no "WINCH" appears in either of the two (no
+    `resize_terminal`), and `list-clients` shows the same clients before and
+    after the swap (no new `open_terminal`); maximizing and bringing back
+    without "Capacity".
+12. **M2 wake-up with nine tiles, eight of them on one host.** Put the laptop
+    into standby for 10 minutes, with the nine tiles from step 10 (eight on
+    192.0.2.20, one through `m1-drei`).
+    Expected: all tiles reattach, without a lock strip and without
+    "Capacity"; while the tiles of 192.0.2.20 attach one after another, the
+    waiting ones briefly show "Reconnecting…" or "Opening…".
 
-Zum Schluss die `m1-*`-Sessions über „End session…“ beenden, danach den
-Eintrag `m1-drei` entfernen und die Probedateien löschen (`/tmp/m1-*`,
+Finally, end the `m1-*` sessions through "End session…", then remove the
+entry `m1-drei` and delete the probe files (`/tmp/m1-*`,
 `/var/tmp/m1-codex-probe.txt`).
 
-| Schritt | Ergebnis | Notiz |
+| Step | Result | Note |
 |---|---|---|
-| Datum, Build, Versionen (Claude, Codex, tmux) | | |
-| 1 Claude-Zustände | | |
-| 2 Geschlossene Kachel | | |
-| 3 BEL und Resize | | |
-| 4 Vier flutende Kacheln | | |
+| Date, build, versions (Claude, Codex, tmux) | | |
+| 1 Claude states | | |
+| 2 Closed tile | | |
+| 3 BEL and resize | | |
+| 4 Four flooding tiles | | |
 | 5 Codex | | |
-| 6 Kontrollausfall | | |
-| 7 Neuanlage gleichen Namens | | |
-| 8 Neustart | | |
-| 9 Kein Überwachungsprozess | | |
-| 10 Neun Kacheln | | |
-| 11 Tausch und Maximieren | | |
-| 12 M2-Aufwachen | | |
+| 6 Control failure | | |
+| 7 Recreated under the same name | | |
+| 8 Restart | | |
+| 9 No monitoring process | | |
+| 10 Nine tiles | | |
+| 11 Swap and maximize | | |
+| 12 M2 wake-up | | |
 
-## 10. Änderungen aus dem Code-Review vom 26.10.
+<a id="10-änderungen-aus-dem-code-review-vom-2610"></a>
+## 10. Changes from the code review of 2026-10-26
 
-Einmal vor dem nächsten Tag, am Stand mit allen Änderungen aus dem
-[Umsetzungsplan](plans/2026-10-26-review-umsetzung.md). Was Tests nicht
-zeigen: die Konsole bei echten Rechten und echter CSP, die Eingabe beim
-Öffnen, die Meldungen am Fenster und zwei Fenster an einer `settings.toml`.
+Once before the next tag, on the state with all changes from the
+[implementation plan](plans/2026-10-26-review-umsetzung.md). What tests do not
+show: the console with real permissions and a real CSP, input while a
+terminal opens, the messages at the window, and two windows on one
+`settings.toml`.
 
-**Vorbereitung**
+**Preparation**
 
-- Für Schritt 1 ein Debug-Bau mit eingebettetem Frontend:
-  `npm run tauri build -- --debug --no-bundle`. Er nutzt `csp`, nicht
-  `devCsp`, und öffnet die Devtools selbst. Für die übrigen Schritte das
-  Release-Paket aus `npm run build:windows`, außer wo die Testinstanz
-  verlangt ist (letzter Punkt).
-- Ein Testhost mit tmux 3.3a oder 3.6, etwa 192.0.2.20, mit Schlüssel oder
-  ssh-agent. Für Schritt 3 eine Session mit einem Agent, der zurückfragt
-  (siehe Punkt 9), und ein Host mit spürbarer Latenz.
-- Für Schritt 6 und 7 und den optionalen Teil von Schritt 10 eine
-  Testinstanz mit eigenem `AIDEVBRIDGE_SETTINGS_DIR` (absoluter Pfad, siehe
-  Voraussetzungen), damit die eigene `settings.toml` unberührt bleibt. Die
-  Testinstanz muss ein Debug-Bau sein, etwa der aus Schritt 1: Der
-  Release-Bau überliest `AIDEVBRIDGE_SETTINGS_DIR` (`settings_dir_override`
-  in `src-tauri/src/settings.rs`) und schriebe die Testhosts in die echte
+- For step 1, a debug build with the frontend embedded:
+  `npm run tauri build -- --debug --no-bundle`. It uses `csp`, not `devCsp`,
+  and opens the devtools by itself. For the other steps, the release package
+  from `npm run build:windows`, except where the test instance is required
+  (last bullet).
+- A test host with tmux 3.3a or 3.6, for example 192.0.2.20, with a key or
+  ssh-agent. For step 3, a session with an agent that asks before it acts
+  (see section 9), and a host with noticeable latency.
+- For steps 6 and 7 and the optional part of step 10, a test instance with
+  its own `AIDEVBRIDGE_SETTINGS_DIR` (absolute path, see Prerequisites), so
+  that your own `settings.toml` stays untouched. The test instance must be a
+  debug build, for example the one from step 1: the release build ignores
+  `AIDEVBRIDGE_SETTINGS_DIR` (`settings_dir_override` in
+  `src-tauri/src/settings.rs`) and would write the test hosts into the real
   `settings.toml`.
 
-**Schritte**
+**Steps**
 
-1. **Rechte und CSP.** Im Debug-Bau mit offener Konsole: ein Terminal mit
-   WebGL öffnen und tippen, die Suche benutzen, das Farbthema wechseln, alle
-   Dialoge öffnen und schließen (Add host, Edit host, New session,
-   Einstellungen), eine TOFU-Rückfrage beantworten, im Anmeldungsmenü
-   „Choose file…“ für eine Schlüsseldatei nutzen, einen Link mit Ctrl+Klick
-   öffnen, danach Kacheln und Dialoge schließen. Ctrl+Shift+I schließt und
-   öffnet die Devtools.
-   Erwartung: keine CSP-Verletzung, kein „not allowed“, keine unbehandelte
-   Rejection in der Konsole.
-2. **Titel und Taskleiste.** Eine Session wartend werden lassen, während
-   das Fenster keinen Fokus hat.
-   Erwartung: Der Fenstertitel lautet „(1) aidevbridge“, die Taskleiste
-   blinkt einmal und hört beim Fokussieren auf; wartet niemand mehr, steht
-   wieder „aidevbridge“.
-3. **Eingabe beim Öffnen.** Auf dem Host mit Latenz eine Session öffnen und
-   sofort `echo hallo` und Enter tippen; einmal das Emoji-Panel (Win+.) oder
-   eine IME benutzen, während die Kachel öffnet. Gleich nach einem weiteren
-   Klick einen mehrzeiligen Text einfügen, etwa die zwei Zeilen `echo eins`
-   und `echo zwei`, einmal mit Ctrl+V und einmal über den Rechtsklick. Nach
-   dem Anhängen mehr als 64 KiB einfügen. Dann eine wartende Claude-Session
-   aus der Wartet-Spur öffnen und sofort tippen.
-   Erwartung: Jedes getippte Zeichen kommt genau einmal an, in der getippten
-   Reihenfolge. Eine Einfügung vor dem Anhängen kommt nicht an, und keine
-   ihrer Zeilen läuft; nach dem Anhängen fügt die Shell denselben Text als
-   Block ein, ohne ihn auszuführen. Die große Einfügung kommt vollständig an.
-   Aus der Wartet-Spur landen die Tasten nach dem Neuzeichnen
-   im Prompt des Agents. Dieser Fall ist der Veto-Punkt des Maintainers
-   (U5): Stört die gepufferte Eingabe dort, fällt die Entscheidung, ob sie
-   bleibt.
-4. **Abgelehnte Agent-Signatur** (nur mit passender Hardware). Den Agent
-   leeren (`ssh-add -D`), nur einen FIDO-Schlüssel (sk-ed25519) laden, mit
-   Anmeldung über den Agent verbinden und den Schlüssel nicht berühren;
-   alternativ unter macOS nur `ssh-add -c <Schlüssel>` und die Bestätigung
-   ablehnen.
-   Erwartung: „Secure signing failed. Try again or choose another
-   authentication method.“ statt „Host not reachable…“ und keine weitere
-   Bestätigungsabfrage. Zweiter Fall (seit 0.2.7): zusätzlich einen zweiten,
-   auf dem Host berechtigten Schlüssel ohne Rückfrage laden; nach der
-   abgelehnten ersten Signatur meldet sich die App mit dem zweiten an.
-   Gegenprobe: Mit bestätigter Signatur verbindet der Host, ein
-   unerreichbarer Host meldet weiter „Host not reachable“.
-5. **Hostnamen.** Im Host-Dialog nacheinander `user@host`, `a b` und `*`
-   als Hostnamen speichern, dann einen bestehenden Host auf `user@host`
-   ändern.
-   Erwartung: jedes Mal „This host name can't be used. Enter only the host
+1. **Permissions and CSP.** In the debug build with the console open: open a
+   terminal with WebGL and type, use the search, change the colour theme,
+   open and close all dialogs (Add host, Edit host, New session, Settings),
+   answer a TOFU prompt, use "Choose file…" in the authentication menu for a
+   key file, open a link with Ctrl+click, then close tiles and dialogs.
+   Ctrl+Shift+I closes and opens the devtools.
+   Expected: no CSP violation, no "not allowed", no unhandled rejection in the
+   console.
+2. **Title and taskbar.** Let a session become waiting while the window has
+   no focus.
+   Expected: the window title reads "(1) aidevbridge", the taskbar flashes
+   once and stops when the window gets the focus; when nobody waits any more,
+   it reads "aidevbridge" again.
+3. **Input while opening.** On the host with latency, open a session and at
+   once type `echo hallo` and Enter; once use the emoji panel (Win+.) or an
+   IME while the tile opens. Right after another click, paste a multi-line
+   text, for example the two lines `echo eins` and `echo zwei`, once with
+   Ctrl+V and once through the right click. After attaching, paste more than
+   64 KiB. Then open a waiting Claude session from the waiting lane and type
+   at once.
+   Expected: every typed character arrives exactly once, in the typed order.
+   A paste before attaching does not arrive, and none of its lines runs;
+   after attaching, the shell pastes the same text as a block without running
+   it. The large paste arrives complete. From the waiting lane the keys land
+   in the prompt of the agent after the redraw. This case is the maintainer's
+   veto point (U5): if the buffered input gets in the way there, that decides
+   whether it stays.
+4. **Refused agent signature** (only with suitable hardware). Empty the agent
+   (`ssh-add -D`), load only a FIDO key (sk-ed25519), connect with sign-in
+   through the agent and do not touch the key; alternatively, on macOS, only
+   `ssh-add -c <Schlüssel>` and refuse the confirmation.
+   Expected: "Secure signing failed. Try again or choose another
+   authentication method." instead of "Host not reachable…" and no further
+   confirmation prompt. Second case (since 0.2.7): also load a second key,
+   authorized on the host, without confirmation; after the refused first
+   signature the app signs in with the second one.
+   Counter-check: with a confirmed signature the host connects, and an
+   unreachable host still reports "Host not reachable".
+5. **Host names.** In the host dialog, save `user@host`, `a b` and `*` as host
+   names one after another, then change an existing host to `user@host`.
+   Expected: each time "This host name can't be used. Enter only the host
    name or address, without a user name, spaces or any of , * ? ! [ ] | @ #
-   / or backslash.“; nichts wird gespeichert, der alte Eintrag bleibt,
-   `~/.ssh/known_hosts` ist unverändert. Ein DNS-Name, eine IPv4- und eine
-   IPv6-Adresse (auch Link-Local mit `%<Schnittstelle>`) verbinden wie bisher.
-6. **Speichern und zwei Fenster.** Die Seitenleiste ziehen und mit
-   Ctrl+Mausrad zoomen. Dann die Testinstanz zweimal starten, in der einen
-   Host X, in der anderen Host Y anlegen, beide beenden und eine neu
-   starten.
-   Erwartung: Ziehen und Zoomen ohne Stocken. Beide Hosts sind da, und im
-   Ordner der `settings.toml` liegt keine `settings.toml.*.tmp`.
-7. **ssh_config.** In der Testinstanz ohne Hosts eine `~/.ssh/config` mit
-   einem `IdentityFile` in Anführungszeichen, dessen Pfad ein Leerzeichen
-   enthält (etwa `"C:\Users\Max Muster\.ssh\id_ed25519"`), einer Zeile mit
-   zwei Mustern (`Host lab1 lab2`) und einem `Match`-Block dahinter anlegen
-   und den Erststart öffnen.
-   Erwartung: Vorschläge für `lab1` und `lab2`; die Werte aus dem
-   `Match`-Block landen bei keinem Host davor; der Vorschlag mit dem Pfad
-   verbindet.
-8. **`#` im Startordner.** Auf dem Host `mkdir -p ~/C#Project` und dort eine
-   neue Session anlegen. Optional zusätzlich
-   `mkdir '/tmp/#(cd;touch zz_cwd_marker)'` und dort eine Session.
-   Erwartung: `pwd` zeigt `…/C#Project` bzw. genau den zweiten Ordner, und
-   `ls ~/zz_cwd_marker` findet nichts.
-9. **Rekey.** Eine Session über mehrere Stunden oder mehr als 1 GB Ausgabe
-   offen halten. Optional; den Rekey mit gleichem Schlüssel deckt ein
-   Loopback-Test ab.
-   Erwartung: Die Verbindung bleibt, Eingabe und Ausgabe laufen weiter.
-10. **Rauchtest.** Verbinden, Liste mit eigenen Sessions und „tmux
-    sessions“, eine Session des Standard-Sockets öffnen, ein Fehlerbanner
-    mit „Copy details“ und „Dismiss“, den Host neu verbinden lassen, viele
-    Öffnungen auf einem Host bis zum Kapazitätshinweis. Optional in der
-    Testinstanz einen Host mit dem Anzeigenamen `a{message}` anlegen,
-    `settings.toml` schreibgeschützt machen und den Host entfernen.
-    Erwartung: alles wie bisher, die Kacheln hängen sich nach dem
-    Neuverbinden wieder an; die Meldung lautet „Could not remove
-    'a{message}': …“ mit dem Namen wörtlich.
-11. **CI und Release.** Nach dem Push: CI auf Windows, Ubuntu und macOS grün,
-    der Workflow „Audit“ grün. Vor dem nächsten Tag einmal `packages.yml` von
-    Hand mit **release** starten. Beim Tag: Der Lauf ersetzt keine Datei,
-    der Schritt zur Build-Provenienz zeigt je angehängte Datei eine
-    Attestierung, und
+   / or backslash."; nothing is saved, the old entry stays, and
+   `~/.ssh/known_hosts` is unchanged. A DNS name, an IPv4 and an IPv6 address
+   (also link-local with `%<Schnittstelle>`) connect as before.
+6. **Saving and two windows.** Drag the sidebar and zoom with Ctrl+mouse
+   wheel. Then start the test instance twice, add host X in one and host Y in
+   the other, quit both and start one again.
+   Expected: dragging and zooming without stutter. Both hosts are there, and
+   there is no `settings.toml.*.tmp` in the folder of the `settings.toml`.
+7. **ssh_config.** In the test instance without hosts, create a
+   `~/.ssh/config` with an `IdentityFile` in quotes whose path contains a
+   space (for example `"C:\Users\Max Muster\.ssh\id_ed25519"`), a line with
+   two patterns (`Host lab1 lab2`) and a `Match` block after it, and open the
+   first run.
+   Expected: suggestions for `lab1` and `lab2`; the values from the `Match`
+   block end up with none of the hosts before it; the suggestion with the
+   path connects.
+8. **`#` in the start folder.** On the host, run `mkdir -p ~/C#Project` and
+   create a new session there. Optionally also
+   `mkdir '/tmp/#(cd;touch zz_cwd_marker)'` and a session there.
+   Expected: `pwd` shows `…/C#Project` or exactly the second folder, and
+   `ls ~/zz_cwd_marker` finds nothing.
+9. **Rekey.** Keep a session open for several hours or more than 1 GB of
+   output. Optional; a loopback test covers the rekey with the same key.
+   Expected: the connection holds, input and output keep running.
+10. **Smoke test.** Connect, a list with own sessions and "tmux sessions",
+    open a session of the default socket, an error banner with
+    "Copy details" and "Dismiss", let the host reconnect, many openings on one
+    host up to the capacity notice. Optionally, in the test instance, add a
+    host with the display name `a{message}`, make `settings.toml` read-only
+    and remove the host.
+    Expected: everything as before, the tiles reattach after the reconnect;
+    the message reads "Could not remove 'a{message}': …" with the name
+    verbatim.
+11. **CI and release.** After the push: CI green on Windows, Ubuntu and
+    macOS, the workflow "Audit" green. Before the next tag, start
+    `packages.yml` once by hand with **release**. At the tag: the run replaces
+    no file, the build provenance step shows one attestation per attached
+    file, and
     `gh attestation verify <Datei> --repo ITBrain258/aidevbridge --signer-workflow ITBrain258/aidevbridge/.github/workflows/packages.yml --source-ref refs/tags/v<Version>`
-    meldet für ZIP und DMG „Verification succeeded!“.
-12. **Lizenzseiten.** Im Ordner `licenses` von ZIP, Installer und App.
-    Erwartung: `crypto-bigint-0.7.10-LICENSE-MIT.txt`,
-    `ctutils-0.4.6-LICENSE-MIT.txt` und `tokio-1.53.3-LICENSE.txt` liegen
-    dort, und `index.html` nennt diese Versionen.
+    reports "Verification succeeded!" for the ZIP and the DMG.
+12. **License pages.** In the folder `licenses` of the ZIP, the installer and
+    the app.
+    Expected: `crypto-bigint-0.7.10-LICENSE-MIT.txt`,
+    `ctutils-0.4.6-LICENSE-MIT.txt` and `tokio-1.53.3-LICENSE.txt` are there,
+    and `index.html` names these versions.
 
-Auf macOS, sobald ein Mac bereitsteht: Web Inspector ohne CSP-Fehler,
-ssh-agent über `SSH_AUTH_SOCK`, Dock und Fenstertitel, Speichern ohne
-Stocken.
+On macOS, once a Mac is available: Web Inspector without CSP errors,
+ssh-agent through `SSH_AUTH_SOCK`, Dock and window title, saving without
+stutter.
 
-| Schritt | Ergebnis | Notiz |
+| Step | Result | Note |
 |---|---|---|
-| Datum, Build, Testhost (tmux) | | |
-| 1 Rechte und CSP | | |
-| 2 Titel und Taskleiste | | |
-| 3 Eingabe beim Öffnen (U5) | | |
-| 4 Abgelehnte Agent-Signatur | | |
-| 5 Hostnamen | | |
-| 6 Speichern und zwei Fenster | | |
+| Date, build, test host (tmux) | | |
+| 1 Permissions and CSP | | |
+| 2 Title and taskbar | | |
+| 3 Input while opening (U5) | | |
+| 4 Refused agent signature | | |
+| 5 Host names | | |
+| 6 Saving and two windows | | |
 | 7 ssh_config | | |
-| 8 `#` im Startordner | | |
+| 8 `#` in the start folder | | |
 | 9 Rekey | | |
-| 10 Rauchtest | | |
-| 11 CI und Release | | |
-| 12 Lizenzseiten | | |
+| 10 Smoke test | | |
+| 11 CI and release | | |
+| 12 License pages | | |
 | macOS | | |
 
-## 11. Änderungen aus dem Code-Review vom 03.11.
+<a id="11-änderungen-aus-dem-code-review-vom-0311"></a>
+## 11. Changes from the code review of 2026-11-03
 
-Einmal an den Paketen von 0.2.7, die diese Änderungen seit 0.2.6 tragen; der
-Maintainer hat das Release vor dieser Abnahme freigegeben (Zusammenfassung in
-[`docs/stand.md`](stand.md)). Was Tests nicht zeigen: das
-Banner am echten Fenster, das Tippen über eine echte Verbindung, was tmux
-bei `set-clipboard on` und `allow-passthrough on` wirklich weiterreicht und
-wo macOS Daten der App ablegt. Die Obergrenze des Polltakts bei
-zurückgestellter Uhr deckt ein Test mit gefälschter Zeit ab; am Fenster träfe
-man den Fall nur zufällig, weil die Uhr genau während einer Abfrage springen
-müsste.
+Once on the packages of 0.2.7, which carry these changes (they shipped first
+in 0.2.6); the maintainer approved the release before this acceptance
+(summary in [`docs/stand.md`](stand.md)). What tests do not show: the banner
+at the real window, typing over a real connection, what tmux really passes on
+with `set-clipboard on` and `allow-passthrough on`, and where macOS stores
+the data of the app. A test with faked time covers the cap of the poll
+interval when the clock is set back; at the window you would hit the case
+only by chance, because the clock would have to jump exactly during a query.
 
-**Vorbereitung**
+**Preparation**
 
-- Die Testinstanz aus §10 (Debug-Bau mit eigenem `AIDEVBRIDGE_SETTINGS_DIR`),
-  hier zusätzlich mit eigenem `AIDEVBRIDGE_TMUX_SOCKET`, damit Schritt 3 nur
-  den Testsocket ändert.
-- Ein Testhost mit tmux 3.3a oder 3.6, etwa 192.0.2.20, mit Schlüssel oder
-  ssh-agent und mindestens zehn entbehrlichen Sessions; für Schritt 2 der Host
-  mit spürbarer Latenz aus §10.
+- The test instance from §10 (debug build with its own
+  `AIDEVBRIDGE_SETTINGS_DIR`), here also with its own
+  `AIDEVBRIDGE_TMUX_SOCKET`, so that step 3 changes only the test socket.
+- A test host with tmux 3.3a or 3.6, for example 192.0.2.20, with a key or
+  ssh-agent and at least ten expendable sessions; for step 2 the host with
+  noticeable latency from §10.
 
-**Schritte**
+**Steps**
 
-1. **Fehler unter einem Hinweis.** Neun Kacheln öffnen (oder acht auf einem
-   Host). Dann ein Fehlerbanner erzeugen wie im optionalen Teil von §10
-   Schritt 10: einen weiteren Host ohne Kachel anlegen, `settings.toml`
-   schreibgeschützt machen und diesen Host entfernen. Danach eine weitere,
-   noch nicht gezeigte Session anklicken, sodass der Grenzhinweis erscheint.
-   Das dreimal, und den Hinweis je anders schließen: 6 s warten, in eine
-   Kachel drücken, „Dismiss“ am Hinweis. Zum Schluss den Schreibschutz
-   aufheben.
-   Erwartung: Der Grenzhinweis ersetzt den Fehler, solange er steht. Schließt
-   er, steht der Fehler wieder da (etwa „Could not remove …“), samt „Copy
-   details“. Erst „Dismiss“ am Fehler schließt das Banner.
-2. **Tippen über Latenz.** Auf dem Host mit spürbarer Latenz in einer Shell
-   eine Taste zwei Sekunden lang gedrückt halten und einen Satz schnell
-   tippen; zum Vergleich dasselbe mit `ssh` in Windows Terminal.
-   Erwartung: Die Zeichen erscheinen so gleichmäßig wie bei OpenSSH, nicht in
-   Schüben je Paketlaufzeit.
-3. **OSC 52 aus Programmen.** Prüft die neue Beschreibung in `SECURITY.md`
-   und `guide/limits.md`; die App selbst ändert sich hier nicht. Auf dem Host
-   zeigt `tmux -L <Testsocket> show -s set-clipboard` zuerst `external`. Im
-   Editor das Wort `vorher` kopieren. In einer Kachel der Testinstanz
-   `printf '\033]52;c;%s\a' "$(printf hallo | base64)"` ausführen und im
-   Editor einfügen. Dann auf dem Host
-   `tmux -L <Testsocket> set -g set-clipboard on` setzen und den Befehl mit
-   Fokus auf dem Fenster wiederholen. Noch einmal `vorher` kopieren und den
-   Befehl mit `sleep 5;` davor starten, während ein anderes Fenster im
-   Vordergrund liegt. Dann
-   `tmux -L <Testsocket> set -g set-clipboard external` zurücksetzen und mit
-   Fokus die in tmux' Passthrough verpackte Fassung prüfen:
+1. **An error under a notice.** Open nine tiles (or eight on one host). Then
+   produce an error banner as in the optional part of §10 step 10: add
+   another host without a tile, make `settings.toml` read-only and remove this
+   host. After that, click another session that is not shown yet, so that the
+   limit notice appears. Do this three times, and close the notice a
+   different way each time: wait 6 s, press into a tile, "Dismiss" on the
+   notice. Finally remove the write protection.
+   Expected: the limit notice replaces the error while it stands. When it
+   closes, the error is back (for example "Could not remove …"), together
+   with "Copy details". Only "Dismiss" on the error closes the banner.
+2. **Typing over latency.** On the host with noticeable latency, hold a key
+   down in a shell for two seconds and type a sentence fast; for comparison,
+   the same with `ssh` in Windows Terminal.
+   Expected: the characters appear as evenly as with OpenSSH, not in bursts
+   per packet round trip.
+3. **OSC 52 from programs.** Checks the new description in `SECURITY.md` and
+   `guide/limits.md`; the app itself does not change here. On the host,
+   `tmux -L <Testsocket> show -s set-clipboard` first shows `external`. In
+   Notepad, copy the word `vorher`. In a tile of the test instance, run
+   `printf '\033]52;c;%s\a' "$(printf hallo | base64)"` and paste in
+   Notepad. Then set `tmux -L <Testsocket> set -g set-clipboard on` on the
+   host and repeat the command with the focus on the window. Copy `vorher`
+   once more and start the command with `sleep 5;` in front of it while
+   another window is in the foreground. Then reset with
+   `tmux -L <Testsocket> set -g set-clipboard external` and, with the focus,
+   check the version wrapped in tmux's passthrough:
    `printf '\033Ptmux;\033\033]52;c;%s\a\033\\' "$(printf hallo | base64)"`,
-   einmal bei `allow-passthrough off`
-   (`tmux -L <Testsocket> show -gw allow-passthrough`), einmal nach
-   `tmux -L <Testsocket> set -g allow-passthrough on`, jeweils nach frisch
-   kopiertem `vorher`. Zum Schluss
-   `tmux -L <Testsocket> set -g allow-passthrough off`. Wer einen Host mit
-   tmux 3.2a hat (Ubuntu 22.04), kann die verpackte Fassung dort auch bei
-   `set-clipboard off` prüfen.
-   Erwartung: Bei `external` bleibt `vorher` in der Zwischenablage. Bei `on`
-   liegt mit Fokus `hallo` darin, ohne Fokus bleibt `vorher`; die App fragt
-   nie nach einer Erlaubnis. Die verpackte Fassung lässt bei
-   `allow-passthrough off` `vorher` stehen und legt bei
-   `allow-passthrough on` trotz `external` `hallo` hinein, auf tmux 3.2a
-   auch bei `set-clipboard off`. Weicht das ab, stimmt die Beschreibung
-   nicht.
-4. **CI.** Im Pull Request des Branches, danach in `main`.
-   Erwartung: Der Workflow „Vendored russh“ läuft, weil der Pull Request
-   seine Datei enthält, und ist grün, ebenso CI mit dem Job `licenses`. Die
-   Vorlage für Pull Requests gilt erst aus `main`: Ein neuer Pull Request
-   nach dem Merge bekommt sie als Beschreibung.
-5. **Ablageorte unter macOS**, sobald ein Mac bereitsteht. `PRIVACY.md`
-   sagt „The app stores nothing anywhere else“; für macOS ist das nur nach
-   einem Start ohne Verbindung gemessen, in der CI auf Apple silicon und Intel
-   (05.11., PR #31), nicht mit Verbindungen und Gebrauch. Auf einem Mac ohne
-   frühere Installation (oder nach dem Löschen der Ordner aus `PRIVACY.md`)
-   das DMG des Pull Requests (Vorschau von `packages.yml`) installieren, die App zum ersten Mal starten, einen Host
-   anlegen, ein Terminal öffnen, das Fenster verschieben und die App
-   beenden. Dann `ls -d ~/Library/*/io.github.itbrain258.aidevbridge*`
-   ausführen und dabei ausdrücklich
+   once with `allow-passthrough off`
+   (`tmux -L <Testsocket> show -gw allow-passthrough`), once after
+   `tmux -L <Testsocket> set -g allow-passthrough on`, each time after a
+   freshly copied `vorher`. Finally,
+   `tmux -L <Testsocket> set -g allow-passthrough off`. If you have a host
+   with tmux 3.2a (Ubuntu 22.04), you can check the wrapped version there
+   with `set-clipboard off` too.
+   Expected: with `external`, `vorher` stays in the clipboard. With `on`,
+   `hallo` is in it when the window has the focus, and without the focus
+   `vorher` stays; the app never asks for permission. The wrapped version
+   leaves `vorher` in place with `allow-passthrough off` and puts `hallo` in
+   with `allow-passthrough on` despite `external`, on tmux 3.2a also with
+   `set-clipboard off`. If that differs, the description is wrong.
+4. **CI.** In the pull request of the branch, then in `main`.
+   Expected: the workflow "Vendored russh" runs, because the pull request
+   contains its file, and is green, as is CI with the job `licenses`. The
+   pull request template applies only from `main`: a new pull request after
+   the merge gets it as its description.
+5. **Storage locations on macOS**, once a Mac is available. `PRIVACY.md`
+   says "The app stores nothing anywhere else"; for macOS that is measured
+   only after a start without a connection, in CI on Apple silicon and Intel
+   (2026-11-05, PR #31), not with connections and use. On a Mac without an
+   earlier installation (or after deleting the folders from `PRIVACY.md`),
+   install the DMG of the pull request (preview from `packages.yml`), start
+   the app for the first time, add a host, open a terminal, move the window
+   and quit the app. Then run
+   `ls -d ~/Library/*/io.github.itbrain258.aidevbridge*` and look
+   explicitly for
    `~/Library/Preferences/io.github.itbrain258.aidevbridge.plist`,
    `~/Library/Saved Application State/io.github.itbrain258.aidevbridge.savedState`
-   und `~/Library/HTTPStorages/io.github.itbrain258.aidevbridge` beachten.
-   Erwartung: Nur die Orte aus `PRIVACY.md` (`Application Support`, `WebKit`,
-   `Caches`) und `~/.ssh/known_hosts`. Taucht ein weiterer auf, ziehen
-   `PRIVACY.md`, `SECURITY.md` und `guide/data.md` gemeinsam nach, mit dem
-   Ort und dem Weg, ihn zu löschen.
+   and `~/Library/HTTPStorages/io.github.itbrain258.aidevbridge`.
+   Expected: only the locations from `PRIVACY.md` (`Application Support`,
+   `WebKit`, `Caches`) and `~/.ssh/known_hosts`. If another one shows up,
+   bring `PRIVACY.md`, `SECURITY.md` and `guide/data.md` up to date together,
+   with the location and the way to delete it.
 
-| Schritt | Ergebnis | Notiz |
+| Step | Result | Note |
 |---|---|---|
-| Datum, Build, Testhost (tmux) | | |
-| 1 Fehler unter einem Hinweis | | |
-| 2 Tippen über Latenz | | |
-| 3 OSC 52 aus Programmen | | |
+| Date, build, test host (tmux) | | |
+| 1 An error under a notice | | |
+| 2 Typing over latency | | |
+| 3 OSC 52 from programs | | |
 | 4 CI | | |
-| 5 Ablageorte unter macOS | | |
+| 5 Storage locations on macOS | | |
 
-## 12. Sammelliste: Erststart, Seitenleiste und Statusanzeige
+## 12. Combined list: first run, sidebar and status display
 
-Alles, was aus den Specs vom 14.11. und 15.11. am Fenster offen ist, in einer
-Liste und nach Risiko geordnet: zuerst der neue Erststart (noch nie an einem
-echten Host gelaufen, und er fragt nach Schlüssel und Passwort), dann die
-Stellen aus 0.3.5, an denen ein Klick den falschen Host treffen könnte oder
-ein wartender Agent zu übersehen wäre, zuletzt Darstellung und Vorlesen.
-Geprüft ist das alles bisher nur im Headless-Browser gegen Beispieldaten
-([Stand](stand.md), Punkte 17 bis 19). Die Blöcke sind einzeln abnehmbar;
-wer wenig Zeit hat, nimmt A und B.
+Everything from the specs of 2026-11-14 and 2026-11-15 that is still open at
+the window, in one list and ordered by risk: first the new first run (never
+run against a real host yet, and it asks for keys and passwords), then the
+places from 0.3.5 where a click could hit the wrong host or a waiting agent
+could be missed, last display and reading aloud. So far all of this has been
+checked only in the headless browser against sample data
+([status](stand.md), points 17 to 19). The blocks can be accepted one by one;
+if you have little time, take A and B.
 
-Die älteren Abschnitte 1 bis 11 bleiben, wie sie sind. Block E nennt, was
-daraus und aus Punkt 7 des Stands weiter offen ist.
+The older sections 1 to 11 stay as they are. Block E names what is still
+open from them and from point 7 of the status.
 
-**Vorbereitung**
+**Preparation**
 
-- Ein Build, der den Erststart trägt: 0.3.6 oder ein Debug-Bau von `main`
-  nach Pull Request #61.
-- Für Block A eine Instanz ohne gespeicherte Hosts: ein Debug-Bau mit eigenem
-  `AIDEVBRIDGE_SETTINGS_DIR` (siehe Voraussetzungen), dazu ein Testhost, der
-  noch nicht in `~/.ssh/known_hosts` steht. Steht er schon dort, entfällt die
-  Schlüsselabfrage; `ssh-keygen -R <host>` trägt ihn aus.
-- Für A2 ein Host ohne tmux, auf dem sich tmux nachinstallieren lässt, etwa
-  eine frische VM oder ein Container mit sshd. Nicht auf einem Host mit
-  laufenden Sessions tmux entfernen.
-- Für A3 ein Schlüssel, der auf dem Testhost nicht in `authorized_keys`
-  steht, einmal als Datei und einmal als einziger Schlüssel im ssh-agent.
-- Für A5 und A6 der Host aus A2 oder ein eigenes Testkonto, dessen
-  `~/.bashrc` sich gefahrlos ändern lässt. Nicht das Konto, unter dem
-  eigene Sessions laufen: Solange die Zeile steht, stört sie dort jede App
-  und auch `scp` und `rsync`.
-- Für Block B zwei verbundene Hosts mit entbehrlichen Sessions, darunter
-  mindestens sechs mit einem wartenden Agenten (oder nachgestellt, wie in
-  Abschnitt 8), und ein laufender Agent, der zwischen Arbeiten und Warten
-  wechselt.
-- Für Block C ein Android-Telefon und, wenn vorhanden, ein Tablet mit der
-  APK desselben Stands.
-- Für Block D die Windows-Skalierung 100, 125 und 150 %, ein
-  Windows-Kontrastdesign und die Sprachausgabe.
+- A build that carries the first run: 0.3.6 or a debug build of `main` after
+  pull request #61.
+- For block A, an instance without saved hosts: a debug build with its own
+  `AIDEVBRIDGE_SETTINGS_DIR` (see Prerequisites), and a test host that is not
+  in `~/.ssh/known_hosts` yet. If it is already there, the host key prompt
+  does not appear; `ssh-keygen -R <host>` removes it.
+- For A2, a host without tmux on which tmux can be installed afterwards, for
+  example a fresh VM or a container with sshd. Do not remove tmux on a host
+  with running sessions.
+- For A3, a key that is not in `authorized_keys` on the test host, once as a
+  file and once as the only key in the ssh-agent.
+- For A5 and A6, the host from A2 or a test account of its own whose
+  `~/.bashrc` can be changed safely. Not the account your own sessions run
+  under: as long as the line is there, it disturbs every app there, and `scp`
+  and `rsync` too.
+- For block B, two connected hosts with expendable sessions, among them at
+  least six with a waiting agent (or staged, as in section 8), and a running
+  agent that switches between working and waiting.
+- For block C, an Android phone and, if available, a tablet with the APK of
+  the same state.
+- For block D, Windows scaling at 100, 125 and 150 %, a Windows contrast
+  theme and Narrator.
 
-**A. Erststart (neu, Spec vom 15.11. §10)**
+**A. First run (new, first-run spec 2026-11-15 §10)**
 
-1. **Erster Start gegen einen echten Host.** Die Instanz ohne Hosts starten,
-   unter „Suggested hosts“ auf „Connect …“ drücken oder den Host über „Add a
-   host manually“ eintragen.
-   Erwartung: Die Schlüsselabfrage zeigt unter dem Fingerabdruck den Satz
-   „This is expected the first time you connect …“. Nach dem Annehmen steht
-   „Checking …“, dann „… is ready“ mit drei Zeilen (tmux, base64,
-   Socket-Ordner). „Save host“ legt den Host in die Seitenleiste, „New
-   session“ darunter öffnet die erste Session.
-2. **„Check again“ nach nachinstalliertem tmux.** Mit dem Host ohne tmux
-   verbinden, auf dem Host tmux installieren, dann „Check again“.
-   Erwartung: Vorher steht „… is not ready yet“, „Check again“ trägt den
-   Fokus, „Save host“ fehlt. Danach steht „… is ready“, ohne neue Verbindung
-   und ohne erneute Frage nach Passphrase oder Passwort.
-3. **Ein Schlüssel, den der Host nicht annimmt.** Einmal mit der
-   Schlüsseldatei, einmal mit dem ssh-agent verbinden.
-   Erwartung: mit der Datei „The server didn't accept this key for this user.
-   …“, mit dem Agenten „The server didn't accept any key from ssh-agent for
-   this user. …“. Keine der beiden Meldungen behauptet, der Host sei nicht
-   erreichbar.
-4. **„Edit details“ nach einem getippten Passwort.** An einem Vorschlag ohne
-   Schlüssel, den der Agent nicht anmelden kann, in das Feld „Or enter the
-   password for …“ ein falsches Passwort tippen, verbinden, dann an der
-   Fehlermeldung „Edit details“.
-   Erwartung: Das Formular trägt Host, Benutzer und Port des Vorschlags. Es
-   steht kein Passwort darin, und „Password“ ist nicht als Anmeldeart
-   gewählt.
+1. **First start against a real host.** Start the instance without hosts,
+   press "Connect …" under "Suggested hosts" or enter the host through
+   "Add a host manually".
+   Expected: the host key prompt shows the sentence "This is expected the
+   first time you connect …" under the fingerprint. After accepting, it shows
+   "Checking …", then "… is ready" with three lines (tmux, base64, socket
+   folder). "Save host" puts the host into the sidebar, and "New session"
+   under it opens the first session.
+2. **"Check again" after installing tmux.** Connect to the host without tmux,
+   install tmux on the host, then "Check again".
+   Expected: before, it says "… is not ready yet", "Check again" has the
+   focus, "Save host" is missing. After, it says "… is ready", without a new
+   connection and without asking again for a passphrase or password.
+3. **A key the host does not accept.** Connect once with the key file, once
+   with the ssh-agent.
+   Expected: with the file "The server didn't accept this key for this user.
+   …", with the agent "The server didn't accept any key from ssh-agent for
+   this user. …". Neither message claims that the host is unreachable.
+4. **"Edit details" after a typed password.** On a suggestion without a key
+   that the agent cannot sign in, type a wrong password into the field
+   "Or enter the password for …", connect, then choose "Edit details" on the
+   error message.
+   Expected: the form carries host, user and port of the suggestion. There is
+   no password in it, and "Password" is not chosen as the authentication
+   method.
 
-5. **Die Shell schreibt auf die Standardausgabe.** `echo hello` als erste
-   Zeile in die `~/.bashrc` des Testkontos setzen (`ssh <host> true` gibt
-   dann `hello` aus). Einmal mit der Instanz ohne Hosts verbinden, einmal an
-   einem schon gespeicherten Host „Reload sessions“. Dann die Zeile entfernen
-   und „Check again“ beziehungsweise „Retry“.
-   Erwartung: Die Host-Prüfung steht mit „Cannot continue: this host's shell
-   prints text before every SSH command (it starts with "hello") …“. In der
-   Seitenleiste steht statt der Liste „This host's shell prints text on every
-   SSH command …“. Nach dem Entfernen laufen beide durch.
-   Solange die Zeile steht, nicht „New session“ drücken: Die Session
-   entsteht, und die App kann sie nicht zeigen (an den Befehlskernen
-   gemessen am 16.11.,
-   [Messung](messungen/messung-2026-11-16-shell-ausgabe-und-listenfrist.md)).
-6. **Die Shell schreibt nur auf die Fehlerausgabe.** Dieselbe Stelle mit
-   `echo warn >&2`. Danach die Zeile entfernen.
-   Erwartung: Die Host-Prüfung läuft durch. Die Sessions stehen mit ihren
-   Namen in der Liste, ihr Status ist „Unknown“, und der Tooltip nennt die
-   Shell als Grund. An den Befehlskernen gemessen am 16.11. (dieselbe
-   Messung): Eine solche Session lässt sich öffnen und beenden; „New
-   session“ und das Beenden der letzten Session melden einen unbestätigten
-   Ausgang, obwohl beides geschieht; ein Host ohne Session zeigt den Hinweis
-   zur Shell statt einer leeren Liste. Zu notieren, was das Fenster daraus
-   macht.
+5. **The shell writes to standard output.** Put `echo hello` as the first
+   line into the `~/.bashrc` of the test account (`ssh <host> true` then
+   prints `hello`). Connect once with the instance without hosts, and once
+   choose "Reload sessions" on a host that is already saved. Then remove the
+   line and choose "Check again" or "Retry".
+   Expected: the host check stops with "Cannot continue: this host's shell
+   prints text before every SSH command (it starts with "hello") …". In the
+   sidebar, instead of the list, it says "This host's shell prints text on
+   every SSH command …". After the removal both run through.
+   As long as the line is there, do not press "New session": the session is
+   created, and the app cannot show it (measured at the command cores on
+   2026-11-16,
+   [measurement](messungen/messung-2026-11-16-shell-ausgabe-und-listenfrist.md)).
+6. **The shell writes only to standard error.** The same place with
+   `echo warn >&2`. Then remove the line.
+   Expected: the host check runs through. The sessions are in the list with
+   their names, their status is "Unknown", and the tooltip names the shell as
+   the reason. Measured at the command cores on 2026-11-16 (the same
+   measurement): such a session can be opened and ended; "New session" and
+   ending the last session report an unconfirmed outcome although both
+   happen; a host without a session shows the notice about the shell instead
+   of an empty list. Note what the window makes of this.
 
-**B. Der richtige Host und der wartende Agent (0.3.5, Specs vom 14.11.)**
+**B. The right host and the waiting agent (0.3.5, both specs of 2026-11-14)**
 
-1. **Knopfleisten bei mehreren aufgeklappten Hosts.** Zwei Hosts aufklappen,
-   eine Kachel des einen fokussieren. Am anderen, ohne vorher eine Zeile
-   anzuklicken: „Reload sessions“, „New session“ und über `⋯` „Disconnect“.
-   Einmal mit der Maus, einmal mit der Tastatur (Tab in die Leiste,
-   Pfeiltasten).
-   Erwartung: Jede Aktion trifft den Host, an dessen Leiste sie ausgelöst
-   wurde. Der andere bleibt verbunden und behält seine Kacheln.
-2. **Status bei laufenden Agenten.** Einen Agenten arbeiten, fragen und
-   fertig werden lassen.
-   Erwartung: Der Wechsel zwischen Busy, Waiting und Idle ist in der Liste
-   und im Kachelkopf auf einen Blick zu sehen, auch in einer schmalen Kachel,
-   die nur das Zeichen zeigt.
-3. **Eingeklappte Seitenleiste.** Die Seitenleiste einklappen, dann einen
-   Host trennen und eine Session ins Warten bringen.
-   Erwartung: Beides erscheint in der Symbolleiste. Die Tooltips sind lesbar.
-4. **Wartet-Spur.** Die Seitenleiste auf 208, 240 und 320 px ziehen; mehr als
-   fünf Sessions warten lassen.
-   Erwartung: Der Kopf der Spur bleibt bei jeder Breite lesbar, ab der
-   sechsten wartenden Session steht „+n more“.
-5. **Grundtöne bei laufenden Kacheln.** Unter Appearance die vier neuen
-   Grundtöne durchschalten, während Kacheln Ausgabe zeigen und in einer
-   gescrollt und markiert ist.
-   Erwartung: Die Kacheln ändern ihre Größe nicht, Scrollposition und Auswahl
-   bleiben.
+1. **Toolbars with several expanded hosts.** Expand two hosts and focus a
+   tile of one of them. On the other, without clicking one of its rows first:
+   "Reload sessions", "New session" and, through `⋯`, "Disconnect". Once with
+   the mouse, once with the keyboard (Tab into the bar, arrow keys).
+   Expected: every action hits the host on whose bar it was triggered. The
+   other one stays connected and keeps its tiles.
+2. **Status with running agents.** Let an agent work, ask and finish.
+   Expected: the change between Busy, Waiting and Idle can be seen at a
+   glance in the list and in the tile head, also in a narrow tile that shows
+   only the sign.
+3. **Collapsed sidebar.** Collapse the sidebar, then disconnect a host and
+   bring a session to waiting.
+   Expected: both appear in the icon rail. The tooltips are readable.
+4. **Waiting lane.** Drag the sidebar to 208, 240 and 320 px; let more than
+   five sessions wait.
+   Expected: the head of the lane stays readable at every width, and from the
+   sixth waiting session on it says "+n more".
+5. **Backgrounds with live tiles.** Under Appearance, switch through the four
+   new backgrounds while tiles show output and one of them is scrolled and
+   has a selection.
+   Expected: the tiles do not change their size; scroll position and
+   selection stay.
 
-**C. Telefon und Tablet**
+**C. Phone and tablet**
 
-1. **Erste Session mit dem Finger.** Auf dem Telefon einen Host frisch
-   speichern und „New session“ unter ihm antippen.
-   Erwartung: Der Knopf ist mit dem Finger zu treffen, der Dialog öffnet für
-   diesen Host.
-2. **Tablet, nicht kompakt.** Die App auf dem Tablet im Querformat öffnen.
-   Erwartung: Die Symbolleiste steht neben der Touch-Leiste, keine überdeckt
-   die andere.
+1. **First session by finger.** On the phone, save a host fresh and tap
+   "New session" under it.
+   Expected: the button can be hit with a finger, and the dialog opens for
+   this host.
+2. **Tablet, not compact.** Open the app on the tablet in landscape.
+   Expected: the icon rail stands next to the touch bar, and neither covers
+   the other.
 
-**D. Darstellung und Vorlesen**
+**D. Display and reading aloud**
 
-1. **Skalierung 100, 125 und 150 %.**
-   Erwartung: Die Formen auf den Ecken der Kürzel in der Symbolleiste und die
-   Zeichen in den Pillen sind scharf; die Marke und die Zahl im Kopf der
-   Wartet-Spur stehen mittig.
-2. **Windows-Kontrastdesign.**
-   Erwartung: Der Host der fokussierten Kachel trägt eine gestrichelte
-   Kontur; Marke, Wartezähler, Pillen und der Kopf der Spur sind ohne ihre
-   Flächen lesbar. Bekannt und kein Befund: Gefüllte Zeichen fallen weg, in
-   der Zeile der fokussierten Kachel bleiben deshalb nur „Idle“ und „Unknown“
-   sichtbar.
-3. **Sprachausgabe.** Durch Erststart, Seitenleiste und Appearance gehen.
-   Erwartung: Vorgelesen werden der Satz der Schlüsselabfrage, die
-   Überschrift mit dem Ergebnis der Host-Prüfung, der Satz unter „Show tmux
-   sessions“, die Namen der Knöpfe in der Symbolleiste, die Schalter unter
-   Appearance, der Status in der Zeile der fokussierten Kachel und der Kopf
-   der Wartet-Spur.
+1. **Scaling 100, 125 and 150 %.**
+   Expected: the shapes on the corners of the initials in the icon rail and
+   the signs in the pills are sharp; the brand in the sidebar foot and the
+   number in the head of the waiting lane are centred.
+2. **Windows contrast theme.**
+   Expected: the host of the focused tile has a dashed outline; the brand, the
+   waiting counter, the pills and the head of the lane are readable without
+   their fills. Known and not a finding: filled signs drop out, so in the row
+   of the focused tile only "Idle" and "Unknown" stay visible.
+3. **Narrator.** Go through the first run, the sidebar and Appearance.
+   Expected: read aloud are the sentence of the host key prompt, the heading
+   with the result of the host check, the sentence under "Show tmux
+   sessions", the names of the buttons in the icon rail, the switches under
+   Appearance, the status in the row of the focused tile, and the head of the
+   waiting lane.
 
-**E. Weiter offen aus den älteren Abschnitten**
+**E. Still open from the older sections**
 
-Kein neuer Schritt, nur der Zeiger, damit nichts doppelt steht:
+No new step, only the pointer, so that nothing is listed twice:
 
-- Abschnitte 1 bis 8 am echten Fenster: echte Tastatur, Rechtsklick,
-  Skalierung am echten Bildschirm, Standby und Netzwechsel, die Farbthemen;
-  dazu die Abschnitte 10 und 11.
-- Aus dem UI-v2-Tor: WebGL unter 10 Minuten Flutung (Abschnitt 4), Tastatur
-  in Fingerabdruck- und Sessiondialog (Abschnitt 7). Die Dichte mit zwanzig
-  Sessions unter vier Hosts ist als Ziel aufgegeben (Stand, Punkt 18).
-- Der Zweitrechner: Installation nur nach README, Anmeldung mit `id_rsa`,
-  ed25519 und Passwort, eine von Hand gestartete Session mit Status,
-  Deinstallation.
+- Sections 1 to 8 at the real window: real keyboard, right click, scaling on
+  the real screen, standby and network change, the colour themes; and
+  sections 10 and 11.
+- From the UI v2 gate: WebGL under 10 minutes of flooding (section 4),
+  keyboard in the fingerprint and session dialogs (section 7). The density
+  with twenty sessions under four hosts has been given up as a goal (status,
+  point 18).
+- The second computer: installation from the README only, sign-in with
+  `id_rsa`, ed25519 and password, a session started by hand with status,
+  uninstallation.
 
-| Schritt | Ergebnis | Notiz |
+| Step | Result | Note |
 |---|---|---|
-| Datum, Build, Testhosts (tmux), Gerät | | |
-| A1 Erster Start | | |
+| Date, build, test hosts (tmux), device | | |
+| A1 First start | | |
 | A2 Check again | | |
-| A3 Abgelehnter Schlüssel | | |
+| A3 Refused key | | |
 | A4 Edit details | | |
-| A5 Shell schreibt auf die Standardausgabe | | |
-| A6 Shell schreibt auf die Fehlerausgabe | | |
-| B1 Knopfleisten | | |
-| B2 Status bei laufenden Agenten | | |
-| B3 Eingeklappte Seitenleiste | | |
-| B4 Wartet-Spur | | |
-| B5 Grundtöne | | |
-| C1 Erste Session am Telefon | | |
+| A5 Shell writes to standard output | | |
+| A6 Shell writes to standard error | | |
+| B1 Toolbars | | |
+| B2 Status with running agents | | |
+| B3 Collapsed sidebar | | |
+| B4 Waiting lane | | |
+| B5 Backgrounds | | |
+| C1 First session on the phone | | |
 | C2 Tablet | | |
-| D1 Skalierung | | |
-| D2 Kontrastdesign | | |
-| D3 Sprachausgabe | | |
+| D1 Scaling | | |
+| D2 Contrast theme | | |
+| D3 Narrator | | |
 
 ---
 
 ## Log
 
-| Datum | Person | Build | Farben | Maus | Bracketed Paste | Dauerlast | Abriss | Wiederverbinden | Tastatur | Status | Notizen |
+| Date | Person | Build | Colours | Mouse | Bracketed Paste | Sustained load | Connection loss | Reconnecting | Keyboard | Status | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 2026-10-12 | automatisierter Lauf (Fensterabnahme über CDP, keine Handabnahme) | 0.1.2, Debug-Bau vom 12.10. (Code nach der letzten Korrekturrunde) | teilweise: 125 % am echten Bildschirm, 100/150 % emuliert; Kontrastmodus (emuliert) und volle Unterlängen bestanden; 14 Themen nicht geprüft | teilweise: Umschalt+Ziehen + Strg+C legt den Text in die Windows-Zwischenablage (per PowerShell gelesen) und schickt kein ^C; Ziehen kopiert über tmux ebenfalls in die Windows-Zwischenablage, mit „Copied“; Rechtsklick nicht geprüft | bestanden: Strg+V und Umschalt+Einfg fügen geklammert ein, auch Text aus der Windows-Zwischenablage (per PowerShell gesetzt); nichts ausgeführt | nicht geprüft | nicht geprüft | teilweise: Neustart stellt Host, Kachel mit Verlauf, Layout und Seitenleiste her; nicht mehr vorhandene Session ergibt einen leeren Platz ohne Banner; echter Standby nicht geprüft | teilweise: Strg+Umschalt+P/N, Strg+„,“, Strg+=/0, F5 außerhalb des Terminals bestanden; AltGr-Zeichen `@ € \ { [ ] } \| ~` bei bestehender Markierung (als Strg+Alt-Ereignisse über CDP) kommen an und kopieren nichts; echte Tastatur nicht geprüft | teilweise: Host rund 35 min „Online“ ohne Fehlalarm, tmux-Uhr lief | Testinstanz isoliert (eigene `settings.toml`, Sockets `abtest_20261012_w1`/`_w2`). Echte Tastatur, Rechtsklick, 100/150 % am echten Bildschirm, Standby, VPN-Wechsel und Bildschirmleser bleiben Handabnahme. Strg+C direkt nach dem Ziehen auf einem Host mit `mouse on` geht als ^C an die Shell (Spec §6.1/§6.4) — im Alltag beurteilen. |
-| 2026-10-23 | automatisierter Lauf des M1-Tors (CDP und SSH, keine Handabnahme) | 0.2.0, Debug-Bau von 43e41d5, Schritt 7 erneut mit 861e434 | nicht geprüft | nicht geprüft | nicht geprüft | teilweise: vier Kacheln mit `yes`, Fenster bedienbar | teilweise: Kontrollverbindung gezielt beendet (M1-Tor Schritt 6), kein Netzabriss | nicht geprüft | nicht geprüft | bestanden über CDP: Claude Code 2.1.309, Codex 0.164.0, agy 1.4.6; Busy, Waiting, Idle, Unknown, Ended; Fenstertitel, Wartet-Spur, Ctrl+Shift+A; Taskleistenblinken nicht sichtbar | M1-Tor Schritte 1 bis 11 bestanden, Schritt 7 nach Korrektur; Schritt 12 (M2) offen. Bericht: [messung-2026-10-23-m1-tor.md](messungen/messung-2026-10-23-m1-tor.md). |
-| 2026-10-24 (gemeldet) | Maintainer, am Gerät | Stand vom 23.10. | nicht gemeldet | bestanden: echte Maus | nicht gemeldet | nicht gemeldet | nicht gemeldet | bestanden: M2, 10 Minuten Standby, ohne Klick verbunden, Verlauf lesbar, auch mit 8 + 1 Kacheln | bestanden: echte Tastatur | bestanden: Taskleistenblinken; Kasten „Live updates stopped“ nach fünf gescheiterten Kontrollreparaturen | Rest des M1-Tors am Fenster und Schritt 12 (M2) bestanden; damit sind M1- und M2-Tor bestanden. |
+| 2026-10-12 | automated run (window acceptance over CDP, not a hand acceptance) | 0.1.2, debug build of 2026-10-12 (code after the last round of fixes) | partly: 125 % on the real screen, 100/150 % emulated; contrast mode (emulated) and full descenders passed; 14 themes not checked | partly: Shift+drag + Ctrl+C puts the text into the Windows clipboard (read with PowerShell) and sends no ^C; dragging also copies into the Windows clipboard through tmux, with "Copied"; right click not checked | passed: Ctrl+V and Shift+Insert paste bracketed, also text from the Windows clipboard (set with PowerShell); nothing run | not checked | not checked | partly: a restart restores host, tile with history, layout and sidebar; a session that no longer exists gives an empty place without a banner; real standby not checked | partly: Ctrl+Shift+P/N, Ctrl+",", Ctrl+=/0, F5 outside the terminal passed; AltGr characters `@ € \ { [ ] } \| ~` with a selection in place (as Ctrl+Alt events over CDP) arrive and copy nothing; real keyboard not checked | partly: host "Online" for about 35 min without a false alarm, tmux clock ran | Test instance isolated (own `settings.toml`, sockets `abtest_20261012_w1`/`_w2`). Real keyboard, right click, 100/150 % on the real screen, standby, VPN change and screen reader stay hand acceptance. Ctrl+C right after dragging on a host with `mouse on` goes to the shell as ^C (UX spec §6.1/§6.4) — judge in daily use. |
+| 2026-10-23 | automated run of the M1 gate (CDP and SSH, not a hand acceptance) | 0.2.0, debug build of 43e41d5, step 7 again with 861e434 | not checked | not checked | not checked | partly: four tiles with `yes`, window usable | partly: control connection ended on purpose (M1 gate step 6), no network loss | not checked | not checked | passed over CDP: Claude Code 2.1.309, Codex 0.164.0, agy 1.4.6; Busy, Waiting, Idle, Unknown, Ended; window title, waiting lane, Ctrl+Shift+A; taskbar flash not visible | M1 gate steps 1 to 11 passed, step 7 after a fix; step 12 (M2) open. Report: [messung-2026-10-23-m1-tor.md](messungen/messung-2026-10-23-m1-tor.md). |
+| 2026-10-24 (reported) | maintainer, at the device | state of 2026-10-23 | not reported | passed: real mouse | not reported | not reported | not reported | passed: M2, 10 minutes standby, connected without a click, history readable, also with 8 + 1 tiles | passed: real keyboard | passed: taskbar flash; box "Live updates stopped" after five failed control repairs | Rest of the M1 gate at the window and step 12 (M2) passed; with that the M1 and M2 gates are passed. |
 | | | | | | | | | | | | |
