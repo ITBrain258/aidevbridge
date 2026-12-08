@@ -186,7 +186,7 @@ describe("folderNameProblem", () => {
   });
 
   it.each([
-    "new", "with space", "-rf", "--", ".venv", "...", "a;b", "a.b", "#1", "a$(id)", "~", "*", "Grün",
+    "neu", "mit leer", "-rf", "--", ".venv", "...", "a;b", "a.b", "#1", "a$(id)", "~", "*", "Grün",
   ])("allows %j", (name) => {
     expect(folderNameProblem(name)).toBeNull();
   });

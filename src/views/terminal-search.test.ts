@@ -569,7 +569,7 @@ describe("createTerminalSearch: the focus stays in the field", () => {
 
     for (const button of [1, 2]) {
       const event = mouseDown(counter(host), { button });
-      expect(event.defaultPrevented, `key ${button}`).toBe(false);
+      expect(event.defaultPrevented, `button ${button}`).toBe(false);
     }
   });
 

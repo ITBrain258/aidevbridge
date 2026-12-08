@@ -299,17 +299,48 @@ test('XML and SVG: <!-- --> outside CDATA sections', () => {
   assert.deepEqual(commentsOf('icons/a.svg', '<svg><!-- one --></svg>'), ['<!-- one -->']);
 });
 
-test('properties, ProGuard, git and EditorConfig files: whole-line comments only', () => {
+test('properties, git and EditorConfig files: whole-line comments only', () => {
   assert.deepEqual(commentsOf('gradle.properties', '# one\n! two\nkey=value # no\nlong=a\\\n  # continued, no\n'), ['# one', '! two']);
   assert.deepEqual(commentsOf('.gitignore', '# one\n*.log # no\n'), ['# one']);
   assert.deepEqual(commentsOf('src/.gitattributes', '  # one\n*.sh text eol=lf\n'), ['# one']);
-  assert.deepEqual(commentsOf('app/proguard-rules.pro', '# one\n-keep class a.B\n'), ['# one']);
   assert.deepEqual(commentsOf('.editorconfig', '# one\n; two\n[*]\n'), ['# one', '; two']);
+});
+
+test('ProGuard: a # after white space, also after a rule, not inside quotes', () => {
+  const pro = "# one\n-keep class a.B # two\n-injars 'in # no.jar'\n-keep class a.C { *; }\t# three\n";
+  assert.deepEqual(commentsOf('app/proguard-rules.pro', pro), ['# one', '# two', '# three']);
+});
+
+test('PowerShell: a # after = or , starts a comment', () => {
+  assert.deepEqual(commentsOf('a.ps1', '$b=#one\n$c = 1,#two\n$d = a#b\n'), ['#one', '#two']);
+});
+
+test('a construct without its end fails instead of hiding the rest of the file', () => {
+  // A shift inside (( )) is no here-document, so the comment after it is read.
+  assert.deepEqual(commentsOf('ci.yml', 'run: |\n  echo $(( 1 << n ))\n  # still read\n'), ['# still read']);
+  assert.throws(() => commentsOf('ci.yml', 'run: |\n  cat <<EOF\n  # lost\n'), /unterminated here-document EOF/);
+  // The inner " closes the string for this reader, and the ' after it opens
+  // a quote that never closes.
+  const ps = "Write-Host \"$($x -join '\"')\" # one\n# two\n$y = 1\n# three\n";
+  assert.throws(() => commentsOf('a.ps1', ps), /unterminated '/);
+  assert.throws(() => commentsOf('a.py', 'x = """\n# lost\n'), /unterminated """/);
+  assert.throws(() => commentsOf('a.kts', 'val x = """\n// lost\n'), /unterminated """/);
+});
+
+test('the style of HTML and SVG is read as CSS, Android resource styles are not', () => {
+  const html = '<!-- one --><style>a { b: "/*" } /* two */</style><!-- <style>/* no */</style> -->';
+  assert.deepEqual(commentsOf('a.html', html), ['<!-- one -->', '<!-- <style>/* no */</style> -->', '/* two */']);
+  const svg = '<svg><style><![CDATA[ a { fill: red } /* one */ ]]></style><!-- two --></svg>';
+  assert.deepEqual(commentsOf('icons/a.svg', svg), ['<!-- two -->', '/* one */']);
+  assert.deepEqual(commentsOf('res/values/themes.xml', '<style name="T"><item name="a">/* no */</item></style>'), []);
+  assert.throws(() => commentsOf('a.html', '<style>/* open</style>'), /unterminated comment/);
+  assert.throws(() => commentsOf('icons/a.svg', '<svg><style>/* lost */</svg>'), /unterminated <style>/);
 });
 
 test('a file without a comment reader is named as such', () => {
   assert.equal(hasCommentReader('package.json'), false);
   assert.equal(hasCommentReader('tsconfig.json'), true);
+  assert.equal(hasCommentReader('jsconfig.json'), true);
   assert.equal(hasCommentReader('.vscode/extensions.json'), true);
   assert.throws(() => commentsOf('gradlew.bat', '@rem one'), /no comment reader/);
   // The readers make no change of these files checkable.
