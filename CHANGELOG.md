@@ -8,6 +8,7 @@ privately, still under the name agentbridge.
 
 ### Changed
 
+- Project: The changelog, the developer guides and the code comments are in English, and the release text no longer says that the changelog is German.
 - Shell with messages or empty lines: If a host's shell prints messages on standard error or only empty lines on every SSH command, the messages now say what is going on. "New session" reports that the session was probably created and that the app cannot read tmux's answer because of the shell, instead of only "may have taken effect". If the verification list fails after a session is ended, the app asks `tmux -V` once, then says that the session may already be gone and names the shell. The session list says "messages or empty lines" instead of "text", and the raw message says "empty lines" when the shell prints only empty lines. Status and history still need a silent shell.
 
 ## [0.3.10] - 2026-12-06
