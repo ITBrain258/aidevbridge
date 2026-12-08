@@ -42,7 +42,7 @@ the session flow are covered by `acceptance_vm.rs`.
 In the log at the end: one row per run with date, person and build (version
 and commit from Settings → About, "Copy version info"; the brand in the foot
 of the sidebar opens that section), each section marked passed or deviating.
-A finding that blocks the release also goes under "Open until the release" in
+A finding that blocks the release also goes into the open points of
 [`docs/stand.md`](stand.md).
 
 ---
@@ -264,7 +264,7 @@ and until the end of the attempts, whether the app stayed usable.
 
 **What to do:** Put the mouse away. Connect the host with Tab and Enter,
 provoke a TOFU prompt (remove the entry from a copy of `known_hosts`, never
-from the original) and, with the prompt open, go through the window with Tab.
+from the original) and, with the prompt open, tab through the dialog.
 Then switch between the tiles with Ctrl+Shift+1 to 9 and Ctrl+Shift+↑/↓, move
 one with Ctrl+Shift+PageUp/PageDown, jump to the next waiting session with
 Ctrl+Shift+A and open the settings with Ctrl+,: there the arrow keys, Home and
@@ -370,7 +370,7 @@ the public repository).
   | 192.0.2.10 | `m1-f1`, `m1-f2` | `m1-claude1` (`claude`), `m1-codex1` (`codex`) |
   | 192.0.2.20 | `m1-f3` to `m1-f9` | `m1-claude2` (`claude`), `m1-codex` (`codex`) |
 
-  `m1-f5` is the own session of `m1-drei`: it lives on the same tmux server,
+  `m1-f5` is `m1-drei`'s own session: it lives on the same tmux server,
   but it is opened only in step 10 and only through `m1-drei`. `m1-f6` to
   `m1-f9` are needed only from step 10: with them 192.0.2.20 shows eight
   tiles.
@@ -417,7 +417,7 @@ the public repository).
    are still open from step 3) and start `yes` in all four flood tiles.
    Expected: the session row of `m1-claude2` jumps to Waiting and stands at
    the top of the waiting lane as soon as Claude asks for approval; note the
-   second. Over SSH it is compared with the time from
+   time to the second. Over SSH it is compared with the time from
    `claude agents --json`, with the clock offset of the VMs taken out.
    Target: within 4 s. The window stays usable. Then end `yes` in all four
    tiles with Ctrl+C and answer Claude with "No".
@@ -507,7 +507,7 @@ entry `m1-drei` and delete the probe files (`/tmp/m1-*`,
 <a id="10-änderungen-aus-dem-code-review-vom-2610"></a>
 ## 10. Changes from the code review of 2026-10-26
 
-Once before the next tag, on the state with all changes from the
+Once before the next tag, on the build with all changes from the
 [implementation plan](plans/2026-10-26-review-umsetzung.md). What tests do not
 show: the console with real permissions and a real CSP, input while a
 terminal opens, the messages at the window, and two windows on one
@@ -558,12 +558,12 @@ terminal opens, the messages at the window, and two windows on one
    after attaching, the shell pastes the same text as a block without running
    it. The large paste arrives complete. From the waiting lane the keys land
    in the prompt of the agent after the redraw. This case is the maintainer's
-   veto point (U5): if the buffered input gets in the way there, that decides
-   whether it stays.
+   veto point (U5): if the buffered input gets in the way there, the
+   maintainer decides whether it stays.
 4. **Refused agent signature** (only with suitable hardware). Empty the agent
    (`ssh-add -D`), load only a FIDO key (sk-ed25519), connect with sign-in
    through the agent and do not touch the key; alternatively, on macOS, only
-   `ssh-add -c <Schlüssel>` and refuse the confirmation.
+   `ssh-add -c <key>` and refuse the confirmation.
    Expected: "Secure signing failed. Try again or choose another
    authentication method." instead of "Host not reachable…" and no further
    confirmation prompt. Second case (since 0.2.7): also load a second key,
@@ -577,7 +577,7 @@ terminal opens, the messages at the window, and two windows on one
    name or address, without a user name, spaces or any of , * ? ! [ ] | @ #
    / or backslash."; nothing is saved, the old entry stays, and
    `~/.ssh/known_hosts` is unchanged. A DNS name, an IPv4 and an IPv6 address
-   (also link-local with `%<Schnittstelle>`) connect as before.
+   (also link-local with `%<interface>`) connect as before.
 6. **Saving and two windows.** Drag the sidebar and zoom with Ctrl+mouse
    wheel. Then start the test instance twice, add host X in one and host Y in
    the other, quit both and start one again.
@@ -613,7 +613,7 @@ terminal opens, the messages at the window, and two windows on one
     `packages.yml` once by hand with **release**. At the tag: the run replaces
     no file, the build provenance step shows one attestation per attached
     file, and
-    `gh attestation verify <Datei> --repo ITBrain258/aidevbridge --signer-workflow ITBrain258/aidevbridge/.github/workflows/packages.yml --source-ref refs/tags/v<Version>`
+    `gh attestation verify <file> --repo ITBrain258/aidevbridge --signer-workflow ITBrain258/aidevbridge/.github/workflows/packages.yml --source-ref refs/tags/v<version>`
     reports "Verification succeeded!" for the ZIP and the DMG.
 12. **License pages.** In the folder `licenses` of the ZIP, the installer and
     the app.
@@ -670,9 +670,9 @@ only by chance, because the clock would have to jump exactly during a query.
    another host without a tile, make `settings.toml` read-only and remove this
    host. After that, click another session that is not shown yet, so that the
    limit notice appears. Do this three times, and close the notice a
-   different way each time: wait 6 s, press into a tile, "Dismiss" on the
+   different way each time: wait 6 s, click into a tile, "Dismiss" on the
    notice. Finally remove the write protection.
-   Expected: the limit notice replaces the error while it stands. When it
+   Expected: the limit notice replaces the error while it is shown. When it
    closes, the error is back (for example "Could not remove …"), together
    with "Copy details". Only "Dismiss" on the error closes the banner.
 2. **Typing over latency.** On the host with noticeable latency, hold a key
@@ -682,21 +682,21 @@ only by chance, because the clock would have to jump exactly during a query.
    per packet round trip.
 3. **OSC 52 from programs.** Checks the new description in `SECURITY.md` and
    `guide/limits.md`; the app itself does not change here. On the host,
-   `tmux -L <Testsocket> show -s set-clipboard` first shows `external`. In
+   `tmux -L <test-socket> show -s set-clipboard` first shows `external`. In
    Notepad, copy the word `vorher`. In a tile of the test instance, run
    `printf '\033]52;c;%s\a' "$(printf hallo | base64)"` and paste in
-   Notepad. Then set `tmux -L <Testsocket> set -g set-clipboard on` on the
+   Notepad. Then set `tmux -L <test-socket> set -g set-clipboard on` on the
    host and repeat the command with the focus on the window. Copy `vorher`
    once more and start the command with `sleep 5;` in front of it while
    another window is in the foreground. Then reset with
-   `tmux -L <Testsocket> set -g set-clipboard external` and, with the focus,
+   `tmux -L <test-socket> set -g set-clipboard external` and, with the focus,
    check the version wrapped in tmux's passthrough:
    `printf '\033Ptmux;\033\033]52;c;%s\a\033\\' "$(printf hallo | base64)"`,
    once with `allow-passthrough off`
-   (`tmux -L <Testsocket> show -gw allow-passthrough`), once after
-   `tmux -L <Testsocket> set -g allow-passthrough on`, each time after a
+   (`tmux -L <test-socket> show -gw allow-passthrough`), once after
+   `tmux -L <test-socket> set -g allow-passthrough on`, each time after a
    freshly copied `vorher`. Finally,
-   `tmux -L <Testsocket> set -g allow-passthrough off`. If you have a host
+   `tmux -L <test-socket> set -g allow-passthrough off`. If you have a host
    with tmux 3.2a (Ubuntu 22.04), you can check the wrapped version there
    with `set-clipboard off` too.
    Expected: with `external`, `vorher` stays in the clipboard. With `on`,
@@ -764,7 +764,7 @@ open from them and from point 7 of the status.
   with running sessions.
 - For A3, a key that is not in `authorized_keys` on the test host, once as a
   file and once as the only key in the ssh-agent.
-- For A5 and A6, the host from A2 or a test account of its own whose
+- For A5 and A6, the host from A2 or a dedicated test account whose
   `~/.bashrc` can be changed safely. Not the account your own sessions run
   under: as long as the line is there, it disturbs every app there, and `scp`
   and `rsync` too.
@@ -772,7 +772,7 @@ open from them and from point 7 of the status.
   least six with a waiting agent (or staged, as in section 8), and a running
   agent that switches between working and waiting.
 - For block C, an Android phone and, if available, a tablet with the APK of
-  the same state.
+  the same build.
 - For block D, Windows scaling at 100, 125 and 150 %, a Windows contrast
   theme and Narrator.
 
@@ -794,10 +794,10 @@ open from them and from point 7 of the status.
 3. **A key the host does not accept.** Connect once with the key file, once
    with the ssh-agent.
    Expected: with the file "The server didn't accept this key for this user.
-   …", with the agent "The server didn't accept any key from ssh-agent for
+   …", with ssh-agent "The server didn't accept any key from ssh-agent for
    this user. …". Neither message claims that the host is unreachable.
 4. **"Edit details" after a typed password.** On a suggestion without a key
-   that the agent cannot sign in, type a wrong password into the field
+   that ssh-agent cannot sign in, type a wrong password into the field
    "Or enter the password for …", connect, then choose "Edit details" on the
    error message.
    Expected: the form carries host, user and port of the suggestion. There is
@@ -808,7 +808,7 @@ open from them and from point 7 of the status.
    line into the `~/.bashrc` of the test account (`ssh <host> true` then
    prints `hello`). Connect once with the instance without hosts, and once
    choose "Reload sessions" on a host that is already saved. Then remove the
-   line and choose "Check again" or "Retry".
+   line and choose "Check again" (first run) or "Retry" (saved host).
    Expected: the host check stops with "Cannot continue: this host's shell
    prints text before every SSH command (it starts with "hello") …". In the
    sidebar, instead of the list, it says "This host's shell prints text on
@@ -923,5 +923,5 @@ No new step, only the pointer, so that nothing is listed twice:
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | 2026-10-12 | automated run (window acceptance over CDP, not a hand acceptance) | 0.1.2, debug build of 2026-10-12 (code after the last round of fixes) | partly: 125 % on the real screen, 100/150 % emulated; contrast mode (emulated) and full descenders passed; 14 themes not checked | partly: Shift+drag + Ctrl+C puts the text into the Windows clipboard (read with PowerShell) and sends no ^C; dragging also copies into the Windows clipboard through tmux, with "Copied"; right click not checked | passed: Ctrl+V and Shift+Insert paste bracketed, also text from the Windows clipboard (set with PowerShell); nothing run | not checked | not checked | partly: a restart restores host, tile with history, layout and sidebar; a session that no longer exists gives an empty place without a banner; real standby not checked | partly: Ctrl+Shift+P/N, Ctrl+",", Ctrl+=/0, F5 outside the terminal passed; AltGr characters `@ € \ { [ ] } \| ~` with a selection in place (as Ctrl+Alt events over CDP) arrive and copy nothing; real keyboard not checked | partly: host "Online" for about 35 min without a false alarm, tmux clock ran | Test instance isolated (own `settings.toml`, sockets `abtest_20261012_w1`/`_w2`). Real keyboard, right click, 100/150 % on the real screen, standby, VPN change and screen reader stay hand acceptance. Ctrl+C right after dragging on a host with `mouse on` goes to the shell as ^C (UX spec §6.1/§6.4) — judge in daily use. |
 | 2026-10-23 | automated run of the M1 gate (CDP and SSH, not a hand acceptance) | 0.2.0, debug build of 43e41d5, step 7 again with 861e434 | not checked | not checked | not checked | partly: four tiles with `yes`, window usable | partly: control connection ended on purpose (M1 gate step 6), no network loss | not checked | not checked | passed over CDP: Claude Code 2.1.309, Codex 0.164.0, agy 1.4.6; Busy, Waiting, Idle, Unknown, Ended; window title, waiting lane, Ctrl+Shift+A; taskbar flash not visible | M1 gate steps 1 to 11 passed, step 7 after a fix; step 12 (M2) open. Report: [messung-2026-10-23-m1-tor.md](messungen/messung-2026-10-23-m1-tor.md). |
-| 2026-10-24 (reported) | maintainer, at the device | state of 2026-10-23 | not reported | passed: real mouse | not reported | not reported | not reported | passed: M2, 10 minutes standby, connected without a click, history readable, also with 8 + 1 tiles | passed: real keyboard | passed: taskbar flash; box "Live updates stopped" after five failed control repairs | Rest of the M1 gate at the window and step 12 (M2) passed; with that the M1 and M2 gates are passed. |
+| 2026-10-24 (reported) | maintainer, at the device | build of 2026-10-23 | not reported | passed: real mouse | not reported | not reported | not reported | passed: M2, 10 minutes standby, connected without a click, history readable, also with 8 + 1 tiles | passed: real keyboard | passed: taskbar flash; box "Live updates stopped" after five failed control repairs | Rest of the M1 gate at the window and step 12 (M2) passed; with that the M1 and M2 gates are passed. |
 | | | | | | | | | | | | |
