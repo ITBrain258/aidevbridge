@@ -1,67 +1,68 @@
-# aidevbridge im Google Play Store: Anleitung
+# aidevbridge on the Google Play Store: a guide
 
-Stand 06.11.2026. Diese Anleitung führt vom fertigen Android-Projekt in `main`
-bis zur App im Play Store und zu jedem späteren Update. Die Entscheidungen
-dahinter stehen in der [Spec](specs/2026-10-27-android-design.md), der Stand
-der Schritte im [Plan](plans/2026-10-27-android.md).
+As of 2026-11-06. This guide leads from the finished Android project in `main`
+to the app on the Play Store and to every later update. The decisions behind
+it are in the [Android spec 2026-10-27](specs/2026-10-27-android-design.md),
+the state of the steps in the
+[Android plan 2026-10-27](plans/2026-10-27-android.md).
 
-Grob: **A** ist erledigt. **B** und **D** sind je etwa eine Viertelstunde am PC.
-**C** ist die Play Console mit Wartezeiten bei Google: Kontoprüfung (Tage),
-für ein neues privates Konto ein geschlossener Test mit 12 Testern über 14
-Tage, danach die Prüfung der App (meist 1 bis 7 Tage). **E** ist jedes
-spätere Update: ein Tag, sonst nichts.
-
----
-
-## A Was schon erledigt ist
-
-Alles hier liegt in `main`; seit 0.2.4 hängt die APK an jedem Release.
-
-- **Android-Projekt** unter `src-tauri/gen/android`: Ziel Android 17 (API 37),
-  ab Android 7.0 mit Android System WebView ab 105 (sonst ein Hinweis beim
-  Start mit Weg in den Play Store), App-Icon, dunkles Theme, randlose Darstellung mit Platz für
-  Systemleisten und Tastatur, keine Cloud-Sicherung der Schlüssel,
-  Berechtigungen Internet und ab Android 17 „Geräte in der Nähe“ für Hosts im
-  lokalen Netz.
-- **Backend**: läuft auf Android (eigene Ordner der App statt `~/.ssh`),
-  Schlüssel auf dem Gerät erzeugen oder importieren.
-- **Oberfläche fürs Telefon**: kompakte Ansicht mit Session-Schublade,
-  Tastenleiste (Esc, Tab, Strg, Alt, Pfeile …), Android-Zurück-Geste.
-- **CI** `.github/workflows/android.yml`: baut bei jedem Tag AAB und APK,
-  signiert sie in einem eigenen Job, hängt die APK ans GitHub-Release und lädt
-  das AAB zu Google Play, sobald ein Dienstkonto hinterlegt ist (D2).
-- **Store-Eintrag** in `fastlane/metadata/android/` (Deutsch und Englisch):
-  Titel, Kurz- und Langbeschreibung, Änderungstext, Icon 512 × 512,
-  Feature-Grafik 1024 × 500. Datenschutzerklärung `PRIVACY.md`.
-- **Lizenzauswahl für Android** (`docs/release/license-selection.android-universal.json`):
-  Rust-Krates, NDK-Teile und alle Java-/Kotlin-Bibliotheken; der Release-Lauf
-  legt die Texte in die App und prüft sie (Spec §8).
-
-Was fehlt und nur du tun kannst: Konten anlegen und bestätigen, Bildschirmfotos
-vom echten Gerät und der Test am Telefon.
+In short: **A** is done. **B** and **D** each take about a quarter of an hour
+at the PC. **C** is the Play Console, with waiting times at Google: the account
+check (days), for a new personal account a closed test with 12 testers over 14
+days, then the review of the app (usually 1 to 7 days). **E** is every later
+update: a tag, nothing else.
 
 ---
 
-## B Am PC, einmalig
+## A What is already done
 
-### B1 Werkzeuge und Signaturschlüssel
+Everything here is in `main`; since 0.2.4 the APK is attached to every release.
 
-Für lokale Bauten: Android-SDK (Plattform `platforms;android-37.0`, Build-Tools, NDK r29) in
-`%LOCALAPPDATA%\Android\Sdk`, JDK 21 in `%USERPROFILE%\.jdks\jdk-21.0.12.1+1` und
-die Rust-Ziele für Android. Der Signaturschlüssel liegt außerhalb des
-Repositorys; `scripts/android-github-secrets.ps1` sucht ihn in
-`%USERPROFILE%\aidevbridge-android-signing\`. Die Secrets für das Signieren in
-der CI liegen im Environment `android-release` (D1).
+- **Android project** under `src-tauri/gen/android`: target Android 17 (API
+  37), from Android 7.0 with Android System WebView 105 or newer (otherwise a
+  notice at start with a way into the Play Store), app icon, dark theme,
+  edge-to-edge display with room for the system bars and the keyboard, no
+  cloud backup of the keys, the permissions Internet and, from Android 17,
+  "Nearby devices" for hosts on the local network.
+- **Backend**: runs on Android (the app's own folders instead of `~/.ssh`),
+  generates or imports keys on the device.
+- **Phone interface**: compact view with a session drawer, key bar (Esc, Tab,
+  Ctrl, Alt, arrows …), Android back gesture.
+- **CI** `.github/workflows/android.yml`: builds AAB and APK on every tag,
+  signs them in a job of its own, attaches the APK to the GitHub release and
+  uploads the AAB to Google Play once a service account is set up (D2).
+- **Store listing** in `fastlane/metadata/android/` (German and English):
+  title, short and full description, release notes, icon 512 × 512, feature
+  graphic 1024 × 500. Privacy policy `PRIVACY.md`.
+- **License selection for Android** (`docs/release/license-selection.android-universal.json`):
+  Rust crates, NDK parts and all Java/Kotlin libraries; the release run puts
+  the texts into the app and checks them (Android spec 2026-10-27 §8).
 
-### B2 Windows-Entwicklermodus (für lokale Android-Bauten)
+What is missing, and only you can do: create and verify the accounts, take
+screenshots on a real device, and test on the phone.
 
-`tauri android build` hängt die gebaute Bibliothek per Symlink ein, und
-Windows erlaubt Symlinks nur im Entwicklermodus:
-**Einstellungen → System → Für Entwickler → Entwicklermodus: Ein.**
-Ohne ihn bricht ein lokaler Bau nach dem Kompilieren mit „Creation symbolic
-link is not allowed“ ab. Die CI braucht das nicht.
+---
 
-Danach baut im Repository:
+## B At the PC, once
+
+### B1 Tools and signing key
+
+For local builds: the Android SDK (platform `platforms;android-37.0`, build
+tools, NDK r29) in `%LOCALAPPDATA%\Android\Sdk`, JDK 21 in
+`%USERPROFILE%\.jdks\jdk-21.0.12.1+1` and the Rust targets for Android. The
+signing key lives outside the repository; `scripts/android-github-secrets.ps1`
+looks for it in `%USERPROFILE%\aidevbridge-android-signing\`. The secrets for
+signing in CI live in the environment `android-release` (D1).
+
+### B2 Windows Developer Mode (for local Android builds)
+
+`tauri android build` links the built library in through a symlink, and
+Windows allows symlinks only in Developer Mode:
+**Settings → System → For developers → Developer Mode: On.**
+Without it, a local build stops after compiling with "Creation symbolic
+link is not allowed". CI does not need it.
+
+After that, this builds in the repository:
 
 ```powershell
 $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
@@ -70,12 +71,13 @@ $env:JAVA_HOME    = "$env:USERPROFILE\.jdks\jdk-21.0.12.1+1"
 npm run tauri -- android build --apk --aab --target aarch64
 ```
 
-Ergebnis, signiert mit deinem Schlüssel:
+The result, signed with your key:
 `src-tauri\gen\android\app\build\outputs\apk\universal\release\app-universal-release.apk`
-und `...\bundle\universalRelease\app-universal-release.aab`.
+and `...\bundle\universalRelease\app-universal-release.aab`.
 
-Ein lokal gebautes Paket enthält die Lizenztexte nur, wenn sie vorher in den
-Assets liegen. Für ein Paket, das du weitergibst oder hochlädst, vor dem Bau:
+A locally built package contains the license texts only if they are in the
+assets before the build. For a package that you pass on or upload, run this
+before the build:
 
 ```powershell
 node scripts/release-licenses.mjs prepare android-universal
@@ -84,152 +86,149 @@ Copy-Item -Recurse -Force out\release-notices-android\* src-tauri\gen\android\ap
 node scripts/release-licenses.mjs check android-universal
 ```
 
-`prepare` lehnt eine geänderte Eingabe ab (dann zuerst die Auswahl neu
-binden, siehe E1) und überschreibt keinen abweichenden alten Ordner
-`out\release-notices-android`; den vorher löschen. Die Release-Läufe der CI
-machen das alles selbst.
+`prepare` refuses a changed input (then rebind the selection first, see E1)
+and does not overwrite an old folder `out\release-notices-android` that
+differs; delete that folder first. The release runs of CI do all of this on
+their own.
 
-**Android Studio** (optional): beim ersten Start „Custom“ wählen und als SDK
-`%LOCALAPPDATA%\Android\Sdk` angeben, dann
-`src-tauri\gen\android` öffnen. Als Gradle-JDK nimmt es Java 21 aus
-`~\.jdks` (das Projekt verlangt es in `gradle/gradle-daemon-jvm.properties`).
-Mit dem mitgelieferten Java 25 ist der Bau nicht getestet.
+**Android Studio** (optional): at the first start, choose "Custom" and give
+`%LOCALAPPDATA%\Android\Sdk` as the SDK, then open
+`src-tauri\gen\android`. As the Gradle JDK it takes Java 21 from
+`~\.jdks` (the project asks for it in `gradle/gradle-daemon-jvm.properties`).
+The build is not tested with the bundled Java 25.
 
-### B3 Auf dem eigenen Telefon testen
+### B3 Test on your own phone
 
-Die Ansicht fürs Telefon lässt sich im Browser nur annähernd prüfen. Am echten
-Telefon:
+The browser can only approximate the phone view. On a real phone:
 
-1. `aidevbridge-<version>-android.apk` von der Seite des Releases laden, aufs
-   Telefon kopieren (Kabel, Cloud, Mail an dich selbst) und dort öffnen;
-   Android fragt einmal, ob diese Quelle Apps installieren darf.
-   Oder per Kabel: Telefon in den Entwickleroptionen auf „USB-Debugging“,
-   dann `& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" install -r <apk>`.
-2. Testen (Checkliste):
-   - Host anlegen mit **Generate new key…**, die angezeigte Zeile auf dem
-     Host an `~/.ssh/authorized_keys` anhängen (etwa über aidevbridge am
-     Desktop), verbinden, Hostschlüssel bestätigen.
-   - Alternativ **Choose file…** mit einer privaten Schlüsseldatei oder
+1. Download `aidevbridge-<version>-android.apk` from the release page, copy it
+   to the phone (cable, cloud, mail to yourself) and open it there;
+   Android asks once whether this source may install apps.
+   Or by cable: turn on "USB debugging" in the phone's developer options,
+   then run `& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" install -r <apk>`.
+2. Test (checklist):
+   - Add a host with **Generate new key…**, append the line it shows to
+     `~/.ssh/authorized_keys` on the host (for example through aidevbridge on
+     the desktop), connect, and confirm the host key.
+   - Alternatively **Choose file…** with a private key file, or
      **Password**.
-   - Session öffnen: Terminal füllt den Bildschirm, Tastatur öffnet beim
-     Tippen, die Tastenleiste steht über der Tastatur, Strg dann C bricht ab,
-     Pfeile funktionieren in der Shell und in `less`.
-   - Oben „Sessions“: Schublade auf und zu, Zurück-Geste schließt sie, eine
-     zweite Session öffnen und zwischen beiden wechseln.
-   - App in den Hintergrund und nach ein paar Minuten zurück: der Host
-     verbindet sich neu.
-   - Drehen ins Querformat.
-   - Nur mit Android 17 oder neuer, Host im lokalen Netz (etwa `192.168.x.x`):
-     Vor der ersten Verbindung fragt Android nach „Geräte in der Nähe“;
-     nach „Zulassen“ verbindet die App. Dann unter Einstellungen → Apps →
-     aidevbridge → Berechtigungen → Geräte in der Nähe auf „Nicht zulassen“,
-     erneut verbinden und im Dialog ablehnen: Statt einer
-     Zeitüberschreitung erscheint die Meldung mit dem Weg in die
-     Einstellungen, und die App versucht es nicht von selbst weiter. In den
-     Einstellungen wieder erlauben: Die nächste Verbindung klappt ohne
-     Dialog. Ein Host im Internet verbindet ohne Dialog. Mit mehreren
-     lokalen Hosts und abgelehnter Berechtigung fragt die App beim Start nur
-     einmal. Unter Android 16 und älter erscheint kein Dialog. Wer ein VPN ins
-     eigene Netz hat (etwa WireGuard): mit abgelehnter Berechtigung über das
-     VPN verbinden; die Verbindung klappt, und nach einer Unterbrechung
-     verbindet die App von selbst neu, ohne Meldung zur Berechtigung.
-3. **Bildschirmfotos:** Unter
-   `fastlane/metadata/android/<Sprache>/images/phoneScreenshots/` liegen schon
-   drei vorläufige (Terminal, Hostliste, neuer Schlüssel). Sie zeigen die
-   echte Oberfläche mit Beispieldaten, gerendert im Browser mit
-   `scripts/readme-images/render.mjs phones`; Schriften und
-   Systemleisten weichen vom Telefon ab. Besser: beim Test eigene vom Telefon
-   machen (Ein/Aus + Leiser) und die Dateien `1.png` usw. ersetzen. Keine
-   echten Hostnamen oder Inhalte zeigen, die du nicht veröffentlichen willst.
+   - Open a session: the terminal fills the screen, the keyboard opens when
+     you type, the key bar sits above the keyboard, Ctrl then C interrupts,
+     and the arrows work in the shell and in `less`.
+   - "Sessions" at the top: open and close the drawer, the back gesture
+     closes it, open a second session and switch between the two.
+   - Send the app to the background and return after a few minutes: the
+     host reconnects.
+   - Rotate to landscape.
+   - Only with Android 17 or newer and a host on the local network (such as
+     `192.168.x.x`): before the first connection, Android asks for "Nearby
+     devices"; after "Allow" the app connects. Then set Settings → Apps →
+     aidevbridge → Permissions → Nearby devices to "Don't allow", connect
+     again and decline in the dialog: instead of a timeout, the message with
+     the way into the settings appears, and the app does not keep trying on
+     its own. Allow it again in the settings: the next connection works
+     without a dialog. A host on the internet connects without a dialog. With
+     several local hosts and the permission declined, the app asks only once
+     at start. On Android 16 and older, no dialog appears. If you have a VPN
+     into your own network (such as WireGuard): connect over the VPN with the
+     permission declined; the connection works, and after an interruption
+     the app reconnects on its own, without a message about the permission.
+3. **Screenshots:** under
+   `fastlane/metadata/android/<language>/images/phoneScreenshots/` there are
+   already three provisional ones (terminal, host list, new key). They show
+   the real interface with sample data, rendered in the browser with
+   `scripts/readme-images/render.mjs phones`; fonts and system bars differ
+   from the phone. Better: take your own on the phone during the test
+   (Power + Volume down) and replace the files `1.png` and so on. Do not show
+   real host names or content that you do not want to publish.
 
-Fehler oder Auffälligkeiten notieren und vor dem nächsten Release beheben.
+Note errors and anything odd, and fix them before the next release.
 
-### B4 Signaturschlüssel sichern
+### B4 Back up the signing key
 
-Den Ordner mit Schlüssel und Passwort (Vorgabe
-`%USERPROFILE%\aidevbridge-android-signing\`) an einen zweiten Ort kopieren:
-Passwortmanager mit Dateianhang oder verschlüsselter USB-Stick. Nie ins Repository, nie in Chat
-oder Mail.
+Copy the folder with the key and the password (default
+`%USERPROFILE%\aidevbridge-android-signing\`) to a second place:
+a password manager with a file attachment, or an encrypted USB stick. Never
+into the repository, never into a chat or a mail.
 
 ---
 
 ## C Google Play Console
 
-### C1 Entwicklerkonto anlegen
+### C1 Create the developer account
 
-1. <https://play.google.com/console/signup> mit dem Google-Konto, unter dem
-   die App erscheinen soll.
-2. **Kontotyp:** „Für mich selbst“ (privat) oder „Für eine Organisation“
-   (braucht eine D-U-N-S-Nummer). Für ein Open-Source-Projekt einer Person:
-   privat.
-3. Einmalige Gebühr 25 US-Dollar.
-4. **Identität bestätigen:** Ausweis, Adresse, Telefonnummer, Kontakt-E-Mail.
-   Dazu bestätigt die Play-Console-App auf einem Android-Telefon, dass du
-   Zugang zu einem echten Gerät hast. Die Prüfung dauert Stunden bis einige
-   Tage.
-5. Öffentlich sichtbar sind der Entwicklername und eine Kontakt-E-Mail. Nimm
-   ruhig eine eigene Adresse dafür; die private Anschrift bleibt bei einem
-   privaten Konto ohne Verkäufe verborgen.
+1. <https://play.google.com/console/signup> with the Google account under
+   which the app is to appear.
+2. **Account type:** personal (for yourself) or an organization (needs a
+   D-U-N-S number). For an open source project of one person: personal.
+3. One-time fee of 25 US dollars.
+4. **Verify your identity:** ID document, address, phone number, contact
+   email. In addition, the Play Console app on an Android phone confirms that
+   you have access to a real device. The check takes from hours to a few
+   days.
+5. The developer name and a contact email are public. Feel free to use a
+   separate address for this; the private postal address stays hidden for a
+   personal account without sales.
 
-### C2 App anlegen
+### C2 Create the app
 
-**Alle Apps → App erstellen**
+**All apps → Create app**
 
-| Feld | Eintrag |
+| Field | Entry |
 | --- | --- |
-| App-Name | `aidevbridge` |
-| Standardsprache | Englisch (USA) – en-US |
-| App oder Spiel | App |
-| Kostenlos oder kostenpflichtig | Kostenlos |
-| Erklärungen | Richtlinien für Entwickler und US-Exportgesetze bestätigen |
+| App name | `aidevbridge` |
+| Default language | English (United States) – en-US |
+| App or game | App |
+| Free or paid | Free |
+| Declarations | Confirm the Developer Program Policies and US export laws |
 
-Der Paketname steht ab dem ersten Upload fest:
+The package name is fixed from the first upload on:
 `io.github.itbrain258.aidevbridge`.
 
-### C3 Store-Eintrag
+### C3 Store listing
 
-**Wachstum → Store-Präsenz → Haupteintrag im Store**
+**Grow → Store presence → Main store listing**
 
-- App-Name: Inhalt von `fastlane/metadata/android/en-US/title.txt`
-- Kurzbeschreibung: `.../en-US/short_description.txt`
-- Vollständige Beschreibung: `.../en-US/full_description.txt`
-  (die `<b>`-Auszeichnung übernimmt Play)
-- App-Symbol: `.../en-US/images/icon.png`
-- Feature-Grafik: `.../en-US/images/featureGraphic.png`
-- Screenshots Telefon: `.../en-US/images/phoneScreenshots/1.png` bis `3.png`
-  oder deine eigenen aus B3 (mindestens 2)
-- Optional Tablet-Screenshots (7 und 10 Zoll), sonst erscheint die App auf
-  Tablets mit dem Hinweis, nicht dafür gestaltet zu sein.
+- App name: the content of `fastlane/metadata/android/en-US/title.txt`
+- Short description: `.../en-US/short_description.txt`
+- Full description: `.../en-US/full_description.txt`
+  (Play accepts the `<b>` markup)
+- App icon: `.../en-US/images/icon.png`
+- Feature graphic: `.../en-US/images/featureGraphic.png`
+- Phone screenshots: `.../en-US/images/phoneScreenshots/1.png` to `3.png`
+  or your own from B3 (at least 2)
+- Optional tablet screenshots (7 and 10 inch); without them, the app appears
+  on tablets with the note that it is not designed for them.
 
-Dann **Übersetzung hinzufügen → Deutsch (de-DE)** mit den Dateien aus `de-DE`.
+Then **Add translation → German (de-DE)** with the files from `de-DE`.
 
-**Store-Einstellungen:** App-Kategorie **Tools**, Tags z. B. „Entwickler“,
-Kontakt-E-Mail (öffentlich), Website
+**Store settings:** app category **Tools**, tags (for example one for
+developers), contact email (public), website
 `https://github.com/ITBrain258/aidevbridge`.
 
-### C4 Datenschutzerklärung
+### C4 Privacy policy
 
-**Richtlinien → App-Inhalte → Datenschutzerklärung:**
+**Policy → App content → Privacy policy:**
 `https://github.com/ITBrain258/aidevbridge/blob/main/PRIVACY.md`.
 
-### C5 App-Inhalte (Fragebögen)
+### C5 App content (questionnaires)
 
-**Richtlinien → App-Inhalte**, jeweils „Starten“:
+**Policy → App content**, "Start" for each:
 
-| Abschnitt | Antwort |
+| Section | Answer |
 | --- | --- |
-| Anzeigen | Nein, keine Anzeigen |
-| App-Zugriff | „Alle oder einige Funktionen sind eingeschränkt“ → Anleitung unten |
-| Einstufung | Fragebogen, Kategorie „Alle anderen App-Typen“; alle Fragen Nein (keine Gewalt, keine Sexualität, kein Glücksspiel, kein Nutzer-zu-Nutzer-Austausch, kein Standort teilen, keine digitalen Käufe) → PEGI 3 / USK 0 |
-| Zielgruppe | 18 Jahre und älter; „Spricht die App Kinder an?“ Nein |
-| Nachrichten-App | Nein |
-| Datensicherheit | siehe unten |
-| Werbe-ID | Nein, die App verwendet keine Werbe-ID |
-| Behörden-App | Nein |
-| Finanzfunktionen | Keine |
-| Gesundheit | Keine Gesundheitsfunktionen |
+| Ads | No, no ads |
+| App access | "All or some functionality is restricted" → instructions below |
+| Content rating | Questionnaire, category "All Other App Types"; every question No (no violence, no sexuality, no gambling, no user-to-user interaction, no location sharing, no digital purchases) → PEGI 3 / USK 0 |
+| Target audience | 18 and over; appeals to children: No |
+| News app | No |
+| Data safety | see below |
+| Advertising ID | No, the app does not use an advertising ID |
+| Government app | No |
+| Financial features | None |
+| Health | No health features |
 
-**App-Zugriff, Text für die Prüfer** (englisch):
+**App access, text for the reviewers** (English):
 
 > aidevbridge is an SSH client. It needs no account. To try the main
 > function, add any Linux host that you can reach over SSH and that has tmux
@@ -238,204 +237,204 @@ Kontakt-E-Mail (öffentlich), Website
 > ~/.ssh/authorized_keys on the host), and tap Connect. The host's tmux
 > sessions appear in the list; tap one to open its terminal.
 
-Wenn du einen Prüfhost bereitstellen willst (beschleunigt die Prüfung, ist
-aber nicht nötig): einen kleinen VPS mit eigenem Benutzer, nur tmux, und
-dessen Zugangsdaten hier eintragen.
+If you want to provide a test host (it speeds up the review, but is not
+needed): set up a small VPS with a user of its own and only tmux, and enter
+its credentials here.
 
-**Datensicherheit:**
+**Data safety:**
 
-1. „Erhebt oder teilt deine App erforderliche Nutzerdatentypen?“ → **Nein**.
-   Begründung für dich: Die App überträgt Daten nur an Server, die der Nutzer
-   selbst einträgt, und nur Ende-zu-Ende-verschlüsselt per SSH; Google nimmt
-   so übertragene Daten von der Angabepflicht aus. An dich oder Dritte geht
-   nichts.
-2. Damit ist der Fragebogen fertig: Die Fragen nach Verschlüsselung und
-   Löschung stellt Play nur nach einem „Ja“.
+1. "Does your app collect or share any of the required user data types?" →
+   **No**. The reason, for you: the app sends data only to servers that the
+   user enters, and only end-to-end encrypted over SSH; Google exempts data
+   sent this way from the disclosure. Nothing goes to you or to third
+   parties.
+2. That completes the questionnaire: Play asks the questions about
+   encryption and deletion only after a "Yes".
 
-Die Berechtigung `ACCESS_LOCAL_NETWORK` („Geräte in der Nähe“, ab Ziel-SDK
-37) ändert an diesen Antworten nichts: Die App sucht keine Geräte und erhebt
-nichts, sie verbindet nur zu den eingetragenen Hosts. Ein eigenes
-Erklärungsformular für diese Berechtigung nennt Googles Doku nicht; beim
-ersten App Bundle mit Ziel-SDK 37 trotzdem prüfen, ob die Play Console etwas
-anmerkt.
+The permission `ACCESS_LOCAL_NETWORK` ("Nearby devices", from target SDK
+37) changes none of these answers: the app does not search for devices and
+collects nothing, it only connects to the hosts entered. Google's
+documentation names no separate declaration form for this permission; with
+the first App Bundle for target SDK 37, check anyway whether the Play Console
+flags anything.
 
-### C6 Erste Version hochladen (interner Test)
+### C6 Upload the first version (internal testing)
 
-Die allererste Version muss von Hand hochgeladen werden; danach übernimmt die
-CI.
+The very first version must be uploaded by hand; after that, CI takes over.
 
-1. **Testen und veröffentlichen → Testen → Interner Test → Neuen Release
-   erstellen.**
-2. **App-Signatur:** „Play App Signing“ mit von Google erstelltem Schlüssel
-   annehmen (Voreinstellung). Dein Schlüssel ist ab dann der Upload-Schlüssel.
-3. App Bundle hochladen: das signierte AAB aus dem Lauf eines Tags (Abschnitt E,
-   Artefakt `android-signed`).
-4. Release-Name z. B. `0.2.5`, Versionshinweise aus `changelogs/default.txt`.
-5. **Speichern → Release überprüfen → Roll-out für internen Test starten.**
-6. **Tester:** E-Mail-Liste anlegen (bis 100), Link zum Beitreten an dich und
-   die Tester schicken. Die App kommt dann über Play aufs Telefon.
+1. **Test and release → Testing → Internal testing → Create new
+   release.**
+2. **App signing:** accept "Play App Signing" with a key created by Google
+   (the default). From then on, your key is the upload key.
+3. Upload the App Bundle: the signed AAB from the run of a tag (section E,
+   artifact `android-signed`).
+4. Release name such as `0.2.5`, release notes from `changelogs/default.txt`.
+5. **Save → Review release → Start rollout to Internal testing.**
+6. **Testers:** create an email list (up to 100), and send the join link to
+   yourself and the testers. The app then reaches the phone through Play.
 
-Play meldet vielleicht „Keine Deobfuskierungsdatei“ und „native
-Debugsymbole fehlen“. Beides sind Hinweise, keine Fehler; die CI lädt die
-R8-Zuordnung (`mapping.txt`) ab dem zweiten Upload mit.
+Play may warn that there is no deobfuscation file and that native debug
+symbols are missing. Both are notices, not errors; CI uploads the R8 mapping
+(`mapping.txt`) from the second upload on.
 
-### C7 Geschlossener Test mit 12 Testern (nur neue private Konten)
+### C7 Closed test with 12 testers (new personal accounts only)
 
-Neue private Entwicklerkonten dürfen erst in die Produktion, wenn ein
-geschlossener Test mit **mindestens 12 Testern** **14 Tage am Stück** lief.
+New personal developer accounts may go to production only after a closed test
+with **at least 12 testers** has run for **14 days in a row**.
 
-1. **Testen → Geschlossener Test → Track „Alpha“ → Tester:** eine Google
-   Group oder E-Mail-Liste mit mindestens 12 Personen (Kollegen, Freunde;
-   jede braucht ein Google-Konto und ein Android-Gerät).
-2. Release aus dem internen Test in den geschlossenen Test übernehmen
-   („Release hochstufen“) oder die Spur `alpha` fest einstellen (D3).
-3. Jeder Tester öffnet den Beitrittslink, nimmt teil, installiert die App und
-   behält sie 14 Tage. Fällt die Zahl darunter, beginnt die Frist neu.
-4. Danach erscheint im **Dashboard „Produktionszugriff beantragen“**: ein
-   paar Fragen zum Test beantworten. Google antwortet meist binnen einer
-   Woche.
+1. **Testing → Closed testing → track "Alpha" → Testers:** a Google
+   Group or email list with at least 12 people (colleagues, friends; each
+   needs a Google account and an Android device).
+2. Move the release from internal testing to the closed test ("Promote
+   release"), or set the track to `alpha` for good (D3).
+3. Each tester opens the join link, opts in, installs the app and keeps it
+   for 14 days. If the number drops below that, the period starts again.
+4. After that, the **Dashboard** shows **"Apply for production access"**:
+   answer a few questions about the test. Google usually answers within a
+   week.
 
-Ein Organisationskonto braucht diesen Schritt nicht.
+An organization account does not need this step.
 
-### C8 Produktion
+### C8 Production
 
-**Produktion → Neuen Release erstellen** (oder den Release aus dem
-geschlossenen Test hochstufen) → Länder wählen (alle) → **Zur Prüfung
-senden.** Die erste Prüfung dauert meist 1 bis 7 Tage. Danach ist die App
-öffentlich unter
+**Production → Create new release** (or promote the release from the
+closed test) → choose the countries (all) → **Send for
+review.** The first review usually takes 1 to 7 days. After that, the app is
+public at
 <https://play.google.com/store/apps/details?id=io.github.itbrain258.aidevbridge>.
 
 ---
 
-## D Automatisierung einrichten, einmalig
+## D Set up automation, once
 
-### D1 Signaturschlüssel in die CI
+### D1 Signing key into CI
 
-Einmalig im Repository (erledigt am 29.10.):
+Once, in the repository (done on 2026-10-29):
 
 ```powershell
 pwsh -File scripts/android-github-secrets.ps1
 ```
 
-Das legt das GitHub-Environment `android-release` an, erlaubt es nur Tags
-`v*` und setzt darin die vier Secrets `ANDROID_KEYSTORE_BASE64`,
-`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. Nur
-die Jobs `sign` und `play` eines Tag-Laufs sehen sie. Die Regel „nur Tags“ ist
-der eigentliche Schutz: Ohne sie könnte jeder Workflow eines Branches im
-Repository das Environment nennen und den Schlüssel lesen. Dazu kommt das
-Ruleset „Release tags v*“ (Settings → Rules → Rulesets, seit 29.10.): Nur ein
-Admin darf solche Tags anlegen, verschieben oder löschen.
+This creates the GitHub environment `android-release`, allows it only for tags
+`v*` and sets the four secrets `ANDROID_KEYSTORE_BASE64`,
+`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` in
+it. Only the jobs `sign` and `play` of a tag run see them. The rule "tags only"
+is the actual protection: without it, any workflow of any branch in the
+repository could name the environment and read the key. In addition, the
+ruleset "Release tags v*" (Settings → Rules → Rulesets, since 2026-10-29) lets
+only an admin create, move or delete such tags.
 
-Mit `-RequireApproval` wartet zusätzlich jeder dieser Läufe auf deine
-Freigabe unter **Actions → Lauf → Review deployments**, je Release zweimal
-(Signieren, Upload zu Play). Prüfen lässt sich beides unter **GitHub →
-Settings → Environments → android-release**.
+With `-RequireApproval`, each of these runs also waits for your approval under
+**Actions → the run → Review deployments**, twice per release (signing, upload
+to Play). You can check both under **GitHub → Settings → Environments →
+android-release**.
 
-### D2 Zugang der CI zu Google Play
+### D2 CI access to Google Play
 
-1. <https://console.cloud.google.com> → neues Projekt „aidevbridge-play“.
-2. **APIs & Dienste → Bibliothek → „Google Play Android Developer API“ →
-   Aktivieren.**
-3. **IAM & Verwaltung → Dienstkonten → Dienstkonto erstellen**, Name
-   `github-release`, keine Rolle zuweisen → fertig. Dann beim Dienstkonto
-   **Schlüssel → Schlüssel hinzufügen → JSON** → die Datei wird
-   heruntergeladen.
-4. **Play Console → Nutzer und Berechtigungen → Neue Nutzer einladen:** die
-   E-Mail des Dienstkontos (`github-release@…iam.gserviceaccount.com`).
-   Unter **App-Berechtigungen** aidevbridge hinzufügen mit
-   „Releases für Test-Tracks veröffentlichen“ und, wenn die CI auch direkt in
-   die Produktion soll, „Releases in der Produktion veröffentlichen …“.
-   **Nutzer einladen.**
-5. Im Repository:
+1. <https://console.cloud.google.com> → new project "aidevbridge-play".
+2. **APIs & Services → Library → "Google Play Android Developer API" →
+   Enable.**
+3. **IAM & Admin → Service accounts → Create service account**, name
+   `github-release`, assign no role → done. Then, at the service account,
+   **Keys → Add key → JSON** → the file is downloaded.
+4. **Play Console → Users and permissions → Invite new users:** the
+   email address of the service account
+   (`github-release@…iam.gserviceaccount.com`). Under **App permissions**,
+   add aidevbridge with "Release apps to testing tracks" and, if CI should also
+   release straight to production, "Release to production …".
+   **Invite user.**
+5. In the repository:
 
    ```powershell
    pwsh -File scripts/android-github-secrets.ps1 -SkipKeystore -PlayServiceAccountJson "$HOME\Downloads\<datei>.json"
    ```
 
-   Danach die JSON-Datei löschen.
+   Then delete the JSON file.
 
-### D3 Spur wählen (optional)
+### D3 Choose the track (optional)
 
-Ohne weitere Einstellung lädt jeder Tag in den **internen Test**; von dort
-stufst du in der Play Console hoch. Wer direkt veröffentlichen will:
+Without further settings, every tag uploads to **internal testing**; from
+there you promote it in the Play Console. To publish directly:
 **GitHub → Settings → Secrets and variables → Actions → Variables:**
-`PLAY_TRACK` = `production` (oder `alpha` für den geschlossenen Test).
-Solange die App noch nie geprüft wurde, verlangt Play Entwürfe: dann
-`PLAY_RELEASE_STATUS` = `draft` und den Entwurf in der Console freigeben. Ein
-Lauf von Hand nimmt diese Variable mit der Wahl `variable` (Voreinstellung)
-oder eine andere Spur, die du dort wählst.
+`PLAY_TRACK` = `production` (or `alpha` for the closed test).
+As long as the app has never been reviewed, Play requires drafts: then set
+`PLAY_RELEASE_STATUS` = `draft` and release the draft in the Console. A
+manual run takes this variable with the choice `variable` (the default), or
+another track that you choose there.
 
 ---
 
-## E Jede neue Version
+## E Every new version
 
-1. Version erhöhen wie bisher: `npm run bump 0.3.0`, `CHANGELOG.md` pflegen.
-2. **Lizenzauswahlen neu binden**, nach dem Erhöhen der Version: Jede Auswahl
-   (Windows, macOS, Android) bindet die Quellen, Lockdateien und Workflows mit
-   ihren Hashes; nach jeder Änderung daran lehnt der Release-Lauf sie ab, und
-   `licenses:derive` verlangt die neue Version in der Windows-Auswahl. Den
-   Ablauf beschreiben [Lizenzen pflegen](lizenzen-pflegen.md#eigene-quellen) und
-   `CONTRIBUTING.md`, Abschnitt „Releases“.
-3. Store-Text für diese Version in beiden Sprachen:
-   `fastlane/metadata/android/<Sprache>/changelogs/<versionCode>.txt`, mit
-   versionCode = Major × 1.000.000 + Minor × 1.000 + Patch (0.2.8 → 2008,
-   0.3.0 → 3000; höchstens 500 Zeichen). Fehlt die Datei, scheitert
-   `scripts/store-changelog.test.mjs` (Job `scripts`, Pflicht vor dem Merge);
-   lädt ein Tag ohne sie zu Google Play hoch, nimmt `android.yml` mit einer
-   Warnung `default.txt`, und Play zeigt „Erste Android-Version“. Dazu die
-   englische Kurzfassung für die Release-Seite auf GitHub,
-   `docs/release/notes/<Version>.md`, für alle Plattformen geschrieben; ohne
-   sie scheitert `scripts/release-notes.test.mjs`.
-4. **Probelauf ohne Tag**, vor jedem Tag: auf dem Release-Branch **Actions →
-   Android → Run workflow → release ✓** und ebenso **Packages → release ✓**. Das
-   baut alles wie ein Release und prüft die Lizenztexte und die Produktversion
-   der Auswahlen, signiert und veröffentlicht aber nichts. Die Pflicht-Checks
-   des Pull Requests prüfen die Produktversion nicht.
-5. Release-Branch per Pull Request nach `main` führen. Bis zum Tag nichts
-   mehr mergen, was eine gebundene Datei ändert, etwa `android.yml` oder ein
-   Actions-Update von Dependabot. Dann prüfen, dass `package.json` auf dem
-   Merge-Commit die neue Version trägt, und auf `main` den Tag setzen: Beide
-   Workflows bauen ein Release nur aus einem Commit, der auf `main` liegt.
-   Tags `v*` darf nur ein Admin anlegen (D1):
+1. Raise the version as before: `npm run bump 0.3.0`, update `CHANGELOG.md`.
+2. **Rebind the license selections**, after raising the version: each
+   selection (Windows, macOS, Android) binds the sources, lockfiles and
+   workflows by their hashes; after any change to them, the release run
+   refuses it, and `licenses:derive` asks for the new version in the Windows
+   selection. The steps are in
+   [Maintaining the licenses](lizenzen-pflegen.md#own-sources) and in
+   `CONTRIBUTING.md`, section "Releases".
+3. The store text for this version in both languages:
+   `fastlane/metadata/android/<language>/changelogs/<versionCode>.txt`, with
+   versionCode = major × 1,000,000 + minor × 1,000 + patch (0.2.8 → 2008,
+   0.3.0 → 3000; at most 500 characters). Without the file,
+   `scripts/store-changelog.test.mjs` fails (job `scripts`, required before
+   the merge); if a tag uploads to Google Play without it, `android.yml`
+   takes `default.txt` with a warning, and Play shows "First Android
+   release". In addition, the short English summary for the release page on
+   GitHub, `docs/release/notes/<version>.md`, written for all platforms;
+   without it, `scripts/release-notes.test.mjs` fails.
+4. **Test run without a tag**, before every tag: on the release branch,
+   **Actions → Android → Run workflow → release ✓**, and the same for
+   **Packages → release ✓**. This builds everything like a release and checks
+   the license texts and the product version of the selections, but signs and
+   publishes nothing. The required checks of the pull request do not check
+   the product version.
+5. Merge the release branch into `main` through a pull request. Until the tag,
+   merge nothing else that changes a bound file, such as `android.yml` or an
+   Actions update from Dependabot. Then check that `package.json` carries the
+   new version on the merge commit, and set the tag on `main`: both workflows
+   build a release only from a commit that is on `main`.
+   Only an admin may create tags `v*` (D1):
 
    ```powershell
    git tag v0.3.0
    git push origin v0.3.0
    ```
 
-6. Automatisch: `packages.yml` baut Windows und macOS, `android.yml` baut,
-   signiert, hängt `aidevbridge-0.3.0-android.apk` ans Release und lädt das
-   AAB in die Play-Spur. Mit `-RequireApproval` (D1) wartet der Android-Lauf
-   dabei auf deine Freigabe. Die Marke „Latest“ bekommt das Release erst,
-   wenn die APK und die Desktop-Pakete daran hängen; bis dahin zeigt
-   `/releases/latest` auf das vorige.
-7. In der Play Console den Release hochstufen (wenn nicht direkt
+6. Automatically: `packages.yml` builds Windows and macOS; `android.yml`
+   builds, signs, attaches `aidevbridge-0.3.0-android.apk` to the release and
+   uploads the AAB to the Play track. With `-RequireApproval` (D1), the
+   Android run waits for your approval. The release gets the "Latest" mark
+   only when the APK and the desktop packages are attached to it; until then,
+   `/releases/latest` points to the previous one.
+7. In the Play Console, promote the release (unless the track is
    `production`).
 
-Scheitert ein Job, im Lauf des Tags **Re-run failed jobs**: Das nimmt die
-schon signierten Dateien. Ein neuer Lauf von Hand (**Run workflow**, Tag
-`v0.3.0`) muss unter „Use workflow from“ den Tag wählen, nicht `main`, sonst
-lässt das Environment ihn nicht an den Schlüssel; er baut und signiert neu.
-Eine schon hochgeladene Version nimmt Play nicht noch einmal an; dann eine
-neue Patch-Version.
+If a job fails, use **Re-run failed jobs** in the run of the tag: it takes
+the files that are already signed. A new manual run (**Run workflow**, tag
+`v0.3.0`) must select the tag under "Use workflow from", not `main`; otherwise
+the environment does not let it at the key. Such a run builds and signs
+again. Play does not accept an uploaded version a second time; in that case,
+make a new patch version.
 
 ---
 
-## F Wenn etwas hakt
+## F When something goes wrong
 
-| Meldung | Ursache und Abhilfe |
+| Message | Cause and fix |
 | --- | --- |
-| `Creation symbolic link is not allowed for this system` | Windows-Entwicklermodus fehlt (B2). |
-| `Unsupported class file major version 69` | Ein Gradle oder Plugin läuft mit Java 25; `JAVA_HOME` auf das JDK 21 setzen bzw. in Android Studio Gradle-JDK 21 wählen. |
-| `Dependency verification failed` | Eine Abhängigkeit ist neu oder hat eine andere Prüfsumme als in `gradle/verification-metadata.xml`; nach einer gewollten Änderung die Datei neu schreiben ([Lizenzen pflegen](lizenzen-pflegen.md#android-bibliotheken)). |
-| `SDK location not found` | `ANDROID_HOME` setzen oder in `src-tauri/gen/android/local.properties` `sdk.dir=C\:\\Users\\<name>\\AppData\\Local\\Android\\Sdk`. |
-| Play: „Version code … has already been used“ | Version erhöhen (E1). |
-| Play: „Only releases with status draft may be created on draft app“ | `PLAY_RELEASE_STATUS` = `draft` (D3). |
-| Play: „The caller does not have permission“ | Dienstkonto in der Play Console nicht eingeladen oder ohne Recht für die App (D2 Schritt 4); nach dem Einladen kann es bis zu einem Tag dauern. |
-| Build-Job eines Tags: „… is not on main“ | Der Tag zeigt auf einen Commit, der nicht auf `main` liegt. Den Tag auf den Merge-Commit des Release-Pull-Requests setzen (E5). |
-| Build-Job: „The built APK is not aidevbridge …“ | Paketname, versionName oder versionCode der gebauten APK passen nicht zu `package.json`. versionCode 1 und versionName 1.0 heißen, dass `tauri.properties` beim Bau fehlte. |
-| Job `sign`: „Secret … is missing“ | D1 ausführen. |
-| Job `sign` eines Laufs von Hand: „… is not allowed to deploy to android-release“ | Das Environment gilt nur für Tags; „Use workflow from“ auf den Tag stellen (E). |
-| Build-Job eines Tags: „release-licenses: Input changed or missing“ | Die Lizenzauswahl ist nicht neu gebunden (E2). Der Tag selbst lässt sich nicht reparieren: neu binden, neue Patch-Version. |
-| App startet, bleibt aber schwarz | `adb logcat -s RustStdoutStderr Tauri chromium` zeigt die Ursache; bitte mitschicken. |
-| Die Play-Version lässt sich nicht über die GitHub-APK installieren | Gewollt: verschiedene Signaturen (Spec §3). Erst deinstallieren. |
+| `Creation symbolic link is not allowed for this system` | Windows Developer Mode is off (B2). |
+| `Unsupported class file major version 69` | Gradle or a plugin runs on Java 25; set `JAVA_HOME` to JDK 21, or choose Gradle JDK 21 in Android Studio. |
+| `Dependency verification failed` | A dependency is new or has a different checksum than in `gradle/verification-metadata.xml`; after an intended change, write the file again ([Maintaining the licenses](lizenzen-pflegen.md#android-libraries)). |
+| `SDK location not found` | Set `ANDROID_HOME`, or put `sdk.dir=C\:\\Users\\<name>\\AppData\\Local\\Android\\Sdk` in `src-tauri/gen/android/local.properties`. |
+| Play: "Version code … has already been used" | Raise the version (E1). |
+| Play: "Only releases with status draft may be created on draft app" | `PLAY_RELEASE_STATUS` = `draft` (D3). |
+| Play: "The caller does not have permission" | The service account is not invited in the Play Console, or has no rights for the app (D2 step 4); after the invitation, it can take up to a day. |
+| Build job of a tag: "… is not on main" | The tag points to a commit that is not on `main`. Put the tag on the merge commit of the release pull request (E5). |
+| Build job: "The built APK is not aidevbridge …" | The package name, versionName or versionCode of the built APK do not match `package.json`. versionCode 1 and versionName 1.0 mean that `tauri.properties` was missing at build time. |
+| Job `sign`: "Secret … is missing" | Run D1. |
+| Job `sign` of a manual run: "… is not allowed to deploy to android-release" | The environment applies only to tags; set "Use workflow from" to the tag (E). |
+| Build job of a tag: "release-licenses: Input changed or missing" | The license selection was not rebound (E2). The tag itself cannot be repaired: rebind, and make a new patch version. |
+| The app starts but stays black | `adb logcat -s RustStdoutStderr Tauri chromium` shows the cause; please send it along. |
+| The Play version cannot be installed over the GitHub APK | Intended: different signatures (Android spec 2026-10-27 §3). Uninstall first. |
