@@ -86,7 +86,7 @@ Copy-Item -Recurse -Force out\release-notices-android\* src-tauri\gen\android\ap
 node scripts/release-licenses.mjs check android-universal
 ```
 
-`prepare` refuses a changed input (then rebind the selection first, see E1)
+`prepare` refuses a changed input (then rebind the selection first, see E2)
 and does not overwrite an old folder `out\release-notices-android` that
 differs; delete that folder first. The release runs of CI do all of this on
 their own.
