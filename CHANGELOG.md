@@ -11,6 +11,10 @@ privately, still under the name agentbridge.
 - Project: The changelog, the developer guides and the code comments are in English, and the release text no longer says that the changelog is German.
 - Shell with messages or empty lines: If a host's shell prints messages on standard error or only empty lines on every SSH command, the messages now say what is going on. "New session" reports that the session was probably created and that the app cannot read tmux's answer because of the shell, instead of only "may have taken effect". If the verification list fails after a session is ended, the app asks `tmux -V` once, then says that the session may already be gone and names the shell. The session list says "messages or empty lines" instead of "text", and the raw message says "empty lines" when the shell prints only empty lines. Status and history still need a silent shell.
 
+### Security
+
+- serde_json 1.0.157 instead of 1.0.154: fixes RUSTSEC-2026-0650 (a stack overflow when a `Value` is parsed from untrusted input; the app parses the agent list a host returns as JSON) and RUSTSEC-2026-0649 (`RawValue` read from a map).
+
 ## [0.3.10] - 2026-12-06
 
 The "New session" dialog is tidied up and creates a folder on the host on request. The directory picker no longer fails on a shell that prints empty lines on every SSH command.

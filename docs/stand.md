@@ -16,9 +16,11 @@ The numbers stay: code, workflows and other documents cite them. Status is
 one of `open`, `decision` (waits for the maintainer's decision), `hands`
 (waits for the maintainer's hands: a hand check, a console click, an admin
 step), `deferred` or `done`.
-Train 2 (comments and docs in English, with a code freeze since 2026-12-07)
-is tracked in the [train 2 ledger](plans/2026-12-07-train-2-ledger.md); the
-packages Z3.x and Z4.x are in the [roadmap](plans/2026-11-23-fahrplan.md).
+Train 2 (comments and docs in English) finished on 2026-12-08; the
+[train 2 ledger](plans/2026-12-07-train-2-ledger.md) keeps what is left for
+a later decision and its findings 1 to 30. The code freeze that began on
+2026-12-07 holds until the maintainer ends it. The packages Z3.x and Z4.x
+are in the [roadmap](plans/2026-11-23-fahrplan.md).
 The full German text of each point, as of 2026-12-08, is in the
 [archive](plans/2026-12-08-stand-archiv.md), with the decisions and checks.
 
@@ -35,10 +37,10 @@ The full German text of each point, as of 2026-12-08, is in the
 | 9 | macOS | hands | The acceptance at the window of a Mac (macOS spec §9). |
 | 10 | Review of 2026-10-26 | hands | Hand acceptance §10; the maintainer may still object to U1 and U2 and confirm the `#` rule. |
 | 11 | Android | hands | A device test of `STALL_TIMEOUT`; the Play Console steps wait for testers. |
-| 12 | Dependencies | open | Merge serde_json 1.0.157 (PR #119); Jackson 2.18.11 (Z1.5) waits for a device test of the APK. |
+| 12 | Dependencies | open | serde_json 1.0.157 (PR #119) is merged and ships with the next release; Jackson 2.18.11 (Z1.5) waits for a device test of the APK. |
 | 13 | Review of 2026-11-03, deferred | deferred | None until `IdentityAgent` (Z3.4) or Linux packages (Z4.8) bring it back; the macOS part is hand acceptance §11 step 5. |
 | 14 | Review of 2026-11-07 | open | Removing an old host key in the desktop app (Z3.8) comes before the wildcards. |
-| 15 | Review of 2026-11-10 | open | The strict rule for a host key of another type (Z3.12) comes before winget; the maintainer turns on the GitHub setting "Keep my email addresses private". |
+| 15 | Review of 2026-11-10 | open | The strict rule for a host key of another type (Z3.12) comes before winget. The GitHub setting "Keep my email addresses private" is on since 2026-12-08. |
 | 16 | Review of 2026-11-13 | decision | The maintainer decides Shift+F10 with "Screen reader support", best after a real screen reader test. |
 | 17 | Sidebar and backgrounds (spec 2026-11-14) | hands | The six window checks of spec §7 (hand acceptance §12). |
 | 18 | Status display and host toolbar (spec 2026-11-14) | open | After the code freeze, remove the unstyled classes from `sidebar.ts`; window checks of spec §8. |
@@ -116,9 +118,10 @@ The full German text of each point, as of 2026-12-08, is in the
   2026-11-06. In code: the `prepare` name lookup runs outside the bounded
   pool, is abandoned after 10 s but keeps running, and ignores cancellation.
 - **12.** Each update is its own pull request (build provenance and license
-  records bind it). Open: serde_json for RUSTSEC-2026-0649 and -0650 (PR #119,
-  an exception to the freeze; audit red until merged); Jackson 2.15.3 on
-  Android (not reachable, [`SECURITY.md`](../SECURITY.md)); Tauri v3 and
+  records bind it). serde_json 1.0.157 for RUSTSEC-2026-0649 and -0650 is
+  merged (PR #119, an exception to the freeze), not released yet. Open:
+  Jackson 2.15.3 on Android (not reachable,
+  [`SECURITY.md`](../SECURITY.md)); Tauri v3 and
   TypeScript 7 (upstream); Rust 1.99 when a crate needs it; 22 scripts with
   `// @ts-nocheck`. A comment on Eugeny/russh#806 (the second close case of
   our [patch](../vendor/russh/AGENTBRIDGE-PATCH.md)) is held back since 2026-11-15.

@@ -6,6 +6,9 @@ This file tracks the batches and what they find.
 
 - **Started:** 2026-12-07, on the maintainer's word. The code freeze runs from
   then for about 1.5 weeks; measurements and hand checks go on (decision Z).
+- **Finished:** 2026-12-08 with C2 (#126). What is left is under "Left for
+  a later decision" and in the findings; the freeze holds until the
+  maintainer ends it.
 - **Done before:** the rules and tools (PR #81) and the pilot (PR #82).
 - **Release:** PR #85 gets no release of its own; it ships with the next one
   (maintainer, 2026-12-07).
