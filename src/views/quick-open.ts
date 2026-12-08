@@ -31,7 +31,8 @@ export type QuickOpenItem =
       kind: "session";
       hostId: string;
       name: string;
-      /** Only for a session on the default socket (spec 2026-10-25 §7). */
+      /** Only for a session on the default socket (standard-socket spec
+       * 2026-10-25 §7). */
       socket?: SessionSocket;
       hostLabel: string;
       hostname: string;

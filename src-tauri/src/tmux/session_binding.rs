@@ -97,13 +97,13 @@ impl BindingQuery {
         self.attach_guard(&super::HIDE_STATUS, binding, "attach-session")
     }
 
-    /// The guard for a session on the user's default socket (spec 2026-10-25
-    /// §3, §6.4): the same measured test, but `attach-session -E`, so that
-    /// attaching does not apply `update-environment`, and without
-    /// `set -g status off` before it. Measured on 3.3a and 3.6
-    /// (`messung-2026-10-25-standard-socket.md`): it attaches when the binding
-    /// matches, refuses otherwise, starts nothing without a server and leaves
-    /// the session's environment unchanged.
+    /// The guard for a session on the user's default socket (standard-socket
+    /// spec 2026-10-25 §3, §6.4): the same measured test, but
+    /// `attach-session -E`, so that attaching does not apply
+    /// `update-environment`, and without `set -g status off` before it. Measured
+    /// on 3.3a and 3.6 (`messung-2026-10-25-standard-socket.md`): it attaches
+    /// when the binding matches, refuses otherwise, starts nothing without a
+    /// server and leaves the session's environment unchanged.
     pub(in crate::tmux) fn guarded_attach_command_foreign(
         &self,
         binding: PaneIdentity,
@@ -950,9 +950,9 @@ mod tests {
         );
     }
 
-    /// Spec 2026-10-25 §6.2: a session of the group does not bind and names
-    /// the reason; a session outside it binds as usual. The list still has to
-    /// contain the whole group.
+    /// Standard-socket spec 2026-10-25 §6.2: a session of the group does not
+    /// bind and names the reason; a session outside it binds as usual. The
+    /// list still has to contain the whole group.
     #[test]
     fn linked_sessions_stay_unbound_while_the_rest_of_the_list_binds() {
         let l = parse_list(&output(
@@ -1227,8 +1227,8 @@ L|100|1000|$2|solo
     /// On the default socket the same measured guard attaches, only with
     /// `attach-session -E` and no command before it: `if-shell` comes first,
     /// and it starts no server when there is none; nothing sets an option or
-    /// the environment, or ends or detaches another client (spec 2026-10-25
-    /// §3, §6.4).
+    /// the environment, or ends or detaches another client (standard-socket
+    /// spec 2026-10-25 §3, §6.4).
     #[test]
     fn foreign_attach_is_the_measured_guard_with_e_and_nothing_before_it() {
         let q = BindingQuery::new(query());

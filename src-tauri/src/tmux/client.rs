@@ -218,8 +218,8 @@ impl TmuxClient {
     }
 
     /// The inventory query of this socket. On the default socket it tolerates
-    /// session groups (spec 2026-10-25 §6.2): their sessions stay unbound,
-    /// and the rest of the inventory counts.
+    /// session groups (standard-socket spec 2026-10-25 §6.2): their sessions
+    /// stay unbound, and the rest of the inventory counts.
     pub fn inventory_query(
         &self,
         version: MeasuredVersion,
@@ -341,9 +341,9 @@ impl TmuxClient {
 }
 
 /// The client of the own socket: reads like [`TmuxClient`] and is the only
-/// one that may change a server: set options, create and end sessions (spec
-/// 2026-10-25 §3, §6.1). It exists only for an [`OwnSocket`]; the user's
-/// default socket never gets one.
+/// one that may change a server: set options, create and end sessions
+/// (standard-socket spec 2026-10-25 §3, §6.1). It exists only for an
+/// [`OwnSocket`]; the user's default socket never gets one.
 pub struct OwnTmuxClient {
     reader: TmuxClient,
 }
@@ -379,18 +379,18 @@ impl OwnTmuxClient {
         Ok(())
     }
 
-    /// Sets the server options before any session exists.
+    /// Sets the global options before any session exists.
     ///
-    /// The order is not style but a condition:
+    /// Two rules hold:
     /// - `history-limit` applies only to panes created AFTER it is set
     ///   (measured, not documented; see
     ///   `history_limit_is_set_before_sessions_exist`). Hence `start-server`
     ///   and `set -g history-limit` always BEFORE `create_session`, never
     ///   after.
-    /// - `remain-on-exit` MUST go through `setw -g`, not `set -g`: with
-    ///   `set -g` the tmux server dies at start (measured). Without this
-    ///   option `#{pane_dead}` can never become 1, and the state "ended"
-    ///   would be unreachable.
+    /// - `remain-on-exit` goes through `setw -g` because it is a window option;
+    ///   on tmux 3.3a `set -g` gave the same result (spec 2026-07-25, V21).
+    ///   Without this option `#{pane_dead}` can never become 1, and the state
+    ///   "ended" would be unreachable.
     ///
     /// Also measured: a server started by `start-server` has no sessions.
     /// tmux's own server option `exit-empty` is "on" by default: a server
@@ -580,9 +580,9 @@ impl OwnTmuxClient {
 impl TmuxClient {
     /// The version of this socket's running server (`#{version}`), not that
     /// of the `tmux` in the `PATH`: another tmux may have started the default
-    /// socket (spec 2026-10-25 §6.2). `list-sessions` starts no server
-    /// (messung-2026-10-25-standard-socket.md, §1). `Ok(None)` means no server,
-    /// or a server without a session. The absence is proven as in
+    /// socket (standard-socket spec 2026-10-25 §6.2). `list-sessions` starts
+    /// no server (messung-2026-10-25-standard-socket.md, §1). `Ok(None)` means
+    /// no server, or a server without a session. The absence is proven as in
     /// [`Self::observe_sessions`] when `installed` (the `tmux -V` of the
     /// `PATH`, which the caller already has) has a path prediction; otherwise,
     /// for 3.0 and unmeasured versions, by the same diagnosis as in
@@ -682,8 +682,8 @@ mod tests {
         OwnTmuxClient::new(&OwnSocket::new(name).unwrap())
     }
 
-    /// Only the default socket tolerates session groups (spec 2026-10-25
-    /// §6.2).
+    /// Only the default socket tolerates session groups (standard-socket spec
+    /// 2026-10-25 §6.2).
     #[test]
     fn only_the_default_socket_tolerates_linked_windows() {
         let strict = InventoryQuery::named(MeasuredVersion::V3_6, "sock").unwrap();

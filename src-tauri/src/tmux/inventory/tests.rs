@@ -535,9 +535,9 @@ fn linked_windows_are_explicitly_unsupported_not_absent() {
     );
 }
 
-/// Spec 2026-10-25 §6.2: on the default socket only the sessions of a group
-/// drop out; the others stay a complete inventory. The discarded lines are
-/// still checked, and the command stays the same.
+/// Standard-socket spec 2026-10-25 §6.2: on the default socket only the
+/// sessions of a group drop out; the others stay a complete inventory. The
+/// discarded lines are still checked, and the command stays the same.
 #[test]
 fn a_tolerant_query_drops_only_the_sessions_that_share_windows() {
     let data = "B|100|1000
@@ -588,9 +588,9 @@ fn multiple_sessions_windows_and_dead_panes_are_numeric_evidence_only() {
     incomplete(&data.replace("11|0|1|0|1|2", "11|0|1|0|1|3"));
 }
 
-/// Spec 2026-10-25 §6.2: the server version is matched exactly like
-/// `tmux -V`, and on the default socket it counts only where binding,
-/// confirmation and the guard with `-E` are measured.
+/// Standard-socket spec 2026-10-25 §6.2: the server version is matched
+/// exactly like `tmux -V`, and on the default socket it counts only where
+/// binding, confirmation and the guard with `-E` are measured.
 #[test]
 fn server_versions_are_exact_and_only_measured_ones_serve_the_default_socket() {
     assert_eq!(

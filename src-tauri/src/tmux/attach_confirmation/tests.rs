@@ -257,9 +257,9 @@ fn a_foreign_client_with_no_detach_on_destroy_does_not_break_the_listing() {
         .is_some());
 }
 
-/// Spec 2026-10-25 §6.2: on the default socket, foreign clients of every kind
-/// are attached. None of them makes the confirmation fail; the own row stays
-/// strict and may occur only once.
+/// Standard-socket spec 2026-10-25 §6.2: on the default socket, foreign
+/// clients of every kind are attached. None of them makes the confirmation
+/// fail; the own row stays strict and may occur only once.
 #[test]
 fn foreign_clients_of_any_kind_leave_the_own_row_standing() {
     let own = j_line("attached,focused,UTF-8", "1000");
@@ -392,7 +392,7 @@ fn socket_binding_requires_matching_named_and_absolute_responses() {
 }
 
 /// On the default socket the binding attaches with `-E` and leaves the user's
-/// status line alone (spec 2026-10-25 §6.4).
+/// status line alone (standard-socket spec 2026-10-25 §6.4).
 #[test]
 fn a_binding_on_the_default_socket_attaches_with_e_and_keeps_the_status_line() {
     let selected = pane();
