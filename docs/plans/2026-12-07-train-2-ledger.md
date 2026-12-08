@@ -9,6 +9,10 @@ This file tracks the batches and what they find.
 - **Done before:** the rules and tools (PR #81) and the pilot (PR #82).
 - **Release:** PR #85 gets no release of its own; it ships with the next one
   (maintainer, 2026-12-07).
+- **Exception to the freeze:** serde_json 1.0.157 for RUSTSEC-2026-0649 and
+  -0650 (PR #119, maintainer, 2026-12-08); whether a release follows is
+  decided separately. Until it is merged, the audit job is red on every
+  pull request that runs it.
 
 ## How a batch runs
 
@@ -92,7 +96,7 @@ top.
 | T3 | `keyboard*`, `keymap.ts`, `touch-*`, `platform`, `icons*`, `i18n/`, `random-id*`, `version`, `globals.d.ts`, `theme*` | 430 | #90 | merged |
 | T4 | `terminal-{clipboard,fit,open-queue,prefs}*`, `views/terminal-menu*`, `views/terminal-search*` | 410 | #91 | merged |
 | T5 | `main.ts` | 830 | #103 | merged |
-| T6 | `main.test.ts` | 1050 | #106 | CI |
+| T6 | `main.test.ts` | 1050 | #106 | merged |
 | T7 | `terminal.ts` | 610 | #105 | merged |
 | T8 | `terminal.test.ts` | 590 | #110 | merged |
 | T9 | `views/sidebar.ts` | 830 | #107 | merged |
@@ -105,10 +109,13 @@ top.
 | T16 | `views/host-form*`, `views/host-key-prompt*` | 460 | #97 | merged |
 | T17 | `views/directory-tree*` | 560 | #100 | merged |
 | T18 | the other small views, `views/types.ts`, `views/quick-open.test.ts`, `views/capacity-errors.contract.test.ts` | 390 | #99 | merged |
-| T19 | `views/settings-*`, `styles.test.ts`, `ipc.contract.test.ts`, `source-hygiene.test.ts`, `index.html`, `vite.config.ts`, `vitest.config.ts` | 440 | #114 | CI |
+| T19 | `views/settings-*`, `styles.test.ts`, `ipc.contract.test.ts`, `source-hygiene.test.ts`, `index.html`, `vite.config.ts`, `vitest.config.ts` | 440 | #114 | merged |
 | S1 | `scripts/`, `fastlane/store-graphics/` | 410 | #113 | CI |
-| M1 | workflows, `dependabot.yml`, `.gitignore`, PowerShell, Python | 170 |  | review |
-| M2 | `src-tauri/Cargo.toml`, the Android project (Gradle, Kotlin, XML, properties) | 110 |  | review |
+| M1 | workflows, `dependabot.yml`, `.gitignore`, PowerShell, Python | 170 | #117 | CI |
+| M2 | `src-tauri/Cargo.toml`, the Android project (Gradle, Kotlin, XML, properties) | 110 | #118 | CI |
+| P1 | `CHANGELOG.md`, the release text in `scripts/release-notes.mjs` | 290 | #122 | CI |
+| P2 | `docs/lizenzen-pflegen.md`, `docs/android-veroeffentlichung.md` | 440 | #120 | CI |
+| P3 | `docs/abnahme-handarbeit.md` | 910 | #121 | CI |
 
 Files without German lines still get the pass for work history and join the
 ratchet with their directory.
@@ -125,6 +132,14 @@ tests (perhaps `src-tauri/tests/` as a whole), `scripts/`,
 **Then the prose:** CHANGELOG, the developer guides, `docs/release` and
 `stand.md` as a status table. Before translating the CHANGELOG, check what
 parses it (`scripts/store-changelog.test.mjs`, the release scripts).
+- P1 to P3 are translations with a fidelity review. The file names stay;
+  linked headings keep their old slugs as `<a id>` anchors.
+- `docs/release/` stays German: every file there is a dated record, and
+  the license selections or the release scripts bind most of them. It
+  belongs to the archive, like specs, plans and measurement reports.
+- Still open: `stand.md` as an English status table with the point
+  numbers kept (code, workflows and `.gitignore` cite points 8, 13 and
+  18; the release scripts read its header line).
 
 **At the end:** the umlaut rule in `src/source-hygiene.test.ts` falls, and the
 ratchet covers the whole code base.
@@ -422,3 +437,17 @@ is fixed in this train.
     - A manual run of `android.yml` from a branch would have `sign` and
       `play` refused, because `android-release` allows tags v* only
       (inferred from the policy, not observed).
+29. **Guides that were already out of date in German** (P2, P3, read from
+    the code; translated as they stood):
+    - `docs/android-veroeffentlichung.md` E4 says the required checks do
+      not compare the product version; `scripts` is a required check and
+      `release-version.test.mjs` compares `scope.product_version` of all
+      three selections. E2 says every selection binds workflows; only the
+      Android selection binds one (`android.yml`). Its "As of" date
+      predates later changes.
+    - `docs/abnahme-handarbeit.md`: §9 reads the commit from the sidebar,
+      which no longer shows it; §10 step 12 expects crypto-bigint 0.7.10,
+      ctutils 0.4.6 and tokio 1.53.3 (now 0.7.11, 0.4.8, 1.54.1); §12 B1
+      disconnects "through `⋯`", but Disconnect is a button of its own;
+      §12 A5 warns not to press New session, which the app now disables
+      on such a host; §9 quotes "Capacity", which is not a UI string.
