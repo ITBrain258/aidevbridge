@@ -1,13 +1,12 @@
-// Erzeugt src/icons.ts aus lucide-static. Aufruf: npm run gen:icons
-// Die 18 Namen sind die Liste aus der UI-v2-Spec §13.1 plus "trash-2"
-// (Sichtpruefung 2026-09-07 der UI-v2-Spec: "End session…" ist ein
-// Icon-Knopf in der Sessionzeile)
-// plus "chevron-up" und "case-sensitive" (UX-Spec §6.6: Suchleiste, vorheriger
-// Treffer und "Aa") plus "menu" (kompakte Ansicht) plus "panel-left-close" und
-// "panel-left-open" (Spec 2026-11-14 §2: Seitenleiste ein- und ausklappen)
-// plus "folder", "folder-plus" und "house" (Spec 2026-12-06 §4: Baum im Dialog
-// "New session");
-// ein fehlendes SVG ist ein harter Fehler, kein leeres Icon.
+// Generates src/icons.ts from lucide-static: `npm run gen:icons`.
+// The 24 names are the 15 of UI v2 spec §13.1, plus "trash-2" ("End
+// session…" is an icon button in the session row; UI v2 spec, visual check
+// 2026-09-07), "chevron-up" and "case-sensitive" (UX spec §6.6: the search
+// bar's previous match and "Aa"), "menu" (the compact view), "panel-left-close"
+// and "panel-left-open" (sidebar spec 2026-11-14 §2: collapsing and expanding
+// the sidebar), and "folder", "folder-plus" and "house" (the tree of the "New
+// session" dialog, session dialog spec 2026-12-06 §4).
+// A missing SVG is a hard error, not an empty icon.
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";

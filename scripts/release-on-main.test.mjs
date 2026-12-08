@@ -9,17 +9,17 @@ import { commitOnMain, defaultRemote } from './release-on-main.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./release-on-main.mjs', import.meta.url));
 
-// Die Pruefung laeuft im Workflow in einem flachen Checkout (ein Commit, wie
-// actions/checkout ihn holt) gegen das Repository auf GitHub. Hier steht an
-// dessen Stelle ein Repository in einem temporaeren Ordner, erreichbar ueber
-// eine file://-URL, und der Checkout entsteht auf dieselbe Weise: git init,
-// ein Abruf mit --depth=1, dann der Commit ohne Branch. Dieses Repository
-// hier wird dabei nicht angefasst.
+// In the workflow the check runs in a shallow checkout (one commit, as
+// actions/checkout fetches it) against the repository on GitHub. Here a
+// repository in a temporary folder, reached through a file:// URL, takes its
+// place, and the checkout is made the same way: git init, a fetch with
+// --depth=1, then the commit without a branch. This repository is not
+// touched.
 //
-//   A - B - C - M - D        main (M fuehrt den Branch side zusammen)
+//   A - B - C - M - D        main (M merges the branch side)
 //        \   \ /
 //         \   S              side
-//          X                 feature, nie gemergt
+//          X                 feature, never merged
 
 /** @param {string} cwd @param {string[]} args */
 const git = (cwd, args) => execFileSync('git', [
@@ -27,8 +27,8 @@ const git = (cwd, args) => execFileSync('git', [
   '-c', `core.hooksPath=${path.join(cwd, '.no-hooks')}`, '-c', 'advice.detachedHead=false', ...args,
 ], { cwd, windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 
-// Das Repository an der Stelle von GitHub und, je Aufruf von checkout, ein
-// Checkout daneben. `remove` raeumt den ganzen Ordner wieder weg.
+// The repository in place of GitHub and, for each call of checkout, a
+// checkout next to it. `remove` deletes the whole folder again.
 function fixture() {
   const base = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'release-on-main-'));
   const remove = () => fs.rmSync(base, { recursive: true, force: true });
@@ -40,7 +40,7 @@ function fixture() {
     fs.writeFileSync(path.join(origin, `${name}.txt`), `${name}\n`);
     git(origin, ['add', '.']);
     git(origin, ['commit', '--quiet', '-m', name]);
-    // Ein Branch je Commit, damit der flache Abruf ihn beim Namen nennen kann.
+    // A branch for each commit, so that the shallow fetch can name it.
     git(origin, ['branch', `at-${name}`]);
     return git(origin, ['rev-parse', 'HEAD']);
   };
@@ -61,7 +61,7 @@ function fixture() {
   sha.D = commit('D');
   const remote = pathToFileURL(origin).href;
   let count = 0;
-  // Ein Checkout des Commits `name`, flach wie im Workflow oder vollstaendig.
+  // A checkout of the commit `name`, shallow as in the workflow or complete.
   /** @param {string} name @param {{ shallow?: boolean }} [options] */
   const checkout = (name, { shallow = true } = {}) => {
     const dir = path.join(base, `checkout-${++count}`);
@@ -76,8 +76,8 @@ function fixture() {
   return { base, origin, remote, sha, checkout, remove };
 }
 
-// Ein Repository fuer alle Tests, die es nur lesen; wer es veraendert, baut
-// sich ein eigenes.
+// One repository for all tests that only read it; a test that changes it
+// builds its own.
 /** @type {ReturnType<typeof fixture>} */
 let shared;
 before(() => { shared = fixture(); });
@@ -85,12 +85,12 @@ after(() => shared?.remove());
 
 test('a commit on main passes in a shallow checkout: the head, an ancestor and a merged branch', () => {
   const { remote, sha, checkout } = shared;
-  // Der Kopf von main, wie bei einem Tag direkt nach dem Merge.
+  // The head of main, as for a tag right after the merge.
   assert.deepEqual(commitOnMain({ cwd: checkout('D'), remote }), { onMain: true, head: sha.D, main: sha.D });
-  // main ist seit dem Tag weitergelaufen.
+  // main has moved on since the tag.
   assert.deepEqual(commitOnMain({ cwd: checkout('B'), remote }), { onMain: true, head: sha.B, main: sha.D });
   assert.deepEqual(commitOnMain({ cwd: checkout('M'), remote }), { onMain: true, head: sha.M, main: sha.D });
-  // Nur ueber den zweiten Elternteil des Merge-Commits erreichbar.
+  // Reachable only through the second parent of the merge commit.
   assert.deepEqual(commitOnMain({ cwd: checkout('S'), remote }), { onMain: true, head: sha.S, main: sha.D });
 });
 
@@ -98,13 +98,13 @@ test('a commit that never reached main is refused in a shallow checkout', t => {
   const { remote, origin, sha, checkout, remove } = fixture();
   t.after(remove);
   assert.deepEqual(commitOnMain({ cwd: checkout('X'), remote }), { onMain: false, head: sha.X, main: sha.D });
-  // Der Kopf eines Branches, dessen Aenderung als ein neuer Commit auf main
-  // kam (Squash): gleicher Inhalt, aber nicht dieser Commit.
+  // The head of a branch whose change reached main as a new commit (squash):
+  // the same content, but not this commit.
   git(origin, ['merge', '--quiet', '--squash', 'feature']);
   git(origin, ['commit', '--quiet', '-m', 'X (squashed)']);
   const squashed = git(origin, ['rev-parse', 'HEAD']);
   assert.deepEqual(commitOnMain({ cwd: checkout('X'), remote }), { onMain: false, head: sha.X, main: squashed });
-  // Ein Commit, der main voraus ist.
+  // A commit ahead of main.
   git(origin, ['checkout', '--quiet', '-b', 'ahead']);
   fs.writeFileSync(path.join(origin, 'ahead.txt'), 'ahead\n');
   git(origin, ['add', '.']);
@@ -119,7 +119,7 @@ test('a complete checkout gives the same answers', () => {
   assert.equal(commitOnMain({ cwd: checkout('B', { shallow: false }), remote }).onMain, true);
   assert.equal(commitOnMain({ cwd: checkout('S', { shallow: false }), remote }).onMain, true);
   assert.deepEqual(commitOnMain({ cwd: checkout('X', { shallow: false }), remote }), { onMain: false, head: sha.X, main: sha.D });
-  // Der Branch laesst sich waehlen; feature enthaelt B und X, aber nicht C.
+  // The branch can be chosen; feature contains B and X, but not C.
   assert.equal(commitOnMain({ cwd: checkout('X'), remote, branch: 'feature' }).onMain, true);
   assert.equal(commitOnMain({ cwd: checkout('C'), remote, branch: 'feature' }).onMain, false);
 });
@@ -151,10 +151,10 @@ test('in a workflow main is fetched from the repository of the run, elsewhere fr
   assert.equal(defaultRemote({ GITHUB_REPOSITORY: 'ITBrain258/aidevbridge' }), 'origin');
 });
 
-// Das Programm, wie die Workflows es starten: `node scripts/release-on-main.mjs`
-// in dem Checkout, den es prueft. Hier liegt eine Kopie des Skripts in einem
-// Checkout der Fixture; `through` startet sie ueber diesen anderen Pfad zum
-// selben Ordner. Ohne PUBLISH_TAG, damit die Meldung den Commit nennt.
+// The program as the workflows start it: `node scripts/release-on-main.mjs`
+// in the checkout it checks. Here a copy of the script is put into a checkout
+// of the fixture; `through` starts it through another path to the same folder.
+// Without PUBLISH_TAG, so that the message names the commit.
 /** @param {string} dir @param {string} remote @param {string} [through] */
 function program(dir, remote, through = dir) {
   fs.mkdirSync(path.join(dir, 'scripts'), { recursive: true });
@@ -177,12 +177,12 @@ test('the program passes a commit on main and fails for one that is not', () => 
   assert.equal(unknown.status, 1);
 });
 
-// Ueber einen Pfad mit einem Verweis gestartet (unter Windows eine Junction,
-// sonst ein Symlink), nennt import.meta.url den echten Pfad und
-// process.argv[1] den angegebenen. Erkennt sich das Skript daran nicht als das
-// gestartete Programm, tut es nichts und endet mit 0, und der Workflow hielte
-// die Pruefung fuer bestanden. Der Verweis zeigt auf einen Checkout der
-// Fixture, nie auf dieses Repository.
+// Started through a path with a link in it (a junction on Windows, a symlink
+// elsewhere), import.meta.url names the real path and process.argv[1] the one
+// given. If the script then does not recognize itself as the program started,
+// it does nothing and exits 0, and the workflow would take the check as
+// passed. The link points to a checkout of the fixture, never to this
+// repository.
 test('the program also checks when it is started through a linked directory', t => {
   const { base, remote, sha, checkout } = shared;
   const outside = checkout('X'), inside = checkout('B');

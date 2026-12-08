@@ -119,7 +119,8 @@ function lockChecksums(root) {
   return map;
 }
 
-// Cargo's compatibility class: the major version, or 0.minor before 1.0.
+// Cargo's compatibility class: the major version, or 0.minor for versions
+// below 1.0 (Cargo itself separates each 0.0.z; Cargo.lock has none).
 const compatClass = version => { const [major, minor] = version.split(/[.+-]/).map(Number); return major > 0 ? `${major}` : `0.${minor}`; };
 const nameOf = key => key.slice(0, key.lastIndexOf('@'));
 const versionOf = key => key.slice(key.lastIndexOf('@') + 1);

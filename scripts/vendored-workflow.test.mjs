@@ -5,31 +5,30 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// .github/workflows/vendored.yml testet das eingebettete russh mit fest
-// eingetragenen Features (`--no-default-features --features ...`). Sie sind
-// die der russh-Abhaengigkeit in src-tauri/Cargo.toml und muessen ihr folgen,
-// und der Workflow muss auch laufen, wenn sich src-tauri/Cargo.toml aendert.
-// Dieser Test liest beide Dateien nur als Text, ohne TOML- oder
-// YAML-Bibliothek, und meldet jede Abweichung. CRLF zaehlt wie LF.
+// .github/workflows/vendored.yml tests the vendored russh with features written
+// into the command (`--no-default-features --features ...`). They are those of
+// the russh dependency in src-tauri/Cargo.toml and have to follow it, and the
+// workflow also has to run when src-tauri/Cargo.toml changes. This test
+// reads both files as text only, without a TOML or YAML library, and reports
+// each deviation. CRLF counts as LF.
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORKFLOW = '.github/workflows/vendored.yml';
 const MANIFEST = 'src-tauri/Cargo.toml';
 const CRATE = 'russh';
-// Diese Ereignisse muessen eine paths-Liste mit dem Manifest tragen.
+// These events must carry a paths list with the manifest in it.
 const PATH_EVENTS = ['push', 'pull_request'];
 
 const lines = text => text.replaceAll('\r\n', '\n').split('\n');
-// Entfernt einen Kommentar ab `#`, aber nicht innerhalb von Anfuehrungszeichen.
+// Removes a comment from `#` on, but not inside quotes.
 const stripComment = line => /^((?:[^#"']|"[^"]*"|'[^']*')*)/.exec(line)[1];
 const unquote = value => value.trim().replace(/^(["'])(.*)\1$/, '$2');
 const quotedStrings = text => [...text.matchAll(/"([^"]*)"|'([^']*)'/g)].map(match => match[1] ?? match[2]);
 const sorted = values => [...new Set(values)].sort();
 
-// Die russh-Abhaengigkeit aus [dependencies] oder einer
-// [target.<cfg>.dependencies]-Tabelle, als Inline-Tabelle, als
-// Versionsangabe oder als eigene Tabelle [dependencies.russh]. Liefert
-// { defaultFeatures, features } oder errors.
+// The russh dependency from [dependencies] or a [target.<cfg>.dependencies]
+// table, as an inline table, as a version string or as a table of its own,
+// [dependencies.russh]. Returns { defaultFeatures, features } or errors.
 function manifestRussh(text) {
   const declarations = [];
   let section = '';
@@ -71,9 +70,9 @@ function manifestRussh(text) {
   return { ...declarations[0], features: sorted(declarations[0].features), errors: [] };
 }
 
-// Die Features der einen Zeile `cargo test -p russh ...` im Workflow;
-// Kommentare zaehlen nicht, sie nennen den Befehl auch. Was nach `--` steht,
-// geht an das Testprogramm.
+// The features of the workflow's one `cargo test -p russh ...` line; comments
+// do not count, though they name the command too. What follows `--` goes to
+// the test program.
 function workflowRussh(text) {
   const commands = lines(text).map(stripComment).filter(line => new RegExp(`\\bcargo test\\b.*-p ${CRATE}\\b`).test(line));
   if (commands.length !== 1) {
@@ -94,8 +93,8 @@ function workflowRussh(text) {
   };
 }
 
-// Die paths-Listen der Ereignisse unter `on:`, als Map Ereignis -> Pfade.
-// Versteht die Fluss-Form `paths: [a, 'b']` und die Blockform mit `- a`.
+// The paths lists of the events under `on:`, as a map event -> paths. Reads
+// the flow form `paths: [a, 'b']` and the block form with `- a`.
 function workflowPaths(text) {
   const result = new Map();
   const all = lines(text).map(stripComment);
@@ -133,8 +132,8 @@ function workflowPaths(text) {
   return result;
 }
 
-// Jede Abweichung als eine Zeile: Features, Standard-Features und die
-// paths-Listen ohne das Manifest.
+// Each deviation as one line: features, default features, and the paths
+// lists that lack the manifest.
 function deviations(manifestText, workflowText) {
   const manifest = manifestRussh(manifestText);
   const workflow = workflowRussh(workflowText);
@@ -166,7 +165,8 @@ test('vendored.yml tests russh with the features of src-tauri/Cargo.toml and run
   assert.equal(problems.length, 0, `${WORKFLOW} disagrees with ${MANIFEST}:\n${problems.join('\n')}`);
 });
 
-// Die Selbsttests zeigen mit synthetischem Text, dass der Abgleich beisst.
+// The self-tests show with synthetic text that the check catches what it
+// should.
 const manifest = (dependency = `${CRATE} = { version = "=0.65.0", default-features = false, features = ["ring", "flate2", "rsa"] }`) =>
   `[package]\nname = "app"\n\n[dependencies]\n# ${CRATE} mit eigenen Features\n${dependency}\ntokio = "1"\n\n[dev-dependencies]\ntempfile = "3"\n`;
 const workflow = ({
@@ -181,7 +181,7 @@ test('the check passes on matching text, with LF and with CRLF and with block li
     assert.deepEqual(deviations(manifest().replaceAll('\n', eol), workflow().replaceAll('\n', eol)), []);
     assert.deepEqual(deviations(manifest().replaceAll('\n', eol), block.replaceAll('\n', eol)), []);
   }
-  // Reihenfolge und Schreibweise der Features zaehlen nicht.
+  // The order and the notation of the features do not count.
   assert.deepEqual(deviations(manifest(), workflow({ command: `cargo test -p ${CRATE} --lib --no-default-features --features=rsa --features "ring,flate2"` })), []);
   assert.deepEqual(deviations(manifest(`[dependencies.${CRATE}]\nversion = "=0.65.0"\ndefault-features = false\nfeatures = ["rsa", "ring", "flate2"]`), workflow()), []);
 });
@@ -194,7 +194,7 @@ test('the check reports features that differ from src-tauri/Cargo.toml', () => {
   assert.deepEqual(deviations(extra, workflow()), [
     `${WORKFLOW}: --features flate2,ring,rsa differs from the ${CRATE} features in ${MANIFEST} (flate2,ring)`,
   ]);
-  // Features nach `--` gehen an das Testprogramm, nicht an cargo.
+  // Features after `--` go to the test program, not to cargo.
   assert.equal(deviations(manifest(), workflow({ command: `cargo test -p ${CRATE} --lib --no-default-features -- --features ring,flate2,rsa` })).length, 1);
 });
 
@@ -226,7 +226,7 @@ test('the check reports a missing or doubled russh dependency and cargo line', (
   ]);
   const doubled = `${manifest()}\n[target.'cfg(unix)'.dependencies]\n${CRATE} = "0.65"\n`;
   assert.deepEqual(deviations(doubled, workflow()), [`${MANIFEST}: expected exactly 1 ${CRATE} dependency, found 2`]);
-  // Eine russh-Zeile unter [dev-dependencies] ist nicht die der App.
+  // A russh line under [dev-dependencies] is not the app's.
   assert.deepEqual(deviations(manifest('serde = "1"').replace('tempfile = "3"', `${CRATE} = "0.65"`), workflow()), [
     `${MANIFEST}: expected exactly 1 ${CRATE} dependency, found 0`,
   ]);

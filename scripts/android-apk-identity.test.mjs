@@ -11,9 +11,9 @@ import { versionCode } from './android-version.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = fileURLToPath(new URL('./android-apk-identity.mjs', import.meta.url));
 
-// Der Anfang der Ausgabe von `aapt2 dump badging` (Build-Tools 36.0.0) fuer
-// die veroeffentlichte aidevbridge-0.3.1-android.apk, aufgenommen am
-// 10.11.2026; es folgen dort weitere application-label-Zeilen.
+// The start of the output of `aapt2 dump badging` (build tools 36.0.0) for
+// the published aidevbridge-0.3.1-android.apk; the real output goes on with
+// more application-label lines.
 const BADGING_0_3_1 = [
   "package: name='io.github.itbrain258.aidevbridge' versionCode='3001' versionName='0.3.1' platformBuildVersionName='17' platformBuildVersionCode='37' compileSdkVersion='37' compileSdkVersionCodename='17'",
   "minSdkVersion:'24'",
@@ -36,7 +36,7 @@ test('the package line of aapt2 is read by its exact attribute names, with LF an
       platformBuildVersionName: '17', platformBuildVersionCode: '37', compileSdkVersion: '37', compileSdkVersionCodename: '17',
     });
   }
-  // uses-permission: name='...' ist nicht der Paketname.
+  // uses-permission: name='...' is not the package name.
   assert.throws(() => badgingPackage(BADGING_0_3_1.split('\n').slice(1).join('\n')), /exactly one "package:" line.*found 0/);
   assert.throws(() => badgingPackage(''), /found 0/);
   assert.throws(() => badgingPackage(`${BADGING_0_3_1}${BADGING_0_3_1}`), /found 2/);
@@ -52,7 +52,7 @@ test('another package, version name or version code is reported', () => {
   assert.deepEqual(identityProblems(BADGING_0_3_1, { version: '0.3.2' }), ["versionName is '0.3.1', expected '0.3.2'", "versionCode is '3001', expected '3002'"]);
   assert.deepEqual(identityProblems(badging({ name: 'com.example.other' }), { version: '0.3.1' }), [`name is 'com.example.other', expected '${PACKAGE_NAME}'`]);
   assert.deepEqual(identityProblems(badging({ code: '3010' }), { version: '0.3.1' }), ["versionCode is '3010', expected '3001'"]);
-  // platformBuildVersionName='17' ist nicht versionName.
+  // platformBuildVersionName='17' is not versionName.
   assert.deepEqual(identityProblems(BADGING_0_3_1.replace(" versionName='0.3.1'", ''), { version: '0.3.1' }), ["versionName is missing, expected '0.3.1'"]);
   assert.throws(() => identityProblems(BADGING_0_3_1, { version: '0.3' }), /Unreadable version/);
 });
@@ -74,8 +74,8 @@ test('the expected package name is the one of the app and of android.yml', () =>
   assert.match(read('.github/workflows/android.yml'), new RegExp(`^\\s*PACKAGE_NAME: ${PACKAGE_NAME.replaceAll('.', '\\.')}\\s*$`, 'm'));
 });
 
-// Das Programm, wie es der Build-Job aufruft: mit der Datei, in die er die
-// Ausgabe von aapt2 schreibt. Es vergleicht mit der Version in package.json.
+// The program as the build job calls it: with the file the job writes the
+// aapt2 output to. It compares with the version in package.json.
 test('the program accepts the badging of the current version and refuses any other', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'apk-identity-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -103,12 +103,12 @@ test('the program accepts the badging of the current version and refuses any oth
   assert.equal(spawnSync(process.execPath, [SCRIPT], { encoding: 'utf8' }).status, 1);
 });
 
-// Ueber einen Pfad mit einem Verweis gestartet (unter Windows eine Junction,
-// sonst ein Symlink), nennt import.meta.url den echten Pfad und
-// process.argv[1] den angegebenen. Erkennt sich das Skript daran nicht als das
-// gestartete Programm, tut es nichts und endet mit 0, und der Build-Job hielte
-// die APK fuer geprueft. Der Verweis zeigt auf eine Kopie des Skripts mit
-// package.json in einem temporaeren Ordner, nie auf dieses Repository.
+// Started through a path with a link in it (a junction on Windows, a symlink
+// elsewhere), import.meta.url names the real path and process.argv[1] the one
+// given. If the script then does not recognize itself as the program started,
+// it does nothing and exits 0, and the build job would take the APK as
+// checked. The link points to a copy of the script and package.json in a
+// temporary folder, never to this repository.
 test('the program also checks when it is started through a linked directory', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'apk-identity-link-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

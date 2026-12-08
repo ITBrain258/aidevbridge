@@ -5,39 +5,39 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compareVersions } from './check-vendored-advisories.mjs';
 
-// .github/workflows/audit.yml nimmt einzelne Meldungen von `cargo audit` aus
-// (`--ignore RUSTSEC-...`). Eine solche Ausnahme veraltet lautlos: Ist das
-// Paket aktualisiert oder aus Cargo.lock verschwunden, bleibt sie stehen und
-// deckt spaeter nichts oder das Falsche. Dieser Test bindet jede Ausnahme an
-// ihren Grund in Cargo.lock: Sie darf nur stehen, solange das betroffene Paket
-// dort in einer betroffenen Version eingetragen ist. Er liest beide Dateien nur
-// als Text, ohne TOML- oder YAML-Bibliothek. CRLF zaehlt wie LF, ein mit `\`
-// ueber mehrere Zeilen fortgesetzter Befehl wie eine Zeile.
+// .github/workflows/audit.yml exempts single advisories from `cargo audit`
+// (`--ignore RUSTSEC-...`). Such an exemption goes stale without a sound: once
+// the package is updated or gone from Cargo.lock, the exemption stays and
+// later covers nothing, or the wrong thing. This test binds each exemption to its reason in
+// Cargo.lock: it may stay only while Cargo.lock lists the affected package in
+// an affected version. It reads both files as text only, without a TOML or
+// YAML library. CRLF counts as LF, and a command continued over several lines
+// with `\` as one line.
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORKFLOW = '.github/workflows/audit.yml';
 const LOCKFILE = 'Cargo.lock';
 const SELF = 'scripts/audit-workflow.test.mjs';
 
-// Jede Ausnahme mit dem Paket, das die Meldung trifft, und der ersten
-// Version, die sie behebt (wie SECURITY.md sie nennt). Unterhalb von `fixed`
-// ist das Paket betroffen.
+// Each exemption with the package the advisory concerns and the first version
+// that fixes it (as SECURITY.md names it). Below `fixed` the package is
+// affected.
 const REASONS = {
-  // glib, VariantStrIter (unsound): behoben in glib 0.20.0; nur im
-  // GTK-Backend fuer Linux, in keinem ausgelieferten Paket.
+  // glib, VariantStrIter (unsound): fixed in glib 0.20.0; only in Tauri's GTK
+  // backend for Linux, in no package the project ships.
   'RUSTSEC-2024-0429': { crate: 'glib', fixed: '0.20.0' },
 };
 
 /** @param {string} text */
 const lines = text => text.replaceAll('\r\n', '\n').split('\n');
-// Entfernt einen Kommentar ab `#`, aber nicht innerhalb von Anfuehrungszeichen.
+// Removes a comment from `#` on, but not inside quotes.
 /** @param {string} line */
 const stripComment = line => (/^((?:[^#"']|"[^"]*"|'[^']*')*)/.exec(line) ?? ['', ''])[1];
 
-// Die Zeilen ohne Kommentare. Eine Zeile, die mit `\` endet, setzt die Shell
-// in der naechsten fort; beide zaehlen hier als eine. Sonst verloere ein
-// umbrochener Befehl die Flags seiner Folgezeilen. Ein `\` in einem Kommentar
-// setzt nichts fort.
+// The lines without comments. The shell continues a line that ends with `\`
+// in the next one; here both count as one. Otherwise a wrapped command would
+// lose the flags of its following lines. A `\` in a comment continues
+// nothing.
 /**
  * @param {string} text
  * @returns {string[]}
@@ -57,9 +57,9 @@ function logicalLines(text) {
   return joined;
 }
 
-// Die eine Zeile `cargo audit ...` des Workflows: ihre Ausnahmen (--ignore)
-// und was sie scheitern laesst (--deny). `cargo install cargo-audit` und die
-// Kommentare, die den Befehl nennen, zaehlen nicht.
+// The workflow's one `cargo audit ...` line: its exemptions (--ignore) and
+// what makes it fail (--deny). `cargo install cargo-audit` and the comments
+// that name the command do not count.
 /**
  * @param {string} text
  * @returns {{ ignored: string[], denied: string[], errors: string[] }}
@@ -80,8 +80,8 @@ function auditCommand(text) {
   return { ignored, denied: values('--deny', '-D'), errors };
 }
 
-// Die Versionen, mit denen Cargo.lock ein Paket fuehrt (mehrere, wenn zwei
-// Hauptversionen nebeneinander stehen).
+// The versions Cargo.lock lists for a package (several when it holds two
+// major versions at once).
 /**
  * @param {string} text
  * @param {string} crate
@@ -97,9 +97,9 @@ function lockedVersions(text, crate) {
   return versions;
 }
 
-// Jede Abweichung als eine Zeile: eine Ausnahme ohne Grund, eine veraltete
-// Ausnahme, ein Grund ohne Ausnahme und ein Befehl, der unsound nicht mehr
-// scheitern laesst.
+// Each deviation as one line: an exemption without a reason, a stale
+// exemption, a reason without an exemption, and a command that no longer
+// fails on unsound.
 /**
  * @param {string} workflowText
  * @param {string} lockText
@@ -140,11 +140,11 @@ test('every advisory that audit.yml ignores still has its reason in Cargo.lock',
   assert.equal(problems.length, 0, `${WORKFLOW} disagrees with ${LOCKFILE}:\n${problems.join('\n')}`);
 });
 
-// npm: die Laufzeitpakete bei jeder Meldung, dazu alle Pakete ab der Stufe
-// high, denn die Entwicklungspakete (Vite, rolldown, @tauri-apps/cli) bauen,
-// was ausgeliefert wird. Beide ohne Installation, nur aus package-lock.json:
-// An --package-lock-only sind die beiden Zeilen zu erkennen. Ein weiterer
-// Aufruf wie `npm audit signatures` prueft etwas anderes und zaehlt nicht.
+// npm: the runtime packages on any advisory, and all packages from the level
+// high on, because the development packages (Vite, rolldown, @tauri-apps/cli)
+// build what is shipped. Both without installing, from package-lock.json
+// only: --package-lock-only is how the two lines are recognized. Another call
+// such as `npm audit signatures` checks something else and does not count.
 /** @param {string} text */
 function assertNpmAudits(text) {
   const commands = logicalLines(text).filter(line => /\bnpm audit\b/.test(line)).map(line => line.trim().split(/\s+/)).filter(words => words.includes('--package-lock-only'));
@@ -160,9 +160,9 @@ test('audit.yml audits the runtime packages at every level and all packages from
   assertNpmAudits(read(WORKFLOW));
 });
 
-// Die Selbsttests zeigen mit synthetischem Text, dass der Abgleich beisst.
-// Sie nehmen eine feste Tabelle mit der rsa-Ausnahme, die bis russh 0.65.4
-// galt, damit sie nicht von der echten Tabelle oben abhaengen.
+// The self-tests show with synthetic text that the check catches what it
+// should. They use a fixed table, with an rsa exemption that the real table
+// does not have, so that they do not depend on the real table above.
 const SAMPLE = {
   'RUSTSEC-2023-0071': { crate: 'rsa', fixed: '0.10.0' },
   'RUSTSEC-2024-0429': { crate: 'glib', fixed: '0.20.0' },
@@ -181,9 +181,9 @@ test('the check passes while every ignored advisory still affects Cargo.lock, wi
   for (const eol of ['\n', '\r\n']) {
     assert.deepEqual(deviations(workflow().replaceAll('\n', eol), lock().replaceAll('\n', eol), SAMPLE), []);
   }
-  // Schreibweise mit `=`, andere Reihenfolge und --deny warnings zaehlen gleich.
+  // The `=` form, another order and --deny warnings count the same.
   assert.deepEqual(deviations(workflow('cargo audit --ignore=RUSTSEC-2024-0429 -D warnings --ignore RUSTSEC-2023-0071'), lock(), SAMPLE), []);
-  // Eine betroffene Version genuegt, wenn zwei nebeneinander stehen.
+  // One affected version is enough when Cargo.lock holds two.
   assert.deepEqual(deviations(workflow(), lock({ glib: ['0.18.5', '0.21.0'] }), SAMPLE), []);
 });
 
@@ -193,15 +193,16 @@ test('a cargo audit line continued with a backslash keeps the flags of its follo
     assert.deepEqual(deviations(workflow(continued).replaceAll('\n', eol), lock().replaceAll('\n', eol), SAMPLE), []);
   }
   assert.deepEqual(auditCommand(workflow(continued)), { ignored: ['RUSTSEC-2023-0071', 'RUSTSEC-2024-0429'], denied: ['unsound'], errors: [] });
-  // Eine Ausnahme ohne Grund in einer Folgezeile faellt auf, ein fehlendes
-  // --deny ebenso.
+  // An exemption without a reason on a following line is caught, and so is a
+  // missing --deny.
   assert.deepEqual(deviations(workflow(`${continued} \\\n            --ignore RUSTSEC-2026-9999`), lock(), SAMPLE), [
     `${WORKFLOW}: --ignore RUSTSEC-2026-9999 has no reason in ${SELF}`,
   ]);
   assert.deepEqual(deviations(workflow('|\n          cargo audit --ignore RUSTSEC-2023-0071 \\\n            --ignore RUSTSEC-2024-0429'), lock(), SAMPLE), [
     `${WORKFLOW}: cargo audit lacks --deny unsound, so a new unsound notice would pass as a warning`,
   ]);
-  // Ein `\` in einem Kommentar setzt nichts fort: Die naechste Zeile ist ein eigener Befehl.
+  // A `\` in a comment continues nothing: the next line is a command of its
+  // own.
   assert.deepEqual(logicalLines('a \\\n  b\nc # d \\\ne').map(line => line.trim()), ['a b', 'c', 'e']);
 });
 
@@ -213,7 +214,7 @@ test('the check reports an ignore whose package is fixed or gone', () => {
     `${WORKFLOW}: --ignore RUSTSEC-2023-0071 is stale, ${LOCKFILE} has rsa 0.10.2 and the advisory is fixed in 0.10.0`,
     `${WORKFLOW}: --ignore RUSTSEC-2024-0429 is stale, ${LOCKFILE} has glib 0.20.0 and the advisory is fixed in 0.20.0`,
   ]);
-  // glib-sys ist ein anderes Paket: Ohne glib selbst ist die Ausnahme veraltet.
+  // glib-sys is another package: without glib itself the exemption is stale.
   assert.deepEqual(deviations(workflow(), lock({ glib: [] }), SAMPLE), [
     `${WORKFLOW}: --ignore RUSTSEC-2024-0429 is stale, ${LOCKFILE} no longer contains glib`,
   ]);
@@ -250,12 +251,12 @@ test('the npm check finds its two lines next to another npm audit call and on co
     assertNpmAudits(npmWorkflow(RUNTIME, 'npm audit signatures', ALL).replaceAll('\n', eol));
     assertNpmAudits(npmWorkflow(RUNTIME, '|\n          npm audit --package-lock-only \\\n            --audit-level=high').replaceAll('\n', eol));
   }
-  // Ohne --package-lock-only ist es keine der beiden Zeilen mehr.
+  // Without --package-lock-only it is neither of the two lines.
   assert.throws(() => assertNpmAudits(npmWorkflow('npm audit --omit=dev', ALL)), /expected two "npm audit --package-lock-only" lines/);
   assert.throws(() => assertNpmAudits(npmWorkflow(RUNTIME, 'npm audit signatures')), /expected two "npm audit --package-lock-only" lines/);
   assert.throws(() => assertNpmAudits(npmWorkflow(RUNTIME, ALL, 'npm audit --package-lock-only --audit-level=critical')), /expected two "npm audit --package-lock-only" lines/);
   assert.throws(() => assertNpmAudits(npmWorkflow(`${RUNTIME} --audit-level=high`, ALL)), /every advisory for a runtime package must fail the audit/);
   assert.throws(() => assertNpmAudits(npmWorkflow(RUNTIME, 'npm audit --package-lock-only')), /the audit of all packages fails from high on/);
-  // Die Stufe steht in der Folgezeile: Auch dort muss sie high sein.
+  // The level is on the following line: there too it has to be high.
   assert.throws(() => assertNpmAudits(npmWorkflow(RUNTIME, '|\n          npm audit --package-lock-only \\\n            --audit-level=low')), /the audit of all packages fails from high on/);
 });

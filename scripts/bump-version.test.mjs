@@ -12,8 +12,8 @@ const lock = (...entries) =>
   ['version = 4', '', ...entries.map(([name, version]) => `[[package]]\nname = "${name}"\nversion = "${version}"\n`)].join('\n');
 const crlf = text => text.replaceAll('\n', '\r\n');
 
-// Ein leeres Arbeitsverzeichnis: Liest das Skript dort package.json oder
-// Cargo.lock, scheitert es laut, statt still die Dateien des Repos zu lesen.
+// An empty working directory: if the script reads package.json or Cargo.lock
+// there, it fails loudly instead of silently reading the repository's files.
 function emptyDir(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bump-version-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -41,9 +41,9 @@ test('another crate with the same version does not count', () => {
 
 test('importing the module reads and writes no files', t => {
   const cwd = emptyDir(t);
-  // Ein gueltiges Versionsargument an der Stelle, an der das Skript es als
-  // Programm erwartet: Laeuft beim Import etwas davon, liest es im leeren
-  // Verzeichnis package.json und bricht ab.
+  // A valid version argument where the script, run as a program, expects it
+  // (argv[2]): if any of the program runs on import, it reads package.json in the empty
+  // directory and fails.
   const run = spawnSync(
     process.execPath,
     ['--input-type=module', '-e', `await import(${JSON.stringify(pathToFileURL(SCRIPT).href)});`, 'import-only', '9.9.9'],

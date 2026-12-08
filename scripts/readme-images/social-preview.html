@@ -1,7 +1,7 @@
 <!doctype html>
-<!-- Vorschaubild fuer Links auf das Repository (1280 x 640); wird unter
-     Settings -> General -> Social preview von Hand hochgeladen. Gerendert von
-     render.mjs, nach dem Bild hero. -->
+<!-- Preview image for links to the repository (1280 x 640); uploaded by hand
+     under Settings -> General -> Social preview. Rendered by render.mjs after
+     the hero image, which it shows. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -14,8 +14,9 @@
   h1 { margin: 0; font-size: 41px; line-height: 1.12; font-weight: 600; letter-spacing: -0.5px; }
   p { margin: 0; font-size: 23px; line-height: 1.35; color: #C9D0DA; }
   .pills { display: flex; gap: 10px; }
-  /* Wie die Statusanzeige der App (Spec vom 14.11.2026): getoent ist nur
-     "Waiting"; "Busy" und "Idle" stehen neutral, ihr Zeichen traegt die Farbe. */
+  /* Like the app's status display (status display spec 2026-11-14): only
+     "Waiting" is tinted; "Busy" and "Idle" stay neutral, and their symbol
+     (`.pill i`) carries the colour. */
   .pill { display: inline-flex; align-items: center; gap: 10px; font-size: 19px; line-height: 1; padding: 9px 15px 9px 13px; border-radius: 999px; font-weight: 600; }
   .pill i { display: block; box-sizing: border-box; flex: none; }
   .waiting { background: rgba(251, 191, 36, 0.15); color: #FBBF24; }

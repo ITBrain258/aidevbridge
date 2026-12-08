@@ -1,14 +1,15 @@
 // @ts-nocheck -- not yet checked through checkJs (tsconfig.node.json)
-// Rendert die Bilder fuer README, GitHub und den Store-Eintrag aus der echten
-// Oberflaeche mit Beispieldaten (`scenes.mjs`), ohne Host und ohne Backend
-// (`tauri-stub.js`):
+// Renders the images for the README, GitHub and the store listing from the
+// real UI with sample data (`scenes.mjs`), without a host and without the
+// backend (`tauri-stub.js`):
 //
 //   node scripts/readme-images/render.mjs [hero details phones how-it-works social]
 //
-// Vite liefert das Frontend, Microsoft Edge (oder der Browser aus
-// AIDEVBRIDGE_BROWSER) rendert es ueber das DevTools-Protokoll; neue Abhaengigkeiten
-// gibt es nicht. Die Version im Bild kommt aus package.json, der Commit aus dem Tag
-// dieser Version. Nach einem Release, das die Oberflaeche aendert, neu ausfuehren.
+// Vite serves the frontend, and Microsoft Edge (or the browser in
+// AIDEVBRIDGE_BROWSER) renders it through the DevTools protocol; there are no
+// new dependencies. The version in the image comes from package.json, the
+// commit from the tag of that version (from HEAD if there is no tag yet).
+// Run it again after a release that changes the UI.
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -51,8 +52,8 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 async function startBrowser() {
   const profile = mkdtempSync(join(tmpdir(), "aidevbridge-readme-images-"));
-  // Die doppelte Dichte kommt als Startoption, nicht aus der Emulation: Mit
-  // emuliertem Faktor zeichnet der WebGL-Renderer von xterm.js doppelt so gross.
+  // The double density comes as a start option, not from emulation: with an
+  // emulated factor, the WebGL renderer of xterm.js draws twice as large.
   const child = spawn(
     findBrowser(),
     ["--headless=new", "--hide-scrollbars", "--force-device-scale-factor=2", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"],
@@ -92,7 +93,8 @@ async function startBrowser() {
       try {
         rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
       } catch {
-        // Edge haelt den Profilordner manchmal noch kurz; er liegt im Temp-Ordner.
+        // Edge sometimes holds on to the profile folder for a moment; it is
+        // in the temp folder anyway.
       }
     },
   };
@@ -139,7 +141,7 @@ async function openPage(browser, { width, height, userAgent, touch = false, init
     async rect(selector) {
       return this.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`);
     },
-    /** `outScale` 0.5 ergibt ein Bild in CSS-Pixeln statt in doppelter Dichte. */
+    /** `outScale` 0.5 gives an image in CSS pixels instead of double density. */
     async shot(target, clip, outScale = 1) {
       const { data } = await send("Page.captureScreenshot", {
         format: "png",
@@ -166,8 +168,8 @@ function sessionName(scene, id) {
   throw new Error(`Session ${id} fehlt`);
 }
 
-/** Oeffnet die App und bringt die wartenden Sessions in die Reihenfolge der Szene: Die
- * Uhr laeuft zwischen den Schritten vor, und der naechste Poll traegt den Status ein. */
+/** Opens the app and brings the waiting sessions into the scene's order: the
+ * clock moves forward between the steps, and the next poll picks up the status. */
 async function openApp(browser, url, scene, viewport) {
   const page = await openPage(browser, { ...viewport, init: appInit(scene) });
   await page.goto(url);
@@ -187,7 +189,7 @@ async function openApp(browser, url, scene, viewport) {
   return page;
 }
 
-/** Fokus auf die erste Kachel; das Neuzeichnen zeigt zugleich die Wartezeiten der Spur. */
+/** Focuses the first tile; the redraw also shows the waiting times in the lane. */
 async function focusFirstTile(page) {
   const box = await page.rect(".tile .xterm-screen");
   await page.click(box.x + box.width / 2, box.y + box.height - 40);
@@ -205,7 +207,7 @@ const PHONE = {
   userAgent: "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36",
 };
 
-/** Ein Quellbild in einer Vorlage aus diesem Ordner rendern. */
+/** Renders a source image in a template from this folder. */
 async function renderTemplate(browser, template, viewport, target, query = {}, outScale = 1) {
   const page = await openPage(browser, viewport);
   const search = new URLSearchParams(query).toString();
@@ -235,9 +237,9 @@ export const renderers = {
     const page = await openApp(browser, url, desktopScene, DESKTOP);
     await focusFirstTile(page);
     const sidebar = await page.rect("#sidebar");
-    // Bis unter die letzte Hostkarte: seit jede Karte ihre Knopfleiste zeigt
-    // (Spec vom 14.11.2026, Statusanzeige §2), schnitte eine feste Hoehe
-    // mitten durch eine Karte.
+    // Down to below the last host block: every host shows its row of action
+    // buttons (`.host-actions`, status display spec 2026-11-14 §2), so a fixed
+    // height would cut through the middle of a block.
     const lastHost = await page.evaluate(`Math.max(...[...document.querySelectorAll("#sidebar .sb-host-block")].map((block) => block.getBoundingClientRect().bottom))`);
     await page.shot(join(images, "waiting-lane.png"), { x: sidebar.x, y: sidebar.y, width: sidebar.width + 2, height: Math.ceil(lastHost - sidebar.y) + 10 });
 
@@ -256,8 +258,9 @@ export const renderers = {
     await page.evaluate(clickByText(".settings-tab", "Appearance"));
     await page.waitFor(`document.querySelector('.settings-appearance') !== null`, "Darstellung");
     await sleep(200);
-    // Bis unter die Karte der Grundtoene (zwei Reihen seit der Spec vom
-    // 14.11.2026 §4); die Karte "Sidebar" darunter gehoert nicht ins Bild.
+    // Down to below the "Background" card with the base tones (two rows of
+    // three, sidebar spec 2026-11-14 §4); the "Sidebar" card below it is left
+    // out.
     const dialog = await page.rect(".settings-view");
     const backgrounds = await page.rect(".settings-appearance > .settings-card:nth-child(2)");
     await page.shot(join(images, "themes.png"), { ...dialog, height: backgrounds.y + backgrounds.height - dialog.y + 12 });

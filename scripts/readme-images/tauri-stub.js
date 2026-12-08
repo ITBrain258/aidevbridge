@@ -1,6 +1,7 @@
-// Ersetzt im Browser das Rust-Backend der App: Die Oberflaeche laeuft unveraendert
-// und bekommt aus `window.__SCENE__` nur Beispieldaten, ohne Netz und ohne Host.
-// Nur fuer `scripts/readme-images/render.mjs`; geht in keine App.
+// Stands in for the app's Rust backend in the browser: the UI runs unchanged
+// and gets only sample data from `window.__SCENE__`, with no network and no
+// host. Only for `scripts/readme-images/render.mjs`; no build of the app
+// includes it.
 (() => {
   const scene = window.__SCENE__;
   const callbacks = new Map();
@@ -123,8 +124,8 @@
     invoke: async (command, args = {}) => (commands[command] ? commands[command](args) : null),
   };
 
-  /** Steuerung fuer `render.mjs`: Status setzen und die Uhr vorstellen, damit die
-   * Wartezeiten der Wartet-Spur nicht erst echte Minuten brauchen. */
+  /** Controls for `render.mjs`: set a status and move the clock forward, so
+   * that the waiting times of the waiting lane need no real minutes. */
   window.__sceneControl = {
     setStatus(id, status, reason) {
       statusById.set(id, { status, reason });

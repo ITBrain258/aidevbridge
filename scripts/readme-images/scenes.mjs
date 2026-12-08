@@ -1,5 +1,6 @@
-// Die Beispieldaten der Bilder: Hosts, Sessions und Terminalinhalte. Alles hier ist
-// erfunden; die Adressen stammen aus dem Dokumentationsbereich 192.0.2.0/24 (RFC 5737).
+// The sample data of the images: hosts, sessions and terminal contents. All of
+// it is made up; the addresses come from the documentation range 192.0.2.0/24
+// (RFC 5737).
 
 const esc = "\u001b[";
 const dim = (text) => `${esc}90m${text}${esc}0m`;
@@ -9,7 +10,7 @@ const green = (text) => `${esc}32m${text}${esc}0m`;
 const yellow = (text) => `${esc}33m${text}${esc}0m`;
 const cyan = (text) => `${esc}36m${text}${esc}0m`;
 const magenta = (text) => `${esc}35m${text}${esc}0m`;
-/** Cursor ausblenden: Ein Agent zeichnet seine Oberflaeche ohne blinkenden Block. */
+/** Hides the cursor: an agent draws its interface without a blinking block. */
 const hideCursor = `${esc}?25l`;
 
 const done = green("●");
@@ -152,7 +153,7 @@ export const phoneScene = {
   },
 };
 
-/** Wer in der Spur wartet und seit wann (Minuten vor dem Bild), die aelteste zuerst. */
+/** Who waits in the lane and since when (minutes before the image), oldest first. */
 export const waitingSteps = [
   { id: 11, reason: "input needed", minutesAgo: 14 },
   { id: 1, reason: "permission prompt", minutesAgo: 3 },

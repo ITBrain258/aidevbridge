@@ -15,8 +15,8 @@ const SCRIPT = fileURLToPath(new URL('./release-latest.mjs', import.meta.url));
 /** @param {string} relative */
 const read = relative => fs.readFileSync(path.join(ROOT, ...relative.split('/')), 'utf8');
 
-// Die Assets des veroeffentlichten Release v0.3.1, wie `gh release view` sie
-// am 10.11.2026 nannte: was die beiden Workflows wirklich angehaengt haben.
+// The assets of the published release v0.3.1 as `gh release view` listed
+// them: what the two workflows really attached.
 const RELEASE_0_3_1 = [
   'aidevbridge-0.3.1-android.apk',
   'aidevbridge-0.3.1-macos-universal.dmg',
@@ -27,7 +27,7 @@ const RELEASE_0_3_1 = [
 ];
 const [SETUP, MSI, ZIP, DMG, DMG_SHA, APK] = expectedAssets('0.3.1');
 const DESKTOP = [SETUP, MSI, ZIP, DMG, DMG_SHA];
-// Ein Asset, wie die Release-API es meldet.
+// An asset as the release API reports it.
 /** @param {string} name @param {string} [state] */
 const asset = (name, state = 'uploaded') => ({ name, state, digest: `sha256:${'a'.repeat(64)}` });
 /** @param {string[]} names @param {object} [more] */
@@ -35,16 +35,17 @@ const release = (names, more = {}) => ({ tag_name: 'v0.3.1', draft: false, prere
 
 test('the expected files are those the builds write and the published 0.3.1 release has', () => {
   assert.deepEqual([...expectedAssets('0.3.1')].sort(), RELEASE_0_3_1);
-  // macOS: der Name aus release-macos-artifacts.mjs und die .sha256-Datei daneben.
+  // macOS: the name from release-macos-artifacts.mjs and the .sha256 file next
+  // to it.
   assert.equal(DMG, artifactName('0.3.1', false, 'c'.repeat(40)));
   assert.equal(DMG_SHA, `${DMG}.sha256`);
-  // release-notes.mjs nimmt fuer den Releasetext genau diese Namen an.
+  // release-notes.mjs accepts exactly these names for the release text.
   const sha256 = 'b'.repeat(64);
   windowsSection({ version: '0.3.1', setup: { path: SETUP, sha256 }, msi: { path: MSI, sha256 }, zip: { path: ZIP, sha256 } });
   macosSection({ version: '0.3.1', file: DMG, sha256, signing: 'ad-hoc' });
   androidSection({ version: '0.3.1', file: APK, sha256, certificate: Array.from({ length: 32 }, () => 'AB').join(':') });
-  // android.yml benennt die signierte APK im Job sign, packages.yml schreibt
-  // die .sha256-Datei neben das Disk-Image.
+  // android.yml names the signed APK in the sign job, packages.yml writes the
+  // .sha256 file next to the disk image.
   assert.ok(read('.github/workflows/android.yml').includes('apk="aidevbridge-$version-android.apk"'));
   assert.ok(read('.github/workflows/packages.yml').includes('fs.writeFileSync(`${file}.sha256`'));
   assert.throws(() => expectedAssets('v0.3.1'), /Invalid version/);
@@ -56,44 +57,45 @@ test('a release lacks every expected file that is not uploaded completely', () =
   assert.deepEqual(missingAssets('0.3.1', [asset(APK)]), DESKTOP);
   assert.deepEqual(missingAssets('0.3.1', DESKTOP.map(name => asset(name))), [APK]);
   assert.deepEqual(missingAssets('0.3.1', RELEASE_0_3_1.map(name => asset(name))), []);
-  // Ein abgebrochener Upload und ein Asset ohne Zustand zaehlen nicht.
+  // An aborted upload and an asset without a state do not count.
   assert.deepEqual(missingAssets('0.3.1', [...DESKTOP.map(name => asset(name)), asset(APK, 'open')]), [APK]);
   assert.deepEqual(missingAssets('0.3.1', [...DESKTOP.map(name => asset(name)), { name: APK }]), [APK]);
-  // Die Dateien einer anderen Version und fremde Dateien zaehlen nicht.
+  // The files of another version and unknown files do not count.
   assert.deepEqual(missingAssets('0.3.2', RELEASE_0_3_1.map(name => asset(name))), expectedAssets('0.3.2'));
   assert.deepEqual(missingAssets('0.3.1', [...RELEASE_0_3_1, 'notes.txt'].map(name => asset(name))), []);
-  // Gross- und Kleinschreibung zaehlt: GitHub fuehrt die Namen genau so.
+  // Case counts: GitHub keeps the names exactly as they are.
   assert.deepEqual(missingAssets('0.3.1', [...DESKTOP, APK.toUpperCase()].map(name => asset(name))), [APK]);
   assert.throws(() => missingAssets('0.3.1', /** @type {any} */ (undefined)), /release assets are missing/);
 });
 
 test('the workflow that attaches last marks the release, whichever comes first', () => {
-  // Android zuerst: Das Release entsteht mit der APK allein.
+  // Android first: the release is created with the APK alone.
   const afterAndroid = latestDecision({ version: '0.3.1', release: release([APK]), latestTag: 'v0.3.0' });
   assert.deepEqual(afterAndroid, { latest: false, missing: DESKTOP, reason: `v0.3.1 is not marked as the latest release yet: it still lacks ${DESKTOP.join(', ')}.` });
-  // Die Desktop-Pakete zuerst.
+  // The desktop packages first.
   const afterPackages = latestDecision({ version: '0.3.1', release: release(DESKTOP), latestTag: 'v0.3.0' });
   assert.deepEqual(afterPackages, { latest: false, missing: [APK], reason: `v0.3.1 is not marked as the latest release yet: it still lacks ${APK}.` });
-  // Der zweite Workflow sieht nach seinem Upload alle Dateien.
+  // After its upload, the second workflow sees every file.
   for (const names of [[APK, ...DESKTOP], [...DESKTOP, APK]]) {
     assert.deepEqual(latestDecision({ version: '0.3.1', release: release(names), latestTag: 'v0.3.0' }),
       { latest: true, missing: [], reason: 'v0.3.1 has every package and becomes the latest release instead of v0.3.0.' });
   }
-  // Das erste Release eines Repositorys: Es gibt noch kein "Latest".
+  // The first release of a repository: there is no "Latest" yet.
   assert.deepEqual(latestDecision({ version: '0.3.1', release: release(RELEASE_0_3_1) }),
     { latest: true, missing: [], reason: 'v0.3.1 has every package and becomes the latest release.' });
   assert.equal(latestDecision({ version: '0.3.1', release: release(RELEASE_0_3_1), latestTag: null }).latest, true);
 });
 
 test('the plan of the packages workflow and the decision agree on what a complete release is', () => {
-  // Die Gruppen, wie release-attach.mjs sie aus den Manifesten bildet.
+  // The groups as release-attach.mjs builds them from the manifests.
   /** @param {string} name */
   const file = name => ({ name, sha256: 'a'.repeat(64), path: `dir/${name}` });
   const groups = [{ name: 'windows', files: [SETUP, MSI, ZIP].map(file) }, { name: 'macos', files: [DMG, DMG_SHA].map(file) }];
-  // Nach dem Android-Workflow fehlt genau das, was der Plan hochlaedt.
+  // After the Android workflow, exactly what the plan uploads is missing.
   const plan = attachPlan({ groups, assets: [asset(APK)] });
   assert.deepEqual(plan.upload.map(p => path.posix.basename(p)), missingAssets('0.3.1', [asset(APK)]));
-  // Ist alles angehaengt, laedt der Plan nichts mehr hoch und nichts fehlt.
+  // Once everything is attached, the plan uploads nothing and nothing is
+  // missing.
   const done = RELEASE_0_3_1.map(name => asset(name));
   assert.deepEqual(attachPlan({ groups, assets: done }).upload, []);
   assert.deepEqual(missingAssets('0.3.1', done), []);
@@ -101,19 +103,21 @@ test('the plan of the packages workflow and the decision agree on what a complet
 
 test('a repeated run sets a missing mark but never takes it from a newer release', () => {
   const complete = release(RELEASE_0_3_1);
-  // Der Lauf, der die Marke setzen sollte, brach danach ab: Die Wiederholung holt es nach.
+  // The run that was to set the mark stopped before it did: the repeated run
+  // sets it.
   assert.equal(latestDecision({ version: '0.3.1', release: complete, latestTag: 'v0.3.0' }).latest, true);
-  // Schon markiert: nichts zu tun.
+  // Marked already: nothing to do.
   assert.deepEqual(latestDecision({ version: '0.3.1', release: complete, latestTag: 'v0.3.1' }),
     { latest: false, missing: [], reason: 'v0.3.1 has every package and is the latest release already.' });
-  // Ein Handlauf fuer ein aelteres Release.
+  // A manual run for an older release.
   for (const newer of ['v0.3.2', 'v0.4.0', 'v1.0.0', 'v0.3.10']) {
     assert.deepEqual(latestDecision({ version: '0.3.1', release: complete, latestTag: newer }),
       { latest: false, missing: [], reason: `v0.3.1 has every package; ${newer} is newer and stays the latest release.` });
   }
-  // Zahlen, nicht Zeichenketten: 0.3.10 ist neuer als 0.3.9.
+  // Numbers, not strings: 0.3.10 is newer than 0.3.9, though it sorts first as
+  // text.
   assert.equal(latestDecision({ version: '0.3.10', release: { ...release(expectedAssets('0.3.10')), tag_name: 'v0.3.10' }, latestTag: 'v0.3.9' }).latest, true);
-  // Ein unvollstaendiges Release bleibt, wie es ist, auch wenn es von Hand markiert wurde.
+  // An incomplete release is left as it is, even if it was marked by hand.
   assert.equal(latestDecision({ version: '0.3.1', release: release(DESKTOP), latestTag: 'v0.3.1' }).latest, false);
 });
 
@@ -130,8 +134,8 @@ test('a draft, a pre-release and a latest release without a version are left to 
   assert.throws(() => latestDecision({ version: 'v0.3.1', release: release(RELEASE_0_3_1) }), /Invalid version/);
 });
 
-// Das Programm, wie der Veroeffentlichungsjob es aufruft: mit den Antworten der
-// Release-API als Dateien; die Entscheidung geht nach $GITHUB_OUTPUT.
+// The program as the publish job calls it: with the responses of the release
+// API as files; the decision goes to $GITHUB_OUTPUT.
 /** @param {import('node:test').TestContext} t */
 function workspace(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'release-latest-'));
@@ -158,7 +162,7 @@ test('the program appends latest=true only for a complete release and says what 
   assert.equal(complete.status, 0);
   assert.equal(complete.stdout, 'v0.3.1 has every package and becomes the latest release instead of v0.3.0.\n');
   assert.equal(complete.output, 'exists=true\nlatest=true\n');
-  // Die Antwort {} steht fuer "kein Latest" (HTTP 404).
+  // The response {} stands for "no Latest" (HTTP 404).
   const first = run(release(RELEASE_0_3_1), {});
   assert.equal(first.stdout, 'v0.3.1 has every package and becomes the latest release.\n');
   assert.equal(first.output, 'exists=true\nlatest=true\n');
@@ -169,7 +173,7 @@ test('the program appends latest=true only for a complete release and says what 
 
 test('the program fails without a decision on data it cannot read', t => {
   const { run, dir } = workspace(t);
-  // Die Fehlerantwort der API statt eines Release.
+  // The API's error response instead of a release.
   const notFound = run({ message: 'Not Found', status: '404' }, { tag_name: 'v0.3.0' });
   assert.equal(notFound.status, 1);
   assert.equal(notFound.stderr, 'release-latest: The release data is not that of v0.3.1\n');
