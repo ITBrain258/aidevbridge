@@ -17,35 +17,35 @@ desktop.ini
 .claude/settings.local.json
 CLAUDE.local.md
 
-# Signaturschluessel gehoeren nie ins Repository (SECURITY.md, Android).
+# Signing keys never go into the repository (SECURITY.md, Android).
 *.jks
 *.keystore
 *.p12
 
-# Ebenso das Signaturmaterial von Apple: der API-Schluessel fuer die
-# Notarisierung (AuthKey_<id>.p8, packages.yml schreibt ihn nur nach
-# $RUNNER_TEMP), Zertifikate und Bereitstellungsprofile.
+# The same goes for Apple's signing material: the API key for notarization
+# (Apple names it AuthKey_<id>.p8; packages.yml writes it to $RUNNER_TEMP
+# only), certificates and provisioning profiles.
 *.p8
 *.cer
 *.mobileprovision
 *.provisionprofile
 
-# Schluesseldatei des Dienstkontos fuer Google Play
-# (scripts/android-github-secrets.ps1 -PlayServiceAccountJson): unter dem
-# Namen aus dem Beispiel dort und unter den ueblichen Namen. Die Muster
-# treffen keine JSON-Datei des Repositorys. Den Namen, den die Google Cloud
-# Console beim Herunterladen vergibt (<Projekt>-<zwoelf Hex-Zeichen>.json),
-# deckt bewusst kein Muster ab: Es traefe auch kuenftige Belegdateien.
+# The key file of the Google Play service account
+# (scripts/android-github-secrets.ps1 -PlayServiceAccountJson): under the name
+# from the example there and under the usual names. The patterns match no
+# JSON file of the repository. The name the Google Cloud Console gives the
+# download (<project>-<twelve hex digits>.json) is left out on purpose: a
+# pattern for it would also match future evidence files.
 *-play.json
 *service-account*.json
 *service_account*.json
 play-store-credentials.json
 
-# Nur lokal: Angaben zu Rechner und Konten gehoeren nicht ins oeffentliche
-# Repository (docs/stand.md, Entscheidung vom 31.10.2026).
+# Local only: details about machines and accounts do not belong in the public
+# repository (docs/stand.md, the decision on the public repository).
 docs/lokal/
 
-# Android-Pakete und Zugangsdaten bleiben ausserhalb des Repositorys.
+# Android packages and credentials stay outside the repository.
 *.apk
 *.aab
 keystore.properties

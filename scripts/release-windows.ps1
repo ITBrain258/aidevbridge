@@ -1,4 +1,5 @@
-# Run the repository's explicit Windows delivery pipeline. No installation or publication.
+# Runs the repository's Windows delivery pipeline
+# (release-windows-artifacts.mjs build). It neither installs nor publishes.
 [CmdletBinding()]
 param()
 

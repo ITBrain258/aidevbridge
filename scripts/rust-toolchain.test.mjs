@@ -29,7 +29,7 @@ const RULES = {
   'docs/release/license-selection.windows-x64.json': [LICENSE_SCOPE],
   'docs/release/license-selection.macos-universal.json': [LICENSE_SCOPE],
   'docs/release/license-selection.android-universal.json': [LICENSE_SCOPE],
-  '.github/dependabot.yml': [{ pattern: /Branches (\d+\.\d+\.\d+)/g }],
+  '.github/dependabot.yml': [{ pattern: /\bbranch (\d+\.\d+\.\d+)/g, count: 1 }],
   'docs/guide/building.md': [
     { pattern: /^- Rust (\d+\.\d+\.\d+)\./m, min: 1 },
     { pattern: /--toolchain (\d+\.\d+\.\d+)/g, min: 1 },

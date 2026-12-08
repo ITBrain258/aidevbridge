@@ -164,7 +164,8 @@ def launch_source(launch):
 
 
 def launch_effort(launch):
-    # Historical launches have no field and retain the former fixed low effort.
+    # A launch without the field (an older record or an error-profile launch)
+    # runs at low effort.
     effort = launch.get("effort", "low")
     if not isinstance(effort, str) or effort not in {"low", "high"}:
         raise RuntimeError("unsupported measurement effort")
