@@ -202,14 +202,14 @@ AIDEVBRIDGE_TEST_HOST_KEY=<base64 key> AIDEVBRIDGE_TEST_SOCKET=abtest_20261020_r
 
 1. `npm run bump <version>`, a CHANGELOG entry, the store text
    `fastlane/metadata/android/{de-DE,en-US}/changelogs/<versionCode>.txt`
-   (without it Google Play shows `default.txt`, "first Android version", and
+   (without it Google Play shows `default.txt`, "First Android release", and
    `scripts/store-changelog.test.mjs` fails), the English summary of the
-   release `docs/release/notes/<version>.md` (the changelog is German; the
-   summary heads the GitHub release as "What's new", and
-   `scripts/release-notes.test.mjs` fails without it) and the
-   header of `docs/stand.md`; for a new minor version also the supported
-   versions in `SECURITY.md`. If the interface changed, render the pictures
-   again ([Images](docs/guide/building.md#images)) in the same pull request.
+   release `docs/release/notes/<version>.md` (the summary heads the GitHub
+   release as "What's new", and `scripts/release-notes.test.mjs` fails
+   without it) and the header of `docs/stand.md`; for a new minor version
+   also the supported versions in `SECURITY.md`. If the interface changed,
+   render the pictures again ([Images](docs/guide/building.md#images)) in the
+   same pull request.
    `node scripts/release-version.mjs` lists every place that does not carry the
    new version yet; `scripts/release-version.test.mjs` runs the same check on
    every push, so it stays red until steps 1 and 2 are done.
