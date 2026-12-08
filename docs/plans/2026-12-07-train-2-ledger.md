@@ -45,7 +45,8 @@ A pull request holds the batches of one area.
 - `comment-only-diff.mjs` takes files, not directories: pass
   `$(git ls-files <dir>)`.
 - The ratchet reads a version at the end of a sentence ("tmux 3.0.") as a
-  German date. Rephrase the sentence.
+  German date. Rephrase the sentence. With #126 a dotted version such as
+  "v0.2.4." passes; a two-part one such as "3.0." still does not.
 - The ratchet flags "und" inside a file name such as
   `messung-2026-11-16-shell-ausgabe-und-listenfrist.md`; the writers cite
   that report by description. Exempt file names in the closing pass.
@@ -117,6 +118,8 @@ top.
 | P2 | `docs/lizenzen-pflegen.md`, `docs/android-veroeffentlichung.md` | 440 | #120 | merged |
 | P3 | `docs/abnahme-handarbeit.md` | 910 | #121 | merged |
 | P4 | `docs/stand.md` as a status table, the German text archived as `docs/plans/2026-12-08-stand-archiv.md` | 1390 | #123 | merged |
+| C1 | closing pass: the comments known to be wrong | – | #125 | merged |
+| C2 | the ratchet over every kind of file, the umlaut rule, labels and identifiers in tests | – | #126 | CI |
 
 Files without German lines still get the pass for work history and join the
 ratchet with their directory.
@@ -141,9 +144,23 @@ parses it (`scripts/store-changelog.test.mjs`, the release scripts).
   release scripts read its header line, now `**Status:** Version`.
 
 **At the end:** the umlaut rule in `src/source-hygiene.test.ts` falls, and the
-ratchet covers the whole code base.
+ratchet covers the whole code base (C2, #126): every tracked file outside
+`docs/`, `vendor/` and the files tools write.
+
+**Left for a later decision:** German runtime strings and assert or expect
+messages (about 440 string literals in Rust, mostly in the integration and
+acceptance tests, `commands/tests.rs` and `remote/dirs.rs`; the PowerShell
+and script messages), German test data that is German on purpose, the
+identifier `KEEP_BEFORE_0_3_9` and the dated lines in the license selection
+scripts.
 
 ## Comments known to be wrong
+
+The closing pass (C1, #125) checked every item below on the merged code.
+Most were fixed by their batches; C1 fixed the rest that are comments in
+code, C2 the capability description. Still open: the items marked "Spec
+text, not code", the runtime strings and the dated lines in the license
+selection scripts.
 
 - `src/views/directory-tree.ts` says `.dir-tree-rows` holds about eight
   rows. `src/styles.css` sets ten (`--dir-rows`), seven for windows at most
@@ -450,3 +467,11 @@ is fixed in this train.
       disconnects "through `⋯`", but Disconnect is a button of its own;
       §12 A5 warns not to press New session, which the app now disables
       on such a host; §9 quotes "Capacity", which is not a UI string.
+30. **A grid test that skips the reconnect flag** (C1, read from the
+    code): in `src/views/grid.test.ts` (about lines 3980-3999) the test
+    "without a press, when the failed host reconnects by itself" goes
+    failed → connecting → connected without setting the reconnect flag,
+    so its tile shows the lock strip. In the app an automatic reconnect
+    runs the series in `state/reconnect.ts`, which sets the flag, so the
+    tile shows "Reconnecting…". The test's comment is true for the test,
+    not for the app.
