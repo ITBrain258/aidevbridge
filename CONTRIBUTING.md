@@ -267,7 +267,9 @@ requests in English or German.
 Two things stay German:
 - The specs, plans, measurement reports and reviews under `docs/specs/`,
   `docs/plans/`, `docs/messungen/` and `docs/reviews/` written before
-  December 2026. They are dated records. New ones are written in English.
+  December 2026, and the old status text archived as
+  `docs/plans/2026-12-08-stand-archiv.md`. They are dated records. New ones
+  are written in English.
 - The German store texts under `fastlane/metadata/android/de-DE/`.
 
 The switch is under way (train 2 of the
@@ -276,8 +278,6 @@ The switch is under way (train 2 of the
   and changed comments in English everywhere.
 - `scripts/comment-language.test.mjs` lists the converted paths and keeps
   them English.
-- `docs/stand.md` stays German until it is rewritten. Until then, new
-  entries follow the language of the file.
 
 ## Comments
 
