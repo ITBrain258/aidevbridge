@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compareFile, commentsOf, jsDocTags, kindOf, rustCode } from './comment-only-diff.mjs';
+import { compareFile, commentsOf, hasCommentReader, jsDocTags, kindOf, rustCode } from './comment-only-diff.mjs';
 
 /** @param {string} file @param {string} before @param {string} after */
 const status = (file, before, after) => compareFile(file, before, after).status;
@@ -245,4 +245,74 @@ test('the comments of a file are found in every language', () => {
   assert.deepEqual(commentsOf('a.ts', 'const a = "//"; // eins\n/** zwei */ f();'), ['// eins', '/** zwei */']);
   assert.deepEqual(commentsOf('a.css', 'a { b: "/*" } /* eins */'), ['/* eins */']);
   assert.equal(kindOf('src/views/a.ts'), 'ts');
+});
+
+// ---------------------------------------------------------------------------
+// The readers for the language check only
+// ---------------------------------------------------------------------------
+
+test('YAML and shell: a # after white space, not inside a word, a quote or a here-document', () => {
+  const yaml = [
+    'name: CI # one',
+    '# two',
+    'run: |',
+    '  version="${tag#v}" # "three"',
+    `  echo '# no' "# no" https://example.org/#no`,
+    "  node -e ' # an open quote: no comment",
+    "  cat > x <<'EOF'",
+    '  # inside a here-document',
+    '  EOF',
+    '  grep -q x <<< "$a" # four',
+  ].join('\n');
+  assert.deepEqual(commentsOf('.github/workflows/ci.yml', yaml), ['# one', '# two', '# "three"', '# four']);
+  assert.deepEqual(commentsOf('a.sh', '#!/bin/sh\n# one\necho a#b \\# # two\n'), ['# one', '# two']);
+});
+
+test('TOML: # outside basic, literal and multi-line strings', () => {
+  const toml = 'a = "x # no" # one\nb = \'C:\\\' # two\nc = """\n# no\n"""\n# three\n';
+  assert.deepEqual(commentsOf('Cargo.toml', toml), ['# one', '# two', '# three']);
+});
+
+test('Python: # outside strings and docstrings, which are not read', () => {
+  const py = '#!/usr/bin/env python3\n"""Doc # no."""\nx = "a # no"  # one\ny = \'it\\\'s # no\'\nz = """\n# no\n"""  # two\n';
+  assert.deepEqual(commentsOf('scripts/a.py', py), ['# one', '# two']);
+});
+
+test('PowerShell: line and block comments, not in strings, here-strings or words', () => {
+  const ps = "<#\n.SYNOPSIS\nOne.\n#>\n$a = 'it''s # no' # two\n$b = \"say `\" # no\"; Write-Host a#b\n$c = @'\n# no\n'@\n";
+  for (const text of [ps, ps.replaceAll('\n', '\r\n')]) {
+    assert.deepEqual(commentsOf('scripts/a.ps1', text), ['<#\n.SYNOPSIS\nOne.\n#>', '# two']);
+  }
+});
+
+test('Kotlin, Gradle and JSON with comments: // and /* */ outside strings', () => {
+  const kt = 'val url = "https://x" // one\nval re = Regex("""a//b""")\nval c = \'"\'\n/* two /* nested */ still */\ninclude("**/*.pro")\n';
+  assert.deepEqual(commentsOf('app/build.gradle.kts', kt), ['// one', '/* two /* nested */ still */']);
+  assert.deepEqual(commentsOf('settings.gradle', "apply from: 'a//b' // one\n/* two */\n"), ['// one', '/* two */']);
+  assert.deepEqual(commentsOf('tsconfig.node.json', '{\n  // one\n  "a": "b/*c" /* two */\n}\n'), ['// one', '/* two */']);
+  assert.throws(() => commentsOf('a.kt', '/* open /* nested */'), /unterminated/);
+});
+
+test('XML and SVG: <!-- --> outside CDATA sections', () => {
+  const xml = '<a>\n  <!-- one\n       two -->\n  <![CDATA[ <!-- no --> ]]>\n</a>\n';
+  assert.deepEqual(commentsOf('res/values/a.xml', xml), ['<!-- one\n       two -->']);
+  assert.deepEqual(commentsOf('icons/a.svg', '<svg><!-- one --></svg>'), ['<!-- one -->']);
+});
+
+test('properties, ProGuard, git and EditorConfig files: whole-line comments only', () => {
+  assert.deepEqual(commentsOf('gradle.properties', '# one\n! two\nkey=value # no\nlong=a\\\n  # continued, no\n'), ['# one', '! two']);
+  assert.deepEqual(commentsOf('.gitignore', '# one\n*.log # no\n'), ['# one']);
+  assert.deepEqual(commentsOf('src/.gitattributes', '  # one\n*.sh text eol=lf\n'), ['# one']);
+  assert.deepEqual(commentsOf('app/proguard-rules.pro', '# one\n-keep class a.B\n'), ['# one']);
+  assert.deepEqual(commentsOf('.editorconfig', '# one\n; two\n[*]\n'), ['# one', '; two']);
+});
+
+test('a file without a comment reader is named as such', () => {
+  assert.equal(hasCommentReader('package.json'), false);
+  assert.equal(hasCommentReader('tsconfig.json'), true);
+  assert.equal(hasCommentReader('.vscode/extensions.json'), true);
+  assert.throws(() => commentsOf('gradlew.bat', '@rem one'), /no comment reader/);
+  // The readers make no change of these files checkable.
+  assert.equal(status('settings.gradle', '// a\n', '// b\n'), 'error');
+  assert.equal(status('a.py', '# a\n', '# b\n'), 'error');
 });

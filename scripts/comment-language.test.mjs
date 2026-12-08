@@ -1,24 +1,37 @@
-// Comments in the paths listed in ENGLISH are in English and carry no work
-// history (CONTRIBUTING.md, "Comments"). Each step of the rewrite (roadmap,
-// train 2) adds its paths, until the list covers the code base. A path
-// ending in `/` stands for everything below it.
+// The comments of the repository are in English and carry no work history
+// (CONTRIBUTING.md, "Comments"). This test reads every file git tracks,
+// except the paths in EXCLUDED; a path ending in `/` stands for everything
+// below it. A file of a kind it has no comment reader for fails, unless the
+// kind holds no comments (NO_COMMENTS).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { commentsOf, kindOf } from './comment-only-diff.mjs';
+import { commentsOf, hasCommentReader } from './comment-only-diff.mjs';
 
-const ENGLISH = [
-  'fastlane/store-graphics/',
-  'index.html',
-  'scripts/',
-  'src-tauri/build.rs',
-  'src-tauri/src/',
-  'src-tauri/tests/',
-  'src/',
-  'vite.config.ts',
-  'vitest.config.ts',
+/** The paths left out, each with its reason. @type {Array<[string, string]>} */
+const EXCLUDED = [
+  ['docs/', 'prose and records; the dated ones and the scripts and mockups that go with them stay German (CONTRIBUTING.md, "Language")'],
+  ['vendor/', 'upstream code, kept as upstream wrote it'],
+  ['Cargo.lock', 'written by Cargo'],
+  ['src-tauri/gen/android/app/gradle.lockfile', 'written by Gradle (--write-locks)'],
+  ['src-tauri/gen/android/buildSrc/gradle.lockfile', 'written by Gradle (--write-locks)'],
+  ['src-tauri/gen/android/buildscript-gradle.lockfile', 'written by Gradle (--write-locks)'],
+  ['src-tauri/gen/android/gradlew', 'written by Gradle (`gradle wrapper`)'],
+  ['src-tauri/gen/android/gradlew.bat', 'written by Gradle (`gradle wrapper`)'],
+  ['src-tauri/gen/android/gradle/wrapper/gradle-wrapper.jar', 'written by Gradle (`gradle wrapper`)'],
 ];
+
+// Kinds without comments: data, keys, images and license texts. Markdown and
+// plain text are prose, not code: CONTRIBUTING.md ("Language") sets their
+// language, and no test reads them.
+const NO_COMMENTS = /\.(json|jsonl|md|txt|png|ico|icns|pem|key|pub|ppk)$|(^|\/)(LICENSE|NOTICE)[^/]*$/;
+
+/** @param {string} file @param {string} entry */
+const under = (file, entry) => (entry.endsWith('/') ? file.startsWith(entry) : file === entry);
+
+const tracked = execFileSync('git', ['ls-files'], { encoding: 'utf8' }).split('\n').filter(Boolean);
+const checked = tracked.filter((file) => !EXCLUDED.some(([entry]) => under(file, entry)));
 
 // Words that are common in German and do not occur in English prose.
 const GERMAN =
@@ -69,14 +82,18 @@ test('English comments pass, also with words German shares', () => {
   }
 });
 
-test('the comments of the converted paths are English and free of work history', () => {
-  const files = execFileSync('git', ['ls-files'], { encoding: 'utf8' })
-    .split('\n')
-    .filter((file) => ENGLISH.some((entry) => (entry.endsWith('/') ? file.startsWith(entry) : file === entry)))
-    .filter((file) => ['ts', 'js', 'rust', 'css', 'html'].includes(kindOf(file)));
+test('every exclusion names a tracked path', () => {
+  assert.deepEqual(EXCLUDED.filter(([entry]) => !tracked.some((file) => under(file, entry))), []);
+});
+
+test('every file has a comment reader, or is of a kind without comments', () => {
+  assert.deepEqual(checked.filter((file) => !hasCommentReader(file) && !NO_COMMENTS.test(file)), []);
+});
+
+test('the comments of the repository are English and free of work history', () => {
   /** @type {string[]} */
   const found = [];
-  for (const file of files) {
+  for (const file of checked.filter(hasCommentReader)) {
     for (const comment of commentsOf(file, fs.readFileSync(file, 'utf8'))) {
       for (const problem of problems(comment)) found.push(`${file}: ${problem}`);
     }

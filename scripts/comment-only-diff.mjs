@@ -30,6 +30,10 @@
 // - YAML, TOML, shell, PowerShell, Kotlin and Gradle are not read: they fail
 //   until a reviewer names them with --manual.
 // - Markdown and plain text are prose and are only listed.
+//
+// `commentsOf` also finds the comments of YAML, TOML, shell, PowerShell,
+// Python, Kotlin, Gradle, XML, SVG and a few more, for the language check in
+// comment-language.test.mjs. The comparison does not use those readers.
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -545,6 +549,227 @@ export function compareFile(file, before, after, options = {}) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Comments of the other file types, for the language check only
+// ---------------------------------------------------------------------------
+//
+// These readers serve scripts/comment-language.test.mjs. They make no change
+// of such a file checkable: compareFile still fails on them. They are simple
+// and read text as a comment only where they can tell it from code without
+// a full parser; each says what it leaves out.
+
+/** @typedef {'shell' | 'toml' | 'python' | 'powershell' | 'kotlin' | 'clike' | 'xml' | 'properties' | 'hash' | 'editorconfig'} CommentSyntax */
+
+/**
+ * The comment syntax of a file whose comments only the language check reads,
+ * or undefined.
+ * @param {string} file @returns {CommentSyntax | undefined}
+ */
+export function commentSyntaxOf(file) {
+  const name = file.replace(/\\/g, '/').toLowerCase();
+  const base = name.slice(name.lastIndexOf('/') + 1);
+  if (/\.(ya?ml|sh)$/.test(name)) return 'shell';
+  if (name.endsWith('.toml')) return 'toml';
+  if (name.endsWith('.py')) return 'python';
+  if (/\.ps[dm]?1$/.test(name)) return 'powershell';
+  if (/\.kts?$/.test(name)) return 'kotlin';
+  // TypeScript and VS Code read their JSON files with comments.
+  if (name.endsWith('.gradle') || name.endsWith('.jsonc') || /^tsconfig(\.[\w-]+)?\.json$/.test(base) || /(^|\/)\.vscode\/[^/]+\.json$/.test(name)) return 'clike';
+  if (/\.(xml|svg|plist)$/.test(name)) return 'xml';
+  if (name.endsWith('.properties')) return 'properties';
+  if (base === '.gitignore' || base === '.gitattributes' || name.endsWith('.pro')) return 'hash';
+  if (base === '.editorconfig') return 'editorconfig';
+  return undefined;
+}
+
+/**
+ * `#` comments as YAML and the shell read them, line by line: from a `#` at
+ * the start of a line or after white space, outside quotes, to the end of
+ * the line. A `#` inside a word (`${tag#v}`) starts none, and a line whose
+ * quote stays open has none. The body of a here-document is skipped.
+ *
+ * Left out or misread, because a line alone cannot tell: a trailing comment
+ * after an apostrophe in a plain YAML scalar (`it's # x`) is missed, and a
+ * line of a quoted text that runs over several lines is read as code, so a
+ * `#` there after white space counts as a comment. In the `run` scripts of a
+ * workflow the same rule holds for bash and PowerShell alike.
+ * @param {string} text @returns {string[]}
+ */
+function shellComments(text) {
+  /** @type {string[]} */
+  const comments = [];
+  /** @type {{ word: string } | undefined} */
+  let heredoc;
+  text.split('\n').forEach((line, n) => {
+    if (heredoc) {
+      if (line.trim() === heredoc.word) heredoc = undefined;
+      return;
+    }
+    if (n === 0 && line.startsWith('#!')) return;
+    /** @type {string | undefined} */
+    let quote;
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i];
+      if (quote) {
+        if (c === '\\' && quote === '"') i++;
+        else if (c === quote) quote = undefined;
+        continue;
+      }
+      if (c === '\\') { i++; continue; }
+      if (c === '"' || c === "'") { quote = c; continue; }
+      if (c === '#' && (i === 0 || /\s/.test(line[i - 1]))) {
+        comments.push(line.slice(i).trimEnd());
+        return;
+      }
+      const here = /^<<-?[ \t]*(['"]?)([A-Za-z_][\w-]*)\1/.exec(line.slice(i));
+      if (here && line[i - 1] !== '<') {
+        heredoc = { word: here[2] };
+        i += here[0].length - 1;
+      }
+    }
+  });
+  return comments;
+}
+
+/**
+ * @typedef {{ open: string, close: string, escape?: string, lines?: boolean }} Quote
+ * A string from `open` to `close`; `escape` skips the character after it, and
+ * only a string with `lines` runs over a line break.
+ * @typedef {{ quotes: Quote[], line: string, block?: { open: string, close: string, nested?: boolean }, tokenStart?: boolean }} Syntax
+ * `line` starts a comment to the end of the line, outside strings; with
+ * `tokenStart` only where a token can start.
+ */
+
+/** @param {string} text @param {Syntax} syntax @returns {string[]} */
+function scanComments(text, syntax) {
+  /** @type {string[]} */
+  const comments = [];
+  let i = text.startsWith('#!') ? text.indexOf('\n') + 1 || text.length : 0;
+  while (i < text.length) {
+    const block = syntax.block;
+    if (block && text.startsWith(block.open, i)) {
+      let depth = 1;
+      let k = i + block.open.length;
+      while (k < text.length && depth > 0) {
+        if (block.nested && text.startsWith(block.open, k)) { depth++; k += block.open.length; }
+        else if (text.startsWith(block.close, k)) { depth--; k += block.close.length; }
+        else k++;
+      }
+      if (depth !== 0) throw new Error(`unterminated ${block.open} comment`);
+      comments.push(text.slice(i, k));
+      i = k;
+      continue;
+    }
+    if (text.startsWith(syntax.line, i) && (!syntax.tokenStart || i === 0 || /[\s;(){}|]/.test(text[i - 1]))) {
+      const end = text.indexOf('\n', i);
+      comments.push(text.slice(i, end < 0 ? text.length : end).trimEnd());
+      i = end < 0 ? text.length : end;
+      continue;
+    }
+    const quote = syntax.quotes.find((q) => text.startsWith(q.open, i));
+    if (quote) {
+      let k = i + quote.open.length;
+      while (k < text.length && !text.startsWith(quote.close, k)) {
+        if (!quote.lines && text[k] === '\n') break;
+        k += quote.escape !== undefined && text[k] === quote.escape ? 2 : 1;
+      }
+      i = text.startsWith(quote.close, k) ? k + quote.close.length : k;
+      continue;
+    }
+    i++;
+  }
+  return comments;
+}
+
+/** @type {Record<'toml' | 'python' | 'powershell' | 'kotlin' | 'clike', Syntax>} */
+const SYNTAX = {
+  // TOML: literal strings ('...') know no escapes.
+  toml: {
+    quotes: [
+      { open: '"""', close: '"""', escape: '\\', lines: true },
+      { open: "'''", close: "'''", lines: true },
+      { open: '"', close: '"', escape: '\\' },
+      { open: "'", close: "'" },
+    ],
+    line: '#',
+  },
+  // Python: a backslash escapes the next character for the tokenizer in raw
+  // strings too. Docstrings are strings and are not read, nor are nested
+  // quotes inside an f-string.
+  python: {
+    quotes: [
+      { open: '"""', close: '"""', escape: '\\', lines: true },
+      { open: "'''", close: "'''", escape: '\\', lines: true },
+      { open: '"', close: '"', escape: '\\' },
+      { open: "'", close: "'", escape: '\\' },
+    ],
+    line: '#',
+  },
+  // PowerShell: here-strings, '' and "" as doubled quotes, the backtick as
+  // escape. A `#` inside a word (`a#b`) starts no comment.
+  powershell: {
+    quotes: [
+      { open: "@'", close: "\n'@", lines: true },
+      { open: '@"', close: '\n"@', lines: true },
+      { open: '"', close: '"', escape: '`', lines: true },
+      { open: "'", close: "'", lines: true },
+    ],
+    line: '#',
+    block: { open: '<#', close: '#>' },
+    tokenStart: true,
+  },
+  // Kotlin and the Gradle Kotlin DSL: raw strings, chars, nested block
+  // comments.
+  kotlin: {
+    quotes: [
+      { open: '"""', close: '"""', lines: true },
+      { open: '"', close: '"', escape: '\\' },
+      { open: "'", close: "'", escape: '\\' },
+    ],
+    line: '//',
+    block: { open: '/*', close: '*/', nested: true },
+  },
+  // Groovy Gradle scripts and JSON with comments.
+  clike: {
+    quotes: [
+      { open: '"""', close: '"""', lines: true },
+      { open: "'''", close: "'''", lines: true },
+      { open: '"', close: '"', escape: '\\' },
+      { open: "'", close: "'", escape: '\\' },
+    ],
+    line: '//',
+    block: { open: '/*', close: '*/' },
+  },
+};
+
+/** `<!-- -->` in XML and SVG, outside CDATA sections. @param {string} text */
+function xmlComments(text) {
+  const outside = text.replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, (cdata) => cdata.replace(/[^\n]/g, ' '));
+  const comments = outside.match(/<!--[\s\S]*?-->/g) ?? [];
+  if (outside.replace(/<!--[\s\S]*?-->/g, '').includes('<!--')) throw new Error('unterminated comment');
+  return comments;
+}
+
+/**
+ * Whole-line comments: a line that starts with one of `markers` after white
+ * space. Git's files and ProGuard rules read no comment after code on the
+ * same line, nor do .properties files, where a line after one that ends in
+ * an odd number of backslashes continues a value.
+ * @param {string} text @param {string} markers @param {{ continuation?: boolean }} [options]
+ */
+function lineComments(text, markers, { continuation = false } = {}) {
+  /** @type {string[]} */
+  const comments = [];
+  let continued = false;
+  for (const line of text.split('\n')) {
+    const trimmed = line.trimStart();
+    const comment = !continued && trimmed !== '' && markers.includes(trimmed[0]);
+    if (comment) comments.push(trimmed.trimEnd());
+    continued = continuation && !comment && /(^|[^\\])(\\\\)*\\$/.test(line);
+  }
+  return comments;
+}
+
 /** The comments of a file, for the language check. @param {string} file @param {string} text */
 export function commentsOf(file, text) {
   const kind = kindOf(file);
@@ -552,7 +777,20 @@ export function commentsOf(file, text) {
   if (kind === 'rust') return rustCode(text).comments;
   if (kind === 'css') return cssCode(text).comments;
   if (kind === 'html') return htmlCode(text).comments;
+  const syntax = commentSyntaxOf(file);
+  const lf = text.replace(/\r\n/g, '\n');
+  if (syntax === 'shell') return shellComments(lf);
+  if (syntax === 'xml') return xmlComments(lf);
+  if (syntax === 'properties') return lineComments(lf, '#!', { continuation: true });
+  if (syntax === 'hash') return lineComments(lf, '#');
+  if (syntax === 'editorconfig') return lineComments(lf, '#;');
+  if (syntax) return scanComments(lf, SYNTAX[syntax]);
   throw new Error(`no comment reader for ${file}`);
+}
+
+/** Whether `commentsOf` can read a file. @param {string} file */
+export function hasCommentReader(file) {
+  return ['ts', 'js', 'rust', 'css', 'html'].includes(kindOf(file)) || commentSyntaxOf(file) !== undefined;
 }
 
 // ---------------------------------------------------------------------------
