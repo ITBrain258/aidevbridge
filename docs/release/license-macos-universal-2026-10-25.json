@@ -19,8 +19,8 @@
   "base_selection": {
     "path": "docs/release/license-selection.windows-x64.json",
     "selection_id": "aidevbridge-windows-x64-2026-10-20",
-    "bytes": 1061891,
-    "sha256": "10b5fc5614e00821d70f2f41e733a818ff1143f76d679bea7ce6342d284a4829"
+    "bytes": 1062800,
+    "sha256": "e79eb169f1deaa3f77fdc64cb0a9112a557c994fa5cf6272eee31adcbdff0305"
   },
   "method": [
     "Start from the reviewed Windows x64 selection. Every cargo package of the macOS graph that the Windows selection covers keeps its decision, selected license and texts; only role, features and platform-specific wording change.",
@@ -1084,9 +1084,9 @@
         "macos": "Explicit MIT selection using the complete original text. macOS runtime candidate notice coverage; no claim every object survives linking."
       },
       {
-        "id": "cargo:serde_json@1.0.154",
-        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 1.0.151 to 1.0.154 on 2026-10-29; same declared license, role and byte-identical license files.",
-        "macos": "Explicit MIT selection using the complete original text. macOS runtime candidate notice coverage; no claim every object survives linking. Updated from 1.0.151 to 1.0.154 on 2026-10-29; same declared license, role and byte-identical license files."
+        "id": "cargo:serde_json@1.0.157",
+        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 1.0.151 to 1.0.154 on 2026-10-29; same declared license, role and byte-identical license files. Updated from 1.0.154 to 1.0.157 on 2026-12-08; same declared license, role and byte-identical license files.",
+        "macos": "Explicit MIT selection using the complete original text. macOS runtime candidate notice coverage; no claim every object survives linking. Updated from 1.0.151 to 1.0.154 on 2026-10-29; same declared license, role and byte-identical license files. Updated from 1.0.154 to 1.0.157 on 2026-12-08; same declared license, role and byte-identical license files."
       },
       {
         "id": "cargo:serde_spanned@1.1.2",
