@@ -101,7 +101,7 @@ shows which records the named files would change and writes them with
 `--third-party` after reviewing its new version. It never adds or changes a
 license decision. `node scripts/release-licenses.mjs check` confirms the
 result; `npm run licenses:status` lists every difference across all three
-selections, and [the license guide](../lizenzen-pflegen.md) (in German) describes the
+selections, and [the license guide](../lizenzen-pflegen.md) describes the
 whole routine. The pipeline does not sign, install or publish anything.
 
 ## macOS disk image
@@ -161,7 +161,7 @@ source, so it attaches without provenance and says so in a warning.
 request and every push to `main`, and on a tag `v*` the signed APK and App Bundle
 for arm64, armv7 and x86_64. The project lies in `src-tauri/gen/android`; building
 it locally and publishing it is described in
-[the Android guide](../android-veroeffentlichung.md) (in German).
+[the Android guide](../android-veroeffentlichung.md).
 
 ## Images
 

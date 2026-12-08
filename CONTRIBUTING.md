@@ -179,7 +179,7 @@ AIDEVBRIDGE_TEST_HOST_KEY=<base64 key> AIDEVBRIDGE_TEST_SOCKET=abtest_20261020_r
   a change to your own code you do not need to update them; the maintainer
   rebinds them before a release. A pull request that changes a dependency
   needs its license review in the same pull request: the CI job `licenses` fails
-  otherwise ([guide](docs/lizenzen-pflegen.md), in German). The packages workflow
+  otherwise ([guide](docs/lizenzen-pflegen.md)). The packages workflow
   builds a preview disk image of your pull request, which does not need them.
 - **Changing a dependency.** Third-party code here means the lockfiles
   (`Cargo.lock`, `package-lock.json`, `src-tauri/gen/android/app/gradle.lockfile`),
@@ -194,7 +194,7 @@ AIDEVBRIDGE_TEST_HOST_KEY=<base64 key> AIDEVBRIDGE_TEST_SOCKET=abtest_20261020_r
   under `review` needs a reviewed entry, and a selected text from outside the
   crate (its repository, a sibling crate, a shared text) an `external` entry
   that records how it was checked for the new version. The
-  [guide](docs/lizenzen-pflegen.md) (in German) has the steps for Rust, npm,
+  [guide](docs/lizenzen-pflegen.md) has the steps for Rust, npm,
   vendored crates, Android libraries and installer tools; at the end
   `npm run licenses:check` must pass.
 
@@ -224,7 +224,7 @@ AIDEVBRIDGE_TEST_HOST_KEY=<base64 key> AIDEVBRIDGE_TEST_SOCKET=abtest_20261020_r
    `NDK_HOME` and keeps the bound evidence of the native libraries; the
    Android workflow compares it with every build), and confirm with
    `npm run licenses:status` and `npm run licenses:check`.
-   [The license guide](docs/lizenzen-pflegen.md) (in German) describes every case.
+   [The license guide](docs/lizenzen-pflegen.md) describes every case.
 3. Start the packages and Android workflows by hand with **release** on, on the
    head of the release pull request: they make the release builds without
    publishing them. The required checks compare the version places, but only
