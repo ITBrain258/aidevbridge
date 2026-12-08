@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "observed_utc": "2026-12-08T17:15:22.369Z",
+  "scope": "Cargo.lock update carried over to the Windows x64 license selection by scripts/release-license-update-cargo.mjs; target x86_64-pc-windows-msvc, Rust 1.97.1, features tauri/custom-protocol. Not final application compliance or installer delivery.",
+  "basis": [
+    "docs/release/license-selection.windows-x64.json"
+  ],
+  "lockfile": {
+    "path": "Cargo.lock",
+    "before": {
+      "bytes": 146593,
+      "sha256": "9c1d8c05264096db07880f9ad093f7db289ffb165f8d0d8fa4d31529ac206e75"
+    },
+    "after": {
+      "bytes": 146593,
+      "sha256": "50acf58c0aa413f9f022f109dae03ea3f6eccde89b568a5f5ec7cdd17970bfa7"
+    }
+  },
+  "rule": "A decision moves to a new version without review only when the declared license, the role in the release graph, the set of license-named files and the bytes of every bound file are unchanged and every selected text is one of the package's own bound files; the old and new sources are compared from the registry cache. Every other change is listed under reviewed with the reason of its decision.",
+  "moved": [
+    {
+      "package": "serde_json",
+      "before": "1.0.154",
+      "after": "1.0.157",
+      "role": "normal-runtime-candidate",
+      "declared_license": "MIT OR Apache-2.0",
+      "archive": {
+        "url": "https://static.crates.io/crates/serde_json/serde_json-1.0.157.crate",
+        "sha256": "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
+      },
+      "manifest": {
+        "before": {
+          "bytes": 3142,
+          "sha256": "548aafeb7c702b69b9de950033f10b59f70baf38592d275d8ca8cff19f7750c3"
+        },
+        "after": {
+          "bytes": 3142,
+          "sha256": "eb2ec9a4646cb8f29a48474fdcf89a88db77934ffc8ecc137dde42c0487b337a"
+        }
+      },
+      "bound_files": [
+        {
+          "before": "LICENSE-APACHE",
+          "after": "LICENSE-APACHE",
+          "bytes": 9723,
+          "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+          "unchanged": true
+        },
+        {
+          "before": "LICENSE-MIT",
+          "after": "LICENSE-MIT",
+          "bytes": 1023,
+          "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+          "unchanged": true
+        }
+      ],
+      "added_files": []
+    }
+  ],
+  "role_changes": [],
+  "new_packages": [],
+  "new_outside_tree": [],
+  "removed": [],
+  "dropped_documents": [],
+  "unchanged_packages": 352,
+  "decision": "The reviewed decisions stand for the moved packages; reviewed changes and new packages are decided as recorded here. Removed packages and documents that no component uses any more leave the selection.",
+  "candidate_texts_by_sha256": {}
+}
