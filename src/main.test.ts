@@ -8,12 +8,12 @@
 // tested in `terminal.test.ts`. A test that opens no session never reaches the
 // mock: without an assigned session `mountGrid` mounts no `TerminalHandle`.
 
-// `node:fs`, `node:path` and `process` are Node globals without type
-// declarations in this browser project; the same pattern as in
-// `terminal.test.ts`, whose comment explains it.
-// @ts-expect-error 'node:fs' is a Node global, see the comment above
+// `node:fs` and `node:path` are Node built-in modules and `process` is a Node
+// global; `tsconfig.json` loads no Node types for them. The same pattern as
+// in `terminal.test.ts`, whose comment explains it.
+// @ts-expect-error 'node:fs' is a Node built-in module, see the comment above
 import { readFileSync } from "node:fs";
-// @ts-expect-error 'node:path' is a Node global, see the comment above
+// @ts-expect-error 'node:path' is a Node built-in module, see the comment above
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 

@@ -263,8 +263,8 @@ pub fn fingerprint(key_b64: &str) -> anyhow::Result<String> {
 /// `ssh-keygen -H` write them) are evaluated by `host_field_matches` as
 /// OpenSSH does: a hashed entry for the host counts like a plain one, so a
 /// presented key of the same type that differs from the hashed entry's key is
-/// `Mismatch`, not a first contact. That holds for positive lines; a hashed `@revoked` field takes the
-/// conservative way above.
+/// `Mismatch`, not a first contact. That holds for positive lines; a hashed
+/// `@revoked` field takes the conservative way above.
 ///
 /// Apart from that, host fields stay literal alias lists: wildcards
 /// (`*.example.com`, `?`) and negation (`!`) are not evaluated, and an entry

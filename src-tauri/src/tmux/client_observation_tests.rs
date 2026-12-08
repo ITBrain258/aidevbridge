@@ -549,8 +549,8 @@ fn default_reader() -> TmuxClient {
     TmuxClient::new(&TmuxSocket::default_named("default"))
 }
 
-/// Spec 2026-10-25 §6.2: the version comes from the running server and is the
-/// same for all sessions; `list-sessions` starts no server.
+/// Standard-socket spec 2026-10-25 §6.2: the version comes from the running
+/// server and is the same for all sessions; `list-sessions` starts no server.
 #[tokio::test(start_paused = true)]
 async fn the_server_version_comes_from_the_running_server() {
     let transport = ScriptedTransport::new(vec![output("3.6\n3.6\n")], Duration::ZERO);

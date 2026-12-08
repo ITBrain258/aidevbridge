@@ -21,8 +21,8 @@ use tokio::sync::Notify;
 /// flooded tile at about 0.8 MB/s (derived from the raw data of the load
 /// measurement: 912393 bytes acknowledged in about 1.1 s,
 /// `docs/messungen/fixtures/acht-kacheln/vor-flusskontrolle/page.jsonl`);
-/// 384 KiB carry that up to a round trip of about 480 ms. Smaller is better for the wait after Ctrl+C: at
-/// most one window is still queued here.
+/// 384 KiB carry that up to a round trip of about 480 ms. Smaller is better
+/// for the wait after Ctrl+C: at most one window is still queued here.
 pub(super) const WINDOW: u32 = 384 * 1024;
 /// The largest payload of a packet: the `maximum_packet_size` this client
 /// announces (russh's default).

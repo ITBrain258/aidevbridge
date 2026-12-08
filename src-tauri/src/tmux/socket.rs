@@ -1,4 +1,5 @@
-//! Which tmux sockets the app talks to (spec 2026-10-25 §2, §6.1).
+//! Which tmux sockets the app talks to (standard-socket spec 2026-10-25 §2,
+//! §6.1).
 //!
 //! The own socket (`agentbridge`) belongs to the app: only there does it set
 //! server options, create sessions and end them. The user's default socket it
@@ -8,7 +9,8 @@
 //! `default`.
 
 /// The name of tmux's default socket. `-L default` is the same path as a call
-/// without `-L`, but does not fall back to `$TMUX` (spec 2026-10-25 §6.1).
+/// without `-L`, but does not fall back to `$TMUX` (standard-socket spec
+/// 2026-10-25 §6.1).
 pub const DEFAULT_SOCKET_NAME: &str = "default";
 
 /// The kind of a socket, as a tag in keys and at the IPC boundary.
@@ -104,8 +106,8 @@ impl TmuxSocket {
 
     /// The default socket under `name`: always [`DEFAULT_SOCKET_NAME`] in the
     /// product, a test socket in tests, so that no automatic test touches the
-    /// real default socket (spec 2026-10-25 §6.1). The rules follow the kind,
-    /// not the name.
+    /// real default socket (standard-socket spec 2026-10-25 §6.1). The rules
+    /// follow the kind, not the name.
     pub fn default_named(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
@@ -122,7 +124,7 @@ impl TmuxSocket {
     }
 
     /// `-L <name>`, the same for both kinds: `-L default` instead of a call
-    /// without `-L` (spec 2026-10-25 §6.1).
+    /// without `-L` (standard-socket spec 2026-10-25 §6.1).
     pub fn args(&self) -> [&str; 2] {
         ["-L", &self.name]
     }

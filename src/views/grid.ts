@@ -1288,9 +1288,10 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
    * "Copy details". A tile is no longer new if
    *  - it ever had a channel (`hadChannel`),
    *  - it was locked when it mounted (`lockedAtMount`: the lock in `resolved`
-   *    at that time; `reconcile` lifts it only with the fresh terminal), so it
-   *    showed the lock strip with "Reconnect", say because its host
-   *    reconnected by itself, or
+   *    at that time; `reconcile` lifts it only with the fresh terminal), say
+   *    because its host reconnected: until then it showed the lock strip with
+   *    "Reconnect", or "Reconnecting…" while the host reconnected by itself,
+   *    or
    *  - the user had it reattached with "Reconnect" (`reconnectRequested`);
    *    the lock is lifted BEFORE that mount (`requestReconnect`). */
   function closesOnCapacity(view: TileView, lockedAtMount: boolean): boolean {

@@ -189,8 +189,9 @@ pub(crate) struct ClientRecord {
 /// Strict about the own wrapper's row (`own_pid`) only: `list-clients` names
 /// all clients of the server, and foreign ones (control mode with
 /// `pause-after`, a console without `/dev/pts/N`, flags of later versions) do
-/// not make the confirmation fail (spec 2026-10-25 §6.2). The whole output has
-/// to be printable ASCII in lines; the own row occurs at most once.
+/// not make the confirmation fail (standard-socket spec 2026-10-25 §6.2). The
+/// whole output has to be printable ASCII in lines; the own row occurs at most
+/// once.
 pub(crate) fn parse_clients(
     result: &ExecResult,
     own_pid: u32,
@@ -402,8 +403,8 @@ pub(crate) struct SocketBinding {
     query: BindingQuery,
     selected: PaneIdentity,
     /// Which guard attaches: on the own socket with the status line turned
-    /// off, on the default socket with `-E` and without an option (spec
-    /// 2026-10-25 §6.4).
+    /// off, on the default socket with `-E` and without an option
+    /// (standard-socket spec 2026-10-25 §6.4).
     kind: SocketKind,
 }
 pub(crate) fn named_probe(socket: &str, selected: PaneIdentity) -> Result<String, Unverified> {
@@ -465,8 +466,8 @@ impl SocketBinding {
         // Conservatively guarded B/E envelope only. It is neither a version
         // whitelist nor evidence of client-format capabilities. On the default
         // socket a session group must not fail the check after the attach
-        // either (spec 2026-10-25 §6.2): its sessions stay unbound, the
-        // selected one binds as usual.
+        // either (standard-socket spec 2026-10-25 §6.2): its sessions stay
+        // unbound, the selected one binds as usual.
         let inventory = InventoryQuery::conservatively_guarded_absolute(&path)
             .map_err(|_| Unverified::Frame)?;
         let query = BindingQuery::new(match kind {

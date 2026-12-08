@@ -32,9 +32,10 @@ impl MeasuredVersion {
     }
 
     /// Whether the app attaches on the default socket of a server of this
-    /// version (spec 2026-10-25 §6.2): only where binding, confirmation and the
-    /// guard with `-E` are measured. 3.4 only after a measurement on a host
-    /// with 3.4; 3.0 cannot prove a missing server and has no confirmation.
+    /// version (standard-socket spec 2026-10-25 §6.2): only where binding,
+    /// confirmation and the guard with `-E` are measured. 3.4 only after a
+    /// measurement on a host with 3.4; 3.0 cannot prove a missing server and
+    /// has no confirmation.
     pub fn supports_default_socket(self) -> bool {
         // Exhaustive on purpose: a newly measured version needs its own decision.
         match self {
@@ -97,8 +98,8 @@ pub struct InventoryQuery {
     socket: Socket,
     /// Sessions that share windows (session groups, `new -t`) do not make the
     /// inventory fail but drop out of it ([`InventorySnapshot::linked`]).
-    /// Only for the default socket (spec 2026-10-25 §6.2); the own socket
-    /// stays strict.
+    /// Only for the default socket (standard-socket spec 2026-10-25 §6.2);
+    /// the own socket stays strict.
     tolerate_linked_windows: bool,
 }
 

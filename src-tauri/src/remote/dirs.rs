@@ -54,10 +54,10 @@ pub struct Listing {
 /// base64, so a directory name can neither break out of its quotes nor be
 /// read as an option.
 ///
-/// An empty `$1` means the home directory: this project resolves a tilde
-/// nowhere, and every other path has to be absolute (spec 2026-07-25 §8.2,
-/// checked at the command boundary by `is_acceptable_remote_path`). Without
-/// this, the tree would have to start at `/`.
+/// An empty `$1` means the home directory: the app resolves no tilde in a
+/// remote path, and every other path has to be absolute (spec 2026-07-25
+/// §8.2, checked at the command boundary by `is_acceptable_remote_path`).
+/// Without this, the tree would have to start at `/`.
 ///
 /// POSIX on purpose instead of `find -printf` (GNU): the preflight does not
 /// check for GNU find, and a script that silently returns nothing on a lean VM
