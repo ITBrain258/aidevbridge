@@ -1,34 +1,28 @@
-// Gegenprobe fuer die drei Review-Befunde (Important 1-3) aus der
-// Abschlussrunde von Shell-Task 11 -- main.ts hatte bis dahin keine
-// automatisierte Verdeckung. `main()` ist fuer diese Datei exportiert, sonst
-// bliebe die gesamte Verdrahtung (Zwei-ID-Versoehnung, das neue "Disconnect
-// waehrend connecting" und die Fokus-Falle) unerreichbar.
+// Integration tests of `main.ts`. `main()` is exported so that they can run
+// the whole wiring between `AppState`, the sidebar, the grid, the dialogs and
+// the backend commands, against a mocked `invoke`, `listen` and native window.
 //
-// Die Important-1-bis-3-Faelle brauchen KEIN xterm-Mock: keiner von ihnen
-// erreicht `grid.ts::reconcile()`s Terminal-Mount-Pfad (dafuer muesste eine
-// Session tatsaechlich geoeffnet werden) -- `mountGrid` selbst mountet ohne
-// zugewiesene Session kein `TerminalHandle`. Der Task-12-Block weiter unten
-// ("Tastatur") oeffnet dagegen absichtlich Sessions (Badge/Chord-
-// Gegenprobe) und mockt `./terminal` dafuer nach demselben Muster wie
-// `views/grid.test.ts` -- der Mock gilt fuer die GESAMTE Datei (`vi.mock`
-// wird gehoisted), aendert an den Important-1-bis-3-Faellen aber nichts:
-// die rufen `mountTerminal` ohnehin nie auf.
+// `./terminal` is mocked for the WHOLE file (`vi.mock` is hoisted), in the
+// same way as in `views/grid.test.ts`: the tests see one handle per tile and
+// count its calls. Whether `mountTerminal` itself wires xterm.js correctly is
+// tested in `terminal.test.ts`. A test that opens no session never reaches the
+// mock: without an assigned session `mountGrid` mounts no `TerminalHandle`.
 
-// `node:fs`/`node:path`/`process` sind Node-Globals ohne Typdeklaration in
-// diesem browserorientierten Projekt -- dasselbe Muster wie in
-// `terminal.test.ts` (dort zuerst eingefuehrt, siehe dessen Kommentar).
-// @ts-expect-error 'node:fs' ist ein Node-Global, siehe Kommentar oben
+// `node:fs`, `node:path` and `process` are Node globals without type
+// declarations in this browser project; the same pattern as in
+// `terminal.test.ts`, whose comment explains it.
+// @ts-expect-error 'node:fs' is a Node global, see the comment above
 import { readFileSync } from "node:fs";
-// @ts-expect-error 'node:path' ist ein Node-Global, siehe Kommentar oben
+// @ts-expect-error 'node:path' is a Node global, see the comment above
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Formwache fuer `list_sessions` und `poll_status`: main.ts nimmt nur die Formen
-// an, die Rust sendet (`commands::SessionListDto`, `commands::StatusPollsDto`,
-// jedes Feld serialisiert). Ein Mock mit einer anderen Form pruefte einen Weg,
-// den es im echten Programm nicht gibt. Deshalb laeuft jede aufgeloeste Antwort
-// dieser beiden Befehle durch `record`, und `afterEach` verlangt eine leere
-// Liste `violations`.
+// Shape guard for `list_sessions` and `poll_status`: main.ts only gets the
+// shapes Rust sends (`commands::SessionListDto`, `commands::StatusPollsDto`,
+// every field serialized). A mock with another shape would test a path that
+// does not exist in the real program. So every resolved answer of these two
+// commands goes through `record`, and `afterEach` requires an empty
+// `violations` list.
 const ipcShapes = vi.hoisted(() => {
   const LIST_ITEM_KEYS = [
     "display_name",
@@ -46,7 +40,7 @@ const ipcShapes = vi.hoisted(() => {
   const POLL_KEYS = ["complete", "server_pid", "server_start_time", "sessions", "agents_ok", "titles_ok"];
   const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === "object" && value !== null && !Array.isArray(value);
-  /** Was `value` gegenueber einem Objekt mit diesen Feldern fehlt. */
+  /** What `value` lacks against an object with these fields. */
   const missing = (value: unknown, keys: string[], where: string): string[] => {
     if (!isRecord(value)) {
       return [`${where} is ${Array.isArray(value) ? "an array" : (JSON.stringify(value) ?? String(value))}, not an object`];
@@ -78,8 +72,8 @@ const ipcShapes = vi.hoisted(() => {
   };
   const violations: string[] = [];
   return {
-    /** Der Mock, den die Tests steuern (`invokeMock`); main.ts ruft ihn ueber
-     * die Huelle in `vi.mock` unten. */
+    /** The mock the tests drive (`invokeMock`); main.ts calls it through the
+     * wrapper in `vi.mock` below. */
     invoke: vi.fn(),
     violations,
     record(command: string, value: unknown): void {
@@ -92,16 +86,16 @@ vi.mock("@tauri-apps/api/core", () => ({
     const result = ipcShapes.invoke(...args);
     const command = args[0];
     if (command === "list_sessions" || command === "poll_status") {
-      // Nur beobachten: main.ts erhaelt dieselbe Zusage, eine Ablehnung
-      // behandelt es selbst.
+      // Only watch: main.ts gets the same promise and handles a rejection
+      // itself.
       void Promise.resolve(result).then((value) => ipcShapes.record(command, value), () => {});
     }
     return result;
   },
 }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
-// EIN geteiltes Fensterobjekt statt eines frischen je Aufruf: sonst waeren die
-// Aufrufe von `requestUserAttention` (Taskleiste blinkt) nicht zaehlbar.
+// ONE shared window object instead of a new one per call: otherwise the calls
+// of `requestUserAttention` (the flashing taskbar) could not be counted.
 const windowHoisted = vi.hoisted(() => ({
   setTitle: vi.fn((_title: string) => Promise.resolve()),
   requestUserAttention: vi.fn((_type: unknown) => Promise.resolve()),
@@ -111,44 +105,42 @@ vi.mock("@tauri-apps/api/window", () => ({
   UserAttentionType: { Critical: 1, Informational: 2 },
 }));
 const terminalHoisted = vi.hoisted(() => ({
-  // Nach `${hostId}/${name}` abgelegt, nicht "letzter Aufruf gewinnt":
-  // die Tests unten oeffnen mehrere Sessions und muessen GENAU eine davon
-  // verlieren lassen. Dieselbe Ueberlegung wie bei `listeners` weiter unten.
+  // Keyed by `${hostId}/${name}`, not "last call wins": the tests below open
+  // several sessions and must lose EXACTLY one of them. The same reasoning
+  // as for `listeners` further down.
   lostByKey: new Map<string, () => void>(),
-  /** Wie `lostByKey`, aber fuer den Rueckruf, den AUSSCHLIESSLICH ein
-   * abgelehntes `open_terminal` ausloest. Zwei getrennte Karten, weil genau
-   * ihre Trennung die Zusage ist: ein Fehler aus der Zwischenablage oder aus
-   * `resize_terminal` darf hier NICHT landen (geprueft wird das in
-   * `terminal.test.ts`, wo das echte `mountTerminal` laeuft -- hier
-   * entschiede der Mock, und der Test bewiese nur, dass er sich selbst
-   * richtig aufgerufen hat). */
+  /** Like `lostByKey`, but for the callback that ONLY a rejected
+   * `open_terminal` fires. Two separate maps, because `terminal.ts` guarantees
+   * exactly that separation: an error from the clipboard or from
+   * `resize_terminal` must NOT land here. `terminal.test.ts` checks that with
+   * the real `mountTerminal`; here the mock would decide, and the test would
+   * only prove that the mock calls itself correctly. */
   openFailedByKey: new Map<string, () => void>(),
-  /** Der GENERISCHE Fehlerkanal (`onError`), ueber den `terminal.ts` unter
-   * anderem eine abgelehnte `open_terminal`-Antwort meldet -- mit der Art des
-   * Fehlers und dem Rohtext (UX-Spec §6.9). Getrennt von `openFailedByKey`:
-   * das eine faerbt die Kachel, das andere schreibt das Banner -- B1 hat sie
-   * ausdruecklich auseinandergezogen. */
+  /** The GENERIC error channel (`onError`) through which `terminal.ts`
+   * reports, among others, a rejected `open_terminal`, with the kind of the
+   * error and the raw text (UX spec §6.9). Separate from `openFailedByKey`:
+   * that one locks the tile's input, this one writes the banner. */
   errorByKey: new Map<string, (error: { kind: string; detail: string }) => void>(),
-  /** Wie oft `focus()` auf dem Handle dieser Session gerufen wurde. Unter
-   * jsdom bewegt ein gemocktes Terminal keinen echten Dokumentfokus (es hat
-   * gar kein xterm-Hilfstextfeld) -- beobachtbar ist deshalb, OB das Raster
-   * den Fokus an sich zieht, nicht wo er danach sichtbar sitzt. Genau das
-   * ist auch die Frage, um die es geht. */
+  /** How often `focus()` was called on this session's handle. Under jsdom a
+   * mocked terminal moves no real document focus (it has no xterm helper
+   * textarea, unless `focusMovesDom` is set), so what can be observed is
+   * WHETHER the grid pulls the focus to the tile, not where it then shows.
+   * That is also the question the tests ask. */
   focusCountByKey: new Map<string, number>(),
-  /** UX-Spec §6.7: jede Schriftgroesse, die das Raster an diese Kachel
-   * weiterreicht (`setFontSize`), in Reihenfolge. */
+  /** UX spec §6.7: every font size the grid passes on to this tile
+   * (`setFontSize`), in order. */
   fontSizesByKey: new Map<string, number[]>(),
-  /** Wie oft das Raster fuer diese Session ein Terminal gebaut hat -- ein
-   * Umbenennen des Hosts darf keines neu bauen (UX-Spec §7.7). */
+  /** How often the grid built a terminal for this session: renaming the host
+   * must not build a new one (UX spec §7.7). */
   mountsByKey: new Map<string, number>(),
-  /** Wie oft das Raster das Terminal dieser Session neu einpassen liess
-   * (`refit()`) -- der Ziehgriff der Seitenleiste tut das genau einmal beim
-   * Loslassen (UX-Spec §7.8). */
+  /** How often the grid had this session's terminal refitted (`refit()`):
+   * the sidebar's drag handle does that exactly once, on release (UX spec
+   * §7.8). */
   refitCountByKey: new Map<string, number>(),
-  /** Legt `focus()` den Dokumentfokus wirklich in die Kachel, wie xterm sein
-   * Hilfstextfeld fokussiert? Nur fuer die Tests des Kachelziels (UX-Spec
-   * §7.4, A-03): genau dieses `focusin` war der Fehler. Sonst zaehlt der Mock
-   * nur, wie die uebrigen Tests ihn kennen. */
+  /** Does `focus()` really move the document focus into the tile, as xterm
+   * focuses its helper textarea? Only the tile target tests (UX spec §7.4)
+   * set it: they need the real `focusin`, which must not make the tile a
+   * target. Otherwise the mock only counts, as the other tests expect. */
   focusMovesDom: false,
 }));
 
@@ -161,7 +153,7 @@ vi.mock("./terminal", () => ({
     opts?: { onConnectionLost?: () => void; onOpenFailed?: () => void },
   ) => {
     const key = `${hostId}/${name}`;
-    // Nur Kacheln des laufenden Tests (dieselbe Wache wie bei `focus()` unten).
+    // Only tiles of the running test (the same guard as in `focus()` below).
     if ((el as HTMLElement | null)?.isConnected) {
       terminalHoisted.mountsByKey.set(key, (terminalHoisted.mountsByKey.get(key) ?? 0) + 1);
     }
@@ -175,28 +167,26 @@ vi.mock("./terminal", () => ({
     return {
       dispose: vi.fn(),
       refit: () => {
-        // Dieselbe Wache wie bei `focus()` unten: nur Kacheln des laufenden Tests.
+        // The same guard as in `focus()` below: only tiles of the running test.
         if (!(el as HTMLElement | null)?.isConnected) return;
         terminalHoisted.refitCountByKey.set(key, (terminalHoisted.refitCountByKey.get(key) ?? 0) + 1);
       },
       setTheme: () => {},
       setInputLocked: () => {},
-      // Spec 2026-10-19 §8.1 (Schritt 3): das Raster verbirgt die Kacheln
-      // hinter einer maximierten, statt sie zu entsorgen.
+      // Grid spec 2026-10-19 §8.1: the grid hides the tiles behind a
+      // maximized one instead of disposing them.
       setHidden: () => {},
       setFontSize: (size: number) => {
-        // Dieselbe Wache wie bei `focus()` unten: nur Kacheln des laufenden Tests.
+        // The same guard as in `focus()` below: only tiles of the running test.
         if (!(el as HTMLElement | null)?.isConnected) return;
         terminalHoisted.fontSizesByKey.set(key, [...(terminalHoisted.fontSizesByKey.get(key) ?? []), size]);
       },
       focus: () => {
-        // NUR Kacheln des laufenden Tests zaehlen. `main()` haengt seinen
-        // Akkord-Handler an `document`, und `document` ueberlebt den Test
-        // (nur `document.body.innerHTML` wird geleert) -- ein `Ctrl+Shift+2`
-        // erreicht deshalb AUCH die Handler aller frueheren `main()`-Laeufe
-        // dieser Datei. Deren Kacheln haengen aber in einem abgehaengten
-        // Baum; `isConnected` trennt sie sauber ab. Ohne diese Wache haetten
-        // die Zaehlungen unten von der Reihenfolge der Tests abgehangen.
+        // ONLY tiles of the running test count. `document` outlives the test
+        // (only `document.body.innerHTML` is cleared), and the tiles of
+        // earlier `main()` runs in this file hang in a detached tree;
+        // `isConnected` leaves them out, so the counts below do not depend on
+        // the order of the tests.
         if (!(el as HTMLElement | null)?.isConnected) return;
         terminalHoisted.focusCountByKey.set(key, (terminalHoisted.focusCountByKey.get(key) ?? 0) + 1);
         if (!terminalHoisted.focusMovesDom) return;
@@ -271,16 +261,16 @@ function setupDom(): void {
   `;
 }
 
-/** Tiefe von `flush()`: weit mehr Stufen, als eine await-Kette des
- * Produktivcodes je braucht. Eine feste Tiefe statt einer Zahl je Aufruf, damit
- * ein zusaetzliches `await` im Produktivcode keinen Test bricht und keine
- * Negativpruefung zu frueh durchlaesst. */
+/** The depth of `flush()`: far more steps than an await chain of the
+ * production code ever needs. One fixed depth instead of a number per call, so
+ * that an extra `await` in the production code breaks no test and lets no
+ * negative check pass too early. */
 const MICROTASK_DRAIN_DEPTH = 300;
 
-/** Laesst wartende Mikroaufgaben (Promise-Fortsetzungen) bis zur Tiefe
- * `MICROTASK_DRAIN_DEPTH` laufen. Timer und Makroaufgaben bleiben stehen: unter
- * falschen Timern rueckt sie nur `vi.advanceTimersByTimeAsync` vor, unter
- * echten laufen sie erst nach diesem Aufruf. */
+/** Runs pending microtasks (promise continuations) up to the depth
+ * `MICROTASK_DRAIN_DEPTH`. Timers and macrotasks stay where they are: under
+ * fake timers only `vi.advanceTimersByTimeAsync` moves them on, under real
+ * ones they run only after this call. */
 async function flush(): Promise<void> {
   for (let i = 0; i < MICROTASK_DRAIN_DEPTH; i++) {
     await Promise.resolve();
@@ -288,21 +278,21 @@ async function flush(): Promise<void> {
 }
 
 describe("flush", () => {
-  /** Eine Kette aus `depth` aufeinander wartenden Mikroaufgaben, wie sie eine
-   * Folge verschachtelter `await` im Produktivcode bildet. */
+  /** A chain of `depth` microtasks that wait for each other, as a sequence of
+   * nested `await`s in the production code forms it. */
   async function awaitChain(depth: number, onDone: () => void): Promise<void> {
     for (let i = 0; i < depth; i++) await Promise.resolve();
     onDone();
   }
 
-  it("leert eine 50 Stufen tiefe await-Kette", async () => {
+  it("drains an await chain 50 steps deep", async () => {
     let done = false;
     void awaitChain(50, () => { done = true; });
     await flush();
     expect(done).toBe(true);
   });
 
-  it("leert sie auch unter falschen Timern", async () => {
+  it("drains it under fake timers too", async () => {
     vi.useFakeTimers();
     try {
       let done = false;
@@ -315,13 +305,11 @@ describe("flush", () => {
   });
 });
 
-/** Nach EVENTNAMEN abgelegte Handler, dieselbe Technik wie in
- * `host-key-prompt.test.ts` (siehe dortigen Kommentar): `mountHostKeyPrompt`
- * registriert ZWEI `listen()`-Aufrufe, eine "letzter Aufruf gewinnt"-
- * Zuordnung wuerde den ersten stillschweigend verlieren. Ohne diese
- * Weiterleitung koennte diese Datei ueberhaupt keine `hostkey://request`
- * ausloesen -- die vorige Vorgabe (`() => Promise.resolve(vi.fn())`) warf
- * die Handler weg. */
+/** Handlers kept by EVENT NAME, the same technique as in
+ * `host-key-prompt.test.ts`: `mountHostKeyPrompt` registers several
+ * `listen()` calls, and a "last call wins" store would silently lose all but
+ * the last. Without it this file could not fire a `hostkey://request` at
+ * all. */
 const listeners = new Map<string, (event: { payload: unknown }) => void>();
 
 interface HostKeyRequestLike {
@@ -343,12 +331,11 @@ function hostKeyRequest(overrides: Partial<HostKeyRequestLike> = {}): HostKeyReq
     port: 22,
     key_type: "ssh-ed25519",
     fingerprint: SAMPLE_FINGERPRINT,
-    // Weit in der Zukunft -- der Verfall selbst ist Sache von
-    // `host-key-prompt.test.ts`, hier geht es um die Ueberlagerung.
+    // Far in the future: the expiry itself is tested in
+    // `host-key-prompt.test.ts`; this file is about the overlay.
     expires_at_unix_ms: Date.now() + 60_000,
-    // Standardmaessig leer -- der Hinweis auf einen anderen bereits
-    // bekannten Typ ist Sache von `host-key-prompt.test.ts`, hier geht es
-    // um die Ueberlagerung.
+    // Empty by default: the hint at another key type already known is
+    // tested in `host-key-prompt.test.ts`; this file is about the overlay.
     known_key_types: [],
     ...overrides,
   };
@@ -366,17 +353,17 @@ function emitHostKeyRequest(payload: HostKeyRequestLike): void {
   listeners.get("hostkey://request")?.({ payload });
 }
 
-// Wache fuer Fehler, die das Fenster erreichen. `main()` haengt einen
-// `error`-Lauscher ans Fenster (unerwartete Fehler gehen ins Banner), und
-// vitest meldet einen Wurf aus einem DOM-Lauscher nur dann als unbehandelten
-// Fehler, wenn KEIN solcher Lauscher angemeldet ist (`catchWindowErrors` in
-// vitests jsdom-Umgebung). Ohne diese Wache verschwaende ein Wurf in einem
-// Klick- oder Tastenlauscher still im Banner, statt den Lauf rot zu faerben.
-// Sie sammelt jeden Fehler, der das Fenster erreicht, und `afterEach` verlangt
-// eine leere Liste; die Faelle, die das Banner selbst pruefen, nehmen genau
-// ihr eigenes Ereignis wieder heraus (`windowError`).
+// Guard for errors that reach the window. `main()` attaches an `error`
+// listener to the window (unexpected errors go to the banner), and vitest
+// reports a throw from a DOM listener as an unhandled error only while NO such
+// listener is registered (`catchWindowErrors` in vitest's jsdom environment).
+// Without this guard, a throw in a click or key listener would vanish quietly
+// into the banner instead of failing the run. It collects every error that
+// reaches the window, and `afterEach` requires an empty list; the cases that
+// test the banner itself take exactly their own event out again
+// (`windowError`).
 const windowErrors: unknown[] = [];
-/** Was die Wache von einem `error`-Ereignis festhaelt. */
+/** What the guard keeps of an `error` event. */
 function windowErrorValue(event: Event): unknown {
   const { error, message } = event as ErrorEvent;
   return error ?? message;
@@ -386,10 +373,9 @@ beforeAll(() => {
     windowErrors.push(windowErrorValue(event));
   });
 });
-// Nach dem letzten Fall der Datei prueft kein `afterEach` mehr. Ein Fehler,
-// der das Fenster erst danach erreicht -- aus einer Aufgabe, die der letzte
-// Fall hinterlassen hat --, fiele sonst durch; darum laeuft vorher noch eine
-// Makroaufgabe.
+// After the last case of the file no `afterEach` checks any more. An error
+// that reaches the window only then, from a task the last case left behind,
+// would otherwise slip through; so one more macrotask runs first.
 afterAll(async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(windowErrors).toEqual([]);
@@ -401,8 +387,8 @@ beforeEach(() => {
   listeners.clear();
   windowHoisted.setTitle.mockClear();
   windowHoisted.requestUserAttention.mockClear();
-  // Sonst traegt ein Test die Verlusthandler des vorigen (der Mock oben
-  // haelt sie ueber die gesamte Datei).
+  // Otherwise a test would carry the loss handlers of the one before (the
+  // mock above keeps them for the whole file).
   terminalHoisted.lostByKey.clear();
   terminalHoisted.openFailedByKey.clear();
   terminalHoisted.errorByKey.clear();
@@ -411,40 +397,40 @@ beforeEach(() => {
   terminalHoisted.mountsByKey.clear();
   terminalHoisted.refitCountByKey.clear();
   terminalHoisted.focusMovesDom = false;
-  // Modulzustand (`terminal-prefs.ts`): ein Test, der die Schrift vergroessert
-  // oder einen Schalter umlegt, darf den naechsten nicht mitnehmen.
+  // Module state (`terminal-prefs.ts`): a test that enlarges the font or
+  // flips a switch must not carry it into the next one.
   setTerminalPrefs({ ...DEFAULT_TERMINAL_PREFS });
-  // Eine aufloesende Abmeldefunktion (main.ts haengt `mountHostKeyPrompt`
-  // unbedingt ein) UND der Handler bleibt erreichbar, siehe `listeners`.
+  // An unlisten function that resolves (main.ts always mounts
+  // `mountHostKeyPrompt`), AND the handler stays reachable, see `listeners`.
   listenMock.mockImplementation((eventName, handler) => {
     listeners.set(eventName, handler as (event: { payload: unknown }) => void);
     return Promise.resolve(vi.fn());
   });
   setupDom();
-  // Der Standard-Mock beantwortet `ui_settings` mit `undefined`, und
-  // `loadStoredTheme` warnt laut Spec genau dann -- ohne diesen Stummschalter
-  // schriebe jeder bestehende Test (der `ui_settings` nie erwaehnt) eine
-  // Warnung ins Testprotokoll.
+  // The default mock answers `ui_settings` with `undefined`, and
+  // `loadStoredSettings` (main.ts) warns exactly then. Without this stub
+  // every test that never mentions `ui_settings` would write a warning into
+  // the test log.
   vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 
 afterEach(() => {
   stopSessionStatusPoll();
   document.body.innerHTML = "";
-  vi.restoreAllMocks(); // sonst stapelt sich je Test ein weiterer Spy auf console.warn
+  vi.restoreAllMocks(); // otherwise each test stacks another spy on console.warn
   localStorage.clear();
   delete document.documentElement.dataset.accent;
   delete document.documentElement.dataset.base;
-  // Zuletzt, damit ein Befund die Aufraeumarbeit oben nicht abbricht. Beide
-  // Listen werden geleert, bevor eine von ihnen den Fall scheitern laesst.
+  // Last, so that a failed check does not stop the cleanup above. Both lists
+  // are emptied before either of them fails the case.
   const uncaught = windowErrors.splice(0);
   expect(ipcShapes.violations.splice(0)).toEqual([]);
   expect(uncaught).toEqual([]);
 });
 
-// --- DOM-Helfer, dieselbe Abfragestruktur wie sidebar.ts/host-form.ts sie
-// erzeugen (siehe deren Quelltexte) -- keine Kopie ihrer Bezeichner, nur
-// ihrer bereits getesteten Klassennamen. ---
+// --- DOM helpers for the structure that sidebar.ts and host-form.ts build:
+// they use the class names those views are already tested with, no copy of
+// their identifiers. ---
 
 function hostRow(label: string): HTMLElement {
   const row = Array.from(document.querySelectorAll<HTMLElement>("#sidebar .row-host")).find(
@@ -458,9 +444,9 @@ function hostIndicatorClass(label: string): string {
   return hostRow(label).querySelector(".row-meta .ind")?.className ?? "";
 }
 
-/** Ein Knopf der Hostleiste nach seinem zugaenglichen Namen: Icon-Knoepfe
- * tragen ihn in `aria-label` ("New session") oder als versteckten Text
- * ("Reload sessions"), die uebrigen als sichtbaren Text. */
+/** A button of the host's action bar, found by its accessible name: icon
+ * buttons carry it in `aria-label` ("New session") or as hidden text
+ * ("Reload sessions"), the others as visible text. */
 function hostActionButton(label: string, actionText: string): HTMLButtonElement {
   const block = hostRow(label).parentElement as HTMLElement;
   const button = Array.from(block.querySelectorAll<HTMLButtonElement>(".host-action-btn")).find(
@@ -470,7 +456,7 @@ function hostActionButton(label: string, actionText: string): HTMLButtonElement 
   return button;
 }
 
-/** Der `⋯`-Knopf einer Hostzeile (Entwurf §1.2). */
+/** The `⋯` button of a host row, which opens the host menu. */
 function hostMenuButton(label: string): HTMLButtonElement {
   const block = hostRow(label).parentElement as HTMLElement;
   const button = block.querySelector<HTMLButtonElement>(".host-menu-btn");
@@ -478,12 +464,11 @@ function hostMenuButton(label: string): HTMLButtonElement {
   return button;
 }
 
-/** Oeffnet das Hostmenue und liefert den Eintrag mit dieser Beschriftung.
- * "Edit…" und "Remove…" liegen seit dem Aufklappmenue nicht mehr flach in der
- * Knopfleiste -- `hostActionButton` faende sie dort nicht mehr (und wuerfe,
- * statt still danebenzugreifen). "Reload sessions" ist seit UX-Spec §7.8
- * wieder ein Knopf der Leiste (Icon mit verstecktem Text), also ein Fall fuer
- * `hostActionButton`. */
+/** Opens the host menu and returns the entry with this label. "Edit…" and
+ * "Remove…" are in the menu, not in the action bar, so `hostActionButton`
+ * would not find them there (and would throw rather than pick the wrong
+ * button). "Reload sessions" is a button of the bar (an icon with hidden text,
+ * UX spec §7.8), a case for `hostActionButton`. */
 function hostMenuItem(label: string, itemText: string): HTMLElement {
   hostMenuButton(label).click();
   const item = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(
@@ -521,7 +506,7 @@ function fireKeydown(target: EventTarget, key: string, shiftKey = false): void {
   target.dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true }));
 }
 
-describe("main: getrennte Kontrollgesundheit und Inventar", () => {
+describe("main: control health and inventory, kept apart", () => {
   function deferred<T>() {
     let resolve!: (value: T) => void;
     let reject!: (reason: unknown) => void;
@@ -530,9 +515,9 @@ describe("main: getrennte Kontrollgesundheit und Inventar", () => {
   }
   function calls(command: string) { return invokeMock.mock.calls.filter(([name]) => name === command); }
   function notice() { return hostRow("h1").parentElement!.querySelector<HTMLElement>(".control-notice"); }
-  /** Die Faelle unten pruefen die Reparatur VON HAND. Key- und Agent-Hosts
-   * reparieren seit UX-Spec §5.3 selbst und zeigen dabei keinen Kasten; der
-   * Weg von Hand bleibt der der Passwort-Hosts. */
+  /** The cases below test the repair BY HAND. Key and agent hosts repair
+   * themselves (UX spec §5.3) and show no box while they do; the way by hand
+   * is that of password hosts. */
   const PASSWORD_HOSTS: Partial<HostEntryLike> = { auth_kind: "password" };
   async function repairForm(): Promise<HTMLElement> {
     Array.from(notice()!.querySelectorAll("button")).find((button) => button.textContent === "Restore updates")!.click();
@@ -548,7 +533,7 @@ describe("main: getrennte Kontrollgesundheit und Inventar", () => {
   }
 
   it.each(["old legacy error", { code: "control_unavailable", message: "old structured error", control_generation: 0 }])(
-    "ignoriert eine alte Listenablehnung nach Controlwechsel vor der frischen Antwort (%j)", async (failure) => {
+    "ignores the rejection of an old list after the control changed, before the fresh answer (%j)", async (failure) => {
       await setupTwoHostsThreeSessions();
       expandHost("h1");
       const old = deferred<SessionListDto>();
@@ -575,7 +560,7 @@ describe("main: getrennte Kontrollgesundheit und Inventar", () => {
     },
   );
 
-  it.each(["create", "kill"] as const)("holt nach einem durch Reparatur ueberholten %s-Listenabschluss einmal lesend nach", async (mutation) => {
+  it.each(["create", "kill"] as const)("reads the list once more after a repair overtook the list that ends a %s", async (mutation) => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     const oldTail = deferred<SessionListDto>();
@@ -614,7 +599,7 @@ describe("main: getrennte Kontrollgesundheit und Inventar", () => {
     expect(document.querySelector(".session-list-notice")).toBeNull();
   });
 
-  it.each(["fresh-only", ""])("reserviert Reparatur erst beim Auth-Submit, bewahrt die Passwortmethode (%j) und heilt nur durch ready", async (password) => {
+  it.each(["fresh-only", ""])("reserves a repair only when the auth form is submitted, keeps the password method (%j) and heals only on ready", async (password) => {
     await setupTwoHostsThreeSessions(PASSWORD_HOSTS);
     expandHost("h1");
     openViaSidebar("h1", "s1");
@@ -642,8 +627,8 @@ describe("main: getrennte Kontrollgesundheit und Inventar", () => {
     expect(hostIndicatorClass("h1")).toContain("ind-on");
     terminalHoisted.lostByKey.get("r-h1/s1")!();
     await flush();
-    // Der Host lebt: die Kachel haengt sich still neu an (UX-Spec §5.5),
-    // unabhaengig von der Reparatur der Steuerung.
+    // The host is alive: the tile reattaches quietly (UX spec §5.5),
+    // independent of the control repair.
     const tileQuiet = () => document.querySelector<HTMLElement>(".tile-quiet")!;
     expect(document.querySelector<HTMLElement>(".tile-lock")!.hidden).toBe(true);
     expect(tileQuiet().hidden).toBe(false);
@@ -651,13 +636,13 @@ describe("main: getrennte Kontrollgesundheit und Inventar", () => {
     await flush();
     expect(notice()).toBeNull();
     expect(tileTitles()).toContain("s1");
-    // Das ready der Steuerung beendet das Wiederanhaengen der Kachel nicht.
+    // The control's "ready" does not end the tile's reattach.
     expect(tileQuiet().hidden).toBe(false);
     expect(calls("connect_host")).toHaveLength(connects);
     expect(calls("disconnect_host")).toHaveLength(0);
   });
 
-  it("cancel vor begin-Antwort beendet nur deren spaete Reservierung, nicht einen neuen Versuch", async () => {
+  it("a cancel before the begin answer ends only its late reservation, not a new attempt", async () => {
     await setupTwoHostsThreeSessions(PASSWORD_HOSTS);
     const firstBegin = deferred<number>();
     const previous = invokeMock.getMockImplementation();
@@ -682,7 +667,7 @@ describe("main: getrennte Kontrollgesundheit und Inventar", () => {
     expect(notice()).toBeNull();
   });
 
-  it("nimmt nach einem fruehen Authfehler frische Daten an und ignoriert die alte IPC-Ablehnung", async () => {
+  it("takes fresh credentials after an early auth error and ignores the old IPC rejection", async () => {
     await setupTwoHostsThreeSessions(PASSWORD_HOSTS);
     const oldRepair = deferred<void>();
     const previous = invokeMock.getMockImplementation();
@@ -708,7 +693,7 @@ describe("main: getrennte Kontrollgesundheit und Inventar", () => {
     expect(calls("cancel_control_repair")).toEqual([["cancel_control_repair", { hostId: "r-h1", controlGeneration: 1 }]]);
   });
 
-  it("behaelt einen Verlust waehrend connect_host und ignoriert spaete Events der verworfenen Runtime", async () => {
+  it("keeps a loss during connect_host and ignores late events of the discarded runtime ID", async () => {
     setupSavedHost();
     const connecting = deferred<string>();
     const previous = invokeMock.getMockImplementation();
@@ -736,7 +721,7 @@ describe("main: getrennte Kontrollgesundheit und Inventar", () => {
     expect(notice()).toBeNull();
   });
 
-  it("gibt beim kompletten Host-Reconnect den alten Reparaturbesitz frei", async () => {
+  it("a full host reconnect releases the old repair's ownership", async () => {
     await setupTwoHostsThreeSessions(PASSWORD_HOSTS);
     const oldRepair = deferred<void>();
     const previous = invokeMock.getMockImplementation();
@@ -751,8 +736,8 @@ describe("main: getrennte Kontrollgesundheit und Inventar", () => {
     submitRepair(await repairForm());
     await flush();
     emitTransportLost("r-h1");
-    // Nach dem Abriss zuerst nur "Retry"; die lokale Pruefung fragt dann nach
-    // dem Passwort, ohne einen Versuch zu starten.
+    // After the loss there is only "Retry" at first; the local check then
+    // asks for the password without starting an attempt.
     expect(hostRow("h1").parentElement!.querySelector(".host-notice input")).toBeNull();
     hostRetryButton("h1").click();
     await flush();
@@ -775,7 +760,7 @@ describe("main: getrennte Kontrollgesundheit und Inventar", () => {
     expect(invokeMock).not.toHaveBeenCalledWith("cancel_control_repair", { hostId: "r-replacement", controlGeneration: 1 });
   });
 
-  it.each(["transport", "control"] as const)("behaelt fruehe %s-Ereignisse bis zum Erststart-Save-Handoff", async (kind) => {
+  it.each(["transport", "control"] as const)("keeps early %s events until the first run's save hands the host over", async (kind) => {
     const saved = deferred<HostEntryLike>();
     invokeMock.mockImplementation((command: string) => {
       if (["list_hosts", "list_ssh_keys", "suggest_hosts"].includes(command)) return Promise.resolve([]);
@@ -799,22 +784,22 @@ describe("main: getrennte Kontrollgesundheit und Inventar", () => {
     saved.resolve(hostEntry());
     await flush();
     if (kind === "transport") {
-      // Der fruehe Verlust ist angekommen: der Agent-Host ist nicht verbunden
-      // und wird selbst neu verbunden (UX-Spec §5.4).
+      // The early loss has arrived: the agent host is not connected and
+      // reconnects by itself (UX spec §5.4).
       expect(hostIndicatorClass("h1")).not.toContain("ind-on");
       expect(hostRow("h1").parentElement!.querySelector(".host-quiet")?.textContent).toBe("Reconnecting…");
       expect(calls("list_sessions")).toHaveLength(0);
     } else {
       expect(hostIndicatorClass("h1")).toContain("ind-on");
-      // Der fruehe Abbruch ist angekommen: der Agent-Host repariert selbst
-      // (UX-Spec §5.3) und zeigt dabei nur die ruhige Zeile, keinen Kasten.
+      // The early control loss has arrived: the agent host repairs it by
+      // itself (UX spec §5.3) and shows only the quiet line, no box.
       expect(hostRow("h1").parentElement!.querySelector(".control-quiet")?.textContent).toBe("Reconnecting live updates…");
       expect(notice()).toBeNull();
     }
   });
 });
 
-describe("main: Recovery und Verbindungslebensdauer", () => {
+describe("main: recovery and connection lifetime", () => {
   function deferred<T>() {
     let resolve!: (value: T) => void;
     let reject!: (error: unknown) => void;
@@ -852,7 +837,7 @@ describe("main: Recovery und Verbindungslebensdauer", () => {
     await flush();
   }
 
-  it("baut vom gesperrten Terminal aus die Hostverbindung einmalig wieder auf", async () => {
+  it("rebuilds the host connection once from the locked terminal", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
@@ -871,8 +856,8 @@ describe("main: Recovery und Verbindungslebensdauer", () => {
     terminalHoisted.lostByKey.get("r-h1/s1")!();
     emitTransportLost("r-h1");
     await flush();
-    // Der Agent-Host wird erst selbst neu verbunden (UX-Spec §5.4). Ein
-    // Versuch von Hand beendet die Reihe; scheitert er, steht die Sperrleiste.
+    // The agent host first reconnects by itself (UX spec §5.4). An attempt
+    // by hand ends the series; when it fails, the lock strip shows.
     expect(hostRow("h1").parentElement!.querySelector(".host-quiet")).not.toBeNull();
     hostActionButton("h1", "Connect").click();
     await flush();
@@ -887,8 +872,8 @@ describe("main: Recovery und Verbindungslebensdauer", () => {
     expect(tileTitles()).toContain("s1");
 
     failed = false;
-    // Der Testhost liefert sonst nur Listen fuer r-h1. Die neue Verbindung
-    // muss sowohl neue Kanaele als auch eine passende Sessionliste bekommen.
+    // The base mock lists sessions only for r-h1 and r-h2. The new
+    // connection needs new channels and a session list that matches them.
     invokeMock.mockImplementation(((command: string, args: never) => {
       if (command === "list_sessions") return Promise.resolve(sessionList(["s1", "s2"]));
       return previous?.(command, args) ?? Promise.resolve(undefined);
@@ -900,7 +885,7 @@ describe("main: Recovery und Verbindungslebensdauer", () => {
     expect(document.querySelector<HTMLElement>(".tile-lock")!.hidden).toBe(true);
   });
 
-  it("haengt bei lebendem Host nur den betroffenen Terminalkanal neu an", async () => {
+  it("with the host alive, reattaches only the terminal channel concerned", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
@@ -916,7 +901,7 @@ describe("main: Recovery und Verbindungslebensdauer", () => {
     expect(document.querySelector<HTMLElement>(".tile-lock")!.hidden).toBe(true);
   });
 
-  it.each(["password", "key"] as const)("fokussiert beim Kachel-Reconnect die benoetigte %s-Eingabe", async (kind) => {
+  it.each(["password", "key"] as const)("a reconnect from the tile focuses the %s input it needs", async (kind) => {
     const entry = hostEntry({ auth_kind: kind, key_path: kind === "key" ? "C:/keys/id_ed25519" : null });
     let networkFailed = false;
     invokeMock.mockImplementation((command: string) => {
@@ -958,7 +943,7 @@ describe("main: Recovery und Verbindungslebensdauer", () => {
     }
   });
 
-  it("laesst einen alten Probe-Fehler kein juengeres erfolgreiches Lebenszeichen ueberschreiben", async () => {
+  it("does not let an old probe error overwrite a newer successful sign of life", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
@@ -981,7 +966,7 @@ describe("main: Recovery und Verbindungslebensdauer", () => {
     expect(tileTitles()).toContain("fresh");
   });
 
-  it("zaehlt einen erfolgreichen Refresh auch waehrend einer Mutation als Lebenszeichen", async () => {
+  it("counts a successful refresh as a sign of life, also during a mutation", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
@@ -1015,7 +1000,7 @@ describe("main: Recovery und Verbindungslebensdauer", () => {
     expect(() => sessionButton("h1", "fresh")).not.toThrow();
   });
 
-  it("prueft eine neue Verbindung auch wenn die Probe der alten Verbindung noch haengt", async () => {
+  it("probes a new connection even while the probe of the old one still hangs", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
@@ -1043,8 +1028,8 @@ describe("main: Recovery und Verbindungslebensdauer", () => {
 
     oldProbe.resolve(sessionList(["obsolete"]));
     await flush();
-    // Das finally der alten Probe darf die laufende neue Probe nicht aus
-    // der Deduplizierung loeschen; ein weiterer Kanalverlust teilt sie.
+    // The `finally` of the old probe must not remove the running new probe
+    // from the deduplication; another channel loss shares it.
     terminalHoisted.lostByKey.get("r-h1/s1")!();
     await flush();
     expect(lists).toBe(3);
@@ -1054,7 +1039,7 @@ describe("main: Recovery und Verbindungslebensdauer", () => {
     expect(hostRow("h1").parentElement!.textContent).toContain("new connection failed");
   });
 
-  it.each(["success", "failure"] as const)("uebergeht nach Reconnect-%s keine spaetere Fokussierung eines anderen Hosts", async (outcome) => {
+  it.each(["success", "failure"] as const)("after a reconnect %s, keeps a focus set later on another host", async (outcome) => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
@@ -1092,7 +1077,7 @@ describe("main: Recovery und Verbindungslebensdauer", () => {
     expect(terminalHoisted.focusCountByKey.get("r-new/s1") ?? 0).toBe(0);
   });
 
-  it.each(["disconnect", "remove"] as const)("ignoriert eine Create-Listenantwort nach %s", async (action) => {
+  it.each(["disconnect", "remove"] as const)("ignores the list answer of a create after %s", async (action) => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     const list = deferred<SessionListDto>();
@@ -1112,7 +1097,7 @@ describe("main: Recovery und Verbindungslebensdauer", () => {
     if (action === "disconnect") expect(() => sessionButton("h1", "new-session")).toThrow();
   });
 
-  it("fragt nach einem veralteten Create-Erfolg keine Liste mehr an", async () => {
+  it("requests no list after an outdated create success", async () => {
     await setupTwoHostsThreeSessions();
     const create = deferred<string>();
     const previous = invokeMock.getMockImplementation();
@@ -1129,7 +1114,7 @@ describe("main: Recovery und Verbindungslebensdauer", () => {
     expect(document.querySelectorAll('.tile:not(.tile-empty)')).toHaveLength(0);
   });
 
-  it.each(["refresh", "create", "kill"] as const)("laesst eine alte %s-Liste keine neue Verbindung ueberschreiben", async (action) => {
+  it.each(["refresh", "create", "kill"] as const)("does not let an old %s list overwrite a new connection", async (action) => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     const oldList = deferred<SessionListDto>();
@@ -1150,8 +1135,9 @@ describe("main: Recovery und Verbindungslebensdauer", () => {
     hostActionButton("h1", "Connect").click();
     await flush();
     expect(lists).toBe(2);
-    // Absichtlich zuerst die alte Antwort: ohne Generationswache wuerde
-    // sie auch den Versionszaehler erhoehen und die frische Liste entwerten.
+    // The old answer first on purpose: without the generation guard it
+    // would also raise the version counter and make the fresh list look
+    // outdated.
     oldList.resolve(sessionList(["old-created"]));
     await flush();
     freshList.resolve(sessionList(["fresh"]));
@@ -1161,7 +1147,7 @@ describe("main: Recovery und Verbindungslebensdauer", () => {
     expect(tileTitles()).not.toContain("old-created");
   });
 
-  it.each(["create", "kill"] as const)("zeigt keinen veralteten %s-Fehler nach Hostentfernung", async (action) => {
+  it.each(["create", "kill"] as const)("shows no outdated %s error after the host was removed", async (action) => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     const mutation = deferred<string>();
@@ -1179,7 +1165,7 @@ describe("main: Recovery und Verbindungslebensdauer", () => {
     expect(document.querySelectorAll('.tile:not(.tile-empty)')).toHaveLength(0);
   });
 
-  it("laesst neue Mutationen nach Reconnect nicht auf die alte Verbindung warten", async () => {
+  it("after a reconnect, new mutations do not wait for the old connection", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     const oldCreate = deferred<string>();
@@ -1191,8 +1177,8 @@ describe("main: Recovery und Verbindungslebensdauer", () => {
       return previous?.(command, args) ?? Promise.resolve(undefined);
     }) as typeof invoke);
     await createNamed("old-pending");
-    // Wartet hinter dem ersten Create, darf nach Reconnect ebenfalls nicht
-    // mehr gestartet werden. Der neue Auftrag gehoert zur neuen Generation.
+    // Waits behind the first create and must not start after the reconnect
+    // either. The new request belongs to the new generation.
     await createNamed("old-queued");
     expect(creates).toBe(1);
     await disconnectOrRemove("disconnect");
@@ -1209,7 +1195,7 @@ describe("main: Recovery und Verbindungslebensdauer", () => {
     expect(tileTitles()).not.toContain("old-pending");
   });
 
-  it("ordnet konkurrierende Create/Kill-Auftraege samt Liste und verwirft Refreshes dazwischen", async () => {
+  it("orders competing create and kill requests with their lists and drops refreshes in between", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     const createList = deferred<SessionListDto>();
@@ -1220,7 +1206,7 @@ describe("main: Recovery und Verbindungslebensdauer", () => {
       if (command === "kill_session") return Promise.resolve(undefined);
       if (command === "list_sessions") {
         if (++lists === 1) return createList.promise;
-        // Ein manuell angeforderter Refresh sieht noch den alten Stand.
+        // A refresh requested by hand still sees the old state.
         if (lists === 2) return Promise.resolve(sessionList(["s1", "s2"]));
         return Promise.resolve(sessionList(["s2", "new-session"]));
       }
@@ -1260,10 +1246,10 @@ describe("main: atomic host persistence", () => {
     await flush();
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     expect(dialogRoot().childElementCount).toBe(0);
-    // "Save" speichert zuerst (Aufgabe 18): ein
-    // gescheitertes Speichern baut die Seitenleiste nicht neu, also steht der
-    // `⋯`-Knopf, der den Dialog geoeffnet hat, noch -- der Fokus geht an ihn
-    // zurueck. Die Zeile des Hosts ist nur der Rueckfall, wenn er fort ist.
+    // "Save" saves first (UX spec §7.7): a failed save does not rebuild the
+    // sidebar, so the `⋯` button that opened the dialog is still there, and
+    // the focus goes back to it. The host's row is only the fallback when the
+    // button is gone.
     expect(document.activeElement).toBe(hostMenuButton("h1"));
   });
 
@@ -1293,8 +1279,8 @@ describe("main: atomic host persistence", () => {
     close.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true }));
     expect(document.activeElement).toBe(close);
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    // Waehrend des Speicherns ist nichts getrennt und nichts neu gezeichnet:
-    // der Fokus geht an den `⋯`-Knopf zurueck, der den Dialog geoeffnet hat.
+    // While saving, nothing is disconnected and nothing redrawn: the focus
+    // goes back to the `⋯` button that opened the dialog.
     expect(document.activeElement).toBe(hostMenuButton("h1"));
     document.querySelector<HTMLButtonElement>("#sidebar .sb-btn")!.click();
     await flush();
@@ -1389,7 +1375,8 @@ describe("main: atomic host persistence", () => {
 
     rejectRemove("read-only settings");
     await flush();
-    // Der Grund des Backends steht im Satz: ohne ihn wuesste niemand, warum.
+    // The backend's reason is in the sentence: without it nobody would know
+    // why.
     expect(document.querySelector(".global-error-banner > span")?.textContent).toBe(
       "Could not remove 'h1': read-only settings. The saved host was kept and is disconnected.",
     );
@@ -1478,8 +1465,8 @@ describe("main: atomic host persistence", () => {
   });
 });
 
-describe("main: Important 2 -- Disconnect waehrend connecting", () => {
-  it("laesst den Zustand nicht kommentarlos auf 'connected' zurueckspringen und schliesst die dann doch entstehende Verbindung", async () => {
+describe("main: Disconnect while connecting", () => {
+  it("does not jump back to 'connected' without a word and closes the connection that comes about after all", async () => {
     const entry = hostEntry();
     let resolveConnect!: (id: string) => void;
     const connectPromise = new Promise<string>((resolve) => {
@@ -1502,9 +1489,8 @@ describe("main: Important 2 -- Disconnect waehrend connecting", () => {
 
     expect(hostIndicatorClass("h1")).toContain("ind-connecting");
 
-    // Waehrend `connect_host` noch aussteht: "Disconnect" (derselbe
-    // Umschaltknopf zeigt jetzt diesen Text, siehe `sidebar.ts::
-    // buildConnectToggle`).
+    // While `connect_host` is still pending: "Disconnect" (the same toggle
+    // button shows this text now, see `sidebar.ts::buildConnectToggle`).
     hostActionButton("h1", "Disconnect").click();
     await flush();
 
@@ -1513,32 +1499,29 @@ describe("main: Important 2 -- Disconnect waehrend connecting", () => {
     expect(invokeMock).toHaveBeenCalledWith("disconnect_host", { hostId: "r1" });
     expect(invokeMock).not.toHaveBeenCalledWith("disconnect_host", { hostId: "s1" });
 
-    // `connect_host` loest jetzt doch noch auf.
+    // `connect_host` resolves after all.
     resolveConnect("r1");
     await flush();
 
-    // Der Zustand bleibt getrennt -- kein Zurueckspringen auf "connected".
+    // The state stays disconnected: no jump back to "connected".
     expect(hostIndicatorClass("h1")).toContain("ind-off");
-    // Die inzwischen tatsaechlich entstandene Verbindung wird sofort wieder
-    // geschlossen, MIT der echten Laufzeit-ID -- kein Leck im Backend.
+    // The connection that has come about meanwhile is closed at once, WITH
+    // the real runtime ID: no leak in the backend. The cancel above has
+    // already sent this call, so this assertion cannot tell the close after
+    // the resolve from it.
     expect(invokeMock).toHaveBeenCalledWith("disconnect_host", { hostId: "r1" });
   });
 });
 
-// Review-Nachtrag (zweite Runde): ein `Set<string>` mit der Vor-
-// Verbindungs-ID als Schluessel (erste Fassung von Important 2) identifiziert
-// den HOST, nicht den VERSUCH -- fuer einen nie erfolgreich verbundenen Host
-// ist die Vor-Verbindungs-ID bei JEDEM Versuch dieselbe. Abgebrochener
-// Versuch A gefolgt von einem NEUEN Versuch B loeschte As Abbruchmarkierung
-// versehentlich mit (beide teilten denselben Schluessel) -- loeste A danach
-// auf, wurde er faelschlich als gueltig gefuehrt, OHNE dass je
-// `disconnect_host` fuer seine Laufzeit-ID fiel. Der Generationszaehler
-// (siehe `connectGenerationByHostId`s Kopfkommentar in main.ts) behebt das
-// strukturell: beide Tests unten fahren GENAU dieses Szenario (Connect A ->
-// Disconnect (waehrend A haengt) -> Connect B), einmal mit A vor B
-// aufloesend, einmal umgekehrt -- in BEIDEN Faellen muss `disconnect_host`
-// fuer As Laufzeit-ID fallen, nie fuer B.
-describe("main: Review-Runde 2 -- Generationszaehler statt einer ID-Menge (ueberholter Connect-Versuch)", () => {
+// A cancel has to mark the ATTEMPT, not the HOST. A mark per host would be
+// cleared by the next attempt B on the same host, and a cancelled attempt A
+// that resolves later would count as valid without `disconnect_host` ever
+// reaching its runtime ID. So each attempt gets its own generation
+// (`connectGenerationByHostId` in main.ts). Both tests run exactly this
+// sequence (Connect A, Disconnect while A hangs, Connect B), once with A
+// resolving before B and once the other way round: in BOTH cases
+// `disconnect_host` goes to A's runtime ID, and B ends up connected.
+describe("main: each connect attempt has its own generation, and an outdated one is closed", () => {
   function setupOverlappingAttempts(): {
     resolveA: (id: string) => void;
     resolveB: (id: string) => void;
@@ -1578,25 +1561,25 @@ describe("main: Review-Runde 2 -- Generationszaehler statt einer ID-Menge (ueber
     main();
     await flush();
 
-    hostActionButton("h1", "Connect").click(); // Versuch A
+    hostActionButton("h1", "Connect").click(); // attempt A
     await flush();
-    hostActionButton("h1", "Disconnect").click(); // Abbruch, waehrend A haengt
+    hostActionButton("h1", "Disconnect").click(); // cancel while A hangs
     await flush();
-    hostActionButton("h1", "Connect").click(); // Versuch B, dieselbe Vor-Verbindungs-ID
+    hostActionButton("h1", "Connect").click(); // attempt B on the same host
     await flush();
 
     return { resolveA, resolveB };
   }
 
-  it("schliesst As Verbindung ueber ihre Laufzeit-ID, wenn A VOR B aufloest", async () => {
+  it("closes A's connection through its runtime ID when A resolves BEFORE B", async () => {
     const { resolveA, resolveB } = await driveConnectDisconnectConnect();
 
     resolveA("runtime-a");
     await flush();
 
     expect(invokeMock).toHaveBeenCalledWith("disconnect_host", { hostId: "runtime-a" });
-    // B haengt noch -- der Host zeigt weiterhin "connecting", nicht "failed"
-    // oder "disconnected" durch As (ueberholtes) Ergebnis.
+    // B still hangs: the host still shows "connecting", not "failed" or
+    // "disconnected" because of A's outdated result.
     expect(hostIndicatorClass("h1")).toContain("ind-connecting");
 
     resolveB("runtime-b");
@@ -1606,7 +1589,7 @@ describe("main: Review-Runde 2 -- Generationszaehler statt einer ID-Menge (ueber
     expect(invokeMock).not.toHaveBeenCalledWith("disconnect_host", { hostId: "runtime-b" });
   });
 
-  it("schliesst As Verbindung ueber ihre Laufzeit-ID auch dann, wenn B VOR A aufloest", async () => {
+  it("closes A's connection through its runtime ID also when B resolves BEFORE A", async () => {
     const { resolveA, resolveB } = await driveConnectDisconnectConnect();
 
     resolveB("runtime-b");
@@ -1618,20 +1601,20 @@ describe("main: Review-Runde 2 -- Generationszaehler statt einer ID-Menge (ueber
     await flush();
 
     expect(invokeMock).toHaveBeenCalledWith("disconnect_host", { hostId: "runtime-a" });
-    // B bleibt verbunden -- As verspaetetes (ueberholtes) Ergebnis darf den
-    // bereits gueltigen Zustand von B nicht ueberschreiben.
+    // B stays connected: A's late, outdated result must not overwrite B's
+    // state, which is already valid.
     expect(hostIndicatorClass("h1")).toContain("ind-on");
   });
 });
 
-describe("main: 'New session' ist zustandsabhaengig (Review-Nachtrag, Minor)", () => {
-  // Task 16, Punkt E: die Absage steht seither AM Knopf, nicht dahinter --
-  // `sidebar.ts::buildHostActions` setzt `disabled`, solange der Host nicht
-  // verbunden ist. Der Test prueft deshalb, dass gar nichts passiert, statt
-  // die Meldung zu zaehlen, die frueher auf den Klick folgte; `onNewSession`s
-  // Wache in main.ts bleibt bestehen (Tastaturweg `Ctrl+Shift+N`, und die
-  // Verbindung kann zwischen Oeffnen und Absenden des Dialogs fallen).
-  it("bietet den Sitzungsdialog fuer einen nicht verbundenen Host gar nicht erst an", async () => {
+describe("main: 'New session' depends on the host state", () => {
+  // The refusal is AT the button, not behind it: `sidebar.ts`
+  // (`buildNewSessionButton`) disables "New session" while the host is not
+  // connected. So the test checks that nothing happens at all. The guard in
+  // `onNewSession` (main.ts) stays: `Ctrl+Shift+N` does not come through the
+  // button, and the connection can drop between opening and submitting the
+  // dialog.
+  it("does not offer the session dialog for a host that is not connected", async () => {
     const entry = hostEntry();
     invokeMock.mockImplementation((command: string) => {
       if (command === "list_hosts") return Promise.resolve([entry]);
@@ -1647,14 +1630,14 @@ describe("main: 'New session' ist zustandsabhaengig (Review-Nachtrag, Minor)", (
     await flush();
 
     expect(document.querySelector(".dialog-panel")).toBeNull();
-    // Und nicht etwa doch mit einer Meldung beantwortet: ein deaktivierter
-    // Knopf sagt seine Absage selbst, ein Banner daneben waere Rauschen.
+    // And not answered with a message after all: a disabled button states
+    // its refusal itself, and a banner next to it would be noise.
     expect(document.querySelector<HTMLElement>(".global-error-banner")?.hidden).toBe(true);
   });
 });
 
-describe("main: gemeinsame Dialoghuelle (Spec 11.1)", () => {
-  it("UI v2: Schliessen-Kreuz mit Icon; Sessiondialog breit, Add-host-Dialog nicht", async () => {
+describe("main: shared dialog shell (UI v2 spec §11.1)", () => {
+  it("has a close cross with an icon; the session dialog is wide, the 'Add host' dialog is not", async () => {
     const entry = hostEntry(); // label "h1"
     invokeMock.mockImplementation((command: string, rawArgs?: unknown) => {
       const args = rawArgs as Record<string, unknown> | undefined;
@@ -1663,10 +1646,10 @@ describe("main: gemeinsame Dialoghuelle (Spec 11.1)", () => {
       if (command === "list_sessions") return Promise.resolve(sessionList([]));
       if (command === "begin_connect") return Promise.resolve("r1");
       if (command === "connect_host") return Promise.resolve("r1");
-      // Der Sitzungsdialog bindet den Verzeichnisbaum ein, der beim Oeffnen
-      // `list_directories` ruft -- siehe die ausfuehrliche Begruendung an
-      // derselben Zeile weiter unten in dieser Datei: eine `undefined`-
-      // Antwort ergaebe eine unbehandelte Ablehnung im Baum.
+      // The session dialog embeds the directory tree, which calls
+      // `list_directories` when it opens. An `undefined` answer would make the
+      // tree throw on `dto.path`; see the fuller reason at the same line in
+      // `setupTwoHostsThreeSessions` further down.
       if (command === "list_directories") {
         return Promise.resolve({ path: (args?.path as string) || "/tmp", entries: [] });
       }
@@ -1692,8 +1675,8 @@ describe("main: gemeinsame Dialoghuelle (Spec 11.1)", () => {
   });
 });
 
-describe("main: Important 3 -- Fokus-Falle in der Dialog-Ueberlagerung", () => {
-  it("faengt Tab/Shift+Tab im Dialog, schliesst ueber ein am document haengendes Escape, markiert #app als inert und gibt den Fokus beim Schliessen zurueck", async () => {
+describe("main: focus trap in the dialog overlay", () => {
+  it("traps Tab and Shift+Tab in the dialog, closes on Escape at the document, makes #app inert and returns the focus on close", async () => {
     const entry = hostEntry();
     invokeMock.mockImplementation((command: string) => {
       if (command === "list_hosts") return Promise.resolve([entry]);
@@ -1704,11 +1687,10 @@ describe("main: Important 3 -- Fokus-Falle in der Dialog-Ueberlagerung", () => {
     main();
     await flush();
 
-    // Seit dem Aufklappmenue oeffnet den Dialog nicht mehr ein flacher
-    // "Edit"-Knopf, sondern der Menueeintrag -- und der gibt den Fokus
-    // ZUERST an den `⋯`-Knopf zurueck und handelt dann erst
-    // (`sidebar.ts::buildMenuItem`). Das Element, das `openDialog` sich als
-    // Rueckkehrziel merkt, ist deshalb dieser Knopf.
+    // The menu entry opens the dialog, and it FIRST gives the focus back to
+    // the `⋯` button and only then acts (`sidebar.ts::buildMenuItem`). So the
+    // element that `openDialog` remembers as its return target is that
+    // button.
     const opener = hostMenuButton("h1");
     opener.focus();
     hostMenuItem("h1", "Edit…").click();
@@ -1718,10 +1700,10 @@ describe("main: Important 3 -- Fokus-Falle in der Dialog-Ueberlagerung", () => {
     expect(panel).not.toBeNull();
     const closeButton = document.querySelector<HTMLButtonElement>(".dialog-close-btn")!;
 
-    // Fokus wandert beim Oeffnen auf das erste Bedienelement (die
-    // Schliessen-Schaltflaeche, Kopfzeile vor Koerper).
+    // On opening, the focus moves to the first control (the close button:
+    // the head comes before the body).
     expect(document.activeElement).toBe(closeButton);
-    // #app ist tatsaechlich inert, nicht nur behauptet (aria-modal).
+    // #app is really inert, not only claimed to be (aria-modal).
     expect(document.getElementById("app")!.inert).toBe(true);
 
     const focusables = Array.from(
@@ -1730,36 +1712,35 @@ describe("main: Important 3 -- Fokus-Falle in der Dialog-Ueberlagerung", () => {
     const lastFocusable = focusables[focusables.length - 1];
     expect(lastFocusable).not.toBe(closeButton);
 
-    // Tab am letzten Element wickelt zurueck auf das erste.
+    // Tab on the last element wraps around to the first.
     lastFocusable.focus();
     fireKeydown(document, "Tab");
     expect(document.activeElement).toBe(closeButton);
 
-    // Shift+Tab am ersten Element wickelt zurueck auf das letzte.
+    // Shift+Tab on the first element wraps around to the last.
     fireKeydown(document, "Tab", true);
     expect(document.activeElement).toBe(lastFocusable);
 
-    // Escape haengt am document, nicht am Panel -- greift unabhaengig davon,
-    // wo der Fokus INNERHALB des Dialogs gerade steht.
+    // Escape is listened for on the document, not on the panel, so it works
+    // wherever the focus is INSIDE the dialog.
     fireKeydown(document, "Escape");
 
     expect(document.querySelector(".dialog-panel")).toBeNull();
     expect(document.getElementById("app")!.inert).toBe(false);
-    // Fokus kehrt zum Element zurueck, das den Dialog geoeffnet hat.
+    // The focus returns to the element that opened the dialog.
     expect(document.activeElement).toBe(opener);
   });
 });
 
-// H-Nachtrag: `elements.dialogRoot.inert` allein legt nur die
-// Dialog-Ueberlagerung selbst still, nicht `#app` (die Seitenleiste). Waehrend
-// eine TOFU-Rueckfrage offen ist, muss aber die GESAMTE Anwendung dahinter
-// fuer Tastatur und Hilfstechnik unerreichbar sein -- sonst bliebe die
-// Seitenleiste per Tab erreichbar, bis hin zu "Remove". `onOpenChange` muss
-// deshalb zusaetzlich `elements.app.inert` setzen, und zwar so, dass weder
-// die TOFU-Rueckfrage noch eine gleichzeitig offene generische Ueberlagerung
-// es allein freigeben kann -- erst wenn BEIDE zu sind.
-describe("main: TOFU-Rueckfrage legt auch #app still, nicht nur #dialog-root (H-Nachtrag)", () => {
-  it("markiert #app als inert, sobald eine TOFU-Rueckfrage eintrifft, auch ohne offene generische Ueberlagerung, und gibt es beim Ablehnen wieder frei", async () => {
+// An inert `#dialog-root` alone only takes the overlay layer out of reach, not
+// `#app` (the sidebar). While a TOFU prompt is open, the WHOLE app behind it
+// must be out of reach for the keyboard and assistive technology; otherwise
+// the sidebar stays reachable with Tab, up to "Remove…". So the prompt's
+// `onOpenChange` (`setHostKeyPromptOpen` in `views/dialog.ts`) makes `#app`
+// inert too, in such a way that neither the prompt nor a generic overlay open
+// at the same time can release it alone: only when BOTH are closed.
+describe("main: a TOFU prompt makes #app inert too, not only #dialog-root", () => {
+  it("makes #app inert as soon as a TOFU prompt arrives, also without an open generic overlay, and releases it on Reject", async () => {
     const entry = hostEntry();
     invokeMock.mockImplementation((command: string) => {
       if (command === "list_hosts") return Promise.resolve([entry]);
@@ -1769,12 +1750,9 @@ describe("main: TOFU-Rueckfrage legt auch #app still, nicht nur #dialog-root (H-
     main();
     await flush();
 
-    // Vor jeder Rueckfrage/Ueberlagerung setzt main.ts `elements.app.inert`
-    // nie explizit -- jsdom reflektiert `inert` nicht als IDL-Attribut mit
-    // einem Default (siehe Kommentar zu `document.getElementById("app")!
-    // .inert` in der "Important 3"-Testgruppe oben), ein frischer Knoten
-    // liefert deshalb `undefined`, nicht `false`. Die eigentliche Zusicherung
-    // beginnt hier erst mit der ersten TOFU-Rueckfrage.
+    // Before any prompt or overlay nothing sets `#app`'s `inert`, and jsdom
+    // does not implement `inert`, so a fresh node gives `undefined`, not
+    // `false`. The check proper starts here, with the first TOFU prompt.
     emitHostKeyRequest(hostKeyRequest());
     await flush();
     expect(document.getElementById("app")!.inert).toBe(true);
@@ -1788,12 +1766,13 @@ describe("main: TOFU-Rueckfrage legt auch #app still, nicht nur #dialog-root (H-
     expect(document.getElementById("app")!.inert).toBe(false);
   });
 
-  it("haelt #app inert, wenn waehrend einer offenen TOFU-Rueckfrage eine gleichzeitig offene generische Ueberlagerung geschlossen wird -- frei erst, wenn auch die Rueckfrage beantwortet ist", async () => {
+  it("keeps #app inert when a generic overlay open at the same time closes during a TOFU prompt, and releases it only once the prompt is answered too", async () => {
     invokeMock.mockImplementation((command: string) => {
       if (command === "list_hosts") return Promise.resolve([hostEntry()]);
       if (command === "suggest_hosts") return Promise.resolve([]);
       if (command === "list_ssh_keys") return Promise.resolve([]);
-      // Loest nie auf -- bildet die Blockade in TofuPolicy::decide nach.
+      // `connect_host` never resolves: it models the wait in
+      // `TofuPolicy::decide`.
       if (command === "begin_connect") return Promise.resolve("r1");
       if (command === "connect_host") return new Promise<string>(() => {});
       return Promise.resolve(undefined);
@@ -1816,12 +1795,11 @@ describe("main: TOFU-Rueckfrage legt auch #app still, nicht nur #dialog-root (H-
       ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     await flush();
 
-    // Generische Ueberlagerung ("Add host") ist offen -- #app bereits inert.
-    // Beide Abfragen auf `#dialog-root` eingeschraenkt (UI v2): seit der
-    // gemeinsamen Dialoghuelle traegt auch die TOFU-Rueckfrage
-    // `.dialog-panel` (neben `.host-key-prompt`), eine dokumentweite Abfrage
-    // faende hier also die Rueckfrage und behauptete, die generische
-    // Ueberlagerung stuende noch.
+    // The generic overlay ("Add host") is open, and #app is inert already.
+    // Both queries are limited to `#dialog-root`: the TOFU prompt shares the
+    // dialog shell's classes (UI v2 spec §11.1) and carries `.dialog-panel`
+    // next to `.host-key-prompt`, so a query over the whole document would
+    // find the prompt here and claim the generic overlay was still open.
     expect(document.getElementById("dialog-root")!.querySelector(".dialog-panel")).not.toBeNull();
     expect(document.getElementById("app")!.inert).toBe(true);
 
@@ -1829,16 +1807,15 @@ describe("main: TOFU-Rueckfrage legt auch #app still, nicht nur #dialog-root (H-
     await flush();
     expect(document.getElementById("app")!.inert).toBe(true);
 
-    // Die generische Ueberlagerung wird geschlossen (z. B. ueber ihre
-    // Schliessen-Schaltflaeche), WAEHREND die TOFU-Rueckfrage noch offen
-    // ist -- #app darf trotzdem NICHT frei werden.
+    // The generic overlay closes (here through its close button) WHILE the
+    // TOFU prompt is still open: #app must still NOT be released.
     document.querySelector<HTMLButtonElement>(".dialog-close-btn")!.click();
     await flush();
     expect(document.getElementById("dialog-root")!.querySelector(".dialog-panel")).toBeNull();
     expect(document.getElementById("app")!.inert).toBe(true);
 
-    // Erst das Ablehnen der Rueckfrage -- jetzt ist auch kein generischer
-    // Dialog mehr offen -- gibt #app frei.
+    // Only rejecting the prompt releases #app, now that no generic dialog is
+    // open either.
     const rejectButton = Array.from(
       document.getElementById("host-key-prompt-root")!.querySelectorAll("button"),
     ).find((b) => b.textContent === "Reject")!;
@@ -1848,9 +1825,9 @@ describe("main: TOFU-Rueckfrage legt auch #app still, nicht nur #dialog-root (H-
     expect(document.getElementById("app")!.inert).toBe(false);
   });
 
-  // Die Rueckfrage zaehlt fuer die Tastenlauscher als offener Dialog: sonst
-  // wirkten Escape und die Akkorde hinter ihrem Scrim weiter.
-  it("laesst waehrend der Rueckfrage weder Escape noch Strg+Umschalt+P oder N dahinter wirken", async () => {
+  // The key listeners count the prompt as an open dialog; otherwise Escape
+  // and the chords would still act behind its scrim.
+  it("during the prompt, neither Escape nor Ctrl+Shift+P or N acts behind it", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
@@ -1869,7 +1846,7 @@ describe("main: TOFU-Rueckfrage legt auch #app still, nicht nur #dialog-root (H-
     await flush();
     expect(document.getElementById("dialog-root")!.childElementCount).toBe(0);
 
-    // Ist die Rueckfrage beantwortet, gilt Escape wieder der Kachel.
+    // Once the prompt is answered, Escape applies to the tile again.
     Array.from(document.getElementById("host-key-prompt-root")!.querySelectorAll("button"))
       .find((b) => b.textContent === "Reject")!
       .click();
@@ -1879,27 +1856,24 @@ describe("main: TOFU-Rueckfrage legt auch #app still, nicht nur #dialog-root (H-
   });
 });
 
-// Validierung (Critical): die TOFU-Rueckfrage war hinter JEDER offenen
-// Dialog-Ueberlagerung unerreichbar. Beide Wurzeln trugen `z-index: 100`;
-// bei Gleichstand entscheidet die Dokumentreihenfolge, und `#dialog-root`
-// steht in index.html spaeter. Der Scrim der Ueberlagerung schluckte jeden
-// Klick, und `onDialogKeydown` holte den Fokus in `.dialog-panel` zurueck --
-// der Fingerabdruck war gerendert, aber weder zu sehen noch zu bedienen.
-// Das Backend blockiert waehrenddessen den Handshake (`recv_timeout`,
-// `HOST_KEY_PROMPT_TIMEOUT` = 60 s, Zeitablauf = Ablehnung), der normale Weg
-// endete also nach einer Minute Nichts in "Connection failed".
+// The TOFU prompt has to win over an open dialog overlay. With the same
+// stacking level the document order decides, and `#dialog-root` comes later
+// in index.html: the overlay's scrim would swallow every click, and its focus
+// trap (`onDialogKeydown` in `views/dialog.ts`) would pull the focus back into
+// `.dialog-panel`. The fingerprint would be rendered but neither visible nor
+// usable. The backend holds the handshake meanwhile (`TofuPolicy::decide`;
+// running out of `HOST_KEY_PROMPT_TIMEOUT`, 60 s, counts as a rejection), so
+// the attempt would fail after a minute.
 //
-// Kein Test fiel darueber, weil der ERSTE Host ueber `showFirstRunInGrid`
-// laeuft -- dort ist `#dialog-root` leer und die Rueckfrage funktioniert.
-// Erst ab dem zweiten Host geht es durch die Ueberlagerung, und genau das
-// fahren die Tests hier: ein bereits gespeicherter Host, dann
-// "+ Add host".
-describe("main: Critical -- die TOFU-Rueckfrage gewinnt gegen die Dialog-Ueberlagerung", () => {
-  /** Genau der gemeldete Ablauf bis unmittelbar vor die Rueckfrage:
-   * gespeicherter Host vorhanden -> Seitenleiste "+ Add host" -> Formular
-   * ausfuellen -> absenden. `connect_host` loest NIE auf: das bildet die
-   * Blockade in `TofuPolicy::decide` nach, die den Handshake anhaelt,
-   * solange die Rueckfrage offen ist. */
+// The FIRST host goes through `showFirstRunInGrid`, where `#dialog-root` is
+// empty and the prompt works anyway. Only from the second host on does "Add
+// host" run in the overlay, and that is what these tests run: a saved host,
+// then "+ Add host".
+describe("main: the TOFU prompt wins over the dialog overlay", () => {
+  /** The path up to just before the prompt: a saved host exists, then the
+   * sidebar's "+ Add host", fill in the form, submit. `connect_host` NEVER
+   * resolves: that models the wait in `TofuPolicy::decide`, which holds the
+   * handshake while the prompt is open. */
   async function openAddHostAndSubmit(): Promise<void> {
     invokeMock.mockImplementation((command: string) => {
       if (command === "list_hosts") return Promise.resolve([hostEntry()]);
@@ -1939,66 +1913,64 @@ describe("main: Critical -- die TOFU-Rueckfrage gewinnt gegen die Dialog-Ueberla
     return btn;
   }
 
-  it("zeigt den Fingerabdruck, legt die Ueberlagerung stille und laesst den Fokus nicht mehr aus der Rueckfrage ziehen", async () => {
+  it("shows the fingerprint, makes the overlay inert and no longer lets the focus be pulled out of the prompt", async () => {
     await openAddHostAndSubmit();
 
-    // Vorbedingung: die Ueberlagerung steht, ihre Fokus-Falle ist scharf --
-    // ohne sie pruefte alles darunter einen Fall, den es gar nicht gibt.
+    // Precondition: the overlay is open and its focus trap armed. Without
+    // that, everything below would test a case that does not exist.
     expect(dialogRoot().querySelector(".dialog-panel")).not.toBeNull();
     expect(dialogRoot().inert).toBe(false);
     expect(promptRoot().childElementCount).toBe(0);
 
     emitHostKeyRequest(hostKeyRequest());
 
-    // 1. Der Fingerabdruck ist tatsaechlich da -- was der Nutzer nicht sehen
-    //    kann, kann er nicht entscheiden.
+    // 1. The fingerprint is really there: what users cannot see, they cannot
+    //    decide.
     expect(
       promptRoot().querySelector(".host-key-prompt-fingerprint-value")?.textContent,
     ).toBe(SAMPLE_FINGERPRINT);
-    // 2. Die Ueberlagerung wird NICHT geschlossen (sie haelt das laufende
-    //    `connect_host` samt Eingaben, siehe main.ts) ...
+    // 2. The overlay is NOT closed (it carries the running `connect_host` and
+    //    the input, see `hostKeyPromptOpen` in `views/dialog.ts`) ...
     expect(dialogRoot().querySelector(".dialog-panel")).not.toBeNull();
-    // 3. ... aber sie ist stillgelegt: kein Klick, kein Tab-Stopp, fuer
-    //    Hilfstechnik weg.
+    // 3. ... but it is inert: no click, no tab stop, gone for assistive
+    //    technology.
     expect(dialogRoot().inert).toBe(true);
-    // 4. Der Fokus steht IN der Rueckfrage.
+    // 4. The focus is IN the prompt.
     expect(promptRoot().contains(document.activeElement)).toBe(true);
 
-    // 5. Tab und Shift+Tab holen ihn nicht in die Fokus-Falle der
-    //    Ueberlagerung zurueck -- das war der zweite Riegel vor der
-    //    Rueckfrage, und ein z-index allein loest ihn nicht.
+    // 5. Tab and Shift+Tab do not pull it back into the overlay's focus
+    //    trap: the trap is the second barrier in front of the prompt, and a
+    //    z-index alone does not remove it.
     fireKeydown(document, "Tab");
     expect(promptRoot().contains(document.activeElement)).toBe(true);
     fireKeydown(document, "Tab", true);
     expect(promptRoot().contains(document.activeElement)).toBe(true);
 
-    // 6. Escape schliesst waehrenddessen NICHT die Ueberlagerung. Genau das
-    //    war vorher der einzige (voellig unbeschilderte) Weg zu einer
-    //    bedienbaren Rueckfrage -- und er wirft die Verbindung weg, ueber
-    //    die gerade entschieden wird.
+    // 6. Escape does NOT close the overlay meanwhile: that would throw away
+    //    the connection that is being decided on.
     fireKeydown(document, "Escape");
     expect(dialogRoot().querySelector(".dialog-panel")).not.toBeNull();
   });
 
-  it("beantwortet die Rueckfrage per Klick und gibt die Ueberlagerung danach wieder frei", async () => {
+  it("answers the prompt by click and then releases the overlay again", async () => {
     await openAddHostAndSubmit();
     emitHostKeyRequest(hostKeyRequest({ request_id: 7 }));
 
-    // Der Klick geht an die Rueckfrage, nicht an den Scrim darueber -- das
-    // ist die Maus-Haelfte desselben Befunds.
+    // The click reaches the prompt, not a scrim over it: the mouse half of
+    // the same stacking problem.
     promptButton("Trust and continue").click();
     await flush();
 
     expect(invokeMock).toHaveBeenCalledWith("respond_host_key", { requestId: 7, accept: true });
     expect(promptRoot().childElementCount).toBe(0);
-    // Die Ueberlagerung ist wieder bedienbar -- sonst waere die Rueckfrage
-    // von einer Sackgasse in die naechste gelaufen.
+    // The overlay is usable again; otherwise the prompt would only have led
+    // from one dead end into the next.
     expect(dialogRoot().inert).toBe(false);
     expect(dialogRoot().querySelector(".dialog-panel")).not.toBeNull();
   });
 });
 
-/** Fuellt das Bearbeiten-Formular der offenen Ueberlagerung und sendet ab. */
+/** Fills in the edit form of the open overlay and submits it. */
 function submitEditForm(hostname: string): void {
   const view = dialogHostFormView();
   fillHostForm(view, hostname, "m", "22");
@@ -2006,20 +1978,17 @@ function submitEditForm(hostname: string): void {
   submitDialogForm();
 }
 
-// Validierung (Important 1): `submitEdit` pruefte "verbunden ODER
-// verbindend" in EINER Bedingung und rief `disconnect_host` mit `host.id`.
-// Waehrend "connecting" ist das noch die settings.toml-ID -- unter ihr
-// existiert im Backend keine Verbindung, und `disconnect_host_impl` liefert
-// fuer eine unbekannte ID `Ok(())`, ohne etwas zu tun. Der laufende Versuch
-// trug danach weiterhin seine gueltige Generation, setzte `host.id =
-// runtimeId` auf einem laengst fallen gelassenen Objekt und galt als
-// geglueckt: die russh-Sitzung lief mit Keepalive bis zum Programmende
-// weiter, von keiner Oberflaeche mehr erreichbar. `onDisconnectHost`
-// behandelt denselben Fall seit dem Abschlussreview richtig -- `submitEdit`
-// zog nicht nach.
-describe("main: Validierung Important 1 -- 'Edit' waehrend 'connecting' darf keine Sitzung zuruecklassen", () => {
-  it("bricht den laufenden Versuch ueber den Generationszaehler ab und schliesst die dann doch entstehende Verbindung mit ihrer LAUFZEIT-ID", async () => {
-    const entry = hostEntry(); // settings.toml-ID "s1"
+// An edit of a host that is still connecting. The backend knows the attempt
+// only by its runtime ID; under the settings.toml ID it has no connection,
+// and `disconnect_host_impl` answers `Ok(())` for an unknown ID without doing
+// anything. If the edit only disconnected by `host.id`, the attempt would go
+// on and succeed, and its russh session would run with keepalive until the
+// program ends, out of reach of every view. So the edit ends the attempt
+// through the generation counter, and the connection is closed by its
+// runtime ID.
+describe("main: 'Edit' during 'connecting' leaves no SSH session behind", () => {
+  it("ends the running attempt through the generation counter and closes, by its RUNTIME ID, the connection that still comes up", async () => {
+    const entry = hostEntry(); // settings.toml ID "s1"
     const renamed = hostEntry({ hostname: "10.0.0.9" });
     let resolveConnect!: (id: string) => void;
     const connectPromise = new Promise<string>((resolve) => {
@@ -2045,48 +2014,44 @@ describe("main: Validierung Important 1 -- 'Edit' waehrend 'connecting' darf kei
 
     hostActionButton("h1", "Connect").click();
     await flush();
-    // Vorbedingung: der Versuch haengt tatsaechlich noch.
+    // Precondition: the attempt is really still pending.
     expect(hostIndicatorClass("h1")).toContain("ind-connecting");
 
-    // "Edit…" bietet die Seitenleiste in JEDEM Zustand an -- zwei
-    // gewoehnliche Klicks, mehr braucht der Fall nicht.
+    // The sidebar offers "Edit…" in EVERY state: two ordinary clicks are all
+    // the case needs.
     hostMenuItem("h1", "Edit…").click();
     await flush();
     submitEditForm("10.0.0.9");
     await flush();
 
-    // Kein wirkungsloser Aufruf mit der settings.toml-ID -- der war das
-    // Symptom: er sah nach Aufraeumen aus und tat nichts.
+    // No call with the settings.toml ID: the backend has no connection by
+    // that ID, so the call would look like a cleanup and do nothing.
     expect(invokeMock).not.toHaveBeenCalledWith("disconnect_host", { hostId: "s1" });
 
-    // `connect_host` loest jetzt doch noch auf: die Verbindung entsteht
-    // wirklich, gehoert aber niemandem mehr.
+    // `connect_host` resolves after all: the connection really comes up,
+    // but the attempt it belongs to is stale by now.
     resolveConnect("r1");
     await flush();
 
-    // Sie wird mit ihrer LAUFZEIT-ID geschlossen -- die einzige, unter der
-    // das Backend sie kennt.
+    // It is closed by its RUNTIME ID, the only ID the backend knows it by.
+    // Saving the edit has already sent this call through the reservation,
+    // so this assertion cannot tell the close after the resolve from it.
     expect(invokeMock).toHaveBeenCalledWith("disconnect_host", { hostId: "r1" });
   });
 });
 
-// Validierung (Important 3): die Zwei-ID-Versoehnung hatte KEINEN Test --
-// damals eine Uebersetzungstabelle `settingsIdFor`, deren Mutation auf
-// `return hostId;` alle 218 Tests gruen liess. Der bestehende
-// Bearbeiten-Test faehrt einen NIE verbundenen Host, bei dem beide IDs
-// zufaellig zusammenfallen. Unter der Mutation adressierte `remove_host` die
-// Laufzeit-ID, der Eintrag in `settings.toml` ueberlebte, und der Host
-// tauchte beim naechsten Start wieder auf -- bis dahin unsichtbar. Beide
-// Wege ("Remove" und "Edit") brauchen deshalb je einen Test NACH einem
-// erfolgreichen `connect_host`.
-//
-// Seit Paket 2.5 gibt es die Tabelle nicht mehr (`host.id` IST die
-// settings.toml-ID, `host.runtimeId` traegt die andere) -- diese beiden
-// Tests bleiben trotzdem woertlich gueltig: sie pruefen, welche ID bei
-// welchem `invoke` ankommt, nicht, wie sie zustande kommt.
-describe("main: Validierung Important 3 -- Remove/Edit treffen nach erfolgreichem connect_host die richtige der beiden IDs", () => {
-  /** Ein gespeicherter Host (settings.toml-ID "s1"), erfolgreich verbunden;
-   * `connect_host` vergibt dabei die davon unabhaengige Laufzeit-ID "r1". */
+// The two ID spaces (see main.ts): `remove_host` and `update_host` know a
+// host by its settings.toml ID (`host.id`), `disconnect_host` by its runtime
+// ID (`host.runtimeId`). Only a host that has connected carries both, so both
+// ways ("Remove" and "Edit") are tested AFTER a successful `connect_host`.
+// A mix-up would be silent: `remove_host` with the runtime ID finds no entry,
+// the entry in `settings.toml` survives, and the host comes back at the next
+// start. The tests check which ID arrives at which `invoke`, not how it is
+// found.
+describe("main: after a successful connect_host, Remove and Edit use the right one of the two IDs", () => {
+  /** A saved host (settings.toml ID "s1"), connected successfully;
+   * `begin_connect` reserves the runtime ID "r1" for it, independent of the
+   * settings.toml ID. */
   async function connectSavedHost(): Promise<void> {
     invokeMock.mockImplementation((command: string) => {
       if (command === "list_hosts") return Promise.resolve([hostEntry()]);
@@ -2094,8 +2059,8 @@ describe("main: Validierung Important 3 -- Remove/Edit treffen nach erfolgreiche
       if (command === "begin_connect") return Promise.resolve("r1");
       if (command === "connect_host") return Promise.resolve("r1");
       if (command === "list_sessions") return Promise.resolve(sessionList([]));
-      // Was `update_host_impl` zurueckgibt: seit "zuerst speichern" (Aufgabe 18)
-      // trennt "Save" erst nach einem gelungenen Speichern.
+      // What `update_host_impl` returns: "Save" disconnects only after a
+      // successful save (UX spec §7.7).
       if (command === "update_host") return Promise.resolve(hostEntry({ hostname: "10.0.0.9" }));
       return Promise.resolve(undefined);
     });
@@ -2104,21 +2069,19 @@ describe("main: Validierung Important 3 -- Remove/Edit treffen nach erfolgreiche
     await flush();
     hostActionButton("h1", "Connect").click();
     await flush();
-    // Vorbedingung: wirklich verbunden -- sonst faellt `host.id` gar nicht
-    // erst auf die Laufzeit-ID, und der Test pruefte den alten, harmlosen
-    // Fall, in dem beide IDs uebereinstimmen.
+    // Precondition: really connected. Only then does the host carry a
+    // runtime ID next to its settings.toml ID.
     expect(hostIndicatorClass("h1")).toContain("ind-on");
   }
 
-  it("'Remove' loescht den settings.toml-Eintrag unter der SETTINGS-ID und trennt unter der LAUFZEIT-ID", async () => {
+  it("'Remove' deletes the settings.toml entry by the SETTINGS ID and disconnects by the RUNTIME ID", async () => {
     await connectSavedHost();
 
     hostMenuItem("h1", "Remove…").click();
-    // Seit der Rueckfrageleiste ist "Remove…" ein OEFFNEN, kein Entfernen --
-    // erst dieser Knopf entfernt. Der Weg dorthin ist synchron (Menueeintrag
-    // -> `render()` -> Leiste), es braucht kein `flush()` dazwischen. Wirft
-    // laut, statt still danebenzugreifen: waere die Leiste nicht da, pruefte
-    // der Test unten nur einen nie ausgeloesten Aufruf.
+    // "Remove…" only opens a confirm bar; its button removes. The way there
+    // is synchronous (menu entry, `render()`, bar), so no `flush()` is needed
+    // in between. The lookup throws rather than miss quietly: without the
+    // bar, the checks below would test a call that never happened.
     const confirmButton = Array.from(
       document.querySelectorAll<HTMLElement>(".host-confirm-remove button"),
     ).find((b) => b.textContent === "Remove");
@@ -2128,13 +2091,13 @@ describe("main: Validierung Important 3 -- Remove/Edit treffen nach erfolgreiche
 
     expect(invokeMock).toHaveBeenCalledWith("disconnect_host", { hostId: "r1" });
     expect(invokeMock).toHaveBeenCalledWith("remove_host", { id: "s1" });
-    // Die Verwechslung selbst, ausdruecklich ausgeschlossen: mit der
-    // Laufzeit-ID faende `remove_host` nichts und bliebe folgenlos.
+    // The mix-up itself, ruled out explicitly: with the runtime ID
+    // `remove_host` would find nothing and change nothing.
     expect(invokeMock).not.toHaveBeenCalledWith("remove_host", { id: "r1" });
     expect(document.querySelectorAll("#sidebar .row-host")).toHaveLength(0);
   });
 
-  it("'Edit' trennt unter der LAUFZEIT-ID und ersetzt den Eintrag unter der SETTINGS-ID", async () => {
+  it("'Edit' disconnects by the RUNTIME ID and replaces the entry by the SETTINGS ID", async () => {
     await connectSavedHost();
 
     hostMenuItem("h1", "Edit…").click();
@@ -2148,14 +2111,12 @@ describe("main: Validierung Important 3 -- Remove/Edit treffen nach erfolgreiche
   });
 });
 
-// --- Task 12 (Tastatur): Verdrahtung von session.prev/next/select.N,
-// tile.maximize, sidebar.toggle, sidebar.focus -- ueber die
-// ECHTE main()-Verdrahtung (dokumentweiter Akkord-Handler), nicht ueber
-// AppState direkt. Das ist bewusst: die Gegenprobe muss zeigen, dass
-// Kachel-Badge UND Ctrl+Shift+N tatsaechlich dieselbe Ziffer meinen -- ein
-// Test, der nur `sidebarSessionOrder` aufruft, koennte das nicht zeigen,
-// weil er `grid.ts`/`main.ts`s tatsaechliche Verkabelung gar nicht
-// beruehrt. ---
+// --- Keyboard: session.prev/next/select.N, tile.maximize, sidebar.toggle
+// and sidebar.focus through the REAL wiring of `main()` (the chord handler on
+// `document`), not through AppState directly. On purpose: the tests must show
+// that the tile badge AND Ctrl+Shift+<digit> really mean the same digit, and
+// a test of an order function alone would not touch the actual wiring of
+// `grid.ts` and `main.ts`. ---
 
 function chord(key: string): void {
   document.dispatchEvent(
@@ -2163,7 +2124,7 @@ function chord(key: string): void {
   );
 }
 
-/** Klickt im offenen Schnelloeffnen (UX-Spec §7.5) die Zeile mit diesem Text. */
+/** Clicks the row with this text in the open quick open (UX spec §7.5). */
 function runQuickOpenOption(label: string): void {
   const option = Array.from(document.querySelectorAll<HTMLElement>(".dialog-panel .quick-open-option")).find(
     (candidate) => candidate.querySelector(".quick-open-label")?.textContent === label,
@@ -2172,11 +2133,11 @@ function runQuickOpenOption(label: string): void {
   option.click();
 }
 
-/** `target` bestimmt `event.target` fuer die gesamte Bubble-Phase (auch auf
- * `document`, wo `main.ts`s Handler sitzen) -- so laesst sich die
- * `.xterm`-Teilbaum-Waeche in `onMaximizedEscapeKeydown` pruefen, ohne ein
- * echtes xterm.js zu brauchen (`./terminal` ist in dieser Datei ohnehin
- * komplett gemockt, siehe Kopfkommentar). */
+/** `target` sets `event.target` for the whole bubble phase (also on
+ * `document`, where the handlers that `main()` installs through `keyboard.ts`
+ * sit). That way the `.xterm` subtree guard in `onMaximizedEscapeKeydown`
+ * (`keyboard.ts`) can be tested without a real xterm.js (`./terminal` is
+ * mocked in this file anyway, see the comment at the top). */
 function escapeFrom(target: EventTarget): void {
   target.dispatchEvent(
     new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
@@ -2216,38 +2177,36 @@ function focusedTileTitle(): string | undefined {
   return document.querySelector("#grid .tile.focused .tile-title")?.textContent ?? undefined;
 }
 
-/** Alle Kacheltitel, die das Raster gerade zeigt. Bewusst eine LISTE und
- * nicht ein "Kachel mit Titel X gefunden?": eine Zusicherung auf die Liste
- * sagt POSITIV, welche Kachel ueberlebt hat, und bleibt aussagekraeftig,
- * wenn sich die Kachelstruktur einmal aendert (dieselbe Ueberlegung wie
- * Befund 3 dieses Reviews an der Generationswache unten). */
+/** All tile titles the grid shows right now, in display order. A LIST on
+ * purpose, not "is there a tile with title X?": an assertion on the list says
+ * POSITIVELY which tile survived, and it keeps its meaning if the tile
+ * structure changes one day. */
 function tileTitles(): string[] {
   return tilesInOrder().map((tile) => tile.querySelector(".tile-title")?.textContent ?? "");
 }
 
-/** Die Kacheln in Anzeigereihenfolge (die DOM-Reihenfolge folgt der
- * Entstehung, Spec 2026-10-19 §4.3). */
+/** The tiles in display order (the DOM order follows creation, grid spec
+ * 2026-10-19 §4.3). */
 function tilesInOrder(): HTMLElement[] {
   return Array.from(document.querySelectorAll<HTMLElement>("#grid .tile")).sort(
     (a, b) => Number(a.dataset.position) - Number(b.dataset.position),
   );
 }
 
-/** Titel der maximierten Kachel, `undefined` ohne. Ersetzt den Hinweis der
- * gestrichenen Werkzeugleiste: maximiert traegt der Knopf der Kachel
- * "Maximized · …" und die Klasse `tile-btn--wide`. */
+/** The title of the maximized tile, `undefined` without one. While a tile is
+ * maximized, its maximize button reads "Maximized · …" and has the class
+ * `tile-btn--wide`. */
 function maximizedTileTitle(): string | undefined {
   return document.querySelector(".tile .tile-btn--wide")?.closest(".tile")?.querySelector(".tile-title")?.textContent ?? undefined;
 }
 
-/** Zwei verbundene Hosts, drei Sessions (h1: s1, s2; h2: s3) -- Sidebar-
- * Reihenfolge damit h1/s1=1, h1/s2=2, h2/s3=3 (Reihenfolge von
- * `list_hosts`/`state.hosts`). `connect_host` loest je nach `spec.hostname`
- * mit einer STABILEN Laufzeit-ID auf ("r-h1"/"r-h2"), `list_sessions`
- * antwortet danach fuer diese ID -- ohne diese Unterscheidung koennten
- * beide Hosts nicht unabhaengig verbunden werden. `h1Sessions` ersetzt die
- * zwei Sessions von h1, etwa um dessen Grenze je Host (`MAX_TILES_PER_HOST`)
- * zu erreichen. */
+/** Two connected hosts, three sessions (h1: s1, s2; h2: s3), so the sidebar
+ * order is h1/s1=1, h1/s2=2, h2/s3=3 (the order of `list_hosts` and
+ * `state.hosts`). The runtime ID comes from `begin_connect`, which answers
+ * "r-h1" and "r-h2" in turn (h1 connects first), and `list_sessions` answers
+ * by that ID; without the distinction the two hosts could not be told apart.
+ * `h1Sessions` replaces the two sessions of h1, for example to reach its
+ * limit per host (`MAX_TILES_PER_HOST`). */
 async function setupTwoHostsThreeSessions(
   overrides: Partial<HostEntryLike> = {},
   h1Sessions: string[] = ["s1", "s2"],
@@ -2271,23 +2230,21 @@ async function setupTwoHostsThreeSessions(
       return Promise.resolve(sessionList([]));
     }
     if (command === "disconnect_host") return Promise.resolve(undefined);
-    // Der Sitzungsdialog bindet seit der Verzeichnisauswahl einen
-    // Verzeichnisbaum ein (`session-dialog.ts` -> `directory-tree.ts`), und
-    // der ruft `list_directories` schon beim Oeffnen. Die generische
-    // `undefined`-Antwort unten reicht dafuer NICHT: der Baum liest
-    // `dto.path`, das ergaebe einen `TypeError` in einer Zusage, die
-    // niemand abwartet -- eine unbehandelte Ablehnung, die den ganzen Lauf
-    // anschwaerzt. Der Inhalt ist gleichgueltig; der Baum selbst ist in
-    // `views/directory-tree.test.ts` abgedeckt.
+    // The session dialog embeds a directory tree (`session-dialog.ts`,
+    // `directory-tree.ts`), which calls `list_directories` as soon as it
+    // opens. The generic `undefined` answer below is NOT enough: the tree
+    // reads `dto.path`, which would throw a `TypeError` in a promise nobody
+    // awaits, an unhandled rejection that fails the whole run. The content
+    // does not matter; the tree itself is tested in
+    // `views/directory-tree.test.ts`.
     if (command === "list_directories") {
       return Promise.resolve({ path: (args?.path as string) || "/tmp", entries: [] });
     }
-    // "Add host" (einige Task-12-Tests unten oeffnen den Dialog, um Escape
-    // gegen einen offenen Dialog zu pruefen) mountet first-run.ts erneut --
-    // dessen `loadInitialData` erwartet ein ARRAY, kein `undefined` (siehe
-    // dortigen Array.isArray-Kommentar zu `existingResult`; `suggest_hosts`
-    // ist ungeschuetzt und wuerde mit dem generischen `undefined` unten
-    // abstuerzen).
+    // "Add host" (some keyboard tests below open that dialog to test Escape
+    // with a dialog open) mounts first-run.ts. Its `loadInitialData` guards
+    // the `list_hosts` answer with `Array.isArray`, but not the
+    // `suggest_hosts` answer, which would make it fail with the generic
+    // `undefined` below.
     if (command === "suggest_hosts") return Promise.resolve([]);
     if (command === "list_ssh_keys") return Promise.resolve([]);
     return Promise.resolve(undefined);
@@ -2300,8 +2257,9 @@ async function setupTwoHostsThreeSessions(
   await connectFromSidebar("h2");
 }
 
-/** "Connect" in der Seitenleiste. Ein Passwort-Host fragt vor dem ersten
- * Versuch nach dem Passwort (Spec §4.8); dann geht es ueber die Hinweisleiste. */
+/** "Connect" in the sidebar. A password host asks for the password before
+ * its first attempt (MVP spec §4.8); then the attempt goes through the host's
+ * notice. */
 async function connectFromSidebar(label: string): Promise<void> {
   hostActionButton(label, "Connect").click();
   await flush();
@@ -2312,8 +2270,8 @@ async function connectFromSidebar(label: string): Promise<void> {
   await flush();
 }
 
-describe("main: Tastatur -- Kachel-Badge und session.select.N teilen den Platz", () => {
-  it("Ctrl+Shift+<Badge-Ziffer> fokussiert GENAU die Kachel mit dieser Ziffer", async () => {
+describe("main: the tile badge and session.select.N share the position", () => {
+  it("Ctrl+Shift+<badge digit> focuses EXACTLY the tile with that digit", async () => {
     await setupTwoHostsThreeSessions();
 
     expandHost("h1");
@@ -2332,8 +2290,8 @@ describe("main: Tastatur -- Kachel-Badge und session.select.N teilen den Platz",
   });
 });
 
-describe("main: Abschlussreview (Minor 1) -- Ansage und Abzeichen nennen dieselbe Ziffer", () => {
-  it("sagt beim Maximieren die Platzziffer der Kachel an", async () => {
+describe("main: the announcement and the badge name the same digit", () => {
+  it("announces the tile's position digit on maximize", async () => {
     await setupTwoHostsThreeSessions();
 
     expandHost("h1");
@@ -2349,14 +2307,14 @@ describe("main: Abschlussreview (Minor 1) -- Ansage und Abzeichen nennen dieselb
     expect(focusedTileTitle()).toBe("s3");
     chord("m");
 
-    // Die unsichtbare Ansage des Rasters -- seit UX-Spec §6.1 traegt auch der
-    // Chip "Copied" jeder Kachel `aria-live`.
+    // The grid's hidden announcement region; the narrow selector because the
+    // "Copied" chip of every tile carries `aria-live` too (UX spec §6.1).
     const announce = document.querySelector<HTMLElement>('#grid .ab-visually-hidden[aria-live="polite"]');
     expect(announce?.textContent).toContain("Terminal 1");
   });
 });
 
-describe("main: Ersetzen, Grenze und Wiederfinden (Spec 2026-10-19 §5.2, §5.3, §6.3)", () => {
+describe("main: replacing, the limits and finding the tile again (grid spec 2026-10-19 §5.2, §5.3, §6.3)", () => {
   function ctrlClick(hostLabel: string, sessionName: string): void {
     sessionButton(hostLabel, sessionName).dispatchEvent(
       new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true }),
@@ -2367,8 +2325,8 @@ describe("main: Ersetzen, Grenze und Wiederfinden (Spec 2026-10-19 §5.2, §5.3,
     return Array.from(document.querySelectorAll("#grid .tile--flash .tile-title"), (title) => title.textContent ?? "");
   }
 
-  /** Das Aufleuchten haelt 600 ms; was eine fruehere Wahl desselben Tests
-   * angestossen hat, soll die Zusicherung auf die naechste nicht verdecken. */
+  /** The flash lasts 600 ms; a flash that an earlier choice in the same test
+   * started must not cover the assertion on the next one. */
   function clearFlashes(): void {
     for (const tile of document.querySelectorAll("#grid .tile--flash")) tile.classList.remove("tile--flash");
   }
@@ -2377,16 +2335,17 @@ describe("main: Ersetzen, Grenze und Wiederfinden (Spec 2026-10-19 §5.2, §5.3,
     return document.querySelector<HTMLElement>('#grid .ab-visually-hidden[aria-live="polite"]')?.textContent ?? "";
   }
 
-  /** Sessions von h1 bis an dessen Grenze je Host (`a1`, `a2`, ...) und eine
-   * dazu. Eigene Namen, weil `tileTitles()` keinen Host nennt und h2 schon
-   * `s3` hat. */
+  /** Sessions of h1 up to its limit per host (`a1`, `a2`, ...) and one more.
+   * Names of their own, because `tileTitles()` names no host and h2 already
+   * has `s3`. */
   const h1Full = Array.from({ length: MAX_TILES_PER_HOST }, (_, i) => `a${i + 1}`);
   const h1Over = "a-over";
-  /** Der Hinweis an der Grenze je Host, die Zahl aus der Konstante; woertlich
-   * steht sie nur im Test "an der Grenze je Host steht der neutrale Hinweis". */
+  /** The notice at the limit per host, with the number from the constant;
+   * only the test "shows the neutral notice at the limit per host" spells the
+   * number out. */
   const hostLimitText = `h1 already shows ${MAX_TILES_PER_HOST} terminals, the limit per host.`;
 
-  it("Strg+Klick setzt die Session in die fokussierte Kachel; ohne Kachel fuegt er hinzu", async () => {
+  it("Ctrl+click puts the session into the focused tile; without a tile it adds one", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     expandHost("h2");
@@ -2398,7 +2357,7 @@ describe("main: Ersetzen, Grenze und Wiederfinden (Spec 2026-10-19 §5.2, §5.3,
     expect(focusedTileTitle()).toBe("s3");
   });
 
-  it("Strg+Klick auf eine schon offene Session fokussiert sie nur (Review Focus 5)", async () => {
+  it("Ctrl+click on a session already open only focuses it", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     expandHost("h2");
@@ -2412,7 +2371,7 @@ describe("main: Ersetzen, Grenze und Wiederfinden (Spec 2026-10-19 §5.2, §5.3,
     expect(focusedTileTitle()).toBe("s1");
   });
 
-  it("Strg+Klick an der Grenze eines anderen Hosts zeigt den Hinweis, und nichts aendert sich (Review Focus 5)", async () => {
+  it("Ctrl+click at the limit of another host shows the notice, and nothing changes", async () => {
     await setupTwoHostsThreeSessions({}, [...h1Full, h1Over]);
     expandHost("h1");
     expandHost("h2");
@@ -2427,14 +2386,14 @@ describe("main: Ersetzen, Grenze und Wiederfinden (Spec 2026-10-19 §5.2, §5.3,
     const banner = document.querySelector<HTMLElement>(".global-error-banner")!;
     expect(banner.hidden).toBe(false);
     expect(banner.classList.contains("global-error-banner--neutral")).toBe(true);
-    // Die fokussierte Kachel (s3) gehoert zu h2: ein Ersetzen gaebe h1 eine
-    // neunte Kachel, also nennt der Hinweis die Grenze je Host (Spec §5.2,
-    // §5.3). Die Gesamtzahl bleibt beim Ersetzen gleich; `planReplace` prueft
-    // sie nicht.
+    // The focused tile (s3) belongs to h2: replacing it would give h1 one
+    // tile more than its limit, so the notice names the limit per host (grid
+    // spec 2026-10-19 §5.2 and §5.3). The total stays the same on a replace;
+    // `planReplace` does not check it.
     expect(banner.textContent).toContain(hostLimitText);
   });
 
-  it("Strg+Klick laesst die Kachel der gewaehlten Session aufleuchten und sagt sie an", async () => {
+  it("Ctrl+click flashes the tile of the chosen session and announces it", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     expandHost("h2");
@@ -2447,7 +2406,7 @@ describe("main: Ersetzen, Grenze und Wiederfinden (Spec 2026-10-19 §5.2, §5.3,
     expect(liveRegionText()).toBe("Terminal 2: s3");
   });
 
-  it("an der Grenze je Host steht der neutrale Hinweis, und nichts schliesst", async () => {
+  it("shows the neutral notice at the limit per host, and nothing closes", async () => {
     await setupTwoHostsThreeSessions({}, [...h1Full, h1Over]);
     expandHost("h1");
     for (const name of [...h1Full, h1Over]) openViaSidebar("h1", name);
@@ -2456,21 +2415,21 @@ describe("main: Ersetzen, Grenze und Wiederfinden (Spec 2026-10-19 §5.2, §5.3,
     const banner = document.querySelector<HTMLElement>(".global-error-banner")!;
     expect(banner.hidden).toBe(false);
     expect(banner.classList.contains("global-error-banner--neutral")).toBe(true);
-    // Der einzige woertliche Stift fuer die Zahl, die der Nutzer liest (Spec
-    // 2026-10-19 §8.1: acht je Host); die uebrigen Tests nehmen `hostLimitText`.
+    // The only literal pin for the number the user reads (grid spec
+    // 2026-10-19 §8.1: eight per host); the other tests use `hostLimitText`.
     expect(banner.textContent).toContain("h1 already shows 8 terminals, the limit per host.");
   });
 
-  // Spec 2026-10-19 §5.1 Nr. 3: auch "New session" endet an einer Grenze im
-  // Hinweis und in nichts sonst -- kein Dialog, und tmux bekommt keine Session,
-  // fuer die danach keine Kachel kaeme. Alle Wege laufen durch `onNewSession`:
-  // Strg+Umschalt+N, der Knopf der Seitenleiste und "New session on …" im
-  // Schnelloeffnen. Den Knopf im leeren Raster gibt es nur ohne Kacheln.
+  // Grid spec 2026-10-19 §5.1, item 3: "New session" too ends at a limit in
+  // the notice and in nothing else. No dialog, and tmux gets no session for
+  // which no tile would follow. Every way runs through `onNewSession`:
+  // Ctrl+Shift+N, the sidebar's button and "New session on …" in quick open.
+  // The button in the empty grid exists only while there is no tile.
   it.each<[string, () => void]>([
-    ["Strg+Umschalt+N", () => chord("n")],
-    ["den Knopf der Seitenleiste", () => hostActionButton("h1", "New session").click()],
+    ["Ctrl+Shift+N", () => chord("n")],
+    ["the sidebar's button", () => hostActionButton("h1", "New session").click()],
     [
-      "das Schnelloeffnen",
+      "quick open",
       () => {
         chord("p");
         const input = document.querySelector<HTMLInputElement>(".dialog-panel .quick-open-input")!;
@@ -2479,7 +2438,7 @@ describe("main: Ersetzen, Grenze und Wiederfinden (Spec 2026-10-19 §5.2, §5.3,
         runQuickOpenOption("New session on h1");
       },
     ],
-  ])("an der Grenze je Host oeffnet New session ueber %s keinen Dialog und legt nichts an", async (_way, run) => {
+  ])("at the limit per host, New session through %s opens no dialog and creates nothing", async (_way, run) => {
     await setupTwoHostsThreeSessions({}, h1Full);
     expandHost("h1");
     for (const name of h1Full) openViaSidebar("h1", name);
@@ -2500,16 +2459,16 @@ describe("main: Ersetzen, Grenze und Wiederfinden (Spec 2026-10-19 §5.2, §5.3,
     expect(tileTitles()).toEqual(h1Full);
   });
 
-  // Schreibt die Shell eines Hosts Text auf die Standardausgabe, scheitert
-  // seine Liste mit `shell_stdout` (`commands/inventory.rs::SHELL_STDOUT`).
-  // tmux legte dort eine Session an, die App koennte sie aber weder
-  // bestaetigen noch zeigen. Jeder Weg zu "New session" endet deshalb im
-  // Hinweis, ohne Dialog und ohne `create_session`. Der Knopf der
-  // Seitenleiste ist gesperrt; nach einer erfolgreichen Liste geht er wieder.
+  // If a host's shell writes text to stdout, its list fails with
+  // `shell_stdout` (`commands/inventory.rs::SHELL_STDOUT`). tmux would create
+  // a session there, but the app could neither confirm nor show it. So every
+  // way to "New session" ends in the notice, with no dialog and no
+  // `create_session`. The sidebar's button is disabled; after a successful
+  // list it works again.
   it.each<[string, () => void]>([
-    ["Strg+Umschalt+N", () => chord("n")],
+    ["Ctrl+Shift+N", () => chord("n")],
     [
-      "das Schnelloeffnen",
+      "quick open",
       () => {
         chord("p");
         const input = document.querySelector<HTMLInputElement>(".dialog-panel .quick-open-input")!;
@@ -2518,7 +2477,7 @@ describe("main: Ersetzen, Grenze und Wiederfinden (Spec 2026-10-19 §5.2, §5.3,
         runQuickOpenOption("New session on h1");
       },
     ],
-  ])("solange die Shell auf die Standardausgabe schreibt, legt New session ueber %s nichts an", async (_way, run) => {
+  ])("while the shell writes to stdout, New session through %s creates nothing", async (_way, run) => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
@@ -2548,18 +2507,18 @@ describe("main: Ersetzen, Grenze und Wiederfinden (Spec 2026-10-19 §5.2, §5.3,
     expect(commands).not.toContain("list_directories");
     expect(commands).not.toContain("create_session");
 
-    // Die Shell ist aufgeraeumt: die naechste Liste gelingt, und die Sperre
-    // faellt mit ihrem Fehler.
+    // The shell has been cleaned up: the next list succeeds, and the block
+    // goes with its error.
     shellPrints = false;
     hostActionButton("h1", "Reload sessions").click();
     await flush();
     expect(hostActionButton("h1", "New session").disabled).toBe(false);
   });
 
-  // Der Dialog war schon offen, als die Liste mit `shell_stdout` scheiterte
-  // (etwa beim Neuladen nach einer neuen Steuerung): `createSession` prueft
-  // beim Absenden noch einmal.
-  it("ein offener Dialog legt nichts an, wenn die Liste inzwischen mit shell_stdout scheiterte", async () => {
+  // The dialog was already open when the list failed with `shell_stdout`
+  // (say, on the reload after a new control connection): `createSession`
+  // checks again on submit.
+  it("an open dialog creates nothing if the list has failed with shell_stdout meanwhile", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     hostActionButton("h1", "New session").click();
@@ -2587,11 +2546,12 @@ describe("main: Ersetzen, Grenze und Wiederfinden (Spec 2026-10-19 §5.2, §5.3,
     );
   });
 
-  // Das Backend prueft vor dem Anlegen selbst. Wusste die Liste noch nichts
-  // von der Ausgabe der Shell (direkt nach dem Verbinden, nach einem
-  // Listenfehler anderer Art), lehnt `create_session` mit `shell_stdout` ab:
-  // Der Hinweis nennt die Shell, und die Sperre gilt ab jetzt auch hier.
-  it("lehnt das Backend mit shell_stdout ab, nennt der Hinweis die Shell und New session ist gesperrt", async () => {
+  // The backend checks for itself before it creates. If the list did not
+  // know about the shell's output yet (right after connecting, or after a
+  // list error of another kind), `create_session` refuses with
+  // `shell_stdout`: the notice names the shell, and from now on the frontend
+  // blocks as well.
+  it("when the backend refuses with shell_stdout, the notice names the shell and New session is blocked", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     hostActionButton("h1", "New session").click();
@@ -2613,13 +2573,13 @@ describe("main: Ersetzen, Grenze und Wiederfinden (Spec 2026-10-19 §5.2, §5.3,
     expect(banner.textContent).toContain("New session is blocked on h1: its shell prints text on every SSH command");
     expect(hostActionButton("h1", "New session").disabled).toBe(true);
 
-    // Eine Liste ohne diesen Fehler hebt die Sperre wieder auf.
+    // A list without this error lifts the block again.
     hostActionButton("h1", "Reload sessions").click();
     await flush();
     expect(hostActionButton("h1", "New session").disabled).toBe(false);
   });
 
-  it("ein Fehler nach dem Grenzhinweis ist wieder gefaehrlich getoent", async () => {
+  it("an error after the limit notice has the danger tone again", async () => {
     await setupTwoHostsThreeSessions({}, [...h1Full, h1Over]);
     expandHost("h1");
     for (const name of [...h1Full, h1Over]) openViaSidebar("h1", name);
@@ -2632,9 +2592,9 @@ describe("main: Ersetzen, Grenze und Wiederfinden (Spec 2026-10-19 §5.2, §5.3,
     expect(banner.classList.contains("global-error-banner--neutral")).toBe(false);
   });
 
-  // Optik-Runde vom 24.10.: bei 9 Kacheln verdeckte der Hinweis die Koepfe der
-  // ersten beiden, bis der Nutzer ihn schloss.
-  describe("der Grenzhinweis schliesst sich selbst", () => {
+  // With 9 tiles a notice that stayed would cover the heads of the first two
+  // until the user closed it (grid spec 2026-10-19 §5.3).
+  describe("the limit notice closes itself", () => {
     afterEach(() => {
       vi.useRealTimers();
     });
@@ -2651,7 +2611,7 @@ describe("main: Ersetzen, Grenze und Wiederfinden (Spec 2026-10-19 §5.2, §5.3,
       return banner;
     }
 
-    it(`nach ${NEUTRAL_NOTICE_MS} ms`, async () => {
+    it(`after ${NEUTRAL_NOTICE_MS} ms`, async () => {
       const banner = await atTheLimit();
       vi.advanceTimersByTime(NEUTRAL_NOTICE_MS - 1);
       expect(banner.hidden).toBe(false);
@@ -2659,7 +2619,7 @@ describe("main: Ersetzen, Grenze und Wiederfinden (Spec 2026-10-19 §5.2, §5.3,
       expect(banner.hidden).toBe(true);
     });
 
-    it("beim naechsten Druck in eine Kachel", async () => {
+    it("on the next press in a tile", async () => {
       const banner = await atTheLimit();
       tilesInOrder()[0].querySelector<HTMLElement>(".tile-head")!.dispatchEvent(
         new PointerEvent("pointerdown", { bubbles: true, button: 0 }),
@@ -2667,7 +2627,7 @@ describe("main: Ersetzen, Grenze und Wiederfinden (Spec 2026-10-19 §5.2, §5.3,
       expect(banner.hidden).toBe(true);
     });
 
-    it("ein Fehler danach bleibt stehen", async () => {
+    it("an error after the notice stays", async () => {
       const banner = await atTheLimit();
       terminalHoisted.errorByKey.get(`r-h1/${h1Full[0]}`)!({ kind: "open", detail: "no terminal open for this session" });
       vi.advanceTimersByTime(NEUTRAL_NOTICE_MS);
@@ -2678,10 +2638,9 @@ describe("main: Ersetzen, Grenze und Wiederfinden (Spec 2026-10-19 §5.2, §5.3,
       expect(banner.classList.contains("global-error-banner--neutral")).toBe(false);
     });
 
-    // Spec 2026-10-19 §5.3, Nachtrag vom 24.10.: ein Fehler bleibt stehen,
-    // bis der Nutzer ihn schliesst -- auch wenn ein neutraler Hinweis ihn
-    // zwischendurch verdeckt.
-    describe("ein Fehler davor kommt zurueck, sobald der Hinweis schliesst", () => {
+    // Grid spec 2026-10-19 §5.3: an error stays until the user closes it,
+    // also when a neutral notice covers it for a while.
+    describe("an error shown before the notice comes back as soon as the notice closes", () => {
       const errorDetail = "no terminal open for this session";
 
       function bannerMessage(): string {
@@ -2693,8 +2652,8 @@ describe("main: Ersetzen, Grenze und Wiederfinden (Spec 2026-10-19 §5.2, §5.3,
         )!;
       }
 
-      /** Fehler an einer Kachel, danach der Grenzhinweis darueber; liefert
-       * den Banner und den Satz des Fehlers. */
+      /** An error at a tile, then the limit notice over it; returns the
+       * banner and the sentence of the error. */
       async function errorThenLimit(): Promise<{ banner: HTMLElement; errorText: string }> {
         await setupTwoHostsThreeSessions({}, [...h1Full, h1Over]);
         expandHost("h1");
@@ -2721,16 +2680,16 @@ describe("main: Ersetzen, Grenze und Wiederfinden (Spec 2026-10-19 §5.2, §5.3,
         expect(bannerButton("Copy details").hidden).toBe(false);
       }
 
-      it(`nach ${NEUTRAL_NOTICE_MS} ms`, async () => {
+      it(`after ${NEUTRAL_NOTICE_MS} ms`, async () => {
         const { banner, errorText } = await errorThenLimit();
         vi.advanceTimersByTime(NEUTRAL_NOTICE_MS);
         expectErrorBack(banner, errorText);
-        // Der zurueckgekehrte Fehler schliesst sich nicht selbst.
+        // The error that came back does not close itself.
         vi.advanceTimersByTime(NEUTRAL_NOTICE_MS);
         expectErrorBack(banner, errorText);
       });
 
-      it("beim naechsten Druck in eine Kachel", async () => {
+      it("on the next press in a tile", async () => {
         const { banner, errorText } = await errorThenLimit();
         tilesInOrder()[0].querySelector<HTMLElement>(".tile-head")!.dispatchEvent(
           new PointerEvent("pointerdown", { bubbles: true, button: 0 }),
@@ -2738,7 +2697,7 @@ describe("main: Ersetzen, Grenze und Wiederfinden (Spec 2026-10-19 §5.2, §5.3,
         expectErrorBack(banner, errorText);
       });
 
-      it("ueber Dismiss; ein zweites Dismiss schliesst den Fehler", async () => {
+      it("through Dismiss; a second Dismiss closes the error", async () => {
         const { banner, errorText } = await errorThenLimit();
         bannerButton("Dismiss").click();
         expectErrorBack(banner, errorText);
@@ -2746,7 +2705,7 @@ describe("main: Ersetzen, Grenze und Wiederfinden (Spec 2026-10-19 §5.2, §5.3,
         expect(banner.hidden).toBe(true);
       });
 
-      it("ein neuer Fehler danach ersetzt den verdeckten", async () => {
+      it("a new error replaces the covered one", async () => {
         const { banner, errorText } = await errorThenLimit();
         terminalHoisted.errorByKey.get(`r-h1/${h1Full[1]}`)!({ kind: "open", detail: "second failure" });
         expect(banner.classList.contains("global-error-banner--neutral")).toBe(false);
@@ -2756,8 +2715,8 @@ describe("main: Ersetzen, Grenze und Wiederfinden (Spec 2026-10-19 §5.2, §5.3,
         expect(banner.hidden).toBe(true);
         vi.advanceTimersByTime(NEUTRAL_NOTICE_MS);
         expect(banner.hidden).toBe(true);
-        // Der neue Fehler hat den verdeckten verworfen: Schliesst ein
-        // weiterer Hinweis, kommt der alte nicht zurueck.
+        // The new error has dropped the covered one: when another notice
+        // closes, the old error does not come back.
         openViaSidebar("h1", h1Over);
         expect(banner.hidden).toBe(false);
         expect(banner.classList.contains("global-error-banner--neutral")).toBe(true);
@@ -2767,14 +2726,13 @@ describe("main: Ersetzen, Grenze und Wiederfinden (Spec 2026-10-19 §5.2, §5.3,
     });
   });
 
-  it("an einer Grenze verbindet ein Klick auf eine Session eines getrennten Hosts nicht erst (Spec §5.1 Nr. 3)", async () => {
+  it("at a limit, a click on a session of a disconnected host does not connect it first (grid spec 2026-10-19 §5.1, item 3)", async () => {
     await setupTwoHostsThreeSessions({}, [...h1Full, h1Over]);
     expandHost("h1");
     for (const name of h1Full) openViaSidebar("h1", name);
-    // Der Transport von h1 bricht ab: seine Kacheln bleiben (gesperrt), der
-    // Host ist nicht mehr verbunden, und sein eigenes Neuverbinden (UX-Spec
-    // §5.4) wartet noch rund 2 s. Ohne Grenzpruefung verbaende der Klick
-    // ihn jetzt.
+    // The transport of h1 breaks: its tiles stay (locked), the host is no
+    // longer connected, and its own reconnect (UX spec §5.4) still waits
+    // about 2 s. Without the limit check the click would connect it now.
     emitTransportLost("r-h1");
     await flush();
     invokeMock.mockClear();
@@ -2788,7 +2746,7 @@ describe("main: Ersetzen, Grenze und Wiederfinden (Spec 2026-10-19 §5.2, §5.3,
     expect(tileTitles()).toEqual(h1Full);
   });
 
-  it("Strg+Klick auf eine Session eines getrennten Hosts verbindet ihn und ersetzt danach die fokussierte Kachel", async () => {
+  it("Ctrl+click on a session of a disconnected host connects it and then replaces the focused tile", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     expandHost("h2");
@@ -2808,7 +2766,7 @@ describe("main: Ersetzen, Grenze und Wiederfinden (Spec 2026-10-19 §5.2, §5.3,
     expect(flashedTitles()).toEqual(["s1"]);
   });
 
-  it("Strg+Enter im Schnelloeffnen ersetzt die fokussierte Kachel, Enter fuegt hinzu", async () => {
+  it("Ctrl+Enter in quick open replaces the focused tile, Enter adds one", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
@@ -2831,13 +2789,13 @@ describe("main: Ersetzen, Grenze und Wiederfinden (Spec 2026-10-19 §5.2, §5.3,
     expect(tileTitles()).toEqual(["s1", "s3", "s2"]);
   });
 
-  it("Ctrl+Shift+2 laesst die zweite Kachel aufleuchten, ein Klick hinein nicht", async () => {
+  it("Ctrl+Shift+2 flashes the second tile; a click into a tile does not", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
     openViaSidebar("h1", "s2");
     clearFlashes();
-    // Ein Klick in die erste Kachel: auf den Kopf und ins Terminal.
+    // A click into the first tile: on its head and into the terminal.
     const first = tilesInOrder()[0];
     first
       .querySelector(".tile-title")!
@@ -2845,25 +2803,26 @@ describe("main: Ersetzen, Grenze und Wiederfinden (Spec 2026-10-19 §5.2, §5.3,
     first.querySelector(".tile-terminal")!.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
     expect(focusedTileTitle()).toBe("s1");
     expect(document.querySelector("#grid .tile--flash")).toBeNull();
-    // Der Druck sagt die Kachel an (Spec §4.3), ohne sie aufleuchten zu lassen.
+    // The press announces the tile (grid spec 2026-10-19 §4.3) but does not
+    // flash it.
     expect(liveRegionText()).toBe("Terminal 1: s1");
     chord("2");
     expect(document.querySelector("#grid .tile--flash .tile-title")?.textContent).toBe("s2");
   });
 
-  it("Ctrl+Shift+Pfeil laesst die Kachel aufleuchten, zu der der Fokus wandert, und sagt sie an", async () => {
+  it("Ctrl+Shift+arrow flashes the tile the focus moves to and announces it", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
     openViaSidebar("h1", "s2");
     clearFlashes();
 
-    chord("ArrowDown"); // Umlauf zur ersten Kachel
+    chord("ArrowDown"); // wraps around to the first tile
     expect(flashedTitles()).toEqual(["s1"]);
     expect(liveRegionText()).toBe("Terminal 1: s1");
   });
 
-  it("eine neu angelegte Session leuchtet auf", async () => {
+  it("the tile of a newly created session flashes", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     invokeMock.mockImplementation(async (command: string, rawArgs?: unknown) => {
@@ -2887,8 +2846,8 @@ describe("main: Ersetzen, Grenze und Wiederfinden (Spec 2026-10-19 §5.2, §5.3,
   });
 });
 
-describe("main: Tastatur (Task 12) -- session.prev/next", () => {
-  it("Ctrl+Shift+Down/Up fuehren den Fokus durch die Kacheln, mit Umlauf, und oeffnen nichts (Spec 2026-10-19 §5.7)", async () => {
+describe("main: session.prev and session.next", () => {
+  it("Ctrl+Shift+Down/Up move the focus through the tiles, wrapping around, and open nothing (grid spec 2026-10-19 §5.7)", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     expandHost("h2");
@@ -2897,20 +2856,20 @@ describe("main: Tastatur (Task 12) -- session.prev/next", () => {
     openViaSidebar("h2", "s3");
     expect(focusedTileTitle()).toBe("s3");
 
-    // event.key ist "ArrowDown"/"ArrowUp" (echte Tastenschreibweise): prueft
-    // die Pfeiltasten-Normalisierung in keymap.ts mit.
-    chord("ArrowDown"); // Umlauf: nach der letzten Kachel kommt die erste
+    // event.key is "ArrowDown"/"ArrowUp" (the real key names), so this also
+    // tests the arrow key normalization in keymap.ts.
+    chord("ArrowDown"); // wraps around: after the last tile comes the first
     expect(focusedTileTitle()).toBe("s1");
     chord("ArrowDown");
     expect(focusedTileTitle()).toBe("s2");
     chord("ArrowUp");
     expect(focusedTileTitle()).toBe("s1");
-    chord("ArrowUp"); // Umlauf rueckwaerts
+    chord("ArrowUp"); // wraps around backwards
     expect(focusedTileTitle()).toBe("s3");
     expect(tileTitles()).toEqual(["s1", "s2", "s3"]);
   });
 
-  it("Ctrl+Shift+PageUp/PageDown schieben die fokussierte Kachel (Spec 2026-10-19 §5.4)", async () => {
+  it("Ctrl+Shift+PageUp/PageDown move the focused tile (grid spec 2026-10-19 §5.4)", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
@@ -2923,8 +2882,8 @@ describe("main: Tastatur (Task 12) -- session.prev/next", () => {
   });
 });
 
-describe("main: Tastatur (Task 12) -- die vier neuen Aktionen", () => {
-  it("Ctrl+Shift+M maximiert die fokussierte Kachel, Escape stellt sie wieder her", async () => {
+describe("main: tile.maximize, sidebar.toggle, sidebar.focus and Escape", () => {
+  it("Ctrl+Shift+M maximizes the focused tile, Escape restores it", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
@@ -2936,15 +2895,15 @@ describe("main: Tastatur (Task 12) -- die vier neuen Aktionen", () => {
     expect(maximizedTileTitle()).toBeUndefined();
   });
 
-  it("Escape aus einem Ziel INNERHALB eines .xterm-Teilbaums laesst eine maximierte Kachel maximiert (Designsystem §7.4)", async () => {
-    // Review-Nachtrag: `event.target.closest(".xterm")` prueft nur, ob
-    // IRGENDEIN Vorfahre des Ereignisziels die Klasse "xterm" traegt -- ein
-    // schlichtes Div reicht dafuer, ein echtes xterm.js ist nicht noetig
-    // (`./terminal` ist in dieser Datei ohnehin komplett gemockt). xterm.js
-    // selbst verschachtelt sein fokussierbares `<textarea>` immer INNERHALB
-    // eines Wurzelelements mit genau dieser Klasse (`this.element.
-    // classList.add("xterm")`, `node_modules/@xterm/xterm/lib/xterm.js`) --
-    // diese Struktur hier nachgebildet.
+  it("Escape from a target INSIDE an .xterm subtree leaves a maximized tile maximized (design system spec 2026-07-27 §7.4)", async () => {
+    // `event.target.closest(".xterm")` (`inTerminal` in keyboard.ts) only
+    // checks whether ANY ancestor of the event target has the class "xterm".
+    // A plain div is enough for that; no real xterm.js is needed (`./terminal`
+    // is mocked in this file anyway). xterm.js itself always nests its
+    // focusable `<textarea>` INSIDE a root element with exactly this class
+    // (`this.element.classList.add("xterm")`,
+    // `node_modules/@xterm/xterm/lib/xterm.js`); this structure is copied
+    // here.
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
@@ -2959,31 +2918,30 @@ describe("main: Tastatur (Task 12) -- die vier neuen Aktionen", () => {
 
     escapeFrom(textarea);
 
-    // Ein laufendes vim in dieser Kachel bekommt sein eigenes Escape (nicht
-    // Teil dieses Tests, siehe terminal.ts) -- die Kachel selbst darf sich
-    // NICHT zusaetzlich wiederherstellen.
+    // A vim running in this tile gets its own Escape (not part of this
+    // test, see terminal.ts); the tile itself must NOT restore as well.
     expect(maximizedTileTitle()).toBe("s1");
   });
 
-  it("Escape von AUSSERHALB des .xterm-Teilbaums stellt eine maximierte Kachel wieder her", async () => {
+  it("Escape from OUTSIDE the .xterm subtree restores a maximized tile", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
     chord("m");
     expect(maximizedTileTitle()).toBe("s1");
 
-    // "Add host" (Seitenleistenfuss) liegt garantiert ausserhalb jedes
-    // `.xterm`-Teilbaums.
+    // "Add host" (`.sb-btn` in the sidebar's head) is surely outside every
+    // `.xterm` subtree.
     escapeFrom(document.querySelector<HTMLElement>(".sb-btn")!);
 
     expect(maximizedTileTitle()).toBeUndefined();
   });
 
-  // UX-Spec §6.1: Strg+Umschalt+V im Terminal fuegt nativ ein. Chromium tut
-  // das nur, wenn niemand `preventDefault` ruft -- auch nicht dieser
-  // dokumentweite Akkord-Handler, den das keydown aus xterms Hilfstextfeld
-  // heraus erreicht. Dieselbe `.xterm`-Nachbildung wie im Escape-Test oben.
-  it("Strg+Umschalt+V aus einem .xterm-Ziel bleibt ohne preventDefault, ausserhalb nicht", async () => {
+  // UX spec §6.1: Ctrl+Shift+V in the terminal pastes natively. Chromium
+  // does that only when nobody calls `preventDefault`, not even the chord
+  // handler on `document`, which the keydown from xterm's helper textarea
+  // reaches. The same `.xterm` copy as in the Escape test above.
+  it("Ctrl+Shift+V from an .xterm target keeps its default, outside it does not", async () => {
     invokeMock.mockImplementation((command: string) => {
       if (command === "list_hosts") return Promise.resolve([]);
       if (command === "list_ssh_keys" || command === "suggest_hosts") return Promise.resolve([]);
@@ -3007,15 +2965,15 @@ describe("main: Tastatur (Task 12) -- die vier neuen Aktionen", () => {
 
     expect(chordFrom(helperTextarea, "V").defaultPrevented).toBe(false);
     expect(chordFrom(document.body, "V").defaultPrevented).toBe(true);
-    // Nur das Einfuegen ist ausgenommen: jeder andere Akkord aus dem
-    // Terminal bleibt der App.
+    // Only pasting is exempt: every other chord from the terminal stays
+    // with the app.
     expect(chordFrom(helperTextarea, "C").defaultPrevented).toBe(true);
   });
 
-  it("Escape schliesst einen offenen Dialog, statt gleichzeitig eine maximierte Kachel wiederherzustellen", async () => {
-    // Ist ein Dialog offen ODER eine Kachel maximiert, muss Escape das
-    // jeweils Naheliegende tun -- bei BEIDEM gleichzeitig gewinnt der
-    // Dialog (er liegt buchstaeblich oben).
+  it("Escape closes an open dialog instead of also restoring a maximized tile", async () => {
+    // With a dialog open OR a tile maximized, Escape does the obvious thing
+    // for each; with BOTH at once the dialog wins (it literally lies on
+    // top).
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
@@ -3028,13 +2986,13 @@ describe("main: Tastatur (Task 12) -- die vier neuen Aktionen", () => {
 
     escape();
 
-    expect(document.querySelector(".dialog-panel")).toBeNull(); // Dialog zu
-    expect(maximizedTileTitle()).toBe("s1"); // Kachel bleibt maximiert
+    expect(document.querySelector(".dialog-panel")).toBeNull(); // dialog closed
+    expect(maximizedTileTitle()).toBe("s1"); // the tile stays maximized
   });
 
-  it("Akkorde bleiben wirkungslos, waehrend ein Dialog offen ist, und arbeiten danach normal weiter", async () => {
+  it("chords do nothing while a dialog is open, and work normally afterwards", async () => {
     await setupTwoHostsThreeSessions();
-    // Ohne fokussierte Kachel bliebe Strg+Umschalt+M ohnehin wirkungslos.
+    // Without a focused tile Ctrl+Shift+M would do nothing anyway.
     expandHost("h1");
     openViaSidebar("h1", "s1");
     chord("m");
@@ -3044,17 +3002,17 @@ describe("main: Tastatur (Task 12) -- die vier neuen Aktionen", () => {
     await flush();
     expect(document.querySelector(".dialog-panel")).not.toBeNull();
 
-    chord("m"); // stellte sonst wieder her, muss aber wirkungslos bleiben
+    chord("m"); // would restore otherwise, but must do nothing
     expect(maximizedTileTitle()).toBe("s1");
 
     escape();
     expect(document.querySelector(".dialog-panel")).toBeNull();
 
-    chord("m"); // Handler arbeitet nach dem Schliessen wieder normal
+    chord("m"); // after the close the handler works normally again
     expect(maximizedTileTitle()).toBeUndefined();
   });
 
-  it("Ctrl+Shift+B blendet die Seitenleiste aus/ein; Ctrl+Shift+E blendet sie bei Bedarf ein und fokussiert sie", async () => {
+  it("Ctrl+Shift+B hides and shows the sidebar; Ctrl+Shift+E shows it if needed and focuses it", async () => {
     await setupTwoHostsThreeSessions();
     const app = document.getElementById("app")!;
 
@@ -3064,21 +3022,20 @@ describe("main: Tastatur (Task 12) -- die vier neuen Aktionen", () => {
     chord("b");
     expect(app.classList.contains("sidebar-collapsed")).toBe(false);
 
-    chord("b"); // wieder ausblenden, damit sidebar.focus das Einblenden zeigen muss
+    chord("b"); // hide it again, so that sidebar.focus has to show it
     expect(app.classList.contains("sidebar-collapsed")).toBe(true);
     chord("e");
     expect(app.classList.contains("sidebar-collapsed")).toBe(false);
     expect(document.getElementById("sidebar")!.contains(document.activeElement)).toBe(true);
-    // Abschlussreview Task 5 (Important): das Zahnrad im Kopf (Task 5, UI v2
-    // §7.2) ist seither ebenfalls ein `#sidebar`-Nachfahre -- die Zusage
-    // oben allein liesse einen Regress unbemerkt, der Ctrl+Shift+E auf das
-    // Zahnrad statt auf die Hostliste lenkt. `Ctrl+Shift+E` meint laut
-    // Entwurf (§1.5) die Hostliste, nicht den Kopf.
+    // The gear in the head (UI v2 spec §7.2) is inside `#sidebar` too, so
+    // the check above alone would miss Ctrl+Shift+E landing on the gear
+    // instead of in the host list. Ctrl+Shift+E means the host list, not the
+    // head (`focusSidebar` in main.ts): it lands on the first host row.
     expect(document.activeElement).toBe(hostRow("h1"));
     expect(document.activeElement?.classList.contains("sb-head-btn")).toBe(false);
   });
 
-  it("Ctrl+Shift+E landet ohne Hosts auf dem Add-Knopf im Kopf, nicht auf dem Zahnrad daneben", async () => {
+  it("Ctrl+Shift+E with no hosts lands on the Add button in the head, not on the gear next to it", async () => {
     invokeMock.mockImplementation((command: string) => {
       if (command === "list_hosts") return Promise.resolve([]);
       if (command === "list_ssh_keys" || command === "suggest_hosts") return Promise.resolve([]);
@@ -3095,7 +3052,7 @@ describe("main: Tastatur (Task 12) -- die vier neuen Aktionen", () => {
     expect(document.activeElement?.classList.contains("sb-head-btn")).toBe(false);
   });
 
-  it("schliesst ein offenes Hostmenue beim Einklappen der Seitenleiste", async () => {
+  it("closes an open host menu when the sidebar collapses", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     hostMenuButton("h1").click();
@@ -3104,45 +3061,43 @@ describe("main: Tastatur (Task 12) -- die vier neuen Aktionen", () => {
     chord("b");
     await flush();
 
-    // Auf ABWESENHEIT, nicht auf Unsichtbarkeit: `display: none` allein
-    // liesse die Horcher an `document`/`window` zurueck.
+    // ABSENCE, not invisibility: `display: none` alone would leave the
+    // menu's listeners on `document` and `window` behind.
     expect(document.querySelector('[role="menu"]')).toBeNull();
   });
 
-  // Abschlussreview (Important): `closeMenu()` war NUR ueber den
-  // Einklappweg erreichbar (`setSidebarCollapsed`). Bei einer bereits
-  // ausgeklappten Seitenleiste lief der gar nicht -- Ctrl+Shift+E setzte den
-  // Fokus auf die erste Hostzeile und liess das Menue offen zurueck.
+  // With the sidebar already expanded, the collapse path
+  // (`setSidebarCollapsed`) does not run, so `focusSidebar` closes the menu
+  // itself. Otherwise the menu would stay open while the focus jumps to the
+  // first host row below it, and a later Escape would miss the menu's handler
+  // and restore a maximized tile instead.
   //
-  // Die ABWESENHEIT des Menues ist hier die ganze Zusicherung, und das ist
-  // Absicht: die Folge des Fehlers -- ein Escape, das statt des sichtbaren
-  // Menues die maximierte Kachel zurueckholt -- laesst sich NICHT als
-  // eigener Test fassen. Nach der Behebung gibt es kein Menue mehr, ein
-  // Escape am Dokument holt die Kachel dann voellig zu Recht zurueck (das
-  // ist `onMaximizedEscapeKeydown`s Zweck). Vorher wie nachher stellt das
-  // Escape die Kachel wieder her; der einzige maschinell sichtbare
-  // Unterschied ist, ob das Menue noch dasteht. Der Test darunter deckt die
-  // andere Haelfte: solange das Menue steht, kommt das Escape gar nicht erst
-  // am Dokument an.
-  it("schliesst ein offenes Hostmenue auch beim Anspringen der ausgeklappten Seitenleiste", async () => {
+  // The ABSENCE of the menu is the whole assertion here, on purpose: the
+  // Escape cannot be tested for this case. With the menu closed, an Escape
+  // on the document rightly restores the tile (that is what
+  // `onMaximizedEscapeKeydown` is for), so either way the tile comes back;
+  // the only difference a test can see is whether the menu is still there.
+  // The test below covers the other half: while the menu is open, its Escape
+  // never reaches the document.
+  it("also closes an open host menu when jumping into the expanded sidebar", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     hostMenuButton("h1").click();
     expect(document.querySelector('[role="menu"]')).not.toBeNull();
 
-    // AUSGEKLAPPT -- kein `chord("b")` davor. Genau der Weg, der
-    // `setSidebarCollapsed` nicht beruehrt.
+    // EXPANDED, no `chord("b")` before: exactly the path that does not touch
+    // `setSidebarCollapsed`.
     expect(document.getElementById("app")!.classList.contains("sidebar-collapsed")).toBe(false);
     chord("e");
     await flush();
 
     expect(document.querySelector('[role="menu"]')).toBeNull();
-    // Der Fokusgriff darf davon unberuehrt bleiben: `closeMenu(false)` gibt
-    // den Fokus nicht zurueck, `focusableElements(...)[0]` setzt ihn danach.
+    // The focus jump is not affected: the handle's `closeMenu` gives no
+    // focus back (`closeMenu(false)`), and `focusSidebar` sets it afterwards.
     expect(document.getElementById("sidebar")!.contains(document.activeElement)).toBe(true);
   });
 
-  it("laesst bei Escape im Menue die maximierte Kachel gross", async () => {
+  it("Escape in the menu leaves the maximized tile maximized", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
@@ -3151,8 +3106,8 @@ describe("main: Tastatur (Task 12) -- die vier neuen Aktionen", () => {
     await flush();
     hostMenuButton("h1").click();
 
-    // Vom Menueeintrag aus, NICHT ueber `escape()` am Dokument: die Aussage
-    // ist gerade, dass das Ereignis dort nie ankommt.
+    // From the menu entry, NOT through `escape()` on the document: the point
+    // is that the event never arrives there.
     document.querySelector<HTMLElement>('[role="menuitem"]')!.dispatchEvent(
       new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
     );
@@ -3163,11 +3118,11 @@ describe("main: Tastatur (Task 12) -- die vier neuen Aktionen", () => {
   });
 });
 
-// UX-Spec §8.1, §8.2: die Browsertasten, das Browsermenue und die Akkorde in
-// Feldern gelten in der echten Verdrahtung; die Einzelfaelle prueft
-// `keyboard.test.ts`. Hier geht es darum, dass `main()` die Lauscher haengt und
-// beim Abraeumen wieder abnimmt.
-describe("main: Browsertasten und Tastenlauscher", () => {
+// UX spec §8.1 and §8.2: the browser keys, the browser menu and the chords in
+// fields, in the real wiring; `keyboard.test.ts` checks the single cases. Here
+// the point is that `main()` attaches the listeners and removes them again on
+// teardown.
+describe("main: browser keys and key listeners", () => {
   async function startWithoutHosts(): Promise<void> {
     invokeMock.mockImplementation((command: string) => {
       if (command === "list_hosts") return Promise.resolve([]);
@@ -3190,7 +3145,7 @@ describe("main: Browsertasten und Tastenlauscher", () => {
     return event;
   }
 
-  it("haelt F5, Strg+R und das Browsermenue aus der App heraus", async () => {
+  it("keeps F5, Ctrl+R and the browser menu out of the app", async () => {
     await startWithoutHosts();
 
     expect(press(document.body, { key: "F5" }).defaultPrevented).toBe(true);
@@ -3198,10 +3153,10 @@ describe("main: Browsertasten und Tastenlauscher", () => {
     expect(rightClick(document.body).defaultPrevented).toBe(true);
   });
 
-  it("laesst Strg+R dem Terminal, dem Textfeld sein Menue und seine Strg+Umschalt-Tasten", async () => {
+  it("leaves Ctrl+R to the terminal, and its menu and its Ctrl+Shift keys to a text field", async () => {
     await startWithoutHosts();
-    // Dieselbe `.xterm`-Nachbildung wie bei Strg+Umschalt+V oben, mit der
-    // Klasse, an der `keyboard.ts` xterms Hilfstextfeld erkennt.
+    // The same `.xterm` stand-in as for Ctrl+Shift+V above, with the class by
+    // which `keyboard.ts` recognizes xterm's helper textarea.
     const xtermRoot = document.createElement("div");
     xtermRoot.className = "xterm";
     const helperTextarea = document.createElement("textarea");
@@ -3213,14 +3168,14 @@ describe("main: Browsertasten und Tastenlauscher", () => {
     expect(press(helperTextarea, { key: "r", ctrlKey: true }).defaultPrevented).toBe(false);
     expect(rightClick(field).defaultPrevented).toBe(false);
     expect(press(field, { key: "ArrowLeft", ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(false);
-    // F5 ist auch im Feld verhindert; Strg+Umschalt+B hat eine Aktion und laeuft.
+    // F5 is blocked in the field too; Ctrl+Shift+B has an action and runs.
     expect(press(field, { key: "F5" }).defaultPrevented).toBe(true);
     expect(document.getElementById("app")!.classList.contains("sidebar-collapsed")).toBe(false);
     expect(press(field, { key: "B", ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(true);
     expect(document.getElementById("app")!.classList.contains("sidebar-collapsed")).toBe(true);
   });
 
-  it("stopSessionStatusPoll nimmt die Tastenlauscher von document und window wieder ab", async () => {
+  it("stopSessionStatusPoll removes the key listeners from document and window", async () => {
     await startWithoutHosts();
     expect(press(document.body, { key: "F5" }).defaultPrevented).toBe(true);
 
@@ -3230,18 +3185,18 @@ describe("main: Browsertasten und Tastenlauscher", () => {
     expect(rightClick(document.body).defaultPrevented).toBe(false);
   });
 
-  // Der Escape-Lauscher uebergeht ein Ereignis mit `defaultPrevented`. Bliebe der
-  // Lauscher eines frueheren Laufs am `document`, holte er seine eigene, noch
-  // maximierte Kachel zuerst zurueck, riefe `preventDefault()`, und der aktuelle
-  // Lauf ginge leer aus.
-  it("Escape: ein frueherer main()-Lauf mit maximierter Kachel nimmt dem aktuellen das Ereignis nicht weg", async () => {
+  // The Escape listener skips an event with `defaultPrevented`. If the listener
+  // of an earlier run stayed on `document`, it would restore its own, still
+  // maximized tile first and call `preventDefault()`, and the current run would
+  // get nothing.
+  it("Escape: an earlier main() run with a maximized tile does not take the event from the current one", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
     chord("m");
     expect(maximizedTileTitle()).toBe("s1");
 
-    // Zweiter Lauf auf frischem DOM; der erste bleibt maximiert zurueck.
+    // A second run on a new DOM; the first one is left behind maximized.
     setupDom();
     await setupTwoHostsThreeSessions();
     expandHost("h1");
@@ -3256,22 +3211,17 @@ describe("main: Browsertasten und Tastenlauscher", () => {
 });
 
 // =====================================================================
-// Abschlussreview (Important 5): Ctrl+Shift+N war app-weit TOT.
-// `MountOptions.onNewSession` existierte in `terminal.ts`, aber `grid.ts`
-// reichte nie einen Rueckruf durch, und `main.ts` liess `session.new` in
-// `default: break` laufen -- der Akkord rief `preventDefault()` und tat
-// nichts. Design §10: "legt eine Session auf dem Host der FOKUSSIERTEN
-// Kachel an".
+// Ctrl+Shift+N creates a session on the host of the FOCUSED tile (item 1 of
+// the target host chain, UX spec §7.9).
 // =====================================================================
 
-describe("main: Tastatur -- Ctrl+Shift+N legt eine Session auf dem Host der fokussierten Kachel an", () => {
-  it("oeffnet den Sitzungsdialog fuer den Host der fokussierten Kachel und legt die Session dort an", async () => {
+describe("main: keyboard -- Ctrl+Shift+N creates a session on the host of the focused tile", () => {
+  it("opens the new-session dialog for the host of the focused tile and creates the session there", async () => {
     await setupTwoHostsThreeSessions();
 
-    // Bewusst h2 und nicht h1: bei h1 fielen "erster Host in state.hosts"
-    // und "der wirklich gemeinte Host" zusammen -- eine Verwechslung waere
-    // unsichtbar (dasselbe Argument wie in `app-state.test.ts`s lockInput-
-    // Test).
+    // h2 on purpose, not h1: for h1 "first host in state.hosts" and "the host
+    // really meant" would be the same, so mixing them up would not show (the
+    // same argument as in the lockInput test of `app-state.test.ts`).
     expandHost("h2");
     openViaSidebar("h2", "s3");
     await flush();
@@ -3280,19 +3230,17 @@ describe("main: Tastatur -- Ctrl+Shift+N legt eine Session auf dem Host der foku
     chord("n");
     await flush();
 
-    // Derselbe Dialog wie die "New session"-Schaltflaeche der Seitenleiste
-    // (Design §6.4: "Beide Wege oeffnen denselben kleinen Dialog"), kein
-    // zweiter Pfad.
+    // The same dialog as the sidebar's "New session" button, with no second
+    // path.
     const panel = document.querySelector(".dialog-panel");
     expect(panel).not.toBeNull();
     expect(panel?.textContent).toContain("h2");
 
-    // Der Verzeichnisbaum im Dialog haengt an DERSELBEN Laufzeit-ID wie das
-    // `create_session` unten. Das ist die einzige Stelle, an der die Wahl
-    // zwischen den zwei ID-Raeumen ueberhaupt beobachtbar ist:
-    // `session-dialog.test.ts` mountet mit einer erfundenen ID, und ob
-    // `main.ts` die Laufzeit- oder die settings.toml-ID durchreicht, sieht
-    // dort niemand.
+    // The directory tree in the dialog uses the SAME runtime ID as the
+    // `create_session` below. Only a test of `main()` can see the choice
+    // between the two ID spaces: `session-dialog.test.ts` mounts with a
+    // made-up ID, so whether `main.ts` passes on the runtime ID or the
+    // settings.toml ID does not show there.
     expect(invokeMock).toHaveBeenCalledWith(
       "list_directories",
       expect.objectContaining({ hostId: "r-h2" }),
@@ -3304,8 +3252,7 @@ describe("main: Tastatur -- Ctrl+Shift+N legt eine Session auf dem Host der foku
     submit.click();
     await flush();
 
-    // Die LAUFZEIT-ID von h2, nicht die von h1 und nicht die
-    // settings.toml-ID.
+    // The RUNTIME ID of h2: not the one of h1, and not the settings.toml ID.
     expect(invokeMock).toHaveBeenCalledWith(
       "create_session",
       expect.objectContaining({ hostId: "r-h2" }),
@@ -3314,14 +3261,14 @@ describe("main: Tastatur -- Ctrl+Shift+N legt eine Session auf dem Host der foku
 
 });
 
-// UX-Spec §7.9: der Zielhost von Strg+Umschalt+N ist der erste zutreffende aus
-// (1) Host der fokussierten belegten Kachel, (2) Host der zuletzt fokussierten
-// belegten Kachel, (3) aktiver Host der Seitenleiste, wenn verbunden, (4) der
-// einzige verbundene Host, (5) sonst Schnelloeffnen mit der Vorgabe "New
-// session". Schritt 1 deckt der Block darueber ab. Der Knopf "New session" im
-// leeren Raster nimmt dieselbe Kette, damit sein Tooltip
-// "New session (Ctrl+Shift+N)" stimmt.
-describe("main: Strg+Umschalt+N findet einen Zielhost (UX-Spec §7.9)", () => {
+// UX spec §7.9: the target host of Ctrl+Shift+N is the first that applies of
+// (1) the host of the focused occupied tile, (2) the host of the occupied tile
+// focused last, (3) the sidebar's active host, if connected, (4) the only
+// connected host, (5) otherwise quick open with the query "New session", or
+// without a query when no host is connected. The block above covers item 1.
+// The "New session" button in the empty grid takes the same chain, so that
+// its tooltip "New session (Ctrl+Shift+N)" is true.
+describe("main: Ctrl+Shift+N finds a target host (UX spec §7.9)", () => {
   function dialogTitle(): string | undefined {
     return document.querySelector(".dialog-panel .dialog-head h2")?.textContent ?? undefined;
   }
@@ -3330,9 +3277,9 @@ describe("main: Strg+Umschalt+N findet einen Zielhost (UX-Spec §7.9)", () => {
     return document.querySelector<HTMLElement>(`#grid .tile[data-position="${index}"]`)!;
   }
 
-  it("Schritt 3: ohne Kachel der aktive verbundene Host der Seitenleiste", async () => {
+  it("item 3: without a tile, the sidebar's active connected host", async () => {
     await setupTwoHostsThreeSessions();
-    // Bewusst h2: h1 waere zugleich der erste Host und damit kein Beweis.
+    // h2 on purpose: h1 would also be the first host and so prove nothing.
     hostRow("h2").focus();
 
     chord("n");
@@ -3342,7 +3289,7 @@ describe("main: Strg+Umschalt+N findet einen Zielhost (UX-Spec §7.9)", () => {
     expect(invokeMock).toHaveBeenCalledWith("list_directories", expect.objectContaining({ hostId: "r-h2" }));
   });
 
-  it("Schritt 4: ist der aktive Host der Seitenleiste getrennt, der einzige verbundene", async () => {
+  it("item 4: when the sidebar's active host is disconnected, the only connected one", async () => {
     await setupTwoHostsThreeSessions();
     hostActionButton("h1", "Disconnect").click();
     await flush();
@@ -3354,10 +3301,10 @@ describe("main: Strg+Umschalt+N findet einen Zielhost (UX-Spec §7.9)", () => {
     expect(dialogTitle()).toBe("New session on h2");
   });
 
-  // Schritt 5: ohne verbundenen Host fuehrte die Vorgabe
-  // "New session" ins Leere ("No matches"). Dann ohne Vorgabe -- die Zeilen
-  // "Connect …" stehen vorn.
-  it("Schritt 5: ohne verbundenen Host Schnelloeffnen ohne Vorgabe, 'Connect …' vorn", async () => {
+  // Item 5 with no connected host: the query "New session" would lead nowhere
+  // ("No matches"), so quick open starts without a query and the
+  // "Connect …" rows come first.
+  it("item 5: with no connected host, quick open without a query, 'Connect …' first", async () => {
     setupSavedHost();
     main();
     await flush();
@@ -3375,7 +3322,7 @@ describe("main: Strg+Umschalt+N findet einen Zielhost (UX-Spec §7.9)", () => {
     expect(invokeMock).not.toHaveBeenCalledWith("list_directories", expect.anything());
   });
 
-  it("Schritt 5 auch bei zwei verbundenen Hosts, wenn der aktive getrennt ist: die Liste bietet beide an", async () => {
+  it("item 5 also with two connected hosts when the active one is disconnected: the list offers both", async () => {
     const entries = [
       hostEntry({ id: "s-h1", label: "h1", hostname: "10.0.0.1" }),
       hostEntry({ id: "s-h2", label: "h2", hostname: "10.0.0.2" }),
@@ -3393,7 +3340,7 @@ describe("main: Strg+Umschalt+N findet einen Zielhost (UX-Spec §7.9)", () => {
     await flush();
     await connectFromSidebar("h2");
     await connectFromSidebar("h3");
-    // Der Zeiger der Seitenleiste steht auf h1, dem getrennten ersten Host.
+    // The sidebar's active host is h1, the first host, which is disconnected.
 
     chord("n");
     await flush();
@@ -3404,7 +3351,7 @@ describe("main: Strg+Umschalt+N findet einen Zielhost (UX-Spec §7.9)", () => {
     ).toEqual(["New session on h2", "New session on h3"]);
   });
 
-  it("schliesst die fokussierte Kachel, bekommt die Nachbarkachel den Fokus, und Strg+Umschalt+N nimmt deren Host (Schritt 1, Spec 2026-10-19 §5.5)", async () => {
+  it("when the focused tile closes, the neighbouring tile gets the focus, and Ctrl+Shift+N takes its host (item 1, grid spec 2026-10-19 §5.5)", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     expandHost("h2");
@@ -3423,22 +3370,22 @@ describe("main: Strg+Umschalt+N findet einen Zielhost (UX-Spec §7.9)", () => {
     expect(tileTitles()).toEqual(["s1"]);
     expect(focusedTileTitle()).toBe("s1");
 
-    // Der Zeiger der Seitenleiste steht auf h2: ohne Fokus in der
-    // Nachbarkachel naehme Schritt 3 diesen Host.
+    // The sidebar's active host is h2: without the focus in the neighbouring
+    // tile, item 3 would take that host.
     hostRow("h2").focus();
     chord("n");
     await flush();
     expect(dialogTitle()).toBe("New session on h1");
   });
 
-  it("der Knopf 'New session' im leeren Raster nimmt dieselbe Kette", async () => {
+  it("the 'New session' button in the empty grid takes the same chain", async () => {
     await setupTwoHostsThreeSessions();
     hostRow("h2").focus();
     const button = document.querySelector<HTMLButtonElement>("#grid .grid-empty-card button.btn--primary")!;
     expect(button.title).toBe("New session (Ctrl+Shift+N)");
 
-    // Wie am Fenster: der Klick nimmt dem Zeiger der Seitenleiste den Fokus,
-    // der Zeiger selbst bleibt auf h2.
+    // As in the real window: the click takes the focus from the sidebar's
+    // active row, but the active host stays h2.
     button.focus();
     button.click();
     await flush();
@@ -3447,18 +3394,18 @@ describe("main: Strg+Umschalt+N findet einen Zielhost (UX-Spec §7.9)", () => {
   });
 });
 
-// UX-Spec §7.4 (A-03): nach dem Oeffnen geht der Fokus ins Terminal. Das war
-// bis hierher ein Zielklick, und die naechste Wahl aus der Seitenleiste ersetzte
-// die eben geoeffnete Session, statt die naechste freie Kachel zu belegen.
-describe("main: Kachelziel (UX-Spec §7.4, A-03)", () => {
-  it("Layout 4: zwei Sessionwahlen aus der Seitenleiste belegen zwei Kacheln", async () => {
+// UX spec §7.4: after opening, the focus goes into the terminal. That `focusin`
+// must not make the tile the target, or the next choice from the sidebar would
+// replace the session just opened instead of filling the next free tile.
+describe("main: tile target (UX spec §7.4)", () => {
+  it("layout 4: two session choices from the sidebar fill two tiles", async () => {
     terminalHoisted.focusMovesDom = true;
     await setupTwoHostsThreeSessions();
     expandHost("h1");
 
     openViaSidebar("h1", "s1");
     await flush();
-    // Vorbedingung: der Fokus liegt wirklich im Terminal der ersten Kachel.
+    // Precondition: the focus really is in the terminal of the first tile.
     expect(document.querySelector('#grid .tile[data-position="0"] .tile-terminal')!.contains(document.activeElement)).toBe(true);
 
     openViaSidebar("h1", "s2");
@@ -3468,29 +3415,30 @@ describe("main: Kachelziel (UX-Spec §7.4, A-03)", () => {
   });
 });
 
-describe("main: globaler Fehlerhinweis ist im Ausgangszustand nicht sichtbar (Nachtrag A, zweiter Fund)", () => {
-  // Derselbe Befund wie bei `host-key-prompt.ts`s Persistenzfehler-Banner
-  // (siehe dessen Test): `mountGlobalErrorBanner` erzeugt den Banner mit
-  // `hidden = true`, aber die (frueher ungated) `.global-error-banner`-Regel
-  // in styles.css setzt `display: flex` bedingungslos -- eine Autoren-Regel
-  // gewinnt gegen die `[hidden]`-UA-Regel immer, unabhaengig von der
-  // Spezifitaet. Laedt deshalb den echten Inhalt von `src/styles.css`
-  // (Muster aus `terminal.test.ts`), nicht eine Abschrift der Regel.
+describe("main: the global error banner is not visible at the start", () => {
+  // The same cause as for the banner of `host-key-prompt.ts` about a host key
+  // that could not be saved (see its test): `mountGlobalErrorBanner` creates
+  // the banner with `hidden = true`, but `[hidden]` is only a user-agent rule,
+  // and an author rule with `display` always wins against it, whatever the
+  // specificity. So styles.css sets `display: flex` only in
+  // `.global-error-banner:not([hidden])`. The test loads the real
+  // `src/styles.css` (the pattern of `terminal.test.ts`), not a copy of the
+  // rule.
   beforeAll(() => {
-    // @ts-expect-error 'process' ist ein Node-Global, siehe Kommentar oben
+    // @ts-expect-error 'process' is a Node global, see the comment at the top of the file
     const cssText = readFileSync(path.resolve(process.cwd(), "src/styles.css"), "utf-8");
     const styleEl = document.createElement("style");
     styleEl.textContent = cssText;
     document.head.appendChild(styleEl);
   });
 
-  it("hat computed display:none direkt nach dem Start, bevor je ein Fehler aufgetreten ist", async () => {
+  it("has computed display:none right after the start, before any error", async () => {
     invokeMock.mockImplementation((command: string) => {
-      // `list_hosts: []` fuehrt zum Erststart im Rasterbereich
-      // (`showFirstRunInGrid`) -- der ruft seinerseits `suggest_hosts`/
-      // `list_ssh_keys` auf; ohne Array-Antworten hier wuerfe
-      // `first-run.ts`/`host-form.ts` eine unbehandelte Ablehnung, die
-      // nichts mit DIESEM Test zu tun hat.
+      // `list_hosts: []` leads to the first run in the grid area
+      // (`showFirstRunInGrid`), which calls `suggest_hosts` and
+      // `list_ssh_keys`. Without array answers here, `first-run.ts` and
+      // `host-form.ts` would fail on `undefined` with an unhandled rejection
+      // that has nothing to do with THIS test.
       if (command === "list_hosts") return Promise.resolve([]);
       if (command === "suggest_hosts") return Promise.resolve([]);
       if (command === "list_ssh_keys") return Promise.resolve([]);
@@ -3502,25 +3450,21 @@ describe("main: globaler Fehlerhinweis ist im Ausgangszustand nicht sichtbar (Na
 
     const banner = document.querySelector(".global-error-banner") as HTMLElement;
     expect(banner).not.toBeNull();
-    // Vorbedingung: das Attribut war schon vorher `true` -- der eigentliche
-    // Fehler lag im CSS, nicht hier (siehe Kommentar oben).
+    // Precondition: the attribute is set. The attribute alone proves nothing;
+    // what decides is the CSS (see the comment above).
     expect(banner.hidden).toBe(true);
-    // Die eigentliche Zusicherung: die sichtbare Wirkung, nicht das Attribut.
+    // The actual assertion: the visible effect, not the attribute.
     expect(getComputedStyle(banner).display).toBe("none");
   });
 
-  // Nachtrag C (Befund 5): die ANDERE Haelfte derselben Regel. Der Test oben
-  // bewacht nur "versteckt bleibt versteckt"; seit der
-  // `:not([hidden])`-Umstellung traegt die Basisregel flex-abhaengige
-  // Eigenschaften (`align-items`, `gap`), die stillschweigend wirkungslos
-  // wuerden, ginge die `:not([hidden])`-Regel je verloren -- z. B. durch
-  // einen versehentlich falsch geschriebenen Selektor. Dasselbe Paar
-  // existiert fuer `.host-key-persist-failure-banner`
-  // (`host-key-prompt.test.ts`); die dortige Begruendung, `main.test.ts`
-  // decke diese Haelfte bereits ab, stimmte nicht: die uebrigen Tests hier
-  // pruefen `textContent`/`hidden`, beide direkt per JS gesetzt und von der
-  // Kaskade unabhaengig, und liegen in `describe`-Bloecken ohne Stylesheet.
-  it("hat computed display:flex, sobald ein Fehler gezeigt wird", async () => {
+  // The OTHER half of the same rule. The test above only guards "hidden stays
+  // hidden". The base rule carries flex properties (`align-items`, `gap`) that
+  // would silently stop working if the `:not([hidden])` rule were ever lost,
+  // say through a mistyped selector. `host-key-prompt.test.ts` has the same
+  // pair for `.host-key-persist-failure-banner`. The other banner tests in
+  // this file check only `textContent` and `hidden`, which do not depend on
+  // the cascade.
+  it("has computed display:flex once an error is shown", async () => {
     const entry = hostEntry();
     invokeMock.mockImplementation((command: string) => {
       if (command === "list_hosts") return Promise.resolve([entry]);
@@ -3534,15 +3478,15 @@ describe("main: globaler Fehlerhinweis ist im Ausgangszustand nicht sichtbar (Na
     await flush();
 
     const banner = document.querySelector(".global-error-banner") as HTMLElement;
-    // Vorbedingung im selben Test: der Banner startet versteckt, der
-    // Vergleich unten prueft also einen echten Uebergang.
+    // Precondition in the same test: the banner starts hidden, so the check
+    // below sees a real change.
     expect(getComputedStyle(banner).display).toBe("none");
 
-    // Ein kurzer Weg zu `showGlobalError`: das Terminal einer geoeffneten
-    // Session meldet einen Fehler (`GridOptions.onTerminalError`). Der Klick
-    // auf eine Session eines getrennten Hosts fuehrt seit UX-Spec §7.3 nicht
-    // mehr hierher -- er verbindet den Host --, und "New session" seit Task 16,
-    // Punkt E auch nicht: der Knopf ist an einem getrennten Host deaktiviert.
+    // A short way to `showGlobalError`: the terminal of an open session
+    // reports an error (`GridOptions.onTerminalError`). A click on a session
+    // of a disconnected host does not lead here, because it connects the host
+    // (UX spec §7.3), and neither does "New session", which is disabled on a
+    // disconnected host.
     hostActionButton("h1", "Connect").click();
     await flush();
     expandHost("h1");
@@ -3555,8 +3499,8 @@ describe("main: globaler Fehlerhinweis ist im Ausgangszustand nicht sichtbar (Na
   });
 });
 
-describe("main: Probe nach einem verlorenen Terminal", () => {
-  it("laesst den Host verbunden, wenn er noch antwortet", async () => {
+describe("main: probe after a lost terminal", () => {
+  it("leaves the host connected when it still answers", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
@@ -3566,12 +3510,12 @@ describe("main: Probe nach einem verlorenen Terminal", () => {
     terminalHoisted.lostByKey.get("r-h1/s1")!();
     await flush();
 
-    // Ursache 2/3 aus dem Entwurf: die Verbindung lebt, nur dieser Kanal ist
-    // tot. Der Host darf dabei NICHT angeschwaerzt werden.
+    // The connection lives; only this channel is dead. The host must NOT be
+    // shown as failed.
     expect(hostIndicatorClass("h1")).toContain("ind-on");
   });
 
-  it("zeigt einen Listenfehler ohne den Hosttransport als ausgefallen zu behaupten", async () => {
+  it("shows a list error without claiming that the host transport failed", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
@@ -3586,16 +3530,16 @@ describe("main: Probe nach einem verlorenen Terminal", () => {
     await flush();
 
     expect(hostIndicatorClass("h1")).toContain("ind-on");
-    // Absicherung 4: der Fehlertext wird DURCHGEREICHT, nicht erfunden --
-    // sonst hat "Copy diagnostics" nichts zu kopieren.
+    // The error text is PASSED ON, not invented; otherwise "Copy diagnostics"
+    // has nothing to copy.
     expect(hostRow("h1").parentElement!.textContent).toContain("transport closed");
   });
 
-  // B1, Teil 3: ein Kanal, der gar nicht erst entsteht. `open_terminal`
-  // laeuft asynchron NACH dem Mount -- scheitert es (Session inzwischen weg,
-  // Kanalgrenze erreicht), stand bisher nur ein globales Banner da, waehrend
-  // die Kachel ein aufnahmebereites Terminal zeigte.
-  it("sperrt die Kachel, wenn open_terminal nach dem Mount abgelehnt wird", async () => {
+  // A channel that never comes into being: `open_terminal` runs
+  // asynchronously AFTER the mount. If it fails (say, the session is gone by
+  // now), a banner alone is not enough: the tile would still show a terminal
+  // that seems to take input, so it gets the lock strip.
+  it("locks the tile when open_terminal is refused after the mount", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
@@ -3612,15 +3556,15 @@ describe("main: Probe nach einem verlorenen Terminal", () => {
     await flush();
 
     expect(strip()?.hidden).toBe(false);
-    // Und ausdruecklich OHNE Probe, anders als bei `onConnectionLost`: dass
-    // EIN `open_terminal` abgelehnt wurde, sagt ueber den Host nichts -- der
-    // haeufigste Grund ist "diese tmux-Session gibt es nicht mehr", und der
-    // Host antwortet dabei tadellos.
+    // And explicitly WITHOUT a probe, unlike `onConnectionLost`: that ONE
+    // `open_terminal` was refused says nothing about the host. The most
+    // common reason is "this tmux session no longer exists", and the host
+    // answers fine meanwhile.
     expect(invokeMock.mock.calls.filter(([c]) => c === "list_sessions")).toHaveLength(0);
     expect(hostIndicatorClass("h1")).toContain("ind-on");
   });
 
-  it("eine Kanalgrenze nennt den eigenen Satz; die Kachel geht, statt als Disconnected zu bleiben (Spec 2026-10-19 §8.3)", async () => {
+  it("a channel limit gets its own sentence; the tile closes instead of staying as Disconnected (grid spec 2026-10-19 §8.3)", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
@@ -3637,7 +3581,7 @@ describe("main: Probe nach einem verlorenen Terminal", () => {
     expect(sessionButton("h1", "s1").querySelector(".ind-warn")).toBeNull();
   });
 
-  it("fragt bei mehreren gleichzeitig verlorenen Terminals nur EINMAL nach", async () => {
+  it("probes only ONCE when several terminals are lost at the same time", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
@@ -3645,10 +3589,10 @@ describe("main: Probe nach einem verlorenen Terminal", () => {
     await flush();
     invokeMock.mockClear();
 
-    // Der Normalfall bei einem echten Abriss: ALLE Terminals dieses Hosts
-    // sterben zugleich. Ohne Absicherung 2 liefe je Kachel eine eigene
-    // `list_sessions`-Runde ueber eine Verbindung, die vielleicht gar nicht
-    // mehr antwortet.
+    // The usual case of a real break: ALL terminals of this host die at once.
+    // Without the check for a probe in flight (`hostProbesInFlight` in
+    // main.ts), each tile would run its own `list_sessions` over a connection
+    // that may not answer any more.
     terminalHoisted.lostByKey.get("r-h1/s1")!();
     terminalHoisted.lostByKey.get("r-h1/s2")!();
     await flush();
@@ -3657,15 +3601,15 @@ describe("main: Probe nach einem verlorenen Terminal", () => {
     expect(probes).toHaveLength(1);
   });
 
-  it("fragt gar nicht nach, wenn der Host nicht auf 'connected' steht", async () => {
+  it("does not probe at all when the host is not 'connected'", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
     await flush();
 
-    // "Disconnect" setzt den Zustand auf `disconnected`. Eine Probe wuerde
-    // hier einen Zustand ueberschreiben, den der Nutzer gerade selbst
-    // gewaehlt hat.
+    // "Disconnect" sets the state to `disconnected`, a state the user has just
+    // chosen. Without a live connection there is nothing to ask
+    // (`sessionConnection` in main.ts).
     hostActionButton("h1", "Disconnect").click();
     await flush();
     invokeMock.mockClear();
@@ -3676,26 +3620,26 @@ describe("main: Probe nach einem verlorenen Terminal", () => {
     expect(invokeMock.mock.calls.filter(([c]) => c === "list_sessions")).toHaveLength(0);
   });
 
-  it("schwaerzt einen inzwischen neu verbundenen Host nicht an", async () => {
+  it("does not mark a host that has reconnected meanwhile as failed", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
     await flush();
 
-    // Die Probe scheitert erst, NACHDEM der Nutzer neu verbunden hat: eine
-    // langsame Ablehnung darf den frischen Zustand nicht ueberschreiben
-    // (Absicherung 3, Generationswache).
+    // The probe fails only AFTER the user has reconnected: a slow rejection
+    // must not write over the state of the new connection. `refreshSessions`
+    // drops it, because the answer belongs to an older connection
+    // (`isCurrentConnection` in main.ts compares the connect generation).
     //
-    // NUR der ERSTE `list_sessions`-Aufruf haengt, danach wird normal
-    // geantwortet -- und `rejectProbe` bleibt damit die Ablehnung GENAU
-    // dieser Probe. Der Entwurf legte den Fangarm bei jedem Aufruf neu, und
-    // `onConnectHost` ruft nach erfolgreichem `connect_host` selbst
-    // `refreshSessions` (main.ts): `rejectProbe` zeigte danach auf DESSEN
-    // Zusage, die Ablehnung landete in `refreshSessions`s eigenem `catch`,
-    // die Zusage der Probe blieb fuer immer offen -- `probeHost` waere nie
-    // hinter sein `await` gekommen und der Test haette bestanden, ohne die
-    // Wache je zu beruehren. Zaehler statt einer zweiten Zusage-Variable:
-    // dasselbe Muster wie `connectCalls`/`listHostsCalls` weiter oben.
+    // ONLY the FIRST `list_sessions` call hangs, later ones answer normally,
+    // so `rejectProbe` stays the rejection of EXACTLY this probe. After a
+    // successful `connect_host`, `connectHost` (main.ts) calls
+    // `refreshSessions` itself. A trap set anew on every call would then point
+    // at THAT call's promise: the rejection would land in its `catch`, the
+    // probe's promise would stay open for ever, and the test would pass
+    // without ever reaching the guard. A counter instead of a second promise
+    // variable: the same pattern as `connectCalls` and `listHostsCalls` further
+    // up.
     let rejectProbe!: (reason: Error) => void;
     let sessionCalls = 0;
     invokeMock.mockImplementation((command: string, rawArgs?: unknown) => {
@@ -3717,8 +3661,8 @@ describe("main: Probe nach einem verlorenen Terminal", () => {
     terminalHoisted.lostByKey.get("r-h1/s1")!();
     await flush();
 
-    // Vorbedingung, damit dieser Test nicht still leer laufen kann: die
-    // Probe ist tatsaechlich abgesetzt und haengt.
+    // Precondition, so that this test cannot pass quietly without doing
+    // anything: the probe has really been sent and hangs.
     expect(sessionCalls).toBe(1);
 
     hostActionButton("h1", "Disconnect").click();
@@ -3726,38 +3670,38 @@ describe("main: Probe nach einem verlorenen Terminal", () => {
     hostActionButton("h1", "Connect").click();
     await flush();
 
-    // Zweite Vorbedingung: der Host steht wieder auf "connected". Damit ist
-    // die zweite Wache (`state !== "connected"`) in DIESEM Augenblick
-    // wirkungslos -- was unten haelt, kann nur die Generationswache sein.
+    // Second precondition: the host is "connected" again. So a check of the
+    // host state alone cannot drop the late rejection at THIS moment; only
+    // the check that the answer belongs to the current connection can.
     expect(hostIndicatorClass("h1")).toContain("ind-on");
 
     rejectProbe(new Error("zu spaet"));
     await flush();
 
     expect(hostIndicatorClass("h1")).not.toContain("ind-fail");
-    // Abschlussreview (Befund 3): die negative Zusicherung allein waere auch
-    // gruen, wenn die Zeile oder die Indikator-Klasse ganz verschwaende --
-    // der gemeinte Endzustand steht deshalb POSITIV daneben. Die Vorbedingung
-    // weiter oben deckt das nicht ab: sie laeuft VOR `rejectProbe`.
+    // The negative assertion alone would also pass if the row or the
+    // indicator class vanished altogether, so the intended end state stands
+    // next to it as a POSITIVE one. The precondition further up does not
+    // cover this: it runs BEFORE `rejectProbe`.
     expect(hostIndicatorClass("h1")).toContain("ind-on");
   });
 
-  it("schwaerzt einen Host nicht an, den der Nutzer waehrend der Probe getrennt hat", async () => {
+  it("does not mark a host as failed that the user disconnected during the probe", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
     await flush();
 
-    // Abschlussreview (Befund 2): der Fall der ZWEITEN Wache in `probeHost`
-    // (`state !== "connected"` NACH dem `await`). Der Nutzer drueckt
-    // "Disconnect", waehrend die Probe haengt, und verbindet NICHT neu. Die
-    // Generationswache darueber kann das nicht auffangen:
-    // `onDisconnectHost` erhoeht die Generation nur im `connecting`-Zweig,
-    // ein verbundener Host wird ohne Generationswechsel getrennt.
+    // The user presses "Disconnect" while the probe hangs, and does NOT
+    // reconnect. The connect generation cannot catch this: `onDisconnectHost`
+    // raises it only in its `connecting` branch, and a connected host is
+    // disconnected without a change. What drops the late rejection is the
+    // rest of `isCurrentConnection` (main.ts): the host is no longer
+    // "connected" and has no runtime ID.
     //
-    // Dieselbe Mockform wie im Test darueber: NUR der ERSTE
-    // `list_sessions`-Aufruf haengt, `rejectProbe` ist damit die Ablehnung
-    // GENAU dieser Probe (siehe die dortige Begruendung).
+    // The same mock as in the test above: ONLY the FIRST `list_sessions` call
+    // hangs, so `rejectProbe` is the rejection of EXACTLY this probe (see the
+    // reason there).
     let rejectProbe!: (reason: Error) => void;
     let sessionCalls = 0;
     invokeMock.mockImplementation((command: string) => {
@@ -3773,43 +3717,43 @@ describe("main: Probe nach einem verlorenen Terminal", () => {
     terminalHoisted.lostByKey.get("r-h1/s1")!();
     await flush();
 
-    // Vorbedingung, damit dieser Test nicht still leer laufen kann: die Probe
-    // ist tatsaechlich abgesetzt und haengt.
+    // Precondition, so that this test cannot pass quietly without doing
+    // anything: the probe has really been sent and hangs.
     expect(sessionCalls).toBe(1);
 
     hostActionButton("h1", "Disconnect").click();
     await flush();
 
-    // Zweite Vorbedingung: der Host steht auf "disconnected" -- und die
-    // Generation ist dabei NICHT gestiegen. Was unten haelt, kann also nur
-    // die zweite Wache sein.
+    // Second precondition: the host is "disconnected", and its connect
+    // generation has NOT changed. So it is the host's state, not the
+    // generation, that has to drop the late rejection.
     expect(hostIndicatorClass("h1")).toContain("ind-off");
 
     rejectProbe(new Error("zu spaet"));
     await flush();
 
-    // Der Nutzer hat diesen Zustand selbst gewaehlt; die Probe darf ihn nicht
-    // in ein "failed" umschreiben, das nach einem Defekt aussieht.
+    // The user chose this state; the probe must not turn it into a "failed"
+    // that looks like a fault.
     expect(hostIndicatorClass("h1")).not.toContain("ind-fail");
     expect(hostIndicatorClass("h1")).toContain("ind-off");
   });
 });
 
-describe("main: Frischewache der Sessionliste (Abschlussreview Important 1)", () => {
-  it("laesst eine ueberholte list_sessions-Antwort die Kachel der neueren Session nicht schliessen", async () => {
+describe("main: freshness guard of the session list", () => {
+  it("an overtaken list_sessions answer does not close the tile of the newer session", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s2");
     await flush();
 
-    // Vorbedingung: die Kachel, um die es geht, ist tatsaechlich da.
+    // Precondition: the tile in question is really there.
     expect(tileTitles()).toContain("s2");
 
-    // NUR der ERSTE `list_sessions`-Aufruf haengt (dasselbe Muster und
-    // derselbe Grund wie im Generationswache-Test oben: ein bei jedem Aufruf
-    // neu gelegter Fangarm zeigte am Ende auf die Zusage eines SPAETEREN
-    // Aufrufs). Dieser erste ist der AELTERE Refresh, und er antwortet mit
-    // der kuerzeren Liste -- dem Stand VOR `s2`.
+    // ONLY the FIRST `list_sessions` call hangs (the same pattern and reason
+    // as in the reconnect test of the probe above: a trap set anew on every
+    // call would end up pointing at the promise of a LATER call). This first
+    // one is the OLDER refresh, and it answers with the shorter list, without
+    // `s2`.
     let resolveStale!: (listed: SessionListDto) => void;
     let sessionCalls = 0;
     invokeMock.mockImplementation((command: string) => {
@@ -3824,13 +3768,14 @@ describe("main: Frischewache der Sessionliste (Abschlussreview Important 1)", ()
 
     hostActionButton("h1", "Reload sessions").click();
     await flush();
-    // Vorbedingung: der aeltere Refresh ist abgesetzt und haengt.
+    // Precondition: the older refresh has been sent and hangs.
     expect(sessionCalls).toBe(1);
 
-    // Der juengere Refresh laeuft ganz durch und schreibt die Liste MIT `s2`.
-    // In der Anwendung ist dieses juengere Schreiben typischerweise
-    // `createSession`s eigene `list_sessions`-Runde -- dieselbe Wache, ueber
-    // dieselbe Tabelle, denn `createSession` schreibt ueber `writeSessions`.
+    // The newer refresh runs through and writes the list WITH `s2`. In the
+    // app this newer write is typically `createSession`'s own `list_sessions`
+    // round; the guard is the same, because `createSession` writes through
+    // `writeSessionRecords`, which raises the same revision
+    // (`sessionListVersionByHostId`).
     hostActionButton("h1", "Reload sessions").click();
     await flush();
     expect(sessionCalls).toBe(2);
@@ -3838,16 +3783,16 @@ describe("main: Frischewache der Sessionliste (Abschlussreview Important 1)", ()
     resolveStale(sessionList(["s1"]));
     await flush();
 
-    // Ohne die Wache schreibt die alte Antwort jetzt `["s1"]`: `s2` gilt als
-    // verschwunden, `setSessions` schliesst ihre Kachel (dieses Paket, Task
-    // 2), `grid.ts::reconcile` entsorgt den Handle und `close_terminal`
-    // faellt -- das gerade geoeffnete Terminal des Nutzers ist weg.
+    // Without the guard the old answer would now write `["s1"]`: `s2` would
+    // count as vanished, `setSessionRecords` would close its tile,
+    // `grid.ts::reconcile` would dispose the handle, which sends
+    // `close_terminal`, and the terminal the user just opened would be gone.
     expect(tileTitles()).toContain("s2");
-    // Und die Session steht auch in der Seitenleiste noch.
+    // And the session is still in the sidebar too.
     expect(() => sessionButton("h1", "s2")).not.toThrow();
   });
 
-  it("meldet einen ueberholten Refresh als GEGLUECKT -- die Probe schwaerzt den Host nicht an", async () => {
+  it("a probe answer overtaken by a newer list leaves the host connected", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
@@ -3865,44 +3810,40 @@ describe("main: Frischewache der Sessionliste (Abschlussreview Important 1)", ()
       return Promise.resolve(undefined);
     });
 
-    // Der haengende Refresh gehoert hier der PROBE (verlorenes Terminal) --
-    // sie ist der einzige Aufrufer, der den Rueckgabewert von
-    // `refreshSessions` ueberhaupt auswertet.
+    // Here the hanging refresh belongs to the PROBE (a lost terminal).
     terminalHoisted.lostByKey.get("r-h1/s1")!();
     await flush();
     expect(sessionCalls).toBe(1);
 
-    // Ein juengeres Schreiben ueberholt die Probe ...
+    // A newer write overtakes the probe ...
     hostActionButton("h1", "Reload sessions").click();
     await flush();
     expect(sessionCalls).toBe(2);
 
-    // ... und dann antwortet der Host der Probe doch noch: ERFOLGREICH, nur
-    // veraltet.
+    // ... and then the host answers the probe after all: SUCCESSFULLY, only
+    // out of date.
     resolveStale(sessionList(["s1"]));
     await flush();
 
-    // Der Host HAT geantwortet, er lebt. Meldete die Frischewache ihren
-    // Verzicht auf das Schreiben als `{ ok: false }` (oder als einen dritten
-    // Zustand, den `probeHost` als Fehlschlag deutet), waere sie ein NEUER
-    // Weg, einen lebenden Host anzuschwaerzen -- genau die Fehlerklasse,
-    // gegen die dieses Paket angetreten ist.
+    // The host HAS answered, so it is alive. The guard skips the write, but a
+    // skipped write is no failure of the host: `refreshSessions` still
+    // returns `{ ok: true }` for it.
     expect(hostIndicatorClass("h1")).toContain("ind-on");
     expect(hostIndicatorClass("h1")).not.toContain("ind-fail");
   });
 
-  it("laesst die Kachel einer waehrend der Probe angelegten Session stehen", async () => {
+  it("keeps the tile of a session created during the probe", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
     await flush();
 
-    // Der Ablauf aus dem Befund, in seiner ECHTEN Form: das juengere
-    // Schreiben ist `createSession`s eigene `list_sessions`-Runde, nicht ein
-    // zweiter `refreshSessions`. Genau deshalb zaehlt die Wache GELANDETE
-    // SCHREIBVORGAENGE und nicht abgesetzte Abfragen -- ein Zaehler, den nur
-    // `refreshSessions` erhoeht, liefe an diesem Ablauf vorbei, und der Test
-    // darueber (zwei Refreshes) wuerde das nicht merken.
+    // The race in its REAL form: the newer write is `createSession`'s own
+    // `list_sessions` round, not a second `refreshSessions`. That is why the
+    // guard's revision goes up on every write of the list and when a create
+    // or kill starts, not on queries sent. A counter that only
+    // `refreshSessions` raised would miss this case, and the test above (two
+    // refreshes) would not notice.
     let resolveStale!: (listed: SessionListDto) => void;
     let sessionCalls = 0;
     invokeMock.mockImplementation((command: string, rawArgs?: unknown) => {
@@ -3914,9 +3855,9 @@ describe("main: Frischewache der Sessionliste (Abschlussreview Important 1)", ()
         });
       }
       if (command === "create_session") return Promise.resolve("s3new");
-      // Der Verzeichnisbaum des Dialogs ruft das beim Oeffnen; die generische
-      // `undefined`-Antwort unten ergaebe eine unbehandelte Ablehnung, die
-      // nichts mit diesem Test zu tun hat (siehe denselben Kommentar in
+      // The dialog's directory tree calls this when it opens; the generic
+      // `undefined` answer below would give an unhandled rejection that has
+      // nothing to do with this test (see the same comment in
       // `setupTwoHostsThreeSessions`).
       if (command === "list_directories") {
         return Promise.resolve({ path: (args?.path as string) || "/tmp", entries: [] });
@@ -3924,13 +3865,13 @@ describe("main: Frischewache der Sessionliste (Abschlussreview Important 1)", ()
       return Promise.resolve(undefined);
     });
 
-    // Die Probe setzt ihre Abfrage ab und haengt (stockende Verbindung).
+    // The probe sends its query and hangs (a stalling connection).
     terminalHoisted.lostByKey.get("r-h1/s1")!();
     await flush();
     expect(sessionCalls).toBe(1);
 
-    // Der Nutzer legt in derselben Zeit eine Session an. Der Host steht noch
-    // auf "connected", der Dialog geht also auf.
+    // Meanwhile the user creates a session. The host is still "connected", so
+    // the dialog opens.
     hostActionButton("h1", "New session").click();
     await flush();
     const panel = document.querySelector(".dialog-panel");
@@ -3941,46 +3882,43 @@ describe("main: Frischewache der Sessionliste (Abschlussreview Important 1)", ()
     submit.click();
     await flush();
 
-    // Vorbedingung: die neue Session hat ihre Kachel wirklich bekommen.
+    // Precondition: the new session really got its tile.
     expect(tileTitles()).toContain("s3new");
 
-    // Jetzt landet die Antwort von vorher -- ohne `s3new`.
+    // Now the answer from before arrives, without `s3new`.
     resolveStale(sessionList(["s1", "s2"]));
     await flush();
 
     expect(tileTitles()).toContain("s3new");
     expect(() => sessionButton("h1", "s3new")).not.toThrow();
-    // Und der Host bleibt verbunden: die Probe hat eine Antwort bekommen.
+    // And the host stays connected: the probe got an answer.
     expect(hostIndicatorClass("h1")).toContain("ind-on");
   });
 });
 
-// Validierung (Critical + M6): die zweite Haelfte desselben Befunds -- die
-// BILDEBENE. `#host-key-prompt-root` und `#dialog-root` trugen beide
-// `z-index: 100`, `.global-error-banner` lag mit 90 sogar unter beiden.
-// Echtes Stapeln (wer malt ueber wem) ist unter jsdom nicht beobachtbar --
-// der berechnete `z-index` selbst dagegen schon, solange er literal in der
-// Datei steht (`getComputedStyle` loest `var()` unter jsdom NICHT auf, siehe
-// den Kommentar an der Stapelleiter in styles.css). Geprueft wird deshalb
-// die ORDNUNG der Ebenen, nicht ihre Zahlenwerte: ein spaeteres Verschieben
-// der ganzen Leiter soll diesen Test nicht rot faerben, ein Gleichstand oder
-// eine Umkehrung dagegen sofort.
+// The PAINT ORDER of the overlays: the stacking ladder in styles.css. Real
+// stacking (what paints over what) cannot be observed under jsdom, but the
+// computed `z-index` can, as long as the file states it literally (jsdom's
+// `getComputedStyle` does NOT resolve `var()`; see the comment at the ladder
+// in styles.css). So the test checks the ORDER of the layers, not their
+// values: moving the whole ladder must not fail it, a tie or an inversion
+// must.
 //
-// Laedt den ECHTEN Inhalt von `src/styles.css` (Muster aus
-// `terminal.test.ts`), keine Abschrift.
-describe("main: Critical + M6 -- die Stapelleiter in styles.css", () => {
+// Loads the REAL content of `src/styles.css` (the pattern of
+// `terminal.test.ts`), not a copy.
+describe("main: the stacking ladder in styles.css", () => {
   beforeAll(() => {
-    // @ts-expect-error 'process' ist ein Node-Global, siehe Kommentar oben
+    // @ts-expect-error 'process' is a Node global, see the comment at the top of the file
     const cssText = readFileSync(path.resolve(process.cwd(), "src/styles.css"), "utf-8");
     const styleEl = document.createElement("style");
     styleEl.textContent = cssText;
     document.head.appendChild(styleEl);
   });
 
-  it("legt die TOFU-Rueckfrage ueber die Dialog-Ueberlagerung und beide Hinweisbanner darueber", () => {
-    // Beide Wurzeln BEFUELLT: die Regeln haengen an `:not(:empty)`, eine
-    // leere Wurzel traegt gar keinen z-index (und `Number("auto")` waere
-    // NaN -- jeder Vergleich unten schluege dann fehl, was richtig ist).
+  it("puts the host key prompt over the dialog overlay, and both banners over them", () => {
+    // Both roots FILLED: the rules apply to `:not(:empty)`, so an empty root
+    // has no z-index at all (and `Number("auto")` would be NaN; every
+    // comparison below would then fail, which is right).
     document.body.innerHTML = `
       <div id="host-key-prompt-root"><div class="host-key-prompt"></div></div>
       <div id="dialog-root"><div class="dialog-panel"></div></div>
@@ -3999,25 +3937,27 @@ describe("main: Critical + M6 -- die Stapelleiter in styles.css", () => {
     const errorBanner = layer(".global-error-banner");
     const persistBanner = layer(".host-key-persist-failure-banner");
 
-    // Vorbedingung: alle vier Ebenen sind ueberhaupt gesetzt -- sonst
-    // verglichen die Zusicherungen unten NaN mit NaN und behaupteten nichts.
+    // Precondition: all four layers are set at all; otherwise the assertions
+    // below would compare NaN with NaN and claim nothing.
     for (const value of [dialog, prompt, errorBanner, persistBanner]) {
       expect(Number.isNaN(value)).toBe(false);
     }
 
-    // Der Critical: die Rueckfrage MUSS oben liegen, Gleichstand genuegt
-    // nicht (bei Gleichstand gewinnt die Dokumentreihenfolge, und dort steht
-    // `#dialog-root` hinten -- genau der gemeldete Fehler).
+    // The host key prompt MUST lie on top; a tie is not enough. On a tie the
+    // document order decides, and `#dialog-root` comes later in index.html:
+    // a prompt raised while connecting from the "Add host" dialog would lie
+    // under the dialog and could not be answered.
     expect(prompt).toBeGreaterThan(dialog);
-    // M6: ein asynchron eintreffender Fehler darf hinter keiner der beiden
-    // Ueberlagerungen landen.
+    // An error that arrives asynchronously must not land behind either
+    // overlay.
     expect(errorBanner).toBeGreaterThan(dialog);
     expect(errorBanner).toBeGreaterThan(prompt);
-    // Der Nachklang der Entscheidung aus Ebene 200 bleibt zuoberst.
+    // The banner for a host key that could not be saved, the aftermath of the
+    // decision on layer 200, stays on top.
     expect(persistBanner).toBeGreaterThan(errorBanner);
   });
 
-  it("legt das Hostmenue ueber die klebende Hostzeile und unter die Dialog-Ueberlagerung", () => {
+  it("puts the host menu over the sticky host row and under the dialog overlay", () => {
     document.body.innerHTML = `
       <div id="dialog-root"><div class="dialog-panel"></div></div>
       <div class="ab-row row-host"></div>
@@ -4034,35 +3974,33 @@ describe("main: Critical + M6 -- die Stapelleiter in styles.css", () => {
     const stickyHostRow = layer(".row-host");
     const hostMenu = layer(".sb-menu");
 
-    // Vorbedingung wie oben: alle drei Ebenen sind ueberhaupt gesetzt --
-    // sonst verglichen die Zusicherungen unten NaN mit NaN.
+    // Precondition as above: all three layers are set at all; otherwise the
+    // assertions below would compare NaN with NaN.
     for (const value of [dialog, stickyHostRow, hostMenu]) {
       expect(Number.isNaN(value)).toBe(false);
     }
 
-    // Das Menue klappt aus der Knopfleiste heraus ueber die Sessionzeilen
-    // UND ueber die klebende Hostzeile darunter -- ein Menue, durch das eine
-    // angeheftete Zeile hindurchmalt, waere unlesbar.
+    // The menu opens from the action bar over the session rows AND over the
+    // sticky host row below it; a menu that a pinned row paints through
+    // would be unreadable.
     expect(hostMenu).toBeGreaterThan(stickyHostRow);
-    // Und darunter: bei offenem Dialog ist `#app` inert, ein Menue kann dann
-    // gar nicht offen sein -- bliebe doch eines stehen, muss der Dialog es
-    // zudecken statt umgekehrt.
+    // And under the dialog: while a dialog is open `#app` is inert, so no menu
+    // can be open. Should one stay anyway, the dialog must cover it, not the
+    // other way round.
     expect(dialog).toBeGreaterThan(hostMenu);
   });
 });
 
-// --- Paket 2.5, Aufgabe 1: die Host-Identitaet steht still ---
+// --- The host identity stays fixed ---
 //
-// Bis hierher tauschte `onConnectHost` `host.id` gegen die Laufzeit-ID aus
-// (`main.ts`, alter Kopfkommentar zu den zwei ID-Raeumen). Weil `host.id` in
-// JEDEN Fokusschluessel der Seitenleiste und in JEDEN Kachelschluessel
-// eingeht, verschob ein blosses Verbinden die Identitaet der Hostzeile unter
-// dem Nutzer weg. Seit diesem Paket traegt `host.id` immer die
-// settings.toml-ID, und die Laufzeit-ID lebt in `host.runtimeId` daneben.
+// `host.id` is always the settings.toml ID; the runtime ID of a connection
+// lives next to it in `host.runtimeId`. `host.id` is part of EVERY focus key
+// of the sidebar and EVERY tile key, so a connect that changed it would move
+// the identity of the host row away under the user.
 
-/** Der "Retry"-Knopf der Hinweisleiste eines fehlgeschlagenen Hosts. Wirft
- * laut, statt still danebenzugreifen -- ohne Leiste pruefte der Test
- * darunter einen nie ausgeloesten Verbindungsversuch. */
+/** The "Retry" button in the notice of a failed host. Throws loudly instead
+ * of silently missing: without the notice, a test would check a connect
+ * attempt that never fired. */
 function hostRetryButton(label: string): HTMLButtonElement {
   const block = hostRow(label).parentElement as HTMLElement;
   const button = Array.from(block.querySelectorAll<HTMLButtonElement>(".host-notice-link")).find(
@@ -4072,15 +4010,13 @@ function hostRetryButton(label: string): HTMLButtonElement {
   return button;
 }
 
-/** Ein gespeicherter Host (settings.toml-ID "s1", Beschriftung "h1"), dessen
- * `connect_host` bei JEDEM Aufruf eine frische Laufzeit-ID ausstellt ("r1",
- * "r2", ...) -- genau wie `next_host_id()` im Backend. Die beiden ID-Raeume
- * fallen hier also nie zufaellig zusammen.
+/** A saved host (settings.toml ID "s1", label "h1") that gets a new runtime
+ * ID for EVERY connect attempt ("r1", "r2", ...), as `begin_connect` reserves
+ * one from `next_host_id()` in the backend. So the two ID spaces never
+ * coincide here by chance.
  *
- * `onLostProbe`: der wievielte `list_sessions`-Aufruf scheitern soll. Damit
- * laesst sich der Host ueber eine fehlschlagende Probe auf "failed" bringen,
- * OHNE dass seine Laufzeit-ID verworfen wird -- der einzige Weg, auf dem der
- * Trennschritt beim Wiederverbinden ueberhaupt beobachtbar ist. */
+ * `failSessionCall`: the number of the `list_sessions` call that fails; the
+ * tests use it for the probe after a lost terminal. */
 function setupSavedHost(
   opts: { failSessionCall?: number; hangConnectFrom?: number } = {},
 ): { connects: () => number } {
@@ -4092,11 +4028,10 @@ function setupSavedHost(
     if (command === "list_ssh_keys") return Promise.resolve([]);
     if (command === "begin_connect") return Promise.resolve(`r${connects + 1}`);
     if (command === "connect_host") {
-      // `hangConnectFrom`: ab diesem Versuch loest `connect_host` nie auf --
-      // der Host bleibt auf "connecting" stehen, waehrend seine ALTE
-      // Laufzeit-ID noch im Feld liegt. Anders ist dieser Zustand nicht
-      // herstellbar, und ohne ihn ist der `connecting`-Zweig von
-      // `onDisconnectHost` nicht pruefbar.
+      // `hangConnectFrom`: from this attempt on `connect_host` never
+      // resolves, so the host stays "connecting" while its OLD runtime ID is
+      // still set. The tests need this state to reach the `connecting`
+      // branch of `onDisconnectHost`.
       connects++;
       if (opts.hangConnectFrom !== undefined && connects >= opts.hangConnectFrom) {
         return new Promise<string>(() => {});
@@ -4108,9 +4043,9 @@ function setupSavedHost(
       return Promise.resolve(sessionList(["s1"]));
     }
     if (command === "create_session") return Promise.resolve("s2new");
-    // Siehe `setupTwoHostsThreeSessions`: der Verzeichnisbaum des Dialogs
-    // ruft das schon beim Oeffnen, die generische `undefined`-Antwort unten
-    // ergaebe eine unbehandelte Ablehnung.
+    // See `setupTwoHostsThreeSessions`: the dialog's directory tree calls
+    // this as soon as it opens, and the generic `undefined` answer below
+    // would end in an unhandled rejection.
     if (command === "list_directories") {
       return Promise.resolve({ path: (args?.path as string) || "/tmp", entries: [] });
     }
@@ -4119,60 +4054,58 @@ function setupSavedHost(
   return { connects: () => connects };
 }
 
-describe("main: A1 -- die Host-Identitaet steht still", () => {
-  it("laesst den Bezeichner der Hostzeile ueber einen erfolgreichen Verbindungsaufbau hinweg unveraendert und faehrt list_sessions trotzdem auf der Laufzeit-ID", async () => {
+describe("main: the host identity stays fixed", () => {
+  it("keeps the host row's key through a successful connect and still runs list_sessions on the runtime ID", async () => {
     setupSavedHost();
     main();
     await flush();
 
-    // Vorbedingung: vor dem Verbinden traegt die Zeile die settings.toml-ID.
+    // Precondition: before connecting, the row carries the settings.toml ID.
     expect(hostRow("h1").dataset.focusKey).toBe("host:s1:row");
 
     hostActionButton("h1", "Connect").click();
     await flush();
 
-    // Vorbedingung: wirklich verbunden -- sonst entstuende gar keine
-    // Laufzeit-ID und der Test pruefte den harmlosen Fall.
+    // Precondition: really connected; otherwise there would be no runtime ID
+    // at all, and the test would check the harmless case.
     expect(hostIndicatorClass("h1")).toContain("ind-on");
-    // Der Kern: die Identitaet, an der SAEMTLICHE Fokus- und
-    // Kachelschluessel haengen, steht still.
+    // The core: the identity that ALL focus and tile keys depend on stays
+    // fixed.
     expect(hostRow("h1").dataset.focusKey).toBe("host:s1:row");
-    // Und der Aufruf, der eine LEBENDE VERBINDUNG meint, faehrt trotzdem auf
-    // der Laufzeit-ID -- die Uebersetzung ist da, sie steht nur nicht mehr
-    // in `host.id`.
+    // And the call that means a LIVE CONNECTION still runs on the runtime ID:
+    // the translation is there, only not in `host.id`.
     expect(invokeMock).toHaveBeenCalledWith("list_sessions", { hostId: "r1", includeDefault: true });
     expect(invokeMock).not.toHaveBeenCalledWith("list_sessions", { hostId: "s1" });
   });
 
-  it("haelt den Tastaturfokus auf dem Umschaltknopf, wenn der Host verbindet", async () => {
+  it("keeps the keyboard focus on the toggle button when the host connects", async () => {
     setupSavedHost();
     main();
     await flush();
 
     const toggle = hostActionButton("h1", "Connect");
     toggle.focus();
-    // Vorbedingung: der Fokus steht wirklich dort (jsdom fokussiert nur
-    // Elemente, die im Dokument haengen).
+    // Precondition: the focus really is there (jsdom only focuses elements
+    // that are in the document).
     expect(document.activeElement).toBe(toggle);
 
     toggle.click();
     await flush();
 
-    // Die Seitenleiste rettet den Fokus ueber ein Neuzeichnen per
-    // `data-focus-key`-WERT (`sidebar.ts`). Wechselt `host.id` beim
-    // Verbinden, findet sie den gemerkten Bezeichner im frisch gebauten
-    // Baum nicht wieder und fokussiert -- bewusst -- gar nichts: der Fokus
-    // faellt auf `<body>` zurueck, mitten in einer ganz gewoehnlichen
-    // Bedienung.
+    // The sidebar keeps the focus across a redraw by the VALUE of
+    // `data-focus-key` (`render()` in `sidebar.ts`), and `host.id` is part
+    // of that value. If connecting changed `host.id`, the sidebar would find
+    // neither the remembered key nor the host row in the new tree, and the
+    // focus would fall back to `<body>` in the middle of an ordinary action.
     expect(document.activeElement).toBe(hostActionButton("h1", "Disconnect"));
   });
 
-  it("trennt beim erneuten Verbinden die vorige Laufzeit-ID", async () => {
-    // Der zweite Verbindungsaufbau MUSS ueber "failed" laufen, nicht ueber
-    // Disconnect -> Connect: dort hat `onDisconnectHost` `disconnect_host`
-    // bereits mit der alten Laufzeit-ID gerufen, die Zusicherung unten waere
-    // auch ohne den neuen Trennschritt wahr und das Transport-Leck bliebe
-    // ungepinnt.
+  it("disconnects the previous runtime ID when connecting again", async () => {
+    // The second connect MUST come from "failed", not from Disconnect ->
+    // Connect: there `onDisconnectHost` has already called `disconnect_host`
+    // with the old runtime ID, so the assertion below would hold without the
+    // disconnect step in `connectHost`, and the leaked transport would go
+    // untested.
     const fixture = setupSavedHost({ failSessionCall: 2 });
     main();
     await flush();
@@ -4182,42 +4115,40 @@ describe("main: A1 -- die Host-Identitaet steht still", () => {
     openViaSidebar("h1", "s1");
     await flush();
 
-    // Vorbedingung: das Terminal haengt tatsaechlich an der ersten
-    // Laufzeit-ID.
+    // Precondition: the terminal really was mounted with the first runtime
+    // ID.
     const lost = terminalHoisted.lostByKey.get("r1/s1");
     expect(lost).toBeDefined();
     lost!();
     emitTransportLost("r1");
     await flush();
 
-    // Vorbedingung: der Host ist nicht mehr verbunden -- und die Laufzeit-ID
-    // "r1" ist dabei NICHT verworfen worden (Paket 1: die Kachel bleibt
-    // stehen). Bis hierher darf nichts getrennt worden sein, sonst behauptete
-    // die Zusicherung darunter nichts.
+    // Precondition: the host is no longer connected, and the runtime ID "r1"
+    // was NOT dropped on the way (the tile stays). Nothing
+    // may have been disconnected yet, or the assertion below would say
+    // nothing.
     expect(hostIndicatorClass("h1")).not.toContain("ind-on");
     expect(invokeMock).not.toHaveBeenCalledWith("disconnect_host", { hostId: "r1" });
 
-    // Der Agent-Host wird selbst neu verbunden (UX-Spec §5.4); zwischen zwei
-    // Versuchen ist "Connect" der Weg von Hand, wie sonst "Retry".
+    // The agent host reconnects by itself (UX spec §5.4); between two
+    // attempts "Connect" is the way by hand, as "Retry" is otherwise.
     hostActionButton("h1", "Connect").click();
     await flush();
 
-    // Der Kern: die alte russh-Sitzung wird geschlossen. Ohne diesen Schritt
-    // stapelt jeder Abriss-Retry-Zyklus eine Sitzung samt Keepalive bis zum
-    // Programmende -- `disconnect_host_impl` ist die einzige Stelle, die
-    // einen Transport aus der Backend-Tabelle nimmt.
+    // The core: the old russh session is closed. Without this step every
+    // loss-and-retry cycle would pile up one session with its keepalive until
+    // the program ends; `disconnect_host_impl` is the only place that takes a
+    // ready transport out of the backend's table.
     expect(invokeMock).toHaveBeenCalledWith("disconnect_host", { hostId: "r1" });
-    // Vorbedingung zur Vorbedingung: es gab wirklich einen zweiten Versuch.
+    // And there really was a second attempt.
     expect(fixture.connects()).toBe(2);
   });
 
-  // Der `connecting`-Zweig von `onDisconnectHost` kehrte frueher um, BEVOR er
-  // raeumte. Das reichte, solange "connecting" nur den allerersten Aufbau
-  // meinte -- ein Host kann aber sehr wohl mit einer ALTEN Laufzeit-ID und
-  // offenen Kacheln in diesem Zustand stehen: Abriss -> "failed" -> "Retry".
-  // Dann liess ein "Disconnect" den Transport liegen und die Kachel auf einer
-  // toten Verbindung montiert (Gutachten zu diesem Paket).
-  it("raeumt beim Trennen auch dann auf, wenn der Host gerade wieder verbindet", async () => {
+  // "connecting" is not only the very first connect: a host can be in this
+  // state with an OLD runtime ID and open tiles (loss -> "failed" -> connect
+  // again). "Disconnect" must then close the old transport and clear the
+  // tile, as in any other state.
+  it("cleans up on disconnect even while the host is connecting again", async () => {
     setupSavedHost({ failSessionCall: 2, hangConnectFrom: 2 });
     main();
     await flush();
@@ -4231,13 +4162,13 @@ describe("main: A1 -- die Host-Identitaet steht still", () => {
     await flush();
     expect(hostIndicatorClass("h1")).not.toContain("ind-on");
 
-    // Wie im Test darueber: "Connect" ist waehrend des Neuverbindens der Weg
-    // von Hand (UX-Spec §5.4).
+    // As in the test above: "Connect" is the way by hand during the
+    // reconnect series (UX spec §5.4).
     hostActionButton("h1", "Connect").click();
     await flush();
 
-    // Vorbedingungen: der zweite Versuch haengt wirklich, die Kachel steht
-    // noch, und getrennt wurde bis hierher nichts.
+    // Preconditions: the second attempt really hangs, the tile is still
+    // there, and nothing has been disconnected yet.
     expect(hostIndicatorClass("h1")).toContain("ind-connecting");
     expect(tileTitles()).toContain("s1");
     invokeMock.mockClear();
@@ -4245,14 +4176,14 @@ describe("main: A1 -- die Host-Identitaet steht still", () => {
     hostActionButton("h1", "Disconnect").click();
     await flush();
 
-    // Beides gehoert zusammen und ist genau das, was "trennen" in diesem
-    // Programm heisst: der alte Transport geht zu, und die Kachel, die auf
-    // ihm haengt, wird geraeumt.
+    // Both belong together, and they are what "disconnect" means in this
+    // program: the old transport closes, and the tile attached to it is
+    // cleared.
     expect(invokeMock).toHaveBeenCalledWith("disconnect_host", { hostId: "r1" });
     expect(tileTitles()).not.toContain("s1");
   });
 
-  it("trennt beim Entfernen auch einen fehlgeschlagenen Host", async () => {
+  it("disconnects a failed host too when removing it", async () => {
     setupSavedHost({ failSessionCall: 2 });
     main();
     await flush();
@@ -4264,7 +4195,8 @@ describe("main: A1 -- die Host-Identitaet steht still", () => {
     terminalHoisted.lostByKey.get("r1/s1")!();
     emitTransportLost("r1");
     await flush();
-    // Auch waehrend des Neuverbindens (UX-Spec §5.4) traegt der Host noch "r1".
+    // Not connected, and in its reconnect series (UX spec §5.4) the host
+    // still carries "r1".
     expect(hostIndicatorClass("h1")).not.toContain("ind-on");
 
     hostMenuItem("h1", "Remove…").click();
@@ -4275,20 +4207,17 @@ describe("main: A1 -- die Host-Identitaet steht still", () => {
     confirmButton.click();
     await flush();
 
-    // Der Trennzweig deckte bislang nur "connected"/"connecting" -- ein
-    // entfernter fehlgeschlagener Host liess seinen Transport liegen, ohne
-    // dass ihn danach noch irgendeine Oberflaeche erreichen konnte.
+    // A failed host can still carry a runtime ID; once it is removed, no
+    // view could reach its transport any more.
     expect(invokeMock).toHaveBeenCalledWith("disconnect_host", { hostId: "r1" });
     expect(invokeMock).toHaveBeenCalledWith("remove_host", { id: "s1" });
   });
 
-  // Aus dem Gutachten zu diesem Paket, und es war die gewichtigste Luecke:
-  // saemtliche Tests darueber verbinden ueber die SEITENLEISTE. Der zweite
-  // Weg, auf dem ein verbundener Host entsteht -- Erststart und
-  // "+ Add host", beide ueber `handleHostReady` --, hielt die Invariante
-  // ungeprueft. Ein wiedereingesetztes `host.id = runtimeId` blieb dort
-  // unsichtbar, obwohl es das ganze Paket rueckgaengig macht.
-  it("laesst auch auf dem 'Add host'-Weg die settings.toml-ID die Identitaet sein", async () => {
+  // All tests above connect through the SIDEBAR. The other way to a
+  // connected host, the first run and "Add host", both through
+  // `handleHostReady`, must keep the same invariant; a `host.id = runtimeId`
+  // there would not show in any of them.
+  it("keeps the settings.toml ID as the identity when the first run adds the host", async () => {
     invokeMock.mockImplementation((command: string) => {
       if (command === "list_hosts") return Promise.resolve([]);
       if (command === "suggest_hosts") return Promise.resolve([]);
@@ -4303,8 +4232,8 @@ describe("main: A1 -- die Host-Identitaet steht still", () => {
           blocking_problem: null,
         });
       }
-      // `add_host` liefert den gespeicherten Eintrag MIT der
-      // settings.toml-ID zurueck -- und die ist eine andere als "r1".
+      // `add_host` returns the saved entry WITH the settings.toml ID, which
+      // differs from "r1".
       if (command === "add_host") return Promise.resolve(hostEntry({ id: "s1", label: "h1" }));
       if (command === "list_sessions") return Promise.resolve(sessionList(["s1"]));
       return Promise.resolve(undefined);
@@ -4313,8 +4242,8 @@ describe("main: A1 -- die Host-Identitaet steht still", () => {
     main();
     await flush();
 
-    // Erststart im Rasterbereich: kein Host gespeichert, das Formular steht
-    // direkt da.
+    // The first run in the grid area: no host is saved, so the form is
+    // shown at once.
     const view = document.querySelector<HTMLElement>("#grid .host-form-view");
     if (!view) throw new Error("first-run form is not mounted in the grid area");
     fillHostForm(view, "192.0.2.10", "m", "22");
@@ -4329,19 +4258,18 @@ describe("main: A1 -- die Host-Identitaet steht still", () => {
     continueButton.click();
     await flush();
 
-    // Dieselbe Zusicherung wie auf dem Seitenleisten-Weg, an genau derselben
-    // beobachtbaren Stelle: der Bezeichner, an dem jeder Fokusschluessel
-    // haengt, ist die settings.toml-ID.
+    // The same assertion as on the sidebar path, at the same observable
+    // place: the ID inside every focus key is the settings.toml ID.
     expect(hostRow("h1").dataset.focusKey).toBe("host:s1:row");
-    // Und die Sessionliste faehrt trotzdem auf der Laufzeit-ID. Beide
-    // Haelften zusammen: ohne die erste bliebe die Identitaet ungepruef,
-    // ohne die zweite koennte `handleHostReady` die Uebersetzung verlieren
-    // und die Liste bliebe still leer.
+    // And the session list still runs on the runtime ID. Both halves
+    // together: without the first the identity would go unchecked, without
+    // the second `handleHostReady` could lose the translation, and the list
+    // would stay empty without a word.
     expect(invokeMock).toHaveBeenCalledWith("list_sessions", { hostId: "r1", includeDefault: true });
     expect(invokeMock).not.toHaveBeenCalledWith("list_sessions", { hostId: "s1" });
   });
 
-  it("faehrt create_session auf der Laufzeit-ID, waehrend die Seitenleiste den Host unter der settings.toml-ID fuehrt", async () => {
+  it("runs create_session on the runtime ID while the sidebar keeps the host under its settings.toml ID", async () => {
     setupSavedHost();
     main();
     await flush();
@@ -4358,7 +4286,7 @@ describe("main: A1 -- die Host-Identitaet steht still", () => {
     submit.click();
     await flush();
 
-    // `name: null` seit B2 -- leer gelassen heisst "erzeug mir einen".
+    // `name: null`: a name left empty lets the backend choose one.
     expect(invokeMock).toHaveBeenCalledWith("create_session", {
       hostId: "r1",
       cwd: expect.any(String),
@@ -4367,10 +4295,10 @@ describe("main: A1 -- die Host-Identitaet steht still", () => {
     expect(hostRow("h1").dataset.focusKey).toBe("host:s1:row");
   });
 
-  // B2, Test 9: der Fehlertyp kommt STRUKTURIERT an. Ohne ihn braeuchte das
-  // Frontend eine Musterung auf Prosa, die das Backend formuliert -- eine
-  // Kopplung, die bei der naechsten Formulierungsaenderung still bricht.
-  it("zeigt fuer ein Namensduplikat einen ANDEREN Satz als fuer sonstige Fehler", async () => {
+  // The error kind arrives STRUCTURED (`SessionError` in `commands.rs`).
+  // Without it the frontend would have to match prose the backend writes, a
+  // coupling that breaks silently at the next change of wording.
+  it("shows a DIFFERENT sentence for a duplicate name than for other errors", async () => {
     async function createWith(error: unknown): Promise<string> {
       setupDom();
       setupSavedHost();
@@ -4382,9 +4310,9 @@ describe("main: A1 -- die Host-Identitaet steht still", () => {
       const previous = invokeMock.getMockImplementation();
       invokeMock.mockImplementation(((command: string, args: never) => {
         if (command === "create_session") return Promise.reject(error);
-        // Der Verzeichnisbaum im Dialog laeuft weiter -- ohne diese Zeile
-        // wirft er beim Auswerten einer undefinierten Antwort, und der Test
-        // scheiterte an etwas ganz anderem als der Meldung.
+        // The directory tree in the dialog keeps running: without this line
+        // it throws on an undefined answer, and the test would fail on
+        // something other than the message.
         return previous?.(command, args) ?? Promise.resolve(undefined);
       }) as typeof invoke);
 
@@ -4410,29 +4338,20 @@ describe("main: A1 -- die Host-Identitaet steht still", () => {
 
     expect(duplicate).toContain("deploy");
     expect(duplicate).not.toBe(other);
-    // Der Rohtext steht nicht mehr im Banner (UX-Spec §10), sondern in "Copy
-    // details" -- geprueft im Block "die Meldungen nennen eine Handlung".
+    // The raw text is not in the banner but behind "Copy details" (UX spec
+    // §10); the block on messages that name an action and keep the raw text
+    // checks that.
     expect(other).not.toContain("no route to host");
   });
 });
 
-// --- Paket 2.5, Aufgabe 3: `submitEdit` haelt den Trennvertrag ---
+// --- A failed "Edit" leaves no host that only looks connected ---
 //
-// `onDisconnectHost` definiert, was Trennen heisst: Kacheln raeumen, Zustand
-// auf "disconnected", dann `invoke`. `submitEdit` rief nur das nackte
-// `invoke` -- ohne beides. Scheitert danach `editHost` und ist der Eintrag
-// noch gespeichert, stand der Host dauerhaft als "Connected", der Umschalter
-// sagte "Disconnect", und die Kacheln zeigten normal aussehende Terminals,
-// deren Kanaele das Backend laengst abgebaut hatte -- ohne
-// `terminal://connection-lost` (derselbe Entfernen-vor-Schliessen-Weg wie
-// `close_terminal_impl`), also auch ohne Sperrleiste.
-//
-// Seit Aufgabe 18 (UX-Spec §7.7) speichert "Save"
-// ZUERST und trennt erst danach. Scheitert `update_host`, ist am Host nichts
-// geschehen -- und genau das muss die Oberflaeche sagen: wirklich verbunden,
-// die Kachel ohne Sperre.
-describe("main: A3 -- ein gescheitertes 'Edit' laesst keinen scheinbar verbundenen Host zurueck", () => {
-  it("laesst Verbindung und Kachel unberuehrt, wenn das Speichern scheitert", async () => {
+// "Save" saves FIRST and disconnects only after that (UX spec §7.7). If
+// `update_host` fails, nothing has happened to the host, and the view must
+// say exactly that: still connected, the tile without a lock.
+describe("main: a failed 'Edit' leaves no host that only looks connected", () => {
+  it("leaves the connection and the tile alone when saving fails", async () => {
     let connects = 0;
     invokeMock.mockImplementation((command: string, rawArgs?: unknown) => {
       const args = rawArgs as Record<string, unknown> | undefined;
@@ -4457,8 +4376,8 @@ describe("main: A3 -- ein gescheitertes 'Edit' laesst keinen scheinbar verbunden
     openViaSidebar("h1", "s1");
     await flush();
 
-    // Vorbedingungen: verbunden, mit einer sichtbaren Kachel -- ohne beides
-    // koennte dieser Test seinen eigenen Titel nicht pruefen.
+    // Preconditions: connected, with a visible tile; without both this test
+    // could not check what its title says.
     expect(hostIndicatorClass("h1")).toContain("ind-on");
     expect(tileTitles()).toContain("s1");
 
@@ -4467,7 +4386,7 @@ describe("main: A3 -- ein gescheitertes 'Edit' laesst keinen scheinbar verbunden
     submitEditForm("10.0.0.9");
     await flush();
 
-    // Nichts getrennt: Host, Kachel und Terminal stehen, wie sie standen.
+    // Nothing is disconnected: host, tile and terminal stay as they were.
     expect(invokeMock).not.toHaveBeenCalledWith("disconnect_host", expect.anything());
     expect(hostIndicatorClass("h1")).toContain("ind-on");
     expect(tileTitles()).toContain("s1");
@@ -4475,26 +4394,25 @@ describe("main: A3 -- ein gescheitertes 'Edit' laesst keinen scheinbar verbunden
       (tile) => tile.querySelector(".tile-title")?.textContent === "s1",
     )?.querySelector<HTMLElement>(".tile-lock");
     expect(strip?.hidden).toBe(true);
-    // Und der Host ist noch da (der Eintrag ist ja gespeichert geblieben) --
-    // sonst pruefte der Test oben nur, dass gar nichts mehr existiert.
+    // And the host is still there (its entry stayed saved); otherwise the
+    // checks above would only show that nothing exists any more.
     expect(() => hostRow("h1")).not.toThrow();
   });
 });
 
-// --- Paket 2.5, Aufgabe 4: dieselbe Frage, dieselbe Antwort ---
+// --- One question, one answer ---
 //
-// "Darf diese Aktion auf einem nicht verbundenen Host laufen?" bekam an zwei
-// Nachbar-Rueckrufen die gegenteilige Antwort: `onNewSession` faengt den Fall
-// ab, das Oeffnen einer Sessionzeile reichte ungeprueft an
-// `state.openSession` durch. Folge: die Kachel wird belegt (und verdraengt
-// womoeglich eine LAUFENDE Session), die Seitenleiste zeigt gruen "Open", und
-// im Kachelkopf stehen Titel und Hostname ueber einem leeren Rechteck.
+// May this action run on a host that is not connected? Every path must give
+// the same answer. The sidebar keeps the session rows of a disconnected host;
+// without a guard, opening one would take a tile (maybe displacing a RUNNING
+// session), mark the row as open, and show title and host name in the tile
+// head above an empty box. A click on the row connects the host first
+// instead (UX spec §7.3).
 
-/** Verbindet den gespeicherten Host, klappt ihn auf und trennt ihn wieder --
- * die Sessionzeilen bleiben dabei stehen (nur die Kacheln werden geraeumt).
- * Genau diese Vorrichtung braucht die Wache: ein getrennter Host mit LEERER
- * Sessionliste koennte sie nicht von "es ist ohnehin nichts zu oeffnen"
- * unterscheiden. */
+/** Connects the saved host, expands it and disconnects it again; the session
+ * rows stay (only the tiles are cleared). The guard needs exactly this
+ * fixture: with an EMPTY session list, a test could not tell the guard from
+ * "there is nothing to open anyway". */
 async function connectExpandThenDisconnect(): Promise<void> {
   setupSavedHost();
   main();
@@ -4505,7 +4423,7 @@ async function connectExpandThenDisconnect(): Promise<void> {
   hostActionButton("h1", "Disconnect").click();
   await flush();
 
-  // Vorbedingungen: getrennt, und die Zeile ist trotzdem noch da.
+  // Preconditions: disconnected, and the row is still there.
   expect(hostIndicatorClass("h1")).toContain("ind-off");
   expect(() => sessionButton("h1", "s1")).not.toThrow();
   expect(tileTitles()).not.toContain("s1");
@@ -4515,28 +4433,24 @@ function globalErrorText(): string {
   return document.querySelector(".global-error-banner")?.textContent ?? "";
 }
 
-// --- Paket 2.5, Aufgabe 2: der Tastaturfokus folgt der Kachel ---
+// --- The keyboard focus follows the tile ---
 //
-// Designsystem §7.5: "ist sie als Kachel sichtbar, FOLGT DER TASTATURFOKUS
-// DORTHIN". §6.2 definiert die drei Fokussignale als "hier landen meine
-// Tastendruecke". Beide Zusagen waren unwahr: `grid.ts` enthielt keinen
-// einzigen `.focus()`-Aufruf. `Ctrl+Shift+2` verschob Kante, Kopf, Badge und
-// `aria-current` -- und jeder Tastendruck landete weiter im vorigen Terminal.
+// The three focus signals of a tile (edge, head, badge; design system spec
+// 2026-07-27 §6.2) say "my key presses land here". So whatever moves them and
+// `aria-current`, such as Ctrl+Shift+1-9 (grid spec 2026-10-19 §5.7), must move
+// the DOM focus into that tile's terminal as well; otherwise every key press
+// would still land in the terminal before.
 
-/** Wie oft `focus()` auf dem Terminal dieser Session gerufen wurde.
- *
- * Gemessen wird durchweg in DIFFERENZEN, nie gegen einen absoluten Wert:
- * `main()` laeuft je Test frisch, aber Zusagen aus FRUEHEREN Tests dieser
- * Datei koennen waehrend eines `flush()` noch aufloesen und dabei die
- * Fortsetzung ihres eigenen (laengst vergessenen) `main()`-Laufs ausfuehren.
- * Ein absoluter Zaehler haette also von der Reihenfolge der Tests abgehangen
- * -- diese Datei mockt `./terminal` bewusst dateiweit. */
+/** How often `focus()` was called on this session's terminal in the running
+ * test (`beforeEach` clears the counts, and the mock counts only tiles in the
+ * document). Most tests compare with the count before their action, because
+ * the setup opens sessions, and opening one focuses its tile as well. */
 function focusCount(key: string): number {
   return terminalHoisted.focusCountByKey.get(key) ?? 0;
 }
 
-describe("main: A2 -- der Tastaturfokus folgt der Kachel", () => {
-  it("legt den Fokus nach Ctrl+Shift+2 in das Terminal der zweiten sichtbaren Kachel", async () => {
+describe("main: the keyboard focus follows the tile", () => {
+  it("puts the focus into the terminal of the second visible tile on Ctrl+Shift+2", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
@@ -4553,7 +4467,7 @@ describe("main: A2 -- der Tastaturfokus folgt der Kachel", () => {
     expect(focusCount("r-h1/s1")).toBe(beforeS1);
   });
 
-  it("legt den Fokus in das frisch montierte Terminal, wenn eine Session aus der Seitenleiste geoeffnet wird", async () => {
+  it("puts the focus into the newly mounted terminal when a session is opened from the sidebar", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     const before = focusCount("r-h1/s2");
@@ -4564,17 +4478,16 @@ describe("main: A2 -- der Tastaturfokus folgt der Kachel", () => {
     expect(focusCount("r-h1/s2")).toBe(before + 1);
   });
 
-  it("zieht den Fokus NICHT an sich, wenn im Hintergrund eine Sessionliste eintrifft", async () => {
+  it("does NOT take the focus when a session list arrives in the background", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
     await flush();
 
-    // Der Refresh wird abgesetzt und HAENGT -- so laesst sich der Fokus
-    // danach dorthin legen, wo ihn der Nutzer haette, und die Antwort trifft
-    // erst ein, wenn er dort steht. (Ein Klick auf "Reload sessions" nach dem
-    // Fokussieren bewegte den Fokus im Fenster selbst; er taugt hier deshalb
-    // nicht als Ausloeser.)
+    // The refresh is sent and HANGS, so the focus can then be put where the
+    // user would have it, and the answer arrives only once it is there. (A
+    // click on "Reload sessions" after focusing would move the focus in the
+    // window itself, so it cannot be the trigger here.)
     let resolveList!: (listed: SessionListDto) => void;
     invokeMock.mockImplementation((command: string) => {
       if (command === "list_sessions") {
@@ -4587,46 +4500,44 @@ describe("main: A2 -- der Tastaturfokus folgt der Kachel", () => {
     hostActionButton("h1", "Reload sessions").click();
     await flush();
 
-    // Vorbedingung, ohne die dieser Test nichts pruefen koennte: es gibt
-    // ueberhaupt eine fokussierte Kachel mit montiertem Terminal. Bei
-    // `focusedTile === null` (dem Startwert) waere auch die FALSCHE Umsetzung
-    // -- bei jedem Neuzeichnen fokussieren -- ein Nichtstun, der Test waere
-    // gruen und die Gegenprobe liefe leer.
+    // A precondition without which this test could check nothing: there is
+    // a focused tile with a mounted terminal at all. With `focusedTile ===
+    // null` (the start value), the WRONG implementation, focusing on every
+    // render, would do nothing either; the test would pass without checking
+    // anything.
     expect(state1FocusedTileHasTerminal()).toBe(true);
     const before = focusCount("r-h1/s1");
     const sidebarButton = hostActionButton("h1", "New session");
     sidebarButton.focus();
     expect(document.activeElement).toBe(sidebarButton);
 
-    // Jetzt landet die Liste: ein vollstaendiges Neuzeichnen, ohne dass der
-    // Nutzer irgendetwas getan haette.
+    // Now the list arrives: a full render without the user doing anything.
     resolveList(sessionList(["s1", "s2"]));
     await flush();
 
-    // Der Fokuswunsch reist mit der AKTION, nicht mit dem Zustand. Ein
-    // `focus()` in `render()`/`reconcile` bestuende die beiden Tests darueber
-    // und risse dem Nutzer trotzdem mitten im Tippen den Cursor aus der
-    // Seitenleiste.
+    // The wish for focus travels with the ACTION, not with the state. A
+    // `focus()` in `render()` or `reconcile` would pass the two tests above
+    // and still pull the cursor out of the sidebar while the user types.
     expect(focusCount("r-h1/s1")).toBe(before);
     expect(document.activeElement).toBe(hostActionButton("h1", "New session"));
   });
 });
 
-/** Traegt die Kachel, die gerade den Fokusrahmen zeigt, ueberhaupt eine
- * Session? Ueber das DOM gefragt, weil `main.test.ts` keinen Griff auf den
- * `AppState` dieses Laufs hat -- `.tile.focused` setzt `grid.ts` genau fuer
- * `state.focusedTile`, und ein nichtleerer Titel heisst, dass dort ein
- * Terminal montiert ist. */
+/** Does the tile that shows the focus frame carry a session at all? Asked
+ * through the DOM, because `main.test.ts` has no handle on the `AppState` of
+ * this run: `grid.ts` sets `.tile.focused` exactly for `state.focusedTile`,
+ * and a title that is not empty means a session is assigned there (on a
+ * connected host, with its terminal mounted). */
 function state1FocusedTileHasTerminal(): boolean {
   const title = document.querySelector("#grid .tile.focused .tile-title")?.textContent ?? "";
   return title.length > 0;
 }
 
-describe("main: A4 -- eine Session eines getrennten Hosts: die Tastatur oeffnet nichts, der Klick verbindet erst", () => {
-  // UX-Spec §7.3 ersetzt die fruehere Meldung "Connect to 'h1' before opening
-  // a session.": der Klick verbindet den Host wie "Connect" und oeffnet die
-  // Session, sobald die Liste sie enthaelt.
-  it("verbindet per Klick auf die Sessionzeile und oeffnet die Session danach, mit Fokus", async () => {
+describe("main: a session of a disconnected host: the keyboard opens nothing, a click connects first", () => {
+  // UX spec §7.3: a click connects the host like "Connect" and opens the
+  // session as soon as the list contains it; no "Connect to 'h1'" message
+  // appears.
+  it("connects on a click on the session row, then opens the session with the focus", async () => {
     await connectExpandThenDisconnect();
     const connects = () => invokeMock.mock.calls.filter(([command]) => command === "connect_host").length;
     expect(connects()).toBe(1);
@@ -4637,12 +4548,12 @@ describe("main: A4 -- eine Session eines getrennten Hosts: die Tastatur oeffnet 
     expect(connects()).toBe(2);
     expect(hostIndicatorClass("h1")).toContain("ind-on");
     expect(tileTitles()).toContain("s1");
-    // Der Klick war die Absicht des Nutzers: der Fokus folgt in die Kachel.
+    // The click was the user's intent: the focus follows into the tile.
     expect(focusCount("r2/s1")).toBe(1);
     expect(globalErrorText()).not.toContain("Connect to 'h1'");
   });
 
-  it("session.next oeffnet nie eine Session, auch keine eines getrennten Hosts (Spec 2026-10-19 §5.7)", async () => {
+  it("session.next never opens a session, not even one of a disconnected host (grid spec 2026-10-19 §5.7)", async () => {
     await connectExpandThenDisconnect();
     const connects = () => invokeMock.mock.calls.filter(([command]) => command === "connect_host").length;
     expect(connects()).toBe(1);
@@ -4654,14 +4565,11 @@ describe("main: A4 -- eine Session eines getrennten Hosts: die Tastatur oeffnet 
     expect(connects()).toBe(1);
   });
 
-  // Die zweite Haelfte derselben Frage, aus dem Gutachten zu diesem Paket:
-  // die erste Fassung der Wache sperrte AUCH den Fall aus, in dem gar nichts
-  // zu oeffnen ist. Beide Tests darueber fahren `disconnected` -- den einen
-  // Zustand, in dem keine Kachel dieses Hosts sichtbar sein KANN. Der
-  // schaedliche Fall ist `failed`: dort bleibt die Kachel mitsamt Sperrleiste
-  // stehen (Zusage aus Paket 1), und genau zu ihr muss der Nutzer
-  // zurueckkommen koennen.
-  it("wechselt zu einer bereits sichtbaren Kachel, auch wenn der Host fehlgeschlagen ist", async () => {
+  // The other half of the same question: a guard must not shut out a mere
+  // focus change. Both tests above use `disconnected`, where the disconnect
+  // has closed the host's tiles. With `failed` the tile stays (see
+  // `Host.runtimeId`), and the user must be able to come back to it.
+  it("switches to a tile already visible, even when the host has failed", async () => {
     setupSavedHost({ failSessionCall: 2 });
     main();
     await flush();
@@ -4674,8 +4582,8 @@ describe("main: A4 -- eine Session eines getrennten Hosts: die Tastatur oeffnet 
     emitTransportLost("r1");
     await flush();
 
-    // Vorbedingungen: Host ohne Verbindung (er wird selbst neu verbunden,
-    // UX-Spec §5.4) UND die Kachel steht noch.
+    // Preconditions: the host has no connection (it reconnects by itself,
+    // UX spec §5.4) AND the tile is still there.
     expect(hostIndicatorClass("h1")).not.toContain("ind-on");
     expect(tileTitles()).toContain("s1");
     const before = focusCount("r1/s1");
@@ -4683,28 +4591,27 @@ describe("main: A4 -- eine Session eines getrennten Hosts: die Tastatur oeffnet 
     chord("1");
     await flush();
 
-    // Kein Belegen, sondern ein reiner Fokuswechsel -- `assignTile` Punkt 1.
-    // Die Wache darf hier nicht greifen, sonst ist die Kachel per Tastatur
-    // unerreichbar und §7.5 gebrochen.
+    // A mere focus change, no placement: Ctrl+Shift+1 focuses the tile at
+    // position 1 (grid spec 2026-10-19 §5.7). No guard on the host state may
+    // stand in the way, or the tile could not be reached by keyboard.
     expect(focusCount("r1/s1")).toBe(before + 1);
     expect(globalErrorText()).not.toContain("Connect to 'h1'");
     expect(tileTitles()).toContain("s1");
   });
 
-  // Die drei Wachen, die den Backend-Aufruf gar nicht erst absetzen. Ohne
-  // diese Tests liessen sie sich ersatzlos loeschen (Gutachten zu diesem
-  // Paket): das Ergebnis waere zwar dasselbe -- das Backend antwortet auf
-  // eine unbekannte ID mit "host not connected" --, aber jeweils ueber einen
-  // sinnlosen IPC-Weg, und im Fall von `createSession` mit einer Meldung, die
-  // der Nutzer nicht deuten kann.
-  it("setzt fuer einen getrennten Host gar kein list_sessions ab", async () => {
+  // Guards that do not send the backend call at all. Without the tests below
+  // they could be deleted without a visible change: the backend answers an
+  // unknown ID with "host not connected" anyway, but over a pointless IPC
+  // round trip, and for `createSession` with a message the user cannot make
+  // sense of.
+  it("sends no list_sessions at all for a disconnected host", async () => {
     await connectExpandThenDisconnect();
     invokeMock.mockClear();
 
-    // Seit Aufgabe 19, Fixrunde 1 (F) ist "Reload sessions" an einem
-    // getrennten Host deaktiviert, ein echter Klick kommt nicht an. Die Wache
-    // in `refreshSessions` bleibt die zweite Linie; ein ausgeloestes
-    // Klickereignis erreicht den Horcher trotz `disabled` und prueft sie.
+    // "Reload sessions" is disabled on a disconnected host, so a real click
+    // does not arrive. The guard in `refreshSessions` stays as the second
+    // line; a dispatched click event reaches the listener despite `disabled`
+    // and tests it.
     const reload = hostActionButton("h1", "Reload sessions");
     expect(reload.disabled).toBe(true);
     reload.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
@@ -4713,7 +4620,7 @@ describe("main: A4 -- eine Session eines getrennten Hosts: die Tastatur oeffnet 
     expect(invokeMock).not.toHaveBeenCalledWith("list_sessions", expect.anything());
   });
 
-  it("setzt kein create_session ab, wenn der Host waehrend des offenen Dialogs wegbricht", async () => {
+  it("sends no create_session when the host goes away while the dialog is open", async () => {
     setupSavedHost();
     main();
     await flush();
@@ -4724,9 +4631,10 @@ describe("main: A4 -- eine Session eines getrennten Hosts: die Tastatur oeffnet 
     const panel = document.querySelector(".dialog-panel");
     expect(panel).not.toBeNull();
 
-    // Der Dialog steht -- und in dieser Zeit trennt der Nutzer den Host
-    // ueber die Seitenleiste. Genau das Fenster, in dem `createSession` mit
-    // einem Host ohne Laufzeit-ID aufgerufen werden kann.
+    // While the dialog is open the host stops being connected (the test
+    // clicks the sidebar's "Disconnect" directly). That is the window in
+    // which `createSession` can be called for a host without a live
+    // connection.
     hostActionButton("h1", "Disconnect").click();
     await flush();
     invokeMock.mockClear();
@@ -4742,18 +4650,15 @@ describe("main: A4 -- eine Session eines getrennten Hosts: die Tastatur oeffnet 
   });
 });
 
-// B4, Test 3: drei Meldungen waren in KEINEM Test gepinnt --
-// `session.error`, `terminal.openFailed` und `app.hostsLoadFailed`. Genau
-// die drei, die den Rohtext des Backends als erste Zeile zeigten. Ein
-// Textdurchgang ohne Deckung koennte sie beim naechsten Mal wieder
-// verlieren, ohne dass etwas rot wird.
-//
-// Geprueft wird beides: die HANDLUNG steht im Banner, der Rohtext bleibt
-// erreichbar -- seit UX-Spec §10 nur noch ueber "Copy details" am Banner,
-// nicht mehr im sichtbaren Satz. Nur das eine zu pruefen liesse die jeweils
-// andere Haelfte still verschwinden. Den Schluessel `app.hostsLoadFailed` gibt
-// es seither nicht mehr: dort steht der Satz des Backends ganz.
-describe("main: B4 -- die Meldungen nennen eine Handlung und behalten den Rohtext", () => {
+// These tests pin the messages, so that a pass over the texts cannot lose one
+// without a test failing. Both halves are checked: the banner names an
+// ACTION, and the backend's raw text stays reachable, by UX spec §10 only
+// through "Copy details" on the banner, not in the visible sentence. Checking
+// only one half would let the other vanish quietly. Where the backend's
+// sentence itself says what to do (UX spec §10: the cause of a failed
+// removal, an unconfirmed kill, `outcome_unknown` on create, an unreadable
+// settings file), it stays visible.
+describe("main: messages name an action and keep the raw text", () => {
   let written: string[] = [];
   beforeEach(() => {
     written = [];
@@ -4767,7 +4672,7 @@ describe("main: B4 -- die Meldungen nennen eine Handlung und behalten den Rohtex
     delete (navigator as { clipboard?: unknown }).clipboard;
   });
 
-  /** Nur der Satz des Banners, ohne die Beschriftungen seiner Knoepfe. */
+  /** Only the banner's sentence, without the labels of its buttons. */
   function bannerMessage(): string {
     return document.querySelector(".global-error-banner > span")?.textContent ?? "";
   }
@@ -4776,7 +4681,7 @@ describe("main: B4 -- die Meldungen nennen eine Handlung und behalten den Rohtex
       (b) => b.textContent === "Copy details",
     );
   }
-  /** Klickt "Copy details" und liefert, was in der Zwischenablage landet. */
+  /** Clicks "Copy details" and returns what lands in the clipboard. */
   async function copyDetails(): Promise<string | undefined> {
     const button = copyDetailsButton();
     expect(button?.hidden).toBe(false);
@@ -4785,7 +4690,7 @@ describe("main: B4 -- die Meldungen nennen eine Handlung und behalten den Rohtex
     return written[written.length - 1];
   }
 
-  it("session.error: sagt, was zu tun ist; der Backend-Text steht in Copy details", async () => {
+  it("session.error: says what to do; the backend's text is in Copy details", async () => {
     setupDom();
     setupSavedHost();
     main();
@@ -4815,15 +4720,16 @@ describe("main: B4 -- die Meldungen nennen eine Handlung und behalten den Rohtex
     expect(await copyDetails()).toBe(`${appVersionLine()}\nno route to host`);
   });
 
-  it("terminal.openFailed: nennt die Session und was zu tun ist; der Backend-Text steht in Copy details", async () => {
+  it("terminal.openFailed: names the session and what to do; the backend's text is in Copy details", async () => {
     setupDom();
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
     await flush();
 
-    // Der Weg, auf dem diese Meldung im Betrieb entsteht: `terminal.ts`
-    // reicht die Ablehnung von `open_terminal` an `onTerminalError` weiter.
+    // The path this message takes in the app: `terminal.ts` reports the
+    // rejected `open_terminal` through its `onError`, and the grid passes it
+    // on to `onTerminalError`.
     terminalHoisted.errorByKey.get("r-h1/s1")!({ kind: "open", detail: "no terminal open for this session" });
     await flush();
 
@@ -4831,7 +4737,7 @@ describe("main: B4 -- die Meldungen nennen eine Handlung und behalten den Rohtex
     expect(await copyDetails()).toBe(`${appVersionLine()}\nno terminal open for this session`);
   });
 
-  it("terminal.capacity: nennt den Host und was zu tun ist; der Backend-Text steht in Copy details (Spec 2026-10-19 §8.3)", async () => {
+  it("terminal.capacity: names the host and what to do; the backend's text is in Copy details (grid spec 2026-10-19 §8.3)", async () => {
     setupDom();
     await setupTwoHostsThreeSessions();
     expandHost("h1");
@@ -4847,9 +4753,9 @@ describe("main: B4 -- die Meldungen nennen eine Handlung und behalten den Rohtex
     expect(await copyDetails()).toBe(`${appVersionLine()}\n${detail}`);
   });
 
-  // UX-Spec §6.9: frueher landete jeder Fehler aus `terminal.ts` im Text fuers
-  // Oeffnen, auch ein abgelehntes Kopieren.
-  it("ein Kopierfehler zeigt den Text fuers Kopieren, nicht den fuers Oeffnen", async () => {
+  // UX spec §6.9: every error path of `terminal.ts` has its own text, so a
+  // refused copy must not show the text for opening.
+  it("a copy error shows the text for copying, not the one for opening", async () => {
     setupDom();
     await setupTwoHostsThreeSessions();
     expandHost("h1");
@@ -4864,10 +4770,10 @@ describe("main: B4 -- die Meldungen nennen eine Handlung und behalten den Rohtex
     expect(await copyDetails()).toBe(`${appVersionLine()}\nNotAllowedError: Document is not focused.`);
   });
 
-  // Wie das Beenden ausging, ist nicht immer bekannt (`outcome_unknown`): der
-  // Satz behauptet deshalb nicht selbst, die Session laufe noch, und zeigt den
-  // Satz des Backends, der sagt, was zu tun ist.
-  it("session.killFailed: nennt die Session und den Grund des Backends, ohne eigene Behauptung", async () => {
+  // How the kill ended is not always known (`outcome_unknown`), so the
+  // sentence does not claim by itself that the session still runs. It shows
+  // the backend's sentence, which says what to do.
+  it("session.killFailed: names the session and the backend's reason, without a claim of its own", async () => {
     const OUTCOME_UNKNOWN =
       "The remote operation may have taken effect, but its final outcome could not be confirmed. " +
       "Refresh the session list before trying again. command timed out";
@@ -4889,9 +4795,9 @@ describe("main: B4 -- die Meldungen nennen eine Handlung und behalten den Rohtex
     expect(await copyDetails()).toBe(`${appVersionLine()}\n${OUTCOME_UNKNOWN}`);
   });
 
-  // Der Satz des Backends nennt Ursache und Pfad -- ohne ihn wuesste niemand,
-  // welche Datei warum nicht geschrieben werden konnte.
-  it("sidebar.removeFailed: zeigt den Grund des Backends im Satz", async () => {
+  // The backend's sentence names the cause and the path; without it nobody
+  // would know which file could not be written, or why.
+  it("sidebar.removeFailed: shows the backend's reason in the sentence", async () => {
     const CAUSE = "could not replace C:\\x\\settings.toml: Access is denied. (os error 5)";
     setupDom();
     invokeMock.mockImplementation((command: string) => {
@@ -4909,10 +4815,10 @@ describe("main: B4 -- die Meldungen nennen eine Handlung und behalten den Rohtex
     expect(await copyDetails()).toBe(`${appVersionLine()}\n${CAUSE}`);
   });
 
-  // Jeder Platzhalter wird genau einmal ersetzt: ein Label, das selbst wie ein
-  // Platzhalter aussieht, bleibt woertlich stehen und nimmt den Grund des
-  // Backends nicht ein zweites Mal auf.
-  it("sidebar.removeFailed: ein Label mit '{message}' bleibt woertlich stehen", async () => {
+  // Each placeholder is replaced exactly once: a label that itself looks like
+  // a placeholder stays literal and does not take in the backend's reason a
+  // second time.
+  it("sidebar.removeFailed: a label with '{message}' stays literal", async () => {
     setupDom();
     invokeMock.mockImplementation((command: string) => {
       if (command === "list_hosts") return Promise.resolve([hostEntry({ label: "a{message}" })]);
@@ -4928,10 +4834,10 @@ describe("main: B4 -- die Meldungen nennen eine Handlung und behalten den Rohtex
     expect(bannerMessage()).toBe("Could not remove 'a{message}': boom. The saved host was kept and is disconnected.");
   });
 
-  // `outcome_unknown`: das Anlegen hat vielleicht gewirkt. "Try again" ohne
-  // Blick in die Liste legte eine zweite Session an -- der Satz des Backends
-  // sagt, erst die Liste neu zu laden, und steht deshalb ganz da.
-  it("session.error bei outcome_unknown: zeigt den Satz des Backends ganz, ohne 'try again'", async () => {
+  // `outcome_unknown`: the create may have taken effect. "Try again" without
+  // a look at the list would create a second session. The backend's sentence
+  // says to reload the list first, so it is shown whole.
+  it("session.error on outcome_unknown: shows the backend's sentence whole, without 'try again'", async () => {
     const OUTCOME_UNKNOWN =
       "The remote operation may have taken effect, but its final outcome could not be confirmed. " +
       "Refresh the session list before trying again. command timed out";
@@ -4960,7 +4866,7 @@ describe("main: B4 -- die Meldungen nennen eine Handlung und behalten den Rohtex
     expect(bannerMessage()).not.toContain("then try again");
   });
 
-  it("ein Banner ohne Backend-Text bietet kein Copy details an", async () => {
+  it("a banner without backend text offers no Copy details", async () => {
     setupDom();
     listenMock.mockImplementation((eventName, handler) => {
       listeners.set(eventName, handler as (event: { payload: unknown }) => void);
@@ -4974,10 +4880,11 @@ describe("main: B4 -- die Meldungen nennen eine Handlung und behalten den Rohtex
     expect(copyDetailsButton()?.hidden).toBe(true);
   });
 
-  // Das Backend schickt einen ganzen Satz (`could not load <path>: <reason>`,
-  // auch fuer die neuere Datei), und das Frontend zeigt ihn ganz -- ohne
-  // zweiten Satz davor oder dahinter, der fuer die neuere Datei falsch waere.
-  it("unlesbare Einstellungsdatei: zeigt den Satz des Backends ganz", async () => {
+  // The backend sends a whole sentence (`could not load <path>: <reason>`,
+  // also for a file saved by a newer version), and the frontend shows it
+  // whole, with no second sentence before or after it, which would be wrong
+  // for the newer file.
+  it("unreadable settings file: shows the backend's sentence whole", async () => {
     setupDom();
     const sentence =
       "could not load C:\\Users\\x\\AppData\\Roaming\\io.github.itbrain258.aidevbridge\\settings.toml: Your settings were saved by a newer " +
@@ -4992,31 +4899,31 @@ describe("main: B4 -- die Meldungen nennen eine Handlung und behalten den Rohtex
     expect(document.querySelector("#grid [role=alert]")?.textContent).toBe(sentence);
   });
 
-  // UX-Spec §10: fuer eine abgelaufene Hostschluesselfrage genau EIN sichtbarer
-  // Text -- ihn liefert das Backend mit `connect_timeout`, und er steht dort,
-  // wo jeder Verbindungsfehler steht. Die Rueckfrage selbst schliesst still.
-  // Der Hinweis der Seitenleiste ist kein Alert (er wird bei jedem Neuzeichnen
-  // neu gebaut); angesagt wird der Satz deshalb einmal ueber die hoefliche
-  // Live-Region, wie frueher ueber die Meldung der Rueckfrage.
+  // An expired host key prompt leaves exactly ONE visible text, the sentence
+  // UX spec §10 gives for it: the backend sends it with `connect_timeout`, and
+  // it shows where every connection error shows. The prompt itself closes
+  // without a word. The sidebar notice is not an alert (it is rebuilt on
+  // every redraw), so the sentence is announced once through the polite live
+  // region.
   const EXPIRED = "The host key wasn't confirmed in time, so aidevbridge didn't connect.";
 
   function expireHostKeyPrompt(request: HostKeyRequestLike): void {
-    // Das Backend gibt die Frage auf: erst das Ereignis, dann die Antwort auf
+    // The backend closes the prompt: first this event, then its answer to
     // `connect_host`.
     listeners.get("hostkey://request-closed")?.({
       payload: { request_id: request.request_id, expires_at_unix_ms: request.expires_at_unix_ms, reason: "expired" },
     });
   }
 
-  /** Die hoeflichen Regionen, in denen `text` vorkommt -- auch als Teil eines
-   * laengeren Satzes: die Ansage stellt den Host davor. */
+  /** The polite regions that contain `text`, also as part of a longer
+   * sentence: the announcement puts the host in front of it. */
   function politeRegionsWith(text: string): HTMLElement[] {
     return Array.from(document.querySelectorAll<HTMLElement>('[aria-live="polite"]')).filter(
       (region) => region.textContent?.includes(text),
     );
   }
 
-  it("eine abgelaufene Hostschluesselfrage zeigt genau einen Text, den aus §10, und sagt ihn einmal an", async () => {
+  it("an expired host key prompt shows exactly one text, the one of UX spec §10, and announces it once", async () => {
     let failConnect!: (error: unknown) => void;
     invokeMock.mockImplementation((command: string) => {
       if (command === "list_hosts") return Promise.resolve([hostEntry()]);
@@ -5039,24 +4946,25 @@ describe("main: B4 -- die Meldungen nennen eine Handlung und behalten den Rohtex
     await flush();
 
     expect(document.getElementById("host-key-prompt-root")!.textContent).toBe("");
-    // Sichtbar genau einmal: im Hinweis der Seitenleiste.
+    // Visible exactly once: in the sidebar notice.
     expect(hostRow("h1").parentElement!.querySelector(".host-notice-message")?.textContent).toBe(EXPIRED);
-    // Angesagt genau einmal, mit dem Host davor: die hoefliche Live-Region
-    // ausserhalb von #app, kein Alert.
+    // Announced exactly once, with the host in front: the polite live region
+    // outside #app, not an alert.
     const live = politeRegionsWith(EXPIRED);
     expect(live).toHaveLength(1);
     expect(live[0].textContent).toBe(`Connection to h1 failed. ${EXPIRED}`);
     expect(document.getElementById("app")!.contains(live[0])).toBe(false);
     expect(Array.from(document.querySelectorAll('[role="alert"]')).some((n) => n.textContent?.includes(EXPIRED))).toBe(false);
-    // Ein spaeteres Neuzeichnen (hier das Aufklappen) leert die Ansage nicht --
-    // geleert wird nur die Zahl der Wartenden, wenn niemand mehr wartet.
+    // A later redraw (here expanding the host) does not clear the
+    // announcement; only the count of waiting sessions is cleared, once nobody
+    // waits any more.
     expandHost("h1");
     expect(politeRegionsWith(EXPIRED)).toHaveLength(1);
   });
 
-  // Erststart und "Add host" sagen den Satz schon ueber ihre Alert-Zeile an;
-  // die Live-Region schweigt dort, sonst kaeme er zweimal.
-  it("auf dem Weg des Erststarts sagt nur die Alert-Zeile die abgelaufene Frage an", async () => {
+  // The first run and "Add host" already announce the sentence through their
+  // alert line; the live region stays silent there, or it would come twice.
+  it("on the first-run path only the alert line announces the expired prompt", async () => {
     let failConnect!: (error: unknown) => void;
     invokeMock.mockImplementation((command: string) => {
       if (command === "list_hosts") return Promise.resolve([]);
@@ -5086,18 +4994,12 @@ describe("main: B4 -- die Meldungen nennen eine Handlung und behalten den Rohtex
   });
 });
 
-// B4, Test 4: Seitenleiste und Kachel duerfen sich nicht widersprechen.
-//
-// Nachpruefbares Kriterium statt Absichtserklaerung, und ausdruecklich NICHT
-// ueber die Wortlaute: der 32-px-Streifen traegt einen Satz, das
-// Meta-Label der Seitenleistenzeile ein kurzes Wort -- sie DUERFEN
-// verschieden klingen. Gleich sein muss der ZUSTAND, den beide zeigen.
-//
-// Die Fehlerklasse dahinter ist real: es gibt ZWEI i18n-Schluessel
-// (`sidebar.state.inputLocked` und `tile.inputLocked`), und wer nur einen
-// aendert, bekommt zwei Ansichten, die dasselbe verschieden behaupten --
-// ohne dass ein Test rot wird, denn jeder pinnt seinen eigenen.
-describe("main: B4 -- Seitenleiste und Kachel zeigen denselben Zustand", () => {
+// Sidebar and tile must not contradict each other. The tests check the STATE
+// both show, the warning sign in the session row and the lock strip in the
+// tile, and explicitly NOT their wording: each view has its own i18n key
+// (`sidebar.state.inputLocked`, `tile.inputLocked`) and its own tests, which
+// would stay green if the two views disagreed.
+describe("main: sidebar and tile show the same state", () => {
   const sidebarWarn = () =>
     sessionButton("h1", "s1").querySelector(".ind-warn") !== null;
   const tileStrip = () =>
@@ -5105,38 +5007,37 @@ describe("main: B4 -- Seitenleiste und Kachel zeigen denselben Zustand", () => {
       (el) => el.querySelector(".tile-title")?.textContent === "s1",
     )?.querySelector<HTMLElement>(".tile-lock")?.hidden === false;
 
-  it("zeigt Warndreieck UND Sperrstreifen zusammen, und keines von beidem ohne Sperre", async () => {
+  it("shows the warning sign AND the lock strip together, and neither without a lock", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
     await flush();
 
-    // Ausgangszustand: beide sagen "nicht gesperrt".
+    // At the start both say "not locked".
     expect(sidebarWarn()).toBe(false);
     expect(tileStrip()).toBe(false);
 
-    // Ein verlorener Kanal sperrt bei lebendem Host nicht mehr, die Kachel
-    // haengt sich still neu an (UX-Spec §5.5) -- und auch dabei sagen beide
-    // dasselbe: nicht gesperrt.
+    // A lost channel on a live host does not lock: the tile reattaches
+    // quietly (UX spec §5.5), and meanwhile both say the same, not locked.
     terminalHoisted.lostByKey.get("r-h1/s1")!();
     await flush();
     expect(sidebarWarn()).toBe(false);
     expect(tileStrip()).toBe(false);
 
-    // Gesperrt wird ein Kanal, der gar nicht erst aufgeht.
+    // What locks is a channel that never opens.
     terminalHoisted.openFailedByKey.get("r-h1/s1")!();
     await flush();
 
-    // Und jetzt beide dasselbe -- nicht die eine ohne die andere.
+    // And now both say the same, not one without the other.
 
     expect(sidebarWarn()).toBe(true);
     expect(tileStrip()).toBe(true);
   });
 
-  // UX-Spec §5.4: waehrend die App den Host selbst neu verbindet, ist alles
-  // ruhig -- Hostzeile, Kachel und Sessionzeile; erst wenn die Reihe ohne
-  // Verbindung endet, zeigen Seitenleiste und Kachel wieder gemeinsam die Sperre.
-  it("zeigt waehrend des Neuverbindens weder Warndreieck noch Sperrstreifen, danach beide", async () => {
+  // UX spec §5.4: while the app reconnects the host by itself, host row, tile
+  // and session row stay quiet. Only when the series ends without a
+  // connection do sidebar and tile show the lock again, together.
+  it("shows neither the warning sign nor the lock strip while reconnecting, and both afterwards", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
@@ -5152,7 +5053,7 @@ describe("main: B4 -- Seitenleiste und Kachel zeigen denselben Zustand", () => {
     expect(sidebarWarn()).toBe(false);
     expect(tileStrip()).toBe(false);
 
-    // Der Versuch scheitert an der Anmeldung: die Reihe endet.
+    // The attempt fails at authentication: the series ends.
     window.dispatchEvent(new Event("focus"));
     await flush();
     expect(hostRow("h1").parentElement!.querySelector(".host-quiet")).toBeNull();
@@ -5161,30 +5062,29 @@ describe("main: B4 -- Seitenleiste und Kachel zeigen denselben Zustand", () => {
   });
 });
 
-// Die beiden Fehlerpfade von `killSession`. Sie waren nach dem
-// Gutachten-Fixdurchgang ungedeckt: B4s Deckungsgegenprobe (jeden Schluessel
-// auf Unsinn setzen) blieb fuer `session.killFailed` UND
-// `session.killedListStale` gruen -- gemessen, nicht vermutet.
-describe("main: B3 -- was passiert, wenn das Beenden schiefgeht", () => {
+// The kill of a session and the two error paths of `killSession`: the kill
+// itself fails (`session.killFailed`), or only the list read after it
+// (`session.killedListStale`).
+describe("main: what happens when a kill goes wrong", () => {
   async function killFirstSession(): Promise<void> {
     expandHost("h1");
     const row = () => sessionButton("h1", "s1").closest(".sb-session-row") as HTMLElement;
     row().querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
-    // NEU abgefragt: der Klick oben hat ein `render()` ausgeloest, die alte
-    // Referenz haengt seither in einem abgehaengten Baum -- dieselbe Regel,
-    // die `sidebar.ts` fuer seine eigenen Fokusrettungen niederlegt (ueber
-    // WERTE suchen, nie ueber gemerkte Elemente).
+    // Queried AGAIN: the click above caused a `render()`, and the old
+    // reference now hangs in a detached tree. The same rule `sidebar.ts`
+    // follows for its own focus rescues (`focusKey`): look things up by
+    // VALUE, never through a remembered element.
     row()
       .querySelector<HTMLButtonElement>(".session-confirm-kill .host-confirm-btn-danger")!
       .click();
     await flush();
   }
 
-  // Der Kill wartet hinter einem Anlegen auf demselben Host. Bis er laeuft,
-  // bringt die Liste des Anlegens unter dem Namen eine andere Session (dort
-  // beendet und gleichnamig neu angelegt). Beendet wird die, die die
-  // Rueckfrage zeigte.
-  it("beendet die bestaetigte Session, auch wenn unter dem Namen inzwischen eine andere steht", async () => {
+  // The kill waits behind a create on the same host. Before it runs, the
+  // create's list brings another session under the same name (ended on the
+  // host and created again with that name). The kill ends the session the
+  // confirmation showed.
+  it("ends the confirmed session, even when another one holds its name by now", async () => {
     await setupTwoHostsThreeSessions();
     const previous = invokeMock.getMockImplementation()!;
     let s1Id = 3;
@@ -5211,7 +5111,7 @@ describe("main: B3 -- was passiert, wenn das Beenden schiefgeht", () => {
     Array.from(panel.querySelectorAll("button")).find((button) => button.textContent === "Create session")!.click();
     await flush();
     expect(invokeMock.mock.calls.filter(([command]) => command === "create_session")).toHaveLength(1);
-    // Wie `killFirstSession`, ohne erneut aufzuklappen: Der Host ist offen.
+    // Like `killFirstSession`, without expanding again: the host is open.
     const row = () => sessionButton("h1", "s1").closest(".sb-session-row") as HTMLElement;
     row().querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
     row().querySelector<HTMLButtonElement>(".session-confirm-kill .host-confirm-btn-danger")!.click();
@@ -5228,7 +5128,7 @@ describe("main: B3 -- was passiert, wenn das Beenden schiefgeht", () => {
     expect(kills[0][1]).toMatchObject({ session: "s1", sessionId: 3, serverPid: 50, serverStartTime: 1000 });
   });
 
-  it("nennt nach einem gescheiterten kill_session die Session und den Grund des Backends", async () => {
+  it("names the session and the backend's reason after a failed kill_session", async () => {
     await setupTwoHostsThreeSessions();
     const previous = invokeMock.getMockImplementation();
     invokeMock.mockImplementation(((command: string, args: never) => {
@@ -5240,16 +5140,16 @@ describe("main: B3 -- was passiert, wenn das Beenden schiefgeht", () => {
 
     await killFirstSession();
 
-    // Die Kachel ist zu -- das Backend hat den Kanal vor dem Toeten
-    // geschlossen, ein stehengelassenes Terminal waere ein totes. Ob die
-    // Session noch laeuft, weiss nur das Backend: die Meldung nennt die Session
-    // und seinen Satz, statt es selbst zu behaupten.
+    // The tile is closed: the backend closed the channel before the kill, and
+    // a terminal left standing would be a dead one. Only the backend knows
+    // whether the session still runs, so the message names the session and
+    // the backend's sentence instead of claiming it itself.
     expect(document.querySelector(".global-error-banner > span")?.textContent).toBe(
       "Couldn't confirm that the session 's1' ended: the session is still running on the host",
     );
   });
 
-  it("meldet KEIN gescheitertes Beenden, wenn nur das Nachladen der Liste scheitert", async () => {
+  it("reports NO failed kill when only reloading the list fails", async () => {
     await setupTwoHostsThreeSessions();
     const previous = invokeMock.getMockImplementation();
     invokeMock.mockImplementation(((command: string, args: never) => {
@@ -5260,19 +5160,19 @@ describe("main: B3 -- was passiert, wenn das Beenden schiefgeht", () => {
 
     await killFirstSession();
 
-    // Die Sitzung IST beendet. Ein "Could not end the session" schickte den
-    // Nutzer auf die Suche nach einem Problem, das es nicht gibt.
+    // The session IS ended. A "Could not end the session" would send the user
+    // looking for a problem that does not exist.
     expect(globalErrorText()).not.toContain("Could not end");
     expect(globalErrorText()).toContain("Reload sessions");
   });
 });
 
-// Wann der Fehlschlag einer Liste noch zaehlt: nach Create und Kill zeigt er
-// den Hinweis und setzt den Listenfehler, beim Neuladen nur den Listenfehler.
-// Ueberholt ist er nach einem Wechsel der Verbindung oder der
-// Kontrollgeneration, nach einer neueren gelungenen Liste und wenn er selbst
-// eine andere Kontrollgeneration traegt.
-describe("main: ueberholte Listenlesungen", () => {
+// When a failed list read still counts: after a create or a kill it shows the
+// banner and sets the list error (the notice in the sidebar), after a reload
+// only the list error. It is superseded after a change of the connection or
+// of the control generation, after a newer successful list, and when it
+// carries another control generation itself.
+describe("main: superseded list reads", () => {
   function deferred<T>() {
     let resolve!: (value: T) => void;
     let reject!: (reason: unknown) => void;
@@ -5288,8 +5188,8 @@ describe("main: ueberholte Listenlesungen", () => {
   function bannerText(): string | undefined {
     return document.querySelector(".global-error-banner > span")?.textContent ?? undefined;
   }
-  /** `list_sessions`, `kill_session` und `create_session` nach Vorgabe, alles
-   * uebrige wie in `setupTwoHostsThreeSessions`. */
+  /** `list_sessions` as given, `kill_session` and `create_session` succeed,
+   * everything else as in `setupTwoHostsThreeSessions`. */
   function answer(list: () => Promise<SessionListDto>): void {
     const previous = invokeMock.getMockImplementation();
     invokeMock.mockImplementation(((command: string, args: never) => {
@@ -5314,7 +5214,7 @@ describe("main: ueberholte Listenlesungen", () => {
     await flush();
   }
 
-  it("zeigt nach einem Kill keinen Hinweis, wenn die Liste erst nach einem Wechsel der Kontrollgeneration scheitert", async () => {
+  it("shows nothing after a kill when the list fails only after the control generation changed", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     const listed = deferred<SessionListDto>();
@@ -5332,7 +5232,7 @@ describe("main: ueberholte Listenlesungen", () => {
     expect(sessionListNotice()).toBeNull();
   });
 
-  it("zeigt nach einem Kill den Hinweis und setzt den Listenfehler, wenn die aktuelle Liste scheitert", async () => {
+  it("shows the banner and sets the list error after a kill when the current list fails", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     answer(() => Promise.reject({ code: "other", message: "list failed", control_generation: 0 }));
@@ -5344,7 +5244,7 @@ describe("main: ueberholte Listenlesungen", () => {
     expect(sessionListNotice()).not.toBeNull();
   });
 
-  it("zeigt nach einem Create keinen Hinweis, wenn die Liste erst nach einer neueren gelungenen Liste scheitert", async () => {
+  it("shows nothing after a create when the list fails only after a newer successful list", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     const createList = deferred<SessionListDto>();
@@ -5353,7 +5253,7 @@ describe("main: ueberholte Listenlesungen", () => {
     await createFreshSession();
     expect(lists).toBe(1);
 
-    // Neuladen gelingt, waehrend die Liste des Create noch aussteht.
+    // A reload succeeds while the create's list is still pending.
     hostActionButton("h1", "Reload sessions").click();
     await flush();
     expect(lists).toBe(2);
@@ -5367,7 +5267,7 @@ describe("main: ueberholte Listenlesungen", () => {
   it.each([
     { generation: 0, shown: true },
     { generation: 3, shown: false },
-  ])("setzt beim Neuladen den Listenfehler nur fuer die eigene Kontrollgeneration (Fehler aus Generation $generation)", async ({ generation, shown }) => {
+  ])("on a reload sets the list error only for its own control generation (error from generation $generation)", async ({ generation, shown }) => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     answer(() => Promise.reject({ code: "other", message: "list failed", control_generation: generation }));
@@ -5382,29 +5282,23 @@ describe("main: ueberholte Listenlesungen", () => {
 });
 
 // =====================================================================
-// Task 8 (Spec §4.8): `HostEntry.auth_kind` unterscheidet seit diesem Task
-// einen per Passwort gespeicherten Host von einem ssh-agent-Host -- vorher
-// verdrahtete `onConnectHost` `password: null` fest, und ein per Passwort
-// angelegter Host fiel nach dem naechsten Programmstart still auf ssh-agent
-// zurueck (kein Fehler, keine Meldung -- nur eine Verbindung, die nie
-// zustande kam). `connect_host` liefert ausserdem einen typisierten
-// `ConnectError { code, message }` statt einer blossen Zeichenkette.
+// MVP spec §4.8: `HostEntry.auth_kind` tells a host saved with a password
+// from an ssh-agent host, so that a password host still connects with a
+// password after a restart instead of falling back to ssh-agent without a
+// word. `connect_host` returns a typed `ConnectError { code, message }`, not
+// a plain string.
 //
-// Fix-Runde 1 (Befund 1, Review): "Connect" bei einem Passwort-Host ohne
-// eingegebenes Passwort rief trotzdem `connect_host` mit `password: null`
-// auf -- das lief auf ssh-agent und scheiterte mit einer Agent-Meldung,
-// BEVOR ueberhaupt ein Passwortfeld erschien. `onConnectHost` verweigert
-// diesen ersten Versuch jetzt, solange kein Passwort eingegeben ist (siehe
-// die drei Tests unten).
+// "Connect" on a password host with no password typed starts no attempt
+// (`connectHost`): `connect_host` with `password: null` would run on
+// ssh-agent and fail with an agent message BEFORE a password field ever
+// appeared. Instead the host fails with the password field in its notice.
 // =====================================================================
 
-describe("main: Task 8 -- Anmeldeart speichern, Passwort-Hosts verbinden nach Neustart", () => {
-  // Deckt zugleich Fix-Runde 1s Befund-1-Fall (b) ab: Retry MIT `{ password:
-  // "geheim" }` ruft `connect_host` mit `password: "geheim"`. Der erste Klick
-  // hier oben loest seit dem Fix ohnehin keinen `connect_host`-Aufruf mehr
-  // aus (siehe den Test direkt unter diesem Block, Fall (a)) -- der
-  // Fehlschlag-Zustand entsteht jetzt ohne jeden Versuch.
-  it("traegt das in der Hinweisleiste getippte Passwort in den naechsten connect_host-Aufruf", async () => {
+describe("main: storing the auth kind, password hosts connect after a restart", () => {
+  // The first click starts no attempt (see the next test); it only leaves
+  // the host failed with the password field. "Retry" with the typed password
+  // then calls `connect_host` with it.
+  it("carries the password typed into the host notice into the next connect_host call", async () => {
     invokeMock.mockImplementation((command: string) => {
       if (command === "list_hosts") {
         return Promise.resolve([hostEntry({ auth_kind: "password" })]);
@@ -5441,13 +5335,9 @@ describe("main: Task 8 -- Anmeldeart speichern, Passwort-Hosts verbinden nach Ne
     });
   });
 
-  // Fix-Runde 1 (Befund 1): ersetzt den vormaligen Test "laesst password auf
-  // null, solange die Hinweisleiste kein Passwort eingetippt bekommt" -- der
-  // pinnte genau das Verhalten, das dieser Fix beseitigt (ein `connect_host`-
-  // Aufruf mit `password: null` ohne jede Eingabe). Jetzt gilt: KEIN Versuch
-  // ohne Passwort, egal ob beim ersten Klick oder bei einem Retry mit
-  // weiterhin leerem Feld.
-  it("versucht bei einem Passwort-Host ohne eingegebenes Passwort keinen connect_host-Aufruf", async () => {
+  // NO attempt without a password, neither on the first click nor on a retry
+  // with the field still empty.
+  it("makes no connect_host call for a password host without a typed password", async () => {
     invokeMock.mockImplementation((command: string) => {
       if (command === "list_hosts") {
         return Promise.resolve([hostEntry({ auth_kind: "password" })]);
@@ -5470,17 +5360,17 @@ describe("main: Task 8 -- Anmeldeart speichern, Passwort-Hosts verbinden nach Ne
       hostRow("h1").parentElement!.querySelector("input[name=password]"),
     ).not.toBeNull();
 
-    // Ein Retry bei weiterhin leerem Feld ist ebenfalls kein Versuch --
-    // derselbe Schutz greift erneut, nicht nur beim ersten Klick.
+    // A retry with the field still empty is no attempt either: the same
+    // guard applies again, not only on the first click.
     hostRetryButton("h1").click();
     await flush();
     expect(invokeMock).not.toHaveBeenCalledWith("connect_host", expect.anything());
   });
 
-  it("versucht bei einem Schluessel-Host auch ohne eingegebene Passphrase weiterhin connect_host", async () => {
-    // Gegenprobe zu den beiden Tests oben: Befund 1 gilt ausdruecklich NICHT
-    // fuer `authKind: "key"` -- ein Schluessel kann, muss aber keine
-    // Passphrase haben, der erste Versuch ohne Eingabe bleibt dort richtig.
+  it("still calls connect_host for a key host without a typed passphrase", async () => {
+    // The counter-check to the two tests above: the guard does NOT apply to
+    // `authKind: "key"`. A key may have a passphrase but need not, so the
+    // first attempt without one is right there.
     invokeMock.mockImplementation((command: string) => {
       if (command === "list_hosts") {
         return Promise.resolve([
@@ -5510,11 +5400,10 @@ describe("main: Task 8 -- Anmeldeart speichern, Passwort-Hosts verbinden nach Ne
     expect(hostIndicatorClass("h1")).toContain("ind-on");
   });
 
-  it("zeigt die Meldung eines typisierten ConnectError in der Hinweisleiste, nicht '[object Object]'", async () => {
-    // `authKind: "agent"` (statt "password"): dieser Test prueft die
-    // Fehlerobjekt-Auswertung von `onConnectHost`s catch-Zweig, nicht Befund
-    // 1 -- ein Passwort-Host wuerde den `connect_host`-Aufruf hier gar nicht
-    // erst ausloesen.
+  it("shows the message of a typed ConnectError in the host notice, not '[object Object]'", async () => {
+    // `authKind: "agent"`, not "password": this test checks how the error
+    // branch of `connectHost` reads the error object, not the password
+    // guard. A password host would not even call `connect_host` here.
     invokeMock.mockImplementation((command: string) => {
       if (command === "list_hosts") {
         return Promise.resolve([hostEntry({ auth_kind: "agent" })]);
@@ -5541,12 +5430,11 @@ describe("main: Task 8 -- Anmeldeart speichern, Passwort-Hosts verbinden nach Ne
     expect(noticeText).not.toContain("[object Object]");
   });
 
-  it("uebernimmt beim Bearbeiten eines Agent-Hosts die gespeicherte Anmeldeart, auch wenn Schluessel gefunden werden", async () => {
-    // Regression: `onEditHost` setzte `initial.auth` vorher NUR fuer
-    // `host.keyPath` -- ein Agent-Host liess das Feld leer, und
-    // `host-form.ts`s `applyPreselection()` griff dann zum ERSTEN
-    // gefundenen Schluessel, statt "ssh-agent" zu zeigen (Spec §9.2 verlangt
-    // ausdruecklich KEINE geratene Vorauswahl).
+  it("keeps the stored auth kind when editing an agent host, even when keys are found", async () => {
+    // `onEditHost` passes the stored auth kind as `initial.auth` for every
+    // host (`storedAuthChoice`). Without it an agent host would leave the
+    // field empty, and `host-form.ts`'s `applyPreselection()` would pick the
+    // FIRST key found instead of showing "ssh-agent".
     invokeMock.mockImplementation((command: string) => {
       if (command === "list_hosts") return Promise.resolve([hostEntry({ auth_kind: "agent" })]);
       if (command === "list_ssh_keys") {
@@ -5566,7 +5454,7 @@ describe("main: Task 8 -- Anmeldeart speichern, Passwort-Hosts verbinden nach Ne
     expect(select.value).toBe("agent");
   });
 
-  it("uebernimmt beim Bearbeiten eines Passwort-Hosts die gespeicherte Anmeldeart und zeigt das Passwortfeld", async () => {
+  it("keeps the stored auth kind when editing a password host and shows the password field", async () => {
     invokeMock.mockImplementation((command: string) => {
       if (command === "list_hosts") return Promise.resolve([hostEntry({ auth_kind: "password" })]);
       if (command === "list_ssh_keys") return Promise.resolve([]);
@@ -5585,7 +5473,7 @@ describe("main: Task 8 -- Anmeldeart speichern, Passwort-Hosts verbinden nach Ne
   });
 });
 
-describe("Themen (UI v2 §12)", () => {
+describe("themes (UI v2 spec §12)", () => {
   function themeMocks(uiSettings: () => Promise<unknown>) {
     invokeMock.mockImplementation((command: string) => {
       if (command === "list_hosts") return Promise.resolve([]);
@@ -5595,7 +5483,7 @@ describe("Themen (UI v2 §12)", () => {
     });
   }
 
-  it("wendet das lokal gemerkte Thema VOR dem ersten Rendern an", () => {
+  it("applies the theme kept locally BEFORE the first render", () => {
     localStorage.setItem("ab.theme", "slate");
     themeMocks(() => new Promise(() => {}));
     main();
@@ -5603,7 +5491,7 @@ describe("Themen (UI v2 §12)", () => {
     expect(document.documentElement.dataset.base).toBe("slate");
   });
 
-  it("korrigiert den Vorlauf nach ui_settings und fragt es genau einmal lesend ab", async () => {
+  it("corrects the early theme from ui_settings and reads ui_settings exactly once", async () => {
     localStorage.setItem("ab.theme", "slate");
     themeMocks(() => Promise.resolve({ theme: "turquoise" }));
     main();
@@ -5614,7 +5502,7 @@ describe("Themen (UI v2 §12)", () => {
     expect(reads).toEqual([["ui_settings", { patch: null }]]);
   });
 
-  it("behaelt bei fehlgeschlagenem ui_settings den lokalen Wert, ohne Banner", async () => {
+  it("keeps the local value without a banner when ui_settings fails", async () => {
     localStorage.setItem("ab.theme", "slate");
     themeMocks(() => Promise.reject("io error"));
     main();
@@ -5624,16 +5512,16 @@ describe("Themen (UI v2 §12)", () => {
     expect(console.warn).toHaveBeenCalled();
   });
 
-  it("Zahnrad oeffnet die Einstellungen, ein Wechsel wendet an und schreibt ui_settings; Escape schliesst und gibt den Fokus zurueck", async () => {
+  it("the gear opens the settings, a change applies and writes ui_settings; Escape closes and returns the focus", async () => {
     themeMocks(() => Promise.resolve({ theme: "turquoise" }));
     main();
     await flush();
     const gear = document.querySelector<HTMLButtonElement>(".sb-head-btn")!;
-    gear.focus(); // `click()` bewegt in jsdom keinen Fokus; die Huelle merkt sich activeElement
+    gear.focus(); // `click()` moves no focus in jsdom; the dialog shell remembers activeElement
     gear.click();
     expect(document.querySelector(".dialog-panel .dialog-head h2")?.textContent).toBe("Settings");
     expect(document.querySelector(".dialog-panel")!.classList.contains("dialog-panel--large")).toBe(true);
-    // Der Dialog oeffnet auf General (UX-Spec §9.1); die Farben stehen unter Appearance.
+    // The dialog opens on General (UX spec §9.1); the colours are under Appearance.
     document.querySelector<HTMLButtonElement>("#settings-tab-appearance")!.click();
     const slate = document.querySelector<HTMLInputElement>('input[name="base"][value="slate"]')!;
     slate.checked = true;
@@ -5647,9 +5535,9 @@ describe("Themen (UI v2 §12)", () => {
     expect(writes[writes.length - 1]).toEqual(["ui_settings", { patch: { theme: "turquoise-slate" } }]);
   });
 
-  // Das Backend schreibt auf dem Blocking-Pool ohne feste Reihenfolge; liefen
-  // zwei Schreibaufrufe zugleich, koennte der aeltere Wert zuletzt landen.
-  it("schickt ein Schreiben von ui_settings erst nach der Antwort auf das vorige", async () => {
+  // The backend writes on the blocking pool in no fixed order; if two writes
+  // ran at once, the older value could land last.
+  it("sends a ui_settings write only after the answer to the previous one", async () => {
     const answers: Array<() => void> = [];
     themeMocks(() => Promise.resolve({ theme: "turquoise" }));
     const reads = invokeMock.getMockImplementation()!;
@@ -5686,9 +5574,9 @@ describe("Themen (UI v2 §12)", () => {
     expect(writes()).toEqual([{ patch: { theme: "turquoise-slate" } }, { patch: { theme: "turquoise" } }]);
   });
 
-  // Review Fix-Runde 1: Appearance mountet nach einem Bereichswechsel neu und
-  // muss das angewandte Thema zeigen, nicht das vom Oeffnen des Dialogs.
-  it("die gewaehlte Farbe steht nach einem Wechsel des Bereichs noch da", async () => {
+  // Appearance is mounted again after a switch of sections and must show the
+  // applied theme, not the one from when the dialog opened.
+  it("the chosen colour is still shown after switching sections", async () => {
     themeMocks(() => Promise.resolve({ theme: "turquoise" }));
     main();
     await flush();
@@ -5706,16 +5594,16 @@ describe("Themen (UI v2 §12)", () => {
     await flush();
   });
 
-  // Spec 16.2, Farbwahl-Spec §6 ("je Gruppe genau ein fokussierbares Radio") -- die Zusage der
-  // Fokusfalle, nicht die des Dialogs: `focusableElements` waehlte per
-  // nacktem `input`-Selektor BEIDE Themenradios, und `last` war damit im
-  // Standardthema das nicht gewaehlte Schiefer-Radio. Der Browser fokussiert
-  // das nie (HTML: nur das gewaehlte Mitglied einer Gruppe steht in der
-  // sequentiellen Reihenfolge), also griff die Falle nicht: Tab aus dem
-  // gewaehlten Radio verliess das Panel, Shift+Tab aus "Close" landete auf
-  // der falschen Karte. Gegen die Falle geprueft, nicht gegen den DOM --
-  // die DOM-Haelfte steht in `views/settings-dialog.test.ts`.
-  it("die Fokusfalle zaehlt im Einstellungsdialog je Gruppe genau ein Radio: das gewaehlte", async () => {
+  // UI v2 spec §16.2 and colour spec 2026-09-14 §6: exactly one focusable
+  // radio per group, checked here as a rule of the focus trap, not of the
+  // dialog.
+  // Only the chosen member of a radio group is in the sequential focus order
+  // (HTML), so a trap that counted every radio could take an unchosen one as
+  // its first or last stop, which the browser never focuses: Tab from the
+  // chosen radio would leave the panel, and Shift+Tab from "Close" would land
+  // on the wrong card. Checked against the trap, not the DOM; the DOM half is
+  // in `views/settings-appearance.test.ts`.
+  it("the focus trap of the settings dialog counts exactly one radio per group: the chosen one", async () => {
     themeMocks(() => Promise.resolve({ theme: "turquoise" }));
     main();
     await flush();
@@ -5732,26 +5620,26 @@ describe("Themen (UI v2 §12)", () => {
 
     expect(focusableRadios()).toEqual([radio("accent", "turquoise"), radio("base", "graphite")]);
 
-    // Wandert die Wahl, wandert der Tab-Halt ihrer Gruppe mit -- jsdom setzt
-    // beim Setzen von `checked` die Gegenseite selbst zurueck (Radiogruppe).
+    // When the choice moves, the tab stop of its group moves with it; jsdom
+    // unchecks the other radio of the group itself when `checked` is set.
     const slate = radio("base", "slate");
     slate.checked = true;
     slate.dispatchEvent(new Event("change", { bubbles: true }));
     expect(focusableRadios()).toEqual([radio("accent", "turquoise"), slate]);
 
-    // Aufraeumen wie im Test darueber: Escape entsorgt den Dialog und
-    // schreibt den offenen Wert sofort, statt den 150-ms-Nachlauf in den
-    // naechsten Test zu tragen.
+    // Clean up as in the test above: Escape disposes the dialog and writes
+    // the pending value at once, instead of carrying the 150 ms delayed write
+    // into the next test.
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await flush();
   });
 });
 
-// UX-Spec §6.7: eine Schriftgroesse fuer alle Terminals. Wer sie aendert (Rad,
-// Tasten, Einstellungen), schreibt `terminal-prefs`; main.ts reicht sie ueber
-// das Raster an jede offene Kachel.
-describe("main: Schriftgroesse der Terminals (UX-Spec §6.7)", () => {
-  it("eine neue Schriftgroesse erreicht jede offene Kachel, andere Einstellungen nicht", async () => {
+// UX spec §6.7: one font size for all terminals. Whatever changes it (the
+// wheel, the keys, the settings) writes `terminal-prefs`; main.ts passes it
+// through the grid to every open tile.
+describe("main: font size of the terminals (UX spec §6.7)", () => {
+  it("a new font size reaches every open tile, other settings do not", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
@@ -5765,7 +5653,7 @@ describe("main: Schriftgroesse der Terminals (UX-Spec §6.7)", () => {
     expect(terminalPrefs().fontSize).toBe(15);
   });
 
-  it("nach stopSessionStatusPoll hoert der Lauf nicht mehr zu", async () => {
+  it("after stopSessionStatusPoll the run no longer listens", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
@@ -5776,7 +5664,7 @@ describe("main: Schriftgroesse der Terminals (UX-Spec §6.7)", () => {
     expect(terminalHoisted.fontSizesByKey.get("r-h1/s1")).toBeUndefined();
   });
 
-  it("Strg+= und Strg+- aendern die Schrift, Strg+0 setzt sie zurueck; im Eingabefeld nicht", async () => {
+  it("Ctrl+= and Ctrl+- change the font size, Ctrl+0 resets it; not in an input field", async () => {
     await startWithoutHostsForKeys();
 
     pressKey(document.body, { key: "=", ctrlKey: true });
@@ -5793,7 +5681,7 @@ describe("main: Schriftgroesse der Terminals (UX-Spec §6.7)", () => {
     expect(terminalPrefs().fontSize).toBe(13);
   });
 
-  it("die Tasten der Schriftgroesse erreichen die offenen Kacheln", async () => {
+  it("the font size keys reach the open tiles", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
@@ -5820,13 +5708,13 @@ function pressKey(target: EventTarget, init: KeyboardEventInit): KeyboardEvent {
   return event;
 }
 
-// UX-Spec §8.3: `settings.open` ist Strg+,. Mit Fokus im Terminal laesst
-// `terminal.ts` die Taste zum Dokument durch; hier steht dafuer ein Ziel im
-// `.xterm`-Teilbaum (`./terminal` ist in dieser Datei gemockt).
-describe("main: Strg+, oeffnet die Einstellungen (UX-Spec §8.3)", () => {
+// UX spec §8.3: `settings.open` is Ctrl+comma. With the focus in a terminal,
+// `terminal.ts` lets the key through to the document; here a target in an
+// `.xterm` subtree stands for that (`./terminal` is mocked in this file).
+describe("main: Ctrl+, opens the settings (UX spec §8.3)", () => {
   const CTRL_COMMA: KeyboardEventInit = { key: ",", code: "Comma", ctrlKey: true };
 
-  it("auch mit Fokus im Terminal", async () => {
+  it("also with the focus in a terminal", async () => {
     await startWithoutHostsForKeys();
     const xtermRoot = document.createElement("div");
     xtermRoot.className = "xterm";
@@ -5842,7 +5730,7 @@ describe("main: Strg+, oeffnet die Einstellungen (UX-Spec §8.3)", () => {
     expect(document.querySelector(".dialog-panel")!.classList.contains("dialog-panel--large")).toBe(true);
   });
 
-  it("ein zweites Strg+, ersetzt den offenen Dialog nicht", async () => {
+  it("a second Ctrl+, does not replace the open dialog", async () => {
     await startWithoutHostsForKeys();
     pressKey(document.body, CTRL_COMMA);
     const panel = document.querySelector(".dialog-panel");
@@ -5855,11 +5743,11 @@ describe("main: Strg+, oeffnet die Einstellungen (UX-Spec §8.3)", () => {
   });
 });
 
-// UX-Spec §7.5: Strg+Umschalt+P oeffnet "Quick open". Jede Aktion nimmt den
-// bestehenden Weg der Seitenleiste bzw. der Tastatur:
-// Session wie der Klick auf die Zeile, "Connect" wie der Umschalter, "New
-// session" wie der Knopf, dazu Einstellungen, Layout und Seitenleiste.
-describe("main: Schnelloeffnen (UX-Spec §7.5)", () => {
+// UX spec §7.5: Ctrl+Shift+P opens "Quick open". Every item takes the
+// existing path of the sidebar or the keyboard: a session like the click on
+// its row, "Connect" like the toggle, "New session" like the button, and the
+// actions "Settings" and "Toggle sidebar" like their shortcuts.
+describe("main: quick open (UX spec §7.5)", () => {
   const CTRL_SHIFT_P: KeyboardEventInit = { key: "P", code: "KeyP", ctrlKey: true, shiftKey: true };
 
   function quickOpenInput(): HTMLInputElement | null {
@@ -5876,7 +5764,7 @@ describe("main: Schnelloeffnen (UX-Spec §7.5)", () => {
 
   const runOption = runQuickOpenOption;
 
-  it("Strg+Umschalt+P oeffnet den Dialog mit Fokus im Feld -- auch aus dem Terminal und aus einem Textfeld", async () => {
+  it("Ctrl+Shift+P opens the dialog with the focus in the field, also from a terminal and from a text field", async () => {
     await startWithoutHostsForKeys();
 
     const fromBody = pressKey(document.body, CTRL_SHIFT_P);
@@ -5886,7 +5774,7 @@ describe("main: Schnelloeffnen (UX-Spec §7.5)", () => {
     escape();
     expect(document.querySelector(".dialog-panel")).toBeNull();
 
-    // Fokus im Terminal: `terminal.ts` laesst den Akkord zum Dokument durch.
+    // Focus in a terminal: `terminal.ts` lets the chord through to the document.
     const xtermRoot = document.createElement("div");
     xtermRoot.className = "xterm";
     const helperTextarea = document.createElement("textarea");
@@ -5897,7 +5785,7 @@ describe("main: Schnelloeffnen (UX-Spec §7.5)", () => {
     expect(dialogTitle()).toBe("Quick open");
     escape();
 
-    // UX-Spec §8.2: ein belegter Strg+Umschalt-Akkord gehoert auch im Feld der App.
+    // UX spec §8.2: a bound Ctrl+Shift chord belongs to the app, also in a field.
     const field = document.createElement("input");
     document.getElementById("sidebar")!.appendChild(field);
     const fromField = pressKey(field, CTRL_SHIFT_P);
@@ -5905,7 +5793,7 @@ describe("main: Schnelloeffnen (UX-Spec §7.5)", () => {
     expect(dialogTitle()).toBe("Quick open");
   });
 
-  it("eine Session oeffnet wie der Klick in der Seitenleiste: in eine Kachel, mit Fokus", async () => {
+  it("a session opens like the click in the sidebar: in a tile, with the focus", async () => {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
     openViaSidebar("h1", "s1");
@@ -5932,7 +5820,7 @@ describe("main: Schnelloeffnen (UX-Spec §7.5)", () => {
     expect(focusCount("r-h2/s3")).toBe(before + 1);
   });
 
-  it("'New session on {host}' oeffnet denselben Sessiondialog wie der Knopf der Seitenleiste", async () => {
+  it("'New session on {host}' opens the same session dialog as the sidebar's button", async () => {
     await setupTwoHostsThreeSessions();
 
     chord("p");
@@ -5943,7 +5831,7 @@ describe("main: Schnelloeffnen (UX-Spec §7.5)", () => {
     expect(invokeMock).toHaveBeenCalledWith("list_directories", expect.objectContaining({ hostId: "r-h2" }));
   });
 
-  it("'Connect {host}' verbindet wie der Umschalter der Seitenleiste; Sessions erscheinen erst danach", async () => {
+  it("'Connect {host}' connects like the sidebar's toggle; sessions appear only after that", async () => {
     const { connects } = setupSavedHost();
     main();
     await flush();
@@ -5960,7 +5848,7 @@ describe("main: Schnelloeffnen (UX-Spec §7.5)", () => {
     expect(optionLabels().slice(0, 2)).toEqual(["s1", "New session on h1"]);
   });
 
-  it("'Connect {host}' bei einem Passwort-Host zeigt das Passwortfeld der Seitenleiste, ohne Verbindungsversuch", async () => {
+  it("'Connect {host}' on a password host shows the sidebar's password field, without a connection attempt", async () => {
     invokeMock.mockImplementation((command: string) => {
       if (command === "list_hosts") return Promise.resolve([hostEntry({ auth_kind: "password" })]);
       if (command === "list_ssh_keys") return Promise.resolve([]);
@@ -5978,11 +5866,11 @@ describe("main: Schnelloeffnen (UX-Spec §7.5)", () => {
     expect(document.querySelector(".dialog-panel")).toBeNull();
   });
 
-  // Die Liste ist ein Schnappschuss vom Oeffnen. Verbindet der Host, waehrend
-  // sie offen steht (hier ueber die Seitenleiste nachgestellt, in der App etwa
-  // der Start), baut ein spaeter Klick auf "Connect" die lebende Verbindung
-  // nicht ab -- der Umschalter der Seitenleiste boete dann "Disconnect" an.
-  it("ein veraltetes 'Connect {host}' laesst einen inzwischen verbundenen Host in Ruhe", async () => {
+  // The list is a snapshot from the opening. If the host connects while the
+  // list is open (here through the sidebar, in the app say by the startup), a
+  // later click on "Connect" does not touch the live connection: the
+  // sidebar's toggle would offer "Disconnect" by then.
+  it("a stale 'Connect {host}' leaves a host that has connected meanwhile alone", async () => {
     const { connects } = setupSavedHost();
     main();
     await flush();
@@ -6000,7 +5888,7 @@ describe("main: Schnelloeffnen (UX-Spec §7.5)", () => {
     expect(hostIndicatorClass("h1")).toContain("ind-on");
   });
 
-  it("Aktionen: Seitenleiste und Einstellungen", async () => {
+  it("actions: sidebar and settings", async () => {
     await setupTwoHostsThreeSessions();
     const app = document.getElementById("app")!;
 
@@ -6016,7 +5904,7 @@ describe("main: Schnelloeffnen (UX-Spec §7.5)", () => {
 
 const STORED_SETTINGS_PATH = "C:\\Users\\U\\AppData\\Roaming\\io.github.itbrain258.aidevbridge\\settings.toml";
 
-/** Eine vollstaendige Antwort von `ui_settings`, wie Rust sie liefert. */
+/** A complete answer of `ui_settings`, as Rust sends it. */
 function uiSettingsDto(overrides: Partial<UiSettingsDto> = {}): UiSettingsDto {
   return {
     theme: "turquoise",
@@ -6034,10 +5922,11 @@ function uiSettingsDto(overrides: Partial<UiSettingsDto> = {}): UiSettingsDto {
   };
 }
 
-// UX-Spec §9.2: die [ui]-Felder kommen beim Start aus `ui_settings`, und jede
-// Aenderung geht entprellt nach 500 ms hinaus -- mit nur den geaenderten
-// Feldern, als ganze Zahlen. Den Arbeitsplatz schreibt diese Aufgabe nicht.
-describe("main: Einstellungen laden und entprellt schreiben (UX-Spec §9.2)", () => {
+// UX spec §9.2: the [ui] fields come from `ui_settings` at startup, and every
+// change goes out 500 ms after the last one, with only the changed fields and
+// numbers as integers. The workspace has its own writer
+// (`state/workspace.ts`).
+describe("main: loading the settings and writing them debounced (UX spec §9.2)", () => {
   let stored: UiSettingsDto;
 
   beforeEach(() => {
@@ -6082,7 +5971,7 @@ describe("main: Einstellungen laden und entprellt schreiben (UX-Spec §9.2)", ()
     })!;
   }
 
-  it("uebernimmt die gespeicherten Terminal-Einstellungen und schreibt sie nicht zurueck", async () => {
+  it("takes over the stored terminal settings and does not write them back", async () => {
     stored = uiSettingsDto({
       terminal_font_size: 16,
       copy_on_select: true,
@@ -6104,7 +5993,7 @@ describe("main: Einstellungen laden und entprellt schreiben (UX-Spec §9.2)", ()
     expect(settingsCalls()).toEqual([["ui_settings", { patch: null }]]);
   });
 
-  it("eine Aenderung geht nach 500 ms Ruhe hinaus, mit nur dem geaenderten Feld", async () => {
+  it("a change goes out after 500 ms of quiet, with only the changed field", async () => {
     main();
     await flush();
 
@@ -6118,7 +6007,7 @@ describe("main: Einstellungen laden und entprellt schreiben (UX-Spec §9.2)", ()
     expect(writes()).toEqual([{ terminal_font_size: 15 }]);
   });
 
-  it("Strg+= schreibt die neue Schriftgroesse als ganze Zahl", async () => {
+  it("Ctrl+= writes the new font size as an integer", async () => {
     main();
     await flush();
 
@@ -6129,7 +6018,7 @@ describe("main: Einstellungen laden und entprellt schreiben (UX-Spec §9.2)", ()
     expect(Number.isInteger((writes()[0] as { terminal_font_size: number }).terminal_font_size)).toBe(true);
   });
 
-  it("Terminal-Bereich: Copy on select schreibt nur copy_on_select", async () => {
+  it("Terminal section: Copy on select writes only copy_on_select", async () => {
     main();
     await flush();
 
@@ -6139,7 +6028,7 @@ describe("main: Einstellungen laden und entprellt schreiben (UX-Spec §9.2)", ()
     expect(writes()).toEqual([{ copy_on_select: true }]);
   });
 
-  it("zurueck auf den gespeicherten Wert binnen 500 ms schreibt nichts", async () => {
+  it("going back to the stored value within 500 ms writes nothing", async () => {
     main();
     await flush();
     const toggle = switchNamed(openSettingsTab("Terminal"), "Copy on select");
@@ -6151,7 +6040,7 @@ describe("main: Einstellungen laden und entprellt schreiben (UX-Spec §9.2)", ()
     expect(writes()).toEqual([]);
   });
 
-  it("nach dem Schreiben gilt der neue Wert als gespeichert: der Rueckweg schreibt erneut", async () => {
+  it("after the write the new value counts as stored: going back writes again", async () => {
     main();
     await flush();
 
@@ -6163,7 +6052,7 @@ describe("main: Einstellungen laden und entprellt schreiben (UX-Spec §9.2)", ()
     expect(writes()).toEqual([{ right_click: "paste" }, { right_click: "menu" }]);
   });
 
-  it("General: Restore hosts and terminals zeigt den gespeicherten Wert und schreibt restore_workspace", async () => {
+  it("General: Restore hosts and terminals shows the stored value and writes restore_workspace", async () => {
     stored = uiSettingsDto({ restore_workspace: false });
     main();
     await flush();
@@ -6174,14 +6063,14 @@ describe("main: Einstellungen laden und entprellt schreiben (UX-Spec §9.2)", ()
     await vi.advanceTimersByTimeAsync(500);
     expect(writes()).toEqual([{ restore_workspace: true }]);
 
-    // Geschlossen und wieder geoeffnet zeigt der Dialog den neuen Stand.
+    // Closed and opened again, the dialog shows the new state.
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     expect(switchNamed(openSettingsTab("General"), "Restore hosts and terminals").getAttribute("aria-checked")).toBe(
       "true",
     );
   });
 
-  it("About zeigt den Pfad aus ui_settings", async () => {
+  it("About shows the path from ui_settings", async () => {
     main();
     await flush();
 
@@ -6190,9 +6079,9 @@ describe("main: Einstellungen laden und entprellt schreiben (UX-Spec §9.2)", ()
     expect(panel.querySelector(".settings-value--path")?.textContent).toBe(STORED_SETTINGS_PATH);
   });
 
-  // Review Fix-Runde 1: der Bereichswechsel mountet neu; der Schalter muss den
-  // Stand von main.ts zeigen, nicht den vom Oeffnen des Dialogs.
-  it("der Schalter steht nach einem Wechsel des Bereichs, wie er zuletzt gestellt wurde", async () => {
+  // A switch of sections mounts the section again; the switch must show the
+  // state main.ts holds, not the one from when the dialog opened.
+  it("after switching sections the switch shows how it was set last", async () => {
     main();
     await flush();
     switchNamed(openSettingsTab("General"), "Restore hosts and terminals").click();
@@ -6208,7 +6097,7 @@ describe("main: Einstellungen laden und entprellt schreiben (UX-Spec §9.2)", ()
     expect(switchNamed(panel, "Restore hosts and terminals").getAttribute("aria-checked")).toBe("false");
   });
 
-  it("eine spaete Antwort von ui_settings erreicht General und About beim naechsten Mounten", async () => {
+  it("a late answer of ui_settings reaches General and About when they are mounted next", async () => {
     let answer!: (dto: UiSettingsDto) => void;
     invokeMock.mockImplementation((command: string) => {
       if (command === "list_hosts") return Promise.resolve([]);
@@ -6236,7 +6125,7 @@ describe("main: Einstellungen laden und entprellt schreiben (UX-Spec §9.2)", ()
     expect(about.querySelector(".settings-value--path")?.textContent).toBe(STORED_SETTINGS_PATH);
   });
 
-  it("ein gescheiterter Schreibvorgang bleibt still bis auf die Konsole", async () => {
+  it("a failed write stays silent except for the console", async () => {
     main();
     await flush();
     invokeMock.mockImplementation((command: string) => {
@@ -6254,14 +6143,13 @@ describe("main: Einstellungen laden und entprellt schreiben (UX-Spec §9.2)", ()
     expect(document.querySelector<HTMLElement>(".global-error-banner")?.hidden ?? true).toBe(true);
   });
 
-  it("ohne Antwort von ui_settings geht nur das geaenderte Feld hinaus", async () => {
-    // Ein gescheitertes Lesen kennt keinen gespeicherten Stand: die uebrigen
-    // Felder gehen trotzdem nicht mit, sonst ueberschrieben ihre Standards die
-    // Datei.
+  it("without an answer from ui_settings only the changed field goes out", async () => {
+    // A failed read knows no stored state, and still the other fields do not
+    // go along: their defaults would overwrite the file.
     invokeMock.mockImplementation((command: string, args?: unknown) => {
       if (command === "list_hosts") return Promise.resolve([]);
-      // Der Erststart liest beide als Liste; `undefined` liesse ihn im
-      // Hintergrund scheitern.
+      // The first run reads both as a list; `undefined` would make it fail
+      // in the background.
       if (command === "list_ssh_keys" || command === "suggest_hosts") return Promise.resolve([]);
       if (command === "ui_settings" && (args as { patch: unknown }).patch === null) return Promise.reject("io error");
       return Promise.resolve(undefined);
@@ -6275,7 +6163,7 @@ describe("main: Einstellungen laden und entprellt schreiben (UX-Spec §9.2)", ()
     expect(writes()).toEqual([{ terminal_font_size: 12 }]);
   });
 
-  it("stopSessionStatusPoll verwirft einen ausstehenden Schreibvorgang", async () => {
+  it("stopSessionStatusPoll drops a pending write", async () => {
     main();
     await flush();
 
@@ -6287,15 +6175,10 @@ describe("main: Einstellungen laden und entprellt schreiben (UX-Spec §9.2)", ()
   });
 });
 
-// UX-Spec §7.8: die Breite der Seitenleiste ist ein [ui]-Feld. Gelesen wird sie
-// aus derselben Antwort von `ui_settings` wie die Terminal-Einstellungen,
-// geschrieben ueber denselben entprellten Schreiber -- nur `sidebar_width`.
-// Den Griff selbst (Klemmen, Tasten, Doppelklick) prueft
-// `views/sidebar-resize.test.ts`; hier geht es um die Verdrahtung: Token an
-// `#app`, ein `refit()` je abgeschlossener Aenderung, das Speichern.
-// Spec 2026-11-14 §2 und §3: der Einklappknopf im Fuss, die Symbolleiste der
-// eingeklappten Seitenleiste mit ihrer Einstellung, und die Marke im Fuss.
-describe("main: Symbolleiste und Fuss der Seitenleiste (Spec 2026-11-14)", () => {
+// Sidebar spec 2026-11-14 §2 and §3: the collapse button in the footer, the
+// icon rail of the collapsed sidebar with its setting, and the brand mark in
+// the footer.
+describe("main: icon rail and footer of the sidebar (sidebar spec 2026-11-14)", () => {
   let stored: UiSettingsDto;
 
   beforeEach(() => {
@@ -6342,7 +6225,7 @@ describe("main: Symbolleiste und Fuss der Seitenleiste (Spec 2026-11-14)", () =>
     return document.querySelector<HTMLButtonElement>('.dialog-panel [role="tabpanel"] button[role="switch"]')!;
   }
 
-  it("die Symbolleiste haengt zwischen #sidebar und #grid und ist ausgeklappt verborgen", async () => {
+  it("the icon rail sits between #sidebar and #grid and is hidden while the sidebar is expanded", async () => {
     main();
     await flush();
 
@@ -6353,7 +6236,7 @@ describe("main: Symbolleiste und Fuss der Seitenleiste (Spec 2026-11-14)", () =>
     expect(classes()).toEqual([]);
   });
 
-  it("der Knopf im Fuss klappt ein: die Symbolleiste erscheint mit den Hosts, der Fokus geht auf ihr Ausklappen", async () => {
+  it("the footer button collapses: the icon rail appears with the hosts, the focus goes to its expand button", async () => {
     main();
     await flush();
 
@@ -6363,12 +6246,12 @@ describe("main: Symbolleiste und Fuss der Seitenleiste (Spec 2026-11-14)", () =>
     expect(rail().hidden).toBe(false);
     expect(railHosts().map((button) => button.title)).toEqual(["h1: Offline", "h2: Offline"]);
     expect(document.activeElement).toBe(expandButton());
-    // Derselbe Weg wie das Kuerzel: der Arbeitsplatz merkt sich das Einklappen.
+    // The same path as the shortcut: the workspace remembers the collapse.
     await vi.advanceTimersByTimeAsync(500);
     expect(patches().map((patch) => (patch.workspace as { sidebar_collapsed: boolean } | undefined)?.sidebar_collapsed)).toEqual([true]);
   });
 
-  it("der Ausklappknopf fuehrt zurueck: die Leiste verschwindet, der Fokus steht auf dem Einklappknopf", async () => {
+  it("the expand button leads back: the rail disappears, the focus is on the collapse button", async () => {
     main();
     await flush();
     collapseButton().click();
@@ -6380,7 +6263,7 @@ describe("main: Symbolleiste und Fuss der Seitenleiste (Spec 2026-11-14)", () =>
     expect(document.activeElement).toBe(collapseButton());
   });
 
-  it("Strg+Umschalt+B zeigt und verbirgt die Symbolleiste wie die Knoepfe", async () => {
+  it("Ctrl+Shift+B shows and hides the icon rail like the buttons", async () => {
     main();
     await flush();
 
@@ -6392,7 +6275,7 @@ describe("main: Symbolleiste und Fuss der Seitenleiste (Spec 2026-11-14)", () =>
     expect(rail().hidden).toBe(true);
   });
 
-  it("ein Host der Symbolleiste klappt aus und setzt den Fokus auf seine Zeile", async () => {
+  it("a host in the icon rail expands the sidebar and puts the focus on its row", async () => {
     main();
     await flush();
     chord("b");
@@ -6404,7 +6287,7 @@ describe("main: Symbolleiste und Fuss der Seitenleiste (Spec 2026-11-14)", () =>
     expect(document.activeElement).toBe(hostRow("h2"));
   });
 
-  it("Strg+Umschalt+E klappt aus und nimmt die Symbolleiste mit", async () => {
+  it("Ctrl+Shift+E expands the sidebar and hides the icon rail", async () => {
     main();
     await flush();
     chord("b");
@@ -6416,7 +6299,7 @@ describe("main: Symbolleiste und Fuss der Seitenleiste (Spec 2026-11-14)", () =>
     expect(document.getElementById("sidebar")!.contains(document.activeElement)).toBe(true);
   });
 
-  it("eingeklappt gespeichert: nach dem Start steht die Symbolleiste", async () => {
+  it("saved as collapsed: after the start the icon rail shows", async () => {
     stored = uiSettingsDto({ workspace: { ...uiSettingsDto().workspace, sidebar_collapsed: true } });
     main();
     await flush();
@@ -6426,13 +6309,13 @@ describe("main: Symbolleiste und Fuss der Seitenleiste (Spec 2026-11-14)", () =>
     expect(railHosts()).toHaveLength(2);
   });
 
-  it("mit sidebar_rail = false blendet das Einklappen die Seitenleiste ganz aus, wie vor der Symbolleiste", async () => {
+  it("with sidebar_rail = false, collapsing hides the sidebar completely, with no icon rail", async () => {
     stored = uiSettingsDto({ sidebar_rail: false });
     main();
     await flush();
 
-    // Ohne Symbolleiste fuehrt nur die Tastatur zurueck: styles.css nimmt an
-    // dieser Klasse den Einklappknopf aus dem Fuss.
+    // Without the icon rail only the keyboard leads back: at this class
+    // styles.css takes the collapse button out of the footer.
     expect(app().classList.contains("sidebar-no-rail")).toBe(true);
     chord("b");
 
@@ -6443,7 +6326,7 @@ describe("main: Symbolleiste und Fuss der Seitenleiste (Spec 2026-11-14)", () =>
     expect(classes()).toEqual([]);
   });
 
-  it("die Klasse fuer den fehlenden Einklappknopf folgt dem Schalter, auch bei ausgeklappter Seitenleiste", async () => {
+  it("the class that removes the collapse button follows the switch, also with the sidebar expanded", async () => {
     main();
     await flush();
     expect(app().classList.contains("sidebar-no-rail")).toBe(false);
@@ -6455,9 +6338,9 @@ describe("main: Symbolleiste und Fuss der Seitenleiste (Spec 2026-11-14)", () =>
     expect(app().classList.contains("sidebar-no-rail")).toBe(false);
   });
 
-  // Der Fokus stand in der Leiste, die das Kuerzel wegnimmt: er geht auf ihr
-  // Gegenstueck, wie nach einem Klick auf die beiden Knoepfe.
-  it("Strg+Umschalt+B nimmt den Fokus mit, wenn seine Leiste verschwindet", async () => {
+  // The focus was in the bar the shortcut takes away: it goes to the
+  // counterpart, as after a click on either of the two buttons.
+  it("Ctrl+Shift+B takes the focus along when its bar disappears", async () => {
     main();
     await flush();
 
@@ -6467,7 +6350,7 @@ describe("main: Symbolleiste und Fuss der Seitenleiste (Spec 2026-11-14)", () =>
     chord("b");
     expect(document.activeElement).toBe(collapseButton());
 
-    // Stand er woanders, bleibt er dort.
+    // If it was elsewhere, it stays there.
     collapseButton().blur();
     chord("b");
     expect(document.activeElement).toBe(document.body);
@@ -6475,7 +6358,7 @@ describe("main: Symbolleiste und Fuss der Seitenleiste (Spec 2026-11-14)", () =>
     expect(document.activeElement).toBe(document.body);
   });
 
-  it("Einstellungen aus der Symbolleiste: der Fokus kehrt auf ihren Knopf zurueck, aber nicht auf einen verborgenen", async () => {
+  it("settings from the icon rail: the focus returns to its button, but not to a hidden one", async () => {
     main();
     await flush();
     chord("b");
@@ -6487,7 +6370,7 @@ describe("main: Symbolleiste und Fuss der Seitenleiste (Spec 2026-11-14)", () =>
     await flush();
     expect(document.activeElement).toBe(settings);
 
-    // Der Schalter nimmt die Symbolleiste weg, waehrend der Dialog offen ist.
+    // The switch takes the icon rail away while the dialog is open.
     settings.click();
     Array.from(document.querySelectorAll<HTMLButtonElement>('.dialog-panel [role="tab"]'))
       .find((candidate) => candidate.textContent === "Appearance")!
@@ -6501,7 +6384,7 @@ describe("main: Symbolleiste und Fuss der Seitenleiste (Spec 2026-11-14)", () =>
     expect(rail().contains(document.activeElement)).toBe(false);
   });
 
-  it("der Schalter unter Appearance wirkt sofort auf die eingeklappte Seitenleiste und schreibt nur sidebar_rail", async () => {
+  it("the switch under Appearance acts at once on the collapsed sidebar and writes only sidebar_rail", async () => {
     main();
     await flush();
     chord("b");
@@ -6524,7 +6407,7 @@ describe("main: Symbolleiste und Fuss der Seitenleiste (Spec 2026-11-14)", () =>
     expect(patches().slice(before)).toEqual([{ sidebar_rail: false }, { sidebar_rail: true }]);
   });
 
-  it("der Schalter aendert an einer ausgeklappten Seitenleiste nichts Sichtbares", async () => {
+  it("the switch changes nothing visible on an expanded sidebar", async () => {
     main();
     await flush();
 
@@ -6536,7 +6419,7 @@ describe("main: Symbolleiste und Fuss der Seitenleiste (Spec 2026-11-14)", () =>
     expect(patches()).toEqual([{ sidebar_rail: false }]);
   });
 
-  it("die Marke im Fuss oeffnet die Einstellungen auf About, das Zahnrad auf dem ersten Bereich", async () => {
+  it("the brand mark in the footer opens the settings on About, the gear on the first section", async () => {
     main();
     await flush();
 
@@ -6549,7 +6432,7 @@ describe("main: Symbolleiste und Fuss der Seitenleiste (Spec 2026-11-14)", () =>
     expect(selectedSettingsTab()).toBe("General");
   });
 
-  it("die Marke der Symbolleiste oeffnet About, ihr Zahnrad den ersten Bereich", async () => {
+  it("the icon rail's brand mark opens About, its gear the first section", async () => {
     main();
     await flush();
     chord("b");
@@ -6563,7 +6446,7 @@ describe("main: Symbolleiste und Fuss der Seitenleiste (Spec 2026-11-14)", () =>
     expect(selectedSettingsTab()).toBe("General");
   });
 
-  it("ein neuer Lauf von main() laesst keine zweite Symbolleiste zurueck", async () => {
+  it("a new run of main() leaves no second icon rail behind", async () => {
     main();
     await flush();
     main();
@@ -6573,7 +6456,13 @@ describe("main: Symbolleiste und Fuss der Seitenleiste (Spec 2026-11-14)", () =>
   });
 });
 
-describe("main: Breite der Seitenleiste (UX-Spec §7.8)", () => {
+// UX spec §7.8: the sidebar width is a [ui] field. It is read from the same
+// `ui_settings` answer as the terminal settings and written through the same
+// debounced writer, only `sidebar_width`. `views/sidebar-resize.test.ts`
+// tests the handle itself (clamping, keys, double click); these tests check
+// the wiring: the token on `#app`, one `refit()` per finished change, the
+// saving.
+describe("main: sidebar width (UX spec §7.8)", () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
@@ -6593,8 +6482,8 @@ describe("main: Breite der Seitenleiste (UX-Spec §7.8)", () => {
       .filter((patch) => patch !== null && "sidebar_width" in patch);
   }
 
-  /** Der Griff, mit nachgebildeter Zeigererfassung: jsdom kennt
-   * `setPointerCapture` nicht, der Griff ruft sie beim Druecken. */
+  /** The handle, with a stubbed pointer capture: jsdom has no
+   * `setPointerCapture`, and the handle calls it on press. */
   function resizeHandle(): HTMLElement {
     const handle = document.querySelector<HTMLElement>("#sidebar > .sb-resize");
     if (!handle) throw new Error("sidebar resize handle not found");
@@ -6607,7 +6496,7 @@ describe("main: Breite der Seitenleiste (UX-Spec §7.8)", () => {
   }
 
   function pointer(handle: HTMLElement, type: string, clientX: number): void {
-    // Waehrend des Zugs ist die Haupttaste gedrueckt, beim Loslassen nicht mehr.
+    // The main button is down during the drag and up on release.
     const buttons = type === "pointerdown" || type === "pointermove" ? 1 : 0;
     handle.dispatchEvent(
       new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, buttons, pointerId: 1, clientX }),
@@ -6622,7 +6511,7 @@ describe("main: Breite der Seitenleiste (UX-Spec §7.8)", () => {
     return terminalHoisted.refitCountByKey.get(key) ?? 0;
   }
 
-  /** Ohne Hosts, mit dieser Antwort auf das Lesen von `ui_settings`. */
+  /** Without hosts, with this answer to the read of `ui_settings`. */
   async function startWithoutHosts(read: () => Promise<unknown>): Promise<void> {
     invokeMock.mockImplementation((command: string, args?: unknown) => {
       if (command === "list_hosts") return Promise.resolve([]);
@@ -6634,7 +6523,7 @@ describe("main: Breite der Seitenleiste (UX-Spec §7.8)", () => {
     await flush();
   }
 
-  /** Zwei verbundene Hosts, `h1/s1` offen in einer Kachel. */
+  /** Two connected hosts, `h1/s1` open in a tile. */
   async function startWithOpenTerminal(): Promise<void> {
     await setupTwoHostsThreeSessions();
     expandHost("h1");
@@ -6643,7 +6532,7 @@ describe("main: Breite der Seitenleiste (UX-Spec §7.8)", () => {
     expect(tileTitles()).toContain("s1");
   }
 
-  it("wendet die gespeicherte Breite an, sobald ui_settings antwortet, und schreibt sie nicht zurueck", async () => {
+  it("applies the stored width as soon as ui_settings answers, and does not write it back", async () => {
     await startWithoutHosts(() => Promise.resolve(uiSettingsDto({ sidebar_width: 320 })));
 
     expect(widthToken()).toBe("320px");
@@ -6652,10 +6541,9 @@ describe("main: Breite der Seitenleiste (UX-Spec §7.8)", () => {
     expect(settingsCalls()).toEqual([["ui_settings", { patch: null }]]);
   });
 
-  // Fixrunde 2: Rust laesst 200 bis 207 stehen, die Seitenleiste zeigt
-  // hoechstens bis 208 hinunter. Die Datei behaelt ihren Wert, bis der Nutzer
-  // selbst eine Breite waehlt.
-  it("zeigt eine gespeicherte 200 als 208 und plant kein Schreiben", async () => {
+  // Rust accepts 200 to 207, but the sidebar is at least 208 wide. The file
+  // keeps its value until the user picks a width.
+  it("shows a stored 200 as 208 and schedules no write", async () => {
     await startWithoutHosts(() => Promise.resolve(uiSettingsDto({ sidebar_width: 200 })));
 
     expect(widthToken()).toBe("208px");
@@ -6664,17 +6552,17 @@ describe("main: Breite der Seitenleiste (UX-Spec §7.8)", () => {
     expect(settingsCalls()).toEqual([["ui_settings", { patch: null }]]);
   });
 
-  it("behaelt 240, wenn das Lesen von ui_settings scheitert", async () => {
+  it("keeps 240 when reading ui_settings fails", async () => {
     await startWithoutHosts(() => Promise.reject("io error"));
 
-    // Kein Wert am Element: es gilt die Vorgabe aus styles.css.
+    // No value on the element: the default from styles.css applies.
     expect(widthToken()).toBe("");
     expect(resizeHandle().getAttribute("aria-valuenow")).toBe("240");
     await vi.advanceTimersByTimeAsync(1000);
     expect(widthWrites()).toEqual([]);
   });
 
-  it("passt offene Terminals einmal an, wenn die gespeicherte Breite erst nach dem Raster eintrifft", async () => {
+  it("refits open terminals once when the stored width arrives only after the grid", async () => {
     let answer!: (dto: UiSettingsDto) => void;
     invokeMock.mockImplementation((command: string, args?: unknown) => {
       if (command === "list_hosts") return Promise.resolve([hostEntry()]);
@@ -6705,13 +6593,13 @@ describe("main: Breite der Seitenleiste (UX-Spec §7.8)", () => {
     expect(widthWrites()).toEqual([]);
   });
 
-  it("Ziehen von 240 auf 300: das Token folgt, refit genau einmal beim Loslassen, gespeichert wird 300", async () => {
+  it("dragging from 240 to 300: the token follows, one refit on release, 300 is saved", async () => {
     await startWithOpenTerminal();
     const before = refitCount("r-h1/s1");
     const handle = resizeHandle();
 
-    // Ein Zug, der die Breite nicht aendert, passt nichts an und speichert
-    // nichts -- ohne gelesenen Stand ginge ein geplantes 240 hinaus.
+    // A drag that ends at the same width refits nothing and saves nothing.
+    // No stored width was read here, so a write would send 240.
     pointer(handle, "pointerdown", 500);
     pointer(handle, "pointermove", 530);
     pointer(handle, "pointermove", 500);
@@ -6734,7 +6622,7 @@ describe("main: Breite der Seitenleiste (UX-Spec §7.8)", () => {
     expect(widthWrites()).toEqual([{ sidebar_width: 300 }]);
   });
 
-  it("Tasten und Doppelklick: je Aenderung ein refit, gespeichert wird entprellt der letzte Stand", async () => {
+  it("keys and double click: one refit per change, the last width is saved, debounced", async () => {
     await startWithOpenTerminal();
     const before = refitCount("r-h1/s1");
     const handle = resizeHandle();
@@ -6750,14 +6638,14 @@ describe("main: Breite der Seitenleiste (UX-Spec §7.8)", () => {
     handle.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }));
     expect(widthToken()).toBe("240px");
     expect(refitCount("r-h1/s1")).toBe(before + 4);
-    // Schon 240: Pos1 aendert nichts, passt nichts an, speichert nichts.
+    // Already 240: Home changes nothing, refits nothing, saves nothing.
     press(handle, "Home");
     expect(refitCount("r-h1/s1")).toBe(before + 4);
     await vi.advanceTimersByTimeAsync(500);
     expect(widthWrites()).toEqual([{ sidebar_width: 256 }, { sidebar_width: 240 }]);
   });
 
-  it("der Griff haengt in #sidebar hinter der Leiste und ist bei eingeklappter Seitenleiste verborgen", async () => {
+  it("the handle sits in #sidebar after the sidebar view and is hidden while the sidebar is collapsed", async () => {
     await setupTwoHostsThreeSessions();
     const handle = resizeHandle();
     expect(handle.previousElementSibling?.classList.contains("sidebar")).toBe(true);
@@ -6769,9 +6657,9 @@ describe("main: Breite der Seitenleiste (UX-Spec §7.8)", () => {
     expect(handle.hidden).toBe(false);
   });
 
-  // Fixrunde 1, G: das Einklappen setzt nur eine Klasse an `#app`; das Token
-  // daneben bleibt stehen und gilt nach dem Aufklappen wieder.
-  it("die Breite uebersteht Einklappen und Aufklappen", async () => {
+  // Collapsing only sets a class on `#app`; the token next to it stays and
+  // applies again after expanding.
+  it("the width survives collapsing and expanding", async () => {
     await setupTwoHostsThreeSessions();
     const handle = resizeHandle();
     press(handle, "ArrowRight");
@@ -6785,9 +6673,9 @@ describe("main: Breite der Seitenleiste (UX-Spec §7.8)", () => {
     expect(widthWrites()).toEqual([{ sidebar_width: 256 }]);
   });
 
-  // Fixrunde 1, E: hat der Nutzer in diesem Lauf schon eine Breite gewaehlt,
-  // ersetzt eine spaeter eintreffende gespeicherte sie nicht mehr.
-  it("eine spaet eintreffende gespeicherte Breite ersetzt eine schon gewaehlte nicht", async () => {
+  // Once the user has picked a width in this run, a stored one that arrives
+  // later does not replace it.
+  it("a stored width that arrives late does not replace one already picked", async () => {
     let answer!: (dto: UiSettingsDto) => void;
     await startWithoutHosts(() => new Promise<UiSettingsDto>((resolve) => (answer = resolve)));
     const handle = resizeHandle();
@@ -6902,7 +6790,7 @@ describe("main: reserved connection attempts", () => {
   });
 });
 
-/** Eine Zeile aus `list_sessions` mit jedem Feld, das Rust serialisiert. */
+/** A row of `list_sessions` with every field Rust serializes. */
 function sessionItem(overrides: {
   display_name: string;
   session_id?: number | null;
@@ -6924,8 +6812,9 @@ function sessionItem(overrides: {
   };
 }
 
-/** Ein Socket aus `list_sessions` (Rust `commands::SocketSessionsDto`). Ein
- * blosser Name steht fuer `sessionItem({ display_name })`. */
+/** One socket of a `list_sessions` answer (Rust
+ * `commands::SocketSessionsDto`). A bare name stands for
+ * `sessionItem({ display_name })`. */
 function socketSessions(
   sessions: Array<SessionListItemDto | string>,
   part: { error?: SessionListErrorDto | null; unsupported_version?: string | null } = {},
@@ -6937,9 +6826,9 @@ function socketSessions(
   };
 }
 
-/** `list_sessions`-Antwort (Rust `commands::SessionListDto`): `own` sind die
- * Sessions des eigenen Sockets; der Standard-Socket fehlt (`null`), solange
- * `opts.default` ihn nicht nennt. */
+/** A `list_sessions` answer (Rust `commands::SessionListDto`): `own` holds
+ * the sessions of the app's own socket; the default socket is missing
+ * (`null`) unless `opts.default` gives it. */
 function sessionList(
   own: Array<SessionListItemDto | string>,
   opts: { default?: SocketSessionsDto | null } = {},
@@ -6949,7 +6838,7 @@ function sessionList(
 
 /** `poll_status` answer: one complete numeric inventory of one tmux server.
  * Both optional sources answered unless `sources` says otherwise -- without
- * the flags every poll would look like a failed source (UX spec 5.2). */
+ * the flags every poll would look like a failed source (UX spec §5.2). */
 function statusPoll(
   rows: Array<{ session_id: number; status: string; status_reason?: string }>,
   server: { pid: number; start: number } = { pid: 50, start: 1000 },
@@ -6969,16 +6858,16 @@ function statusPoll(
   };
 }
 
-/** `poll_status`-Antwort eines Servers ohne vollstaendiges numerisches
- * Inventar, etwa einer ungemessenen tmux-Version, deren Liste nur Namen
- * traegt: sie beobachtet nichts, gezeigte Werte werden Geschichte. */
+/** A `poll_status` answer from a server without a complete numeric
+ * inventory, such as an unmeasured tmux version whose list carries only
+ * names: it observes nothing, and the values shown become history. */
 function incompletePoll(): StatusPollDto {
   return { complete: false, server_pid: null, server_start_time: null, sessions: [], agents_ok: false, titles_ok: false };
 }
 
-/** `poll_status`-Antwort (Rust `commands::StatusPollsDto`): `poll` ist das
- * Ergebnis des eigenen Sockets; der Standard-Socket fehlt (`null`), solange
- * `defaultPoll` ihn nicht nennt. */
+/** A `poll_status` answer (Rust `commands::StatusPollsDto`): `poll` is the
+ * result of the app's own socket; the default socket is missing (`null`)
+ * unless `defaultPoll` gives it. */
 function statusPolls(poll: StatusPollDto, defaultPoll: SocketPollDto | null = null): StatusPollsDto {
   return { own: { poll, error: null }, default: defaultPoll };
 }
@@ -7068,19 +6957,19 @@ describe("main: session status overlay poll", () => {
     });
     await vi.advanceTimersByTimeAsync(2000);
     await flush();
-    // The last value is history now (spec 4.6): shown as not updated, not as current.
+    // The last value is history now (MVP spec §4.6): shown as not updated, not as current.
     expect(document.querySelector(".tile-agent:not([hidden]) .st")?.textContent).toMatch(/^As of /);
     expect(Array.from(document.querySelectorAll("#sidebar .row-session .row-label")).map((el) => el.textContent)).toEqual(["s1"]);
   });
 
-  // UX-Spec §11: die Ansage der Wartenden liegt ausserhalb von #app. Ein
-  // offener Dialog legt #app per `inert` still, und eine Live-Region darin
-  // saehe Hilfstechnik dann nicht mehr.
-  it("sagt neu Wartende ausserhalb von #app an, auch waehrend ein Dialog #app stilllegt", async () => {
+  // UX spec §11: the announcement of waiting sessions lives outside #app. An
+  // open dialog makes #app `inert`, and assistive technology would no longer
+  // see a live region inside it.
+  it("announces newly waiting sessions outside #app, also while a dialog makes #app inert", async () => {
     await connectWithItems([
       sessionItem({ display_name: "s1", session_id: 1, status: "idle", status_reason: "agent is idle" }),
     ]);
-    chord("p"); // Schnelloeffnen: ein Dialog, der nichts vom Backend braucht
+    chord("p"); // quick open: a dialog that needs nothing from the backend
     expect(document.querySelector(".dialog-panel")).not.toBeNull();
     expect(document.getElementById("app")!.inert).toBe(true);
     invokeMock.mockImplementation((command: string) =>
@@ -7129,9 +7018,9 @@ describe("main: session status overlay poll", () => {
     expect(document.title).toBe("(1) aidevbridge");
   });
 
-  // Das native Fenster bekommt seinen Titel nur, wenn er sich aendert: sonst
-  // ginge mit jeder Benachrichtigung von AppState ein IPC-Aufruf hinaus.
-  describe("nativer Fenstertitel", () => {
+  // The native window gets its title only when it changes: otherwise every
+  // AppState notification would send an IPC call.
+  describe("native window title", () => {
     function pollWith(status: "idle" | "waiting"): void {
       invokeMock.mockImplementation((command: string) =>
         Promise.resolve(
@@ -7149,9 +7038,9 @@ describe("main: session status overlay poll", () => {
       windowHoisted.setTitle.mockClear();
     }
 
-    it("setzt ihn nicht erneut, solange die Zahl der Wartenden bleibt, und einmal, wenn eine Session wartet", async () => {
+    it("does not set it again while the waiting count stays, and sets it once when a session waits", async () => {
       await bootIdle();
-      // Auf- und Zuklappen benachrichtigt, aendert die Zahl aber nicht.
+      // Expanding and collapsing notifies, but does not change the count.
       expandHost("h1");
       expandHost("h1");
       await flush();
@@ -7163,7 +7052,7 @@ describe("main: session status overlay poll", () => {
       expect(windowHoisted.setTitle.mock.calls).toEqual([["(1) aidevbridge"]]);
     });
 
-    it("versucht einen abgelehnten Titel bei einer spaeteren Benachrichtigung erneut, genau einmal", async () => {
+    it("tries a rejected title again on a later notification, exactly once", async () => {
       await bootIdle();
       windowHoisted.setTitle.mockRejectedValueOnce(new Error("window gone"));
       pollWith("waiting");
@@ -7171,7 +7060,7 @@ describe("main: session status overlay poll", () => {
       await flush();
       expandHost("h1");
       await flush();
-      // Der abgelehnte Aufruf und genau ein neuer -- danach steht der Titel.
+      // The rejected call and exactly one new one; after that the title is set.
       expect(windowHoisted.setTitle.mock.calls).toEqual([["(1) aidevbridge"], ["(1) aidevbridge"]]);
 
       expandHost("h1");
@@ -7179,7 +7068,7 @@ describe("main: session status overlay poll", () => {
       expect(windowHoisted.setTitle).toHaveBeenCalledTimes(2);
     });
 
-    it("eine alte Ablehnung, die nach einem neueren Titel ankommt, setzt diesen nicht zurueck", async () => {
+    it("an old rejection that arrives after a newer title does not reset that title", async () => {
       await bootIdle();
       let rejectOld!: (error: unknown) => void;
       windowHoisted.setTitle.mockImplementationOnce(
@@ -7204,7 +7093,7 @@ describe("main: session status overlay poll", () => {
     });
   });
 
-  it("Strg+Umschalt+A und die Wartet-Spur nehmen die zuerst wartende Session (Spec 2026-10-19 §7)", async () => {
+  it("Ctrl+Shift+A and the waiting lane take the session that waited first (grid spec 2026-10-19 §7)", async () => {
     await connectWithItems([
       sessionItem({ display_name: "s1", session_id: 1, status: "idle", status_reason: "agent is idle" }),
       sessionItem({ display_name: "s3", session_id: 3, status: "idle", status_reason: "agent is idle" }),
@@ -7214,7 +7103,7 @@ describe("main: session status overlay poll", () => {
         Promise.resolve(command === "poll_status" ? statusPolls(statusPoll(rows)) : undefined),
       );
     };
-    // Erst wartet s3, einen Poll spaeter auch s1.
+    // First s3 waits, one poll later s1 too.
     poll([
       { session_id: 1, status: "idle", status_reason: "agent is idle" },
       { session_id: 3, status: "waiting", status_reason: "permission prompt" },
@@ -7228,7 +7117,7 @@ describe("main: session status overlay poll", () => {
     await vi.advanceTimersByTimeAsync(2000);
     await flush();
 
-    // In der Reihenfolge der Seitenleiste stuende s1 vorn.
+    // In the order of the sidebar, s1 would come first.
     const lane = Array.from(document.querySelectorAll("#sidebar .sb-lane .row-label")).map((el) => el.textContent);
     expect(lane).toEqual(["s3", "s1"]);
     chord("a");
@@ -7236,10 +7125,13 @@ describe("main: session status overlay poll", () => {
     expect(focusedTileTitle()).toBe("s3");
   });
 
-  // Spec 2026-10-19 §7 "Sonst bleibt die Liste wie heute": Strg+Umschalt+E springt
-  // in die Hostliste, nie in die Wartet-Spur, und nimmt den Halt der Liste nicht
-  // dorthin mit. Die Spur erreicht man mit Pfeil hoch und Pos1.
-  it("Strg+Umschalt+E landet bei wartenden Sessions auf der Hostzeile, nicht in der Wartet-Spur", async () => {
+  // Ctrl+Shift+E means the host list: the waiting lane sits above the hosts
+  // (grid spec 2026-10-19 §7), and the jump skips it. `focusSidebar` (main.ts)
+  // focuses the first focusable element of the list outside the lane, which
+  // is the first host row whatever its `tabindex`; the `focusin` sync of the
+  // list in `sidebar.ts` then moves the list's tab stop there. The lane is
+  // reached with Arrow Up and Home.
+  it("Ctrl+Shift+E lands on the host row while sessions wait, not in the waiting lane", async () => {
     await connectWithItems([
       sessionItem({ display_name: "s1", session_id: 1, status: "waiting", status_reason: "permission prompt" }),
     ]);
@@ -7250,11 +7142,11 @@ describe("main: session status overlay poll", () => {
     await flush();
     expect(document.activeElement).toBe(hostRow("h1"));
     expect(document.activeElement?.closest(".sb-lane")).toBeNull();
-    // Der Halt der Liste liegt auf der Hostzeile, nicht in der Spur.
+    // The list's tab stop is on the host row, not in the lane.
     expect([hostRow("h1").tabIndex, laneRow().tabIndex]).toEqual([0, -1]);
 
-    // Stand der Halt zuvor in der Spur, geht der Sprung trotzdem auf die
-    // Hostzeile und nimmt den Halt von dort mit.
+    // With the tab stop in the lane before, the jump still goes to the host
+    // row, and the tab stop moves out of the lane to it.
     laneRow().focus();
     expect(laneRow().tabIndex).toBe(0);
     (document.activeElement as HTMLElement).blur();
@@ -7328,11 +7220,12 @@ describe("main: session status overlay poll", () => {
     expect(document.querySelector(".tile-agent:not([hidden]) .st")?.textContent).toMatch(/^As of /);
   });
 
-  // --- UX-Spec §5.2: Frontendteil der Statusabfrage ---
+  // --- UX spec §5.2: the frontend part of the status poll ---
 
   function calls(command: string) { return invokeMock.mock.calls.filter(([name]) => name === command); }
 
-  /** Blinken der Taskleiste; `requestUserAttention(null)` beendet es nur. */
+  /** Requests to flash the taskbar; `requestUserAttention(null)` only ends
+   * the flashing and does not count. */
   function attentionRequests(): number {
     return windowHoisted.requestUserAttention.mock.calls.filter(([type]) => type !== null).length;
   }
@@ -7343,7 +7236,7 @@ describe("main: session status overlay poll", () => {
     return { promise, resolve };
   }
 
-  it("behaelt bei ausgefallener claude-Quelle den wartenden Status veraltet und blinkt danach nicht erneut", async () => {
+  it("keeps the waiting status as stale while the claude source fails, and does not flash again afterwards", async () => {
     vi.spyOn(document, "hasFocus").mockReturnValue(false);
     await connectWithItems([
       sessionItem({ display_name: "s1", session_id: 1, status: "idle", status_reason: "agent is idle" }),
@@ -7366,7 +7259,7 @@ describe("main: session status overlay poll", () => {
 
     await vi.advanceTimersByTimeAsync(2000);
     await flush();
-    // Der alte Wert bleibt, als Geschichte markiert -- nicht "Unknown".
+    // The old value stays, marked as history, not "Unknown".
     expect(pill().textContent).toMatch(/^As of /);
     expect(pill().querySelector(".ag-waiting")).not.toBeNull();
     expect(document.title).toBe("aidevbridge");
@@ -7375,12 +7268,12 @@ describe("main: session status overlay poll", () => {
     await flush();
     expect(pill().textContent).toBe("Waiting");
     expect(document.title).toBe("(1) aidevbridge");
-    // Veraltet -> aktuell wartend ist keine neue Wartephase.
+    // From stale to currently waiting is no new waiting episode.
     expect(attentionRequests()).toBe(1);
     expect(polls).toEqual([]);
   });
 
-  it("zeigt den festgehaltenen Wert auch an der Kachel als 'As of'", async () => {
+  it("shows the kept value on the tile too, as 'As of'", async () => {
     await connectWithItems([
       sessionItem({ display_name: "s1", session_id: 1, status: "busy", status_reason: "agent is busy" }),
     ]);
@@ -7397,7 +7290,7 @@ describe("main: session status overlay poll", () => {
     expect(tilePill.querySelector(".ag-busy")).not.toBeNull();
   });
 
-  it("uebernimmt unknown, wenn beide Quellen geantwortet haben", async () => {
+  it("takes unknown when both sources answered", async () => {
     await connectWithItems([
       sessionItem({ display_name: "s1", session_id: 1, status: "busy", status_reason: "agent is busy" }),
     ]);
@@ -7410,7 +7303,7 @@ describe("main: session status overlay poll", () => {
     expect(sessionButton("h1", "s1").querySelector(".st")!.textContent).toBe("Unknown");
   });
 
-  it("pollt nicht, solange die Sessionliste laedt, 2 s nach dem Beginn des vorigen Polls und fruehestens 0,5 s nach seinem Ende", async () => {
+  it("does not poll while the session list loads, and polls 2 s after the start of the previous poll, at least 0.5 s after its end", async () => {
     await connectWithItems([
       sessionItem({ display_name: "s1", session_id: 1, status: "idle", status_reason: "agent is idle" }),
     ]);
@@ -7432,18 +7325,18 @@ describe("main: session status overlay poll", () => {
     await flush();
     await vi.advanceTimersByTimeAsync(2000);
     expect(calls("poll_status")).toHaveLength(1);
-    // Kein zweiter Poll, solange der erste laeuft ...
+    // No second poll while the first one runs ...
     await vi.advanceTimersByTimeAsync(5000);
     expect(calls("poll_status")).toHaveLength(1);
-    // ... und nach einem langen der naechste 0,5 s nach seinem Ende.
+    // ... and after a long one, the next comes 0.5 s after its end.
     polls[0](statusPolls(statusPoll([{ session_id: 1, status: "idle", status_reason: "agent is idle" }])));
     await flush();
     await vi.advanceTimersByTimeAsync(499);
     expect(calls("poll_status")).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(1);
     expect(calls("poll_status")).toHaveLength(2);
-    // Nach einem kurzen beginnt der naechste 2 s nach seinem Beginn (UX-Spec
-    // §5.2, Nachtrag vom 27.10.): hier 0,3 s Abfrage, dann 1,7 s Pause.
+    // After a short one, the next starts 2 s after its start (UX spec §5.2):
+    // here a 0.3 s query, then a 1.7 s pause.
     await vi.advanceTimersByTimeAsync(300);
     polls[1](statusPolls(statusPoll([{ session_id: 1, status: "idle", status_reason: "agent is idle" }])));
     await flush();
@@ -7453,11 +7346,11 @@ describe("main: session status overlay poll", () => {
     expect(calls("poll_status")).toHaveLength(3);
   });
 
-  // Der Takt rechnet mit `Date.now()`. Stellt ein Zeitabgleich die Uhr
-  // waehrend eines Polls zurueck, wartete der naechste sonst um diesen Betrag
-  // laenger (hier eine Stunde), und Statuspunkte, Warteliste und Fenstertitel
-  // stuenden still.
-  it("setzt nicht aus, wenn die Systemuhr waehrend eines Polls zurueckgestellt wird", async () => {
+  // The rhythm is computed with `Date.now()`. If a time sync sets the clock
+  // back during a poll, the next one would otherwise wait that much longer
+  // (here an hour), and the status dots, the waiting lane and the window title
+  // would stand still.
+  it("does not pause when the system clock is set back during a poll", async () => {
     await connectWithItems([
       sessionItem({ display_name: "s1", session_id: 1, status: "idle", status_reason: "agent is idle" }),
     ]);
@@ -7474,14 +7367,14 @@ describe("main: session status overlay poll", () => {
     vi.setSystemTime(Date.now() - 60 * 60_000);
     polls[polls.length - 1](statusPolls(statusPoll([{ session_id: 1, status: "idle", status_reason: "agent is idle" }])));
     await flush();
-    // Genau beim Takt von 2 s, nicht frueher und nicht spaeter.
+    // Exactly at the 2 s beat, not earlier and not later.
     await vi.advanceTimersByTimeAsync(1999);
     expect(calls("poll_status")).toHaveLength(running);
     await vi.advanceTimersByTimeAsync(1);
     expect(calls("poll_status")).toHaveLength(running + 1);
   });
 
-  it("laedt die Sessionliste nur bei einer neuen Kontrollgeneration neu", async () => {
+  it("reloads the session list only on a new control generation", async () => {
     await connectWithItems([
       sessionItem({ display_name: "s1", session_id: 1, status: "idle", status_reason: "agent is idle" }),
     ]);
@@ -7500,10 +7393,10 @@ describe("main: session status overlay poll", () => {
   });
 });
 
-describe("main: Selbstreparatur der Steuerung (UX-Spec §5.3)", () => {
+describe("main: self-repair of the control connection (UX spec §5.3)", () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    // Ohne Streuung: die Versuche liegen genau bei 2, 5, 15, 30 und 60 s.
+    // No jitter: the attempts come at exactly 2, 5, 15, 30 and 60 s.
     vi.spyOn(Math, "random").mockReturnValue(0.5);
   });
   afterEach(() => {
@@ -7522,7 +7415,7 @@ describe("main: Selbstreparatur der Steuerung (UX-Spec §5.3)", () => {
     return Array.from(controlBox()?.querySelectorAll("button") ?? []).map((button) => button.textContent ?? "");
   }
   const EXPLANATION = "The session list and status can't update right now. Your terminals keep working.";
-  /** UX-Spec §10: die Erklaerung traegt den Kasten, der Rohtext des Backends steht hinter "Details". */
+  /** UX spec §10: the explanation leads the box, the backend's raw text is behind "Details". */
   function expectBoxWithDetail(detail: string): void {
     expect(controlBox()!.querySelector(".host-notice-message")!.textContent).toBe(EXPLANATION);
     const hidden = controlBox()!.querySelector<HTMLElement>(".host-notice-detail")!;
@@ -7537,7 +7430,7 @@ describe("main: Selbstreparatur der Steuerung (UX-Spec §5.3)", () => {
     form.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
   }
 
-  /** Ein verbundener Host "h1" auf "r1"; `repair` beantwortet jedes `repair_control`. */
+  /** A connected host "h1" on "r1"; `repair` answers every `repair_control`. */
   async function connectHost(
     entry: Partial<HostEntryLike>,
     repair: () => Promise<unknown> = () => Promise.resolve(),
@@ -7548,7 +7441,7 @@ describe("main: Selbstreparatur der Steuerung (UX-Spec §5.3)", () => {
       if (command === "list_ssh_keys") return Promise.resolve([]);
       if (command === "begin_connect" || command === "connect_host") return Promise.resolve("r1");
       if (command === "list_sessions") return Promise.resolve(sessionList(["s1"]));
-      // Die Liste traegt nur Namen, also ist auch die Abfrage unvollstaendig.
+      // The list carries only names, so the poll is incomplete too.
       if (command === "poll_status") return Promise.resolve(statusPolls(incompletePoll()));
       if (command === "begin_control_repair") return Promise.resolve(++generation);
       if (command === "repair_control") return repair();
@@ -7560,7 +7453,7 @@ describe("main: Selbstreparatur der Steuerung (UX-Spec §5.3)", () => {
     expect(hostIndicatorClass("h1")).toContain("ind-on");
   }
 
-  it("repariert einen Key-Host nach 2 s ohne Geheimnis und zeigt dabei nur die ruhige Zeile", async () => {
+  it("repairs a key host after 2 s without a secret and shows only the quiet line meanwhile", async () => {
     await connectHost(KEY_HOST);
     emitControlState("r1", 0, "degraded", "The control connection has ended.");
     await flush();
@@ -7581,14 +7474,15 @@ describe("main: Selbstreparatur der Steuerung (UX-Spec §5.3)", () => {
     await flush();
     expect(quietLine()).toBeNull();
     expect(controlBox()).toBeNull();
-    // Die neue Generation laedt die Liste genau einmal.
+    // The new generation loads the list exactly once.
     expect(calls("list_sessions")).toHaveLength(lists + 1);
   });
 
-  // UX-Spec §5.3: "kein Kasten" waehrend der Reihe -- auch nicht fuer einen
-  // Listenfehler, der nur sagt, dass die Steuerung fehlt. "Reload sessions"
-  // ist so lange gesperrt, es scheiterte ohnehin an ihr.
-  it("zeigt waehrend der ruhigen Zeile keinen Listenkasten und sperrt 'Reload sessions'", async () => {
+  // UX spec §5.3: "no box" during the series, not even for a list error that
+  // only says the control connection is missing. "Reload sessions" is
+  // disabled meanwhile; it would fail on the missing control connection
+  // anyway.
+  it("shows no list box during the quiet line and disables 'Reload sessions'", async () => {
     await connectHost(KEY_HOST);
     expandHost("h1");
     openViaSidebar("h1", "s1");
@@ -7599,7 +7493,7 @@ describe("main: Selbstreparatur der Steuerung (UX-Spec §5.3)", () => {
     expect(quietLine()).not.toBeNull();
     expect(reload().disabled).toBe(true);
 
-    // Die Probe nach einem verlorenen Kanal scheitert an der fehlenden Steuerung.
+    // The probe after a lost channel fails on the missing control connection.
     const previous = invokeMock.getMockImplementation()!;
     invokeMock.mockImplementation(((command: string, args: never) => {
       if (command === "list_sessions") {
@@ -7627,7 +7521,7 @@ describe("main: Selbstreparatur der Steuerung (UX-Spec §5.3)", () => {
     expect(reload().disabled).toBe(false);
   });
 
-  it("repariert einen Agent-Host ohne Schluessel und ohne Geheimnis", async () => {
+  it("repairs an agent host without a key and without a secret", async () => {
     await connectHost({ auth_kind: "agent" });
     emitControlState("r1", 0, "degraded");
     await vi.advanceTimersByTimeAsync(2000);
@@ -7637,7 +7531,7 @@ describe("main: Selbstreparatur der Steuerung (UX-Spec §5.3)", () => {
     });
   });
 
-  it("zeigt nach dem fuenften Netzfehler den Kasten und versucht es dann nicht mehr", async () => {
+  it("shows the box after the fifth network error and then stops trying", async () => {
     await connectHost(KEY_HOST, () => Promise.reject({ code: "host_unreachable", message: "Host unreachable" }));
     emitControlState("r1", 0, "degraded");
     let attempt = 0;
@@ -7649,8 +7543,8 @@ describe("main: Selbstreparatur der Steuerung (UX-Spec §5.3)", () => {
       await flush();
       attempt += 1;
       expect(calls("begin_control_repair")).toHaveLength(attempt);
-      // Das Backend meldet den Fehlschlag zusaetzlich als Ereignis; das
-      // startet keine zweite Reihe und keinen zusaetzlichen Versuch.
+      // The backend also reports the failure as an event; that starts
+      // neither a second series nor an extra attempt.
       emitControlState("r1", attempt, "degraded", "Host unreachable");
       await flush();
     }
@@ -7661,7 +7555,7 @@ describe("main: Selbstreparatur der Steuerung (UX-Spec §5.3)", () => {
     expect(calls("begin_control_repair")).toHaveLength(5);
   });
 
-  it.each(["ipc", "event"] as const)("beendet die Reihe bei authentication_required (%s) sofort und zeigt das Formular", async (path) => {
+  it.each(["ipc", "event"] as const)("ends the series at once on authentication_required (%s) and shows the form", async (path) => {
     let rejectRepair!: (reason: unknown) => void;
     await connectHost(KEY_HOST, () => new Promise((_, reject) => { rejectRepair = reject; }));
     emitControlState("r1", 0, "degraded");
@@ -7677,7 +7571,7 @@ describe("main: Selbstreparatur der Steuerung (UX-Spec §5.3)", () => {
     expect(controlBox()!.querySelector(".control-repair-form input[name=passphrase]")).not.toBeNull();
     await vi.advanceTimersByTimeAsync(TEN_MINUTES);
     expect(calls("begin_control_repair")).toHaveLength(1);
-    // Das Formular fuehrt mit der Passphrase weiter -- nur fuer diesen Versuch.
+    // The form goes on with the passphrase, for this attempt only.
     submitRepairForm({ passphrase: "key-passphrase" });
     await flush();
     expect(calls("repair_control")[1][1]).toEqual({
@@ -7685,7 +7579,7 @@ describe("main: Selbstreparatur der Steuerung (UX-Spec §5.3)", () => {
     });
   });
 
-  it.each(["ipc", "event"] as const)("beendet die Reihe bei einem Hostschluesselfehler (%s) sofort und zeigt den Kasten", async (path) => {
+  it.each(["ipc", "event"] as const)("ends the series at once on a host key error (%s) and shows the box", async (path) => {
     let rejectRepair!: (reason: unknown) => void;
     await connectHost(KEY_HOST, () => new Promise((_, reject) => { rejectRepair = reject; }));
     emitControlState("r1", 0, "degraded");
@@ -7695,7 +7589,7 @@ describe("main: Selbstreparatur der Steuerung (UX-Spec §5.3)", () => {
       code: "host_key_rejected",
       message: "This server answered with a different host key than the open connection.",
     };
-    // Das Backend meldet den Fehlschlag als degraded, nicht als Anmeldefehler.
+    // The backend reports this failure as degraded, not as an auth error.
     if (path === "event") emitControlState("r1", 1, "degraded", failure.message);
     rejectRepair(failure);
     await flush();
@@ -7706,14 +7600,14 @@ describe("main: Selbstreparatur der Steuerung (UX-Spec §5.3)", () => {
     expect(calls("begin_control_repair")).toHaveLength(1);
   });
 
-  it("zaehlt nur Versuche, die das Backend erreichen", async () => {
+  it("counts only attempts that reach the backend", async () => {
     await connectHost(KEY_HOST, () => Promise.reject({ code: "host_unreachable", message: "Host unreachable" }));
     emitControlState("r1", 0, "degraded");
     await vi.advanceTimersByTimeAsync(2000);
     await flush();
     expect(calls("begin_control_repair")).toHaveLength(1);
-    // Als der zweite Versuch faellig wird, laeuft schon eine andere Reparatur:
-    // er erreicht das Backend nicht und verbraucht keinen der fuenf Versuche.
+    // When the second attempt is due, another repair is already running: the
+    // attempt does not reach the backend and uses none of the five.
     emitControlState("r1", 2, "reconnecting");
     await vi.advanceTimersByTimeAsync(5000);
     await flush();
@@ -7733,8 +7627,8 @@ describe("main: Selbstreparatur der Steuerung (UX-Spec §5.3)", () => {
     expect(controlBox()!.querySelector("strong")!.textContent).toBe("Live updates stopped");
   });
 
-  it("wertet einen Versuch ohne entscheidendes Ereignis nach 20 s als gescheitert", async () => {
-    // `repair_control` antwortet, aber das ready-Ereignis bleibt aus.
+  it("counts an attempt without a deciding event as failed after 20 s", async () => {
+    // `repair_control` answers, but the ready event never comes.
     await connectHost(KEY_HOST);
     emitControlState("r1", 0, "degraded");
     await vi.advanceTimersByTimeAsync(2000);
@@ -7745,7 +7639,7 @@ describe("main: Selbstreparatur der Steuerung (UX-Spec §5.3)", () => {
     expect(quietLine()).not.toBeNull();
     await vi.advanceTimersByTimeAsync(1);
     await flush();
-    // Die haengende Reparatur wird beendet, damit der naechste Versuch beginnen kann.
+    // The hanging repair is cancelled, so that the next attempt can start.
     expect(calls("cancel_control_repair")).toEqual([["cancel_control_repair", { hostId: "r1", controlGeneration: 1 }]]);
     expect(quietLine()).not.toBeNull();
     await vi.advanceTimersByTimeAsync(5000);
@@ -7764,7 +7658,7 @@ describe("main: Selbstreparatur der Steuerung (UX-Spec §5.3)", () => {
     expect(calls("begin_control_repair")).toHaveLength(5);
   });
 
-  it("repariert nach dem Ende der Reihe von Hand mit Passphrase ueber Restore updates", async () => {
+  it("after the series has ended, repairs by hand with a passphrase through Restore updates", async () => {
     let repairs = 0;
     await connectHost(KEY_HOST, () => (++repairs <= 5
       ? Promise.reject({ code: "host_unreachable", message: "Host unreachable" })
@@ -7791,7 +7685,7 @@ describe("main: Selbstreparatur der Steuerung (UX-Spec §5.3)", () => {
     expect(calls("list_sessions")).toHaveLength(lists + 1);
   });
 
-  it("versucht es bei einem Passwort-Host nicht selbst", async () => {
+  it("does not try by itself on a password host", async () => {
     await connectHost({ auth_kind: "password" });
     emitControlState("r1", 0, "degraded");
     await vi.advanceTimersByTimeAsync(TEN_MINUTES);
@@ -7800,7 +7694,7 @@ describe("main: Selbstreparatur der Steuerung (UX-Spec §5.3)", () => {
     expect(boxButtons()).toContain("Restore updates");
   });
 
-  it("startet den wartenden Versuch sofort, wenn das Fenster den Fokus bekommt", async () => {
+  it("starts the waiting attempt at once when the window gets the focus", async () => {
     await connectHost(KEY_HOST);
     emitControlState("r1", 0, "degraded");
     await vi.advanceTimersByTimeAsync(500);
@@ -7808,12 +7702,12 @@ describe("main: Selbstreparatur der Steuerung (UX-Spec §5.3)", () => {
     window.dispatchEvent(new Event("focus"));
     await flush();
     expect(calls("begin_control_repair")).toHaveLength(1);
-    // Der vorgezogene Versuch laeuft nicht ein zweites Mal ab.
+    // The attempt brought forward does not run a second time.
     await vi.advanceTimersByTimeAsync(2000);
     expect(calls("begin_control_repair")).toHaveLength(1);
   });
 
-  it.each(["disconnect", "transport lost"] as const)("bricht die Reihe ab: %s", async (end) => {
+  it.each(["disconnect", "transport lost"] as const)("ends the series: %s", async (end) => {
     await connectHost(KEY_HOST);
     emitControlState("r1", 0, "degraded");
     await vi.advanceTimersByTimeAsync(1000);
@@ -7824,7 +7718,7 @@ describe("main: Selbstreparatur der Steuerung (UX-Spec §5.3)", () => {
     expect(quietLine()).toBeNull();
   });
 
-  it("bricht die Reihe ab, wenn der Nutzer den Host entfernt", async () => {
+  it("ends the series when the user removes the host", async () => {
     await connectHost(KEY_HOST);
     emitControlState("r1", 0, "degraded");
     await vi.advanceTimersByTimeAsync(1000);
@@ -7839,7 +7733,7 @@ describe("main: Selbstreparatur der Steuerung (UX-Spec §5.3)", () => {
     expect(document.querySelector(".control-quiet")).toBeNull();
   });
 
-  it("zaehlt nach ready einen neuen Ausfall wieder von vorn", async () => {
+  it("after ready, counts a new outage from the start again", async () => {
     await connectHost(KEY_HOST, () => Promise.reject({ code: "host_unreachable", message: "Host unreachable" }));
     emitControlState("r1", 0, "degraded");
     await vi.advanceTimersByTimeAsync(2000);
@@ -7857,14 +7751,14 @@ describe("main: Selbstreparatur der Steuerung (UX-Spec §5.3)", () => {
   });
 });
 
-// UX-Spec §5.4: verliert ein Host mit Schluessel oder ssh-agent seine
-// Terminalverbindung (Standby, Netzwechsel, VPN), verbindet die App ihn selbst
-// neu -- nach 2, 5, 15, 30 und 60 s, sofort bei Fensterfokus oder `online`, und
-// nur bei Netzfehlern. Danach haengen sich seine Kacheln wieder an.
-describe("main: Neuverbinden nach Verlust der Terminalverbindung (UX-Spec §5.4)", () => {
+// UX spec §5.4: when a host with a key or ssh-agent loses its terminal
+// connection (standby, network change, VPN), the app reconnects it by
+// itself: after 2, 5, 15, 30 and 60 s, at once on window focus or `online`,
+// and only after network errors. Then its tiles attach again.
+describe("main: reconnect after a lost terminal connection (UX spec §5.4)", () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    // Ohne Streuung: die Versuche liegen genau bei 2, 5, 15, 30 und 60 s.
+    // No jitter: the attempts come at exactly 2, 5, 15, 30 and 60 s.
     vi.spyOn(Math, "random").mockReturnValue(0.5);
   });
   afterEach(() => {
@@ -7878,18 +7772,18 @@ describe("main: Neuverbinden nach Verlust der Terminalverbindung (UX-Spec §5.4)
 
   function calls(command: string) { return invokeMock.mock.calls.filter(([name]) => name === command); }
   function block(): HTMLElement { return hostRow("h1").parentElement as HTMLElement; }
-  /** Die ruhige Zeile unter der Hostzeile (UX-Spec §5.7). */
+  /** The quiet line under the host row (UX spec §5.7). */
   function quietLine(): HTMLElement | null { return block().querySelector<HTMLElement>(".host-quiet"); }
-  /** Der Kasten eines fehlgeschlagenen Hosts mit "Retry". */
+  /** The box of a failed host, with "Retry". */
   function failedNotice(): HTMLElement | null {
     return block().querySelector<HTMLElement>(".host-notice:not(.control-notice):not(.session-list-notice)");
   }
   function tileQuiet(): HTMLElement | null { return document.querySelector<HTMLElement>("#grid .tile-quiet:not([hidden])"); }
   function tileStrip(): HTMLElement { return document.querySelector<HTMLElement>("#grid .tile:not(.tile-empty) .tile-lock")!; }
 
-  /** Ein gespeicherter Host "h1", verbunden auf "r1", mit offener Kachel "s1".
-   * `begin_connect` vergibt je Versuch eine frische Laufzeit-ID (r1, r2, ...);
-   * `reconnect(n)` beantwortet das n-te `connect_host` NACH dem ersten. */
+  /** A saved host "h1", connected on "r1", with an open tile "s1".
+   * `begin_connect` hands out a new runtime ID per attempt (r1, r2, ...);
+   * `reconnect(n)` answers the n-th `connect_host` AFTER the first. */
   async function connectAndOpen(entry: Partial<HostEntryLike>, reconnect: (attempt: number) => Promise<unknown>): Promise<void> {
     let reservations = 0;
     let connects = 0;
@@ -7899,7 +7793,7 @@ describe("main: Neuverbinden nach Verlust der Terminalverbindung (UX-Spec §5.4)
       if (command === "begin_connect") return Promise.resolve(`r${++reservations}`);
       if (command === "connect_host") return ++connects === 1 ? Promise.resolve("ok") : reconnect(connects - 1);
       if (command === "list_sessions") return Promise.resolve(sessionList(["s1"]));
-      // Die Liste traegt nur Namen, also ist auch die Abfrage unvollstaendig.
+      // The list carries only names, so the poll is incomplete too.
       if (command === "poll_status") return Promise.resolve(statusPolls(incompletePoll()));
       return Promise.resolve(undefined);
     });
@@ -7919,15 +7813,15 @@ describe("main: Neuverbinden nach Verlust der Terminalverbindung (UX-Spec §5.4)
     return { promise, resolve, reject };
   }
 
-  it("verbindet einen Key-Host selbst neu und haengt danach die Kacheln wieder an", async () => {
+  it("reconnects a key host by itself and then attaches the tiles again", async () => {
     let attempt = 0;
     await connectAndOpen(KEY_HOST, () => (++attempt < 3 ? Promise.reject(NETWORK) : Promise.resolve("ok")));
     expect(terminalHoisted.lostByKey.has("r1/s1")).toBe(true);
     emitTransportLost("r1");
     await flush();
 
-    // Die Hostzeile zeigt die ruhige Zeile statt des Kastens, die Kachel den
-    // ruhigen Hinweis statt der Sperrleiste.
+    // The host row shows the quiet line instead of the box, the tile the quiet
+    // notice instead of the lock strip.
     expect(quietLine()?.textContent).toBe("Reconnecting…");
     expect(quietLine()?.querySelector(".ind-connecting")).not.toBeNull();
     expect(failedNotice()).toBeNull();
@@ -7940,9 +7834,9 @@ describe("main: Neuverbinden nach Verlust der Terminalverbindung (UX-Spec §5.4)
     await vi.advanceTimersByTimeAsync(1);
     await flush();
     expect(calls("connect_host")).toHaveLength(2);
-    // Wie beim Klick auf "Retry": der alte Transport geht vorher zu.
+    // As with a click on "Retry": the old transport is closed first.
     expect(invokeMock).toHaveBeenCalledWith("disconnect_host", { hostId: "r1" });
-    // Ein Netzfehler laesst die Reihe weiterlaufen, ohne Kasten.
+    // A network error lets the series go on, without a box.
     expect(quietLine()).not.toBeNull();
     expect(failedNotice()).toBeNull();
     expect(tileQuiet()).not.toBeNull();
@@ -7958,7 +7852,7 @@ describe("main: Neuverbinden nach Verlust der Terminalverbindung (UX-Spec §5.4)
 
     expect(hostIndicatorClass("h1")).toContain("ind-on");
     expect(quietLine()).toBeNull();
-    // Die Kachel haengt an der neuen Verbindung, ohne Hinweis und ohne Sperre.
+    // The tile is attached to the new connection, with no notice and no lock.
     expect(terminalHoisted.lostByKey.has("r4/s1")).toBe(true);
     expect(tileQuiet()).toBeNull();
     expect(tileStrip().hidden).toBe(true);
@@ -7966,7 +7860,7 @@ describe("main: Neuverbinden nach Verlust der Terminalverbindung (UX-Spec §5.4)
     expect(calls("connect_host")).toHaveLength(4);
   });
 
-  it("verbindet auch einen Agent-Host selbst neu", async () => {
+  it("reconnects an agent host by itself too", async () => {
     await connectAndOpen({ auth_kind: "agent" }, () => Promise.resolve("ok"));
     emitTransportLost("r1");
     await vi.advanceTimersByTimeAsync(2000);
@@ -7979,16 +7873,16 @@ describe("main: Neuverbinden nach Verlust der Terminalverbindung (UX-Spec §5.4)
     expect(hostIndicatorClass("h1")).toContain("ind-on");
   });
 
-  it("ueberlaesst eine Kachel, deren Kanal kurz vor dem Transport stirbt, dem Neuverbinden des Hosts", async () => {
+  it("leaves a tile whose channel dies just before the transport to the host's reconnect", async () => {
     await connectAndOpen(KEY_HOST, () => Promise.resolve("ok"));
-    // Der Kanal meldet sich zuerst; der Host lebt da noch, die Kachel will
-    // sich still neu anhaengen. Dann faellt der Transport.
+    // The channel reports first; the host is still alive then, and the tile
+    // wants to reattach quietly. Then the transport drops.
     terminalHoisted.lostByKey.get("r1/s1")!();
     emitTransportLost("r1");
     await flush();
     terminalHoisted.lostByKey.clear();
     await vi.advanceTimersByTimeAsync(500);
-    // Kein eigener Versuch der Kachel gegen den toten Host.
+    // No attempt of the tile's own against the dead host.
     expect(terminalHoisted.lostByKey.has("r1/s1")).toBe(false);
     expect(tileQuiet()?.textContent).toBe("Reconnecting…");
     await vi.advanceTimersByTimeAsync(1500);
@@ -7999,7 +7893,7 @@ describe("main: Neuverbinden nach Verlust der Terminalverbindung (UX-Spec §5.4)
     expect(tileStrip().hidden).toBe(true);
   });
 
-  it("zeigt nach dem fuenften Netzfehler den bisherigen Fehlerzustand mit Retry", async () => {
+  it("shows the usual failed state with Retry after the fifth network error", async () => {
     await connectAndOpen(KEY_HOST, () => Promise.reject(NETWORK));
     emitTransportLost("r1");
     await flush();
@@ -8024,7 +7918,7 @@ describe("main: Neuverbinden nach Verlust der Terminalverbindung (UX-Spec §5.4)
     ["auth_rejected", "The server rejected the key.", true],
     ["passphrase_required", "The key needs its passphrase.", true],
     ["password_required", "The server wants a password.", true],
-  ])("beendet die Reihe bei %s sofort und zeigt den Fehler", async (code, message, asksForSecret) => {
+  ])("ends the series at once on %s and shows the error", async (code, message, asksForSecret) => {
     await connectAndOpen(KEY_HOST, () => Promise.reject({ code, message }));
     emitTransportLost("r1");
     await vi.advanceTimersByTimeAsync(2000);
@@ -8032,8 +7926,8 @@ describe("main: Neuverbinden nach Verlust der Terminalverbindung (UX-Spec §5.4)
     expect(calls("connect_host")).toHaveLength(2);
     expect(quietLine()).toBeNull();
     expect(failedNotice()?.textContent).toContain(message);
-    // Nach einem Anmeldefehler der Weg zum Geheimnis: das Passphrasenfeld des
-    // Key-Hosts. Ein geaenderter Hostschluessel braucht kein Geheimnis.
+    // After an auth error, the way to the secret: the key host's passphrase
+    // field. A changed host key needs no secret.
     if (asksForSecret) {
       expect(failedNotice()!.querySelector("input[name=passphrase]")).not.toBeNull();
     } else {
@@ -8045,7 +7939,7 @@ describe("main: Neuverbinden nach Verlust der Terminalverbindung (UX-Spec §5.4)
     expect(calls("connect_host")).toHaveLength(2);
   });
 
-  it("versucht es bei einem Passwort-Host nicht selbst", async () => {
+  it("does not try by itself on a password host", async () => {
     await connectAndOpen({ auth_kind: "password" }, () => Promise.resolve("ok"));
     emitTransportLost("r1");
     await flush();
@@ -8056,7 +7950,7 @@ describe("main: Neuverbinden nach Verlust der Terminalverbindung (UX-Spec §5.4)
     expect(calls("connect_host")).toHaveLength(1);
   });
 
-  it("versucht es bei einem Key-Host nicht selbst, dessen letzte Verbindung die Passphrase brauchte", async () => {
+  it("does not try by itself on a key host whose last connection needed the passphrase", async () => {
     let reservations = 0;
     invokeMock.mockImplementation((command: string, rawArgs?: unknown) => {
       const args = rawArgs as { spec?: { passphrase: string | null } } | undefined;
@@ -8083,8 +7977,8 @@ describe("main: Neuverbinden nach Verlust der Terminalverbindung (UX-Spec §5.4)
     emitTransportLost("r2");
     await flush();
     expect(quietLine()).toBeNull();
-    // Der Abriss ist kein Anmeldefehler: zuerst nur "Retry". Erst wenn der
-    // Versuch die Passphrase verlangt, erscheint ihr Feld.
+    // The loss is no auth error: at first only "Retry". Only when an attempt
+    // asks for the passphrase does its field appear.
     expect(failedNotice()?.querySelector("input")).toBeNull();
     await vi.advanceTimersByTimeAsync(TEN_MINUTES);
     expect(calls("connect_host")).toHaveLength(2);
@@ -8094,7 +7988,7 @@ describe("main: Neuverbinden nach Verlust der Terminalverbindung (UX-Spec §5.4)
     expect(failedNotice()?.querySelector("input[name=passphrase]")).not.toBeNull();
   });
 
-  it.each(["focus", "online"] as const)("startet den wartenden Versuch bei %s sofort und zaehlt danach weiter", async (event) => {
+  it.each(["focus", "online"] as const)("starts the waiting attempt at once on %s and then keeps counting", async (event) => {
     await connectAndOpen(KEY_HOST, () => Promise.reject(NETWORK));
     emitTransportLost("r1");
     await vi.advanceTimersByTimeAsync(500);
@@ -8102,8 +7996,8 @@ describe("main: Neuverbinden nach Verlust der Terminalverbindung (UX-Spec §5.4)
     window.dispatchEvent(new Event(event));
     await flush();
     expect(calls("connect_host")).toHaveLength(2);
-    // Der vorgezogene Versuch laeuft nicht noch einmal ab; der naechste
-    // wartet die zweite Stufe (5 s) ab, nicht wieder die erste.
+    // The attempt brought forward does not run again; the next one waits for
+    // the second step (5 s), not the first one again.
     await vi.advanceTimersByTimeAsync(4999);
     expect(calls("connect_host")).toHaveLength(2);
     await vi.advanceTimersByTimeAsync(1);
@@ -8111,7 +8005,7 @@ describe("main: Neuverbinden nach Verlust der Terminalverbindung (UX-Spec §5.4)
     expect(calls("connect_host")).toHaveLength(3);
   });
 
-  it("startet bei einem Schwall von focus und online genau einen Versuch und nie zwei zugleich", async () => {
+  it("starts exactly one attempt on a burst of focus and online events, and never two at once", async () => {
     const attempt = pending();
     await connectAndOpen(KEY_HOST, () => attempt.promise);
     emitTransportLost("r1");
@@ -8121,7 +8015,7 @@ describe("main: Neuverbinden nach Verlust der Terminalverbindung (UX-Spec §5.4)
     window.dispatchEvent(new Event("focus"));
     await flush();
     expect(calls("connect_host")).toHaveLength(2);
-    // Solange der Versuch laeuft, startet weder die Zeit noch ein Ereignis einen zweiten.
+    // While the attempt runs, neither time nor an event starts a second one.
     await vi.advanceTimersByTimeAsync(TEN_MINUTES);
     window.dispatchEvent(new Event("online"));
     await flush();
@@ -8131,32 +8025,32 @@ describe("main: Neuverbinden nach Verlust der Terminalverbindung (UX-Spec §5.4)
     expect(quietLine()).not.toBeNull();
   });
 
-  it("beendet die Reihe bei einem Klick auf Connect und verbindet genau einmal von Hand", async () => {
+  it("ends the series on a click on Connect and connects exactly once by hand", async () => {
     const manual = pending();
     await connectAndOpen(KEY_HOST, () => manual.promise);
     emitTransportLost("r1");
     await vi.advanceTimersByTimeAsync(500);
-    // Zwischen zwei Versuchen bietet der Umschalter "Connect".
+    // Between two attempts the toggle offers "Connect".
     hostActionButton("h1", "Connect").click();
     await flush();
     expect(calls("connect_host")).toHaveLength(2);
     expect(quietLine()).toBeNull();
-    // Waehrend der Versuch von Hand laeuft, kommt kein zweiter dazu.
+    // While the attempt by hand runs, no second one joins it.
     await vi.advanceTimersByTimeAsync(TEN_MINUTES);
     window.dispatchEvent(new Event("focus"));
     await flush();
     expect(calls("connect_host")).toHaveLength(2);
     manual.reject(NETWORK);
     await flush();
-    // Ein Fehlschlag von Hand zeigt den Fehler mit "Retry" -- und die Reihe
-    // nimmt ihn nicht wieder auf.
+    // A failure by hand shows the error with "Retry", and the series does
+    // not pick the host up again.
     expect(failedNotice()?.textContent).toContain(NETWORK.message);
     expect(quietLine()).toBeNull();
     await vi.advanceTimersByTimeAsync(TEN_MINUTES);
     expect(calls("connect_host")).toHaveLength(2);
   });
 
-  it("beendet die Reihe beim Trennen waehrend eines laufenden Versuchs", async () => {
+  it("ends the series on a disconnect during a running attempt", async () => {
     const attempt = pending();
     await connectAndOpen(KEY_HOST, () => attempt.promise);
     emitTransportLost("r1");
@@ -8170,14 +8064,14 @@ describe("main: Neuverbinden nach Verlust der Terminalverbindung (UX-Spec §5.4)
     expect(quietLine()).toBeNull();
     attempt.resolve("late");
     await flush();
-    // Der ueberholte Versuch wird geschlossen und nie angezeigt.
+    // The superseded attempt is closed and never shown.
     expect(hostIndicatorClass("h1")).toContain("ind-off");
     expect(invokeMock).toHaveBeenCalledWith("disconnect_host", { hostId: "r2" });
     await vi.advanceTimersByTimeAsync(TEN_MINUTES);
     expect(calls("connect_host")).toHaveLength(2);
   });
 
-  it("beendet die Reihe, wenn der Nutzer den Host entfernt", async () => {
+  it("ends the series when the user removes the host", async () => {
     await connectAndOpen(KEY_HOST, () => Promise.reject(NETWORK));
     emitTransportLost("r1");
     await vi.advanceTimersByTimeAsync(500);
@@ -8191,7 +8085,7 @@ describe("main: Neuverbinden nach Verlust der Terminalverbindung (UX-Spec §5.4)
     expect(calls("connect_host")).toHaveLength(1);
   });
 
-  it("haengt bei lebendem Host nur den verlorenen Kanal still neu an, ohne den Host neu zu verbinden", async () => {
+  it("with the host alive, quietly reattaches only the lost channel and does not reconnect the host", async () => {
     await connectAndOpen(KEY_HOST, () => Promise.resolve("ok"));
     const oldLost = terminalHoisted.lostByKey.get("r1/s1")!;
     oldLost();
@@ -8199,17 +8093,17 @@ describe("main: Neuverbinden nach Verlust der Terminalverbindung (UX-Spec §5.4)
     expect(hostIndicatorClass("h1")).toContain("ind-on");
     expect(tileQuiet()?.textContent).toBe("Reconnecting…");
     expect(tileStrip().hidden).toBe(true);
-    // Die Probe der Sessionliste laeuft weiter; sie sperrt die Kachel nicht.
+    // The session list probe still runs; it does not lock the tile.
     expect(calls("list_sessions").length).toBeGreaterThan(1);
     await vi.advanceTimersByTimeAsync(500);
     expect(terminalHoisted.lostByKey.get("r1/s1")).not.toBe(oldLost);
     expect(calls("connect_host")).toHaveLength(1);
   });
 
-  it("verbindet weiter, wenn die neue Verbindung verloren geht, bevor ihr Versuch zurueck ist", async () => {
+  it("keeps reconnecting when the new connection is lost before its attempt has returned", async () => {
     await connectAndOpen(KEY_HOST, (attempt) => (attempt === 1 ? Promise.resolve("ok") : Promise.reject(NETWORK)));
-    // Die Sessionliste der neuen Verbindung (r2) haengt: der Versuch hat schon
-    // verbunden, ist aber noch nicht zurueck.
+    // The session list of the new connection (r2) hangs: the attempt has
+    // connected but has not returned yet.
     const list = pending();
     const previous = invokeMock.getMockImplementation()!;
     invokeMock.mockImplementation(((command: string, args?: { hostId?: string }) =>
@@ -8222,7 +8116,7 @@ describe("main: Neuverbinden nach Verlust der Terminalverbindung (UX-Spec §5.4)
 
     emitTransportLost("r2");
     await flush();
-    // Sofort wieder die ruhige Zeile, kein Kasten -- und noch kein zweiter Versuch.
+    // At once the quiet line again, no box, and no second attempt yet.
     expect(quietLine()?.textContent).toBe("Reconnecting…");
     expect(failedNotice()).toBeNull();
     expect(calls("connect_host")).toHaveLength(2);
@@ -8230,7 +8124,7 @@ describe("main: Neuverbinden nach Verlust der Terminalverbindung (UX-Spec §5.4)
     await flush();
     expect(quietLine()).not.toBeNull();
     expect(failedNotice()).toBeNull();
-    // Die Reihe zaehlt weiter: der naechste Versuch wartet die zweite Stufe ab.
+    // The series keeps counting: the next attempt waits for the second step.
     await vi.advanceTimersByTimeAsync(4999);
     expect(calls("connect_host")).toHaveLength(2);
     await vi.advanceTimersByTimeAsync(1);
@@ -8238,7 +8132,7 @@ describe("main: Neuverbinden nach Verlust der Terminalverbindung (UX-Spec §5.4)
     expect(calls("connect_host")).toHaveLength(3);
   });
 
-  it("gibt einen Host, der jede neue Verbindung gleich wieder verliert, nach dem fuenften Versuch auf", async () => {
+  it("ends the series after the fifth attempt for a host that loses every new connection again right away", async () => {
     await connectAndOpen(KEY_HOST, () => Promise.resolve("ok"));
     emitTransportLost("r1");
     let runtime = 1;
@@ -8247,14 +8141,14 @@ describe("main: Neuverbinden nach Verlust der Terminalverbindung (UX-Spec §5.4)
       await flush();
       runtime += 1;
       expect(hostIndicatorClass("h1")).toContain("ind-on");
-      // Die neue Verbindung haelt keine 10 s.
+      // The new connection lasts less than 10 s (`RECONNECT_STABLE_MS`).
       await vi.advanceTimersByTimeAsync(1000);
       emitTransportLost(`r${runtime}`);
       await flush();
     }
     expect(calls("connect_host")).toHaveLength(6);
-    // Kein endloses Neuverbinden (und keine endlose Rueckfrage eines ssh-agent
-    // mit Bestaetigung): nach dem fuenften Versuch steht der Kasten mit Retry.
+    // No endless reconnecting (and no endless prompts from an ssh-agent with
+    // confirmation): after the fifth attempt the box with Retry shows.
     expect(quietLine()).toBeNull();
     expect(hostRetryButton("h1").textContent).toBe("Retry");
     await vi.advanceTimersByTimeAsync(TEN_MINUTES);
@@ -8262,16 +8156,16 @@ describe("main: Neuverbinden nach Verlust der Terminalverbindung (UX-Spec §5.4)
   });
 });
 
-// UX-Spec §7.1-§7.3: der Arbeitsplatz -- Layout, Seitenleiste, aufgeklappte
-// Hosts, gewuenschte Verbindungen und Kacheln -- kommt beim Start aus derselben
-// Antwort von `ui_settings` zurueck und geht entprellt als ganzer Schnappschuss
-// hinaus. Review Focus 4: gespeicherte Kacheln zu verschwundenen Sessions,
-// entfernten Hosts oder Passwort-Hosts ergeben leere Plaetze, keine Fehler und
-// keinen Fokusraub.
-describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)", () => {
+// UX spec §7.1-§7.3: the workspace (layout, sidebar, expanded hosts, the
+// hosts the user wants connected, tiles) comes back at startup from the same
+// answer of `ui_settings` and goes out debounced as a whole snapshot. Saved
+// tiles of vanished sessions or removed hosts are left out, those of password
+// hosts wait for a connection by hand; none of them causes an error or takes
+// the focus.
+describe("main: remember and restore the workspace (UX spec §7.1-§7.3)", () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    // Ohne Streuung: das Neuverbinden aus §5.4 versucht es genau nach 2 s.
+    // No jitter: the reconnect of UX spec §5.4 tries again after exactly 2 s.
     vi.spyOn(Math, "random").mockReturnValue(0.5);
   });
   afterEach(() => {
@@ -8289,20 +8183,20 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     hosts: HostEntryLike[];
     workspace?: Partial<WorkspaceDto>;
     restore?: boolean;
-    /** Antwort von `list_sessions` je Hostname. */
+    /** The answer of `list_sessions` per hostname. */
     sessions?: Record<string, Array<string | SessionListItemDto>>;
-    /** Antwort auf `connect_host` je Versuch; Standard: verbunden. */
+    /** The answer to `connect_host` per attempt; default: connected. */
     connect?: (hostname: string) => Promise<unknown>;
-    /** Antwort auf das lesende `ui_settings`; Standard: der gespeicherte Stand. */
+    /** The answer to the reading `ui_settings`; default: the stored state. */
     read?: () => Promise<unknown>;
-    /** Antwort auf ein schreibendes `ui_settings`; Standard: angenommen. */
+    /** The answer to a writing `ui_settings`; default: accepted. */
     write?: () => Promise<unknown>;
-    /** Antwort auf `remove_host`; Standard: entfernt. */
+    /** The answer to `remove_host`; default: removed. */
     remove?: () => Promise<unknown>;
     poll?: () => Promise<StatusPollsDto>;
-    /** Antwort auf `create_session`; Standard: angelegt unter dem gewuenschten Namen. */
+    /** The answer to `create_session`; default: created under the name asked for. */
     create?: () => Promise<unknown>;
-    /** Antwort auf `update_host`; Standard: gespeichert, wie geschickt (`saved`). */
+    /** The answer to `update_host`; default: saved as sent (`saved`). */
     update?: (saved: Record<string, unknown>) => Promise<unknown>;
   }
 
@@ -8310,9 +8204,9 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     return { layout: 1, tiles_version: 2, sidebar_collapsed: false, expanded: [], connected: [], tiles: [], dirs: {} };
   }
 
-  /** Startet die App mit gespeicherten Hosts und Arbeitsplatz. `begin_connect`
-   * vergibt je Versuch eine frische Laufzeit-ID (r1, r2, ...); die
-   * Sessionliste antwortet fuer den Host, den der Versuch verbunden hat. */
+  /** Starts the app with stored hosts and workspace. `begin_connect` gives
+   * each attempt a new runtime ID (r1, r2, ...); the session list answers
+   * for the host that the attempt connected. */
   async function start(world: World): Promise<void> {
     const stored = uiSettingsDto({
       restore_workspace: world.restore ?? true,
@@ -8338,12 +8232,13 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
       }
       if (command === "poll_status") return world.poll?.() ?? Promise.resolve(statusPolls(statusPoll([])));
       if (command === "list_ssh_keys" || command === "suggest_hosts") return Promise.resolve([]);
-      // Der Baum im Sitzungsdialog; sein Inhalt ist hier gleichgueltig.
+      // The tree in the session dialog; its content does not matter here.
       if (command === "list_directories") return Promise.resolve({ path: (args?.path as string) || "/home/m", entries: [] });
       if (command === "create_session") return world.create?.() ?? Promise.resolve((args?.name as string | null) ?? "ab_1a2b3c");
       if (command === "update_host") {
-        // Wie `update_host_impl`: die Kennung bleibt, fehlende Sonderwerte
-        // behalten den Standard.
+        // Like `update_host_impl`: the ID stays, and the socket and history
+        // values the entry leaves out keep their stored value (here the
+        // defaults).
         const entry = args?.entry as Omit<HostEntryLike, "id" | "tmux_socket" | "history_limit">;
         const saved = { ...entry, id: args?.id, tmux_socket: "agentbridge", history_limit: 10000 };
         return world.update?.(saved) ?? Promise.resolve(saved);
@@ -8355,18 +8250,18 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
   }
 
   function calls(command: string) { return invokeMock.mock.calls.filter(([name]) => name === command); }
-  /** Hostnamen der `connect_host`-Aufrufe, in ihrer Reihenfolge. */
+  /** The hostnames of the `connect_host` calls, in their order. */
   function connectedHostnames(): string[] {
     return calls("connect_host").map(([, args]) => (args as { spec: { hostname: string } }).spec.hostname);
   }
-  /** Jeder geschriebene Arbeitsplatz, in Reihenfolge. */
+  /** Every workspace written, in order. */
   function workspaceWrites(): WorkspaceDto[] {
     return calls("ui_settings")
       .map(([, args]) => (args as { patch: { workspace?: WorkspaceDto } | null }).patch?.workspace)
       .filter((ws): ws is WorkspaceDto => ws !== undefined);
   }
-  /** Die Titel der Kacheln in Anzeigereihenfolge; leere Plaetze gibt es
-   * nicht mehr (Spec 2026-10-19 §4.1). */
+  /** The titles of the tiles in display order; there are no empty places
+   * (grid spec 2026-10-19 §4.1). */
   function slots(): string[] {
     return tileTitles();
   }
@@ -8377,7 +8272,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     return [...terminalHoisted.focusCountByKey.values()].reduce((sum, count) => sum + count, 0);
   }
 
-  it("stellt Layout, Seitenleiste und aufgeklappte Hosts sofort her, verbindet nur den Key-Host und belegt dessen Plaetze ohne Fokus", async () => {
+  it("restores layout, sidebar and expanded hosts at once, connects only the key host and opens its tiles without taking the focus", async () => {
     await start({
       hosts: [KEY_A, PASSWORD_B],
       workspace: {
@@ -8397,18 +8292,18 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     expect(document.getElementById("app")!.classList.contains("sidebar-collapsed")).toBe(true);
     expect(hostRow("A").getAttribute("aria-expanded")).toBe("true");
     expect(hostRow("B").getAttribute("aria-expanded")).toBe("false");
-    // Nur der Key-Host; der Passwort-Host bleibt offline, sein Platz leer.
+    // Only the key host; the password host stays offline, and its tile waits.
     expect(connectedHostnames()).toEqual(["10.0.0.1"]);
     expect(hostIndicatorClass("A")).toContain("ind-on");
     expect(hostIndicatorClass("B")).toContain("ind-off");
     expect(slots()).toEqual(["a1", "a2"]);
     expect([...terminalHoisted.lostByKey.keys()].sort()).toEqual(["r1/a1", "r1/a2"]);
-    // Kein Fokusraub: keine Kachel fokussiert, kein Terminal fokussiert.
+    // The restore takes no focus: no tile and no terminal is focused.
     expect(focusedTileTitle()).toBeUndefined();
     expect(terminalFocusCalls()).toBe(0);
     expect(document.getElementById("grid")!.contains(document.activeElement)).toBe(false);
     expect(bannerShown()).toBe(false);
-    // Alles wie gespeichert (B wartet noch): nichts zu schreiben.
+    // Everything as stored (B still waits): nothing to write.
     await vi.advanceTimersByTimeAsync(1000);
     expect(workspaceWrites()).toEqual([]);
 
@@ -8417,7 +8312,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     expect(slots()).toEqual(["a1", "a2", "a3"]);
   });
 
-  it("laesst eine verschwundene Session weg, ohne Hinweis, und speichert danach ohne sie", async () => {
+  it("leaves out a vanished session without a notice and then saves without it", async () => {
     await start({
       hosts: [KEY_A],
       workspace: {
@@ -8440,7 +8335,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     ]);
   });
 
-  it("uebergeht die Eintraege eines entfernten Hosts: kein Verbindungsversuch, kein Platz, und gespeichert wird ohne sie", async () => {
+  it("skips the entries of a removed host: no connection attempt, no tile, and it saves without them", async () => {
     await start({
       hosts: [AGENT_C],
       workspace: {
@@ -8463,7 +8358,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     expect(workspaceWrites()).toEqual([{ ...emptyWorkspace(), sidebar_collapsed: true, expanded: ["host_c"] }]);
   });
 
-  it("verbindet fuenf gespeicherte Hosts in der Reihenfolge der Seitenleiste, hoechstens drei zugleich", async () => {
+  it("connects five stored hosts in the order of the sidebar, at most three at once", async () => {
     const hosts = [1, 2, 3, 4, 5].map((n) =>
       hostEntry({ id: `host_${n}`, label: `H${n}`, hostname: `10.0.1.${n}`, auth_kind: "agent" }),
     );
@@ -8498,13 +8393,13 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     expect(hosts.every((entry) => hostIndicatorClass(entry.label).includes("ind-on"))).toBe(true);
   });
 
-  it("ein Status-Poll schreibt nie; ein Einklappen der Seitenleiste schreibt genau einmal nach 500 ms", async () => {
+  it("a status poll never writes; collapsing the sidebar writes exactly once after 500 ms", async () => {
     let busy = false;
     await start({
       hosts: [AGENT_C],
       workspace: { expanded: ["host_c"], connected: ["host_c"], tiles: [{ slot: 0, host_id: "host_c", session: "c1" }] },
       sessions: { "10.0.0.3": [sessionItem({ display_name: "c1", session_id: 1, status: "idle" })] },
-      // Jeder Poll aendert den Status: AppState meldet sich jedes Mal.
+      // Every poll changes the status, so AppState notifies every time.
       poll: () => {
         busy = !busy;
         return Promise.resolve(statusPolls(statusPoll([{ session_id: 1, status: busy ? "busy" : "idle" }])));
@@ -8537,7 +8432,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     ]);
   });
 
-  it("Trennen durch den Nutzer nimmt den Host aus connected", async () => {
+  it("a disconnect by the user takes the host out of connected", async () => {
     await start({ hosts: [AGENT_C], workspace: { connected: ["host_c"] }, sessions: { "10.0.0.3": ["c1"] } });
     expect(hostIndicatorClass("C")).toContain("ind-on");
 
@@ -8547,7 +8442,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     expect(workspaceWrites()).toEqual([emptyWorkspace()]);
   });
 
-  it("ein Netzfehler laesst den Host in connected, mitsamt seiner Kachel", async () => {
+  it("a network error leaves the host in connected, together with its tile", async () => {
     let attempts = 0;
     await start({
       hosts: [KEY_A],
@@ -8571,7 +8466,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     ]);
   });
 
-  it("restore_workspace aus: nichts wiederhergestellt, beim Start nichts geschrieben, Aenderungen aber gespeichert", async () => {
+  it("restore_workspace off: nothing restored, nothing written at startup, but changes are saved", async () => {
     const dirs = { host_a: { last: "/srv", recent: ["/srv", "/tmp"] } };
     await start({
       hosts: [KEY_A],
@@ -8593,15 +8488,15 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     await vi.advanceTimersByTimeAsync(1000);
     expect(workspaceWrites()).toEqual([]);
 
-    // Auch ein Verbinden von Hand belegt die gespeicherte Kachel nicht ...
+    // A connection by hand does not fill the saved tile either ...
     await connectFromSidebar("A");
     expect(slots()).toEqual([]);
-    // ... aber gespeichert wird: der Stand dieses Laufs, die Verzeichnisse unveraendert.
+    // ... but it saves: the state of this run, the directories unchanged.
     await vi.advanceTimersByTimeAsync(500);
     expect(workspaceWrites()).toEqual([{ ...emptyWorkspace(), connected: ["host_a"], dirs }]);
   });
 
-  it("bei einem Passwort-Host erscheint erst das Feld; die Session oeffnet nach der Verbindung", async () => {
+  it("for a password host the field comes first; the session opens after the connection", async () => {
     await start({ hosts: [PASSWORD_B], sessions: { "10.0.0.2": ["b1"] } });
     await connectFromSidebar("B");
     expandHost("B");
@@ -8611,7 +8506,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
 
     openViaSidebar("B", "b1");
     await flush();
-    // Kein Versuch ohne Passwort, nur das Feld; noch nichts geoeffnet.
+    // No attempt without a password, only the field; nothing opened yet.
     expect(calls("connect_host")).toHaveLength(1);
     const password = hostRow("B").parentElement!.querySelector<HTMLInputElement>(".host-notice input[name=password]");
     expect(password).not.toBeNull();
@@ -8625,7 +8520,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     expect(slots()[0]).toBe("b1");
   });
 
-  it("oeffnet die Session nach dem Verbinden, holt aber keinen Fokus, den der Nutzer inzwischen woanders hat", async () => {
+  it("opens the session after the connection, but does not take back a focus the user has put elsewhere meanwhile", async () => {
     let release!: () => void;
     let attemptsC = 0;
     await start({
@@ -8644,7 +8539,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
 
     openViaSidebar("C", "c1");
     await flush();
-    // Waehrend der Aufbau laeuft, arbeitet der Nutzer in der anderen Kachel.
+    // While the connection is being set up, the user works in the other tile.
     const elsewhere = document.querySelector<HTMLElement>('#grid .tile[data-position="0"] .tile-btn')!;
     elsewhere.focus();
     release();
@@ -8655,7 +8550,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     expect(document.activeElement).toBe(elsewhere);
   });
 
-  it("ein Klick waehrend eines Versuchs des Neuverbindens laesst die Reihe laufen und oeffnet nach deren Erfolg", async () => {
+  it("a click during an attempt of the reconnect series lets the series run and opens after its success", async () => {
     let release!: () => void;
     let attempts = 0;
     await start({
@@ -8677,7 +8572,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
 
     openViaSidebar("A", "a2");
     await flush();
-    // Kein zweiter Aufbau, und die Reihe laeuft weiter.
+    // No second connection, and the series goes on.
     expect(calls("connect_host")).toHaveLength(2);
     expect(hostRow("A").parentElement!.querySelector(".host-quiet")?.textContent).toBe("Reconnecting…");
 
@@ -8687,7 +8582,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     expect(slots()).toEqual(["a1", "a2"]);
   });
 
-  it("ein gescheiterter Aufbau nach dem Klick oeffnet nichts, auch nicht beim naechsten Verbinden", async () => {
+  it("a failed connection after the click opens nothing, not even at the next connection", async () => {
     let attempts = 0;
     await start({
       hosts: [AGENT_C],
@@ -8710,7 +8605,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     expect(slots()[0]).toBeUndefined();
   });
 
-  it("scheitert das Lesen, startet die App leer und schreibt den Arbeitsplatz in diesem Lauf nie", async () => {
+  it("if the read fails, the app starts empty and never writes the workspace in this run", async () => {
     await start({
       hosts: [AGENT_C],
       workspace: { layout: 4, connected: ["host_c"] },
@@ -8726,7 +8621,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     expect(workspaceWrites()).toEqual([]);
   });
 
-  it("faellt die Verbindung beim Start am Netz, uebernimmt das Neuverbinden (das VPN steht noch nicht)", async () => {
+  it("if the connection at startup fails on the network, the reconnect series takes over (the VPN is not up yet)", async () => {
     let attempts = 0;
     await start({
       hosts: [KEY_A],
@@ -8745,7 +8640,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     expect(focusedTileTitle()).toBeUndefined();
   });
 
-  it("braucht der Schluessel beim Start eine Passphrase, zeigt der Host das Feld und wird nicht wiederholt", async () => {
+  it("if the key needs a passphrase at startup, the host shows the field and is not tried again", async () => {
     await start({
       hosts: [KEY_A],
       workspace: { connected: ["host_a"] },
@@ -8759,13 +8654,13 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     expect(calls("connect_host")).toHaveLength(1);
   });
 
-  // Task 15/16: ein Verbindungsaufbau von ausserhalb der
-  // Seitenleiste (heute Schnelloeffnen "Connect …"), der in ihr eine Antwort
-  // braucht -- Passwort, Passphrase, oder die Hinweisleiste nach einer
-  // Hostschluessel-Rueckfrage --, klappt eine eingeklappte Seitenleiste auf.
-  // Derselbe Weg wie Strg+Umschalt+B, also auch gespeichert; der Fokus geht in
-  // das erste Bedienelement der Antwort. Start und Neuverbinden tun das nie.
-  it("Schnelloeffnen 'Connect' auf einen Passwort-Host klappt die Seitenleiste auf und fokussiert das Passwortfeld", async () => {
+  // A connection started outside the sidebar (here quick open's "Connect …";
+  // a tile's "Reconnect" and the reconnect after an edit take the same path)
+  // that needs an answer in the sidebar (a password, a passphrase, or the
+  // notice after a host key prompt) expands a collapsed sidebar. It is the
+  // same path as Ctrl+Shift+B, so it is saved too; the focus goes to the first
+  // control of the answer. The startup and the reconnect series never do this.
+  it("quick open 'Connect' on a password host expands the sidebar and focuses the password field", async () => {
     await start({ hosts: [PASSWORD_B], workspace: { sidebar_collapsed: true } });
     const app = document.getElementById("app")!;
     expect(app.classList.contains("sidebar-collapsed")).toBe(true);
@@ -8781,7 +8676,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     expect(workspaceWrites()).toEqual([{ ...emptyWorkspace(), sidebar_collapsed: false }]);
   });
 
-  it("ebenso, wenn erst der Versuch eines Key-Hosts die Passphrase verlangt", async () => {
+  it("likewise when only the attempt of a key host asks for the passphrase", async () => {
     await start({
       hosts: [KEY_A],
       workspace: { sidebar_collapsed: true },
@@ -8800,7 +8695,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     expect(workspaceWrites()).toEqual([{ ...emptyWorkspace(), sidebar_collapsed: false }]);
   });
 
-  it("nach einem Netzfehler steht kein Feld in der Hinweisleiste, der Fokus geht auf Retry", async () => {
+  it("after a network error the notice has no field, and the focus goes to Retry", async () => {
     await start({
       hosts: [KEY_A],
       workspace: { sidebar_collapsed: true },
@@ -8817,7 +8712,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     expect(document.activeElement).toBe(hostRetryButton("A"));
   });
 
-  it("ebenso nach einer Hostschluessel-Rueckfrage: die Rueckfrage nimmt den Fokus, danach geht er in die Hinweisleiste", async () => {
+  it("likewise after a host key prompt: the prompt takes the focus, and then it goes to the notice", async () => {
     let failConnect!: (reason: unknown) => void;
     await start({
       hosts: [AGENT_C],
@@ -8835,7 +8730,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     await flush();
     const prompt = document.querySelector<HTMLElement>("#host-key-prompt-root .host-key-prompt")!;
     expect(prompt.contains(document.activeElement)).toBe(true);
-    // Waehrend die Rueckfrage steht, bleibt die Seitenleiste, wie sie ist.
+    // While the prompt is open, the sidebar stays as it is.
     expect(app.classList.contains("sidebar-collapsed")).toBe(true);
 
     Array.from(prompt.querySelectorAll("button")).find((button) => button.textContent === "Reject")!.click();
@@ -8844,13 +8739,13 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     await flush();
 
     expect(app.classList.contains("sidebar-collapsed")).toBe(false);
-    // Ein abgelehnter Hostschluessel ist kein Anmeldefehler: kein Feld, der
-    // Fokus steht auf "Retry".
+    // A rejected host key is no sign-in error: no field, and the focus is on
+    // "Retry".
     expect(hostRow("C").parentElement!.querySelector(".host-notice input")).toBeNull();
     expect(document.activeElement).toBe(hostRetryButton("C"));
   });
 
-  it("der Start klappt eine eingeklappte Seitenleiste nicht auf, auch wenn ein Host seine Passphrase braucht", async () => {
+  it("the startup does not expand a collapsed sidebar, even when a host needs its passphrase", async () => {
     await start({
       hosts: [KEY_A],
       workspace: { connected: ["host_a"], sidebar_collapsed: true },
@@ -8865,7 +8760,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     expect(workspaceWrites().every((workspace) => workspace.sidebar_collapsed)).toBe(true);
   });
 
-  it("verbindet einen Host, den der Nutzer vor der Antwort schon verbunden hat, nicht noch einmal", async () => {
+  it("does not connect a host again that the user connected before the answer", async () => {
     let answer!: (dto: unknown) => void;
     await start({
       hosts: [AGENT_C],
@@ -8882,7 +8777,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     expect(hostIndicatorClass("C")).toContain("ind-on");
   });
 
-  it("die Kachel eines Passwort-Hosts wartet und erscheint nach dem Verbinden von Hand an ihrer Position, vor einer inzwischen geoeffneten (Spec 2026-10-19 §4.6)", async () => {
+  it("the tile of a password host waits and appears at its position after a connection by hand, before one opened meanwhile (grid spec 2026-10-19 §4.6)", async () => {
     await start({
       hosts: [KEY_A, PASSWORD_B],
       workspace: {
@@ -8899,7 +8794,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     await vi.advanceTimersByTimeAsync(1000);
     expect(workspaceWrites()).toEqual([]);
 
-    // Vor dem Verbinden von B oeffnet der Nutzer eine andere Session von A.
+    // Before B connects, the user opens another session of A.
     openViaSidebar("A", "a2");
     await flush();
     expect(slots()).toEqual(["a1", "a2"]);
@@ -8921,12 +8816,12 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     const focusCalls = terminalFocusCalls();
     await connectFromSidebar("B");
     expect(slots()).toEqual(["a1", "b1", "a2"]);
-    // Kein Fokusraub: die wiederhergestellte Kachel holt sich nichts.
+    // The restored tile takes no focus.
     expect(focusedTileTitle()).toBe("a2");
     expect(terminalFocusCalls()).toBe(focusCalls);
   });
 
-  it("entfernt der Nutzer einen Host, verschwinden seine wartenden Kacheln und er aus connected", async () => {
+  it("when the user removes a host, its waiting tiles go and it leaves connected", async () => {
     await start({
       hosts: [AGENT_C, PASSWORD_B],
       workspace: { layout: 2, connected: ["host_c", "host_b"], tiles: [{ slot: 1, host_id: "host_b", session: "b1" }] },
@@ -8943,7 +8838,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     expect(workspaceWrites()).toEqual([{ ...emptyWorkspace(), connected: ["host_c"] }]);
   });
 
-  it("ein frisch hinzugefuegter Host kommt nach connected", async () => {
+  it("a newly added host goes into connected", async () => {
     invokeMock.mockImplementation((command: string) => {
       if (command === "list_hosts") return Promise.resolve([]);
       if (command === "ui_settings") return Promise.resolve(uiSettingsDto());
@@ -8970,12 +8865,10 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     expect(hostIndicatorClass("new")).toContain("ind-on");
 
     await vi.advanceTimersByTimeAsync(500);
-    // Spec 2026-11-15 §2: der neue Host steht aufgeklappt da, und der
-    // Arbeitsplatz merkt sich das wie jedes Aufklappen von Hand.
+    // First-run spec 2026-11-15 §2: the new host is expanded, and the
+    // workspace remembers that like any expanding by hand.
     expect(workspaceWrites()).toEqual([{ ...emptyWorkspace(), connected: ["host_new"], expanded: ["host_new"] }]);
   });
-
-  // --- Fix-Runde 1 ------------------------------------------------------
 
   function agentHosts(count: number): HostEntryLike[] {
     return Array.from({ length: count }, (_, i) =>
@@ -8989,12 +8882,12 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
       .find((button) => button.textContent === "Remove")!.click();
   }
 
-  it("Trennen waehrend eines Verbindens beim Start: der naechste Host kommt dran, ohne Hinweis und ohne Neuverbinden", async () => {
+  it("disconnect during a connection at startup: the next host gets its turn, with no notice and no reconnect", async () => {
     const answers = new Map<string, (value: unknown) => void>();
     await start({
       hosts: agentHosts(4),
       workspace: { connected: ["host_1", "host_2", "host_3", "host_4"] },
-      // Die ersten drei haengen, der vierte verbindet sofort.
+      // The first three hang, the fourth connects at once.
       connect: (hostname) =>
         hostname === "10.0.1.4" ? Promise.resolve("ok") : new Promise((resolve) => answers.set(hostname, resolve)),
     });
@@ -9003,7 +8896,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
 
     hostActionButton("H1", "Disconnect").click();
     await flush();
-    // Der ueberholte Aufbau kommt zurueck und gibt seinen Platz frei.
+    // The superseded connection returns and frees its place in the queue.
     answers.get("10.0.1.1")!("ok");
     await flush();
 
@@ -9014,21 +8907,21 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     expect(block.querySelector(".host-quiet")).toBeNull();
     expect(block.querySelector(".host-notice:not(.control-notice):not(.session-list-notice)")).toBeNull();
     expect(bannerShown()).toBe(false);
-    // Laenger als die ganze Reihe aus §5.4 (2 + 5 + 15 + 30 + 60 s): kein Neuverbinden.
+    // Longer than the whole series of UX spec §5.4 (2 + 5 + 15 + 30 + 60 s): no reconnect.
     await vi.advanceTimersByTimeAsync(2 * 60_000);
     expect(connectedHostnames()).toHaveLength(4);
     expect([...workspaceWrites().slice(-1)[0].connected].sort()).toEqual(["host_2", "host_3", "host_4"]);
   });
 
-  it("eine wartende Kachel behaelt ihren Platz, wenn ein Klick eine Session desselben Hosts oeffnen will", async () => {
+  it("a waiting tile keeps its place when a click wants to open a session of the same host", async () => {
     let answer!: (dto: unknown) => void;
     await start({
       hosts: [KEY_A, PASSWORD_B],
       sessions: { "10.0.0.1": ["a1", "a2"], "10.0.0.2": ["b-x", "b-y"] },
       read: () => new Promise((resolve) => (answer = resolve)),
     });
-    // Vor der Antwort: B einmal verbunden und gelistet, dann getrennt -- seine
-    // Sessionzeilen bleiben stehen, seine gespeicherte Kachel wartet gleich.
+    // Before the answer: B connected and listed once, then disconnected. Its
+    // session rows stay, and its saved tile will wait.
     await connectFromSidebar("B");
     hostActionButton("B", "Disconnect").click();
     await flush();
@@ -9054,11 +8947,11 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     hostRetryButton("B").click();
     await flush();
 
-    // Erst die gespeicherte Kachel an ihrem Platz, dann die Wahl des Nutzers am Ende.
+    // First the saved tile at its place, then the user's choice at the end.
     expect(slots()).toEqual(["a1", "a2", "b-y", "b-x"]);
   });
 
-  it("schlaegt das Schreiben dauerhaft fehl, schreibt der Status-Poll nicht immer wieder", async () => {
+  it("if writing keeps failing, the status poll does not write again and again", async () => {
     let busy = false;
     await start({
       hosts: [AGENT_C],
@@ -9081,13 +8974,13 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     expect(calls("poll_status").length).toBeGreaterThanOrEqual(4);
     expect(workspaceWrites()).toHaveLength(1);
 
-    // Eine echte Aenderung versucht es wieder.
+    // A real change tries again.
     expandHost("C");
     await vi.advanceTimersByTimeAsync(500);
     expect(workspaceWrites()).toHaveLength(2);
   });
 
-  it("verbindet einen Host der Warteschlange nicht, den der Nutzer inzwischen verbunden und wieder getrennt hat", async () => {
+  it("does not connect a queued host that the user has connected and disconnected meanwhile", async () => {
     const answers = new Map<string, () => void>();
     await start({
       hosts: agentHosts(4),
@@ -9105,12 +8998,12 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     answers.get("10.0.1.1")!();
     await flush();
 
-    // Die Warteschlange ist bei H4 angekommen -- der Nutzer will ihn getrennt.
+    // The queue has reached H4, and the user wants it disconnected.
     expect(connectedHostnames().filter((hostname) => hostname === "10.0.1.4")).toHaveLength(1);
     expect(hostIndicatorClass("H4")).toContain("ind-off");
   });
 
-  it("ein Trennen vor der Antwort gilt: der Start verbindet den Host nicht wieder und speichert ihn nicht", async () => {
+  it("a disconnect before the answer holds: the startup does not connect the host again and does not save it", async () => {
     let answer!: (dto: unknown) => void;
     await start({
       hosts: [AGENT_C],
@@ -9130,7 +9023,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     expect(workspaceWrites()).toEqual([emptyWorkspace()]);
   });
 
-  it("ein Entfernen vor der Antwort gilt: keine Eintraege, kein Verbindungsversuch", async () => {
+  it("a removal before the answer holds: no entries, no connection attempt", async () => {
     let answer!: (dto: unknown) => void;
     await start({ hosts: [AGENT_C, KEY_A], read: () => new Promise((resolve) => (answer = resolve)) });
     confirmRemove("C");
@@ -9151,7 +9044,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     expect(slots()).toEqual([]);
   });
 
-  it("ein Klick, waehrend das Entfernen gespeichert wird, oeffnet spaeter nichts", async () => {
+  it("a click while the removal is being saved opens nothing later", async () => {
     let failRemove!: (reason: unknown) => void;
     await start({
       hosts: [AGENT_C],
@@ -9162,7 +9055,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     confirmRemove("C");
     await flush();
 
-    // Die Zeile steht noch, solange das Entfernen laeuft; ein Aufbau kommt nicht zustande.
+    // The row is still there while the removal runs; no connection comes of the click.
     openViaSidebar("C", "c1");
     await flush();
     expect(calls("connect_host")).toHaveLength(1);
@@ -9174,8 +9067,8 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     expect(slots()).toEqual([]);
   });
 
-  // UX-Spec §7.6 (Aufgabe 17): der Sitzungsdialog liest und pflegt `dirs`.
-  describe("Neue Session (UX-Spec §7.6)", () => {
+  // UX spec §7.6: the session dialog reads and keeps `dirs`.
+  describe("New session (UX spec §7.6)", () => {
     const DIRS = { host_a: { last: "/srv/app", recent: ["/srv/app", "/tmp"] } };
 
     function sessionDialog(): HTMLElement {
@@ -9195,7 +9088,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
       await flush();
     }
 
-    it("oeffnet mit dem Fokus im Namensfeld, auf dem zuletzt genutzten Verzeichnis und mit der Liste 'Recent'", async () => {
+    it("opens with the focus in the name field, at the directory used last and with the 'Recent' list", async () => {
       await start({ hosts: [KEY_A], workspace: { connected: ["host_a"], dirs: DIRS } });
       expect(hostIndicatorClass("A")).toContain("ind-on");
 
@@ -9210,17 +9103,18 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
       ]);
     });
 
-    it("Strg+Umschalt+N oeffnet denselben Dialog, ebenfalls mit dem Fokus im Namensfeld", async () => {
+    it("Ctrl+Shift+N opens the same dialog, also with the focus in the name field", async () => {
       await start({ hosts: [KEY_A], workspace: { connected: ["host_a"] } });
       chord("n");
       await flush();
       expect(document.activeElement).toBe(sessionDialog().querySelector("input[name=sessionName]"));
     });
 
-    // Spec 2026-10-19 §5.1 Nr. 3: an der Gesamtgrenze steht der Hinweis statt
-    // des Dialogs, und tmux bekommt keine Session, fuer die keine Kachel kaeme.
-    // Der Start belegt die neun Kacheln (4 + 1 + 4); C haette Platz je Host.
-    it("Strg+Umschalt+N an der Gesamtgrenze zeigt den Hinweis statt des Dialogs und legt nichts an", async () => {
+    // Grid spec 2026-10-19 §5.1, item 3: at the overall limit the notice comes
+    // instead of the dialog, and tmux gets no session that no tile could
+    // show. The startup fills the nine tiles (4 + 1 + 4); C would still have
+    // room under the limit per host.
+    it("Ctrl+Shift+N at the overall limit shows the notice instead of the dialog and creates nothing", async () => {
       const AGENT_D = hostEntry({ id: "host_d", label: "D", hostname: "10.0.0.4", auth_kind: "agent" });
       const saved = [
         ["host_a", "a1"], ["host_a", "a2"], ["host_a", "a3"], ["host_a", "a4"],
@@ -9252,7 +9146,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
       expect(calls("create_session")).toEqual([]);
     });
 
-    it("nach dem Anlegen steht das Verzeichnis vorn in dirs[host].recent und ist das zuletzt genutzte", async () => {
+    it("after a create the directory is first in dirs[host].recent and is the one used last", async () => {
       await start({ hosts: [KEY_A], workspace: { connected: ["host_a"], dirs: DIRS }, sessions: { "10.0.0.1": ["a1"] } });
       await openNewSession();
       recentRow("/tmp").click();
@@ -9264,14 +9158,14 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
       await vi.advanceTimersByTimeAsync(500);
       expect(workspaceWrites().map((ws) => ws.dirs)).toEqual([{ host_a: { last: "/tmp", recent: ["/tmp", "/srv/app"] } }]);
 
-      // Der naechste Dialog oeffnet dort, die Liste folgt.
+      // The next dialog opens there, and the list follows.
       await openNewSession();
       expect(sessionDialog().querySelector<HTMLInputElement>("input[name=cwd]")!.value).toBe("/tmp");
       expect(Array.from(sessionDialog().querySelectorAll(".session-dialog-recent button")).map((row) => row.textContent))
         .toEqual(["/tmp", "/srv/app"]);
     });
 
-    it("ein gescheitertes Anlegen aendert die gespeicherten Verzeichnisse nicht", async () => {
+    it("a failed create does not change the stored directories", async () => {
       await start({
         hosts: [KEY_A],
         workspace: { connected: ["host_a"], dirs: DIRS },
@@ -9286,14 +9180,14 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
 
       await vi.advanceTimersByTimeAsync(1000);
       expect(workspaceWrites()).toEqual([]);
-      // Fix-Runde 1, Minor 5: auch im Lauf zaehlt nur ein gelungenes Anlegen --
-      // der naechste Dialog oeffnet am zuletzt genutzten Verzeichnis.
+      // Within the run, too, only a successful create counts: the next dialog
+      // opens at the directory used last.
       await openNewSession();
       expect(sessionDialog().querySelector<HTMLInputElement>("input[name=cwd]")!.value).toBe("/srv/app");
     });
 
-    // Fix-Runde 1, Minor 4: gemerkt wird nach JEDEM gelungenen Anlegen.
-    it("ein Anlegen, das gelingt, waehrend der Host neu verbindet, merkt sich das Verzeichnis trotzdem", async () => {
+    // The directory is remembered after EVERY successful create.
+    it("a create that succeeds while the host reconnects still remembers the directory", async () => {
       let finishCreate!: (name: string) => void;
       await start({
         hosts: [KEY_A],
@@ -9306,7 +9200,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
       submitDialogForm();
       await flush();
 
-      // Die Verbindung faellt, bevor die Antwort kommt; die Session gibt es trotzdem.
+      // The connection drops before the answer comes; the session exists all the same.
       emitTransportLost("r1");
       await flush();
       finishCreate("tmp");
@@ -9316,10 +9210,10 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     });
   });
 
-  // UX-Spec §7.7 (Aufgabe 18): "Edit host" mit Feld "Name" und "Save". Nur der
-  // Name: speichern, sonst nichts. Verbindungsfelder an einem verbundenen Host:
-  // trennen, speichern, wieder verbinden -- kein Trennen durch den Nutzer.
-  describe("Host bearbeiten (UX-Spec §7.7)", () => {
+  // UX spec §7.7: "Edit host" with a "Name" field and "Save". Only the name:
+  // save, nothing else. Connection fields of a connected host: save,
+  // disconnect, connect again; this is not a disconnect by the user.
+  describe("Edit host (UX spec §7.7)", () => {
     const CONNECTION_COMMANDS = ["disconnect_host", "update_host", "begin_connect", "connect_host"];
 
     async function openEdit(label: string): Promise<HTMLElement> {
@@ -9336,7 +9230,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
       submitDialogForm();
       await flush();
     }
-    /** Die Verbindungs- und Speicherbefehle ab dem `index`-ten Aufruf, in Reihenfolge. */
+    /** The connection and save commands from call `index` on, in order. */
     function commandsSince(index: number): string[] {
       return invokeMock.mock.calls.slice(index).map(([name]) => name).filter((name) => CONNECTION_COMMANDS.includes(name));
     }
@@ -9346,12 +9240,12 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
     function quickOpenTexts(): string[] {
       return Array.from(document.querySelectorAll(".dialog-panel .quick-open-label")).map((label) => label.textContent ?? "");
     }
-    /** Der letzte Eintrag (`Array.prototype.at` kennt das Ziel-`lib` nicht). */
+    /** The last entry (the target `lib`, ES2020, has no `Array.prototype.at`). */
     function lastOf<T>(items: readonly T[]): T | undefined {
       return items[items.length - 1];
     }
 
-    it("nur der Name: update_host ohne Trennen; Kachel, Terminal und Aufklappen bleiben, ueberall steht der neue Name", async () => {
+    it("only the name: update_host without a disconnect; tile, terminal and expanding stay, and the new name shows everywhere", async () => {
       await start({
         hosts: [KEY_A],
         workspace: { expanded: ["host_a"], connected: ["host_a"], tiles: [{ slot: 0, host_id: "host_a", session: "a1" }] },
@@ -9376,15 +9270,15 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
       chord("p");
       expect(quickOpenTexts()).toContain("New session on Build VM");
       escape();
-      // Am Arbeitsplatz aendert ein neuer Name nichts.
+      // A new name changes nothing in the workspace.
       await vi.advanceTimersByTimeAsync(500);
       expect(workspaceWrites()).toEqual([]);
     });
 
-    // Nach einem GELUNGENEN Speichern hat das Neuzeichnen der Seitenleiste den
-    // Oeffner (den ⋯-Knopf) ersetzt; die Huelle gibt den Fokus dann ueber
-    // `fallbackFocus` an die Hostzeile.
-    it("nach einem gelungenen Speichern steht der Fokus auf der Hostzeile", async () => {
+    // After a SUCCESSFUL save the sidebar's redraw has replaced the opener
+    // (the ⋯ button); the dialog shell then gives the focus to the host row
+    // through `fallbackFocus`.
+    it("after a successful save the focus is on the host row", async () => {
       await start({ hosts: [KEY_A], workspace: { connected: ["host_a"] } });
       const view = await openEdit("A");
       setField(view, "label", "Build VM");
@@ -9394,7 +9288,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
       expect(document.activeElement).toBe(hostRow("Build VM"));
     });
 
-    it("ein geleertes Namensfeld macht den Hostnamen zum Namen, ebenfalls ohne Trennen", async () => {
+    it("an emptied name field makes the hostname the name, also without a disconnect", async () => {
       await start({ hosts: [KEY_A], workspace: { connected: ["host_a"] } });
       const view = await openEdit("A");
       expect(view.querySelector<HTMLInputElement>("input[name=label]")!.value).toBe("A");
@@ -9406,7 +9300,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
       expect(hostIndicatorClass("10.0.0.1")).toContain("ind-on");
     });
 
-    it("Port geaendert am verbundenen Key-Host: speichern, trennen, wieder verbinden -- die Kachel haengt sich wieder an", async () => {
+    it("port changed on a connected key host: save, disconnect, connect again, and the tile reattaches", async () => {
       await start({
         hosts: [KEY_A],
         workspace: { connected: ["host_a"], tiles: [{ slot: 0, host_id: "host_a", session: "a1" }] },
@@ -9420,7 +9314,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
       await save();
 
       expect(dialogOpen()).toBe(false);
-      // Aufgabe 18: zuerst gespeichert, erst danach getrennt.
+      // UX spec §7.7: saved first, disconnected only after that.
       expect(commandsSince(before)).toEqual(["update_host", "disconnect_host", "begin_connect", "connect_host"]);
       expect(lastOf(calls("disconnect_host"))?.[1]).toEqual({ hostId: "r1" });
       expect(calls("update_host")[0][1]).toMatchObject({ id: "host_a", entry: { port: 2222 } });
@@ -9428,13 +9322,13 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
       expect(hostIndicatorClass("A")).toContain("ind-on");
       expect(slots()[0]).toBe("a1");
       expect(terminalHoisted.mountsByKey.get("r2/a1")).toBe(1);
-      // Kein Trennen durch den Nutzer (§7.1): der Host bleibt in connected.
+      // Not a disconnect by the user (UX spec §7.1): the host stays in connected.
       chord("b");
       await vi.advanceTimersByTimeAsync(500);
       expect(lastOf(workspaceWrites())?.connected).toEqual(["host_a"]);
     });
 
-    it("scheitert das Wiederverbinden, steht der gewohnte Fehler da -- ohne Neuverbinden, und der Host bleibt in connected", async () => {
+    it("if connecting again fails, the usual error shows, with no reconnect series, and the host stays in connected", async () => {
       let attempts = 0;
       await start({
         hosts: [KEY_A],
@@ -9454,7 +9348,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
       expect(lastOf(workspaceWrites())?.connected).toEqual(["host_a"]);
     });
 
-    it("Passwort-Host: nach dem Speichern erscheint das Passwortfeld, und der Fokus geht hinein, sobald der Dialog zu ist", async () => {
+    it("password host: after the save the password field appears, and the focus goes there once the dialog is closed", async () => {
       await start({ hosts: [PASSWORD_B], sessions: { "10.0.0.2": ["b1"] } });
       await connectFromSidebar("B");
       expect(hostIndicatorClass("B")).toContain("ind-on");
@@ -9465,14 +9359,14 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
       await save();
 
       expect(dialogOpen()).toBe(false);
-      // Ohne Passwort kein Versuch: nur das Feld.
+      // No attempt without a password: only the field.
       expect(commandsSince(before)).toEqual(["update_host", "disconnect_host"]);
       const password = hostRow("B").parentElement!.querySelector<HTMLInputElement>(".host-notice input[name=password]");
       expect(password).not.toBeNull();
       expect(document.activeElement).toBe(password);
     });
 
-    it("ebenso, wenn erst der Versuch die Passphrase des Schluessels verlangt", async () => {
+    it("likewise when only the attempt asks for the key's passphrase", async () => {
       let attempts = 0;
       await start({
         hosts: [KEY_A],
@@ -9490,7 +9384,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
       expect(document.activeElement).toBe(hostRow("A").parentElement!.querySelector(".host-notice input[name=passphrase]"));
     });
 
-    it("ein getrennter Host wird nur gespeichert, nicht verbunden", async () => {
+    it("a disconnected host is only saved, not connected", async () => {
       await start({ hosts: [KEY_A] });
       const before = invokeMock.mock.calls.length;
       const view = await openEdit("A");
@@ -9501,7 +9395,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
       expect(hostIndicatorClass("A")).toContain("ind-off");
     });
 
-    it("ein Umbenennen, waehrend die App den Host neu verbindet, laesst das Neuverbinden laufen", async () => {
+    it("a rename while the app reconnects the host lets the reconnect series run", async () => {
       await start({
         hosts: [KEY_A],
         workspace: { connected: ["host_a"], tiles: [{ slot: 0, host_id: "host_a", session: "a1" }] },
@@ -9523,7 +9417,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
       expect(slots()[0]).toBe("a1");
     });
 
-    it("ein Versuch des Neuverbindens, der faellig wird, waehrend der neue Name gespeichert wird, laeuft trotzdem", async () => {
+    it("a reconnect attempt that falls due while the new name is being saved still runs", async () => {
       let finishUpdate!: (entry: unknown) => void;
       await start({
         hosts: [KEY_A],
@@ -9537,7 +9431,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
       submitDialogForm();
       await flush();
 
-      // `update_host` laeuft noch, als der Versuch kommt: er gilt nicht als ueberholt.
+      // `update_host` is still running when the attempt comes: it does not count as superseded.
       await vi.advanceTimersByTimeAsync(2000);
       await flush();
       expect(calls("connect_host")).toHaveLength(2);
@@ -9549,10 +9443,10 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
       expect(hostIndicatorClass("Build VM")).toContain("ind-on");
     });
 
-    // Fix-Runde 1: zuerst speichern; danach verbindet
-    // jeder Host neu, der eine Verbindung will (nur ein getrennter nicht), und
-    // ein im Formular getipptes Geheimnis traegt genau diesen einen Aufbau.
-    it("waehrend des Neuverbindens Port geaendert: die Reihe endet, genau ein Aufbau mit dem neuen Port, die Kachel bleibt", async () => {
+    // Save first; after that every host that wants a connection connects
+    // again (only a disconnected one does not), and a secret typed into the
+    // form carries exactly this one connection.
+    it("port changed during the reconnect series: the series ends, exactly one connection with the new port, and the tile stays", async () => {
       await start({
         hosts: [KEY_A],
         workspace: { connected: ["host_a"], tiles: [{ slot: 0, host_id: "host_a", session: "a1" }] },
@@ -9571,7 +9465,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
       expect(hostIndicatorClass("A")).toContain("ind-on");
       expect(slots()[0]).toBe("a1");
       expect(terminalHoisted.mountsByKey.get("r2/a1")).toBe(1);
-      // Keine neue Reihe, und der Host bleibt mitsamt Kachel im Arbeitsplatz.
+      // No new series, and the host stays in the workspace together with its tile.
       await vi.advanceTimersByTimeAsync(TEN_MINUTES);
       expect(calls("connect_host")).toHaveLength(2);
       chord("b");
@@ -9580,7 +9474,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
       expect(lastOf(workspaceWrites())?.tiles).toEqual([{ slot: 0, host_id: "host_a", session: "a1" }]);
     });
 
-    it("scheitert das Speichern, bleibt alles, wie es war -- ein zweites Save gelingt wie ein erstes", async () => {
+    it("if the save fails, everything stays as it was, and a second Save works like a first one", async () => {
       let updates = 0;
       await start({
         hosts: [KEY_A],
@@ -9593,7 +9487,8 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
       setField(view, "port", "2222");
       await save();
 
-      // Nichts getrennt: Verbindung, Kachel und Terminal unberuehrt, der Fehler steht im Dialog.
+      // Nothing disconnected: connection, tile and terminal untouched, the
+      // error shows in the dialog.
       expect(commandsSince(before)).toEqual(["update_host"]);
       expect(document.querySelector(".dialog-panel")?.textContent).toContain("disk full");
       expect(hostIndicatorClass("A")).toContain("ind-on");
@@ -9610,7 +9505,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
       expect(terminalHoisted.mountsByKey.get("r2/a1")).toBe(1);
     });
 
-    it("bis das Speichern gelingt, laeuft ein faelliges Neuverbinden -- und scheitert es, bleibt alles stehen", async () => {
+    it("until the save succeeds, a reconnect attempt that falls due runs, and if the save fails, everything stays", async () => {
       let failUpdate!: (reason: unknown) => void;
       await start({
         hosts: [KEY_A],
@@ -9625,7 +9520,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
       submitDialogForm();
       await flush();
 
-      // Der Versuch der Reihe kommt, waehrend `update_host` laeuft -- noch mit den alten Werten.
+      // The series' attempt comes while `update_host` runs, still with the old values.
       await vi.advanceTimersByTimeAsync(2000);
       await flush();
       expect(calls("connect_host")).toHaveLength(2);
@@ -9642,7 +9537,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
       expect(slots()[0]).toBe("a1");
     });
 
-    it("ein gescheiterter Host ohne Neuverbinden: Port geaendert -- ein Aufbau mit dem neuen Port", async () => {
+    it("a failed host without a reconnect series: port changed, one connection with the new port", async () => {
       let attempts = 0;
       await start({
         hosts: [KEY_A],
@@ -9661,7 +9556,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
       expect(hostIndicatorClass("A")).toContain("ind-on");
     });
 
-    it("ein im Formular getipptes Passwort traegt genau diesen Aufbau -- gelingt er, fragt die Seitenleiste nicht", async () => {
+    it("a password typed into the form carries exactly this connection, and if it succeeds the sidebar does not ask", async () => {
       await start({ hosts: [PASSWORD_B], sessions: { "10.0.0.2": ["b1"] } });
       await connectFromSidebar("B");
       const view = await openEdit("B");
@@ -9674,7 +9569,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
       expect(hostRow("B").parentElement!.querySelector(".host-notice input[name=password]")).toBeNull();
     });
 
-    it("ebenso eine getippte Passphrase des Schluessels", async () => {
+    it("likewise a typed passphrase of the key", async () => {
       await start({ hosts: [KEY_A], workspace: { connected: ["host_a"] } });
       const view = await openEdit("A");
       setField(view, "port", "2222");
@@ -9685,7 +9580,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
       expect(hostIndicatorClass("A")).toContain("ind-on");
     });
 
-    it("ohne Wiederverbinden verfaellt ein getipptes Passwort: nur der Name, kein Aufbau", async () => {
+    it("without a reconnect a typed password lapses: only the name, no connection", async () => {
       await start({ hosts: [PASSWORD_B], sessions: { "10.0.0.2": ["b1"] } });
       await connectFromSidebar("B");
       const before = invokeMock.mock.calls.length;
@@ -9698,9 +9593,9 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
       expect(hostIndicatorClass("Build VM")).toContain("ind-on");
     });
 
-    // Fix-Runde 1, Minor 6b: eine stehen gebliebene Kachel haengt sich nur dort
-    // wieder an, wo es ihre Session noch gibt; sonst schliesst sie die neue Liste.
-    it("eine Kachel, deren Session es nach dem Wiederverbinden nicht mehr gibt, schliesst mit der neuen Sessionliste", async () => {
+    // A tile that stayed reattaches only where its session still exists;
+    // otherwise the new list closes it.
+    it("a tile whose session no longer exists after the reconnect closes with the new session list", async () => {
       await start({
         hosts: [KEY_A],
         workspace: { connected: ["host_a"], tiles: [{ slot: 0, host_id: "host_a", session: "a1" }] },
@@ -9720,7 +9615,7 @@ describe("main: Arbeitsplatz merken und wiederherstellen (UX-Spec §7.1-§7.3)",
   });
 });
 
-describe("main: Sessions des Standard-Sockets (Spec 2026-10-25 §6.2, §6.3, §7)", () => {
+describe("main: sessions of the default socket (standard-socket spec 2026-10-25 §6.2, §6.3, §7)", () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
@@ -9755,7 +9650,7 @@ describe("main: Sessions des Standard-Sockets (Spec 2026-10-25 §6.2, §6.3, §7
     expandHost("h1");
   }
 
-  it("listet gleichnamige Sessions beider Sockets nebeneinander", async () => {
+  it("lists sessions of the same name on both sockets side by side", async () => {
     await connect(
       {},
       sessionList([sessionItem({ display_name: "main", session_id: 1 })], {
@@ -9765,15 +9660,16 @@ describe("main: Sessions des Standard-Sockets (Spec 2026-10-25 §6.2, §6.3, §7
     expect(names()).toEqual(["main", "main"]);
   });
 
-  it("laesst einen Fehler des Standard-Sockets die eigene Liste stehen", async () => {
+  it("keeps the own list when the default socket fails", async () => {
     await connect({}, sessionList(["main"], { default: socketSessions([], { error: failure }) }));
     expect(names()).toEqual(["main"]);
     expect(hostIndicatorClass("h1")).toContain("ind-on");
   });
 
-  // Und umgekehrt (§6.2): scheitert der eigene Socket, schreibt der Fehlerweg
-  // die mitgelieferte Liste des Standard-Sockets trotzdem.
-  it("schreibt die Sessions des Standard-Sockets auch, wenn der eigene Socket scheitert", async () => {
+  // And the other way round (standard-socket spec 2026-10-25 §6.2): when the
+  // own socket fails, the error path still writes the default socket's list
+  // that came with the same answer.
+  it("writes the sessions of the default socket even when the own socket fails", async () => {
     const written: string[] = [];
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText: (text: string) => { written.push(text); return Promise.resolve(); } },
@@ -9785,8 +9681,8 @@ describe("main: Sessions des Standard-Sockets (Spec 2026-10-25 §6.2, §6.3, §7
       expect(names()).toEqual(["tmux-main"]);
       const notice = hostRow("h1").parentElement!.querySelector<HTMLElement>(".session-list-notice");
       expect(notice).not.toBeNull();
-      // Der Hinweis traegt den Fehler des Backends selbst, nicht die Huelle,
-      // in der er den Fehlerweg erreicht: Satz und Code bleiben erhalten.
+      // The notice carries the backend's error itself, not the wrapper in
+      // which it reaches the error path: sentence and code are kept.
       expect(notice!.querySelector(".host-notice-detail")!.textContent).toBe("boom");
       const button = (label: string) =>
         Array.from(notice!.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent === label)!;
@@ -9799,9 +9695,9 @@ describe("main: Sessions des Standard-Sockets (Spec 2026-10-25 §6.2, §6.3, §7
     }
   });
 
-  // Die Kontrollgeneration des Backends reist mit dem Fehler des eigenen
-  // Sockets: stammt er aus einer anderen Generation, ist er ueberholt.
-  it("verwirft den Fehler des eigenen Sockets aus einer anderen Kontrollgeneration", async () => {
+  // The backend's control generation travels with the own socket's error:
+  // an error from another generation is superseded.
+  it("drops an error of the own socket from another control generation", async () => {
     await connect({}, {
       own: socketSessions([], { error: { ...failure, control_generation: 3 } }),
       default: socketSessions(["tmux-main"]),
@@ -9809,13 +9705,13 @@ describe("main: Sessions des Standard-Sockets (Spec 2026-10-25 §6.2, §6.3, §7
     expect(hostRow("h1").parentElement!.querySelector(".session-list-notice")).toBeNull();
   });
 
-  it("fragt den Standard-Socket nicht, wenn der Schalter des Hosts aus ist", async () => {
+  it("does not ask the default socket when the host's switch is off", async () => {
     await connect({ show_default_socket: false }, sessionList(["main"]));
     expect(invokeMock).toHaveBeenCalledWith("list_sessions", { hostId: "r1" });
     expect(names()).toEqual(["main"]);
   });
 
-  it("nennt beim Oeffnen einer fremden Session mit anderem Client einmal je Lauf die Fenstergroesse", async () => {
+  it("mentions the window size once per run when it opens a foreign session that another client has attached", async () => {
     const foreign = (name: string, id: number) => ({
       ...sessionItem({ display_name: name, session_id: id }),
       server_pid: 60,
@@ -9837,11 +9733,11 @@ describe("main: Sessions des Standard-Sockets (Spec 2026-10-25 §6.2, §6.3, §7
     expect(banner().hidden).toBe(true);
     openViaSidebar("h1", "other");
     await flush();
-    // Hoechstens einmal je Lauf.
+    // At most once per run.
     expect(banner().hidden).toBe(true);
   });
 
-  it("oeffnet eine ungebundene fremde Session auf keinem Weg", async () => {
+  it("opens an unbound foreign session by no path", async () => {
     await connect({}, sessionList([], {
       default: socketSessions([
         {
@@ -9855,7 +9751,7 @@ describe("main: Sessions des Standard-Sockets (Spec 2026-10-25 §6.2, §6.3, §7
         },
       ]),
     }));
-    // Ueber das Schnelloeffnen: die Seitenleiste sperrt die Zeile ohnehin.
+    // Through quick open: the sidebar does not let the row be chosen anyway.
     chord("p");
     runQuickOpenOption("grouped");
     await vi.advanceTimersByTimeAsync(200);
@@ -9865,7 +9761,7 @@ describe("main: Sessions des Standard-Sockets (Spec 2026-10-25 §6.2, §6.3, §7
     expect(invokeMock.mock.calls.some(([command]) => command === "open_terminal")).toBe(false);
   });
 
-  it("zaehlt den eigenen Client nicht als anderen fuer den Hinweis zur Fenstergroesse", async () => {
+  it("does not count the app's own client as another one for the window size hint", async () => {
     const bound = {
       ...sessionItem({ display_name: "main", session_id: 1 }),
       server_pid: 60,
@@ -9881,7 +9777,7 @@ describe("main: Sessions des Standard-Sockets (Spec 2026-10-25 §6.2, §6.3, §7
     await flush();
     const hint = "This tmux session is also open elsewhere.";
     expect(globalErrorText()).not.toContain(hint);
-    // Eine Liste, waehrend die Kachel offen ist, zaehlt den Client der App mit.
+    // A list read while the tile is open counts the app's client too.
     attached = 1;
     invokeMock.mockImplementation((command: string) => {
       if (command === "list_sessions") {
@@ -9901,8 +9797,8 @@ describe("main: Sessions des Standard-Sockets (Spec 2026-10-25 §6.2, §6.3, §7
     expect(globalErrorText()).not.toContain(hint);
   });
 
-  /** Die Zeilen des Hosts nach Socket: die des Standard-Sockets stehen unter
-   * der Ueberschrift "tmux sessions". */
+  /** The host's rows by socket: those of the default socket are under the
+   * heading "tmux sessions". */
   function sessionRows(socket: "app" | "default"): HTMLElement[] {
     const block = hostRow("h1").parentElement as HTMLElement;
     const heading = block.querySelector(".sb-group-label");
@@ -9912,9 +9808,10 @@ describe("main: Sessions des Standard-Sockets (Spec 2026-10-25 §6.2, §6.3, §7
     });
   }
 
-  // Eine neue Session entsteht immer auf dem eigenen Socket (Spec §2). Ein
-  // Name, den es nur auf dem Standard-Socket gibt, ist dort frei.
-  it("laesst fuer eine neue Session einen Namen zu, den es nur auf dem Standard-Socket gibt", async () => {
+  // A new session is always created on the own socket (standard-socket spec
+  // 2026-10-25 §6.5). A name that exists only on the default socket is free
+  // there.
+  it("allows a name for a new session that exists only on the default socket", async () => {
     await connect({}, sessionList(["own"], { default: socketSessions(["main"]) }));
     invokeMock.mockImplementation((command: string, rawArgs?: unknown) => {
       const args = rawArgs as Record<string, unknown> | undefined;
@@ -9928,7 +9825,7 @@ describe("main: Sessions des Standard-Sockets (Spec 2026-10-25 §6.2, §6.3, §7
     });
     const nameField = () => document.querySelector<HTMLInputElement>(".dialog-body input[name=sessionName]")!;
 
-    // Der Name einer Session des eigenen Sockets bleibt vergeben.
+    // The name of a session on the own socket stays taken.
     hostActionButton("h1", "New session").click();
     await flush();
     nameField().value = "own";
@@ -9937,7 +9834,7 @@ describe("main: Sessions des Standard-Sockets (Spec 2026-10-25 §6.2, §6.3, §7
     expect(document.querySelector(".dialog-body [role=alert]")?.textContent).toContain("A session named 'own' already exists");
     expect(invokeMock.mock.calls.some(([command]) => command === "create_session")).toBe(false);
 
-    // Der Vorschlag weicht dem Namen des Standard-Sockets weiter aus ...
+    // The suggestion still avoids the name on the default socket ...
     nameField().value = "";
     const cwdField = document.querySelector<HTMLInputElement>(".dialog-body input[name=cwd]")!;
     cwdField.value = "/srv/main";
@@ -9946,7 +9843,7 @@ describe("main: Sessions des Standard-Sockets (Spec 2026-10-25 §6.2, §6.3, §7
     cwdField.value = "/home/m";
     cwdField.dispatchEvent(new Event("input", { bubbles: true }));
 
-    // ... getippt ist er erlaubt.
+    // ... but typed, the name is allowed.
     nameField().value = "main";
     submitDialogForm();
     await flush();
@@ -9954,10 +9851,10 @@ describe("main: Sessions des Standard-Sockets (Spec 2026-10-25 §6.2, §6.3, §7
     expect(sessionRows("app").map((row) => row.querySelector(".row-label")?.textContent)).toEqual(["own", "main"]);
   });
 
-  // Ohne den Socket traf die Sperre des Transportverlusts die gleichnamige
-  // Session des eigenen Sockets, die gar nicht offen ist: ihre Zeile zeigte
-  // "Disconnected".
-  it("sperrt beim Verlust der Terminalverbindung die offene Session auf ihrem eigenen Socket", async () => {
+  // The lock after a lost transport names the socket. Without it, the lock
+  // would hit the session of the same name on the own socket, which is not
+  // open at all, and its row would show "Disconnected".
+  it("on a lost terminal connection locks the open session on its socket, not the same-named one on the own socket", async () => {
     const foreign = {
       ...sessionItem({ display_name: "main", session_id: 1 }),
       server_pid: 60,
@@ -9970,8 +9867,8 @@ describe("main: Sessions des Standard-Sockets (Spec 2026-10-25 §6.2, §6.3, §7
     sessionRows("default")[0].click();
     await flush();
     expect(document.querySelectorAll("#grid .tile")).toHaveLength(1);
-    // Der Versuch des Neuverbindens scheitert an der Anmeldung: die Reihe
-    // endet, und die Zeilen zeigen wieder ihren Kanalzustand.
+    // The reconnect attempt fails at sign-in: the series ends, and the rows
+    // show their channel state again.
     invokeMock.mockImplementation((command: string) => {
       if (command === "begin_connect") return Promise.resolve("r2");
       if (command === "connect_host") return Promise.reject({ code: "auth_rejected", message: "rejected" });
@@ -9988,7 +9885,7 @@ describe("main: Sessions des Standard-Sockets (Spec 2026-10-25 §6.2, §6.3, §7
     expect(sessionRows("app").map(word)).toEqual(["Not open"]);
   });
 
-  it("laedt bei einem Server ohne Unterstuetzung nur neu, wenn der Server wechselt", async () => {
+  it("with an unsupported server, reloads only when the server changes", async () => {
     let server = { pid: 60, start: 2000 };
     await connect(
       {},
@@ -10005,7 +9902,7 @@ describe("main: Sessions des Standard-Sockets (Spec 2026-10-25 §6.2, §6.3, §7
     expect(lists()).toBe(listedAtConnect + 1);
   });
 
-  it("laedt die Liste des Standard-Sockets bei einer unbekannten Session neu, hoechstens alle 10 s", async () => {
+  it("reloads the default socket's list on an unknown session, at most every 10 s", async () => {
     let defaultPoll: SocketPollDto = { poll: null, error: failure };
     await connect({}, sessionList(["main"], { default: socketSessions([]) }), () =>
       statusPolls(statusPoll([]), defaultPoll),
@@ -10013,7 +9910,7 @@ describe("main: Sessions des Standard-Sockets (Spec 2026-10-25 §6.2, §6.3, §7
     const listedAtConnect = lists();
     await vi.advanceTimersByTimeAsync(2000);
     await flush();
-    // Ein Fehler nur des Standard-Sockets laedt nichts neu.
+    // An error of the default socket alone reloads nothing.
     expect(lists()).toBe(listedAtConnect);
     defaultPoll = { poll: statusPoll([{ session_id: 7, status: "idle" }], { pid: 60, start: 2000 }), error: null };
     await vi.advanceTimersByTimeAsync(2000);
@@ -10028,11 +9925,10 @@ describe("main: Sessions des Standard-Sockets (Spec 2026-10-25 §6.2, §6.3, §7
   });
 });
 
-// Ein Fehler, den niemand gefangen hat, stand bisher nur in einer Konsole, die
-// niemand offen hat: eine abgelehnte Zusage ohne `catch`, ein Wurf in einem
-// Rueckruf, ein Start, der nach seinem ersten `await` scheitert. Jeder davon
-// erreicht jetzt den Nutzer.
-describe("main: unerwartete Fehler erreichen den Nutzer", () => {
+// An error nobody caught would otherwise show only in a console nobody has
+// open: a rejected promise without `catch`, a throw in a callback, a startup
+// that fails after its first `await`. Each of them reaches the user.
+describe("main: unexpected errors reach the user", () => {
   const UNEXPECTED = "Something went wrong inside aidevbridge. If the app stops responding, restart it.";
   let written: string[] = [];
   beforeEach(() => {
@@ -10047,7 +9943,7 @@ describe("main: unerwartete Fehler erreichen den Nutzer", () => {
     delete (navigator as { clipboard?: unknown }).clipboard;
   });
 
-  /** Die sichtbaren Banner; ein Banner je Lauf von `main()`. */
+  /** The visible banners; there is one banner per run of `main()`. */
   function shownBanners(): HTMLElement[] {
     return Array.from(document.querySelectorAll<HTMLElement>(".global-error-banner")).filter((banner) => !banner.hidden);
   }
@@ -10059,18 +9955,17 @@ describe("main: unerwartete Fehler erreichen den Nutzer", () => {
       (button) => button.textContent === label,
     );
   }
-  /** Ein `unhandledrejection` am Fenster, wie die WebView es fuer eine
-   * abgelehnte Zusage ohne `catch` meldet; jsdom meldet es nie von selbst. */
+  /** An `unhandledrejection` on the window, as the WebView reports it for a
+   * rejected promise without `catch`; jsdom never reports it by itself. */
   function rejectUnhandled(reason: unknown): void {
     const event = new Event("unhandledrejection");
     Object.defineProperty(event, "reason", { value: reason });
     window.dispatchEvent(event);
   }
-  /** Ein `error`-Ereignis am Fenster. Die Faelle hier pruefen das Banner
-   * selbst; die Wache `windowErrors` soll an diesem einen Ereignis nicht
-   * scheitern. Heraus kommt deshalb genau der Eintrag, den dieser Aufruf
-   * hinterlassen hat: ein Fehler, der das Fenster im selben Fall auf anderem
-   * Weg erreicht hat, bleibt stehen und laesst den Fall scheitern. */
+  /** An `error` event on the window. The cases here test the banner itself,
+   * and the `windowErrors` guard must not fail on this one event. So exactly
+   * the entry this call left behind comes out: an error that reached the
+   * window in the same case by another path stays and fails the case. */
   function windowError(source: ErrorEventInit | Event): void {
     const event = source instanceof Event ? source : new ErrorEvent("error", source);
     const before = windowErrors.length;
@@ -10088,9 +9983,9 @@ describe("main: unerwartete Fehler erreichen den Nutzer", () => {
     await flush();
   }
 
-  it("ein Start, der nach dem ersten await scheitert, zeigt die Startfehlermeldung statt einer leeren Oberflaeche", async () => {
+  it("a startup that fails after the first await shows the startup error instead of an empty interface", async () => {
     invokeMock.mockImplementation((command: string) => {
-      // Kein Feld: `for (const entry of entries)` wirft.
+      // No array: `for (const entry of entries)` throws.
       if (command === "list_hosts") return Promise.resolve(null);
       return Promise.resolve(undefined);
     });
@@ -10100,11 +9995,11 @@ describe("main: unerwartete Fehler erreichen den Nutzer", () => {
     const box = document.body.querySelector<HTMLElement>("pre[role=alert]");
     expect(box?.textContent).toContain("aidevbridge could not start.");
     expect(box?.textContent).toContain("TypeError");
-    // Die leere Seitenleiste haette einen frischen Zustand vorgetaeuscht.
+    // The empty sidebar would have faked a fresh state.
     expect(document.getElementById("sidebar")).toBeNull();
   });
 
-  it("scheitert der Start erst, nachdem das Raster steht, bleibt die Oberflaeche und das Banner meldet es", async () => {
+  it("if the startup fails only after the grid is up, the interface stays and the banner reports it", async () => {
     const workspace = Object.defineProperty({}, "layout", {
       enumerable: true,
       get(): never {
@@ -10129,7 +10024,7 @@ describe("main: unerwartete Fehler erreichen den Nutzer", () => {
     expect(written[0]).toContain("workspace exploded");
   });
 
-  it("eine abgelehnte Zusage ohne catch zeigt das Banner als Alert, mit dem Rohtext hinter Copy details", async () => {
+  it("a rejected promise without catch shows the banner as an alert, with the raw text behind Copy details", async () => {
     await startWithHost();
     expect(shownBanners()).toEqual([]);
 
@@ -10143,7 +10038,7 @@ describe("main: unerwartete Fehler erreichen den Nutzer", () => {
     expect(written).toEqual([`${appVersionLine()}\n{"code":"other","message":"resolver crashed"}`]);
   });
 
-  it("ein Wurf, der das Fenster als error-Ereignis erreicht, zeigt dasselbe Banner", async () => {
+  it("a throw that reaches the window as an error event shows the same banner", async () => {
     await startWithHost();
 
     windowError({ message: "Uncaught TypeError: tile is undefined", error: new TypeError("tile is undefined") });
@@ -10154,13 +10049,13 @@ describe("main: unerwartete Fehler erreichen den Nutzer", () => {
     expect(written[0]).toContain("TypeError: tile is undefined");
   });
 
-  it("derselbe Fehler erscheint einmal: eine Wiederholung holt das Banner nach Dismiss nicht zurueck, ein anderer Fehler schon", async () => {
+  it("the same error shows once: a repeat does not bring the banner back after Dismiss, another error does", async () => {
     await startWithHost();
     const failure = new Error("poll handler broke");
 
     rejectUnhandled(failure);
     rejectUnhandled(failure);
-    // Ein Banner, nicht zwei uebereinander.
+    // One banner, not two on top of each other.
     expect(shownBanners()).toHaveLength(1);
     bannerButton("Dismiss")!.click();
     expect(shownBanners()).toEqual([]);
@@ -10173,10 +10068,10 @@ describe("main: unerwartete Fehler erreichen den Nutzer", () => {
     expect(bannerMessage()).toBe(UNEXPECTED);
   });
 
-  it("zeigt in einem Lauf hoechstens 20 verschiedene Fehler: der 21. holt das Banner nach Dismiss nicht zurueck", async () => {
+  it("shows at most 20 different errors in a run: the 21st does not bring the banner back after Dismiss", async () => {
     await startWithHost();
 
-    // Jeder mit einem anderen Rohtext, wie ein Fehler, der einen Zaehler traegt.
+    // Each with another raw text, like an error that carries a counter.
     for (let n = 1; n <= 20; n++) {
       rejectUnhandled(new Error(`poll ${n} failed`));
       expect(shownBanners(), `error ${n}`).toHaveLength(1);
@@ -10190,7 +10085,7 @@ describe("main: unerwartete Fehler erreichen den Nutzer", () => {
     expect(shownBanners()).toEqual([]);
   });
 
-  it("uebergeht Chromiums ResizeObserver-Meldung und 'Script error.' ohne Fehlerobjekt", async () => {
+  it("ignores Chromium's ResizeObserver message and 'Script error.' without an error object", async () => {
     await startWithHost();
 
     windowError({ message: "ResizeObserver loop completed with undelivered notifications." });
@@ -10200,7 +10095,7 @@ describe("main: unerwartete Fehler erreichen den Nutzer", () => {
 
     expect(shownBanners()).toEqual([]);
 
-    // Ohne Fehlerobjekt, aber mit einer Meldung, die etwas sagt.
+    // Without an error object, but with a message that says something.
     windowError({ message: "Uncaught SyntaxError: unexpected token" });
     expect(bannerMessage()).toBe(UNEXPECTED);
     bannerButton("Copy details")!.click();
@@ -10208,9 +10103,9 @@ describe("main: unerwartete Fehler erreichen den Nutzer", () => {
     expect(written).toEqual([`${appVersionLine()}\nUncaught SyntaxError: unexpected token`]);
   });
 
-  it("der Lauscher wirft selbst nie, auch nicht fuer einen Wert, der sich nicht beschreiben laesst", async () => {
+  it("the listener itself never throws, not even for a value that cannot be described", async () => {
     await startWithHost();
-    // Weder `JSON.stringify` noch `String()` kommen an diesem Wert vorbei.
+    // Neither `JSON.stringify` nor `String()` gets past this value.
     const hostile = Object.defineProperty(Object.create(null), "toJSON", {
       get(): never {
         throw new Error("no description");
@@ -10219,14 +10114,14 @@ describe("main: unerwartete Fehler erreichen den Nutzer", () => {
 
     rejectUnhandled(hostile);
 
-    // Ein Wurf im Lauscher kaeme als `error`-Ereignis am Fenster an.
+    // A throw in the listener would arrive as an `error` event on the window.
     expect(windowErrors).toEqual([]);
     expect(bannerMessage()).toBe(UNEXPECTED);
-    // Ohne Rohtext fehlt der Knopf.
+    // Without a raw text the button is hidden.
     expect(bannerButton("Copy details")!.hidden).toBe(true);
   });
 
-  it("nach dem Abbau haengt kein Lauscher mehr am Fenster, und der naechste Lauf meldet jeden Fehler einmal", async () => {
+  it("after the teardown no listener is left on the window, and the next run reports each error once", async () => {
     await startWithHost();
     stopSessionStatusPoll();
     rejectUnhandled(new Error("after teardown"));
@@ -10241,27 +10136,27 @@ describe("main: unerwartete Fehler erreichen den Nutzer", () => {
     expect(bannerMessage()).toBe(UNEXPECTED);
   });
 
-  describe("der Helfer windowError", () => {
-    it("nimmt nur sein eigenes Ereignis aus der Wache: ein Fehler, der das Fenster davor erreicht hat, bleibt stehen", async () => {
+  describe("the windowError helper", () => {
+    it("takes only its own event out of the guard: an error that reached the window before stays", async () => {
       await startWithHost();
       const earlier = new Error("reached the window on its own");
       window.dispatchEvent(new ErrorEvent("error", { message: "Uncaught Error: reached the window on its own", error: earlier }));
 
       windowError({ message: "Uncaught Error: dispatched by the case", error: new Error("dispatched by the case") });
 
-      // An diesem Eintrag liesse `afterEach` den Fall scheitern; hier wird er
-      // geprueft und herausgenommen.
+      // `afterEach` would fail the case on this entry; here it is checked and
+      // taken out.
       const left = windowErrors.splice(0);
       expect(left).toHaveLength(1);
       expect(left[0]).toBe(earlier);
     });
 
-    it("scheitert, wenn die Wache sein Ereignis nicht festgehalten hat, statt einen anderen Eintrag zu entfernen", async () => {
+    it("fails when the guard has not recorded its event, instead of removing another entry", async () => {
       await startWithHost();
       const earlier = new Error("reached the window on its own");
       window.dispatchEvent(new ErrorEvent("error", { message: "Uncaught Error: reached the window on its own", error: earlier }));
 
-      // Kein `error`-Ereignis: die Wache sieht es nicht.
+      // No `error` event: the guard does not see it.
       expect(() => windowError(new Event("not-an-error"))).toThrow("did not record the dispatched event");
 
       const left = windowErrors.splice(0);
@@ -10271,13 +10166,13 @@ describe("main: unerwartete Fehler erreichen den Nutzer", () => {
   });
 });
 
-// Verbunden, gescheitert, Verbindung verloren: die Seitenleiste zeigt es nur
-// (ihr Hinweis ist kein Alert). Die hoefliche Live-Region ausserhalb von #app
-// sagt es an -- einmal je Uebergang, nicht je Poll oder Neuzeichnen.
-describe("main: Verbindungsausgaenge werden angesagt", () => {
+// Connected, failed, connection lost: the sidebar only shows these (its
+// notice is not an alert). The polite live region outside #app announces
+// them, once per transition, not per poll or redraw.
+describe("main: connection outcomes are announced", () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    // Ohne Streuung: das Neuverbinden versucht es nach 2, 5 und 15 s.
+    // No jitter: the reconnect series tries after 2, 5 and 15 s.
     vi.spyOn(Math, "random").mockReturnValue(0.5);
   });
   afterEach(() => {
@@ -10287,19 +10182,19 @@ describe("main: Verbindungsausgaenge werden angesagt", () => {
 
   const NETWORK = { code: "host_unreachable", message: "The host 10.0.0.1 is unreachable." };
 
-  /** Die Live-Region von `main()`: ein direktes Kind von <body>. */
+  /** The live region of `main()`: a direct child of <body>. */
   function liveRegion(): HTMLElement {
     const region = Array.from(document.body.children).find((el) => el.matches('.ab-visually-hidden[aria-live="polite"]'));
     if (!region) throw new Error("no live region");
     return region as HTMLElement;
   }
-  /** Leert die Region von Hand: was danach darin steht, wurde neu angesagt. */
+  /** Empties the region by hand: whatever is in it afterwards was announced anew. */
   function forgetAnnouncement(): void {
     liveRegion().textContent = "";
   }
 
-  /** Startet mit einem gespeicherten Host "h1"; `connect(n)` beantwortet das
-   * n-te `connect_host`, `begin_connect` vergibt r1, r2, ... */
+  /** Starts with one stored host "h1"; `connect(n)` answers the n-th
+   * `connect_host`, and `begin_connect` gives r1, r2, ... */
   async function startWith(entry: Partial<HostEntryLike>, connect: (attempt: number) => Promise<unknown>): Promise<void> {
     let reservations = 0;
     let connects = 0;
@@ -10321,10 +10216,10 @@ describe("main: Verbindungsausgaenge werden angesagt", () => {
     reject: (error: unknown) => void;
   }
 
-  /** Startet mit zwei gespeicherten Hosts, "h1" (10.0.0.1) und "h2"
-   * (10.0.0.2). Jedes `connect_host` bleibt offen, bis der Fall es ueber die
-   * Karte entscheidet: Schluessel ist der Hostname, es gilt der juengste
-   * Versuch. So fallen zwei Ausgaenge in denselben Zug. */
+  /** Starts with two stored hosts, "h1" (10.0.0.1) and "h2" (10.0.0.2).
+   * Each `connect_host` stays open until the case settles it through the
+   * map: the key is the hostname, and the latest attempt counts. So two
+   * outcomes can land in the same pass. */
   async function startWithTwoHosts(): Promise<Map<string, PendingConnect>> {
     const connects = new Map<string, PendingConnect>();
     let reservations = 0;
@@ -10347,9 +10242,9 @@ describe("main: Verbindungsausgaenge werden angesagt", () => {
     return connects;
   }
 
-  it("sagt eine gelungene Verbindung einmal an: weder ein Poll noch ein Neuzeichnen wiederholt sie", async () => {
+  it("announces a successful connection once: neither a poll nor a redraw repeats it", async () => {
     await startWith({}, () => Promise.resolve("ok"));
-    // Ein geladener Host ist getrennt; das ist kein Uebergang.
+    // A loaded host is disconnected; that is no transition.
     expect(liveRegion().textContent).toBe("");
 
     hostActionButton("h1", "Connect").click();
@@ -10366,26 +10261,26 @@ describe("main: Verbindungsausgaenge werden angesagt", () => {
     expect(liveRegion().textContent).toBe("");
   });
 
-  it("sagt einen gescheiterten Aufbau mit dem Host und dem Satz des Backends an, jeden Versuch einmal", async () => {
+  it("announces a failed connection with the host and the backend's sentence, once per attempt", async () => {
     await startWith({}, (attempt) => Promise.reject(attempt < 3 ? NETWORK : { code: "other", message: "resolver crashed" }));
 
     hostActionButton("h1", "Connect").click();
     await flush();
     expect(liveRegion().textContent).toBe(`Connection to h1 failed. ${NETWORK.message}`);
 
-    // Derselbe Fehler noch einmal ist ein neuer Uebergang.
+    // The same error again is a new transition.
     forgetAnnouncement();
     hostRetryButton("h1").click();
     await flush();
     expect(liveRegion().textContent).toBe(`Connection to h1 failed. ${NETWORK.message}`);
 
-    // Ein Fehler ohne eigenen Satz des Backends steht im selben Rahmen.
+    // An `other` error, with a raw message instead of a prepared sentence, gets the same frame.
     hostRetryButton("h1").click();
     await flush();
     expect(liveRegion().textContent).toBe("Connection to h1 failed. resolver crashed");
   });
 
-  it("ohne Meldung des Backends bleibt der Satz mit dem Host, ohne Leerzeichen am Ende", async () => {
+  it("without a message from the backend the sentence names the host, with no trailing space", async () => {
     await startWith({}, () => Promise.reject({ code: "other", message: "" }));
 
     hostActionButton("h1", "Connect").click();
@@ -10395,10 +10290,10 @@ describe("main: Verbindungsausgaenge werden angesagt", () => {
     expect(liveRegion().textContent).toBe("Connection to h1 failed.");
   });
 
-  // Die Region haengt nicht an der Hostzeile, und der Satz des Backends nennt
-  // den Host nicht: ohne den Namen stuende er zweimal da, und niemand wuesste,
-  // welcher Host gemeint ist.
-  it("scheitern zwei Hosts im selben Zug, nennt die Ansage jeden beim Namen", async () => {
+  // The region is not tied to the host row, and the backend's sentence does
+  // not name the host: without the name it would be there twice, and nobody
+  // would know which host is meant.
+  it("when two hosts fail in the same pass, the announcement names each one", async () => {
     const unreachable = { code: "host_unreachable", message: "Host not reachable. Check hostname, port and network." };
     const connects = await startWithTwoHosts();
     hostActionButton("h1", "Connect").click();
@@ -10416,7 +10311,7 @@ describe("main: Verbindungsausgaenge werden angesagt", () => {
     );
   });
 
-  it("ein gescheiterter Host wird einmal angesagt: weder ein Neuzeichnen noch der Wechsel oder der Poll eines anderen Hosts wiederholt ihn", async () => {
+  it("a failed host is announced once: neither a redraw nor another host's change or poll repeats it", async () => {
     const connects = await startWithTwoHosts();
     hostActionButton("h1", "Connect").click();
     await flush();
@@ -10424,14 +10319,14 @@ describe("main: Verbindungsausgaenge werden angesagt", () => {
     await flush();
     expect(liveRegion().textContent).toBe(`Connection to h1 failed. ${NETWORK.message}`);
 
-    // Das Aufklappen benachrichtigt, aendert am Stand des Hosts aber nichts.
+    // Expanding notifies, but changes nothing in the host's state.
     forgetAnnouncement();
     expandHost("h1");
     await flush();
     expect(hostIndicatorClass("h1")).toContain("ind-fail");
     expect(liveRegion().textContent).toBe("");
 
-    // Der andere Host verbindet: angesagt wird nur er.
+    // The other host connects: only it is announced.
     hostActionButton("h2", "Connect").click();
     await flush();
     connects.get("10.0.0.2")!.resolve("ok");
@@ -10447,7 +10342,7 @@ describe("main: Verbindungsausgaenge werden angesagt", () => {
     expect(liveRegion().textContent).toBe("");
   });
 
-  it("sagt den Verlust der Verbindung mit dem Neuverbinden an, die Versuche dazwischen nicht, und am Ende die neue Verbindung", async () => {
+  it("announces the lost connection with the reconnect series, not the attempts in between, and at the end the new connection", async () => {
     await startWith({ auth_kind: "key", key_path: "C:/keys/id_ed25519" }, (attempt) =>
       attempt === 1 || attempt === 4 ? Promise.resolve("ok") : Promise.reject(NETWORK),
     );
@@ -10472,7 +10367,7 @@ describe("main: Verbindungsausgaenge werden angesagt", () => {
     expect(liveRegion().textContent).toBe("Connected to h1.");
   });
 
-  it("endet das Neuverbinden ohne Verbindung, sagt es den Host und den Grund an", async () => {
+  it("when the reconnect series ends without a connection, it announces the host and the reason", async () => {
     const rejected = { code: "auth_rejected", message: "The host rejected the key." };
     await startWith({ auth_kind: "key", key_path: "C:/keys/id_ed25519" }, (attempt) =>
       attempt === 1 ? Promise.resolve("ok") : Promise.reject(rejected),
@@ -10490,7 +10385,7 @@ describe("main: Verbindungsausgaenge werden angesagt", () => {
     expect(liveRegion().textContent).toBe(`Connection to h1 failed. ${rejected.message}`);
   });
 
-  it("ein Host, der nicht selbst neu verbindet, sagt den Verlust mit dem naechsten Schritt an", async () => {
+  it("a host that does not reconnect by itself announces the loss with the next step", async () => {
     await startWith({ auth_kind: "password" }, () => Promise.resolve("ok"));
     await connectFromSidebar("h1");
     expect(hostIndicatorClass("h1")).toContain("ind-on");
@@ -10502,7 +10397,7 @@ describe("main: Verbindungsausgaenge werden angesagt", () => {
     expect(liveRegion().textContent).toBe("Connection to h1 lost. Reconnect to continue.");
   });
 
-  it("ein fehlendes Passwort wird angesagt, Trennen durch den Nutzer nicht", async () => {
+  it("a missing password is announced, a disconnect by the user is not", async () => {
     await startWith({ auth_kind: "password" }, () => Promise.resolve("ok"));
     hostActionButton("h1", "Connect").click();
     await flush();
@@ -10521,11 +10416,11 @@ describe("main: Verbindungsausgaenge werden angesagt", () => {
     expect(liveRegion().textContent).toBe("");
   });
 
-  // Den Satz einer abgelaufenen Hostschluesselfrage sagt `connectHost` selbst
-  // an (siehe oben, "sagt ihn einmal an"), mit dem Host davor wie jeden
-  // gescheiterten Aufbau; der Abgleich der Hostzustaende schreibt denselben
-  // Satz nicht ein zweites Mal in die Region.
-  it("schreibt den Satz einer abgelaufenen Hostschluesselfrage genau einmal in die Region", async () => {
+  // `connectHost` announces the sentence of an expired host key prompt itself
+  // (see "... and announces it once" further up), with the host
+  // in front like any failed connection; the comparison of host states does
+  // not write the same sentence into the region a second time.
+  it("writes the sentence of an expired host key prompt into the region exactly once", async () => {
     const expired = "The host key wasn't confirmed in time, so aidevbridge didn't connect.";
     let failConnect!: (error: unknown) => void;
     await startWith({}, () => new Promise((_, reject) => { failConnect = reject; }));
@@ -10549,7 +10444,7 @@ describe("main: Verbindungsausgaenge werden angesagt", () => {
     expect(writes).toBe(1);
   });
 
-  it("sagt auch die Verbindung an, die der Start wiederherstellt", async () => {
+  it("also announces the connection that the startup restores", async () => {
     invokeMock.mockImplementation((command: string) => {
       if (command === "list_hosts") return Promise.resolve([hostEntry({ auth_kind: "key", key_path: "C:/keys/id_ed25519" })]);
       if (command === "ui_settings") {
@@ -10570,7 +10465,7 @@ describe("main: Verbindungsausgaenge werden angesagt", () => {
     expect(liveRegion().textContent).toBe("Connected to h1.");
   });
 
-  it("uebernimmt der Nutzer waehrend des Neuverbindens mit Connect, wird kein Fehlschlag angesagt, nur der Ausgang seines Versuchs", async () => {
+  it("if the user takes over with Connect during the reconnect series, no failure is announced, only the outcome of the user's attempt", async () => {
     await startWith({ auth_kind: "key", key_path: "C:/keys/id_ed25519" }, (attempt) =>
       attempt === 2 ? Promise.reject(NETWORK) : Promise.resolve("ok"),
     );
@@ -10579,7 +10474,7 @@ describe("main: Verbindungsausgaenge werden angesagt", () => {
     emitTransportLost("r1");
     await vi.advanceTimersByTimeAsync(2000);
     await flush();
-    // Der erste Versuch der Reihe ist gescheitert; sie wartet auf den zweiten.
+    // The series' first attempt has failed; it waits for the second.
     forgetAnnouncement();
 
     hostActionButton("h1", "Connect").click();
