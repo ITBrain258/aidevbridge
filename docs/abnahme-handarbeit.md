@@ -646,12 +646,12 @@ stutter.
 ## 11. Changes from the code review of 2026-11-03
 
 Once on the packages of 0.2.7, which carry these changes (they shipped first
-in 0.2.6); the maintainer approved the release before this acceptance
-(summary in [`docs/stand.md`](stand.md)). What tests do not show: the banner
-at the real window, typing over a real connection, what tmux really passes on
-with `set-clipboard on` and `allow-passthrough on`, and where macOS stores
-the data of the app. A test with faked time covers the cap of the poll
-interval when the clock is set back; at the window you would hit the case
+in 0.2.6, summary under 0.2.6 in the [changelog](../CHANGELOG.md)); the
+maintainer approved the release before this acceptance. What tests do not
+show: the banner at the real window, typing over a real connection, what tmux
+really passes on with `set-clipboard on` and `allow-passthrough on`, and where
+macOS stores the data of the app. A test with faked time covers the cap of the
+poll interval when the clock is set back; at the window you would hit the case
 only by chance, because the clock would have to jump exactly during a query.
 
 **Preparation**

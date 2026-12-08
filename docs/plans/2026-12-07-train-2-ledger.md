@@ -110,23 +110,21 @@ top.
 | T17 | `views/directory-tree*` | 560 | #100 | merged |
 | T18 | the other small views, `views/types.ts`, `views/quick-open.test.ts`, `views/capacity-errors.contract.test.ts` | 390 | #99 | merged |
 | T19 | `views/settings-*`, `styles.test.ts`, `ipc.contract.test.ts`, `source-hygiene.test.ts`, `index.html`, `vite.config.ts`, `vitest.config.ts` | 440 | #114 | merged |
-| S1 | `scripts/`, `fastlane/store-graphics/` | 410 | #113 | CI |
-| M1 | workflows, `dependabot.yml`, `.gitignore`, PowerShell, Python | 170 | #117 | CI |
+| S1 | `scripts/`, `fastlane/store-graphics/` | 410 | #113 | merged |
+| M1 | workflows, `dependabot.yml`, `.gitignore`, PowerShell, Python | 170 | #117 | merged |
 | M2 | `src-tauri/Cargo.toml`, the Android project (Gradle, Kotlin, XML, properties) | 110 | #118 | merged |
 | P1 | `CHANGELOG.md`, the release text in `scripts/release-notes.mjs` | 290 | #122 | merged |
 | P2 | `docs/lizenzen-pflegen.md`, `docs/android-veroeffentlichung.md` | 440 | #120 | merged |
 | P3 | `docs/abnahme-handarbeit.md` | 910 | #121 | merged |
-| P4 | `docs/stand.md` as a status table, the German text archived as `docs/plans/2026-12-08-stand-archiv.md` | 1390 | #123 | CI |
+| P4 | `docs/stand.md` as a status table, the German text archived as `docs/plans/2026-12-08-stand-archiv.md` | 1390 | #123 | merged |
 
 Files without German lines still get the pass for work history and join the
 ratchet with their directory.
 
 The list pull requests: list 1 (#102) and list 2 (#108) are merged. List 3
-follows when waves 6 to 8 are merged: `main.ts`, `main.test.ts`,
-`terminal.ts`, `terminal.test.ts`, `views/sidebar*`, `views/grid*`,
-`styles.css`, `views/settings-*` and the other T19 files, the R9 and R10
-tests (perhaps `src-tauri/tests/` as a whole), `scripts/`,
-`fastlane/store-graphics/`.
+(#124) replaces the single paths by whole folders, now that all waves are
+merged: `src/`, `src-tauri/src/`, `src-tauri/tests/`, `scripts/`,
+`fastlane/store-graphics/`, plus `index.html` and the Vite configs.
 
 **Then by hand:** workflows, shell, PowerShell, Kotlin and Gradle.
 
