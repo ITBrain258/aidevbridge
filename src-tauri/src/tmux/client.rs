@@ -379,19 +379,18 @@ impl OwnTmuxClient {
         Ok(())
     }
 
-    /// Sets the server options before any session exists.
+    /// Sets the global options before any session exists.
     ///
-    /// The order is not style but a condition:
+    /// Two rules hold:
     /// - `history-limit` applies only to panes created AFTER it is set
     ///   (measured, not documented; see
     ///   `history_limit_is_set_before_sessions_exist`). Hence `start-server`
     ///   and `set -g history-limit` always BEFORE `create_session`, never
     ///   after.
     /// - `remain-on-exit` goes through `setw -g` because it is a window option;
-    ///   `set -g` behaved the same in four probes on tmux 3.3a, and the server
-    ///   did not die at start (spec 2026-07-25, V21). Without this option
-    ///   `#{pane_dead}` can never become 1, and the state "ended" would be
-    ///   unreachable.
+    ///   on tmux 3.3a `set -g` gave the same result (spec 2026-07-25, V21).
+    ///   Without this option `#{pane_dead}` can never become 1, and the state
+    ///   "ended" would be unreachable.
     ///
     /// Also measured: a server started by `start-server` has no sessions.
     /// tmux's own server option `exit-empty` is "on" by default: a server

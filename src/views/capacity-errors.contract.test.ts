@@ -12,8 +12,9 @@
 
 // `node:fs` and `node:path` are Node built-in modules and `process` is a Node
 // global; `tsc` does not know them here: `tsconfig.json` loads no Node types
-// (only `tsconfig.node.json` does). Vitest runs the tests under Node, where
-// they exist. The same pattern as in `terminal.test.ts`.
+// (only `tsconfig.node.json` does, for the scripts and the Vite configs).
+// Vitest runs the tests under Node, where they exist. The same pattern as in
+// `terminal.test.ts`.
 // @ts-expect-error 'node:fs' is a Node built-in module, see the comment above
 import { readdirSync, readFileSync } from "node:fs";
 // @ts-expect-error 'node:path' is a Node built-in module, see the comment above

@@ -100,11 +100,10 @@ impl BindingQuery {
     /// The guard for a session on the user's default socket (standard-socket
     /// spec 2026-10-25 §3, §6.4): the same measured test, but
     /// `attach-session -E`, so that attaching does not apply
-    /// `update-environment`, and without `set -g status off` before it.
-    /// Measured on 3.3a and 3.6
-    /// (`messung-2026-10-25-standard-socket.md`): it attaches when the binding
-    /// matches, refuses otherwise, starts nothing without a server and leaves
-    /// the session's environment unchanged.
+    /// `update-environment`, and without `set -g status off` before it. Measured
+    /// on 3.3a and 3.6 (`messung-2026-10-25-standard-socket.md`): it attaches
+    /// when the binding matches, refuses otherwise, starts nothing without a
+    /// server and leaves the session's environment unchanged.
     pub(in crate::tmux) fn guarded_attach_command_foreign(
         &self,
         binding: PaneIdentity,
