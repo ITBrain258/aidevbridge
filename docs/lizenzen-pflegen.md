@@ -26,8 +26,8 @@ package from the registry.
 The CI job `licenses` (`.github/workflows/ci.yml`) runs
 `release-license-status.mjs --ci`. It fails as soon as third-party code
 differs, because a changed dependency needs its license review in the same
-pull request. It only reports own sources that differ. When nothing differs,
-it checks all three platforms in full.
+pull request. Own sources that differ do not make it fail; it only reports
+them. When nothing differs, it checks all three platforms in full.
 
 <a id="eigene-quellen"></a>
 ## Own sources
@@ -44,9 +44,9 @@ appeared.
 Each selection names the version of the own package at eight places:
 `scope.product_version`, the package entry and the manifest, the component
 `cargo:aidevbridge@…` with its `version`, and the documents under
-`tests/fixtures/rsa-signing/`. In the Windows selection, `npm run bump` sets
-them at the release; in the other two, `npm run licenses:derive` does. Until
-then, the tool reports for macOS and Android the new package under
+`tests/fixtures/rsa-signing/`. In the Windows selection, `npm run bump` also
+sets them at the release; in the other two, `npm run licenses:derive` does.
+Until then, the tool reports for macOS and Android the new package under
 `inputs.cargo_packages` as `added` and the old one as `missing`, under
 `manual`; `rebind-own` leaves both as they are.
 `node scripts/release-version.mjs` shows where the version is still missing.
@@ -129,8 +129,9 @@ move the affected `npm:` components of the Windows selection by hand
 the Windows selection, rebind the changed files with `--third-party`, update
 `THIRD_PARTY_LICENSES.md`, then run `npm run licenses:derive` and the checks
 as above. `scripts/release-license-inventory-frontend.mjs` reads the polyfill
-from the rolldown library of its own platform: the path, hash and byte offset
-hold only for that platform, the hash of the polyfill text holds everywhere.
+from the rolldown library of the platform it runs on: the path, hash and byte
+offset hold only for that platform, the hash of the polyfill text holds
+everywhere.
 
 ## Vendored crates (`vendor/`)
 
@@ -223,12 +224,12 @@ changes with every version.
 The derivation keeps the bound evidence instead of reading a local library
 under `target/`: the builds that ship are those of CI, and up to 0.3.2 a local
 build gave old values or `null`, which had to be restored by hand. It takes
-new evidence from the file of a release run (a test run with **release** or a
+new evidence from the file of a release run (a trial run with **release** or a
 tag run), for example when the step in `android.yml` fails: download the
 artifact `android-native-evidence`, then run
 `npm run licenses:derive -- --native-evidence <file>`. It refuses a file that
 lacks an ABI (a preview build builds only arm64). The bound evidence comes
-from test run 43005268807 on `4243ed2` (0.3.3). Its SHA-256 belongs to that
+from trial run 43005268807 on `4243ed2` (0.3.3). Its SHA-256 belongs to that
 build, not to the shipped one: the frontend inside the library carries the
 commit, and the tag is on the merge commit.
 
@@ -269,5 +270,5 @@ standard library evidence is not among them.
 ## Before the merge
 
 No differences, `check` green for all three, and for changes to third-party
-code or release tools, the test runs of `android.yml` and `packages.yml` with
+code or release tools, the trial runs of `android.yml` and `packages.yml` with
 `release=true` on the branch.

@@ -113,8 +113,8 @@ The browser can only approximate the phone view. On a real phone:
    - Alternatively **Choose file…** with a private key file, or
      **Password**.
    - Open a session: the terminal fills the screen, the keyboard opens when
-     you type, the key bar sits above the keyboard, Ctrl then C interrupts,
-     and the arrows work in the shell and in `less`.
+     you tap the terminal, the key bar sits above the keyboard, Ctrl then C
+     interrupts, and the arrows work in the shell and in `less`.
    - "Sessions" at the top: open and close the drawer, the back gesture
      closes it, open a second session and switch between the two.
    - Send the app to the background and return after a few minutes: the
@@ -244,10 +244,10 @@ its credentials here.
 **Data safety:**
 
 1. "Does your app collect or share any of the required user data types?" →
-   **No**. The reason, for you: the app sends data only to servers that the
-   user enters, and only end-to-end encrypted over SSH; Google exempts data
-   sent this way from the disclosure. Nothing goes to you or to third
-   parties.
+   **No**. The reason, for you: the app sends data only to servers that
+   users enter themselves, and only end-to-end encrypted over SSH; Google
+   exempts data sent this way from the disclosure requirement. Nothing goes
+   to you or to third parties.
 2. That completes the questionnaire: Play asks the questions about
    encryption and deletion only after a "Yes".
 
@@ -288,7 +288,8 @@ with **at least 12 testers** has run for **14 days in a row**.
 2. Move the release from internal testing to the closed test ("Promote
    release"), or set the track to `alpha` for good (D3).
 3. Each tester opens the join link, opts in, installs the app and keeps it
-   for 14 days. If the number drops below that, the period starts again.
+   for 14 days. If the number of testers drops below 12, the period starts
+   again.
 4. After that, the **Dashboard** shows **"Apply for production access"**:
    answer a few questions about the test. Google usually answers within a
    week.
@@ -346,7 +347,7 @@ android-release**.
 5. In the repository:
 
    ```powershell
-   pwsh -File scripts/android-github-secrets.ps1 -SkipKeystore -PlayServiceAccountJson "$HOME\Downloads\<datei>.json"
+   pwsh -File scripts/android-github-secrets.ps1 -SkipKeystore -PlayServiceAccountJson "$HOME\Downloads\<file>.json"
    ```
 
    Then delete the JSON file.
@@ -370,8 +371,8 @@ another track that you choose there.
 2. **Rebind the license selections**, after raising the version: each
    selection (Windows, macOS, Android) binds the sources, lockfiles and
    workflows by their hashes; after any change to them, the release run
-   refuses it, and `licenses:derive` asks for the new version in the Windows
-   selection. The steps are in
+   refuses that selection, and `licenses:derive` asks for the new version in
+   the Windows selection. The steps are in
    [Maintaining the licenses](lizenzen-pflegen.md#own-sources) and in
    `CONTRIBUTING.md`, section "Releases".
 3. The store text for this version in both languages:
@@ -384,7 +385,7 @@ another track that you choose there.
    release". In addition, the short English summary for the release page on
    GitHub, `docs/release/notes/<version>.md`, written for all platforms;
    without it, `scripts/release-notes.test.mjs` fails.
-4. **Test run without a tag**, before every tag: on the release branch,
+4. **Trial run without a tag**, before every tag: on the release branch,
    **Actions → Android → Run workflow → release ✓**, and the same for
    **Packages → release ✓**. This builds everything like a release and checks
    the license texts and the product version of the selections, but signs and
