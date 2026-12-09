@@ -1,0 +1,41 @@
+name: CodeQL
+# Code scanning for the workflows, the frontend and the Rust backend. It
+# replaces GitHub's default setup, which offers no Rust; the default setup
+# has to be switched off in the repository settings, or GitHub refuses the
+# results of this workflow. Not one of the checks a pull request must pass.
+# Findings in vendor/russh are fixed only in the lines of our patch
+# (vendor/russh/AGENTBRIDGE-PATCH.md); the rest goes upstream.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '41 5 * * 3'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        # All three are read from the sources; nothing is built.
+        language: [actions, javascript-typescript, rust]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          category: /language:${{ matrix.language }}
