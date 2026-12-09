@@ -799,7 +799,7 @@ describe("main: control health and inventory, kept apart", () => {
     invokeMock.mockImplementation((command: string) => {
       if (["list_hosts", "list_ssh_keys", "suggest_hosts"].includes(command)) return Promise.resolve([]);
       if (command === "begin_connect" || command === "connect_host") return Promise.resolve("r-first");
-      if (command === "run_preflight") return Promise.resolve({ tmux_version: "3.4", has_base64: true, socket_dir_writable: true, blocking_problem: null });
+      if (command === "run_preflight") return Promise.resolve({ tmux_version: "3.4", tmux_ok: true, has_base64: true, socket_dir_writable: true, blocking_problem: null });
       if (command === "add_host") return saved.promise;
       if (command === "list_sessions") return Promise.resolve(sessionList([]));
       return Promise.resolve();
@@ -1439,7 +1439,7 @@ describe("main: atomic host persistence", () => {
       if (command === "begin_connect") return Promise.resolve("r2");
       if (command === "connect_host") return Promise.resolve("r2");
       if (command === "run_preflight") {
-        return Promise.resolve({ tmux_version: "3.4", has_base64: true, socket_dir_writable: true, blocking_problem: null });
+        return Promise.resolve({ tmux_version: "3.4", tmux_ok: true, has_base64: true, socket_dir_writable: true, blocking_problem: null });
       }
       if (command === "add_host") return pendingAdd;
       return Promise.resolve(undefined);
@@ -4264,6 +4264,7 @@ describe("main: the host identity stays fixed", () => {
       if (command === "run_preflight") {
         return Promise.resolve({
           tmux_version: "3.4",
+          tmux_ok: true,
           has_base64: true,
           socket_dir_writable: true,
           blocking_problem: null,
@@ -8883,7 +8884,7 @@ describe("main: remember and restore the workspace (UX spec §7.1-§7.3)", () =>
       if (command === "begin_connect") return Promise.resolve("r1");
       if (command === "connect_host") return Promise.resolve("r1");
       if (command === "run_preflight") {
-        return Promise.resolve({ tmux_version: "3.4", has_base64: true, socket_dir_writable: true, blocking_problem: null });
+        return Promise.resolve({ tmux_version: "3.4", tmux_ok: true, has_base64: true, socket_dir_writable: true, blocking_problem: null });
       }
       if (command === "add_host") return Promise.resolve(hostEntry({ id: "host_new", label: "new" }));
       if (command === "list_sessions") return Promise.resolve(sessionList([]));

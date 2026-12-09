@@ -1597,6 +1597,38 @@ fn add_host_impl_twice_produces_two_distinct_ids_and_keeps_both() {
     let _ = std::fs::remove_file(&path);
 }
 
+/// The tick of the tmux row in the host check (`tmux_ok`) follows the same
+/// rule as the tmux part of `blocking_problem`. It is about "3.0 or newer",
+/// not about the measured versions: 3.2a is unmeasured but passes.
+#[test]
+fn preflight_dto_tmux_ok_follows_the_blocking_tmux_rule() {
+    for (version, ok) in [
+        (None, false),
+        (Some("2.8"), false),
+        (Some(""), false),
+        (Some("banana"), false),
+        (Some("3.0"), true),
+        (Some("3.2a"), true),
+        (Some("3.6"), true),
+    ] {
+        let dto = PreflightReportDto::from(crate::preflight::PreflightReport {
+            tmux_version: version.map(String::from),
+            has_base64: true,
+            socket_dir_writable: true,
+            shell_output: None,
+        });
+        assert_eq!(dto.tmux_ok, ok, "{version:?}");
+        assert_eq!(
+            dto.blocking_problem.is_none(),
+            ok,
+            "{version:?}: {:?}",
+            dto.blocking_problem
+        );
+        let json = serde_json::to_value(&dto).unwrap();
+        assert_eq!(json["tmux_ok"], serde_json::json!(ok), "{version:?}");
+    }
+}
+
 // --- UI v2 spec §12.4, §16.3: ui_settings_impl ---
 
 #[test]

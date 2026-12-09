@@ -565,13 +565,16 @@ pub async fn remove_host(id: String) -> Result<(), String> {
 
 /// A serializable view of `preflight::PreflightReport` for the WebView
 /// (`first-run.ts`: a tick per check, plus the blocking message from
-/// `blocking_problem()`). `blocking_problem` is computed HERE, in the
-/// backend, once and sent along, instead of reading the three raw fields
+/// `blocking_problem()`). `tmux_ok` and `blocking_problem` are computed HERE,
+/// in the backend, once and sent along, instead of judging the raw fields
 /// again in the WebView: a second evaluation of the rules of `preflight.rs`
-/// in TypeScript would be a second source that could drift.
+/// in TypeScript would be a second source that could drift. `tmux_version`
+/// is for display only.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct PreflightReportDto {
     pub tmux_version: Option<String>,
+    /// tmux was found and is new enough (`PreflightReport::tmux_ok`).
+    pub tmux_ok: bool,
     pub has_base64: bool,
     pub socket_dir_writable: bool,
     pub blocking_problem: Option<String>,
@@ -579,9 +582,11 @@ pub struct PreflightReportDto {
 
 impl From<crate::preflight::PreflightReport> for PreflightReportDto {
     fn from(r: crate::preflight::PreflightReport) -> Self {
+        let tmux_ok = r.tmux_ok();
         let blocking_problem = r.blocking_problem();
         Self {
             tmux_version: r.tmux_version,
+            tmux_ok,
             has_base64: r.has_base64,
             socket_dir_writable: r.socket_dir_writable,
             blocking_problem,
