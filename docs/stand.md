@@ -1,6 +1,6 @@
 # aidevbridge: status and open points
 
-**Status:** Version `0.3.10` of 2026-12-06 (tag `v0.3.10` on the merge commit of the release pull request).
+**Status:** Version `0.3.11` of 2026-12-09 (tag `v0.3.11` on the merge commit of the release pull request).
 
 What each release brought is in the [CHANGELOG](../CHANGELOG.md). `main` is
 protected by a ruleset. Since 2026-11-15 pure prose may go straight to `main`;
