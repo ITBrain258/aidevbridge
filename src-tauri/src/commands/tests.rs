@@ -587,8 +587,9 @@ async fn poll_skips_claude_when_less_than_1500ms_remain() {
 
 /// UX spec §5.2, addendum of 2026-11-23: by its program path, pane %0 runs
 /// Claude, %1 is a shell. If `claude agents --json` exits non-zero or gives
-/// no readable JSON, only session 0 names the reason; `agents_ok` stays
-/// `true`, because claude answered.
+/// no readable JSON, only session 0 names the reason, with the first line of
+/// claude's standard error, cut to 80 characters; `agents_ok` stays `true`,
+/// because claude answered.
 #[tokio::test(start_paused = true)]
 async fn a_failed_claude_answer_names_its_reason_in_the_claude_pane() {
     let titles = format!(
@@ -596,20 +597,38 @@ async fn a_failed_claude_answer_names_its_reason_in_the_claude_pane() {
         crate::status::title::details_line('T', 0, "Claude Code"),
         crate::status::title::details_line('C', 0, "/home/u/.local/share/claude/versions/2.1.309"),
     );
-    let exit = |code| ExecResult {
+    let reply = |code, stdout: &str, stderr: &str| ExecResult {
         code,
-        stderr: "sh: 1: exec: claude: not found\n".into(),
-        ..poll_exec("")
+        stderr: stderr.into(),
+        ..poll_exec(stdout)
     };
+    let long = format!("Error: {}", "x".repeat(100));
+    let long_reason = format!(
+        "claude agents --json failed (exit 1): {}…",
+        long.chars().take(80).collect::<String>()
+    );
     for (answer, reason) in [
         (
-            exit(127),
-            "claude agents --json: claude was not found for SSH commands (exit 127)",
+            reply(127, "", "sh: 1: exec: claude: not found\n"),
+            "claude agents --json: claude was not found for SSH commands (exit 127): sh: 1: \
+             exec: claude: not found",
         ),
-        (exit(1), "claude agents --json failed (exit 1)"),
         (
-            poll_exec("Please log in"),
+            reply(1, "", "\nError: not logged in\n  at main (cli.js:1:1)\n"),
+            "claude agents --json failed (exit 1): Error: not logged in",
+        ),
+        (reply(1, "", ""), "claude agents --json failed (exit 1)"),
+        (
+            reply(1, "", &format!("{long}\nsecond line\n")),
+            long_reason.as_str(),
+        ),
+        (
+            reply(0, "Please log in", ""),
             "claude agents --json gave an answer the app cannot read",
+        ),
+        (
+            reply(0, "Please log in", "Warning: config unreadable\n"),
+            "claude agents --json gave an answer the app cannot read: Warning: config unreadable",
         ),
     ] {
         let (poll, _) = timed_poll(
@@ -3761,6 +3780,151 @@ async fn shell_messages_name_both_sockets_with_the_shell_output_code() {
         fixture.control_commands().len(),
         2,
         "tmux -V and the name list"
+    );
+    tokio::time::timeout(
+        Duration::from_secs(8),
+        disconnect_host_impl(&state, "hermetic-h0".into()),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    fixture.finish(2).await;
+}
+
+/// On an empty host whose shell prints messages on standard error, the own
+/// name list fails: tmux's "no server running" comes after the shell's line,
+/// so the list cannot tell it from a failure. The own socket fails with the
+/// code `shell_output`, which locks nothing, so "New session" stays open for
+/// a first session; `shell_stdout` would lock it.
+#[tokio::test]
+async fn a_failed_name_list_under_shell_messages_keeps_the_shell_output_code() {
+    let fixture = crate::connection::tests::Fixture::start(2, false, false, false).await;
+    let host = fixture.connect().await.unwrap();
+    host.start_monitor();
+    let state = Arc::new(AppState::with_own_socket("hermetic_socket".into()));
+    state
+        .hosts
+        .lock()
+        .unwrap()
+        .insert("hermetic-h0".into(), HostSlot::Ready(host));
+    fixture.script_control(vec![
+        (Some(0), "tmux 3.4\n", "stty: not a tty\n"),
+        (
+            Some(1),
+            "",
+            "stty: not a tty\nno server running on /tmp/tmux-1000/hermetic_socket\n",
+        ),
+    ]);
+
+    let listed = tokio::time::timeout(
+        Duration::from_secs(8),
+        list_sockets_impl(&state, "hermetic-h0".into(), false),
+    )
+    .await
+    .unwrap()
+    .expect("a list whose own socket failed");
+
+    assert!(listed.own.sessions.is_empty());
+    let error = listed.own.error.expect("the own socket fails");
+    assert_eq!(error.code, "shell_output", "{}", error.message);
+    assert!(
+        error.message.contains("stty: not a tty") && error.message.contains("no server running"),
+        "{}",
+        error.message
+    );
+    assert_eq!(
+        fixture.control_commands().len(),
+        2,
+        "tmux -V and the name list"
+    );
+    tokio::time::timeout(
+        Duration::from_secs(8),
+        disconnect_host_impl(&state, "hermetic-h0".into()),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    fixture.finish(2).await;
+}
+
+/// UX spec §5.2, addendum of 2026-11-23, on the list path: loading the list
+/// names the reason of a failed `claude agents --json` in a Claude pane, as
+/// the poll does, so a list load does not reset it until the next poll. The
+/// eight answers: `tmux -V`, the observation of one session (list, resolve,
+/// inventory, resolve, list), the pane details and claude.
+#[tokio::test]
+async fn the_list_names_a_failed_claude_answer_in_the_claude_pane() {
+    let fixture = crate::connection::tests::Fixture::start(2, false, false, false).await;
+    let host = fixture.connect().await.unwrap();
+    host.start_monitor();
+    let state = Arc::new(AppState::with_own_socket("hermetic_socket".into()));
+    state
+        .hosts
+        .lock()
+        .unwrap()
+        .insert("hermetic-h0".into(), HostSlot::Ready(host));
+    let titles = format!(
+        "{}{}",
+        crate::status::title::details_line('T', 0, "Claude Code"),
+        crate::status::title::details_line('C', 0, "/home/u/.local/share/claude/versions/2.1.309"),
+    );
+    fixture.script_control(vec![
+        (Some(0), "tmux 3.4\n", ""),
+        (Some(0), CONFIRM_LIST, ""),
+        (Some(0), CONFIRM_RESOLVE, ""),
+        (Some(0), CONFIRM_INVENTORY, ""),
+        (Some(0), CONFIRM_RESOLVE, ""),
+        (Some(0), CONFIRM_LIST, ""),
+        (Some(0), titles.as_str(), ""),
+        (Some(1), "", "Error: not logged in\n"),
+    ]);
+
+    let listed = tokio::time::timeout(
+        Duration::from_secs(8),
+        list_sockets_impl(&state, "hermetic-h0".into(), false),
+    )
+    .await
+    .unwrap()
+    .expect("a list");
+
+    assert!(
+        listed.own.error.is_none(),
+        "{:?}",
+        listed.own.error.map(|e| e.message)
+    );
+    assert_eq!(
+        listed
+            .own
+            .sessions
+            .iter()
+            .map(|row| (
+                row.display_name.as_str(),
+                row.status.as_str(),
+                row.status_reason.as_str()
+            ))
+            .collect::<Vec<_>>(),
+        [(
+            "dev",
+            "unknown",
+            "claude agents --json failed (exit 1): Error: not logged in"
+        )]
+    );
+    // The fixture answers in the order of arrival: the titles and claude's
+    // answers above only fit these two commands.
+    let commands = fixture.control_commands();
+    assert_eq!(commands.len(), 8);
+    assert_eq!(
+        commands[6],
+        crate::status::title::details_command(&state.own_tmux_socket(), &[(PaneId(0), 10)])
+            .unwrap(),
+        "the seventh command reads the pane details"
+    );
+    let claude = crate::remote::command::decoded_argv(&commands[7]);
+    assert!(
+        claude
+            .iter()
+            .any(|arg| arg.contains("claude agents --json")),
+        "the eighth command runs claude: {claude:?}"
     );
     tokio::time::timeout(
         Duration::from_secs(8),

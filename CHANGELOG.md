@@ -6,6 +6,15 @@ privately, still under the name agentbridge.
 
 ## [Unreleased]
 
+### Changed
+
+- Status: If `claude agents --json` fails on a host, the reason that the status of its Claude pane shows on hover ends with the first line of its error output, without control characters and cut after 80 characters.
+
+### Fixed
+
+- Sign-in: A wrong passphrase for a key in the old encrypted PEM format (`ssh-keygen -m PEM`, AES-128-CBC) gave "Key file could not be read"; it now gives "Wrong passphrase for this key." A damaged file in this format gives the same message. A PuTTY file without its `Private-MAC` line now counts as unreadable instead of a wrong passphrase.
+- Key import: An encrypted PKCS#8 or PuTTY key was refused as "The file is not a private key". The import now says that the key is encrypted and how to convert it: with `ssh-keygen -p` for PKCS#8, and in PuTTYgen with "Conversions > Export OpenSSH key (force new file format)" for PuTTY.
+
 ## [0.3.11] - 2026-12-09
 
 A security update: serde_json 1.0.157 fixes two published vulnerabilities; through one of them, a host that returned a crafted agent list could crash the app. The messages for a shell that prints messages or empty lines say what is going on, and the code comments, the changelog and the developer guides are in English.
