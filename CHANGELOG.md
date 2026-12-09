@@ -8,12 +8,12 @@ privately, still under the name agentbridge.
 
 ## [0.3.11] - 2026-12-09
 
-A security update: serde_json 1.0.157 fixes two published vulnerabilities; through one of them, a host that returned a crafted agent list could crash the app. The messages for a shell that prints messages or empty lines say what is going on, and the repository's comments and developer documents are in English.
+A security update: serde_json 1.0.157 fixes two published vulnerabilities; through one of them, a host that returned a crafted agent list could crash the app. The messages for a shell that prints messages or empty lines say what is going on, and the code comments, the changelog and the developer guides are in English.
 
 ### Changed
 
 - Project: The changelog, the developer guides and the code comments are in English, and the release text no longer says that the changelog is German.
-- Shell with messages or empty lines: If a host's shell prints messages on standard error or only empty lines on every SSH command, the messages now say what is going on. "New session" reports that the session was probably created and that the app cannot read tmux's answer because of the shell, instead of only "may have taken effect". If the verification list fails after a session is ended, the app asks `tmux -V` once, then says that the session may already be gone and names the shell. The session list says "messages or empty lines" instead of "text", and the raw message says "empty lines" when the shell prints only empty lines. Status and history still need a silent shell.
+- Shell with messages or empty lines: If a host's shell prints messages on standard error or only empty lines on every SSH command, the messages now say what is going on. "New session" reports that the session was probably created and that the app cannot read tmux's answer because of the shell, instead of only "may have taken effect". If the verification list fails after a session is ended, the app asks `tmux -V` once, then says that the session may already be gone and that the host's shell prints messages or empty lines. The session list says "messages or empty lines" instead of "text", and the raw message says "messages" or "empty lines" instead of "text". Status and history still need a silent shell.
 
 ### Security
 
