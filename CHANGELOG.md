@@ -20,7 +20,7 @@ privately, still under the name agentbridge.
 - Control repair: With "Password" chosen and an empty field, "Restore updates" signed in with an empty password. Now the form asks for the password and starts nothing.
 - New session: If reading a loaded folder again failed (for example after "New folder"), expanding it again sent no request and showed its old entries next to the error. The folder is now read again.
 - Terminal search: With 1000 matches or more, the counter showed 1000 as the total, because the search marks at most 1000. It now shows "1000+".
-- First run: The host check showed a tick on the tmux line whenever it could read a version, also for a tmux older than 3.0, which blocks the host. The line now shows a cross in that case and still names the version found.
+- First run and "Add host": The host check showed a tick on the tmux line whenever the host answered with a version text, also for a tmux older than 3.0 or a text without a version number, both of which block the host. The line now shows a cross in these cases and still names what was found.
 
 ## [0.3.11] - 2026-12-09
 
