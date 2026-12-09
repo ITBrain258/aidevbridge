@@ -31,12 +31,13 @@
 // state word. The focus moves from the row to the field and on to "Save host"
 // or "Check again".
 //
-// The three checks are evaluated from the raw fields of the DTO for display
-// ONLY. Whether the host is blocked comes from `blocking_problem` alone,
-// computed by the backend (see the doc comment of `PreflightReportDto` in
-// `commands/hosts.rs`): a second evaluation here, such as a version
-// comparison of its own, could drift from the rules of `preflight.rs` (tmux
-// builds from Git `master` report themselves as "next-3.5", for example).
+// Every verdict comes from the backend (see the doc comment of
+// `PreflightReportDto` in `commands/hosts.rs`): whether the tmux row passes
+// from `tmux_ok`, the other two rows from their fields, and whether the host
+// is blocked from `blocking_problem` alone. `tmux_version` is only shown. A
+// second evaluation here, such as a version comparison of its own, could
+// drift from the rules of `preflight.rs` (tmux builds from Git `master`
+// report themselves as "next-3.5", for example).
 
 import { invoke } from "@tauri-apps/api/core";
 import { t } from "../i18n/t";
@@ -56,6 +57,9 @@ import type { HostEntry, SshConfigHost } from "./types";
 
 interface PreflightReportPayload {
   tmux_version: string | null;
+  /** tmux was found and is new enough; the same rule as the tmux part of
+   * `blocking_problem`. */
+  tmux_ok: boolean;
   has_base64: boolean;
   socket_dir_writable: boolean;
   blocking_problem: string | null;
@@ -1008,7 +1012,7 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
     preflightList.appendChild(
       checkRow(
         t("firstRun.preflight.tmux"),
-        report.tmux_version !== null,
+        report.tmux_ok,
         report.tmux_version === null ? undefined : t("firstRun.preflight.tmuxFound", { version: report.tmux_version }),
       ),
     );

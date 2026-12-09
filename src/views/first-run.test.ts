@@ -115,6 +115,7 @@ function scriptedInvoke(overrides: Record<string, unknown> = {}) {
         (overrides.run_preflight as Promise<unknown>) ??
         Promise.resolve({
           tmux_version: "3.4",
+          tmux_ok: true,
           has_base64: true,
           socket_dir_writable: true,
           blocking_problem: null,
@@ -447,6 +448,7 @@ describe("mountFirstRun: connecting and the host check", () => {
       scriptedInvoke({
         run_preflight: Promise.resolve({
           tmux_version: null,
+          tmux_ok: false,
           has_base64: true,
           socket_dir_writable: true,
           blocking_problem: "tmux is not installed on this host (need >= 3.0)",
@@ -731,6 +733,7 @@ describe("mountFirstRun: the way back from a blocked check", () => {
       scriptedInvoke({
         run_preflight: Promise.resolve({
           tmux_version: null,
+          tmux_ok: false,
           has_base64: true,
           socket_dir_writable: true,
           blocking_problem: "tmux is not installed on this host (need >= 3.0)",
@@ -805,6 +808,7 @@ describe("mountFirstRun: the way back from a blocked check", () => {
   // 2026-11-15 §5.1).
   const BLOCKED_TMUX = {
     tmux_version: null,
+    tmux_ok: false,
     has_base64: true,
     socket_dir_writable: true,
     blocking_problem: "tmux is not installed on this host (need >= 3.0)",
@@ -1015,7 +1019,7 @@ describe("first run: attempt, check and ownership while saving", () => {
     const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
     return { promise, resolve, reject };
   }
-  const ok = { tmux_version: "3.4", has_base64: true, socket_dir_writable: true, blocking_problem: null };
+  const ok = { tmux_version: "3.4", tmux_ok: true, has_base64: true, socket_dir_writable: true, blocking_problem: null };
   const blocked = { ...ok, blocking_problem: "tmux missing on B" };
   const saved: HostEntry = {
     id: "saved_A", label: "A", hostname: "a.example", user: "ops", port: 22,
@@ -1750,7 +1754,7 @@ describe("UI v2 first run, sign-in branch and check list (UI v2 spec §9.3 to §
     invokeMock.mockImplementation(
       scriptedInvoke({
         suggest_hosts: Promise.resolve([JUMP]),
-        run_preflight: Promise.resolve({ tmux_version: null, has_base64: true, socket_dir_writable: true, blocking_problem: "tmux missing" }),
+        run_preflight: Promise.resolve({ tmux_version: null, tmux_ok: false, has_base64: true, socket_dir_writable: true, blocking_problem: "tmux missing" }),
       }),
     );
     const { container } = mount();
@@ -1774,6 +1778,32 @@ describe("UI v2 first run, sign-in branch and check list (UI v2 spec §9.3 to §
     expect(recheck.textContent).toBe("Check again");
     expect(document.activeElement).toBe(recheck);
     expect(container.querySelector<HTMLButtonElement>(".first-run-preflight-actions .btn--secondary")?.hidden).toBe(false);
+  });
+
+  // A version that was read is not yet a passed check: whether it is new
+  // enough is the backend's rule, sent as `tmux_ok`.
+  it("a tmux version that is too old shows no tick, but still names the version found", async () => {
+    invokeMock.mockImplementation(
+      scriptedInvoke({
+        suggest_hosts: Promise.resolve([JUMP]),
+        run_preflight: Promise.resolve({
+          tmux_version: "2.8",
+          tmux_ok: false,
+          has_base64: true,
+          socket_dir_writable: true,
+          blocking_problem: "tmux 2.8 is too old (need >= 3.0). Update it with the host's package manager.",
+        }),
+      }),
+    );
+    const { container } = mount();
+    await flush();
+    container.querySelector<HTMLButtonElement>("li.first-run-suggestion button")!.click();
+    await flush();
+    const tmuxRow = container.querySelectorAll<HTMLElement>(".preflight-check")[0];
+    expect(tmuxRow.classList.contains("preflight-check-fail")).toBe(true);
+    expect(tmuxRow.querySelector(".icon-box[data-icon='check']")).toBeNull();
+    expect(tmuxRow.querySelector(".icon-box[data-icon='x']")).not.toBeNull();
+    expect(tmuxRow.textContent).toContain("✗ tmux 3.0 or newer — found 2.8");
   });
 });
 
@@ -1942,7 +1972,7 @@ describe("UX spec §10: texts when connecting, checking and saving", () => {
       if (command === "run_preflight") {
         return ++runs === 1
           ? Promise.reject("preflight probe crashed")
-          : Promise.resolve({ tmux_version: "3.4", has_base64: true, socket_dir_writable: true, blocking_problem: null });
+          : Promise.resolve({ tmux_version: "3.4", tmux_ok: true, has_base64: true, socket_dir_writable: true, blocking_problem: null });
       }
       return script(command, args);
     });
@@ -1997,7 +2027,7 @@ describe("UX spec §10: texts when connecting, checking and saving", () => {
     await flush();
     expect(runs).toBe(2);
 
-    resolveSecond({ tmux_version: null, has_base64: true, socket_dir_writable: true, blocking_problem: "tmux missing" });
+    resolveSecond({ tmux_version: null, tmux_ok: false, has_base64: true, socket_dir_writable: true, blocking_problem: "tmux missing" });
     await flush();
     // Once the result is in, the check can be repeated again.
     expect(recheck.hidden).toBe(false);

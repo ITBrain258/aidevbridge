@@ -51,7 +51,7 @@ pub(crate) const SHELL_OUTPUT_REMEDY: &str =
 /// all. This function looks for the first run of digits anywhere in the
 /// string, whatever the prefix. It returns `None` when the string has no
 /// digit at all: that is a different case from "version too old", and
-/// `blocking_problem` reports it differently (see there).
+/// `tmux_problem` reports it differently (see there).
 fn parse_major_version(v: &str) -> Option<u32> {
     let start = v.find(|c: char| c.is_ascii_digit())?;
     let digits: String = v[start..]
@@ -86,14 +86,31 @@ impl PreflightReport {
                  \"{line}\"), so the app cannot read the answers. {SHELL_OUTPUT_REMEDY}"
             ));
         }
+        if let Some(problem) = self.tmux_problem() {
+            return Some(problem);
+        }
+        if !self.socket_dir_writable {
+            return Some("the tmux socket directory is not writable".into());
+        }
+        None
+    }
+
+    /// Whether the tmux check passes: a version was read and it is 3.0 or
+    /// newer. The same rule as the tmux part of `blocking_problem`; the host
+    /// check shows it as the tick of its tmux row.
+    pub fn tmux_ok(&self) -> bool {
+        self.tmux_problem().is_none()
+    }
+
+    /// The tmux part of `blocking_problem`: no version, a version without a
+    /// digit, or a major version below 3.
+    fn tmux_problem(&self) -> Option<String> {
         match &self.tmux_version {
-            None => {
-                return Some(
-                    "tmux is not installed on this host (need >= 3.0). Install it with the \
-                     host's package manager, for example: sudo apt install tmux"
-                        .into(),
-                )
-            }
+            None => Some(
+                "tmux is not installed on this host (need >= 3.0). Install it with the \
+                 host's package manager, for example: sudo apt install tmux"
+                    .into(),
+            ),
             Some(v) => match parse_major_version(v) {
                 // "Refuse when in doubt" on purpose: it is unknown whether
                 // >= 3.0 holds, and the preflight should name concrete
@@ -101,24 +118,16 @@ impl PreflightReport {
                 // "too old": for a future format such as `next-3.5` that
                 // would simply be wrong and send the user to a pointless
                 // upgrade.
-                None => {
-                    return Some(format!(
-                        "could not determine the tmux version from \"{v}\" (need >= 3.0)"
-                    ))
-                }
-                Some(major) if major < 3 => {
-                    return Some(format!(
-                        "tmux {v} is too old (need >= 3.0). Update it with the host's \
-                         package manager."
-                    ));
-                }
-                Some(_) => {}
+                None => Some(format!(
+                    "could not determine the tmux version from \"{v}\" (need >= 3.0)"
+                )),
+                Some(major) if major < 3 => Some(format!(
+                    "tmux {v} is too old (need >= 3.0). Update it with the host's \
+                     package manager."
+                )),
+                Some(_) => None,
             },
         }
-        if !self.socket_dir_writable {
-            return Some("the tmux socket directory is not writable".into());
-        }
-        None
     }
 }
 
