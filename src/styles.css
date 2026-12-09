@@ -1895,9 +1895,7 @@ html.compact .global-error-banner .btn--row {
 /* Every host card shows its toolbar, expanded or folded (status display
    spec 2026-11-14 §2), so that any host can be disconnected or get a new
    session without first selecting one of its rows. No rule hides
-   `.host-actions`; the classes `sb-host-block--active`, `--held` and
-   `sb-list--pressing` from `views/sidebar.ts` have no styling here
-   (docs/stand.md, point 18). */
+   `.host-actions`, and no card is marked as the active one. */
 
 /* A `<div>` of its own NEXT TO the host row (not inside it) for the visible
    actions -- connect/disconnect, plus "New session" and "Reload sessions"
@@ -1937,6 +1935,17 @@ html.compact .global-error-banner .btn--row {
 .host-action-btn:not(:disabled):hover {
   background-color: var(--ab-bg-hover);
   color: var(--ab-text-primary);
+}
+
+/* "New session" blocked by the host's shell stays focusable
+   (`aria-disabled`, see `buildNewSessionButton` in views/sidebar.ts):
+   `button:disabled` does not apply, so it gets the same look here, and no
+   hover. After the hover rule above, which has the same specificity. */
+.host-action-btn[aria-disabled="true"],
+.host-action-btn[aria-disabled="true"]:hover {
+  background-color: transparent;
+  color: var(--ab-text-disabled);
+  cursor: not-allowed;
 }
 
 /* "New session" and "Reload sessions" (UX spec §7.8): icon buttons of the
@@ -5169,5 +5178,12 @@ input.terminal-search-input:not([type="checkbox"]):not([type="radio"]) {
   .tile-split:hover::after,
   .tile-split--dragging::after {
     background-color: Highlight;
+  }
+
+  /* The browser gives GrayText only to a native `disabled` button; the
+     New session blocked through `aria-disabled` stays focusable and needs
+     the colour set here, or it would look usable. */
+  .host-action-btn[aria-disabled="true"] {
+    color: GrayText;
   }
 }

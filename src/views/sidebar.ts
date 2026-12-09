@@ -113,13 +113,12 @@ export interface SidebarHandle {
    * focus. `main.ts` calls it when the self-repair ends at
    * `authentication_required` (UX spec §5.3: the form appears as before). */
   openControlRepair(hostId: string): void;
-  /** The sidebar's active host, the one whose card is marked
-   * (`sb-host-block--active`), or `null` without hosts. With the focus in
+  /** The sidebar's active host, or `null` without hosts. With the focus in
    * the list it is also the host whose toolbar has the tab stop; with the
    * focus elsewhere it can differ from that one. Every host shows its toolbar
-   * (status display spec 2026-11-14 §2). Only during a press in the list does
-   * the mark stay until after the click; this answer follows the focus at
-   * once.
+   * (status display spec 2026-11-14 §2), so no card is marked as the active
+   * one. The answer follows the focus at once, also during a press in the
+   * list.
    * Step 3 of the chain that picks the target host of Ctrl+Shift+N (UX spec
    * §7.9). */
   activeHostId(): string | null;
@@ -736,9 +735,25 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     // of the session list names the remedy.
     const shellPrints = state.shellBlocksNewSession(host.id);
     if (shellPrints) button.title = t("sidebar.action.newSessionShellOutput");
-    button.disabled = host.state !== "connected" || shellPrints;
+    button.disabled = host.state !== "connected";
+    // On a connected host the block has a reason worth hearing, so the button
+    // stays focusable (`aria-disabled` instead of `disabled`, as the stepper
+    // in settings-terminal.ts): the arrow keys reach it, and the reason is
+    // its description. `title` alone reaches only the pointer.
+    const blocked = shellPrints && !button.disabled;
+    if (blocked) {
+      button.setAttribute("aria-disabled", "true");
+      const reason = document.createElement("span");
+      reason.className = "ab-visually-hidden";
+      // `host.id` has no space that could split the ID list (see
+      // `buildRemoveConfirm`).
+      reason.id = `ab-new-session-reason-${host.id}`;
+      reason.textContent = button.title;
+      button.appendChild(reason);
+      button.setAttribute("aria-describedby", reason.id);
+    }
     button.addEventListener("click", () => {
-      if (!disposed) opts.onNewSession(host.id);
+      if (!disposed && !blocked) opts.onNewSession(host.id);
     });
     return button;
   }
@@ -845,18 +860,12 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
    * check in the real window.
    *
    * A host's toolbar is always visible (status display spec 2026-11-14 §2)
-   * and needs no detour. Its block is still marked FIRST, so that the mark
-   * does not lag one step behind the focus; `applyActiveHostClass()` derives
-   * it again afterwards (in the `focusin` sync and at the end of `render()`).
-   * Going through the host row, as for the session row, would drag the
-   * list's pointer along, and the pointer may stay on a session row (see the
-   * toolbar's `focusin` sync). */
+   * and needs no detour. Going through the host row, as for the session row,
+   * would drag the list's pointer along, and the pointer may stay on a
+   * session row (see the toolbar's `focusin` sync). */
   function focusSessionAction(node: HTMLElement): void {
     if (node.closest(".session-acts")) {
       node.closest(".sb-session-row")?.querySelector<HTMLElement>(".ab-row")?.focus();
-    }
-    if (node.closest(".host-actions")) {
-      node.closest(".sb-host-block")?.classList.add("sb-host-block--active");
     }
     node.focus();
   }
@@ -1885,11 +1894,6 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
   function setRovingKey(next: string | null): void {
     const previousHostId = owningHostId();
     rovingKey = next;
-    // The mark of the active host depends on the pointer, so it is set again
-    // here: a `render()` alone would not be enough, because the arrow keys
-    // and the `focusin` sync move the pointer WITHOUT a redraw, and the mark
-    // would stay on the previous host.
-    applyActiveHostClass();
     // Only the place WITHIN a toolbar is kept, never the host (`owningHostId()`
     // derives it anew each time). If the host changes, the new toolbar starts
     // at the first button again: its buttons are different ones.
@@ -2117,9 +2121,8 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
   /** The active host. With the focus in the open `⋯` menu it is the menu's
    * host; with the focus in the list, the host of the roving pointer; else
    * the host of the focused tile; else the host of the roving pointer (which
-   * points at an entry whenever the list has one, `applyListRoving`). One
-   * derivation for both readers: the mark below and `main.ts`
-   * (`SidebarHandle.activeHostId`, UX spec §7.9). */
+   * points at an entry whenever the list has one, `applyListRoving`). Read by
+   * `main.ts` (`SidebarHandle.activeHostId`, UX spec §7.9). */
   function activeHostId(): string | null {
     const active = document.activeElement;
     // The menu is attached to `root`, not to `list`. Without this line, focus
@@ -2130,48 +2133,18 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     return focusInList ? owningHostId() : (hostOfFocusedTile() ?? owningHostId());
   }
 
-  /** Marks the active host on its block, and the held block during a press.
-   * Every host shows its toolbar (status display spec 2026-11-14 §2), and
-   * styles.css has no rule for either class. The mark is read by the tests
-   * and by the `pointerdown` handler below, which freezes it. Removing the
-   * two classes is open in docs/stand.md, point 18. */
-  function applyActiveHostClass(): void {
-    // During a press the frozen mark applies (see "A press in the list"
-    // below), also to blocks a redraw has just rebuilt; the same goes for the
-    // held block.
-    const active = frozenHostId !== undefined ? frozenHostId : activeHostId();
-    for (const block of list.querySelectorAll<HTMLElement>(".sb-host-block")) {
-      const hostId = blockHostId(block);
-      block.classList.toggle("sb-host-block--active", hostId !== null && hostId === active);
-      block.classList.toggle("sb-host-block--held", hostId !== null && hostId === heldHostId);
-    }
-  }
-
-  /** The host of the host block that contains `node`, else `null`. */
-  function blockHostId(node: Element | null): string | null {
-    return node?.closest(".sb-host-block")?.querySelector<HTMLElement>(".row-host")?.dataset.hostId ?? null;
-  }
-
   // --- A press in the list --------------------------------------------------
   //
   // A press of the primary button delays the redraw until its click has
   // arrived (`requestRender`): if the pressed row left the document before
-  // the release, the click would be lost.
-  //
-  // While the press lasts, the mark of the active host also stays as it was
-  // at the press (`frozenHostId`), and the block that held the focus is
-  // noted as held (`--held`). Every host card shows its toolbar (status
-  // display spec 2026-11-14 §2), so the mark moves no row, and styles.css has
-  // no rule for `sb-host-block--active`, `--held` or `sb-list--pressing`;
-  // their removal is open in docs/stand.md, point 18. `frozenHostId` stays
-  // the flag "a press is running", which the held-back redraw depends on.
-  // Focus and roving pointer move as always; the press is not intercepted.
+  // the release, the click would be lost. Every host card shows its toolbar
+  // (status display spec 2026-11-14 §2), so the press marks nothing on
+  // screen. Focus and roving pointer move as always; the press is not
+  // intercepted.
 
-  /** The host marked at the press; `undefined` while no press is running. */
+  /** The host that was active at the press; `undefined` while no press is
+   * running. Only that flag is read: the held-back redraw depends on it. */
   let frozenHostId: string | null | undefined;
-  /** The host of the block that held the focus at the press; `null` without
-   * such a block or without a press. */
-  let heldHostId: string | null = null;
   let pressEndTimer: ReturnType<typeof window.setTimeout> | undefined;
 
   list.addEventListener("pointerdown", (event) => {
@@ -2184,14 +2157,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     window.clearTimeout(pressEndTimer);
     // A new press before the previous one has caught up keeps what is shown,
     // and the catch-up waits for ITS end.
-    if (frozenHostId === undefined) {
-      frozenHostId = blockHostId(list.querySelector(".sb-host-block--active"));
-      // Before the press moves the focus: the focus is still where it was.
-      const focused = document.activeElement;
-      heldHostId = focused instanceof Element && list.contains(focused) ? blockHostId(focused) : null;
-    }
-    list.classList.add("sb-list--pressing");
-    applyActiveHostClass();
+    if (frozenHostId === undefined) frozenHostId = activeHostId();
   });
 
   // Between the two clicks of a double click the redraw held back by the
@@ -2276,13 +2242,9 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     pressEndTimer = window.setTimeout(() => {
       awaitingTapClick = false;
       frozenHostId = undefined;
-      heldHostId = null;
-      list.classList.remove("sb-list--pressing");
       if (disposed) return;
-      // The redraw that arrived during the press catches up now; it sets the
-      // mark itself at its end.
+      // The redraw that arrived during the press catches up now.
       if (renderPending) render();
-      else applyActiveHostClass();
     }, ms);
   }
 
@@ -2589,8 +2551,8 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
       );
       // Through `focusSessionAction`, not directly: a session action is under
       // `visibility: hidden` while the row is neither selected nor hovered
-      // nor focused. For any other target it is a plain `focus()`; on a
-      // toolbar button it first marks the button's block (see there).
+      // nor focused. For any other target, a toolbar button included, it is
+      // a plain `focus()` (see there).
       //
       // `focus()` on a disabled counterpart would do nothing (the host
       // disconnected while "New session" had the focus), and a missing one
@@ -2641,12 +2603,6 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     // again (it depends on the same pointer), so there is no second call for
     // it here.
     applyListRoving(false);
-
-    // LAST, after `applyListRoving`: the pointer may only just have fallen on
-    // a survivor, and the mark reads it. `setRovingKey` does not cover this:
-    // it runs only when the pointer moves, but the focused TILE can change
-    // without that.
-    applyActiveHostClass();
   }
 
   const unsubscribe = state.subscribe(requestRender);

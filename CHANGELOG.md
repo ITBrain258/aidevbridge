@@ -9,11 +9,17 @@ privately, still under the name agentbridge.
 ### Changed
 
 - Status: If `claude agents --json` fails on a host, the reason that the status of its Claude pane shows on hover ends with the first line of its error output, without control characters and cut after 80 characters.
+- Sidebar: If a shell that prints on standard output blocks "New session", the button stays reachable with the keyboard and a screen reader reads its reason; before, the reason was only in the tooltip. In contrast mode the button is drawn in the system's colour for disabled controls.
+- Session list: The hints for a shell that prints on every SSH command end with "then use 'Retry'", the banner with "then use 'Reload sessions'": each names the button it means.
 
 ### Fixed
 
 - Sign-in: A wrong passphrase for a key in the old encrypted PEM format (`ssh-keygen -m PEM`, AES-128-CBC) gave "Key file could not be read"; it now gives "Wrong passphrase for this key." A damaged file in this format gives the same message. A PuTTY file without its `Private-MAC` line now counts as unreadable instead of a wrong passphrase.
 - Key import: An encrypted PKCS#8 or PuTTY key was refused as "The file is not a private key". The import now says that the key is encrypted and how to convert it: with `ssh-keygen -p` for PKCS#8, and in PuTTYgen with "Conversions > Export OpenSSH key (force new file format)" for PuTTY.
+- First run: With "Password" chosen and an empty field, "Connect" started a sign-in that the app treated as ssh-agent, while the host would be saved for password sign-in. Now the card asks for the password and starts nothing.
+- Control repair: With "Password" chosen and an empty field, "Restore updates" signed in with an empty password. Now the form asks for the password and starts nothing.
+- New session: If reading a loaded folder again failed (for example after "New folder"), expanding it again sent no request and showed its old entries next to the error. The folder is now read again.
+- Terminal search: With 1000 matches or more, the counter showed 1000 as the total, because the search marks at most 1000. It now shows "1000+".
 
 ## [0.3.11] - 2026-12-09
 

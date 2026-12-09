@@ -207,18 +207,22 @@ export class DirTree {
     // node unchecked, and the tree would show a Rust message as an error kind.
     node.error = errorKind(error);
     // A node that may not be read should not stand expanded and empty:
-    // collapsed with a hint, and the rest of the tree stays usable. `loaded`
-    // stays as it is: after a failed first load the node is not loaded, so it
-    // can be requested again. A failed reload of a loaded level leaves it
-    // loaded, with its old children.
+    // collapsed with a hint, and the rest of the tree stays usable. A failed
+    // level is not loaded, also when an earlier list of it was (the reload
+    // after "New folder", say): its old children are no longer the truth, and
+    // the next `expand()` has to request it again instead of showing them
+    // beside the hint.
     node.expanded = false;
+    node.loaded = false;
+    node.children = [];
   }
 
   /** `true` = the caller has to fetch the level.
    *
    * The cache contract hangs on this return value alone: children once
-   * fetched stay while the dialog is open, so collapsing and expanding again
-   * costs no call. A wrong `true` would be an SSH round trip per click. */
+   * fetched stay while the dialog is open (unless a reload of the level
+   * fails, see `setError`), so collapsing and expanding again costs no call.
+   * A wrong `true` would be an SSH round trip per click. */
   expand(path: string): boolean {
     const node = this.nodes.get(path);
     // An unknown path reports "nothing to load". That has the SAME SHAPE as

@@ -1555,4 +1555,32 @@ describe("mountDirectoryTree: New folder", () => {
 
     expect(createMessage(el).textContent).toContain("The list was reloaded");
   });
+
+  // The reload after the create hits a level that is already loaded. If it
+  // fails, the old list is no longer the truth: expanding the row again asks
+  // the host, and the old children do not show beside the error hint.
+  it("a failed reload of a loaded level is requested again on the next expand, without its old children", async () => {
+    const { el, calls } = await mount({ initialPath: "/home/u/repo" });
+    expect(row(el, "/home/u/repo/src")).not.toBeNull();
+    // From now on the host refuses to list the folder.
+    const base = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation((cmd: string, params: Record<string, unknown>) => {
+      const answer = base(cmd, params) as Promise<unknown>;
+      return cmd === "list_directories" && params.path === "/home/u/repo"
+        ? answer.then(() => Promise.reject("denied"))
+        : answer;
+    });
+    newButton(el).click();
+    type(nameField(el), "neu");
+    key(nameField(el), "Enter");
+    await settleCreate();
+    expect(row(el, "/home/u/repo")!.querySelector(".dir-row-error")).not.toBeNull();
+    expect(row(el, "/home/u/repo")!.getAttribute("aria-expanded")).toBe("false");
+
+    const before = calls.length;
+    toggle(el, "/home/u/repo");
+
+    expect(calls.slice(before).map((c) => c.path)).toEqual(["/home/u/repo"]);
+    expect(row(el, "/home/u/repo/src")).toBeNull();
+  });
 });

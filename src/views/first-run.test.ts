@@ -698,6 +698,31 @@ describe("mountFirstRun: password and passphrase through the authentication menu
       }),
     );
   });
+
+  // Without a password `connect_host` would sign in with ssh-agent, and the
+  // host would then be saved as a password host. The same guard as for a
+  // saved host in main.ts (`connectHost`): no attempt, a message instead.
+  it("starts no connection when Password is chosen with an empty field", async () => {
+    invokeMock.mockImplementation(scriptedInvoke());
+
+    const { container } = mount();
+    await flush();
+
+    chooseAuth(container, "password");
+    fillForm(container, "192.0.2.10", "u", "22");
+    submitForm(container);
+    await flush();
+
+    const commands = invokeMock.mock.calls.map(([command]) => command);
+    expect(commands).not.toContain("begin_connect");
+    expect(commands).not.toContain("connect_host");
+    expect(errorText(container)).toBe("Password required. Enter it above, then use 'Connect'.");
+    expect(document.activeElement).toBe(container.querySelector("input[name=password]"));
+    const submitButton = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
+      (b) => b.textContent === "Connect",
+    )!;
+    expect(submitButton.disabled).toBe(false);
+  });
 });
 
 describe("mountFirstRun: the way back from a blocked check", () => {

@@ -509,9 +509,9 @@ describe("sidebar v2 (UI v2 spec §7)", () => {
     expect(ruleBody(".sb-list")).toMatch(/padding:\s*0;/);
   });
   // Status display spec 2026-11-14 §2: every host card shows its host
-  // toolbar, expanded or collapsed. No rule may hide it, not through the mark
-  // of the active host or during a press either; otherwise the rows would
-  // move away under the pointer.
+  // toolbar, expanded or collapsed. No rule may hide it, not for the active
+  // host or during a press either; otherwise the rows would move away under
+  // the pointer.
   it("no rule hides the toolbar of a host", () => {
     // Every rule whose selector (or a part of a selector list) ends in
     // `.host-actions`.
@@ -520,8 +520,6 @@ describe("sidebar v2 (UI v2 spec §7)", () => {
       .filter((m) => /display:\s*none|visibility:\s*hidden/.test(m[2]))
       .map((m) => m[1].trim());
     expect(hiding).toEqual([]);
-    // The marks that `views/sidebar.ts` sets carry no styling.
-    expect(code).not.toMatch(/sb-host-block--active|sb-host-block--held|sb-list--pressing/);
   });
   it("session row: 26 px, indent 34 px, selection in the accent tint", () => {
     const row = ruleBody(".row-session");
@@ -778,6 +776,16 @@ describe("resize handle and width of the sidebar (UX spec §7.8)", () => {
     expect(hover).toMatch(/background-color:\s*var\(--ab-bg-hover\);/);
     expect(hover).toMatch(/color:\s*var\(--ab-text-primary\);/);
     expect(code).not.toMatch(/\.host-action-btn:(hover|active)\b/);
+  });
+  // `aria-disabled` keeps the button focusable; `button:disabled` and the
+  // `:not(:disabled)` hover do not see it.
+  it("a New session blocked through aria-disabled looks disabled and does not react to hover", () => {
+    const selector = '.host-action-btn[aria-disabled="true"],\n.host-action-btn[aria-disabled="true"]:hover';
+    const blocked = ruleBody(selector);
+    expect(blocked).toMatch(/color:\s*var\(--ab-text-disabled\);/);
+    expect(blocked).toMatch(/background-color:\s*transparent;/);
+    // The same specificity as the hover rule, so it has to come after it.
+    expect(css.indexOf(`\n${selector} {`)).toBeGreaterThan(css.indexOf("\n.host-action-btn:not(:disabled):hover {"));
   });
 });
 
@@ -1336,6 +1344,13 @@ describe("accessibility and look (UX spec §11)", () => {
 
     it("the line of the resize handle stays visible", () => {
       expect(blockRule(block(), ".sb-resize:hover,\n  .sb-resize--dragging")).toMatch(/background-color:\s*Highlight;/);
+    });
+
+    // The browser gives GrayText only to a native `disabled` button, and
+    // contrast mode replaces `--ab-text-disabled`: without this rule the
+    // blocked "New session" (`aria-disabled`) would look usable.
+    it("a New session blocked through aria-disabled is GrayText", () => {
+      expect(blockRule(block(), '.host-action-btn[aria-disabled="true"]')).toMatch(/color:\s*GrayText;/);
     });
 
     it("system colours only in this block", () => {

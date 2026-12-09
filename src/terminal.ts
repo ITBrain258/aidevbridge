@@ -24,6 +24,7 @@ import { attachTouchScroll, type TouchOrigin } from "./touch-scroll";
 import { openTerminalMenu, type TerminalMenuItem, type TerminalMenuTexts } from "./views/terminal-menu";
 import {
   EMPTY_SEARCH_TEXTS,
+  SEARCH_HIGHLIGHT_LIMIT,
   createTerminalSearch,
   type SearchDecorations,
   type TerminalSearchTexts,
@@ -580,7 +581,7 @@ export function mountTerminal(
   term.loadAddon(new WebLinksAddon(openLink, { hover: showLinkHint, leave: hideLinkHint }));
 
   // The search addon for the search bar (Ctrl+Shift+F, below).
-  const search = new SearchAddon();
+  const search = new SearchAddon({ highlightLimit: SEARCH_HIGHLIGHT_LIMIT });
   term.loadAddon(search);
 
   // Without WebGL2 the addon is not loaded at all (`webgl2Available`): it

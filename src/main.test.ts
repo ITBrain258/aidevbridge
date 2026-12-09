@@ -599,7 +599,8 @@ describe("main: control health and inventory, kept apart", () => {
     expect(document.querySelector(".session-list-notice")).toBeNull();
   });
 
-  it.each(["fresh-only", ""])("reserves a repair only when the auth form is submitted, keeps the password method (%j) and heals only on ready", async (password) => {
+  it("reserves a repair only when the auth form is submitted, keeps the password method and heals only on ready", async () => {
+    const password = "fresh-only";
     await setupTwoHostsThreeSessions(PASSWORD_HOSTS);
     expandHost("h1");
     openViaSidebar("h1", "s1");
@@ -640,6 +641,39 @@ describe("main: control health and inventory, kept apart", () => {
     expect(tileQuiet().hidden).toBe(false);
     expect(calls("connect_host")).toHaveLength(connects);
     expect(calls("disconnect_host")).toHaveLength(0);
+  });
+
+  // An empty password would reach the server as a real attempt (the backend
+  // takes `Some("")` as the password method): the same guard as `connectHost`
+  // and the first run. The form stays open and asks for the password.
+  it("starts no repair when Password is chosen with an empty field, and asks for it in the form", async () => {
+    await setupTwoHostsThreeSessions(PASSWORD_HOSTS);
+    const previous = invokeMock.getMockImplementation();
+    invokeMock.mockImplementation(((command: string, args: never) => {
+      if (command === "begin_control_repair") return Promise.resolve(1);
+      if (command === "repair_control") return Promise.resolve();
+      return previous?.(command, args) ?? Promise.resolve();
+    }) as typeof invoke);
+    emitControlState("r-h1", 0, "degraded");
+    const form = await repairForm();
+    submitRepair(form, "");
+    await flush();
+    expect(calls("begin_control_repair")).toHaveLength(0);
+    expect(calls("repair_control")).toHaveLength(0);
+    const field = notice()!.querySelector<HTMLInputElement>(".control-repair-form input[name=password]")!;
+    const alert = notice()!.querySelector<HTMLElement>(".control-repair-form [role=alert]")!;
+    expect(alert.textContent).toBe("Password required. Enter it above, then use 'Restore updates'.");
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(field.getAttribute("aria-describedby")).toBe(alert.id);
+    expect(document.activeElement).toBe(field);
+    // With a password the same form goes through, and the field error is gone.
+    submitRepair(form, "typed");
+    await flush();
+    expect(calls("repair_control")).toEqual([["repair_control", {
+      hostId: "r-h1", controlGeneration: 1, auth: { key_path: null, passphrase: null, password: "typed" },
+    }]]);
+    expect(field.hasAttribute("aria-invalid")).toBe(false);
+    expect(field.hasAttribute("aria-describedby")).toBe(false);
   });
 
   it("a cancel before the begin answer ends only its late reservation, not a new attempt", async () => {
@@ -2493,7 +2527,7 @@ describe("main: replacing, the limits and finding the tile again (grid spec 2026
     });
     hostActionButton("h1", "Reload sessions").click();
     await flush();
-    expect(hostActionButton("h1", "New session").disabled).toBe(true);
+    expect(hostActionButton("h1", "New session").getAttribute("aria-disabled")).toBe("true");
     invokeMock.mockClear();
 
     run();
@@ -2503,6 +2537,9 @@ describe("main: replacing, the limits and finding the tile again (grid spec 2026
     const banner = document.querySelector<HTMLElement>(".global-error-banner")!;
     expect(banner.hidden).toBe(false);
     expect(banner.textContent).toContain("New session is blocked on h1: its shell prints text on every SSH command");
+    // The banner has no button of its own; it names the host's toolbar button
+    // by its label, the one this test clicks below.
+    expect(banner.textContent).toContain("then use 'Reload sessions'.");
     const commands = invokeMock.mock.calls.map(([command]) => command);
     expect(commands).not.toContain("list_directories");
     expect(commands).not.toContain("create_session");
@@ -2512,7 +2549,7 @@ describe("main: replacing, the limits and finding the tile again (grid spec 2026
     shellPrints = false;
     hostActionButton("h1", "Reload sessions").click();
     await flush();
-    expect(hostActionButton("h1", "New session").disabled).toBe(false);
+    expect(hostActionButton("h1", "New session").hasAttribute("aria-disabled")).toBe(false);
   });
 
   // The dialog was already open when the list failed with `shell_stdout`
@@ -2571,12 +2608,12 @@ describe("main: replacing, the limits and finding the tile again (grid spec 2026
     const banner = document.querySelector<HTMLElement>(".global-error-banner")!;
     expect(banner.hidden).toBe(false);
     expect(banner.textContent).toContain("New session is blocked on h1: its shell prints text on every SSH command");
-    expect(hostActionButton("h1", "New session").disabled).toBe(true);
+    expect(hostActionButton("h1", "New session").getAttribute("aria-disabled")).toBe("true");
 
     // A list without this error lifts the block again.
     hostActionButton("h1", "Reload sessions").click();
     await flush();
-    expect(hostActionButton("h1", "New session").disabled).toBe(false);
+    expect(hostActionButton("h1", "New session").hasAttribute("aria-disabled")).toBe(false);
   });
 
   it("an error after the limit notice has the danger tone again", async () => {

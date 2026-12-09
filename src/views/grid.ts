@@ -278,8 +278,8 @@ function terminalMenuTexts(): TerminalMenuTexts {
 function terminalSearchTexts(): TerminalSearchTexts {
   return {
     placeholder: t("terminal.search.placeholder"),
-    count: (current, total) =>
-      t("terminal.search.count", { current: String(current), total: String(total) }),
+    count: (current, total) => t("terminal.search.count", { current: String(current), total }),
+    atLimit: (limit) => t("terminal.search.atLimit", { limit: String(limit) }),
     none: t("terminal.search.none"),
     prev: t("terminal.search.prev"),
     next: t("terminal.search.next"),

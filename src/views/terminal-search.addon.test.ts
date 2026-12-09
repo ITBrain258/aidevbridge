@@ -39,6 +39,7 @@ import { SearchAddon } from "@xterm/addon-search";
 import { Terminal } from "@xterm/xterm";
 import {
   SEARCH_DEBOUNCE_MS,
+  SEARCH_HIGHLIGHT_LIMIT,
   createTerminalSearch,
   type SearchDecorations,
   type TerminalSearchHandle,
@@ -48,6 +49,7 @@ import {
 const TEXTS: TerminalSearchTexts = {
   placeholder: "Find",
   count: (current, total) => `${current}/${total}`,
+  atLimit: (limit) => `${limit}+`,
   none: "No results",
   prev: "Previous match",
   next: "Next match",
@@ -81,7 +83,8 @@ async function rig(content: string, over: { rows?: number } = {}): Promise<Rig> 
   const mount = document.createElement("div");
   document.body.appendChild(mount);
   const term = new Terminal({ allowProposedApi: true, cols: 40, rows: over.rows ?? 10, scrollback: 100 });
-  const addon = new SearchAddon();
+  // As `terminal.ts` builds it.
+  const addon = new SearchAddon({ highlightLimit: SEARCH_HIGHLIGHT_LIMIT });
   term.loadAddon(addon);
   term.open(mount);
   await new Promise<void>((resolve) => term.write(content, resolve));
@@ -227,6 +230,18 @@ describe("the search bar with the real SearchAddon", () => {
 
     expect(count(host)).toBe("1/1");
     expect(term.getSelection()).toBe("row-05");
+  });
+
+  // 1200 matches, more than the 1000 the addon counts: 30 full rows of "x".
+  it("shows the total as \"1000+\" beyond the addon's limit, with the index while the match is within it", async () => {
+    const { host } = await rig("x".repeat(1200), { rows: 40 });
+
+    type(host, "x");
+    expect(count(host)).toBe("1/1000+");
+
+    // Back past the first match: the last one, beyond the limit, has no index.
+    enter(host, true);
+    expect(count(host)).toBe("1000+");
   });
 
   it("follows new output while the bar is open", async () => {

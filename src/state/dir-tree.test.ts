@@ -147,6 +147,19 @@ describe("DirTree and the error channel", () => {
     // have just arrived.
     expect(t.nodes.get("/root")!.error).toBeNull();
   });
+
+  it("a failed reload of a loaded level drops its children, so expanding fetches it again", () => {
+    const t = new DirTree("/");
+    t.expand("/");
+    t.setChildren("/", ["home"]);
+    t.expand("/home");
+    t.setChildren("/home", ["u"]);
+    t.setError("/home", "failed");
+    expect(t.isLoaded("/home")).toBe(false);
+    expect(t.expand("/home")).toBe(true);
+    // The old child does not stand below the hint while the level loads.
+    expect(t.visible().map((n) => n.path)).toEqual(["/", "/home"]);
+  });
 });
 
 // The same table as `the_name_rule_refuses_what_is_not_one_component_or_fails`
