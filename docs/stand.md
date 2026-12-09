@@ -31,7 +31,7 @@ The full German text of each point, as of 2026-12-08, is in the
 | 3 | Status source | done | Grok is measured again only if it comes back. |
 | 4 | M2 gate (reconnect) | done | Accepted on 2026-10-24; self-healing only for keys and ssh-agent. |
 | 5 | M3 and Windows polish | open | Log file (Z3.10) and winget (Z3.11) in train 3. |
-| 6 | Delivery and licenses | hands | The maintainer checks the setup EXE built with NSIS 3.13. |
+| 6 | Delivery and licenses | hands | The maintainer checks the setup EXE built with NSIS 3.13; `rebind-own` before the next release (#128, #129, #131 changed own files). |
 | 7 | Real acceptance runs | hands | The hand check appointment (roadmap section 5), hand acceptance §12 first. |
 | 8 | Grid | open | The motion step (step 2) is still open and needs its own plan. |
 | 9 | macOS | hands | The acceptance at the window of a Mac (macOS spec §9). |
@@ -43,10 +43,10 @@ The full German text of each point, as of 2026-12-08, is in the
 | 15 | Review of 2026-11-10 | open | The strict rule for a host key of another type (Z3.12) comes before winget. The GitHub setting "Keep my email addresses private" is on since 2026-12-08. |
 | 16 | Review of 2026-11-13 | decision | The maintainer decides Shift+F10 with "Screen reader support", best after a real screen reader test. |
 | 17 | Sidebar and backgrounds (spec 2026-11-14) | hands | The six window checks of spec §7 (hand acceptance §12). |
-| 18 | Status display and host toolbar (spec 2026-11-14) | open | After the code freeze, remove the unstyled classes from `sidebar.ts`; window checks of spec §8. |
+| 18 | Status display and host toolbar (spec 2026-11-14) | hands | The window checks of spec §8. |
 | 19 | First run (spec 2026-11-15) | hands | The five window checks of spec §10 (hand acceptance §12). |
 | 20 | CodeQL for Rust | decision | The default setup cannot take Rust; draft PR #130 brings a workflow of its own, once the default setup is switched off (see the note). |
-| 21 | Review of 2026-11-28 | open | After train 2: the small items and test gaps; option C needs its own spec. |
+| 21 | Review of 2026-11-28 | open | Two test gaps and a latent Windows case are left; option C needs its own spec. |
 | 22 | "New session" dialog (spec 2026-12-06) | hands | Check it at the real window, on an Android device and with a screen reader; the dot-name rule (spec §9 item 5) awaits a decision. |
 
 ## Notes
@@ -168,10 +168,8 @@ The full German text of each point, as of 2026-12-08, is in the
   before the release seen only in a headless browser. Deferred (spec §6): a
   light theme, actions in the icon rail, more display options.
 - **18.** Shipped with 0.3.5 ([spec](specs/2026-11-14-statusanzeige-design.md)).
-  The classes `sb-host-block--active`, `sb-host-block--held` and
-  `sb-list--pressing` have no styling any more and can go; `frozenHostId`
-  stays as the flag "a press is running" for the held-back redraw.
-  `src/styles.css` and `src/views/sidebar.ts` cite this. Also open:
+  The three unstyled classes went with PR #129; `frozenHostId` stays as the
+  flag "a press is running" for the held-back redraw. Also open:
   - `sidebar-rail.ts` repeats the host state mapping of `hostIndicator` and,
     a third time, the focused tile's host lookup; and it still renders in the
     compact view, where the stylesheet hides it.
@@ -182,9 +180,9 @@ The full German text of each point, as of 2026-12-08, is in the
   - Not built (spec §7): other words ("Needs input", "Working"), motion on
     "Busy", a stripe on waiting tiles, an overview row, a status filter.
 - **19.** Shipped with 0.3.6 ([spec](specs/2026-11-15-erststart-design.md)).
-  The phone key bar without an open terminal is Z3.9. Small items: the tmux
-  line of the host check shows a tick even when the tmux version is too old
-  (`tmux_ok`, Z3.1); "Check again" on a dead connection should offer only
+  The phone key bar without an open terminal is Z3.9. The tmux line of the
+  host check follows the backend's rule since PR #131 (`tmux_ok`). Small
+  items: "Check again" on a dead connection should offer only
   "Back"; `MethodNotOffered` compares strings; the password field shows after
   any agent `auth_rejected`.
 - **20.** On 2026-12-09 the API refused `rust` for the default setup
@@ -201,14 +199,21 @@ The full German text of each point, as of 2026-12-08, is in the
 - **21.** PR #76 (0.3.9) and PR #80 (0.3.10) fixed the findings with an
   effect for users, PR #76 also the two latent "Kill" bugs. For a shell with
   messages or empty lines the maintainer chose way A on 2026-12-07: only the
-  messages change (PR #85, ships with the next release); option C, a start
-  marker before each answer, gets a spec after train 2. Still open:
+  messages change (PR #85, shipped with 0.3.11); option C, a start marker
+  before each answer, gets a spec. PR #128 keeps Claude's stderr in the reason
+  and closes the test gaps of the Claude reason in the list path and of the
+  code `shell_output`; PR #129 makes the reason on the blocked "New session"
+  reachable with the keyboard and a screen reader, and each hint names the
+  button it means ("Retry", "Reload sessions"; no button renamed, the
+  maintainer's choice of 2026-12-09). Still open:
   - Latent: the `rename` retry on Windows does not help when another process
     also locks the file for reading (no regression).
-  - Test gaps: the Claude reason in the list path, object fields in the IPC
-    contract test, `a_stalled_session_does_not_take_the_whole_connection_down`.
-  - Small items: Claude's stderr is lost; the reason on the disabled button is
-    only in `title`; "retry" and "reload" name the same thing.
+  - Test gaps: object fields in the IPC contract test,
+    `a_stalled_session_does_not_take_the_whole_connection_down`.
+  - Found in the review of PR #128 (older): russh reads only AES-128-CBC in a
+    legacy encrypted PEM key; a key with DES-EDE3-CBC or AES-256-CBC (for
+    example PuTTYgen's plain RSA export) is parsed as plain PKCS#1 and gets a
+    misleading message.
 - **22.** Variant A and "New folder"
   ([spec](specs/2026-12-06-sitzungsdialog-design.md) §10) shipped with 0.3.10;
   the maintainer accepted it in a browser preview, and it was checked at a

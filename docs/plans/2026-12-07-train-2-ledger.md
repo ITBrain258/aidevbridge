@@ -288,6 +288,11 @@ selection scripts.
 Code that looks wrong, found while rewriting. Each one needs a decision; none
 is fixed in this train.
 
+**Fixed after 0.3.11** (the code freeze ended on 2026-12-09): findings 2, 3
+and 5 by PR #128; findings 6, 9 and 14 by PR #129, which also closed the same
+empty-password gap in control repair that its review found. Each fix has a
+test that failed before it.
+
 1. **`known_hosts.rs` `lookup`, revoked lines** (R3): a host whose only entry
    is a literal `@revoked` line gives `Mismatch` for another key of that
    type; a hashed `@revoked` line for the host gives `Unknown`, so the app
