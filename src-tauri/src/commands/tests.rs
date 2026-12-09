@@ -3909,7 +3909,23 @@ async fn the_list_names_a_failed_claude_answer_in_the_claude_pane() {
             "claude agents --json failed (exit 1): Error: not logged in"
         )]
     );
-    assert_eq!(fixture.control_commands().len(), 8);
+    // The fixture answers in the order of arrival: the titles and claude's
+    // answers above only fit these two commands.
+    let commands = fixture.control_commands();
+    assert_eq!(commands.len(), 8);
+    assert_eq!(
+        commands[6],
+        crate::status::title::details_command(&state.own_tmux_socket(), &[(PaneId(0), 10)])
+            .unwrap(),
+        "the seventh command reads the pane details"
+    );
+    let claude = crate::remote::command::decoded_argv(&commands[7]);
+    assert!(
+        claude
+            .iter()
+            .any(|arg| arg.contains("claude agents --json")),
+        "the eighth command runs claude: {claude:?}"
+    );
     tokio::time::timeout(
         Duration::from_secs(8),
         disconnect_host_impl(&state, "hermetic-h0".into()),

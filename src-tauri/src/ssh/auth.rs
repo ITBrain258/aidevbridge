@@ -193,6 +193,8 @@ impl AuthError {
 /// - A wrong passphrase for a legacy encrypted PEM key (`Proc-Type:
 ///   4,ENCRYPTED`, `DEK-Info: AES-128-CBC`) is recognised by its error type in
 ///   `decode_key_source`, not here: its text, `"Padding error"`, names no key.
+///   A damaged file of that format gives the same error and so reads as a
+///   wrong passphrase too, even with the right one.
 pub fn classify_key_error(msg: &str) -> AuthError {
     let m = msg.to_ascii_lowercase();
     if m.contains("encrypted") && !m.contains("decryption") {
@@ -496,7 +498,10 @@ pub(super) fn decode_key_source(
         // a passphrase. A wrong one gives a wrong AES key, and the PKCS#7
         // padding of the decrypted text breaks. About one wrong passphrase in
         // 256 leaves a valid padding by chance; the PKCS#1 decoding after it
-        // then fails instead, and its text decides.
+        // then fails instead, and its text decides. A damaged file (a corrupt
+        // last block, or a body whose length is not a multiple of 16) breaks
+        // the padding as well and is then reported as a wrong passphrase,
+        // even with the right one; a wrong passphrase is the common case.
         let classified = if matches!(error, russh::keys::Error::Unpad(_)) {
             AuthError::PassphraseWrong
         } else {

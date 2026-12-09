@@ -199,7 +199,8 @@ in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md), the patched `russh` in
 `vendor/russh/` (Apache-2.0, see
 [AGENTBRIDGE-PATCH.md](vendor/russh/AGENTBRIDGE-PATCH.md)), the upstream test
 keys in `src-tauri/tests/fixtures/rsa-signing/` (see
-[SOURCES.md](src-tauri/tests/fixtures/rsa-signing/SOURCES.md)) and the
+[SOURCES.md](src-tauri/tests/fixtures/rsa-signing/SOURCES.md), which also
+names the one test key the project generated itself) and the
 license texts and installer sources under `docs/release/licenses/` and
 `docs/release/sources/`. The packages carry the notices selected for their
 platform.
