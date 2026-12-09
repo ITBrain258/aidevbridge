@@ -6,6 +6,10 @@ privately, still under the name agentbridge.
 
 ## [Unreleased]
 
+## [0.3.11] - 2026-12-09
+
+A security update: serde_json 1.0.157 fixes two published vulnerabilities; through one of them, a host that returned a crafted agent list could crash the app. The messages for a shell that prints messages or empty lines say what is going on, and the repository's comments and developer documents are in English.
+
 ### Changed
 
 - Project: The changelog, the developer guides and the code comments are in English, and the release text no longer says that the changelog is German.
