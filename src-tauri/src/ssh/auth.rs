@@ -180,18 +180,25 @@ impl AuthError {
 ///   `aes256-ctr`, the default of `ssh-keygen`): the "checkint" comparison
 ///   in `ssh_key::PrivateKey::decode_privatekey_comment_pair` fails with
 ///   `ssh_key::Error::Crypto` -> `"SshKey: cryptographic error"`. That holds
-///   NEITHER `"decryption failed"` NOR `"mac"`. Without the extra
+///   NEITHER `"decryption failed"` NOR `"incorrect mac"`. Without the extra
 ///   `contains("crypto")` clause, every wrong passphrase for a standard
 ///   ed25519 key would be sorted as `KeyUnreadable`: a misleading message
 ///   ("file not readable" instead of "wrong passphrase").
 /// - `"decryption failed"` is the text for encrypted PKCS#8 keys, whose
 ///   errors come through the `pkcs8` crate (`"PKCS#5 decryption failed"`),
-///   and `"mac"` the one for encrypted PuTTY files (`"incorrect MAC"`).
+///   and `"incorrect mac"` the one for encrypted PuTTY files (`"incorrect
+///   MAC"`). The whole phrase, not `"mac"` alone: a PuTTY file without its
+///   `Private-MAC` line says `"missing value for key: Mac"`, and that file is
+///   damaged, whatever the passphrase.
+/// - A wrong passphrase for a legacy encrypted PEM key (`Proc-Type:
+///   4,ENCRYPTED`, `DEK-Info: AES-128-CBC`) is recognised by its error type in
+///   `decode_key_source`, not here: its text, `"Padding error"`, names no key.
 pub fn classify_key_error(msg: &str) -> AuthError {
     let m = msg.to_ascii_lowercase();
     if m.contains("encrypted") && !m.contains("decryption") {
         AuthError::PassphraseRequired
-    } else if m.contains("decryption failed") || m.contains("mac") || m.contains("crypto") {
+    } else if m.contains("decryption failed") || m.contains("incorrect mac") || m.contains("crypto")
+    {
         AuthError::PassphraseWrong
     } else {
         AuthError::KeyUnreadable(msg.to_string())
@@ -472,13 +479,30 @@ pub(crate) enum PreparedAuth {
 /// Without a password, russh (0.66.0) parses an encrypted PKCS#8 envelope as
 /// plaintext. So only a structurally valid envelope is recognized here, at
 /// the decoder boundary, and the UI can ask for the missing passphrase.
-fn decode_key_source(source: &str, passphrase: Option<&str>) -> Result<PrivateKey, AuthError> {
+///
+/// The import of a key file (`key_files::public_key_of`) asks the same
+/// question: without a passphrase, `PassphraseRequired` means the file is
+/// encrypted.
+pub(super) fn decode_key_source(
+    source: &str,
+    passphrase: Option<&str>,
+) -> Result<PrivateKey, AuthError> {
     if passphrase.is_none() && is_encrypted_pkcs8(source) {
         return Err(AuthError::PassphraseRequired);
     }
     russh::keys::decode_secret_key(source, passphrase).map_err(|error| {
         let message = error.to_string();
-        match classify_key_error(&message) {
+        // Only the decoder of legacy encrypted PEM keys unpads, and only with
+        // a passphrase. A wrong one gives a wrong AES key, and the PKCS#7
+        // padding of the decrypted text breaks. About one wrong passphrase in
+        // 256 leaves a valid padding by chance; the PKCS#1 decoding after it
+        // then fails instead, and its text decides.
+        let classified = if matches!(error, russh::keys::Error::Unpad(_)) {
+            AuthError::PassphraseWrong
+        } else {
+            classify_key_error(&message)
+        };
+        match classified {
             // Without a passphrase none can be wrong: a checksum error
             // ("cryptographic error") then means the file itself is damaged.
             AuthError::PassphraseWrong if passphrase.is_none() => AuthError::KeyUnreadable(message),
@@ -1214,7 +1238,7 @@ sJWR7W+cGvJ/vLsw==
     fn real_encrypted_key_with_wrong_password_yields_passphrase_wrong() {
         // aes256-ctr: the checkint comparison fails on a wrong password, and
         // the message holds "cryptographic error", NOT "decryption failed"
-        // or "mac" (see the doc comment of `classify_key_error`).
+        // or "incorrect mac" (see the doc comment of `classify_key_error`).
         let err = russh::keys::decode_secret_key(ED25519_AESCTR_KEY, Some("definitely-wrong"))
             .unwrap_err();
         let msg = err.to_string();
@@ -1231,6 +1255,62 @@ sJWR7W+cGvJ/vLsw==
         // the fixture really is what it claims to be.
         assert!(russh::keys::decode_secret_key(ED25519_AESCTR_KEY, Some("test")).is_ok());
         assert!(russh::keys::decode_secret_key(ED25519_KEY, Some("blabla")).is_ok());
+    }
+
+    /// A legacy encrypted PEM key (`Proc-Type: 4,ENCRYPTED`, `DEK-Info:
+    /// AES-128-CBC`) as `ssh-keygen -m PEM` writes it, with the passphrase
+    /// "legacy-pem-test-passphrase" (see `SOURCES.md` beside it).
+    const LEGACY_PEM: &str =
+        include_str!("../../tests/fixtures/rsa-signing/test-only-rsa2048-legacy-pem-aes128cbc.pem");
+
+    /// A wrong passphrase breaks the padding of the decrypted text. The
+    /// loader's text, "Padding error", matches none of the texts of
+    /// `classify_key_error`; its error type says what happened.
+    #[test]
+    fn a_wrong_passphrase_for_a_legacy_encrypted_pem_key_is_a_wrong_passphrase() {
+        let raw = russh::keys::decode_secret_key(LEGACY_PEM, Some("definitely-wrong")).unwrap_err();
+        assert!(matches!(raw, russh::keys::Error::Unpad(_)), "{raw:?}");
+        assert_eq!(raw.to_string(), "Padding error");
+        for wrong in ["definitely-wrong", "wrong", ""] {
+            let err = decode_key_source(LEGACY_PEM, Some(wrong)).unwrap_err();
+            assert!(
+                matches!(err, AuthError::PassphraseWrong),
+                "{wrong:?}: {err:?}"
+            );
+        }
+        assert!(matches!(
+            decode_key_source(LEGACY_PEM, None),
+            Err(AuthError::PassphraseRequired)
+        ));
+        assert!(decode_key_source(LEGACY_PEM, Some("legacy-pem-test-passphrase")).is_ok());
+    }
+
+    /// Only PuTTY's "incorrect MAC" means a wrong passphrase. An encrypted
+    /// PuTTY file whose last line, `Private-MAC`, is cut off names the MAC
+    /// too ("missing value for key: Mac"), but it is damaged, and another
+    /// passphrase would not help.
+    #[test]
+    fn a_putty_file_without_its_mac_line_is_unreadable_not_a_wrong_passphrase() {
+        for source in [
+            include_str!("../../tests/fixtures/rsa-signing/rsa3072-putty-v2-encrypted.ppk"),
+            include_str!("../../tests/fixtures/rsa-signing/rsa3072-putty-v3-encrypted.ppk"),
+        ] {
+            let cut: String = source
+                .lines()
+                .filter(|line| !line.starts_with("Private-MAC: "))
+                .map(|line| format!("{line}\n"))
+                .collect();
+            let message = russh::keys::decode_secret_key(&cut, Some("123"))
+                .unwrap_err()
+                .to_string();
+            assert!(message.contains("Mac"), "{message}");
+            let err = decode_key_source(&cut, Some("123")).unwrap_err();
+            assert!(matches!(err, AuthError::KeyUnreadable(_)), "{err:?}");
+        }
+        assert!(matches!(
+            classify_key_error("PPK parsing error: incorrect MAC"),
+            AuthError::PassphraseWrong
+        ));
     }
 
     // --- Password branch: unit tests against the error classification

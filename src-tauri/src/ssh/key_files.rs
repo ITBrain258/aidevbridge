@@ -20,6 +20,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use zeroize::Zeroizing;
 
+use super::auth::AuthError;
 use super::keys::SshKeyDto;
 
 /// No key file is larger. Guards against a large file picked by mistake, and
@@ -108,15 +109,25 @@ fn file_safe(key_type: &str) -> String {
 /// The public key of a private key file. The OpenSSH format carries it in
 /// plain text even when encrypted; the PEM formats only in the encrypted
 /// part, so they are refused when encrypted. An encrypted PuTTY file carries
-/// it in plain text too, but is refused all the same: `decode_secret_key`
-/// without a passphrase fails on it and lands in the last `Err(_)` arm.
+/// it in plain text too, but is refused all the same, with its own hint:
+/// `ssh-keygen` cannot read PuTTY files. Whether a file is encrypted is
+/// decided as at sign-in (`auth::decode_key_source`).
 fn public_key_of(text: &str) -> Result<russh::keys::PublicKey, String> {
     if let Ok(key) = PrivateKey::from_openssh(text) {
         return Ok(key.public_key().clone());
     }
-    match russh::keys::decode_secret_key(text, None) {
+    match super::auth::decode_key_source(text, None) {
         Ok(key) => Ok(key.public_key().clone()),
-        Err(russh::keys::Error::KeyIsEncrypted) => Err(
+        Err(AuthError::PassphraseRequired)
+            if text.trim_start().starts_with("PuTTY-User-Key-File-") =>
+        {
+            Err(
+                "This key is encrypted in the PuTTY format; in PuTTYgen, use Conversions > \
+                 Export OpenSSH key (force new file format) first"
+                    .to_string(),
+            )
+        }
+        Err(AuthError::PassphraseRequired) => Err(
             "This key is encrypted in a PEM format; convert it with `ssh-keygen -p -f <file>` first"
                 .to_string(),
         ),
@@ -271,6 +282,50 @@ mod tests {
         assert_eq!(imported.key_type, "ed25519");
         let loaded = std::fs::read_to_string(&imported.path).unwrap();
         assert!(russh::keys::decode_secret_key(&loaded, Some("secret")).is_ok());
+    }
+
+    /// An encrypted key file without its public key in plain text, or in a
+    /// format `import_into` does not take encrypted, is refused with the hint
+    /// for its format, as at sign-in, and not called "not a private key".
+    #[test]
+    fn an_encrypted_pem_or_putty_key_is_refused_with_the_hint_for_its_format() {
+        let pem_hint =
+            "This key is encrypted in a PEM format; convert it with `ssh-keygen -p -f <file>` first";
+        let putty_hint =
+            "This key is encrypted in the PuTTY format; in PuTTYgen, use Conversions > \
+             Export OpenSSH key (force new file format) first";
+        let d = tmpdir("encrypted_formats");
+        for (name, source, hint) in [
+            (
+                "pkcs8",
+                include_str!("../../tests/fixtures/rsa-signing/russh-rsa-pkcs8-encrypted.pem"),
+                pem_hint,
+            ),
+            (
+                "legacy pem",
+                include_str!(
+                    "../../tests/fixtures/rsa-signing/test-only-rsa2048-legacy-pem-aes128cbc.pem"
+                ),
+                pem_hint,
+            ),
+            (
+                "putty v2",
+                include_str!("../../tests/fixtures/rsa-signing/rsa3072-putty-v2-encrypted.ppk"),
+                putty_hint,
+            ),
+            (
+                "putty v3",
+                include_str!("../../tests/fixtures/rsa-signing/rsa3072-putty-v3-encrypted.ppk"),
+                putty_hint,
+            ),
+        ] {
+            assert_eq!(
+                import_into(&d, source.as_bytes()).err().as_deref(),
+                Some(hint),
+                "{name}"
+            );
+        }
+        assert!(!d.exists() || std::fs::read_dir(&d).unwrap().next().is_none());
     }
 
     #[test]

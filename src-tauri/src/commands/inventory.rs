@@ -643,7 +643,8 @@ const CLAUDE_RESERVE: Duration = Duration::from_millis(700);
 /// exit code. An error here means "no agent source", never a failed list.
 ///
 /// The last field says why claude gave no list although it answered: an
-/// exit code other than 0, or an answer that is not agent JSON. Only a pane
+/// exit code other than 0, or an answer that is not agent JSON, each with the
+/// first line of claude's standard error (`with_claude_stderr`). Only a pane
 /// in which, by its program path, Claude runs shows this reason
 /// (`status::explain_claude_failure`).
 async fn read_claude_agents(
@@ -661,9 +662,21 @@ async fn read_claude_agents(
     {
         Ok(result) if result.code == 0 => match crate::status::parse_agents(&result.stdout) {
             Ok(agents) => (agents, None),
-            Err(_) => (Vec::new(), Some(CLAUDE_UNREADABLE.to_string())),
+            Err(_) => (
+                Vec::new(),
+                Some(with_claude_stderr(
+                    CLAUDE_UNREADABLE.to_string(),
+                    &result.stderr,
+                )),
+            ),
         },
-        Ok(result) => (Vec::new(), Some(claude_exit_reason(result.code))),
+        Ok(result) => (
+            Vec::new(),
+            Some(with_claude_stderr(
+                claude_exit_reason(result.code),
+                &result.stderr,
+            )),
+        ),
         Err(_) => return (Vec::new(), Default::default(), false, None),
     };
     let pids: Vec<u32> = agents.iter().map(|row| row.pid).collect();
@@ -707,6 +720,17 @@ fn claude_exit_reason(code: u32) -> String {
         "claude agents --json: claude was not found for SSH commands (exit 127)".into()
     } else {
         format!("claude agents --json failed (exit {code})")
+    }
+}
+
+/// `reason`, followed by the first line of claude's standard error, which
+/// often says why (such as a missing login). The line is cut as by
+/// `preflight::shell_line`: it comes from the host and must neither break the
+/// reason nor grow without limit.
+fn with_claude_stderr(reason: String, stderr: &str) -> String {
+    match crate::preflight::shell_line(stderr) {
+        Some(line) => format!("{reason}: {line}"),
+        None => reason,
     }
 }
 

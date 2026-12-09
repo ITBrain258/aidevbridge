@@ -1,6 +1,6 @@
 # Public RSA signing fixtures
 
-These are intentionally public upstream test keys. They are not credentials and must never be used for a real SSH account or host. No personal key files were accessed and no keys were generated or converted for this fixture set.
+These are intentionally public upstream test keys. They are not credentials and must never be used for a real SSH account or host. No personal key files were accessed. Apart from the one key generated for this repository (see [Generated legacy encrypted PEM key](#generated-legacy-encrypted-pem-key)), no keys were generated or converted for this fixture set.
 
 Copied byte-for-byte on 2026-09-11 from the local crates.io source cache. Standalone upstream files are unchanged, including line endings and comments; only destination filenames differ. The additional russh PEM files contain verbatim string-literal payloads extracted from its public tests, without Rust declaration syntax or any key conversion. Source package versions and repository commits below come from the cached Cargo.toml and .cargo_vcs_info.json; Cargo.lock records the crates.io package checksums.
 
@@ -35,6 +35,16 @@ The inspected russh 0.63.2 decoder accepts OpenSSH, PKCS#1 PEM, PKCS#8 PEM and P
 
 Source: cached russh 0.63.2, repository commit `8a51a0dca4f6fbdcc3ce98c627254026b25b3252` from .cargo_vcs_info.json; Apache-2.0 per Cargo.toml. The upstream tests decode these constants separately. This copy operation does not establish that they encode the same key or measure their key sizes; the known same-key encrypted pair remains the 3072-bit PPK set above.
 
+## Generated legacy encrypted PEM key
+
+[test-only-rsa2048-legacy-pem-aes128cbc.pem](test-only-rsa2048-legacy-pem-aes128cbc.pem) is a throwaway 2048-bit RSA key in the legacy encrypted PEM format (`Proc-Type: 4,ENCRYPTED`, `DEK-Info: AES-128-CBC`), generated for this repository's tests with the `ssh-keygen` of OpenSSH 9.5p2:
+
+```text
+ssh-keygen -t rsa -b 2048 -m PEM -N legacy-pem-test-passphrase -C test-fixture -f test-only-rsa2048-legacy-pem-aes128cbc.pem
+```
+
+Its passphrase is `legacy-pem-test-passphrase`. The tests also rely on the passphrases `definitely-wrong`, `wrong` and the empty one breaking the PKCS#7 padding of the decrypted text, which holds for these bytes only; a new key could need other wrong passphrases. Its public half was not kept, and it was never used for any account or host. Being generated, it carries no third-party notice.
+
 ## License and attribution
 
 The RustCrypto ssh-key and rsa source packages offer MIT OR Apache-2.0. Those copies are included under the MIT option. Keep the accompanying original notices when redistributing:
@@ -44,7 +54,7 @@ The RustCrypto ssh-key and rsa source packages offer MIT OR Apache-2.0. Those co
 
 The two russh string-literal fixtures remain Apache-2.0. [LICENSE-APACHE-2.0](LICENSE-APACHE-2.0) contains the full Apache 2.0 text, copied from the cached rsa package's standard LICENSE-APACHE file because russh's packaged crate contains no separate license-text file. [NOTICE-RUSSH](NOTICE-RUSSH) preserves the copyright/license attribution from russh/src/lib.rs: Copyright 2016 Pierre-Étienne Meunier. The packaged russh crate contains no separate NOTICE file.
 
-No fixture key bytes were modified. This provenance document, NOTICE-RUSSH wrapper and renamed destination paths are local additions.
+No fixture key bytes were modified. This provenance document, NOTICE-RUSSH wrapper, renamed destination paths and the generated legacy PEM key are local additions.
 
 ## SHA-256 integrity inventory
 
@@ -77,4 +87,10 @@ Certificate fixture SHA-256:
 
 ```text
 a87b5c44147da873f15e6631eec1d15f779bc086f00edf1e28b72450a53ef7c7  rsa4096-cert.pub
+```
+
+Generated legacy PEM key SHA-256:
+
+```text
+5da70d9cd6358caf465503a8cfebbc0e9788862b959e31766060868abd08681a  test-only-rsa2048-legacy-pem-aes128cbc.pem
 ```
