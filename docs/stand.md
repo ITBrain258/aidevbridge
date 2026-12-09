@@ -19,7 +19,7 @@ step), `deferred` or `done`.
 Train 2 (comments and docs in English) finished on 2026-12-08; the
 [train 2 ledger](plans/2026-12-07-train-2-ledger.md) keeps what is left for
 a later decision and its findings 1 to 30. The code freeze that began on
-2026-12-07 holds until the maintainer ends it. The packages Z3.x and Z4.x
+2026-12-07 ended on 2026-12-09 after release 0.3.11, on the maintainer's word. The packages Z3.x and Z4.x
 are in the [roadmap](plans/2026-11-23-fahrplan.md).
 The full German text of each point, as of 2026-12-08, is in the
 [archive](plans/2026-12-08-stand-archiv.md), with the decisions and checks.
@@ -31,13 +31,13 @@ The full German text of each point, as of 2026-12-08, is in the
 | 3 | Status source | done | Grok is measured again only if it comes back. |
 | 4 | M2 gate (reconnect) | done | Accepted on 2026-10-24; self-healing only for keys and ssh-agent. |
 | 5 | M3 and Windows polish | open | Log file (Z3.10) and winget (Z3.11) in train 3. |
-| 6 | Delivery and licenses | hands | The maintainer checks the setup EXE built with NSIS 3.13; `rebind-own` before the next release. |
+| 6 | Delivery and licenses | hands | The maintainer checks the setup EXE built with NSIS 3.13. |
 | 7 | Real acceptance runs | hands | The hand check appointment (roadmap section 5), hand acceptance §12 first. |
 | 8 | Grid | open | The motion step (step 2) is still open and needs its own plan. |
 | 9 | macOS | hands | The acceptance at the window of a Mac (macOS spec §9). |
 | 10 | Review of 2026-10-26 | hands | Hand acceptance §10; the maintainer may still object to U1 and U2 and confirm the `#` rule. |
 | 11 | Android | hands | A device test of `STALL_TIMEOUT`; the Play Console steps wait for testers. |
-| 12 | Dependencies | open | serde_json 1.0.157 (PR #119) is merged and ships with the next release; Jackson 2.18.11 (Z1.5) waits for a device test of the APK. |
+| 12 | Dependencies | open | serde_json 1.0.157 (PR #119) shipped with 0.3.11; Jackson 2.18.11 (Z1.5) waits for a device test of the APK. |
 | 13 | Review of 2026-11-03, deferred | deferred | None until `IdentityAgent` (Z3.4) or Linux packages (Z4.8) bring it back; the macOS part is hand acceptance §11 step 5. |
 | 14 | Review of 2026-11-07 | open | Removing an old host key in the desktop app (Z3.8) comes before the wildcards. |
 | 15 | Review of 2026-11-10 | open | The strict rule for a host key of another type (Z3.12) comes before winget. The GitHub setting "Keep my email addresses private" is on since 2026-12-08. |
@@ -45,7 +45,7 @@ The full German text of each point, as of 2026-12-08, is in the
 | 17 | Sidebar and backgrounds (spec 2026-11-14) | hands | The six window checks of spec §7 (hand acceptance §12). |
 | 18 | Status display and host toolbar (spec 2026-11-14) | open | After the code freeze, remove the unstyled classes from `sidebar.ts`; window checks of spec §8. |
 | 19 | First run (spec 2026-11-15) | hands | The five window checks of spec §10 (hand acceptance §12). |
-| 20 | CodeQL for Rust | hands | One click in the repository settings (see the note). |
+| 20 | CodeQL for Rust | decision | The default setup cannot take Rust; draft PR #130 brings a workflow of its own, once the default setup is switched off (see the note). |
 | 21 | Review of 2026-11-28 | open | After train 2: the small items and test gaps; option C needs its own spec. |
 | 22 | "New session" dialog (spec 2026-12-06) | hands | Check it at the real window, on an Android device and with a screen reader; the dot-name rule (spec §9 item 5) awaits a decision. |
 
@@ -71,7 +71,7 @@ The full German text of each point, as of 2026-12-08, is in the
   (passed on 0.2.0) is due again with NSIS 3.13. Each manifest reports its
   five installer checks as `pending` by design, because a build cannot know
   them (`scripts/release-windows-artifacts.mjs`). Train 2 changed bound
-  files: rebind before the release.
+  files; 0.3.11 rebound them.
 - **7.** The [hand acceptance](abnahme-handarbeit.md) on Windows (keyboard,
   right click, 100 and 150 % scaling, standby, network change, screen reader,
   42 colour themes, §10 to §12). The open points of the UI v2 gate
@@ -111,15 +111,15 @@ The full German text of each point, as of 2026-12-08, is in the
   (testers are missing, likely for months; until then the app is an APK on
   GitHub for own use), the privacy URL, the first App Bundle upload
   ([Android guide](android-veroeffentlichung.md)). The signed App Bundle of
-  0.3.10 is the artifact `android-signed` of run 47668714026 until 2027-03-06;
+  0.3.11 is the artifact `android-signed` of run 48342993240 until 2027-03-09;
   after that a manual `android.yml` run with the input `tag` rebuilds (and,
   with a service account, uploads) it. On a device: `STALL_TIMEOUT` in the
   background (before Z4.6), the old WebView hint, the local network points of
   2026-11-06. In code: the `prepare` name lookup runs outside the bounded
   pool, is abandoned after 10 s but keeps running, and ignores cancellation.
 - **12.** Each update is its own pull request (build provenance and license
-  records bind it). serde_json 1.0.157 for RUSTSEC-2026-0649 and -0650 is
-  merged (PR #119, an exception to the freeze), not released yet. Open:
+  records bind it). serde_json 1.0.157 for RUSTSEC-2026-0649 and -0650
+  shipped with 0.3.11 (PR #119, an exception to the freeze). Open:
   Jackson 2.15.3 on Android (not reachable,
   [`SECURITY.md`](../SECURITY.md)); Tauri v3 and
   TypeScript 7 (upstream); Rust 1.99 when a crate needs it; 22 scripts with
@@ -187,12 +187,15 @@ The full German text of each point, as of 2026-12-08, is in the
   (`tmux_ok`, Z3.1); "Check again" on a dead connection should offer only
   "Back"; `MethodNotOffered` compares strings; the password field shows after
   any agent `auth_rejected`.
-- **20.** Settings → Advanced Security → Code scanning → CodeQL analysis →
-  "⋯" → View CodeQL configuration → Edit → tick Rust → Save. Then
+- **20.** On 2026-12-09 the API refused `rust` for the default setup
+  (`PATCH /code-scanning/default-setup`: only actions, c-cpp, csharp, go,
+  java-kotlin, javascript-typescript, python, ruby and swift). Draft PR #130
+  adds `.github/workflows/codeql.yml` for actions, JavaScript/TypeScript and
+  Rust without a build. GitHub refuses its results while the default setup is
+  on, so the default setup is switched off first (the maintainer's decision),
+  then the PR is merged. Afterwards
   `gh api "repos/ITBrain258/aidevbridge/code-scanning/analyses?ref=refs/heads/main"`
-  must list `/language:rust` with an empty `error` (on 2026-12-08 it lists
-  only `actions` and `javascript-typescript`). Without Rust in the dialog, a
-  workflow of its own replaces the default setup. New Rust findings: fix in
+  must list `/language:rust` with an empty `error`. New Rust findings: fix in
   `src-tauri/src`; in tests close as "used in tests"; in `vendor/russh` fix
   only our patch lines, else report upstream or close as a false positive.
 - **21.** PR #76 (0.3.9) and PR #80 (0.3.10) fixed the findings with an
@@ -217,14 +220,20 @@ The full German text of each point, as of 2026-12-08, is in the
 
 ## Last check
 
-At release 0.3.10 (2026-12-06, tag `v0.3.10` on `b9a214f`):
-- The dry runs with **release**, the tag runs and the six release assets
-  were green and consistent (checksums, attestations, APK versionCode 3010).
-- Live run on both test VMs: 817 of 817 and the acceptance 11 of 11.
-  Skipped: password (no password set), ssh-agent (agent empty) and RSA (no
-  key in `authorized_keys`).
-- Not checked: the real window with 0.3.10, an Android device, a screen
-  reader on the new dialog. Earlier checks are in the
+At release 0.3.11 (2026-12-09, tag `v0.3.11` on `0c11ca0`, PR #127):
+- The dry runs with **release** (Packages 48322337774, Android 48322344139),
+  the audit and the tag runs (Packages 48342993186, Android 48342993240) were
+  green; macOS runners that never started were rerun. The six release assets
+  are consistent: checksums in the text, the API and the `.sha256` file,
+  five attestations for the tag and `0c11ca0`, APK versionCode 3011 with the
+  known certificate. The Play upload was skipped (no service account).
+- A neutral fact check of the release texts found four imprecise sentences,
+  fixed before the dry runs.
+- Live run of the release head's Rust code on both test VMs: 824 of 824 and
+  the acceptance 11 of 11. Skipped: password (no password set), ssh-agent
+  (service stopped) and RSA (no key in `authorized_keys`).
+- Not checked: the real window with 0.3.11, an Android device, a screen
+  reader. Earlier checks are in the
   [archive](plans/2026-12-08-stand-archiv.md).
 
 ## Standing rules
