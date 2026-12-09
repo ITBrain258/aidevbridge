@@ -610,6 +610,18 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
 
   async function connect(value: HostFormValue, source: ConnectSource): Promise<void> {
     if (disposed || connectInFlight || saveInFlight || connectedHostId !== null) return;
+    // "Password" with an empty field starts no attempt, as for a saved host
+    // (`connectHost` in main.ts): `resolve_auth_method` would read the missing
+    // password as ssh-agent, and a host that signed in that way would be
+    // saved as a password host. Only the form gets here with one; the field
+    // under a suggestion takes no empty value (`credential-field.ts`). Before
+    // anything below, which would lock the buttons or reset the check.
+    if (value.auth.kind === "password" && value.auth.password === "") {
+      statusEl.textContent = "";
+      errorEl.textContent = t("firstRun.passwordRequired");
+      hostFormContainer.querySelector<HTMLElement>('[name="password"]')?.focus();
+      return;
+    }
     const attempt = ++attemptGeneration;
     resetPreflight();
     errorEl.textContent = "";

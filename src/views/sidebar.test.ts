@@ -698,11 +698,7 @@ describe("mountSidebar: the keyboard focus survives a redraw", () => {
   });
 
   // Every host shows its toolbar (status display spec 2026-11-14 §2), so a
-  // `focus()` on one of its buttons needs no detour. The restore still marks
-  // the button's block as active (`sb-host-block--active`) BEFORE the
-  // `focus()`, so that the mark does not lag one step behind the focus.
-  // styles.css has no rule for the class; the test reads it at the moment of
-  // the `focus()`.
+  // `focus()` on one of its buttons needs no detour.
   it.each([
     ["the toggle when its host connects", "host:h1:toggle", false, (s: AppState) => s.setHostState("h1", "connecting")],
     ["the ⋯ button when another host collapses", "host:h1:more", false, (s: AppState) => s.setHostExpanded("h2", false)],
@@ -712,7 +708,7 @@ describe("mountSidebar: the keyboard focus survives a redraw", () => {
       true,
       (s: AppState) => s.setHostState("h1", "connecting"),
     ],
-  ] as const)("marks the block as active before the restore focuses %s", (_label, key, tileOfOtherHost, change) => {
+  ] as const)("the restore focuses %s again, and its host is the active one", (_label, key, tileOfOtherHost, change) => {
     const s = new AppState();
     s.upsertHost(host("h1", ["a"]));
     s.upsertHost(host("h2", ["b"]));
@@ -725,25 +721,10 @@ describe("mountSidebar: the keyboard focus survives a redraw", () => {
     byKey(key).focus();
     expect(document.activeElement).toBe(byKey(key));
 
-    const focusedWhileActive: boolean[] = [];
-    const nativeFocus = HTMLElement.prototype.focus;
-    const spy = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (this: HTMLElement, options) {
-      if (this.dataset.focusKey === key) {
-        focusedWhileActive.push(this.closest(".sb-host-block")?.classList.contains("sb-host-block--active") ?? false);
-      }
-      nativeFocus.call(this, options);
-    });
-    try {
-      change(s);
-    } finally {
-      spy.mockRestore();
-    }
+    change(s);
 
     expect(document.activeElement).toBe(byKey(key));
-    expect(focusedWhileActive).toEqual([true]);
-    // Afterwards exactly this host carries the mark.
-    expect(Array.from(el.querySelectorAll(".sb-host-block--active .row-host")).map((row) => (row as HTMLElement).dataset.hostId))
-      .toEqual(["h1"]);
+    expect(handles[handles.length - 1].activeHostId()).toBe("h1");
   });
 
   it("does NOT grab the focus when it is outside the sidebar", () => {
@@ -1128,15 +1109,13 @@ describe("mountSidebar: the waiting lane (grid spec 2026-10-19 §7)", () => {
     expect(laneNames(el)).toEqual(["b", "a"]);
   });
 
-  it("without a focused tile, the first host row has the tab stop and the active mark, not the lane", () => {
+  it("without a focused tile, the first host row has the tab stop and is the active host, not the lane", () => {
     const { el } = waiting({ a: 0 });
     expect(el.querySelector<HTMLElement>(".row-lane")!.dataset.ownerHostId).toBe("h1");
     // The roving tab stop is on the first host row, not on the first row of
     // the lane.
     expect(el.querySelector<HTMLElement>(".row-host")!.tabIndex).toBe(0);
     expect(el.querySelector<HTMLElement>(".row-lane")!.tabIndex).toBe(-1);
-    const active = Array.from(el.querySelectorAll<HTMLElement>(".sb-host-block--active .row-host"));
-    expect(active.map((row) => row.dataset.hostId)).toEqual(["h1"]);
     expect(handles[handles.length - 1].activeHostId()).toBe("h1");
   });
 
@@ -1220,8 +1199,7 @@ describe("mountSidebar: the waiting lane (grid spec 2026-10-19 §7)", () => {
     s.upsertHost(host("h2", ["a"]));
     s.setSessionRecords("h2", [{ name: "a", status: "waiting" }], Date.now());
     const { el } = mount(s);
-    const activeHosts = () =>
-      Array.from(el.querySelectorAll<HTMLElement>(".sb-host-block--active .row-host")).map((row) => row.dataset.hostId);
+    const handle = handles[handles.length - 1];
     const barStops = (hostId: string) =>
       Array.from(
         el.querySelector<HTMLElement>(`[data-host-id="${hostId}"]`)!.parentElement!.querySelectorAll<HTMLElement>(
@@ -1229,10 +1207,9 @@ describe("mountSidebar: the waiting lane (grid spec 2026-10-19 §7)", () => {
         ),
       ).filter((button) => button.tabIndex === 0);
     // Without focus in the list, the first host is the active one.
-    expect(activeHosts()).toEqual(["h1"]);
+    expect(handle.activeHostId()).toBe("h1");
     el.querySelector<HTMLElement>(".row-lane")!.focus();
-    expect(activeHosts()).toEqual(["h2"]);
-    expect(handles[handles.length - 1].activeHostId()).toBe("h2");
+    expect(handle.activeHostId()).toBe("h2");
     expect(barStops("h2")).toHaveLength(1);
     expect(barStops("h1")).toHaveLength(0);
   });
@@ -3106,29 +3083,9 @@ describe("UI v2 spec §7: head, initials, pill, the active host", () => {
     expect(row().querySelector(".tile-number")).toBeNull();
   });
 
-  it("marks only the active host's block: roving focus, otherwise the focused tile", () => {
-    const s = new AppState();
-    s.upsertHost(host("h1", ["a"]));
-    s.upsertHost(host("h2", ["b"]));
-    s.setHostState("h1", "connected");
-    s.setHostState("h2", "connected");
-    const { el } = mount(s);
-    const blocks = () => Array.from(el.querySelectorAll<HTMLElement>(".sb-host-block"));
-    // Without focus: the tile decides.
-    s.openSession("h2", "b");
-    s.focusTile(s.tiles[0].id);
-    expect(blocks().map((b) => b.classList.contains("sb-host-block--active"))).toEqual([false, true]);
-    // Roving focus on h1 wins (`.focus()` fires `focusin` in jsdom, which the
-    // list syncs from, the same path as in the roving tests above).
-    const rows = Array.from(el.querySelectorAll<HTMLElement>(".sb-list .ab-row"));
-    rows[0].focus();
-    expect(blocks().map((b) => b.classList.contains("sb-host-block--active"))).toEqual([true, false]);
-  });
-
   // Step 3 of the chain that picks the target host of Ctrl+Shift+N (UX spec
-  // §7.9): main.ts asks the handle for the active host, the same derivation
-  // as the mark above, not a second one.
-  it("activeHostId names the marked host: roving focus, otherwise the focused tile, otherwise the pointer", () => {
+  // §7.9): main.ts asks the handle for the active host.
+  it("activeHostId: roving focus, otherwise the focused tile, otherwise the pointer", () => {
     const s = new AppState();
     s.upsertHost(host("h1", ["a"]));
     s.upsertHost(host("h2", ["b"]));
@@ -3137,8 +3094,6 @@ describe("UI v2 spec §7: head, initials, pill, the active host", () => {
     document.body.appendChild(el);
     const handle = mountSidebar(el, s, handlers());
     handles.push(handle);
-    const marked = () =>
-      el.querySelector<HTMLElement>(".sb-host-block--active .row-host")?.dataset.hostId ?? null;
 
     // Without focus and without a tile: the list's pointer, at first the first
     // host.
@@ -3146,12 +3101,12 @@ describe("UI v2 spec §7: head, initials, pill, the active host", () => {
 
     s.openSession("h3", "c");
     expect(handle.activeHostId()).toBe("h3");
-    expect(marked()).toBe("h3");
 
+    // Roving focus wins (`.focus()` fires `focusin` in jsdom, which the list
+    // syncs from, the same path as in the roving tests above).
     const rows = Array.from(el.querySelectorAll<HTMLElement>(".sb-list .row-host"));
     rows[1].focus();
     expect(handle.activeHostId()).toBe("h2");
-    expect(marked()).toBe("h2");
   });
 
   // Every host card shows its toolbar (status display spec 2026-11-14 §2).
@@ -3279,13 +3234,11 @@ describe("UI v2 spec §7: head, initials, pill, the active host", () => {
   });
 });
 
-// A press gives the row the focus, and `focusin` would mark its host as active
-// at once. During the press the mark is therefore held; it catches up after the
-// click. The mark moves no row (every card shows its toolbar, status display
-// spec 2026-11-14 §2) and has no CSS rule. `frozenHostId` flags the running
-// press that the held-back redraw depends on; the tests pin both. Removing the
-// classes is open (docs/stand.md, point 18). jsdom does not focus on a press by
-// itself: the tests do what the browser does and call `focus()`.
+// A press in the list holds a redraw back until its click (`frozenHostId`
+// flags the running press). The tests see the press through that: a
+// notification during it changes the list only after its end. jsdom does not
+// focus on a press by itself: the tests do what the browser does and call
+// `focus()`.
 describe("mountSidebar: a press in the list does not move the rows", () => {
   function setup(): {
     el: HTMLElement;
@@ -3305,14 +3258,10 @@ describe("mountSidebar: a press in the list does not move the rows", () => {
     return { el, s, h, handle, row: el.querySelector<HTMLElement>('[data-session-key="h1/a"]')! };
   }
 
-  function marked(el: HTMLElement): string[] {
-    return Array.from(el.querySelectorAll<HTMLElement>(".sb-host-block--active .row-host")).map(
-      (row) => row.dataset.hostId ?? "",
-    );
-  }
-
-  function pressing(el: HTMLElement): boolean {
-    return el.querySelector(".sb-list")!.classList.contains("sb-list--pressing");
+  /** Does the list show the session `key`? After a notification that adds
+   * it, `false` means the redraw is still held back by a press. */
+  function shows(el: HTMLElement, key: string): boolean {
+    return el.querySelector(`[data-session-key="${key}"]`) !== null;
   }
 
   function pointer(type: string, target: EventTarget, button = 0): void {
@@ -3327,25 +3276,45 @@ describe("mountSidebar: a press in the list does not move the rows", () => {
     vi.useRealTimers();
   });
 
-  it("keeps the host that was active at the press marked during the press; after the click the mark follows again", () => {
-    const { el, handle, row } = setup();
+  // Every host card shows its toolbar (status display spec 2026-11-14 §2), so
+  // a mark of the active host, of the block that held the focus or of the
+  // running press would style nothing; the sidebar sets none.
+  it("sets no class for the active host, the held block or the running press", () => {
+    const { el } = setup();
+    const marks = () =>
+      Array.from(el.querySelectorAll(".sb-host-block--active, .sb-host-block--held, .sb-list--pressing"));
+    el.querySelector<HTMLElement>('[data-session-key="h1/a"]')!.focus();
+    const other = el.querySelector<HTMLElement>('[data-session-key="h2/b"]')!;
+    pointer("pointerdown", other);
+    other.focus();
+    expect(marks()).toEqual([]);
+    pointer("pointerup", window);
+    vi.advanceTimersByTime(0);
+    expect(marks()).toEqual([]);
+  });
+
+  it("activeHostId follows the focus at once, also during a press", () => {
+    const { handle, row } = setup();
     // Precondition: the focused tile belongs to h2.
-    expect(marked(el)).toEqual(["h2"]);
+    expect(handle.activeHostId()).toBe("h2");
 
     pointer("pointerdown", row);
     row.focus();
     expect(document.activeElement).toBe(row);
-    expect(marked(el)).toEqual(["h2"]);
-    expect(pressing(el)).toBe(true);
-
-    // The release arrives at the window and the click follows in the same
-    // task; only after that does the mark catch up.
-    pointer("pointerup", window);
-    expect(marked(el)).toEqual(["h2"]);
-    vi.advanceTimersByTime(0);
-    expect(marked(el)).toEqual(["h1"]);
     expect(handle.activeHostId()).toBe("h1");
-    expect(pressing(el)).toBe(false);
+  });
+
+  // The release arrives at the window and the click follows in the same task;
+  // only after that does the held-back redraw catch up.
+  it("with the mouse the press ends in the timer after the release", () => {
+    const { el, s, row } = setup();
+    pointer("pointerdown", row);
+    row.focus();
+    s.setSessions("h2", ["b", "c"]);
+    pointer("pointerup", window);
+    expect(shows(el, "h2/c")).toBe(false);
+    vi.advanceTimersByTime(0);
+    expect(shows(el, "h2/c")).toBe(true);
   });
 
   // Chromium sends no click if the pressed row leaves the document before the
@@ -3362,17 +3331,14 @@ describe("mountSidebar: a press in the list does not move the rows", () => {
     s.setSessions("h2", ["b", "c"]);
     expect(row.isConnected).toBe(true);
     expect(el.querySelector('[data-session-key="h2/c"]')).toBeNull();
-    expect(marked(el)).toEqual(["h2"]);
 
     pointer("pointerup", window);
     row.click();
     expect(h.onOpenSession).toHaveBeenCalledOnce();
     vi.advanceTimersByTime(0);
-    // Now the list catches up, the mark with it, and the focus is on the row
-    // of h1 again.
+    // Now the list catches up, and the focus is on the row of h1 again.
     expect(el.querySelector('[data-session-key="h2/c"]')).not.toBeNull();
     expect((document.activeElement as HTMLElement | null)?.dataset.sessionKey).toBe("h1/a");
-    expect(marked(el)).toEqual(["h1"]);
   });
 
   it("without a press, a notification redraws at once", () => {
@@ -3391,8 +3357,9 @@ describe("mountSidebar: a press in the list does not move the rows", () => {
     expect(el.querySelector('[data-session-key="h2/c"]')).toBeNull();
     vi.advanceTimersByTime(1);
     expect(el.querySelector('[data-session-key="h2/c"]')).not.toBeNull();
-    // The press itself goes on: the mark stays until it ends.
-    expect(marked(el)).toEqual(["h2"]);
+    // The press itself goes on: the next notification waits again.
+    s.setSessions("h2", ["b", "c", "d"]);
+    expect(shows(el, "h2/d")).toBe(false);
   });
 
   it("several notifications during a press redraw once afterwards", () => {
@@ -3439,56 +3406,55 @@ describe("mountSidebar: a press in the list does not move the rows", () => {
   });
 
   // With touch and pen, Chromium delivers the focus change and the click only
-  // from the tap gesture, after the `pointerup`. If the mark caught up there
-  // already, the focus would move the rows before the click.
+  // from the tap gesture, after the `pointerup`. If the redraw caught up there
+  // already, it would move the rows before the click.
   it.each(["touch", "pen"])("a tap by %s catches up only after its click", (pointerType) => {
-    const { el, h, row } = setup();
+    const { el, s, h, row } = setup();
     row.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, pointerType }));
     window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true, button: 0, pointerType }));
     vi.advanceTimersByTime(0);
-    // Only now does the row take the focus: the mark is still held.
+    // Only now does the row take the focus: the press still runs.
     row.focus();
-    expect(marked(el)).toEqual(["h2"]);
-    expect(pressing(el)).toBe(true);
+    s.setSessions("h2", ["b", "c"]);
+    expect(shows(el, "h2/c")).toBe(false);
 
     row.click();
     expect(h.onOpenSession).toHaveBeenCalled();
-    expect(marked(el)).toEqual(["h2"]);
+    expect(shows(el, "h2/c")).toBe(false);
     vi.advanceTimersByTime(0);
-    expect(marked(el)).toEqual(["h1"]);
-    expect(pressing(el)).toBe(false);
+    expect(shows(el, "h2/c")).toBe(true);
   });
 
   it("a tap without a click, a drag for instance, catches up after a short delay", () => {
-    const { el, row } = setup();
+    const { el, s, row } = setup();
     row.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, pointerType: "touch" }));
     row.focus();
     window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true, button: 0, pointerType: "touch" }));
+    s.setSessions("h2", ["b", "c"]);
     vi.advanceTimersByTime(499);
-    expect(pressing(el)).toBe(true);
+    expect(shows(el, "h2/c")).toBe(false);
     vi.advanceTimersByTime(1);
-    expect(pressing(el)).toBe(false);
-    expect(marked(el)).toEqual(["h1"]);
+    expect(shows(el, "h2/c")).toBe(true);
   });
 
   it("a press that ends with pointercancel catches up as well", () => {
-    const { el, row } = setup();
+    const { el, s, row } = setup();
     pointer("pointerdown", row);
     row.focus();
-    expect(marked(el)).toEqual(["h2"]);
+    s.setSessions("h2", ["b", "c"]);
+    expect(shows(el, "h2/c")).toBe(false);
 
     pointer("pointercancel", window);
     vi.advanceTimersByTime(0);
-    expect(marked(el)).toEqual(["h1"]);
-    expect(pressing(el)).toBe(false);
+    expect(shows(el, "h2/c")).toBe(true);
   });
 
-  it("only the primary button freezes the mark; otherwise the mark follows the focus as usual", () => {
-    const { el, row } = setup();
+  it("only the primary button starts a press; after another one a notification redraws at once", () => {
+    const { el, s, row } = setup();
     pointer("pointerdown", row, 2);
     row.focus();
-    expect(pressing(el)).toBe(false);
-    expect(marked(el)).toEqual(["h1"]);
+    s.setSessions("h2", ["b", "c"]);
+    expect(shows(el, "h2/c")).toBe(true);
   });
 
   /** A click as the browser delivers it: press, focus, release at the window,
@@ -3502,22 +3468,21 @@ describe("mountSidebar: a press in the list does not move the rows", () => {
   }
 
   // The `⋯` menu is attached to the sidebar, not to the list. When it takes
-  // the focus after the click, the catch-up must not see "no focus in the
-  // list" and mark the host of the focused tile instead of the menu's host.
-  it("a click on ⋯ leaves the menu's host marked after the catch-up, not the tile's", () => {
+  // the focus after the click, the active host must not fall back to the
+  // host of the focused tile as if there were no focus in the list.
+  it("a click on ⋯ leaves the menu's host active after the catch-up, not the tile's", () => {
     const { el, handle } = setup();
     clickLikeBrowser(el.querySelector<HTMLElement>('.row-host[data-host-id="h1"]')!);
-    expect(marked(el)).toEqual(["h1"]);
+    expect(handle.activeHostId()).toBe("h1");
 
     clickLikeBrowser(moreButton(el, "h1"));
     // The menu is open and has the focus.
     expect(document.activeElement?.closest('[role="menu"]')).not.toBeNull();
-    expect(marked(el)).toEqual(["h1"]);
     expect(handle.activeHostId()).toBe("h1");
   });
 
-  it("a redraw with the ⋯ menu open also keeps its host marked", () => {
-    const { el, s } = setup();
+  it("a redraw with the ⋯ menu open also keeps its host active", () => {
+    const { el, s, handle } = setup();
     el.querySelector<HTMLElement>('.row-host[data-host-id="h1"]')!.focus();
     moreButton(el, "h1").click();
     expect(document.activeElement?.closest('[role="menu"]')).not.toBeNull();
@@ -3525,29 +3490,28 @@ describe("mountSidebar: a press in the list does not move the rows", () => {
     s.setSessions("h2", ["b", "c"]);
     expect(el.querySelector('[data-session-key="h2/c"]')).not.toBeNull();
     expect(document.activeElement?.closest('[role="menu"]')).not.toBeNull();
-    expect(marked(el)).toEqual(["h1"]);
+    expect(handle.activeHostId()).toBe("h1");
   });
 
-  // If the release got lost (Alt+Tab in the middle of a press), the mark
-  // would otherwise stay frozen until the next release.
+  // If the release got lost (Alt+Tab in the middle of a press), the redraw
+  // would otherwise wait until the next release.
   it("a press also ends when the window loses the focus", () => {
-    const { el, handle, row } = setup();
+    const { el, s, row } = setup();
     pointer("pointerdown", row);
     row.focus();
-    expect(marked(el)).toEqual(["h2"]);
+    s.setSessions("h2", ["b", "c"]);
+    expect(shows(el, "h2/c")).toBe(false);
 
     window.dispatchEvent(new Event("blur"));
     vi.advanceTimersByTime(0);
-    expect(marked(el)).toEqual(["h1"]);
-    expect(handle.activeHostId()).toBe("h1");
-    expect(pressing(el)).toBe(false);
+    expect(shows(el, "h2/c")).toBe(true);
   });
 
   // The press itself moves the focus (from the terminal to the row, say), and
   // the element that gives it up gets a `blur`. If that ended the press, the
-  // mark would thaw before the release.
+  // redraw would catch up before the release.
   it("the focus change of the press itself does not end it, only the window losing the focus does", () => {
-    const { el, row } = setup();
+    const { el, s, row } = setup();
     const outside = document.createElement("button");
     document.body.appendChild(outside);
     outside.focus();
@@ -3555,36 +3519,18 @@ describe("mountSidebar: a press in the list does not move the rows", () => {
     pointer("pointerdown", row);
     row.focus();
     vi.advanceTimersByTime(0);
-    expect(pressing(el)).toBe(true);
-    expect(marked(el)).toEqual(["h2"]);
+    s.setSessions("h2", ["b", "c"]);
+    expect(shows(el, "h2/c")).toBe(false);
 
     pointer("pointerup", window);
     vi.advanceTimersByTime(0);
-    expect(marked(el)).toEqual(["h1"]);
+    expect(shows(el, "h2/c")).toBe(true);
   });
 
-  // --- Toolbars and the held mark --------------------------------------------
-
-  /** The hosts whose toolbar the former rules in styles.css showed: marked,
-   * held during a press, its own menu open, or the focus inside it (the last
-   * not during a press). Those rules are gone: every host shows its toolbar
-   * (status display spec 2026-11-14 §2), and styles.test.ts checks that no
-   * rule hides one. This models the old rules from the classes, since jsdom
-   * evaluates neither `:focus-within` nor `:has()`. */
-  function shownBars(el: HTMLElement): string[] {
-    const active = document.activeElement;
-    return Array.from(el.querySelectorAll<HTMLElement>(".sb-host-block"))
-      .filter((block) =>
-        block.classList.contains("sb-host-block--active") ||
-        block.classList.contains("sb-host-block--held") ||
-        block.querySelector('.host-actions [aria-expanded="true"]') !== null ||
-        (!pressing(el) && active !== null && block.contains(active)))
-      .map((block) => block.querySelector<HTMLElement>(".row-host")!.dataset.hostId ?? "");
-  }
+  // --- A press next to a host notice -----------------------------------------
 
   /** Three hosts without a tile; h2 has failed and shows its notice with a
-   * password field, "Retry" and "Details". h1 is marked (the roving
-   * pointer). */
+   * password field, "Retry" and "Details". h1 has the roving pointer. */
   function setupNotice(): { el: HTMLElement; s: AppState; h: ReturnType<typeof handlers>; block: (id: string) => HTMLElement } {
     const s = new AppState();
     s.upsertHost(host("h1", ["a"]));
@@ -3606,72 +3552,53 @@ describe("mountSidebar: a press in the list does not move the rows", () => {
     return Array.from(block.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent === text)!;
   }
 
-  // A field of the notice does not move the roving pointer, so h2 counts as
-  // shown only through the focus inside it. A press on "Retry" must not take
-  // that away: under the old rules everything below would have moved up and
-  // the click would have been lost.
-  it("a press on a second button in a block shown only through the focus keeps it in shownBars", () => {
-    const { el, h, block } = setupNotice();
+  // A field of the notice does not move the roving pointer; the press on
+  // "Retry" takes the focus from that field to the button.
+  it("a press on Retry with the focus in the notice's field reaches its click", () => {
+    const { h, block } = setupNotice();
     block("h2").querySelector<HTMLInputElement>("input[name=password]")!.focus();
-    expect(marked(el)).toEqual(["h1"]);
-    const before = shownBars(el);
-    expect(before).toEqual(["h1", "h2"]);
 
     const retry = buttonIn(block("h2"), "Retry");
     pointer("pointerdown", retry);
     retry.focus();
-    expect(shownBars(el)).toEqual(before);
-
     pointer("pointerup", window);
     retry.click();
     expect(h.onConnectHost).toHaveBeenCalledOnce();
-    vi.advanceTimersByTime(0);
-    expect(shownBars(el)).toEqual(before);
-    expect(block("h2").classList.contains("sb-host-block--held")).toBe(false);
   });
 
-  // The focus is in h2, and the press is on a row further down. The focus
-  // leaves h2, and under the old rules (modelled by `shownBars`) the focus rule
-  // alone would have hidden its toolbar before the release; the hold has to
-  // last across a redraw as well.
-  it("a block the focus leaves on a press stays in shownBars until after the click, also across a redraw", () => {
+  // The focus is in h2's notice, and the press is on a row further down: the
+  // redraw waits across the focus change until after the click.
+  it("a press below a notice holds a redraw back until after the click; the focus stays on the pressed row", () => {
     const { el, s, block } = setupNotice();
     buttonIn(block("h2"), "Details").focus();
-    const before = shownBars(el);
-    expect(before).toEqual(["h1", "h2"]);
 
     const below = el.querySelector<HTMLElement>('[data-session-key="h3/c"]')!;
     pointer("pointerdown", below);
     below.focus();
-    expect(shownBars(el)).toEqual(before);
 
     // The redraw waits until after the click: the pressed row stays.
     s.setSessions("h1", ["a", "a2"]);
     expect(below.isConnected).toBe(true);
-    expect(shownBars(el)).toEqual(before);
+    expect(shows(el, "h1/a2")).toBe(false);
 
     pointer("pointerup", window);
     below.click();
     vi.advanceTimersByTime(0);
-    expect(el.querySelector('[data-session-key="h1/a2"]')).not.toBeNull();
+    expect(shows(el, "h1/a2")).toBe(true);
     expect((document.activeElement as HTMLElement | null)?.dataset.sessionKey).toBe("h3/c");
-    // Only now does everything follow the focus: h3 is marked, h2 lets go.
-    expect(marked(el)).toEqual(["h3"]);
-    expect(shownBars(el)).toEqual(["h3"]);
   });
 
   // A press on the list's scroll bar (the target is the list itself) or into
-  // a `select` does not reliably get its release to the window; the mark
-  // would stay frozen.
-  it("a press on the list itself, its scroll bar, freezes nothing", () => {
-    const { el, row } = setup();
+  // a `select` does not reliably get its release to the window; the redraw
+  // would then wait the full two seconds.
+  it("a press on the list itself, its scroll bar, holds no redraw back", () => {
+    const { el, s } = setup();
     pointer("pointerdown", el.querySelector<HTMLElement>(".sb-list")!);
-    expect(pressing(el)).toBe(false);
-    row.focus();
-    expect(marked(el)).toEqual(["h1"]);
+    s.setSessions("h2", ["b", "c"]);
+    expect(shows(el, "h2/c")).toBe(true);
   });
 
-  it("a press into a select freezes nothing", async () => {
+  it("a press into a select holds no redraw back", async () => {
     const s = new AppState();
     s.upsertHost({ ...host("h1", ["a"]), authKind: "agent" });
     s.setControlState("h1", { generation: 2, state: "degraded", message: "Control unavailable" });
@@ -3686,11 +3613,12 @@ describe("mountSidebar: a press in the list does not move the rows", () => {
     expect(select).not.toBeNull();
 
     pointer("pointerdown", select);
-    expect(pressing(el)).toBe(false);
+    s.setSessions("h1", ["a", "b"]);
+    expect(shows(el, "h1/b")).toBe(true);
   });
 
-  // Between the two clicks of a double click the mark catches up, and if the
-  // rows moved, the second click would hit the neighbouring row. A second
+  // Between the two clicks of a double click the held-back redraw catches up,
+  // and if the rows moved, the second click would hit the neighbouring row. A second
   // click (detail 2) does nothing in the list; a click from the keyboard has
   // detail 0 and still acts.
   it("a double click acts once; a click from the keyboard still acts", () => {
@@ -4098,13 +4026,13 @@ describe("mountSidebar: inventory freshness", () => {
         code: "shell_stdout",
         raw: "The host's shell prints text on every SSH command (it starts with \"Welcome to build-box!\"), so the app cannot read exact answers.",
         quoted: "Welcome to build-box!",
-        sentence: "This host's shell prints text on every SSH command, so the session list can't be read. Remove that output from the shell startup file (for example ~/.bashrc or ~/.zshenv), then retry.",
+        sentence: "This host's shell prints text on every SSH command, so the session list can't be read. Remove that output from the shell startup file (for example ~/.bashrc or ~/.zshenv), then use 'Retry'.",
       },
       {
         code: "shell_output",
         raw: "The host's shell prints messages on every SSH command (it starts with \"stty: 'standard input': Inappropriate ioctl for device\"), so the app cannot read exact answers.",
         quoted: "Inappropriate ioctl for device",
-        sentence: "This host's shell prints messages or empty lines on every SSH command, so the session list can't be read. Remove that output from the shell startup file (for example ~/.bashrc or ~/.zshenv), then retry.",
+        sentence: "This host's shell prints messages or empty lines on every SSH command, so the session list can't be read. Remove that output from the shell startup file (for example ~/.bashrc or ~/.zshenv), then use 'Retry'.",
       },
     ];
     for (const { code, raw, quoted, sentence } of cases) {
@@ -4115,6 +4043,8 @@ describe("mountSidebar: inventory freshness", () => {
         const { el } = mount(state);
         const notice = el.querySelector<HTMLElement>(".session-list-notice")!;
         expect(notice.querySelector(".host-notice-message")!.textContent).toBe(sentence);
+        // The sentence names the button below it by its label.
+        expect(Array.from(notice.querySelectorAll("button")).map((b) => b.textContent)).toContain("Retry");
         expect(notice.querySelector<HTMLElement>(".host-notice-detail")!.textContent).toContain(quoted);
       }
     }
@@ -4126,18 +4056,41 @@ describe("mountSidebar: inventory freshness", () => {
   // nothing: creating works there, and on an empty host it is the only way.
   // An error only on the standard socket blocks nothing either.
   it("blocks New session only while the shell prints on standard output", () => {
+    const h = handlers();
     const newSession = (code: string, socket: "app" | "default") => {
       const state = new AppState();
       state.upsertHost(host("a"));
       state.setSessionListError("a", { code, message: "x" }, socket);
-      const { el } = mount(state);
+      const { el } = mount(state, h);
       return el.querySelectorAll<HTMLButtonElement>(".host-actions button")[1];
     };
+    const reason = "New session isn't possible while this host's shell prints text on every SSH command.";
     const blocked = newSession("shell_stdout", "app");
-    expect(blocked.disabled).toBe(true);
-    expect(blocked.title).toBe("New session isn't possible while this host's shell prints text on every SSH command.");
-    expect(newSession("shell_output", "app").disabled).toBe(false);
-    expect(newSession("shell_stdout", "default").disabled).toBe(false);
+    // Blocked, but focusable (`aria-disabled`): the keyboard reaches it, and a
+    // screen reader hears the reason through `aria-describedby`; `title`
+    // shows it to the pointer.
+    expect(blocked.disabled).toBe(false);
+    expect(blocked.getAttribute("aria-disabled")).toBe("true");
+    expect(blocked.title).toBe(reason);
+    expect(document.getElementById(blocked.getAttribute("aria-describedby") ?? "")?.textContent).toBe(reason);
+    blocked.click();
+    expect(h.onNewSession).not.toHaveBeenCalled();
+    for (const open of [newSession("shell_output", "app"), newSession("shell_stdout", "default")]) {
+      expect(open.disabled).toBe(false);
+      expect(open.hasAttribute("aria-disabled")).toBe(false);
+      expect(open.hasAttribute("aria-describedby")).toBe(false);
+    }
+  });
+
+  it("the arrow keys reach a New session blocked by the shell", () => {
+    const state = new AppState();
+    state.upsertHost(host("a"));
+    state.setSessionListError("a", { code: "shell_stdout", message: "x" });
+    const { el } = mount(state);
+    const buttons = () => Array.from(el.querySelectorAll<HTMLButtonElement>(".host-actions button"));
+    buttons()[0].focus();
+    document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(buttons()[1]);
   });
 
   // UX spec §5.3 and §5.7: while the control is not ready, its quiet line or

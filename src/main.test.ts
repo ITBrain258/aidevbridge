@@ -2493,7 +2493,7 @@ describe("main: replacing, the limits and finding the tile again (grid spec 2026
     });
     hostActionButton("h1", "Reload sessions").click();
     await flush();
-    expect(hostActionButton("h1", "New session").disabled).toBe(true);
+    expect(hostActionButton("h1", "New session").getAttribute("aria-disabled")).toBe("true");
     invokeMock.mockClear();
 
     run();
@@ -2503,6 +2503,9 @@ describe("main: replacing, the limits and finding the tile again (grid spec 2026
     const banner = document.querySelector<HTMLElement>(".global-error-banner")!;
     expect(banner.hidden).toBe(false);
     expect(banner.textContent).toContain("New session is blocked on h1: its shell prints text on every SSH command");
+    // The banner has no button of its own; it names the host's toolbar button
+    // by its label, the one this test clicks below.
+    expect(banner.textContent).toContain("then use 'Reload sessions'.");
     const commands = invokeMock.mock.calls.map(([command]) => command);
     expect(commands).not.toContain("list_directories");
     expect(commands).not.toContain("create_session");
@@ -2512,7 +2515,7 @@ describe("main: replacing, the limits and finding the tile again (grid spec 2026
     shellPrints = false;
     hostActionButton("h1", "Reload sessions").click();
     await flush();
-    expect(hostActionButton("h1", "New session").disabled).toBe(false);
+    expect(hostActionButton("h1", "New session").hasAttribute("aria-disabled")).toBe(false);
   });
 
   // The dialog was already open when the list failed with `shell_stdout`
@@ -2571,12 +2574,12 @@ describe("main: replacing, the limits and finding the tile again (grid spec 2026
     const banner = document.querySelector<HTMLElement>(".global-error-banner")!;
     expect(banner.hidden).toBe(false);
     expect(banner.textContent).toContain("New session is blocked on h1: its shell prints text on every SSH command");
-    expect(hostActionButton("h1", "New session").disabled).toBe(true);
+    expect(hostActionButton("h1", "New session").getAttribute("aria-disabled")).toBe("true");
 
     // A list without this error lifts the block again.
     hostActionButton("h1", "Reload sessions").click();
     await flush();
-    expect(hostActionButton("h1", "New session").disabled).toBe(false);
+    expect(hostActionButton("h1", "New session").hasAttribute("aria-disabled")).toBe(false);
   });
 
   it("an error after the limit notice has the danger tone again", async () => {

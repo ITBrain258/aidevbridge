@@ -18,6 +18,12 @@ import { isAppChord, matchAction } from "../keymap";
 /** How long the input rests before the search runs. */
 export const SEARCH_DEBOUNCE_MS = 150;
 
+/** The most matches the SearchAddon highlights and counts (its
+ * `highlightLimit`; `terminal.ts` builds the addon with it). The addon stops
+ * counting there, so a count of this size means "at least this many": the
+ * report looks the same for exactly this many matches. */
+export const SEARCH_HIGHLIGHT_LIMIT = 1000;
+
 /** The match colours. The addon requires `#RRGGBB` and fires
  * `onDidChangeResults` only when a search brings `decorations` -- without them
  * the counter would stand still. */
@@ -33,8 +39,11 @@ export type TerminalSearchEngine = Pick<
  * no i18n. */
 export interface TerminalSearchTexts {
   placeholder: string;
-  /** "3/17": match `current` of `total`; `current` counts from 1. */
-  count(current: number, total: number): string;
+  /** "3/17": match `current` of `total`; `current` counts from 1. `total` is
+   * the count as a number or, at the addon's limit, `atLimit`. */
+  count(current: number, total: string): string;
+  /** "1000+": the total once the count has reached the addon's limit. */
+  atLimit(limit: number): string;
   /** Shown in the counter when there is no match. */
   none: string;
   prev: string;
@@ -48,6 +57,7 @@ export interface TerminalSearchTexts {
 export const EMPTY_SEARCH_TEXTS: TerminalSearchTexts = {
   placeholder: "",
   count: (current, total) => `${current}/${total}`,
+  atLimit: (limit) => `${limit}+`,
   none: "",
   prev: "",
   next: "",
@@ -165,13 +175,13 @@ export function createTerminalSearch(opts: TerminalSearchOptions): TerminalSearc
       b.count.textContent = "";
     } else if (event.resultCount === 0) {
       b.count.textContent = texts.none;
-    } else if (event.resultIndex < 0) {
-      // The addon gives no index (-1) when the active match lies beyond its
-      // highlight limit (1000 by default). `resultCount` stops at that limit
-      // too, so it is not the real total then.
-      b.count.textContent = String(event.resultCount);
     } else {
-      b.count.textContent = texts.count(event.resultIndex + 1, event.resultCount);
+      // `resultCount` stops at the addon's limit, and the addon gives no index
+      // (-1) when the active match lies beyond it: then only the total shows.
+      const total = event.resultCount >= SEARCH_HIGHLIGHT_LIMIT
+        ? texts.atLimit(SEARCH_HIGHLIGHT_LIMIT)
+        : String(event.resultCount);
+      b.count.textContent = event.resultIndex < 0 ? total : texts.count(event.resultIndex + 1, total);
     }
   }
 

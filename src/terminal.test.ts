@@ -5446,7 +5446,8 @@ describe("mountTerminal: an OSC 8 link whose text does not show its target", () 
 const SEARCH_TEXTS: TerminalSearchTexts = {
   placeholder: en["terminal.search.placeholder"],
   count: (current, total) =>
-    en["terminal.search.count"].replace("{current}", String(current)).replace("{total}", String(total)),
+    en["terminal.search.count"].replace("{current}", String(current)).replace("{total}", total),
+  atLimit: (limit) => en["terminal.search.atLimit"].replace("{limit}", String(limit)),
   none: en["terminal.search.none"],
   prev: en["terminal.search.prev"],
   next: en["terminal.search.next"],

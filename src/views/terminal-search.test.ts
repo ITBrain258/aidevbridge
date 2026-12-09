@@ -20,6 +20,7 @@ import {
 const TEXTS: TerminalSearchTexts = {
   placeholder: "Find",
   count: (current, total) => `${current}/${total}`,
+  atLimit: (limit) => `${limit}+`,
   none: "No results",
   prev: "Previous match",
   next: "Next match",
@@ -389,12 +390,30 @@ describe("createTerminalSearch: counter", () => {
     expect(counter(host).textContent).toBe("No results");
   });
 
-  it("shows only the count when the addon gives no index (above its highlight limit)", () => {
+  // The addon counts at most its highlight limit (1000) and stops there, so a
+  // count of 1000 means "1000 or more".
+  it("shows the total as \"1000+\" once the addon reaches its limit: resultIndex 2 is \"3/1000+\"", () => {
+    const { host, search } = opened();
+
+    search.fire({ resultIndex: 2, resultCount: 1000 });
+
+    expect(counter(host).textContent).toBe("3/1000+");
+  });
+
+  it("shows only \"1000+\" when the active match lies beyond the limit (no index)", () => {
     const { host, search } = opened();
 
     search.fire({ resultIndex: -1, resultCount: 1000 });
 
-    expect(counter(host).textContent).toBe("1000");
+    expect(counter(host).textContent).toBe("1000+");
+  });
+
+  it("below the limit, a report without an index shows the plain count", () => {
+    const { host, search } = opened();
+
+    search.fire({ resultIndex: -1, resultCount: 17 });
+
+    expect(counter(host).textContent).toBe("17");
   });
 
   it("follows every further report of the addon", () => {
