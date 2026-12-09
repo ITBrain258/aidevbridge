@@ -5179,4 +5179,11 @@ input.terminal-search-input:not([type="checkbox"]):not([type="radio"]) {
   .tile-split--dragging::after {
     background-color: Highlight;
   }
+
+  /* The browser gives GrayText only to a native `disabled` button; the
+     New session blocked through `aria-disabled` stays focusable and needs
+     the colour set here, or it would look usable. */
+  .host-action-btn[aria-disabled="true"] {
+    color: GrayText;
+  }
 }

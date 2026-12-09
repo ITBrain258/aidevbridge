@@ -721,9 +721,21 @@ describe("mountSidebar: the keyboard focus survives a redraw", () => {
     byKey(key).focus();
     expect(document.activeElement).toBe(byKey(key));
 
-    change(s);
+    // One `focus()` on the target and no detour through another element.
+    let targetFocusCalls = 0;
+    const nativeFocus = HTMLElement.prototype.focus;
+    const spy = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (this: HTMLElement, options) {
+      if (this.dataset.focusKey === key) targetFocusCalls += 1;
+      nativeFocus.call(this, options);
+    });
+    try {
+      change(s);
+    } finally {
+      spy.mockRestore();
+    }
 
     expect(document.activeElement).toBe(byKey(key));
+    expect(targetFocusCalls).toBe(1);
     expect(handles[handles.length - 1].activeHostId()).toBe("h1");
   });
 
@@ -3555,15 +3567,23 @@ describe("mountSidebar: a press in the list does not move the rows", () => {
   // A field of the notice does not move the roving pointer; the press on
   // "Retry" takes the focus from that field to the button.
   it("a press on Retry with the focus in the notice's field reaches its click", () => {
-    const { h, block } = setupNotice();
+    const { el, s, h, block } = setupNotice();
     block("h2").querySelector<HTMLInputElement>("input[name=password]")!.focus();
 
     const retry = buttonIn(block("h2"), "Retry");
     pointer("pointerdown", retry);
     retry.focus();
+
+    // The redraw waits until after the click: the pressed button stays.
+    s.setSessions("h1", ["a", "a2"]);
+    expect(retry.isConnected).toBe(true);
+    expect(shows(el, "h1/a2")).toBe(false);
+
     pointer("pointerup", window);
     retry.click();
     expect(h.onConnectHost).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(0);
+    expect(shows(el, "h1/a2")).toBe(true);
   });
 
   // The focus is in h2's notice, and the press is on a row further down: the

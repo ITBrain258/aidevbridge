@@ -1346,6 +1346,13 @@ describe("accessibility and look (UX spec §11)", () => {
       expect(blockRule(block(), ".sb-resize:hover,\n  .sb-resize--dragging")).toMatch(/background-color:\s*Highlight;/);
     });
 
+    // The browser gives GrayText only to a native `disabled` button, and
+    // contrast mode replaces `--ab-text-disabled`: without this rule the
+    // blocked "New session" (`aria-disabled`) would look usable.
+    it("a New session blocked through aria-disabled is GrayText", () => {
+      expect(blockRule(block(), '.host-action-btn[aria-disabled="true"]')).toMatch(/color:\s*GrayText;/);
+    });
+
     it("system colours only in this block", () => {
       const outside = code.replace(block(), "");
       expect(outside).not.toMatch(/\b(Highlight|HighlightText|CanvasText|Canvas|ButtonText|ButtonFace|ButtonBorder|GrayText|LinkText|FieldText|SelectedItem|SelectedItemText|AccentColor|AccentColorText)\b/);

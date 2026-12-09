@@ -2551,8 +2551,8 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
       );
       // Through `focusSessionAction`, not directly: a session action is under
       // `visibility: hidden` while the row is neither selected nor hovered
-      // nor focused. For any other target it is a plain `focus()`; on a
-      // toolbar button it first marks the button's block (see there).
+      // nor focused. For any other target, a toolbar button included, it is
+      // a plain `focus()` (see there).
       //
       // `focus()` on a disabled counterpart would do nothing (the host
       // disconnected while "New session" had the focus), and a missing one

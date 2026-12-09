@@ -716,7 +716,7 @@ describe("mountFirstRun: password and passphrase through the authentication menu
     const commands = invokeMock.mock.calls.map(([command]) => command);
     expect(commands).not.toContain("begin_connect");
     expect(commands).not.toContain("connect_host");
-    expect(errorText(container)).toBe("Password required. Enter it above and connect.");
+    expect(errorText(container)).toBe("Password required. Enter it above, then use 'Connect'.");
     expect(document.activeElement).toBe(container.querySelector("input[name=password]"));
     const submitButton = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
       (b) => b.textContent === "Connect",

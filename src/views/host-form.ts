@@ -392,7 +392,7 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
 
   el.appendChild(root);
 
-  /** UX spec §11: the one field error of this form, no authentication method
+  /** UX spec §11: a field error of this form, no authentication method
    * chosen. The menu carries it for assistive technology (`aria-invalid`) and
    * points to the message. The duplicate warning in the same node is no field
    * error: a second submit goes through. */
@@ -400,6 +400,15 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
     warningEl.textContent = t("hostForm.auth.required");
     authSelect.setAttribute("aria-invalid", "true");
     authSelect.setAttribute("aria-describedby", warningEl.id);
+  }
+
+  /** The other field error, only in the control repair: Password chosen and
+   * the field empty. The same mechanics as `showAuthRequired`, on the
+   * password field. */
+  function showPasswordRequired(): void {
+    warningEl.textContent = t("control.passwordRequired");
+    passwordInput.setAttribute("aria-invalid", "true");
+    passwordInput.setAttribute("aria-describedby", warningEl.id);
   }
 
   /** Does the message say that generating or importing a key failed? That
@@ -411,6 +420,8 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
     warningEl.textContent = "";
     authSelect.removeAttribute("aria-invalid");
     authSelect.removeAttribute("aria-describedby");
+    passwordInput.removeAttribute("aria-invalid");
+    passwordInput.removeAttribute("aria-describedby");
   }
 
   function updateVisibleFields(value: string): void {
@@ -568,11 +579,12 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
   }
   void loadKeys();
 
-  /** A chosen authentication method clears the field error "no
-   * authentication method" and a message about a failed key generation or
-   * import; a duplicate warning in the same node stays. */
+  /** A chosen authentication method clears the field errors and a message
+   * about a failed key generation or import; a duplicate warning in the same
+   * node stays. */
   function clearAuthRequired(): void {
-    if (authSelect.getAttribute("aria-invalid") === "true" || keyFailureShown) clearWarning();
+    if (authSelect.getAttribute("aria-invalid") === "true" || passwordInput.getAttribute("aria-invalid") === "true" ||
+      keyFailureShown) clearWarning();
   }
 
   authSelect.addEventListener("change", () => {
@@ -736,6 +748,14 @@ export function mountHostForm(el: HTMLElement, opts: HostFormOptions): HostFormH
       // duplicate warning, a message instead of a silent non-submit, and no
       // `onSubmit` call.
       showAuthRequired();
+      return;
+    }
+    // Nothing checks the control repair after this form, and the backend
+    // takes an empty password as the password method: the server would see
+    // a real attempt. `connectHost` and the first run check this themselves.
+    if (opts.mode === "control-repair" && auth.kind === "password" && auth.password === "") {
+      showPasswordRequired();
+      passwordInput.focus();
       return;
     }
 
