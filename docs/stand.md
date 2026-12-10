@@ -45,7 +45,7 @@ The full German text of each point, as of 2026-12-08, is in the
 | 17 | Sidebar and backgrounds (spec 2026-11-14) | hands | The six window checks of spec §7 (hand acceptance §12). |
 | 18 | Status display and host toolbar (spec 2026-11-14) | hands | The window checks of spec §8. |
 | 19 | First run (spec 2026-11-15) | hands | The five window checks of spec §10 (hand acceptance §12). |
-| 20 | CodeQL for Rust | decision | The default setup cannot take Rust; draft PR #130 brings a workflow of its own, once the default setup is switched off (see the note). |
+| 20 | CodeQL for Rust | decision | Own workflow since PR #130 (2026-12-10); the first 19 Rust alerts are triaged, none in shipped code; closing them waits for the maintainer (see the note). |
 | 21 | Review of 2026-11-28 | open | Two test gaps and a latent Windows case are left; option C needs its own spec. |
 | 22 | "New session" dialog (spec 2026-12-06) | hands | Check it at the real window, on an Android device and with a screen reader; the dot-name rule (spec §9 item 5) awaits a decision. |
 
@@ -185,17 +185,36 @@ The full German text of each point, as of 2026-12-08, is in the
   items: "Check again" on a dead connection should offer only
   "Back"; `MethodNotOffered` compares strings; the password field shows after
   any agent `auth_rejected`.
-- **20.** On 2026-12-09 the API refused `rust` for the default setup
-  (`PATCH /code-scanning/default-setup`: only actions, c-cpp, csharp, go,
-  java-kotlin, javascript-typescript, python, ruby and swift). Draft PR #130
-  adds `.github/workflows/codeql.yml` for actions, JavaScript/TypeScript and
-  Rust without a build. GitHub refuses its results while the default setup is
-  on, so the default setup is switched off first (the maintainer's decision),
-  then the PR is merged. Afterwards
-  `gh api "repos/ITBrain258/aidevbridge/code-scanning/analyses?ref=refs/heads/main"`
-  must list `/language:rust` with an empty `error`. New Rust findings: fix in
-  `src-tauri/src`; in tests close as "used in tests"; in `vendor/russh` fix
-  only our patch lines, else report upstream or close as a false positive.
+- **20.** The default setup cannot take Rust (the API allows only actions,
+  c-cpp, csharp, go, java-kotlin, javascript-typescript, python, ruby and
+  swift). On 2026-12-10, on the maintainer's yes ("test and validate, take it
+  back if it was not sensible"), the default setup was switched off and PR
+  #130 merged (d165e6b): `.github/workflows/codeql.yml` analyses actions,
+  JavaScript/TypeScript and Rust without a build, with the default setup's
+  categories and query suite. Checked on the first run on `main`: all three
+  analyses uploaded without error; JavaScript/TypeScript kept its 27 results,
+  and the 27 dismissed alerts stayed dismissed; Rust took 9 minutes. The Rust
+  extractor reads 63 of the 65 files under `src-tauri` without error (2 with
+  one unexpanded `println!` each); the 94 files of `vendor/russh` only
+  without semantic analysis, because their `Cargo.toml` is not a workspace
+  member.
+  - The first Rust run opened 19 alerts (#34–#52), none in shipped code:
+    12 in our tests (cleartext logging of test passwords and panic
+    messages, test nonces, the deliberately wrong VM password); 6 in
+    `vendor/russh`: 2 register 3DES behind the feature `cipher-3des`, which
+    our build does not enable, 4 are in its tests (3DES, fixed keys and IVs);
+    and #34, `fresh_attach_nonce` in `commands.rs`: the attach marker is a
+    correlation tag, not a cryptographic nonce, and the hard-coded value is
+    the `0` fallback for a clock before 1970. Proposed: close the 16 test
+    alerts as "used in tests", the two 3DES ones as "won't fix" and #34 as
+    "false positive"; waits for the maintainer.
+  - Rule for new Rust findings: fix in `src-tauri/src`; in tests close as
+    "used in tests"; in `vendor/russh` fix only our patch lines, else report
+    upstream or close as a false positive.
+  - Way back, if the workflow turns out not to be worth it: first revert
+    `codeql.yml` by PR, then switch the default setup on again with
+    `languages[]=actions` and `languages[]=javascript-typescript`. In the
+    other order GitHub refuses the workflow's uploads again.
 - **21.** PR #76 (0.3.9) and PR #80 (0.3.10) fixed the findings with an
   effect for users, PR #76 also the two latent "Kill" bugs. For a shell with
   messages or empty lines the maintainer chose way A on 2026-12-07: only the
