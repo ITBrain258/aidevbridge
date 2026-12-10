@@ -45,7 +45,7 @@ The full German text of each point, as of 2026-12-08, is in the
 | 17 | Sidebar and backgrounds (spec 2026-11-14) | hands | The six window checks of spec §7 (hand acceptance §12). |
 | 18 | Status display and host toolbar (spec 2026-11-14) | hands | The window checks of spec §8. |
 | 19 | First run (spec 2026-11-15) | hands | The five window checks of spec §10 (hand acceptance §12). |
-| 20 | CodeQL for Rust | decision | Own workflow since PR #130 (2026-12-10); the first 19 Rust alerts are triaged, none in shipped code; closing them waits for the maintainer (see the note). |
+| 20 | CodeQL for Rust | decision | Own workflow since PR #130 (2026-12-10); the first 19 Rust alerts are triaged: 18 in tests or code our build does not compile, one harmless in shipped code; closing them waits for the maintainer (see the note). |
 | 21 | Review of 2026-11-28 | open | Two test gaps and a latent Windows case are left; option C needs its own spec. |
 | 22 | "New session" dialog (spec 2026-12-06) | hands | Check it at the real window, on an Android device and with a screen reader; the dot-name rule (spec §9 item 5) awaits a decision. |
 
@@ -198,14 +198,18 @@ The full German text of each point, as of 2026-12-08, is in the
   one unexpanded `println!` each); the 94 files of `vendor/russh` only
   without semantic analysis, because their `Cargo.toml` is not a workspace
   member.
-  - The first Rust run opened 19 alerts (#34–#52), none in shipped code:
+  - The first Rust run opened 19 alerts (#34–#52), 18 of them in tests or
+    in code our build does not compile:
     12 in our tests (cleartext logging of test passwords and panic
     messages, test nonces, the deliberately wrong VM password); 6 in
     `vendor/russh`: 2 register 3DES behind the feature `cipher-3des`, which
-    our build does not enable, 4 are in its tests (3DES, fixed keys and IVs);
-    and #34, `fresh_attach_nonce` in `commands.rs`: the attach marker is a
-    correlation tag, not a cryptographic nonce, and the hard-coded value is
-    the `0` fallback for a clock before 1970. Proposed: close the 16 test
+    our build does not enable (`cargo tree -i des --target all` finds no
+    `des`), 4 are in its tests (3DES, fixed keys and IVs). The one in shipped
+    code is #34, `fresh_attach_nonce` in `commands.rs`, on the path that
+    opens a terminal: the value is a correlation tag for the attach
+    wrapper's `W` line, not a secret (the app passes it to the host as an
+    argument of the wrapper), and the flagged hard-coded value is the `0`
+    fallback for a clock before 1970. Proposed: close the 16 test
     alerts as "used in tests", the two 3DES ones as "won't fix" and #34 as
     "false positive"; waits for the maintainer.
   - Rule for new Rust findings: fix in `src-tauri/src`; in tests close as
