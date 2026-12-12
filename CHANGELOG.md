@@ -6,6 +6,10 @@ privately, still under the name agentbridge.
 
 ## [Unreleased]
 
+### Changed
+
+- Host check: The first row names the host's operating system: Linux, Linux in WSL, macOS, Windows or another Unix. A Windows host is told that it is one, instead of "base64 is not available on this host", and gets no tmux and base64 rows, since they cannot be checked there. A macOS host is told that terminals can't open there yet; before, the check could pass and opening a terminal failed later. Support for both is in the works.
+
 ## [0.3.12] - 2026-12-12
 
 p521 0.14.1 closes a published flaw in P-521 signing that the app's sign-in does not reach. Sign-in names a wrong passphrase for a key in the old encrypted PEM format, key import on Android explains an encrypted PKCS#8 or PuTTY key, a password sign-in no longer starts with an empty field, and the host check shows a cross for a tmux that is too old. Smaller fixes for the folder tree, the terminal search count and the reason on a blocked "New session".

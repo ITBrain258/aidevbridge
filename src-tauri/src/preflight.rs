@@ -1,3 +1,4 @@
+use crate::platform::HostPlatform;
 use crate::remote;
 use crate::transport::Transport;
 
@@ -129,6 +130,38 @@ impl PreflightReport {
             },
         }
     }
+}
+
+/// The whole host check: the host's system first, then the tool probes of
+/// `run`, if the system allows them (host platforms spec 2026-12-12 §4).
+#[derive(Debug, Clone)]
+pub struct HostCheck {
+    pub platform: HostPlatform,
+    /// `None` when the system ruled the probes out (`runs_posix_probes`).
+    pub tools: Option<PreflightReport>,
+}
+
+impl HostCheck {
+    /// The system's reason first: on a Windows host every tool probe fails,
+    /// and on macOS a passing tool check would promise terminals the app
+    /// cannot open yet.
+    pub fn blocking_problem(&self) -> Option<String> {
+        if let Some(problem) = self.platform.blocking_problem() {
+            return Some(problem.to_string());
+        }
+        self.tools.as_ref()?.blocking_problem()
+    }
+}
+
+/// Detects the system (`platform::detect`), then runs the tool probes of
+/// `run` where they make sense.
+pub async fn check(t: &dyn Transport) -> anyhow::Result<HostCheck> {
+    let platform = crate::platform::detect(t).await?;
+    let tools = match platform.runs_posix_probes() {
+        true => Some(run(t).await?),
+        false => None,
+    };
+    Ok(HostCheck { platform, tools })
 }
 
 /// Checks the three blocking requirements of spec 2026-07-25 §6.9 (`tmux`,
@@ -655,5 +688,62 @@ mod run_tests {
         assert_eq!(cut, format!("{}…", "ä".repeat(80)));
         let exact = "界".repeat(80);
         assert_eq!(shell_line(&exact).as_deref(), Some(exact.as_str()));
+    }
+
+    /// Host platforms spec 2026-12-12 §4: the system probe comes first, and
+    /// the three tool probes after it are the lines of `run`, unchanged.
+    #[tokio::test]
+    async fn check_detects_linux_then_runs_the_same_tool_probes() {
+        let t = ScriptedTransport::new(vec![
+            ok("Linux 6.8.0-49-generic\n"),
+            ok("tmux 3.4\n"),
+            ok(""),
+            ok(""),
+        ]);
+        let check = check(&t).await.unwrap();
+        assert_eq!(check.platform, HostPlatform::Linux);
+        assert!(check.blocking_problem().is_none());
+        let calls = t.calls.lock().unwrap();
+        assert_eq!(calls[0], crate::platform::UNIX_PROBE);
+        let untouched = ScriptedTransport::new(vec![ok("tmux 3.4\n"), ok(""), ok("")]);
+        let _ = run(&untouched).await.unwrap();
+        assert_eq!(calls[1..], untouched.calls.lock().unwrap()[..]);
+    }
+
+    /// On Windows no `remote::build` line is sent: every one would fail on
+    /// the missing `base64` (measurement 2026-12-12, finding 18).
+    #[tokio::test]
+    async fn check_sends_no_posix_probe_to_a_windows_host() {
+        let t = ScriptedTransport::new(vec![
+            failed(),
+            ok("\r\nMicrosoft Windows [Version 10.0.26300.10251]\r\n"),
+        ]);
+        let check = check(&t).await.unwrap();
+        assert_eq!(check.platform, HostPlatform::Windows);
+        assert!(check.tools.is_none());
+        let problem = check.blocking_problem().unwrap();
+        assert!(problem.starts_with("this is a Windows host."), "{problem}");
+        assert_eq!(
+            *t.calls.lock().unwrap(),
+            [crate::platform::UNIX_PROBE, crate::platform::WINDOWS_PROBE]
+        );
+    }
+
+    /// On macOS the tool probes run, so the rows show what the host has, but
+    /// the system's message blocks even when all of them pass.
+    #[tokio::test]
+    async fn check_blocks_a_macos_host_with_passing_tools() {
+        let t = ScriptedTransport::new(vec![
+            ok("Darwin 25.6.0\n"),
+            ok("tmux 3.6a\n"),
+            ok(""),
+            ok(""),
+        ]);
+        let check = check(&t).await.unwrap();
+        assert_eq!(check.platform, HostPlatform::MacOs);
+        let tools = check.tools.as_ref().unwrap();
+        assert!(tools.blocking_problem().is_none());
+        let problem = check.blocking_problem().unwrap();
+        assert!(problem.starts_with("this is a macOS host."), "{problem}");
     }
 }

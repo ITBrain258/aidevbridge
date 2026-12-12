@@ -124,18 +124,26 @@ Each fact has one implementation per system behind the seam:
 
 Detection runs right after the connection and sign-in, before any other
 command:
-1. `uname -sr`. If it exits with 0 and its last non-empty line on standard
-   output starts with:
-   - `Linux `: the system is Linux; a release that contains `microsoft` or
-     `WSL` adds the WSL note;
-   - `Darwin `: the system is macOS;
+1. `uname -sr`. If it exits with 0, the app reads its last non-empty line on
+   standard output. That line starts with:
+   - `Linux `: the system is Linux. If the release contains `microsoft`, in
+     any case, it is Linux in WSL: WSL 1 ends in `-Microsoft`, WSL 2 in
+     `-microsoft-standard-WSL2`.
+   - `Darwin `: the system is macOS.
+   - `MINGW`, `MSYS` or `CYGWIN`: the system is Windows. Under cmd and
+     PowerShell, `uname` answers `MINGW64_NT-…` as soon as Git's Unix tools
+     are on the `PATH` (measured 2026-12-12). The same holds when a Git Bash
+     or MSYS2 shell is the default shell.
    - anything else: another Unix, which keeps today's behaviour.
 
    The last line is read because a shell startup file may print before it,
    as `preflight.rs` handles for `tmux -V`.
-2. Otherwise `cmd /c ver`. If its standard output contains
-   `Microsoft Windows [Version`, the system is Windows. This works under cmd
-   and PowerShell as the default shell.
+2. Otherwise `cmd.exe /c ver`. If its standard output contains
+   `Microsoft Windows [`, the system is Windows. The line says `cmd.exe` and
+   not `cmd` because over Win32-OpenSSH with cmd as the default shell,
+   `cmd /c ver` fails with "'ver\"' is not recognized", while `cmd.exe /c ver`
+   and `ver` answer (measured 2026-12-12). PowerShell runs `cmd.exe /c ver`
+   as well; this was measured locally, not yet over SSH.
 3. Otherwise the system is unknown, which keeps today's behaviour.
 
 These two lines are the only command lines that do not come from
@@ -151,18 +159,26 @@ does not tell macOS from Linux.
 
 ### 4.2 Messages
 
-Messages follow the pattern of the UX spec §10: what happened, then what to do.
+Messages follow the pattern of the UX spec §10: what happened, then what to
+do. They start in lower case, like the other reasons of the host check, which
+puts "Cannot continue: " in front of them.
 
-- **Windows, blocking:** "This is a Windows host. aidevbridge works with
-  Linux hosts for now; support for Windows hosts is in the works. Until then,
-  run your agents in WSL and give WSL its own SSH server."
-- **macOS, blocking:** "This is a macOS host. aidevbridge can't open
-  terminals on macOS hosts yet; support is in the works."
-- **Linux and unknown:** as today.
+- **Windows, blocking:** "this is a Windows host. aidevbridge works with Linux
+  hosts for now; support for Windows hosts is in the works. Until then, a
+  Linux system in WSL with its own SSH server works as a host."
+- **macOS, blocking:** "this is a macOS host. aidevbridge can't open
+  terminals on macOS hosts yet; support is in the works." The tool probes
+  still run there, so the rows show what the host has. The attach check reads
+  `/proc` (`tmux/attach_confirmation.rs`, `WRAPPER` under `set -e`), so on
+  macOS a list would show but no terminal would open.
+- **Linux, WSL, other Unix and unknown:** as today.
 
-The tmux row of the host check keeps its tick logic. On Windows the app does
-not send the POSIX probes at all, so the row shows as not checked, not as
-failed.
+The host check shows the system as its first row, "Operating system —
+Linux", with a tick when the system does not block. An unknown system gets no
+row, since a tick before "not recognized" would read as a contradiction. On
+Windows the app does not send the POSIX probes at all, so their three rows
+are left out instead of showing three crosses. The list behind "What gets
+checked" names the system first.
 
 ### 4.3 Per connection
 

@@ -1611,11 +1611,14 @@ fn preflight_dto_tmux_ok_follows_the_blocking_tmux_rule() {
         (Some("3.2a"), true),
         (Some("3.6"), true),
     ] {
-        let dto = PreflightReportDto::from(crate::preflight::PreflightReport {
-            tmux_version: version.map(String::from),
-            has_base64: true,
-            socket_dir_writable: true,
-            shell_output: None,
+        let dto = PreflightReportDto::from(crate::preflight::HostCheck {
+            platform: crate::platform::HostPlatform::Linux,
+            tools: Some(crate::preflight::PreflightReport {
+                tmux_version: version.map(String::from),
+                has_base64: true,
+                socket_dir_writable: true,
+                shell_output: None,
+            }),
         });
         assert_eq!(dto.tmux_ok, ok, "{version:?}");
         assert_eq!(
@@ -1626,6 +1629,72 @@ fn preflight_dto_tmux_ok_follows_the_blocking_tmux_rule() {
         );
         let json = serde_json::to_value(&dto).unwrap();
         assert_eq!(json["tmux_ok"], serde_json::json!(ok), "{version:?}");
+    }
+}
+
+/// Host platforms spec 2026-12-12 §4.2: a Windows host gets the system's
+/// message and no tool rows, because no tool probe ran there.
+#[test]
+fn preflight_dto_of_a_windows_host_has_no_tool_rows() {
+    let dto = PreflightReportDto::from(crate::preflight::HostCheck {
+        platform: crate::platform::HostPlatform::Windows,
+        tools: None,
+    });
+    assert!(!dto.platform_ok);
+    assert!(!dto.tools_checked);
+    let problem = dto.blocking_problem.as_deref().unwrap();
+    assert!(problem.starts_with("this is a Windows host."), "{problem}");
+    assert!(!problem.contains("base64"), "{problem}");
+    let json = serde_json::to_value(&dto).unwrap();
+    assert_eq!(json["platform"], serde_json::json!("windows"));
+    assert_eq!(json["tools_checked"], serde_json::json!(false));
+}
+
+/// A macOS host shows its tool rows, but the system's message comes first,
+/// even when every tool passes.
+#[test]
+fn preflight_dto_of_a_macos_host_names_the_system_before_the_tools() {
+    for tmux_version in [None, Some("3.6")] {
+        let dto = PreflightReportDto::from(crate::preflight::HostCheck {
+            platform: crate::platform::HostPlatform::MacOs,
+            tools: Some(crate::preflight::PreflightReport {
+                tmux_version: tmux_version.map(String::from),
+                has_base64: true,
+                socket_dir_writable: true,
+                shell_output: None,
+            }),
+        });
+        assert!(!dto.platform_ok);
+        assert!(dto.tools_checked);
+        assert_eq!(dto.tmux_ok, tmux_version.is_some());
+        let problem = dto.blocking_problem.as_deref().unwrap();
+        assert!(problem.starts_with("this is a macOS host."), "{problem}");
+    }
+}
+
+/// Linux, WSL and systems the app does not tell apart keep the old rules:
+/// the system row passes, and the tools decide.
+#[test]
+fn preflight_dto_of_linux_like_hosts_is_decided_by_the_tools() {
+    use crate::platform::HostPlatform;
+    for platform in [
+        HostPlatform::Linux,
+        HostPlatform::Wsl,
+        HostPlatform::OtherUnix,
+        HostPlatform::Unknown,
+    ] {
+        let dto = PreflightReportDto::from(crate::preflight::HostCheck {
+            platform,
+            tools: Some(crate::preflight::PreflightReport {
+                tmux_version: Some("3.4".into()),
+                has_base64: true,
+                socket_dir_writable: true,
+                shell_output: None,
+            }),
+        });
+        assert!(dto.platform_ok, "{platform:?}");
+        assert!(dto.tools_checked, "{platform:?}");
+        assert!(dto.blocking_problem.is_none(), "{platform:?}");
     }
 }
 

@@ -1247,7 +1247,10 @@ describe("UI v2 first run, structure (UI v2 spec §9.2, §9.5, §9.6)", () => {
     disclosure.click();
     expect(disclosure.getAttribute("aria-expanded")).toBe("true");
     expect(list.hidden).toBe(false);
-    expect(list.querySelectorAll("li")).toHaveLength(3);
+    const items = Array.from(list.querySelectorAll("li"));
+    expect(items).toHaveLength(4);
+    // Host platforms spec 2026-12-12 §4.2: the system is checked first.
+    expect(items[0].textContent).toContain("The host's operating system");
   });
 
   it("each suggestion is an <li> with initials, text and exactly one Connect button; the start focus is on the first", async () => {
@@ -1778,6 +1781,94 @@ describe("UI v2 first run, sign-in branch and check list (UI v2 spec §9.3 to §
     expect(recheck.textContent).toBe("Check again");
     expect(document.activeElement).toBe(recheck);
     expect(container.querySelector<HTMLButtonElement>(".first-run-preflight-actions .btn--secondary")?.hidden).toBe(false);
+  });
+
+  // Host platforms spec 2026-12-12 §4.2: the system row comes first.
+  it("the system row comes before the tool rows", async () => {
+    invokeMock.mockImplementation(
+      scriptedInvoke({
+        suggest_hosts: Promise.resolve([JUMP]),
+        run_preflight: Promise.resolve({
+          platform: "linux",
+          platform_ok: true,
+          tools_checked: true,
+          tmux_version: "3.4",
+          tmux_ok: true,
+          has_base64: true,
+          socket_dir_writable: true,
+          blocking_problem: null,
+        }),
+      }),
+    );
+    const { container } = mount();
+    await flush();
+    container.querySelector<HTMLButtonElement>("li.first-run-suggestion button")!.click();
+    await flush();
+    const rows = Array.from(container.querySelectorAll<HTMLElement>(".preflight-check"));
+    expect(rows).toHaveLength(4);
+    expect(rows[0].textContent).toContain("✓ Operating system — Linux");
+    expect(rows[1].textContent).toContain("✓ tmux 3.0 or newer — found 3.4");
+  });
+
+  // No tool probe ran on a Windows host: its rows would show three crosses
+  // that say nothing. The system's message is the reason.
+  it("a Windows host shows only the system row and the system's message", async () => {
+    const message =
+      "this is a Windows host. aidevbridge works with Linux hosts for now; support for Windows hosts is in the works.";
+    invokeMock.mockImplementation(
+      scriptedInvoke({
+        suggest_hosts: Promise.resolve([JUMP]),
+        run_preflight: Promise.resolve({
+          platform: "windows",
+          platform_ok: false,
+          tools_checked: false,
+          tmux_version: null,
+          tmux_ok: false,
+          has_base64: false,
+          socket_dir_writable: false,
+          blocking_problem: message,
+        }),
+      }),
+    );
+    const { container } = mount();
+    await flush();
+    container.querySelector<HTMLButtonElement>("li.first-run-suggestion button")!.click();
+    await flush();
+    const rows = Array.from(container.querySelectorAll<HTMLElement>(".preflight-check"));
+    expect(rows).toHaveLength(1);
+    expect(rows[0].classList.contains("preflight-check-fail")).toBe(true);
+    expect(rows[0].textContent).toContain("✗ Operating system — Windows");
+    expect(container.querySelector(".first-run-preflight [role=alert]")?.textContent).toBe(
+      `Cannot continue: ${message}`,
+    );
+    expect(document.activeElement?.textContent).toBe("Check again");
+  });
+
+  // An unrecognized system keeps the old check: no system row, since a tick
+  // before "not recognized" would read as a contradiction.
+  it("an unknown system has no system row", async () => {
+    invokeMock.mockImplementation(
+      scriptedInvoke({
+        suggest_hosts: Promise.resolve([JUMP]),
+        run_preflight: Promise.resolve({
+          platform: "unknown",
+          platform_ok: true,
+          tools_checked: true,
+          tmux_version: "3.4",
+          tmux_ok: true,
+          has_base64: true,
+          socket_dir_writable: true,
+          blocking_problem: null,
+        }),
+      }),
+    );
+    const { container } = mount();
+    await flush();
+    container.querySelector<HTMLButtonElement>("li.first-run-suggestion button")!.click();
+    await flush();
+    const rows = Array.from(container.querySelectorAll<HTMLElement>(".preflight-check"));
+    expect(rows).toHaveLength(3);
+    expect(rows[0].textContent).toContain("tmux 3.0 or newer");
   });
 
   // A version that was read is not yet a passed check: whether it is new

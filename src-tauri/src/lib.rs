@@ -8,6 +8,7 @@ pub mod commands;
 pub mod connection;
 pub mod local_network;
 pub mod paths;
+pub mod platform;
 pub mod preflight;
 pub mod remote;
 pub mod settings;
