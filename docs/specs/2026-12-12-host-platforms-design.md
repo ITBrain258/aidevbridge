@@ -227,7 +227,7 @@ system.
   both probes failing.
 - **Linux stays the same:** the existing tests pin the command lines. For
   step 1c, an acceptance run on both Linux VMs.
-- **Live:** the Windows PC over `localhost` (key `aidevbridge_win_test`)
+- **Live:** a Windows PC over `localhost`
   and the test Mac, with their own sockets and namespaces only.
 
 ## 8. Not in scope
