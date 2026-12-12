@@ -40,7 +40,7 @@
 // report themselves as "next-3.5", for example).
 
 import { invoke } from "@tauri-apps/api/core";
-import { t } from "../i18n/t";
+import { t, type TranslationKey } from "../i18n/t";
 import { icon } from "../icons";
 import { appVersionLine } from "../version";
 import { isAndroid } from "../platform";
@@ -55,7 +55,27 @@ import {
 import { hostInitials } from "./initials";
 import type { HostEntry, SshConfigHost } from "./types";
 
+/** The codes of `platform::HostPlatform` (host platforms spec 2026-12-12). */
+type HostPlatformCode = "linux" | "wsl" | "macos" | "windows" | "other_unix" | "unknown";
+
+/** The name of each system the host check shows. "unknown" has none: the
+ * system row is left out then, as a tick before "not recognized" would read
+ * as a contradiction. */
+const PLATFORM_NAMES: Partial<Record<HostPlatformCode, TranslationKey>> = {
+  linux: "firstRun.platform.linux",
+  wsl: "firstRun.platform.wsl",
+  macos: "firstRun.platform.macos",
+  windows: "firstRun.platform.windows",
+  other_unix: "firstRun.platform.otherUnix",
+};
+
 interface PreflightReportPayload {
+  platform: HostPlatformCode;
+  /** The system does not block; the tick of the system row. */
+  platform_ok: boolean;
+  /** The tool probes ran. On a Windows host they did not, and the three
+   * rows would say nothing. */
+  tools_checked: boolean;
   tmux_version: string | null;
   /** tmux was found and is new enough; the same rule as the tmux part of
    * `blocking_problem`. */
@@ -329,7 +349,12 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
   checks.hidden = true;
   // First-run spec 2026-11-15 §4.4: here each check also says what the app
   // needs it for; the rows of the check itself name only the subject.
-  for (const key of ["firstRun.checked.tmux", "firstRun.checked.base64", "firstRun.checked.socketDir"] as const) {
+  for (const key of [
+    "firstRun.checked.system",
+    "firstRun.checked.tmux",
+    "firstRun.checked.base64",
+    "firstRun.checked.socketDir",
+  ] as const) {
     const li = document.createElement("li");
     li.textContent = t(key);
     checks.appendChild(li);
@@ -1006,20 +1031,28 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
       alias,
     });
     preflightList.replaceChildren();
-    // tmux first: a new host most often fails on it (first-run spec
-    // 2026-11-15 §4.2), and the list behind "What gets checked" names it
-    // first as well.
-    preflightList.appendChild(
-      checkRow(
-        t("firstRun.preflight.tmux"),
-        report.tmux_ok,
-        report.tmux_version === null ? undefined : t("firstRun.preflight.tmuxFound", { version: report.tmux_version }),
-      ),
-    );
-    preflightList.appendChild(checkRow(t("firstRun.preflight.base64"), report.has_base64));
-    preflightList.appendChild(
-      checkRow(t("firstRun.preflight.socketDir"), report.socket_dir_writable),
-    );
+    // The system comes before the tools: it decides which tools are checked
+    // at all (host platforms spec 2026-12-12 §4.2).
+    const platformName = PLATFORM_NAMES[report.platform];
+    if (platformName) {
+      preflightList.appendChild(checkRow(t("firstRun.preflight.system"), report.platform_ok, t(platformName)));
+    }
+    if (report.tools_checked) {
+      // tmux first among the tools: a new host most often fails on it
+      // (first-run spec 2026-11-15 §4.2), and the list behind "What gets
+      // checked" names it first among them as well.
+      preflightList.appendChild(
+        checkRow(
+          t("firstRun.preflight.tmux"),
+          report.tmux_ok,
+          report.tmux_version === null ? undefined : t("firstRun.preflight.tmuxFound", { version: report.tmux_version }),
+        ),
+      );
+      preflightList.appendChild(checkRow(t("firstRun.preflight.base64"), report.has_base64));
+      preflightList.appendChild(
+        checkRow(t("firstRun.preflight.socketDir"), report.socket_dir_writable),
+      );
+    }
 
     if (report.blocking_problem) {
       preflightBlocked.textContent = t("firstRun.preflight.blocked", {

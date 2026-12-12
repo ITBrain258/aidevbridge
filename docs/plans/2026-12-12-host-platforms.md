@@ -1,0 +1,76 @@
+# Hosts on Linux, macOS and Windows (plan of 2026-12-12)
+
+This plan carries out the [host platforms spec](../specs/2026-12-12-host-platforms-design.md),
+whose phases are in its §6. On 2026-12-12 the maintainer asked for a worktree
+of its own (branch `feat/host-platforms`) and for phase 1 to start. Windows
+comes before macOS.
+
+Each step is a pull request of its own, unless it says otherwise. Code goes
+through a pull request, as always. The status column is kept current.
+
+## Phase 1: shared groundwork
+
+| Step | Content | Done when | Status |
+| --- | --- | --- | --- |
+| 1a | New module `src-tauri/src/platform.rs`: `HostPlatform` (Linux, WSL, macOS, Windows, other Unix, unknown), the two probe lines as constants, their parsing and `detect`. `preflight::check` detects first and then runs the unchanged `preflight::run`, except on Windows. `HostCheck::blocking_problem` gives the platform messages of spec §4.2 before all others. `PreflightReportDto` carries the system, `platform_ok` and `tools_checked`. The host check shows the system as its first row. | Unit tests for every probe answer (spec §7). The Linux preflight lines are unchanged and come after the probe. `cargo test`, `npm test` and `typecheck` are green. Live: this PC (Windows) and the test Mac. | in progress |
+| 1b | Probe once per connection, kept in `HostConnection`. The session list of a Windows or macOS host shows the platform message. The interface shows the system next to the host name (sidebar, host check). | Tests in `commands/connect_tests.rs` and `commands/tests.rs`. The window is checked by the maintainer. | open |
+| 1c | Seams as traits (spec §3): host shell, host facts and multiplexer, each with the Linux code as its only implementation. | Command lines byte for byte unchanged: the existing tests stay as they are, plus an acceptance run on both Linux VMs. | open |
+
+## Phase 2: Windows
+
+1. **Measure the host shell** (spec §3.1): the PowerShell worker, psmux
+   control mode and the restricted alphabet. For each, record the latency of
+   one status round with 1, 4 and 8 sessions, how it handles the injection
+   cases of `remote/command.rs`, and its behaviour under cmd and under
+   PowerShell as the `DefaultShell`. Write a measurement report and a spec
+   addendum.
+2. **Implement the host shell for Windows.**
+3. **psmux backend** (spec §3.3):
+   - inventory per session
+   - binding on session and pane
+   - attach by `=name`, checked after the attach
+   - history
+   - version gate
+4. **Windows facts** (spec §3.2):
+   - the attach identity
+   - the agent of a pane and parent pids
+   - folder listing
+   - path rule
+5. **Host check:** psmux present and measured, and the account's integrity
+   level (spec §5).
+6. **Acceptance** on the Windows PC over `localhost`, with an account
+   without administrator rights. It covers:
+   - sessions surviving a disconnect
+   - Claude status (waiting, busy, idle)
+   - opening, resizing, history
+   - New session in a folder
+   - ending a session
+
+   A Windows column joins the hand acceptance.
+
+## Phase 3: macOS
+
+1. **Install tmux on the test Mac:** Homebrew and tmux, on the
+   maintainer's yes.
+2. **Measure:**
+   - the `PATH` of SSH commands, and whether tmux and Claude are found there
+   - which socket folder tmux uses
+   - `ps` fields for the attach identity
+   - the keychain and Claude Code over SSH
+3. **Implement:** the `PATH`, the macOS facts and the host check message.
+4. **Acceptance on the Mac**, and a guide covering Remote Login, full disk
+   access for remote users and Claude's keychain.
+
+## Phase 4: wording and release
+
+README and the first run text say "Linux host" today. Each system gets a
+guide under `docs/guide/`, and the changes go into `CHANGELOG.md`. The release
+version is decided by the maintainer.
+
+## Notes
+
+- **Disk:** C: has about 11 GB free, so this worktree builds into the main
+  checkout's `target` folder with `CARGO_TARGET_DIR` and
+  `CARGO_INCREMENTAL=0`. Check the free space before a full build.
+- **Test hosts:** see the spec §7. Tests use only their own sockets and
+  namespaces (`abtest_*`).

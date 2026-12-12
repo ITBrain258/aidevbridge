@@ -562,15 +562,22 @@ pub async fn remove_host(id: String) -> Result<(), String> {
     off_main_thread(move |path| remove_host_impl(path, &id)).await
 }
 
-/// A serializable view of `preflight::PreflightReport` for the WebView
-/// (`first-run.ts`: a tick per check, plus the blocking message from
-/// `blocking_problem()`). `tmux_ok` and `blocking_problem` are computed HERE,
-/// in the backend, once and sent along, instead of judging the raw fields
-/// again in the WebView: a second evaluation of the rules of `preflight.rs`
-/// in TypeScript would be a second source that could drift. `tmux_version`
-/// is for display only.
+/// A serializable view of `preflight::HostCheck` for the WebView
+/// (`first-run.ts`: a row for the system, a tick per tool check, plus the
+/// blocking message from `blocking_problem()`). `platform_ok`, `tmux_ok` and
+/// `blocking_problem` are computed HERE, in the backend, once and sent along,
+/// instead of judging the raw fields again in the WebView: a second
+/// evaluation of the rules of `preflight.rs` in TypeScript would be a second
+/// source that could drift. `tmux_version` is for display only.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct PreflightReportDto {
+    /// The host's system, as a code (`platform::HostPlatform`).
+    pub platform: crate::platform::HostPlatform,
+    /// The system does not block (`HostPlatform::blocking_problem`).
+    pub platform_ok: bool,
+    /// The tool probes ran. When they did not (a Windows host), the three
+    /// rows below them say nothing, and the host check leaves them out.
+    pub tools_checked: bool,
     pub tmux_version: Option<String>,
     /// tmux was found and is new enough (`PreflightReport::tmux_ok`).
     pub tmux_ok: bool,
@@ -579,16 +586,35 @@ pub struct PreflightReportDto {
     pub blocking_problem: Option<String>,
 }
 
-impl From<crate::preflight::PreflightReport> for PreflightReportDto {
-    fn from(r: crate::preflight::PreflightReport) -> Self {
-        let tmux_ok = r.tmux_ok();
-        let blocking_problem = r.blocking_problem();
-        Self {
-            tmux_version: r.tmux_version,
-            tmux_ok,
-            has_base64: r.has_base64,
-            socket_dir_writable: r.socket_dir_writable,
-            blocking_problem,
+impl From<crate::preflight::HostCheck> for PreflightReportDto {
+    fn from(check: crate::preflight::HostCheck) -> Self {
+        let blocking_problem = check.blocking_problem();
+        let platform = check.platform;
+        let platform_ok = platform.blocking_problem().is_none();
+        match check.tools {
+            Some(r) => {
+                let tmux_ok = r.tmux_ok();
+                Self {
+                    platform,
+                    platform_ok,
+                    tools_checked: true,
+                    tmux_version: r.tmux_version,
+                    tmux_ok,
+                    has_base64: r.has_base64,
+                    socket_dir_writable: r.socket_dir_writable,
+                    blocking_problem,
+                }
+            }
+            None => Self {
+                platform,
+                platform_ok,
+                tools_checked: false,
+                tmux_version: None,
+                tmux_ok: false,
+                has_base64: false,
+                socket_dir_writable: false,
+                blocking_problem,
+            },
         }
     }
 }
@@ -602,10 +628,10 @@ pub async fn run_preflight_impl(
         .ready_host(&host_id)
         .ok_or_else(|| "host not connected".to_string())?;
     let transport = transport.command(deadline);
-    let report = crate::preflight::run(&transport)
+    let check = crate::preflight::check(&transport)
         .await
         .map_err(|e| e.to_string())?;
-    Ok(report.into())
+    Ok(check.into())
 }
 
 #[tauri::command]

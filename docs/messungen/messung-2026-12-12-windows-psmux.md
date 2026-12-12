@@ -187,13 +187,41 @@ session:
     - **Attaching by session ID fails.** `attach-session -t '$6'` failed with
       `psmux: can't find session:abtest_win__cc`, although `$6` was `cc`.
     - **`attach-session` inside `if-shell -F …` attached nothing** and
-      printed nothing (90 bytes, only the console setup).
+      printed nothing (90 bytes, only the console setup). A later check
+      used a name target (`if-shell -F -t =g1 … "attach-session -t '=g1'"`).
+      Its false branch printed `GUARD_REJECT`, so the condition was
+      evaluated, but its true branch still attached nothing. The target form
+      is not the cause.
     - **Consequence:** The app's guarded attach by session ID
       (`attach_guard` in `tmux/session_binding.rs`) does not work on
       psmux 3.4.0. An attach would have to use the exact name `=name`, and
       the race check before it would need another form.
     - **Not measured:** a resize from the client (ssh without a terminal
       cannot change the window size), mouse input and input latency.
+
+## Later checks the same day
+
+17. **psmux crosses the UAC boundary.** The checks ran in this order:
+    - A session `g1` was created over the SSH key login of the
+      administrator account.
+    - A process of the same user *without* administrator rights (desktop
+      shell, not elevated) sent it
+      `whoami /groups | findstr /c:"Mandatory Label"` with `send-keys`.
+    - The pane printed `Mandatory Label\High Mandatory Level`.
+
+    Any non-elevated process of that user can thus run commands with full
+    administrator rights, without a UAC prompt. psmux's only access control
+    is the key file in the user profile (`~\.psmux\*.key`), and that profile
+    is the same for both. On a Windows host, the SSH account for the app
+    must therefore have no administrator rights.
+18. **What today's app tells a Windows host.** The three preflight lines of
+    `preflight.rs` went unchanged to the Win32-OpenSSH server, with
+    `cmd.exe` as its shell: `tmux -V`, `sh -c "command -v base64"` and the
+    socket folder test. Each ended with exit code 255 and the cmd error
+    `'base64' is not recognized as an internal or external command`.
+    `blocking_problem` checks `has_base64` first, so the app reports "base64
+    is not available on this host". That message is wrong for a Windows
+    host.
 
 ## First look at a macOS host
 

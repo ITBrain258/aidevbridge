@@ -114,6 +114,9 @@ function scriptedInvoke(overrides: Record<string, unknown> = {}) {
       return (
         (overrides.run_preflight as Promise<unknown>) ??
         Promise.resolve({
+          platform: "linux",
+          platform_ok: true,
+          tools_checked: true,
           tmux_version: "3.4",
           tmux_ok: true,
           has_base64: true,
@@ -447,6 +450,9 @@ describe("mountFirstRun: connecting and the host check", () => {
     invokeMock.mockImplementation(
       scriptedInvoke({
         run_preflight: Promise.resolve({
+          platform: "linux",
+          platform_ok: true,
+          tools_checked: true,
           tmux_version: null,
           tmux_ok: false,
           has_base64: true,
@@ -732,6 +738,9 @@ describe("mountFirstRun: the way back from a blocked check", () => {
     invokeMock.mockImplementation(
       scriptedInvoke({
         run_preflight: Promise.resolve({
+          platform: "linux",
+          platform_ok: true,
+          tools_checked: true,
           tmux_version: null,
           tmux_ok: false,
           has_base64: true,
@@ -807,6 +816,9 @@ describe("mountFirstRun: the way back from a blocked check", () => {
   // the line "No hosts found" in the "Add host" dialog (first-run spec
   // 2026-11-15 §5.1).
   const BLOCKED_TMUX = {
+    platform: "linux",
+    platform_ok: true,
+    tools_checked: true,
     tmux_version: null,
     tmux_ok: false,
     has_base64: true,
@@ -1019,7 +1031,7 @@ describe("first run: attempt, check and ownership while saving", () => {
     const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
     return { promise, resolve, reject };
   }
-  const ok = { tmux_version: "3.4", tmux_ok: true, has_base64: true, socket_dir_writable: true, blocking_problem: null };
+  const ok = { platform: "linux", platform_ok: true, tools_checked: true, tmux_version: "3.4", tmux_ok: true, has_base64: true, socket_dir_writable: true, blocking_problem: null };
   const blocked = { ...ok, blocking_problem: "tmux missing on B" };
   const saved: HostEntry = {
     id: "saved_A", label: "A", hostname: "a.example", user: "ops", port: 22,
@@ -1247,7 +1259,10 @@ describe("UI v2 first run, structure (UI v2 spec §9.2, §9.5, §9.6)", () => {
     disclosure.click();
     expect(disclosure.getAttribute("aria-expanded")).toBe("true");
     expect(list.hidden).toBe(false);
-    expect(list.querySelectorAll("li")).toHaveLength(3);
+    const items = Array.from(list.querySelectorAll("li"));
+    expect(items).toHaveLength(4);
+    // Host platforms spec 2026-12-12 §4.2: the system is checked first.
+    expect(items[0].textContent).toContain("The host's operating system");
   });
 
   it("each suggestion is an <li> with initials, text and exactly one Connect button; the start focus is on the first", async () => {
@@ -1754,7 +1769,7 @@ describe("UI v2 first run, sign-in branch and check list (UI v2 spec §9.3 to §
     invokeMock.mockImplementation(
       scriptedInvoke({
         suggest_hosts: Promise.resolve([JUMP]),
-        run_preflight: Promise.resolve({ tmux_version: null, tmux_ok: false, has_base64: true, socket_dir_writable: true, blocking_problem: "tmux missing" }),
+        run_preflight: Promise.resolve({ platform: "linux", platform_ok: true, tools_checked: true, tmux_version: null, tmux_ok: false, has_base64: true, socket_dir_writable: true, blocking_problem: "tmux missing" }),
       }),
     );
     const { container } = mount();
@@ -1762,14 +1777,16 @@ describe("UI v2 first run, sign-in branch and check list (UI v2 spec §9.3 to §
     container.querySelector<HTMLButtonElement>("li.first-run-suggestion button")!.click();
     await flush();
     const rows = Array.from(container.querySelectorAll<HTMLElement>(".preflight-check"));
-    expect(rows).toHaveLength(3);
-    // First-run spec 2026-11-15 §4.2: tmux comes first; it is the row on
-    // which a new host most often fails.
-    expect(rows[0].querySelector(".icon-box[data-icon='x']")).not.toBeNull();
-    expect(rows[0].querySelector(".preflight-check-glyph")?.classList.contains("ab-visually-hidden")).toBe(true);
-    expect(rows[0].textContent).toContain("✗ tmux 3.0 or newer");
-    expect(rows[1].textContent).toContain("✓ base64 command");
-    expect(rows[2].textContent).toContain("✓ Writable folder for the tmux socket");
+    expect(rows).toHaveLength(4);
+    // Host platforms spec 2026-12-12 §4.2: the system comes first. First-run
+    // spec 2026-11-15 §4.2: among the tools tmux comes first; it is the row
+    // on which a new host most often fails.
+    expect(rows[0].textContent).toContain("✓ Operating system — Linux");
+    expect(rows[1].querySelector(".icon-box[data-icon='x']")).not.toBeNull();
+    expect(rows[1].querySelector(".preflight-check-glyph")?.classList.contains("ab-visually-hidden")).toBe(true);
+    expect(rows[1].textContent).toContain("✗ tmux 3.0 or newer");
+    expect(rows[2].textContent).toContain("✓ base64 command");
+    expect(rows[3].textContent).toContain("✓ Writable folder for the tmux socket");
     expect(container.querySelector(".first-run-preflight .first-run-section-label")?.textContent).toBe("jump is not ready yet");
     // First-run spec 2026-11-15 §4.1: the next step is to check again, not
     // to go back.
@@ -1780,6 +1797,94 @@ describe("UI v2 first run, sign-in branch and check list (UI v2 spec §9.3 to §
     expect(container.querySelector<HTMLButtonElement>(".first-run-preflight-actions .btn--secondary")?.hidden).toBe(false);
   });
 
+  // Host platforms spec 2026-12-12 §4.2: the system row comes first.
+  it("the system row comes before the tool rows", async () => {
+    invokeMock.mockImplementation(
+      scriptedInvoke({
+        suggest_hosts: Promise.resolve([JUMP]),
+        run_preflight: Promise.resolve({
+          platform: "linux",
+          platform_ok: true,
+          tools_checked: true,
+          tmux_version: "3.4",
+          tmux_ok: true,
+          has_base64: true,
+          socket_dir_writable: true,
+          blocking_problem: null,
+        }),
+      }),
+    );
+    const { container } = mount();
+    await flush();
+    container.querySelector<HTMLButtonElement>("li.first-run-suggestion button")!.click();
+    await flush();
+    const rows = Array.from(container.querySelectorAll<HTMLElement>(".preflight-check"));
+    expect(rows).toHaveLength(4);
+    expect(rows[0].textContent).toContain("✓ Operating system — Linux");
+    expect(rows[1].textContent).toContain("✓ tmux 3.0 or newer — found 3.4");
+  });
+
+  // No tool probe ran on a Windows host: its rows would show three crosses
+  // that say nothing. The system's message is the reason.
+  it("a Windows host shows only the system row and the system's message", async () => {
+    const message =
+      "this is a Windows host. aidevbridge works with Linux hosts for now; support for Windows hosts is in the works.";
+    invokeMock.mockImplementation(
+      scriptedInvoke({
+        suggest_hosts: Promise.resolve([JUMP]),
+        run_preflight: Promise.resolve({
+          platform: "windows",
+          platform_ok: false,
+          tools_checked: false,
+          tmux_version: null,
+          tmux_ok: false,
+          has_base64: false,
+          socket_dir_writable: false,
+          blocking_problem: message,
+        }),
+      }),
+    );
+    const { container } = mount();
+    await flush();
+    container.querySelector<HTMLButtonElement>("li.first-run-suggestion button")!.click();
+    await flush();
+    const rows = Array.from(container.querySelectorAll<HTMLElement>(".preflight-check"));
+    expect(rows).toHaveLength(1);
+    expect(rows[0].classList.contains("preflight-check-fail")).toBe(true);
+    expect(rows[0].textContent).toContain("✗ Operating system — Windows");
+    expect(container.querySelector(".first-run-preflight [role=alert]")?.textContent).toBe(
+      `Cannot continue: ${message}`,
+    );
+    expect(document.activeElement?.textContent).toBe("Check again");
+  });
+
+  // An unrecognized system keeps the old check: no system row, since a tick
+  // before "not recognized" would read as a contradiction.
+  it("an unknown system has no system row", async () => {
+    invokeMock.mockImplementation(
+      scriptedInvoke({
+        suggest_hosts: Promise.resolve([JUMP]),
+        run_preflight: Promise.resolve({
+          platform: "unknown",
+          platform_ok: true,
+          tools_checked: true,
+          tmux_version: "3.4",
+          tmux_ok: true,
+          has_base64: true,
+          socket_dir_writable: true,
+          blocking_problem: null,
+        }),
+      }),
+    );
+    const { container } = mount();
+    await flush();
+    container.querySelector<HTMLButtonElement>("li.first-run-suggestion button")!.click();
+    await flush();
+    const rows = Array.from(container.querySelectorAll<HTMLElement>(".preflight-check"));
+    expect(rows).toHaveLength(3);
+    expect(rows[0].textContent).toContain("tmux 3.0 or newer");
+  });
+
   // A version that was read is not yet a passed check: whether it is new
   // enough is the backend's rule, sent as `tmux_ok`.
   it("a tmux version that is too old shows no tick, but still names the version found", async () => {
@@ -1787,6 +1892,9 @@ describe("UI v2 first run, sign-in branch and check list (UI v2 spec §9.3 to §
       scriptedInvoke({
         suggest_hosts: Promise.resolve([JUMP]),
         run_preflight: Promise.resolve({
+          platform: "linux",
+          platform_ok: true,
+          tools_checked: true,
           tmux_version: "2.8",
           tmux_ok: false,
           has_base64: true,
@@ -1799,7 +1907,7 @@ describe("UI v2 first run, sign-in branch and check list (UI v2 spec §9.3 to §
     await flush();
     container.querySelector<HTMLButtonElement>("li.first-run-suggestion button")!.click();
     await flush();
-    const tmuxRow = container.querySelectorAll<HTMLElement>(".preflight-check")[0];
+    const tmuxRow = container.querySelectorAll<HTMLElement>(".preflight-check")[1];
     expect(tmuxRow.classList.contains("preflight-check-fail")).toBe(true);
     expect(tmuxRow.querySelector(".icon-box[data-icon='check']")).toBeNull();
     expect(tmuxRow.querySelector(".icon-box[data-icon='x']")).not.toBeNull();
@@ -1972,7 +2080,7 @@ describe("UX spec §10: texts when connecting, checking and saving", () => {
       if (command === "run_preflight") {
         return ++runs === 1
           ? Promise.reject("preflight probe crashed")
-          : Promise.resolve({ tmux_version: "3.4", tmux_ok: true, has_base64: true, socket_dir_writable: true, blocking_problem: null });
+          : Promise.resolve({ platform: "linux", platform_ok: true, tools_checked: true, tmux_version: "3.4", tmux_ok: true, has_base64: true, socket_dir_writable: true, blocking_problem: null });
       }
       return script(command, args);
     });
@@ -2027,7 +2135,7 @@ describe("UX spec §10: texts when connecting, checking and saving", () => {
     await flush();
     expect(runs).toBe(2);
 
-    resolveSecond({ tmux_version: null, tmux_ok: false, has_base64: true, socket_dir_writable: true, blocking_problem: "tmux missing" });
+    resolveSecond({ platform: "linux", platform_ok: true, tools_checked: true, tmux_version: null, tmux_ok: false, has_base64: true, socket_dir_writable: true, blocking_problem: "tmux missing" });
     await flush();
     // Once the result is in, the check can be repeated again.
     expect(recheck.hidden).toBe(false);
@@ -2041,7 +2149,7 @@ describe("UX spec §10: texts when connecting, checking and saving", () => {
   it("after the check the status line no longer says 'Checking the host…'", async () => {
     const container = await submitWith({});
     expect(container.querySelector('.first-run-card > .first-run-notice[aria-live="polite"]')?.textContent).toBe("");
-    expect(container.querySelector(".first-run-preflight .preflight-check")?.textContent).toContain("found 3.4");
+    expect(container.querySelectorAll(".first-run-preflight .preflight-check")[1]?.textContent).toContain("found 3.4");
   });
 
   it("a failed save shows the backend's sentence in full, without a connection text", async () => {

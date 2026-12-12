@@ -140,3 +140,18 @@ Attach over ssh -tt with stdin held open (6-8 s), counted in the captured bytes:
   if-shell -F -t $6 "#{==:#{session_id},$6}" "attach-session -t '$6'" "display-message -p GUARD_REJECT"
                          90 bytes, no text, no attach
 Cleanup: /exit, kill-session -t =cc, kill-server; psmux 0, claude.exe in session 0: 0, abtest files 0
+
+== Later checks
+guard with a name target (session g1 = $8, created over SSH):
+  set -g status off ; if-shell -F -t =g1 "#{==:#{session_name}/#{pane_dead},g1/0}" "attach-session -t '=g1'" "display-message -p GUARD_REJECT"
+      -> 90 bytes, no text, no attach
+  if-shell -F -t =g1 "#{==:#{session_name},nomatch}" "attach-session -t '=g1'" "display-message -p GUARD_REJECT"
+      -> 104 bytes, text "GUARD_REJECT"
+UAC boundary: non-elevated desktop shell (IsInRole Administrator = False):
+  psmux -L abtest_win send-keys -t =g1 'whoami /groups | findstr /c:"Mandatory Label"' Enter
+  pane: Mandatory Label\High Mandatory Level S-1-16-12288
+Today's preflight lines (remote::build form) over SSH to the Windows host:
+  tmux -V                         rc=255 stderr: 'base64' is not recognized as an internal or external command, ...
+  sh -c "command -v base64"       rc=255 same
+  sh -c 'test -w "${TMUX_TMPDIR:-${TMPDIR:-/tmp}}"'   rc=255 same
+Cleanup: kill-session -t =g1, kill-server; psmux 0, abtest files 0
