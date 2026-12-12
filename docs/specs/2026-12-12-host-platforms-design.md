@@ -83,6 +83,82 @@ decides:
    such as a folder path, goes through `powershell -EncodedCommand` (0.5 s,
    rare).
 
+**Measured on 2026-12-12**
+([report](../messungen/messung-2026-12-12-windows-command-layer.md), elevated
+login, cmd as the default shell):
+- **Injection:** Only the worker carried all 26 test arguments unchanged
+  to a program's argv.
+  - A cmd line changed `%VAR%`, quotes and trailing backslashes.
+  - PowerShell ends a `'…'` literal at a typographic quote. A script that
+    holds values as literals is not safe, so values must reach PowerShell as
+    base64.
+  - Into psmux, a title value was neither split at `;` nor expanded. psmux
+    read a value that starts with `-` as an option, though, so such values
+    must be refused.
+  - A batch shim (`.cmd`, `.bat`) would bring cmd back, so the worker
+    starts only `.exe` files.
+- **Speed:** One exec over a warm connection costs about 0.1 s. A psmux
+  call through cmd costs about 0.2 s, a PowerShell start 0.66 s. A round
+  with 8 sessions:
+  - 2.0 s with one cmd exec after another;
+  - 1.5 s through the worker, one call after another;
+  - about 0.2 s for the psmux calls inside one warm PowerShell when they
+    start together.
+- **Line length:** cmd caps `-EncodedCommand` at about 3000 characters of
+  script.
+- **Hung calls:** Win32-OpenSSH does not end a command when its channel goes
+  away. Only the worker can end a hung psmux call on the host.
+- **Worker pitfalls:** Under Windows PowerShell 5.1 over SSH, the worker has
+  to read stdin through `$input`. `[Console]::OpenStandardInput()` sees only
+  the first line, and such a worker outlives its connection.
+- **Control mode does not fit the poll.** A control client reaches only its
+  own session's server and answers a target in another session with its own
+  data. It also counts as attached and keeps sending pane output.
+- **An account without admin rights** (a second machine, key login;
+  findings 23 to 31 of the report): everything above held except the
+  process table.
+  - **WMI:** It refuses such an account over SSH. The refusal takes about
+    5.8 s, longer than the poll budget.
+  - **Toolhelp:** `CreateToolhelp32Snapshot` gives the pid, parent pid and
+    program of every process without WMI. `QueryFullProcessImageNameW`
+    adds the full path of the account's own processes. The larger type
+    no longer fits cmd's line and has to come through stdin (findings 32
+    and 33).
+  - **psmux path:** winget puts psmux at a different path for each kind of
+    account, so the app finds it through the `PATH`.
+
+**Recommendation: candidate 1, the worker.** psmux runs one server per
+session, so the poll calls psmux N+1 times. Only the worker handles that
+safely and in time.
+- **Requests:** It starts each program with a command line quoted for
+  `CommandLineToArgvW`, so no value is parsed as code.
+- **Bytes:** It copies raw bytes.
+- **Deadlines:** It ends calls at their deadline.
+- **Process table:** It could read it through Toolhelp without starting a
+  new PowerShell, for an account without admin rights too. With
+  `QueryFullProcessImageNameW`, that gives what the Linux code reads: the
+  executable path of each child and grandchild of a pane, and the parent
+  pid (report, finding 32). The measured worker only starts programs.
+- **Nothing installed:** The script goes over the connection each time, and
+  nothing is installed on the host (§8). Toolhelp through `Add-Type` would
+  compile with temporary files in the account's `%TEMP%`, which it removes
+  again (report, finding 24).
+
+What it needs:
+- an exec channel with stdin in the transport;
+- one channel per host;
+- 2.2–4.2 s at the start of each connection, and 0.6–1.0 s more if it
+  compiles Toolhelp then. Together that can reach the 5 s poll budget.
+
+The constant probes stay plain cmd lines. Before this is decided (§9), these
+are still to be measured:
+- a `DefaultShell` of PowerShell;
+- a password login of an account without administrator rights (its key
+  login was measured);
+- Toolhelp inside the worker, and under Constrained Language Mode, which is
+  expected to block `Add-Type`;
+- concurrent exec channels over one russh connection.
+
 ### 3.2 Host facts
 
 Each fact has one implementation per system behind the seam:
@@ -90,11 +166,11 @@ Each fact has one implementation per system behind the seam:
 | Fact | Linux (today) | macOS | Windows |
 | --- | --- | --- | --- |
 | Identity of the attach wrapper (`tmux/attach_confirmation.rs`) | `/proc/$$/stat`, `/proc/<pid>/status`, `/proc/<pid>/fd/0` | `ps -o` fields; start time only to the second, so the proof needs a new design | psmux has no `client_uid` (M5); new design |
-| Agent of a pane (`status/title.rs`) | `/proc/<pid>/exe` of children and grandchildren | `ps` | `#{pane_current_command}` (M8, M13) and the parent pid (M15) |
-| Parent pid for Claude rows (`status.rs`) | `/proc/<pid>/status` | `ps -o ppid=` | parent pid from the process table, cached per pid |
+| Agent of a pane (`status/title.rs`) | `/proc/<pid>/exe` of children and grandchildren | `ps` | the executable path of each child and grandchild of `#{pane_pid}`, planned from Toolhelp with `QueryFullProcessImageNameW` in the worker (report, findings 32 and 33), because WMI refuses an account without admin rights; the name match has to handle `\`, `.exe` and case. `#{pane_current_command}` (M8, M13) names the foreground program too |
+| Parent pid for Claude rows (`status.rs`) | `/proc/<pid>/status` | `ps -o ppid=` | parent pid from the process table (planned: Toolhelp in the worker), cached per pid. The row's pid was the pane's `claude.exe` (report, finding 32) |
 | Folder listing (`remote/dirs.rs`) | POSIX script | same | new |
 | Path rule (`settings::is_absolute_remote_path`) | leading `/` | same | drive letter or UNC |
-| `PATH` for tmux and Claude | `~/.local/bin` prepended | plus `/opt/homebrew/bin`, `/usr/local/bin`, `/opt/local/bin` | user `PATH` from the profile (it worked over SSH) |
+| `PATH` for tmux and Claude | `~/.local/bin` prepended | plus `/opt/homebrew/bin`, `/usr/local/bin`, `/opt/local/bin` | user `PATH` from the profile (it worked over SSH). winget puts psmux at a different path for an account without admin rights, so it is found by name |
 | Socket folder | `${TMUX_TMPDIR:-/tmp}` | to be measured (`TMPDIR` is set there) | psmux namespace in `~\.psmux` |
 | Host check and messages | `preflight.rs` | Homebrew message | psmux, account rights |
 
@@ -117,6 +193,16 @@ Each fact has one implementation per system behind the seam:
   tmux.
 - **Options:** `-g` reaches one session's server (M5). The app sets
   `status off` and `allow-set-title on` per session.
+- **Terminal modes:** psmux also switches on the alternate screen, mouse
+  modes, focus events and win32-input-mode (`ESC[?9001h`).
+  `terminal-overrides ",*:smcup@:rmcup@"` removes the alternate screen, as
+  on tmux (command layer report, finding 18).
+- **Detach:** `detach-client -s` takes the bare name. With `=name` it fails
+  and the client stays attached. Whether the bare name also matches a prefix
+  is not measured yet.
+- **End of an attach:** The attach line exits with 0 both after a detach and
+  after `kill-session`. So the app learns why it ended from the session
+  list, not from the exit code.
 
 ## 4. Host detection (phase 1)
 
@@ -265,3 +351,6 @@ system.
    live tests. This is not checked yet.
 4. **The roadmap:** where these phases go. The proposal is a train of their
    own after train 3.
+5. **The command layer on Windows:** the worker (§3.1) is recommended. The
+   measurement of a PowerShell `DefaultShell` needs a change in HKLM on a
+   Windows test machine, restored afterwards by deleting the value.

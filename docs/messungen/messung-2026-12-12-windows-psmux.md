@@ -172,7 +172,10 @@ session:
 15. **Pane to agent through the process tree:** the parent of `claude.exe`
     was the pane process `#{pane_pid}` (cmd). `Win32_Process.ParentProcessId`
     gives the mapping that `/proc` gives on Linux. The agent ran in Windows
-    session 0, the session of sshd's children.
+    session 0, the session of sshd's children. This holds for an admin
+    login only: WMI refuses an account without admin rights over SSH, and
+    Toolhelp gives the same mapping (command layer report, findings 23 and
+    24).
 16. **The terminal over a PTY channel** (`ssh -tt` with stdin held open,
     6 to 8 s of output):
     - **Attaching by name works.** `attach-session -t cc` and `-t =cc` sent a

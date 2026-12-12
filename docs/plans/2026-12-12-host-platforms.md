@@ -24,6 +24,17 @@ through a pull request, as always. The status column is kept current.
    cases of `remote/command.rs`, and its behaviour under cmd and under
    PowerShell as the `DefaultShell`. Write a measurement report and a spec
    addendum.
+   - Status: on the maintainer's word of 2026-12-12 this came before step
+     1c. Done for cmd as the default shell and an elevated login: see the
+     [report](../messungen/messung-2026-12-12-windows-command-layer.md) and
+     spec §3.1. It recommends the worker. A key login of an account without
+     administrator rights on a second machine changed one thing: the
+     process table is planned from Toolhelp, because WMI refuses that
+     account over SSH (report, findings 23 to 31). Toolhelp with the full
+     path found Claude Code under its pane (findings 32 and 33). Still
+     open: PowerShell as the `DefaultShell`, which needs a change in HKLM, a
+     password login without administrator rights, and concurrent exec
+     channels over russh.
 2. **Implement the host shell for Windows.**
 3. **psmux backend** (spec §3.3):
    - inventory per session
