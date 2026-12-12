@@ -28,7 +28,7 @@ p521 0.14.1 closes a published flaw in P-521 signing that the app's sign-in does
 
 ### Security
 
-- Dependencies: p521 0.14.1 and ecdsa 0.17.1 fix RUSTSEC-2026-0662: with ecdsa 0.17.0, deterministic ECDSA signing of a prehash of 66 bytes or more with a P-521 key could reveal the private key. The app signs with a P-521 key only for an SSH sign-in with such a key, and ssh-key signs there with the ordinary SHA-512 path, which the advisory names as not affected; the update closes the flaw anyway.
+- Dependencies: p521 0.14.1 and ecdsa 0.17.1 fix RUSTSEC-2026-0662: with ecdsa 0.17.0, deterministic ECDSA signing of a prehash of 66 bytes or more with a P-521 key could reveal the private key. The app signs with a P-521 key only for an SSH sign-in with such a key file (with a key in an agent, the agent signs), and ssh-key signs there with the ordinary SHA-512 path, for which the advisory says such keys can stay in use; the update closes the flaw anyway.
 
 ## [0.3.11] - 2026-12-09
 
