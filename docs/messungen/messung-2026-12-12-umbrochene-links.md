@@ -137,3 +137,84 @@ only the part in that row, not the whole link.
     full row would not catch those breaks.
 
 The choice between these ways is stand.md point 24.
+
+## Addendum: the OSC 8 way, measured
+
+The maintainer chose the OSC 8 way the same day. It was measured with the
+change on its branch, on both hosts, each run with its own sockets.
+- **Setup:**
+  - **The pane:** a script printed two links the way Claude Code breaks
+    them at 80 columns. One ran over two rows, as in an answer; one over
+    three rows, as in tool output. Every piece carried the full target as
+    OSC 8.
+  - **The attach forms:** the app's three forms ran in a pty with
+    `TERM=xterm-256color`, each without and with `-T hyperlinks`:
+    - by name (`set -g status off ; attach -t =<name>`);
+    - the guarded attach of the own socket, inside the wrapper;
+    - the guarded `attach-session -E` of the default socket. A second own
+      socket stood in for the default one.
+
+    The two guarded command lines came from the app's own builders.
+  - **Files:** the scripts and four recordings are in
+    [`fixtures/wrapped-links-fix-2026-12-12/`](fixtures/wrapped-links-fix-2026-12-12/).
+- **3.6, OSC 8:** without `-T`, no form received OSC 8. With it, every
+  form received each piece with its full target.
+  - **Link ids:** tmux gives every piece an id of its own (`id=tmux1`,
+    `id=tmux2`, …), also two pieces of the same target.
+- **3.6, the other bytes:**
+  - **Own socket, both forms:** with OSC 8 stripped, the recording with
+    `-T` equals the one without, byte for byte.
+  - **Default socket form:** its first recording without `-T` differed in
+    one cursor move. Two more of each, with the clock of the status line
+    masked, matched the recordings with `-T`.
+- **3.6, the client:** `list-clients` showed the same flags with and
+  without `-T`; only `client_termfeatures` gained `hyperlinks`. Both
+  guarded forms printed the wrapper's `W` line.
+- **3.3a:** a client with `-T hyperlinks` attached by name without an
+  error. It got no feature and no OSC 8, and its recording equaled the one
+  without. The app sends no `-T` there.
+- **Which opens get `-T`:** only the bound attach, on the own and on the
+  default socket. On 3.6 that is how the app opens:
+  - from the list,
+  - a tile restored at start,
+  - a new session,
+
+  each after a list wrote the session's binding. An attach by name, used
+  only when the list could not bind a session, stays without `-T`. It sends
+  no command on the control connection, and the version query should not
+  make it send one.
+- **The check in the frontend:** the recordings with `-T` were replayed in
+  `@xterm/headless` 6.0.0, and so were the Claude Code recordings of this
+  note.
+  - **How it was asked:** `linkShowsTarget` (`src/terminal-links.ts`) was
+    asked for every run of cells with a link, with the range xterm reports.
+  - **The result:** every piece passed, also after its rows had scrolled
+    into the scrollback. That is 5 of 5 in each recording with `-T`, and 2
+    of 2, 2 of 2 and 8 of 8 in the Claude Code ones.
+  - **The tooltip:** it names the full target whenever the hovered row
+    alone does not show it, also for a link that opens at once.
+  - **A known limit:** a later row that reads like a host name without a
+    scheme, such as `bank.example/login` under `https://evil.example/`,
+    still opens at once. The first row shows the real host.
+- **Live tests:** the suites `integration_commands` and
+  `integration_default_socket` passed on both hosts with the change.
+  - **The new test:** `a_bound_open_receives_osc8_links_on_tmux_36_only`
+    found OSC 8 in tmux's redraw on 3.6 and none on 3.3a.
+  - **The W/J confirmation:** the bound opens of both suites go through it,
+    on 3.6 now with `-T`.
+  - **A test that did not pass at first:** on 3.3a,
+    `a_stalled_session_does_not_take_the_whole_connection_down` failed in
+    the first full run and in a run of its own right after. It opens by
+    name, a path the change leaves as it was. Then it passed three times
+    with the backend of `main` and three times with the change. In the run
+    that failed alone, only 79 % of the ack window arrived before the
+    silence: above the test's threshold of 75 %, but the window may never
+    have closed, so the guard had nothing to report.
+- **Not covered:**
+  - **Terminal queries:** the recording client answered none. tmux asked
+    with DA2 and XTVERSION, and xterm.js answers only DA2.
+  - **tmux 3.4:** no host had it, so the app sends no `-T` there yet.
+  - **The restored history:** its rows come from `capture-pane -e`, not
+    from the attach; on 3.6 they keep their links (result 5), but the
+    check was not run on them.
+  - **The app window:** a Ctrl+click there is a check by hand.
