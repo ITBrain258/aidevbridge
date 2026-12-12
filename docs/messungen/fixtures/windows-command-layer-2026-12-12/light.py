@@ -5,7 +5,7 @@ NS = h.NS
 def q(line):
     code, out, err, _ = h.ssh(line); return code, out.decode("utf-8", "replace").strip(), err.decode("utf-8", "replace").strip()
 def count(n):
-    _, out, _, _ = h.ssh(h.ps_line(f"@(Get-CimInstance Win32_Process -Filter \"Name='PING.EXE'\" | Where-Object {{ $_.CommandLine -like '*-n {n} *' }}).Count"))
+    _, out, _, _ = h.obs(h.ps_line(f"@(Get-CimInstance Win32_Process -Filter \"Name='PING.EXE'\" | Where-Object {{ $_.CommandLine -like '*-n {n} *' }}).Count"))
     return out.decode().strip()
 
 # Control mode: the answer carries the pane lines.
@@ -50,5 +50,5 @@ for wait in (5, 30, 90, 150):
     rest = wait - (time.time() - started)
     if rest > 0: time.sleep(rest)
     print(json.dumps({f"+{wait}s": {"(a)": count(601), "(c)": count(603)}}), flush=True)
-_, out, _, _ = h.ssh(h.ps_line("Get-CimInstance Win32_Process -Filter \"Name='PING.EXE'\" | Where-Object { $_.CommandLine -match '-n 60[13] ' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force; $_.ProcessId }"))
+_, out, _, _ = h.obs(h.ps_line("Get-CimInstance Win32_Process -Filter \"Name='PING.EXE'\" | Where-Object { $_.CommandLine -match '-n 60[13] ' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force; $_.ProcessId }"))
 print(json.dumps({"stopped": out.decode().split()}), flush=True)

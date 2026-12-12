@@ -114,6 +114,15 @@ login, cmd as the default shell):
 - **Control mode does not fit the poll.** A control client reaches only its
   own session's server and answers a target in another session with its own
   data. It also counts as attached and keeps sending pane output.
+- **An account without admin rights** (a second machine, key login;
+  findings 23 to 31 of the report): everything above held except the
+  process table.
+  - **WMI:** It refuses such an account over SSH. The refusal takes about
+    5.8 s, longer than the poll budget.
+  - **Toolhelp:** `CreateToolhelp32Snapshot` gives the pid, parent pid and
+    program of every process without WMI.
+  - **psmux path:** winget puts psmux at a different path for each kind of
+    account, so the app finds it through the `PATH`.
 
 **Recommendation: candidate 1, the worker.** psmux runs one server per
 session, so the poll calls psmux N+1 times. Only the worker handles that
@@ -122,8 +131,9 @@ safely and in time.
   `CommandLineToArgvW`, so no value is parsed as code.
 - **Bytes:** It copies raw bytes.
 - **Deadlines:** It ends calls at their deadline.
-- **Process table:** It could read it without starting a new PowerShell.
-  The measured worker only starts programs.
+- **Process table:** It could read it through Toolhelp without starting a
+  new PowerShell, for an account without admin rights too. The measured
+  worker only starts programs.
 - **Nothing installed:** The script goes over the connection each time, and
   nothing is written to the host (§8).
 
@@ -135,7 +145,8 @@ What it needs:
 The constant probes stay plain cmd lines. Before this is decided (§9), these
 are still to be measured:
 - a `DefaultShell` of PowerShell;
-- an account without administrator rights;
+- a password login of an account without administrator rights (its key
+  login was measured);
 - concurrent exec channels over one russh connection.
 
 ### 3.2 Host facts
@@ -145,11 +156,11 @@ Each fact has one implementation per system behind the seam:
 | Fact | Linux (today) | macOS | Windows |
 | --- | --- | --- | --- |
 | Identity of the attach wrapper (`tmux/attach_confirmation.rs`) | `/proc/$$/stat`, `/proc/<pid>/status`, `/proc/<pid>/fd/0` | `ps -o` fields; start time only to the second, so the proof needs a new design | psmux has no `client_uid` (M5); new design |
-| Agent of a pane (`status/title.rs`) | `/proc/<pid>/exe` of children and grandchildren | `ps` | `#{pane_current_command}` (M8, M13) and the parent pid (M15) |
-| Parent pid for Claude rows (`status.rs`) | `/proc/<pid>/status` | `ps -o ppid=` | parent pid from the process table, cached per pid |
+| Agent of a pane (`status/title.rs`) | `/proc/<pid>/exe` of children and grandchildren | `ps` | `#{pane_current_command}` (M8, M13) and the parent pid (M15) from Toolhelp, because WMI refuses an account without admin rights |
+| Parent pid for Claude rows (`status.rs`) | `/proc/<pid>/status` | `ps -o ppid=` | parent pid from the process table (Toolhelp in the worker), cached per pid |
 | Folder listing (`remote/dirs.rs`) | POSIX script | same | new |
 | Path rule (`settings::is_absolute_remote_path`) | leading `/` | same | drive letter or UNC |
-| `PATH` for tmux and Claude | `~/.local/bin` prepended | plus `/opt/homebrew/bin`, `/usr/local/bin`, `/opt/local/bin` | user `PATH` from the profile (it worked over SSH) |
+| `PATH` for tmux and Claude | `~/.local/bin` prepended | plus `/opt/homebrew/bin`, `/usr/local/bin`, `/opt/local/bin` | user `PATH` from the profile (it worked over SSH). winget puts psmux at a different path for an account without admin rights, so it is found by name |
 | Socket folder | `${TMUX_TMPDIR:-/tmp}` | to be measured (`TMPDIR` is set there) | psmux namespace in `~\.psmux` |
 | Host check and messages | `preflight.rs` | Homebrew message | psmux, account rights |
 
@@ -331,5 +342,5 @@ system.
 4. **The roadmap:** where these phases go. The proposal is a train of their
    own after train 3.
 5. **The command layer on Windows:** the worker (§3.1) is recommended. The
-   measurement of a PowerShell `DefaultShell` needs a change in HKLM on the
-   Windows PC, restored afterwards by deleting the value.
+   measurement of a PowerShell `DefaultShell` needs a change in HKLM on a
+   Windows test machine, restored afterwards by deleting the value.

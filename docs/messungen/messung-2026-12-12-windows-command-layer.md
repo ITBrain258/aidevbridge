@@ -12,7 +12,8 @@ over `localhost`:
 - **Login:** a key of an account in the Administrators group. That login runs
   with High Mandatory Level, so **every result here is for an elevated
   login**. The app will need an account without administrator rights (finding
-  17 of the psmux report), and that account was not measured.
+  17 of the psmux report). Such an account was measured later on a second
+  machine (findings 23 to 31).
 - **Software:** psmux 3.4.0, Windows PowerShell 5.1. Python 3.15 ran only as
   a test tool: an argv echo that prints its arguments as base64 of UTF-8
   JSON, so no code page can change them on the way back.
@@ -123,6 +124,9 @@ For A2, C and D, the command line of a program follows the rules of
    | process table through CIM, in a new PowerShell | 1176 ms |
    | the same, the third query inside one PowerShell | 171 ms (inside the script) |
 
+   Both CIM rows hold for an admin login only. An account without admin
+   rights gets "Access denied" from WMI over SSH (finding 23).
+
 8. **A status round with N sessions needs N+1 psmux calls.** psmux runs one
    server per session (psmux report, finding 4), so every session costs a
    `list-panes`.
@@ -130,7 +134,7 @@ For A2, C and D, the command line of a program follows the rules of
    | Round | 1 session | 4 sessions | 8 sessions |
    | --- | --- | --- | --- |
    | B, one exec after another | 470 ms | 1083 ms | 2028 ms |
-   | C, one `-EncodedCommand` | 1181 ms | 1484 ms | fails: "The command line is too long." |
+   | C, one `-EncodedCommand` (russh probe) | 1181 ms | 1484 ms | fails: "The command line is too long." (finding 29) |
    | D, one call after another (OpenSSH client) | 368 ms | 840 ms | 1500 ms |
 
 9. **cmd caps `-EncodedCommand` at about 3000 characters of script.** cmd
@@ -272,6 +276,186 @@ For A2, C and D, the command line of a program follows the rules of
       that report missed. They were left alone, because what psmux does with
       them is not known.
 
+## A second machine and an account without admin rights
+
+**Setup.** A second Windows 11 Pro machine, reached over the LAN. It is a
+freshly installed VM with the same build 26300, 4 logical CPUs and 3.9 GB
+RAM.
+- **SSH server:** Win32-OpenSSH 9.5, installed as the optional feature.
+  `DefaultShell` is not set, so cmd.exe runs every command.
+- **Accounts:** Both log in by key.
+  - **Admin account:** the account from the installation. It is in the
+    Administrators group and runs with High Mandatory Level over SSH.
+  - **Standard account:** a new account, in the Users group only. It runs
+    with Medium Mandatory Level, and its token has no Administrators group.
+- **Software:** psmux 3.4.0 through winget at user scope, once per account,
+  and Windows PowerShell 5.1. There is no Python and no Claude Code.
+- **Client:** only the OpenSSH client, with a new connection per call. The
+  connection setup cost 0.44–0.45 s there.
+- **Observer:** The admin account counted leftover processes through WMI,
+  because the standard account gets no WMI (finding 23). Everything else ran
+  as the account named.
+
+Three things were not repeated:
+- **The 26 arguments of finding 1:** The machine has no Python for the argv
+  echo. The rules of cmd and `CommandLineToArgvW` do not depend on the
+  account.
+- **`claude agents --json`:** Claude Code is not installed there.
+- **The russh probe.**
+
+The output is in `results-second-machine.txt` in the fixtures. The new
+scripts are `nonadmin.py` and `toolhelp.py`.
+
+23. **WMI refuses the standard account over SSH.**
+    - **Measured:** As the standard account, `Get-CimInstance
+      Win32_Process` and `Get-WmiObject Win32_Process` both failed with
+      "Access denied". On the same machine, the same query as the admin
+      account returned 157 processes in 465 ms.
+    - **Slow refusal:** The refusal came after 5.84 s and 5.86 s, in two
+      runs. That is longer than the whole poll budget
+      (`STATUS_POLL_TIMEOUT`, 5 s), so trying CIM first and falling back
+      would use up the round.
+    - **Likely cause:** Both accounts' SSH tokens carry
+      `NT AUTHORITY\NETWORK`. By default, WMI's namespace security grants
+      Remote Enable to Administrators only. That would explain the refusal,
+      but the namespace security was not changed to test it.
+    - **Only key logins:** The standard account was measured with a key
+      login only. A password login of the admin account carried `NETWORK`
+      too, so a password login of the standard account would probably be
+      refused as well. That was not measured.
+    - **`Get-Process`:** It works for the standard account and lists 142
+      processes. It shows a path only for the account's own processes (10),
+      and Windows PowerShell 5.1 gives no parent pid.
+    - **Affected:** The CIM rows of finding 7 hold for an admin login only.
+      So does the process tree through `Win32_Process` (psmux report,
+      finding 15).
+24. **Toolhelp reads the process table without WMI.**
+    `CreateToolhelp32Snapshot`, compiled through `Add-Type`, worked for both
+    accounts:
+    - **Content:** the pid, parent pid and program name of every process,
+      other accounts' processes included (156 and 157 processes).
+    - **Cost:** `Add-Type` took 1.03 s as the standard account and 0.56 s
+      as the admin account, once per PowerShell. After that, a snapshot took
+      3–12 ms.
+    - **Pane to program:** For both accounts, it found the `PING.EXE` typed
+      into a pane as a child of `#{pane_pid}`.
+    - **Missing:** the command line and the full path. §3.2 needs the parent
+      pid next to `#{pane_current_command}`, and Toolhelp gives it. Whether
+      the agent check needs more was not measured.
+
+    The compile fits the worker, which pays it once per connection, but not a
+    new PowerShell per round.
+25. **winget needs two registrations for an account that never logged on at
+    the console.**
+    - **At first:** The standard account had no `winget`. Windows registers
+      App Installer at the first console logon, and this account had only
+      logged on over SSH.
+    - **First registration:**
+      `Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe`
+      over SSH made `winget` available.
+    - **The source:** `winget install` then failed with `0x8a15000f` ("Data
+      required by the source is missing"). Its log shows why: adding the
+      source package failed with `0x80073D19` ("An error occurred because a
+      user was logged off"). A key login over SSH could not add a new
+      package.
+    - **Second registration:** The same call for
+      `Microsoft.Winget.Source_8wekyb3d8bbwe` registered the source package
+      that the admin account's install had already put on the machine. After
+      that, the install worked.
+    - **Open:** On a machine where no account has run winget yet, there is
+      no source package to register. That case was not measured.
+26. **psmux lies at a different path for each kind of account.**
+    - **Admin account:** winget made links for `psmux`, `pmux` and `tmux` in
+      `%LOCALAPPDATA%\Microsoft\WinGet\Links` and put that folder on the
+      user `PATH`.
+    - **Standard account:** It made no links, and the `Links` folder does
+      not exist. Instead it put the package folder itself
+      (`…\WinGet\Packages\marlocarlo.psmux_Microsoft.Winget.Source_8wekyb3d8bbwe`)
+      on the user `PATH`.
+    - **Why:** Symbolic links need admin rights or Developer Mode, which
+      fits. winget's own reason was not looked up.
+
+    For both accounts, `where psmux` found psmux in a new SSH connection, and
+    the worker started it by name. The app has to find psmux through the
+    `PATH`, not at a fixed path.
+27. **Everything else behaved as with the admin login on the first
+    machine:**
+    - **Sessions:** A session started in one connection was there 5 s later
+      in a new connection, for both accounts.
+    - **Bytes:** The title `✳ Claude äß 日本` came back byte for byte
+      through B, A2 and D (findings 5 and 6).
+    - **Values into psmux:** Through the worker, 35 of the 37 values of
+      finding 4 came back exact. The same two did not: the empty value left
+      the machine name, and psmux read `-t` as an option.
+    - **Worker:** A hung `ping` ended at its 2 s deadline with code −1 after
+      2.23 s. The next call answered in 77 ms. No worker was left 3 s after
+      its client was killed (findings 12 and 14).
+    - **Leftovers:** The background child was gone after 5 s. The
+      foreground command whose client was killed still ran after 150 s and
+      was stopped by PID (finding 15).
+    - **Control mode:** It answered in 3–4.7 ms (finding 16).
+      - On a client attached to `s1`, `-t =s2` answered with `s1`'s pane.
+      - `%output` kept coming after `no-output`.
+      - The window stayed 120x30.
+    - **Status line:** It is set per session's server (finding 19).
+    - **Attach line:** Through `ssh -tt` it exited with 0 after
+      `detach-client` (0.58 s) and after `kill-session` (0.81 s)
+      (finding 21).
+28. **The rights make no visible difference in speed.** The table uses the
+    same harness over the OpenSSH client, one connection per call, minus an
+    empty exec (0.44–0.45 s on the second machine, 0.67 s on the first). Each
+    value comes from one run. A median of 7 calls, a round a median of 3.
+
+    | | First machine, admin | Second machine, admin | Second machine, standard |
+    | --- | --- | --- | --- |
+    | B: one `list-panes` | 27 ms | 42 ms | 45 ms |
+    | A: one PowerShell with one psmux call | 663 ms | 1276 ms | 1097 ms |
+    | C: one round, 1 / 4 / 8 sessions | 1030 / 1281 / 2032 ms | 1274 / 1449 / 1730 ms | 1327 / 1418 / 1623 ms |
+    | D: cold start | 3036 ms | 4153 ms | 2184 ms |
+    | D: one call | 141 ms | 64 ms | 62 ms |
+    | D: one round, 1 / 4 / 8 sessions | 368 / 840 / 1500 ms | 156 / 365 / 720 ms | 164 / 363 / 617 ms |
+    | process table through CIM, inside PowerShell | 548 ms | 311 ms | refused after 5861 ms |
+
+    - **Between the accounts:** On the second machine the two accounts are
+      close. The exception is the cold start, measured once each, which
+      spread from 2.2 s to 4.2 s.
+    - **Between the machines:** The machines differ in hardware, load and
+      network (localhost against LAN). The first column only places the
+      numbers.
+    - **Calls started together:** Inside one warm PowerShell, 9 psmux calls
+      of the standard account took 324–351 ms one after another and
+      158–182 ms started together. On the first machine (finding 10) they
+      took 723–840 ms and 195–227 ms.
+29. **C with 8 sessions fits cmd's line when the script is short.** The
+    harness's C script for 8 sessions has 1484 characters, which make 4014
+    on the command line. On the second machine it returned all 9 answers.
+    Over the OpenSSH client it also ran on the first machine (2032 ms). The
+    failure in finding 8 came from the russh probe's longer script
+    (finding 9).
+30. **psmux's control mode writes a full log.** Each control client writes
+    `~\.psmux\cc_debug.log` in the account's profile. It holds:
+    - the SSH client's address and port;
+    - the session name;
+    - one line per request and one per answer, with the answer in full,
+      pane titles included.
+
+    It was there on both machines, about 5.7 KB after these runs. The attach
+    line writes `ssh_input.log` (psmux report): the SSH variables, console
+    modes and resizes. No typed input was in it. No other log appeared in
+    `~\.psmux`.
+31. **Clean-up on the second machine:**
+    - **Processes:** No process of either account was left: no psmux, no
+      `ping`, and no PowerShell with `-EncodedCommand`.
+    - **Warm server:** A second `nonadmin.py` run of the standard account,
+      after its clean-up, left a `__warm__` server
+      (`server -s __warm__ … --spawner <pid>`). The admin account's clean-up
+      did not reach it, because each account has its own `~\.psmux`.
+      `kill-server` as the standard account answered "no server running",
+      and 3 s later the server was gone. Whether `kill-server` ended it or it
+      ended by itself was not determined.
+    - **Markers:** Both accounts keep the markers of finding 22 in their
+      `~\.psmux`.
+
 ## What this means for §3.1 of the spec
 
 - **D, the worker, is the only candidate that meets the first two
@@ -289,6 +473,14 @@ For A2, C and D, the command line of a program follows the rules of
   - It could read the process table without a new PowerShell (171 ms against
     1176 ms, finding 7). The measured worker only starts programs, so this
     would be an extension.
+  - **It also works for an account without admin rights** (findings 23 to
+    28). Only the process table changes:
+    - **Not through CIM:** WMI refuses such an account over SSH, and the
+      refusal takes longer than the poll budget (finding 23).
+    - **Toolhelp instead:** the worker compiles it once per connection and
+      then takes a snapshot in milliseconds (finding 24).
+  - **psmux by name:** It starts `psmux` by name, and the account's `PATH`
+    finds it wherever winget put it (finding 26).
 - **What D costs:**
   - The transport needs an exec channel with stdin, which it does not have
     today.
@@ -307,9 +499,16 @@ For A2, C and D, the command line of a program follows the rules of
 
 - **Another default shell:** a `DefaultShell` of PowerShell, the case B is
   most exposed to, with both probe lines and `preflight::check` measured
-  again. This needs the maintainer's go, because it changes HKLM.
-- **Accounts:** an account without administrator rights, for psmux, for the
-  process table through CIM, and for the worker.
+  again. This needs the maintainer's go, because it changes HKLM. The
+  second machine would suit it, since its `DefaultShell` is not set either.
+- **Accounts without admin rights:**
+  - a password login (finding 23 covers key logins only);
+  - the 26 arguments of finding 1;
+  - `claude agents --json` (psmux report, finding 14);
+  - winget on a machine where no account has run it yet (finding 25).
+- **Toolhelp in the worker:** It ran in a new PowerShell per call, not
+  inside the worker. Whether the agent check also needs the command line or
+  the full path, which Toolhelp does not give, is open (finding 24).
 - **Concurrent exec channels over one russh connection,** which B would
   need for a round with 8 sessions. The run was stopped by the client's
   memory guard.

@@ -5,7 +5,9 @@ uses the namespace `abtest_wcl`, which `cleanup` ends with `kill-server`.
 
 Usage: python harness.py <section> [...]
 Sections: inject, encoding, latency, worker, control, cleanup
-Environment: WCL_HOST (user@host), WCL_KEY (private key path).
+Environment: WCL_HOST (user@host), WCL_KEY (private key path), WCL_OBS_HOST
+and WCL_OBS_KEY (the account that counts processes through WMI; default the
+same), WCL_CLAUDE=0 (skip the claude rows).
 """
 
 import base64
@@ -21,6 +23,11 @@ KEY = os.path.expanduser(os.environ.get("WCL_KEY", "~/.ssh/id_ed25519"))
 KNOWN = os.path.expanduser(os.environ.get("WCL_KNOWN", "~/.ssh/known_hosts"))
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-i", KEY,
        "-o", "UserKnownHostsFile=" + KNOWN, HOST]
+# The observer counts processes through WMI; an account without admin rights
+# gets "Access denied" there over SSH, so an admin account can observe.
+OBS = ["ssh", "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes",
+       "-i", os.path.expanduser(os.environ.get("WCL_OBS_KEY", KEY)),
+       "-o", "UserKnownHostsFile=" + KNOWN, os.environ.get("WCL_OBS_HOST", HOST)]
 HERE = os.path.dirname(os.path.abspath(__file__))
 ECHO = os.environ.get("WCL_ECHO", os.path.join(HERE, "argv_echo.py")).replace("/", "\\")
 PYTHON = os.environ.get("WCL_PYTHON", "python")
@@ -47,6 +54,11 @@ def ssh(line, stdin=None, timeout=120):
     took = time.perf_counter() - started
     err = b"\n".join(l for l in p.stderr.splitlines() if not any(n in l for n in NOISE))
     return p.returncode, p.stdout, err, took
+
+
+def obs(line, timeout=120):
+    p = subprocess.run(OBS + [line], capture_output=True, timeout=timeout)
+    return p.returncode, p.stdout, p.stderr, 0.0
 
 
 def winquote(arg):
@@ -220,9 +232,10 @@ def section_latency(counts=(1, 4, 8), repeat=7):
         rows[f"B_cmd_round_n{n}_est"] = rows["B_cmd_one_call"] * (n + 1)
         rows[f"A_ps51_round_n{n}_est"] = rows["A_ps51_one_call"] * (n + 1)
     # Constant parts of a status round.
-    rows["claude_agents_json_cmd"] = median([ssh("claude agents --json")[3] for _ in range(3)]) - b
-    rows["D_worker_claude_agents_json"] = median([
-        worker.call("claude", "agents --json", ms=8000)[3] for _ in range(3)])
+    if os.environ.get("WCL_CLAUDE", "1") == "1":
+        rows["claude_agents_json_cmd"] = median([ssh("claude agents --json")[3] for _ in range(3)]) - b
+        rows["D_worker_claude_agents_json"] = median([
+            worker.call("claude", "agents --json", ms=8000)[3] for _ in range(3)])
     code, out, _, _ = ssh(ps_line(
         "(Measure-Command { Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId "
         "| Out-Null }).TotalMilliseconds"))
@@ -247,7 +260,7 @@ def section_worker():
     time.sleep(3)
     probe = ("@(Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | "
              f"Where-Object {{ $_.CommandLine -like '*{marker}*' }}).Count")
-    _, out, _, _ = ssh(ps_line(probe))
+    _, out, _, _ = obs(ps_line(probe))
     print(json.dumps({"workers_left_after_drop": out.decode().strip()}), flush=True)
 
 
@@ -293,7 +306,7 @@ def section_cleanup():
             print(json.dumps({"killed": name}), flush=True)
     code, _, err, _ = ssh(f"psmux -L {NS} kill-server")
     time.sleep(2)
-    _, left, _, _ = ssh(ps_line(
+    _, left, _, _ = obs(ps_line(
         "@(Get-CimInstance Win32_Process -Filter \"Name='psmux.exe'\" | "
         f"Where-Object {{ $_.CommandLine -like '*{NS}*' }}).Count"))
     print(json.dumps({"kill_server": code, "psmux_processes_of_namespace_left": left.decode().strip()}))
