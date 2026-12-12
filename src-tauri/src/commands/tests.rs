@@ -4576,3 +4576,20 @@ async fn an_unconfirmed_attach_points_at_the_shell_only_with_time_left() {
         );
     }
 }
+
+#[test]
+fn attach_nonces_are_valid_tags_and_all_differ() {
+    // The wrapper check accepts only 32 lowercase hex digits; leading zero
+    // bits must keep the length, and two opens must not share a tag.
+    let seen: std::collections::HashSet<String> = (0..64)
+        .map(|_| {
+            let nonce = fresh_attach_nonce();
+            assert!(
+                crate::tmux::attach_confirmation::WrapperStream::new(nonce.clone()).is_ok(),
+                "invalid tag: {nonce}"
+            );
+            nonce
+        })
+        .collect();
+    assert_eq!(seen.len(), 64);
+}

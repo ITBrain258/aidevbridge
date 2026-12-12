@@ -104,9 +104,8 @@ fn default_port_dto() -> u16 {
 
 /// A random id for a host saved in `settings.toml`, INDEPENDENT of the
 /// runtime `host_id`s (`h0`, `h1`, ... from `next_host_id` in `commands.rs`).
-/// Uses the `seed_rng()` helper instead of `rand::rng()` (`ThreadRng`): there
-/// is no async reason here (no `.await` to cross), but it is the one random
-/// source of the `commands` module, and a second one would gain nothing.
+/// Uses the `seed_rng()` helper of `commands.rs`, though there is no async
+/// reason here (no `.await` to cross).
 fn new_host_id() -> String {
     // In rand 0.10 `.random()` lives in `RngExt`, not `Rng`; see the same
     // import in `tmux::names` for `.random_range()`.
