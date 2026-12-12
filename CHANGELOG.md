@@ -6,6 +6,10 @@ privately, still under the name agentbridge.
 
 ## [Unreleased]
 
+### Fixed
+
+- Terminal: A link that an agent breaks over several rows, as Claude Code does at the right edge, was underlined and opened only in its top row. On hosts with tmux 3.6 the app now gets the link itself from tmux: Ctrl+click on any of its rows opens the whole address at once if the rows spell it exactly, and otherwise asks first. Only the row under the pointer is underlined, and its tooltip names the full address. On other tmux versions nothing changes yet.
+
 ### Changed
 
 - Host check: The first row names the host's operating system: Linux, Linux in WSL, macOS, Windows or another Unix. A Windows host is told that it is one, instead of "base64 is not available on this host", and gets no tmux and base64 rows, since they cannot be checked there. A macOS host is told that terminals can't open there yet; before, the check could pass and opening a terminal failed later. Support for both is in the works.
