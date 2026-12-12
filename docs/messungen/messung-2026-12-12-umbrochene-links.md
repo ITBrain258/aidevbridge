@@ -174,15 +174,15 @@ change on its branch, on both hosts, each run with its own sockets.
   error. It got no feature and no OSC 8, and its recording equaled the one
   without. The app sends no `-T` there.
 - **Which opens get `-T`:** only the bound attach, on the own and on the
-  default socket. On 3.6 that is how the app opens:
-  - from the list,
-  - a tile restored at start,
-  - a new session,
-
-  each after a list wrote the session's binding. An attach by name, used
-  only when the list could not bind a session, stays without `-T`. It sends
-  no command on the control connection, and the version query should not
-  make it send one.
+  default socket: a tile that holds its session's binding from a list.
+  - **From the code, not measured per path:** the open from the list, a
+    tile restored at start and a new session all mount after a list wrote
+    the binding.
+  - **By name:** a tile without a binding attaches by name and stays
+    without `-T`. That attach sends no command on the control connection,
+    and the version query should not make it send one.
+  - **Cost:** one more command on the control connection per bound open,
+    within the open's deadline.
 - **The check in the frontend:** the recordings with `-T` were replayed in
   `@xterm/headless` 6.0.0, and so were the Claude Code recordings of this
   note.
@@ -192,7 +192,9 @@ change on its branch, on both hosts, each run with its own sockets.
     into the scrollback. That is 5 of 5 in each recording with `-T`, and 2
     of 2, 2 of 2 and 8 of 8 in the Claude Code ones.
   - **The tooltip:** it names the full target whenever the hovered row
-    alone does not show it, also for a link that opens at once.
+    alone does not show it, also for a link that opens at once. A target
+    that Ctrl+click does not open, such as `file:` from `ls --hyperlink`,
+    gets no tooltip; such links now arrive on 3.6 too.
   - **A known limit:** a later row that reads like a host name without a
     scheme, such as `bank.example/login` under `https://evil.example/`,
     still opens at once. The first row shows the real host.
