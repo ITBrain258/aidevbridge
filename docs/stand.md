@@ -49,6 +49,7 @@ The full German text of each point, as of 2026-12-08, is in the
 | 21 | Review of 2026-11-28 | open | Two test gaps and a latent Windows case are left; option C needs its own spec. |
 | 22 | "New session" dialog (spec 2026-12-06) | hands | Check it at the real window, on an Android device and with a screen reader; the dot-name rule (spec §9 item 5) awaits a decision. |
 | 23 | Hosts on macOS and Windows (spec 2026-12-12) | open | Phase 1 (detection, messages, seams) on the branch `feat/host-platforms`, Windows next; see the [plan](plans/2026-12-12-host-platforms.md). |
+| 24 | Links over several rows | decision | The maintainer chooses the way: OSC 8 only, or also a guess from the text for tmux 3.3a (see the note). |
 
 ## Notes
 
@@ -252,6 +253,20 @@ The full German text of each point, as of 2026-12-08, is in the
   The host test cleans up only when all assertions hold and does not check
   after "denied" that nothing was created. Open decision (spec §9 item 5): a
   leading dot switches on "Show hidden entries" by itself, never discussed.
+- **24.** Reported by the maintainer on 2026-12-12 and
+  [measured](messungen/messung-2026-12-12-umbrochene-links.md) the same day.
+  - **Cause:** Claude Code breaks a long URL into rows itself, so xterm sees
+    separate rows, and the WebLinks addon finds only the piece in the row
+    under the pointer. A soft wrap is not affected.
+  - **What Claude Code already sends:** an OSC 8 link with the full URL. tmux
+    3.6 forwards it only to a client with the terminal feature `hyperlinks`,
+    which the app does not request yet.
+  - **The ways to choose from:**
+    - OSC 8: the client asks tmux for `hyperlinks`, and `linkShowsTarget`
+      joins the pieces of a link over several rows. This works only on tmux
+      3.4 or later.
+    - Also a guess from the text for tmux 3.3a and programs without OSC 8.
+      It can join a URL with the next row's first word.
 
 ## Last check
 
