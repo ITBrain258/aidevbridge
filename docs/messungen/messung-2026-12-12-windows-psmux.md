@@ -131,6 +131,70 @@ psmux writes a diagnostic log, `~\.psmux\ssh_input.log`, when a client runs
 over SSH: the Windows build, console modes and the `SSH_CONNECTION` addresses.
 It does not record keystrokes (`verbose=false`).
 
+## Second run: Claude Code in a psmux pane, and the terminal
+
+Same day, same setup. Claude Code 2.1.346 was started over SSH in a psmux
+session:
+- **Session:** `new-session -d -s cc -c <empty test folder>`, then
+  `set -t cc allow-set-title on`.
+- **Agent:** `claude --permission-mode default`, with `DISABLE_AUTOUPDATER=1`
+  set.
+- **Sampling:** `sample.ps1` read
+  `#{pane_title}|#{pane_current_command}|#{alternate_on}` every 0.2 to 1 s.
+- **Ending:** Claude ended with `/exit`, then the namespace was ended. No
+  agent or psmux process was left, and the declined `mkdir` created
+  nothing.
+
+11. **Claude Code found its login after the SSH key login.** Its banner
+    showed the subscription; there was no new sign-in.
+12. **Claude's titles:**
+    - The shapes were `claude` on the folder trust dialog, `✳ Claude Code`
+      when idle, and `✳ <topic>` after the first prompt, when Claude named
+      the session.
+    - The title did not change while Claude waited at a permission prompt.
+    - No spinner title showed with 0.2 s sampling during a 3 s turn.
+    - Claude's titles arrived without the `Administrator:` decoration that
+      cmd's `title` got (finding 7).
+    - As on Linux, the title alone cannot tell waiting from idle, and the
+      app takes Claude's status from `claude agents --json`.
+13. **`#{pane_current_command}` followed the foreground program:**
+    `claude` while Claude ran, `bash` while its tool ran a shell command
+    (Git Bash), briefly `git` at start, and `cmd` after `/exit`.
+    `#{alternate_on}` stayed 0, because Claude renders inline.
+14. **`claude agents --json` over SSH listed the agent** as `kind=interactive`,
+    `status=waiting`, `waitingFor=permission prompt`, with `pid` = its
+    `claude.exe`. These are the fields `status.rs` reads.
+    - From a process without administrator rights on the desktop, the same
+      call left this agent out and gave no `status` for the other rows. The
+      likely reason is that it cannot inspect the elevated process; this
+      was not measured further.
+    - The query has to run in the same security context as the agents.
+15. **Pane to agent through the process tree:** the parent of `claude.exe`
+    was the pane process `#{pane_pid}` (cmd). `Win32_Process.ParentProcessId`
+    gives the mapping that `/proc` gives on Linux. The agent ran in Windows
+    session 0, the session of sshd's children.
+16. **The terminal over a PTY channel** (`ssh -tt` with stdin held open,
+    6 to 8 s of output):
+    - **Attaching by name works.** `attach-session -t cc` and `-t =cc` sent a
+      full repaint (`ESC[2J`, `ESC[H`), switched on the alternate screen
+      (`ESC[?1049h`), mouse modes (`ESC[?100xh`) and bracketed paste
+      (`ESC[?2004h`), and showed Claude's screen.
+    - **Status line:** psmux's status line showed by default and was gone
+      after `set -t cc status off`.
+    - **Outer title:** The title sent to the outer terminal was the SSH
+      session's console, `C:\WINDOWS\system32\conhost.exe`, not the pane
+      title.
+    - **Attaching by session ID fails.** `attach-session -t '$6'` failed with
+      `psmux: can't find session:abtest_win__cc`, although `$6` was `cc`.
+    - **`attach-session` inside `if-shell -F …` attached nothing** and
+      printed nothing (90 bytes, only the console setup).
+    - **Consequence:** The app's guarded attach by session ID
+      (`attach_guard` in `tmux/session_binding.rs`) does not work on
+      psmux 3.4.0. An attach would have to use the exact name `=name`, and
+      the race check before it would need another form.
+    - **Not measured:** a resize from the client (ssh without a terminal
+      cannot change the window size), mouse input and input latency.
+
 ## First look at a macOS host
 
 These are read-only checks over SSH on a Mac with macOS 26.6.2 on x86_64,
@@ -150,13 +214,11 @@ login shell `/bin/zsh`, uid 501, no zsh startup files:
 
 ## Still open
 
-- **The terminal over the PTY channel:** rendering, resize, the alternate
-  screen, `status off`, the mouse, and an attach through the guard
-  (`if-shell -F … attach-session`).
-- **Real agents in a psmux pane over SSH:** the shape of their titles and
-  OSC titles, `claude agents --json` on Windows, whether Claude Code finds
-  its login after an SSH key login, and how to map a pane to its agent
-  through the process tree.
+- **The terminal:** resize from the client, mouse input and input latency,
+  best measured through the app's own SSH transport rather than `ssh -tt`.
+- **A race-free attach on psmux:** attaching by ID and attaching inside
+  `if-shell` both fail (finding 16).
+- **Codex and other agents on Windows:** their titles in a psmux pane.
 - **Scale and lifetime:** the cost of a whole status round with several
   sessions, which means several psmux servers, and what happens to psmux
   sessions at logoff and reboot.

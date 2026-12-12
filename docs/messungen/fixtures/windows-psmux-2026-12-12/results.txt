@@ -106,3 +106,37 @@ PATH=/usr/bin:/bin:/usr/sbin:/sbin
 tmux not in PATH; no tmux or brew in /opt/homebrew/bin, /usr/local/bin, /opt/local/bin; no ~/.local/bin/claude
 ls /proc: No such file or directory
 TMPDIR=/var/folders/…/T/  TMUX_TMPDIR unset
+
+== Second run: Claude Code 2.1.346 in psmux session cc ($6), started over SSH
+setup over SSH: new-session -d -s cc -x 120 -y 35 -c <test folder> ; set -t cc allow-set-title on
+                -> $6|%1|1628|cmd|<test folder>
+send-keys: set DISABLE_AUTOUPDATER=1&& claude --permission-mode default
+sample.ps1 rows (time, title|pane_current_command|alternate_on):
+  start  0.1s  claude|claude|0            (screen: folder trust dialog)
+  idle   0.1s  claude|git|0
+         1.2s  ✳ Claude Code|claude|0      (screen: banner with the subscription, prompt)
+  prompt "Run exactly this shell command and nothing else: echo psmux-probe"
+         0.1s  ✳ Claude Code|claude|0
+         1.4s  ✳ Psmux-probe shell echo|bash|0
+         3.3s  ✳ Psmux-probe shell echo|claude|0   (echo ran without a prompt)
+  prompt "Run exactly this shell command and nothing else: mkdir probe-dir" (0.2 s sampling)
+         0.1s  ✳ Psmux-probe shell echo|claude|0   (unchanged for 20 s; screen: "Do you want to proceed?")
+
+claude agents --json, run over SSH while the prompt was open (other sessions' names left out):
+  kind=background  state=blocked  (5 rows, other projects)
+  kind=interactive status=idle    pid=<other>      (another Claude session)
+  kind=interactive status=busy    pid=<other>      (another Claude session)
+  kind=interactive status=waiting pid=6552 waitingFor=permission prompt cwd=<test folder>
+the same call from a non-elevated desktop process: 7 rows, pid 6552 missing, no status on the interactive rows
+claude.exe processes: pid=6552 ppid=1628 (= #{pane_pid}) Windows session 0; the other two in session 2
+
+Attach over ssh -tt with stdin held open (6-8 s), counted in the captured bytes:
+  attach-session -t cc   2741-2905 bytes, ESC[?1049h 1, ESC[2J 1, ESC[H 1, mouse ESC[?100xh 17, ESC[?2004h 1,
+                         status line shown; outer OSC title "C:\WINDOWS\system32\conhost.exe"
+  attach-session -t =cc  2742 bytes, same, Claude Code screen visible
+  set -t cc status off & attach-session -t cc   2742 bytes, no status line
+  attach-session -t $6   136 bytes: "psmux: can't find session:abtest_win__cc"
+  set -g status off ; attach-session -t $6      136 bytes: same error
+  if-shell -F -t $6 "#{==:#{session_id},$6}" "attach-session -t '$6'" "display-message -p GUARD_REJECT"
+                         90 bytes, no text, no attach
+Cleanup: /exit, kill-session -t =cc, kill-server; psmux 0, claude.exe in session 0: 0, abtest files 0
