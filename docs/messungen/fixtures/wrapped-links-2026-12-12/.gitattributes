@@ -1,0 +1,2 @@
+# Raw bytes as tmux sent them, CRLF included.
+*.bin binary

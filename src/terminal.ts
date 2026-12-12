@@ -14,6 +14,7 @@ import { listen } from "@tauri-apps/api/event";
 import { fontSizeKeyChange, isAppChord, isPlainCtrlAppKey, matchAction } from "./keymap";
 import { clipboardKeyAction, decodeOsc52, sanitizePaste } from "./terminal-clipboard";
 import { FitWithoutScrollbar } from "./terminal-fit";
+import { linkShowsTarget, rangeShowsTarget } from "./terminal-links";
 import type { OpenQueue } from "./terminal-open-queue";
 import { clampFontSize, onTerminalPrefsChanged, setTerminalPrefs, terminalPrefs } from "./terminal-prefs";
 import { currentTheme, themeParts, type AccentId, type BaseId, type ThemeId } from "./theme";
@@ -488,6 +489,10 @@ export function mountTerminal(
     // The primary button only: xterm calls `activate` for any button released
     // on the link, the middle one too.
     if (disposed || !event.ctrlKey || event.button > 0) return false;
+    return isHttpTarget(text);
+  }
+
+  function isHttpTarget(text: string): boolean {
     let url: URL;
     try {
       url = new URL(text);
@@ -510,40 +515,13 @@ export function mountTerminal(
     });
   }
 
-  // With OSC 8 the visible text is free, and an attacker can shape terminal
-  // output (spec 2026-07-25 §8.3): "docs" can point to a foreign page. If the
-  // text does not show its target, Ctrl+click does not open the link yet; it
-  // opens the confirmation with the full target (`confirmLink`).
+  // With OSC 8 the visible text is free: if it does not show its target
+  // (`linkShowsTarget`, also over several rows), Ctrl+click does not open the
+  // link yet; it opens the confirmation with the full target (`confirmLink`).
   function activateOscLink(event: MouseEvent, text: string, range: IBufferRange): void {
     if (!isHttpLinkClick(event, text)) return;
-    if (linkShowsTarget(text, range)) sendOpenLink(text);
+    if (linkShowsTarget(term.buffer.active, text, range)) sendOpenLink(text);
     else confirmLink(event.clientX, event.clientY, text);
-  }
-
-  /** Does the visible text of the OSC 8 link show exactly its target `text`?
-   * The same address in another spelling counts (`new URL` normalizes host
-   * and path); any other text does not, nor does one that is no address. */
-  function linkShowsTarget(text: string, range: IBufferRange): boolean {
-    try {
-      return new URL(visibleLinkText(range)).href === new URL(text).href;
-    } catch {
-      return false;
-    }
-  }
-
-  /** The visible text in the range of an OSC 8 link. xterm reports the range
-   * 1-based with an inclusive end. In xterm 6 an OSC 8 link lies on one line;
-   * the loop still joins several lines. */
-  function visibleLinkText(range: IBufferRange): string {
-    let visible = "";
-    for (let y = range.start.y; y <= range.end.y; y++) {
-      const line = term.buffer.active.getLine(y - 1);
-      if (!line) return "";
-      const start = y === range.start.y ? range.start.x - 1 : 0;
-      const end = y === range.end.y ? range.end.x : undefined;
-      visible += line.translateToString(true, start, end);
-    }
-    return visible.trim();
   }
 
   // The tooltip over a link: a `title` on xterm's root element. The browser
@@ -553,12 +531,15 @@ export function mountTerminal(
     if (options?.linkHint) (term.element ?? el).title = options.linkHint;
   }
 
-  // If an OSC 8 link does not show its target, the tooltip names it before
-  // the hint: already on hover, not only on the click.
+  // If the hovered range alone does not show the target, the tooltip names it
+  // before the hint: already on hover, not only on the click. That includes a
+  // link over several rows that opens at once, since xterm underlines only
+  // the hovered row. Like `activate`, it checks the scheme a second time:
+  // xterm makes no link of a target that is not http(s) in the first place.
   function showOscLinkHint(_event: MouseEvent, text: string, range: IBufferRange): void {
     const hint = options?.linkHint;
-    if (!hint) return;
-    (term.element ?? el).title = linkShowsTarget(text, range) ? hint : `${text}\n${hint}`;
+    if (!hint || !isHttpTarget(text)) return;
+    (term.element ?? el).title = rangeShowsTarget(term.buffer.active, text, range) ? hint : `${text}\n${hint}`;
   }
 
   function hideLinkHint(): void {

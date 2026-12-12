@@ -20,3 +20,35 @@ pub use socket::{OwnSocket, SocketKind, TmuxSocket, DEFAULT_SOCKET_NAME};
 /// also for a client that attaches by hand. `;` is tmux's command separator,
 /// as an argv element of its own as in `prepare_server`.
 pub const HIDE_STATUS: [&str; 5] = ["set", "-g", "status", "off", ";"];
+
+/// What the app's attaching tmux client asks tmux for beyond `TERM`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClientFeatures {
+    /// No `-T`.
+    Plain,
+    /// `-T hyperlinks`: tmux passes OSC 8 links on to this client. Without
+    /// the feature, tmux 3.4 and later drop them; an agent that breaks a
+    /// long URL into rows itself then leaves only the text of each row
+    /// (`messung-2026-12-12-umbrochene-links.md`). The flag belongs to this
+    /// client only: it changes no option of the server.
+    Hyperlinks,
+}
+
+impl ClientFeatures {
+    /// From the installed `tmux -V`. An unmeasured or missing answer gives
+    /// [`Self::Plain`].
+    pub fn for_installed(version: Option<inventory::MeasuredVersion>) -> Self {
+        match version {
+            Some(version) if version.forwards_hyperlinks() => Self::Hyperlinks,
+            _ => Self::Plain,
+        }
+    }
+
+    /// The client flags, placed before the socket flag.
+    pub(crate) fn args(self) -> &'static [&'static str] {
+        match self {
+            Self::Plain => &[],
+            Self::Hyperlinks => &["-T", "hyperlinks"],
+        }
+    }
+}
