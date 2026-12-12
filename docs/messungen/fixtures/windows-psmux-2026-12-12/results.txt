@@ -1,0 +1,108 @@
+Console output of the psmux spike on 2026-12-12, copied from the session.
+<host> replaces the machine name and <user> the account. The ssh client's
+post-quantum warning lines are left out.
+
+== Win32-OpenSSH on localhost
+banner: SSH-2.0-OpenSSH_for_Windows_9.5
+DefaultShell: not set (cmd.exe)
+ssh <user>@localhost 'ver': Microsoft Windows [Version 10.0.26300.10251]
+
+== psmux -V over SSH
+tmux 3.4.0
+psmux 3.4.0 (20aa1d7 2026-10-13)
+
+== Persistence 1: detached session, SSH session ends
+ssh: psmux -L abtest_win new-session -d -s m1 & echo rc=%errorlevel%
+rc=0
+(3 s later, new SSH session)
+ssh: psmux -L abtest_win list-sessions -F "#{session_name}|#{session_id}|#{session_created}|#{session_windows}"
+m1|$0|1797073749|1
+
+== Persistence 2: attached client, ssh client killed with SIGKILL
+(ssh -tt with stdin at EOF: the client ended at once and created no session;
+ the run below holds stdin open with `sleep 40 | ssh -tt ...`)
+while attached:
+  list-clients -F "#{client_tty}": /dev/pts/9548
+  list-sessions: m1 attached=0 / m2 attached=1
+after the kill:
+  list-sessions: m1 attached=0 / m2 attached=0
+
+== Control: plain background process under Win32-OpenSSH
+ssh: start "" /b ping -n 60 127.0.0.1 >NUL & ping -n 7 127.0.0.1 >NUL
+PING processes before: 0
+PING processes while the SSH session is open: 2
+PING processes after the SSH session ended: 0
+
+== Token of an SSH key login (account in Administrators)
+whoami /groups: BUILTIN\Administrators ... Enabled group, Group owner
+                Mandatory Label\High Mandatory Level S-1-16-12288
+
+== formats.ps1 (sessions m1 and m2 existed; m3 is created by the script)
+session m1 = $0, pane = %1
+[BEGIN display-message] rc=0      B|8920|1797073797          (8920 is m2's server)
+[version/socket] rc=0             V|3.4.0|C:\Users\<user>\.psmux/abtest_win
+[LIST_FORMAT] rc=0                L|9396|1797073749|$0|m1
+                                  L|8920|1797073797|$1|m2
+[SESSIONS] rc=0                   Q|$0|1 / Q|$1|1
+[RESOLVE_FORMAT] rc=0             R|9396|1797073749|$0|@1|%1|10116|1|1
+[PANES] rc=0                      P|$0|@1|%1|10116|1|1|0|0|0|1797073749|0|1
+                                  P|$1|@1|%1|7576|1|1|0|0|0|1797073797|0|1
+[pane_title/current_command]      T|%1|<host>|cmd  (both panes)
+[list-commands guard] rc=0        printed the whole command help (format ignored)
+[if-shell -F true branch] rc=0    GUARD_TRUE
+[if-shell -F false branch] rc=0   GUARD_FALSE
+[chain with ;] rc=0               ONE / TWO
+[-u flag] rc=0                    U_OK
+[set exit-empty/history/overrides] rc=0   history-limit 12345
+[new-session -P -F CREATE] rc=0   C|13936|1797073860|$3|@1|%1|4928
+[user option @x] rc=0             X|hello
+[exact target =m3] rc=0           (empty)
+[capture-pane -t %1] rc=0         (empty; three sessions each had a %1)
+[list-clients J] rc=0             (empty; no client attached at that time)
+[resize-window] rc=0              (empty)
+[kill-session m3] rc=0            (empty)
+extra: capture-pane -p -t '$0:%1' -> psmux: can't find window: %1
+
+== Titles (session m1, pane shell cmd.exe)
+default: pane_title = <host>
+after `set -g allow-set-title on` and cmd `title AGENT_TITLE_TEST2`: <host>
+after `set -t m1 allow-set-title on`:
+  Administrator:  AGENT_TITLE_TEST2 - ping  -n 30 127.0.0.1
+pane_current_command while ping ran: PING
+
+== Cost of one call (local, median of 8 after one warm-up, list-sessions)
+psmux direct                           median    108 ms   min     94   max    148
+cmd /c psmux                           median    148 ms   min    128   max    161
+powershell 5.1 -EncodedCommand         median    528 ms   min    494   max    538
+pwsh 7 -EncodedCommand                 median    738 ms   min    674   max    859
+
+== controls.ps1 (only session c1 existed, created from pwsh, so its pane shell was pwsh)
+has-session =c1 rc=0
+has-session =does_not_exist rc=1
+size before: 120x30
+size after resize-window -x 100 -y 25: 100x25
+show -g after the sets: status off | exit-empty off | history-limit 2000
+show -g terminal-overrides: terminal-overrides[0] *:smcup@:rmcup@
+200 numbered lines, escape codes stripped before counting:
+target c1: history LINE_1..LINE_176 (176 of 176 lines), visible LINE_177..LINE_200 (24)
+target %1: history LINE_1..LINE_176 (176 of 176 lines), visible LINE_177..LINE_200 (24)
+history_size|limit|height: 176|2000|25
+first history lines with -e: \e[0mLINE_1\e[0m / \e[0mLINE_2\e[0m
+
+== list-clients with a client attached over ssh -tt (session c1)
+J|12628|1797074254|/dev/pts/12628||attached,UTF-8|0|0|$4
+(fields: client_pid|client_created|client_tty|client_uid|client_flags|client_readonly|client_control_mode|session_id)
+
+== Cleanup
+kill-session per test session, then psmux -L abtest_win kill-server
+psmux processes: 0, PING processes: 0, abtest_win files in ~\.psmux: 0
+
+== macOS host (read-only, over SSH)
+macOS 26.6.2 (25G83), x86_64, /bin/zsh, uid 501, no zsh startup files
+printf %s 'aGFsbG8=' | base64 -d        -> hallo, rc 0
+printf %s 'aGFsbG8=' | base64 -D        -> hallo, rc 0
+printf %s 'aGFsbG8=' | base64 --decode  -> hallo, rc 0
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+tmux not in PATH; no tmux or brew in /opt/homebrew/bin, /usr/local/bin, /opt/local/bin; no ~/.local/bin/claude
+ls /proc: No such file or directory
+TMPDIR=/var/folders/…/T/  TMUX_TMPDIR unset
