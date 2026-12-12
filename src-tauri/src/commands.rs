@@ -1720,9 +1720,10 @@ async fn connect_host_core(
 /// line the user reads.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct SessionError {
-    /// Exactly four values: `"duplicate"`, `"outcome_unknown"`,
+    /// Exactly six values: `"duplicate"`, `"outcome_unknown"`,
     /// `"shell_stdout"` (nothing created, the shell writes to standard
-    /// output) and `"other"`.
+    /// output), `"windows_host"` and `"macos_host"` (nothing created, the app
+    /// does not work with the host's system yet) and `"other"`.
     pub kind: String,
     pub message: String,
 }
@@ -1885,12 +1886,25 @@ pub async fn create_session_impl(
         ));
     }
 
-    let transport = state
+    let host = state
         .ready_host(&host_id)
         .ok_or_else(|| SessionError::other("host not connected"))?;
 
     let client = OwnTmuxClient::new(&state.own_socket);
-    let transport = transport.command(deadline);
+    let transport = host.command(deadline);
+    // Before anything of tmux, as in the list: on macOS the create would
+    // succeed and leave a session no terminal can open, and the frontend's
+    // block needs a list first (host platforms spec 2026-12-12 §4.3).
+    inventory::platform_gate(&host, &transport)
+        .await
+        .map_err(|error| match error.code {
+            inventory::WINDOWS_HOST | inventory::MACOS_HOST => SessionError {
+                kind: error.code.into(),
+                message: error.message,
+            },
+            // The probe itself failed: nothing was created.
+            _ => SessionError::other(error.message),
+        })?;
     // If the shell writes to standard output, tmux would create the session,
     // but its confirmation would be unreadable and no list would show it
     // (`SHELL_STDOUT`); every further attempt would create one more. The

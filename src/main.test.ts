@@ -2652,6 +2652,35 @@ describe("main: replacing, the limits and finding the tile again (grid spec 2026
     expect(hostActionButton("h1", "New session").hasAttribute("aria-disabled")).toBe(false);
   });
 
+  // Host platforms spec 2026-12-12 §4.3: the backend refuses a create on a
+  // macOS host even when no list has said so yet; from then on the
+  // frontend blocks as well.
+  it("when the backend refuses with macos_host, the notice names the system and New session is blocked", async () => {
+    await setupTwoHostsThreeSessions();
+    expandHost("h1");
+    hostActionButton("h1", "New session").click();
+    await flush();
+    const panel = document.querySelector(".dialog-panel")!;
+    const base = invokeMock.getMockImplementation()!;
+    const refusal = "this is a macOS host. aidevbridge can't open terminals on macOS hosts yet; support is in the works.";
+    invokeMock.mockImplementation((command: string, rawArgs?: unknown) => {
+      if (command === "create_session") return Promise.reject({ kind: "macos_host", message: refusal });
+      return base(command, rawArgs as never);
+    });
+
+    panel.querySelector<HTMLInputElement>("input[name=sessionName]")!.value = "fresh";
+    Array.from(panel.querySelectorAll("button")).find((button) => button.textContent === "Create session")!.click();
+    await flush();
+
+    const banner = document.querySelector<HTMLElement>(".global-error-banner")!;
+    expect(banner.hidden).toBe(false);
+    expect(banner.textContent).toContain(
+      "New session is blocked on h1: it is a macOS host, and aidevbridge can't open terminals there yet.",
+    );
+    expect(hostActionButton("h1", "New session").getAttribute("aria-disabled")).toBe("true");
+    expect(hostActionButton("h1", "New session").title).toBe("New session isn't possible on a macOS host yet.");
+  });
+
   it("an error after the limit notice has the danger tone again", async () => {
     await setupTwoHostsThreeSessions({}, [...h1Full, h1Over]);
     expandHost("h1");

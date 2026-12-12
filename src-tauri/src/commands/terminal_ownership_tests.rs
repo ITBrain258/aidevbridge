@@ -315,6 +315,8 @@ async fn active_terminal_pumps_do_not_keep_the_app_state_alive() {
 async fn duplicate_name_does_not_hide_an_unconfirmed_restore_mutation() {
     let (fixture, state) = connected().await;
     fixture.script_control(vec![
+        // The system probe before the create (`platform_gate`).
+        (Some(0), "Linux 6.8.0-49-generic\n", ""),
         // `tmux -V` before the create: the shell prints nothing with it.
         (Some(0), "tmux 3.4\n", ""),
         (Some(0), "", ""),
@@ -341,7 +343,7 @@ async fn duplicate_name_does_not_hide_an_unconfirmed_restore_mutation() {
     assert!(error.message.contains("Cleanup outcome"));
     assert_eq!(
         fixture.command_count(),
-        7,
+        8,
         "no retry or fresh cleanup after the unconfirmed restore"
     );
     finish(fixture, state).await;

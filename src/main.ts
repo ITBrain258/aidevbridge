@@ -2219,15 +2219,15 @@ export function main(): void {
           return;
         }
         const message = String((error as { message?: unknown } | null)?.message ?? error);
-        if (kind === "shell_stdout") {
+        if (kind === "shell_stdout" || kind === "windows_host" || kind === "macos_host") {
           // The backend checked before creating and created nothing: the
-          // shell writes to stdout. The list did not know yet (right after
-          // connecting, or after a list error of another kind); from now on
-          // the frontend blocks as well, until a list without this error
-          // comes.
-          state.setSessionListError(hostId, { code: "shell_stdout", message });
+          // shell writes to stdout, or the app does not work with the host's
+          // system yet. The list did not know yet (right after connecting,
+          // or after a list error of another kind); from now on the frontend
+          // blocks as well, until a list without this error comes.
+          state.setSessionListError(hostId, { code: kind, message });
           const label = state.hosts.find((h) => h.id === hostId)?.label ?? hostId;
-          showGlobalError(t("sessionDialog.shellOutput", { host: label }), message);
+          showGlobalError(t(NEW_SESSION_BLOCKED[kind], { host: label }), message);
           return;
         }
         if (kind === "outcome_unknown") {

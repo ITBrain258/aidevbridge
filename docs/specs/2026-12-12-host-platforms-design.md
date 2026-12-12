@@ -194,10 +194,16 @@ Step 1b:
   exec per connection, and every further list starts with `tmux -V` as
   before.
 - A Windows host fails the list with the code `windows_host`, a macOS host
-  with `macos_host`. Neither gets a tmux command. The sidebar names the system
-  in the box of the list. It leaves out "Retry", because the connection keeps
-  the system it found. "New session" is blocked with its own reason, in the
-  sidebar and on every other way to it.
+  with `macos_host`. The sidebar names the system in the box of the list. It
+  leaves out "Retry", because the connection keeps the system it found.
+  "New session" is blocked with its own reason, in the sidebar and on every
+  other way to it.
+- The same check (`platform_gate`) runs before the status poll, the folder
+  list, a new folder and a new session. So neither system gets a tmux or
+  POSIX line, not even before the first list has answered. A failed poll
+  marks the status stale and leaves the list's code in place. A refused
+  `create_session` carries the code as its kind, and the frontend blocks from
+  then on.
 - Not built: the system next to the name of every host. The row has little
   room at 240 px, and a "Linux" on every row says little. The host check
   shows the system, and a Windows or macOS host says so in its box.
