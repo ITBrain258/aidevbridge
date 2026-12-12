@@ -156,7 +156,12 @@ impl HostCheck {
 /// Detects the system (`platform::detect`), then runs the tool probes of
 /// `run` where they make sense.
 pub async fn check(t: &dyn Transport) -> anyhow::Result<HostCheck> {
-    let platform = crate::platform::detect(t).await?;
+    check_for(crate::platform::detect(t).await?, t).await
+}
+
+/// `check` for a system that is already known, such as the one a connection
+/// keeps (`HostConnection::platform`).
+pub async fn check_for(platform: HostPlatform, t: &dyn Transport) -> anyhow::Result<HostCheck> {
     let tools = match platform.runs_posix_probes() {
         true => Some(run(t).await?),
         false => None,

@@ -19,7 +19,7 @@
 // tests look for and which gives the text buttons their hover underline
 // (styles.css).
 
-import { AppState, isOpenable, sessionKeyOf, socketOf, type Host, type HostState, type Session, type SessionSocket } from "../state/app-state";
+import { AppState, isOpenable, sessionKeyOf, socketOf, type Host, type HostState, type NewSessionBlock, type Session, type SessionSocket } from "../state/app-state";
 import { waitingSessions } from "../state/attention";
 import { computeMenuPosition } from "./menu-position";
 import { buildCredentialField, type CredentialField } from "./credential-field";
@@ -33,8 +33,29 @@ import { titleWithShortcut } from "./shortcut-title";
 import { agentStatusView, buildStatusPill } from "./status-pill";
 import { buildTileNumber } from "./tile-number";
 import { createWaitingLane, openOptions } from "./waiting-lane";
-import { t } from "../i18n/t";
+import { t, type TranslationKey } from "../i18n/t";
 import { isAndroid } from "../platform";
+
+/** The tooltip of a blocked "New session" button (`AppState.newSessionBlock`). */
+const NEW_SESSION_BLOCKED_TITLE: Record<NewSessionBlock, TranslationKey> = {
+  shell_stdout: "sidebar.action.newSessionShellOutput",
+  windows_host: "sidebar.action.newSessionWindowsHost",
+  macos_host: "sidebar.action.newSessionMacosHost",
+};
+
+/** The sentence of a failed session list per error code; any other code gets
+ * `sidebar.sessions.loadFailed`. A shell that writes into the answers has its
+ * own sentence, because "Retry" only helps once its startup file is cleaned
+ * up: `shell_stdout` is text on standard output, `shell_output` messages on
+ * standard error or only empty lines (`commands/inventory.rs::VersionAnswer`).
+ * `windows_host` and `macos_host` name a system the app does not work with
+ * yet (host platforms spec 2026-12-12 §4.3). */
+const SESSION_LIST_MESSAGES: Partial<Record<string, TranslationKey>> = {
+  shell_stdout: "sidebar.sessions.shellOutput",
+  shell_output: "sidebar.sessions.shellMessages",
+  windows_host: "sidebar.sessions.windowsHost",
+  macos_host: "sidebar.sessions.macosHost",
+};
 
 /** The server and session that a "Kill" question means. Without a binding
  * all fields are `null`, and only the name is left. */
@@ -730,17 +751,17 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     button.setAttribute("aria-label", label);
     button.title = titleWithShortcut(label, "session.new");
     appendIconBox(button, "plus");
-    // If the shell writes text to standard output, a new session could be
-    // neither confirmed nor shown (`AppState.shellBlocksNewSession`). The box
-    // of the session list names the remedy.
-    const shellPrints = state.shellBlocksNewSession(host.id);
-    if (shellPrints) button.title = t("sidebar.action.newSessionShellOutput");
+    // A shell that writes text to standard output, or a system the app does
+    // not work with yet, blocks a new session (`AppState.newSessionBlock`).
+    // The box of the session list says why.
+    const block = state.newSessionBlock(host.id);
+    if (block) button.title = t(NEW_SESSION_BLOCKED_TITLE[block]);
     button.disabled = host.state !== "connected";
     // On a connected host the block has a reason worth hearing, so the button
     // stays focusable (`aria-disabled` instead of `disabled`, as the stepper
     // in settings-terminal.ts): the arrow keys reach it, and the reason is
     // its description. `title` alone reaches only the pointer.
-    const blocked = shellPrints && !button.disabled;
+    const blocked = block !== null && !button.disabled;
     if (blocked) {
       button.setAttribute("aria-disabled", "true");
       const reason = document.createElement("span");
@@ -1434,16 +1455,9 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     notice.appendChild(heading);
     // UX spec §10: the sentence is the message of the box; the raw text sits
     // behind "Details" and in "Copy diagnostics", as at the control notice.
-    // A shell that writes into the answers gets its own sentence, because
-    // "Retry" only helps once its startup file is cleaned up. `shell_stdout`
-    // is text on standard output; `shell_output` is messages on standard
-    // error or only empty lines (`commands/inventory.rs::VersionAnswer`).
+    // Some codes have a sentence of their own (`SESSION_LIST_MESSAGES`).
     notice.appendChild(noticeMessage(t(
-      error.code === "shell_stdout"
-        ? "sidebar.sessions.shellOutput"
-        : error.code === "shell_output"
-          ? "sidebar.sessions.shellMessages"
-          : "sidebar.sessions.loadFailed",
+      (error.code === undefined ? undefined : SESSION_LIST_MESSAGES[error.code]) ?? "sidebar.sessions.loadFailed",
     )));
     if (observation.lastSuccessAt !== null) {
       const time = document.createElement("time");
@@ -1460,7 +1474,9 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     retry.dataset.focusKey = focusKey("host", host.id, socket === "default" ? "tmuxListRetry" : "sessionListRetry");
     retry.textContent = t("sidebar.notice.retry");
     retry.addEventListener("click", () => { if (!disposed) opts.onReloadSessions(host.id); });
-    actions.appendChild(retry);
+    // On a system the app does not work with yet, another try gives the same
+    // answer: the connection keeps the system it found.
+    if (error.code !== "windows_host" && error.code !== "macos_host") actions.appendChild(retry);
     appendNoticeDetails(notice, actions, {
       host,
       kind: socket === "default" ? "tmuxList" : "sessionList",

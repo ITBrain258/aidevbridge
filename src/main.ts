@@ -18,7 +18,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
-import { t } from "./i18n/t";
+import { t, type TranslationKey } from "./i18n/t";
 import {
   AppState,
   isOpenable,
@@ -28,6 +28,7 @@ import {
   type Host,
   type HostSettings,
   type HostState,
+  type NewSessionBlock,
   type OpenResult,
   type Session,
   type SessionListError,
@@ -83,6 +84,13 @@ import { appVersionLine } from "./version";
 import { isAndroid } from "./platform";
 import { mountCompactShell, type CompactShellHandle } from "./views/compact-shell";
 import { mountTouchKeysBar, type TouchKeysBarHandle } from "./views/touch-keys-bar";
+
+/** The message when "New session" is blocked (`AppState.newSessionBlock`). */
+const NEW_SESSION_BLOCKED: Record<NewSessionBlock, TranslationKey> = {
+  shell_stdout: "sessionDialog.shellOutput",
+  windows_host: "sessionDialog.windowsHost",
+  macos_host: "sessionDialog.macosHost",
+};
 
 function required<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
@@ -2052,12 +2060,13 @@ export function main(): void {
       showGlobalError(t("sessionDialog.hostNotConnected", { host: host.label }));
       return;
     }
-    // If the host's shell writes text to stdout, a new session could be
-    // neither confirmed nor shown (`AppState.shellBlocksNewSession`). Like
-    // the disabled button in the sidebar, this also covers Ctrl+Shift+N and
+    // A shell that writes text to stdout, or a system the app does not work
+    // with yet, blocks a new session (`AppState.newSessionBlock`). Like the
+    // disabled button in the sidebar, this also covers Ctrl+Shift+N and
     // quick open.
-    if (state.shellBlocksNewSession(hostId)) {
-      showGlobalError(t("sessionDialog.shellOutput", { host: host.label }));
+    const block = state.newSessionBlock(hostId);
+    if (block) {
+      showGlobalError(t(NEW_SESSION_BLOCKED[block], { host: host.label }));
       return;
     }
 
@@ -2144,11 +2153,12 @@ export function main(): void {
       showGlobalError(t("session.hostNotConnected", { host: label }));
       return;
     }
-    // As in `onNewSession`: the list may have failed with `shell_stdout`
+    // As in `onNewSession`: the list may have failed with a blocking code
     // between opening the dialog and submitting it.
-    if (state.shellBlocksNewSession(hostId)) {
+    const block = state.newSessionBlock(hostId);
+    if (block) {
       const label = state.hosts.find((h) => h.id === hostId)?.label ?? hostId;
-      showGlobalError(t("sessionDialog.shellOutput", { host: label }));
+      showGlobalError(t(NEW_SESSION_BLOCKED[block], { host: label }));
       return;
     }
     const { runtimeId } = connection;

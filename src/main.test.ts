@@ -2552,6 +2552,42 @@ describe("main: replacing, the limits and finding the tile again (grid spec 2026
     expect(hostActionButton("h1", "New session").hasAttribute("aria-disabled")).toBe(false);
   });
 
+  // Host platforms spec 2026-12-12 §4.3: a Windows host's list fails with
+  // `windows_host`; New session then creates nothing and names the system.
+  it("on a Windows host, New session creates nothing and names the system", async () => {
+    await setupTwoHostsThreeSessions();
+    expandHost("h1");
+    await flush();
+    const base = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation((command: string, rawArgs?: unknown) => {
+      const hostId = (rawArgs as Record<string, unknown> | undefined)?.hostId;
+      if (command === "list_sessions" && hostId === "r-h1") {
+        return Promise.reject({
+          code: "windows_host",
+          message: "this is a Windows host. aidevbridge works with Linux hosts for now; support for Windows hosts is in the works.",
+        });
+      }
+      return base(command, rawArgs as never);
+    });
+    hostActionButton("h1", "Reload sessions").click();
+    await flush();
+    expect(hostActionButton("h1", "New session").getAttribute("aria-disabled")).toBe("true");
+    invokeMock.mockClear();
+
+    chord("n");
+    await flush();
+
+    expect(document.querySelector(".dialog-panel")).toBeNull();
+    const banner = document.querySelector<HTMLElement>(".global-error-banner")!;
+    expect(banner.hidden).toBe(false);
+    expect(banner.textContent).toContain(
+      "New session is blocked on h1: it is a Windows host, and aidevbridge works with Linux hosts for now.",
+    );
+    const commands = invokeMock.mock.calls.map(([command]) => command);
+    expect(commands).not.toContain("list_directories");
+    expect(commands).not.toContain("create_session");
+  });
+
   // The dialog was already open when the list failed with `shell_stdout`
   // (say, on the reload after a new control connection): `createSession`
   // checks again on submit.

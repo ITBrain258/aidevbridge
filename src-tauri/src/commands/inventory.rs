@@ -233,6 +233,35 @@ pub const SHELL_STDOUT: &str = "shell_stdout";
 /// only way to a first session; nothing is blocked.
 const SHELL_MESSAGES: &str = "shell_output";
 
+/// Code of a list that does not exist because the host runs Windows; the
+/// frontend blocks "New session" on it too.
+pub const WINDOWS_HOST: &str = "windows_host";
+
+/// Code of a list that does not exist because the host runs macOS: the list
+/// would work, but no terminal would open (`HostPlatform::blocking_problem`).
+pub const MACOS_HOST: &str = "macos_host";
+
+/// The error of a list on a system the app does not work with yet, or `None`.
+fn platform_error(
+    transport: &CommandTransport,
+    platform: crate::platform::HostPlatform,
+) -> Option<OperationErrorDto> {
+    use crate::platform::HostPlatform;
+    let code = match platform {
+        HostPlatform::Windows => WINDOWS_HOST,
+        HostPlatform::MacOs => MACOS_HOST,
+        HostPlatform::Linux
+        | HostPlatform::Wsl
+        | HostPlatform::OtherUnix
+        | HostPlatform::Unknown => return None,
+    };
+    Some(OperationErrorDto {
+        code,
+        message: platform.blocking_problem()?.to_string(),
+        control_generation: transport.generation,
+    })
+}
+
 /// The list of a socket does not exist because the host's shell prints into
 /// the answers. `detail` is the raw text of a failed command and goes at the
 /// end, for "Details" and "Copy diagnostics".
@@ -380,14 +409,25 @@ pub async fn list_sockets_impl(
     let deadline = tokio::time::Instant::now() + SESSION_WALK_TIMEOUT;
     // Only a finished connection counts; `ready_host` releases the `hosts`
     // lock before the first `await`.
-    let transport = state
+    let host = state
         .ready_host(&host_id)
         .ok_or_else(|| OperationErrorDto {
             code: "host_unavailable",
             message: "host not connected".into(),
             control_generation: 0,
         })?;
-    let transport = transport.command(deadline);
+    let transport = host.command(deadline);
+    // The system before anything of tmux (host platforms spec 2026-12-12
+    // §4.3): on Windows every `remote::build` line fails on the missing
+    // `base64`, and on macOS no terminal would open. A failed probe fails the
+    // list like a failed version command below.
+    let platform = host
+        .platform(&transport)
+        .await
+        .map_err(|error| operation_error(&transport, &error))?;
+    if let Some(error) = platform_error(&transport, platform) {
+        return Err(error);
+    }
     // Only an answer decides whether the version is measured. If the command
     // itself fails (no free exec slot at a start with many tiles, the
     // deadline, the transport), the whole list fails with that reason, and
