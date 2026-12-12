@@ -1,6 +1,6 @@
 # aidevbridge: status and open points
 
-**Status:** Version `0.3.11` of 2026-12-09 (tag `v0.3.11` on the merge commit of the release pull request).
+**Status:** Version `0.3.12` of 2026-12-12 (tag `v0.3.12` on the merge commit of the release pull request).
 
 What each release brought is in the [CHANGELOG](../CHANGELOG.md). `main` is
 protected by a ruleset. Since 2026-11-15 pure prose may go straight to `main`;
@@ -31,7 +31,7 @@ The full German text of each point, as of 2026-12-08, is in the
 | 3 | Status source | done | Grok is measured again only if it comes back. |
 | 4 | M2 gate (reconnect) | done | Accepted on 2026-10-24; self-healing only for keys and ssh-agent. |
 | 5 | M3 and Windows polish | open | Log file (Z3.10) and winget (Z3.11) in train 3. |
-| 6 | Delivery and licenses | hands | The maintainer checks the setup EXE built with NSIS 3.13; `rebind-own` before the next release (#128, #129, #131 changed own files). |
+| 6 | Delivery and licenses | hands | The maintainer checks the setup EXE built with NSIS 3.13. |
 | 7 | Real acceptance runs | hands | The hand check appointment (roadmap section 5), hand acceptance §12 first. |
 | 8 | Grid | open | The motion step (step 2) is still open and needs its own plan. |
 | 9 | macOS | hands | The acceptance at the window of a Mac (macOS spec §9). |
@@ -70,8 +70,8 @@ The full German text of each point, as of 2026-12-08, is in the
   bound ([license guide](lizenzen-pflegen.md)). The installer acceptance
   (passed on 0.2.0) is due again with NSIS 3.13. Each manifest reports its
   five installer checks as `pending` by design, because a build cannot know
-  them (`scripts/release-windows-artifacts.mjs`). Train 2 changed bound
-  files; 0.3.11 rebound them.
+  them (`scripts/release-windows-artifacts.mjs`). The own files that #128,
+  #129, #131 and #132 changed were rebound with 0.3.12.
 - **7.** The [hand acceptance](abnahme-handarbeit.md) on Windows (keyboard,
   right click, 100 and 150 % scaling, standby, network change, screen reader,
   42 colour themes, §10 to §12). The open points of the UI v2 gate

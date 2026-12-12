@@ -6,6 +6,10 @@ privately, still under the name agentbridge.
 
 ## [Unreleased]
 
+## [0.3.12] - 2026-12-12
+
+Sign-in and key import name the real problem for an encrypted key in the old PEM, PKCS#8 or PuTTY format, a password sign-in no longer starts with an empty field, and the host check shows a cross for a tmux that is too old. Smaller fixes for the folder tree, the terminal search count and the reason on a blocked "New session".
+
 ### Changed
 
 - Status: If `claude agents --json` fails on a host, the reason that the status of its Claude pane shows on hover ends with the first line of its error output, without control characters and cut after 80 characters.
