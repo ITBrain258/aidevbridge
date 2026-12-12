@@ -1,5 +1,8 @@
 import { planOpen, planReplace, type OpenPlan, type Tile } from "./tile-assignment";
 
+/** The codes of a failed own list that block "New session" (`newSessionBlock`). */
+export type NewSessionBlock = "shell_stdout" | "windows_host" | "macos_host";
+
 export type HostState = "disconnected" | "connecting" | "connected" | "failed";
 
 export interface SessionListError {
@@ -405,13 +408,17 @@ export class AppState {
     return this.#sessionLists.get(this.#scope(hostId, socket)) ?? UNLOADED_SESSION_LIST;
   }
 
-  /** If the host's shell writes text to standard output, the list of the own
-   * socket fails with `shell_stdout` (`commands/inventory.rs::SHELL_STDOUT`).
-   * On such a host tmux would create a session, but the app could neither
-   * confirm nor show it. Sidebar and `main.ts` block "New session" on this. A
-   * successful list takes the error, and with it the block, away again. */
-  shellBlocksNewSession(hostId: string): boolean {
-    return this.sessionListForHost(hostId, "app").error?.code === "shell_stdout";
+  /** Why "New session" is blocked on this host, or `null`. Sidebar and
+   * `main.ts` block it on the code of the own socket's failed list
+   * (`commands/inventory.rs`):
+   * - `shell_stdout`: the host's shell writes text to standard output. tmux
+   *   would create a session, but the app could neither confirm nor show it.
+   * - `windows_host` and `macos_host`: the app does not work with the host's
+   *   system yet (host platforms spec 2026-12-12 §4.3).
+   * A successful list takes the error, and with it the block, away again. */
+  newSessionBlock(hostId: string): NewSessionBlock | null {
+    const code = this.sessionListForHost(hostId, "app").error?.code;
+    return code === "shell_stdout" || code === "windows_host" || code === "macos_host" ? code : null;
   }
 
   setSessionListError(hostId: string, error: SessionListError, socket: SessionSocket = "app"): void {

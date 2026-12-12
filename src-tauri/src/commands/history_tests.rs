@@ -70,6 +70,9 @@ impl Recorded {
 async fn connected() -> (Fixture, Arc<AppState>) {
     let fixture = Fixture::start(2, false, false, false).await;
     let host = fixture.connect().await.unwrap();
+    // These tests count the commands of one path; the system probe is
+    // pinned in `commands/tests.rs`.
+    host.assume_platform(crate::platform::HostPlatform::Linux);
     let state = Arc::new(AppState::with_own_socket("hermetic_socket".into()));
     host.start_monitor();
     state

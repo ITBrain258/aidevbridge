@@ -4102,6 +4102,42 @@ describe("mountSidebar: inventory freshness", () => {
     }
   });
 
+  // Host platforms spec 2026-12-12 §4.3: on a Windows or macOS host the list
+  // names the system, "Retry" is left out (the connection keeps the system it
+  // found), and "New session" is blocked with its own reason.
+  it("names a Windows or macOS host and blocks New session there", () => {
+    const cases = [
+      {
+        code: "windows_host",
+        sentence:
+          "This is a Windows host. aidevbridge works with Linux hosts for now; support for Windows hosts is in the works.",
+        reason: "New session isn't possible on a Windows host yet.",
+      },
+      {
+        code: "macos_host",
+        sentence: "This is a macOS host. aidevbridge can't open terminals on macOS hosts yet; support is in the works.",
+        reason: "New session isn't possible on a macOS host yet.",
+      },
+    ];
+    for (const { code, sentence, reason } of cases) {
+      const h = handlers();
+      const state = new AppState();
+      state.upsertHost(host("a"));
+      state.setSessionListError("a", { code, message: "this is a … host." });
+      const { el } = mount(state, h);
+      const notice = el.querySelector<HTMLElement>(".session-list-notice")!;
+      expect(notice.querySelector(".host-notice-message")!.textContent).toBe(sentence);
+      expect(Array.from(notice.querySelectorAll("button")).map((b) => b.textContent)).not.toContain("Retry");
+      const newSession = el.querySelectorAll<HTMLButtonElement>(".host-actions button")[1];
+      expect(newSession.getAttribute("aria-disabled")).toBe("true");
+      expect(newSession.title).toBe(reason);
+      const reasonId = newSession.getAttribute("aria-describedby") ?? "";
+      expect(newSession.querySelector(`[id="${reasonId}"]`)?.textContent).toBe(reason);
+      newSession.click();
+      expect(h.onNewSession).not.toHaveBeenCalled();
+    }
+  });
+
   it("the arrow keys reach a New session blocked by the shell", () => {
     const state = new AppState();
     state.upsertHost(host("a"));
