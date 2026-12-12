@@ -2006,12 +2006,14 @@ pub async fn open_terminal_impl<S: OutputSink>(
     .await
 }
 
+/// The tag that marks the attach wrapper's `W` line for one terminal
+/// open: 32 lowercase hex digits from 128 random bits. It is not a secret
+/// (the host gets it as an argument of the wrapper); it only has to differ
+/// between opens, also when the clock jumps back. `rand::random` uses
+/// `ThreadRng`, unlike `seed_rng`: this function is not async, so nothing
+/// non-`Send` is held across an `.await`.
 fn fresh_attach_nonce() -> String {
-    let n = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    format!("{n:032x}")
+    format!("{:032x}", rand::random::<u128>())
 }
 
 fn remaining_control(control: &OperationControl) -> Duration {
