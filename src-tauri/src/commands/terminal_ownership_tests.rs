@@ -46,6 +46,9 @@ impl Recorded {
 async fn connected() -> (Fixture, Arc<AppState>) {
     let fixture = Fixture::start(2, false, false, false).await;
     let host = fixture.connect().await.unwrap();
+    // These tests count the commands of one path; the system probe is
+    // pinned in `commands/tests.rs`.
+    host.assume_platform(crate::platform::HostPlatform::Linux);
     let state = Arc::new(AppState::with_own_socket("hermetic_socket".into()));
     host.start_monitor();
     state
@@ -315,8 +318,6 @@ async fn active_terminal_pumps_do_not_keep_the_app_state_alive() {
 async fn duplicate_name_does_not_hide_an_unconfirmed_restore_mutation() {
     let (fixture, state) = connected().await;
     fixture.script_control(vec![
-        // The system probe before the create (`platform_gate`).
-        (Some(0), "Linux 6.8.0-49-generic\n", ""),
         // `tmux -V` before the create: the shell prints nothing with it.
         (Some(0), "tmux 3.4\n", ""),
         (Some(0), "", ""),
@@ -343,7 +344,7 @@ async fn duplicate_name_does_not_hide_an_unconfirmed_restore_mutation() {
     assert!(error.message.contains("Cleanup outcome"));
     assert_eq!(
         fixture.command_count(),
-        8,
+        7,
         "no retry or fresh cleanup after the unconfirmed restore"
     );
     finish(fixture, state).await;

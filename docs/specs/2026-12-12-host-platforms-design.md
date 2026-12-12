@@ -199,8 +199,9 @@ Step 1b:
   "New session" is blocked with its own reason, in the sidebar and on every
   other way to it.
 - The same check (`platform_gate`) runs before the status poll, the folder
-  list, a new folder and a new session. So neither system gets a tmux or
-  POSIX line, not even before the first list has answered. A failed poll
+  list, a new folder, a new session, opening a terminal and ending a
+  session. So neither system gets a tmux or POSIX line, not even before the
+  first list has answered. A failed poll
   marks the status stale and leaves the list's code in place. A refused
   `create_session` carries the code as its kind, and the frontend blocks from
   then on.

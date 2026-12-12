@@ -150,6 +150,15 @@ impl HostConnection {
             .copied()
     }
 
+    /// For tests that pin the commands of one path: the connection already
+    /// knows its system, so no probe goes out first.
+    #[cfg(test)]
+    pub(crate) fn assume_platform(&self, platform: crate::platform::HostPlatform) {
+        self.platform
+            .set(platform)
+            .expect("the system was already known");
+    }
+
     pub(crate) async fn connect(
         id: String,
         spec: HostSpec,

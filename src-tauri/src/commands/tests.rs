@@ -4362,6 +4362,50 @@ async fn poll_and_folders_send_nothing_after_the_probe_on_windows() {
     hermetic_finish(fixture, &state).await;
 }
 
+/// Opening a terminal and ending a session send no tmux line either, and a
+/// refused open leaves no terminal entry behind.
+#[tokio::test]
+async fn open_and_kill_send_nothing_after_the_probe_on_macos() {
+    let (fixture, state) = hermetic_list_host(vec![(Some(0), "Darwin 25.6.0\n", "")]).await;
+
+    let opened = tokio::time::timeout(
+        Duration::from_secs(8),
+        open_terminal_impl(
+            &state,
+            NullSink,
+            "hermetic-h0".into(),
+            "work".into(),
+            80,
+            24,
+        ),
+    )
+    .await
+    .unwrap();
+    let error = opened.expect_err("no attach on macOS");
+    assert!(error.starts_with("this is a macOS host."), "{error}");
+    assert!(state.terminals.lock().unwrap().is_empty());
+    assert!(state.terminals.lock().unwrap().pending.is_empty());
+
+    let killed = tokio::time::timeout(
+        Duration::from_secs(8),
+        kill_session_impl(
+            &state,
+            "hermetic-h0".into(),
+            SocketKind::App,
+            "work".into(),
+            None,
+            None,
+            None,
+        ),
+    )
+    .await
+    .unwrap();
+    let error = killed.expect_err("no kill on macOS");
+    assert!(error.starts_with("this is a macOS host."), "{error}");
+    assert_eq!(fixture.control_commands(), [crate::platform::UNIX_PROBE]);
+    hermetic_finish(fixture, &state).await;
+}
+
 /// A panic under a registry lock poisons it. Commands keep working after
 /// that (`registry`), disconnecting and closing included; with
 /// `lock().unwrap()` every one of them would fail until a restart.

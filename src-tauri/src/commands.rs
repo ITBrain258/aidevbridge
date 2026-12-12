@@ -2323,6 +2323,15 @@ async fn open_terminal_with_history<S: OutputSink>(
     let host = state
         .ready_host(&host_id)
         .ok_or_else(|| "host not connected".to_string())?;
+    // No attach line to a Windows or macOS host (host platforms spec
+    // 2026-12-12 §4.3). Before the reservation, so a refusal leaves no
+    // terminal entry behind.
+    inventory::platform_gate(
+        &host,
+        &host.command(tokio::time::Instant::now() + COMMAND_TIMEOUT),
+    )
+    .await
+    .map_err(|error| error.message)?;
     let attempt = TerminalAttempt::reserve(state, &host_id, socket, &session, &open_id, &host)?;
     let mut pty = if let Some(selected) = selected {
         open_confirmed_pty(
@@ -2696,16 +2705,20 @@ pub async fn kill_session_impl(
         return Err("invalid session name".into());
     }
 
-    let transport = state
+    let host = state
         .ready_host(&host_id)
         .ok_or_else(|| "host not connected".to_string())?;
+    let transport = host.command(deadline);
+    // No tmux line to a Windows or macOS host (host platforms spec
+    // 2026-12-12 §4.3); such a host has no session of the app to end.
+    inventory::platform_gate(&host, &transport)
+        .await
+        .map_err(|error| error.message)?;
 
     // BEFORE the kill, see the doc comment. The registry guard is a temporary
     // of the `invalidate_terminal` statement and drops at its `;`.
     let key = session_key(&host_id, socket, &session);
     invalidate_terminal(&mut registry(&state.terminals), &key, None);
-
-    let transport = transport.command(deadline);
 
     let client = OwnTmuxClient::new(&state.own_socket);
     match (session_id, server_pid, server_start_time) {
