@@ -132,7 +132,8 @@ login, cmd as the default shell):
   - sshd runs each command as `powershell.exe -c "<line>"`, so each exec
     costs about 1 s more than under cmd.
   - A cmd line becomes PowerShell code: `$(…)` runs inside `"…"`, and an
-    unquoted `;` or `|` starts another command.
+    unquoted `;` or `|` starts another command. psmux IDs such as `$16`
+    and `@1` vanish, and `#{…}` starts a comment.
   - The worker ran unchanged inside it, with the same deadlines, bytes and
     psmux values as under cmd.
 

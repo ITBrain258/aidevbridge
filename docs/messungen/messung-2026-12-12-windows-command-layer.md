@@ -525,8 +525,8 @@ and `agentwait2.py`.
   russh was not used.
 
 The output is in `results-default-shell.txt` in the fixtures. The new
-scripts are `probes.py`, `inject26.py`, `inject_detail.py` and
-`light_ps.py`.
+scripts are `probes.py`, `inject26.py`, `inject_detail.py`, `light_ps.py`
+and `ids_ps.py`.
 
 34. **sshd runs each command as `powershell.exe -c "<line>"`.** The parent
     of a command's PowerShell was
@@ -547,8 +547,11 @@ scripts are `probes.py`, `inject26.py`, `inject_detail.py` and
     | `echo %OS%` | `Windows_NT` | `%OS%` |
 
     Both probe lines together took 3.6 s (admin) and 5.6 s (standard),
-    against about 0.9 s under cmd. The transport's default deadline for an
-    exec is 15 s.
+    against about 0.9 s under cmd, each with two connection setups. The
+    transport's default deadline for an exec is 15 s. Step 1b detects once
+    per connection, though, and if the status poll asks first, the poll's
+    5 s budget applies, which the standard account's time comes close to or
+    exceeds.
 36. **A B line becomes PowerShell code.** The 26 arguments of finding 1
     went through each candidate, first under cmd on this machine, then under
     PowerShell. Under cmd every candidate changed the same values as in
@@ -562,26 +565,44 @@ scripts are `probes.py`, `inject26.py`, `inject_detail.py` and
     | A2, `ProcessStartInfo` | 1 | 1 |
     | D, worker | 0 | 0 |
 
-    Under PowerShell, B did this to the values:
+    Under PowerShell, B did this to the values, in both forms unless named:
     - **Code ran:** In `"feat|x$(id)"`, PowerShell evaluated the
       subexpression `$(id)`. It looked for a command `id`, found none
       (stderr), and passed `feat|x` to the echo. In the second form, an
-      unquoted `;` or `|` ended the echo's arguments, and PowerShell tried
-      to run `colon` and `x$(id)` as commands. A command of that name would
+      unquoted `|` or `;` ended the echo's arguments, and PowerShell tried
+      to run `x$(id)` and `colon` as commands. A command of that name would
       have run.
-    - **Expanded:** `$env:USERNAME` reached the echo as the account's name,
-      in both forms.
+    - **Expanded or escaped:** `$env:USERNAME` reached the echo as the
+      account's name. `` `$(echo INJECTED) `` lost its backtick, PowerShell's
+      escape character, and nothing ran.
     - **Lost:** the empty string and `--%`. In the second form also
       `#{session_name}`, which PowerShell reads as a comment, and `@args`,
       a splat.
-    - **Stopped the line:** an embedded `"`, `x" & echo INJECTED & "` and
-      the typographic `“…”`, which PowerShell reads as quotes. They ended
-      in a parse error before anything ran.
+    - **Stopped the line with a parse error:** an embedded `"` (two
+      values), `x" & echo INJECTED & "` and the typographic `“…”`, which
+      PowerShell reads as quotes. In the second form also `tail\`; its
+      backslash most likely escaped the closing quote that sshd puts around
+      the line.
+    - **Trailing backslashes in the first form:** `with space\` reached the
+      echo as `with space"` and `two words\\` as `two words\`, as under cmd.
 
-    The word INJECTED never appeared outside the echo's answer, but only
-    because the lines that carried it failed to parse. A, A2 and D are
+    The word INJECTED never appeared outside the echo's answer. None of the
+    values that carry it used a form PowerShell evaluates inside `"…"`: the
+    two with `"` or `“…”` failed to parse, `a';echo INJECTED;'` and
+    `‘;echo INJECTED;’` arrived exact, and `` `$(echo INJECTED) `` lost only
+    its backtick. `$(id)` shows that such a form runs. A, A2 and D are
     unchanged, because their values travel as base64, inside
     `-EncodedCommand` or on stdin.
+
+    **psmux IDs in such a line:** sshd's form `powershell.exe -c "<line>"`
+    was rebuilt on the host with `ProcessStartInfo`, under cmd as the
+    default shell, so not through sshd itself (`ids_ps.py`). An unquoted
+    `$16` (a session ID) and `@1` (a window ID) reached the echo as
+    nothing, as a variable and a splat. An unquoted `#{pane_id}` turned the
+    rest of the line into a comment. `%1`, `=s1`, `12345`, a generated name
+    and `-t` arrived exact, and in `'…'` so did `$16`, `@1` and
+    `#{pane_id}`. Under cmd `'` is no quote character, so no quoting fits
+    both shells.
 37. **The worker works unchanged.** Its line `powershell … -EncodedCommand …`
     now runs inside the default shell's PowerShell, a second PowerShell in
     the same channel. The requests on stdin reached it through the outer
@@ -681,8 +702,10 @@ scripts are `probes.py`, `inject26.py`, `inject_detail.py` and
   the first list while the worker starts. That list would use session IDs
   and generated names only. Under PowerShell as the default shell a B line
   is PowerShell code (finding 36), and each exec costs about 1 s more
-  (finding 38). Fixed words and numbers stay safe there too, but a first
-  list through B would no longer be faster than the worker's start.
+  (finding 38). There `$` and `@` in psmux IDs vanish and `#` starts a
+  comment, so such a line could carry no session ID unless the app knows
+  the shell. From about two sessions up, a first list through B would also
+  take longer than the worker's start (an estimate from finding 38).
 - **A and C need a different form:** values as base64 decoded on the host,
   `$ProgressPreference = 'SilentlyContinue'` against the CLIXML progress
   records on stderr, and raw bytes. C also has to stay under cmd's line cap.

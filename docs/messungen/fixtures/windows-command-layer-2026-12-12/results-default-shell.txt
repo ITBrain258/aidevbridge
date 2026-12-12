@@ -224,7 +224,7 @@ took_s includes the connection setup.
 {"s2 size before": [0, "120x30 attached=0", ""]}
 {"s2 size with control client": [0, "120x30 attached=1", ""]}
 {"clients": [0, "/dev/pts/6812|120x31|1|attached,control-mode,UTF-8", ""]}
-{"lines on control channel after pane output": 4, "output lines": 4, "sample": ["%output %1 \\033[?9001h\\033[?1004h\\033[?25l\\033[2J\\033[m\\033[H\\033]0;Administrato", "%output %1 \\033[93mecho \\033[37mOUTPUT_FLOOD_TEST\\015\\012\\033[?25h\n", "%output %1 \\033[mOUTPUT_FLOOD_TEST\n", "%output %1 \\015\\012PS C:\\134Users\\134test> \n"]}
+{"lines on control channel after pane output": 4, "output lines": 4, "sample": ["%output %1 \\033[?9001h\\033[?1004h\\033[?25l\\033[2J\\033[m\\033[H\\033]0;Administrato", "%output %1 \\033[93mecho \\033[37mOUTPUT_FLOOD_TEST\\015\\012\\033[?25h\n", "%output %1 \\033[mOUTPUT_FLOOD_TEST\n", "%output %1 \\015\\012PS C:\\134Users\\134<user>> \n"]}
 {"after no-output: refresh answer": ["refresh-client -f no-output\n", "%begin 1797107821 1 1\n", "%end 1797107821 1 1\n"], "output lines": 4}
 {"s2 size after refresh-client -C 120x30": [0, "120x30", ""]}
 {"s2 after control client gone": [0, "120x30 attached=0", ""]}
@@ -289,6 +289,20 @@ took_s includes the connection setup.
 {"killed": "s8"}
 {"kill_server": 1, "psmux_processes_of_namespace_left": "0"}
 
-== afterwards (condensed): no psmux, PING.EXE, python.exe or PowerShell with
--EncodedCommand of either account was left; the only claude.exe was the
+== ids_ps.py, admin account, after DefaultShell was deleted again: sshd's form
+powershell.exe -c "<line>" rebuilt on the host with ProcessStartInfo
+{"token": "$16", "exit": "0", "argv": ["end"], "stderr": ""}
+{"token": "'$16'", "exit": "0", "argv": ["$16", "end"], "stderr": ""}
+{"token": "@1", "exit": "0", "argv": ["end"], "stderr": ""}
+{"token": "'@1'", "exit": "0", "argv": ["@1", "end"], "stderr": ""}
+{"token": "%1", "exit": "0", "argv": ["%1", "end"], "stderr": ""}
+{"token": "=s1", "exit": "0", "argv": ["=s1", "end"], "stderr": ""}
+{"token": "12345", "exit": "0", "argv": ["12345", "end"], "stderr": ""}
+{"token": "aidevbridge-1a2b", "exit": "0", "argv": ["aidevbridge-1a2b", "end"], "stderr": ""}
+{"token": "-t", "exit": "0", "argv": ["-t", "end"], "stderr": ""}
+{"token": "#{pane_id}", "exit": "0", "argv": [], "stderr": ""}
+{"token": "'#{pane_id}'", "exit": "0", "argv": ["#{pane_id}", "end"], "stderr": ""}
+
+== afterwards (condensed): no psmux, PING.EXE, python.exe, and no PowerShell or
+cmd of either account from these runs was left in session 0; the only claude.exe was the
 admin account's console session, which these runs did not touch.
