@@ -1,0 +1,231 @@
+# Hosts on Linux, macOS and Windows: design
+
+**Date:** 2026-12-12
+**Status:** Draft. On 2026-12-12 the maintainer chose native Windows hosts as
+the goal, with macOS hosts after it, and asked to start with phase 1 (§6) on
+the branch `feat/host-platforms`. Nothing of it has shipped.
+**Builds on:**
+- the [measurement of 2026-12-12](../messungen/messung-2026-12-12-windows-psmux.md),
+  cited as M1 to M18
+- the [overall design](2026-07-25-agentbridge-design.md), §8.2 (how a command
+  reaches the host)
+- the [default socket spec](2026-10-25-standard-socket-design.md)
+
+## 1. Goal
+
+The app connects over SSH to hosts that run Linux, macOS or Windows. On each
+of them it does what it does on Linux today:
+- list the sessions;
+- show each agent's status;
+- open terminals that survive a lost connection;
+- start and end sessions.
+
+Agents run where the sources and the toolchain are. A Windows app is
+built on Windows and a Mac app on macOS, so WSL alone is not enough
+(maintainer, 2026-12-12).
+
+"Done" for a system means an acceptance run on a real host of that system.
+Where a system behaves differently, the difference is named in the
+guide; the app does not promise parity it has not measured.
+
+## 2. What the measurements showed
+
+| System | Multiplexer | Main findings |
+| --- | --- | --- |
+| Linux | tmux | Unchanged. |
+| macOS 26 (x86_64) | tmux from Homebrew; not installed on the test Mac yet | `base64 -d` works. The SSH `PATH` lacks Homebrew. There is no `/proc`, so the attach wrapper fails before it prints its line, and opening a terminal fails by construction (not yet run on a Mac with tmux). |
+| Windows 11 | psmux 3.4.0 (MIT, ConPTY, tmux command language) | Sessions survive the end of the SSH session and a killed client (M1 to M3). There is one server per session, so pane IDs restart in each session (M4). Most of the app's tmux command forms work (M5), but there is no `#{client_uid}` and `list-commands -F` ignores the format. `attach-session` works by name, not by `$id` and not inside `if-shell` (M16). `claude agents --json` over SSH reports the agent with its pid (M14), and the pane process is the agent's parent (M15). PowerShell costs about 0.5 s per start (M10). psmux crosses the UAC boundary (M17). Today the app tells a Windows host that base64 is missing (M18). |
+
+## 3. Architecture: one core, three seams
+
+Most of the app stays one implementation for every system:
+- the SSH transport, sign-in, host keys and reconnecting
+- the interface, the terminal and the settings
+- the status model, including the parsing of `claude agents --json`
+- the Android app
+
+What differs is split along three seams:
+
+| Seam | Linux | macOS | Windows |
+| --- | --- | --- | --- |
+| **Host shell**: how a command line is built | `remote::build` (`sh`, base64 prelude) | same as Linux | new (§3.1) |
+| **Host facts**: process identity, the pane's agent, parent pids, folder listing, path rule, `PATH`, socket folder, host check and its messages | today's code (`/proc`) | new: `ps` instead of `/proc`, Homebrew paths, macOS messages | new: process tree, drive paths, psmux check, check for an account without administrator rights |
+| **Multiplexer**: session list, binding, attach, history | tmux | tmux | psmux (§3.3) |
+
+Today `commands.rs` and `commands/inventory.rs` use the concrete tmux types
+(`TmuxClient`, `OwnTmuxClient`, `BindingQuery`, `InventoryQuery`,
+`SocketBinding`, `TmuxSocket`) on about 34 lines. Step 1c (§6) puts the
+seams in as traits, with the Linux code as their only implementation. The
+Linux command lines must stay byte for byte the same. The existing tests and
+an acceptance run on both Linux VMs prove that.
+
+### 3.1 Host shell on Windows
+
+This shell has to meet three conditions:
+- No host data can change a command, by construction, as with
+  `remote::build` today. `cmd.exe` has no such quoting, so lines that cmd
+  parses may only carry fixed words and numbers.
+- A status round gives one exec at most 1 s (`commands/inventory.rs`), and
+  one psmux call alone takes about 0.1 s.
+- It works whatever `DefaultShell` the host's sshd has (cmd, PowerShell or a
+  bash). A line that starts with `powershell …` meets this.
+
+These are the candidates. Phase 2 measures them first, and the result
+decides:
+1. **A long-lived PowerShell process per host** that reads base64-coded
+   argument lists from stdin and runs psmux with them. It starts once
+   instead of per command. It holds one SSH channel all the time (V1 of the
+   overall design: `MaxSessions` 10).
+2. **psmux control mode** (`-C`, `%begin`/`%end` framing), if it covers the
+   queries.
+3. **A restricted alphabet.** The poll path sends only fixed words, numbers
+   and generated names (`[a-z0-9_]`) through cmd. Anything a user typed,
+   such as a folder path, goes through `powershell -EncodedCommand` (0.5 s,
+   rare).
+
+### 3.2 Host facts
+
+Each fact has one implementation per system behind the seam:
+
+| Fact | Linux (today) | macOS | Windows |
+| --- | --- | --- | --- |
+| Identity of the attach wrapper (`tmux/attach_confirmation.rs`) | `/proc/$$/stat`, `/proc/<pid>/status`, `/proc/<pid>/fd/0` | `ps -o` fields; start time only to the second, so the proof needs a new design | psmux has no `client_uid` (M5); new design |
+| Agent of a pane (`status/title.rs`) | `/proc/<pid>/exe` of children and grandchildren | `ps` | `#{pane_current_command}` (M8, M13) and the parent pid (M15) |
+| Parent pid for Claude rows (`status.rs`) | `/proc/<pid>/status` | `ps -o ppid=` | parent pid from the process table, cached per pid |
+| Folder listing (`remote/dirs.rs`) | POSIX script | same | new |
+| Path rule (`settings::is_absolute_remote_path`) | leading `/` | same | drive letter or UNC |
+| `PATH` for tmux and Claude | `~/.local/bin` prepended | plus `/opt/homebrew/bin`, `/usr/local/bin`, `/opt/local/bin` | user `PATH` from the profile (it worked over SSH) |
+| Socket folder | `${TMUX_TMPDIR:-/tmp}` | to be measured (`TMPDIR` is set there) | psmux namespace in `~\.psmux` |
+| Host check and messages | `preflight.rs` | Homebrew message | psmux, account rights |
+
+### 3.3 Multiplexer on Windows (psmux)
+
+- **Identity:** A server belongs to one session. The binding keys on the
+  session ID plus that session's server `#{pid}`/`#{start_time}`. A pane is
+  `(session, pane)`, never a bare `%N`. Targets are `=name` or `$id`; the
+  form `$id:%N` does not exist (M4).
+- **Attach:** By `=name` only. The race check moves after the attach: the
+  app attaches, then confirms the client in `list-clients -F` and the
+  binding, and detaches if the binding changed in between. The app already
+  confirms after attaching (`confirm_attached_binding`).
+- **Inventory:** There is no namespace-wide snapshot, because one server
+  answers a call without a target (M4). The list is read per session, and a
+  change in between shows as a changed list, as today.
+- **Version gate:** psmux reports `#{version}` as its own version, `3.4.0`.
+  The app recognizes psmux by `psmux -V` before any tmux version check, and
+  it unlocks only measured psmux versions, as `MeasuredVersion` does for
+  tmux.
+- **Options:** `-g` reaches one session's server (M5). The app sets
+  `status off` and `allow-set-title on` per session.
+
+## 4. Host detection (phase 1)
+
+### 4.1 Probe
+
+Detection runs right after the connection and sign-in, before any other
+command:
+1. `uname -sr`. If it exits with 0 and its last non-empty line on standard
+   output starts with:
+   - `Linux `: the system is Linux; a release that contains `microsoft` or
+     `WSL` adds the WSL note;
+   - `Darwin `: the system is macOS;
+   - anything else: another Unix, which keeps today's behaviour.
+
+   The last line is read because a shell startup file may print before it,
+   as `preflight.rs` handles for `tmux -V`.
+2. Otherwise `cmd /c ver`. If its standard output contains
+   `Microsoft Windows [Version`, the system is Windows. This works under cmd
+   and PowerShell as the default shell.
+3. Otherwise the system is unknown, which keeps today's behaviour.
+
+These two lines are the only command lines that do not come from
+`remote::build`. They carry no data, and they have to run before the app
+knows which shell answers. A test pins them as constants.
+
+The cost is one extra exec on Linux and macOS and two on Windows, per host
+check.
+
+The SSH banner (`OpenSSH_for_Windows_…`, readable through russh's
+`Session::remote_sshid`) is not used. The probe decides, and the banner
+does not tell macOS from Linux.
+
+### 4.2 Messages
+
+Messages follow the pattern of the UX spec §10: what happened, then what to do.
+
+- **Windows, blocking:** "This is a Windows host. aidevbridge works with
+  Linux hosts for now; support for Windows hosts is in the works. Until then,
+  run your agents in WSL and give WSL its own SSH server."
+- **macOS, blocking:** "This is a macOS host. aidevbridge can't open
+  terminals on macOS hosts yet; support is in the works."
+- **Linux and unknown:** as today.
+
+The tmux row of the host check keeps its tick logic. On Windows the app does
+not send the POSIX probes at all, so the row shows as not checked, not as
+failed.
+
+### 4.3 Per connection
+
+Step 1b:
+- runs the probe once per connection and keeps the result with the
+  connection (`HostConnection`);
+- uses it in the session list, so a saved Windows or macOS host gets the
+  same honest message instead of a tmux or base64 error;
+- sends it to the interface, which shows the system next to the host name.
+
+The result is not stored in `settings.toml`, because a host can change its
+system.
+
+## 5. Security
+
+- **Windows account:** On a Windows host, the SSH account for the app must
+  not be an administrator (M9, M17). With an administrator account, any
+  process of that user without administrator rights can run commands with
+  full rights through psmux, without a UAC prompt. The host check in phase
+  2 reads the token's integrity level (`whoami /groups`). At
+  `High Mandatory Level` it blocks with an explanation.
+- **Phase 1:** It adds no new path for host data into a command line. The
+  two probe lines are constants.
+
+## 6. Phases
+
+| Step | Content | Delivery |
+| --- | --- | --- |
+| 0 | This spec and the [plan](../plans/2026-12-12-host-platforms.md) | docs in the branch |
+| 1a | Probe (§4.1) and messages in the host check (§4.2) | PR |
+| 1b | Probe per connection, session list messages, the system in the interface (§4.3) | PR |
+| 1c | Seams as traits, Linux byte for byte unchanged (§3) | PR, possibly several |
+| 2 | Windows: measure the host shell (§3.1), then the psmux backend (§3.3), the Windows facts (§3.2) and the host check with the account rule (§5). Acceptance on the Windows PC over `localhost`, with an account without administrator rights. | spec addendum after the measurement, then PRs |
+| 3 | macOS: `PATH`, `ps` facts, the attach identity, the socket folder, a guide (Remote Login, full disk access for remote users, keychain for Claude Code). Acceptance on the test Mac, which needs Homebrew and tmux there. | measurement, then PRs |
+| 4 | README, first run text ("Linux host"), a guide per system, changelog, release | PR |
+
+## 7. Tests
+
+- **Unit tests:** scripted transports, as in `preflight.rs`. Every probe
+  answer gets a test: Linux, WSL, macOS, Windows under cmd and under
+  PowerShell, shell noise before the `uname` line, an unknown system, and
+  both probes failing.
+- **Linux stays the same:** the existing tests pin the command lines. For
+  step 1c, an acceptance run on both Linux VMs.
+- **Live:** the Windows PC over `localhost` (key `aidevbridge_win_test`)
+  and the test Mac, with their own sockets and namespaces only.
+
+## 8. Not in scope
+
+- A Zellij backend. Its command model differs from tmux, and the
+  measurements favour psmux.
+- tmux under MSYS2 or Cygwin. TUIs with native Windows programs are
+  unreliable there.
+- A helper program that the app installs on the host. The README says
+  nothing is installed on the hosts.
+- Status from screen contents (roadmap §6).
+
+## 9. Open decisions
+
+1. **psmux bugs:** whether to report the two attach failures (M16) to the
+   psmux project, under the maintainer's account.
+2. **Test Mac:** installing Homebrew and tmux on it for phase 3.
+3. **CI:** whether macOS and Windows runners with an SSH server can carry
+   live tests. This is not checked yet.
+4. **The roadmap:** where these phases go. The proposal is a train of their
+   own after train 3.
