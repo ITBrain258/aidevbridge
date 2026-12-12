@@ -21,8 +21,8 @@
   "base_selection": {
     "path": "docs/release/license-selection.windows-x64.json",
     "selection_id": "aidevbridge-windows-x64-2026-10-20",
-    "bytes": 1062798,
-    "sha256": "c5c468fcf515d56ee0c40fcdf08cbb76ce734883f2e3546e631046a01d090eac"
+    "bytes": 1063651,
+    "sha256": "cd143d9da3b2a6858db330703046be5e61ecd159e5d60384a33e00076f02019a"
   },
   "method": [
     "Start from the reviewed Windows x64 selection. Every cargo package of the Android graph that the Windows selection covers keeps its decision, selected license and texts; only role, features and platform-specific wording change.",
@@ -802,9 +802,9 @@
         "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. The in-source notices of src/diyfp.rs and src/dtoa.rs are retained verbatim in dtoa-1.0.11-SOURCE-NOTICES.txt (2026-11-06)."
       },
       {
-        "id": "cargo:ecdsa@0.17.0",
-        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking.",
-        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking."
+        "id": "cargo:ecdsa@0.17.1",
+        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 0.17.0 to 0.17.1 on 2026-12-12; same declared license, role and byte-identical license files.",
+        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 0.17.0 to 0.17.1 on 2026-12-12; same declared license, role and byte-identical license files."
       },
       {
         "id": "cargo:ed25519-dalek@3.0.0",
@@ -1152,9 +1152,9 @@
         "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking."
       },
       {
-        "id": "cargo:p521@0.14.0",
-        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking.",
-        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking."
+        "id": "cargo:p521@0.14.1",
+        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 0.14.0 to 0.14.1 on 2026-12-12; same declared license, role and byte-identical license files.",
+        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 0.14.0 to 0.14.1 on 2026-12-12; same declared license, role and byte-identical license files."
       },
       {
         "id": "cargo:parking_lot_core@0.9.12",

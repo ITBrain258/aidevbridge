@@ -1078,7 +1078,7 @@
     },
     {
       "name": "ecdsa",
-      "version": "0.17.0",
+      "version": "0.17.1",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "declared_spdx": "Apache-2.0 OR MIT",
       "technical_role": "normal-runtime-candidate",
@@ -1094,7 +1094,7 @@
         "spki",
         "std"
       ],
-      "lock_checksum": "c0681a4fc24c767085329728d8dfba959af91228aa4610cca4f8ce317ba46ae0"
+      "lock_checksum": "b31635845eb6b8be1cc614f7362b617641f5cac177e88da15cc759461c832d53"
     },
     {
       "name": "ed25519-dalek",
@@ -2538,7 +2538,7 @@
     },
     {
       "name": "p521",
-      "version": "0.14.0",
+      "version": "0.14.1",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "declared_spdx": "Apache-2.0 OR MIT",
       "technical_role": "normal-runtime-candidate",
@@ -2557,7 +2557,7 @@
         "sha512",
         "std"
       ],
-      "lock_checksum": "4ad64cc32c2dc466317c12ee5853e61f159f9eab1fe7efade0395dc2e7b43449"
+      "lock_checksum": "8e6634cd83c1e13e476d1ffefb06c9c070ec60c3f556cd6f5191fe495759dc08"
     },
     {
       "name": "parking_lot_core",

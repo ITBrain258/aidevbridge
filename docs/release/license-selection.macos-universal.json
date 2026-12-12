@@ -53,6 +53,7 @@
     "docs/release/license-rust-update-2026-11-23-cookie-url.json",
     "docs/release/license-rust-update-2026-12-06.json",
     "docs/release/license-rust-update-2026-12-08.json",
+    "docs/release/license-rust-update-2026-12-12.json",
     "docs/release/license-macos-universal-2026-10-25.json"
   ],
   "inputs": {
@@ -60,7 +61,7 @@
       {
         "path": "Cargo.lock",
         "bytes": 146593,
-        "sha256": "ac464debbaa5ecfbc6696cd0edb22a77a876fcf4665e56f1b85fafc38523d6d2"
+        "sha256": "7e7e1c3501ce59a988a34f747d12a44ea4fd2090df5446484a36bd68c5bc49b4"
       },
       {
         "path": "Cargo.toml",
@@ -135,12 +136,12 @@
       {
         "path": "docs/release/license-inventory-2026-10-25-macos-rust.json",
         "bytes": 181186,
-        "sha256": "d830d087d8e5656f44523f7a96fbfd30a79ffdfbb8172675d3178893280f8584"
+        "sha256": "756ce4d4279612a437d32510dd40659aaa4bc83b70bb21073232be0517bec61a"
       },
       {
         "path": "docs/release/license-macos-universal-2026-10-25.json",
-        "bytes": 140021,
-        "sha256": "59d984ee727eee3924395dd65d330af61c2b8035bd650edcf123977cfb16bca0"
+        "bytes": 140449,
+        "sha256": "91ed1292ecd2a056ad52c61c1035ae630c8798b930fd705cae36fd2d901dd268"
       },
       {
         "path": "docs/release/license-mpl-selection-2026-09-12.json",
@@ -206,6 +207,11 @@
         "path": "docs/release/license-rust-update-2026-12-08.json",
         "bytes": 2748,
         "sha256": "f1aa7345301b3675894813e54a38af051db9ea71f02c5db51ca43b89d9270faf"
+      },
+      {
+        "path": "docs/release/license-rust-update-2026-12-12.json",
+        "bytes": 3932,
+        "sha256": "819f718d8f189004420ae4dcadeca47e051ceec7c682720a82868c6061e96c84"
       },
       {
         "path": "docs/release/license-source-notices-2026-11-06-scan.json",
@@ -2975,11 +2981,11 @@
         "declared_license": "MIT OR Apache-2.0"
       },
       {
-        "package": "ecdsa@0.17.0",
+        "package": "ecdsa@0.17.1",
         "source": "registry+https://github.com/rust-lang/crates.io-index",
         "manifest": {
           "bytes": 4161,
-          "sha256": "f9f30b3c5dd8f63b1b5b8d614605f58de601dae133a2595a37154af3c8a47b6b"
+          "sha256": "8ea2ef5e6054d1009f8318cea44c76b3c41a20c463f2d6d821a1d2d478a7ba18"
         },
         "declared_license": "Apache-2.0 OR MIT"
       },
@@ -3920,11 +3926,11 @@
         "declared_license": "Apache-2.0 OR MIT"
       },
       {
-        "package": "p521@0.14.0",
+        "package": "p521@0.14.1",
         "source": "registry+https://github.com/rust-lang/crates.io-index",
         "manifest": {
-          "bytes": 4917,
-          "sha256": "234d17232300e1a447492c0480a0cff39cd8deb570e2b592a14d6f255c23009d"
+          "bytes": 4991,
+          "sha256": "620fda8997cbedf2b8ed7a6f660e52bb6c9632f77dbe539c86f10a170e0a5ef4"
         },
         "declared_license": "Apache-2.0 OR MIT"
       },
@@ -6271,13 +6277,13 @@
         "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
       },
       {
-        "package": "ecdsa@0.17.0",
+        "package": "ecdsa@0.17.1",
         "path": "LICENSE-APACHE",
         "bytes": 10846,
         "sha256": "78779d420019e6b4630376af8e86b6b335ee8a2f89ede6e0411e0469a326aaa4"
       },
       {
-        "package": "ecdsa@0.17.0",
+        "package": "ecdsa@0.17.1",
         "path": "LICENSE-MIT",
         "bytes": 1070,
         "sha256": "9aa4f92bfcde293ebeca9e2379fa18d1d61f000977da144c7b74c2986c9b6466"
@@ -7297,13 +7303,13 @@
         "sha256": "02168781a5b59970e3da1784d2eb69f432598a3757f283dbffdafd9d483a9113"
       },
       {
-        "package": "p521@0.14.0",
+        "package": "p521@0.14.1",
         "path": "LICENSE-APACHE",
         "bytes": 10849,
         "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
       },
       {
-        "package": "p521@0.14.0",
+        "package": "p521@0.14.1",
         "path": "LICENSE-MIT",
         "bytes": 1070,
         "sha256": "d8c4ab431f20da8452c9a217084163822e5fd9d134e1343903c929f2859fc8fd"
@@ -13747,9 +13753,9 @@
       }
     },
     {
-      "id": "cargo:ecdsa@0.17.0",
+      "id": "cargo:ecdsa@0.17.1",
       "name": "ecdsa",
-      "version": "0.17.0",
+      "version": "0.17.1",
       "declared_license": "Apache-2.0 OR MIT",
       "selected_license": "MIT",
       "disposition": "include",
@@ -13769,19 +13775,20 @@
       "documents": [
         "sha256:9aa4f92bfcde293ebeca9e2379fa18d1d61f000977da144c7b74c2986c9b6466"
       ],
-      "reason": "Explicit MIT selection using the complete original text. macOS runtime candidate notice coverage; no claim every object survives linking.",
+      "reason": "Explicit MIT selection using the complete original text. macOS runtime candidate notice coverage; no claim every object survives linking. Updated from 0.17.0 to 0.17.1 on 2026-12-12; same declared license, role and byte-identical license files.",
       "source_urls": [
-        "https://static.crates.io/crates/ecdsa/ecdsa-0.17.0.crate",
-        "https://crates.io/crates/ecdsa/0.17.0",
+        "https://static.crates.io/crates/ecdsa/ecdsa-0.17.1.crate",
+        "https://crates.io/crates/ecdsa/0.17.1",
         "https://github.com/RustCrypto/signatures"
       ],
       "decision_basis": [
         "docs/release/license-inventory-2026-09-12-rust.json#packages/ecdsa@0.17.0",
+        "docs/release/license-rust-update-2026-12-12.json",
         "docs/release/license-macos-universal-2026-10-25.json"
       ],
       "source_archive": {
-        "url": "https://static.crates.io/crates/ecdsa/ecdsa-0.17.0.crate",
-        "sha256": "c0681a4fc24c767085329728d8dfba959af91228aa4610cca4f8ce317ba46ae0"
+        "url": "https://static.crates.io/crates/ecdsa/ecdsa-0.17.1.crate",
+        "sha256": "b31635845eb6b8be1cc614f7362b617641f5cac177e88da15cc759461c832d53"
       }
     },
     {
@@ -17082,9 +17089,9 @@
       }
     },
     {
-      "id": "cargo:p521@0.14.0",
+      "id": "cargo:p521@0.14.1",
       "name": "p521",
-      "version": "0.14.0",
+      "version": "0.14.1",
       "declared_license": "Apache-2.0 OR MIT",
       "selected_license": "MIT",
       "disposition": "include",
@@ -17107,19 +17114,20 @@
       "documents": [
         "sha256:d8c4ab431f20da8452c9a217084163822e5fd9d134e1343903c929f2859fc8fd"
       ],
-      "reason": "Explicit MIT selection using the complete original text. macOS runtime candidate notice coverage; no claim every object survives linking.",
+      "reason": "Explicit MIT selection using the complete original text. macOS runtime candidate notice coverage; no claim every object survives linking. Updated from 0.14.0 to 0.14.1 on 2026-12-12; same declared license, role and byte-identical license files.",
       "source_urls": [
-        "https://static.crates.io/crates/p521/p521-0.14.0.crate",
-        "https://crates.io/crates/p521/0.14.0",
+        "https://static.crates.io/crates/p521/p521-0.14.1.crate",
+        "https://crates.io/crates/p521/0.14.1",
         "https://github.com/RustCrypto/elliptic-curves"
       ],
       "decision_basis": [
         "docs/release/license-inventory-2026-09-12-rust.json#packages/p521@0.14.0",
+        "docs/release/license-rust-update-2026-12-12.json",
         "docs/release/license-macos-universal-2026-10-25.json"
       ],
       "source_archive": {
-        "url": "https://static.crates.io/crates/p521/p521-0.14.0.crate",
-        "sha256": "4ad64cc32c2dc466317c12ee5853e61f159f9eab1fe7efade0395dc2e7b43449"
+        "url": "https://static.crates.io/crates/p521/p521-0.14.1.crate",
+        "sha256": "8e6634cd83c1e13e476d1ffefb06c9c070ec60c3f556cd6f5191fe495759dc08"
       }
     },
     {
@@ -23849,7 +23857,7 @@
     },
     {
       "id": "sha256:9aa4f92bfcde293ebeca9e2379fa18d1d61f000977da144c7b74c2986c9b6466",
-      "file_name": "ecdsa-0.17.0-LICENSE-MIT.txt",
+      "file_name": "ecdsa-0.17.1-LICENSE-MIT.txt",
       "bytes": 1070,
       "sha256": "9aa4f92bfcde293ebeca9e2379fa18d1d61f000977da144c7b74c2986c9b6466",
       "sources": [
@@ -23860,13 +23868,13 @@
         }
       ],
       "source_names": [
-        "ecdsa@0.17.0/LICENSE-MIT",
+        "ecdsa@0.17.1/LICENSE-MIT",
         "ed25519@3.0.0/LICENSE-MIT",
         "rfc6979@0.6.0/LICENSE-MIT",
         "signature@3.0.0/LICENSE-MIT"
       ],
       "source_urls": [
-        "https://crates.io/crates/ecdsa/0.17.0",
+        "https://crates.io/crates/ecdsa/0.17.1",
         "https://github.com/RustCrypto/signatures",
         "https://crates.io/crates/ed25519/3.0.0",
         "https://crates.io/crates/rfc6979/0.6.0",
@@ -23909,14 +23917,14 @@
       "source_names": [
         "elliptic-curve@0.14.3/LICENSE-MIT",
         "p256@0.14.0/LICENSE-MIT",
-        "p521@0.14.0/LICENSE-MIT"
+        "p521@0.14.1/LICENSE-MIT"
       ],
       "source_urls": [
         "https://crates.io/crates/elliptic-curve/0.14.3",
         "https://github.com/RustCrypto/traits",
         "https://crates.io/crates/p256/0.14.0",
         "https://github.com/RustCrypto/elliptic-curves",
-        "https://crates.io/crates/p521/0.14.0"
+        "https://crates.io/crates/p521/0.14.1"
       ]
     },
     {

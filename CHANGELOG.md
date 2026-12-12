@@ -8,7 +8,7 @@ privately, still under the name agentbridge.
 
 ## [0.3.12] - 2026-12-12
 
-Sign-in names a wrong passphrase for a key in the old encrypted PEM format, key import on Android explains an encrypted PKCS#8 or PuTTY key, a password sign-in no longer starts with an empty field, and the host check shows a cross for a tmux that is too old. Smaller fixes for the folder tree, the terminal search count and the reason on a blocked "New session".
+p521 0.14.1 closes a published flaw in P-521 signing that the app's sign-in does not reach. Sign-in names a wrong passphrase for a key in the old encrypted PEM format, key import on Android explains an encrypted PKCS#8 or PuTTY key, a password sign-in no longer starts with an empty field, and the host check shows a cross for a tmux that is too old. Smaller fixes for the folder tree, the terminal search count and the reason on a blocked "New session".
 
 ### Changed
 
@@ -25,6 +25,10 @@ Sign-in names a wrong passphrase for a key in the old encrypted PEM format, key 
 - New session: If reading a loaded folder again failed (for example after "New folder"), expanding it again sent no request and showed its old entries next to the error. The folder is now read again.
 - Terminal search: With 1000 matches or more, the counter showed 1000 as the total, because the search marks at most 1000. It now shows "1000+".
 - First run and "Add host": The host check showed a tick on the tmux line whenever the host answered with a version text, also for a tmux older than 3.0 or a text without a version number, both of which block the host. The line now shows a cross in these cases and still names what was found.
+
+### Security
+
+- Dependencies: p521 0.14.1 and ecdsa 0.17.1 fix RUSTSEC-2026-0662: with ecdsa 0.17.0, deterministic ECDSA signing of a prehash of 66 bytes or more with a P-521 key could reveal the private key. The app signs with a P-521 key only for an SSH sign-in with such a key, and ssh-key signs there with the ordinary SHA-512 path, which the advisory names as not affected; the update closes the flaw anyway.
 
 ## [0.3.11] - 2026-12-09
 

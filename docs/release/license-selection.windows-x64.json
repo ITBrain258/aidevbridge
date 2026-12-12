@@ -12,7 +12,7 @@
     "installer_webview2_mode": "downloadBootstrapper",
     "installer_webview2_silent": true,
     "meaning": "License text selection for the application plus explicitly disclosed source/build families; not binary or installer acceptance.",
-    "historical_evidence": "Native family decisions are those of the 2026-09-12 review; frontend decisions those of the 2026-09-12 frontend report (docs/release/license-frontend-output-2026-09-12.json). Rebound on 2026-10-20 for aidevbridge 0.2.0: changed own sources, generated permissions and the vendored russh change notices were re-hashed; @xterm/addon-web-links, the Tauri window/dpi/image modules and the vendored tslib helpers were added after a fresh frontend inventory; pageant 0.2.1 -> 0.2.4. No historical EXE, PDB or dist directory is required as a notice preparation input. Final rebuilt artifacts remain separate acceptance inputs. Rebound on 2026-10-27 for the security updates of 2026-10-26 to crypto-bigint 0.7.5 -> 0.7.10, ctutils 0.4.2 -> 0.4.6 and tokio 1.53.1 -> 1.53.3 (docs/release/license-rust-crypto-tokio-2026-10-26.json): same declared licenses and byte-identical license files, so the decisions stand. Updated on 2026-10-29 for a Cargo.lock update (docs/release/license-rust-update-2026-10-29.json): 144 packages moved to new versions (29 of them reviewed by hand), 6 new packages decided, 2 role changes, 30 packages left the graph, 8 new packages outside the Windows tree are excluded. Updated on 2026-10-30 for a Cargo.lock update (docs/release/license-rust-update-2026-10-30.json): 1 package moved to a new version (0 reviewed by hand), 0 new packages decided, 0 role changes, 0 packages left the graph, 0 new packages outside the Windows tree excluded. Updated on 2026-11-05 for a Cargo.lock update (docs/release/license-rust-update-2026-11-05.json): 1 package moved to a new version (0 reviewed by hand), 0 new packages decided, 0 role changes, 0 packages left the graph, 0 new packages outside the Windows tree excluded. Updated on 2026-11-05 for a Cargo.lock update (docs/release/license-rust-update-2026-11-05-dup-crates.json): 0 packages moved to new versions (0 reviewed by hand), 0 new packages decided, 6 role changes, 10 packages left the graph, 0 new packages outside the Windows tree excluded. Updated on 2026-11-05 for the Visual Studio 2026 release build (docs/release/license-windows-runtime-2026-11-05.json): the 0.2.7 EXE built on the GitHub runner image windows-2025-vs2026 with MSVC 14.51 links the same Microsoft runtime families as the 2026-09-12 review; the Windows runtime notice no longer names a toolset version. In-source notices of crypto-bigint 0.7.10 added (docs/release/license-crypto-bigint-notices-2026-11-05.json). In-source notices of futures-channel 0.3.34 and crypto-primes 0.7.2 added on 2026-11-06 (docs/release/license-source-notices-2026-11-06.json). Updated on 2026-11-06 after a complete scan of in-source copyright lines (docs/release/license-source-notices-2026-11-06-scan.json): source notices of tao, curve25519-dalek, tauri, tauri-plugin-fs, polyval, der, toml, cookie and dtoa added; is-wsl and cesu8 are decided in the Android derive. Updated on 2026-11-23 for a Cargo.lock update (docs/release/license-rust-update-2026-11-23.json): 6 packages moved to new versions (2 reviewed by hand), 0 new packages decided, 0 role changes, 2 packages left the graph, 0 new packages outside the Windows tree excluded. Updated on 2026-11-23 for a Cargo.lock update (docs/release/license-rust-update-2026-11-23-cookie-url.json): 3 packages moved to new versions (1 reviewed by hand), 0 new packages decided, 0 role changes, 0 packages left the graph, 0 new packages outside the Windows tree excluded. Updated on 2026-12-06 for a Cargo.lock update (docs/release/license-rust-update-2026-12-06.json): 15 packages moved to new versions (8 reviewed by hand), 0 new packages decided, 1 role change, 6 packages left the graph, 1 new package outside the Windows tree excluded. Updated on 2026-12-08 for a Cargo.lock update (docs/release/license-rust-update-2026-12-08.json): 1 package moved to a new version (0 reviewed by hand), 0 new packages decided, 0 role changes, 0 packages left the graph, 0 new packages outside the Windows tree excluded."
+    "historical_evidence": "Native family decisions are those of the 2026-09-12 review; frontend decisions those of the 2026-09-12 frontend report (docs/release/license-frontend-output-2026-09-12.json). Rebound on 2026-10-20 for aidevbridge 0.2.0: changed own sources, generated permissions and the vendored russh change notices were re-hashed; @xterm/addon-web-links, the Tauri window/dpi/image modules and the vendored tslib helpers were added after a fresh frontend inventory; pageant 0.2.1 -> 0.2.4. No historical EXE, PDB or dist directory is required as a notice preparation input. Final rebuilt artifacts remain separate acceptance inputs. Rebound on 2026-10-27 for the security updates of 2026-10-26 to crypto-bigint 0.7.5 -> 0.7.10, ctutils 0.4.2 -> 0.4.6 and tokio 1.53.1 -> 1.53.3 (docs/release/license-rust-crypto-tokio-2026-10-26.json): same declared licenses and byte-identical license files, so the decisions stand. Updated on 2026-10-29 for a Cargo.lock update (docs/release/license-rust-update-2026-10-29.json): 144 packages moved to new versions (29 of them reviewed by hand), 6 new packages decided, 2 role changes, 30 packages left the graph, 8 new packages outside the Windows tree are excluded. Updated on 2026-10-30 for a Cargo.lock update (docs/release/license-rust-update-2026-10-30.json): 1 package moved to a new version (0 reviewed by hand), 0 new packages decided, 0 role changes, 0 packages left the graph, 0 new packages outside the Windows tree excluded. Updated on 2026-11-05 for a Cargo.lock update (docs/release/license-rust-update-2026-11-05.json): 1 package moved to a new version (0 reviewed by hand), 0 new packages decided, 0 role changes, 0 packages left the graph, 0 new packages outside the Windows tree excluded. Updated on 2026-11-05 for a Cargo.lock update (docs/release/license-rust-update-2026-11-05-dup-crates.json): 0 packages moved to new versions (0 reviewed by hand), 0 new packages decided, 6 role changes, 10 packages left the graph, 0 new packages outside the Windows tree excluded. Updated on 2026-11-05 for the Visual Studio 2026 release build (docs/release/license-windows-runtime-2026-11-05.json): the 0.2.7 EXE built on the GitHub runner image windows-2025-vs2026 with MSVC 14.51 links the same Microsoft runtime families as the 2026-09-12 review; the Windows runtime notice no longer names a toolset version. In-source notices of crypto-bigint 0.7.10 added (docs/release/license-crypto-bigint-notices-2026-11-05.json). In-source notices of futures-channel 0.3.34 and crypto-primes 0.7.2 added on 2026-11-06 (docs/release/license-source-notices-2026-11-06.json). Updated on 2026-11-06 after a complete scan of in-source copyright lines (docs/release/license-source-notices-2026-11-06-scan.json): source notices of tao, curve25519-dalek, tauri, tauri-plugin-fs, polyval, der, toml, cookie and dtoa added; is-wsl and cesu8 are decided in the Android derive. Updated on 2026-11-23 for a Cargo.lock update (docs/release/license-rust-update-2026-11-23.json): 6 packages moved to new versions (2 reviewed by hand), 0 new packages decided, 0 role changes, 2 packages left the graph, 0 new packages outside the Windows tree excluded. Updated on 2026-11-23 for a Cargo.lock update (docs/release/license-rust-update-2026-11-23-cookie-url.json): 3 packages moved to new versions (1 reviewed by hand), 0 new packages decided, 0 role changes, 0 packages left the graph, 0 new packages outside the Windows tree excluded. Updated on 2026-12-06 for a Cargo.lock update (docs/release/license-rust-update-2026-12-06.json): 15 packages moved to new versions (8 reviewed by hand), 0 new packages decided, 1 role change, 6 packages left the graph, 1 new package outside the Windows tree excluded. Updated on 2026-12-08 for a Cargo.lock update (docs/release/license-rust-update-2026-12-08.json): 1 package moved to a new version (0 reviewed by hand), 0 new packages decided, 0 role changes, 0 packages left the graph, 0 new packages outside the Windows tree excluded. Updated on 2026-12-12 for a Cargo.lock update (docs/release/license-rust-update-2026-12-12.json): 2 packages moved to new versions (0 reviewed by hand), 0 new packages decided, 0 role changes, 0 packages left the graph, 0 new packages outside the Windows tree excluded."
   },
   "selection_policy": [
     "Each component below has an explicit decision. The helper does not derive permission from historical inventory status fields or parse SPDX expressions to choose licenses.",
@@ -53,14 +53,15 @@
     "docs/release/license-rust-update-2026-11-23.json",
     "docs/release/license-rust-update-2026-11-23-cookie-url.json",
     "docs/release/license-rust-update-2026-12-06.json",
-    "docs/release/license-rust-update-2026-12-08.json"
+    "docs/release/license-rust-update-2026-12-08.json",
+    "docs/release/license-rust-update-2026-12-12.json"
   ],
   "inputs": {
     "files": [
       {
         "path": "Cargo.lock",
         "bytes": 146593,
-        "sha256": "ac464debbaa5ecfbc6696cd0edb22a77a876fcf4665e56f1b85fafc38523d6d2"
+        "sha256": "7e7e1c3501ce59a988a34f747d12a44ea4fd2090df5446484a36bd68c5bc49b4"
       },
       {
         "path": "Cargo.toml",
@@ -196,6 +197,11 @@
         "path": "docs/release/license-rust-update-2026-12-08.json",
         "bytes": 2748,
         "sha256": "f1aa7345301b3675894813e54a38af051db9ea71f02c5db51ca43b89d9270faf"
+      },
+      {
+        "path": "docs/release/license-rust-update-2026-12-12.json",
+        "bytes": 3932,
+        "sha256": "819f718d8f189004420ae4dcadeca47e051ceec7c682720a82868c6061e96c84"
       },
       {
         "path": "docs/release/license-source-notices-2026-11-06-scan.json",
@@ -2983,11 +2989,11 @@
         "declared_license": "MIT OR Apache-2.0"
       },
       {
-        "package": "ecdsa@0.17.0",
+        "package": "ecdsa@0.17.1",
         "source": "registry+https://github.com/rust-lang/crates.io-index",
         "manifest": {
           "bytes": 4161,
-          "sha256": "f9f30b3c5dd8f63b1b5b8d614605f58de601dae133a2595a37154af3c8a47b6b"
+          "sha256": "8ea2ef5e6054d1009f8318cea44c76b3c41a20c463f2d6d821a1d2d478a7ba18"
         },
         "declared_license": "Apache-2.0 OR MIT"
       },
@@ -3802,11 +3808,11 @@
         "declared_license": "Apache-2.0 OR MIT"
       },
       {
-        "package": "p521@0.14.0",
+        "package": "p521@0.14.1",
         "source": "registry+https://github.com/rust-lang/crates.io-index",
         "manifest": {
-          "bytes": 4917,
-          "sha256": "234d17232300e1a447492c0480a0cff39cd8deb570e2b592a14d6f255c23009d"
+          "bytes": 4991,
+          "sha256": "620fda8997cbedf2b8ed7a6f660e52bb6c9632f77dbe539c86f10a170e0a5ef4"
         },
         "declared_license": "Apache-2.0 OR MIT"
       },
@@ -6300,13 +6306,13 @@
         "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
       },
       {
-        "package": "ecdsa@0.17.0",
+        "package": "ecdsa@0.17.1",
         "path": "LICENSE-APACHE",
         "bytes": 10846,
         "sha256": "78779d420019e6b4630376af8e86b6b335ee8a2f89ede6e0411e0469a326aaa4"
       },
       {
-        "package": "ecdsa@0.17.0",
+        "package": "ecdsa@0.17.1",
         "path": "LICENSE-MIT",
         "bytes": 1070,
         "sha256": "9aa4f92bfcde293ebeca9e2379fa18d1d61f000977da144c7b74c2986c9b6466"
@@ -7260,13 +7266,13 @@
         "sha256": "02168781a5b59970e3da1784d2eb69f432598a3757f283dbffdafd9d483a9113"
       },
       {
-        "package": "p521@0.14.0",
+        "package": "p521@0.14.1",
         "path": "LICENSE-APACHE",
         "bytes": 10849,
         "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
       },
       {
-        "package": "p521@0.14.0",
+        "package": "p521@0.14.1",
         "path": "LICENSE-MIT",
         "bytes": 1070,
         "sha256": "d8c4ab431f20da8452c9a217084163822e5fd9d134e1343903c929f2859fc8fd"
@@ -13661,9 +13667,9 @@
       }
     },
     {
-      "id": "cargo:ecdsa@0.17.0",
+      "id": "cargo:ecdsa@0.17.1",
       "name": "ecdsa",
-      "version": "0.17.0",
+      "version": "0.17.1",
       "declared_license": "Apache-2.0 OR MIT",
       "selected_license": "MIT",
       "disposition": "include",
@@ -13683,18 +13689,19 @@
       "documents": [
         "sha256:9aa4f92bfcde293ebeca9e2379fa18d1d61f000977da144c7b74c2986c9b6466"
       ],
-      "reason": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking.",
+      "reason": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 0.17.0 to 0.17.1 on 2026-12-12; same declared license, role and byte-identical license files.",
       "source_urls": [
-        "https://static.crates.io/crates/ecdsa/ecdsa-0.17.0.crate",
-        "https://crates.io/crates/ecdsa/0.17.0",
+        "https://static.crates.io/crates/ecdsa/ecdsa-0.17.1.crate",
+        "https://crates.io/crates/ecdsa/0.17.1",
         "https://github.com/RustCrypto/signatures"
       ],
       "decision_basis": [
-        "docs/release/license-inventory-2026-09-12-rust.json#packages/ecdsa@0.17.0"
+        "docs/release/license-inventory-2026-09-12-rust.json#packages/ecdsa@0.17.0",
+        "docs/release/license-rust-update-2026-12-12.json"
       ],
       "source_archive": {
-        "url": "https://static.crates.io/crates/ecdsa/ecdsa-0.17.0.crate",
-        "sha256": "c0681a4fc24c767085329728d8dfba959af91228aa4610cca4f8ce317ba46ae0"
+        "url": "https://static.crates.io/crates/ecdsa/ecdsa-0.17.1.crate",
+        "sha256": "b31635845eb6b8be1cc614f7362b617641f5cac177e88da15cc759461c832d53"
       }
     },
     {
@@ -16307,9 +16314,9 @@
       }
     },
     {
-      "id": "cargo:p521@0.14.0",
+      "id": "cargo:p521@0.14.1",
       "name": "p521",
-      "version": "0.14.0",
+      "version": "0.14.1",
       "declared_license": "Apache-2.0 OR MIT",
       "selected_license": "MIT",
       "disposition": "include",
@@ -16332,18 +16339,19 @@
       "documents": [
         "sha256:d8c4ab431f20da8452c9a217084163822e5fd9d134e1343903c929f2859fc8fd"
       ],
-      "reason": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking.",
+      "reason": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 0.14.0 to 0.14.1 on 2026-12-12; same declared license, role and byte-identical license files.",
       "source_urls": [
-        "https://static.crates.io/crates/p521/p521-0.14.0.crate",
-        "https://crates.io/crates/p521/0.14.0",
+        "https://static.crates.io/crates/p521/p521-0.14.1.crate",
+        "https://crates.io/crates/p521/0.14.1",
         "https://github.com/RustCrypto/elliptic-curves"
       ],
       "decision_basis": [
-        "docs/release/license-inventory-2026-09-12-rust.json#packages/p521@0.14.0"
+        "docs/release/license-inventory-2026-09-12-rust.json#packages/p521@0.14.0",
+        "docs/release/license-rust-update-2026-12-12.json"
       ],
       "source_archive": {
-        "url": "https://static.crates.io/crates/p521/p521-0.14.0.crate",
-        "sha256": "4ad64cc32c2dc466317c12ee5853e61f159f9eab1fe7efade0395dc2e7b43449"
+        "url": "https://static.crates.io/crates/p521/p521-0.14.1.crate",
+        "sha256": "8e6634cd83c1e13e476d1ffefb06c9c070ec60c3f556cd6f5191fe495759dc08"
       }
     },
     {
@@ -25309,7 +25317,7 @@
     },
     {
       "id": "sha256:9aa4f92bfcde293ebeca9e2379fa18d1d61f000977da144c7b74c2986c9b6466",
-      "file_name": "ecdsa-0.17.0-LICENSE-MIT.txt",
+      "file_name": "ecdsa-0.17.1-LICENSE-MIT.txt",
       "bytes": 1070,
       "sha256": "9aa4f92bfcde293ebeca9e2379fa18d1d61f000977da144c7b74c2986c9b6466",
       "sources": [
@@ -25320,13 +25328,13 @@
         }
       ],
       "source_names": [
-        "ecdsa@0.17.0/LICENSE-MIT",
+        "ecdsa@0.17.1/LICENSE-MIT",
         "ed25519@3.0.0/LICENSE-MIT",
         "rfc6979@0.6.0/LICENSE-MIT",
         "signature@3.0.0/LICENSE-MIT"
       ],
       "source_urls": [
-        "https://crates.io/crates/ecdsa/0.17.0",
+        "https://crates.io/crates/ecdsa/0.17.1",
         "https://github.com/RustCrypto/signatures",
         "https://crates.io/crates/ed25519/3.0.0",
         "https://crates.io/crates/rfc6979/0.6.0",
@@ -26329,14 +26337,14 @@
       "source_names": [
         "elliptic-curve@0.14.3/LICENSE-MIT",
         "p256@0.14.0/LICENSE-MIT",
-        "p521@0.14.0/LICENSE-MIT"
+        "p521@0.14.1/LICENSE-MIT"
       ],
       "source_urls": [
         "https://crates.io/crates/elliptic-curve/0.14.3",
         "https://github.com/RustCrypto/traits",
         "https://crates.io/crates/p256/0.14.0",
         "https://github.com/RustCrypto/elliptic-curves",
-        "https://crates.io/crates/p521/0.14.0"
+        "https://crates.io/crates/p521/0.14.1"
       ]
     },
     {
