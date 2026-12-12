@@ -10,6 +10,7 @@ use super::inventory::{
     flag, id, number, number32, IncompleteReason, InventoryQuery, InventorySnapshot, PaneId,
     ServerIdentity, SessionId, WindowId, MAX_INVENTORY_BYTES,
 };
+use super::ClientFeatures;
 use crate::{remote, transport::ExecResult};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -40,8 +41,15 @@ impl BindingQuery {
     }
 
     fn query_command(&self, args: &[&str]) -> String {
+        self.client_command(ClientFeatures::Plain, args)
+    }
+
+    /// Like `query_command`, with the client's own flags before the socket.
+    fn client_command(&self, features: ClientFeatures, args: &[&str]) -> String {
         let [flag, socket] = self.inventory.socket_args();
-        let mut argv = vec!["env", "LC_ALL=C", "tmux", "-u", flag, socket];
+        let mut argv = vec!["env", "LC_ALL=C", "tmux", "-u"];
+        argv.extend_from_slice(features.args());
+        argv.extend_from_slice(&[flag, socket]);
         argv.extend_from_slice(args);
         remote::build(&argv)
     }
@@ -69,7 +77,7 @@ impl BindingQuery {
             "#{{==:#{{pid}}/#{{start_time}}/#{{session_id}},{}/{}/{target}}}",
             server.pid, server.start_time
         );
-        Ok(self.guard_command(&[], &target, &test, "kill-session"))
+        Ok(self.guard_command(ClientFeatures::Plain, &[], &target, &test, "kill-session"))
     }
 
     /// Adds the selected window/pane/process and active/live flags to the
@@ -82,19 +90,21 @@ impl BindingQuery {
         &self,
         binding: PaneIdentity,
     ) -> Result<String, InvalidGuardBinding> {
-        self.attach_guard(&[], binding, "attach-session")
+        self.attach_guard(ClientFeatures::Plain, &[], binding, "attach-session")
     }
 
     /// Like [`Self::guarded_attach_command`], except that the same tmux call
     /// first turns the status line off ([`super::HIDE_STATUS`]). The guard
     /// after it stays the measured one byte for byte; the option touches none
     /// of the identities it checks. If the guard refuses, the status line is
-    /// off all the same, and nothing else happens.
+    /// off all the same, and nothing else happens. `features` go to the
+    /// client before the socket and leave the guard as it is.
     pub(in crate::tmux) fn guarded_attach_command_without_status(
         &self,
         binding: PaneIdentity,
+        features: ClientFeatures,
     ) -> Result<String, InvalidGuardBinding> {
-        self.attach_guard(&super::HIDE_STATUS, binding, "attach-session")
+        self.attach_guard(features, &super::HIDE_STATUS, binding, "attach-session")
     }
 
     /// The guard for a session on the user's default socket (standard-socket
@@ -103,16 +113,19 @@ impl BindingQuery {
     /// `update-environment`, and without `set -g status off` before it. Measured
     /// on 3.3a and 3.6 (`messung-2026-10-25-standard-socket.md`): it attaches
     /// when the binding matches, refuses otherwise, starts nothing without a
-    /// server and leaves the session's environment unchanged.
+    /// server and leaves the session's environment unchanged. `-T` changes no
+    /// option of the user's server either: it belongs to this client.
     pub(in crate::tmux) fn guarded_attach_command_foreign(
         &self,
         binding: PaneIdentity,
+        features: ClientFeatures,
     ) -> Result<String, InvalidGuardBinding> {
-        self.attach_guard(&[], binding, "attach-session -E")
+        self.attach_guard(features, &[], binding, "attach-session -E")
     }
 
     fn attach_guard(
         &self,
+        features: ClientFeatures,
         prefix: &[&str],
         binding: PaneIdentity,
         action: &str,
@@ -127,10 +140,17 @@ impl BindingQuery {
             binding.server.pid, binding.server.start_time,
             binding.window_id.0, binding.pane_id.0, binding.pane_pid
         );
-        Ok(self.guard_command(prefix, &target, &test, action))
+        Ok(self.guard_command(features, prefix, &target, &test, action))
     }
 
-    fn guard_command(&self, prefix: &[&str], target: &str, test: &str, action: &str) -> String {
+    fn guard_command(
+        &self,
+        features: ClientFeatures,
+        prefix: &[&str],
+        target: &str,
+        test: &str,
+        action: &str,
+    ) -> String {
         // Only fixed action literals and formatted integers reach this nested
         // tmux command. The validated socket remains a separate outer argv.
         // No command may be inserted between the guard and its action; a fixed
@@ -138,7 +158,7 @@ impl BindingQuery {
         let action = format!("{action} -t '{target}'");
         let mut args: Vec<&str> = prefix.to_vec();
         args.extend_from_slice(&["if-shell", "-F", "-t", target, test, &action, GUARD_REJECT]);
-        self.query_command(&args)
+        self.client_command(features, &args)
     }
 
     /// Keeps the existing product creation policy and the user's locale. This
@@ -1211,15 +1231,21 @@ L|100|1000|$2|solo
         let q = BindingQuery::new(query());
         let identity = parse_created(&output(C)).unwrap().identity();
         let guarded = decoded_argv(&q.guarded_attach_command(identity).unwrap());
-        let hidden = decoded_argv(&q.guarded_attach_command_without_status(identity).unwrap());
+        let hidden = decoded_argv(
+            &q.guarded_attach_command_without_status(identity, ClientFeatures::Plain)
+                .unwrap(),
+        );
         assert_eq!(&hidden[..6], &guarded[..6]);
         assert_eq!(&hidden[6..11], crate::tmux::HIDE_STATUS);
         assert_eq!(&hidden[11..], &guarded[6..]);
         assert_eq!(
-            q.guarded_attach_command_without_status(PaneIdentity {
-                pane_pid: 0,
-                ..identity
-            }),
+            q.guarded_attach_command_without_status(
+                PaneIdentity {
+                    pane_pid: 0,
+                    ..identity
+                },
+                ClientFeatures::Plain
+            ),
             Err(InvalidGuardBinding::PanePid)
         );
     }
@@ -1234,7 +1260,10 @@ L|100|1000|$2|solo
         let q = BindingQuery::new(query());
         let identity = parse_created(&output(C)).unwrap().identity();
         let guarded = decoded_argv(&q.guarded_attach_command(identity).unwrap());
-        let foreign = decoded_argv(&q.guarded_attach_command_foreign(identity).unwrap());
+        let foreign = decoded_argv(
+            &q.guarded_attach_command_foreign(identity, ClientFeatures::Plain)
+                .unwrap(),
+        );
         let action = guarded.len() - 2;
         assert_eq!(foreign.len(), guarded.len());
         assert_eq!(foreign[6], "if-shell");
@@ -1260,12 +1289,36 @@ L|100|1000|$2|solo
             assert!(!words.contains(&forbidden), "{forbidden}");
         }
         assert_eq!(
-            q.guarded_attach_command_foreign(PaneIdentity {
-                pane_pid: 0,
-                ..identity
-            }),
+            q.guarded_attach_command_foreign(
+                PaneIdentity {
+                    pane_pid: 0,
+                    ..identity
+                },
+                ClientFeatures::Plain
+            ),
             Err(InvalidGuardBinding::PanePid)
         );
+    }
+
+    /// `-T hyperlinks` goes to the client before the socket flag, in both
+    /// guarded attach forms. Everything after it, the measured guard
+    /// included, stays the same byte for byte.
+    #[test]
+    fn hyperlinks_add_only_the_client_flag_to_both_guarded_attaches() {
+        let q = BindingQuery::new(query());
+        let identity = parse_created(&output(C)).unwrap().identity();
+        let forms: [fn(&BindingQuery, PaneIdentity, ClientFeatures) -> _; 2] = [
+            BindingQuery::guarded_attach_command_without_status,
+            BindingQuery::guarded_attach_command_foreign,
+        ];
+        for form in forms {
+            let plain = decoded_argv(&form(&q, identity, ClientFeatures::Plain).unwrap());
+            let linked = decoded_argv(&form(&q, identity, ClientFeatures::Hyperlinks).unwrap());
+            assert_eq!(&plain[..4], ["env", "LC_ALL=C", "tmux", "-u"]);
+            assert_eq!(&linked[..4], &plain[..4]);
+            assert_eq!(&linked[4..6], ["-T", "hyperlinks"]);
+            assert_eq!(&linked[6..], &plain[4..]);
+        }
     }
 
     #[test]

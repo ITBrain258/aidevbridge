@@ -5436,6 +5436,38 @@ describe("mountTerminal: an OSC 8 link whose text does not show its target", () 
 
     expect(hoisted.terminals[0].element?.title).toBe(`${TARGET}\nCtrl+click to open`);
   });
+
+  // An agent breaks a long URL into rows itself; xterm reports only the
+  // hovered row. The rows around it are read from the buffer
+  // (`terminal-links.ts`, which has the cases).
+  it("a link over two rows that spell its target opens at once from the lower row, and its tooltip names the target", () => {
+    setupTile({ linkConfirmTexts: LINK_CONFIRM_TEXTS, linkHint: en["terminal.link.hint"] });
+    const target = "https://example.com/docs/guide";
+    hoisted.bufferLines = ["● See https://example.com", "  /docs/guide for details"];
+    const lower = { start: { x: 3, y: 2 }, end: { x: 13, y: 2 } };
+    const hover = hoisted.lastOptions?.linkHandler?.hover;
+    if (!hover) throw new Error("linkHandler.hover is not registered");
+
+    hover(new MouseEvent("mousemove"), target, lower);
+    activate(mouseUp({ ctrlKey: true }), target, lower);
+
+    expect(hoisted.terminals[0].element?.title).toBe(`${target}\nCtrl+click to open`);
+    expect(terminalMenu()).toBeNull();
+    expect(openLinkCalls()).toEqual([["open_link", { url: target }]]);
+  });
+
+  it("rows that spell another target ask first", () => {
+    setupTile({ linkConfirmTexts: LINK_CONFIRM_TEXTS });
+    hoisted.bufferLines = ["● See https://bank.example", "  .evil.example/login"];
+
+    activate(mouseUp({ ctrlKey: true }), "https://bank.example.evil.example/login", {
+      start: { x: 3, y: 2 },
+      end: { x: 21, y: 2 },
+    });
+
+    expect(openLinkCalls()).toEqual([]);
+    expect(heading()).toBe("https://bank.example.evil.example/login");
+  });
 });
 
 // UX spec §6.6: the search bar (`views/terminal-search.ts`) attached to the

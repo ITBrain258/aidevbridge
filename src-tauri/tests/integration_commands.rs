@@ -1854,6 +1854,107 @@ async fn a_bound_open_restores_the_pane_history_before_live_output() {
     end_session(&state, host_id, &session).await;
 }
 
+/// A bound open asks tmux for OSC 8 links where that is measured (tmux 3.6,
+/// `messung-2026-12-12-umbrochene-links.md`): a link the pane printed reaches
+/// the terminal in tmux's redraw. On any other version the attach goes
+/// without `-T`, and tmux sends the link's text only.
+#[tokio::test]
+async fn a_bound_open_receives_osc8_links_on_tmux_36_only() {
+    let Some(spec) = dto() else { return };
+    let state = Arc::new(AppState::with_own_socket(common::test_socket_for("osc8")));
+    let host_id = connect_host_with_known_hosts(
+        &state,
+        spec,
+        common::real_host_key(),
+        dummy_known_hosts_path(),
+        Arc::new(PanicIfAskedSink),
+        TEST_PROMPT_TIMEOUT,
+    )
+    .await
+    .unwrap();
+    let session = create_session_impl(&state, host_id.clone(), "/tmp".to_string(), None)
+        .await
+        .unwrap();
+    let (tx, mut rx) = mpsc::unbounded_channel::<(String, Vec<u8>)>();
+    open_terminal_impl(
+        &state,
+        ChannelSink(tx),
+        host_id.clone(),
+        session.clone(),
+        80,
+        24,
+    )
+    .await
+    .unwrap();
+    // The marker comes together only in the output, not in the echoed
+    // command line.
+    send_input_impl(
+        &state,
+        host_id.clone(),
+        session.clone(),
+        b"printf '\\033]8;;https://example.com/osc8-live\\033\\\\%s\\033]8;;\\033\\\\ %s%s\\n' link OSC8_ DONE\n"
+            .to_vec(),
+    )
+    .await
+    .unwrap();
+    let mut seen = String::new();
+    let printed = tokio::time::timeout(Duration::from_secs(10), async {
+        while let Some((_, bytes)) = rx.recv().await {
+            ack_output_impl(&state, host_id.clone(), session.clone(), bytes.len() as u32)
+                .await
+                .unwrap();
+            seen.push_str(&String::from_utf8_lossy(&bytes));
+            if seen.contains("OSC8_DONE") {
+                return true;
+            }
+        }
+        false
+    })
+    .await;
+    assert!(matches!(printed, Ok(true)), "pane output: {seen:?}");
+    close_terminal_impl(&state, host_id.clone(), session.clone())
+        .await
+        .unwrap();
+
+    let listed = list_sessions_impl(&state, host_id.clone()).await.unwrap();
+    let row = listed
+        .iter()
+        .find(|row| row.display_name == session)
+        .unwrap_or_else(|| panic!("{session:?} must be listed: {listed:?}"));
+    let (tx, mut rx) = mpsc::unbounded_channel::<(String, Vec<u8>)>();
+    open_terminal_tagged_impl(
+        &state,
+        ChannelSink(tx),
+        host_id.clone(),
+        SocketKind::App,
+        session.clone(),
+        80,
+        24,
+        "live-osc8".into(),
+        Some(bound_identity(row)),
+    )
+    .await
+    .expect("bound open");
+    let stream = collect_through_redraw(&state, &host_id, &session, &mut rx, "OSC8_DONE")
+        .await
+        .concat();
+    let redraw = &stream[find(&stream, b"\x1b[2J").unwrap()..];
+    let t = common::connect_test_host()
+        .await
+        .expect("connection for tmux -V");
+    let version = t.exec("tmux -V").await.unwrap().stdout;
+    let link = find(redraw, b";https://example.com/osc8-live\x1b\\").is_some();
+    eprintln!("[diag] {version:?}: OSC 8 in the redraw: {link}");
+    assert_eq!(
+        link,
+        version == "tmux 3.6\n",
+        "{version:?}: {:?}",
+        String::from_utf8_lossy(redraw)
+    );
+
+    end_session(&state, host_id, &session).await;
+}
+
 /// The seam at a changed size (maximize, restore): the attach brings the
 /// window to the tile's size, and tmux takes lines from the history onto the
 /// screen (larger) or pushes them into it (smaller). Each line still appears

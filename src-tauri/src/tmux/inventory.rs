@@ -44,6 +44,23 @@ impl MeasuredVersion {
         }
     }
 
+    /// Whether the app's client asks this version for OSC 8 links
+    /// ([`super::ClientFeatures::Hyperlinks`]). `version` is the installed
+    /// `tmux -V`: `-T` is parsed by the client.
+    /// - **3.6:** measured in all three attach forms
+    ///   (`messung-2026-12-12-umbrochene-links.md`).
+    /// - **3.4:** knows OSC 8 too, but stays off until a host with 3.4 is
+    ///   measured.
+    /// - **3.0:** has no `-T`; the attach would fail.
+    /// - **3.3a:** accepts the flag but has no OSC 8.
+    pub fn forwards_hyperlinks(self) -> bool {
+        // Exhaustive on purpose: a newly measured version needs its own decision.
+        match self {
+            Self::V3_6 => true,
+            Self::V3_0 | Self::V3_3A | Self::V3_4 => false,
+        }
+    }
+
     /// Accept the complete measured `tmux -V` response, not a version prefix.
     ///
     /// `tmux 3.6\n` is the exact answer of the Ubuntu 26.04 package

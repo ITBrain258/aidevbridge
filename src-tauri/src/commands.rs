@@ -31,8 +31,8 @@ use crate::tmux::inventory::{
 };
 use crate::tmux::session_binding::PaneIdentity;
 use crate::tmux::{
-    CreateOutcome, OwnSocket, OwnTmuxClient, ServerAbsent, SocketKind, TmuxClient, TmuxSocket,
-    DEFAULT_SOCKET_NAME,
+    ClientFeatures, CreateOutcome, OwnSocket, OwnTmuxClient, ServerAbsent, SocketKind, TmuxClient,
+    TmuxSocket, DEFAULT_SOCKET_NAME,
 };
 use crate::transport::connect_control::{
     ConnectControl, ConnectError as ConnectFailure, ConnectLimits,
@@ -2016,6 +2016,30 @@ fn fresh_attach_nonce() -> String {
     format!("{:032x}", rand::random::<u128>())
 }
 
+/// What the client of a bound attach asks tmux for, from the installed
+/// `tmux -V` ([`ClientFeatures::for_installed`]), asked at every such open.
+/// A failed or unexpected answer attaches without `-T`: OSC 8 links then
+/// arrive as plain text. An attach by name always goes without: it needs no
+/// command on the control connection, and this answer should not make it
+/// need one.
+async fn client_features(
+    commands: &CommandTransport,
+    socket: &TmuxSocket,
+    control: &OperationControl,
+) -> ClientFeatures {
+    let version = commands
+        .exec_with_deadline(
+            &TmuxClient::new(socket).version_command(),
+            remaining_control(control),
+        )
+        .await;
+    ClientFeatures::for_installed(
+        version
+            .ok()
+            .and_then(|result| MeasuredVersion::from_response(&result)),
+    )
+}
+
 fn remaining_control(control: &OperationControl) -> Duration {
     control
         .deadline()
@@ -2067,9 +2091,10 @@ async fn open_confirmed_pty(
         .map_err(|error| error.to_string())?;
     let binding = SocketBinding::from_responses(&named, &absolute, selected, socket.kind())
         .map_err(|error| error.to_string())?;
+    let features = client_features(&commands, socket, &control).await;
     let nonce = fresh_attach_nonce();
     let attach = binding
-        .attach_command(&nonce)
+        .attach_command(&nonce, features)
         .map_err(|error| error.to_string())?;
     let pending = host
         .terminal()

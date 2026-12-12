@@ -371,7 +371,11 @@ fn socket_binding_requires_matching_named_and_absolute_responses() {
     let clients = decoded_argv(&binding.clients_command());
     assert!(clients.contains(&"list-clients".into()));
     assert!(clients.iter().any(|s| s.contains("#{client_flags}")));
-    let attach = decoded_argv(&binding.attach_command(NONCE).unwrap());
+    let attach = decoded_argv(
+        &binding
+            .attach_command(NONCE, ClientFeatures::Plain)
+            .unwrap(),
+    );
     assert_eq!(attach[0], "sh");
     assert!(attach.contains(&NONCE.into()));
     let tmux = decoded_argv(attach.last().unwrap());
@@ -399,7 +403,11 @@ fn a_binding_on_the_default_socket_attaches_with_e_and_keeps_the_status_line() {
     let named = exec("S|50|1000|$0|/tmp/ab/tmux.sock\n");
     let binding =
         SocketBinding::from_responses(&named, &named, selected, SocketKind::Default).unwrap();
-    let attach = decoded_argv(&binding.attach_command(NONCE).unwrap());
+    let attach = decoded_argv(
+        &binding
+            .attach_command(NONCE, ClientFeatures::Plain)
+            .unwrap(),
+    );
     let tmux = decoded_argv(attach.last().unwrap());
     assert_eq!(
         &tmux[..6],
@@ -422,6 +430,38 @@ fn a_binding_on_the_default_socket_attaches_with_e_and_keeps_the_status_line() {
         tmux[tmux.len() - 2],
         format!("attach-session -E -t '${}'", selected.session_id.0)
     );
+}
+
+/// With hyperlinks, the tmux client inside the wrapper gets `-T hyperlinks`
+/// before its socket flag, on both sockets; the rest stays as without.
+#[test]
+fn a_binding_with_hyperlinks_adds_only_the_client_flag_on_both_sockets() {
+    let named = exec("S|50|1000|$0|/tmp/ab/tmux.sock\n");
+    for kind in [SocketKind::App, SocketKind::Default] {
+        let binding = SocketBinding::from_responses(&named, &named, pane(), kind).unwrap();
+        let wrapper = |features| decoded_argv(&binding.attach_command(NONCE, features).unwrap());
+        let (plain, linked) = (
+            wrapper(ClientFeatures::Plain),
+            wrapper(ClientFeatures::Hyperlinks),
+        );
+        assert_eq!(linked[..linked.len() - 1], plain[..plain.len() - 1]);
+        let plain = decoded_argv(plain.last().unwrap());
+        let linked = decoded_argv(linked.last().unwrap());
+        assert_eq!(
+            &linked[..8],
+            [
+                "env",
+                "LC_ALL=C",
+                "tmux",
+                "-u",
+                "-T",
+                "hyperlinks",
+                "-S",
+                "/tmp/ab/tmux.sock"
+            ]
+        );
+        assert_eq!(&linked[6..], &plain[4..]);
+    }
 }
 
 #[test]
