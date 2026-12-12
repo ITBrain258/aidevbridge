@@ -83,6 +83,54 @@ decides:
    such as a folder path, goes through `powershell -EncodedCommand` (0.5 s,
    rare).
 
+**Measured on 2026-12-12**
+([report](../messungen/messung-2026-12-12-windows-command-layer.md), elevated
+login, cmd as the default shell):
+- **Injection:** Only the worker carried all 26 test arguments unchanged.
+  - A cmd line changed `%VAR%`, quotes and trailing backslashes.
+  - PowerShell ends a `'…'` literal at a typographic quote. A script that
+    holds values as literals is not safe, so values must reach PowerShell as
+    base64.
+- **Speed:** One exec over a warm connection costs about 0.1 s. A psmux
+  call through cmd costs about 0.2 s, a PowerShell start 0.66 s. A round
+  with 8 sessions:
+  - 2.0 s with one cmd exec after another;
+  - 1.5 s through the worker, one call after another;
+  - about 0.2 s for the psmux calls inside one warm PowerShell when they
+    start together.
+- **Line length:** cmd caps `-EncodedCommand` at about 3000 characters of
+  script.
+- **Hung calls:** Win32-OpenSSH does not end a command when its channel goes
+  away. Only the worker can end a hung psmux call on the host.
+- **Worker pitfalls:** Under Windows PowerShell 5.1 over SSH, the worker has
+  to read stdin through `$input`. `[Console]::OpenStandardInput()` sees only
+  the first line, and such a worker outlives its connection.
+- **Control mode does not fit the poll.** A control client reaches only its
+  own session's server and answers a target in another session with its own
+  data. It also counts as attached and keeps sending pane output.
+
+**Recommendation: candidate 1, the worker.** psmux runs one server per
+session, so the poll calls psmux N+1 times. Only the worker handles that
+safely and in time.
+- **Requests:** It starts each program with a command line quoted for
+  `CommandLineToArgvW`, so no value is parsed as code.
+- **Bytes:** It copies raw bytes.
+- **Deadlines:** It ends calls at their deadline.
+- **Process table:** It reads it without starting a new PowerShell.
+- **Nothing installed:** The script goes over the connection each time, and
+  nothing is written to the host (§8).
+
+What it needs:
+- an exec channel with stdin in the transport;
+- one channel per host;
+- about 3 s at the start of each connection.
+
+The constant probes stay plain cmd lines. Before this is decided (§9), these
+are still to be measured:
+- a `DefaultShell` of PowerShell;
+- an account without administrator rights;
+- concurrent exec channels over one russh connection.
+
 ### 3.2 Host facts
 
 Each fact has one implementation per system behind the seam:
@@ -117,6 +165,15 @@ Each fact has one implementation per system behind the seam:
   tmux.
 - **Options:** `-g` reaches one session's server (M5). The app sets
   `status off` and `allow-set-title on` per session.
+- **Terminal modes:** psmux also switches on the alternate screen, mouse
+  modes, focus events and win32-input-mode (`ESC[?9001h`).
+  `terminal-overrides ",*:smcup@:rmcup@"` removes the alternate screen, as
+  on tmux (command layer report, finding 17).
+- **Detach:** `detach-client -s` takes the bare name. With `=name` it fails
+  and the client stays attached.
+- **End of an attach:** The attach line exits with 0 both after a detach and
+  after `kill-session`. So the app learns why it ended from the session
+  list, not from the exit code.
 
 ## 4. Host detection (phase 1)
 
@@ -265,3 +322,6 @@ system.
    live tests. This is not checked yet.
 4. **The roadmap:** where these phases go. The proposal is a train of their
    own after train 3.
+5. **The command layer on Windows:** the worker (§3.1) is recommended. The
+   measurement of a PowerShell `DefaultShell` needs a change in HKLM on the
+   Windows PC, restored afterwards by deleting the value.
