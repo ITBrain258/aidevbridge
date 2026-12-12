@@ -618,3 +618,32 @@ fn server_versions_are_exact_and_only_measured_ones_serve_the_default_socket() {
     .collect();
     assert_eq!(supported, [MeasuredVersion::V3_3A, MeasuredVersion::V3_6]);
 }
+
+/// Only 3.6 asks for OSC 8: 3.0 has no `-T`, 3.3a no OSC 8, and 3.4 is not
+/// measured. Without a measured answer the attach stays without `-T`.
+#[test]
+fn only_a_measured_36_client_asks_for_hyperlinks() {
+    use crate::tmux::ClientFeatures;
+    let all = [
+        MeasuredVersion::V3_0,
+        MeasuredVersion::V3_3A,
+        MeasuredVersion::V3_4,
+        MeasuredVersion::V3_6,
+    ];
+    let linked: Vec<_> = all
+        .into_iter()
+        .filter(|version| version.forwards_hyperlinks())
+        .collect();
+    assert_eq!(linked, [MeasuredVersion::V3_6]);
+    for version in all {
+        let expected = if version == MeasuredVersion::V3_6 {
+            ClientFeatures::Hyperlinks
+        } else {
+            ClientFeatures::Plain
+        };
+        assert_eq!(ClientFeatures::for_installed(Some(version)), expected);
+    }
+    assert_eq!(ClientFeatures::for_installed(None), ClientFeatures::Plain);
+    assert_eq!(ClientFeatures::Plain.args(), [] as [&str; 0]);
+    assert_eq!(ClientFeatures::Hyperlinks.args(), ["-T", "hyperlinks"]);
+}

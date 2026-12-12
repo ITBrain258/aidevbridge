@@ -6,6 +6,7 @@ use super::inventory::{
 };
 use super::session_binding::{self, BindingQuery, PaneIdentity, UnverifiedReason};
 use super::socket::SocketKind;
+use super::ClientFeatures;
 use crate::{remote, transport::ExecResult};
 use std::collections::BTreeSet;
 
@@ -501,7 +502,11 @@ impl SocketBinding {
             J_FORMAT,
         ])
     }
-    pub(crate) fn attach_command(&self, nonce: &str) -> Result<String, Unverified> {
+    pub(crate) fn attach_command(
+        &self,
+        nonce: &str,
+        features: ClientFeatures,
+    ) -> Result<String, Unverified> {
         if !nonce_valid(nonce) {
             return Err(Unverified::Frame);
         }
@@ -512,8 +517,10 @@ impl SocketBinding {
         let guard = match self.kind {
             SocketKind::App => self
                 .query
-                .guarded_attach_command_without_status(self.selected),
-            SocketKind::Default => self.query.guarded_attach_command_foreign(self.selected),
+                .guarded_attach_command_without_status(self.selected, features),
+            SocketKind::Default => self
+                .query
+                .guarded_attach_command_foreign(self.selected, features),
         }
         .map_err(|_| Unverified::Frame)?;
         Ok(remote::build(&[

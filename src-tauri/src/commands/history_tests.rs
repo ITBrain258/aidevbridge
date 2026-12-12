@@ -555,3 +555,77 @@ async fn a_bound_open_that_fails_its_confirmation_captures_nothing() {
     assert!(!state.has_terminal(HOST, SESSION).await);
     finish(fixture, state).await;
 }
+
+/// Not about the history, but on the same open path: after its two socket
+/// probes, a bound attach asks the installed `tmux -V` on the control
+/// connection and gives the client `-T hyperlinks` only for a measured 3.6
+/// (`ClientFeatures::for_installed`). Any other answer keeps the attach
+/// without `-T`. The fixture cannot confirm the attach, so the tile closes
+/// once the attach line is out.
+#[tokio::test]
+async fn a_bound_attach_asks_for_hyperlinks_only_on_a_measured_36() {
+    for (version, linked) in [
+        ((Some(0), "tmux 3.6\n", ""), true),
+        ((Some(0), "tmux 3.3a\n", ""), false),
+        ((Some(0), "tmux 3.5a\n", ""), false),
+        ((Some(127), "", "sh: tmux: not found\n"), false),
+    ] {
+        let (fixture, state) = connected().await;
+        let socket = (Some(0), "S|50|1000|$3|/tmp/ab/tmux.sock\n", "");
+        fixture.script_control(vec![socket, socket, version]);
+        let opening = {
+            let state = state.clone();
+            tokio::spawn(async move {
+                open_terminal_tagged_impl(
+                    &state,
+                    Recorded::default(),
+                    HOST.into(),
+                    SocketKind::App,
+                    SESSION.into(),
+                    80,
+                    24,
+                    OPENING.into(),
+                    Some(bound_pane()),
+                )
+                .await
+            })
+        };
+        let attach = timeout(END, async {
+            loop {
+                if let Some((_, line)) = fixture.commands().into_iter().find(|(leg, _)| *leg == 1) {
+                    return line;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the attach goes out");
+        let _ = close_terminal_tagged_impl(
+            &state,
+            HOST.into(),
+            SocketKind::App,
+            SESSION.into(),
+            Some(OPENING.into()),
+        );
+        let result = timeout(END, opening).await.unwrap().unwrap();
+        assert!(result.is_err(), "{version:?}");
+
+        let controls = fixture.control_commands();
+        assert_eq!(controls.len(), 3, "{version:?}: {controls:?}");
+        assert_eq!(
+            crate::remote::command::decoded_argv(&controls[2])
+                .last()
+                .map(String::as_str),
+            Some("-V")
+        );
+        let wrapper = crate::remote::command::decoded_argv(&attach);
+        let tmux = crate::remote::command::decoded_argv(wrapper.last().unwrap());
+        assert_eq!(
+            tmux.windows(2).any(|pair| pair == ["-T", "hyperlinks"]),
+            linked,
+            "{version:?}: {tmux:?}"
+        );
+        assert!(tmux.iter().any(|arg| arg == "if-shell"), "{tmux:?}");
+        finish(fixture, state).await;
+    }
+}
