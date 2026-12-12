@@ -289,7 +289,8 @@ RAM.
   - **Standard account:** a new account, in the Users group only. It runs
     with Medium Mandatory Level, and its token has no Administrators group.
 - **Software:** psmux 3.4.0 through winget at user scope, once per account,
-  and Windows PowerShell 5.1. There is no Python and no Claude Code.
+  and Windows PowerShell 5.1. There is no Python. Claude Code came later,
+  for the admin account only (finding 32).
 - **Client:** only the OpenSSH client, with a new connection per call. The
   connection setup cost 0.44–0.45 s there.
 - **Observer:** The admin account counted leftover processes through WMI,
@@ -300,11 +301,13 @@ Three things were not repeated:
 - **The 26 arguments of finding 1:** The machine has no Python for the argv
   echo. The rules of cmd and `CommandLineToArgvW` do not depend on the
   account.
-- **`claude agents --json`:** Claude Code is not installed there.
+- **`claude agents --json` for the standard account:** Claude Code was
+  installed later for the admin account only (finding 32).
 - **The russh probe.**
 
 The output is in `results-second-machine.txt` in the fixtures. The new
-scripts are `nonadmin.py` and `toolhelp.py`.
+scripts are `nonadmin.py`, `toolhelp.py`, `agentcheck.py`, `agentwait.py`
+and `agentwait2.py`.
 
 23. **WMI refuses the standard account over SSH.**
     - **Measured:** As the standard account, `Get-CimInstance
@@ -340,9 +343,9 @@ scripts are `nonadmin.py` and `toolhelp.py`.
       3–12 ms.
     - **Pane to program:** For both accounts, it found the `PING.EXE` typed
       into a pane as a child of `#{pane_pid}`.
-    - **Missing:** the command line and the full path. §3.2 needs the parent
-      pid next to `#{pane_current_command}`, and Toolhelp gives it. Whether
-      the agent check needs more was not measured.
+    - **Missing:** Toolhelp itself gives neither the command line nor the
+      full path. Two more calls give both for the account's own processes
+      (finding 32).
     - **Temporary files:** During the compile, `Add-Type` created 8 files in
       the account's `%TEMP%` (`.cs`, `.cmdline`, `.dll`, `.out`, `.err` and
       `.tmp`). None was left afterwards.
@@ -467,6 +470,43 @@ scripts are `nonadmin.py` and `toolhelp.py`.
       ended by itself was not determined.
     - **Markers:** Both accounts keep the markers of finding 22 in their
       `~\.psmux`.
+32. **The agent of a pane without WMI.** The Toolhelp type got two more
+    calls, each on a handle with `PROCESS_QUERY_LIMITED_INFORMATION`:
+    `QueryFullProcessImageNameW` for the full path, and
+    `NtQueryInformationProcess` with class 60 for the command line. Claude
+    Code 2.1.346 was installed for the admin account only, through its native
+    installer, so the Claude rows below hold for the admin account only.
+    - **Claude in a pane:** typed into the pane's cmd. Toolhelp found
+      `claude.exe` as the only child of `#{pane_pid}`. Its full path was
+      `C:\Users\<user>\.local\bin\claude.exe` and its command line
+      `claude`. The installer puts a full copy of `versions\2.1.346` there,
+      with the same size and no link, and the process ran from that copy.
+    - **The standard account:** For its `PING.EXE` in a pane, the same calls
+      gave `C:\Windows\System32\PING.EXE` and the command line
+      `ping  -n 60 127.0.0.1`, which cmd rebuilt with two spaces.
+    - **Cost:** 6–7 ms for the path and command line of one process. The
+      compile took 0.69 s (admin) and 0.76 s (standard), a snapshot
+      12–14 ms.
+    - **The row of `claude agents --json`:** Once the trust dialog was
+      answered, the list held the pane's Claude with `kind=interactive`,
+      `status=idle` and the pid of its `claude.exe`. That process's parent
+      was `#{pane_pid}`, checked through CIM as the admin account. This is
+      the binding `status.rs` uses.
+    - **At the trust dialog:** While Claude showed the folder trust dialog,
+      `claude agents --json` did not list it, at 12 s and at 30 s, although
+      `#{pane_current_command}` already said `claude`. Whether Claude does
+      the same on Linux was not checked.
+    - **Clean-up:** `kill-session` ended the pane's `claude.exe` each time;
+      none was left afterwards. The Claude that got past the trust dialog
+      had written `~\.claude\sessions\<pid>.json`. After `kill-session`
+      that file was gone at the next look, and `claude agents --json` no
+      longer listed it.
+33. **With these calls, the type no longer fits cmd's line.** The script
+    then has 3172 characters, 8514 on the line as `-EncodedCommand`, over
+    cmd's limit of 8191. cmd refused it with "The command line is too
+    long." Through stdin (`powershell -Command -`) the same script ran.
+    `toolhelp.py`'s script, with 1649 characters, still fit. So the type
+    has to reach the host through stdin, as the worker's requests do.
 
 ## What this means for §3.1 of the spec
 
@@ -490,7 +530,11 @@ scripts are `nonadmin.py` and `toolhelp.py`.
       (finding 23).
     - **Through Toolhelp, for any account:** The worker would compile it
       once per connection and then take a snapshot in milliseconds
-      (finding 24).
+      (finding 24). With `QueryFullProcessImageNameW` it gives what
+      `status/title.rs` reads on Linux: the executable path of each child
+      and grandchild, plus the parent pid (finding 32). The command line
+      is readable too, but the Linux code never reads command lines. The
+      larger type has to come through stdin (finding 33).
   - **It also works for an account without admin rights** (findings 23 to
     28), apart from the process table through CIM.
   - **psmux by name:** It starts `psmux` by name, and the account's `PATH`
@@ -520,13 +564,16 @@ scripts are `nonadmin.py` and `toolhelp.py`.
 - **Accounts without admin rights:**
   - a password login (finding 23 covers key logins only);
   - the 26 arguments of finding 1;
-  - `claude agents --json` (psmux report, finding 14);
+  - `claude agents --json` and a Claude tree (finding 32 covers the admin
+    account only). Claude Code would have to be installed and logged in
+    for the standard account;
   - winget on a machine where no account has run it yet (finding 25).
 - **Toolhelp in the worker:** It ran in a new PowerShell per call, not
-  inside the worker. Also open (finding 24):
-  - whether the agent check needs the command line or the full path, which
-    Toolhelp does not give;
-  - Constrained Language Mode, which is expected to block `Add-Type`.
+  inside the worker. Also open (findings 24 and 32):
+  - Constrained Language Mode, which is expected to block `Add-Type`;
+  - Codex, whose npm launcher is `node`: whether its `codex.exe` shows as a
+    grandchild of the pane;
+  - a pane shell other than cmd, such as PowerShell.
 - **Concurrent exec channels over one russh connection,** which B would
   need for a round with 8 sessions. The run was stopped by the client's
   memory guard.
@@ -539,4 +586,4 @@ scripts are `nonadmin.py` and `toolhelp.py`.
   attached session with `status off` paints a status line. The same run
   did not finish.
 - **psmux and Claude Code versions:** psmux versions other than 3.4.0, and
-  `claude agents --json` with Claude panes in psmux sessions.
+  Claude Code versions other than 2.1.346, the version on both machines.
