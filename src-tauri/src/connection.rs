@@ -132,9 +132,33 @@ pub(crate) struct HostConnection {
     state: Mutex<State>,
     changed: watch::Sender<()>,
     events: Arc<dyn ConnectionEvents>,
+    /// The host's system, found by the first command that needs it (host
+    /// platforms spec 2026-12-12 §4.3).
+    platform: tokio::sync::OnceCell<crate::platform::HostPlatform>,
 }
 
 impl HostConnection {
+    /// The host's system, probed once per connection and kept for it. A
+    /// failed probe keeps nothing: the next caller asks again.
+    pub(crate) async fn platform(
+        &self,
+        commands: &dyn crate::transport::Transport,
+    ) -> anyhow::Result<crate::platform::HostPlatform> {
+        self.platform
+            .get_or_try_init(|| crate::platform::detect(commands))
+            .await
+            .copied()
+    }
+
+    /// For tests that pin the commands of one path: the connection already
+    /// knows its system, so no probe goes out first.
+    #[cfg(test)]
+    pub(crate) fn assume_platform(&self, platform: crate::platform::HostPlatform) {
+        self.platform
+            .set(platform)
+            .expect("the system was already known");
+    }
+
     pub(crate) async fn connect(
         id: String,
         spec: HostSpec,
@@ -172,6 +196,7 @@ impl HostConnection {
                 terminal: Arc::new(terminal),
                 events,
                 changed,
+                platform: tokio::sync::OnceCell::new(),
                 state: Mutex::new(State {
                     closing: false,
                     terminal_lost: false,

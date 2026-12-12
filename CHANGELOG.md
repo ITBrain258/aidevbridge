@@ -9,6 +9,7 @@ privately, still under the name agentbridge.
 ### Changed
 
 - Host check: The first row names the host's operating system: Linux, Linux in WSL, macOS, Windows or another Unix. A Windows host is told that it is one, instead of "base64 is not available on this host", and gets no tmux and base64 rows, since they cannot be checked there. A macOS host is told that terminals can't open there yet; before, the check could pass and opening a terminal failed later. Support for both is in the works.
+- Session list: A saved Windows or macOS host says in the box of its session list that it is one, and "New session" is blocked there with that reason; before, the list failed with a general error. The app finds out a host's system once per connection and sends such a host no tmux command, also not for the status, the folder list, a new session, opening a terminal or ending a session.
 
 ## [0.3.12] - 2026-12-12
 

@@ -2552,6 +2552,42 @@ describe("main: replacing, the limits and finding the tile again (grid spec 2026
     expect(hostActionButton("h1", "New session").hasAttribute("aria-disabled")).toBe(false);
   });
 
+  // Host platforms spec 2026-12-12 §4.3: a Windows host's list fails with
+  // `windows_host`; New session then creates nothing and names the system.
+  it("on a Windows host, New session creates nothing and names the system", async () => {
+    await setupTwoHostsThreeSessions();
+    expandHost("h1");
+    await flush();
+    const base = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation((command: string, rawArgs?: unknown) => {
+      const hostId = (rawArgs as Record<string, unknown> | undefined)?.hostId;
+      if (command === "list_sessions" && hostId === "r-h1") {
+        return Promise.reject({
+          code: "windows_host",
+          message: "this is a Windows host. aidevbridge works with Linux hosts for now; support for Windows hosts is in the works.",
+        });
+      }
+      return base(command, rawArgs as never);
+    });
+    hostActionButton("h1", "Reload sessions").click();
+    await flush();
+    expect(hostActionButton("h1", "New session").getAttribute("aria-disabled")).toBe("true");
+    invokeMock.mockClear();
+
+    chord("n");
+    await flush();
+
+    expect(document.querySelector(".dialog-panel")).toBeNull();
+    const banner = document.querySelector<HTMLElement>(".global-error-banner")!;
+    expect(banner.hidden).toBe(false);
+    expect(banner.textContent).toContain(
+      "New session is blocked on h1: it is a Windows host, and aidevbridge works with Linux hosts for now.",
+    );
+    const commands = invokeMock.mock.calls.map(([command]) => command);
+    expect(commands).not.toContain("list_directories");
+    expect(commands).not.toContain("create_session");
+  });
+
   // The dialog was already open when the list failed with `shell_stdout`
   // (say, on the reload after a new control connection): `createSession`
   // checks again on submit.
@@ -2614,6 +2650,35 @@ describe("main: replacing, the limits and finding the tile again (grid spec 2026
     hostActionButton("h1", "Reload sessions").click();
     await flush();
     expect(hostActionButton("h1", "New session").hasAttribute("aria-disabled")).toBe(false);
+  });
+
+  // Host platforms spec 2026-12-12 §4.3: the backend refuses a create on a
+  // macOS host even when no list has said so yet; from then on the
+  // frontend blocks as well.
+  it("when the backend refuses with macos_host, the notice names the system and New session is blocked", async () => {
+    await setupTwoHostsThreeSessions();
+    expandHost("h1");
+    hostActionButton("h1", "New session").click();
+    await flush();
+    const panel = document.querySelector(".dialog-panel")!;
+    const base = invokeMock.getMockImplementation()!;
+    const refusal = "this is a macOS host. aidevbridge can't open terminals on macOS hosts yet; support is in the works.";
+    invokeMock.mockImplementation((command: string, rawArgs?: unknown) => {
+      if (command === "create_session") return Promise.reject({ kind: "macos_host", message: refusal });
+      return base(command, rawArgs as never);
+    });
+
+    panel.querySelector<HTMLInputElement>("input[name=sessionName]")!.value = "fresh";
+    Array.from(panel.querySelectorAll("button")).find((button) => button.textContent === "Create session")!.click();
+    await flush();
+
+    const banner = document.querySelector<HTMLElement>(".global-error-banner")!;
+    expect(banner.hidden).toBe(false);
+    expect(banner.textContent).toContain(
+      "New session is blocked on h1: it is a macOS host, and aidevbridge can't open terminals there yet.",
+    );
+    expect(hostActionButton("h1", "New session").getAttribute("aria-disabled")).toBe("true");
+    expect(hostActionButton("h1", "New session").title).toBe("New session isn't possible on a macOS host yet.");
   });
 
   it("an error after the limit notice has the danger tone again", async () => {

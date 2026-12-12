@@ -187,11 +187,27 @@ checked" names the system first.
 ### 4.3 Per connection
 
 Step 1b:
-- runs the probe once per connection and keeps the result with the
-  connection (`HostConnection`);
-- uses it in the session list, so a saved Windows or macOS host gets the
-  same honest message instead of a tmux or base64 error;
-- sends it to the interface, which shows the system next to the host name.
+- `HostConnection::platform` runs the probe once per connection and keeps
+  the answer; a failed probe keeps nothing, so the next caller asks again.
+  The host check and the session list use the same answer.
+- The session list asks for it before `tmux -V`. On Linux this costs one
+  exec per connection, and every further list starts with `tmux -V` as
+  before.
+- A Windows host fails the list with the code `windows_host`, a macOS host
+  with `macos_host`. The sidebar names the system in the box of the list. It
+  leaves out "Retry", because the connection keeps the system it found.
+  "New session" is blocked with its own reason, in the sidebar and on every
+  other way to it.
+- The same check (`platform_gate`) runs before the status poll, the folder
+  list, a new folder, a new session, opening a terminal and ending a
+  session. So neither system gets a tmux or POSIX line, not even before the
+  first list has answered. A failed poll
+  marks the status stale and leaves the list's code in place. A refused
+  `create_session` carries the code as its kind, and the frontend blocks from
+  then on.
+- Not built: the system next to the name of every host. The row has little
+  room at 240 px, and a "Linux" on every row says little. The host check
+  shows the system, and a Windows or macOS host says so in its box.
 
 The result is not stored in `settings.toml`, because a host can change its
 system.

@@ -3763,7 +3763,10 @@ async fn shell_output_on_stdout_fails_the_list_with_its_own_code() {
         .lock()
         .unwrap()
         .insert("hermetic-h0".into(), HostSlot::Ready(host));
-    fixture.script_control(vec![(Some(0), "Welcome to build-box!\ntmux 3.4\n", "")]);
+    fixture.script_control(vec![
+        (Some(0), "Linux 6.8.0-49-generic\n", ""),
+        (Some(0), "Welcome to build-box!\ntmux 3.4\n", ""),
+    ]);
 
     let listed = tokio::time::timeout(
         Duration::from_secs(8),
@@ -3779,7 +3782,11 @@ async fn shell_output_on_stdout_fails_the_list_with_its_own_code() {
         "{}",
         error.message
     );
-    assert_eq!(fixture.control_commands().len(), 1, "only tmux -V went out");
+    assert_eq!(
+        fixture.control_commands().len(),
+        2,
+        "only the system probe and tmux -V went out"
+    );
     tokio::time::timeout(
         Duration::from_secs(8),
         disconnect_host_impl(&state, "hermetic-h0".into()),
@@ -3788,6 +3795,119 @@ async fn shell_output_on_stdout_fails_the_list_with_its_own_code() {
     .unwrap()
     .unwrap();
     fixture.finish(2).await;
+}
+
+/// Host platforms spec 2026-12-12 §4.3: the session list runs the system
+/// probe through the connection and keeps its answer there.
+async fn hermetic_list_host(
+    replies: Vec<(Option<u32>, &str, &str)>,
+) -> (crate::connection::tests::Fixture, Arc<AppState>) {
+    let fixture = crate::connection::tests::Fixture::start(2, false, false, false).await;
+    let host = fixture.connect().await.unwrap();
+    host.start_monitor();
+    let state = Arc::new(AppState::with_own_socket("hermetic_socket".into()));
+    state
+        .hosts
+        .lock()
+        .unwrap()
+        .insert("hermetic-h0".into(), HostSlot::Ready(host));
+    fixture.script_control(replies);
+    (fixture, state)
+}
+
+async fn hermetic_list(state: &Arc<AppState>) -> Result<SessionListDto, OperationErrorDto> {
+    tokio::time::timeout(
+        Duration::from_secs(8),
+        list_sockets_impl(state, "hermetic-h0".into(), false),
+    )
+    .await
+    .unwrap()
+}
+
+async fn hermetic_finish(fixture: crate::connection::tests::Fixture, state: &Arc<AppState>) {
+    tokio::time::timeout(
+        Duration::from_secs(8),
+        disconnect_host_impl(state, "hermetic-h0".into()),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    fixture.finish(2).await;
+}
+
+/// A Windows host fails the list with its own code and gets no tmux command:
+/// each would fail on the missing `base64`. The answers are those of
+/// Win32-OpenSSH with cmd as the default shell, measured on 2026-12-12. A
+/// second list asks nothing: the connection keeps the system.
+#[tokio::test]
+async fn a_windows_host_fails_the_list_with_its_own_code() {
+    let (fixture, state) = hermetic_list_host(vec![
+        (
+            Some(1),
+            "",
+            "'uname' is not recognized as an internal or external command,\r\n",
+        ),
+        (
+            Some(0),
+            "\r\nMicrosoft Windows [Version 10.0.26300.10251]\r\n",
+            "",
+        ),
+    ])
+    .await;
+
+    for _ in 0..2 {
+        let error = hermetic_list(&state).await.expect_err("no list on Windows");
+        assert_eq!(error.code, WINDOWS_HOST, "{}", error.message);
+        assert!(
+            error.message.starts_with("this is a Windows host."),
+            "{}",
+            error.message
+        );
+    }
+    assert_eq!(
+        fixture.control_commands(),
+        [crate::platform::UNIX_PROBE, crate::platform::WINDOWS_PROBE]
+    );
+    hermetic_finish(fixture, &state).await;
+}
+
+/// A macOS host fails the list with its own code: the list would work, but no
+/// terminal would open there.
+#[tokio::test]
+async fn a_macos_host_fails_the_list_with_its_own_code() {
+    let (fixture, state) = hermetic_list_host(vec![(Some(0), "Darwin 25.6.0\n", "")]).await;
+
+    let error = hermetic_list(&state).await.expect_err("no list on macOS");
+    assert_eq!(error.code, MACOS_HOST, "{}", error.message);
+    assert!(
+        error.message.starts_with("this is a macOS host."),
+        "{}",
+        error.message
+    );
+    assert_eq!(fixture.control_commands(), [crate::platform::UNIX_PROBE]);
+    hermetic_finish(fixture, &state).await;
+}
+
+/// On Linux the probe runs once per connection; each further list starts
+/// with `tmux -V` as before.
+#[tokio::test]
+async fn a_linux_host_is_probed_once_per_connection() {
+    let (fixture, state) = hermetic_list_host(vec![
+        (Some(0), "Linux 6.8.0-49-generic\n", ""),
+        (Some(0), "Welcome to build-box!\ntmux 3.4\n", ""),
+        (Some(0), "Welcome to build-box!\ntmux 3.4\n", ""),
+    ])
+    .await;
+
+    for _ in 0..2 {
+        let error = hermetic_list(&state).await.expect_err("the shell prints");
+        assert_eq!(error.code, "shell_stdout", "{}", error.message);
+    }
+    let commands = fixture.control_commands();
+    assert_eq!(commands.len(), 3, "{commands:?}");
+    assert_eq!(commands[0], crate::platform::UNIX_PROBE);
+    assert_eq!(commands[1], commands[2], "tmux -V both times");
+    hermetic_finish(fixture, &state).await;
 }
 
 /// If the `tmux -V` command itself fails (here the server refuses its channel
@@ -3799,6 +3919,15 @@ async fn a_failed_version_command_fails_the_list_instead_of_reporting_unmeasured
     let fixture = crate::connection::tests::Fixture::start(2, false, false, false).await;
     let host = fixture.connect().await.unwrap();
     host.start_monitor();
+    // The connection already knows its system, so the refused open is the
+    // one of `tmux -V`.
+    fixture.script_control(vec![(Some(0), "Linux 6.8.0-49-generic\n", "")]);
+    let probe = host.command(tokio::time::Instant::now() + Duration::from_secs(8));
+    assert_eq!(
+        host.platform(&probe).await.unwrap(),
+        crate::platform::HostPlatform::Linux
+    );
+    drop(probe);
     let state = Arc::new(AppState::with_own_socket("hermetic_socket".into()));
     state
         .hosts
@@ -3816,7 +3945,7 @@ async fn a_failed_version_command_fails_the_list_instead_of_reporting_unmeasured
 
     let error = listed.expect_err("the list must fail");
     assert_eq!(error.code, "other", "{}", error.message);
-    assert!(fixture.control_commands().is_empty());
+    assert_eq!(fixture.control_commands(), [crate::platform::UNIX_PROBE]);
     tokio::time::timeout(
         Duration::from_secs(8),
         disconnect_host_impl(&state, "hermetic-h0".into()),
@@ -3843,6 +3972,7 @@ async fn shell_messages_name_both_sockets_with_the_shell_output_code() {
         .unwrap()
         .insert("hermetic-h0".into(), HostSlot::Ready(host));
     fixture.script_control(vec![
+        (Some(0), "Linux 6.8.0-49-generic\n", "stty: not a tty\n"),
         (Some(0), "tmux 3.4\n", "stty: not a tty\n"),
         (Some(0), "work\n", "stty: not a tty\n"),
     ]);
@@ -3879,8 +4009,8 @@ async fn shell_messages_name_both_sockets_with_the_shell_output_code() {
     );
     assert_eq!(
         fixture.control_commands().len(),
-        2,
-        "tmux -V and the name list"
+        3,
+        "the system probe, tmux -V and the name list"
     );
     tokio::time::timeout(
         Duration::from_secs(8),
@@ -3909,6 +4039,7 @@ async fn a_failed_name_list_under_shell_messages_keeps_the_shell_output_code() {
         .unwrap()
         .insert("hermetic-h0".into(), HostSlot::Ready(host));
     fixture.script_control(vec![
+        (Some(0), "Linux 6.8.0-49-generic\n", "stty: not a tty\n"),
         (Some(0), "tmux 3.4\n", "stty: not a tty\n"),
         (
             Some(1),
@@ -3935,8 +4066,8 @@ async fn a_failed_name_list_under_shell_messages_keeps_the_shell_output_code() {
     );
     assert_eq!(
         fixture.control_commands().len(),
-        2,
-        "tmux -V and the name list"
+        3,
+        "the system probe, tmux -V and the name list"
     );
     tokio::time::timeout(
         Duration::from_secs(8),
@@ -3951,8 +4082,8 @@ async fn a_failed_name_list_under_shell_messages_keeps_the_shell_output_code() {
 /// UX spec §5.2, addendum of 2026-11-23, on the list path: loading the list
 /// names the reason of a failed `claude agents --json` in a Claude pane, as
 /// the poll does, so a list load does not reset it until the next poll. The
-/// eight answers: `tmux -V`, the observation of one session (list, resolve,
-/// inventory, resolve, list), the pane details and claude.
+/// nine answers: the system probe, `tmux -V`, the observation of one session
+/// (list, resolve, inventory, resolve, list), the pane details and claude.
 #[tokio::test]
 async fn the_list_names_a_failed_claude_answer_in_the_claude_pane() {
     let fixture = crate::connection::tests::Fixture::start(2, false, false, false).await;
@@ -3970,6 +4101,7 @@ async fn the_list_names_a_failed_claude_answer_in_the_claude_pane() {
         crate::status::title::details_line('C', 0, "/home/u/.local/share/claude/versions/2.1.309"),
     );
     fixture.script_control(vec![
+        (Some(0), "Linux 6.8.0-49-generic\n", ""),
         (Some(0), "tmux 3.4\n", ""),
         (Some(0), CONFIRM_LIST, ""),
         (Some(0), CONFIRM_RESOLVE, ""),
@@ -4013,19 +4145,20 @@ async fn the_list_names_a_failed_claude_answer_in_the_claude_pane() {
     // The fixture answers in the order of arrival: the titles and claude's
     // answers above only fit these two commands.
     let commands = fixture.control_commands();
-    assert_eq!(commands.len(), 8);
+    assert_eq!(commands.len(), 9);
+    assert_eq!(commands[0], crate::platform::UNIX_PROBE);
     assert_eq!(
-        commands[6],
+        commands[7],
         crate::status::title::details_command(&state.own_tmux_socket(), &[(PaneId(0), 10)])
             .unwrap(),
-        "the seventh command reads the pane details"
+        "the eighth command reads the pane details"
     );
-    let claude = crate::remote::command::decoded_argv(&commands[7]);
+    let claude = crate::remote::command::decoded_argv(&commands[8]);
     assert!(
         claude
             .iter()
             .any(|arg| arg.contains("claude agents --json")),
-        "the eighth command runs claude: {claude:?}"
+        "the ninth command runs claude: {claude:?}"
     );
     tokio::time::timeout(
         Duration::from_secs(8),
@@ -4039,7 +4172,9 @@ async fn the_list_names_a_failed_claude_answer_in_the_claude_pane() {
 
 /// Creates a session on a host with scripted answers on the control
 /// connection and returns the result and the commands that went out. The
-/// fixture answers unscripted commands with exit 0 and "fixture-result".
+/// fixture answers unscripted commands with exit 0 and "fixture-result". The
+/// first answer is the system probe's (`platform_gate`): pass a Linux answer
+/// first to reach tmux.
 async fn create_on_scripted_host(
     replies: Vec<(Option<u32>, &str, &str)>,
 ) -> (Result<String, SessionError>, Vec<String>) {
@@ -4081,8 +4216,11 @@ async fn create_on_scripted_host(
 /// given.
 #[tokio::test]
 async fn create_session_refuses_a_host_whose_shell_prints_on_stdout() {
-    let (created, commands) =
-        create_on_scripted_host(vec![(Some(0), "Welcome to build-box!\ntmux 3.4\n", "")]).await;
+    let (created, commands) = create_on_scripted_host(vec![
+        (Some(0), "Linux 6.8.0-49-generic\n", ""),
+        (Some(0), "Welcome to build-box!\ntmux 3.4\n", ""),
+    ])
+    .await;
 
     let error = created.expect_err("nothing may be created");
     assert_eq!(error.kind, "shell_stdout", "{}", error.message);
@@ -4091,7 +4229,11 @@ async fn create_session_refuses_a_host_whose_shell_prints_on_stdout() {
         "{}",
         error.message
     );
-    assert_eq!(commands.len(), 1, "only tmux -V went out: {commands:?}");
+    assert_eq!(
+        commands.len(),
+        2,
+        "only the system probe and tmux -V went out: {commands:?}"
+    );
 }
 
 /// Messages on standard error and empty lines lock nothing: the list shows a
@@ -4106,11 +4248,15 @@ async fn create_session_goes_on_past_shell_messages_and_empty_lines() {
         ),
         ("\ntmux 3.4\n", ""),
     ] {
-        let (created, commands) = create_on_scripted_host(vec![(Some(0), stdout, stderr)]).await;
+        let (created, commands) = create_on_scripted_host(vec![
+            (Some(0), "Linux 6.8.0-49-generic\n", ""),
+            (Some(0), stdout, stderr),
+        ])
+        .await;
         if let Err(error) = &created {
             assert_ne!(error.kind, "shell_stdout", "{stdout:?}: {}", error.message);
         }
-        assert!(commands.len() > 1, "{stdout:?}: {commands:?}");
+        assert!(commands.len() > 2, "{stdout:?}: {commands:?}");
     }
 }
 
@@ -4121,6 +4267,12 @@ async fn create_session_stops_when_its_version_question_fails() {
     let fixture = crate::connection::tests::Fixture::start(2, false, false, false).await;
     let host = fixture.connect().await.unwrap();
     host.start_monitor();
+    // The connection already knows its system, so the refused open is the
+    // one of `tmux -V`.
+    fixture.script_control(vec![(Some(0), "Linux 6.8.0-49-generic\n", "")]);
+    let probe = host.command(tokio::time::Instant::now() + Duration::from_secs(8));
+    host.platform(&probe).await.unwrap();
+    drop(probe);
     let state = Arc::new(AppState::with_own_socket("hermetic_socket".into()));
     state
         .hosts
@@ -4138,7 +4290,7 @@ async fn create_session_stops_when_its_version_question_fails() {
 
     let error = created.expect_err("nothing may be created");
     assert_eq!(error.kind, "other", "{}", error.message);
-    assert!(fixture.control_commands().is_empty());
+    assert_eq!(fixture.control_commands(), [crate::platform::UNIX_PROBE]);
     tokio::time::timeout(
         Duration::from_secs(8),
         disconnect_host_impl(&state, "hermetic-h0".into()),
@@ -4147,6 +4299,111 @@ async fn create_session_stops_when_its_version_question_fails() {
     .unwrap()
     .unwrap();
     fixture.finish(2).await;
+}
+
+/// Host platforms spec 2026-12-12 §4.3: on macOS tmux would create the
+/// session, but no terminal could open it. Nothing goes out after the probe,
+/// even before a list has run.
+#[tokio::test]
+async fn create_session_refuses_a_macos_host_before_any_tmux_command() {
+    let (created, commands) = create_on_scripted_host(vec![(Some(0), "Darwin 25.6.0\n", "")]).await;
+
+    let error = created.expect_err("nothing may be created");
+    assert_eq!(error.kind, "macos_host", "{}", error.message);
+    assert_eq!(commands, [crate::platform::UNIX_PROBE]);
+}
+
+/// The status poll and the folder commands send no POSIX line to a Windows
+/// host either; the connection keeps the system, so only the first of them
+/// probes.
+#[tokio::test]
+async fn poll_and_folders_send_nothing_after_the_probe_on_windows() {
+    let (fixture, state) = hermetic_list_host(vec![
+        (
+            Some(1),
+            "",
+            "'uname' is not recognized as an internal or external command,\r\n",
+        ),
+        (
+            Some(0),
+            "\r\nMicrosoft Windows [Version 10.0.26300.10251]\r\n",
+            "",
+        ),
+    ])
+    .await;
+
+    let polled = tokio::time::timeout(
+        Duration::from_secs(8),
+        poll_sockets_impl(&state, "hermetic-h0".into(), false),
+    )
+    .await
+    .unwrap();
+    assert_eq!(polled.expect_err("no poll on Windows").code, WINDOWS_HOST);
+    let listed = tokio::time::timeout(
+        Duration::from_secs(8),
+        list_directories_impl(&state, "hermetic-h0".into(), String::new(), false),
+    )
+    .await
+    .unwrap();
+    let error = listed.expect_err("no folder list on Windows");
+    assert!(error.starts_with("this is a Windows host."), "{error}");
+    let created = tokio::time::timeout(
+        Duration::from_secs(8),
+        create_directory_impl(&state, "hermetic-h0".into(), "/srv".into(), "new".into()),
+    )
+    .await
+    .unwrap();
+    let error = created.expect_err("no folder on Windows");
+    assert!(error.starts_with("this is a Windows host."), "{error}");
+    assert_eq!(
+        fixture.control_commands(),
+        [crate::platform::UNIX_PROBE, crate::platform::WINDOWS_PROBE]
+    );
+    hermetic_finish(fixture, &state).await;
+}
+
+/// Opening a terminal and ending a session send no tmux line either, and a
+/// refused open leaves no terminal entry behind.
+#[tokio::test]
+async fn open_and_kill_send_nothing_after_the_probe_on_macos() {
+    let (fixture, state) = hermetic_list_host(vec![(Some(0), "Darwin 25.6.0\n", "")]).await;
+
+    let opened = tokio::time::timeout(
+        Duration::from_secs(8),
+        open_terminal_impl(
+            &state,
+            NullSink,
+            "hermetic-h0".into(),
+            "work".into(),
+            80,
+            24,
+        ),
+    )
+    .await
+    .unwrap();
+    let error = opened.expect_err("no attach on macOS");
+    assert!(error.starts_with("this is a macOS host."), "{error}");
+    assert!(state.terminals.lock().unwrap().is_empty());
+    assert!(state.terminals.lock().unwrap().pending.is_empty());
+
+    let killed = tokio::time::timeout(
+        Duration::from_secs(8),
+        kill_session_impl(
+            &state,
+            "hermetic-h0".into(),
+            SocketKind::App,
+            "work".into(),
+            None,
+            None,
+            None,
+        ),
+    )
+    .await
+    .unwrap();
+    let error = killed.expect_err("no kill on macOS");
+    assert!(error.starts_with("this is a macOS host."), "{error}");
+    assert_eq!(fixture.control_commands(), [crate::platform::UNIX_PROBE]);
+    hermetic_finish(fixture, &state).await;
 }
 
 /// A panic under a registry lock poisons it. Commands keep working after

@@ -233,6 +233,53 @@ pub const SHELL_STDOUT: &str = "shell_stdout";
 /// only way to a first session; nothing is blocked.
 const SHELL_MESSAGES: &str = "shell_output";
 
+/// Code of a list that does not exist because the host runs Windows; the
+/// frontend blocks "New session" on it too.
+pub const WINDOWS_HOST: &str = "windows_host";
+
+/// Code of a list that does not exist because the host runs macOS: the list
+/// would work, but no terminal would open (`HostPlatform::blocking_problem`).
+pub const MACOS_HOST: &str = "macos_host";
+
+/// The error of a list on a system the app does not work with yet, or `None`.
+fn platform_error(
+    transport: &CommandTransport,
+    platform: crate::platform::HostPlatform,
+) -> Option<OperationErrorDto> {
+    use crate::platform::HostPlatform;
+    let code = match platform {
+        HostPlatform::Windows => WINDOWS_HOST,
+        HostPlatform::MacOs => MACOS_HOST,
+        HostPlatform::Linux
+        | HostPlatform::Wsl
+        | HostPlatform::OtherUnix
+        | HostPlatform::Unknown => return None,
+    };
+    Some(OperationErrorDto {
+        code,
+        message: platform.blocking_problem()?.to_string(),
+        control_generation: transport.generation,
+    })
+}
+
+/// Finds the host's system, once per connection (`HostConnection::platform`),
+/// and refuses a system the app does not work with yet, before any POSIX
+/// line goes out (host platforms spec 2026-12-12 §4.3). A failed probe fails
+/// the caller like any failed command.
+pub(super) async fn platform_gate(
+    host: &crate::connection::HostConnection,
+    transport: &CommandTransport,
+) -> Result<(), OperationErrorDto> {
+    let platform = host
+        .platform(transport)
+        .await
+        .map_err(|error| operation_error(transport, &error))?;
+    match platform_error(transport, platform) {
+        Some(error) => Err(error),
+        None => Ok(()),
+    }
+}
+
 /// The list of a socket does not exist because the host's shell prints into
 /// the answers. `detail` is the raw text of a failed command and goes at the
 /// end, for "Details" and "Copy diagnostics".
@@ -380,14 +427,19 @@ pub async fn list_sockets_impl(
     let deadline = tokio::time::Instant::now() + SESSION_WALK_TIMEOUT;
     // Only a finished connection counts; `ready_host` releases the `hosts`
     // lock before the first `await`.
-    let transport = state
+    let host = state
         .ready_host(&host_id)
         .ok_or_else(|| OperationErrorDto {
             code: "host_unavailable",
             message: "host not connected".into(),
             control_generation: 0,
         })?;
-    let transport = transport.command(deadline);
+    let transport = host.command(deadline);
+    // The system before anything of tmux (host platforms spec 2026-12-12
+    // §4.3): on Windows every `remote::build` line fails on the missing
+    // `base64`, and on macOS no terminal would open. A failed probe fails the
+    // list like a failed version command below.
+    platform_gate(&host, &transport).await?;
     // Only an answer decides whether the version is measured. If the command
     // itself fails (no free exec slot at a start with many tiles, the
     // deadline, the transport), the whole list fails with that reason, and
@@ -995,14 +1047,17 @@ pub async fn poll_sockets_impl(
 ) -> Result<StatusPollsDto, OperationErrorDto> {
     let deadline = tokio::time::Instant::now() + STATUS_POLL_TIMEOUT;
     // Same lookup as `list_sockets_impl`: the control connection only.
-    let transport = state
+    let host = state
         .ready_host(&host_id)
         .ok_or_else(|| OperationErrorDto {
             code: "host_unavailable",
             message: "host not connected".into(),
             control_generation: 0,
         })?;
-    let transport = transport.command(deadline);
+    let transport = host.command(deadline);
+    // As in the list: no tmux line to a Windows or macOS host. The frontend
+    // marks the status stale on this error and keeps the list's code.
+    platform_gate(&host, &transport).await?;
     let default_socket = include_default.then(|| state.default_socket.clone());
     let polled = poll_sockets_with(
         &transport,
@@ -1082,14 +1137,17 @@ pub async fn list_directories_impl(
         return Err("path must be an absolute path without control characters".into());
     }
 
-    let transport = state
+    let host = state
         .ready_host(&host_id)
         .ok_or_else(|| "host not connected".to_string())?;
 
     // `sh -c <script> sh <path>`: `$0` becomes `sh`, `$1` the path. Both go
     // through `remote::build` as arguments of their own, base64-encoded.
     let line = crate::remote::build(&["sh", "-c", crate::remote::dirs::script(), "sh", &path]);
-    let transport = transport.command(deadline);
+    let transport = host.command(deadline);
+    platform_gate(&host, &transport)
+        .await
+        .map_err(|error| error.message)?;
     let r = transport.exec(&line).await.map_err(|e| e.to_string())?;
 
     let mut listing = crate::remote::dirs::parse(&r.stdout).map_err(|e| e.to_string())?;
@@ -1214,10 +1272,13 @@ pub async fn create_directory_impl(
     // without a connection.
     let name = checked_new_directory(&parent, &name)?;
 
-    let transport = state
+    let host = state
         .ready_host(&host_id)
         .ok_or_else(|| "host not connected".to_string())?;
-    let transport = transport.command(deadline);
+    let transport = host.command(deadline);
+    platform_gate(&host, &transport)
+        .await
+        .map_err(|error| error.message)?;
     create_directory_over(&transport, &parent, name).await
 }
 

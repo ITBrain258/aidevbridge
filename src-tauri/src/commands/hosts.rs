@@ -624,11 +624,12 @@ pub async fn run_preflight_impl(
     host_id: String,
 ) -> Result<PreflightReportDto, String> {
     let deadline = tokio::time::Instant::now() + COMMAND_TIMEOUT;
-    let transport = state
+    let host = state
         .ready_host(&host_id)
         .ok_or_else(|| "host not connected".to_string())?;
-    let transport = transport.command(deadline);
-    let check = crate::preflight::check(&transport)
+    let transport = host.command(deadline);
+    let platform = host.platform(&transport).await.map_err(|e| e.to_string())?;
+    let check = crate::preflight::check_for(platform, &transport)
         .await
         .map_err(|e| e.to_string())?;
     Ok(check.into())
