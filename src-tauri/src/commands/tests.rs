@@ -4578,7 +4578,7 @@ async fn an_unconfirmed_attach_points_at_the_shell_only_with_time_left() {
 }
 
 #[test]
-fn each_attach_nonce_is_a_valid_tag_and_differs_from_the_last() {
+fn attach_nonces_are_valid_tags_and_all_differ() {
     // The wrapper check accepts only 32 lowercase hex digits; leading zero
     // bits must keep the length, and two opens must not share a tag.
     let seen: std::collections::HashSet<String> = (0..64)
