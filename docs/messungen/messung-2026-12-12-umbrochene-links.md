@@ -25,9 +25,12 @@ only the part in that row, not the whole link.
   - repeat an `example.com` URL of 140 to 160 characters,
   - run `echo <url>`,
   - put a URL with many hyphens in the middle of a sentence.
-- **Kept locally:** the scripts, the recordings and the screen dumps are in
-  `docs/lokal/`. The recordings show the account's own status line, so they
+- **Files:** the scripts and the shell recordings are in
+  [`fixtures/wrapped-links-2026-12-12/`](fixtures/wrapped-links-2026-12-12/).
+  The Claude Code recordings show the account's own status line, so they
   stay out of the repository.
+- **Not covered:** the recording client answered no terminal queries, and
+  the app's own attach forms were not used (see result 6).
 
 ## Results
 
@@ -47,20 +50,26 @@ only the part in that row, not the whole link.
      after `●` and five under a tool result's `⎿`.
    - **What xterm and the addon do:** xterm gets two separate rows (`isWrapped`
      false), and the addon finds only the first piece: 78 of 140 characters.
-   - **Where Claude Code breaks:** in the middle of a word at the right edge,
-     and also after `-` or before `/`. The echo of the prompt broke after
-     `wrap-` and left that row one column short.
+   - **Where Claude Code breaks:** every break inside a URL sat at the right
+     edge of its region, whatever character came next. That edge is column 80
+     in the answer and in the tool output. In the echo of the prompt it is
+     column 79, and the row ends with a space. A URL that does not fit the
+     rest of a row may first move whole to the next row.
 3. **Claude Code sends these links as OSC 8 hyperlinks, under tmux too.**
    - **Each piece carries the full URL.** `FORCE_HYPERLINK` is not needed.
-   - **tmux 3.6 drops them today.** It stores the link, but sends it only to
-     a client with the terminal feature `hyperlinks`. The app's client lacks
-     that feature: tmux's default `terminal-features` give `xterm*` no
-     hyperlinks. A recording with today's settings held no OSC 8.
+   - **tmux 3.6 drops them unless the client has a feature.** It stores the
+     link, but sends it only to a client with the terminal feature
+     `hyperlinks`. tmux's default `terminal-features` give `xterm*` no
+     hyperlinks, and a recording with those defaults held no OSC 8.
+   - **For the app this is inferred, not measured.** tmux can also learn
+     features from a terminal's answers to its queries. xterm.js 6 answers
+     DA2 but not XTVERSION, and the reported symptom fits a client without
+     OSC 8.
    - **With the feature, xterm received OSC 8** for:
      - the answer text,
      - the output of a tool,
-     - a URL in the middle of a sentence,
-     - a break before `/`.
+     - a URL with hyphens in the middle of a sentence. It broke at the right
+       edge, between `here` and `/final`.
 
      Two ways turned the feature on: the server option
      `terminal-features ',*:hyperlinks'`, or the client flag
@@ -69,6 +78,10 @@ only the part in that row, not the whole link.
      - the cells of every piece carry the full URL;
      - the indent carries none;
      - the pieces in their order spell the URL exactly.
+   - **Only the final screen was checked.** While the answer streamed, Claude
+     Code sent links with a cut-off target and replaced them later. It is
+     not measured whether a row that scrolls into the history while the
+     answer streams keeps such a cut-off target.
 4. **xterm 6 turns OSC 8 into one link per row.** This is in
    `OscLinkProvider`, which has a TODO for the other rows.
    - **What works:** the pointer on any piece gives the full URL.
@@ -78,18 +91,23 @@ only the part in that row, not the whole link.
      row. So with OSC 8 turned on as it is, every Ctrl+click on a wrapped
      link would open the confirmation, not the link.
 5. **OSC 8 by tmux version.**
-   - **3.3a drops OSC 8 entirely.** `capture-pane -e` returns the text
-     without the link. Attaching with `-T hyperlinks` works but brings
-     nothing.
+   - **3.3a keeps no OSC 8.** `capture-pane -e` returns the text without
+     the link, so there is nothing to forward. A client with
+     `-T hyperlinks` attaches there without an error.
    - **3.6 keeps it in `capture-pane -e`,** so a restored history would keep
      its links.
 6. **Both ways need tmux 3.2 or later.**
-   - **The client flag:** `-T` exists only since tmux 3.2. The app accepts
-     tmux 3.0, so the flag would break the attach on 3.0 and 3.1 unless it
-     is sent only where it is known to work.
-   - **The server option:** `terminal-features` also exists since 3.2. tmux
-     3.3a accepts `set -as terminal-features ',xterm-256color:hyperlinks'`
-     with exit code 0 and ignores the feature.
+   - **What tmux's `CHANGES` file says:** the `-T` flag and the
+     `terminal-features` option came with tmux 3.2, and OSC 8 support with
+     3.4.
+   - **The client flag:** the app accepts tmux 3.0, so `-T` would break the
+     attach on 3.0 and 3.1 unless it is sent only where it is known to work.
+   - **The server option:** tmux 3.3a accepts
+     `set -as terminal-features ',xterm-256color:hyperlinks'` with exit code
+     0 and ignores the feature.
+   - **Measured only in a plain form:** `-T` was used with a plain `attach`,
+     not with the app's guarded `if-shell` call, and not with `-E` on the
+     default socket.
 7. **Codex was not measured.** The test host's Codex 0.93 refused the
    configured model. Its echo of the prompt broke a URL after `-` and after
    `/`: one row held only `test/`. That echo carried no OSC 8.
@@ -100,7 +118,8 @@ only the part in that row, not the whole link.
   itself, not in tmux or in the history restore.
 - **The exact way is OSC 8.** It needs three things:
   - the app's client asks tmux for `hyperlinks`, only on tmux versions where
-    that is measured;
+    that is measured. The first step is to measure this in the app's real
+    attach forms;
   - `linkShowsTarget` accepts a link whose pieces over several rows spell
     its target exactly;
   - the confirmation stays for every other case, for example a piece that
@@ -109,8 +128,12 @@ only the part in that row, not the whole link.
   later; 3.6 is measured. The underline stays per row, as in xterm.
 - **Hosts without OSC 8 need a guess:** on tmux 3.3a, and with programs that
   send no OSC 8, the only way is to guess the continuation from the text.
-  That guess can join a URL with the next row's first word, for example
-  when a URL ends at the right edge and the next row starts with an
-  indented word.
+  - **What helps the guess:** Claude Code's breaks all sat at the right edge
+    of their region, so it can ask for a row that is full.
+  - **What it can get wrong:** it can still join a URL with the next row's
+    first word, when a URL ends exactly at the edge and the next row starts
+    with an indented word.
+  - **Codex:** it broke its echo at `-` and `/`, so a guess that asks for a
+    full row would not catch those breaks.
 
 The choice between these ways is stand.md point 24.
