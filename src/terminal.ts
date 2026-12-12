@@ -489,6 +489,10 @@ export function mountTerminal(
     // The primary button only: xterm calls `activate` for any button released
     // on the link, the middle one too.
     if (disposed || !event.ctrlKey || event.button > 0) return false;
+    return isHttpTarget(text);
+  }
+
+  function isHttpTarget(text: string): boolean {
     let url: URL;
     try {
       url = new URL(text);
@@ -530,10 +534,11 @@ export function mountTerminal(
   // If the hovered range alone does not show the target, the tooltip names it
   // before the hint: already on hover, not only on the click. That includes a
   // link over several rows that opens at once, since xterm underlines only
-  // the hovered row.
+  // the hovered row. A target that Ctrl+click does not open, such as `file:`
+  // from `ls --hyperlink`, gets no tooltip.
   function showOscLinkHint(_event: MouseEvent, text: string, range: IBufferRange): void {
     const hint = options?.linkHint;
-    if (!hint) return;
+    if (!hint || !isHttpTarget(text)) return;
     (term.element ?? el).title = rangeShowsTarget(term.buffer.active, text, range) ? hint : `${text}\n${hint}`;
   }
 

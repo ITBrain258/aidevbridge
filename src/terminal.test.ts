@@ -5437,6 +5437,16 @@ describe("mountTerminal: an OSC 8 link whose text does not show its target", () 
     expect(hoisted.terminals[0].element?.title).toBe(`${TARGET}\nCtrl+click to open`);
   });
 
+  it("a target that Ctrl+click does not open gets no tooltip", () => {
+    setupTile({ linkHint: en["terminal.link.hint"] });
+    const hover = hoisted.lastOptions?.linkHandler?.hover;
+    if (!hover) throw new Error("linkHandler.hover is not registered");
+
+    hover(new MouseEvent("mousemove"), "file:///home/u/notes.txt", showInBuffer("notes.txt"));
+
+    expect(hoisted.terminals[0].element?.hasAttribute("title")).toBe(false);
+  });
+
   // An agent breaks a long URL into rows itself; xterm reports only the
   // hovered row. The rows around it are read from the buffer
   // (`terminal-links.ts`, which has the cases).
