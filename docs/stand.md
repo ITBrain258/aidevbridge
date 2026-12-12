@@ -45,7 +45,7 @@ The full German text of each point, as of 2026-12-08, is in the
 | 17 | Sidebar and backgrounds (spec 2026-11-14) | hands | The six window checks of spec §7 (hand acceptance §12). |
 | 18 | Status display and host toolbar (spec 2026-11-14) | hands | The window checks of spec §8. |
 | 19 | First run (spec 2026-11-15) | hands | The five window checks of spec §10 (hand acceptance §12). |
-| 20 | CodeQL for Rust | decision | Own workflow since PR #130 (2026-12-10); the first 19 Rust alerts are triaged: 18 in tests or code our build does not compile, one harmless in shipped code; closing them waits for the maintainer (see the note). |
+| 20 | CodeQL for Rust | done | Own workflow since PR #130 (2026-12-10); of the first 19 Rust alerts, PR #132 fixed the one in shipped code and the other 18 are closed with a reason (see the note). |
 | 21 | Review of 2026-11-28 | open | Two test gaps and a latent Windows case are left; option C needs its own spec. |
 | 22 | "New session" dialog (spec 2026-12-06) | hands | Check it at the real window, on an Android device and with a screen reader; the dot-name rule (spec §9 item 5) awaits a decision. |
 
@@ -209,9 +209,11 @@ The full German text of each point, as of 2026-12-08, is in the
     opens a terminal: the value is a correlation tag for the attach
     wrapper's `W` line, not a secret (the app passes it to the host as an
     argument of the wrapper), and the flagged hard-coded value is the `0`
-    fallback for a clock before 1970. Proposed: close the 16 test
-    alerts as "used in tests", the two 3DES ones as "won't fix" and #34 as
-    "false positive"; waits for the maintainer.
+    fallback for a clock before 1970. On 2026-12-12, on the maintainer's
+    yes: PR #132 takes the tag from 128 random bits, and CodeQL closed #34
+    as fixed; the 16 test alerts are closed as "used in tests", the two
+    3DES ones as "won't fix", each with a comment that points here. No
+    alert is open.
   - Rule for new Rust findings: fix in `src-tauri/src`; in tests close as
     "used in tests"; in `vendor/russh` fix only our patch lines, else report
     upstream or close as a false positive.
