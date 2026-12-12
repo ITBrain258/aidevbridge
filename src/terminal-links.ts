@@ -9,8 +9,11 @@
 // around it are read as text: they have to spell the target exactly.
 
 /** The part of xterm's `buffer.active` read here: `getLine(y)` is 0-based,
- * `translateToString` counts columns. */
+ * `translateToString` counts columns. `getLine` does not check its bounds: a
+ * row outside `0 ..< length` can be another row of the ring, such as the
+ * bottom row of the alternate screen for `-1`. */
 export interface LinkBuffer {
+  readonly length: number;
   getLine(y: number):
     | { translateToString(trimRight?: boolean, startColumn?: number, endColumn?: number): string }
     | undefined;
@@ -25,6 +28,18 @@ export interface LinkRange {
 /** `open_link` refuses longer addresses (`MAX_LINK_CHARS` in `commands.rs`).
  * The bound also keeps the search over the rows short. */
 const MAX_LINK_CHARS = 2048;
+
+/** Rows read for one link at most. A link of `MAX_LINK_CHARS` needs about 70
+ * rows at 30 columns; a screen made of many places where the piece fits gives
+ * up and asks first, instead of holding up the click. */
+const MAX_ROW_READS = 1024;
+
+/** What may stand right before a link's first character on its row, or
+ * right after its last one: a space, a bracket or a quote, and after it also
+ * punctuation that ends there. Anything else would make the row read as a
+ * different address. */
+const OPENS_LINK = /[\s([{<"'`]$/u;
+const CLOSES_LINK = /^(?:[\s)\]}>"'`]|[.,;:!?](?:[\s)\]}>"'`]|$))/u;
 
 /** Does the visible text show exactly `target`? Either the range alone shows
  * it (`rangeShowsTarget`), or the link runs over several rows
@@ -65,10 +80,15 @@ function sameAddress(visible: string, target: string): boolean {
  * The hovered piece and the rows above and below it spell `target` exactly,
  * character by character. The rules:
  * - **Above:** a row whose text ends with the rest of the start is the first
- *   row. A row in between is the link from its first character to its
- *   last.
+ *   row; before the link it holds nothing, or text that ends in a space, a
+ *   bracket or a quote (`OPENS_LINK`). A row in between is the link from its
+ *   first character to its last.
  * - **Below:** a row whose text, after its indentation, starts with the rest
- *   of the end is the last row. A row in between is again all link.
+ *   of the end is the last row; after the link it holds nothing, or text that
+ *   starts with a space, a bracket, a quote or punctuation (`CLOSES_LINK`). A
+ *   row in between is again all link.
+ * - **Only rows of the buffer** count (`LinkBuffer.length`), and at most
+ *   `MAX_ROW_READS` of them.
  * - **The hovered row:** if the link goes on above, nothing but spaces stands
  *   before the piece; if it goes on below, nothing stands after it.
  * - **The first row** shows the target's origin: scheme, host and port.
@@ -87,13 +107,14 @@ function spelledOverRows(buffer: LinkBuffer, target: string, range: LinkRange): 
   if (!piece || /\s/.test(piece)) return false;
   const before = line.translateToString(true, 0, range.start.x - 1).trim();
   const after = line.translateToString(true, range.end.x).trim();
+  const read = rowReader(buffer);
   for (let at = target.indexOf(piece); at >= 0; at = target.indexOf(piece, at + 1)) {
     const head = target.slice(0, at);
     const tail = target.slice(at + piece.length);
     if (!head && !tail) return false;
     if ((head && before) || (tail && after)) continue;
-    const above = head ? rowsAbove(buffer, y, head) : [];
-    const below = tail ? rowsBelow(buffer, y, tail) : [];
+    const above = head ? rowsAbove(read, y, head) : [];
+    const below = tail ? rowsBelow(read, y, tail) : [];
     if (!above || !below) continue;
     const pieces = [...above, piece, ...below];
     if (sameOrigin(pieces[0], target) && pieces.slice(1).every((p) => !/:[/\\]/.test(p))) return true;
@@ -101,14 +122,26 @@ function spelledOverRows(buffer: LinkBuffer, target: string, range: LinkRange): 
   return false;
 }
 
+/** Reads a row's text, trimmed on the right: `undefined` outside the buffer
+ * and once `MAX_ROW_READS` rows have been read. */
+function rowReader(buffer: LinkBuffer): (row: number) => string | undefined {
+  let reads = 0;
+  return (row) => {
+    if (row < 0 || row >= buffer.length || ++reads > MAX_ROW_READS) return undefined;
+    return buffer.getLine(row)?.translateToString(true);
+  };
+}
+
 /** The pieces above row `y` that spell `head`, top first, or `undefined`. */
-function rowsAbove(buffer: LinkBuffer, y: number, head: string): string[] | undefined {
+function rowsAbove(read: (row: number) => string | undefined, y: number, head: string): string[] | undefined {
   const pieces: string[] = [];
   let rest = head;
   for (let row = y - 1; rest; row--) {
-    const text = buffer.getLine(row)?.translateToString(true);
+    const text = read(row);
     if (text === undefined) return undefined;
     if (text.endsWith(rest)) {
+      const lead = text.slice(0, text.length - rest.length);
+      if (lead && !OPENS_LINK.test(lead)) return undefined;
       pieces.unshift(rest);
       return pieces;
     }
@@ -121,13 +154,15 @@ function rowsAbove(buffer: LinkBuffer, y: number, head: string): string[] | unde
 }
 
 /** The pieces below row `y` that spell `tail`, top first, or `undefined`. */
-function rowsBelow(buffer: LinkBuffer, y: number, tail: string): string[] | undefined {
+function rowsBelow(read: (row: number) => string | undefined, y: number, tail: string): string[] | undefined {
   const pieces: string[] = [];
   let rest = tail;
   for (let row = y + 1; rest; row++) {
-    const text = buffer.getLine(row)?.translateToString(true).trimStart();
+    const text = read(row)?.trimStart();
     if (text === undefined) return undefined;
     if (text.startsWith(rest)) {
+      const trail = text.slice(rest.length);
+      if (trail && !CLOSES_LINK.test(trail)) return undefined;
       pieces.push(rest);
       return pieces;
     }

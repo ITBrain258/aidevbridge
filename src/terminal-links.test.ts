@@ -10,6 +10,7 @@ import { linkShowsTarget, type LinkBuffer, type LinkRange } from "./terminal-lin
  * reads them: `translateToString(trimRight, start, end)` in columns. */
 function buffer(rows: string[]): LinkBuffer {
   return {
+    length: rows.length,
     getLine: (y) => {
       const text = rows[y];
       if (text === undefined) return undefined;
@@ -125,6 +126,50 @@ describe("linkShowsTarget over several rows", () => {
   it("a later row that reads like a host name without a scheme still opens", () => {
     const rows = ["Visit https://evil.example/", "  bank.example/login"];
     expect(shows(rows, "https://evil.example/bank.example/login", 1, "bank.example/login")).toBe(true);
+  });
+
+  // Only the hovered row is underlined: the rows around it must not make the
+  // link read as a longer or another address.
+  it.each([
+    ["text glued before the first row", ["https://bank.example/account?next=https://evil.example/", "login"], "https://evil.example/login", 1, "login"],
+    ["a letter before the scheme", ["xhttps://evil.example/", "  bank.example/login"], "https://evil.example/bank.example/login", 1, "bank.example/login"],
+    ["text glued after the last row", ["● https://example.com/", "  login.evil.example"], "https://example.com/login", 0, "https://example.com/"],
+  ])("%s asks first", (_, rows, target, y, piece) => {
+    expect(shows(rows, target, y, piece)).toBe(false);
+  });
+
+  it("brackets, quotes and closing punctuation around the link still open", () => {
+    const target = "https://example.com/docs/guide";
+    expect(shows(["see (https://example.com", "  /docs/guide)."], target, 1, "/docs/guide")).toBe(true);
+    expect(shows(['"https://example.com', '  /docs/guide", then'], target, 0, "https://example.com")).toBe(true);
+    expect(shows(["at https://example.com", "  /docs/guide."], target, 1, "/docs/guide")).toBe(true);
+  });
+
+  // xterm's `getLine` reads a ring without bounds: on the alternate screen
+  // after a scroll, `-1` is the bottom row.
+  it("rows outside the buffer do not count, even if the ring would give them", () => {
+    const rows = ["  www.bank.example/login", "middle", "● https://evil.example/"];
+    const ring: LinkBuffer = {
+      length: rows.length,
+      getLine: (y) => buffer(rows).getLine(((y % rows.length) + rows.length) % rows.length),
+    };
+    const target = "https://evil.example/www.bank.example/login";
+    expect(linkShowsTarget(ring, target, rangeOf(rows, 0, "www.bank.example/login"))).toBe(false);
+  });
+
+  it("a screen with many places for the piece gives up after a bounded number of rows", () => {
+    const rows = Array.from({ length: 3000 }, () => "a");
+    let reads = 0;
+    const counted: LinkBuffer = {
+      length: rows.length,
+      getLine: (y) => {
+        reads++;
+        return buffer(rows).getLine(y);
+      },
+    };
+    const target = `https://x.example/${"a".repeat(2000)}`;
+    expect(linkShowsTarget(counted, target, rangeOf(rows, 2999, "a"))).toBe(false);
+    expect(reads).toBeLessThan(1100);
   });
 
   it("an address longer than open_link takes asks first", () => {
