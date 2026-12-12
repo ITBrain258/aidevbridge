@@ -122,8 +122,8 @@ Each fact has one implementation per system behind the seam:
 
 ### 4.1 Probe
 
-Detection runs right after the connection and sign-in, before any other
-command:
+Detection runs before any other command of the host check (step 1a), and
+from step 1b on once per connection (§4.3):
 1. `uname -sr`. If it exits with 0, the app reads its last non-empty line on
    standard output. That line starts with:
    - `Linux `: the system is Linux. If the release contains `microsoft`, in
