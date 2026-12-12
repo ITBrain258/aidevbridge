@@ -324,8 +324,9 @@ scripts are `nonadmin.py` and `toolhelp.py`.
       too, so a password login of the standard account would probably be
       refused as well. That was not measured.
     - **`Get-Process`:** It works for the standard account and lists 142
-      processes. It shows a path only for the account's own processes (10),
-      and Windows PowerShell 5.1 gives no parent pid.
+      processes. It shows a path for only 10 of them, presumably the
+      account's own; their owners were not checked. Windows PowerShell 5.1
+      gives no parent pid.
     - **Affected:** The CIM rows of finding 7 hold for an admin login only.
       So does the process tree through `Win32_Process` (psmux report,
       finding 15).
@@ -342,14 +343,20 @@ scripts are `nonadmin.py` and `toolhelp.py`.
     - **Missing:** the command line and the full path. §3.2 needs the parent
       pid next to `#{pane_current_command}`, and Toolhelp gives it. Whether
       the agent check needs more was not measured.
+    - **Temporary files:** During the compile, `Add-Type` created 8 files in
+      the account's `%TEMP%` (`.cs`, `.cmdline`, `.dll`, `.out`, `.err` and
+      `.tmp`). None was left afterwards.
+    - **Language mode:** It was FullLanguage. Constrained Language Mode,
+      which managed machines may impose, is expected to block `Add-Type`.
+      That was not measured.
 
     The compile fits the worker, which pays it once per connection, but not a
     new PowerShell per round.
 25. **winget needs two registrations for an account that never logged on at
     the console.**
-    - **At first:** The standard account had no `winget`. Windows registers
-      App Installer at the first console logon, and this account had only
-      logged on over SSH.
+    - **At first:** The standard account had no `winget`. App Installer is
+      presumably registered at an account's first console logon, and this
+      account had only logged on over SSH.
     - **First registration:**
       `Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe`
       over SSH made `winget` available.
@@ -359,12 +366,14 @@ scripts are `nonadmin.py` and `toolhelp.py`.
       user was logged off"). A key login over SSH could not add a new
       package.
     - **Second registration:** The same call for
-      `Microsoft.Winget.Source_8wekyb3d8bbwe` registered the source package
-      that the admin account's install had already put on the machine. After
+      `Microsoft.Winget.Source_8wekyb3d8bbwe` registered the source package,
+      which was already on the machine. The admin account's winget had used
+      the same version; which install put it there was not determined. After
       that, the install worked.
-    - **Open:** On a machine where no account has run winget yet, there is
-      no source package to register. That case was not measured.
-26. **psmux lies at a different path for each kind of account.**
+    - **Open:** whether the second registration also works on a machine
+      where no account has run winget yet.
+26. **psmux lies at a different path, depending on whether winget could make
+    links.** One install of each kind was measured:
     - **Admin account:** winget made links for `psmux`, `pmux` and `tmux` in
       `%LOCALAPPDATA%\Microsoft\WinGet\Links` and put that folder on the
       user `PATH`.
@@ -402,9 +411,12 @@ scripts are `nonadmin.py` and `toolhelp.py`.
       `detach-client` (0.58 s) and after `kill-session` (0.81 s)
       (finding 21).
 28. **The rights make no visible difference in speed.** The table uses the
-    same harness over the OpenSSH client, one connection per call, minus an
-    empty exec (0.44–0.45 s on the second machine, 0.67 s on the first). Each
-    value comes from one run. A median of 7 calls, a round a median of 3.
+    same harness over the OpenSSH client. Each value comes from one run:
+    - **B, A and C:** a new connection per call, minus an empty exec (0.44–0.45 s
+      on the second machine, 0.67 s on the first). One call is a median of 7,
+      a round a median of 3.
+    - **D:** timed inside the open channel, with nothing subtracted. The
+      exception is the cold start, from which the empty exec is subtracted.
 
     | | First machine, admin | Second machine, admin | Second machine, standard |
     | --- | --- | --- | --- |
@@ -429,9 +441,9 @@ scripts are `nonadmin.py` and `toolhelp.py`.
 29. **C with 8 sessions fits cmd's line when the script is short.** The
     harness's C script for 8 sessions has 1484 characters, which make 4014
     on the command line. On the second machine it returned all 9 answers.
-    Over the OpenSSH client it also ran on the first machine (2032 ms). The
-    failure in finding 8 came from the russh probe's longer script
-    (finding 9).
+    On the first machine the same script ran over the OpenSSH client in
+    2032 ms; only the time was recorded there, not the answers. The failure
+    in finding 8 came from the russh probe's longer script (finding 9).
 30. **psmux's control mode writes a full log.** Each control client writes
     `~\.psmux\cc_debug.log` in the account's profile. It holds:
     - the SSH client's address and port;
@@ -470,22 +482,26 @@ scripts are `nonadmin.py` and `toolhelp.py`.
     from one warm PowerShell, not from the worker (finding 10).
   - It is the only candidate that can end a hung psmux call on the host
     (findings 14 and 15).
-  - It could read the process table without a new PowerShell (171 ms against
-    1176 ms, finding 7). The measured worker only starts programs, so this
-    would be an extension.
+  - It could read the process table without a new PowerShell. The measured
+    worker only starts programs, so this would be an extension:
+    - **Through CIM, for an admin login only:** 171 ms against 1176 ms in a
+      new PowerShell (finding 7). WMI refuses an account without admin
+      rights over SSH, and the refusal takes longer than the poll budget
+      (finding 23).
+    - **Through Toolhelp, for any account:** The worker would compile it
+      once per connection and then take a snapshot in milliseconds
+      (finding 24).
   - **It also works for an account without admin rights** (findings 23 to
-    28). Only the process table changes:
-    - **Not through CIM:** WMI refuses such an account over SSH, and the
-      refusal takes longer than the poll budget (finding 23).
-    - **Toolhelp instead:** the worker compiles it once per connection and
-      then takes a snapshot in milliseconds (finding 24).
+    28), apart from the process table through CIM.
   - **psmux by name:** It starts `psmux` by name, and the account's `PATH`
     finds it wherever winget put it (finding 26).
 - **What D costs:**
   - The transport needs an exec channel with stdin, which it does not have
     today.
   - D holds one channel per host.
-  - D pays about 3 s once per connection.
+  - D pays 2.2–4.2 s once per connection (findings 13 and 28), and another
+    0.6–1.0 s if it compiles Toolhelp then (finding 24). Together that can
+    reach the 5 s poll budget.
 - **B stays for fixed lines only:** the probe `cmd.exe /c ver`, and perhaps
   the first list while the worker starts. That list would use session IDs
   and generated names only.
@@ -507,8 +523,10 @@ scripts are `nonadmin.py` and `toolhelp.py`.
   - `claude agents --json` (psmux report, finding 14);
   - winget on a machine where no account has run it yet (finding 25).
 - **Toolhelp in the worker:** It ran in a new PowerShell per call, not
-  inside the worker. Whether the agent check also needs the command line or
-  the full path, which Toolhelp does not give, is open (finding 24).
+  inside the worker. Also open (finding 24):
+  - whether the agent check needs the command line or the full path, which
+    Toolhelp does not give;
+  - Constrained Language Mode, which is expected to block `Add-Type`.
 - **Concurrent exec channels over one russh connection,** which B would
   need for a round with 8 sessions. The run was stopped by the client's
   memory guard.

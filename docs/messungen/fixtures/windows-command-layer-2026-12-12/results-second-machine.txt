@@ -1,7 +1,10 @@
 Console output of the command layer measurement on a second machine, 2026-12-12,
-copied from the session. <host2> replaces the machine name, <user> the admin
-account, <std> the standard account and <sid> an account SID. The ssh
-client's post-quantum warning lines are left out.
+copied from the session. The sections "setup", "WMI and Get-Process", "Add-Type
+and temporary files" and the clean-up check at the end are condensed by hand
+from the session; the others are the scripts' output as printed. <host2>
+replaces the machine name, <user> the admin account, <std> the standard
+account and <sid> an account SID. The ssh client's post-quantum warning lines
+are left out.
 
 All runs: a second Windows 11 Pro machine (a fresh VM, build 26300, 4 logical
 CPUs, 3.9 GB RAM), reached over the LAN, Win32-OpenSSH 9.5, DefaultShell not
@@ -248,11 +251,28 @@ standard account: psmux -L abtest_wcl ls / kill-server
   -> psmux: no server running on C:\Users\<std>\.psmux (-L abtest_wcl)   (both)
 3 s later: no psmux.exe left.
 <std> processes: 0, PING.EXE: 0, psmux.exe: 0, powershell with EncodedCommand: 0
-Files left in ~\.psmux of the standard account: .registry_sweep 0, cc_debug.log 5732, last_session 14,
-  next_session_id 2, ssh_input.log 1001, instances\abtest_wcl-<hash> 16, killed\abtest_wcl-<hash> 18, servers\6416 23
+Files left in ~\.psmux of the standard account, listed before its second nonadmin.py run:
+  .registry_sweep 0, cc_debug.log 5732, last_session 14, next_session_id 2, ssh_input.log 1001,
+  instances\abtest_wcl-<hash> 16, killed\abtest_wcl-<hash> 18, servers\6416 23
+Listed again at the very end: the same names, with servers\6600 in place of servers\6416.
 Files left in ~\.psmux of the admin account: .registry_sweep 0, next_session_id 2,
   instances\abtest_wcl-<hash> 16, killed\abtest_wcl-<hash> 18, servers\4264 23
 cc_debug.log (control mode) starts with the mode, USERPROFILE, HOME, SSH_CLIENT and SSH_CONNECTION,
   PSMUX_SESSION_NAME, then one "IN"/"OUT" line per request and answer, answers in full.
 ssh_input.log (attach over SSH) holds SSH_CONNECTION, SSH_CLIENT, SSH_TTY, console modes, mouse setup
   and RESIZE lines; no typed input in it.
+
+== Add-Type and temporary files, standard account (one PowerShell, FileSystemWatcher on %TEMP%)
+language mode: FullLanguage
+temp: C:\Users\<std>\AppData\Local\Temp
+compiled: 1
+created during Add-Type: 8
+  .tmp
+  .cmdline
+  .cs
+  .out
+  .err
+  .dll
+  .TMP
+  .tmp
+left after: 0

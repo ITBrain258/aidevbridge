@@ -48,7 +48,7 @@ The full German text of each point, as of 2026-12-08, is in the
 | 20 | CodeQL for Rust | done | Own workflow since PR #130 (2026-12-10); of the first 19 Rust alerts, PR #132 fixed the one in shipped code and the other 18 are closed with a reason (see the note). |
 | 21 | Review of 2026-11-28 | open | Two test gaps and a latent Windows case are left; option C needs its own spec. |
 | 22 | "New session" dialog (spec 2026-12-06) | hands | Check it at the real window, on an Android device and with a screen reader; the dot-name rule (spec §9 item 5) awaits a decision. |
-| 23 | Hosts on macOS and Windows (spec 2026-12-12) | open | Step 1a (detection in the host check) merged as PR #134; step 1b (the session list per connection) in PR #135. The [measurement of the Windows command layer](messungen/messung-2026-12-12-windows-command-layer.md) came first and recommends the PowerShell worker (spec §3.1, decision in §9 item 5). A second machine with an account without admin rights confirmed it; there WMI is refused, so the process table comes from Toolhelp. Then 1c (seams). See the [plan](plans/2026-12-12-host-platforms.md). |
+| 23 | Hosts on macOS and Windows (spec 2026-12-12) | open | Step 1a (detection in the host check) merged as PR #134; step 1b (the session list per connection) in PR #135. The [measurement of the Windows command layer](messungen/messung-2026-12-12-windows-command-layer.md) came first and recommends the PowerShell worker (spec §3.1, decision in §9 item 5). A second machine with an account without admin rights changed one thing: WMI is refused there, so the process table is planned from Toolhelp. The injection test was not repeated there. Then 1c (seams). See the [plan](plans/2026-12-12-host-platforms.md). |
 
 ## Notes
 

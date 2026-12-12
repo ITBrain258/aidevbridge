@@ -135,18 +135,23 @@ safely and in time.
   new PowerShell, for an account without admin rights too. The measured
   worker only starts programs.
 - **Nothing installed:** The script goes over the connection each time, and
-  nothing is written to the host (§8).
+  nothing is installed on the host (§8). Toolhelp through `Add-Type` would
+  compile with temporary files in the account's `%TEMP%`, which it removes
+  again (report, finding 24).
 
 What it needs:
 - an exec channel with stdin in the transport;
 - one channel per host;
-- about 3 s at the start of each connection.
+- 2.2–4.2 s at the start of each connection, and 0.6–1.0 s more if it
+  compiles Toolhelp then. Together that can reach the 5 s poll budget.
 
 The constant probes stay plain cmd lines. Before this is decided (§9), these
 are still to be measured:
 - a `DefaultShell` of PowerShell;
 - a password login of an account without administrator rights (its key
   login was measured);
+- Toolhelp inside the worker, and under Constrained Language Mode, which is
+  expected to block `Add-Type`;
 - concurrent exec channels over one russh connection.
 
 ### 3.2 Host facts
@@ -156,8 +161,8 @@ Each fact has one implementation per system behind the seam:
 | Fact | Linux (today) | macOS | Windows |
 | --- | --- | --- | --- |
 | Identity of the attach wrapper (`tmux/attach_confirmation.rs`) | `/proc/$$/stat`, `/proc/<pid>/status`, `/proc/<pid>/fd/0` | `ps -o` fields; start time only to the second, so the proof needs a new design | psmux has no `client_uid` (M5); new design |
-| Agent of a pane (`status/title.rs`) | `/proc/<pid>/exe` of children and grandchildren | `ps` | `#{pane_current_command}` (M8, M13) and the parent pid (M15) from Toolhelp, because WMI refuses an account without admin rights |
-| Parent pid for Claude rows (`status.rs`) | `/proc/<pid>/status` | `ps -o ppid=` | parent pid from the process table (Toolhelp in the worker), cached per pid |
+| Agent of a pane (`status/title.rs`) | `/proc/<pid>/exe` of children and grandchildren | `ps` | `#{pane_current_command}` (M8, M13) and the parent pid (M15), planned from Toolhelp, because WMI refuses an account without admin rights (to be measured in the worker, §3.1) |
+| Parent pid for Claude rows (`status.rs`) | `/proc/<pid>/status` | `ps -o ppid=` | parent pid from the process table (planned: Toolhelp in the worker), cached per pid |
 | Folder listing (`remote/dirs.rs`) | POSIX script | same | new |
 | Path rule (`settings::is_absolute_remote_path`) | leading `/` | same | drive letter or UNC |
 | `PATH` for tmux and Claude | `~/.local/bin` prepended | plus `/opt/homebrew/bin`, `/usr/local/bin`, `/opt/local/bin` | user `PATH` from the profile (it worked over SSH). winget puts psmux at a different path for an account without admin rights, so it is found by name |
