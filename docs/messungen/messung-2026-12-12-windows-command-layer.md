@@ -65,6 +65,8 @@ For A2, C and D, the command line of a program follows the rules of
    | A2, `ProcessStartInfo` | 1: `‘;echo INJECTED;’` |
    | D, worker | 0 |
 
+   These rounds end at the argv of the echo. Finding 4 follows the values
+   on into psmux.
 2. **PowerShell ends a `'…'` literal at a typographic quote.** U+2018 and
    U+2019 count as single quotes in PowerShell's parser. A script that puts
    a value into a `'…'` literal is not safe if it doubles only `'`. That is
@@ -75,19 +77,37 @@ For A2, C and D, the command line of a program follows the rules of
    `<` and `|` work outside quotes. No quoting is right for both cmd and
    `CommandLineToArgvW`. A cmd line can carry only fixed words, numbers and
    names the app generated from a safe alphabet.
+   - **Batch shims:** For the same reason the worker may start only `.exe`
+     files. A `.cmd` or `.bat` brings cmd back. On this PC `claude` and
+     `psmux` both resolve to an `.exe`.
+4. **psmux reads a value that starts with `-` as an option.** The 26 values
+   plus 11 for psmux's own parser went through the worker into
+   `select-pane -t =inj1 -T <value>`, and `#{pane_title}` was read back as
+   raw bytes. The 11 were `x;`, `;`, `x\;`, `a;b`, `#{session_name}`,
+   `#(echo INJECTED)`, `#[fg=red]x`, `=inj1`, `-t`, `##` and a tab.
+   - **Exact:** 35 of 37 came back unchanged. psmux neither split at `;`
+     nor expanded `#{…}` or `#(…)` in a title.
+   - **Empty value:** The empty value left the default title, the machine
+     name.
+   - **`-t`:** psmux read the value `-t` as an option. The title stayed
+     unchanged, and the exit code was still 0.
+
+   Values that start with `-` therefore have to be refused, or kept out of
+   places where psmux looks for options. Whether psmux honours `--` was not
+   measured.
 
 ### Bytes
 
-4. **psmux writes UTF-8, and cmd passes it unchanged.** The pane title
+5. **psmux writes UTF-8, and cmd passes it unchanged.** The pane title
    `✳ Claude äß 日本` was set through a cmd line and read back byte-exact by
    B, by A2 when it copies the raw bytes, and by D.
-5. **PowerShell's `StandardOutput.ReadToEnd()` breaks it.** It decodes with
+6. **PowerShell's `StandardOutput.ReadToEnd()` breaks it.** It decodes with
    the console's OEM code page, and `✳` came back as `Ô£`. Every reader has to
    copy the raw bytes (`BaseStream`), or set `StandardOutputEncoding` to UTF-8.
 
 ### Latency over a warm russh connection
 
-6. **Every exec costs about 0.1 s before psmux runs.** Medians of 10 calls
+7. **Every exec costs about 0.1 s before psmux runs.** Medians of 10 calls
    after a first one:
 
    | Command | Median |
@@ -103,7 +123,7 @@ For A2, C and D, the command line of a program follows the rules of
    | process table through CIM, in a new PowerShell | 1176 ms |
    | the same, the third query inside one PowerShell | 171 ms (inside the script) |
 
-7. **A status round with N sessions needs N+1 psmux calls.** psmux runs one
+8. **A status round with N sessions needs N+1 psmux calls.** psmux runs one
    server per session (psmux report, finding 4), so every session costs a
    `list-panes`.
 
@@ -113,12 +133,15 @@ For A2, C and D, the command line of a program follows the rules of
    | C, one `-EncodedCommand` | 1181 ms | 1484 ms | fails: "The command line is too long." |
    | D, one call after another (OpenSSH client) | 368 ms | 840 ms | 1500 ms |
 
-8. **cmd caps `-EncodedCommand` at about 3000 characters of script.** cmd
+9. **cmd caps `-EncodedCommand` at about 3000 characters of script.** cmd
    accepts lines up to 8191 characters, and `-EncodedCommand` grows the
-   script 2.7 times (UTF-16, then base64). C with 9 calls written out was
-   20770 characters long. With the arguments in an array and one function
-   it was 5442.
-9. **Calls started together are much faster.** Inside one warm PowerShell,
+   script 2.7 times (UTF-16, then base64).
+   - **Over russh:** C with 9 calls failed there; the length of that line was
+     not recorded.
+   - **In `extra.py`:** A script with each of the 9 calls written out twice
+     was 20770 characters. With the arguments in an array and one function,
+     the same work took 5442.
+10. **Calls started together are much faster.** Inside one warm PowerShell,
    the psmux calls of a round took:
 
    | Calls | One after another | Started together |
@@ -127,34 +150,39 @@ For A2, C and D, the command line of a program follows the rules of
    | 5 | 395–397 ms | 155–169 ms |
    | 9 | 723–840 ms | 195–227 ms |
 
-   D can do this. Concurrent exec channels over one connection were not
-   measured, see "Still open".
+   The worker could start its calls this way, but that was not measured
+   in the worker itself. Concurrent exec channels over one connection were
+   not measured either, see "Still open".
 
 ### The worker (D)
 
-10. **Windows PowerShell 5.1 reads only the first line from
+11. **Windows PowerShell 5.1 reads only the first line from
     `[Console]::OpenStandardInput()` over Win32-OpenSSH.**
     `[Console]::In`, `-InputFormat Text` and 1-byte reads all stalled after
     line one. The host's `$input` enumerator and pwsh 7 read every line.
     Started without SSH, the same 5.1 script read its second line too. The
     worker reads `$input`.
-11. **A worker that reads console stdin outlives its connection.** The six
-    early workers of these runs were still running up to 50 minutes after
-    they had started, long after their ssh clients had ended. They were
-    then stopped by PID. With
+12. **A PowerShell that reads console stdin outlives its connection.**
+    - **Found:** Eight PowerShell 5.1 processes blocked on console stdin.
+      They came from the first worker attempts and the stdin trials, and
+      one of them was started locally, without SSH.
+    - **How long:** Some were still running almost an hour after they had
+      started, long after their ssh clients had ended.
+    - **Stopped:** All of them by PID, six in the middle of the runs and the
+      last two (the `[Console]::In` and the 1-byte trials) at the end. With
     `$input`, no worker was left 3 s after the client was killed.
-12. **A cold start costs about 3 s. After that, a call costs about 0.14 s.**
+13. **A cold start costs about 3 s. After that, a call costs about 0.14 s.**
     The worker was ready 3.0 s after the connection, or 3.5 s with the
     connection setup. A call to
     `psmux -V` took 135 ms, a `list-panes` 141 ms, and `claude agents --json`
     475 ms.
-13. **The worker ends a hung child at its deadline and keeps running.** A
+14. **The worker ends a hung child at its deadline and keeps running.** A
     `ping -n 30` with a deadline of 2 s returned code −1 after 2.37 s. The
     next call answered in 135 ms.
 
 ### Processes after an exec ends
 
-14. **Win32-OpenSSH does not end a command whose channel goes away.**
+15. **Win32-OpenSSH does not end a command whose channel goes away.**
     - **Background child:** A `start "" /b ping -n 601` from an exec that
       ended normally was gone after 5 s. This matches finding 2 of the psmux
       report.
@@ -170,7 +198,7 @@ For A2, C and D, the command line of a program follows the rules of
 
 ### Control mode (E)
 
-15. **Control mode answers in about 5 ms, but it does not fit the poll.**
+16. **Control mode answers in about 5 ms, but it does not fit the poll.**
     - **Speed:** A `list-panes` answered in 4.7–7 ms, and every answer
       carried its `P|…` line.
     - **One server only:** A control client reaches only the server of its
@@ -187,7 +215,7 @@ For A2, C and D, the command line of a program follows the rules of
 
 ### The attach line
 
-16. **`psmux -L ns attach -t =name` works as the terminal's command
+17. **`psmux -L ns attach -t =name` works as the terminal's command
     line.** It ran through the app's PTY path (`open_attach_pending`) at
     120x30:
     - **Start:** The first output came after 84 ms. It was a full repaint
@@ -199,7 +227,7 @@ For A2, C and D, the command line of a program follows the rules of
       encoding put the pane into copy mode.
     - **Connection drop:** When the connection dropped while attached, no
       client and no `psmux.exe` of that attach was left after 3 s.
-17. **psmux switches more terminal modes on than tmux does for the app.**
+18. **psmux switches more terminal modes on than tmux does for the app.**
     Without options it sends:
     - the alternate screen (`ESC[?1049h`);
     - mouse modes 1000, 1002, 1003 and 1006;
@@ -210,27 +238,34 @@ For A2, C and D, the command line of a program follows the rules of
     `set -t <session> -ga terminal-overrides ",*:smcup@:rmcup@"` took away
     the alternate screen, as on tmux. The win32-input-mode and the mouse
     modes stayed.
-18. **The status line is set per session's server.**
+19. **The status line is set per session's server.**
     - **Default:** It is on, and a 120x30 client got a 120x29 window.
     - **Turned off:** After `set -t s4 -g status off`, `show` and `#{status}`
       reported off, and the unattached window was 120x30. Another session's
       server still had it on.
-    - **Open:** One run turned it off before attaching, and the attached
-      window was still 120x29. Whether a status line was painted there was
-      not checked.
-19. **`detach-client` takes a bare name.**
+    - **Open:** One run turned it off with `-g` before attaching, and the
+      attached window was still 120x29. Whether a status line was painted
+      there was not checked. The psmux report removed the status line with
+      `set -t cc status off`, without `-g`.
+20. **`detach-client` takes a bare name.**
     - `detach-client -s =att1` failed with `no session 'abtest_wcl__=att1'`,
       and the client stayed attached.
     - `detach-client -s att2` closed the PTY channel after 270 ms. Its last
       bytes reset the mouse, bracketed paste, focus and win32-input modes.
-20. **The end of an attach does not say why it ended.** Through
+    - **Open:** Whether a bare name in `detach-client -s` also matches a
+      prefix was not measured. The app relies on `=name` for an exact
+      match.
+21. **The end of an attach does not say why it ended.** Through
     `ssh -tt`, the attach line exited with 0 after `detach-client` and with 0
     after `kill-session`. Neither printed a message.
 
 ### Clean-up
 
-21. **What was left on the host:**
+22. **What was left on the host:**
     - No session and no psmux process of `abtest_wcl`, and no test `ping`.
+      The round trip of finding 4 had started a new warm server, which a
+      last `kill-server` in the namespace ended. No PowerShell with
+      `-EncodedCommand` was left.
     - psmux keeps a 16-byte and an 18-byte marker per namespace in
       `~\.psmux\instances` and `~\.psmux\killed`. Those of `abtest_wcl` are
       still there, and so is one of `abtest_win` from the first spike, which
@@ -242,15 +277,18 @@ For A2, C and D, the command line of a program follows the rules of
 - **D, the worker, is the only candidate that meets the first two
   conditions of §3.1.** The third, any `DefaultShell`, is expected because
   its line starts with `powershell`, but it was not measured.
-  - No value becomes code (finding 1).
+  - No value is parsed by cmd or PowerShell (finding 1), and in psmux
+    titles no value was split or expanded (finding 4). psmux's own option
+    parser still needs a rule: no value that starts with `-`.
   - A round with 8 sessions fits the budget: 1.5 s one call after another
-    (finding 7), plus 0.5 s for `claude agents --json`. If the worker starts
+    (finding 8), plus 0.5 s for `claude agents --json`. If the worker starts
     the calls together, the round could take about 0.2 s. That number comes
-    from one warm PowerShell, not from the worker (finding 9).
+    from one warm PowerShell, not from the worker (finding 10).
   - It is the only candidate that can end a hung psmux call on the host
-    (findings 13 and 14).
-  - It can read the process table without a new PowerShell (171 ms against
-    1176 ms, finding 6).
+    (findings 14 and 15).
+  - It could read the process table without a new PowerShell (171 ms against
+    1176 ms, finding 7). The measured worker only starts programs, so this
+    would be an extension.
 - **What D costs:**
   - The transport needs an exec channel with stdin, which it does not have
     today.
@@ -263,7 +301,7 @@ For A2, C and D, the command line of a program follows the rules of
   `$ProgressPreference = 'SilentlyContinue'` against the CLIXML progress
   records on stderr, and raw bytes. C also has to stay under cmd's line cap.
   That makes them a fallback, not the main path.
-- **E is out** (finding 15).
+- **E is out** (finding 16).
 
 ## Still open
 
@@ -275,6 +313,10 @@ For A2, C and D, the command line of a program follows the rules of
 - **Concurrent exec channels over one russh connection,** which B would
   need for a round with 8 sessions. The run was stopped by the client's
   memory guard.
+- **The worker through russh:** it ran only through the OpenSSH client.
+  Still to be seen: an exec channel with stdin in the app's transport, and
+  whether the worker sees EOF when its channel closes while the connection
+  stays.
 - **Through russh:** the long check of a deadline exec with the connection
   open, a control client next to a larger PTY client, and whether an
   attached session with `status off` paints a status line. The same run

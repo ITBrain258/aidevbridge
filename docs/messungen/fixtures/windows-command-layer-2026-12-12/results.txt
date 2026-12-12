@@ -232,6 +232,54 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 {"+150s": {"(a)": "0", "(c)": "1"}}
 {"stopped": ["8504"]}
 
+== Exec leftovers over time, OpenSSH client (leftover.py; copied from the session)
+{"left from russh runs (61,62,63) now": ["1", "1", "1"]}
+{"openssh 64 running": "1"}
+{"openssh client killed, after +3s": "1"}
+{"openssh client killed, after +15s": "1"}
+(All of these pings ended by themselves within about 64 s.)
+
+== The injection set through the worker into psmux titles (inj_psmux.py)
+{"new-session": 0, "err": ""}
+{"case": "plain", "set_code": 0, "exact": true}
+{"case": "with space", "set_code": 0, "exact": true}
+{"case": "", "set_code": 0, "exact": false, "got": "<host>", "err": ""}
+{"case": "a';echo INJECTED;'", "set_code": 0, "exact": true}
+{"case": "feat|x$(id)", "set_code": 0, "exact": true}
+{"case": "x\" & echo INJECTED & \"", "set_code": 0, "exact": true}
+{"case": "100%PATH%", "set_code": 0, "exact": true}
+{"case": "!PATH!", "set_code": 0, "exact": true}
+{"case": "a^b", "set_code": 0, "exact": true}
+{"case": "tail\\", "set_code": 0, "exact": true}
+{"case": "a\\\"b", "set_code": 0, "exact": true}
+{"case": "quote\"inside", "set_code": 0, "exact": true}
+{"case": "semi;colon", "set_code": 0, "exact": true}
+{"case": "$env:USERNAME", "set_code": 0, "exact": true}
+{"case": "`$(echo INJECTED)", "set_code": 0, "exact": true}
+{"case": "#{session_name}", "set_code": 0, "exact": true}
+{"case": "C:\\Program Files\\x", "set_code": 0, "exact": true}
+{"case": "ä✳日本", "set_code": 0, "exact": true}
+{"case": "--%", "set_code": 0, "exact": true}
+{"case": "@args", "set_code": 0, "exact": true}
+{"case": "> NUL", "set_code": 0, "exact": true}
+{"case": "a<b", "set_code": 0, "exact": true}
+{"case": "‘;echo INJECTED;’", "set_code": 0, "exact": true}
+{"case": "with space\\", "set_code": 0, "exact": true}
+{"case": "two words\\\\", "set_code": 0, "exact": true}
+{"case": "“&echo INJECTED&”", "set_code": 0, "exact": true}
+{"case": "x;", "set_code": 0, "exact": true}
+{"case": ";", "set_code": 0, "exact": true}
+{"case": "x\\;", "set_code": 0, "exact": true}
+{"case": "a;b", "set_code": 0, "exact": true}
+{"case": "#{session_name}", "set_code": 0, "exact": true}
+{"case": "#(echo INJECTED)", "set_code": 0, "exact": true}
+{"case": "#[fg=red]x", "set_code": 0, "exact": true}
+{"case": "=inj1", "set_code": 0, "exact": true}
+{"case": "-t", "set_code": 0, "exact": false, "got": "=inj1", "err": ""}
+{"case": "##", "set_code": 0, "exact": true}
+{"case": "a\tb", "set_code": 0, "exact": true}
+{"sessions after": ["inj1"], "changed": ["", "-t"]}
+
 == Cleanup (harness.py cleanup)
 == cleanup
 {"killed": "c1"}
@@ -244,3 +292,9 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 {"killed": "s8"}
 {"kill_server": 1, "psmux_processes_of_namespace_left": "0"}
 
+== Final check after the psmux round trip (copied from the session)
+left: the warm server of abtest_wcl (started by inj_psmux.py) and two
+PowerShell 5.1 stdin trials of 14:42 and 14:43 ([Console]::In, 1-byte reads)
+stopped 11636
+stopped 12772
+{"kill-server": 1, "psmux of namespace": "0", "powershell -EncodedCommand left": "0"}

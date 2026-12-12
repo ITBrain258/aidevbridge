@@ -86,11 +86,17 @@ decides:
 **Measured on 2026-12-12**
 ([report](../messungen/messung-2026-12-12-windows-command-layer.md), elevated
 login, cmd as the default shell):
-- **Injection:** Only the worker carried all 26 test arguments unchanged.
+- **Injection:** Only the worker carried all 26 test arguments unchanged
+  to a program's argv.
   - A cmd line changed `%VAR%`, quotes and trailing backslashes.
   - PowerShell ends a `'…'` literal at a typographic quote. A script that
     holds values as literals is not safe, so values must reach PowerShell as
     base64.
+  - Into psmux, a title value was neither split at `;` nor expanded. psmux
+    read a value that starts with `-` as an option, though, so such values
+    must be refused.
+  - A batch shim (`.cmd`, `.bat`) would bring cmd back, so the worker
+    starts only `.exe` files.
 - **Speed:** One exec over a warm connection costs about 0.1 s. A psmux
   call through cmd costs about 0.2 s, a PowerShell start 0.66 s. A round
   with 8 sessions:
@@ -116,7 +122,8 @@ safely and in time.
   `CommandLineToArgvW`, so no value is parsed as code.
 - **Bytes:** It copies raw bytes.
 - **Deadlines:** It ends calls at their deadline.
-- **Process table:** It reads it without starting a new PowerShell.
+- **Process table:** It could read it without starting a new PowerShell.
+  The measured worker only starts programs.
 - **Nothing installed:** The script goes over the connection each time, and
   nothing is written to the host (§8).
 
@@ -168,9 +175,10 @@ Each fact has one implementation per system behind the seam:
 - **Terminal modes:** psmux also switches on the alternate screen, mouse
   modes, focus events and win32-input-mode (`ESC[?9001h`).
   `terminal-overrides ",*:smcup@:rmcup@"` removes the alternate screen, as
-  on tmux (command layer report, finding 17).
+  on tmux (command layer report, finding 18).
 - **Detach:** `detach-client -s` takes the bare name. With `=name` it fails
-  and the client stays attached.
+  and the client stays attached. Whether the bare name also matches a prefix
+  is not measured yet.
 - **End of an attach:** The attach line exits with 0 both after a detach and
   after `kill-session`. So the app learns why it ended from the session
   list, not from the exit code.

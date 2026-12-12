@@ -1,7 +1,14 @@
 // Measurement probe of 2026-12-12, kept as a record. It ran as
 // src-tauri/tests/zz_local_attach_probe.rs with WCL_RUSSH_HOST, _USER and _KEY
-// set, one test at a time, and was not committed there. zz_attach_line is the
-// first version; the leftover test in it was replaced by zz_exec_leftovers.
+// set, one test at a time, and was not committed there.
+// - zz_attach_line is the first version, typed again here from the session;
+//   the file it ran from was changed afterwards.
+// - zz_exec_leftovers, zz_attach_options and zz_latency_warm ran as they
+//   stand here.
+// - zz_leftovers_long, zz_concurrent_execs, zz_status_off and
+//   zz_control_clamp never ran: the client's memory guard stopped that run
+//   during the build. control_hold.py belonged to that run and never ran
+//   either.
 use aidevbridge_lib::ssh::AuthMethod;
 use aidevbridge_lib::transport::{HostSpec, OperationControl, RusshTransport, Transport};
 use std::sync::Arc;
