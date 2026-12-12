@@ -1,0 +1,106 @@
+{
+  "schema_version": 1,
+  "observed_utc": "2026-12-12T10:21:40.091Z",
+  "scope": "Cargo.lock update carried over to the Windows x64 license selection by scripts/release-license-update-cargo.mjs; target x86_64-pc-windows-msvc, Rust 1.97.1, features tauri/custom-protocol. Not final application compliance or installer delivery.",
+  "basis": [
+    "docs/release/license-selection.windows-x64.json"
+  ],
+  "lockfile": {
+    "path": "Cargo.lock",
+    "before": {
+      "bytes": 146593,
+      "sha256": "ac464debbaa5ecfbc6696cd0edb22a77a876fcf4665e56f1b85fafc38523d6d2"
+    },
+    "after": {
+      "bytes": 146593,
+      "sha256": "7e7e1c3501ce59a988a34f747d12a44ea4fd2090df5446484a36bd68c5bc49b4"
+    }
+  },
+  "rule": "A decision moves to a new version without review only when the declared license, the role in the release graph, the set of license-named files and the bytes of every bound file are unchanged and every selected text is one of the package's own bound files; the old and new sources are compared from the registry cache. Every other change is listed under reviewed with the reason of its decision.",
+  "moved": [
+    {
+      "package": "ecdsa",
+      "before": "0.17.0",
+      "after": "0.17.1",
+      "role": "normal-runtime-candidate",
+      "declared_license": "Apache-2.0 OR MIT",
+      "archive": {
+        "url": "https://static.crates.io/crates/ecdsa/ecdsa-0.17.1.crate",
+        "sha256": "b31635845eb6b8be1cc614f7362b617641f5cac177e88da15cc759461c832d53"
+      },
+      "manifest": {
+        "before": {
+          "bytes": 4161,
+          "sha256": "f9f30b3c5dd8f63b1b5b8d614605f58de601dae133a2595a37154af3c8a47b6b"
+        },
+        "after": {
+          "bytes": 4161,
+          "sha256": "8ea2ef5e6054d1009f8318cea44c76b3c41a20c463f2d6d821a1d2d478a7ba18"
+        }
+      },
+      "bound_files": [
+        {
+          "before": "LICENSE-APACHE",
+          "after": "LICENSE-APACHE",
+          "bytes": 10846,
+          "sha256": "78779d420019e6b4630376af8e86b6b335ee8a2f89ede6e0411e0469a326aaa4",
+          "unchanged": true
+        },
+        {
+          "before": "LICENSE-MIT",
+          "after": "LICENSE-MIT",
+          "bytes": 1070,
+          "sha256": "9aa4f92bfcde293ebeca9e2379fa18d1d61f000977da144c7b74c2986c9b6466",
+          "unchanged": true
+        }
+      ],
+      "added_files": []
+    },
+    {
+      "package": "p521",
+      "before": "0.14.0",
+      "after": "0.14.1",
+      "role": "normal-runtime-candidate",
+      "declared_license": "Apache-2.0 OR MIT",
+      "archive": {
+        "url": "https://static.crates.io/crates/p521/p521-0.14.1.crate",
+        "sha256": "8e6634cd83c1e13e476d1ffefb06c9c070ec60c3f556cd6f5191fe495759dc08"
+      },
+      "manifest": {
+        "before": {
+          "bytes": 4917,
+          "sha256": "234d17232300e1a447492c0480a0cff39cd8deb570e2b592a14d6f255c23009d"
+        },
+        "after": {
+          "bytes": 4991,
+          "sha256": "620fda8997cbedf2b8ed7a6f660e52bb6c9632f77dbe539c86f10a170e0a5ef4"
+        }
+      },
+      "bound_files": [
+        {
+          "before": "LICENSE-APACHE",
+          "after": "LICENSE-APACHE",
+          "bytes": 10849,
+          "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5",
+          "unchanged": true
+        },
+        {
+          "before": "LICENSE-MIT",
+          "after": "LICENSE-MIT",
+          "bytes": 1070,
+          "sha256": "d8c4ab431f20da8452c9a217084163822e5fd9d134e1343903c929f2859fc8fd",
+          "unchanged": true
+        }
+      ],
+      "added_files": []
+    }
+  ],
+  "role_changes": [],
+  "new_packages": [],
+  "new_outside_tree": [],
+  "removed": [],
+  "dropped_documents": [],
+  "unchanged_packages": 351,
+  "decision": "The reviewed decisions stand for the moved packages; reviewed changes and new packages are decided as recorded here. Removed packages and documents that no component uses any more leave the selection.",
+  "candidate_texts_by_sha256": {}
+}

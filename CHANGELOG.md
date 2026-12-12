@@ -6,21 +6,29 @@ privately, still under the name agentbridge.
 
 ## [Unreleased]
 
+## [0.3.12] - 2026-12-12
+
+p521 0.14.1 closes a published flaw in P-521 signing that the app's sign-in does not reach. Sign-in names a wrong passphrase for a key in the old encrypted PEM format, key import on Android explains an encrypted PKCS#8 or PuTTY key, a password sign-in no longer starts with an empty field, and the host check shows a cross for a tmux that is too old. Smaller fixes for the folder tree, the terminal search count and the reason on a blocked "New session".
+
 ### Changed
 
-- Status: If `claude agents --json` fails on a host, the reason that the status of its Claude pane shows on hover ends with the first line of its error output, without control characters and cut after 80 characters.
-- Sidebar: If a shell that prints on standard output blocks "New session", the button stays reachable with the keyboard and a screen reader reads its reason; before, the reason was only in the tooltip. In contrast mode the button is drawn in the system's colour for disabled controls.
+- Status: If `claude agents --json` fails on a host, the reason that the status of its Claude pane shows on hover ends with the first non-empty line of its error output, without control characters and cut after 80 characters.
+- Sidebar: If a shell that prints on standard output blocks "New session", the button stays reachable with the keyboard and a screen reader reads its reason; before, the reason was only in the tooltip. In Windows contrast themes the button is drawn in the system's colour for disabled controls.
 - Session list: The hints for a shell that prints on every SSH command end with "then use 'Retry'", the banner with "then use 'Reload sessions'": each names the button it means.
 
 ### Fixed
 
-- Sign-in: A wrong passphrase for a key in the old encrypted PEM format (`ssh-keygen -m PEM`, AES-128-CBC) gave "Key file could not be read"; it now gives "Wrong passphrase for this key." A damaged file in this format gives the same message. A PuTTY file without its `Private-MAC` line now counts as unreadable instead of a wrong passphrase.
-- Key import: An encrypted PKCS#8 or PuTTY key was refused as "The file is not a private key". The import now says that the key is encrypted and how to convert it: with `ssh-keygen -p` for PKCS#8, and in PuTTYgen with "Conversions > Export OpenSSH key (force new file format)" for PuTTY.
-- First run: With "Password" chosen and an empty field, "Connect" started a sign-in that the app treated as ssh-agent, while the host would be saved for password sign-in. Now the card asks for the password and starts nothing.
-- Control repair: With "Password" chosen and an empty field, "Restore updates" signed in with an empty password. Now the form asks for the password and starts nothing.
+- Sign-in: A wrong passphrase for a key in the old encrypted PEM format (`ssh-keygen -m PEM`, AES-128-CBC) gave "Key file could not be read"; it now gives "Wrong passphrase for this key." A damaged file in this format can give the same message, even with the right passphrase. A PuTTY file without its `Private-MAC` line now counts as unreadable instead of a wrong passphrase.
+- Android, key import: An encrypted PKCS#8 or PuTTY key was refused as "The file is not a private key". The import now says that the key is encrypted and how to convert it: with `ssh-keygen -p` for PKCS#8, and in PuTTYgen with "Conversions > Export OpenSSH key (force new file format)" for PuTTY.
+- First run and "Add host": With "Password" chosen and an empty field, "Connect" started a sign-in that the app treated as ssh-agent, while the host would be saved for password sign-in. Now the card asks for the password and starts nothing.
+- Restoring live updates: With "Password" chosen and an empty field, "Restore updates" tried a password sign-in with an empty password. Now the form asks for the password and starts nothing.
 - New session: If reading a loaded folder again failed (for example after "New folder"), expanding it again sent no request and showed its old entries next to the error. The folder is now read again.
 - Terminal search: With 1000 matches or more, the counter showed 1000 as the total, because the search marks at most 1000. It now shows "1000+".
 - First run and "Add host": The host check showed a tick on the tmux line whenever the host answered with a version text, also for a tmux older than 3.0 or a text without a version number, both of which block the host. The line now shows a cross in these cases and still names what was found.
+
+### Security
+
+- Dependencies: p521 0.14.1 and ecdsa 0.17.1 fix RUSTSEC-2026-0662: with ecdsa 0.17.0, deterministic ECDSA signing of a prehash of 66 bytes or more with a P-521 key could reveal the private key. The app signs with a P-521 key only for an SSH sign-in with such a key file (with a key in an agent, the agent signs), and ssh-key signs there with the ordinary SHA-512 path, for which the advisory says such keys can stay in use; the update closes the flaw anyway.
 
 ## [0.3.11] - 2026-12-09
 
