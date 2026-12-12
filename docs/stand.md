@@ -37,7 +37,7 @@ The full German text of each point, as of 2026-12-08, is in the
 | 9 | macOS | hands | The acceptance at the window of a Mac (macOS spec §9). |
 | 10 | Review of 2026-10-26 | hands | Hand acceptance §10; the maintainer may still object to U1 and U2 and confirm the `#` rule. |
 | 11 | Android | hands | A device test of `STALL_TIMEOUT`; the Play Console steps wait for testers. |
-| 12 | Dependencies | open | serde_json 1.0.157 (PR #119) shipped with 0.3.11; Jackson 2.18.11 (Z1.5) waits for a device test of the APK. |
+| 12 | Dependencies | open | p521 0.14.1 (RUSTSEC-2026-0662) shipped with 0.3.12; Jackson 2.18.11 (Z1.5) waits for a device test of the APK. |
 | 13 | Review of 2026-11-03, deferred | deferred | None until `IdentityAgent` (Z3.4) or Linux packages (Z4.8) bring it back; the macOS part is hand acceptance §11 step 5. |
 | 14 | Review of 2026-11-07 | open | Removing an old host key in the desktop app (Z3.8) comes before the wildcards. |
 | 15 | Review of 2026-11-10 | open | The strict rule for a host key of another type (Z3.12) comes before winget. The GitHub setting "Keep my email addresses private" is on since 2026-12-08. |
@@ -111,7 +111,7 @@ The full German text of each point, as of 2026-12-08, is in the
   (testers are missing, likely for months; until then the app is an APK on
   GitHub for own use), the privacy URL, the first App Bundle upload
   ([Android guide](android-veroeffentlichung.md)). The signed App Bundle of
-  0.3.11 is the artifact `android-signed` of run 48342993240 until 2027-03-09;
+  0.3.12 is the artifact `android-signed` of run 48966438755 until 2027-03-12;
   after that a manual `android.yml` run with the input `tag` rebuilds (and,
   with a service account, uploads) it. On a device: `STALL_TIMEOUT` in the
   background (before Z4.6), the old WebView hint, the local network points of
@@ -119,7 +119,11 @@ The full German text of each point, as of 2026-12-08, is in the
   pool, is abandoned after 10 s but keeps running, and ignores cancellation.
 - **12.** Each update is its own pull request (build provenance and license
   records bind it). serde_json 1.0.157 for RUSTSEC-2026-0649 and -0650
-  shipped with 0.3.11 (PR #119, an exception to the freeze). Open:
+  shipped with 0.3.11 (PR #119, an exception to the freeze). p521 0.14.1
+  and ecdsa 0.17.1 for RUSTSEC-2026-0662 shipped with 0.3.12 inside the
+  release pull request #133, an exception to this rule: the audit found the
+  advisory during the release. `vendor/russh/Cargo.lock` (upstream's file,
+  not used by this workspace) still names the old versions. Open:
   Jackson 2.15.3 on Android (not reachable,
   [`SECURITY.md`](../SECURITY.md)); Tauri v3 and
   TypeScript 7 (upstream); Rust 1.99 when a crate needs it; 22 scripts with
@@ -250,21 +254,30 @@ The full German text of each point, as of 2026-12-08, is in the
 
 ## Last check
 
-At release 0.3.11 (2026-12-09, tag `v0.3.11` on `0c11ca0`, PR #127):
-- The dry runs with **release** (Packages 48322337774, Android 48322344139),
-  the audit and the tag runs (Packages 48342993186, Android 48342993240) were
-  green; macOS runners that never started were rerun. The six release assets
-  are consistent: checksums in the text, the API and the `.sha256` file,
-  five attestations for the tag and `0c11ca0`, APK versionCode 3011 with the
+At release 0.3.12 (2026-12-12, tag `v0.3.12` on `961e97b`, PR #133):
+- The audit before the release found RUSTSEC-2026-0662 (p521 0.14.0 with
+  ecdsa 0.17.0, advisory of 2026-12-09); p521 0.14.1 and ecdsa 0.17.1 went
+  into the release pull request, and the audit on its head was green.
+- The dry runs with **release** on the head `3644bd2` (Packages 48963881529,
+  Android 48963884025) and the tag runs (Packages 48966438757, Android
+  48966438755) were green at the first attempt; only an Android check of the
+  pull request needed a rerun (Maven Central). The six release assets are
+  consistent: checksums in the text, the API and the `.sha256` file, five
+  attestations for the tag and `961e97b`, APK versionCode 3012 with the
   known certificate. The Play upload was skipped (no service account).
-- A neutral fact check of the release texts found four imprecise sentences,
-  fixed before the dry runs.
-- Live run of the release head's Rust code on both test VMs: 824 of 824 and
-  the acceptance 11 of 11. Skipped: password (no password set), ssh-agent
-  (service stopped) and RSA (no key in `authorized_keys`).
-- Not checked: the real window with 0.3.11, an Android device, a screen
-  reader. Earlier checks are in the
-  [archive](plans/2026-12-08-stand-archiv.md).
+- Two neutral fact checks of the release texts found two real errors (key
+  import is Android-only; the store texts named the PEM sign-in fix, which
+  does not reach Android) and imprecise wording; all fixed before the dry
+  runs.
+- Live run of the release head's Rust code on both test VMs, before and
+  after the p521 update: 831 of 831 and the acceptance 11 of 11 each time.
+  Skipped: password (no password set) and ssh-agent (service not running).
+  The test sockets were removed by literal path; the sessions on the test
+  VMs are unchanged.
+- Not checked: the real window with 0.3.12, an Android device, a screen
+  reader. The maintainer checks the published files. Earlier checks are in
+  the [archive](plans/2026-12-08-stand-archiv.md) and the history of this
+  page.
 
 ## Standing rules
 
