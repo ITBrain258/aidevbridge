@@ -191,10 +191,17 @@ change on its branch, on both hosts, each run with its own sockets.
   - **The result:** every piece passed, also after its rows had scrolled
     into the scrollback. That is 5 of 5 in each recording with `-T`, and 2
     of 2, 2 of 2 and 8 of 8 in the Claude Code ones.
+  - **The rows around the link:** before its first character the first row
+    holds only a space, a bracket or a quote, and after its last character
+    the last row only a space, a bracket, a quote or closing punctuation.
+    Only rows inside the buffer count, and at most 1024 of them per link.
+    The replays above were run again with these rules and gave the same
+    results.
   - **The tooltip:** it names the full target whenever the hovered row
-    alone does not show it, also for a link that opens at once. A target
-    that Ctrl+click does not open, such as `file:` from `ls --hyperlink`,
-    gets no tooltip; such links now arrive on 3.6 too.
+    alone does not show it, also for a link that opens at once. Links of
+    other programs now arrive on 3.6 too, such as `file:` from
+    `ls --hyperlink`; xterm makes no link of a target that is not http(s),
+    and the tooltip checks the scheme a second time.
   - **A known limit:** a later row that reads like a host name without a
     scheme, such as `bank.example/login` under `https://evil.example/`,
     still opens at once. The first row shows the real host.

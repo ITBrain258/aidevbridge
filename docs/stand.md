@@ -49,7 +49,7 @@ The full German text of each point, as of 2026-12-08, is in the
 | 21 | Review of 2026-11-28 | open | Two test gaps and a latent Windows case are left; option C needs its own spec. |
 | 22 | "New session" dialog (spec 2026-12-06) | hands | Check it at the real window, on an Android device and with a screen reader; the dot-name rule (spec §9 item 5) awaits a decision. |
 | 23 | Hosts on macOS and Windows (spec 2026-12-12) | open | Phase 1 (detection, messages, seams) on the branch `feat/host-platforms`, Windows next; see the [plan](plans/2026-12-12-host-platforms.md). |
-| 24 | Links over several rows | hands | OSC 8 links on tmux 3.6: Ctrl+click on a wrapped link in the app window by hand; tmux 3.4 needs a measurement before it gets `-T` (see the note). |
+| 24 | Links over several rows | hands | OSC 8 links on tmux 3.6: Ctrl+click on a wrapped link in the app window by hand (see the note). |
 
 ## Notes
 
@@ -268,11 +268,14 @@ The full German text of each point, as of 2026-12-08, is in the
     - Also a guess from the text for tmux 3.3a and programs without OSC 8.
       It can join a URL with the next row's first word.
   - **Chosen:** the OSC 8 way, the same day, measured on both hosts with
-    the change (addendum of the note). The text guess is not built.
+    the change (addendum of the note). The text guess is not built: the
+    maintainer decided on 2026-12-12 that tmux 3.3a needs no way of its own
+    and that the app aims at the newest tmux versions.
   - **Limits of the change:**
     - Only a host whose `tmux -V` says 3.6 gets `-T hyperlinks`. 3.4 also
-      forwards OSC 8, but stays off until a host with it is measured; that
-      leaves out Ubuntu 24.04, for example.
+      forwards OSC 8, but is not measured with it. Versions the app has not
+      measured (`docs/guide/hosts.md`) list their sessions by name only and
+      so never use the bound attach.
     - The attach by name, used only when the list could not bind a session,
       stays without `-T`.
     - xterm still underlines only the row under the pointer; its tooltip
