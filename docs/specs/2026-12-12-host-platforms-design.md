@@ -68,7 +68,8 @@ This shell has to meet three conditions:
 - A status round gives one exec at most 1 s (`commands/inventory.rs`), and
   one psmux call alone takes about 0.1 s.
 - It works whatever `DefaultShell` the host's sshd has (cmd, PowerShell or a
-  bash). A line that starts with `powershell …` meets this.
+  bash). A line that starts with `powershell …` meets this; for Windows
+  PowerShell 5.1 that was measured (report, finding 37).
 
 These are the candidates. Phase 2 measures them first, and the result
 decides:
@@ -126,6 +127,14 @@ login, cmd as the default shell):
     and 33).
   - **psmux path:** winget puts psmux at a different path for each kind of
     account, so the app finds it through the `PATH`.
+- **PowerShell as the default shell** (the second machine; findings 34 to
+  39 of the report):
+  - sshd runs each command as `powershell.exe -c "<line>"`, so each exec
+    costs about 1 s more than under cmd.
+  - A cmd line becomes PowerShell code: `$(…)` runs inside `"…"`, and an
+    unquoted `;` or `|` starts another command.
+  - The worker ran unchanged inside it, with the same deadlines, bytes and
+    psmux values as under cmd.
 
 **Recommendation: candidate 1, the worker.** psmux runs one server per
 session, so the poll calls psmux N+1 times. Only the worker handles that
@@ -152,7 +161,8 @@ What it needs:
 
 The constant probes stay plain cmd lines. Before this is decided (§9), these
 are still to be measured:
-- a `DefaultShell` of PowerShell;
+- another `DefaultShell`, PowerShell 7 or a bash, and the probes through
+  russh under a PowerShell one (it was measured through the OpenSSH client);
 - a password login of an account without administrator rights (its key
   login was measured);
 - Toolhelp inside the worker, and under Constrained Language Mode, which is
@@ -228,8 +238,9 @@ from step 1b on once per connection (§4.3):
    `Microsoft Windows [`, the system is Windows. The line says `cmd.exe` and
    not `cmd` because over Win32-OpenSSH with cmd as the default shell,
    `cmd /c ver` fails with "'ver\"' is not recognized", while `cmd.exe /c ver`
-   and `ver` answer (measured 2026-12-12). PowerShell runs `cmd.exe /c ver`
-   as well; this was measured locally, not yet over SSH.
+   and `ver` answer (measured 2026-12-12). With PowerShell as the default
+   shell, `cmd.exe /c ver` answers over SSH as well, and `uname -sr` fails
+   after 2–4 s (report, findings 34 and 35).
 3. Otherwise the system is unknown, which keeps today's behaviour.
 
 These two lines are the only command lines that do not come from
@@ -351,6 +362,6 @@ system.
    live tests. This is not checked yet.
 4. **The roadmap:** where these phases go. The proposal is a train of their
    own after train 3.
-5. **The command layer on Windows:** the worker (§3.1) is recommended. The
-   measurement of a PowerShell `DefaultShell` needs a change in HKLM on a
-   Windows test machine, restored afterwards by deleting the value.
+5. **The command layer on Windows:** the worker (§3.1) is recommended. A
+   PowerShell `DefaultShell` was measured on a Windows test machine and
+   removed again (report, findings 34 to 39).

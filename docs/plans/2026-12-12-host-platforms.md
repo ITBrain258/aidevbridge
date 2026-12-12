@@ -31,10 +31,12 @@ through a pull request, as always. The status column is kept current.
      administrator rights on a second machine changed one thing: the
      process table is planned from Toolhelp, because WMI refuses that
      account over SSH (report, findings 23 to 31). Toolhelp with the full
-     path found Claude Code under its pane (findings 32 and 33). Still
-     open: PowerShell as the `DefaultShell`, which needs a change in HKLM, a
-     password login without administrator rights, and concurrent exec
-     channels over russh.
+     path found Claude Code under its pane (findings 32 and 33). With
+     Windows PowerShell as the `DefaultShell`, set and removed again on the
+     second machine, the worker ran unchanged, while cmd lines became
+     PowerShell code and each exec cost about 1 s more (findings 34 to 39).
+     Still open: a password login without administrator rights, and
+     concurrent exec channels over russh.
 2. **Implement the host shell for Windows.**
 3. **psmux backend** (spec §3.3):
    - inventory per session

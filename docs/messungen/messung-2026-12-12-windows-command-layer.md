@@ -289,8 +289,9 @@ RAM.
   - **Standard account:** a new account, in the Users group only. It runs
     with Medium Mandatory Level, and its token has no Administrators group.
 - **Software:** psmux 3.4.0 through winget at user scope, once per account,
-  and Windows PowerShell 5.1. There is no Python. Claude Code came later,
-  for the admin account only (finding 32).
+  and Windows PowerShell 5.1. At first there was no Python. Claude Code
+  (finding 32) and Python (finding 36) came later, for the admin account
+  only.
 - **Client:** only the OpenSSH client, with a new connection per call. The
   connection setup cost 0.44–0.45 s there.
 - **Observer:** The admin account counted leftover processes through WMI,
@@ -298,9 +299,10 @@ RAM.
   as the account named.
 
 Three things were not repeated:
-- **The 26 arguments of finding 1:** The machine has no Python for the argv
-  echo. The rules of cmd and `CommandLineToArgvW` do not depend on the
-  account.
+- **The 26 arguments of finding 1 for the standard account:** The standard
+  account has no Python for the argv echo. The admin account ran them later
+  (finding 36). The rules of cmd and `CommandLineToArgvW` do not depend on
+  the account.
 - **`claude agents --json` for the standard account:** Claude Code was
   installed later for the admin account only (finding 32).
 - **The russh probe.**
@@ -508,11 +510,138 @@ and `agentwait2.py`.
     `toolhelp.py`'s script, with 1649 characters, still fit. So the type
     has to reach the host through stdin, as the worker's requests do.
 
+## PowerShell as the default shell
+
+**Setup.** The second machine, later the same day.
+- **The change:** As the admin account, `DefaultShell` in
+  `HKLM\SOFTWARE\OpenSSH` was set to Windows PowerShell 5.1
+  (`…\WindowsPowerShell\v1.0\powershell.exe`), with no other value and no
+  sshd restart. It was deleted again after the runs. Before and after, the
+  key held no value.
+- **Python:** For the argument rounds, Python 3.15 was installed for the
+  admin account through winget at user scope. The standard account has no
+  Python, so those rounds ran as the admin account only.
+- **Client:** the OpenSSH client only, with a new connection per call.
+  russh was not used.
+
+The output is in `results-default-shell.txt` in the fixtures. The new
+scripts are `probes.py`, `inject26.py`, `inject_detail.py` and
+`light_ps.py`.
+
+34. **sshd runs each command as `powershell.exe -c "<line>"`.** The parent
+    of a command's PowerShell was
+    `"c:\windows\system32\windowspowershell\v1.0\powershell.exe" -c "<line>"`;
+    under cmd it was `"c:\windows\system32\cmd.exe" /c "<line>"`. So every
+    exec starts a PowerShell first. An empty exec with the connection setup
+    took 1.33 s (admin) and 1.55 s (standard), against 0.44 s and 0.45 s
+    under cmd.
+35. **Detection still finds Windows.** Each line over a new connection, one
+    run each:
+
+    | Line | cmd | PowerShell |
+    | --- | --- | --- |
+    | `uname -sr` | fails, 0.44–0.46 s | fails, 2.0 s (admin) and 4.0 s (standard) |
+    | `cmd.exe /c ver` | `Microsoft Windows [Version …]`, 0.42–0.48 s | the same, 1.56–1.64 s |
+    | `cmd /c ver` | fails ("'ver\"' is not recognized") | answers |
+    | `ver` | answers | fails |
+    | `echo %OS%` | `Windows_NT` | `%OS%` |
+
+    Both probe lines together took 3.6 s (admin) and 5.6 s (standard),
+    against about 0.9 s under cmd. The transport's default deadline for an
+    exec is 15 s.
+36. **A B line becomes PowerShell code.** The 26 arguments of finding 1
+    went through each candidate, first under cmd on this machine, then under
+    PowerShell. Under cmd every candidate changed the same values as in
+    finding 1.
+
+    | Candidate | Changed under cmd | Changed under PowerShell |
+    | --- | --- | --- |
+    | B, each argument in `"…"` | 7 | 11 |
+    | B, quoted for `CommandLineToArgvW` | 5 | 13 |
+    | A, PowerShell's `&` | 8 | 8 |
+    | A2, `ProcessStartInfo` | 1 | 1 |
+    | D, worker | 0 | 0 |
+
+    Under PowerShell, B did this to the values:
+    - **Code ran:** In `"feat|x$(id)"`, PowerShell evaluated the
+      subexpression `$(id)`. It looked for a command `id`, found none
+      (stderr), and passed `feat|x` to the echo. In the second form, an
+      unquoted `;` or `|` ended the echo's arguments, and PowerShell tried
+      to run `colon` and `x$(id)` as commands. A command of that name would
+      have run.
+    - **Expanded:** `$env:USERNAME` reached the echo as the account's name,
+      in both forms.
+    - **Lost:** the empty string and `--%`. In the second form also
+      `#{session_name}`, which PowerShell reads as a comment, and `@args`,
+      a splat.
+    - **Stopped the line:** an embedded `"`, `x" & echo INJECTED & "` and
+      the typographic `“…”`, which PowerShell reads as quotes. They ended
+      in a parse error before anything ran.
+
+    The word INJECTED never appeared outside the echo's answer, but only
+    because the lines that carried it failed to parse. A, A2 and D are
+    unchanged, because their values travel as base64, inside
+    `-EncodedCommand` or on stdin.
+37. **The worker works unchanged.** Its line `powershell … -EncodedCommand …`
+    now runs inside the default shell's PowerShell, a second PowerShell in
+    the same channel. The requests on stdin reached it through the outer
+    one. For both accounts:
+    - A child at its 2 s deadline was ended after 2.2 s, and the next call
+      answered.
+    - After the client was killed, no PowerShell with the worker's line was
+      left, the outer one included.
+
+    As the admin account also:
+    - The pane title `✳ Claude äß 日本` came back exact through B, A2 and D.
+    - 35 of 37 values went into psmux unchanged, with the same two
+      exceptions as in finding 4.
+38. **Speed:** each exec pays for the PowerShell start. The harness ran as
+    in finding 28. The baseline it subtracts now holds a PowerShell start.
+
+    | | Admin, cmd | Admin, PowerShell | Standard, cmd | Standard, PowerShell |
+    | --- | --- | --- | --- | --- |
+    | Empty exec, subtracted below | 0.44 s | 1.33 s | 0.45 s | 1.55 s |
+    | B: one `list-panes` | 42 ms | 273 ms | 45 ms | 135 ms |
+    | A: one PowerShell with one psmux call | 1276 ms | 1565 ms | 1097 ms | 1419 ms |
+    | C: one round, 1 / 4 / 8 sessions | 1274 / 1449 / 1730 ms | 1270 / 1347 / 1461 ms | 1327 / 1418 / 1623 ms | 1273 / 1510 / 1835 ms |
+    | D: cold start | 4153 ms | 2120 ms | 2184 ms | 1997 ms |
+    | D: one call | 64 ms | 57 ms | 62 ms | 62 ms |
+    | D: one round, 1 / 4 / 8 sessions | 156 / 365 / 720 ms | 122 / 321 / 589 ms | 164 / 363 / 617 ms | 160 / 323 / 620 ms |
+    | process table through CIM, inside PowerShell | 311 ms | 287 ms | refused after 5861 ms | refused after 5907 ms |
+
+    - **B and A:** The empty exec grew by 0.9–1.1 s, the cost of the
+      PowerShell start. Every B or A exec pays it, on top of the rows
+      above. A round with 8 sessions in 9 B execs would take about
+      11–12 s, more than twice the poll budget. That is an estimate from these rows,
+      not a measured round.
+    - **D:** Once it runs, the worker is as fast as under cmd. Its cold
+      start comes on top of an empty exec that already holds one PowerShell
+      start.
+39. **Everything else behaved as under cmd:**
+    - **Control mode:** 3–4 ms per call. A client asked for another session
+      answered with its own session's pane (finding 16).
+    - **`status off`:** set per session's server (finding 19).
+    - **The attach through `ssh -tt`:** it exited with 0 after
+      `detach-client` and after `kill-session` (finding 21).
+    - **Leftovers:** A background child started with
+      `Start-Process -NoNewWindow` was gone 5 s after its exec ended. The
+      `ping` of a killed client still ran after 150 s and was stopped by PID
+      (finding 15).
+    - **Calls started together:** 9 psmux calls inside one warm PowerShell
+      took 355–401 ms one after another and 162–177 ms started together
+      (finding 10).
+    - **The panes:** A psmux server started through this default shell ran
+      its panes in PowerShell, `#{pane_current_command}` = `powershell`.
+      Under cmd they ran cmd.
+    - **Clean-up:** No process of either account was left. The value was
+      deleted, and the key held no value again.
+
 ## What this means for §3.1 of the spec
 
-- **D, the worker, is the only candidate that meets the first two
-  conditions of §3.1.** The third, any `DefaultShell`, is expected because
-  its line starts with `powershell`, but it was not measured.
+- **D, the worker, is the only candidate that meets the conditions of
+  §3.1.** For the third, any `DefaultShell`, Windows PowerShell 5.1 was
+  measured: the worker ran unchanged inside it (finding 37). PowerShell 7
+  and a bash as the default shell were not measured.
   - No value is parsed by cmd or PowerShell (finding 1), and in psmux
     titles no value was split or expanded (finding 4). psmux's own option
     parser still needs a rule: no value that starts with `-`.
@@ -545,10 +674,15 @@ and `agentwait2.py`.
   - D holds one channel per host.
   - D pays 2.2–4.2 s once per connection (findings 13 and 28), and another
     0.6–1.0 s if it compiles Toolhelp then (finding 24). Together that can
-    reach the 5 s poll budget.
+    reach the 5 s poll budget. Under PowerShell as the default shell the
+    cold start was 2.0–2.1 s on top of an empty exec of 1.3–1.6 s
+    (finding 38).
 - **B stays for fixed lines only:** the probe `cmd.exe /c ver`, and perhaps
   the first list while the worker starts. That list would use session IDs
-  and generated names only.
+  and generated names only. Under PowerShell as the default shell a B line
+  is PowerShell code (finding 36), and each exec costs about 1 s more
+  (finding 38). Fixed words and numbers stay safe there too, but a first
+  list through B would no longer be faster than the worker's start.
 - **A and C need a different form:** values as base64 decoded on the host,
   `$ProgressPreference = 'SilentlyContinue'` against the CLIXML progress
   records on stderr, and raw bytes. C also has to stay under cmd's line cap.
@@ -557,13 +691,14 @@ and `agentwait2.py`.
 
 ## Still open
 
-- **Another default shell:** a `DefaultShell` of PowerShell, the case B is
-  most exposed to, with both probe lines and `preflight::check` measured
-  again. This needs the maintainer's go, because it changes HKLM. The
-  second machine would suit it, since its `DefaultShell` is not set either.
+- **Other default shells:** PowerShell 7 and a bash (Git Bash, MSYS2) as
+  `DefaultShell`. Windows PowerShell 5.1 was measured (findings 34 to 39),
+  through the OpenSSH client only: `preflight::check` through russh under
+  it is still open.
 - **Accounts without admin rights:**
   - a password login (finding 23 covers key logins only);
-  - the 26 arguments of finding 1;
+  - the 26 arguments of finding 1 (finding 36 ran them as the admin
+    account);
   - `claude agents --json` and a Claude tree (finding 32 covers the admin
     account only). Claude Code would have to be installed and logged in
     for the standard account;
