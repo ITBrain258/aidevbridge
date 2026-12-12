@@ -711,7 +711,7 @@ mod run_tests {
     }
 
     /// On Windows no `remote::build` line is sent: every one would fail on
-    /// the missing `base64` (measurement 2026-12-12, finding 18).
+    /// the missing `base64`.
     #[tokio::test]
     async fn check_sends_no_posix_probe_to_a_windows_host() {
         let t = ScriptedTransport::new(vec![
