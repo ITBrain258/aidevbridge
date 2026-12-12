@@ -1037,10 +1037,10 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
     if (platformName) {
       preflightList.appendChild(checkRow(t("firstRun.preflight.system"), report.platform_ok, t(platformName)));
     }
-    if (report.tools_checked !== false) {
+    if (report.tools_checked) {
       // tmux first among the tools: a new host most often fails on it
       // (first-run spec 2026-11-15 §4.2), and the list behind "What gets
-      // checked" names it first as well.
+      // checked" names it first among them as well.
       preflightList.appendChild(
         checkRow(
           t("firstRun.preflight.tmux"),

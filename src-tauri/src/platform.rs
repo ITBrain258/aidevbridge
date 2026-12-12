@@ -48,8 +48,7 @@ impl HostPlatform {
         match self {
             Self::Windows => Some(
                 "this is a Windows host. aidevbridge works with Linux hosts for now; support \
-                 for Windows hosts is in the works. Until then, a Linux system in WSL with its \
-                 own SSH server works as a host.",
+                 for Windows hosts is in the works.",
             ),
             // `attach_confirmation.rs` reads `/proc` to confirm a terminal,
             // and macOS has none: the list would work, but no terminal would
@@ -308,7 +307,6 @@ mod tests {
     fn windows_and_macos_block_with_their_own_message() {
         let windows = HostPlatform::Windows.blocking_problem().unwrap();
         assert!(windows.starts_with("this is a Windows host."), "{windows}");
-        assert!(windows.contains("WSL"), "{windows}");
         let macos = HostPlatform::MacOs.blocking_problem().unwrap();
         assert!(macos.starts_with("this is a macOS host."), "{macos}");
         for platform in [

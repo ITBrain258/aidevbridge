@@ -164,13 +164,17 @@ do. They start in lower case, like the other reasons of the host check, which
 puts "Cannot continue: " in front of them.
 
 - **Windows, blocking:** "this is a Windows host. aidevbridge works with Linux
-  hosts for now; support for Windows hosts is in the works. Until then, a
-  Linux system in WSL with its own SSH server works as a host."
+  hosts for now; support for Windows hosts is in the works." The message does
+  not point to WSL: a Linux system in WSL with its own SSH server should work
+  as a host, but that has not been measured.
 - **macOS, blocking:** "this is a macOS host. aidevbridge can't open
   terminals on macOS hosts yet; support is in the works." The tool probes
   still run there, so the rows show what the host has. The attach check reads
   `/proc` (`tmux/attach_confirmation.rs`, `WRAPPER` under `set -e`), so on
-  macOS a list would show but no terminal would open.
+  macOS a list would show but no terminal would open. On the test Mac
+  (macOS 26.6.2), the wrapper's first lines exit with 1 and
+  "/proc/<pid>/stat: No such file or directory" before the wrapper prints its
+  line (measured 2026-12-12, without tmux).
 - **Linux, WSL, other Unix and unknown:** as today.
 
 The host check shows the system as its first row, "Operating system —

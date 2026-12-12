@@ -703,7 +703,7 @@ mod run_tests {
         let check = check(&t).await.unwrap();
         assert_eq!(check.platform, HostPlatform::Linux);
         assert!(check.blocking_problem().is_none());
-        let calls = t.calls.lock().unwrap();
+        let calls = t.calls.lock().unwrap().clone();
         assert_eq!(calls[0], crate::platform::UNIX_PROBE);
         let untouched = ScriptedTransport::new(vec![ok("tmux 3.4\n"), ok(""), ok("")]);
         let _ = run(&untouched).await.unwrap();
