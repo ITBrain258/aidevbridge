@@ -1,0 +1,1 @@
+Windows and macOS hosts: the host check names the host's operating system. The session list tells a Windows or macOS host that it is one and blocks New session there, instead of failing later with a general error. Support for Windows hosts is in the works; macOS hosts are not supported yet.

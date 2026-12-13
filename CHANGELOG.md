@@ -6,6 +6,10 @@ privately, still under the name agentbridge.
 
 ## [Unreleased]
 
+## [0.3.13] - 2026-12-13
+
+The host check and the session list tell Linux, macOS and Windows hosts apart: a Windows or macOS host is named as such and gets no tmux command, instead of failing later with a general error. Neither is supported yet; support for Windows hosts is in the works. On hosts with tmux 3.6, a link that an agent breaks over several rows opens from any of its rows.
+
 ### Fixed
 
 - Terminal: A link that an agent breaks over several rows, as Claude Code does at the right edge, was underlined and opened only in its top row. On hosts with tmux 3.6 the app now gets the link itself from tmux: Ctrl+click on any of its rows opens the whole address at once if the rows spell it exactly, and otherwise asks first. Only the row under the pointer is underlined, and its tooltip names the full address. On other tmux versions nothing changes yet.
