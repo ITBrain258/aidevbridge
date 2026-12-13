@@ -52,7 +52,11 @@ pub fn history_command(socket: &TmuxSocket, pane_id: u32) -> Vec<String> {
 /// Prepares the answer of [`history_command`] for xterm.js.
 ///
 /// `None` when there is nothing to restore: first line `1`, no history line,
-/// or an answer that does not have the shape of tmux's output. Otherwise, as
+/// a history of blank lines only, or an answer that does not have the shape
+/// of tmux's output. A blank history is what zsh leaves in a pane it just
+/// started: its `PROMPT_SP` (on by default) pushes one line of spaces into
+/// tmux's history before the first prompt (measured 2026-12-13 with tmux 3.8
+/// on macOS; `/bin/sh` and `zsh -o no_prompt_sp` leave none). Otherwise, as
 /// in UX spec §5.6:
 /// - `\n` becomes `\r\n`; the escape sequences from `-e` stay unchanged.
 /// - At most `max_bytes`, otherwise the oldest lines are dropped. Always
@@ -71,6 +75,9 @@ pub fn prepare_history(raw: &str, rows: u16, max_bytes: usize) -> Option<Vec<u8>
     }
     // `capture-pane -p` always ends its output with exactly one `\n`.
     let lines: Vec<&str> = captured.strip_suffix('\n')?.split('\n').collect();
+    if lines.iter().all(|line| line.bytes().all(|b| b == b' ')) {
+        return None;
+    }
     let mut kept = 0;
     let mut size = 0;
     for line in lines.iter().rev() {
@@ -146,6 +153,25 @@ mod tests {
         assert_eq!(prepare_history("1\n", 3, TWO_MIB), None);
         // An empty history: no feeds, so no output at all.
         assert_eq!(prepare_history("0\n", 3, TWO_MIB), None);
+    }
+
+    /// zsh's `PROMPT_SP` leaves one line of spaces in the history of a pane
+    /// it just started; blank lines alone are nothing to restore. A blank
+    /// line among others stays, and so does one with an escape sequence.
+    #[test]
+    fn a_history_of_blank_lines_only_restores_nothing() {
+        let spaces = " ".repeat(80);
+        assert_eq!(
+            prepare_history(&format!("0\n{spaces}\n"), 24, TWO_MIB),
+            None
+        );
+        assert_eq!(prepare_history("0\n\n \n\n", 24, TWO_MIB), None);
+        assert_eq!(
+            prepare_history(&format!("0\n{spaces}\nls\n"), 2, TWO_MIB).unwrap(),
+            format!("{spaces}\r\nls\r\n\r\n").into_bytes()
+        );
+        assert!(prepare_history("0\n\x1b[7m \x1b[m\n", 2, TWO_MIB).is_some());
+        assert!(prepare_history("0\n\t\n", 2, TWO_MIB).is_some());
     }
 
     #[test]
