@@ -280,6 +280,19 @@ pub(super) async fn platform_gate(
     }
 }
 
+/// Whether the host runs Windows, found as in `platform_gate`. The commands
+/// of a Windows host go to `commands::windows` instead of the tmux paths.
+pub(super) async fn is_windows(
+    host: &crate::connection::HostConnection,
+    transport: &CommandTransport,
+) -> Result<bool, OperationErrorDto> {
+    let platform = host
+        .platform(transport)
+        .await
+        .map_err(|error| operation_error(transport, &error))?;
+    Ok(platform == crate::platform::HostPlatform::Windows)
+}
+
 /// The list of a socket does not exist because the host's shell prints into
 /// the answers. `detail` is the raw text of a failed command and goes at the
 /// end, for "Details" and "Copy diagnostics".
@@ -439,6 +452,9 @@ pub async fn list_sockets_impl(
     // §4.3): on Windows every `remote::build` line fails on the missing
     // `base64`, and on macOS no terminal would open. A failed probe fails the
     // list like a failed version command below.
+    if is_windows(&host, &transport).await? {
+        return super::windows::list_sessions(state, &host, &transport, deadline).await;
+    }
     platform_gate(&host, &transport).await?;
     // Only an answer decides whether the version is measured. If the command
     // itself fails (no free exec slot at a start with many tiles, the
@@ -1057,6 +1073,9 @@ pub async fn poll_sockets_impl(
     let transport = host.command(deadline);
     // As in the list: no tmux line to a Windows or macOS host. The frontend
     // marks the status stale on this error and keeps the list's code.
+    if is_windows(&host, &transport).await? {
+        return super::windows::poll_sockets(state, &host, &transport, deadline).await;
+    }
     platform_gate(&host, &transport).await?;
     let default_socket = include_default.then(|| state.default_socket.clone());
     let polled = poll_sockets_with(

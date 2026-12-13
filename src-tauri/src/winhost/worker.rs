@@ -101,6 +101,7 @@ pub struct Worker {
     io: tokio::sync::Mutex<Io>,
     next_id: AtomicU64,
     broken: AtomicBool,
+    ended: tokio::sync::watch::Receiver<bool>,
 }
 
 impl Worker {
@@ -114,14 +115,22 @@ impl Worker {
             stream,
             pending: Vec::new(),
         };
-        io.stream
+        // A shell that ended at once has its reason on standard error.
+        if io
+            .stream
             .write(format!("{}\n", STANDARD.encode(SCRIPT)).into_bytes())
-            .await?;
+            .await
+            .is_err()
+        {
+            let stderr = String::from_utf8_lossy(&io.stream.stderr()).into_owned();
+            bail!("the host shell ended{}", describe(&stderr));
+        }
         let ready = io.line(deadline).await?;
         if ready != "READY" {
             bail!("the host shell did not start: {ready:?}");
         }
         Ok(Self {
+            ended: io.stream.ended_signal(),
             io: tokio::sync::Mutex::new(io),
             next_id: AtomicU64::new(0),
             broken: AtomicBool::new(false),
@@ -131,32 +140,22 @@ impl Worker {
     /// Whether the worker can still take requests. After a missing answer
     /// or the end of its channel it cannot, and a new one has to start.
     pub fn is_usable(&self) -> bool {
-        !self.broken.load(Ordering::SeqCst)
+        !self.broken.load(Ordering::SeqCst) && !*self.ended.borrow()
     }
 
-    /// Starts `program` with `args` on the host and returns its exit code
-    /// and output. The worker ends the program after `limit`.
-    pub async fn run(
+    /// Sends one request and waits for its answer until `deadline`. A
+    /// missing or unreadable answer leaves the worker unusable.
+    async fn call(
         &self,
-        program: &str,
-        args: &[&str],
-        limit: Duration,
-    ) -> anyhow::Result<ExecResult> {
-        if !is_program_name(program) {
-            bail!("not a program name: {program:?}");
-        }
+        mut request: serde_json::Value,
+        deadline: Instant,
+    ) -> anyhow::Result<(Answer, Vec<u8>, Vec<u8>)> {
         let mut io = self.io.lock().await;
         if !self.is_usable() {
             bail!("the host shell has ended");
         }
         let id = self.next_id.fetch_add(1, Ordering::SeqCst) + 1;
-        let request = serde_json::json!({
-            "id": id,
-            "file": program,
-            "args": argv::command_line(args),
-            "ms": u64::try_from(limit.as_millis()).unwrap_or(u64::MAX),
-        });
-        let deadline = Instant::now() + limit + ANSWER_GRACE;
+        request["id"] = id.into();
         let answer = async {
             io.stream
                 .write(format!("{}\n", STANDARD.encode(request.to_string())).into_bytes())
@@ -189,6 +188,28 @@ impl Worker {
         let stderr = STANDARD
             .decode(&answer.err)
             .map_err(|_| anyhow!("the host shell's output is not base64"))?;
+        Ok((answer, stdout, stderr))
+    }
+
+    /// Starts `program` with `args` on the host and returns its exit code
+    /// and output. The worker ends the program after `limit`.
+    pub async fn run(
+        &self,
+        program: &str,
+        args: &[&str],
+        limit: Duration,
+    ) -> anyhow::Result<ExecResult> {
+        if !is_program_name(program) {
+            bail!("not a program name: {program:?}");
+        }
+        let request = serde_json::json!({
+            "file": program,
+            "args": argv::command_line(args),
+            "ms": u64::try_from(limit.as_millis()).unwrap_or(u64::MAX),
+        });
+        let (answer, stdout, stderr) = self
+            .call(request, Instant::now() + limit + ANSWER_GRACE)
+            .await?;
         match answer.fault.as_deref() {
             None => {}
             Some("missing") => bail!("{program} was not found on the host's PATH"),
@@ -208,6 +229,51 @@ impl Worker {
             code: answer.code as i32 as u32,
         })
     }
+
+    /// Every process on the host with its parent and program name, from a
+    /// Toolhelp snapshot. The first call compiles the type, which takes about
+    /// a second.
+    pub async fn processes(&self, limit: Duration) -> anyhow::Result<Vec<Process>> {
+        let (answer, stdout, stderr) = self
+            .call(
+                serde_json::json!({ "op": "processes" }),
+                Instant::now() + limit,
+            )
+            .await?;
+        if answer.fault.is_some() {
+            bail!(
+                "the host's process table could not be read{}",
+                describe(&String::from_utf8_lossy(&stderr))
+            );
+        }
+        Ok(parse_processes(&String::from_utf8_lossy(&stdout)))
+    }
+}
+
+/// One process of the host's process table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Process {
+    pub pid: u32,
+    pub parent: u32,
+    pub program: String,
+}
+
+/// Parses "pid|parent pid|program" lines. A line that does not fit is left
+/// out: one odd entry must not hide the others.
+pub fn parse_processes(text: &str) -> Vec<Process> {
+    text.lines()
+        .filter_map(|line| {
+            let mut fields = line.trim_end_matches('\r').splitn(3, '|');
+            let pid = fields.next()?.parse().ok()?;
+            let parent = fields.next()?.parse().ok()?;
+            let program = fields.next()?.to_owned();
+            Some(Process {
+                pid,
+                parent,
+                program,
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -259,5 +325,35 @@ mod tests {
         ] {
             assert!(!is_program_name(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn the_process_table_keeps_every_well_formed_line() {
+        let rows = parse_processes("0|0|[System Process]\r\n4|0|System\n8212|6280|cmd.exe\nodd\n9|x|y\n2560|8212|claude.exe\n");
+        assert_eq!(
+            rows,
+            vec![
+                Process {
+                    pid: 0,
+                    parent: 0,
+                    program: "[System Process]".into()
+                },
+                Process {
+                    pid: 4,
+                    parent: 0,
+                    program: "System".into()
+                },
+                Process {
+                    pid: 8212,
+                    parent: 6280,
+                    program: "cmd.exe".into()
+                },
+                Process {
+                    pid: 2560,
+                    parent: 8212,
+                    program: "claude.exe".into()
+                },
+            ]
+        );
     }
 }

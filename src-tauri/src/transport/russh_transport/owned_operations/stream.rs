@@ -44,6 +44,12 @@ impl StreamHandle {
         *self.ended.borrow()
     }
 
+    /// A signal that turns true when the stream ends, for a holder that
+    /// keeps the handle itself behind a lock.
+    pub fn ended_signal(&self) -> watch::Receiver<bool> {
+        self.ended.clone()
+    }
+
     /// The first bytes the remote program wrote to standard error.
     pub fn stderr(&self) -> Vec<u8> {
         self.stderr.lock().unwrap().clone()

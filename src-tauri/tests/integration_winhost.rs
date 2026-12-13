@@ -4,12 +4,20 @@
 //! one; `AIDEVBRIDGE_TEST_WINDOWS_USER`, `AIDEVBRIDGE_TEST_WINDOWS_KEY` (path
 //! of a key without a passphrase) and `AIDEVBRIDGE_TEST_WINDOWS_HOST_KEY`
 //! (the base64 part of its ed25519 host key) belong to it.
+use aidevbridge_lib::commands::{
+    ack_output_impl, close_terminal_impl, connect_host_with_known_hosts, create_session_impl,
+    disconnect_host_impl, kill_session_impl, list_sessions_impl, open_terminal_impl,
+    poll_sockets_impl, send_input_impl, AppState, HostSpecDto, OutputSink,
+};
 use aidevbridge_lib::ssh::auth::AuthMethod;
+use aidevbridge_lib::tmux::SocketKind;
 use aidevbridge_lib::transport::russh_transport::RusshTransport;
 use aidevbridge_lib::transport::{HostKeyPolicy, HostSpec, Transport};
 use aidevbridge_lib::winhost::worker::Worker;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tokio::sync::mpsc;
+mod common;
 
 struct Pinned(String);
 
@@ -115,4 +123,166 @@ async fn the_worker_starts_programs_and_survives_a_hung_one() {
 
     drop(worker);
     transport.dispose().await;
+}
+
+#[derive(Clone)]
+struct ChannelSink(mpsc::UnboundedSender<Vec<u8>>);
+
+impl OutputSink for ChannelSink {
+    fn send(&self, _: &str, _: &str, bytes: Vec<u8>) -> bool {
+        self.0.send(bytes).is_ok()
+    }
+}
+
+/// Waits until the terminal's output holds `marker`, acknowledging what
+/// arrives so the flow control keeps sending.
+async fn output_until(
+    state: &Arc<AppState>,
+    host_id: &str,
+    session: &str,
+    rx: &mut mpsc::UnboundedReceiver<Vec<u8>>,
+    marker: &str,
+) -> String {
+    let mut seen = Vec::new();
+    let end = tokio::time::Instant::now() + Duration::from_secs(15);
+    while !String::from_utf8_lossy(&seen).contains(marker) {
+        let chunk = tokio::time::timeout_at(end, rx.recv())
+            .await
+            .unwrap_or_else(|_| panic!("no {marker:?} in {:?}", String::from_utf8_lossy(&seen)))
+            .expect("terminal output");
+        let _ = ack_output_impl(state, host_id.into(), session.into(), chunk.len() as u32).await;
+        seen.extend_from_slice(&chunk);
+    }
+    String::from_utf8_lossy(&seen).into_owned()
+}
+
+/// The whole way of a session through the app's commands on a Windows host:
+/// created in a folder, listed, opened, typed into, polled and ended. Uses
+/// the namespace `AIDEVBRIDGE_TEST_WINDOWS_SOCKET` (default `abtest_wcl`)
+/// and the folder `AIDEVBRIDGE_TEST_WINDOWS_CWD` (default the account's
+/// profile folder).
+#[tokio::test]
+async fn a_session_is_created_listed_opened_and_ended_on_windows() {
+    let Some(hostname) = env("AIDEVBRIDGE_TEST_WINDOWS_HOST") else {
+        eprintln!("SKIP: AIDEVBRIDGE_TEST_WINDOWS_HOST not set; no SSH check run");
+        return;
+    };
+    let user = env("AIDEVBRIDGE_TEST_WINDOWS_USER").expect("AIDEVBRIDGE_TEST_WINDOWS_USER");
+    let key = env("AIDEVBRIDGE_TEST_WINDOWS_KEY").expect("AIDEVBRIDGE_TEST_WINDOWS_KEY");
+    let host_key =
+        env("AIDEVBRIDGE_TEST_WINDOWS_HOST_KEY").expect("AIDEVBRIDGE_TEST_WINDOWS_HOST_KEY");
+    let socket = env("AIDEVBRIDGE_TEST_WINDOWS_SOCKET").unwrap_or_else(|| "abtest_wcl".into());
+    let cwd = env("AIDEVBRIDGE_TEST_WINDOWS_CWD").unwrap_or_else(|| format!("C:\\Users\\{user}"));
+    let state = Arc::new(AppState::with_own_socket(socket));
+    let host_id = connect_host_with_known_hosts(
+        &state,
+        HostSpecDto {
+            hostname: hostname.clone(),
+            port: 22,
+            user,
+            key_path: Some(key),
+            passphrase: None,
+            password: None,
+        },
+        format!("{hostname} ssh-ed25519 {host_key}\n"),
+        std::env::temp_dir().join("aidevbridge_winhost_unused_known_hosts"),
+        Arc::new(common::PanicIfAskedSink),
+        Duration::from_millis(300),
+    )
+    .await
+    .expect("connect");
+
+    let t = Instant::now();
+    let before = list_sessions_impl(&state, host_id.clone())
+        .await
+        .expect("first list");
+    eprintln!(
+        "[diag] first list (probe, worker start) in {:?}: {} sessions",
+        t.elapsed(),
+        before.len()
+    );
+    let name = format!("abwin_{}", std::process::id());
+    assert!(before.iter().all(|s| s.display_name != name));
+
+    let t = Instant::now();
+    let created = create_session_impl(&state, host_id.clone(), cwd.clone(), Some(name.clone()))
+        .await
+        .expect("create");
+    eprintln!("[diag] create in {:?}", t.elapsed());
+    assert_eq!(created, name);
+    let duplicate = create_session_impl(&state, host_id.clone(), cwd.clone(), Some(name.clone()))
+        .await
+        .expect_err("the same name twice");
+    assert_eq!(duplicate.kind, "duplicate", "{duplicate:?}");
+
+    let t = Instant::now();
+    let listed = list_sessions_impl(&state, host_id.clone())
+        .await
+        .expect("list");
+    eprintln!("[diag] list in {:?}", t.elapsed());
+    let row = listed
+        .iter()
+        .find(|s| s.display_name == name)
+        .expect("the new session is listed");
+    let session_id = row.session_id.expect("a session id");
+    assert_eq!(row.server_pid, None, "{row:?}");
+
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let t = Instant::now();
+    open_terminal_impl(
+        &state,
+        ChannelSink(tx),
+        host_id.clone(),
+        name.clone(),
+        120,
+        30,
+    )
+    .await
+    .expect("open");
+    eprintln!("[diag] open in {:?}", t.elapsed());
+    // psmux draws the pane first; input sent before that is lost.
+    output_until(&state, &host_id, &name, &mut rx, ">").await;
+    let marker = format!("ab-marker-{}", std::process::id());
+    send_input_impl(
+        &state,
+        host_id.clone(),
+        name.clone(),
+        format!("echo {marker}\r").into_bytes(),
+    )
+    .await
+    .expect("input");
+    let output = output_until(&state, &host_id, &name, &mut rx, &marker).await;
+    // No alternate screen: the terminal keeps its own scrollback.
+    assert!(!output.contains("\x1b[?1049h"), "{output:?}");
+
+    let t = Instant::now();
+    let polled = poll_sockets_impl(&state, host_id.clone(), false)
+        .await
+        .expect("poll");
+    eprintln!("[diag] poll in {:?}", t.elapsed());
+    let poll = polled.own.poll.expect("a poll result");
+    assert!(poll.complete);
+    assert!(poll.sessions.iter().any(|row| row.session_id == session_id));
+
+    close_terminal_impl(&state, host_id.clone(), name.clone())
+        .await
+        .expect("close");
+    kill_session_impl(
+        &state,
+        host_id.clone(),
+        SocketKind::App,
+        name.clone(),
+        None,
+        None,
+        None,
+    )
+    .await
+    .expect("kill");
+    let after = list_sessions_impl(&state, host_id.clone())
+        .await
+        .expect("list after kill");
+    assert!(after.iter().all(|s| s.display_name != name), "{after:?}");
+    disconnect_host_impl(&state, host_id)
+        .await
+        .expect("disconnect");
 }

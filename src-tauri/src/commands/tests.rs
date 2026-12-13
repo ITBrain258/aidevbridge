@@ -3835,12 +3835,15 @@ async fn hermetic_finish(fixture: crate::connection::tests::Fixture, state: &Arc
     fixture.finish(2).await;
 }
 
-/// A Windows host fails the list with its own code and gets no tmux command:
-/// each would fail on the missing `base64`. The answers are those of
-/// Win32-OpenSSH with cmd as the default shell, measured on 2026-12-12. A
-/// second list asks nothing: the connection keeps the system.
+/// A Windows host lists its sessions through the host shell
+/// (`winhost::worker`): after the two probes, the only line is the worker's
+/// boot line, never a tmux or POSIX line, each of which would fail on the
+/// missing `base64`. Without a host shell the list fails with its reason.
+/// The probe answers are those of Win32-OpenSSH with cmd as the default
+/// shell, measured on 2026-12-12. A second list probes no more: the
+/// connection keeps the system.
 #[tokio::test]
-async fn a_windows_host_fails_the_list_with_its_own_code() {
+async fn a_windows_host_lists_through_the_host_shell_only() {
     let (fixture, state) = hermetic_list_host(vec![
         (
             Some(1),
@@ -3852,21 +3855,30 @@ async fn a_windows_host_fails_the_list_with_its_own_code() {
             "\r\nMicrosoft Windows [Version 10.0.26300.10251]\r\n",
             "",
         ),
+        (Some(1), "", "no host shell\r\n"),
+        (Some(1), "", "no host shell\r\n"),
     ])
     .await;
 
     for _ in 0..2 {
-        let error = hermetic_list(&state).await.expect_err("no list on Windows");
-        assert_eq!(error.code, WINDOWS_HOST, "{}", error.message);
+        let error = hermetic_list(&state).await.expect_err("no host shell");
         assert!(
-            error.message.starts_with("this is a Windows host."),
+            error
+                .message
+                .contains("the host shell ended: no host shell"),
             "{}",
             error.message
         );
     }
+    let boot = crate::winhost::worker::boot_line();
     assert_eq!(
         fixture.control_commands(),
-        [crate::platform::UNIX_PROBE, crate::platform::WINDOWS_PROBE]
+        [
+            crate::platform::UNIX_PROBE.to_string(),
+            crate::platform::WINDOWS_PROBE.to_string(),
+            boot.clone(),
+            boot
+        ]
     );
     hermetic_finish(fixture, &state).await;
 }
@@ -4313,11 +4325,11 @@ async fn create_session_refuses_a_macos_host_before_any_tmux_command() {
     assert_eq!(commands, [crate::platform::UNIX_PROBE]);
 }
 
-/// The status poll and the folder commands send no POSIX line to a Windows
-/// host either; the connection keeps the system, so only the first of them
-/// probes.
+/// The status poll goes through the host shell too, and the folder commands
+/// send no POSIX line to a Windows host; the connection keeps the system, so
+/// only the first of them probes.
 #[tokio::test]
-async fn poll_and_folders_send_nothing_after_the_probe_on_windows() {
+async fn poll_and_folders_send_no_posix_line_after_the_probe_on_windows() {
     let (fixture, state) = hermetic_list_host(vec![
         (
             Some(1),
@@ -4329,6 +4341,7 @@ async fn poll_and_folders_send_nothing_after_the_probe_on_windows() {
             "\r\nMicrosoft Windows [Version 10.0.26300.10251]\r\n",
             "",
         ),
+        (Some(1), "", "no host shell\r\n"),
     ])
     .await;
 
@@ -4338,7 +4351,12 @@ async fn poll_and_folders_send_nothing_after_the_probe_on_windows() {
     )
     .await
     .unwrap();
-    assert_eq!(polled.expect_err("no poll on Windows").code, WINDOWS_HOST);
+    let error = polled.expect_err("no poll without a host shell");
+    assert!(
+        error.message.contains("the host shell ended"),
+        "{}",
+        error.message
+    );
     let listed = tokio::time::timeout(
         Duration::from_secs(8),
         list_directories_impl(&state, "hermetic-h0".into(), String::new(), false),
@@ -4357,7 +4375,11 @@ async fn poll_and_folders_send_nothing_after_the_probe_on_windows() {
     assert!(error.starts_with("this is a Windows host."), "{error}");
     assert_eq!(
         fixture.control_commands(),
-        [crate::platform::UNIX_PROBE, crate::platform::WINDOWS_PROBE]
+        [
+            crate::platform::UNIX_PROBE.to_string(),
+            crate::platform::WINDOWS_PROBE.to_string(),
+            crate::winhost::worker::boot_line()
+        ]
     );
     hermetic_finish(fixture, &state).await;
 }

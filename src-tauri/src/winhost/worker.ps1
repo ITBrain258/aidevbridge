@@ -6,14 +6,51 @@ param($reader)
 # base64 of UTF-8 JSON, so no code page, BOM or line ending can change them.
 #
 # Request: {"id":n,"file":"<program>","args":"<command line>","ms":<deadline>}
+#      or: {"id":n,"op":"processes"}
 # Answer:  {"id":n,"code":<exit code>,"out":"<b64>","err":"<b64>","fault":<f>}
 # `fault` is null, or the worker's own reason: "missing" (no such program as
-# an .exe on the PATH), "start" (it could not be started) or "deadline" (the
-# deadline ended it).
+# an .exe on the PATH), "start" (it could not be started or the request
+# failed) or "deadline" (the deadline ended it).
+#
+# "processes" lists every process as "pid|parent pid|program" lines from a
+# Toolhelp snapshot. WMI refuses an account without admin rights over SSH;
+# Toolhelp does not. Add-Type compiles the type once, on the first request.
 $writer = New-Object IO.StreamWriter([Console]::OpenStandardOutput(), [Text.Encoding]::ASCII)
 $writer.AutoFlush = $true
 $programs = @{}
 $none = New-Object byte[] 0
+$toolhelp = $null
+$toolhelpSource = @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+public static class AidevbridgeToolhelp {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct Entry {
+    public uint size; public uint usage; public uint pid; public IntPtr heap;
+    public uint module; public uint threads; public uint ppid; public int priority;
+    public uint flags;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string exe;
+  }
+  [DllImport("kernel32.dll")] static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32FirstW(IntPtr h, ref Entry e);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32NextW(IntPtr h, ref Entry e);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  public static string All() {
+    var rows = new List<string>();
+    IntPtr h = CreateToolhelp32Snapshot(2, 0);
+    if (h == new IntPtr(-1)) { throw new InvalidOperationException("no process snapshot"); }
+    try {
+      var e = new Entry();
+      e.size = (uint)Marshal.SizeOf(typeof(Entry));
+      if (Process32FirstW(h, ref e)) {
+        do { rows.Add(e.pid + "|" + e.ppid + "|" + e.exe); } while (Process32NextW(h, ref e));
+      }
+    } finally { CloseHandle(h); }
+    return string.Join("\n", rows);
+  }
+}
+'@
 
 function Find-Program([string]$name) {
   if (-not $programs.ContainsKey($name)) {
@@ -39,6 +76,11 @@ while ($reader.MoveNext()) {
   try {
     $req = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($reader.Current)) | ConvertFrom-Json
     $id = $req.id
+    if ($req.op -eq 'processes') {
+      if (-not $toolhelp) { Add-Type -TypeDefinition $toolhelpSource; $toolhelp = $true }
+      Send-Answer $id 0 ([Text.Encoding]::UTF8.GetBytes([AidevbridgeToolhelp]::All())) $none $null
+      continue
+    }
     $path = Find-Program $req.file
     if (-not $path) { Send-Answer $id 0 $none $none 'missing'; continue }
     $psi = New-Object Diagnostics.ProcessStartInfo
