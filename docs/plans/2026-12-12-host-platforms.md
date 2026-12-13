@@ -47,15 +47,18 @@ through a pull request, as always. The status column is kept current.
    - version gate (done)
 4. **Windows facts** (spec §3.2, as built in §10.4):
    - the attach identity: open
-   - the agent of a pane and parent pids (done, Toolhelp)
+   - parent pids for Claude rows (done, Toolhelp); the title status of
+     Codex and Grok is open
    - folder listing (done)
    - path rule (done)
 5. **Host check:** psmux present and measured (done); the account's
    integrity level (spec §5) is open.
 6. **Acceptance** on the Windows test host, as the admin account and as
-   an account without administrator rights (done for the integration
-   tests, spec §10.6; the hand acceptance in the real app is open). It
-   covers:
+   an account without administrator rights. The integration tests cover
+   surviving a disconnect, opening, resizing, New session in a folder and
+   ending a session (spec §10.6); of the Claude statuses only "waiting"
+   was seen, as the admin account. History on open is not built. The hand
+   acceptance in the real app is open. It covers:
    - sessions surviving a disconnect
    - Claude status (waiting, busy, idle)
    - opening, resizing, history

@@ -425,6 +425,10 @@ and is replaced when it ended or the control connection changed.
 - **Options:** set once when the app creates a session: no status line,
   the program's title, the history size and no alternate screen. Setting
   them at each open appended to `terminal-overrides` every time.
+- **Size:** a resize of the terminal reaches the session's window within
+  0.1 s. The window has one row less than the terminal, also with the
+  status line off: 120x29 for 120x30, 100x39 for 100x40. Where that row
+  goes is not measured.
 - **Names:** the tmux allowlist, and no leading `-`, which psmux reads as
   an option. A name that is taken is refused before `new-session`.
 - **Folder:** psmux 3.4.0 starts a session in the profile folder, without
@@ -446,7 +450,9 @@ and is replaced when it ended or the control connection changed.
 - **Claude status:** `claude agents --json` through the worker, bound to
   the session whose active pane is an ancestor of Claude's pid in the
   Toolhelp table, with `status::apply_cli` as on Linux. Claude reports a
-  session only once its folder is trusted.
+  session only once its folder is trusted. The title source of
+  `status/title.rs` (Codex, Grok) is not wired for Windows, so their rows
+  stay unknown.
 - **Folders:** the tree keeps its root `/` on every host. On a Windows host
   the root lists the ready drives as `C:/`, a name no POSIX folder can
   have, and the tree turns it into the node `C:\`. Folders with the Hidden
@@ -471,7 +477,8 @@ and as a standard account:
   took 2.5 to 6 s, and the next 0.05 to 0.4 s;
 - a new session took 0.5 s, a list 0.1 to 0.4 s and an attach 0.03 s;
 - host check, folders, new folder, new session in it, list, open, input,
-  poll and end all passed, and no psmux process was left afterwards;
+  resize, poll, a disconnect with the session listed again after the new
+  connect, and end all passed, and no psmux process was left afterwards;
 - as the admin account, a Claude started in a session went from "unknown"
   to "waiting (dialog open)".
 
@@ -481,8 +488,9 @@ and the cause is not known.
 
 ### 10.7 Still open
 
-- The attach confirmation and detach of §3.3, and resizing measured on
-  psmux.
+- The attach confirmation and detach of §3.3.
+- The title status of Codex and Grok on Windows, and the busy and idle
+  statuses of Claude seen live.
 - The account check of §5 (integrity level).
 - A password login without administrator rights; Windows PowerShell as
   the default shell with the finished commands.

@@ -7,8 +7,8 @@
 use aidevbridge_lib::commands::{
     ack_output_impl, close_terminal_impl, connect_host_with_known_hosts, create_directory_impl,
     create_session_impl, disconnect_host_impl, kill_session_impl, list_directories_impl,
-    list_sessions_impl, open_terminal_impl, poll_sockets_impl, run_preflight_impl, send_input_impl,
-    AppState, HostSpecDto, OutputSink,
+    list_sessions_impl, open_terminal_impl, poll_sockets_impl, resize_terminal_tagged_impl,
+    run_preflight_impl, send_input_impl, AppState, HostSpecDto, OutputSink,
 };
 use aidevbridge_lib::ssh::auth::AuthMethod;
 use aidevbridge_lib::tmux::SocketKind;
@@ -190,7 +190,7 @@ async fn a_session_is_created_listed_opened_and_ended_on_windows() {
         env("AIDEVBRIDGE_TEST_WINDOWS_HOST_KEY").expect("AIDEVBRIDGE_TEST_WINDOWS_HOST_KEY");
     let socket = env("AIDEVBRIDGE_TEST_WINDOWS_SOCKET").unwrap_or_else(|| "abtest_wcl".into());
     let cwd = env("AIDEVBRIDGE_TEST_WINDOWS_CWD").unwrap_or_else(|| "C:\\Users\\Public".into());
-    let state = Arc::new(AppState::with_own_socket(socket));
+    let state = Arc::new(AppState::with_own_socket(socket.clone()));
     let connect_app = || {
         connect_host_with_known_hosts(
             &state,
@@ -355,6 +355,64 @@ async fn a_session_is_created_listed_opened_and_ended_on_windows() {
     // No alternate screen: the terminal keeps its own scrollback.
     assert!(!output.contains("\x1b[?1049h"), "{output:?}");
 
+    // A host shell of the test's own reads what psmux sees.
+    let transport = connect().await.expect("a second connection");
+    let own = Worker::start(&transport, within(15))
+        .await
+        .expect("the test's own host shell");
+    let window_size = || async {
+        let shown = own
+            .run(
+                "psmux",
+                &[
+                    "-L",
+                    &socket,
+                    "display-message",
+                    "-p",
+                    "-t",
+                    &format!("={name}"),
+                    "#{window_width}x#{window_height}",
+                ],
+                within(6),
+                Duration::from_secs(5),
+            )
+            .await
+            .expect("display-message");
+        shown.stdout.trim().to_string()
+    };
+    // psmux 3.4.0 gives the window one row less than the terminal has,
+    // with the status line off: 120x29 for 120x30.
+    let before = window_size().await;
+    let rows: u16 = before
+        .strip_prefix("120x")
+        .and_then(|rows| rows.parse().ok())
+        .unwrap_or_else(|| panic!("window size {before:?}"));
+    assert!(rows == 29 || rows == 30, "{before:?}");
+    // A resize reaches the session's window.
+    resize_terminal_tagged_impl(
+        &state,
+        host_id.clone(),
+        SocketKind::App,
+        name.clone(),
+        100,
+        40,
+        None,
+    )
+    .await
+    .expect("resize");
+    let resized = Instant::now();
+    let expected = format!("100x{}", rows + 10);
+    let mut size = window_size().await;
+    while size != expected && resized.elapsed() < Duration::from_secs(5) {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        size = window_size().await;
+    }
+    assert_eq!(size, expected);
+    eprintln!(
+        "[diag] window {before}, after the resize {size} in {:?}",
+        resized.elapsed()
+    );
+
     let t = Instant::now();
     let polled = poll_sockets_impl(&state, host_id.clone(), false)
         .await
@@ -457,13 +515,9 @@ async fn a_session_is_created_listed_opened_and_ended_on_windows() {
     assert!(after.iter().all(|s| s.display_name != name), "{after:?}");
 
     // The app has no command to remove a folder, and none can while a
-    // session's programs hold it as their folder: a host shell of the
-    // test's own removes it after the kill.
-    let transport = connect().await.expect("a second connection");
-    let worker = Worker::start(&transport, within(15))
-        .await
-        .expect("the test's own host shell");
-    let removed = worker
+    // session's programs hold it as their folder: the test's own host
+    // shell removes it after the kill.
+    let removed = own
         .run(
             "cmd",
             &["/d", "/c", "rmdir", &folder],
@@ -473,7 +527,7 @@ async fn a_session_is_created_listed_opened_and_ended_on_windows() {
         .await
         .expect("rmdir");
     assert_eq!(removed.code, 0, "{removed:?}");
-    drop(worker);
+    drop(own);
     transport.dispose().await;
     let parent = list_directories_impl(&state, host_id.clone(), cwd.clone(), true)
         .await
