@@ -2462,3 +2462,92 @@ async fn operation_real_full_outbound_queue_drops_reserved_write_without_late_se
             .await;
     }
 }
+
+async fn read_until(stream: &mut super::StreamHandle, wanted: &[u8]) -> Vec<u8> {
+    let mut seen = Vec::new();
+    while !seen.ends_with(wanted) {
+        match timeout(END, stream.read())
+            .await
+            .expect("stream read deadline")
+        {
+            Some(chunk) => seen.extend_from_slice(&chunk),
+            None => break,
+        }
+    }
+    seen
+}
+
+#[tokio::test]
+async fn operation_stream_carries_input_and_output_beyond_the_open_deadline() {
+    Peer::new(Scenario::Echo)
+        .await
+        .check(|transport, seen, _| async move {
+            // The control covers the open and the exec request only.
+            let control = OperationControl::new(Duration::from_millis(500));
+            let mut stream = transport
+                .open_stream("fixture-stream", control)
+                .await
+                .unwrap();
+            assert_eq!(read_until(&mut stream, b"attached\n").await, b"attached\n");
+            tokio::time::sleep(Duration::from_millis(700)).await;
+            stream.write(b"first line\n".to_vec()).await.unwrap();
+            assert_eq!(
+                read_until(&mut stream, b"first line\n").await,
+                b"first line\n"
+            );
+            stream.write(b"second line\n".to_vec()).await.unwrap();
+            assert_eq!(
+                read_until(&mut stream, b"second line\n").await,
+                b"second line\n"
+            );
+            assert!(!stream.is_ended());
+            assert_eq!(seen.execs.load(Ordering::SeqCst), 1);
+            // Dropping the handle closes the channel; the transport stays.
+            drop(stream);
+            observed(&seen.closes, 1).await;
+            assert!(transport.is_usable());
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn operation_stream_ends_after_the_remote_program_ends() {
+    Peer::new(Scenario::SuccessfulExec)
+        .await
+        .check(|transport, _, _| async move {
+            let mut stream = transport
+                .open_stream("fixture-finite-stream", OperationControl::new(END))
+                .await
+                .unwrap();
+            let all = read_until(&mut stream, b"never").await;
+            assert_eq!(all, b"complete result");
+            assert!(stream.is_ended());
+            assert!(stream.write(b"late\n".to_vec()).await.is_err());
+            assert!(transport.is_usable());
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn operation_stream_without_an_exec_reply_fails_at_the_deadline() {
+    Peer::new(Scenario::NoAttachAck)
+        .await
+        .check(|transport, _, _| async move {
+            let started = Instant::now();
+            let failed = transport
+                .open_stream(
+                    "fixture-unanswered-stream",
+                    OperationControl::new(Duration::from_millis(300)),
+                )
+                .await;
+            let error = *failed
+                .err()
+                .expect("no stream without an exec reply")
+                .downcast_ref::<ExecError>()
+                .expect("an exec error");
+            assert_eq!(error.reason, ExecReason::Timeout);
+            assert!(started.elapsed() < Duration::from_secs(2));
+            assert!(transport.is_usable());
+        })
+        .await;
+}

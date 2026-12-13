@@ -22,7 +22,7 @@ use tokio::sync::{watch, Semaphore};
 mod owned_operations;
 mod pty_output;
 use owned_operations::Operations;
-pub use owned_operations::{PendingPty, PtyHandle};
+pub use owned_operations::{PendingPty, PtyHandle, StreamHandle};
 pub use pty_output::PtyOutputReceiver;
 
 /// For tests that measure the wait for a PTY slot (also in `commands`).
@@ -589,6 +589,17 @@ impl RusshTransport {
         control: OperationControl,
     ) -> anyhow::Result<ExecResult> {
         self.operations.exec(line.to_owned(), control).await
+    }
+
+    /// Starts `line` in an exec channel that stays open and hands its
+    /// standard input and output over (`StreamHandle`). `control` covers the
+    /// open and the exec request.
+    pub async fn open_stream(
+        &self,
+        line: &str,
+        control: OperationControl,
+    ) -> anyhow::Result<StreamHandle> {
+        self.operations.open_stream(line.to_owned(), control).await
     }
 
     pub fn is_usable(&self) -> bool {
