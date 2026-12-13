@@ -583,6 +583,14 @@ pub struct PreflightReportDto {
     pub tmux_ok: bool,
     pub has_base64: bool,
     pub socket_dir_writable: bool,
+    /// On a Windows host, the psmux version the host shell found, and
+    /// whether the app was measured with it (`winhost::psmux`). `None` and
+    /// `false` on every other system.
+    pub psmux_version: Option<String>,
+    pub psmux_ok: bool,
+    /// On a Windows host, the SSH account has no administrator rights
+    /// (`winhost::account`). `false` on every other system.
+    pub account_ok: bool,
     pub blocking_problem: Option<String>,
 }
 
@@ -602,6 +610,9 @@ impl From<crate::preflight::HostCheck> for PreflightReportDto {
                     tmux_ok,
                     has_base64: r.has_base64,
                     socket_dir_writable: r.socket_dir_writable,
+                    psmux_version: None,
+                    psmux_ok: false,
+                    account_ok: false,
                     blocking_problem,
                 }
             }
@@ -613,6 +624,9 @@ impl From<crate::preflight::HostCheck> for PreflightReportDto {
                 tmux_ok: false,
                 has_base64: false,
                 socket_dir_writable: false,
+                psmux_version: None,
+                psmux_ok: false,
+                account_ok: false,
                 blocking_problem,
             },
         }
@@ -629,6 +643,9 @@ pub async fn run_preflight_impl(
         .ok_or_else(|| "host not connected".to_string())?;
     let transport = host.command(deadline);
     let platform = host.platform(&transport).await.map_err(|e| e.to_string())?;
+    if platform == crate::platform::HostPlatform::Windows {
+        return super::windows::preflight(&host, &transport, deadline).await;
+    }
     let check = crate::preflight::check_for(platform, &transport)
         .await
         .map_err(|e| e.to_string())?;

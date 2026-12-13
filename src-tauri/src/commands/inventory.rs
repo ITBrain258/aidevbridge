@@ -241,6 +241,9 @@ pub const WINDOWS_HOST: &str = "windows_host";
 /// would work, but no terminal would open (`HostPlatform::blocking_problem`).
 pub const MACOS_HOST: &str = "macos_host";
 
+const WINDOWS_POSIX_LINE: &str =
+    "this is a Windows host: the app reaches it through psmux, and this command has no way there";
+
 /// The error of a list on a system the app does not work with yet, or `None`.
 fn platform_error(
     transport: &CommandTransport,
@@ -255,9 +258,16 @@ fn platform_error(
         | HostPlatform::OtherUnix
         | HostPlatform::Unknown => return None,
     };
+    let message = match platform {
+        // Every command of a Windows host goes to `commands::windows` before
+        // the gate; a tmux or POSIX line reaching it is a mistake of the
+        // app, refused here all the same.
+        HostPlatform::Windows => WINDOWS_POSIX_LINE.to_string(),
+        _ => platform.blocking_problem()?.to_string(),
+    };
     Some(OperationErrorDto {
         code,
-        message: platform.blocking_problem()?.to_string(),
+        message,
         control_generation: transport.generation,
     })
 }
@@ -278,6 +288,19 @@ pub(super) async fn platform_gate(
         Some(error) => Err(error),
         None => Ok(()),
     }
+}
+
+/// Whether the host runs Windows, found as in `platform_gate`. The commands
+/// of a Windows host go to `commands::windows` instead of the tmux paths.
+pub(super) async fn is_windows(
+    host: &crate::connection::HostConnection,
+    transport: &CommandTransport,
+) -> Result<bool, OperationErrorDto> {
+    let platform = host
+        .platform(transport)
+        .await
+        .map_err(|error| operation_error(transport, &error))?;
+    Ok(platform == crate::platform::HostPlatform::Windows)
 }
 
 /// The list of a socket does not exist because the host's shell prints into
@@ -439,6 +462,9 @@ pub async fn list_sockets_impl(
     // §4.3): on Windows every `remote::build` line fails on the missing
     // `base64`, and on macOS no terminal would open. A failed probe fails the
     // list like a failed version command below.
+    if is_windows(&host, &transport).await? {
+        return super::windows::list_sessions(state, &host, &transport, deadline).await;
+    }
     platform_gate(&host, &transport).await?;
     // Only an answer decides whether the version is measured. If the command
     // itself fails (no free exec slot at a start with many tiles, the
@@ -1057,6 +1083,9 @@ pub async fn poll_sockets_impl(
     let transport = host.command(deadline);
     // As in the list: no tmux line to a Windows or macOS host. The frontend
     // marks the status stale on this error and keeps the list's code.
+    if is_windows(&host, &transport).await? {
+        return super::windows::poll_sockets(state, &host, &transport, deadline).await;
+    }
     platform_gate(&host, &transport).await?;
     let default_socket = include_default.then(|| state.default_socket.clone());
     let polled = poll_sockets_with(
@@ -1133,18 +1162,39 @@ pub async fn list_directories_impl(
     // no control character and nothing to interpolate, so it is no danger to
     // `remote::build`. Every OTHER path that is not absolute or holds a
     // control character is refused.
-    if !path.is_empty() && !is_acceptable_remote_path(&path) {
-        return Err("path must be an absolute path without control characters".into());
+    //
+    // A Windows path passes here and is refused below unless the host runs
+    // Windows.
+    const PATH_RULE: &str = "path must be an absolute path without control characters";
+    let posix_path = path.is_empty() || is_acceptable_remote_path(&path);
+    if !posix_path && !crate::winhost::path::is_absolute(&path) {
+        return Err(PATH_RULE.into());
     }
 
     let host = state
         .ready_host(&host_id)
         .ok_or_else(|| "host not connected".to_string())?;
 
+    let transport = host.command(deadline);
+    if is_windows(&host, &transport)
+        .await
+        .map_err(|error| error.message)?
+    {
+        return super::windows::list_directories(
+            &host,
+            &transport,
+            &path,
+            include_hidden,
+            deadline,
+        )
+        .await;
+    }
+    if !posix_path {
+        return Err(PATH_RULE.into());
+    }
     // `sh -c <script> sh <path>`: `$0` becomes `sh`, `$1` the path. Both go
     // through `remote::build` as arguments of their own, base64-encoded.
     let line = crate::remote::build(&["sh", "-c", crate::remote::dirs::script(), "sh", &path]);
-    let transport = host.command(deadline);
     platform_gate(&host, &transport)
         .await
         .map_err(|error| error.message)?;
@@ -1269,13 +1319,30 @@ pub async fn create_directory_impl(
     let deadline = tokio::time::Instant::now() + COMMAND_TIMEOUT;
     // BEFORE the host lookup, as in `list_directories_impl`: the rule holds
     // for every way to this command, and its error branch stays reachable
-    // without a connection.
-    let name = checked_new_directory(&parent, &name)?;
+    // without a connection. A Windows parent is checked by the Windows rules
+    // once the host is known to run Windows.
+    let windows_parent = crate::winhost::path::is_absolute(&parent);
+    let posix_name = if windows_parent {
+        None
+    } else {
+        Some(checked_new_directory(&parent, &name)?)
+    };
 
     let host = state
         .ready_host(&host_id)
         .ok_or_else(|| "host not connected".to_string())?;
     let transport = host.command(deadline);
+    if is_windows(&host, &transport)
+        .await
+        .map_err(|error| error.message)?
+    {
+        return super::windows::create_directory(&host, &transport, &parent, name.trim(), deadline)
+            .await;
+    }
+    let name = match posix_name {
+        Some(name) => name,
+        None => checked_new_directory(&parent, &name)?,
+    };
     platform_gate(&host, &transport)
         .await
         .map_err(|error| error.message)?;

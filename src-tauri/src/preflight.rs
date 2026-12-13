@@ -142,9 +142,9 @@ pub struct HostCheck {
 }
 
 impl HostCheck {
-    /// The system's reason first: on a Windows host every tool probe fails,
-    /// and on macOS a passing tool check would promise terminals the app
-    /// cannot open yet.
+    /// The system's reason first: on macOS a passing tool check would
+    /// promise terminals the app cannot open yet. A Windows host has no tool
+    /// probes; its psmux check is `commands::windows::preflight`.
     pub fn blocking_problem(&self) -> Option<String> {
         if let Some(problem) = self.platform.blocking_problem() {
             return Some(problem.to_string());
@@ -716,7 +716,8 @@ mod run_tests {
     }
 
     /// On Windows no `remote::build` line is sent: every one would fail on
-    /// the missing `base64`.
+    /// the missing `base64`. The system does not block; the commands' host
+    /// check asks for psmux instead (`commands::windows::preflight`).
     #[tokio::test]
     async fn check_sends_no_posix_probe_to_a_windows_host() {
         let t = ScriptedTransport::new(vec![
@@ -726,8 +727,7 @@ mod run_tests {
         let check = check(&t).await.unwrap();
         assert_eq!(check.platform, HostPlatform::Windows);
         assert!(check.tools.is_none());
-        let problem = check.blocking_problem().unwrap();
-        assert!(problem.starts_with("this is a Windows host."), "{problem}");
+        assert_eq!(check.blocking_problem(), None);
         assert_eq!(
             *t.calls.lock().unwrap(),
             [crate::platform::UNIX_PROBE, crate::platform::WINDOWS_PROBE]

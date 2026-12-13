@@ -1632,22 +1632,61 @@ fn preflight_dto_tmux_ok_follows_the_blocking_tmux_rule() {
     }
 }
 
-/// Host platforms spec 2026-12-12 §4.2: a Windows host gets the system's
-/// message and no tool rows, because no tool probe ran there.
+/// A host check of a Windows host passes the system and runs no tool probe;
+/// psmux and the account's rights take its place (`windows::preflight`).
+/// Built from a `HostCheck`, as the POSIX path does, it has neither.
 #[test]
 fn preflight_dto_of_a_windows_host_has_no_tool_rows() {
     let dto = PreflightReportDto::from(crate::preflight::HostCheck {
         platform: crate::platform::HostPlatform::Windows,
         tools: None,
     });
-    assert!(!dto.platform_ok);
+    assert!(dto.platform_ok);
     assert!(!dto.tools_checked);
-    let problem = dto.blocking_problem.as_deref().unwrap();
-    assert!(problem.starts_with("this is a Windows host."), "{problem}");
-    assert!(!problem.contains("base64"), "{problem}");
+    assert_eq!(dto.blocking_problem, None);
+    assert_eq!(dto.psmux_version, None);
     let json = serde_json::to_value(&dto).unwrap();
     assert_eq!(json["platform"], serde_json::json!("windows"));
     assert_eq!(json["tools_checked"], serde_json::json!(false));
+    assert_eq!(json["psmux_ok"], serde_json::json!(false));
+    assert_eq!(json["account_ok"], serde_json::json!(false));
+}
+
+/// The host check of a Windows host asks the host shell, never a POSIX
+/// line; without a host shell it fails with the shell's reason.
+#[tokio::test]
+async fn the_host_check_of_a_windows_host_goes_through_the_host_shell() {
+    let (fixture, state) = hermetic_list_host(vec![
+        (
+            Some(1),
+            "",
+            "'uname' is not recognized as an internal or external command,\r\n",
+        ),
+        (
+            Some(0),
+            "\r\nMicrosoft Windows [Version 10.0.26300.10251]\r\n",
+            "",
+        ),
+        (Some(1), "", "no host shell\r\n"),
+    ])
+    .await;
+    let checked = tokio::time::timeout(
+        Duration::from_secs(8),
+        run_preflight_impl(&state, "hermetic-h0".into()),
+    )
+    .await
+    .unwrap();
+    let error = checked.expect_err("no host shell");
+    assert!(error.contains("the host shell ended"), "{error}");
+    assert_eq!(
+        fixture.control_commands(),
+        [
+            crate::platform::UNIX_PROBE.to_string(),
+            crate::platform::WINDOWS_PROBE.to_string(),
+            crate::winhost::worker::boot_line()
+        ]
+    );
+    hermetic_finish(fixture, &state).await;
 }
 
 /// A macOS host shows its tool rows, but the system's message comes first,
@@ -3835,12 +3874,15 @@ async fn hermetic_finish(fixture: crate::connection::tests::Fixture, state: &Arc
     fixture.finish(2).await;
 }
 
-/// A Windows host fails the list with its own code and gets no tmux command:
-/// each would fail on the missing `base64`. The answers are those of
-/// Win32-OpenSSH with cmd as the default shell, measured on 2026-12-12. A
-/// second list asks nothing: the connection keeps the system.
+/// A Windows host lists its sessions through the host shell
+/// (`winhost::worker`): after the two probes, the only line is the worker's
+/// boot line, never a tmux or POSIX line, each of which would fail on the
+/// missing `base64`. Without a host shell the list fails with its reason.
+/// The probe answers are those of Win32-OpenSSH with cmd as the default
+/// shell, measured on 2026-12-12. A second list probes no more: the
+/// connection keeps the system.
 #[tokio::test]
-async fn a_windows_host_fails_the_list_with_its_own_code() {
+async fn a_windows_host_lists_through_the_host_shell_only() {
     let (fixture, state) = hermetic_list_host(vec![
         (
             Some(1),
@@ -3852,21 +3894,30 @@ async fn a_windows_host_fails_the_list_with_its_own_code() {
             "\r\nMicrosoft Windows [Version 10.0.26300.10251]\r\n",
             "",
         ),
+        (Some(1), "", "no host shell\r\n"),
+        (Some(1), "", "no host shell\r\n"),
     ])
     .await;
 
     for _ in 0..2 {
-        let error = hermetic_list(&state).await.expect_err("no list on Windows");
-        assert_eq!(error.code, WINDOWS_HOST, "{}", error.message);
+        let error = hermetic_list(&state).await.expect_err("no host shell");
         assert!(
-            error.message.starts_with("this is a Windows host."),
+            error
+                .message
+                .contains("the host shell ended: no host shell"),
             "{}",
             error.message
         );
     }
+    let boot = crate::winhost::worker::boot_line();
     assert_eq!(
         fixture.control_commands(),
-        [crate::platform::UNIX_PROBE, crate::platform::WINDOWS_PROBE]
+        [
+            crate::platform::UNIX_PROBE.to_string(),
+            crate::platform::WINDOWS_PROBE.to_string(),
+            boot.clone(),
+            boot
+        ]
     );
     hermetic_finish(fixture, &state).await;
 }
@@ -4313,11 +4364,13 @@ async fn create_session_refuses_a_macos_host_before_any_tmux_command() {
     assert_eq!(commands, [crate::platform::UNIX_PROBE]);
 }
 
-/// The status poll and the folder commands send no POSIX line to a Windows
-/// host either; the connection keeps the system, so only the first of them
-/// probes.
+/// The status poll and the folder commands go through the host shell of a
+/// Windows host too, never a POSIX line; the connection keeps the system,
+/// so only the first of them probes. A POSIX path is refused before the
+/// host shell is asked, and a Windows path on a host that is not Windows
+/// later, after the probe.
 #[tokio::test]
-async fn poll_and_folders_send_nothing_after_the_probe_on_windows() {
+async fn poll_and_folders_send_no_posix_line_after_the_probe_on_windows() {
     let (fixture, state) = hermetic_list_host(vec![
         (
             Some(1),
@@ -4329,6 +4382,8 @@ async fn poll_and_folders_send_nothing_after_the_probe_on_windows() {
             "\r\nMicrosoft Windows [Version 10.0.26300.10251]\r\n",
             "",
         ),
+        (Some(1), "", "no host shell\r\n"),
+        (Some(1), "", "no host shell\r\n"),
     ])
     .await;
 
@@ -4338,27 +4393,81 @@ async fn poll_and_folders_send_nothing_after_the_probe_on_windows() {
     )
     .await
     .unwrap();
-    assert_eq!(polled.expect_err("no poll on Windows").code, WINDOWS_HOST);
+    let error = polled.expect_err("no poll without a host shell");
+    assert!(
+        error.message.contains("the host shell ended"),
+        "{}",
+        error.message
+    );
     let listed = tokio::time::timeout(
         Duration::from_secs(8),
         list_directories_impl(&state, "hermetic-h0".into(), String::new(), false),
     )
     .await
     .unwrap();
-    let error = listed.expect_err("no folder list on Windows");
-    assert!(error.starts_with("this is a Windows host."), "{error}");
+    let error = listed.expect_err("no folder list without a host shell");
+    assert!(error.contains("the host shell ended"), "{error}");
     let created = tokio::time::timeout(
         Duration::from_secs(8),
         create_directory_impl(&state, "hermetic-h0".into(), "/srv".into(), "new".into()),
     )
     .await
     .unwrap();
-    let error = created.expect_err("no folder on Windows");
-    assert!(error.starts_with("this is a Windows host."), "{error}");
+    let error = created.expect_err("a POSIX parent on Windows");
+    assert!(error.contains("absolute Windows path"), "{error}");
+    let listed = tokio::time::timeout(
+        Duration::from_secs(8),
+        list_directories_impl(&state, "hermetic-h0".into(), "/srv".into(), false),
+    )
+    .await
+    .unwrap();
+    let error = listed.expect_err("a POSIX path on Windows");
+    assert!(error.contains("absolute Windows path"), "{error}");
+    let boot = crate::winhost::worker::boot_line();
     assert_eq!(
         fixture.control_commands(),
-        [crate::platform::UNIX_PROBE, crate::platform::WINDOWS_PROBE]
+        [
+            crate::platform::UNIX_PROBE.to_string(),
+            crate::platform::WINDOWS_PROBE.to_string(),
+            boot.clone(),
+            boot
+        ]
     );
+    hermetic_finish(fixture, &state).await;
+}
+
+/// A Windows path on a Linux host is refused after the probe, with the
+/// same sentence as any other path that is not absolute, and no folder line
+/// goes out.
+#[tokio::test]
+async fn a_windows_path_on_a_linux_host_sends_no_folder_line() {
+    let (fixture, state) = hermetic_list_host(vec![(Some(0), "Linux 6.8.0\n", "")]).await;
+    let listed = tokio::time::timeout(
+        Duration::from_secs(8),
+        list_directories_impl(&state, "hermetic-h0".into(), "C:\\work".into(), false),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        listed.expect_err("a Windows path on Linux"),
+        "path must be an absolute path without control characters"
+    );
+    let created = tokio::time::timeout(
+        Duration::from_secs(8),
+        create_directory_impl(
+            &state,
+            "hermetic-h0".into(),
+            "C:\\work".into(),
+            "new".into(),
+        ),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        created.expect_err("a Windows parent on Linux"),
+        "parent must be an absolute path without control characters"
+    );
+    assert_eq!(fixture.control_commands(), [crate::platform::UNIX_PROBE]);
     hermetic_finish(fixture, &state).await;
 }
 
@@ -4403,6 +4512,107 @@ async fn open_and_kill_send_nothing_after_the_probe_on_macos() {
     let error = killed.expect_err("no kill on macOS");
     assert!(error.starts_with("this is a macOS host."), "{error}");
     assert_eq!(fixture.control_commands(), [crate::platform::UNIX_PROBE]);
+    hermetic_finish(fixture, &state).await;
+}
+
+/// A Windows host attaches by name with psmux's line on the terminal
+/// connection, and the control connection gets no tmux line: no capture of
+/// the history, even when the open names a pane, and no options. A name psmux
+/// would read as an option is refused before a terminal entry comes into
+/// being. Ending a session goes through the host shell and drops the
+/// terminal first.
+#[tokio::test]
+async fn open_and_kill_send_no_tmux_line_on_windows() {
+    let (fixture, state) = hermetic_list_host(vec![
+        (
+            Some(1),
+            "",
+            "'uname' is not recognized as an internal or external command,\r\n",
+        ),
+        (
+            Some(0),
+            "\r\nMicrosoft Windows [Version 10.0.26300.10251]\r\n",
+            "",
+        ),
+        (Some(1), "", "no host shell\r\n"),
+    ])
+    .await;
+
+    let refused = tokio::time::timeout(
+        Duration::from_secs(8),
+        open_terminal_impl(&state, NullSink, "hermetic-h0".into(), "-x".into(), 80, 24),
+    )
+    .await
+    .unwrap();
+    let error = refused.expect_err("a name psmux reads as an option");
+    assert!(error.contains("may not start with '-'"), "{error}");
+    assert!(state.terminals.lock().unwrap().is_empty());
+    assert!(state.terminals.lock().unwrap().pending.is_empty());
+
+    let named_pane = PaneIdentity {
+        server: ServerIdentity {
+            pid: 50,
+            start_time: 1000,
+        },
+        session_id: SessionId(0),
+        window_id: WindowId(0),
+        pane_id: PaneId(0),
+        pane_pid: 10,
+    };
+    tokio::time::timeout(
+        Duration::from_secs(8),
+        open_terminal_tagged_impl(
+            &state,
+            NullSink,
+            "hermetic-h0".into(),
+            SocketKind::App,
+            "work".into(),
+            80,
+            24,
+            "open-1".into(),
+            Some(named_pane),
+        ),
+    )
+    .await
+    .unwrap()
+    .expect("attach by name");
+    let terminal_lines: Vec<String> = fixture
+        .commands()
+        .into_iter()
+        .filter(|(leg, _)| *leg == 1)
+        .map(|(_, line)| line)
+        .collect();
+    assert_eq!(
+        terminal_lines,
+        ["psmux -L hermetic_socket attach -t \"=work\""]
+    );
+    assert!(!state.terminals.lock().unwrap().is_empty());
+
+    let killed = tokio::time::timeout(
+        Duration::from_secs(8),
+        kill_session_impl(
+            &state,
+            "hermetic-h0".into(),
+            SocketKind::App,
+            "work".into(),
+            None,
+            None,
+            None,
+        ),
+    )
+    .await
+    .unwrap();
+    let error = killed.expect_err("no host shell");
+    assert!(error.contains("the host shell ended"), "{error}");
+    assert!(state.terminals.lock().unwrap().is_empty());
+    assert_eq!(
+        fixture.control_commands(),
+        [
+            crate::platform::UNIX_PROBE.to_string(),
+            crate::platform::WINDOWS_PROBE.to_string(),
+            crate::winhost::worker::boot_line()
+        ]
+    );
     hermetic_finish(fixture, &state).await;
 }
 

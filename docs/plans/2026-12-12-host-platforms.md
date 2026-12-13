@@ -14,7 +14,7 @@ through a pull request, as always. The status column is kept current.
 | --- | --- | --- | --- |
 | 1a | New module `src-tauri/src/platform.rs`: `HostPlatform` (Linux, WSL, macOS, Windows, other Unix, unknown), the two probe lines as constants, their parsing and `detect`. `preflight::check` detects first and then runs the unchanged `preflight::run`, except on Windows. `HostCheck::blocking_problem` gives the platform messages of spec §4.2 before all others. `PreflightReportDto` carries the system, `platform_ok` and `tools_checked`. The host check shows the system as its first row. | Unit tests for every probe answer (spec §7). The Linux preflight lines are unchanged and come after the probe. `cargo test`, `npm test` and `typecheck` are green. Live: this PC (Windows) and the test Mac. | merged as PR #134 |
 | 1b | `HostConnection::platform` probes once per connection and keeps the answer; the host check uses it. The session list asks for it before `tmux -V`: a Windows host fails with `windows_host`, a macOS host with `macos_host`. The sidebar names the system in the list's box, without "Retry", and blocks "New session" with its own reason. The system next to every host name is not built (spec §4.3). | Fixture tests for Windows, macOS and one probe per connection; the existing list tests script the probe first. Frontend tests for the box, the blocked button and the blocked shortcut. | merged as PR #135 |
-| 1c | Seams as traits (spec §3): host shell, host facts and multiplexer, each with the Linux code as its only implementation. | Command lines byte for byte unchanged: the existing tests stay as they are, plus an acceptance run on both Linux VMs. | open |
+| 1c | Seams as traits (spec §3): host shell, host facts and multiplexer, each with the Linux code as its only implementation. | Command lines byte for byte unchanged: the existing tests stay as they are, plus an acceptance run on both Linux VMs. | replaced: phase 2 branches per command after the probe instead (spec §10.1), on `feat/host-platforms-1c` |
 
 ## Phase 2: Windows
 
@@ -37,22 +37,30 @@ through a pull request, as always. The status column is kept current.
      PowerShell code and each exec cost about 1 s more (findings 34 to 39).
      Still open: a password login without administrator rights, and
      concurrent exec channels over russh.
-2. **Implement the host shell for Windows.**
-3. **psmux backend** (spec §3.3):
-   - inventory per session
-   - binding on session and pane
-   - attach by `=name`, checked after the attach
-   - history
-   - version gate
-4. **Windows facts** (spec §3.2):
-   - the attach identity
-   - the agent of a pane and parent pids
-   - folder listing
-   - path rule
-5. **Host check:** psmux present and measured, and the account's integrity
-   level (spec §5).
-6. **Acceptance** on the Windows PC over `localhost`, with an account
-   without administrator rights. It covers:
+2. **Implement the host shell for Windows.** Done: the worker per
+   connection (spec §10.2).
+3. **psmux backend** (spec §3.3, as built in §10.3):
+   - inventory: one list call for the namespace (done)
+   - binding on session and pane: not possible, sessions open by name
+   - attach by `=name` (done); the check after the attach is open
+   - history: none on open, as for a Linux session opened by name
+   - version gate (done)
+4. **Windows facts** (spec §3.2, as built in §10.4):
+   - the attach identity: open
+   - parent pids for Claude rows (done, Toolhelp); the title status of
+     Codex and Grok is open
+   - folder listing (done)
+   - path rule (done)
+5. **Host check:** psmux present and measured, and the account's
+   integrity level (spec §5, §10.5): done.
+6. **Acceptance** on the Windows test host, as the admin account and as
+   an account without administrator rights. The integration tests cover
+   surviving a disconnect, opening, resizing, New session in a folder and
+   ending a session (spec §10.6); of the Claude statuses only "waiting"
+   was seen, as the admin account. History on open is not built. A run
+   in the app itself, driven through its WebView, passed the same steps
+   (spec §10.6); the hand acceptance with keyboard and screen reader is
+   open. It covers:
    - sessions surviving a disconnect
    - Claude status (waiting, busy, idle)
    - opening, resizing, history

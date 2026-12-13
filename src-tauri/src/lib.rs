@@ -16,6 +16,7 @@ pub mod ssh;
 pub mod status;
 pub mod tmux;
 pub mod transport;
+pub mod winhost;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {

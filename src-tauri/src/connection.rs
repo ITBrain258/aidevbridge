@@ -42,6 +42,10 @@ pub(crate) const SESSION_WALK_TIMEOUT: Duration = Duration::from_secs(60);
 /// publication). Still bounded, so that hanging pumps show.
 const MAX_PUMPS: usize = 16;
 
+/// The least time a Windows host shell gets to start. Measured from 3.3 to
+/// 7.7 s, the compile of the script included (`winhost::worker`).
+const WORKER_START: Duration = Duration::from_secs(15);
+
 /// For this long after a deadline in a channel open, an end of the control
 /// connection counts as its consequence. After such a deadline the transport
 /// first keeps the connection, waits 2 s for the late answer and as long
@@ -135,6 +139,9 @@ pub(crate) struct HostConnection {
     /// The host's system, found by the first command that needs it (host
     /// platforms spec 2026-12-12 §4.3).
     platform: tokio::sync::OnceCell<crate::platform::HostPlatform>,
+    /// The host shell of a Windows host (`winhost::worker`), started by the
+    /// first command that needs it, with the control generation it runs on.
+    worker: tokio::sync::Mutex<Option<(u64, Arc<crate::winhost::worker::Worker>)>>,
 }
 
 impl HostConnection {
@@ -148,6 +155,36 @@ impl HostConnection {
             .get_or_try_init(|| crate::platform::detect(commands))
             .await
             .copied()
+    }
+
+    /// The host shell of a Windows host on the control connection of
+    /// `commands`. A worker that ended, or that runs on an older control
+    /// connection, is replaced; starting one takes a few seconds, and
+    /// callers that come meanwhile wait for the same start.
+    pub(crate) async fn worker(
+        &self,
+        commands: &CommandTransport,
+        deadline: tokio::time::Instant,
+    ) -> anyhow::Result<Arc<crate::winhost::worker::Worker>> {
+        let mut slot = self.worker.lock().await;
+        if let Some((generation, worker)) = slot.as_ref() {
+            if *generation == commands.generation && worker.is_usable() {
+                return Ok(worker.clone());
+            }
+        }
+        *slot = None;
+        let transport = commands
+            .transport
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("host not connected"))?;
+        // A start gets at least `WORKER_START`, even for a caller with a
+        // shorter deadline: a poll (5 s) that comes first after a reconnect
+        // would otherwise give up in the middle of every start and never
+        // get a worker. That one poll takes longer instead.
+        let deadline = deadline.max(tokio::time::Instant::now() + WORKER_START);
+        let worker = Arc::new(crate::winhost::worker::Worker::start(transport, deadline).await?);
+        *slot = Some((commands.generation, worker.clone()));
+        Ok(worker)
     }
 
     /// For tests that pin the commands of one path: the connection already
@@ -197,6 +234,7 @@ impl HostConnection {
                 events,
                 changed,
                 platform: tokio::sync::OnceCell::new(),
+                worker: tokio::sync::Mutex::new(None),
                 state: Mutex::new(State {
                     closing: false,
                     terminal_lost: false,

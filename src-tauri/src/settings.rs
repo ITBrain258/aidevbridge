@@ -119,6 +119,13 @@ pub(crate) fn is_absolute_remote_path(path: &str) -> bool {
     path.starts_with('/') && !path.chars().any(|c| c.is_control())
 }
 
+/// A directory the settings keep for "New session": an absolute path of a
+/// POSIX host or of a Windows host (`winhost::path::is_absolute`). Which of
+/// the two a host accepts, the host decides when a session starts.
+fn is_stored_remote_dir(path: &str) -> bool {
+    is_absolute_remote_path(path) || crate::winhost::path::is_absolute(path)
+}
+
 /// The `[ui]` section (UI v2 spec §12.3, UX spec §9.2). `theme` stays a free
 /// string: Rust does not check the value, and the fallback to "turquoise" is
 /// in the frontend (`normalizeTheme` in `src/theme.ts`), so that an unknown
@@ -263,12 +270,12 @@ impl HostDirs {
         // Filter first, then truncate: five valid entries, not five entries
         // of which some were invalid. The order stays (newest first), so the
         // old end is cut.
-        self.recent.retain(|dir| is_absolute_remote_path(dir));
+        self.recent.retain(|dir| is_stored_remote_dir(dir));
         self.recent.truncate(MAX_RECENT_DIRS);
         if self
             .last
             .as_deref()
-            .is_some_and(|dir| !is_absolute_remote_path(dir))
+            .is_some_and(|dir| !is_stored_remote_dir(dir))
         {
             self.last = None;
         }
@@ -2579,7 +2586,7 @@ theme = "slate"
             r#"
 [workspace.dirs.h]
 last = "relative/dir"
-recent = ["rel", "/a", "~/home", "C:\\win", "", "/b", "/c\u001bd", "/c", "/d", "/e", "/f", "/g"]
+recent = ["rel", "/a", "~/home", "C:\\win", "C:win", "", "/b", "/c\u001bd", "/c", "/d", "/e", "/f", "/g"]
 
 [workspace.dirs.h2]
 last = "/x"
@@ -2587,9 +2594,10 @@ last = "/x"
         );
         let h = &workspace.dirs["h"];
         // Filter first, then truncate: five valid entries, not five entries
-        // of which some were invalid. Remote paths are POSIX paths:
-        // `Path::is_absolute` would be wrong on Windows.
-        assert_eq!(h.recent, ["/a", "/b", "/c", "/d", "/e"]);
+        // of which some were invalid. Remote paths are POSIX paths or paths
+        // of a Windows host, whatever system the app runs on:
+        // `Path::is_absolute` would decide by the local one.
+        assert_eq!(h.recent, ["/a", "C:\\win", "/b", "/c", "/d"]);
         assert_eq!(
             h.last, None,
             "ein nicht absoluter Pfad gilt auch als last nicht"

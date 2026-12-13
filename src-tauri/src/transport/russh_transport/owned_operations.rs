@@ -19,6 +19,9 @@ use tokio::sync::{oneshot, watch, OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinSet;
 use tokio::time::{timeout, timeout_at, Instant};
 
+mod stream;
+pub use stream::StreamHandle;
+
 const CLEANUP: Duration = Duration::from_secs(2);
 /// Spec 2026-10-19 §8.1: how long an open waits at most for a PTY slot and a
 /// permit for unpublished channels before it fails with the capacity error;
@@ -70,6 +73,9 @@ pub(super) struct Operations {
     exec_slots: Arc<Semaphore>,
     pty_slots: Arc<Semaphore>,
     unpublished: Arc<Semaphore>,
+    /// Long-lived exec channels (`open_stream`): one host shell per
+    /// connection, with room for a replacement while the old one closes.
+    stream_slots: Arc<Semaphore>,
 }
 
 impl Operations {
@@ -91,6 +97,7 @@ impl Operations {
             exec_slots: Arc::new(Semaphore::new(8)),
             pty_slots: Arc::new(Semaphore::new(8)),
             unpublished: Arc::new(Semaphore::new(4)),
+            stream_slots: Arc::new(Semaphore::new(2)),
         }
     }
 

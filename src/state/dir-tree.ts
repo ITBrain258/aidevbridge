@@ -4,6 +4,10 @@
 // level of the tree costs an SSH round trip; whether one is needed is decided
 // here, so it has to be testable without a window and without a host.
 
+import { ancestry, joinPath, nameOf } from "./remote-path";
+
+export { ancestry, joinPath };
+
 export interface DirNode {
   path: string;
   /** The last path segment. The root has none and carries its path. */
@@ -45,10 +49,6 @@ export function errorKind(raw: string): NonNullable<DirNode["error"]> {
     default:
       return "failed";
   }
-}
-
-export function joinPath(parent: string, name: string): string {
-  return parent.endsWith("/") ? `${parent}${name}` : `${parent}/${name}`;
 }
 
 /** Why a folder of this name cannot be created. */
@@ -107,23 +107,8 @@ export function createErrorKind(raw: string): CreateErrorKind | null {
   }
 }
 
-/** The chain from the root to the path, both included. When the tree opens,
- * it expands along this chain (`openOn` in `views/directory-tree.ts`) -- one
- * call per segment. */
-export function ancestry(path: string): string[] {
-  const chain = ["/"];
-  let current = "/";
-  for (const segment of path.split("/")) {
-    if (segment === "") continue;
-    current = joinPath(current, segment);
-    chain.push(current);
-  }
-  return chain;
-}
-
 function blankNode(path: string, depth: number): DirNode {
-  const cut = path.lastIndexOf("/");
-  const tail = cut < 0 ? path : path.slice(cut + 1);
+  const tail = nameOf(path);
   return {
     path,
     name: tail === "" ? path : tail,

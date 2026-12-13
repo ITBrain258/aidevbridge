@@ -46,10 +46,6 @@ impl HostPlatform {
     /// "Cannot continue: " in front of it.
     pub fn blocking_problem(self) -> Option<&'static str> {
         match self {
-            Self::Windows => Some(
-                "this is a Windows host. aidevbridge works with Linux hosts for now; support \
-                 for Windows hosts is in the works.",
-            ),
             // `attach_confirmation.rs` reads `/proc` to confirm a terminal,
             // and macOS has none: the list would work, but no terminal would
             // open.
@@ -57,7 +53,9 @@ impl HostPlatform {
                 "this is a macOS host. aidevbridge doesn't support macOS hosts yet: it \
                  can't open terminals there.",
             ),
-            Self::Linux | Self::Wsl | Self::OtherUnix | Self::Unknown => None,
+            // A Windows host goes through psmux (`commands::windows`); its
+            // host check asks for psmux instead of the tool probes.
+            Self::Windows | Self::Linux | Self::Wsl | Self::OtherUnix | Self::Unknown => None,
         }
     }
 
@@ -304,12 +302,11 @@ mod tests {
     }
 
     #[test]
-    fn windows_and_macos_block_with_their_own_message() {
-        let windows = HostPlatform::Windows.blocking_problem().unwrap();
-        assert!(windows.starts_with("this is a Windows host."), "{windows}");
+    fn only_macos_blocks_with_its_own_message() {
         let macos = HostPlatform::MacOs.blocking_problem().unwrap();
         assert!(macos.starts_with("this is a macOS host."), "{macos}");
         for platform in [
+            HostPlatform::Windows,
             HostPlatform::Linux,
             HostPlatform::Wsl,
             HostPlatform::OtherUnix,

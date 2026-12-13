@@ -1874,7 +1874,8 @@ pub async fn create_session_impl(
     // `assert!` catches only NUL bytes (a panic would leave the `invoke`
     // hanging); the rule "absolute path without control characters"
     // (spec 2026-07-25 §8.2) is checked here and in `create_command`.
-    if !is_acceptable_remote_path(&cwd) {
+    let posix_cwd = is_acceptable_remote_path(&cwd);
+    if !posix_cwd && !crate::winhost::path::is_absolute(&cwd) {
         return Err(SessionError::other(
             "working directory must be an absolute path without control characters",
         ));
@@ -1892,6 +1893,20 @@ pub async fn create_session_impl(
 
     let client = OwnTmuxClient::new(&state.own_socket);
     let transport = host.command(deadline);
+    match inventory::is_windows(&host, &transport).await {
+        Ok(true) => {
+            return windows::create_session(state, &host, &transport, &cwd, wanted, deadline).await
+        }
+        Ok(false) => {}
+        // The probe itself failed: nothing was created.
+        Err(error) => return Err(SessionError::other(error.message)),
+    }
+    // A Windows path on a host that is not Windows.
+    if !posix_cwd {
+        return Err(SessionError::other(
+            "working directory must be an absolute path without control characters",
+        ));
+    }
     // Before anything of tmux, as in the list: on macOS the create would
     // succeed and leave a session no terminal can open, and the frontend's
     // block needs a list first (host platforms spec 2026-12-12 §4.3).
@@ -2348,17 +2363,45 @@ async fn open_terminal_with_history<S: OutputSink>(
     let host = state
         .ready_host(&host_id)
         .ok_or_else(|| "host not connected".to_string())?;
-    // No attach line to a Windows or macOS host (host platforms spec
-    // 2026-12-12 §4.3). Before the reservation, so a refusal leaves no
+    // A Windows host attaches through psmux, by name (host platforms spec
+    // 2026-12-12 §3.3). Before the reservation, so a refusal leaves no
     // terminal entry behind.
-    inventory::platform_gate(
+    let windows_line = if inventory::is_windows(
         &host,
         &host.command(tokio::time::Instant::now() + COMMAND_TIMEOUT),
     )
     .await
-    .map_err(|error| error.message)?;
+    .map_err(|error| error.message)?
+    {
+        Some(windows::attach_line(state, &session)?)
+    } else {
+        None
+    };
+    // A Windows session has no pane ID the history could come from; the
+    // capture line is a tmux line besides. A Linux session opened by name
+    // opens without history too (UX spec §5.6).
+    let history = if windows_line.is_some() {
+        None
+    } else {
+        history
+    };
+    // No attach line to a macOS host (host platforms spec 2026-12-12 §4.3).
+    if windows_line.is_none() {
+        inventory::platform_gate(
+            &host,
+            &host.command(tokio::time::Instant::now() + COMMAND_TIMEOUT),
+        )
+        .await
+        .map_err(|error| error.message)?;
+    }
     let attempt = TerminalAttempt::reserve(state, &host_id, socket, &session, &open_id, &host)?;
-    let mut pty = if let Some(selected) = selected {
+    let mut pty = if let Some(line) = windows_line {
+        host.terminal()
+            .open_attach_pending(line, cols, rows, attempt.control.clone(), None)
+            .await
+            .map_err(|error| error.to_string())?
+            .confirm()
+    } else if let Some(selected) = selected {
         open_confirmed_pty(
             &host,
             &tmux_socket,
@@ -2734,8 +2777,16 @@ pub async fn kill_session_impl(
         .ready_host(&host_id)
         .ok_or_else(|| "host not connected".to_string())?;
     let transport = host.command(deadline);
-    // No tmux line to a Windows or macOS host (host platforms spec
-    // 2026-12-12 §4.3); such a host has no session of the app to end.
+    if inventory::is_windows(&host, &transport)
+        .await
+        .map_err(|error| error.message)?
+    {
+        let key = session_key(&host_id, socket, &session);
+        invalidate_terminal(&mut registry(&state.terminals), &key, None);
+        return windows::kill_session(state, &host, &transport, &session, deadline).await;
+    }
+    // No tmux line to a macOS host (host platforms spec 2026-12-12 §4.3);
+    // such a host has no session of the app to end.
     inventory::platform_gate(&host, &transport)
         .await
         .map_err(|error| error.message)?;
@@ -3285,6 +3336,7 @@ pub async fn disconnect_host(
 // export is reached as `commands::<name>`.
 mod hosts;
 mod inventory;
+mod windows;
 pub use hosts::*;
 pub use inventory::*;
 
