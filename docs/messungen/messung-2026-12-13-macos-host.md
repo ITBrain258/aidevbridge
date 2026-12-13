@@ -100,10 +100,12 @@ The same build ran against both Linux VMs, without the new variable:
 - **tmux 3.6 VM:** all seven live suites green, and `acceptance_vm` 11/11.
 - **tmux 3.3a VM:** `acceptance_vm` 11/11, and six suites green. In the
   first full run of `integration_commands`, the stall test waited in vain
-  for the guard's report (25 of 26). Two runs of that test alone and a
-  second full run (26 of 26) passed, with 97 to 99 % of the window
-  arriving. On Linux the app's lines take the same path as before (the
-  prefix is empty), so this is counted as a one-off.
+  for the guard's report (25 of 26). The log of that run kept only the
+  failing line, not the byte count, so whether the window had filled is
+  not known. Two runs of that test alone and a second full run (26 of 26)
+  passed, with 97 to 99 % of the window arriving. On Linux the app's lines
+  take the same path as before (the prefix is empty). The failure was seen
+  once and is not explained.
 
 ## What the measurement leaves open
 

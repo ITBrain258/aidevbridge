@@ -4434,6 +4434,61 @@ async fn a_macos_host_with_a_measured_tmux_lists_by_name_only() {
     assert_macos_lines(&runs[0].1, &runs[1].1);
 }
 
+/// A Mac with a measured tmux (3.6) binds neither socket: the list names
+/// only the default socket's version, and the poll stops after `tmux -V`.
+/// No line carries the inventory query, the title script or claude, each of
+/// which binds or reads `/proc`. Without any one of the three switches of
+/// `HostPlatform::binds_sessions` (list, default socket, poll) more lines go
+/// out.
+#[tokio::test]
+async fn a_macos_host_with_a_measured_tmux_binds_neither_socket() {
+    let (fixture, state) = hermetic_list_host(vec![
+        (Some(0), "Darwin 25.6.0\n", ""),
+        (Some(0), "tmux 3.6\n", ""),
+        (Some(0), "work\n", ""),
+        (Some(0), "3.6\n", ""),
+        (Some(0), "tmux 3.6\n", ""),
+    ])
+    .await;
+    let listed = tokio::time::timeout(
+        Duration::from_secs(8),
+        list_sockets_impl(&state, "hermetic-h0".into(), true),
+    )
+    .await
+    .unwrap()
+    .expect("list");
+    assert_eq!(listed.own.sessions.len(), 1, "{:?}", listed.own);
+    let default = listed.default.expect("default socket asked");
+    assert_eq!(
+        default.unsupported_version.as_deref(),
+        Some("3.6"),
+        "{default:?}"
+    );
+    assert!(default.sessions.is_empty(), "{default:?}");
+
+    let polled = tokio::time::timeout(
+        Duration::from_secs(8),
+        poll_sockets_impl(&state, "hermetic-h0".into(), true),
+    )
+    .await
+    .unwrap()
+    .expect("poll");
+    assert!(!polled.own.poll.expect("own poll").complete);
+
+    let commands = fixture.control_commands();
+    assert_eq!(commands.len(), 5, "{commands:?}");
+    for line in &commands[1..] {
+        let bare = line
+            .strip_prefix(crate::platform::MACOS_PATH)
+            .unwrap_or_else(|| panic!("without the macOS PATH: {line}"));
+        let argv = crate::remote::command::decoded_argv(bare).join(" ");
+        for bound in ["pane_pid", "aidevbridge-panes", "claude"] {
+            assert!(!argv.contains(bound), "{argv}");
+        }
+    }
+    hermetic_finish(fixture, &state).await;
+}
+
 /// A new session on a macOS host sends the Linux lines with the macOS
 /// `PATH` in front.
 #[tokio::test]
