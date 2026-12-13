@@ -2662,7 +2662,7 @@ describe("main: replacing, the limits and finding the tile again (grid spec 2026
     await flush();
     const panel = document.querySelector(".dialog-panel")!;
     const base = invokeMock.getMockImplementation()!;
-    const refusal = "this is a macOS host. aidevbridge can't open terminals on macOS hosts yet; support is in the works.";
+    const refusal = "this is a macOS host. aidevbridge doesn't support macOS hosts yet: it can't open terminals there.";
     invokeMock.mockImplementation((command: string, rawArgs?: unknown) => {
       if (command === "create_session") return Promise.reject({ kind: "macos_host", message: refusal });
       return base(command, rawArgs as never);

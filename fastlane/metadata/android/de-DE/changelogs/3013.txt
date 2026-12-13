@@ -1,0 +1,1 @@
+Windows- und macOS-Hosts: Die Host-Prüfung nennt das Betriebssystem des Hosts, wenn sie es erkennt. Die Sitzungsliste sagt bei einem Windows- oder macOS-Host, was er ist, und sperrt dort „New session“; vorher konnte es erst später scheitern. Beide werden noch nicht unterstützt; Unterstützung für Windows-Hosts ist in Arbeit.

@@ -1,6 +1,6 @@
 # aidevbridge: status and open points
 
-**Status:** Version `0.3.12` of 2026-12-12 (tag `v0.3.12` on the merge commit of the release pull request).
+**Status:** Version `0.3.13` of 2026-12-13 (tag `v0.3.13` on the merge commit of the release pull request).
 
 What each release brought is in the [CHANGELOG](../CHANGELOG.md). `main` is
 protected by a ruleset. Since 2026-11-15 pure prose may go straight to `main`;
@@ -48,7 +48,7 @@ The full German text of each point, as of 2026-12-08, is in the
 | 20 | CodeQL for Rust | done | Own workflow since PR #130 (2026-12-10); of the first 19 Rust alerts, PR #132 fixed the one in shipped code and the other 18 are closed with a reason (see the note). |
 | 21 | Review of 2026-11-28 | open | Two test gaps and a latent Windows case are left; option C needs its own spec. |
 | 22 | "New session" dialog (spec 2026-12-06) | hands | Check it at the real window, on an Android device and with a screen reader; the dot-name rule (spec §9 item 5) awaits a decision. |
-| 23 | Hosts on macOS and Windows (spec 2026-12-12) | open | Step 1a (detection in the host check) merged as PR #134; step 1b (the session list per connection) merged as PR #135. The [measurement of the Windows command layer](messungen/messung-2026-12-12-windows-command-layer.md) came first and recommends the PowerShell worker (spec §3.1, decision in §9 item 5). A second machine with an account without admin rights changed one thing: WMI is refused there, so the process table is planned from Toolhelp. Toolhelp with the full path found Claude Code under its pane there (admin account; Claude Code is not installed for the standard account). With Windows PowerShell as the default shell (set and removed again there), the worker ran unchanged, while cmd lines became PowerShell code. Then 1c (seams). See the [plan](plans/2026-12-12-host-platforms.md). |
+| 23 | Hosts on macOS and Windows (spec 2026-12-12) | open | Step 1a (detection in the host check) merged as PR #134; step 1b (the session list per connection) merged as PR #135. The [measurement of the Windows command layer](messungen/messung-2026-12-12-windows-command-layer.md) came first and recommends the PowerShell worker (spec §3.1, decision in §9 item 5). A second machine with an account without admin rights changed one thing: WMI is refused there, so the process table is planned from Toolhelp. Toolhelp with the full path found Claude Code under its pane there (admin account; Claude Code is not installed for the standard account). With Windows PowerShell as the default shell (set and removed again there), the worker ran unchanged, while cmd lines became PowerShell code. On 2026-12-13 the maintainer chose the wording: the app says that support for Windows hosts is in the works and that macOS hosts are not supported yet. Then 1c (seams). See the [plan](plans/2026-12-12-host-platforms.md). |
 | 24 | Links over several rows | hands | OSC 8 links on tmux 3.6: Ctrl+click on a wrapped link in the app window by hand (see the note). |
 
 ## Notes
@@ -72,8 +72,8 @@ The full German text of each point, as of 2026-12-08, is in the
   bound ([license guide](lizenzen-pflegen.md)). The installer acceptance
   (passed on 0.2.0) is due again with NSIS 3.13. Each manifest reports its
   five installer checks as `pending` by design, because a build cannot know
-  them (`scripts/release-windows-artifacts.mjs`). The own files that #128,
-  #129, #131 and #132 changed were rebound with 0.3.12.
+  them (`scripts/release-windows-artifacts.mjs`). The own files that #134,
+  #135 and #137 changed were rebound with 0.3.13.
 - **7.** The [hand acceptance](abnahme-handarbeit.md) on Windows (keyboard,
   right click, 100 and 150 % scaling, standby, network change, screen reader,
   42 colour themes, §10 to §12). The open points of the UI v2 gate

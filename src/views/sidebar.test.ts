@@ -4115,7 +4115,7 @@ describe("mountSidebar: inventory freshness", () => {
       },
       {
         code: "macos_host",
-        sentence: "This is a macOS host. aidevbridge can't open terminals on macOS hosts yet; support is in the works.",
+        sentence: "This is a macOS host. aidevbridge doesn't support macOS hosts yet: it can't open terminals there.",
         reason: "New session isn't possible on a macOS host yet.",
       },
     ];
