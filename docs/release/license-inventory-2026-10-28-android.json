@@ -81,7 +81,7 @@
     },
     {
       "name": "aidevbridge",
-      "version": "0.3.12",
+      "version": "0.3.13",
       "source": null,
       "declared_spdx": "MIT OR Apache-2.0",
       "technical_role": "workspace-product",
