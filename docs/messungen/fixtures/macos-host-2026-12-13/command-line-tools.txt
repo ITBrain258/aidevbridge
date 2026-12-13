@@ -1,0 +1,12 @@
+label=Command Line Tools for Xcode 26.6-26.6
+Software Update Tool
+
+Finding available software
+
+Downloading Command Line Tools for Xcode 26.6
+Downloaded Command Line Tools for Xcode 26.6
+Installing Command Line Tools for Xcode 26.6
+Done with Command Line Tools for Xcode 26.6
+Done.
+xcode-select: /Library/Developer/CommandLineTools
+CLT_RC=0

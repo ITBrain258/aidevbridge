@@ -1720,10 +1720,11 @@ async fn connect_host_core(
 /// line the user reads.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct SessionError {
-    /// Exactly six values: `"duplicate"`, `"outcome_unknown"`,
+    /// Exactly five values: `"duplicate"`, `"outcome_unknown"`,
     /// `"shell_stdout"` (nothing created, the shell writes to standard
-    /// output), `"windows_host"` and `"macos_host"` (nothing created, the app
-    /// does not work with the host's system yet) and `"other"`.
+    /// output), `"windows_host"` (nothing created: a tmux line reached a
+    /// Windows host, which `inventory::platform_gate` refuses) and
+    /// `"other"`.
     pub kind: String,
     pub message: String,
 }
@@ -1907,13 +1908,13 @@ pub async fn create_session_impl(
             "working directory must be an absolute path without control characters",
         ));
     }
-    // Before anything of tmux, as in the list: on macOS the create would
-    // succeed and leave a session no terminal can open, and the frontend's
-    // block needs a list first (host platforms spec 2026-12-12 §4.3).
+    // Before anything of tmux, as in the list: the probe tells the system,
+    // and with it whether each line needs `platform::MACOS_PATH` in front
+    // (host platforms spec 2026-12-12 §4.3).
     inventory::platform_gate(&host, &transport)
         .await
         .map_err(|error| match error.code {
-            inventory::WINDOWS_HOST | inventory::MACOS_HOST => SessionError {
+            inventory::WINDOWS_HOST => SessionError {
                 kind: error.code.into(),
                 message: error.message,
             },
@@ -2125,6 +2126,7 @@ async fn open_confirmed_pty(
     let attach = binding
         .attach_command(&nonce, features)
         .map_err(|error| error.to_string())?;
+    let attach = format!("{}{attach}", host.command_prefix());
     let pending = host
         .terminal()
         .open_attach_pending(attach, cols, rows, control.clone(), Some(&nonce))
@@ -2385,7 +2387,8 @@ async fn open_terminal_with_history<S: OutputSink>(
     } else {
         history
     };
-    // No attach line to a macOS host (host platforms spec 2026-12-12 §4.3).
+    // The probe before the attach line: it tells whether the line needs
+    // `platform::MACOS_PATH` in front (host platforms spec 2026-12-12 §4.3).
     if windows_line.is_none() {
         inventory::platform_gate(
             &host,
@@ -2411,7 +2414,7 @@ async fn open_terminal_with_history<S: OutputSink>(
             attempt.control.clone(),
         )
         .await?
-    } else {
+    } else if host.command_prefix().is_empty() {
         host.terminal()
             .open_attach_controlled(
                 &state.own_socket,
@@ -2422,6 +2425,18 @@ async fn open_terminal_with_history<S: OutputSink>(
             )
             .await
             .map_err(|error| error.to_string())?
+    } else {
+        // The same attach line, with the macOS `PATH` in front.
+        let line = format!(
+            "{}{}",
+            host.command_prefix(),
+            crate::transport::russh_transport::attach_command_line(&state.own_socket, &session)
+        );
+        host.terminal()
+            .open_attach_pending(line, cols, rows, attempt.control.clone(), None)
+            .await
+            .map_err(|error| error.to_string())?
+            .confirm()
     };
     // UX spec §5.6: the capture comes after the confirmed attach. The attach
     // brings the window to the tile's size, and tmux moves lines between
@@ -2785,8 +2800,8 @@ pub async fn kill_session_impl(
         invalidate_terminal(&mut registry(&state.terminals), &key, None);
         return windows::kill_session(state, &host, &transport, &session, deadline).await;
     }
-    // No tmux line to a macOS host (host platforms spec 2026-12-12 §4.3);
-    // such a host has no session of the app to end.
+    // The system before the first tmux line (host platforms spec 2026-12-12
+    // §4.3).
     inventory::platform_gate(&host, &transport)
         .await
         .map_err(|error| error.message)?;

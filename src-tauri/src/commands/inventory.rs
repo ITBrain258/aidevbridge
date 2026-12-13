@@ -237,45 +237,39 @@ const SHELL_MESSAGES: &str = "shell_output";
 /// frontend blocks "New session" on it too.
 pub const WINDOWS_HOST: &str = "windows_host";
 
-/// Code of a list that does not exist because the host runs macOS: the list
-/// would work, but no terminal would open (`HostPlatform::blocking_problem`).
-pub const MACOS_HOST: &str = "macos_host";
-
 const WINDOWS_POSIX_LINE: &str =
     "this is a Windows host: the app reaches it through psmux, and this command has no way there";
 
-/// The error of a list on a system the app does not work with yet, or `None`.
+/// The error of a tmux or POSIX line on a Windows host, or `None`.
 fn platform_error(
     transport: &CommandTransport,
     platform: crate::platform::HostPlatform,
 ) -> Option<OperationErrorDto> {
     use crate::platform::HostPlatform;
-    let code = match platform {
-        HostPlatform::Windows => WINDOWS_HOST,
-        HostPlatform::MacOs => MACOS_HOST,
-        HostPlatform::Linux
-        | HostPlatform::Wsl
-        | HostPlatform::OtherUnix
-        | HostPlatform::Unknown => return None,
-    };
-    let message = match platform {
+    match platform {
         // Every command of a Windows host goes to `commands::windows` before
         // the gate; a tmux or POSIX line reaching it is a mistake of the
         // app, refused here all the same.
-        HostPlatform::Windows => WINDOWS_POSIX_LINE.to_string(),
-        _ => platform.blocking_problem()?.to_string(),
-    };
-    Some(OperationErrorDto {
-        code,
-        message,
-        control_generation: transport.generation,
-    })
+        HostPlatform::Windows => Some(OperationErrorDto {
+            code: WINDOWS_HOST,
+            message: WINDOWS_POSIX_LINE.to_string(),
+            control_generation: transport.generation,
+        }),
+        // A macOS host takes the tmux paths, with `platform::MACOS_PATH` in
+        // front of each line (`CommandTransport`).
+        HostPlatform::MacOs
+        | HostPlatform::Linux
+        | HostPlatform::Wsl
+        | HostPlatform::OtherUnix
+        | HostPlatform::Unknown => None,
+    }
 }
 
 /// Finds the host's system, once per connection (`HostConnection::platform`),
-/// and refuses a system the app does not work with yet, before any POSIX
-/// line goes out (host platforms spec 2026-12-12 §4.3). A failed probe fails
-/// the caller like any failed command.
+/// before any POSIX line goes out (host platforms spec 2026-12-12 §4.3): a
+/// Windows host is refused, and on macOS each later line gets
+/// `platform::MACOS_PATH` in front. A failed probe fails the caller like any
+/// failed command.
 pub(super) async fn platform_gate(
     host: &crate::connection::HostConnection,
     transport: &CommandTransport,
@@ -460,8 +454,8 @@ pub async fn list_sockets_impl(
     let transport = host.command(deadline);
     // The system before anything of tmux (host platforms spec 2026-12-12
     // §4.3): on Windows every `remote::build` line fails on the missing
-    // `base64`, and on macOS no terminal would open. A failed probe fails the
-    // list like a failed version command below.
+    // `base64`, and on macOS each line needs `platform::MACOS_PATH` in front.
+    // A failed probe fails the list like a failed version command below.
     if is_windows(&host, &transport).await? {
         return super::windows::list_sessions(state, &host, &transport, deadline).await;
     }
@@ -478,7 +472,12 @@ pub async fn list_sockets_impl(
         )
         .await
     {
-        Ok(result) => VersionAnswer::from_response(&result),
+        // On macOS a measured version lists by name all the same
+        // (`HostPlatform::binds_sessions`).
+        Ok(result) => match VersionAnswer::from_response(&result) {
+            VersionAnswer::Measured(_) if !transport.binds_sessions() => VersionAnswer::Unmeasured,
+            answer => answer,
+        },
         Err(error) => return Err(operation_error(&transport, &error)),
     };
     let (installed, shell_messages) = match answer {
@@ -586,7 +585,9 @@ async fn list_default_socket(
         Ok(None) => return Ok(SocketListing::Empty),
         Err(error) => return Err(operation_error(transport, &error)),
     };
-    match MeasuredVersion::from_server_version(&version).filter(|v| v.supports_default_socket()) {
+    match MeasuredVersion::from_server_version(&version)
+        .filter(|v| v.supports_default_socket() && transport.binds_sessions())
+    {
         Some(measured) => observed_listing(&client, &socket, transport, measured, deadline).await,
         None => Ok(SocketListing::Unsupported(version)),
     }
@@ -882,7 +883,7 @@ pub(super) async fn poll_status_with(
     socket: &TmuxSocket,
     deadline: tokio::time::Instant,
 ) -> anyhow::Result<StatusPollDto> {
-    poll_sockets_with(transport, socket, None, deadline)
+    poll_sockets_with(transport, socket, None, true, deadline)
         .await?
         .own
 }
@@ -907,13 +908,16 @@ pub(super) async fn poll_sockets_with(
     transport: &dyn Transport,
     own: &TmuxSocket,
     default: Option<&TmuxSocket>,
+    binds_sessions: bool,
     deadline: tokio::time::Instant,
 ) -> anyhow::Result<SocketsPoll> {
     let remaining = || deadline.saturating_duration_since(tokio::time::Instant::now());
     let version = transport
         .exec_with_deadline(&TmuxClient::new(own).version_command(), remaining())
         .await?;
-    let Some(version) = MeasuredVersion::from_response(&version) else {
+    // A host that lists by name only (`HostPlatform::binds_sessions`) gets
+    // the poll of an unmeasured version.
+    let Some(version) = MeasuredVersion::from_response(&version).filter(|_| binds_sessions) else {
         // Neither titles nor claude were read.
         let unmeasured = || {
             Ok(StatusPollDto {
@@ -1081,8 +1085,8 @@ pub async fn poll_sockets_impl(
             control_generation: 0,
         })?;
     let transport = host.command(deadline);
-    // As in the list: no tmux line to a Windows or macOS host. The frontend
-    // marks the status stale on this error and keeps the list's code.
+    // As in the list: the system before the first tmux line. The frontend
+    // marks the status stale on an error and keeps the list's code.
     if is_windows(&host, &transport).await? {
         return super::windows::poll_sockets(state, &host, &transport, deadline).await;
     }
@@ -1092,6 +1096,7 @@ pub async fn poll_sockets_impl(
         &transport,
         &state.own_tmux_socket(),
         default_socket.as_ref(),
+        transport.binds_sessions(),
         deadline,
     )
     .await

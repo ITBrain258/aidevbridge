@@ -31,20 +31,21 @@ async fn run_finds_all_three_blocking_requirements_satisfied_on_the_real_vm() {
     t.dispose().await;
 }
 
-/// Host platforms spec 2026-12-12 §4: the test host is a Linux VM. The
-/// system probe finds Linux there, and the tool probes after it pass as in
-/// the test above.
+/// Host platforms spec 2026-12-12 §4: the test host is a Linux VM or a Mac.
+/// The system probe finds its system, and the tool probes after it pass as
+/// in the test above.
 #[tokio::test]
-async fn check_detects_linux_on_the_real_vm() {
+async fn check_detects_the_system_of_the_real_vm() {
     let Some(t) = common::connect_test_host().await else {
         return;
     };
     let check = preflight::check(&t).await.unwrap();
-    assert_eq!(
-        check.platform,
-        aidevbridge_lib::platform::HostPlatform::Linux,
-        "{check:?}"
-    );
+    // Linux, or macOS where `AIDEVBRIDGE_TEST_HOST_MACOS=1` says so.
+    let expected = match common::live_test_prefix() {
+        "" => aidevbridge_lib::platform::HostPlatform::Linux,
+        _ => aidevbridge_lib::platform::HostPlatform::MacOs,
+    };
+    assert_eq!(check.platform, expected, "{check:?}");
     assert!(check.tools.is_some(), "{check:?}");
     assert!(check.blocking_problem().is_none(), "{check:?}");
     t.dispose().await;

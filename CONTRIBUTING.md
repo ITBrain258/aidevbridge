@@ -157,6 +157,11 @@ AIDEVBRIDGE_TEST_HOST_KEY=<base64 key> AIDEVBRIDGE_TEST_SOCKET=abtest_20261020_r
   the servers of your own test sockets (`tmux -L <socket> kill-server`, for
   the base name and each suffix) and delete their leftover socket files.
   Never touch the `agentbridge` socket or anyone else's.
+- Against a Mac, also set `AIDEVBRIDGE_TEST_HOST_MACOS=1`: the tests' own
+  lines then get the `PATH` the app puts in front of its lines there
+  (`platform::MACOS_PATH`), so they find tmux from Homebrew or MacPorts.
+  Tests that need a bound session fail there, because a macOS host lists by
+  name only.
 - The remaining variables (`AIDEVBRIDGE_TEST_RSA_KEY` for the RSA branch,
   `AIDEVBRIDGE_VM_KEY_PATH` for a key file other than `~/.ssh/id_ed25519`)
   and the setup are documented in `src-tauri/tests/common/mod.rs` and

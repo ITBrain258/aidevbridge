@@ -293,6 +293,19 @@ async fn a_hash_in_the_start_directory_stays_literal() {
         .await
         .unwrap();
     assert_eq!(base.code, 0, "mktemp: {}", base.stderr);
+    // The physical path: on macOS `/tmp` leads to `/private/tmp`, and tmux
+    // names the folder without the link. On Linux both are the same.
+    let base = t
+        .exec(&remote::build(&[
+            "sh",
+            "-c",
+            "cd \"$1\" && pwd -P",
+            "sh",
+            base.stdout.trim(),
+        ]))
+        .await
+        .unwrap();
+    assert_eq!(base.code, 0, "pwd -P: {}", base.stderr);
     let base = base.stdout.trim().to_string();
     let marker = format!("zz_cwdhash_marker_{}", std::process::id());
     // Session name, directory, and whether the directory has a style marker

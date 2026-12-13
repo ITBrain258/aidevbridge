@@ -72,13 +72,20 @@ through a pull request, as always. The status column is kept current.
 ## Phase 3: macOS
 
 1. **Install tmux on the test Mac:** Homebrew and tmux, on the
-   maintainer's yes.
+   maintainer's yes. Done 2026-12-13 with MacPorts instead: Homebrew's
+   installer stops on an Intel Mac, and the maintainer chose MacPorts. The
+   Mac has the Xcode Command Line Tools, MacPorts 2.12.7 and tmux 3.8.
 2. **Measure:**
    - the `PATH` of SSH commands, and whether tmux and Claude are found there
    - which socket folder tmux uses
    - `ps` fields for the attach identity
    - the keychain and Claude Code over SSH
 3. **Implement:** the `PATH`, the macOS facts and the host check message.
+   Phase 3a (spec §11, branch `feat/host-platforms-3-macos`) built the
+   `PATH`, names only and the host check message, and lifted the block.
+   Phase 3b, the attach identity and with it the history, ending by
+   numeric identity, titles and the Claude status, needs a design and the
+   maintainer's word.
 4. **Acceptance on the Mac**, and a guide covering Remote Login, full disk
    access for remote users and Claude's keychain.
 

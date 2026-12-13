@@ -1,0 +1,63 @@
+=== integration_commands
+test a_bound_open_of_a_fresh_session_sends_no_history ... FAILED
+test a_bound_open_at_another_size_restores_every_line_exactly_once ... FAILED
+test a_bound_open_receives_osc8_links_on_tmux_36_only ... FAILED
+test a_bound_open_restores_the_pane_history_before_live_output ... FAILED
+test a_host_known_only_by_its_ecdsa_key_connects_without_a_prompt ... ok
+test a_hostile_session_name_is_rejected_and_creates_nothing ... ok
+test a_socket_without_a_server_lists_no_sessions ... ok
+test a_duplicate_user_name_is_an_end_error_not_a_silent_replacement ... ok
+test a_stalled_session_does_not_take_the_whole_connection_down ... FAILED
+test ack_backpressure_actually_stalls_and_then_resumes ... ok
+test an_externally_killed_session_emits_exactly_one_connection_lost_event ... ok
+test closing_a_terminal_deliberately_emits_no_connection_lost_event ... ok
+test connect_accepts_a_truly_unknown_real_host_key_after_an_explicit_accept_and_persists_it ... ok
+test connect_rejects_a_host_missing_from_known_hosts ... ok
+test connect_rejects_a_mismatched_key_with_a_distinct_message ... ok
+test connect_succeeds_with_the_real_hosts_actual_key ... ok
+test create_directory_creates_one_folder_and_tells_the_refusals_apart ... ok
+test disconnecting_a_host_deliberately_emits_no_connection_lost_event ... ok
+test closing_a_terminal_while_the_pump_task_is_blocked_on_the_ack_gate_unblocks_it_instead_of_leaking_it ... ok
+test ending_the_last_session_by_its_numeric_identity_succeeds_and_lists_nothing ... FAILED
+test full_round_trip_connect_create_open_write_echo_close ... ok
+test killing_a_session_deliberately_emits_no_connection_lost_event ... ok
+test killing_an_absent_session_is_success_not_a_failed_exit_code ... ok
+test disconnecting_a_host_while_the_pump_task_is_blocked_on_the_ack_gate_unblocks_it_instead_of_leaking_it ... ok
+test production_default_socket_is_agentbridge ... ok
+test open_terminal_twice_for_the_same_key_closes_the_first_channel_instead_of_leaking_it ... ok
+test result: FAILED. 20 passed; 6 failed; 0 ignored; 0 measured; 0 filtered out; finished in 33.07s
+=== integration_default_socket
+test a_default_socket_without_a_server_is_empty_and_stays_without_one ... FAILED
+test sessions_of_the_default_socket_are_listed_attached_and_left_unchanged ... ok
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.56s
+=== integration_preflight
+test run_finds_all_three_blocking_requirements_satisfied_on_the_real_vm ... ok
+test check_detects_linux_on_the_real_vm ... FAILED
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.42s
+=== integration_tmux
+test create_list_and_kill_session ... ok
+test history_limit_is_set_before_sessions_exist ... ok
+test a_hash_in_the_start_directory_stays_literal ... FAILED
+test kill_session_does_not_hit_a_prefix_sibling ... ok
+test kill_session_leaves_no_server_running_behind ... ok
+test remain_on_exit_and_terminal_overrides_are_applied ... ok
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.98s
+=== integration_pty
+test closing_frees_the_channel_slot ... ok
+test attach_yields_a_working_terminal ... ok
+test resize_reaches_the_remote_pane ... ok
+test open_attach_does_not_hit_a_prefix_sibling ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.06s
+=== integration_status_title
+test the_title_counts_only_below_an_agent_executable_and_within_codex_settings ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.41s
+=== integration_transport
+test exec_returns_stdout_and_exit_code ... ok
+test exec_reports_a_nonzero_code_when_the_remote_process_dies_by_signal ... ok
+test key_auth_error_survives_the_anyhow_boundary ... ok
+test exec_sends_eof_so_stdin_reading_commands_do_not_hang ... ok
+test nonzero_exit_is_reported_not_swallowed ... ok
+test rejected_host_key_fails_the_connection ... ok
+test rsa_key_authenticates_against_openssh_8_8_or_newer ... ok
+test rejected_host_key_is_actually_consulted_before_failing ... ok
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.78s

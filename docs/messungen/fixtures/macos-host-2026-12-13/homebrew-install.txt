@@ -1,0 +1,4 @@
+==> Running in non-interactive mode because `$NONINTERACTIVE` is set.
+Homebrew on macOS is only supported on Apple Silicon processors!
+BREW_INSTALL_RC=1
+       0

@@ -4102,21 +4102,16 @@ describe("mountSidebar: inventory freshness", () => {
     }
   });
 
-  // Host platforms spec 2026-12-12 §4.3: on a Windows or macOS host the list
+  // Host platforms spec 2026-12-12 §4.3: a list refused as a Windows host's
   // names the system, "Retry" is left out (the connection keeps the system it
   // found), and "New session" is blocked with its own reason.
-  it("names a Windows or macOS host and blocks New session there", () => {
+  it("names a Windows host and blocks New session there", () => {
     const cases = [
       {
         code: "windows_host",
         sentence:
           "This is a Windows host. aidevbridge works with Linux hosts for now; support for Windows hosts is in the works.",
         reason: "New session isn't possible on a Windows host yet.",
-      },
-      {
-        code: "macos_host",
-        sentence: "This is a macOS host. aidevbridge doesn't support macOS hosts yet: it can't open terminals there.",
-        reason: "New session isn't possible on a macOS host yet.",
       },
     ];
     for (const { code, sentence, reason } of cases) {

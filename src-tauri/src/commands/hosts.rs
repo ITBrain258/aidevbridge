@@ -573,7 +573,9 @@ pub async fn remove_host(id: String) -> Result<(), String> {
 pub struct PreflightReportDto {
     /// The host's system, as a code (`platform::HostPlatform`).
     pub platform: crate::platform::HostPlatform,
-    /// The system does not block (`HostPlatform::blocking_problem`).
+    /// The system passes: the app works with every system it tells apart
+    /// (Linux and its like and macOS on the tmux paths, Windows through
+    /// psmux). The host check shows it as the tick of the system row.
     pub platform_ok: bool,
     /// The tool probes ran. When they did not (a Windows host), the three
     /// rows below them say nothing, and the host check leaves them out.
@@ -598,7 +600,7 @@ impl From<crate::preflight::HostCheck> for PreflightReportDto {
     fn from(check: crate::preflight::HostCheck) -> Self {
         let blocking_problem = check.blocking_problem();
         let platform = check.platform;
-        let platform_ok = platform.blocking_problem().is_none();
+        let platform_ok = true;
         match check.tools {
             Some(r) => {
                 let tmux_ok = r.tmux_ok();

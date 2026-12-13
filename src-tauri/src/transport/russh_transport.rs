@@ -633,7 +633,7 @@ impl RusshTransport {
 /// The app sends no `LANG`; without a UTF-8 locale in a non-interactive SSH
 /// command (slim images, Alpine, BusyBox), tmux would otherwise show every
 /// non-ASCII character as `_`, the agents' frames too.
-fn attach_command_line(socket: &OwnSocket, session: &str) -> String {
+pub fn attach_command_line(socket: &OwnSocket, session: &str) -> String {
     let target = format!("={session}");
     let mut argv = vec!["tmux", "-u"];
     argv.extend_from_slice(&socket.args());

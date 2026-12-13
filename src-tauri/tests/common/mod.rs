@@ -6,9 +6,13 @@
 // import").
 use aidevbridge_lib::commands::{HostKeyRequest, HostKeyRequestSink};
 use aidevbridge_lib::ssh::AuthMethod;
-use aidevbridge_lib::transport::{HostKeyPolicy, HostSpec, RusshTransport};
+use aidevbridge_lib::tmux::OwnSocket;
+use aidevbridge_lib::transport::{
+    ExecResult, HostKeyPolicy, HostSpec, OperationControl, PtyHandle, RusshTransport, Transport,
+};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 /// Accepts every host key. ONLY for tests: in the product, `TofuPolicy`
 /// decides against known_hosts (spec 2026-07-25 §8.1).
@@ -282,11 +286,91 @@ pub fn rsa_key_path() -> Option<std::path::PathBuf> {
 }
 
 /// Connects to the test host, or returns `None` when none is configured.
-pub async fn connect_test_host() -> Option<RusshTransport> {
+pub async fn connect_test_host() -> Option<LiveHost> {
     let s = spec()?;
-    Some(
-        RusshTransport::connect(&s, Arc::new(AcceptAll), &key_auth_method())
+    let transport = RusshTransport::connect(&s, Arc::new(AcceptAll), &key_auth_method())
+        .await
+        .expect("Verbindung zum Testhost fehlgeschlagen");
+    Some(LiveHost::new(transport))
+}
+
+/// What the app puts in front of each line to the test host: its macOS
+/// `PATH` when `AIDEVBRIDGE_TEST_HOST_MACOS=1` says the host is a Mac
+/// (`platform::MACOS_PATH`), else nothing. The app finds the system with
+/// its probe; the tests take the variable, so a run against Linux sends no
+/// line more than before.
+pub fn live_test_prefix() -> &'static str {
+    match std::env::var("AIDEVBRIDGE_TEST_HOST_MACOS").as_deref() {
+        Ok("1") => aidevbridge_lib::platform::MACOS_PATH,
+        _ => "",
+    }
+}
+
+/// The test host's connection as the suites use it: the lines of a raw
+/// `RusshTransport` with `live_test_prefix` in front, as the app's
+/// `CommandTransport` sends them. Everything else goes to the transport
+/// (`Deref`).
+pub struct LiveHost {
+    transport: RusshTransport,
+    prefix: &'static str,
+}
+
+impl std::ops::Deref for LiveHost {
+    type Target = RusshTransport;
+    fn deref(&self) -> &RusshTransport {
+        &self.transport
+    }
+}
+
+impl LiveHost {
+    pub fn new(transport: RusshTransport) -> Self {
+        Self {
+            transport,
+            prefix: live_test_prefix(),
+        }
+    }
+
+    /// `RusshTransport::open_attach` with the prefix in front of the attach
+    /// line, as the app opens a terminal by name.
+    pub async fn open_attach(
+        &self,
+        socket: &OwnSocket,
+        session: &str,
+        cols: u16,
+        rows: u16,
+    ) -> anyhow::Result<PtyHandle> {
+        if self.prefix.is_empty() {
+            return self
+                .transport
+                .open_attach(socket, session, cols, rows)
+                .await;
+        }
+        let line = format!(
+            "{}{}",
+            self.prefix,
+            aidevbridge_lib::transport::russh_transport::attach_command_line(socket, session)
+        );
+        let control = OperationControl::new(Duration::from_secs(15));
+        Ok(self
+            .transport
+            .open_attach_pending(line, cols, rows, control, None)
+            .await?
+            .confirm())
+    }
+}
+
+#[async_trait::async_trait]
+impl Transport for LiveHost {
+    async fn exec_with_deadline(
+        &self,
+        line: &str,
+        timeout: Duration,
+    ) -> anyhow::Result<ExecResult> {
+        self.transport
+            .exec_with_deadline(&format!("{}{line}", self.prefix), timeout)
             .await
-            .expect("Verbindung zum Testhost fehlgeschlagen"),
-    )
+    }
+    async fn dispose(&self) {
+        self.transport.dispose().await;
+    }
 }

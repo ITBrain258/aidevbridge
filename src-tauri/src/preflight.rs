@@ -107,11 +107,7 @@ impl PreflightReport {
     /// digit, or a major version below 3.
     fn tmux_problem(&self) -> Option<String> {
         match &self.tmux_version {
-            None => Some(
-                "tmux is not installed on this host (need >= 3.0). Install it with the \
-                 host's package manager, for example: sudo apt install tmux"
-                    .into(),
-            ),
+            None => Some(TMUX_MISSING.into()),
             Some(v) => match parse_major_version(v) {
                 // "Refuse when in doubt" on purpose: it is unknown whether
                 // >= 3.0 holds, and the preflight should name concrete
@@ -142,16 +138,26 @@ pub struct HostCheck {
 }
 
 impl HostCheck {
-    /// The system's reason first: on macOS a passing tool check would
-    /// promise terminals the app cannot open yet. A Windows host has no tool
-    /// probes; its psmux check is `commands::windows::preflight`.
+    /// The tools' reason. A Windows host has no tool probes; its psmux check
+    /// is `commands::windows::preflight`. On macOS a missing tmux names the
+    /// package managers there.
     pub fn blocking_problem(&self) -> Option<String> {
-        if let Some(problem) = self.platform.blocking_problem() {
-            return Some(problem.to_string());
+        let problem = self.tools.as_ref()?.blocking_problem()?;
+        if self.platform == HostPlatform::MacOs && problem == TMUX_MISSING {
+            return Some(TMUX_MISSING_MACOS.into());
         }
-        self.tools.as_ref()?.blocking_problem()
+        Some(problem)
     }
 }
+
+const TMUX_MISSING: &str = "tmux is not installed on this host (need >= 3.0). Install it with \
+     the host's package manager, for example: sudo apt install tmux";
+
+/// The same on macOS, which has no tmux of its own. Homebrew supports only
+/// Apple silicon (its installer stops on an Intel Mac, measured 2026-12-13);
+/// MacPorts has tmux for both.
+const TMUX_MISSING_MACOS: &str = "tmux is not installed on this Mac (need >= 3.0). Install it \
+     with Homebrew (brew install tmux) or MacPorts (sudo port install tmux)";
 
 /// Detects the system (`platform::detect`), then runs the tool probes of
 /// `run` where they make sense.
@@ -734,10 +740,9 @@ mod run_tests {
         );
     }
 
-    /// On macOS the tool probes run, so the rows show what the host has, but
-    /// the system's message blocks even when all of them pass.
+    /// On macOS the tool probes run and decide, as on Linux.
     #[tokio::test]
-    async fn check_blocks_a_macos_host_with_passing_tools() {
+    async fn check_passes_a_macos_host_with_passing_tools() {
         let t = ScriptedTransport::new(vec![
             ok("Darwin 25.6.0\n"),
             ok("tmux 3.6a\n"),
@@ -746,9 +751,25 @@ mod run_tests {
         ]);
         let check = check(&t).await.unwrap();
         assert_eq!(check.platform, HostPlatform::MacOs);
-        let tools = check.tools.as_ref().unwrap();
-        assert!(tools.blocking_problem().is_none());
-        let problem = check.blocking_problem().unwrap();
-        assert!(problem.starts_with("this is a macOS host."), "{problem}");
+        assert!(check.tools.as_ref().unwrap().blocking_problem().is_none());
+        assert_eq!(check.blocking_problem(), None);
+    }
+
+    /// Without tmux, a Mac is told about its own package managers instead of
+    /// `apt`; a Linux host keeps its message.
+    #[tokio::test]
+    async fn a_mac_without_tmux_names_homebrew_and_macports() {
+        for (probe, expected) in [
+            ("Darwin 25.6.0\n", TMUX_MISSING_MACOS),
+            ("Linux 6.8.0-49-generic\n", TMUX_MISSING),
+        ] {
+            let t = ScriptedTransport::new(vec![ok(probe), failed(), ok(""), ok("")]);
+            let check = check(&t).await.unwrap();
+            assert_eq!(
+                check.blocking_problem().as_deref(),
+                Some(expected),
+                "{probe}"
+            );
+        }
     }
 }
