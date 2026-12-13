@@ -40,7 +40,6 @@ import { isAndroid } from "../platform";
 const NEW_SESSION_BLOCKED_TITLE: Record<NewSessionBlock, TranslationKey> = {
   shell_stdout: "sidebar.action.newSessionShellOutput",
   windows_host: "sidebar.action.newSessionWindowsHost",
-  macos_host: "sidebar.action.newSessionMacosHost",
 };
 
 /** The sentence of a failed session list per error code; any other code gets
@@ -48,13 +47,12 @@ const NEW_SESSION_BLOCKED_TITLE: Record<NewSessionBlock, TranslationKey> = {
  * own sentence, because "Retry" only helps once its startup file is cleaned
  * up: `shell_stdout` is text on standard output, `shell_output` messages on
  * standard error or only empty lines (`commands/inventory.rs::VersionAnswer`).
- * `windows_host` and `macos_host` name a system the app does not work with
- * yet (host platforms spec 2026-12-12 §4.3). */
+ * `windows_host` names a Windows host whose list reached the tmux paths
+ * (host platforms spec 2026-12-12 §4.3). */
 const SESSION_LIST_MESSAGES: Partial<Record<string, TranslationKey>> = {
   shell_stdout: "sidebar.sessions.shellOutput",
   shell_output: "sidebar.sessions.shellMessages",
   windows_host: "sidebar.sessions.windowsHost",
-  macos_host: "sidebar.sessions.macosHost",
 };
 
 /** The server and session that a "Kill" question means. Without a binding
@@ -1476,7 +1474,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     retry.addEventListener("click", () => { if (!disposed) opts.onReloadSessions(host.id); });
     // On a system the app does not work with yet, another try gives the same
     // answer: the connection keeps the system it found.
-    if (error.code !== "windows_host" && error.code !== "macos_host") actions.appendChild(retry);
+    if (error.code !== "windows_host") actions.appendChild(retry);
     appendNoticeDetails(notice, actions, {
       host,
       kind: socket === "default" ? "tmuxList" : "sessionList",

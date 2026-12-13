@@ -21,6 +21,14 @@ pub(crate) const UNIX_PROBE: &str = "uname -sr";
 /// 2026-12-12). It also answers when PowerShell is the default shell.
 pub(crate) const WINDOWS_PROBE: &str = "cmd.exe /c ver";
 
+/// Goes in front of every command line to a macOS host. An SSH command there
+/// gets only the system folders on its `PATH` (`/usr/bin:/bin:/usr/sbin:/sbin`,
+/// measured on macOS 26.7 over its OpenSSH), so tmux from Homebrew
+/// (`/opt/homebrew/bin` on Apple silicon, `/usr/local/bin` on Intel) or
+/// MacPorts (`/opt/local/bin`) would not be found. The folders come after
+/// the `PATH` the command has, so the system's own programs keep their place.
+pub const MACOS_PATH: &str = r#"PATH="${PATH:-/usr/bin:/bin}:/opt/homebrew/bin:/usr/local/bin:/opt/local/bin"; export PATH; "#;
+
 /// The system a host runs, as far as the app tells them apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -40,22 +48,22 @@ pub enum HostPlatform {
 }
 
 impl HostPlatform {
-    /// Why the app cannot work with a host of this system yet, in the words
-    /// of the host check. It starts in lower case, like the other reasons of
-    /// `PreflightReport::blocking_problem`: the host check puts
-    /// "Cannot continue: " in front of it.
-    pub fn blocking_problem(self) -> Option<&'static str> {
+    /// Whether the app binds the sessions of a host of this system to their
+    /// tmux identity when the tmux version is measured. Not on macOS: the
+    /// attach confirmation of a bound open (`tmux/attach_confirmation.rs`)
+    /// and the status scripts read `/proc`, which macOS does not have. A
+    /// macOS host lists and opens by name, as any host with an unmeasured
+    /// tmux does.
+    pub fn binds_sessions(self) -> bool {
+        !matches!(self, Self::MacOs)
+    }
+
+    /// What goes in front of every command line to a host of this system:
+    /// `MACOS_PATH` on macOS, nothing elsewhere.
+    pub fn command_prefix(self) -> &'static str {
         match self {
-            // `attach_confirmation.rs` reads `/proc` to confirm a terminal,
-            // and macOS has none: the list would work, but no terminal would
-            // open.
-            Self::MacOs => Some(
-                "this is a macOS host. aidevbridge doesn't support macOS hosts yet: it \
-                 can't open terminals there.",
-            ),
-            // A Windows host goes through psmux (`commands::windows`); its
-            // host check asks for psmux instead of the tool probes.
-            Self::Windows | Self::Linux | Self::Wsl | Self::OtherUnix | Self::Unknown => None,
+            Self::MacOs => MACOS_PATH,
+            Self::Linux | Self::Wsl | Self::Windows | Self::OtherUnix | Self::Unknown => "",
         }
     }
 
@@ -241,7 +249,7 @@ mod tests {
     async fn other_unix_systems_keep_the_linux_behaviour() {
         let (platform, _) = detected(vec![ok("FreeBSD 14.1-RELEASE\n")]).await;
         assert_eq!(platform, HostPlatform::OtherUnix);
-        assert!(platform.blocking_problem().is_none());
+        assert_eq!(platform.command_prefix(), "");
         assert!(platform.runs_posix_probes());
     }
 
@@ -297,14 +305,17 @@ mod tests {
         ])
         .await;
         assert_eq!(platform, HostPlatform::Unknown);
-        assert!(platform.blocking_problem().is_none());
+        assert_eq!(platform.command_prefix(), "");
         assert!(platform.runs_posix_probes());
     }
 
+    /// Only macOS gets a line in front; the others keep their lines as they
+    /// were before the app told systems apart.
     #[test]
-    fn only_macos_blocks_with_its_own_message() {
-        let macos = HostPlatform::MacOs.blocking_problem().unwrap();
-        assert!(macos.starts_with("this is a macOS host."), "{macos}");
+    fn only_macos_puts_its_path_in_front() {
+        assert_eq!(HostPlatform::MacOs.command_prefix(), MACOS_PATH);
+        assert!(MACOS_PATH.contains("/opt/local/bin"));
+        assert!(MACOS_PATH.ends_with("export PATH; "));
         for platform in [
             HostPlatform::Windows,
             HostPlatform::Linux,
@@ -312,7 +323,21 @@ mod tests {
             HostPlatform::OtherUnix,
             HostPlatform::Unknown,
         ] {
-            assert!(platform.blocking_problem().is_none(), "{platform:?}");
+            assert_eq!(platform.command_prefix(), "", "{platform:?}");
+        }
+    }
+
+    #[test]
+    fn only_macos_stays_at_names() {
+        assert!(!HostPlatform::MacOs.binds_sessions());
+        for platform in [
+            HostPlatform::Windows,
+            HostPlatform::Linux,
+            HostPlatform::Wsl,
+            HostPlatform::OtherUnix,
+            HostPlatform::Unknown,
+        ] {
+            assert!(platform.binds_sessions(), "{platform:?}");
         }
     }
 

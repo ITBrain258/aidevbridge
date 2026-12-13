@@ -1,0 +1,36 @@
+== sw_vers
+ProductName:		macOS
+ProductVersion:		26.7.3
+BuildVersion:		25G342
+== uname -sr
+Darwin 25.6.0
+== uname -m
+x86_64
+== login shell
+/bin/zsh
+== PATH of an SSH command
+/usr/bin:/bin:/usr/sbin:/sbin
+== TMPDIR set
+yes
+== TMUX_TMPDIR set
+no
+== /tmp
+lrwxr-xr-x@ private/tmp
+== command -v tmux (SSH PATH)
+not found
+== command -v tmux (with the app's PATH)
+/opt/local/bin/tmux
+== tmux -V
+tmux 3.8
+== base64 -d
+hello
+== /proc
+/proc: No such file or directory
+== ps fields of this shell
+<pid> <ppid>   501   501   501 Ss   ??       Sun Dec 13 16:02:05 2026     sh
+== lsof txt of this shell
+n/bin/bash
+== tty without a terminal
+not a tty
+== claude
+not found

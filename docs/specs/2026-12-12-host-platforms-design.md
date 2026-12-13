@@ -268,8 +268,9 @@ puts "Cannot continue: " in front of them.
   hosts for now; support for Windows hosts is in the works." The message does
   not point to WSL: a Linux system in WSL with its own SSH server should work
   as a host, but that has not been measured.
-- **macOS, blocking:** "this is a macOS host. aidevbridge doesn't support
-  macOS hosts yet: it can't open terminals there." The tool probes
+- **macOS, blocking (until phase 3a, §11.3):** "this is a macOS host.
+  aidevbridge doesn't support macOS hosts yet: it can't open terminals
+  there." The tool probes
   still run there, so the rows show what the host has. The attach check reads
   `/proc` (`tmux/attach_confirmation.rs`, `WRAPPER` under `set -e`), so on
   macOS a list would show but no terminal would open. On the test Mac
@@ -387,7 +388,7 @@ anyway: a Windows session has no numeric binding (§10.3).
 
 `platform_gate` still refuses a Windows host. No command of a Windows host
 reaches it; a tmux or POSIX line that did would be a mistake of the app.
-macOS stays blocked as in §4.2.
+macOS stays blocked as in §4.2; phase 3a lifts that block (§11).
 
 ### 10.2 Host shell
 
@@ -518,3 +519,92 @@ and the cause is not known.
 - A Windows column in the hand acceptance (`docs/abnahme-handarbeit.md`),
   checked by hand with keyboard and screen reader, and the Claude status
   in the app (the standard account has no Claude Code).
+
+## 11. What phase 3a built (addendum of 2026-12-13)
+
+Since the branch `feat/host-platforms-3-macos`, macOS hosts work on the
+tmux paths, with less than Linux offers: by name only (§11.2). This section
+records what was built and where it differs from §3.2 and §4.2. The
+measurement is in
+[messung-2026-12-13-macos-host.md](../messungen/messung-2026-12-13-macos-host.md).
+
+### 11.1 `PATH` in front of every line
+
+An SSH command on the test Mac gets `PATH=/usr/bin:/bin:/usr/sbin:/sbin`
+(macOS 26.7.3, zsh as the login shell), so it finds no tmux from Homebrew or
+MacPorts. Once the connection knows the host runs macOS, the app puts
+`platform::MACOS_PATH` in front of every line:
+
+```sh
+PATH="${PATH:-/usr/bin:/bin}:/opt/homebrew/bin:/usr/local/bin:/opt/local/bin"; export PATH;
+```
+
+- **Where:** in `CommandTransport` for every command, and in front of the
+  terminal's attach line, by name and bound. The probe of §4.1 goes out
+  without it.
+- **Order:** the folders come after the `PATH` the command has, so the
+  system's own programs keep their place.
+- **Other systems:** the prefix is empty on Linux, WSL, other Unix systems
+  and unknown ones, so their lines stay byte for byte the same. Hermetic
+  tests send the same commands to a Linux and a macOS host and compare the
+  lines one by one.
+
+### 11.2 Names only
+
+A macOS host lists and opens its sessions by name, whatever its tmux version
+(`HostPlatform::binds_sessions`). Three parts of a bound session read
+`/proc`, which macOS does not have:
+- the attach confirmation (`tmux/attach_confirmation.rs`);
+- the agent of a pane (`status/title.rs`);
+- the parent pid of a Claude row (`status.rs`).
+
+With a measured version (3.0, 3.3a, 3.4, 3.6), a Mac would otherwise get
+bound rows, and every open of them would fail closed.
+
+What a macOS host goes without, the same as a Linux host with an unmeasured
+tmux:
+- the history when a terminal opens;
+- the numeric identity for ending a session;
+- titles and the Claude status (the poll stops after `tmux -V`);
+- sessions on the default socket (it shows only its version).
+
+The test Mac has tmux 3.8 from MacPorts, which is unmeasured anyway.
+
+The rows carry `unmeasured_tmux_version` and the reason "tmux version is not
+a measured 3.0/3.3a/3.4/3.6 inventory". On a Mac with a measured version
+that reason is not accurate; phase 3b replaces it.
+
+The attach identity for macOS (§3.2: `ps -o` fields, a start time to the
+second) needs a design of its own and is phase 3b. Until then, names only
+replaces the block of §4.2.
+
+### 11.3 Host check
+
+- The system row passes on macOS, and the tool probes decide, as on Linux.
+- Without tmux the message is: "tmux is not installed on this Mac (need >=
+  3.0). Install it with Homebrew (brew install tmux) or MacPorts (sudo port
+  install tmux)". Homebrew's installer stops on an Intel Mac ("Homebrew on
+  macOS is only supported on Apple Silicon processors!", measured
+  2026-12-13), so the message names MacPorts too.
+- The code `macos_host` of §4.3 is gone from the backend and the frontend,
+  together with its three texts.
+
+### 11.4 Measured on 2026-12-13
+
+See the [measurement](../messungen/messung-2026-12-13-macos-host.md). In
+short: the app's own paths work on the test Mac. That covers the list, a new
+session, opening a terminal by name, input and output, a resize, ending a
+session, folders, the host check and the PTY and transport suites. Every
+failing live test needs a binding, `/proc` or a Linux `/tmp`.
+
+### 11.5 Still open
+
+- Phase 3b: the attach identity, the history, ending by numeric identity,
+  titles and the Claude status on macOS. This needs a design and the
+  maintainer's word.
+- The texts of phase 4: `firstRun.checked.system` and the README still say
+  that macOS hosts are not supported.
+- Apple silicon: `/opt/homebrew/bin` is untested, because the test Mac is
+  an Intel Mac.
+- Claude Code on the Mac: not installed, so there is no status acceptance.
+- A run of the app itself against the Mac, and the hand acceptance.

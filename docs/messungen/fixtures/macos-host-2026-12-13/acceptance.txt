@@ -1,0 +1,14 @@
+uebersprungen: AIDEVBRIDGE_VM_PASSWORD nicht gesetzt -- Passwort-Zweig (Konto aus AIDEVBRIDGE_VM_PASSWORD_USER) laesst sich ohne dieses Passwort nicht pruefen
+test connect_succeeds_via_password_when_configured ... ok
+uebersprungen (ssh-agent-Zweig): ssh-agent not reachable. On Windows 11 the service is disabled by default — start it with: Set-Service ssh-agent -StartupType Automatic; Start-Service ssh-agent -- ssh-agent auf diesem Rechner nicht erreichbar oder ohne passende Identitaet fuer <user>@<host>, siehe docs/abnahme-handarbeit.md
+test connect_succeeds_via_ssh_agent_when_available ... ok
+test connect_succeeds_via_stored_key ... ok
+test disconnecting_a_not_yet_assigned_host_id_is_a_harmless_noop_while_connect_is_in_flight ... ok
+test editing_a_connected_host_disconnects_removes_and_readds ... ok
+test removing_a_connected_host_disconnects_and_removes_from_settings ... ok
+test list_directories_sees_a_symlinked_directory_and_distinguishes_denied_from_notfound ... ok
+test session_lifecycle_create_open_send_receive_close_no_attach_remains_disconnect ... ok
+test tofu_reject_leaves_known_hosts_untouched_and_accept_appends_a_byte_identical_line ... ok
+test seven_failure_branches_are_pairwise_distinguishable ... ok
+test two_terminals_on_one_host_survive_beyond_the_stall_timeout ... ok
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 49.54s

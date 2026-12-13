@@ -79,6 +79,29 @@ fn failed_exec(stderr: &str) -> ExecResult {
     }
 }
 
+/// A host that lists by name only (`HostPlatform::binds_sessions`, macOS)
+/// polls as with an unmeasured tmux: after `tmux -V` nothing goes out, so no
+/// inventory, no title script and no claude, each of which reads `/proc`
+/// or would bind.
+#[tokio::test]
+async fn a_poll_without_binding_stops_after_the_version() {
+    let default = TmuxSocket::default_named("dflt");
+    let t = ScriptedTransport::new(vec![poll_exec("tmux 3.6\n")]);
+    let polled = poll_sockets_with(
+        &t,
+        &sock(),
+        Some(&default),
+        false,
+        tokio::time::Instant::now() + COMMAND_TIMEOUT,
+    )
+    .await
+    .unwrap();
+    assert_eq!(*t.calls.lock().unwrap(), 1);
+    let own = polled.own.unwrap();
+    assert!(!own.complete);
+    assert!(own.sessions.is_empty());
+}
+
 /// Standard-socket spec 2026-10-25 §6.3: both sockets in one poll, each with
 /// its own inventory and titles; claude only once. The scripted transport
 /// answers at once, so the own socket's commands go out first here; in the
@@ -98,6 +121,7 @@ async fn one_poll_reads_both_sockets_and_claude_once() {
         &t,
         &sock(),
         Some(&default),
+        true,
         tokio::time::Instant::now() + COMMAND_TIMEOUT,
     )
     .await
@@ -188,6 +212,7 @@ async fn the_default_socket_is_read_while_the_own_socket_waits() {
             &t,
             &sock(),
             Some(&default),
+            true,
             tokio::time::Instant::now() + COMMAND_TIMEOUT,
         ),
     )
@@ -293,6 +318,7 @@ async fn the_default_socket_fails_or_ends_on_its_own() {
             &t,
             &sock(),
             Some(&default),
+            true,
             tokio::time::Instant::now() + COMMAND_TIMEOUT,
         )
         .await
@@ -1689,10 +1715,10 @@ async fn the_host_check_of_a_windows_host_goes_through_the_host_shell() {
     hermetic_finish(fixture, &state).await;
 }
 
-/// A macOS host shows its tool rows, but the system's message comes first,
-/// even when every tool passes.
+/// A macOS host passes the system row; its tools decide, and a missing tmux
+/// names the package managers of a Mac.
 #[test]
-fn preflight_dto_of_a_macos_host_names_the_system_before_the_tools() {
+fn preflight_dto_of_a_macos_host_is_decided_by_the_tools() {
     for tmux_version in [None, Some("3.6")] {
         let dto = PreflightReportDto::from(crate::preflight::HostCheck {
             platform: crate::platform::HostPlatform::MacOs,
@@ -1703,11 +1729,16 @@ fn preflight_dto_of_a_macos_host_names_the_system_before_the_tools() {
                 shell_output: None,
             }),
         });
-        assert!(!dto.platform_ok);
+        assert!(dto.platform_ok);
         assert!(dto.tools_checked);
         assert_eq!(dto.tmux_ok, tmux_version.is_some());
-        let problem = dto.blocking_problem.as_deref().unwrap();
-        assert!(problem.starts_with("this is a macOS host."), "{problem}");
+        match tmux_version {
+            Some(_) => assert_eq!(dto.blocking_problem, None),
+            None => {
+                let problem = dto.blocking_problem.as_deref().unwrap();
+                assert!(problem.contains("brew install tmux"), "{problem}");
+            }
+        }
     }
 }
 
@@ -3922,21 +3953,39 @@ async fn a_windows_host_lists_through_the_host_shell_only() {
     hermetic_finish(fixture, &state).await;
 }
 
-/// A macOS host fails the list with its own code: the list would work, but no
-/// terminal would open there.
-#[tokio::test]
-async fn a_macos_host_fails_the_list_with_its_own_code() {
-    let (fixture, state) = hermetic_list_host(vec![(Some(0), "Darwin 25.6.0\n", "")]).await;
+/// The lines of a macOS host are those of a Linux host with
+/// `platform::MACOS_PATH` in front, each after the probe; the probe itself
+/// goes out bare.
+fn assert_macos_lines(linux: &[String], macos: &[String]) {
+    let prefix = crate::platform::MACOS_PATH;
+    assert!(linux.len() >= 2, "{linux:?}");
+    assert_eq!(linux.len(), macos.len(), "{linux:?}\n{macos:?}");
+    assert_eq!(macos[0], crate::platform::UNIX_PROBE);
+    for (linux, macos) in linux.iter().zip(macos).skip(1) {
+        assert!(!linux.starts_with(prefix), "{linux}");
+        assert_eq!(macos.strip_prefix(prefix), Some(linux.as_str()), "{macos}");
+    }
+}
 
-    let error = hermetic_list(&state).await.expect_err("no list on macOS");
-    assert_eq!(error.code, MACOS_HOST, "{}", error.message);
-    assert!(
-        error.message.starts_with("this is a macOS host."),
-        "{}",
-        error.message
-    );
-    assert_eq!(fixture.control_commands(), [crate::platform::UNIX_PROBE]);
-    hermetic_finish(fixture, &state).await;
+/// A macOS host lists its sessions on the tmux paths, with the same lines
+/// and the same result as a Linux host.
+#[tokio::test]
+async fn a_macos_host_lists_with_the_linux_lines_behind_its_path() {
+    let mut runs = Vec::new();
+    for probe in ["Linux 6.8.0-49-generic\n", "Darwin 25.6.0\n"] {
+        let (fixture, state) = hermetic_list_host(vec![
+            (Some(0), probe, ""),
+            (Some(0), "tmux 3.8\n", ""),
+            (Some(0), "work\n", ""),
+        ])
+        .await;
+        let listed = format!("{:?}", hermetic_list(&state).await);
+        runs.push((listed, fixture.control_commands()));
+        hermetic_finish(fixture, &state).await;
+    }
+    assert_eq!(runs[0].0, runs[1].0);
+    assert!(runs[1].0.contains("\"work\""), "{}", runs[1].0);
+    assert_macos_lines(&runs[0].1, &runs[1].1);
 }
 
 /// On Linux the probe runs once per connection; each further list starts
@@ -4352,16 +4401,114 @@ async fn create_session_stops_when_its_version_question_fails() {
     fixture.finish(2).await;
 }
 
-/// Host platforms spec 2026-12-12 §4.3: on macOS tmux would create the
-/// session, but no terminal could open it. Nothing goes out after the probe,
-/// even before a list has run.
+/// A Mac with a measured tmux (here 3.6) lists by name: it sends the lines of
+/// a Linux host with an unmeasured tmux (3.8) and gets the same rows, never
+/// the inventory query whose binding an open would confirm through `/proc`.
 #[tokio::test]
-async fn create_session_refuses_a_macos_host_before_any_tmux_command() {
-    let (created, commands) = create_on_scripted_host(vec![(Some(0), "Darwin 25.6.0\n", "")]).await;
+async fn a_macos_host_with_a_measured_tmux_lists_by_name_only() {
+    let mut runs = Vec::new();
+    for (probe, version) in [
+        ("Linux 6.8.0-49-generic\n", "tmux 3.8\n"),
+        ("Darwin 25.6.0\n", "tmux 3.6\n"),
+    ] {
+        let (fixture, state) = hermetic_list_host(vec![
+            (Some(0), probe, ""),
+            (Some(0), version, ""),
+            (Some(0), "work\n", ""),
+        ])
+        .await;
+        let listed = hermetic_list(&state).await.expect("names");
+        let rows = format!("{:?}", listed.own.sessions);
+        let mut commands = fixture.control_commands();
+        // The version lines differ only in the answer, not in the line.
+        assert_eq!(commands.len(), 3, "{commands:?}");
+        runs.push((rows, std::mem::take(&mut commands)));
+        hermetic_finish(fixture, &state).await;
+    }
+    assert_eq!(runs[0].0, runs[1].0);
+    assert!(
+        runs[1].0.contains("unmeasured_tmux_version"),
+        "{}",
+        runs[1].0
+    );
+    assert_macos_lines(&runs[0].1, &runs[1].1);
+}
 
-    let error = created.expect_err("nothing may be created");
-    assert_eq!(error.kind, "macos_host", "{}", error.message);
-    assert_eq!(commands, [crate::platform::UNIX_PROBE]);
+/// A Mac with a measured tmux (3.6) binds neither socket: the list names
+/// only the default socket's version, and the poll stops after `tmux -V`.
+/// No line carries the inventory query, the title script or claude, each of
+/// which binds or reads `/proc`. Without any one of the three switches of
+/// `HostPlatform::binds_sessions` (list, default socket, poll) more lines go
+/// out.
+#[tokio::test]
+async fn a_macos_host_with_a_measured_tmux_binds_neither_socket() {
+    let (fixture, state) = hermetic_list_host(vec![
+        (Some(0), "Darwin 25.6.0\n", ""),
+        (Some(0), "tmux 3.6\n", ""),
+        (Some(0), "work\n", ""),
+        (Some(0), "3.6\n", ""),
+        (Some(0), "tmux 3.6\n", ""),
+    ])
+    .await;
+    let listed = tokio::time::timeout(
+        Duration::from_secs(8),
+        list_sockets_impl(&state, "hermetic-h0".into(), true),
+    )
+    .await
+    .unwrap()
+    .expect("list");
+    assert_eq!(listed.own.sessions.len(), 1, "{:?}", listed.own);
+    let default = listed.default.expect("default socket asked");
+    assert_eq!(
+        default.unsupported_version.as_deref(),
+        Some("3.6"),
+        "{default:?}"
+    );
+    assert!(default.sessions.is_empty(), "{default:?}");
+
+    let polled = tokio::time::timeout(
+        Duration::from_secs(8),
+        poll_sockets_impl(&state, "hermetic-h0".into(), true),
+    )
+    .await
+    .unwrap()
+    .expect("poll");
+    assert!(!polled.own.poll.expect("own poll").complete);
+
+    let commands = fixture.control_commands();
+    assert_eq!(commands.len(), 5, "{commands:?}");
+    for line in &commands[1..] {
+        let bare = line
+            .strip_prefix(crate::platform::MACOS_PATH)
+            .unwrap_or_else(|| panic!("without the macOS PATH: {line}"));
+        let argv = crate::remote::command::decoded_argv(bare).join(" ");
+        for bound in ["pane_pid", "aidevbridge-panes", "claude"] {
+            assert!(!argv.contains(bound), "{argv}");
+        }
+    }
+    hermetic_finish(fixture, &state).await;
+}
+
+/// A new session on a macOS host sends the Linux lines with the macOS
+/// `PATH` in front.
+#[tokio::test]
+async fn create_session_on_a_macos_host_sends_the_linux_lines_behind_its_path() {
+    let mut runs = Vec::new();
+    for probe in ["Linux 6.8.0-49-generic\n", "Darwin 25.6.0\n"] {
+        let (created, commands) = create_on_scripted_host(vec![
+            (Some(0), probe, ""),
+            (Some(0), "tmux 3.8\n", ""),
+            (
+                Some(1),
+                "",
+                "no server running on /tmp/tmux-501/hermetic_socket\n",
+            ),
+        ])
+        .await;
+        runs.push((format!("{created:?}"), commands));
+    }
+    assert_eq!(runs[0].0, runs[1].0);
+    assert_macos_lines(&runs[0].1, &runs[1].1);
 }
 
 /// The status poll and the folder commands go through the host shell of a
@@ -4471,48 +4618,59 @@ async fn a_windows_path_on_a_linux_host_sends_no_folder_line() {
     hermetic_finish(fixture, &state).await;
 }
 
-/// Opening a terminal and ending a session send no tmux line either, and a
-/// refused open leaves no terminal entry behind.
+/// Opening a terminal by name on a macOS host attaches with the Linux line
+/// behind the macOS `PATH`, on the terminal connection too; ending the
+/// session sends the Linux lines behind it as well.
 #[tokio::test]
-async fn open_and_kill_send_nothing_after_the_probe_on_macos() {
-    let (fixture, state) = hermetic_list_host(vec![(Some(0), "Darwin 25.6.0\n", "")]).await;
-
-    let opened = tokio::time::timeout(
-        Duration::from_secs(8),
-        open_terminal_impl(
-            &state,
-            NullSink,
-            "hermetic-h0".into(),
-            "work".into(),
-            80,
-            24,
-        ),
-    )
-    .await
-    .unwrap();
-    let error = opened.expect_err("no attach on macOS");
-    assert!(error.starts_with("this is a macOS host."), "{error}");
-    assert!(state.terminals.lock().unwrap().is_empty());
-    assert!(state.terminals.lock().unwrap().pending.is_empty());
-
-    let killed = tokio::time::timeout(
-        Duration::from_secs(8),
-        kill_session_impl(
-            &state,
-            "hermetic-h0".into(),
-            SocketKind::App,
-            "work".into(),
-            None,
-            None,
-            None,
-        ),
-    )
-    .await
-    .unwrap();
-    let error = killed.expect_err("no kill on macOS");
-    assert!(error.starts_with("this is a macOS host."), "{error}");
-    assert_eq!(fixture.control_commands(), [crate::platform::UNIX_PROBE]);
-    hermetic_finish(fixture, &state).await;
+async fn open_and_kill_on_a_macos_host_send_the_linux_lines_behind_its_path() {
+    let mut runs = Vec::new();
+    for probe in ["Linux 6.8.0-49-generic\n", "Darwin 25.6.0\n"] {
+        let (fixture, state) = hermetic_list_host(vec![(Some(0), probe, "")]).await;
+        tokio::time::timeout(
+            Duration::from_secs(8),
+            open_terminal_impl(
+                &state,
+                NullSink,
+                "hermetic-h0".into(),
+                "work".into(),
+                80,
+                24,
+            ),
+        )
+        .await
+        .unwrap()
+        .expect("attach by name");
+        let killed = tokio::time::timeout(
+            Duration::from_secs(8),
+            kill_session_impl(
+                &state,
+                "hermetic-h0".into(),
+                SocketKind::App,
+                "work".into(),
+                None,
+                None,
+                None,
+            ),
+        )
+        .await
+        .unwrap();
+        let terminal: Vec<String> = fixture
+            .commands()
+            .into_iter()
+            .filter(|(leg, _)| *leg == 1)
+            .map(|(_, line)| line)
+            .collect();
+        runs.push((format!("{killed:?}"), fixture.control_commands(), terminal));
+        hermetic_finish(fixture, &state).await;
+    }
+    assert_eq!(runs[0].0, runs[1].0);
+    assert_macos_lines(&runs[0].1, &runs[1].1);
+    let (linux, macos) = (&runs[0].2, &runs[1].2);
+    assert_eq!(linux.len(), 1, "{linux:?}");
+    assert_eq!(
+        macos,
+        &[format!("{}{}", crate::platform::MACOS_PATH, linux[0])]
+    );
 }
 
 /// A Windows host attaches by name with psmux's line on the terminal

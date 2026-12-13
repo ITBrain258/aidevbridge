@@ -1,0 +1,10 @@
+=== stall 1
+die Stille muss vom geschlossenen Ack-Fenster kommen, nicht von einer versiegten Quelle: nur 75317 von 1048576 Fensterbytes kamen an -- so weit unter dem Fenster hing die Pumpaufgabe in rx.recv(), nicht an der Bremse, und der Waechter kann gar nicht laufen
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 25 filtered out; finished in 5.58s
+=== stall 2
+die Stille muss vom geschlossenen Ack-Fenster kommen, nicht von einer versiegten Quelle: nur 77946 von 1048576 Fensterbytes kamen an -- so weit unter dem Fenster hing die Pumpaufgabe in rx.recv(), nicht an der Bremse, und der Waechter kann gar nicht laufen
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 25 filtered out; finished in 5.11s
+=== preflight
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.44s
+=== tmux
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.19s

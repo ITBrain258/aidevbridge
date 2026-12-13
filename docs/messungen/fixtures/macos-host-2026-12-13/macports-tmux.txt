@@ -1,0 +1,51 @@
+--->  Checking for newer releases of MacPorts
+MacPorts base version 2.12.7 installed,
+MacPorts base version 2.12.7 available.
+--->  MacPorts base is already the latest version
+--->  Updating the ports tree
+
+The ports tree has been updated.
+All installed ports are up to date.
+--->  Computing dependencies for tmux
+--->  Dependencies to be installed: libutf8proc libevent ncurses jemalloc openssl openssl3 zlib
+--->  Fetching archive for libutf8proc
+--->  Installing libutf8proc @2.12.0_0
+--->  Activating libutf8proc @2.12.0_0
+--->  Cleaning libutf8proc
+--->  Fetching archive for ncurses
+--->  Installing ncurses @6.6_0
+--->  Activating ncurses @6.6_0
+--->  Cleaning ncurses
+--->  Fetching archive for jemalloc
+--->  Installing jemalloc @5.4.0_0
+--->  Activating jemalloc @5.4.0_0
+--->  Cleaning jemalloc
+--->  Fetching archive for zlib
+--->  Installing zlib @1.4_0
+--->  Activating zlib @1.4_0
+--->  Cleaning zlib
+--->  Fetching archive for openssl3
+--->  Installing openssl3 @3.6.5_1
+--->  Activating openssl3 @3.6.5_1
+--->  Cleaning openssl3
+--->  Fetching archive for openssl
+--->  Installing openssl @3_33
+--->  Activating openssl @3_33
+--->  Cleaning openssl
+--->  Fetching archive for libevent
+--->  Installing libevent @2.1.13_0
+--->  Activating libevent @2.1.13_0
+--->  Cleaning libevent
+--->  Fetching archive for tmux
+--->  Installing tmux @3.8_0+jemalloc+sixel
+--->  Activating tmux @3.8_0+jemalloc+sixel
+--->  Cleaning tmux
+--->  Updating database of binaries
+--->  Scanning binaries for linking errors
+--->  No broken files found.
+--->  No broken ports found.
+--->  Some of the ports you installed have notes:
+  tmux has the following notes:
+On legacy systems, consider installing port tmux-pasteboard to integrate the system pasteboard with tmux.
+PORT_RC=0
+tmux 3.8

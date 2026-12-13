@@ -187,6 +187,24 @@ impl HostConnection {
         Ok(worker)
     }
 
+    /// What goes in front of each command line to this host
+    /// (`HostPlatform::command_prefix`). Nothing while the system is not
+    /// known yet: the probes themselves go out without it.
+    pub(crate) fn command_prefix(&self) -> &'static str {
+        self.platform
+            .get()
+            .map_or("", |platform| platform.command_prefix())
+    }
+
+    /// Whether a measured tmux version binds the sessions of this host
+    /// (`HostPlatform::binds_sessions`). Yes while the system is not known
+    /// yet; every list and poll probes it before its first tmux line.
+    pub(crate) fn binds_sessions(&self) -> bool {
+        self.platform
+            .get()
+            .is_none_or(|platform| platform.binds_sessions())
+    }
+
     /// For tests that pin the commands of one path: the connection already
     /// knows its system, so no probe goes out first.
     #[cfg(test)]
@@ -683,6 +701,12 @@ impl CommandTransport {
         &self.operation
     }
 
+    /// `HostConnection::binds_sessions` of the host this transport belongs
+    /// to; yes when the host is gone, as its commands fail anyway.
+    pub(crate) fn binds_sessions(&self) -> bool {
+        self.host.upgrade().is_none_or(|host| host.binds_sessions())
+    }
+
     pub(crate) fn can_cleanup(&self) -> bool {
         !self.unknown_mutation.load(Ordering::Acquire)
             && self.operation.with_active(|| ()).is_ok()
@@ -713,6 +737,14 @@ impl CommandTransport {
             }
             .into());
         }
+        let prefix = self.host.upgrade().map_or("", |host| host.command_prefix());
+        let prefixed;
+        let line = if prefix.is_empty() {
+            line
+        } else {
+            prefixed = format!("{prefix}{line}");
+            prefixed.as_str()
+        };
         let result = match &self.transport {
             Some(transport) => {
                 let deadline = self.operation.deadline().min(Instant::now() + timeout);

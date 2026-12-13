@@ -399,7 +399,9 @@ fn invoke_err(webview: &WebviewWindow<MockRuntime>, cmd: &str, body: serde_json:
 // `AIDEVBRIDGE_VM_HOST` instead of `AIDEVBRIDGE_TEST_HOST`.
 // ---------------------------------------------------------------------
 
-fn independent_connection(host: &str) -> RusshTransport {
+/// The check and cleanup connection, with the macOS `PATH` in front of its
+/// lines on a Mac (`common::LiveHost`).
+fn independent_connection(host: &str) -> common::LiveHost {
     let spec = HostSpec {
         hostname: host.to_string(),
         port: 22,
@@ -412,12 +414,14 @@ fn independent_connection(host: &str) -> RusshTransport {
         path: vm_key_path(),
         passphrase: None,
     };
-    tauri::async_runtime::block_on(RusshTransport::connect(
-        &spec,
-        Arc::new(common::AcceptAll),
-        &method,
-    ))
-    .expect("unabhaengige Verifikations-/Aufraeumverbindung muss gelingen")
+    common::LiveHost::new(
+        tauri::async_runtime::block_on(RusshTransport::connect(
+            &spec,
+            Arc::new(common::AcceptAll),
+            &method,
+        ))
+        .expect("unabhaengige Verifikations-/Aufraeumverbindung muss gelingen"),
+    )
 }
 
 // =======================================================================

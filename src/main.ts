@@ -89,7 +89,6 @@ import { mountTouchKeysBar, type TouchKeysBarHandle } from "./views/touch-keys-b
 const NEW_SESSION_BLOCKED: Record<NewSessionBlock, TranslationKey> = {
   shell_stdout: "sessionDialog.shellOutput",
   windows_host: "sessionDialog.windowsHost",
-  macos_host: "sessionDialog.macosHost",
 };
 
 function required<T extends HTMLElement>(id: string): T {
@@ -2219,7 +2218,7 @@ export function main(): void {
           return;
         }
         const message = String((error as { message?: unknown } | null)?.message ?? error);
-        if (kind === "shell_stdout" || kind === "windows_host" || kind === "macos_host") {
+        if (kind === "shell_stdout" || kind === "windows_host") {
           // The backend checked before creating and created nothing: the
           // shell writes to stdout, or the app does not work with the host's
           // system yet. The list did not know yet (right after connecting,
