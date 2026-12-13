@@ -59,6 +59,9 @@ seams in as traits, with the Linux code as their only implementation. The
 Linux command lines must stay byte for byte the same. The existing tests and
 an acceptance run on both Linux VMs prove that.
 
+Phase 2 built Windows without the traits: each command branches after the
+probe instead (§10.1).
+
 ### 3.1 Host shell on Windows
 
 This shell has to meet three conditions:
@@ -366,3 +369,121 @@ system.
 5. **The command layer on Windows:** the worker (§3.1) is recommended. A
    PowerShell `DefaultShell` was measured on a Windows test machine and
    removed again (report, findings 34 to 39).
+
+## 10. What phase 2 built (addendum of 2026-12-13)
+
+Windows hosts work through psmux since the branch `feat/host-platforms-1c`.
+This section records what was built and where it differs from §3.
+
+### 10.1 A branch per command instead of traits
+
+Each command that reaches a host asks `inventory::is_windows` after the
+probe of §4.3 and sends a Windows host to `commands/windows.rs`: the session
+list, the status poll, the folder list, a new folder, a new session,
+opening a terminal, ending a session and the host check. The Linux code
+paths are not touched, so their command lines stay byte for byte the same
+without a trait in between. Most of the tmux types do not fit Windows
+anyway: a Windows session has no numeric binding (§10.3).
+
+`platform_gate` still refuses a Windows host. No command of a Windows host
+reaches it; a tmux or POSIX line that did would be a mistake of the app.
+macOS stays blocked as in §4.2.
+
+### 10.2 Host shell
+
+The worker of §3.1 runs once per connection on an exec channel that stays
+open (`RusshTransport::open_stream`), in the slot `HostConnection::worker`,
+and is replaced when it ended or the control connection changed.
+
+- **Time:** starting it took 2 to 7 s, so a start gets at least 15 s, even
+  for a status poll of 5 s; that one poll takes longer once. Every request
+  gets the time left of its command, reckoned when it is its turn: the
+  worker answers one request at a time. A caller whose time runs out before
+  its turn writes nothing and leaves the worker usable.
+- **Outcome:** a request whose answer is lost leaves the worker unusable
+  and is `outcome_unknown` for a new session and a new folder, as on Linux.
+  A program missing from the `PATH` is its own error.
+- **Own operations:** besides starting programs, the worker answers four
+  requests itself: the process table (Toolhelp), the folders of a path, the
+  ready drives, and a new folder. The folder answers use the line protocol
+  of `remote::dirs`, so the same parser reads both systems.
+- **Environment:** every program it starts gets `PSMUX_NO_WARM=1` (§10.3).
+
+### 10.3 psmux
+
+- **List:** one `list-sessions -F` reaches every session's server of the
+  namespace and gives session ID, name, server, the active pane's pid,
+  whether it is dead, its program and its title. With no server the list
+  is empty.
+- **No binding:** pane IDs restart in each server, so a Windows session
+  has no numeric binding. The list sends no server and no pane, the status
+  rows key on the session ID, and a terminal opens a session by name,
+  `psmux -L <namespace> attach -t "=<name>"`. The attach confirmation of
+  §3.3 is not built; a Linux session opened by name has none either.
+- **History:** none on open. The capture needs a pane ID, as on Linux
+  (UX spec §5.6).
+- **Options:** set once when the app creates a session: no status line,
+  the program's title, the history size and no alternate screen. Setting
+  them at each open appended to `terminal-overrides` every time.
+- **Names:** the tmux allowlist, and no leading `-`, which psmux reads as
+  an option. A name that is taken is refused before `new-session`.
+- **Folder:** psmux 3.4.0 starts a session in the profile folder, without
+  an error, when `-c` names a folder that does not exist. The app reads the
+  folder first and refuses a missing one.
+- **Standby server:** without `PSMUX_NO_WARM=1`, the first new session left
+  psmux's standby server (`__warm__`) running for good in the namespace,
+  with two shells holding that session's folder. The folder could not be
+  removed, `kill-session -t __warm__` did not end the standby, and a
+  standard account could not end it with `taskkill` over SSH. psmux also
+  starts a session from the standby by typing a `cd` into a waiting shell.
+  Creating a session takes about 0.5 s without it.
+- **Version gate:** only psmux 3.4.0 is unlocked. An untested version
+  shows as "<version> (psmux)" in the list's version line and blocks the
+  host check and a new session.
+
+### 10.4 Facts, folders and paths
+
+- **Claude status:** `claude agents --json` through the worker, bound to
+  the session whose active pane is an ancestor of Claude's pid in the
+  Toolhelp table, with `status::apply_cli` as on Linux. Claude reports a
+  session only once its folder is trusted.
+- **Folders:** the tree keeps its root `/` on every host. On a Windows host
+  the root lists the ready drives as `C:/`, a name no POSIX folder can
+  have, and the tree turns it into the node `C:\`. Folders with the Hidden
+  or System attribute count as hidden.
+- **Paths:** `winhost::path` in the backend and `src/state/remote-path.ts`
+  in the frontend hold the rules: a drive or a share is absolute, `\`
+  joins, and a Windows folder name may not hold `\ / : * ? " < > |`, end in
+  a dot or a space, or be a device name. The settings keep stored Windows
+  folders. Paths compare with case, unlike Windows.
+
+### 10.5 Host check
+
+A Windows host passes the system row. The worker asks for psmux instead of
+the tool probes; the check shows a psmux row and blocks when psmux is
+missing, untested or unreadable.
+
+### 10.6 Measured on 2026-12-13
+
+On the Windows test host (cmd as the default shell), as the admin account
+and as a standard account:
+- the first poll after connecting, with the probe and the worker start,
+  took 2.5 to 6 s, and the next 0.05 to 0.4 s;
+- a new session took 0.5 s, a list 0.1 to 0.4 s and an attach 0.03 s;
+- host check, folders, new folder, new session in it, list, open, input,
+  poll and end all passed, and no psmux process was left afterwards;
+- as the admin account, a Claude started in a session went from "unknown"
+  to "waiting (dialog open)".
+
+Once, as the standard account, the worker ended after a list that took
+7 s, and the next start ended at once. Repeated runs did not show it again,
+and the cause is not known.
+
+### 10.7 Still open
+
+- The attach confirmation and detach of §3.3, and resizing measured on
+  psmux.
+- The account check of §5 (integrity level).
+- A password login without administrator rights; Windows PowerShell as
+  the default shell with the finished commands.
+- The hand acceptance in the real app, and a Windows column in it.
