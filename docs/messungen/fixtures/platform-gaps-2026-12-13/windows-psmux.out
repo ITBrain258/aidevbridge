@@ -19,7 +19,7 @@ $43|abtest_c4|C:\Users\<std>\abtest_cwd_plain] err=[]
 profile marker: False
 == shell cwd per session (cd then capture)
 -- abtest_c1
-rc=0 out=[Microsoft Windows [Version <host>]
+rc=0 out=[Microsoft Windows [Version 10.0.26300.10253]
 (c) Microsoft Corporation. All rights reserved.
 
 <std>@<host> C:\Users\<std>\abtest_cwd_#(mkdir abtest_pwn_hash)>cd
@@ -27,7 +27,7 @@ C:\Users\<std>\abtest_cwd_#(mkdir abtest_pwn_hash)
 
 <std>@<host> C:\Users\<std>\abtest_cwd_#(mkdir abtest_pwn_hash)>] err=[]
 -- abtest_c2
-rc=0 out=[Microsoft Windows [Version <host>]
+rc=0 out=[Microsoft Windows [Version 10.0.26300.10253]
 (c) Microsoft Corporation. All rights reserved.
 
 <std>@<host> C:\Users\<std>\abtest_cwd_#{session_name}>cd
@@ -35,7 +35,7 @@ C:\Users\<std>\abtest_cwd_#{session_name}
 
 <std>@<host> C:\Users\<std>\abtest_cwd_#{session_name}>] err=[]
 -- abtest_c3
-rc=0 out=[Microsoft Windows [Version <host>]
+rc=0 out=[Microsoft Windows [Version 10.0.26300.10253]
 (c) Microsoft Corporation. All rights reserved.
 
 <std>@<host> C:\Users\<std>\abtest_cwd_semi;>cd
@@ -43,7 +43,7 @@ C:\Users\<std>\abtest_cwd_semi;
 
 <std>@<host> C:\Users\<std>\abtest_cwd_semi;>] err=[]
 -- abtest_c4
-rc=0 out=[Microsoft Windows [Version <host>]
+rc=0 out=[Microsoft Windows [Version 10.0.26300.10253]
 (c) Microsoft Corporation. All rights reserved.
 
 <std>@<host> C:\Users\<std>\abtest_cwd_plain>cd
@@ -55,11 +55,11 @@ rc=0 out=[$40 abtest_c1
 $41 abtest_c2
 $42 abtest_c3
 $43 abtest_c4] err=[]
-capture -t =abtest_c4 : rc=0 out=[Microsoft Windows [Version <host>] / (c) Microsoft Corporation. All rights reserved. /  / <std>@<host> C:\Users\<std>\abtest_cwd_plain>cd / C:\Users\<std>\abtest_cwd_plain /  / <std>@<host> C:\Users\<std>\abtest_cwd_plain>] err=[]
+capture -t =abtest_c4 : rc=0 out=[Microsoft Windows [Version 10.0.26300.10253] / (c) Microsoft Corporation. All rights reserved. /  / <std>@<host> C:\Users\<std>\abtest_cwd_plain>cd / C:\Users\<std>\abtest_cwd_plain /  / <std>@<host> C:\Users\<std>\abtest_cwd_plain>] err=[]
 display -t =abtest_c4 : rc=0 out=[abtest_c4 %1] err=[]
-capture -t abtest_c4 : rc=0 out=[Microsoft Windows [Version <host>] / (c) Microsoft Corporation. All rights reserved. /  / <std>@<host> C:\Users\<std>\abtest_cwd_plain>cd / C:\Users\<std>\abtest_cwd_plain /  / <std>@<host> C:\Users\<std>\abtest_cwd_plain>] err=[]
+capture -t abtest_c4 : rc=0 out=[Microsoft Windows [Version 10.0.26300.10253] / (c) Microsoft Corporation. All rights reserved. /  / <std>@<host> C:\Users\<std>\abtest_cwd_plain>cd / C:\Users\<std>\abtest_cwd_plain /  / <std>@<host> C:\Users\<std>\abtest_cwd_plain>] err=[]
 display -t abtest_c4 : rc=0 out=[abtest_c4 %1] err=[]
-capture -t =abtest_c4: : rc=0 out=[Microsoft Windows [Version <host>] / (c) Microsoft Corporation. All rights reserved. /  / <std>@<host> C:\Users\<std>\abtest_cwd_plain>cd / C:\Users\<std>\abtest_cwd_plain /  / <std>@<host> C:\Users\<std>\abtest_cwd_plain>] err=[]
+capture -t =abtest_c4: : rc=0 out=[Microsoft Windows [Version 10.0.26300.10253] / (c) Microsoft Corporation. All rights reserved. /  / <std>@<host> C:\Users\<std>\abtest_cwd_plain>cd / C:\Users\<std>\abtest_cwd_plain /  / <std>@<host> C:\Users\<std>\abtest_cwd_plain>] err=[]
 display -t =abtest_c4: : rc=0 out=[abtest_c4 %1] err=[]
 capture -t $3 : rc=1 out=[] err=[psmux: no server running on session 'abtest_w_m2__$3']
 display -t $3 : rc=1 out=[] err=[psmux: no server running on session 'abtest_w_m2__$3']
