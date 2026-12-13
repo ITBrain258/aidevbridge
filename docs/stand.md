@@ -1,6 +1,6 @@
 # aidevbridge: status and open points
 
-**Status:** Version `0.3.12` of 2026-12-12 (tag `v0.3.12` on the merge commit of the release pull request).
+**Status:** Version `0.3.13` of 2026-12-13 (tag `v0.3.13` on the merge commit of the release pull request).
 
 What each release brought is in the [CHANGELOG](../CHANGELOG.md). `main` is
 protected by a ruleset. Since 2026-11-15 pure prose may go straight to `main`;
@@ -48,8 +48,8 @@ The full German text of each point, as of 2026-12-08, is in the
 | 20 | CodeQL for Rust | done | Own workflow since PR #130 (2026-12-10); of the first 19 Rust alerts, PR #132 fixed the one in shipped code and the other 18 are closed with a reason (see the note). |
 | 21 | Review of 2026-11-28 | open | Two test gaps and a latent Windows case are left; option C needs its own spec. |
 | 22 | "New session" dialog (spec 2026-12-06) | hands | Check it at the real window, on an Android device and with a screen reader; the dot-name rule (spec §9 item 5) awaits a decision. |
-| 23 | Hosts on macOS and Windows (spec 2026-12-12) | open | Step 1a (detection in the host check) merged as PR #134; step 1b (the session list per connection) merged as PR #135. The [measurement of the Windows command layer](messungen/messung-2026-12-12-windows-command-layer.md) came first and recommends the PowerShell worker (spec §3.1, decision in §9 item 5). A second machine with an account without admin rights changed one thing: WMI is refused there, so the process table is planned from Toolhelp. Toolhelp with the full path found Claude Code under its pane there (admin account; Claude Code is not installed for the standard account). With Windows PowerShell as the default shell (set and removed again there), the worker ran unchanged, while cmd lines became PowerShell code. Then 1c (seams). See the [plan](plans/2026-12-12-host-platforms.md). |
-| 24 | Links over several rows | hands | OSC 8 links on tmux 3.6: Ctrl+click on a wrapped link in the app window by hand (see the note). |
+| 23 | Hosts on macOS and Windows (spec 2026-12-12) | open | Step 1a (detection in the host check) merged as PR #134; step 1b (the session list per connection) merged as PR #135. The [measurement of the Windows command layer](messungen/messung-2026-12-12-windows-command-layer.md) came first and recommends the PowerShell worker (spec §3.1, decision in §9 item 5). A second machine with an account without admin rights changed one thing: WMI is refused there, so the process table is planned from Toolhelp. Toolhelp with the full path found Claude Code under its pane there (admin account; Claude Code is not installed for the standard account). With Windows PowerShell as the default shell (set and removed again there), the worker ran unchanged, while cmd lines became PowerShell code. On 2026-12-13 the maintainer chose the wording: the app says that support for Windows hosts is in the works and that macOS hosts are not supported yet. Then 1c (seams). See the [plan](plans/2026-12-12-host-platforms.md). |
+| 24 | Links over several rows | hands | OSC 8 links on tmux 3.6, shipped with 0.3.13: Ctrl+click on a wrapped link in the app window by hand (see the note). |
 
 ## Notes
 
@@ -72,8 +72,8 @@ The full German text of each point, as of 2026-12-08, is in the
   bound ([license guide](lizenzen-pflegen.md)). The installer acceptance
   (passed on 0.2.0) is due again with NSIS 3.13. Each manifest reports its
   five installer checks as `pending` by design, because a build cannot know
-  them (`scripts/release-windows-artifacts.mjs`). The own files that #128,
-  #129, #131 and #132 changed were rebound with 0.3.12.
+  them (`scripts/release-windows-artifacts.mjs`). The own files that #134,
+  #135 and #137 changed were rebound with 0.3.13.
 - **7.** The [hand acceptance](abnahme-handarbeit.md) on Windows (keyboard,
   right click, 100 and 150 % scaling, standby, network change, screen reader,
   42 colour themes, §10 to §12). The open points of the UI v2 gate
@@ -113,7 +113,7 @@ The full German text of each point, as of 2026-12-08, is in the
   (testers are missing, likely for months; until then the app is an APK on
   GitHub for own use), the privacy URL, the first App Bundle upload
   ([Android guide](android-veroeffentlichung.md)). The signed App Bundle of
-  0.3.12 is the artifact `android-signed` of run 48966438755 until 2027-03-12;
+  0.3.13 is the artifact `android-signed` of run 49099991819 until 2027-03-13;
   after that a manual `android.yml` run with the input `tag` rebuilds (and,
   with a service account, uploads) it. On a device: `STALL_TIMEOUT` in the
   background (before Z4.6), the old WebView hint, the local network points of
@@ -287,30 +287,33 @@ The full German text of each point, as of 2026-12-08, is in the
 
 ## Last check
 
-At release 0.3.12 (2026-12-12, tag `v0.3.12` on `961e97b`, PR #133):
-- The audit before the release found RUSTSEC-2026-0662 (p521 0.14.0 with
-  ecdsa 0.17.0, advisory of 2026-12-09); p521 0.14.1 and ecdsa 0.17.1 went
-  into the release pull request, and the audit on its head was green.
-- The dry runs with **release** on the head `3644bd2` (Packages 48963881529,
-  Android 48963884025) and the tag runs (Packages 48966438757, Android
-  48966438755) were green at the first attempt; only an Android check of the
-  pull request needed a rerun (Maven Central). The six release assets are
-  consistent: checksums in the text, the API and the `.sha256` file, five
-  attestations for the tag and `961e97b`, APK versionCode 3012 with the
-  known certificate. The Play upload was skipped (no service account).
-- Two neutral fact checks of the release texts found two real errors (key
-  import is Android-only; the store texts named the PEM sign-in fix, which
-  does not reach Android) and imprecise wording; all fixed before the dry
-  runs.
-- Live run of the release head's Rust code on both test VMs, before and
-  after the p521 update: 831 of 831 and the acceptance 11 of 11 each time.
-  Skipped: password (no password set) and ssh-agent (service not running).
-  The test sockets were removed by literal path; the sessions on the test
-  VMs are unchanged.
-- Not checked: the real window with 0.3.12, an Android device, a screen
-  reader. The maintainer checks the published files. Earlier checks are in
-  the [archive](plans/2026-12-08-stand-archiv.md) and the history of this
-  page.
+At release 0.3.13 (2026-12-13, tag `v0.3.13` on `a227c93`, PR #138):
+- The maintainer first took Windows hosts for connectable; they are not
+  (step 1c and phase 2 of point 23 are still to come). Asked again, they
+  chose to release now with the wording of point 23: Windows "in the works",
+  macOS "not supported yet". That wording went into the release pull request.
+- The audit on the release head, the dry runs with **release** on the head
+  `31ad743` (Packages 49098627653, Android 49098630682) and the tag runs
+  (Packages 49099991839, Android 49099991819) were green at the first
+  attempt. The six release assets are consistent: checksums in the text, the
+  API and the `.sha256` file, five attestations for the tag and `a227c93`,
+  APK versionCode 3013 with the known certificate. The Play upload was
+  skipped (no service account).
+- Two neutral fact checks of the release texts found real errors and were
+  fixed before the dry runs: a macOS host's list worked before and a terminal
+  there could fail, not did; the host check still sends `tmux -V` to a macOS
+  host; "tmux 3.6" means the exact answer; the link fix needs a program that
+  sends links. The store texts leave out the link fix, which needs Ctrl+click.
+- Live run of the release head's code on both test VMs: 863 of 863 and the
+  acceptance 11 of 11 on each. Skipped: password (no password set) and
+  ssh-agent (service not running). The test sockets were removed by literal
+  path; the sessions on the test VMs are unchanged.
+- Not checked: the real window with 0.3.13 (point 24's Ctrl+click), an
+  Android device, a screen reader. The app's macOS sentence says terminals
+  can't open there, but a tmux the app has not measured (such as Homebrew's)
+  would open by name; the wording is a follow-up for point 23. Earlier
+  checks are in the [archive](plans/2026-12-08-stand-archiv.md) and the
+  history of this page.
 
 ## Standing rules
 

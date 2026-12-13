@@ -54,8 +54,8 @@ impl HostPlatform {
             // and macOS has none: the list would work, but no terminal would
             // open.
             Self::MacOs => Some(
-                "this is a macOS host. aidevbridge can't open terminals on macOS hosts yet; \
-                 support is in the works.",
+                "this is a macOS host. aidevbridge doesn't support macOS hosts yet: it \
+                 can't open terminals there.",
             ),
             Self::Linux | Self::Wsl | Self::OtherUnix | Self::Unknown => None,
         }
