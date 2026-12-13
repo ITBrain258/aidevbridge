@@ -1,4 +1,5 @@
 use super::*;
+use crate::platform::ProcessFacts;
 
 fn sock() -> TmuxSocket {
     TmuxSocket::own(&OwnSocket::new("sock").unwrap())
@@ -79,27 +80,48 @@ fn failed_exec(stderr: &str) -> ExecResult {
     }
 }
 
-/// A host that lists by name only (`HostPlatform::binds_sessions`, macOS)
-/// polls as with an unmeasured tmux: after `tmux -V` nothing goes out, so no
-/// inventory, no title script and no claude, each of which reads `/proc`
-/// or would bind.
+/// A macOS host polls as a Linux host does, with the process facts from `ps`
+/// and `lsof` (host platforms spec 2026-12-12 §12): the same inventory and
+/// claude lines, and the macOS details script for the titles.
 #[tokio::test]
-async fn a_poll_without_binding_stops_after_the_version() {
-    let default = TmuxSocket::default_named("dflt");
-    let t = ScriptedTransport::new(vec![poll_exec("tmux 3.6\n")]);
-    let polled = poll_sockets_with(
-        &t,
-        &sock(),
-        Some(&default),
-        false,
-        tokio::time::Instant::now() + COMMAND_TIMEOUT,
-    )
-    .await
-    .unwrap();
-    assert_eq!(*t.calls.lock().unwrap(), 1);
-    let own = polled.own.unwrap();
-    assert!(!own.complete);
-    assert!(own.sessions.is_empty());
+async fn a_macos_poll_reads_the_pane_details_through_ps() {
+    let mut runs = Vec::new();
+    for facts in [ProcessFacts::Proc, ProcessFacts::Ps] {
+        let t = ScriptedTransport::new(vec![
+            poll_exec("tmux 3.8\n"),
+            poll_exec(POLL_INVENTORY),
+            poll_exec(""),
+            poll_exec("[]"),
+        ]);
+        let polled = poll_sockets_with(
+            &t,
+            &sock(),
+            None,
+            facts,
+            tokio::time::Instant::now() + COMMAND_TIMEOUT,
+        )
+        .await
+        .unwrap();
+        assert!(polled.own.unwrap().complete);
+        let lines: Vec<_> = t
+            .lines
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|line| crate::remote::command::decoded_argv(line))
+            .collect();
+        runs.push(lines);
+    }
+    let (linux, mac) = (&runs[0], &runs[1]);
+    assert_eq!(linux.len(), 4);
+    assert_eq!(mac.len(), 4);
+    for index in [0, 1, 3] {
+        assert_eq!(linux[index], mac[index], "line {index}");
+    }
+    assert!(linux[2][2].contains("/proc/"));
+    assert!(mac[2][2].contains("lsof -a -d txt"));
+    assert!(!mac[2][2].contains("/proc"));
+    assert_eq!(linux[2][3..], mac[2][3..]);
 }
 
 /// Standard-socket spec 2026-10-25 §6.3: both sockets in one poll, each with
@@ -121,7 +143,7 @@ async fn one_poll_reads_both_sockets_and_claude_once() {
         &t,
         &sock(),
         Some(&default),
-        true,
+        ProcessFacts::Proc,
         tokio::time::Instant::now() + COMMAND_TIMEOUT,
     )
     .await
@@ -212,7 +234,7 @@ async fn the_default_socket_is_read_while_the_own_socket_waits() {
             &t,
             &sock(),
             Some(&default),
-            true,
+            ProcessFacts::Proc,
             tokio::time::Instant::now() + COMMAND_TIMEOUT,
         ),
     )
@@ -318,7 +340,7 @@ async fn the_default_socket_fails_or_ends_on_its_own() {
             &t,
             &sock(),
             Some(&default),
-            true,
+            ProcessFacts::Proc,
             tokio::time::Instant::now() + COMMAND_TIMEOUT,
         )
         .await
@@ -554,7 +576,12 @@ fn failed(reason: ExecReason) -> TimedStep {
 
 /// The title command for the two active panes of `POLL_INVENTORY`.
 fn title_line() -> String {
-    crate::status::title::details_command(&sock(), &[(PaneId(0), 10), (PaneId(1), 20)]).unwrap()
+    crate::status::title::details_command(
+        &sock(),
+        &[(PaneId(0), 10), (PaneId(1), 20)],
+        ProcessFacts::Proc,
+    )
+    .unwrap()
 }
 
 /// A poll with a total deadline of 5 s; the version answers at once, the
@@ -709,7 +736,10 @@ async fn claude_timeout_leaves_700ms_for_parents() {
     assert_eq!(calls[3], (crate::status::agents_command(), ms(2300)));
     assert_eq!(
         calls[4],
-        (crate::status::parents_command(&[11]).unwrap(), ms(700))
+        (
+            crate::status::parents_command(&[11], ProcessFacts::Proc).unwrap(),
+            ms(700)
+        )
     );
     assert!(poll.agents_ok);
     assert_eq!(poll.sessions[0].status, "busy");
@@ -744,7 +774,10 @@ async fn poll_skips_parents_when_less_than_500ms_remain() {
     assert!(poll.agents_ok);
     assert_eq!(
         t.calls()[4],
-        (crate::status::parents_command(&[11]).unwrap(), ms(500))
+        (
+            crate::status::parents_command(&[11], ProcessFacts::Proc).unwrap(),
+            ms(500)
+        )
     );
 }
 
@@ -769,7 +802,7 @@ async fn parents_read_failure_sets_agents_ok_false() {
         .await;
         assert_eq!(
             t.calls()[4].0,
-            crate::status::parents_command(&[11]).unwrap()
+            crate::status::parents_command(&[11], ProcessFacts::Proc).unwrap()
         );
         assert_eq!(poll.agents_ok, agents_ok);
         // Without the parents the agent line does not bind.
@@ -4249,8 +4282,12 @@ async fn the_list_names_a_failed_claude_answer_in_the_claude_pane() {
     assert_eq!(commands[0], crate::platform::UNIX_PROBE);
     assert_eq!(
         commands[7],
-        crate::status::title::details_command(&state.own_tmux_socket(), &[(PaneId(0), 10)])
-            .unwrap(),
+        crate::status::title::details_command(
+            &state.own_tmux_socket(),
+            &[(PaneId(0), 10)],
+            ProcessFacts::Proc
+        )
+        .unwrap(),
         "the eighth command reads the pane details"
     );
     let claude = crate::remote::command::decoded_argv(&commands[8]);
@@ -4401,92 +4438,90 @@ async fn create_session_stops_when_its_version_question_fails() {
     fixture.finish(2).await;
 }
 
-/// A Mac with a measured tmux (here 3.6) lists by name: it sends the lines of
-/// a Linux host with an unmeasured tmux (3.7) and gets the same rows, never
-/// the inventory query whose binding an open would confirm through `/proc`.
+/// A Mac with a measured tmux (here 3.8) binds its sessions as a Linux host
+/// does (host platforms spec 2026-12-12 §12): the numeric list query, not the
+/// list of names, behind the macOS `PATH`. Here no server runs, which the
+/// list proves as on Linux, through the socket path tmux derives.
 #[tokio::test]
-async fn a_macos_host_with_a_measured_tmux_lists_by_name_only() {
+async fn a_macos_host_with_a_measured_tmux_lists_with_the_numeric_lines() {
     let mut runs = Vec::new();
-    for (probe, version) in [
-        ("Linux 6.8.0-49-generic\n", "tmux 3.7\n"),
-        ("Darwin 25.6.0\n", "tmux 3.6\n"),
+    for (probe, dir) in [
+        ("Linux 6.8.0-49-generic\n", "/tmp/tmux-1000"),
+        ("Darwin 25.6.0\n", "/private/tmp/tmux-501"),
     ] {
+        let absent = format!("no server running on {dir}/hermetic_socket\n");
+        let path = format!("S|{dir}/hermetic_socket\n");
         let (fixture, state) = hermetic_list_host(vec![
             (Some(0), probe, ""),
-            (Some(0), version, ""),
-            (Some(0), "work\n", ""),
+            (Some(0), "tmux 3.8\n", ""),
+            (Some(1), "", &absent),
+            (Some(0), &path, ""),
         ])
         .await;
-        let listed = hermetic_list(&state).await.expect("names");
-        let rows = format!("{:?}", listed.own.sessions);
-        let mut commands = fixture.control_commands();
-        // The version lines differ only in the answer, not in the line.
-        assert_eq!(commands.len(), 3, "{commands:?}");
-        runs.push((rows, std::mem::take(&mut commands)));
+        let listed = hermetic_list(&state).await.expect("no sessions");
+        assert!(listed.own.sessions.is_empty(), "{:?}", listed.own);
+        runs.push(fixture.control_commands());
         hermetic_finish(fixture, &state).await;
     }
-    assert_eq!(runs[0].0, runs[1].0);
-    assert!(
-        runs[1].0.contains("unmeasured_tmux_version"),
-        "{}",
-        runs[1].0
-    );
-    assert_macos_lines(&runs[0].1, &runs[1].1);
+    assert_macos_lines(&runs[0], &runs[1]);
+    assert_eq!(runs[1].len(), 4, "{:?}", runs[1]);
+    let list = crate::remote::command::decoded_argv(
+        runs[1][2]
+            .strip_prefix(crate::platform::MACOS_PATH)
+            .unwrap(),
+    )
+    .join(" ");
+    assert!(list.contains("#{session_id}"), "{list}");
 }
 
-/// A Mac with a measured tmux (3.6) binds neither socket: the list names
-/// only the default socket's version, and the poll stops after `tmux -V`.
-/// No line carries the inventory query, the title script or claude, each of
-/// which binds or reads `/proc`. Without any one of the three switches of
-/// `HostPlatform::binds_sessions` (list, default socket, poll) more lines go
-/// out.
+/// A Mac with a measured tmux polls with the same inventory and claude
+/// lines as a Linux host, behind its `PATH`; only the details script reads
+/// `ps` and `lsof` instead of `/proc`.
 #[tokio::test]
-async fn a_macos_host_with_a_measured_tmux_binds_neither_socket() {
-    let (fixture, state) = hermetic_list_host(vec![
-        (Some(0), "Darwin 25.6.0\n", ""),
-        (Some(0), "tmux 3.6\n", ""),
-        (Some(0), "work\n", ""),
-        (Some(0), "3.6\n", ""),
-        (Some(0), "tmux 3.6\n", ""),
-    ])
-    .await;
-    let listed = tokio::time::timeout(
-        Duration::from_secs(8),
-        list_sockets_impl(&state, "hermetic-h0".into(), true),
-    )
-    .await
-    .unwrap()
-    .expect("list");
-    assert_eq!(listed.own.sessions.len(), 1, "{:?}", listed.own);
-    let default = listed.default.expect("default socket asked");
-    assert_eq!(
-        default.unsupported_version.as_deref(),
-        Some("3.6"),
-        "{default:?}"
-    );
-    assert!(default.sessions.is_empty(), "{default:?}");
-
-    let polled = tokio::time::timeout(
-        Duration::from_secs(8),
-        poll_sockets_impl(&state, "hermetic-h0".into(), true),
-    )
-    .await
-    .unwrap()
-    .expect("poll");
-    assert!(!polled.own.poll.expect("own poll").complete);
-
-    let commands = fixture.control_commands();
-    assert_eq!(commands.len(), 5, "{commands:?}");
-    for line in &commands[1..] {
-        let bare = line
-            .strip_prefix(crate::platform::MACOS_PATH)
-            .unwrap_or_else(|| panic!("without the macOS PATH: {line}"));
-        let argv = crate::remote::command::decoded_argv(bare).join(" ");
-        for bound in ["pane_pid", "aidevbridge-panes", "claude"] {
-            assert!(!argv.contains(bound), "{argv}");
-        }
+async fn a_macos_host_polls_with_the_ps_details_script() {
+    let mut runs = Vec::new();
+    for probe in ["Linux 6.8.0-49-generic\n", "Darwin 25.6.0\n"] {
+        let (fixture, state) = hermetic_list_host(vec![
+            (Some(0), probe, ""),
+            (Some(0), "tmux 3.8\n", ""),
+            (Some(0), POLL_INVENTORY, ""),
+            (Some(0), "", ""),
+            (Some(0), "[]", ""),
+        ])
+        .await;
+        let polled = tokio::time::timeout(
+            Duration::from_secs(8),
+            poll_sockets_impl(&state, "hermetic-h0".into(), false),
+        )
+        .await
+        .unwrap()
+        .expect("poll");
+        assert!(polled.own.poll.expect("own poll").complete);
+        runs.push(fixture.control_commands());
+        hermetic_finish(fixture, &state).await;
     }
-    hermetic_finish(fixture, &state).await;
+    let (linux, mac) = (&runs[0], &runs[1]);
+    assert_eq!(linux.len(), 5, "{linux:?}");
+    assert_eq!(mac.len(), 5, "{mac:?}");
+    let bare = |line: &String| {
+        crate::remote::command::decoded_argv(
+            line.strip_prefix(crate::platform::MACOS_PATH)
+                .expect("the macOS PATH in front"),
+        )
+    };
+    for index in [1, 2, 4] {
+        assert_eq!(
+            Some(linux[index].as_str()),
+            mac[index].strip_prefix(crate::platform::MACOS_PATH),
+            "line {index}"
+        );
+    }
+    let linux_details = crate::remote::command::decoded_argv(&linux[3]);
+    let mac_details = bare(&mac[3]);
+    assert!(linux_details[2].contains("/proc/"));
+    assert!(mac_details[2].contains("lsof -a -d txt"));
+    assert!(!mac_details[2].contains("/proc"));
+    assert_eq!(linux_details[3..], mac_details[3..]);
 }
 
 /// A new session on a macOS host sends the Linux lines with the macOS
@@ -5440,7 +5475,11 @@ fn attach_nonces_are_valid_tags_and_all_differ() {
         .map(|_| {
             let nonce = fresh_attach_nonce();
             assert!(
-                crate::tmux::attach_confirmation::WrapperStream::new(nonce.clone()).is_ok(),
+                crate::tmux::attach_confirmation::WrapperStream::new(
+                    nonce.clone(),
+                    crate::platform::ProcessFacts::Proc
+                )
+                .is_ok(),
                 "invalid tag: {nonce}"
             );
             nonce

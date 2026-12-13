@@ -2122,14 +2122,15 @@ async fn open_confirmed_pty(
     let binding = SocketBinding::from_responses(&named, &absolute, selected, socket.kind())
         .map_err(|error| error.to_string())?;
     let features = client_features(&commands, socket, &control).await;
+    let facts = host.process_facts();
     let nonce = fresh_attach_nonce();
     let attach = binding
-        .attach_command(&nonce, features)
+        .attach_command(&nonce, features, facts)
         .map_err(|error| error.to_string())?;
     let attach = format!("{}{attach}", host.command_prefix());
     let pending = host
         .terminal()
-        .open_attach_pending(attach, cols, rows, control.clone(), Some(&nonce))
+        .open_attach_pending(attach, cols, rows, control.clone(), Some((&nonce, facts)))
         .await
         .map_err(|error| error.to_string())?;
     let wrapper = pending
@@ -2137,7 +2138,10 @@ async fn open_confirmed_pty(
         .await
         .ok_or_else(|| attach_not_confirmed(&control))?;
     let process = commands
-        .exec_with_deadline(&process_command(&wrapper), remaining_control(&control))
+        .exec_with_deadline(
+            &process_command(&wrapper, facts),
+            remaining_control(&control),
+        )
         .await
         .map_err(|error| error.to_string())?;
     verify_process(&process, &wrapper).map_err(|error| error.to_string())?;
@@ -2153,7 +2157,8 @@ async fn open_confirmed_pty(
             .exec_with_deadline(&binding.clients_command(), leftover)
             .await
             .map_err(|error| error.to_string())?;
-        let rows = parse_clients(&clients, wrapper.pid).map_err(|error| error.to_string())?;
+        let rows =
+            parse_clients(&clients, wrapper.pid, facts).map_err(|error| error.to_string())?;
         if registration_ready(registered_with_process(&rows, &wrapper, selected, &process))
             .map_err(|error| error.to_string())?
         {

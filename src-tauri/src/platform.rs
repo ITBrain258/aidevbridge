@@ -47,15 +47,29 @@ pub enum HostPlatform {
     Unknown,
 }
 
+/// Where the scripts of a bound session read the facts of a process: the
+/// attach confirmation (`tmux/attach_confirmation.rs`), the agent of a pane
+/// (`status/title.rs`) and the parent of a Claude row (`status.rs`). Host
+/// platforms spec 2026-12-12 §12.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProcessFacts {
+    /// `/proc`, as on Linux.
+    Proc,
+    /// `ps` and `lsof`, as on macOS, which has no `/proc`.
+    Ps,
+}
+
 impl HostPlatform {
-    /// Whether the app binds the sessions of a host of this system to their
-    /// tmux identity when the tmux version is measured. Not on macOS: the
-    /// attach confirmation of a bound open (`tmux/attach_confirmation.rs`)
-    /// and the status scripts read `/proc`, which macOS does not have. A
-    /// macOS host lists and opens by name, as any host with an unmeasured
-    /// tmux does.
-    pub fn binds_sessions(self) -> bool {
-        !matches!(self, Self::MacOs)
+    /// Where the scripts of a bound session read process facts on a host of
+    /// this system: `ps` and `lsof` on macOS, `/proc` everywhere else. A
+    /// Windows host never runs these scripts (`commands/windows.rs`).
+    pub fn process_facts(self) -> ProcessFacts {
+        match self {
+            Self::MacOs => ProcessFacts::Ps,
+            Self::Linux | Self::Wsl | Self::Windows | Self::OtherUnix | Self::Unknown => {
+                ProcessFacts::Proc
+            }
+        }
     }
 
     /// What goes in front of every command line to a host of this system:
@@ -328,8 +342,8 @@ mod tests {
     }
 
     #[test]
-    fn only_macos_stays_at_names() {
-        assert!(!HostPlatform::MacOs.binds_sessions());
+    fn only_macos_reads_process_facts_from_ps() {
+        assert_eq!(HostPlatform::MacOs.process_facts(), ProcessFacts::Ps);
         for platform in [
             HostPlatform::Windows,
             HostPlatform::Linux,
@@ -337,7 +351,7 @@ mod tests {
             HostPlatform::OtherUnix,
             HostPlatform::Unknown,
         ] {
-            assert!(platform.binds_sessions(), "{platform:?}");
+            assert_eq!(platform.process_facts(), ProcessFacts::Proc, "{platform:?}");
         }
     }
 

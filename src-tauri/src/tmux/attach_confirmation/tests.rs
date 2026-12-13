@@ -1,4 +1,5 @@
 use super::*;
+use crate::platform::ProcessFacts::{Proc, Ps};
 use crate::remote::command::decoded_argv;
 use crate::tmux::inventory::{PaneId, ServerIdentity, SessionId, WindowId};
 use crate::tmux::session_binding::PaneIdentity;
@@ -44,7 +45,7 @@ fn wrapper_frame_is_stripped_once_across_chunk_boundaries() {
     let line = format!("{}\n", w_line());
     let bytes = line.as_bytes();
     for split in 1..bytes.len() {
-        let mut stream = WrapperStream::new(NONCE.into()).unwrap();
+        let mut stream = WrapperStream::new(NONCE.into(), Proc).unwrap();
         assert!(stream.identity().is_none());
         stream.ingest(&bytes[..split], false).unwrap();
         let stripped = stream.ingest(&bytes[split..], false).unwrap();
@@ -61,7 +62,7 @@ fn wrapper_frame_is_stripped_once_across_chunk_boundaries() {
 
 #[test]
 fn optional_cr_is_accepted_and_binary_after_frame_is_not_stripped() {
-    let mut stream = WrapperStream::new(NONCE.into()).unwrap();
+    let mut stream = WrapperStream::new(NONCE.into(), Proc).unwrap();
     let mut data = format!("{}\r\n", w_line()).into_bytes();
     data.extend_from_slice(&[0, 0xff, b'W']);
     let stripped = stream.ingest(&data, false).unwrap();
@@ -71,26 +72,26 @@ fn optional_cr_is_accepted_and_binary_after_frame_is_not_stripped() {
 
 #[test]
 fn prefixed_bytes_wrong_nonce_duplicate_and_oversize_are_unverified() {
-    let mut prefixed = WrapperStream::new(NONCE.into()).unwrap();
+    let mut prefixed = WrapperStream::new(NONCE.into(), Proc).unwrap();
     let mut data = b"x".to_vec();
     data.extend(format!("{}\n", w_line()).into_bytes());
     assert_eq!(
         prefixed.ingest(&data, false).unwrap_err(),
         Unverified::Frame
     );
-    let mut nonce = WrapperStream::new(NONCE.into()).unwrap();
+    let mut nonce = WrapperStream::new(NONCE.into(), Proc).unwrap();
     let bad = format!("W|{}|10|20|1000|3|/dev/pts/3\n", "f".repeat(32));
     assert_eq!(
         nonce.ingest(bad.as_bytes(), false).unwrap_err(),
         Unverified::Frame
     );
-    let mut dup = WrapperStream::new(NONCE.into()).unwrap();
+    let mut dup = WrapperStream::new(NONCE.into(), Proc).unwrap();
     let line = format!("{}\n{}\n", w_line(), w_line());
     assert_eq!(
         dup.ingest(line.as_bytes(), false).unwrap_err(),
         Unverified::Frame
     );
-    let mut overlong = WrapperStream::new(NONCE.into()).unwrap();
+    let mut overlong = WrapperStream::new(NONCE.into(), Proc).unwrap();
     let huge = vec![b'a'; 257];
     assert_eq!(
         overlong.ingest(&huge, false).unwrap_err(),
@@ -100,7 +101,7 @@ fn prefixed_bytes_wrong_nonce_duplicate_and_oversize_are_unverified() {
 
 #[test]
 fn later_nonmatching_w_line_is_not_another_filter_region() {
-    let mut stream = WrapperStream::new(NONCE.into()).unwrap();
+    let mut stream = WrapperStream::new(NONCE.into(), Proc).unwrap();
     stream
         .ingest(format!("{}\n", w_line()).as_bytes(), false)
         .unwrap();
@@ -112,9 +113,9 @@ fn later_nonmatching_w_line_is_not_another_filter_region() {
 
 #[test]
 fn extended_data_before_wrapper_is_unverified_and_afterward_is_kept() {
-    let mut early = WrapperStream::new(NONCE.into()).unwrap();
+    let mut early = WrapperStream::new(NONCE.into(), Proc).unwrap();
     assert_eq!(early.ingest(b"x", true).unwrap_err(), Unverified::Frame);
-    let mut stream = WrapperStream::new(NONCE.into()).unwrap();
+    let mut stream = WrapperStream::new(NONCE.into(), Proc).unwrap();
     stream
         .ingest(format!("{}\n", w_line()).as_bytes(), false)
         .unwrap();
@@ -124,7 +125,7 @@ fn extended_data_before_wrapper_is_unverified_and_afterward_is_kept() {
 
 #[test]
 fn empty_client_flags_are_unverified_not_legacy_safe() {
-    let rows = parse_clients(&exec(&j_line("", "1000")), OWN_PID).unwrap();
+    let rows = parse_clients(&exec(&j_line("", "1000")), OWN_PID, Proc).unwrap();
     let w = WrapperIdentity {
         pid: 10,
         start_ticks: 20,
@@ -150,7 +151,12 @@ fn registration_ready_retries_absence_and_empty_flags() {
         registration_ready(Err(Unverified::Changed)),
         Err(Unverified::Changed)
     );
-    let rows = parse_clients(&exec(&j_line("attached,focused,UTF-8", "1000")), OWN_PID).unwrap();
+    let rows = parse_clients(
+        &exec(&j_line("attached,focused,UTF-8", "1000")),
+        OWN_PID,
+        Proc,
+    )
+    .unwrap();
     let w = WrapperIdentity {
         pid: 10,
         start_ticks: 20,
@@ -167,7 +173,7 @@ fn registration_ready_retries_absence_and_empty_flags() {
 
 #[test]
 fn matching_flags_and_uid_register_the_wrapper() {
-    let rows = parse_clients(&exec(&j_line("attached,UTF-8", "1000")), OWN_PID).unwrap();
+    let rows = parse_clients(&exec(&j_line("attached,UTF-8", "1000")), OWN_PID, Proc).unwrap();
     let w = WrapperIdentity {
         pid: 10,
         start_ticks: 20,
@@ -192,20 +198,25 @@ fn mismatched_uid_pid_or_mode_is_changed_or_client_mode() {
         tty: "/dev/pts/3".into(),
     };
     let process = exec("P|10|20|1000|3|/dev/pts/3|S\n");
-    let uid = parse_clients(&exec(&j_line("attached", "7")), OWN_PID).unwrap();
+    let uid = parse_clients(&exec(&j_line("attached", "7")), OWN_PID, Proc).unwrap();
     assert_eq!(
         registered_with_process(&uid, &w, pane(), &process).unwrap_err(),
         Unverified::Changed
     );
-    let control = parse_clients(&exec(&j_line("attached,control-mode", "1000")), OWN_PID).unwrap();
+    let control = parse_clients(
+        &exec(&j_line("attached,control-mode", "1000")),
+        OWN_PID,
+        Proc,
+    )
+    .unwrap();
     assert_eq!(
         registered_with_process(&control, &w, pane(), &process).unwrap_err(),
         Unverified::ClientMode
     );
-    let missing = parse_clients(&exec(&j_line("attached", "1000")), OWN_PID).unwrap();
+    let missing = parse_clients(&exec(&j_line("attached", "1000")), OWN_PID, Proc).unwrap();
     // Without `client_uid` in the row, the checked `/proc` answer alone
     // proves the wrapper's UID.
-    let no_uid = parse_clients(&exec(&j_line("attached", "")), OWN_PID).unwrap();
+    let no_uid = parse_clients(&exec(&j_line("attached", "")), OWN_PID, Proc).unwrap();
     let row = registered_with_process(&no_uid, &w, pane(), &process)
         .unwrap()
         .unwrap();
@@ -241,7 +252,7 @@ fn a_foreign_client_with_no_detach_on_destroy_does_not_break_the_listing() {
     let own = j_line("attached,focused,UTF-8", "1000");
     let foreign = "J|50|1000|11|21|$0|@0|%0|10|1|1|0|0|0|/dev/pts/4|1000|attached,focused,UTF-8,no-detach-on-destroy\n";
     for listing in [format!("{own}{foreign}"), format!("{foreign}{own}")] {
-        let rows = parse_clients(&exec(&listing), OWN_PID).unwrap();
+        let rows = parse_clients(&exec(&listing), OWN_PID, Proc).unwrap();
         assert_eq!(rows.len(), 1, "only the own row is kept");
         assert_eq!(
             registered_with_process(&rows, &w, pane(), &process)
@@ -251,7 +262,12 @@ fn a_foreign_client_with_no_detach_on_destroy_does_not_break_the_listing() {
         );
     }
     // The measured tmux 3.6 row of the own client is still accepted as it is.
-    let rows = parse_clients(&exec(&j_line("attached,focused,UTF-8", "1000")), OWN_PID).unwrap();
+    let rows = parse_clients(
+        &exec(&j_line("attached,focused,UTF-8", "1000")),
+        OWN_PID,
+        Proc,
+    )
+    .unwrap();
     assert!(registered_with_process(&rows, &w, pane(), &process)
         .unwrap()
         .is_some());
@@ -282,7 +298,7 @@ fn foreign_clients_of_any_kind_leave_the_own_row_standing() {
         "J|50|1000|13|21|$0|@0|%0|10|1|1|0|0|0|/dev/pts/5|extra|1000|attached
 ",
     );
-    let rows = parse_clients(&exec(&format!("{foreign}{own}")), OWN_PID).unwrap();
+    let rows = parse_clients(&exec(&format!("{foreign}{own}")), OWN_PID, Proc).unwrap();
     assert_eq!(rows.len(), 1);
     let w = WrapperIdentity {
         pid: OWN_PID,
@@ -298,13 +314,20 @@ fn foreign_clients_of_any_kind_leave_the_own_row_standing() {
             .map(|row| row.pid),
         Some(OWN_PID)
     );
-    assert!(parse_clients(&exec(&foreign), OWN_PID).unwrap().is_empty());
+    assert!(parse_clients(&exec(&foreign), OWN_PID, Proc)
+        .unwrap()
+        .is_empty());
     assert_eq!(
-        parse_clients(&exec(&format!("{own}{own}")), OWN_PID).unwrap_err(),
+        parse_clients(&exec(&format!("{own}{own}")), OWN_PID, Proc).unwrap_err(),
         Unverified::Frame
     );
     assert_eq!(
-        parse_clients(&exec(&own.replace("/dev/pts/3", "/dev/tty1")), OWN_PID).unwrap_err(),
+        parse_clients(
+            &exec(&own.replace("/dev/pts/3", "/dev/tty1")),
+            OWN_PID,
+            Proc
+        )
+        .unwrap_err(),
         Unverified::Frame
     );
     assert_eq!(
@@ -313,7 +336,8 @@ fn foreign_clients_of_any_kind_leave_the_own_row_standing() {
                 "{foreign}
 {own}"
             )),
-            OWN_PID
+            OWN_PID,
+            Proc
         )
         .unwrap_err(),
         Unverified::Frame,
@@ -333,7 +357,7 @@ fn other_unknown_or_repeated_client_flags_still_fail_the_listing() {
         "attached,no-detach-on-destroy,no-detach-on-destroy",
     ] {
         assert_eq!(
-            parse_clients(&exec(&j_line(flags, "1000")), OWN_PID).unwrap_err(),
+            parse_clients(&exec(&j_line(flags, "1000")), OWN_PID, Proc).unwrap_err(),
             Unverified::Frame,
             "{flags}"
         );
@@ -373,7 +397,7 @@ fn socket_binding_requires_matching_named_and_absolute_responses() {
     assert!(clients.iter().any(|s| s.contains("#{client_flags}")));
     let attach = decoded_argv(
         &binding
-            .attach_command(NONCE, ClientFeatures::Plain)
+            .attach_command(NONCE, ClientFeatures::Plain, Proc)
             .unwrap(),
     );
     assert_eq!(attach[0], "sh");
@@ -405,7 +429,7 @@ fn a_binding_on_the_default_socket_attaches_with_e_and_keeps_the_status_line() {
         SocketBinding::from_responses(&named, &named, selected, SocketKind::Default).unwrap();
     let attach = decoded_argv(
         &binding
-            .attach_command(NONCE, ClientFeatures::Plain)
+            .attach_command(NONCE, ClientFeatures::Plain, Proc)
             .unwrap(),
     );
     let tmux = decoded_argv(attach.last().unwrap());
@@ -439,7 +463,8 @@ fn a_binding_with_hyperlinks_adds_only_the_client_flag_on_both_sockets() {
     let named = exec("S|50|1000|$0|/tmp/ab/tmux.sock\n");
     for kind in [SocketKind::App, SocketKind::Default] {
         let binding = SocketBinding::from_responses(&named, &named, pane(), kind).unwrap();
-        let wrapper = |features| decoded_argv(&binding.attach_command(NONCE, features).unwrap());
+        let wrapper =
+            |features| decoded_argv(&binding.attach_command(NONCE, features, Proc).unwrap());
         let (plain, linked) = (
             wrapper(ClientFeatures::Plain),
             wrapper(ClientFeatures::Hyperlinks),
@@ -473,7 +498,7 @@ fn process_probe_rejects_zombie_and_identity_drift() {
         tty_nr: 3,
         tty: "/dev/pts/3".into(),
     };
-    let command = decoded_argv(&process_command(&w));
+    let command = decoded_argv(&process_command(&w, Proc));
     assert_eq!(command[4], "10");
     verify_process(&exec("P|10|20|1000|3|/dev/pts/3|S\n"), &w).unwrap();
     assert_eq!(
@@ -484,4 +509,121 @@ fn process_probe_rejects_zombie_and_identity_drift() {
         verify_process(&exec("P|11|20|1000|3|/dev/pts/3|S\n"), &w).unwrap_err(),
         Unverified::Process
     );
+}
+
+/// A macOS wrapper line: its terminal is `/dev/ttys<nnn>`, its start is in
+/// seconds since the epoch and its device the macOS `dev_t` of `16/2`
+/// (host platforms spec 2026-12-12 §12.2). It parses only with `Ps`, and a
+/// Linux line only with `Proc`.
+#[test]
+fn each_process_source_accepts_only_its_own_terminal_form() {
+    let mac = format!("W|{NONCE}|23519|1797193497|501|268435458|/dev/ttys002\n");
+    let mut stream = WrapperStream::new(NONCE.into(), Ps).unwrap();
+    stream.ingest(mac.as_bytes(), false).unwrap();
+    let identity = stream.identity().unwrap();
+    assert_eq!(identity.start_ticks, 1797193497);
+    assert_eq!(identity.tty_nr, 16 * 16777216 + 2);
+    assert_eq!(identity.tty, "/dev/ttys002");
+    let mut linux_reads_mac = WrapperStream::new(NONCE.into(), Proc).unwrap();
+    assert_eq!(
+        linux_reads_mac.ingest(mac.as_bytes(), false).unwrap_err(),
+        Unverified::Frame
+    );
+    let mut mac_reads_linux = WrapperStream::new(NONCE.into(), Ps).unwrap();
+    assert_eq!(
+        mac_reads_linux
+            .ingest(format!("{}\n", w_line()).as_bytes(), false)
+            .unwrap_err(),
+        Unverified::Frame
+    );
+}
+
+#[test]
+fn a_macos_terminal_has_three_digits_or_more_without_a_leading_zero() {
+    for good in [
+        "/dev/ttys000",
+        "/dev/ttys002",
+        "/dev/ttys999",
+        "/dev/ttys1000",
+    ] {
+        assert!(tty(good, Ps).is_ok(), "{good}");
+        assert!(tty(good, Proc).is_err(), "{good}");
+    }
+    for bad in [
+        "/dev/ttys",
+        "/dev/ttys02",
+        "/dev/ttys0100",
+        "/dev/ttys00a",
+        "/dev/ttys 002",
+        "/dev/tty002",
+        "/dev/pts/3",
+        "/dev/console",
+    ] {
+        assert!(tty(bad, Ps).is_err(), "{bad}");
+    }
+    assert!(tty("/dev/pts/3", Proc).is_ok());
+    assert!(tty("/dev/pts/03", Proc).is_err());
+}
+
+/// The client row tmux 3.8 gave on the test Mac
+/// (`messung-2026-12-13-platform-gaps.md`, point 2).
+#[test]
+fn the_measured_macos_client_row_parses_with_ps_only() {
+    let row = "J|22498|1797181836|22520|1797181838|$0|@0|%0|22499|1|1|0|0|0|/dev/ttys001|501|attached,focused\n";
+    let rows = parse_clients(&exec(row), 22520, Ps).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].tty, "/dev/ttys001");
+    assert_eq!(rows[0].uid, Some(501));
+    assert_eq!(
+        parse_clients(&exec(row), 22520, Proc).unwrap_err(),
+        Unverified::Frame
+    );
+    // A foreign client is not checked, whatever its terminal.
+    assert!(parse_clients(&exec(row), 1, Proc).unwrap().is_empty());
+}
+
+/// On macOS the wrapper and the process probe are the `ps` scripts; the rest
+/// of the attach line is the same as on Linux.
+#[test]
+fn a_macos_host_gets_the_ps_scripts_and_the_same_guard() {
+    let named = exec("S|50|1000|$0|/private/tmp/tmux-501/sock\n");
+    let binding = SocketBinding::from_responses(&named, &named, pane(), SocketKind::App).unwrap();
+    let linux = decoded_argv(
+        &binding
+            .attach_command(NONCE, ClientFeatures::Plain, Proc)
+            .unwrap(),
+    );
+    let mac = decoded_argv(
+        &binding
+            .attach_command(NONCE, ClientFeatures::Plain, Ps)
+            .unwrap(),
+    );
+    assert_eq!(linux[2], WRAPPER);
+    assert_eq!(mac[2], WRAPPER_PS);
+    assert_eq!(linux.len(), mac.len());
+    for (index, (l, m)) in linux.iter().zip(&mac).enumerate() {
+        if index != 2 {
+            assert_eq!(l, m, "argument {index}");
+        }
+    }
+    assert!(!WRAPPER_PS.contains("/proc"));
+    assert!(WRAPPER_PS.contains("exec \"$@\""));
+    let w = WrapperIdentity {
+        pid: 23519,
+        start_ticks: 1797193497,
+        uid: 501,
+        tty_nr: 268435458,
+        tty: "/dev/ttys002".into(),
+    };
+    let linux = decoded_argv(&process_command(&w, Proc));
+    let mac = decoded_argv(&process_command(&w, Ps));
+    assert_eq!(linux[2], PROCESS);
+    assert_eq!(mac[2], PROCESS_PS);
+    assert_eq!(mac[3..], linux[3..]);
+    assert!(!PROCESS_PS.contains("/proc"));
+    verify_process(
+        &exec("P|23519|1797193497|501|268435458|/dev/ttys002|S\n"),
+        &w,
+    )
+    .unwrap();
 }

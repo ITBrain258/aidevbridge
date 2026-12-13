@@ -196,13 +196,15 @@ impl HostConnection {
             .map_or("", |platform| platform.command_prefix())
     }
 
-    /// Whether a measured tmux version binds the sessions of this host
-    /// (`HostPlatform::binds_sessions`). Yes while the system is not known
+    /// Where the scripts of a bound session read process facts on this host
+    /// (`HostPlatform::process_facts`). `/proc` while the system is not known
     /// yet; every list and poll probes it before its first tmux line.
-    pub(crate) fn binds_sessions(&self) -> bool {
+    pub(crate) fn process_facts(&self) -> crate::platform::ProcessFacts {
         self.platform
             .get()
-            .is_none_or(|platform| platform.binds_sessions())
+            .map_or(crate::platform::ProcessFacts::Proc, |platform| {
+                platform.process_facts()
+            })
     }
 
     /// For tests that pin the commands of one path: the connection already
@@ -701,10 +703,14 @@ impl CommandTransport {
         &self.operation
     }
 
-    /// `HostConnection::binds_sessions` of the host this transport belongs
-    /// to; yes when the host is gone, as its commands fail anyway.
-    pub(crate) fn binds_sessions(&self) -> bool {
-        self.host.upgrade().is_none_or(|host| host.binds_sessions())
+    /// `HostConnection::process_facts` of the host this transport belongs
+    /// to; `/proc` when the host is gone, as its commands fail anyway.
+    pub(crate) fn process_facts(&self) -> crate::platform::ProcessFacts {
+        self.host
+            .upgrade()
+            .map_or(crate::platform::ProcessFacts::Proc, |host| {
+                host.process_facts()
+            })
     }
 
     pub(crate) fn can_cleanup(&self) -> bool {

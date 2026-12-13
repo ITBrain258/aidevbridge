@@ -7,6 +7,7 @@ use super::inventory::{
 use super::session_binding::{self, BindingQuery, PaneIdentity, UnverifiedReason};
 use super::socket::SocketKind;
 use super::ClientFeatures;
+use crate::platform::ProcessFacts;
 use crate::{remote, transport::ExecResult};
 use std::collections::BTreeSet;
 
@@ -33,6 +34,9 @@ pub(crate) enum Unverified {
     Process,
 }
 
+/// The facts `WRAPPER` and `PROCESS` print. `start_ticks` is in clock ticks
+/// since boot from `/proc`, in whole seconds since the epoch from `ps`; both
+/// scripts of one host read the same source.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct WrapperIdentity {
     pub(crate) pid: u32,
@@ -62,9 +66,18 @@ fn u32_number(value: &str, positive: bool) -> Result<u32, Unverified> {
 fn id(value: &str, prefix: char) -> Result<u32, Unverified> {
     u32_number(value.strip_prefix(prefix).ok_or(Unverified::Frame)?, false)
 }
-fn tty(value: &str) -> Result<(), Unverified> {
-    let n = value.strip_prefix("/dev/pts/").ok_or(Unverified::Frame)?;
-    if n.is_empty() || !n.bytes().all(|c| c.is_ascii_digit()) || (n.len() > 1 && n.starts_with('0'))
+/// A terminal in the form of the host's system: `/dev/pts/<n>` on Linux,
+/// `/dev/ttys<nnn>` on macOS, where a name of three digits may start with a
+/// zero (`ttys002`, measured 2026-12-13).
+fn tty(value: &str, facts: ProcessFacts) -> Result<(), Unverified> {
+    let (n, short) = match facts {
+        ProcessFacts::Proc => (value.strip_prefix("/dev/pts/"), 1),
+        ProcessFacts::Ps => (value.strip_prefix("/dev/ttys"), 3),
+    };
+    let n = n.ok_or(Unverified::Frame)?;
+    if n.len() < short
+        || !n.bytes().all(|c| c.is_ascii_digit())
+        || (n.len() > short && n.starts_with('0'))
     {
         return Err(Unverified::Frame);
     }
@@ -76,7 +89,7 @@ fn nonce_valid(nonce: &str) -> bool {
             .bytes()
             .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
 }
-fn parse_w(line: &[u8], nonce: &str) -> Result<WrapperIdentity, Unverified> {
+fn parse_w(line: &[u8], nonce: &str, facts: ProcessFacts) -> Result<WrapperIdentity, Unverified> {
     let line = line.strip_suffix(b"\r").unwrap_or(line);
     if !line.is_ascii() {
         return Err(Unverified::Frame);
@@ -86,7 +99,7 @@ fn parse_w(line: &[u8], nonce: &str) -> Result<WrapperIdentity, Unverified> {
     if f.len() != 7 || f[0] != "W" || f[1] != nonce {
         return Err(Unverified::Frame);
     }
-    tty(f[6])?;
+    tty(f[6], facts)?;
     Ok(WrapperIdentity {
         pid: u32_number(f[2], true)?,
         start_ticks: number(f[3], u64::MAX, true)?,
@@ -100,18 +113,20 @@ fn parse_w(line: &[u8], nonce: &str) -> Result<WrapperIdentity, Unverified> {
 /// The first frame is stripped; subsequent bytes are only inspected, never cut.
 pub(crate) struct WrapperStream {
     nonce: String,
+    facts: ProcessFacts,
     scratch: [u8; W_LIMIT],
     len: usize,
     overlong: bool,
     identity: Option<WrapperIdentity>,
 }
 impl WrapperStream {
-    pub(crate) fn new(nonce: String) -> Result<Self, Unverified> {
+    pub(crate) fn new(nonce: String, facts: ProcessFacts) -> Result<Self, Unverified> {
         if !nonce_valid(&nonce) {
             return Err(Unverified::Frame);
         }
         Ok(Self {
             nonce,
+            facts,
             scratch: [0; W_LIMIT],
             len: 0,
             overlong: false,
@@ -139,9 +154,11 @@ impl WrapperStream {
                     if self.overlong {
                         return Err(Unverified::Frame);
                     }
-                    self.identity = Some(parse_w(&self.scratch[..self.len], &self.nonce)?);
+                    self.identity =
+                        Some(parse_w(&self.scratch[..self.len], &self.nonce, self.facts)?);
                     stripped = index + 1;
-                } else if !self.overlong && parse_w(&self.scratch[..self.len], &self.nonce).is_ok()
+                } else if !self.overlong
+                    && parse_w(&self.scratch[..self.len], &self.nonce, self.facts).is_ok()
                 {
                     return Err(Unverified::Frame);
                 }
@@ -196,6 +213,7 @@ pub(crate) struct ClientRecord {
 pub(crate) fn parse_clients(
     result: &ExecResult,
     own_pid: u32,
+    facts: ProcessFacts,
 ) -> Result<Vec<ClientRecord>, Unverified> {
     let text = complete(result)?;
     if !text.bytes().all(|b| (32..=126).contains(&b) || b == b'\n') {
@@ -215,7 +233,7 @@ pub(crate) fn parse_clients(
         if f.len() != 17 || f[0] != "J" || !records.is_empty() {
             return Err(Unverified::Frame);
         }
-        tty(f[14])?;
+        tty(f[14], facts)?;
         let mut flags = BTreeSet::new();
         for flag in f[16].split(',').filter(|s| !s.is_empty()) {
             // Only the own wrapper's row reaches this check.
@@ -361,11 +379,66 @@ terminal=$(readlink "/proc/$pid/fd/0")
 printf 'P|%s|%s|%s|%s|%s|%s\n' "$pid" "$ticks" "$uid" "$device" "$terminal" "$state"
 "#;
 
-pub(crate) fn process_command(w: &WrapperIdentity) -> String {
+// The same stamp on macOS, which has no /proc (host platforms spec
+// 2026-12-12 §12.2): the start second from `ps -o lstart=`, turned into
+// seconds since the epoch, and the terminal device `major/minor` as the
+// macOS dev_t. Only `ps` and `date` get LC_ALL=C and TZ=UTC; the tmux client
+// this shell becomes keeps the session's locale. A process without a
+// terminal (`??`) fails.
+const WRAPPER_PS: &str = r#"set -efu
+nonce=$1
+shift
+stamp=$(LC_ALL=C TZ=UTC ps -o lstart= -p $$)
+start=$(set -- $stamp; LC_ALL=C TZ=UTC date -j -u -f '%a %b %e %T %Y' "$*" +%s)
+tdev=$(set -- $(ps -o tdev= -p $$); printf '%s' "$*")
+case $tdev in *[!0-9/]* | */*/*) exit 1 ;; [0-9]*/[0-9]*) ;; *) exit 1 ;; esac
+device=$((${tdev%/*} * 16777216 + ${tdev#*/}))
+uid=$(id -u)
+terminal=$(tty)
+printf 'W|%s|%s|%s|%s|%s|%s\n' "$nonce" "$$" "$start" "$uid" "$device" "$terminal"
+exec "$@"
+"#;
+
+// The wrapper process read through `ps` and `lsof` on macOS: the state
+// letter, the real, effective and saved uid, the terminal device, the start
+// second and the terminal of fd 0, in the order of `PROCESS`.
+const PROCESS_PS: &str = r#"set -efu
+pid=$1
+row=$(LC_ALL=C TZ=UTC ps -o stat=,uid=,ruid=,svuid=,tdev=,lstart= -p "$pid")
+set -- $row
+test "$#" -eq 10
+state=$(printf '%.1s' "$1")
+test "$2" = "$3"
+test "$2" = "$4"
+uid=$2
+tdev=$5
+case $tdev in *[!0-9/]* | */*/*) exit 1 ;; [0-9]*/[0-9]*) ;; *) exit 1 ;; esac
+device=$((${tdev%/*} * 16777216 + ${tdev#*/}))
+shift 5
+start=$(LC_ALL=C TZ=UTC date -j -u -f '%a %b %e %T %Y' "$*" +%s)
+names=$(lsof -a -p "$pid" -d 0 -Fn -n -P -w)
+terminal=$(printf '%s\n' "$names" | sed -n 's/^n//p')
+test -n "$terminal"
+test "$(printf '%s\n' "$terminal" | wc -l)" -eq 1
+printf 'P|%s|%s|%s|%s|%s|%s\n' "$pid" "$start" "$uid" "$device" "$terminal" "$state"
+"#;
+
+fn wrapper_script(facts: ProcessFacts) -> &'static str {
+    match facts {
+        ProcessFacts::Proc => WRAPPER,
+        ProcessFacts::Ps => WRAPPER_PS,
+    }
+}
+
+pub(crate) fn process_command(w: &WrapperIdentity, facts: ProcessFacts) -> String {
+    let script = match facts {
+        ProcessFacts::Proc => PROCESS,
+        ProcessFacts::Ps => PROCESS_PS,
+    };
     remote::build(&[
         "sh",
         "-c",
-        PROCESS,
+        script,
         "aidevbridge-process",
         &w.pid.to_string(),
     ])
@@ -506,6 +579,7 @@ impl SocketBinding {
         &self,
         nonce: &str,
         features: ClientFeatures,
+        facts: ProcessFacts,
     ) -> Result<String, Unverified> {
         if !nonce_valid(nonce) {
             return Err(Unverified::Frame);
@@ -526,7 +600,7 @@ impl SocketBinding {
         Ok(remote::build(&[
             "sh",
             "-c",
-            WRAPPER,
+            wrapper_script(facts),
             "aidevbridge-wrapper",
             nonce,
             "sh",

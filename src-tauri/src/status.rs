@@ -6,6 +6,7 @@
 //! `claude agents --json` row does so for Claude and outranks a title. Hooks
 //! and writers are out of scope.
 
+use crate::platform::ProcessFacts;
 use crate::tmux::client::ListedSessionObservation;
 use crate::tmux::inventory::{InventorySnapshot, PaneId, PaneInventory, SessionId};
 use serde_json::Value;
@@ -184,30 +185,41 @@ pub fn parse_parents(stdout: &str) -> BTreeMap<u32, u32> {
     parents
 }
 
-/// Read-only /proc PPid lookup for already observed CLI pids. No command lines.
-pub fn parents_command(pids: &[u32]) -> Option<String> {
+/// Read-only PPid lookup for already observed CLI pids, from `/proc` or, on
+/// macOS, from `ps` (host platforms spec 2026-12-12 §12.4). No command lines.
+/// Both print `<pid> <ppid>` lines; a pid that has ended has none. `ps -p`
+/// exits with 1 only when none of the pids exists any more (measured
+/// 2026-12-13), which is an empty answer here, not a failure.
+pub fn parents_command(pids: &[u32], facts: ProcessFacts) -> Option<String> {
     if pids.is_empty() {
         return None;
     }
     let mut unique = pids.to_vec();
     unique.sort_unstable();
     unique.dedup();
-    let list = unique
-        .iter()
-        .map(u32::to_string)
-        .collect::<Vec<_>>()
-        .join(" ");
-    Some(crate::remote::build(&[
-        "sh",
-        "-c",
-        &format!(
-            r#"for pid in {list}; do
+    let list = |separator: &str| {
+        unique
+            .iter()
+            .map(u32::to_string)
+            .collect::<Vec<_>>()
+            .join(separator)
+    };
+    let script = match facts {
+        ProcessFacts::Proc => format!(
+            r#"for pid in {}; do
   if [ -r "/proc/$pid/status" ]; then
     awk 'BEGIN {{ pid=""; ppid="" }} /^Pid:/ {{ pid=$2 }} /^PPid:/ {{ ppid=$2 }} END {{ if (pid != "" && ppid != "") print pid, ppid }}' "/proc/$pid/status"
   fi
-done"#
+done"#,
+            list(" ")
         ),
-    ]))
+        ProcessFacts::Ps => format!(
+            r#"ps -o pid=,ppid= -p {}
+test "$?" -le 1"#,
+            list(",")
+        ),
+    };
+    Some(crate::remote::build(&["sh", "-c", &script]))
 }
 
 fn row_matches_pane(row: &AgentRow, pane_pid: u32, parents: &BTreeMap<u32, u32>) -> bool {
@@ -772,10 +784,31 @@ mod tests {
         assert_eq!(parents.len(), 2);
     }
 
+    /// On macOS one `ps` call with the pids, each once; its exit 1 (none of
+    /// them is left) is an empty answer (host platforms spec 2026-12-12
+    /// §12.4).
+    #[test]
+    fn parents_command_on_macos_is_one_ps_call() {
+        let args = crate::remote::command::decoded_argv(
+            &parents_command(&[906266, 25040, 25040], ProcessFacts::Ps).unwrap(),
+        );
+        assert_eq!(args[0], "sh");
+        assert_eq!(
+            args[2],
+            "ps -o pid=,ppid= -p 25040,906266\ntest \"$?\" -le 1"
+        );
+        assert!(!args[2].contains("/proc/"));
+        assert_eq!(
+            parse_parents("25040 24959\n  906266   905891\n"),
+            BTreeMap::from([(25040, 24959), (906266, 905891)])
+        );
+    }
+
     #[test]
     fn parents_command_is_a_read_only_proc_lookup() {
-        let args =
-            crate::remote::command::decoded_argv(&parents_command(&[25040, 906266]).unwrap());
+        let args = crate::remote::command::decoded_argv(
+            &parents_command(&[25040, 906266], ProcessFacts::Proc).unwrap(),
+        );
         assert_eq!(args[0], "sh");
         assert!(args[2].contains("/proc/"));
         assert!(args[2].contains("25040"));
@@ -783,7 +816,8 @@ mod tests {
         assert!(args[2].contains("PPid:"));
         assert!(!args[2].contains("kill"));
         assert!(!args[2].contains("install"));
-        assert!(parents_command(&[]).is_none());
+        assert!(parents_command(&[], ProcessFacts::Proc).is_none());
+        assert!(parents_command(&[], ProcessFacts::Ps).is_none());
     }
 
     fn pane(
