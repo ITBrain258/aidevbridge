@@ -363,6 +363,62 @@ async fn a_session_is_created_listed_opened_and_ended_on_windows() {
     assert!(poll.complete);
     assert!(poll.sessions.iter().any(|row| row.session_id == session_id));
 
+    // With `AIDEVBRIDGE_TEST_WINDOWS_CLAUDE=1`: Claude, started in the pane
+    // and given no prompt, gets a status of its own from its report and the
+    // process table. Claude reports a session only once its folder is
+    // trusted; the test trusts its throwaway folder (an entry in the
+    // account's Claude settings). psmux draws spaces as cursor moves, so the
+    // wait looks for one word of the question. Ctrl+C twice ends Claude
+    // again.
+    if env("AIDEVBRIDGE_TEST_WINDOWS_CLAUDE").as_deref() == Some("1") {
+        send_input_impl(&state, host_id.clone(), name.clone(), b"claude\r".to_vec())
+            .await
+            .expect("input");
+        output_until(&state, &host_id, &name, &mut rx, "confirm").await;
+        // Claude draws its menu before it reads keys; a key sent at once is
+        // lost.
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        send_input_impl(&state, host_id.clone(), name.clone(), b"\x1b[B".to_vec())
+            .await
+            .expect("down");
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        send_input_impl(&state, host_id.clone(), name.clone(), b"\r".to_vec())
+            .await
+            .expect("confirm");
+        let end = Instant::now() + Duration::from_secs(40);
+        let row = loop {
+            let polled = poll_sockets_impl(&state, host_id.clone(), false)
+                .await
+                .expect("poll with Claude");
+            let poll = polled.own.poll.expect("a poll result");
+            let row = poll
+                .sessions
+                .into_iter()
+                .find(|row| row.session_id == session_id)
+                .expect("the session's row");
+            if row.status != "unknown" && poll.agents_ok {
+                break row;
+            }
+            assert!(Instant::now() < end, "no status from Claude: {row:?}");
+            // Acknowledge what Claude draws, so the flow control keeps going.
+            while let Ok(chunk) = rx.try_recv() {
+                let _ = ack_output_impl(&state, host_id.clone(), name.clone(), chunk.len() as u32)
+                    .await;
+            }
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        };
+        eprintln!(
+            "[diag] status with Claude: {} ({})",
+            row.status, row.status_reason
+        );
+        for _ in 0..2 {
+            send_input_impl(&state, host_id.clone(), name.clone(), b"\x03".to_vec())
+                .await
+                .expect("Ctrl+C");
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+    }
+
     close_terminal_impl(&state, host_id.clone(), name.clone())
         .await
         .expect("close");
