@@ -256,13 +256,21 @@ async fn a_session_is_created_listed_opened_and_ended_on_windows() {
         root.entries
     );
 
-    // The host check: the system passes, psmux takes the tool rows' place.
+    // The host check: the system passes, psmux and the account's rights
+    // take the tool rows' place. An administrator's login blocks; set
+    // `AIDEVBRIDGE_TEST_WINDOWS_ADMIN=1` for such an account.
+    let admin = env("AIDEVBRIDGE_TEST_WINDOWS_ADMIN").as_deref() == Some("1");
     let check = run_preflight_impl(&state, host_id.clone())
         .await
         .expect("host check");
     assert!(check.platform_ok, "{check:?}");
     assert!(check.psmux_ok, "{check:?}");
-    assert_eq!(check.blocking_problem, None, "{check:?}");
+    assert_eq!(check.account_ok, !admin, "{check:?}");
+    assert_eq!(
+        check.blocking_problem.as_deref(),
+        admin.then_some(aidevbridge_lib::winhost::account::ELEVATED),
+        "{check:?}"
+    );
 
     let folder_name = format!("abwin-{}", std::process::id());
     let folder = create_directory_impl(&state, host_id.clone(), cwd.clone(), folder_name.clone())

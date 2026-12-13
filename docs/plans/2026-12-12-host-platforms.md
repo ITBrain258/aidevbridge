@@ -51,8 +51,8 @@ through a pull request, as always. The status column is kept current.
      Codex and Grok is open
    - folder listing (done)
    - path rule (done)
-5. **Host check:** psmux present and measured (done); the account's
-   integrity level (spec §5) is open.
+5. **Host check:** psmux present and measured, and the account's
+   integrity level (spec §5, §10.5): done.
 6. **Acceptance** on the Windows test host, as the admin account and as
    an account without administrator rights. The integration tests cover
    surviving a disconnect, opening, resizing, New session in a folder and

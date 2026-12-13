@@ -8,7 +8,7 @@ privately, still under the name agentbridge.
 
 ### Added
 
-- Windows hosts: The app works with Windows hosts that have psmux 3.4.0, a tmux for Windows. It lists their sessions with Claude's status, creates a session in a folder, opens and ends it, and the folder tree of "New session" shows the host's drives and folders, also for an account without admin rights. The host check of a Windows host checks psmux instead of tmux, base64 and the socket folder. On the host, the app runs one Windows PowerShell per connection and starts only programs found on the account's PATH; it installs nothing there. A session on a Windows host opens by name, without the history the terminal shows first on Linux.
+- Windows hosts: The app works with Windows hosts that have psmux 3.4.0, a tmux for Windows. It lists their sessions with Claude's status, creates a session in a folder, opens and ends it, and the folder tree of "New session" shows the host's drives and folders, also for an account without admin rights. The host check of a Windows host checks psmux instead of tmux, base64 and the socket folder, and stops when the SSH account has administrator rights: through psmux, any program of that account could otherwise run commands with full rights, without a UAC prompt. On the host, the app runs one Windows PowerShell per connection and starts only programs found on the account's PATH; it installs nothing there. A session on a Windows host opens by name, without the history the terminal shows first on Linux.
 
 ## [0.3.13] - 2026-12-13
 

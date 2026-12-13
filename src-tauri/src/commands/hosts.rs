@@ -588,6 +588,9 @@ pub struct PreflightReportDto {
     /// `false` on every other system.
     pub psmux_version: Option<String>,
     pub psmux_ok: bool,
+    /// On a Windows host, the SSH account has no administrator rights
+    /// (`winhost::account`). `false` on every other system.
+    pub account_ok: bool,
     pub blocking_problem: Option<String>,
 }
 
@@ -609,6 +612,7 @@ impl From<crate::preflight::HostCheck> for PreflightReportDto {
                     socket_dir_writable: r.socket_dir_writable,
                     psmux_version: None,
                     psmux_ok: false,
+                    account_ok: false,
                     blocking_problem,
                 }
             }
@@ -622,6 +626,7 @@ impl From<crate::preflight::HostCheck> for PreflightReportDto {
                 socket_dir_writable: false,
                 psmux_version: None,
                 psmux_ok: false,
+                account_ok: false,
                 blocking_problem,
             },
         }

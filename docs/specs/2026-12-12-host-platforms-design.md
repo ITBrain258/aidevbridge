@@ -465,9 +465,17 @@ and is replaced when it ended or the control connection changed.
 
 ### 10.5 Host check
 
-A Windows host passes the system row. The worker asks for psmux instead of
-the tool probes; the check shows a psmux row and blocks when psmux is
-missing, untested or unreadable.
+A Windows host passes the system row. The worker asks for psmux and the
+account's rights instead of the tool probes; the check shows a row for
+each and blocks when psmux is missing, untested or unreadable, or when the
+account has administrator rights (§5).
+
+The rights come from `whoami /groups /fo csv /nh`: the mandatory label's
+SID, `S-1-16-<level>`, since its name is in the host's language. At High
+(12288) or above the check blocks, and so it does when no label can be
+read. Measured on the Windows test host: the admin account's SSH login
+has High, the standard account's Medium (8192). A psmux problem is named
+first.
 
 ### 10.6 Measured on 2026-12-13
 
@@ -480,7 +488,11 @@ and as a standard account:
   resize, poll, a disconnect with the session listed again after the new
   connect, and end all passed, and no psmux process was left afterwards;
 - as the admin account, a Claude started in a session went from "unknown"
-  to "waiting (dialog open)".
+  to "waiting (dialog open)";
+- the host check blocked the admin account and passed the standard one.
+
+On both Linux VMs (tmux 3.6 and 3.3a), the live suites and the acceptance
+suite passed with these changes.
 
 Once, as the standard account, the worker ended after a list that took
 7 s, and the next start ended at once. Repeated runs did not show it again,
@@ -491,7 +503,6 @@ and the cause is not known.
 - The attach confirmation and detach of §3.3.
 - The title status of Codex and Grok on Windows, and the busy and idle
   statuses of Claude seen live.
-- The account check of §5 (integrity level).
 - A password login without administrator rights; Windows PowerShell as
   the default shell with the finished commands.
 - The hand acceptance in the real app, and a Windows column in it.

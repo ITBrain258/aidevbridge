@@ -14,6 +14,7 @@ use super::{operation_error, AppState, OperationErrorDto, SessionError};
 use crate::connection::{CommandTransport, HostConnection};
 use crate::status::{apply_cli, parse_agents, SessionStatus, StatusKind};
 use crate::tmux::inventory::SessionId;
+use crate::winhost::account;
 use crate::winhost::path as winpath;
 use crate::winhost::psmux;
 use crate::winhost::worker::Worker;
@@ -528,8 +529,21 @@ pub(super) async fn create_directory(
     }
 }
 
-/// The host check of a Windows host: the system passes, and psmux takes the
-/// place of the tool probes, which need a POSIX shell.
+/// The integrity level of the account's login (`winhost::account`). A
+/// missing `whoami` counts as unreadable.
+async fn integrity(worker: &Worker, deadline: Instant) -> anyhow::Result<account::Integrity> {
+    match run(worker, "whoami", &account::WHOAMI_ARGS, deadline, CALL).await {
+        Ok(result) => Ok(account::parse(&result)),
+        Err(e) if crate::winhost::worker::is_missing_program(&e) => {
+            Ok(account::Integrity::Unreadable)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// The host check of a Windows host: the system passes, and psmux and the
+/// account's rights take the place of the tool probes, which need a POSIX
+/// shell. A psmux problem is named before the account's.
 pub(super) async fn preflight(
     host: &HostConnection,
     transport: &CommandTransport,
@@ -541,7 +555,13 @@ pub(super) async fn preflight(
     let found = psmux_version(&worker, deadline)
         .await
         .map_err(|e| e.to_string())?;
-    let blocking_problem = found.problem();
+    let rights = integrity(&worker, deadline)
+        .await
+        .map_err(|e| e.to_string())?;
+    let psmux_problem = found.problem();
+    let psmux_ok = psmux_problem.is_none();
+    let account_ok = rights.problem().is_none();
+    let blocking_problem = psmux_problem.or_else(|| rights.problem().map(String::from));
     let psmux_version = match found {
         Psmux::Measured(version) | Psmux::Untested(version) => Some(version),
         Psmux::Unreadable(_) | Psmux::Missing => None,
@@ -554,8 +574,9 @@ pub(super) async fn preflight(
         tmux_ok: false,
         has_base64: false,
         socket_dir_writable: false,
-        psmux_ok: blocking_problem.is_none(),
+        psmux_ok,
         psmux_version,
+        account_ok,
         blocking_problem,
     })
 }

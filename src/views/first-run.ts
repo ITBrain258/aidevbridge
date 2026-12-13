@@ -87,6 +87,9 @@ interface PreflightReportPayload {
    * rows. */
   psmux_version?: string | null;
   psmux_ok?: boolean;
+  /** On a Windows host, the SSH account has no administrator rights (host
+   * platforms spec 2026-12-12 §5). */
+  account_ok?: boolean;
   blocking_problem: string | null;
 }
 
@@ -1067,6 +1070,7 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
           version === null ? undefined : t("firstRun.preflight.tmuxFound", { version }),
         ),
       );
+      preflightList.appendChild(checkRow(t("firstRun.preflight.account"), report.account_ok === true));
     }
 
     if (report.blocking_problem) {

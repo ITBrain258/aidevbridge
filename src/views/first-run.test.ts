@@ -1825,8 +1825,8 @@ describe("UI v2 first run, sign-in branch and check list (UI v2 spec §9.3 to §
   });
 
   // No tool probe runs on a Windows host: its rows would show three crosses
-  // that say nothing. psmux takes their place.
-  it("a Windows host shows the system row and the psmux row", async () => {
+  // that say nothing. psmux and the account's rights take their place.
+  it("a Windows host shows the system row, the psmux row and the account row", async () => {
     invokeMock.mockImplementation(
       scriptedInvoke({
         suggest_hosts: Promise.resolve([JUMP]),
@@ -1840,6 +1840,7 @@ describe("UI v2 first run, sign-in branch and check list (UI v2 spec §9.3 to §
           socket_dir_writable: false,
           psmux_version: "3.4.0",
           psmux_ok: true,
+          account_ok: true,
           blocking_problem: null,
         }),
       }),
@@ -1849,10 +1850,49 @@ describe("UI v2 first run, sign-in branch and check list (UI v2 spec §9.3 to §
     container.querySelector<HTMLButtonElement>("li.first-run-suggestion button")!.click();
     await flush();
     const rows = Array.from(container.querySelectorAll<HTMLElement>(".preflight-check"));
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(3);
     expect(rows[0].textContent).toContain("✓ Operating system — Windows");
     expect(rows[1].textContent).toContain("✓ psmux 3.4.0 — found 3.4.0");
+    expect(rows[2].textContent).toContain("✓ Account without administrator rights");
     expect(document.activeElement?.textContent).toBe("Save host");
+  });
+
+  // An administrator's SSH login blocks: any program of the account could
+  // gain full rights through psmux.
+  it("a Windows host with an administrator account blocks with its reason", async () => {
+    const message =
+      "this account has administrator rights on the Windows host. Through psmux, any program of the account could then run commands with full rights, without a UAC prompt. Use an account without administrator rights for aidevbridge";
+    invokeMock.mockImplementation(
+      scriptedInvoke({
+        suggest_hosts: Promise.resolve([JUMP]),
+        run_preflight: Promise.resolve({
+          platform: "windows",
+          platform_ok: true,
+          tools_checked: false,
+          tmux_version: null,
+          tmux_ok: false,
+          has_base64: false,
+          socket_dir_writable: false,
+          psmux_version: "3.4.0",
+          psmux_ok: true,
+          account_ok: false,
+          blocking_problem: message,
+        }),
+      }),
+    );
+    const { container } = mount();
+    await flush();
+    container.querySelector<HTMLButtonElement>("li.first-run-suggestion button")!.click();
+    await flush();
+    const rows = Array.from(container.querySelectorAll<HTMLElement>(".preflight-check"));
+    expect(rows).toHaveLength(3);
+    expect(rows[1].classList.contains("preflight-check-fail")).toBe(false);
+    expect(rows[2].classList.contains("preflight-check-fail")).toBe(true);
+    expect(rows[2].textContent).toContain("✗ Account without administrator rights");
+    expect(container.querySelector(".first-run-preflight [role=alert]")?.textContent).toBe(
+      `Cannot continue: ${message}`,
+    );
+    expect(document.activeElement?.textContent).toBe("Check again");
   });
 
   // A Windows host without psmux blocks with the backend's reason.
@@ -1872,6 +1912,7 @@ describe("UI v2 first run, sign-in branch and check list (UI v2 spec §9.3 to §
           socket_dir_writable: false,
           psmux_version: null,
           psmux_ok: false,
+          account_ok: true,
           blocking_problem: message,
         }),
       }),
@@ -1881,7 +1922,7 @@ describe("UI v2 first run, sign-in branch and check list (UI v2 spec §9.3 to §
     container.querySelector<HTMLButtonElement>("li.first-run-suggestion button")!.click();
     await flush();
     const rows = Array.from(container.querySelectorAll<HTMLElement>(".preflight-check"));
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(3);
     expect(rows[1].classList.contains("preflight-check-fail")).toBe(true);
     expect(rows[1].textContent).toContain("✗ psmux 3.4.0");
     expect(container.querySelector(".first-run-preflight [role=alert]")?.textContent).toBe(

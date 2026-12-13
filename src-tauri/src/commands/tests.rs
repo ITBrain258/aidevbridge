@@ -1633,8 +1633,8 @@ fn preflight_dto_tmux_ok_follows_the_blocking_tmux_rule() {
 }
 
 /// A host check of a Windows host passes the system and runs no tool probe;
-/// psmux takes its place (`windows::preflight`). Built from a `HostCheck`,
-/// as the POSIX path does, it has no psmux row either.
+/// psmux and the account's rights take its place (`windows::preflight`).
+/// Built from a `HostCheck`, as the POSIX path does, it has neither.
 #[test]
 fn preflight_dto_of_a_windows_host_has_no_tool_rows() {
     let dto = PreflightReportDto::from(crate::preflight::HostCheck {
@@ -1649,6 +1649,7 @@ fn preflight_dto_of_a_windows_host_has_no_tool_rows() {
     assert_eq!(json["platform"], serde_json::json!("windows"));
     assert_eq!(json["tools_checked"], serde_json::json!(false));
     assert_eq!(json["psmux_ok"], serde_json::json!(false));
+    assert_eq!(json["account_ok"], serde_json::json!(false));
 }
 
 /// The host check of a Windows host asks the host shell, never a POSIX
