@@ -589,7 +589,7 @@ fn multiple_sessions_windows_and_dead_panes_are_numeric_evidence_only() {
 }
 
 /// Upstream 3.8 and 3.8a answer `tmux -V` with their own exact lines
-/// (messung-2026-12-14-tmux38.md); 3.7 and its letters stay unmeasured, and
+/// (messung-2026-12-13-tmux38.md); 3.7 and its letters stay unmeasured, and
 /// a longer line or one with stderr is no version.
 #[test]
 fn v3_8_and_v3_8a_are_exact_measured_direct_display_versions() {

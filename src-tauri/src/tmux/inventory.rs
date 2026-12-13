@@ -17,7 +17,7 @@ pub enum MeasuredVersion {
     V3_4,
     V3_6,
     /// The upstream releases 3.8 and 3.8a, each its own `tmux -V` answer
-    /// (messung-2026-12-14-tmux38.md).
+    /// (messung-2026-12-13-tmux38.md).
     V3_8,
     V3_8A,
 }
@@ -75,7 +75,7 @@ impl MeasuredVersion {
     /// `tmux 3.6a-2ubuntu0.1` (messung-2026-10-11-tmux36.md). An unmodified
     /// upstream 3.6a build answers `tmux 3.6a\n`; that, 3.5 and 3.5a stay
     /// unmeasured. 3.8 and 3.8a are upstream builds
-    /// (messung-2026-12-14-tmux38.md); 3.7 and its letters stay unmeasured.
+    /// (messung-2026-12-13-tmux38.md); 3.7 and its letters stay unmeasured.
     pub fn from_response(result: &ExecResult) -> Option<Self> {
         if result.code != 0 || !result.stderr.is_empty() {
             return None;
