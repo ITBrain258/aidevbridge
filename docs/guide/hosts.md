@@ -14,12 +14,15 @@ Each host needs:
   with a terminal, pass it and show later (see "Shell startup output" under
   [Limits](limits.md)).
 - `tmux` 3.0 or newer on the non-interactive SSH `PATH`. Numeric session
-  identity and agent status work with the measured versions 3.0, 3.3a, 3.4
-  and 3.6; other versions list sessions by name and show "Unknown". Debian 12
-  ships 3.3a and Ubuntu 24.04 ships 3.4; Ubuntu 22.04 ships 3.2a, which runs
-  without status. For 3.6 only the exact answer `tmux 3.6` counts, measured
-  on Ubuntu 26.04.1 with the package `tmux 3.6a-2ubuntu0.1`; an unmodified
-  3.6a build answers `tmux 3.6a` and, like 3.5 and 3.5a, shows "Unknown".
+  identity and agent status work with the measured versions 3.0, 3.3a, 3.4,
+  3.6, 3.8 and 3.8a; other versions list sessions by name and show
+  "Unknown". Debian 12 ships 3.3a and Ubuntu 24.04 ships 3.4; Ubuntu 22.04
+  ships 3.2a, which runs without status. For 3.6 only the exact answer
+  `tmux 3.6` counts, measured on Ubuntu 26.04.1 with the package
+  `tmux 3.6a-2ubuntu0.1`; an unmodified 3.6a build answers `tmux 3.6a` and,
+  like 3.5, 3.5a and 3.7, shows "Unknown". 3.8 and 3.8a were measured as
+  built from the release archives; they count when `tmux -V` answers exactly
+  `tmux 3.8` or `tmux 3.8a`.
 - `base64` and a writable tmux socket directory (`$TMUX_TMPDIR` or `/tmp`).
   Both are present on common distributions.
 
@@ -85,8 +88,8 @@ the app as one more client of that session:
   terminal and every resize give the window the terminal's size, also in
   your other client; when you use that client again, the window follows it.
   When another client is already attached, the app says so once per run.
-- **Versions:** the app attaches to servers running tmux 3.3a or 3.6, the
-  versions its checks were measured on. For a server running another version
+- **Versions:** the app attaches to servers running tmux 3.3a, 3.6, 3.8 or
+  3.8a, the versions its checks were measured on. For a server running another version
   the sidebar names the version and lists nothing. Sessions of a session
   group (`tmux new -t`) are listed but cannot be opened.
 - **Where the app looks:** where tmux puts the default socket for a

@@ -907,7 +907,7 @@ pub(super) async fn poll_status_with(
 /// as without the default socket.
 ///
 /// The frame of the inventory query follows the `tmux` in `PATH`; versions
-/// 3.3a, 3.4 and 3.6 share it. Which sessions of the default socket the app
+/// 3.3a, 3.4, 3.6, 3.8 and 3.8a share it. Which sessions of the default socket the app
 /// binds is decided by the list, from the version of the running server.
 pub(super) async fn poll_sockets_with(
     transport: &dyn Transport,
