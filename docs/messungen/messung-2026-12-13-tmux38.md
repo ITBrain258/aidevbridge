@@ -102,7 +102,7 @@ Every `match` on `MeasuredVersion` decides the new versions one by one:
 ## Raw data
 
 The raw data of each job are in `fixtures/tmux-38-2026-12-13/<version>/`:
-- `build.txt`, `ssh-tmux.txt` and `configure.log`;
+- `build.txt`, `ssh-tmux.txt` and `configure.txt` (the output of `configure`);
 - the helper's records (`m1-*.jsonl`, `m1-exit.txt`);
 - the start folder results (`cwd-*.txt`);
 - the test log (`cargo-test.txt`, colour codes removed).
