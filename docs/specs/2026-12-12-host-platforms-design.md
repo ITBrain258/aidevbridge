@@ -321,7 +321,9 @@ system.
   process of that user without administrator rights can run commands with
   full rights through psmux, without a UAC prompt. The host check in phase
   2 reads the token's integrity level (`whoami /groups`). At
-  `High Mandatory Level` it blocks with an explanation.
+  `High Mandatory Level` it blocks with an explanation. Since 2026-12-13
+  every other command refuses such a login as well (§10.5), so a host
+  saved without a passing check cannot reach psmux with those rights.
 - **Phase 1:** It adds no new path for host data into a command line. The
   two probe lines are constants.
 
@@ -478,6 +480,18 @@ read. Measured on the Windows test host: the admin account's SSH login
 has High, the standard account's Medium (8192). A psmux problem is named
 first.
 
+The host check only reports the rights. Every other command of a Windows
+host refuses a login with administrator rights, or whose rights cannot be
+read, with the same reason (`commands::windows::allowed_worker`, added on
+2026-12-13). This covers the list, the poll, folders, a new folder, a new
+session, opening a terminal and ending a session. Before, a host could be
+saved without a passing check, or its account changed afterwards, and
+psmux then ran with administrator rights. The rights are read once per
+host shell, so once per login, and the host check's answer counts for
+it. An unreadable answer is read again by the next command. Live on
+the Windows test host: the admin account gets the host check and nothing
+else, and the standard account's whole run passes.
+
 ### 10.6 Measured on 2026-12-13
 
 On the Windows test host (cmd as the default shell), as the admin account
@@ -522,7 +536,8 @@ and the cause is not known.
   the default shell with the finished commands.
 - A Windows column in the hand acceptance (`docs/abnahme-handarbeit.md`),
   checked by hand with keyboard and screen reader, and the Claude status
-  in the app (the standard account has no Claude Code).
+  in the app. Since the admin account gets only the host check, the
+  Claude status needs Claude Code for the standard account.
 
 ## 11. What phase 3a built (addendum of 2026-12-13)
 

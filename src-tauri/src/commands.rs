@@ -2366,16 +2366,16 @@ async fn open_terminal_with_history<S: OutputSink>(
         .ready_host(&host_id)
         .ok_or_else(|| "host not connected".to_string())?;
     // A Windows host attaches through psmux, by name (host platforms spec
-    // 2026-12-12 §3.3). Before the reservation, so a refusal leaves no
-    // terminal entry behind.
-    let windows_line = if inventory::is_windows(
-        &host,
-        &host.command(tokio::time::Instant::now() + COMMAND_TIMEOUT),
-    )
-    .await
-    .map_err(|error| error.message)?
+    // 2026-12-12 §3.3), and only for a login without administrator rights
+    // (§5). Before the reservation, so a refusal leaves no terminal entry
+    // behind.
+    let commands = host.command(tokio::time::Instant::now() + COMMAND_TIMEOUT);
+    let windows_line = if inventory::is_windows(&host, &commands)
+        .await
+        .map_err(|error| error.message)?
     {
-        Some(windows::attach_line(state, &session)?)
+        let deadline = tokio::time::Instant::now() + COMMAND_TIMEOUT;
+        Some(windows::attach_line(state, &host, &commands, &session, deadline).await?)
     } else {
         None
     };
