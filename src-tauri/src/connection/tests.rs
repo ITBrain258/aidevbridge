@@ -66,6 +66,15 @@ struct Seen {
     /// `closes_released` wakes it.
     hold_terminal_closes: AtomicBool,
     closes_released: tokio::sync::Notify,
+    /// While set, the boot line of `winhost::worker` on the control
+    /// connection starts a scripted host shell instead of taking a reply:
+    /// it answers the script line with `READY` and each request with the
+    /// program's (exit code, standard output) from this map. A program not
+    /// in the map is missing on the host.
+    worker_programs: Mutex<Option<std::collections::HashMap<String, (i64, String)>>>,
+    /// What the scripted host shell was asked to start, as (program, its
+    /// quoted arguments), in order.
+    worker_requests: Mutex<Vec<(String, String)>>,
 }
 
 struct PeerHandler {
@@ -73,6 +82,58 @@ struct PeerHandler {
     seen: Arc<Seen>,
     reject: bool,
     incomplete: bool,
+    /// The channel of the scripted host shell (`Seen::worker_programs`),
+    /// the part of a line it has not read yet, and whether it has read its
+    /// script line.
+    worker: Option<(ChannelId, Vec<u8>, bool)>,
+}
+
+impl PeerHandler {
+    /// One line written to the scripted host shell: the script line first,
+    /// then a request as `Worker::call` writes it.
+    fn worker_line(&mut self, line: &[u8], session: &mut Session) -> Result<(), russh::Error> {
+        use base64::engine::general_purpose::STANDARD;
+        use base64::Engine;
+        let Some((channel, _, ready)) = self.worker.as_mut() else {
+            return Ok(());
+        };
+        let channel = *channel;
+        if !*ready {
+            *ready = true;
+            session.data(channel, b"READY\n".to_vec())?;
+            return Ok(());
+        }
+        let request: serde_json::Value =
+            serde_json::from_slice(&STANDARD.decode(line).unwrap()).unwrap();
+        let file = request["file"].as_str().unwrap_or("").to_owned();
+        let args = request["args"].as_str().unwrap_or("").to_owned();
+        self.seen
+            .worker_requests
+            .lock()
+            .unwrap()
+            .push((file.clone(), args));
+        let program = self
+            .seen
+            .worker_programs
+            .lock()
+            .unwrap()
+            .as_ref()
+            .and_then(|programs| programs.get(&file).cloned());
+        let answer = match program {
+            Some((code, out)) => serde_json::json!({
+                "id": request["id"], "code": code, "out": STANDARD.encode(out),
+                "err": "", "fault": null,
+            }),
+            None => serde_json::json!({
+                "id": request["id"], "code": -1, "out": "", "err": "", "fault": "missing",
+            }),
+        };
+        session.data(
+            channel,
+            format!("{}\n", STANDARD.encode(answer.to_string())).into_bytes(),
+        )?;
+        Ok(())
+    }
 }
 
 impl Drop for PeerHandler {
@@ -166,6 +227,13 @@ impl russh::server::Handler for PeerHandler {
         {
             return Ok(());
         }
+        if self.leg == 0
+            && self.seen.worker_programs.lock().unwrap().is_some()
+            && command == crate::winhost::worker::boot_line().as_bytes()
+        {
+            self.worker = Some((channel, Vec::new(), false));
+            return Ok(());
+        }
         let scripted = if self.leg == 0 {
             self.seen.replies.lock().unwrap().pop_front()
         } else {
@@ -202,6 +270,20 @@ impl russh::server::Handler for PeerHandler {
         bytes: &[u8],
         session: &mut Session,
     ) -> Result<(), Self::Error> {
+        if let Some((worker, pending, _)) = self.worker.as_mut() {
+            if *worker == channel {
+                pending.extend_from_slice(bytes);
+                let mut lines = Vec::new();
+                while let Some(end) = pending.iter().position(|&b| b == b'\n') {
+                    lines.push(pending[..end].to_vec());
+                    pending.drain(..=end);
+                }
+                for line in lines {
+                    self.worker_line(&line, session)?;
+                }
+                return Ok(());
+            }
+        }
         session.data(channel, bytes.to_vec())?;
         Ok(())
     }
@@ -284,6 +366,7 @@ impl Fixture {
                     seen: peer_seen.clone(),
                     reject: leg == 1 && reject_second,
                     incomplete,
+                    worker: None,
                 };
                 peers.spawn(async move {
                     if let Ok(running) = russh::server::run_stream(config, stream, handler).await {
@@ -410,6 +493,24 @@ impl Fixture {
             .into_iter()
             .map(|(code, stdout, stderr)| (code, stdout.into(), stderr.into()))
             .collect();
+    }
+
+    /// The control connection's boot line of `winhost::worker` starts a
+    /// scripted host shell that answers each program from `programs`
+    /// (`Seen::worker_programs`).
+    pub(crate) fn script_worker(&self, programs: &[(&str, i64, &str)]) {
+        *self.seen.worker_programs.lock().unwrap() = Some(
+            programs
+                .iter()
+                .map(|(program, code, out)| ((*program).to_owned(), (*code, (*out).to_owned())))
+                .collect(),
+        );
+    }
+
+    /// What the scripted host shell was asked to start: (program, its
+    /// quoted arguments), in order.
+    pub(crate) fn worker_requests(&self) -> Vec<(String, String)> {
+        self.seen.worker_requests.lock().unwrap().clone()
     }
 
     pub(crate) fn command_count(&self) -> usize {

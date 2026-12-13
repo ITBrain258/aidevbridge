@@ -150,6 +150,9 @@ pub struct Worker {
     next_id: AtomicU64,
     broken: AtomicBool,
     ended: tokio::sync::watch::Receiver<bool>,
+    /// The integrity level of the login, once read (`remember_rights`). A
+    /// new login starts a new worker, so it is read again.
+    rights: std::sync::OnceLock<crate::winhost::account::Integrity>,
 }
 
 impl Worker {
@@ -182,7 +185,19 @@ impl Worker {
             io: tokio::sync::Mutex::new(io),
             next_id: AtomicU64::new(0),
             broken: AtomicBool::new(false),
+            rights: std::sync::OnceLock::new(),
         })
+    }
+
+    /// The login's integrity level, if `remember_rights` kept one.
+    pub fn rights(&self) -> Option<crate::winhost::account::Integrity> {
+        self.rights.get().copied()
+    }
+
+    /// Keeps the login's integrity level for this worker's lifetime. The
+    /// first value stays.
+    pub fn remember_rights(&self, rights: crate::winhost::account::Integrity) {
+        let _ = self.rights.set(rights);
     }
 
     /// Whether the worker can still take requests. After a missing answer
