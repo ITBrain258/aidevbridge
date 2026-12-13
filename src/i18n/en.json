@@ -90,6 +90,7 @@
   "firstRun.preflight.tmuxFound": "found {version}",
   "firstRun.preflight.base64": "base64 command",
   "firstRun.preflight.socketDir": "Writable folder for the tmux socket",
+  "firstRun.preflight.psmux": "psmux 3.4.0",
   "firstRun.preflight.blocked": "Cannot continue: {message}",
   "firstRun.preflight.failed": "Connected, but the host check failed: {message}. Check again, or go back.",
   "firstRun.preflight.recheck": "Check again",

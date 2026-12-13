@@ -71,29 +71,48 @@ async fn worker(
         .map_err(|e| error(transport, &e))
 }
 
-/// psmux's version, or the reason the app does not work with it.
-async fn checked_version(
-    worker: &Worker,
-    transport: &CommandTransport,
-    deadline: Instant,
-) -> Result<Result<(), String>, OperationErrorDto> {
-    let result = run(worker, "psmux", &psmux::version_args(), deadline, CALL)
-        .await
-        .map_err(|e| {
-            if crate::winhost::worker::is_missing_program(&e) {
-                failure(
-                    transport,
-                    "other",
-                    format!("psmux is needed on a Windows host: {e}"),
-                )
-            } else {
-                error(transport, &e)
-            }
-        })?;
+/// What the host shell found of psmux.
+enum Psmux {
+    /// A version the app was measured with (`psmux::MEASURED_VERSIONS`).
+    Measured(String),
+    Untested(String),
+    /// `psmux -V` answered without a version; the first line of its answer.
+    Unreadable(String),
+    Missing,
+}
+
+const PSMUX_MISSING: &str = "psmux is not installed on this host, or not on the PATH of its SSH \
+     sessions; aidevbridge needs psmux on a Windows host";
+
+impl Psmux {
+    /// Why the app does not work with it, or `None`.
+    fn problem(&self) -> Option<String> {
+        match self {
+            Psmux::Measured(_) => None,
+            Psmux::Untested(version) => Some(format!(
+                "psmux {version} is not tested with aidevbridge yet (tested: {})",
+                psmux::MEASURED_VERSIONS.join(", ")
+            )),
+            Psmux::Unreadable(line) => Some(format!(
+                "could not determine the psmux version from \"{line}\""
+            )),
+            Psmux::Missing => Some(PSMUX_MISSING.into()),
+        }
+    }
+}
+
+async fn psmux_version(worker: &Worker, deadline: Instant) -> anyhow::Result<Psmux> {
+    let result = match run(worker, "psmux", &psmux::version_args(), deadline, CALL).await {
+        Ok(result) => result,
+        Err(e) if crate::winhost::worker::is_missing_program(&e) => return Ok(Psmux::Missing),
+        Err(e) => return Err(e),
+    };
     Ok(match psmux::parse_version(&result) {
-        Some(version) if psmux::MEASURED_VERSIONS.contains(&version.as_str()) => Ok(()),
-        Some(version) => Err(format!("psmux {version}")),
-        None => Err(result.stdout.lines().next().unwrap_or("").trim().to_owned()),
+        Some(version) if psmux::MEASURED_VERSIONS.contains(&version.as_str()) => {
+            Psmux::Measured(version)
+        }
+        Some(version) => Psmux::Untested(version),
+        None => Psmux::Unreadable(result.stdout.lines().next().unwrap_or("").trim().to_owned()),
     })
 }
 
@@ -207,12 +226,21 @@ pub(super) async fn list_sessions(
     deadline: Instant,
 ) -> Result<SessionListDto, OperationErrorDto> {
     let worker = worker(host, transport, deadline).await?;
-    if let Err(version) = checked_version(&worker, transport, deadline).await? {
+    let unsupported = match psmux_version(&worker, deadline)
+        .await
+        .map_err(|e| error(transport, &e))?
+    {
+        Psmux::Measured(_) => None,
+        Psmux::Untested(version) => Some(format!("{version} (psmux)")),
+        Psmux::Unreadable(line) => Some(line),
+        Psmux::Missing => return Err(failure(transport, "other", PSMUX_MISSING.into())),
+    };
+    if unsupported.is_some() {
         return Ok(SessionListDto {
             own: SocketSessionsDto {
                 sessions: Vec::new(),
                 error: None,
-                unsupported_version: Some(version),
+                unsupported_version: unsupported,
             },
             default: None,
         });
@@ -321,14 +349,11 @@ pub(super) async fn create_session(
             crate::remote::dirs::ListError::Failed => "the working directory could not be read",
         }));
     }
-    match checked_version(&worker, transport, deadline).await {
-        Ok(Ok(())) => {}
-        Ok(Err(version)) => {
-            return Err(SessionError::other(format!(
-                "aidevbridge was not tested with {version} yet"
-            )))
-        }
-        Err(e) => return Err(SessionError::other(e.message)),
+    let found = psmux_version(&worker, deadline)
+        .await
+        .map_err(|e| SessionError::operation(transport, &e))?;
+    if let Some(problem) = found.problem() {
+        return Err(SessionError::other(problem));
     }
     let namespace = state.own_socket.name();
     let name = match wanted {
@@ -501,4 +526,36 @@ pub(super) async fn create_directory(
         }
         Err(e) => Err(e.to_string()),
     }
+}
+
+/// The host check of a Windows host: the system passes, and psmux takes the
+/// place of the tool probes, which need a POSIX shell.
+pub(super) async fn preflight(
+    host: &HostConnection,
+    transport: &CommandTransport,
+    deadline: Instant,
+) -> Result<super::PreflightReportDto, String> {
+    let worker = worker(host, transport, deadline)
+        .await
+        .map_err(|e| e.message)?;
+    let found = psmux_version(&worker, deadline)
+        .await
+        .map_err(|e| e.to_string())?;
+    let blocking_problem = found.problem();
+    let psmux_version = match found {
+        Psmux::Measured(version) | Psmux::Untested(version) => Some(version),
+        Psmux::Unreadable(_) | Psmux::Missing => None,
+    };
+    Ok(super::PreflightReportDto {
+        platform: crate::platform::HostPlatform::Windows,
+        platform_ok: true,
+        tools_checked: false,
+        tmux_version: None,
+        tmux_ok: false,
+        has_base64: false,
+        socket_dir_writable: false,
+        psmux_ok: blocking_problem.is_none(),
+        psmux_version,
+        blocking_problem,
+    })
 }

@@ -241,6 +241,9 @@ pub const WINDOWS_HOST: &str = "windows_host";
 /// would work, but no terminal would open (`HostPlatform::blocking_problem`).
 pub const MACOS_HOST: &str = "macos_host";
 
+const WINDOWS_POSIX_LINE: &str =
+    "this is a Windows host: the app reaches it through psmux, and this command has no way there";
+
 /// The error of a list on a system the app does not work with yet, or `None`.
 fn platform_error(
     transport: &CommandTransport,
@@ -255,9 +258,16 @@ fn platform_error(
         | HostPlatform::OtherUnix
         | HostPlatform::Unknown => return None,
     };
+    let message = match platform {
+        // Every command of a Windows host goes to `commands::windows` before
+        // the gate; a tmux or POSIX line reaching it is a mistake of the
+        // app, refused here all the same.
+        HostPlatform::Windows => WINDOWS_POSIX_LINE.to_string(),
+        _ => platform.blocking_problem()?.to_string(),
+    };
     Some(OperationErrorDto {
         code,
-        message: platform.blocking_problem()?.to_string(),
+        message,
         control_generation: transport.generation,
     })
 }

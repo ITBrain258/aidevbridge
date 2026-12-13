@@ -25,6 +25,16 @@ param($reader)
 # path means the profile folder. Without "hidden", folders with the Hidden
 # or System attribute are left out. "drives" lists the ready drives as
 # "C:/": a name with a slash, which no folder of a POSIX host can have.
+#
+# Every program the worker starts inherits PSMUX_NO_WARM=1. Without it, a
+# new session leaves psmux's standby server ("__warm__") running for good in
+# the namespace, with two shells whose folder is the folder of the session
+# that spawned it: that folder cannot be removed, and an account without
+# admin rights cannot end the standby over SSH (measured with psmux 3.4.0).
+# A session then also starts in its own folder instead of getting a `cd`
+# typed into a waiting shell. Progress records have no reader here.
+$env:PSMUX_NO_WARM = '1'
+$ProgressPreference = 'SilentlyContinue'
 $writer = New-Object IO.StreamWriter([Console]::OpenStandardOutput(), [Text.Encoding]::ASCII)
 $writer.AutoFlush = $true
 $programs = @{}

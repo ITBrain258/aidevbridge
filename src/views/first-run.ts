@@ -82,6 +82,11 @@ interface PreflightReportPayload {
   tmux_ok: boolean;
   has_base64: boolean;
   socket_dir_writable: boolean;
+  /** On a Windows host, the psmux version the host shell found and whether
+   * the app was measured with it; it takes the place of the three tool
+   * rows. */
+  psmux_version?: string | null;
+  psmux_ok?: boolean;
   blocking_problem: string | null;
 }
 
@@ -1051,6 +1056,16 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
       preflightList.appendChild(checkRow(t("firstRun.preflight.base64"), report.has_base64));
       preflightList.appendChild(
         checkRow(t("firstRun.preflight.socketDir"), report.socket_dir_writable),
+      );
+    }
+    if (report.platform === "windows") {
+      const version = report.psmux_version ?? null;
+      preflightList.appendChild(
+        checkRow(
+          t("firstRun.preflight.psmux"),
+          report.psmux_ok === true,
+          version === null ? undefined : t("firstRun.preflight.tmuxFound", { version }),
+        ),
       );
     }
 

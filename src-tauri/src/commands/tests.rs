@@ -1632,22 +1632,60 @@ fn preflight_dto_tmux_ok_follows_the_blocking_tmux_rule() {
     }
 }
 
-/// Host platforms spec 2026-12-12 §4.2: a Windows host gets the system's
-/// message and no tool rows, because no tool probe ran there.
+/// A host check of a Windows host passes the system and runs no tool probe;
+/// psmux takes its place (`windows::preflight`). Built from a `HostCheck`,
+/// as the POSIX path does, it has no psmux row either.
 #[test]
 fn preflight_dto_of_a_windows_host_has_no_tool_rows() {
     let dto = PreflightReportDto::from(crate::preflight::HostCheck {
         platform: crate::platform::HostPlatform::Windows,
         tools: None,
     });
-    assert!(!dto.platform_ok);
+    assert!(dto.platform_ok);
     assert!(!dto.tools_checked);
-    let problem = dto.blocking_problem.as_deref().unwrap();
-    assert!(problem.starts_with("this is a Windows host."), "{problem}");
-    assert!(!problem.contains("base64"), "{problem}");
+    assert_eq!(dto.blocking_problem, None);
+    assert_eq!(dto.psmux_version, None);
     let json = serde_json::to_value(&dto).unwrap();
     assert_eq!(json["platform"], serde_json::json!("windows"));
     assert_eq!(json["tools_checked"], serde_json::json!(false));
+    assert_eq!(json["psmux_ok"], serde_json::json!(false));
+}
+
+/// The host check of a Windows host asks the host shell, never a POSIX
+/// line; without a host shell it fails with the shell's reason.
+#[tokio::test]
+async fn the_host_check_of_a_windows_host_goes_through_the_host_shell() {
+    let (fixture, state) = hermetic_list_host(vec![
+        (
+            Some(1),
+            "",
+            "'uname' is not recognized as an internal or external command,\r\n",
+        ),
+        (
+            Some(0),
+            "\r\nMicrosoft Windows [Version 10.0.26300.10251]\r\n",
+            "",
+        ),
+        (Some(1), "", "no host shell\r\n"),
+    ])
+    .await;
+    let checked = tokio::time::timeout(
+        Duration::from_secs(8),
+        run_preflight_impl(&state, "hermetic-h0".into()),
+    )
+    .await
+    .unwrap();
+    let error = checked.expect_err("no host shell");
+    assert!(error.contains("the host shell ended"), "{error}");
+    assert_eq!(
+        fixture.control_commands(),
+        [
+            crate::platform::UNIX_PROBE.to_string(),
+            crate::platform::WINDOWS_PROBE.to_string(),
+            crate::winhost::worker::boot_line()
+        ]
+    );
+    hermetic_finish(fixture, &state).await;
 }
 
 /// A macOS host shows its tool rows, but the system's message comes first,

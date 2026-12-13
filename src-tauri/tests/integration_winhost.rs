@@ -7,8 +7,8 @@
 use aidevbridge_lib::commands::{
     ack_output_impl, close_terminal_impl, connect_host_with_known_hosts, create_directory_impl,
     create_session_impl, disconnect_host_impl, kill_session_impl, list_directories_impl,
-    list_sessions_impl, open_terminal_impl, poll_sockets_impl, send_input_impl, AppState,
-    HostSpecDto, OutputSink,
+    list_sessions_impl, open_terminal_impl, poll_sockets_impl, run_preflight_impl, send_input_impl,
+    AppState, HostSpecDto, OutputSink,
 };
 use aidevbridge_lib::ssh::auth::AuthMethod;
 use aidevbridge_lib::tmux::SocketKind;
@@ -254,6 +254,14 @@ async fn a_session_is_created_listed_opened_and_ended_on_windows() {
         "{:?}",
         root.entries
     );
+
+    // The host check: the system passes, psmux takes the tool rows' place.
+    let check = run_preflight_impl(&state, host_id.clone())
+        .await
+        .expect("host check");
+    assert!(check.platform_ok, "{check:?}");
+    assert!(check.psmux_ok, "{check:?}");
+    assert_eq!(check.blocking_problem, None, "{check:?}");
 
     let folder_name = format!("abwin-{}", std::process::id());
     let folder = create_directory_impl(&state, host_id.clone(), cwd.clone(), folder_name.clone())
