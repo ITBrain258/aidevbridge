@@ -73,7 +73,11 @@ pub(super) fn session_list_item(
     // Exhaustive on purpose: a newly measured version needs its own decision.
     let confirmable = match version {
         MeasuredVersion::V3_0 => false,
-        MeasuredVersion::V3_3A | MeasuredVersion::V3_4 | MeasuredVersion::V3_6 => true,
+        MeasuredVersion::V3_3A
+        | MeasuredVersion::V3_4
+        | MeasuredVersion::V3_6
+        | MeasuredVersion::V3_8
+        | MeasuredVersion::V3_8A => true,
     };
     match session.binding {
         Ok(bound) => SessionListItemDto {
@@ -640,7 +644,8 @@ pub(super) fn socket_sessions(
                 Some(line) => (SHELL_MESSAGES, shell_messages_reason(line)),
                 None => (
                     "unmeasured_tmux_version",
-                    "tmux version is not a measured 3.0/3.3a/3.4/3.6 inventory".to_string(),
+                    "tmux version is not a measured 3.0/3.3a/3.4/3.6/3.8/3.8a inventory"
+                        .to_string(),
                 ),
             };
             dto.sessions = names

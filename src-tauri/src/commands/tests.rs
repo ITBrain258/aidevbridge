@@ -3975,7 +3975,7 @@ async fn a_macos_host_lists_with_the_linux_lines_behind_its_path() {
     for probe in ["Linux 6.8.0-49-generic\n", "Darwin 25.6.0\n"] {
         let (fixture, state) = hermetic_list_host(vec![
             (Some(0), probe, ""),
-            (Some(0), "tmux 3.8\n", ""),
+            (Some(0), "tmux 3.7\n", ""),
             (Some(0), "work\n", ""),
         ])
         .await;
@@ -4402,13 +4402,13 @@ async fn create_session_stops_when_its_version_question_fails() {
 }
 
 /// A Mac with a measured tmux (here 3.6) lists by name: it sends the lines of
-/// a Linux host with an unmeasured tmux (3.8) and gets the same rows, never
+/// a Linux host with an unmeasured tmux (3.7) and gets the same rows, never
 /// the inventory query whose binding an open would confirm through `/proc`.
 #[tokio::test]
 async fn a_macos_host_with_a_measured_tmux_lists_by_name_only() {
     let mut runs = Vec::new();
     for (probe, version) in [
-        ("Linux 6.8.0-49-generic\n", "tmux 3.8\n"),
+        ("Linux 6.8.0-49-generic\n", "tmux 3.7\n"),
         ("Darwin 25.6.0\n", "tmux 3.6\n"),
     ] {
         let (fixture, state) = hermetic_list_host(vec![
@@ -4497,7 +4497,7 @@ async fn create_session_on_a_macos_host_sends_the_linux_lines_behind_its_path() 
     for probe in ["Linux 6.8.0-49-generic\n", "Darwin 25.6.0\n"] {
         let (created, commands) = create_on_scripted_host(vec![
             (Some(0), probe, ""),
-            (Some(0), "tmux 3.8\n", ""),
+            (Some(0), "tmux 3.7\n", ""),
             (
                 Some(1),
                 "",
@@ -5396,7 +5396,7 @@ fn a_name_list_says_whether_the_tmux_version_or_the_shell_is_the_reason() {
         assert_eq!(row.unverified.as_deref(), Some("unmeasured_tmux_version"));
         assert_eq!(
             row.status_reason,
-            "tmux version is not a measured 3.0/3.3a/3.4/3.6 inventory"
+            "tmux version is not a measured 3.0/3.3a/3.4/3.6/3.8/3.8a inventory"
         );
     }
     // Only empty lines from the shell: no quote, and the reason names the

@@ -588,6 +588,52 @@ fn multiple_sessions_windows_and_dead_panes_are_numeric_evidence_only() {
     incomplete(&data.replace("11|0|1|0|1|2", "11|0|1|0|1|3"));
 }
 
+/// Upstream 3.8 and 3.8a answer `tmux -V` with their own exact lines
+/// (messung-2026-12-14-tmux38.md); 3.7 and its letters stay unmeasured, and
+/// a longer line or one with stderr is no version.
+#[test]
+fn v3_8_and_v3_8a_are_exact_measured_direct_display_versions() {
+    assert_eq!(
+        MeasuredVersion::from_response(&output(0, "tmux 3.8\n", "")),
+        Some(MeasuredVersion::V3_8)
+    );
+    assert_eq!(
+        MeasuredVersion::from_response(&output(0, "tmux 3.8a\n", "")),
+        Some(MeasuredVersion::V3_8A)
+    );
+    for text in [
+        "tmux 3.7\n",
+        "tmux 3.7a\n",
+        "tmux 3.8b\n",
+        "tmux 3.8",
+        "tmux next-3.8\n",
+    ] {
+        assert_eq!(
+            MeasuredVersion::from_response(&output(0, text, "")),
+            None,
+            "{text:?}"
+        );
+    }
+    assert_eq!(
+        MeasuredVersion::from_response(&output(0, "tmux 3.8\n", "warn\n")),
+        None
+    );
+    for version in [MeasuredVersion::V3_8, MeasuredVersion::V3_8A] {
+        assert_eq!(
+            decoded_argv(
+                &InventoryQuery::named(version, "own-socket")
+                    .unwrap()
+                    .command()
+            ),
+            decoded_argv(
+                &InventoryQuery::named(MeasuredVersion::V3_6, "own-socket")
+                    .unwrap()
+                    .command()
+            )
+        );
+    }
+}
+
 /// Standard-socket spec 2026-10-25 §6.2: the server version is matched
 /// exactly like `tmux -V`, and on the default socket it counts only where
 /// binding, confirmation and the guard with `-E` are measured.
@@ -601,8 +647,16 @@ fn server_versions_are_exact_and_only_measured_ones_serve_the_default_socket() {
         MeasuredVersion::from_server_version("3.6"),
         Some(MeasuredVersion::V3_6)
     );
+    assert_eq!(
+        MeasuredVersion::from_server_version("3.8"),
+        Some(MeasuredVersion::V3_8)
+    );
+    assert_eq!(
+        MeasuredVersion::from_server_version("3.8a"),
+        Some(MeasuredVersion::V3_8A)
+    );
     for text in [
-        "3.6a", "3.5", "tmux 3.6", "3.6
+        "3.6a", "3.5", "3.7", "3.7a", "3.8b", "tmux 3.6", "3.6
 ", "",
     ] {
         assert_eq!(MeasuredVersion::from_server_version(text), None, "{text:?}");
@@ -612,15 +666,26 @@ fn server_versions_are_exact_and_only_measured_ones_serve_the_default_socket() {
         MeasuredVersion::V3_3A,
         MeasuredVersion::V3_4,
         MeasuredVersion::V3_6,
+        MeasuredVersion::V3_8,
+        MeasuredVersion::V3_8A,
     ]
     .into_iter()
     .filter(|version| version.supports_default_socket())
     .collect();
-    assert_eq!(supported, [MeasuredVersion::V3_3A, MeasuredVersion::V3_6]);
+    assert_eq!(
+        supported,
+        [
+            MeasuredVersion::V3_3A,
+            MeasuredVersion::V3_6,
+            MeasuredVersion::V3_8,
+            MeasuredVersion::V3_8A
+        ]
+    );
 }
 
-/// Only 3.6 asks for OSC 8: 3.0 has no `-T`, 3.3a no OSC 8, and 3.4 is not
-/// measured. Without a measured answer the attach stays without `-T`.
+/// Only 3.6 asks for OSC 8: 3.0 has no `-T`, 3.3a no OSC 8, and the links
+/// of 3.4, 3.8 and 3.8a are not measured. Without a measured answer the
+/// attach stays without `-T`.
 #[test]
 fn only_a_measured_36_client_asks_for_hyperlinks() {
     use crate::tmux::ClientFeatures;
@@ -629,6 +694,8 @@ fn only_a_measured_36_client_asks_for_hyperlinks() {
         MeasuredVersion::V3_3A,
         MeasuredVersion::V3_4,
         MeasuredVersion::V3_6,
+        MeasuredVersion::V3_8,
+        MeasuredVersion::V3_8A,
     ];
     let linked: Vec<_> = all
         .into_iter()
