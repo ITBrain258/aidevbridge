@@ -1875,7 +1875,7 @@ pub async fn create_session_impl(
     // hanging); the rule "absolute path without control characters"
     // (spec 2026-07-25 §8.2) is checked here and in `create_command`.
     let posix_cwd = is_acceptable_remote_path(&cwd);
-    if !posix_cwd && !windows::is_absolute_path(&cwd) {
+    if !posix_cwd && !crate::winhost::path::is_absolute(&cwd) {
         return Err(SessionError::other(
             "working directory must be an absolute path without control characters",
         ));

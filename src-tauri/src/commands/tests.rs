@@ -4325,9 +4325,11 @@ async fn create_session_refuses_a_macos_host_before_any_tmux_command() {
     assert_eq!(commands, [crate::platform::UNIX_PROBE]);
 }
 
-/// The status poll goes through the host shell too, and the folder commands
-/// send no POSIX line to a Windows host; the connection keeps the system, so
-/// only the first of them probes.
+/// The status poll and the folder commands go through the host shell of a
+/// Windows host too, never a POSIX line; the connection keeps the system,
+/// so only the first of them probes. A POSIX path is refused before the
+/// host shell is asked, and a Windows path on a host that is not Windows
+/// later, after the probe.
 #[tokio::test]
 async fn poll_and_folders_send_no_posix_line_after_the_probe_on_windows() {
     let (fixture, state) = hermetic_list_host(vec![
@@ -4341,6 +4343,7 @@ async fn poll_and_folders_send_no_posix_line_after_the_probe_on_windows() {
             "\r\nMicrosoft Windows [Version 10.0.26300.10251]\r\n",
             "",
         ),
+        (Some(1), "", "no host shell\r\n"),
         (Some(1), "", "no host shell\r\n"),
     ])
     .await;
@@ -4363,24 +4366,69 @@ async fn poll_and_folders_send_no_posix_line_after_the_probe_on_windows() {
     )
     .await
     .unwrap();
-    let error = listed.expect_err("no folder list on Windows");
-    assert!(error.starts_with("this is a Windows host."), "{error}");
+    let error = listed.expect_err("no folder list without a host shell");
+    assert!(error.contains("the host shell ended"), "{error}");
     let created = tokio::time::timeout(
         Duration::from_secs(8),
         create_directory_impl(&state, "hermetic-h0".into(), "/srv".into(), "new".into()),
     )
     .await
     .unwrap();
-    let error = created.expect_err("no folder on Windows");
-    assert!(error.starts_with("this is a Windows host."), "{error}");
+    let error = created.expect_err("a POSIX parent on Windows");
+    assert!(error.contains("absolute Windows path"), "{error}");
+    let listed = tokio::time::timeout(
+        Duration::from_secs(8),
+        list_directories_impl(&state, "hermetic-h0".into(), "/srv".into(), false),
+    )
+    .await
+    .unwrap();
+    let error = listed.expect_err("a POSIX path on Windows");
+    assert!(error.contains("absolute Windows path"), "{error}");
+    let boot = crate::winhost::worker::boot_line();
     assert_eq!(
         fixture.control_commands(),
         [
             crate::platform::UNIX_PROBE.to_string(),
             crate::platform::WINDOWS_PROBE.to_string(),
-            crate::winhost::worker::boot_line()
+            boot.clone(),
+            boot
         ]
     );
+    hermetic_finish(fixture, &state).await;
+}
+
+/// A Windows path on a Linux host is refused after the probe, with the
+/// same sentence as any other path that is not absolute, and no folder line
+/// goes out.
+#[tokio::test]
+async fn a_windows_path_on_a_linux_host_sends_no_folder_line() {
+    let (fixture, state) = hermetic_list_host(vec![(Some(0), "Linux 6.8.0\n", "")]).await;
+    let listed = tokio::time::timeout(
+        Duration::from_secs(8),
+        list_directories_impl(&state, "hermetic-h0".into(), "C:\\work".into(), false),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        listed.expect_err("a Windows path on Linux"),
+        "path must be an absolute path without control characters"
+    );
+    let created = tokio::time::timeout(
+        Duration::from_secs(8),
+        create_directory_impl(
+            &state,
+            "hermetic-h0".into(),
+            "C:\\work".into(),
+            "new".into(),
+        ),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        created.expect_err("a Windows parent on Linux"),
+        "parent must be an absolute path without control characters"
+    );
+    assert_eq!(fixture.control_commands(), [crate::platform::UNIX_PROBE]);
     hermetic_finish(fixture, &state).await;
 }
 

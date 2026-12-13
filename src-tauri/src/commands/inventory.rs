@@ -1152,18 +1152,39 @@ pub async fn list_directories_impl(
     // no control character and nothing to interpolate, so it is no danger to
     // `remote::build`. Every OTHER path that is not absolute or holds a
     // control character is refused.
-    if !path.is_empty() && !is_acceptable_remote_path(&path) {
-        return Err("path must be an absolute path without control characters".into());
+    //
+    // A Windows path passes here and is refused below unless the host runs
+    // Windows.
+    const PATH_RULE: &str = "path must be an absolute path without control characters";
+    let posix_path = path.is_empty() || is_acceptable_remote_path(&path);
+    if !posix_path && !crate::winhost::path::is_absolute(&path) {
+        return Err(PATH_RULE.into());
     }
 
     let host = state
         .ready_host(&host_id)
         .ok_or_else(|| "host not connected".to_string())?;
 
+    let transport = host.command(deadline);
+    if is_windows(&host, &transport)
+        .await
+        .map_err(|error| error.message)?
+    {
+        return super::windows::list_directories(
+            &host,
+            &transport,
+            &path,
+            include_hidden,
+            deadline,
+        )
+        .await;
+    }
+    if !posix_path {
+        return Err(PATH_RULE.into());
+    }
     // `sh -c <script> sh <path>`: `$0` becomes `sh`, `$1` the path. Both go
     // through `remote::build` as arguments of their own, base64-encoded.
     let line = crate::remote::build(&["sh", "-c", crate::remote::dirs::script(), "sh", &path]);
-    let transport = host.command(deadline);
     platform_gate(&host, &transport)
         .await
         .map_err(|error| error.message)?;
@@ -1288,13 +1309,30 @@ pub async fn create_directory_impl(
     let deadline = tokio::time::Instant::now() + COMMAND_TIMEOUT;
     // BEFORE the host lookup, as in `list_directories_impl`: the rule holds
     // for every way to this command, and its error branch stays reachable
-    // without a connection.
-    let name = checked_new_directory(&parent, &name)?;
+    // without a connection. A Windows parent is checked by the Windows rules
+    // once the host is known to run Windows.
+    let windows_parent = crate::winhost::path::is_absolute(&parent);
+    let posix_name = if windows_parent {
+        None
+    } else {
+        Some(checked_new_directory(&parent, &name)?)
+    };
 
     let host = state
         .ready_host(&host_id)
         .ok_or_else(|| "host not connected".to_string())?;
     let transport = host.command(deadline);
+    if is_windows(&host, &transport)
+        .await
+        .map_err(|error| error.message)?
+    {
+        return super::windows::create_directory(&host, &transport, &parent, name.trim(), deadline)
+            .await;
+    }
+    let name = match posix_name {
+        Some(name) => name,
+        None => checked_new_directory(&parent, &name)?,
+    };
     platform_gate(&host, &transport)
         .await
         .map_err(|error| error.message)?;

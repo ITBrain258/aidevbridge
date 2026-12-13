@@ -5,9 +5,10 @@
 //! of a key without a passphrase) and `AIDEVBRIDGE_TEST_WINDOWS_HOST_KEY`
 //! (the base64 part of its ed25519 host key) belong to it.
 use aidevbridge_lib::commands::{
-    ack_output_impl, close_terminal_impl, connect_host_with_known_hosts, create_session_impl,
-    disconnect_host_impl, kill_session_impl, list_sessions_impl, open_terminal_impl,
-    poll_sockets_impl, send_input_impl, AppState, HostSpecDto, OutputSink,
+    ack_output_impl, close_terminal_impl, connect_host_with_known_hosts, create_directory_impl,
+    create_session_impl, disconnect_host_impl, kill_session_impl, list_directories_impl,
+    list_sessions_impl, open_terminal_impl, poll_sockets_impl, send_input_impl, AppState,
+    HostSpecDto, OutputSink,
 };
 use aidevbridge_lib::ssh::auth::AuthMethod;
 use aidevbridge_lib::tmux::SocketKind;
@@ -29,6 +30,10 @@ impl HostKeyPolicy for Pinned {
     fn known_key_types(&self, _: &str, _: u16) -> Vec<String> {
         vec!["ssh-ed25519".into()]
     }
+}
+
+fn within(seconds: u64) -> tokio::time::Instant {
+    tokio::time::Instant::now() + Duration::from_secs(seconds)
 }
 
 fn env(name: &str) -> Option<String> {
@@ -79,7 +84,7 @@ async fn the_worker_starts_programs_and_survives_a_hung_one() {
 
     let t = Instant::now();
     let version = worker
-        .run("psmux", &["-V"], Duration::from_secs(5))
+        .run("psmux", &["-V"], within(6), Duration::from_secs(5))
         .await
         .expect("psmux -V");
     eprintln!("[diag] psmux -V in {:?}: {:?}", t.elapsed(), version.stdout);
@@ -87,7 +92,12 @@ async fn the_worker_starts_programs_and_survives_a_hung_one() {
     assert!(version.stdout.contains("psmux "), "{version:?}");
 
     let missing = worker
-        .run("no-such-program-aidevbridge", &[], Duration::from_secs(5))
+        .run(
+            "no-such-program-aidevbridge",
+            &[],
+            within(6),
+            Duration::from_secs(5),
+        )
         .await
         .unwrap_err();
     assert!(missing.to_string().contains("not found"), "{missing}");
@@ -95,14 +105,19 @@ async fn the_worker_starts_programs_and_survives_a_hung_one() {
     // A program that does not end is ended at its deadline; the worker goes on.
     let t = Instant::now();
     let hung = worker
-        .run("ping", &["-n", "30", "127.0.0.1"], Duration::from_secs(2))
+        .run(
+            "ping",
+            &["-n", "30", "127.0.0.1"],
+            within(3),
+            Duration::from_secs(2),
+        )
         .await
         .unwrap_err();
     assert!(hung.to_string().contains("did not finish"), "{hung}");
     assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
     assert!(worker.is_usable());
     let again = worker
-        .run("psmux", &["-V"], Duration::from_secs(5))
+        .run("psmux", &["-V"], within(6), Duration::from_secs(5))
         .await
         .expect("psmux -V after a hung program");
     assert_eq!(again.stdout, version.stdout);
@@ -114,6 +129,7 @@ async fn the_worker_starts_programs_and_survives_a_hung_one() {
         .run(
             "whoami",
             &["x\" & echo INJECTED & \""],
+            within(6),
             Duration::from_secs(5),
         )
         .await
@@ -159,8 +175,9 @@ async fn output_until(
 /// The whole way of a session through the app's commands on a Windows host:
 /// created in a folder, listed, opened, typed into, polled and ended. Uses
 /// the namespace `AIDEVBRIDGE_TEST_WINDOWS_SOCKET` (default `abtest_wcl`)
-/// and the folder `AIDEVBRIDGE_TEST_WINDOWS_CWD` (default the account's
-/// profile folder).
+/// and the folder `AIDEVBRIDGE_TEST_WINDOWS_CWD` (default `C:\Users\Public`,
+/// which every account can read and which is not the profile folder a
+/// session would start in without `-c`).
 #[tokio::test]
 async fn a_session_is_created_listed_opened_and_ended_on_windows() {
     let Some(hostname) = env("AIDEVBRIDGE_TEST_WINDOWS_HOST") else {
@@ -172,14 +189,14 @@ async fn a_session_is_created_listed_opened_and_ended_on_windows() {
     let host_key =
         env("AIDEVBRIDGE_TEST_WINDOWS_HOST_KEY").expect("AIDEVBRIDGE_TEST_WINDOWS_HOST_KEY");
     let socket = env("AIDEVBRIDGE_TEST_WINDOWS_SOCKET").unwrap_or_else(|| "abtest_wcl".into());
-    let cwd = env("AIDEVBRIDGE_TEST_WINDOWS_CWD").unwrap_or_else(|| format!("C:\\Users\\{user}"));
+    let cwd = env("AIDEVBRIDGE_TEST_WINDOWS_CWD").unwrap_or_else(|| "C:\\Users\\Public".into());
     let state = Arc::new(AppState::with_own_socket(socket));
     let host_id = connect_host_with_known_hosts(
         &state,
         HostSpecDto {
             hostname: hostname.clone(),
             port: 22,
-            user,
+            user: user.clone(),
             key_path: Some(key),
             passphrase: None,
             password: None,
@@ -192,12 +209,68 @@ async fn a_session_is_created_listed_opened_and_ended_on_windows() {
     .await
     .expect("connect");
 
+    // The poll as the first call after connecting starts the host shell
+    // and may take longer than its 5 s once; the next one is fast.
+    let t = Instant::now();
+    poll_sockets_impl(&state, host_id.clone(), false)
+        .await
+        .expect("first poll");
+    eprintln!(
+        "[diag] first poll (probe, worker start) in {:?}",
+        t.elapsed()
+    );
+    let t = Instant::now();
+    poll_sockets_impl(&state, host_id.clone(), false)
+        .await
+        .expect("second poll");
+    let second_poll = t.elapsed();
+    eprintln!("[diag] second poll in {second_poll:?}");
+    assert!(second_poll < Duration::from_secs(5), "{second_poll:?}");
+
+    // Folders: the profile for an empty path, the drives at the root,
+    // hidden folders only on request.
+    let home = list_directories_impl(&state, host_id.clone(), String::new(), false)
+        .await
+        .expect("profile folder");
+    assert!(home.path.ends_with(&format!("\\{user}")), "{:?}", home.path);
+    assert!(
+        !home.entries.iter().any(|e| e == "AppData"),
+        "{:?}",
+        home.entries
+    );
+    let with_hidden = list_directories_impl(&state, host_id.clone(), home.path.clone(), true)
+        .await
+        .expect("profile folder with hidden folders");
+    assert!(
+        with_hidden.entries.iter().any(|e| e == "AppData"),
+        "{:?}",
+        with_hidden.entries
+    );
+    let root = list_directories_impl(&state, host_id.clone(), "/".into(), false)
+        .await
+        .expect("drives");
+    assert!(
+        root.entries.iter().any(|e| e == "C:/"),
+        "{:?}",
+        root.entries
+    );
+
+    let folder_name = format!("abwin-{}", std::process::id());
+    let folder = create_directory_impl(&state, host_id.clone(), cwd.clone(), folder_name.clone())
+        .await
+        .expect("new folder");
+    assert_eq!(folder, format!("{cwd}\\{folder_name}"));
+    let again = create_directory_impl(&state, host_id.clone(), cwd.clone(), folder_name.clone())
+        .await
+        .expect_err("the same folder twice");
+    assert_eq!(again, "exists");
+
     let t = Instant::now();
     let before = list_sessions_impl(&state, host_id.clone())
         .await
         .expect("first list");
     eprintln!(
-        "[diag] first list (probe, worker start) in {:?}: {} sessions",
+        "[diag] list in {:?}: {} sessions",
         t.elapsed(),
         before.len()
     );
@@ -205,14 +278,25 @@ async fn a_session_is_created_listed_opened_and_ended_on_windows() {
     assert!(before.iter().all(|s| s.display_name != name));
 
     let t = Instant::now();
-    let created = create_session_impl(&state, host_id.clone(), cwd.clone(), Some(name.clone()))
+    let created = create_session_impl(&state, host_id.clone(), folder.clone(), Some(name.clone()))
         .await
         .expect("create");
     eprintln!("[diag] create in {:?}", t.elapsed());
     assert_eq!(created, name);
-    let duplicate = create_session_impl(&state, host_id.clone(), cwd.clone(), Some(name.clone()))
-        .await
-        .expect_err("the same name twice");
+    let missing = format!("{cwd}\\aidevbridge-missing-{}", std::process::id());
+    let error = create_session_impl(
+        &state,
+        host_id.clone(),
+        missing,
+        Some(format!("{name}_missing")),
+    )
+    .await
+    .expect_err("a folder that does not exist");
+    assert!(error.message.contains("does not exist"), "{error:?}");
+    let duplicate =
+        create_session_impl(&state, host_id.clone(), folder.clone(), Some(name.clone()))
+            .await
+            .expect_err("the same name twice");
     assert_eq!(duplicate.kind, "duplicate", "{duplicate:?}");
 
     let t = Instant::now();
@@ -220,6 +304,12 @@ async fn a_session_is_created_listed_opened_and_ended_on_windows() {
         .await
         .expect("list");
     eprintln!("[diag] list in {:?}", t.elapsed());
+    assert!(
+        listed
+            .iter()
+            .all(|s| s.display_name != format!("{name}_missing")),
+        "{listed:?}"
+    );
     let row = listed
         .iter()
         .find(|s| s.display_name == name)
@@ -240,8 +330,9 @@ async fn a_session_is_created_listed_opened_and_ended_on_windows() {
     .await
     .expect("open");
     eprintln!("[diag] open in {:?}", t.elapsed());
-    // psmux draws the pane first; input sent before that is lost.
-    output_until(&state, &host_id, &name, &mut rx, ">").await;
+    // psmux draws the pane first; input sent before that is lost. The
+    // prompt names the folder the session started in.
+    output_until(&state, &host_id, &name, &mut rx, &format!("{folder}>")).await;
     let marker = format!("ab-marker-{}", std::process::id());
     send_input_impl(
         &state,
@@ -282,6 +373,34 @@ async fn a_session_is_created_listed_opened_and_ended_on_windows() {
         .await
         .expect("list after kill");
     assert!(after.iter().all(|s| s.display_name != name), "{after:?}");
+
+    // The app has no command to remove a folder, and none can while a
+    // session's programs hold it as their folder: a host shell of the
+    // test's own removes it after the kill.
+    let transport = connect().await.expect("a second connection");
+    let worker = Worker::start(&transport, within(15))
+        .await
+        .expect("the test's own host shell");
+    let removed = worker
+        .run(
+            "cmd",
+            &["/d", "/c", "rmdir", &folder],
+            within(6),
+            Duration::from_secs(5),
+        )
+        .await
+        .expect("rmdir");
+    assert_eq!(removed.code, 0, "{removed:?}");
+    drop(worker);
+    transport.dispose().await;
+    let parent = list_directories_impl(&state, host_id.clone(), cwd.clone(), true)
+        .await
+        .expect("the test folder's parent");
+    assert!(
+        !parent.entries.contains(&folder_name),
+        "{:?}",
+        parent.entries
+    );
     disconnect_host_impl(&state, host_id)
         .await
         .expect("disconnect");

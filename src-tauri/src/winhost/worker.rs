@@ -26,7 +26,13 @@ const SCRIPT: &str = include_str!("worker.ps1");
 /// How much longer than a program's own deadline the app waits for its
 /// answer: the worker ends the program at the deadline and then still
 /// collects its output for up to two seconds.
-pub const ANSWER_GRACE: Duration = Duration::from_secs(3);
+const ANSWER_GRACE: Duration = Duration::from_secs(3);
+/// Kept free before a caller's deadline for the answer's way back.
+const MARGIN: Duration = Duration::from_millis(300);
+/// Below this, a request is not worth writing.
+const MIN_LIMIT: Duration = Duration::from_millis(200);
+/// The worker's own operations: a folder list or a new folder.
+const OWN_OPERATION: Duration = Duration::from_secs(10);
 
 /// The line that starts the worker. It works under cmd and under Windows
 /// PowerShell as sshd's `DefaultShell`.
@@ -95,6 +101,32 @@ pub fn is_missing_program(error: &anyhow::Error) -> bool {
     error.downcast_ref::<MissingProgram>().is_some()
 }
 
+/// The request went out, but its answer did not come back: the program may
+/// have run.
+#[derive(Debug)]
+pub struct NoAnswer(pub anyhow::Error);
+
+impl std::fmt::Display for NoAnswer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the host shell did not answer: {:#}", self.0)
+    }
+}
+
+impl std::error::Error for NoAnswer {}
+
+pub fn is_no_answer(error: &anyhow::Error) -> bool {
+    error.downcast_ref::<NoAnswer>().is_some()
+}
+
+/// The time a program may run so that its answer arrives before
+/// `deadline`, at most `max`; `None` when too little is left.
+fn limit(deadline: Instant, max: Duration) -> Option<Duration> {
+    let left = deadline
+        .saturating_duration_since(Instant::now())
+        .checked_sub(MARGIN)?;
+    (left >= MIN_LIMIT).then(|| left.min(max))
+}
+
 fn describe(stderr: &str) -> String {
     let first = stderr.lines().map(str::trim).find(|l| !l.is_empty());
     match first {
@@ -159,29 +191,42 @@ impl Worker {
         !self.broken.load(Ordering::SeqCst) && !*self.ended.borrow()
     }
 
-    /// Sends one request and waits for its answer until `deadline`. A
-    /// missing or unreadable answer leaves the worker unusable.
+    /// Sends one request and waits for its answer. The worker answers one
+    /// request at a time; the time the request may take is reckoned once it
+    /// is its turn, from what is left until `deadline`, at most `max`. The
+    /// worker ends a program at that limit, so only a host that stops
+    /// answering altogether holds the caller past `deadline`, by up to
+    /// `ANSWER_GRACE`. A caller whose time runs out before its turn gives
+    /// up without writing anything; a missing or unreadable answer leaves
+    /// the worker unusable.
     async fn call(
         &self,
         mut request: serde_json::Value,
         deadline: Instant,
-    ) -> anyhow::Result<(Answer, Vec<u8>, Vec<u8>)> {
-        // The worker answers one request at a time. A caller whose time runs
-        // out while an earlier request runs gives up without breaking it.
+        max: Duration,
+    ) -> anyhow::Result<(Answer, Duration, Vec<u8>, Vec<u8>)> {
         let mut io = tokio::time::timeout_at(deadline, self.io.lock())
             .await
             .map_err(|_| anyhow!("the host shell is busy with an earlier command"))?;
         if !self.is_usable() {
             bail!("the host shell has ended");
         }
+        let limit = limit(deadline, max).ok_or_else(|| anyhow!("the command ran out of time"))?;
         let id = self.next_id.fetch_add(1, Ordering::SeqCst) + 1;
         request["id"] = id.into();
+        request["ms"] = u64::try_from(limit.as_millis()).unwrap_or(u64::MAX).into();
+        let answer_deadline = Instant::now() + limit + ANSWER_GRACE;
+        if let Err(error) = io
+            .stream
+            .write(format!("{}\n", STANDARD.encode(request.to_string())).into_bytes())
+            .await
+        {
+            self.broken.store(true, Ordering::SeqCst);
+            return Err(error);
+        }
         let answer = async {
-            io.stream
-                .write(format!("{}\n", STANDARD.encode(request.to_string())).into_bytes())
-                .await?;
             loop {
-                let line = io.line(deadline).await?;
+                let line = io.line(answer_deadline).await?;
                 let json = STANDARD
                     .decode(line.trim())
                     .context("the host shell's answer is not base64")?;
@@ -198,7 +243,7 @@ impl Worker {
             Ok(answer) => answer,
             Err(error) => {
                 self.broken.store(true, Ordering::SeqCst);
-                return Err(error);
+                return Err(NoAnswer(error).into());
             }
         };
         drop(io);
@@ -208,16 +253,17 @@ impl Worker {
         let stderr = STANDARD
             .decode(&answer.err)
             .map_err(|_| anyhow!("the host shell's output is not base64"))?;
-        Ok((answer, stdout, stderr))
+        Ok((answer, limit, stdout, stderr))
     }
 
     /// Starts `program` with `args` on the host and returns its exit code
-    /// and output. The worker ends the program after `limit`.
+    /// and output, within `deadline` and at most `max` (see `call`).
     pub async fn run(
         &self,
         program: &str,
         args: &[&str],
-        limit: Duration,
+        deadline: Instant,
+        max: Duration,
     ) -> anyhow::Result<ExecResult> {
         if !is_program_name(program) {
             bail!("not a program name: {program:?}");
@@ -225,11 +271,8 @@ impl Worker {
         let request = serde_json::json!({
             "file": program,
             "args": argv::command_line(args),
-            "ms": u64::try_from(limit.as_millis()).unwrap_or(u64::MAX),
         });
-        let (answer, stdout, stderr) = self
-            .call(request, Instant::now() + limit + ANSWER_GRACE)
-            .await?;
+        let (answer, limit, stdout, stderr) = self.call(request, deadline, max).await?;
         match answer.fault.as_deref() {
             None => {}
             Some("missing") => return Err(MissingProgram(program.to_owned()).into()),
@@ -253,12 +296,13 @@ impl Worker {
     /// Every process on the host with its parent and program name, from a
     /// Toolhelp snapshot. The first call compiles the type, which takes about
     /// a second.
-    pub async fn processes(&self, limit: Duration) -> anyhow::Result<Vec<Process>> {
-        let (answer, stdout, stderr) = self
-            .call(
-                serde_json::json!({ "op": "processes" }),
-                Instant::now() + limit,
-            )
+    pub async fn processes(
+        &self,
+        deadline: Instant,
+        max: Duration,
+    ) -> anyhow::Result<Vec<Process>> {
+        let (answer, _, stdout, stderr) = self
+            .call(serde_json::json!({ "op": "processes" }), deadline, max)
             .await?;
         if answer.fault.is_some() {
             bail!(
@@ -267,6 +311,56 @@ impl Worker {
             );
         }
         Ok(parse_processes(&String::from_utf8_lossy(&stdout)))
+    }
+
+    /// The text answer of one of the worker's own operations, in the line
+    /// protocol of `remote::dirs`.
+    async fn text(&self, request: serde_json::Value, deadline: Instant) -> anyhow::Result<String> {
+        let (answer, _, stdout, stderr) = self.call(request, deadline, OWN_OPERATION).await?;
+        if answer.fault.is_some() {
+            bail!(
+                "the host shell could not do it{}",
+                describe(&String::from_utf8_lossy(&stderr))
+            );
+        }
+        String::from_utf8(stdout).map_err(|_| anyhow!("the host shell's answer is not UTF-8"))
+    }
+
+    /// The folders in `path`, or in the profile folder for an empty path,
+    /// as `remote::dirs::parse` reads them. Without `hidden`, folders with
+    /// the Hidden or System attribute are left out.
+    pub async fn folders(
+        &self,
+        path: &str,
+        hidden: bool,
+        deadline: Instant,
+    ) -> anyhow::Result<String> {
+        self.text(
+            serde_json::json!({ "op": "folders", "path": path, "hidden": hidden }),
+            deadline,
+        )
+        .await
+    }
+
+    /// The ready drives as entries of the path `/`, each as `C:/`.
+    pub async fn drives(&self, deadline: Instant) -> anyhow::Result<String> {
+        self.text(serde_json::json!({ "op": "drives" }), deadline)
+            .await
+    }
+
+    /// Creates the folder `name` in `parent`; the answer is the one
+    /// `remote::dirs::parse_create` reads.
+    pub async fn make_folder(
+        &self,
+        parent: &str,
+        name: &str,
+        deadline: Instant,
+    ) -> anyhow::Result<String> {
+        self.text(
+            serde_json::json!({ "op": "mkdir", "parent": parent, "name": name }),
+            deadline,
+        )
+        .await
     }
 }
 

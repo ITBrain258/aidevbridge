@@ -14,6 +14,7 @@ use super::{operation_error, AppState, OperationErrorDto, SessionError};
 use crate::connection::{CommandTransport, HostConnection};
 use crate::status::{apply_cli, parse_agents, SessionStatus, StatusKind};
 use crate::tmux::inventory::SessionId;
+use crate::winhost::path as winpath;
 use crate::winhost::psmux;
 use crate::winhost::worker::Worker;
 use std::collections::BTreeMap;
@@ -30,33 +31,11 @@ const AGENTS: Duration = Duration::from_secs(4);
 const AGENTS_MIN_REMAINING: Duration = Duration::from_millis(1500);
 const AGENTS_RESERVE: Duration = Duration::from_millis(700);
 const PROCESSES: Duration = Duration::from_secs(2);
-/// Kept free before a caller's deadline for the answer's way back.
-const MARGIN: Duration = Duration::from_millis(300);
-/// Below this, a call is not worth starting.
-const MIN_CALL: Duration = Duration::from_millis(200);
+const WINDOWS_PATH_RULE: &str =
+    "path must be an absolute Windows path without control characters, such as C:\\Users\\name";
 
 /// Why a Windows session has no numeric binding.
 const BY_NAME: &str = "sessions on a Windows host open by name";
-
-/// A Windows path the app accepts as a working directory: a drive letter
-/// with a separator, or a UNC share, and no control characters.
-pub fn is_absolute_path(path: &str) -> bool {
-    if path.chars().any(char::is_control) {
-        return false;
-    }
-    let bytes = path.as_bytes();
-    let drive = bytes.len() >= 3
-        && bytes[0].is_ascii_alphabetic()
-        && bytes[1] == b':'
-        && (bytes[2] == b'\\' || bytes[2] == b'/');
-    let unc = path.starts_with("\\\\")
-        && path[2..]
-            .split('\\')
-            .filter(|part| !part.is_empty())
-            .count()
-            >= 2;
-    drive || unc
-}
 
 fn error(transport: &CommandTransport, error: &anyhow::Error) -> OperationErrorDto {
     operation_error(transport, error)
@@ -70,20 +49,8 @@ fn failure(transport: &CommandTransport, code: &'static str, message: String) ->
     }
 }
 
-/// The time a program may run so that its answer arrives before
-/// `deadline`, at most `max`; `None` when too little is left. The worker
-/// ends the program at this limit; only a host that stops answering
-/// altogether can hold the caller up to `worker::ANSWER_GRACE` longer.
-fn limit(deadline: Instant, max: Duration) -> Option<Duration> {
-    let left = deadline
-        .saturating_duration_since(Instant::now())
-        .checked_sub(MARGIN)?;
-    (left >= MIN_CALL).then(|| left.min(max))
-}
-
-const OUT_OF_TIME: &str = "the command ran out of time";
-
-/// `program` with `args` through the worker, within `deadline`.
+/// `program` with `args` through the worker, within `deadline`
+/// (`Worker::run`).
 async fn run(
     worker: &Worker,
     program: &str,
@@ -91,8 +58,7 @@ async fn run(
     deadline: Instant,
     max: Duration,
 ) -> anyhow::Result<crate::transport::ExecResult> {
-    let limit = limit(deadline, max).ok_or_else(|| anyhow::anyhow!(OUT_OF_TIME))?;
-    worker.run(program, args, limit).await
+    worker.run(program, args, deadline, max).await
 }
 
 async fn worker(
@@ -200,9 +166,13 @@ async fn statuses(
     if left < AGENTS_MIN_REMAINING {
         return (base, false);
     }
-    let agents_limit = AGENTS.min(left - AGENTS_RESERVE);
     let agents = match worker
-        .run("claude", &["agents", "--json"], agents_limit)
+        .run(
+            "claude",
+            &["agents", "--json"],
+            deadline - AGENTS_RESERVE,
+            AGENTS,
+        )
         .await
     {
         Ok(result) if result.code == 0 => match parse_agents(&result.stdout) {
@@ -216,10 +186,7 @@ async fn statuses(
     if agents.is_empty() {
         return (base, true);
     }
-    let Some(processes_limit) = limit(deadline, PROCESSES) else {
-        return (base, false);
-    };
-    let parents: BTreeMap<u32, u32> = match worker.processes(processes_limit).await {
+    let parents: BTreeMap<u32, u32> = match worker.processes(deadline, PROCESSES).await {
         Ok(processes) => processes.into_iter().map(|p| (p.pid, p.parent)).collect(),
         Err(_) => return (base, false),
     };
@@ -329,14 +296,31 @@ pub(super) async fn create_session(
     wanted: Option<String>,
     deadline: Instant,
 ) -> Result<String, SessionError> {
-    if !is_absolute_path(cwd) {
-        return Err(SessionError::other(
-            "working directory must be an absolute Windows path, such as C:\\Users\\name\\work",
-        ));
+    if !winpath::is_absolute(cwd) {
+        return Err(SessionError::other(WINDOWS_PATH_RULE));
     }
+    let cwd = &winpath::native(cwd);
     let worker = worker(host, transport, deadline)
         .await
         .map_err(|e| SessionError::other(e.message))?;
+    // psmux starts a session in the profile folder when `-c` names a folder
+    // that does not exist, without an error (measured with psmux 3.4.0).
+    let folder = worker
+        .folders(cwd, false, deadline)
+        .await
+        .map_err(|e| SessionError::other(e.to_string()))?;
+    if let Err(problem) = crate::remote::dirs::parse(&folder) {
+        return Err(SessionError::other(match problem {
+            crate::remote::dirs::ListError::NotFound => "the working directory does not exist",
+            crate::remote::dirs::ListError::NotADirectory => {
+                "the working directory is not a folder"
+            }
+            crate::remote::dirs::ListError::PermissionDenied => {
+                "the working directory cannot be opened: permission denied"
+            }
+            crate::remote::dirs::ListError::Failed => "the working directory could not be read",
+        }));
+    }
     match checked_version(&worker, transport, deadline).await {
         Ok(Ok(())) => {}
         Ok(Err(version)) => {
@@ -382,7 +366,17 @@ pub(super) async fn create_session(
         CALL,
     )
     .await
-    .map_err(|e| SessionError::operation(transport, &e))?;
+    .map_err(|e| {
+        // As on Linux: the session may exist now; the list will tell.
+        if crate::winhost::worker::is_no_answer(&e) {
+            SessionError {
+                kind: "outcome_unknown".into(),
+                message: e.to_string(),
+            }
+        } else {
+            SessionError::operation(transport, &e)
+        }
+    })?;
     if psmux::parse_created(&created).is_none() {
         return Err(SessionError::other(format!(
             "psmux could not create the session: {}",
@@ -442,34 +436,69 @@ pub(super) fn attach_line(state: &AppState, session: &str) -> Result<String, Str
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// The folders in `path` on a Windows host: the drives for the tree's root,
+/// the profile folder for an empty path. The same filter and order as on a
+/// POSIX host: no names with a leading dot unless `include_hidden`, sorted
+/// without regard to case.
+pub(super) async fn list_directories(
+    host: &HostConnection,
+    transport: &CommandTransport,
+    path: &str,
+    include_hidden: bool,
+    deadline: Instant,
+) -> Result<crate::remote::dirs::Listing, String> {
+    let answer = if path == winpath::ROOT {
+        let worker = worker(host, transport, deadline)
+            .await
+            .map_err(|e| e.message)?;
+        worker.drives(deadline).await
+    } else if path.is_empty() || winpath::is_absolute(path) {
+        let worker = worker(host, transport, deadline)
+            .await
+            .map_err(|e| e.message)?;
+        worker
+            .folders(&winpath::native(path), include_hidden, deadline)
+            .await
+    } else {
+        return Err(WINDOWS_PATH_RULE.into());
+    }
+    .map_err(|e| e.to_string())?;
+    let mut listing = crate::remote::dirs::parse(&answer).map_err(|e| e.to_string())?;
+    if !include_hidden {
+        listing.entries.retain(|e| !e.starts_with('.'));
+    }
+    listing.entries.sort_by_key(|e| e.to_lowercase());
+    Ok(listing)
+}
 
-    #[test]
-    fn windows_paths_need_a_drive_or_a_share() {
-        for good in [
-            "C:\\",
-            "C:\\Users\\u\\work",
-            "d:/src",
-            "\\\\server\\share",
-            "\\\\server\\share\\dir",
-            "C:\\Program Files\\x",
-        ] {
-            assert!(is_absolute_path(good), "{good}");
+/// Creates exactly one folder `name` in `parent` on a Windows host and
+/// returns its path, as `create_directory_over` does on a POSIX host. A
+/// request whose answer did not come back is `outcome_unknown`.
+pub(super) async fn create_directory(
+    host: &HostConnection,
+    transport: &CommandTransport,
+    parent: &str,
+    name: &str,
+    deadline: Instant,
+) -> Result<String, String> {
+    if !winpath::is_absolute(parent) {
+        return Err(WINDOWS_PATH_RULE.into());
+    }
+    if let Some(problem) = winpath::folder_name_problem(name) {
+        return Err(problem.into());
+    }
+    let parent = winpath::native(parent);
+    let worker = worker(host, transport, deadline)
+        .await
+        .map_err(|e| e.message)?;
+    match worker.make_folder(&parent, name, deadline).await {
+        Ok(answer) => {
+            crate::remote::dirs::parse_create(&answer).map_err(|e| e.to_string())?;
+            Ok(winpath::child(&parent, name))
         }
-        for bad in [
-            "",
-            "work",
-            "C:",
-            "C:work",
-            "/home/u",
-            "\\\\server",
-            "\\\\server\\",
-            "C:\\a\nb",
-            "C:\\a\u{1b}b",
-        ] {
-            assert!(!is_absolute_path(bad), "{bad}");
+        Err(e) if crate::winhost::worker::is_no_answer(&e) => {
+            Err(crate::remote::dirs::CreateError::OutcomeUnknown.to_string())
         }
+        Err(e) => Err(e.to_string()),
     }
 }

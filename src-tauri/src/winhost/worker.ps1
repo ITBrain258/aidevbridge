@@ -7,6 +7,9 @@ param($reader)
 #
 # Request: {"id":n,"file":"<program>","args":"<command line>","ms":<deadline>}
 #      or: {"id":n,"op":"processes"}
+#      or: {"id":n,"op":"folders","path":"<folder or empty>","hidden":<bool>}
+#      or: {"id":n,"op":"drives"}
+#      or: {"id":n,"op":"mkdir","parent":"<folder>","name":"<name>"}
 # Answer:  {"id":n,"code":<exit code>,"out":"<b64>","err":"<b64>","fault":<f>}
 # `fault` is null, or the worker's own reason: "missing" (no such program as
 # an .exe on the PATH), "start" (it could not be started or the request
@@ -15,6 +18,13 @@ param($reader)
 # "processes" lists every process as "pid|parent pid|program" lines from a
 # Toolhelp snapshot. WMI refuses an account without admin rights over SSH;
 # Toolhelp does not. Add-Type compiles the type once, on the first request.
+#
+# "folders", "drives" and "mkdir" answer in the line protocol of the folder
+# scripts for POSIX hosts (`remote::dirs`), so the app reads both alike:
+# "OK <path>" and one folder name per line, "OK", or "ERR <reason>". An empty
+# path means the profile folder. Without "hidden", folders with the Hidden
+# or System attribute are left out. "drives" lists the ready drives as
+# "C:/": a name with a slash, which no folder of a POSIX host can have.
 $writer = New-Object IO.StreamWriter([Console]::OpenStandardOutput(), [Text.Encoding]::ASCII)
 $writer.AutoFlush = $true
 $programs = @{}
@@ -62,6 +72,59 @@ function Find-Program([string]$name) {
   $programs[$name]
 }
 
+function Get-Reason($exception) {
+  for ($x = $exception; $x; $x = $x.InnerException) {
+    if ($x -is [UnauthorizedAccessException] -or $x -is [Security.SecurityException]) { return 'denied' }
+  }
+  'failed'
+}
+
+function Get-Folders([string]$path, [bool]$hidden) {
+  if (-not $path) { $path = [Environment]::GetFolderPath('UserProfile') }
+  if (-not [IO.Directory]::Exists($path)) {
+    if ([IO.File]::Exists($path)) { return "ERR notdir`n" }
+    return "ERR notfound`n"
+  }
+  $skip = [IO.FileAttributes]::Hidden -bor [IO.FileAttributes]::System
+  try {
+    $folder = New-Object IO.DirectoryInfo($path)
+    $rows = New-Object Collections.Generic.List[string]
+    $rows.Add('OK ' + $folder.FullName)
+    foreach ($child in $folder.EnumerateDirectories()) {
+      if (-not $hidden -and ($child.Attributes -band $skip)) { continue }
+      $rows.Add($child.Name)
+    }
+    ($rows -join "`n") + "`n"
+  } catch { "ERR $(Get-Reason $_.Exception)`n" }
+}
+
+function Get-Drives {
+  $rows = New-Object Collections.Generic.List[string]
+  $rows.Add('OK /')
+  foreach ($drive in [IO.DriveInfo]::GetDrives()) {
+    if ($drive.IsReady) { $rows.Add($drive.Name.Substring(0, 2) + '/') }
+  }
+  ($rows -join "`n") + "`n"
+}
+
+function New-Folder([string]$parent, [string]$name) {
+  if (-not [IO.Directory]::Exists($parent)) {
+    if ([IO.File]::Exists($parent)) { return "ERR notdir`n" }
+    return "ERR notfound`n"
+  }
+  $target = [IO.Path]::Combine($parent, $name)
+  if ([IO.Directory]::Exists($target) -or [IO.File]::Exists($target)) { return "ERR exists`n" }
+  try { [void][IO.Directory]::CreateDirectory($target); "OK`n" }
+  catch {
+    if ([IO.Directory]::Exists($target)) { return "ERR exists`n" }
+    "ERR $(Get-Reason $_.Exception)`n"
+  }
+}
+
+function Send-Text($id, [string]$text) {
+  Send-Answer $id 0 ([Text.Encoding]::UTF8.GetBytes($text)) $none $null
+}
+
 function Send-Answer($id, [int]$code, [byte[]]$out, [byte[]]$err, $fault) {
   $answer = @{
     id = $id; code = $code; fault = $fault
@@ -78,9 +141,12 @@ while ($reader.MoveNext()) {
     $id = $req.id
     if ($req.op -eq 'processes') {
       if (-not $toolhelp) { Add-Type -TypeDefinition $toolhelpSource; $toolhelp = $true }
-      Send-Answer $id 0 ([Text.Encoding]::UTF8.GetBytes([AidevbridgeToolhelp]::All())) $none $null
+      Send-Text $id ([AidevbridgeToolhelp]::All())
       continue
     }
+    if ($req.op -eq 'folders') { Send-Text $id (Get-Folders $req.path ([bool]$req.hidden)); continue }
+    if ($req.op -eq 'drives') { Send-Text $id (Get-Drives); continue }
+    if ($req.op -eq 'mkdir') { Send-Text $id (New-Folder $req.parent $req.name); continue }
     $path = Find-Program $req.file
     if (-not $path) { Send-Answer $id 0 $none $none 'missing'; continue }
     $psi = New-Object Diagnostics.ProcessStartInfo
