@@ -288,10 +288,10 @@ The full German text of each point, as of 2026-12-08, is in the
 ## Last check
 
 At release 0.3.13 (2026-12-13, tag `v0.3.13` on `a227c93`, PR #138):
-- The maintainer first took Windows hosts for connectable; they are not
-  (step 1c and phase 2 of point 23 are still to come). Asked again, they
-  chose to release now with the wording of point 23: Windows "in the works",
-  macOS "not supported yet". That wording went into the release pull request.
+- Windows hosts do not connect yet (step 1c and phase 2 of point 23 are
+  still to come); 0.3.13 recognizes and refuses them. The wording of point
+  23, decided on 2026-12-13 (Windows "in the works", macOS "not supported
+  yet"), went into the release pull request.
 - The audit on the release head, the dry runs with **release** on the head
   `31ad743` (Packages 49098627653, Android 49098630682) and the tag runs
   (Packages 49099991839, Android 49099991819) were green at the first
@@ -307,7 +307,7 @@ At release 0.3.13 (2026-12-13, tag `v0.3.13` on `a227c93`, PR #138):
 - Live run of the release head's code on both test VMs: 863 of 863 and the
   acceptance 11 of 11 on each. Skipped: password (no password set) and
   ssh-agent (service not running). The test sockets were removed by literal
-  path; the sessions on the test VMs are unchanged.
+  path; the tests touched no session outside their own sockets.
 - Not checked: the real window with 0.3.13 (point 24's Ctrl+click), an
   Android device, a screen reader. The app's macOS sentence says terminals
   can't open there, but a tmux the app has not measured (such as Homebrew's)
