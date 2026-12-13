@@ -8,16 +8,16 @@ privately, still under the name agentbridge.
 
 ## [0.3.13] - 2026-12-13
 
-The host check and the session list tell Linux, macOS and Windows hosts apart: a Windows or macOS host is named as such and gets no tmux command, instead of failing later with a general error. Neither is supported yet; support for Windows hosts is in the works. On hosts with tmux 3.6, a link that an agent breaks over several rows opens from any of its rows.
+The host check and the session list tell Linux, macOS and Windows hosts apart and name a Windows or macOS host as such: a Windows host's list no longer fails with a general error, and a macOS host is blocked before a terminal fails to open. Neither is supported yet; support for Windows hosts is in the works. On hosts with tmux 3.6, Ctrl+click on any row of a link that an agent such as Claude Code breaks over several rows opens the whole address, or asks first.
 
 ### Fixed
 
-- Terminal: A link that an agent breaks over several rows, as Claude Code does at the right edge, was underlined and opened only in its top row. On hosts with tmux 3.6 the app now gets the link itself from tmux: Ctrl+click on any of its rows opens the whole address at once if the rows spell it exactly, and otherwise asks first. Only the row under the pointer is underlined, and its tooltip names the full address. On other tmux versions nothing changes yet.
+- Terminal: A link that an agent breaks over several rows, as Claude Code does at the right edge, was underlined only in its top row, and Ctrl+click there opened only the part of the address in that row. On hosts with tmux 3.6 the app now gets the link itself from tmux, if the program sends it as a link (Claude Code does): Ctrl+click on any of its rows opens the whole address at once if the rows spell it exactly, and otherwise asks first. Only the row under the pointer is underlined, and its tooltip names the full address when that row shows only part of it. On other tmux versions nothing changes yet.
 
 ### Changed
 
-- Host check: The first row names the host's operating system: Linux, Linux in WSL, macOS, Windows or another Unix. A Windows host is told that it is one, instead of "base64 is not available on this host", and gets no tmux and base64 rows, since they cannot be checked there. A macOS host is told that terminals can't open there yet; before, the check could pass and opening a terminal failed later. Support for Windows hosts is in the works; macOS hosts are not supported yet.
-- Session list: A saved Windows or macOS host says in the box of its session list that it is one, and "New session" is blocked there with that reason; before, the list failed with a general error. The app finds out a host's system once per connection and sends such a host no tmux command, also not for the status, the folder list, a new session, opening a terminal or ending a session.
+- Host check: The first row names the host's operating system if the app recognizes it: Linux, Linux in WSL, macOS, Windows or Unix. For a Windows host the check says that it is one, instead of "base64 is not available on this host", and leaves out the three tool rows (tmux, base64, socket folder), since they cannot be checked there. A macOS host is blocked with the message that aidevbridge doesn't support macOS hosts yet; before, the check could pass and opening a terminal failed later. Support for Windows hosts is in the works.
+- Session list: For a saved Windows or macOS host, the box of its session list says which system it is, and "New session" is blocked there with that reason; before, a Windows host's list failed with a general error, and on a macOS host opening a terminal failed. The app finds out a host's system once per connection. Outside the host check it sends such a host no tmux command: not for the list, the status, the folder list, a new session, opening a terminal or ending a session.
 
 ## [0.3.12] - 2026-12-12
 
