@@ -4892,6 +4892,32 @@ async fn every_windows_command_refuses_a_login_with_administrator_rights() {
     hermetic_finish(fixture, &state).await;
 }
 
+/// The case the refusal is for: a saved host whose login has administrator
+/// rights, and no host check in this connection. The first command reads
+/// the rights and refuses; the next one refuses on the kept answer without
+/// asking again. psmux is never started.
+#[tokio::test]
+async fn a_saved_host_with_an_administrator_login_is_refused_without_a_host_check() {
+    let (fixture, state) = hermetic_list_host(windows_probe_replies()).await;
+    fixture.script_worker(&[("whoami", 0, WHOAMI_ADMIN), ("psmux", 0, PSMUX_VERSION)]);
+    let elevated = crate::winhost::account::ELEVATED;
+    let listed = hermetic_list(&state).await.expect_err("list");
+    assert_eq!(listed.message, elevated);
+    let polled = tokio::time::timeout(Duration::from_secs(8), async {
+        poll_sockets_impl(&state, "hermetic-h0".into(), false)
+            .await
+            .map(|_| ())
+            .map_err(|e| e.message)
+    })
+    .await
+    .unwrap();
+    assert_eq!(polled, Err(elevated.to_string()));
+    let requests = fixture.worker_requests();
+    let programs: Vec<&str> = requests.iter().map(|(p, _)| p.as_str()).collect();
+    assert_eq!(programs, ["whoami"], "{requests:?}");
+    hermetic_finish(fixture, &state).await;
+}
+
 /// When `whoami` gives no answer the app can read, a command refuses the
 /// login, and the next command asks again: an unreadable answer is not
 /// kept.

@@ -210,29 +210,24 @@ async fn a_session_is_created_listed_opened_and_ended_on_windows() {
     };
     let host_id = connect_app().await.expect("connect");
 
-    // The host check: the system passes, psmux and the account's rights
-    // take the tool rows' place. An administrator's login blocks there, and
-    // every other command refuses it (spec §5); set
-    // `AIDEVBRIDGE_TEST_WINDOWS_ADMIN=1` for such an account.
+    // An administrator's login: set `AIDEVBRIDGE_TEST_WINDOWS_ADMIN=1` for
+    // such an account. As on a saved host, the first command comes before
+    // any host check, starts the host shell and refuses (spec §5); the host
+    // check names the reason, and every other command refuses too.
     let admin = env("AIDEVBRIDGE_TEST_WINDOWS_ADMIN").as_deref() == Some("1");
-    let check = run_preflight_impl(&state, host_id.clone())
-        .await
-        .expect("host check");
-    assert!(check.platform_ok, "{check:?}");
-    assert!(check.psmux_ok, "{check:?}");
-    assert_eq!(check.account_ok, !admin, "{check:?}");
     let elevated = aidevbridge_lib::winhost::account::ELEVATED;
-    assert_eq!(
-        check.blocking_problem.as_deref(),
-        admin.then_some(elevated),
-        "{check:?}"
-    );
     if admin {
         let refused = Err(elevated.to_string());
         let polled = poll_sockets_impl(&state, host_id.clone(), false).await;
         assert_eq!(polled.map(|_| ()).map_err(|e| e.message), refused);
         let listed = list_sessions_impl(&state, host_id.clone()).await;
         assert_eq!(listed.map(|_| ()).map_err(|e| e.message), refused);
+        let check = run_preflight_impl(&state, host_id.clone())
+            .await
+            .expect("host check");
+        assert!(check.psmux_ok, "{check:?}");
+        assert!(!check.account_ok, "{check:?}");
+        assert_eq!(check.blocking_problem.as_deref(), Some(elevated));
         let folders = list_directories_impl(&state, host_id.clone(), String::new(), false).await;
         assert_eq!(folders.map(|_| ()), refused);
         let name = format!("abwin_{}", std::process::id());
@@ -312,6 +307,16 @@ async fn a_session_is_created_listed_opened_and_ended_on_windows() {
         "{:?}",
         root.entries
     );
+
+    // The host check: the system passes, psmux and the account's rights
+    // take the tool rows' place.
+    let check = run_preflight_impl(&state, host_id.clone())
+        .await
+        .expect("host check");
+    assert!(check.platform_ok, "{check:?}");
+    assert!(check.psmux_ok, "{check:?}");
+    assert!(check.account_ok, "{check:?}");
+    assert_eq!(check.blocking_problem, None, "{check:?}");
 
     let folder_name = format!("abwin-{}", std::process::id());
     let folder = create_directory_impl(&state, host_id.clone(), cwd.clone(), folder_name.clone())
