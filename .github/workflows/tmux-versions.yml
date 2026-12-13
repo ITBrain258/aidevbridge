@@ -36,8 +36,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: dtolnay/rust-toolchain@59a558e8c538bf4a23bbffa19e5a278b703f2920 # 1.97.1
-      # The Tauri libraries and sshd as in ci.yml, without the distribution's
-      # tmux, and with what building tmux needs.
+      # The Tauri libraries and sshd as in ci.yml, and what building tmux needs.
       - name: Install dependencies
         timeout-minutes: 20
         run: |
@@ -59,7 +58,11 @@ jobs:
           out="$RUNNER_TEMP/measure"
           mkdir -p "$out" "$RUNNER_TEMP/src"
           echo "OUT=$out" >> "$GITHUB_ENV"
-          if command -v tmux; then echo "::error::a tmux is already installed"; exit 1; fi
+          # The runner image brings the distribution's tmux; the built one is
+          # to be the only one.
+          if dpkg -s tmux > /dev/null 2>&1; then sudo apt-get remove -y --purge tmux > "$out/remove-tmux.log" 2>&1; fi
+          hash -r
+          if command -v tmux; then echo "::error::a tmux is still installed"; exit 1; fi
           cd "$RUNNER_TEMP/src"
           curl -fsSL -o tmux.tar.gz "https://github.com/tmux/tmux/releases/download/$VERSION/tmux-$VERSION.tar.gz"
           echo "$ARCHIVE_SHA256  tmux.tar.gz" | sha256sum -c -
