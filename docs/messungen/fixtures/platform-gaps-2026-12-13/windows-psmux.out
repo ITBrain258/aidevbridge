@@ -1,0 +1,79 @@
+whoami: <host>\<std>
+psmux: C:\Users\<std>\AppData\Local\Microsoft\WinGet\Packages\marlocarlo.psmux_Microsoft.Winget.Source_8wekyb3d8bbwe\psmux.exe
+rc=0 out=[tmux 3.4.0
+psmux 3.4.0 (20aa1d7 2026-10-13)] err=[]
+== new abtest_c1 -c abtest_cwd_#(mkdir abtest_pwn_hash)
+rc=0 out=[$40] err=[]
+== new abtest_c2 -c abtest_cwd_#{session_name}
+rc=0 out=[$41] err=[]
+== new abtest_c3 -c abtest_cwd_semi;
+rc=0 out=[$42] err=[]
+== new abtest_c4 -c abtest_cwd_plain
+rc=0 out=[$43] err=[]
+== list
+rc=0 out=[$40|abtest_c1|C:\Users\<std>\abtest_cwd_#(mkdir abtest_pwn_hash)
+$41|abtest_c2|C:\Users\<std>\abtest_cwd_#{session_name}
+$42|abtest_c3|C:\Users\<std>\abtest_cwd_semi;
+$43|abtest_c4|C:\Users\<std>\abtest_cwd_plain] err=[]
+== marker
+profile marker: False
+== shell cwd per session (cd then capture)
+-- abtest_c1
+rc=0 out=[Microsoft Windows [Version <host>]
+(c) Microsoft Corporation. All rights reserved.
+
+<std>@<host> C:\Users\<std>\abtest_cwd_#(mkdir abtest_pwn_hash)>cd
+C:\Users\<std>\abtest_cwd_#(mkdir abtest_pwn_hash)
+
+<std>@<host> C:\Users\<std>\abtest_cwd_#(mkdir abtest_pwn_hash)>] err=[]
+-- abtest_c2
+rc=0 out=[Microsoft Windows [Version <host>]
+(c) Microsoft Corporation. All rights reserved.
+
+<std>@<host> C:\Users\<std>\abtest_cwd_#{session_name}>cd
+C:\Users\<std>\abtest_cwd_#{session_name}
+
+<std>@<host> C:\Users\<std>\abtest_cwd_#{session_name}>] err=[]
+-- abtest_c3
+rc=0 out=[Microsoft Windows [Version <host>]
+(c) Microsoft Corporation. All rights reserved.
+
+<std>@<host> C:\Users\<std>\abtest_cwd_semi;>cd
+C:\Users\<std>\abtest_cwd_semi;
+
+<std>@<host> C:\Users\<std>\abtest_cwd_semi;>] err=[]
+-- abtest_c4
+rc=0 out=[Microsoft Windows [Version <host>]
+(c) Microsoft Corporation. All rights reserved.
+
+<std>@<host> C:\Users\<std>\abtest_cwd_plain>cd
+C:\Users\<std>\abtest_cwd_plain
+
+<std>@<host> C:\Users\<std>\abtest_cwd_plain>] err=[]
+== targets
+rc=0 out=[$40 abtest_c1
+$41 abtest_c2
+$42 abtest_c3
+$43 abtest_c4] err=[]
+capture -t =abtest_c4 : rc=0 out=[Microsoft Windows [Version <host>] / (c) Microsoft Corporation. All rights reserved. /  / <std>@<host> C:\Users\<std>\abtest_cwd_plain>cd / C:\Users\<std>\abtest_cwd_plain /  / <std>@<host> C:\Users\<std>\abtest_cwd_plain>] err=[]
+display -t =abtest_c4 : rc=0 out=[abtest_c4 %1] err=[]
+capture -t abtest_c4 : rc=0 out=[Microsoft Windows [Version <host>] / (c) Microsoft Corporation. All rights reserved. /  / <std>@<host> C:\Users\<std>\abtest_cwd_plain>cd / C:\Users\<std>\abtest_cwd_plain /  / <std>@<host> C:\Users\<std>\abtest_cwd_plain>] err=[]
+display -t abtest_c4 : rc=0 out=[abtest_c4 %1] err=[]
+capture -t =abtest_c4: : rc=0 out=[Microsoft Windows [Version <host>] / (c) Microsoft Corporation. All rights reserved. /  / <std>@<host> C:\Users\<std>\abtest_cwd_plain>cd / C:\Users\<std>\abtest_cwd_plain /  / <std>@<host> C:\Users\<std>\abtest_cwd_plain>] err=[]
+display -t =abtest_c4: : rc=0 out=[abtest_c4 %1] err=[]
+capture -t $3 : rc=1 out=[] err=[psmux: no server running on session 'abtest_w_m2__$3']
+display -t $3 : rc=1 out=[] err=[psmux: no server running on session 'abtest_w_m2__$3']
+list-clients: rc=0 out=[] err=[]
+== kill by $id and by name
+kill $3: rc=1 out=[] err=[psmux: can't find session: $3]
+kill =abtest_c1 : rc=0 out=[] err=[]
+kill =abtest_c2 : rc=0 out=[] err=[]
+kill =abtest_c3 : rc=0 out=[] err=[]
+kill =abtest_c4 : rc=0 out=[] err=[]
+after: rc=1 out=[] err=[psmux: no server running on C:\Users\<std>\.psmux (-L abtest_w_m2)]
+== cleanup
+left abtest_cwd_#(mkdir abtest_pwn_hash): False
+left abtest_cwd_#{session_name}: False
+left abtest_cwd_semi;: False
+left abtest_cwd_plain: False
+psmux processes of this namespace: 0

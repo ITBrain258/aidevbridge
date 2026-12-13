@@ -1,0 +1,13 @@
+The first run of mac-client.sh, before `TERM=xterm-256color; export TERM`
+was added in front of the wrapper. Typescript head, copied from the console:
+
+W|22470|501|/dev/ttys001^M
+22470   501   501   501 16/1 ttys001  Ss+  Sun Dec 13 18:10:07 2026    ^M
+open terminal failed: terminal does not support clear^M
+
+J:
+(no client row)
+
+The SSH command had no TERM, so tmux could not open the terminal and no
+client registered. The wrapper's own `ps` row matches its W line: pid
+22470, uid 501, terminal /dev/ttys001 (ps: ttys001, tdev 16/1).

@@ -1,0 +1,12 @@
+## <host>
+tmux 3.6
+=m2 -> pane_pid=
+m2 -> pane_pid=1310684
+=m2: -> pane_pid=1310684
+0
+## <host>
+tmux 3.3a
+=m2 -> pane_pid=
+m2 -> pane_pid=55902
+=m2: -> pane_pid=55902
+0
