@@ -1,0 +1,12 @@
+id=$44
+capture -t $44 : rc=128 lastexit=0
+display -t $44 : $44 abtest_i1 %1
+capture -t =abtest_i1 : rc=128 lastexit=0
+display -t =abtest_i1 : $44 abtest_i1 %1
+kill -t $44 :  rc=0
+after: psmux.exe : psmux: no server running on C:\Users\<std>\.psmux (-L abtest_w_m3)
+At line:12 char:14
++ "after: " + (& psmux -L $ns list-sessions 2>&1 | Out-String).Trim()
++              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (psmux: no serve...-L abtest_w_m3):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError

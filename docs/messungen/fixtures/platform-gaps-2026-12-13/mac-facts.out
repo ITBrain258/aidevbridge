@@ -1,0 +1,58 @@
+== system
+ProductName:		macOS ProductVersion:		26.7.3 BuildVersion:		25G342 
+Darwin 25.6.0
+tmux 3.8
+/bin/ps
+/usr/bin/script
+== /bin/sh
+-rwxr-xr-x  1 root  wheel  101040 Nov  6 06:12 /bin/sh
+lrwxr-xr-x  1 root  wheel       9 Nov  6 06:12 /private/var/select/sh -> /bin/bash
+BASH_VERSION=3.2.57(1)-release ZSH_VERSION=unset
+== ps keywords (ps -L)
+args comm command etime lstart pgid pid ppid ruid sess start stat state svuid tdev tpgid tt tty ucomm uid 
+== own process, exec shell without a terminal
+22338 22337   501   501   501   ?? ??       Ss   Sun Dec 13 18:08:46 2026     sh
+tty: not a tty
+== exec keeps the pid
+before=22353
+after=22353
+== lstart twice, one second apart (resolution)
+Sun Dec 13 18:08:47 2026    
+Sun Dec 13 18:08:47 2026    
+== process table: first rows of pid ppid comm
+    1     0 /sbin/launchd
+   94     1 /usr/libexec/logd
+   95     1 /usr/libexec/smd
+   96     1 /usr/libexec/UserEventAgent
+   99     1 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Support/fseventsd
+rows: 526
+== tmux server and a session with a title
+version=3.8 pane_pid= pane_title= pane_current_command=
+pane process and its children:
+ps: Invalid process id: ����
+== a client attached in a pty through a wrapper
+typescript (W line and ps row, escapes removed):
+W|22384|501|/dev/ttys001
+22384   501   501   501 16/1 ttys001  Ss+  Sun Dec 13 18:08:49 2026    
+list-clients J line:
+client process by ps:
+ps: Invalid process id: �Μ��
+client_termname=
+== keychain
+console user: <user>
+<user>           console      Dec 13 15:02 
+    "/Users/<user>/Library/Keychains/login.keychain-db"
+    "/Users/<user>/Library/Keychains/login.keychain-db"
+security: SecKeychainCopySettings /Users/<user>/Library/Keychains/login.keychain-db: User interaction is not allowed.
+show_rc=36
+security: SecKeychainItemCreateFromContent (<default>): User interaction is not allowed.
+add_rc=36
+security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.
+find_rc=44
+security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.
+delete_rc=44
+inside a pane of the tmux server started over SSH:
+security: SecKeychainCopySettings /Users/<user>/Library/Keychains/login.keychain-db: User interaction is not allowed.
+rc=36
+== cleanup
+1

@@ -512,6 +512,10 @@ and the cause is not known.
 ### 10.7 Still open
 
 - The attach confirmation and detach of §3.3.
+- The history when a terminal opens, and ending a session by its ID. The
+  [gaps measurement](../messungen/messung-2026-12-13-platform-gaps.md)
+  found that psmux 3.4.0 captures and ends a session by `$id` or `=name`,
+  without a pane ID, and takes the `-c` folder literally, also with `#(…)`.
 - The title status of Codex and Grok on Windows, and the busy and idle
   statuses of Claude seen live.
 - A password login without administrator rights; Windows PowerShell as
@@ -601,10 +605,14 @@ failing live test needs a binding, `/proc` or a Linux `/tmp`.
 
 - Phase 3b: the attach identity, the history, ending by numeric identity,
   titles and the Claude status on macOS. This needs a design and the
-  maintainer's word.
+  maintainer's word. The `ps` source for each field of the `/proc` stamp,
+  and tmux 3.8's client row, are in the
+  [gaps measurement](../messungen/messung-2026-12-13-platform-gaps.md).
 - The texts of phase 4: `firstRun.checked.system` and the README still say
   that macOS hosts are not supported.
 - Apple silicon: `/opt/homebrew/bin` is untested, because the test Mac is
   an Intel Mac.
 - Claude Code on the Mac: not installed, so there is no status acceptance.
+  The login keychain is locked over SSH, also inside tmux; Claude Code's
+  docs say it then keeps the login in `~/.claude/.credentials.json`.
 - A run of the app itself against the Mac, and the hand acceptance.

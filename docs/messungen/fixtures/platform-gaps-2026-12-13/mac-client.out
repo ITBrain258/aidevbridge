@@ -1,0 +1,19 @@
+new_rc=0
+ast_rc=0
+pane: m2 %0 pane_pid=22499 title=codex-measure cmd=bash dead=0
+=m2 -> pane_pid=
+m2 -> pane_pid=22499
+=m2: -> pane_pid=22499
+$0 -> pane_pid=22499
+pane process:
+22499 22498   501   501   501 16/0 ttys000  Ss+  Sun Dec 13 18:10:36 2026     sh
+children:
+22502 22499 sleep
+typescript head:
+
+J:
+J|22498|1797181836|22520|1797181838|$0|@0|%0|22499|1|1|0|0|0|/dev/ttys001|501|attached,focused
+client by ps:
+22520 22518   501   501   501 16/1 ttys001  Ss+  Sun Dec 13 18:10:38 2026     tmux
+termname=xterm-256color name=/dev/ttys001 user=<user>
+0
