@@ -42,6 +42,7 @@ import type { Host } from "../state/app-state";
 import { RECENT_DIRS_LIMIT } from "../state/workspace";
 import type { HostEntry } from "./types";
 import { t } from "../i18n/t";
+import { isAbsoluteRemotePath, segmentsOf } from "../state/remote-path";
 
 export interface SessionDialogOptions {
   /** The host's RUNTIME ID (`Host.runtimeId`), NOT the ID stored in
@@ -110,7 +111,7 @@ function trimSuggestionEdges(value: string): string {
  * it, `-2`, `-3` ... is added. At most `SESSION_NAME_SUGGESTION_MAX`
  * characters, the suffix included. */
 export function suggestSessionName(dir: string, taken: ReadonlySet<string>): string {
-  const segments = dir.split("/").filter((segment) => segment !== "");
+  const segments = segmentsOf(dir);
   const folder = segments[segments.length - 1] ?? "";
   const base = trimSuggestionEdges(folder.replace(/[^A-Za-z0-9 _-]/g, "-").replace(/-+/g, "-"));
   if (base === "") return "";
@@ -123,16 +124,17 @@ export function suggestSessionName(dir: string, taken: ReadonlySet<string>): str
   }
 }
 
-/** Only `/`: an absolute path on the remote host (see the header comment).
- * There is NO separate `!value.startsWith("~")` clause: this condition
- * already refuses a tilde, because no string starts with both `/` and `~`. A
+/** An absolute path on the remote host (see the header comment): `/...` on
+ * a POSIX host, `C:\...` or `\\server\share` on a Windows host; the host
+ * refuses the kind it does not have. There is NO separate
+ * `!value.startsWith("~")` clause: this condition already refuses a tilde. A
  * tilde clause could never refuse anything more, and dead code would make a
  * reader believe it guards a rule of its own. The refusal of `~/repo`
  * FOLLOWS from the demand for an absolute path. The test "refuses a tilde"
  * stays all the same: it keeps a promise the user sees, even with no line of
  * code of its own behind it. */
 function isAcceptableRemotePath(value: string): boolean {
-  return value.startsWith("/");
+  return isAbsoluteRemotePath(value);
 }
 
 /** The same ALLOWLIST as `tmux::names::session_name_is_acceptable` in the

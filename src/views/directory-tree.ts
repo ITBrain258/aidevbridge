@@ -38,6 +38,7 @@ import {
   folderNameProblem,
   type DirNode,
 } from "../state/dir-tree";
+import { ROOT, hasHiddenSegment, nameOf, parentPath, plainPath } from "../state/remote-path";
 import { icon, type IconName } from "../icons";
 import { t } from "../i18n/t";
 
@@ -140,21 +141,6 @@ interface CreateRow {
 /** Counts the trees of the page: the message of the input row needs an `id`
  * for `aria-describedby` to point to. */
 let treeCount = 0;
-
-/** A path without a trailing slash, the root excepted: that is how the
- * tree's nodes are named. `/home/u/` in the field means the row `/home/u`. */
-function plainPath(path: string): string {
-  const cut = path.replace(/\/+$/, "");
-  return cut === "" && path.startsWith("/") ? "/" : cut;
-}
-
-/** The tree is ALWAYS rooted here, also when it falls back to the home
- * directory: `ancestry()` starts its chain at `/` without exception, and
- * `setChildren` drops every path that is not a child of a known node. A tree
- * rooted at `/home/u` would have its first `setChildren("/")` dropped
- * silently. The home directory decides what is EXPANDED, not where the root
- * is. */
-const ROOT = "/";
 
 export function mountDirectoryTree(
   el: HTMLElement,
@@ -360,27 +346,6 @@ export function mountDirectoryTree(
     return button;
   }
 
-  function parentPath(path: string): string | null {
-    if (path === ROOT) return null;
-    const cut = path.lastIndexOf("/");
-    return cut <= 0 ? ROOT : path.slice(0, cut);
-  }
-
-  function nameOf(path: string): string {
-    const cut = path.lastIndexOf("/");
-    return cut < 0 ? path : path.slice(cut + 1);
-  }
-
-  /** Does the path have a segment that starts with a dot?
-   *
-   * Then the backend filters exactly this segment out of its parent's list
-   * while `include_hidden` is false. The node would never come into being,
-   * and the tree could not open on the path; `openOn` could only say so. A
-   * saved working path with a dot segment is no exotic case: folders such as
-   * `.git` are what the switch is for. */
-  function hasHiddenSegment(path: string): boolean {
-    return path.split("/").some((segment) => segment.startsWith("."));
-  }
 
   /** Which row CARRIES the tab stop right now.
    *
