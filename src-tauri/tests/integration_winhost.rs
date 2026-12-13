@@ -191,23 +191,24 @@ async fn a_session_is_created_listed_opened_and_ended_on_windows() {
     let socket = env("AIDEVBRIDGE_TEST_WINDOWS_SOCKET").unwrap_or_else(|| "abtest_wcl".into());
     let cwd = env("AIDEVBRIDGE_TEST_WINDOWS_CWD").unwrap_or_else(|| "C:\\Users\\Public".into());
     let state = Arc::new(AppState::with_own_socket(socket));
-    let host_id = connect_host_with_known_hosts(
-        &state,
-        HostSpecDto {
-            hostname: hostname.clone(),
-            port: 22,
-            user: user.clone(),
-            key_path: Some(key),
-            passphrase: None,
-            password: None,
-        },
-        format!("{hostname} ssh-ed25519 {host_key}\n"),
-        std::env::temp_dir().join("aidevbridge_winhost_unused_known_hosts"),
-        Arc::new(common::PanicIfAskedSink),
-        Duration::from_millis(300),
-    )
-    .await
-    .expect("connect");
+    let connect_app = || {
+        connect_host_with_known_hosts(
+            &state,
+            HostSpecDto {
+                hostname: hostname.clone(),
+                port: 22,
+                user: user.clone(),
+                key_path: Some(key.clone()),
+                passphrase: None,
+                password: None,
+            },
+            format!("{hostname} ssh-ed25519 {host_key}\n"),
+            std::env::temp_dir().join("aidevbridge_winhost_unused_known_hosts"),
+            Arc::new(common::PanicIfAskedSink),
+            Duration::from_millis(300),
+        )
+    };
+    let host_id = connect_app().await.expect("connect");
 
     // The poll as the first call after connecting starts the host shell
     // and may take longer than its 5 s once; the next one is fast.
@@ -422,6 +423,23 @@ async fn a_session_is_created_listed_opened_and_ended_on_windows() {
     close_terminal_impl(&state, host_id.clone(), name.clone())
         .await
         .expect("close");
+
+    // The session outlives the connection: after a disconnect and a new
+    // connect, with a new host shell, it is listed again.
+    disconnect_host_impl(&state, host_id.clone())
+        .await
+        .expect("disconnect");
+    let host_id = connect_app().await.expect("reconnect");
+    let again = list_sessions_impl(&state, host_id.clone())
+        .await
+        .expect("list after reconnecting");
+    assert!(
+        again
+            .iter()
+            .any(|s| s.display_name == name && s.session_id == Some(session_id)),
+        "{again:?}"
+    );
+
     kill_session_impl(
         &state,
         host_id.clone(),
