@@ -494,6 +494,16 @@ and as a standard account:
 On both Linux VMs (tmux 3.6 and 3.3a), the live suites and the acceptance
 suite passed with these changes.
 
+In the app itself (a debug build with its own settings, driven through the
+WebView's DevTools protocol), as the standard account: the first run with
+the host key question, a host check with three ticks, Save host, the
+folder tree from the profile folder up to the drives, a new session in it,
+a command and its output, closing and opening the terminal again,
+Disconnect and Connect with the session listed again, and End session. The
+same host with the admin account stopped at the host check with its
+reason. Below the prompt one row of the terminal stays empty, the row
+psmux does not use.
+
 Once, as the standard account, the worker ended after a list that took
 7 s, and the next start ended at once. Repeated runs did not show it again,
 and the cause is not known.
@@ -505,4 +515,6 @@ and the cause is not known.
   statuses of Claude seen live.
 - A password login without administrator rights; Windows PowerShell as
   the default shell with the finished commands.
-- The hand acceptance in the real app, and a Windows column in it.
+- A Windows column in the hand acceptance (`docs/abnahme-handarbeit.md`),
+  checked by hand with keyboard and screen reader, and the Claude status
+  in the app (the standard account has no Claude Code).

@@ -57,8 +57,10 @@ through a pull request, as always. The status column is kept current.
    an account without administrator rights. The integration tests cover
    surviving a disconnect, opening, resizing, New session in a folder and
    ending a session (spec §10.6); of the Claude statuses only "waiting"
-   was seen, as the admin account. History on open is not built. The hand
-   acceptance in the real app is open. It covers:
+   was seen, as the admin account. History on open is not built. A run
+   in the app itself, driven through its WebView, passed the same steps
+   (spec §10.6); the hand acceptance with keyboard and screen reader is
+   open. It covers:
    - sessions surviving a disconnect
    - Claude status (waiting, busy, idle)
    - opening, resizing, history
