@@ -2366,25 +2366,24 @@ async fn open_terminal_with_history<S: OutputSink>(
     // A Windows host attaches through psmux, by name (host platforms spec
     // 2026-12-12 §3.3). Before the reservation, so a refusal leaves no
     // terminal entry behind.
-    let windows_line = {
-        let probe = host.command(tokio::time::Instant::now() + COMMAND_TIMEOUT);
-        if inventory::is_windows(&host, &probe)
-            .await
-            .map_err(|error| error.message)?
-        {
-            Some(
-                windows::prepare_attach(
-                    state,
-                    &host,
-                    &probe,
-                    &session,
-                    tokio::time::Instant::now() + COMMAND_TIMEOUT,
-                )
-                .await?,
-            )
-        } else {
-            None
-        }
+    let windows_line = if inventory::is_windows(
+        &host,
+        &host.command(tokio::time::Instant::now() + COMMAND_TIMEOUT),
+    )
+    .await
+    .map_err(|error| error.message)?
+    {
+        Some(windows::attach_line(state, &session)?)
+    } else {
+        None
+    };
+    // A Windows session has no pane ID the history could come from; the
+    // capture line is a tmux line besides. A Linux session opened by name
+    // opens without history too (UX spec §5.6).
+    let history = if windows_line.is_some() {
+        None
+    } else {
+        history
     };
     // No attach line to a macOS host (host platforms spec 2026-12-12 §4.3).
     if windows_line.is_none() {

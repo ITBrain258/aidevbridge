@@ -14,9 +14,6 @@ use crate::transport::ExecResult;
 pub const LIST_FORMAT: &str = "#{session_id}|#{session_name}|#{pid}|#{start_time}|\
     #{session_attached}|#{pane_pid}|#{pane_dead}|#{pane_current_command}|#{pane_title}";
 
-/// The history a terminal shows first, as on tmux (`tmux::history`).
-const HISTORY_LINES: &str = "-5000";
-
 /// The psmux version the app was measured with. Others are refused until
 /// measured, as `MeasuredVersion` does for tmux.
 pub const MEASURED_VERSIONS: &[&str] = &["3.4.0"];
@@ -193,24 +190,6 @@ pub fn session_absent(result: &ExecResult) -> bool {
 pub fn has_session_args<'a>(namespace: &'a str, target: &'a str) -> Vec<&'a str> {
     let mut args = ns(namespace).to_vec();
     args.extend(["has-session", "-t", target]);
-    args
-}
-
-/// The history of a session's active pane with its colours, as on tmux.
-pub fn capture_args<'a>(namespace: &'a str, target: &'a str) -> Vec<&'a str> {
-    let mut args = ns(namespace).to_vec();
-    args.extend([
-        "capture-pane",
-        "-p",
-        "-e",
-        "-J",
-        "-S",
-        HISTORY_LINES,
-        "-E",
-        "-1",
-        "-t",
-        target,
-    ]);
     args
 }
 

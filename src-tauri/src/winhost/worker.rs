@@ -26,7 +26,7 @@ const SCRIPT: &str = include_str!("worker.ps1");
 /// How much longer than a program's own deadline the app waits for its
 /// answer: the worker ends the program at the deadline and then still
 /// collects its output for up to two seconds.
-const ANSWER_GRACE: Duration = Duration::from_secs(3);
+pub const ANSWER_GRACE: Duration = Duration::from_secs(3);
 
 /// The line that starts the worker. It works under cmd and under Windows
 /// PowerShell as sshd's `DefaultShell`.
@@ -77,6 +77,22 @@ impl Io {
             }
         }
     }
+}
+
+/// The program is not on the host's PATH.
+#[derive(Debug)]
+pub struct MissingProgram(pub String);
+
+impl std::fmt::Display for MissingProgram {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} was not found on the host's PATH", self.0)
+    }
+}
+
+impl std::error::Error for MissingProgram {}
+
+pub fn is_missing_program(error: &anyhow::Error) -> bool {
+    error.downcast_ref::<MissingProgram>().is_some()
 }
 
 fn describe(stderr: &str) -> String {
@@ -150,7 +166,11 @@ impl Worker {
         mut request: serde_json::Value,
         deadline: Instant,
     ) -> anyhow::Result<(Answer, Vec<u8>, Vec<u8>)> {
-        let mut io = self.io.lock().await;
+        // The worker answers one request at a time. A caller whose time runs
+        // out while an earlier request runs gives up without breaking it.
+        let mut io = tokio::time::timeout_at(deadline, self.io.lock())
+            .await
+            .map_err(|_| anyhow!("the host shell is busy with an earlier command"))?;
         if !self.is_usable() {
             bail!("the host shell has ended");
         }
@@ -212,7 +232,7 @@ impl Worker {
             .await?;
         match answer.fault.as_deref() {
             None => {}
-            Some("missing") => bail!("{program} was not found on the host's PATH"),
+            Some("missing") => return Err(MissingProgram(program.to_owned()).into()),
             Some("deadline") => bail!("{program} did not finish within {} ms", limit.as_millis()),
             Some(_) => bail!(
                 "{program} could not be started{}",

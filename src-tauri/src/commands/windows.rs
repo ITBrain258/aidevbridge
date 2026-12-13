@@ -21,11 +21,19 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::Instant;
 
-/// One psmux call. A call through the worker takes about 0.15 s.
+/// One psmux call at most. A call through the worker took about 0.15 s.
 const CALL: Duration = Duration::from_secs(5);
-/// `claude agents --json` took about 0.5 s through the worker.
+/// `claude agents --json` at most, as on Linux; it took about 0.5 s through
+/// the worker. It starts only with `AGENTS_MIN_REMAINING` left and keeps
+/// `AGENTS_RESERVE` for the process table.
 const AGENTS: Duration = Duration::from_secs(4);
-const PROCESSES: Duration = Duration::from_secs(4);
+const AGENTS_MIN_REMAINING: Duration = Duration::from_millis(1500);
+const AGENTS_RESERVE: Duration = Duration::from_millis(700);
+const PROCESSES: Duration = Duration::from_secs(2);
+/// Kept free before a caller's deadline for the answer's way back.
+const MARGIN: Duration = Duration::from_millis(300);
+/// Below this, a call is not worth starting.
+const MIN_CALL: Duration = Duration::from_millis(200);
 
 /// Why a Windows session has no numeric binding.
 const BY_NAME: &str = "sessions on a Windows host open by name";
@@ -62,6 +70,31 @@ fn failure(transport: &CommandTransport, code: &'static str, message: String) ->
     }
 }
 
+/// The time a program may run so that its answer arrives before
+/// `deadline`, at most `max`; `None` when too little is left. The worker
+/// ends the program at this limit; only a host that stops answering
+/// altogether can hold the caller up to `worker::ANSWER_GRACE` longer.
+fn limit(deadline: Instant, max: Duration) -> Option<Duration> {
+    let left = deadline
+        .saturating_duration_since(Instant::now())
+        .checked_sub(MARGIN)?;
+    (left >= MIN_CALL).then(|| left.min(max))
+}
+
+const OUT_OF_TIME: &str = "the command ran out of time";
+
+/// `program` with `args` through the worker, within `deadline`.
+async fn run(
+    worker: &Worker,
+    program: &str,
+    args: &[&str],
+    deadline: Instant,
+    max: Duration,
+) -> anyhow::Result<crate::transport::ExecResult> {
+    let limit = limit(deadline, max).ok_or_else(|| anyhow::anyhow!(OUT_OF_TIME))?;
+    worker.run(program, args, limit).await
+}
+
 async fn worker(
     host: &HostConnection,
     transport: &CommandTransport,
@@ -76,16 +109,20 @@ async fn worker(
 async fn checked_version(
     worker: &Worker,
     transport: &CommandTransport,
+    deadline: Instant,
 ) -> Result<Result<(), String>, OperationErrorDto> {
-    let result = worker
-        .run("psmux", &psmux::version_args(), CALL)
+    let result = run(worker, "psmux", &psmux::version_args(), deadline, CALL)
         .await
         .map_err(|e| {
-            failure(
-                transport,
-                "psmux_missing",
-                format!("psmux is needed on a Windows host: {e}"),
-            )
+            if crate::winhost::worker::is_missing_program(&e) {
+                failure(
+                    transport,
+                    "other",
+                    format!("psmux is needed on a Windows host: {e}"),
+                )
+            } else {
+                error(transport, &e)
+            }
         })?;
     Ok(match psmux::parse_version(&result) {
         Some(version) if psmux::MEASURED_VERSIONS.contains(&version.as_str()) => Ok(()),
@@ -98,11 +135,17 @@ async fn list_rows(
     worker: &Worker,
     transport: &CommandTransport,
     namespace: &str,
+    deadline: Instant,
 ) -> Result<Vec<psmux::Session>, OperationErrorDto> {
-    let result = worker
-        .run("psmux", &psmux::list_args(namespace), CALL)
-        .await
-        .map_err(|e| error(transport, &e))?;
+    let result = run(
+        worker,
+        "psmux",
+        &psmux::list_args(namespace),
+        deadline,
+        CALL,
+    )
+    .await
+    .map_err(|e| error(transport, &e))?;
     if psmux::no_server(&result) {
         return Ok(Vec::new());
     }
@@ -122,8 +165,13 @@ async fn list_rows(
 /// The status of each session: Claude's own report for the Claude that runs
 /// in the session's active pane, found through the process table, as the
 /// Linux poll does through `/proc`. `agents_ok` is false when Claude's
-/// report or the process table could not be read.
-async fn statuses(worker: &Worker, rows: &[psmux::Session]) -> (Vec<SessionStatus>, bool) {
+/// report or the process table could not be read, or `deadline` left no
+/// time for them.
+async fn statuses(
+    worker: &Worker,
+    rows: &[psmux::Session],
+    deadline: Instant,
+) -> (Vec<SessionStatus>, bool) {
     let base: Vec<SessionStatus> = rows
         .iter()
         .map(|row| SessionStatus {
@@ -148,19 +196,30 @@ async fn statuses(worker: &Worker, rows: &[psmux::Session]) -> (Vec<SessionStatu
     {
         return (base, true);
     }
-    let agents = match worker.run("claude", &["agents", "--json"], AGENTS).await {
+    let left = deadline.saturating_duration_since(Instant::now());
+    if left < AGENTS_MIN_REMAINING {
+        return (base, false);
+    }
+    let agents_limit = AGENTS.min(left - AGENTS_RESERVE);
+    let agents = match worker
+        .run("claude", &["agents", "--json"], agents_limit)
+        .await
+    {
         Ok(result) if result.code == 0 => match parse_agents(&result.stdout) {
             Ok(agents) => agents,
             Err(_) => return (base, false),
         },
         // No Claude on the host is normal; its sessions stay unknown.
-        Err(e) if e.to_string().contains("not found") => return (base, true),
+        Err(e) if crate::winhost::worker::is_missing_program(&e) => return (base, true),
         _ => return (base, false),
     };
     if agents.is_empty() {
         return (base, true);
     }
-    let parents: BTreeMap<u32, u32> = match worker.processes(PROCESSES).await {
+    let Some(processes_limit) = limit(deadline, PROCESSES) else {
+        return (base, false);
+    };
+    let parents: BTreeMap<u32, u32> = match worker.processes(processes_limit).await {
         Ok(processes) => processes.into_iter().map(|p| (p.pid, p.parent)).collect(),
         Err(_) => return (base, false),
     };
@@ -181,7 +240,7 @@ pub(super) async fn list_sessions(
     deadline: Instant,
 ) -> Result<SessionListDto, OperationErrorDto> {
     let worker = worker(host, transport, deadline).await?;
-    if let Err(version) = checked_version(&worker, transport).await? {
+    if let Err(version) = checked_version(&worker, transport, deadline).await? {
         return Ok(SessionListDto {
             own: SocketSessionsDto {
                 sessions: Vec::new(),
@@ -191,8 +250,8 @@ pub(super) async fn list_sessions(
             default: None,
         });
     }
-    let rows = list_rows(&worker, transport, state.own_socket.name()).await?;
-    let (statuses, _) = statuses(&worker, &rows).await;
+    let rows = list_rows(&worker, transport, state.own_socket.name(), deadline).await?;
+    let (statuses, _) = statuses(&worker, &rows, deadline).await;
     let sessions = rows
         .iter()
         .zip(statuses)
@@ -229,9 +288,9 @@ pub(super) async fn poll_sockets(
     deadline: Instant,
 ) -> Result<StatusPollsDto, OperationErrorDto> {
     let worker = worker(host, transport, deadline).await?;
-    let own = match list_rows(&worker, transport, state.own_socket.name()).await {
+    let own = match list_rows(&worker, transport, state.own_socket.name(), deadline).await {
         Ok(rows) => {
-            let (statuses, agents_ok) = statuses(&worker, &rows).await;
+            let (statuses, agents_ok) = statuses(&worker, &rows, deadline).await;
             SocketPollDto {
                 poll: Some(StatusPollDto {
                     complete: true,
@@ -278,7 +337,7 @@ pub(super) async fn create_session(
     let worker = worker(host, transport, deadline)
         .await
         .map_err(|e| SessionError::other(e.message))?;
-    match checked_version(&worker, transport).await {
+    match checked_version(&worker, transport, deadline).await {
         Ok(Ok(())) => {}
         Ok(Err(version)) => {
             return Err(SessionError::other(format!(
@@ -301,23 +360,29 @@ pub(super) async fn create_session(
         None => crate::tmux::new_session_name(&mut rand::rng()),
     };
     let target = psmux::target(&name);
-    let exists = worker
-        .run("psmux", &psmux::has_session_args(namespace, &target), CALL)
-        .await
-        .map_err(|e| SessionError::operation(transport, &e))?;
+    let exists = run(
+        &worker,
+        "psmux",
+        &psmux::has_session_args(namespace, &target),
+        deadline,
+        CALL,
+    )
+    .await
+    .map_err(|e| SessionError::operation(transport, &e))?;
     if exists.code == 0 {
         return Err(SessionError::duplicate(format!(
             "a session named {name:?} exists already"
         )));
     }
-    let created = worker
-        .run(
-            "psmux",
-            &psmux::new_session_args(namespace, &name, cwd),
-            CALL,
-        )
-        .await
-        .map_err(|e| SessionError::operation(transport, &e))?;
+    let created = run(
+        &worker,
+        "psmux",
+        &psmux::new_session_args(namespace, &name, cwd),
+        deadline,
+        CALL,
+    )
+    .await
+    .map_err(|e| SessionError::operation(transport, &e))?;
     if psmux::parse_created(&created).is_none() {
         return Err(SessionError::other(format!(
             "psmux could not create the session: {}",
@@ -328,7 +393,7 @@ pub(super) async fn create_session(
     for args in psmux::session_options(namespace, &target, &history) {
         // An option that fails leaves a session that works, with a status
         // line or the alternate screen; the session is not undone for it.
-        let _ = worker.run("psmux", &args, CALL).await;
+        let _ = run(&worker, "psmux", &args, deadline, CALL).await;
     }
     Ok(name)
 }
@@ -347,10 +412,15 @@ pub(super) async fn kill_session(
         .map_err(|e| e.message)?;
     let namespace = state.own_socket.name();
     let target = psmux::target(session);
-    let result = worker
-        .run("psmux", &psmux::kill_args(namespace, &target), CALL)
-        .await
-        .map_err(|e| e.to_string())?;
+    let result = run(
+        &worker,
+        "psmux",
+        &psmux::kill_args(namespace, &target),
+        deadline,
+        CALL,
+    )
+    .await
+    .map_err(|e| e.to_string())?;
     if result.code == 0 || psmux::session_absent(&result) {
         return Ok(());
     }
@@ -360,32 +430,16 @@ pub(super) async fn kill_session(
     ))
 }
 
-/// The options a terminal needs, for a session the app did not create, and
-/// the terminal's command line. `None` when the name cannot go on a line
-/// the host's shell reads.
-pub(super) async fn prepare_attach(
-    state: &Arc<AppState>,
-    host: &HostConnection,
-    transport: &CommandTransport,
-    session: &str,
-    deadline: Instant,
-) -> Result<String, String> {
-    let namespace = state.own_socket.name();
-    let line = psmux::attach_line(namespace, session).ok_or_else(|| {
+/// The terminal's command line for `session`. The app set the session's
+/// options when it created it (`create_session`); setting them again at each
+/// open would append to `terminal-overrides` every time.
+pub(super) fn attach_line(state: &AppState, session: &str) -> Result<String, String> {
+    psmux::attach_line(state.own_socket.name(), session).ok_or_else(|| {
         format!(
             "{}, and may not start with '-'",
             crate::tmux::SESSION_NAME_RULE
         )
-    })?;
-    let worker = worker(host, transport, deadline)
-        .await
-        .map_err(|e| e.message)?;
-    let target = psmux::target(session);
-    let history = crate::settings::default_history().to_string();
-    for args in psmux::session_options(namespace, &target, &history) {
-        let _ = worker.run("psmux", &args, CALL).await;
-    }
-    Ok(line)
+    })
 }
 
 #[cfg(test)]

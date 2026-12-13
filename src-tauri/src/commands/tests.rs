@@ -4428,6 +4428,107 @@ async fn open_and_kill_send_nothing_after_the_probe_on_macos() {
     hermetic_finish(fixture, &state).await;
 }
 
+/// A Windows host attaches by name with psmux's line on the terminal
+/// connection, and the control connection gets no tmux line: no capture of
+/// the history, even when the open names a pane, and no options. A name psmux
+/// would read as an option is refused before a terminal entry comes into
+/// being. Ending a session goes through the host shell and drops the
+/// terminal first.
+#[tokio::test]
+async fn open_and_kill_send_no_tmux_line_on_windows() {
+    let (fixture, state) = hermetic_list_host(vec![
+        (
+            Some(1),
+            "",
+            "'uname' is not recognized as an internal or external command,\r\n",
+        ),
+        (
+            Some(0),
+            "\r\nMicrosoft Windows [Version 10.0.26300.10251]\r\n",
+            "",
+        ),
+        (Some(1), "", "no host shell\r\n"),
+    ])
+    .await;
+
+    let refused = tokio::time::timeout(
+        Duration::from_secs(8),
+        open_terminal_impl(&state, NullSink, "hermetic-h0".into(), "-x".into(), 80, 24),
+    )
+    .await
+    .unwrap();
+    let error = refused.expect_err("a name psmux reads as an option");
+    assert!(error.contains("may not start with '-'"), "{error}");
+    assert!(state.terminals.lock().unwrap().is_empty());
+    assert!(state.terminals.lock().unwrap().pending.is_empty());
+
+    let named_pane = PaneIdentity {
+        server: ServerIdentity {
+            pid: 50,
+            start_time: 1000,
+        },
+        session_id: SessionId(0),
+        window_id: WindowId(0),
+        pane_id: PaneId(0),
+        pane_pid: 10,
+    };
+    tokio::time::timeout(
+        Duration::from_secs(8),
+        open_terminal_tagged_impl(
+            &state,
+            NullSink,
+            "hermetic-h0".into(),
+            SocketKind::App,
+            "work".into(),
+            80,
+            24,
+            "open-1".into(),
+            Some(named_pane),
+        ),
+    )
+    .await
+    .unwrap()
+    .expect("attach by name");
+    let terminal_lines: Vec<String> = fixture
+        .commands()
+        .into_iter()
+        .filter(|(leg, _)| *leg == 1)
+        .map(|(_, line)| line)
+        .collect();
+    assert_eq!(
+        terminal_lines,
+        ["psmux -L hermetic_socket attach -t \"=work\""]
+    );
+    assert!(!state.terminals.lock().unwrap().is_empty());
+
+    let killed = tokio::time::timeout(
+        Duration::from_secs(8),
+        kill_session_impl(
+            &state,
+            "hermetic-h0".into(),
+            SocketKind::App,
+            "work".into(),
+            None,
+            None,
+            None,
+        ),
+    )
+    .await
+    .unwrap();
+    let error = killed.expect_err("no host shell");
+    assert!(error.contains("the host shell ended"), "{error}");
+    assert!(state.terminals.lock().unwrap().is_empty());
+    assert_eq!(
+        fixture.control_commands(),
+        [
+            crate::platform::UNIX_PROBE.to_string(),
+            crate::platform::WINDOWS_PROBE.to_string(),
+            crate::winhost::worker::boot_line()
+        ]
+    );
+    hermetic_finish(fixture, &state).await;
+}
+
 /// A panic under a registry lock poisons it. Commands keep working after
 /// that (`registry`), disconnecting and closing included; with
 /// `lock().unwrap()` every one of them would fail until a restart.
