@@ -1,0 +1,40 @@
+Single commands on the test Mac (macOS 26.7.3, x86_64, tmux 3.8 from
+MacPorts), 2026-12-13, with their console output. <user> is the account.
+
+1. lstart into seconds since the epoch, with a one-digit day and the
+   trailing spaces of `ps`:
+
+   e=$(set -- $s; LC_ALL=C TZ=UTC date -j -u -f "%a %b %e %T %Y" "$*" +%s)
+
+   [Thu Dec  3 20:24:57 2026    ] -> 1796329497 -> Thu Dec  3 20:24:57 UTC 2026
+   [Sun Dec 13 20:24:57 2026] -> 1797193497 -> Sun Dec 13 20:24:57 UTC 2026
+   [Mon Jan  1 00:00:00 2029] -> 1861920000 -> Mon Jan  1 00:00:00 UTC 2029
+
+2. The process row of PROCESS_PS, for a shell without a terminal (an SSH
+   command without a PTY):
+
+   LC_ALL=C TZ=UTC ps -o stat=,uid=,ruid=,svuid=,tdev=,lstart= -p $$
+   row=[Ss     501   501   501   ?? Sun Dec 13 20:28:18 2026    ]
+   fields=10 state=S tdev=??
+   (the arithmetic on `??` then fails, so the script fails)
+
+3. `ps -p` with ended pids:
+
+   ps -o pid=,ppid= -p 1,$$        ->  two rows, rc=0
+   ps -o pid=,ppid= -p 1,99998     ->  one row,  rc=0
+   ps -o pid=,ppid= -p 99998,99997 ->  no row,   rc=1
+
+4. A copy of an Apple program outside its folder:
+
+   cp "$(command -v bash)" "$d/codex" && "$d/codex" -c "echo alive"
+   rc=137   (killed; codesign -dv: Identifier=com.apple.bash)
+   codesign -f -s - "$d/codex"; "$d/codex" -c "echo alive"
+   alive, rc=0
+
+5. The history of a pane that just started (`history_size`), own socket,
+   80x24:
+
+   [/bin/sh] history=0 cursor_y=0
+   [/bin/zsh -f] history=1 cursor_y=0
+   [/bin/zsh] history=1 cursor_y=0
+   [/bin/zsh -o no_prompt_sp] history=0 cursor_y=0

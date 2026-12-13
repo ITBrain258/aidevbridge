@@ -1,0 +1,37 @@
+== versions
+tmux 3.8
+26.7.3
+x86_64
+== lstart twice (default env, then LC_ALL=C TZ=UTC)
+Sun Dec 13 21:24:44 2026    
+Sun Dec 13 20:24:44 2026    
+Sun Dec 13 20:24:44 2026    
+epoch: Warning: Ignoring 4 extraneous characters in date string (    )
+1797193484
+== a session with a shell, a sleep child and a claude child
+pane_pid=23474
+-- ps -A -o pid=,ppid=,comm= rows under the pane
+23474 23473 sh
+23476 23474 sleep
+23482 23474 sleep
+-- ps -o comm= and -o ucomm= for each child
+child 23476 comm=[sleep] ucomm=[sleep           ]
+child 23482 comm=[sleep] ucomm=[sleep           ]
+== the claude binary as a real child: comm of a running claude
+claude pane_pid=23493 comm=[/Users/<user>/.local/bin/claude] ucomm=[2.1.346         ]
+-- its title: <host>
+== a client: wrapper-like stamp and lsof of fd 0
+J: 23519|/dev/ttys002|1797193497|501|attached,focused
+W: 
+p23519
+f0
+n/dev/ttys002
+lsof seconds: 0.038
+p23519
+f0
+n/dev/ttys002
+lsof -n -P -w seconds: 0.055
+P: Sun Dec 13 20:24:57 2026       501   501   501 16/2 ttys002  Ss+ 
+== cleanup
+sockets left: 1
+claude left:        0

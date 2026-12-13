@@ -1,0 +1,22 @@
+pane=23586 children=23591
+23591 23586 /Users/<user>/.local/bin/claude
+-- lsof txt for the children in one call
+p23591
+ftxt
+n/Users/<user>/.local/share/claude/versions/2.1.346
+ftxt
+n/Library/Preferences/Logging/.plist-cache.4j1b98gQ
+ftxt
+n/private/var/db/mds/messages/501/se_SecurityMessages
+ftxt
+seconds: 0.038
+-- the renamed sleep (argv0 fakeclaude)
+comm=[fakeclaude]
+ftxt
+n/bin/sleep
+-- how many txt rows a claude process has
+5
+-- children list via ps: one call for all panes
+       1
+sockets left: 0
+claude left:        0 fake left:        0
