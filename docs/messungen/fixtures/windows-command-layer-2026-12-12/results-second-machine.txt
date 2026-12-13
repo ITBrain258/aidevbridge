@@ -1,0 +1,346 @@
+Console output of the command layer measurement on a second machine, 2026-12-12,
+copied from the session. The sections "setup", "WMI and Get-Process", "Add-Type
+and temporary files" and "Clean-up check after both accounts" are condensed
+by hand from the session, as are the parts of the agent check marked
+"condensed"; the others are the scripts' output as printed. <host2> replaces
+the machine name, <user> the admin account, <std> the standard account and
+<sid> an account SID. The ssh client's post-quantum warning lines
+are left out.
+
+All runs: a second Windows 11 Pro machine (a fresh VM, build 26300, 4 logical
+CPUs, 3.9 GB RAM), reached over the LAN, Win32-OpenSSH 9.5, DefaultShell not
+set (cmd.exe), Windows PowerShell 5.1, psmux 3.4.0 from winget at user scope
+for each account, no Python, and no Claude Code until the agent check at the
+end. Two accounts, both by key:
+- admin account: Administrators group, High Mandatory Level over SSH;
+- standard account: Users group only, Medium Mandatory Level over SSH.
+Environment of the runs: WCL_HOST=<std>@<host2> or <user>@<host2>, WCL_KEY
+the account's key, WCL_OBS_HOST=<user>@<host2> (the admin account counts
+leftover processes through WMI), WCL_CLAUDE=0. extra2.py ran without its
+first block, which stopped old workers on the first machine.
+
+
+== setup
+-- admin account: winget install --id marlocarlo.psmux --exact --version 3.4.0 --scope user --source winget ...
+Command line alias added: "psmux"
+Command line alias added: "pmux"
+Command line alias added: "tmux"
+Path environment variable modified; restart your shell to use the new value.
+Successfully installed
+where psmux  -> C:\Users\<user>\AppData\Local\Microsoft\WinGet\Links\psmux.exe
+HKCU\Environment Path -> %USERPROFILE%\AppData\Local\Microsoft\WindowsApps;C:\Users\<user>\AppData\Local\Microsoft\WinGet\Links;
+
+-- standard account, never logged on at the console
+where psmux  -> INFO: Could not find files for the given pattern(s).
+winget       -> 'winget' is not recognized as an internal or external command,
+Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe
+  -> register: ok, package Microsoft.DesktopAppInstaller 1.26.509.0, winget v1.11.510
+winget install ... -> Failed when opening source(s); try the 'source reset' command if the problem persists.
+                      0x8a15000f : Data required by the source is missing
+  winget log: Deployment Add operation ... on Package Microsoft.Winget.Source_2026.1212.1620.47_neutral__8wekyb3d8bbwe
+              failed with error 0x80073D19 ... An error occurred because a user was logged off.
+Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.Winget.Source_8wekyb3d8bbwe
+  -> register: ok, source pkg Microsoft.Winget.Source_2026.1212.1620.47_neutral__8wekyb3d8bbwe status=Ok
+winget install ... -> Path environment variable modified; restart your shell to use the new value.
+                      Command line alias added: "psmux" / "pmux" / "tmux"
+                      Successfully installed
+where psmux  -> C:\Users\<std>\AppData\Local\Microsoft\WinGet\Packages\marlocarlo.psmux_Microsoft.Winget.Source_8wekyb3d8bbwe\psmux.exe
+psmux -V     -> tmux 3.4.0 / psmux 3.4.0 (20aa1d7 2026-10-13)
+HKCU\Environment Path -> %USERPROFILE%\AppData\Local\Microsoft\WindowsApps;C:\Users\<std>\AppData\Local\Microsoft\WinGet\Packages\marlocarlo.psmux_Microsoft.Winget.Source_8wekyb3d8bbwe;
+dir /al %LOCALAPPDATA%\Microsoft\WinGet\Links -> File Not Found
+
+== nonadmin.py, standard account
+{"whoami": "<host2>\\<std>", "level": ["Mandatory Label\\Medium Mandatory Level Label"], "administrators_group": []}
+{"new-session": [0, "", ""], "has-session after 5 s in a new connection": 0, "server pid, pane pid, command": "5792 4244 cmd"}
+{"tree under the pane": ["server:  parent= cmdline=False", "pane:  parent= cmdline=False"]}
+{"process table": "total=0 with_parent=0 with_cmdline=0 with_path=0 own_psmux_with_cmdline=0 ms=5844"}
+{"other users' processes": []}
+{"kill-session surv": 0}
+
+== nonadmin.py, admin account
+{"whoami": "<host2>\\<user>", "level": ["Mandatory Label\\High Mandatory Level"], "administrators_group": ["BUILTIN\\Administrators"]}
+{"new-session": [0, "", ""], "has-session after 5 s in a new connection": 0, "server pid, pane pid, command": "7136 4704 cmd"}
+{"tree under the pane": ["server: psmux.exe parent=8480 cmdline=True", "pane: cmd.exe parent=7136 cmdline=True", "7052 PING.EXE cmdline=True"]}
+{"process table": "total=157 with_parent=157 with_cmdline=138 with_path=138 own_psmux_with_cmdline=3 ms=465"}
+{"other users' processes": ["lsass.exe pid=916 cmdline=False path=False", "sshd.exe pid=3312 cmdline=True path=True", "explorer.exe pid=5320 cmdline=True path=True", "sshd.exe pid=4048 cmdline=True path=True", "sshd.exe pid=2784 cmdline=True path=True"]}
+{"kill-session surv": 0}
+
+== WMI and Get-Process, both accounts (one PowerShell each, -EncodedCommand)
+-- standard account
+cim error: Microsoft.Management.Infrastructure.CimException: Access denied
+wmi error: System.Management.ManagementException: Access denied
+get-process: 142 with_path=10
+NT AUTHORITY\NETWORK
+Mandatory Label\Medium Mandatory Level Label
+-- admin account
+cim: 143
+wmi: 143
+get-process: 143 with_path=124
+NT AUTHORITY\NETWORK
+Mandatory Label\High Mandatory Level
+(The first login of the admin account, by password, also listed
+NT AUTHORITY\NETWORK and High Mandatory Level.)
+
+== C, one -EncodedCommand per round, checked for its answers (standard account)
+{"n": 4, "script_chars": 792, "line_chars": 2166, "exit": 0, "took_s": 2.004, "END_count": 5, "P_lines": 4, "err_head": ""}
+{"n": 8, "script_chars": 1484, "line_chars": 4014, "exit": 0, "took_s": 1.972, "END_count": 9, "P_lines": 8, "err_head": ""}
+(took_s includes the connection setup.)
+
+== toolhelp.py, standard account
+{"script_chars": 1649}
+{"pane_pid": "6612", "exit": 0, "took_s": 2.707, "out": ["compile_ms=1029 first_snapshot_ms=8 second_snapshot_ms=3 count=156", "child 5744 PING.EXE"], "err": ""}
+{"kill-session th1": 0}
+
+== toolhelp.py, admin account
+{"script_chars": 1649}
+{"pane_pid": "5904", "exit": 0, "took_s": 2.319, "out": ["compile_ms=563 first_snapshot_ms=12 second_snapshot_ms=3 count=157", "child 2792 PING.EXE"], "err": ""}
+{"kill-session th1": 0}
+
+== harness.py encoding latency worker control, standard account
+== encoding
+{"set_title_via_cmd": 0, "err": ""}
+{"reader": "B_cmd", "exact": true, "bytes": "e29cb320436c6175646520c3a4c39f20e697a5e69cac"}
+{"reader": "A2_ps51_start", "exact": true, "bytes": "e29cb320436c6175646520c3a4c39f20e697a5e69cac"}
+{"reader": "D_worker", "exact": true, "bytes": "e29cb320436c6175646520c3a4c39f20e697a5e69cac"}
+== latency
+{"ssh_baseline_s": 0.452}
+{"B_cmd_one_call": 0.045}
+{"A_ps51_one_call": 1.097}
+{"D_worker_cold_start": 2.184}
+{"D_worker_one_call": 0.062}
+{"C_ps51_round_n1": 1.327}
+{"D_worker_round_n1": 0.164}
+{"B_cmd_round_n1_est": 0.089}
+{"A_ps51_round_n1_est": 2.194}
+{"C_ps51_round_n4": 1.418}
+{"D_worker_round_n4": 0.363}
+{"B_cmd_round_n4_est": 0.223}
+{"A_ps51_round_n4_est": 5.486}
+{"C_ps51_round_n8": 1.623}
+{"D_worker_round_n8": 0.617}
+{"B_cmd_round_n8_est": 0.402}
+{"A_ps51_round_n8_est": 9.875}
+{"cim_process_table_ms_inside_ps": "5861.6097"}
+== worker
+{"hung_child_code": -1, "hung_child_s": 2.229}
+{"after_kill_code": 0, "after_kill_out": "tmux 3.4.0\npsmux 3.4.0 (20aa1d7 2026-10-13)\n", "after_kill_s": 0.077}
+{"workers_left_after_drop": "0"}
+== control
+{"E_control_one_call": 0.003, "session_attached_while_control": "1"}
+
+== inj_psmux.py, standard account
+{"new-session": 0, "err": ""}
+{"case": "plain", "set_code": 0, "exact": true}
+{"case": "with space", "set_code": 0, "exact": true}
+{"case": "", "set_code": 0, "exact": false, "got": "<host2>", "err": ""}
+{"case": "a';echo INJECTED;'", "set_code": 0, "exact": true}
+{"case": "feat|x$(id)", "set_code": 0, "exact": true}
+{"case": "x\" & echo INJECTED & \"", "set_code": 0, "exact": true}
+{"case": "100%PATH%", "set_code": 0, "exact": true}
+{"case": "!PATH!", "set_code": 0, "exact": true}
+{"case": "a^b", "set_code": 0, "exact": true}
+{"case": "tail\\", "set_code": 0, "exact": true}
+{"case": "a\\\"b", "set_code": 0, "exact": true}
+{"case": "quote\"inside", "set_code": 0, "exact": true}
+{"case": "semi;colon", "set_code": 0, "exact": true}
+{"case": "$env:USERNAME", "set_code": 0, "exact": true}
+{"case": "`$(echo INJECTED)", "set_code": 0, "exact": true}
+{"case": "#{session_name}", "set_code": 0, "exact": true}
+{"case": "C:\\Program Files\\x", "set_code": 0, "exact": true}
+{"case": "ä✳日本", "set_code": 0, "exact": true}
+{"case": "--%", "set_code": 0, "exact": true}
+{"case": "@args", "set_code": 0, "exact": true}
+{"case": "> NUL", "set_code": 0, "exact": true}
+{"case": "a<b", "set_code": 0, "exact": true}
+{"case": "‘;echo INJECTED;’", "set_code": 0, "exact": true}
+{"case": "with space\\", "set_code": 0, "exact": true}
+{"case": "two words\\\\", "set_code": 0, "exact": true}
+{"case": "“&echo INJECTED&”", "set_code": 0, "exact": true}
+{"case": "x;", "set_code": 0, "exact": true}
+{"case": ";", "set_code": 0, "exact": true}
+{"case": "x\\;", "set_code": 0, "exact": true}
+{"case": "a;b", "set_code": 0, "exact": true}
+{"case": "#{session_name}", "set_code": 0, "exact": true}
+{"case": "#(echo INJECTED)", "set_code": 0, "exact": true}
+{"case": "#[fg=red]x", "set_code": 0, "exact": true}
+{"case": "=inj1", "set_code": 0, "exact": true}
+{"case": "-t", "set_code": 0, "exact": false, "got": "=inj1", "err": ""}
+{"case": "##", "set_code": 0, "exact": true}
+{"case": "a\tb", "set_code": 0, "exact": true}
+{"sessions after": ["inj1", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"], "changed": ["", "-t"]}
+
+== extra2.py, standard account
+{"inside one warm powershell, 2 psmux calls: sequential_ms concurrent_ms": ["79 47", "66 46", "83 48"], "line_chars": 2454}
+{"inside one warm powershell, 5 psmux calls: sequential_ms concurrent_ms": ["167 84", "213 82", "206 80"], "line_chars": 3734}
+{"inside one warm powershell, 9 psmux calls: sequential_ms concurrent_ms": ["324 158", "351 182", "326 160"], "line_chars": 5442}
+
+== control2.py, standard account
+{"s2 size before": [0, "120x30 attached=0", ""]}
+{"s2 size with control client": [0, "120x30 attached=1", ""]}
+{"clients": [0, "/dev/pts/3960|120x31|1|attached,control-mode,UTF-8", ""]}
+{"lines on control channel after pane output": 2, "output lines": 2, "sample": ["%output %1 \\033[?9001h\\033[?1004h\\033[?25l\\033[2J\\033[m\\033[HMicrosoft Windows [", "%output %1 \\033[?25lOUTPUT_FLOOD_TEST\\033[7;1H<std>@<host2> C:\\134Users\\134<std>"]}
+{"after no-output: refresh answer": ["refresh-client -f no-output\n", "%begin 1797094151 1 1\n", "%end 1797094151 1 1\n"], "output lines": 2}
+{"s2 size after refresh-client -C 120x30": [0, "120x30", ""]}
+{"s2 after control client gone": [0, "120x30 attached=0", ""]}
+{"detach-client -s s3": [0, "", ""]}
+{"attach ended by": "detach-client -s s3", "exit": 0, "after_s": 0.58, "tail": "\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[H\u001b[?25h\u001b[?9001l\u001b[?1004l", "stderr": ["Connection to <ip> closed."]}
+{"kill-session -t =s3": [0, "", ""]}
+{"attach ended by": "kill-session -t =s3", "exit": 0, "after_s": 0.81, "tail": "\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[H\u001b[?25h\u001b[?9001l\u001b[?1004l", "stderr": ["Connection to <ip> closed."]}
+
+== light.py, standard account
+{"control: median_ms": 4.7, "answer lines": ["P|$1|@1|%1|9312|1|0|cmd|\u2733 Claude \u00e4\u00df \u65e5\u672c"], "all answers have a P| line": true}
+{"control on s1 asked for s2": ["P|$1|@1|%1|9312|1|0|cmd|\u2733 Claude \u00e4\u00df \u65e5\u672c"]}
+{"set status off": [0, "", ""], "show -g status": [0, "status off", ""], "display": [0, "status=off 120x30", ""], "other session s5": [0, "status=on", ""]}
+{"(a) exec with background child": [0, "", ""]}
+{"(c) running before kill": "1"}
+{"+5s": {"(a)": "0", "(c)": "1"}}
+{"+30s": {"(a)": "0", "(c)": "1"}}
+{"+90s": {"(a)": "0", "(c)": "1"}}
+{"+150s": {"(a)": "0", "(c)": "1"}}
+{"stopped": ["2488"]}
+
+== harness.py cleanup, standard account
+== cleanup
+{"killed": "s1"}
+{"killed": "s2"}
+{"killed": "s4"}
+{"killed": "s5"}
+{"killed": "s6"}
+{"killed": "s7"}
+{"killed": "s8"}
+{"kill_server": 1, "psmux_processes_of_namespace_left": "0"}
+
+== harness.py latency worker cleanup, admin account
+== latency
+{"ssh_baseline_s": 0.438}
+{"B_cmd_one_call": 0.042}
+{"A_ps51_one_call": 1.276}
+{"D_worker_cold_start": 4.153}
+{"D_worker_one_call": 0.064}
+{"C_ps51_round_n1": 1.274}
+{"D_worker_round_n1": 0.156}
+{"B_cmd_round_n1_est": 0.083}
+{"A_ps51_round_n1_est": 2.552}
+{"C_ps51_round_n4": 1.449}
+{"D_worker_round_n4": 0.365}
+{"B_cmd_round_n4_est": 0.208}
+{"A_ps51_round_n4_est": 6.38}
+{"C_ps51_round_n8": 1.73}
+{"D_worker_round_n8": 0.72}
+{"B_cmd_round_n8_est": 0.374}
+{"A_ps51_round_n8_est": 11.484}
+{"cim_process_table_ms_inside_ps": "310.5915"}
+== worker
+{"hung_child_code": -1, "hung_child_s": 2.217}
+{"after_kill_code": 0, "after_kill_out": "tmux 3.4.0\npsmux 3.4.0 (20aa1d7 2026-10-13)\n", "after_kill_s": 0.083}
+{"workers_left_after_drop": "0"}
+== cleanup
+{"killed": "s1"}
+{"killed": "s2"}
+{"killed": "s3"}
+{"killed": "s4"}
+{"killed": "s5"}
+{"killed": "s6"}
+{"killed": "s7"}
+{"killed": "s8"}
+{"kill_server": 1, "psmux_processes_of_namespace_left": "1"}
+
+== Clean-up check after both accounts (admin account observing through WMI)
+psmux.exe left: 6600 owner=<std> parent=5792 cmd="...\psmux.exe" server -s __warm__ -L abtest_wcl -x 120 -y 30 --spawner 5792:134415681593153614
+  (5792 was the server of the session "surv" of nonadmin.py's second run as the standard account,
+   after that account's clean-up; the admin account's clean-up does not reach another account's namespace)
+standard account: psmux -L abtest_wcl ls / kill-server
+  -> psmux: no server running on C:\Users\<std>\.psmux (-L abtest_wcl)   (both)
+3 s later: no psmux.exe left.
+<std> processes: 0, PING.EXE: 0, psmux.exe: 0, powershell with EncodedCommand: 0
+Files left in ~\.psmux of the standard account, listed before its second nonadmin.py run:
+  .registry_sweep 0, cc_debug.log 5732, last_session 14, next_session_id 2, ssh_input.log 1001,
+  instances\abtest_wcl-<hash> 16, killed\abtest_wcl-<hash> 18, servers\6416 23
+Listed again at the very end: the same names, with servers\6600 in place of servers\6416.
+Files left in ~\.psmux of the admin account: .registry_sweep 0, next_session_id 2,
+  instances\abtest_wcl-<hash> 16, killed\abtest_wcl-<hash> 18, servers\4264 23
+cc_debug.log (control mode) starts with the mode, USERPROFILE, HOME, SSH_CLIENT and SSH_CONNECTION,
+  PSMUX_SESSION_NAME, then one "IN"/"OUT" line per request and answer, answers in full.
+ssh_input.log (attach over SSH) holds SSH_CONNECTION, SSH_CLIENT, SSH_TTY, console modes, mouse setup
+  and RESIZE lines; no typed input in it.
+
+== Add-Type and temporary files, standard account (one PowerShell, FileSystemWatcher on %TEMP%)
+language mode: FullLanguage
+temp: C:\Users\<std>\AppData\Local\Temp
+compiled: 1
+created during Add-Type: 8
+  .tmp
+  .cmdline
+  .cs
+  .out
+  .err
+  .dll
+  .TMP
+  .tmp
+left after: 0
+
+== Agent check, later the same day (agentcheck.py, agentwait.py, agentwait2.py)
+The maintainer had installed Claude Code 2.1.346 through its native installer
+for the admin account only, and logged it in; the standard account has no
+Claude Code. Another Claude Code session of the admin account ran at the
+console (Windows session 1) throughout; it was not touched, and
+`claude agents --json` lists it as pid 9988. PowerShell 5.1's ConvertFrom-Json
+passes a JSON array on as one object: the "rows=1" line counts that object,
+and in agentwait2.py both rows print as one line with their values side by
+side. The screen captures are condensed by hand to the dialog text.
+
+-- agentcheck.py claude, admin account, first run (condensed): the whole script as -EncodedCommand
+pane_before <pid>|cmd|<host2>, pane_after <pid>|claude|<host2>
+tree: exit 1, took_s 0.447, err "The command line is too long."
+  (script 3172 characters, 8514 on the line as -EncodedCommand; toolhelp.py's was 1649)
+claude agents --json: exit 0, one row (pid 9988); the pane's Claude was never looked up,
+  because the tree gave no pid
+kill-session 0; afterwards claude.exe only 9988 (session 1)
+
+-- agentcheck.py claude, admin account, second run: the script through stdin (powershell -Command -)
+{"new-session": 0}
+{"pane_before": "8212|cmd|<host2>"}
+{"send-keys": 0}
+{"pane_after": "8212|claude|<host2>"}
+{"tree": {"pane_pid": 8212, "exit": 0, "took_s": 2.396, "out": ["compile_ms=685 snapshot_ms=14 count=165 lang=FullLanguage", "child pid=5892 ppid=8212 name=claude.exe | path=C:\\Users\\<user>\\.local\\bin\\claude.exe | cmd=claude | path+cmd_ms=7"], "err": ""}}
+{"agent_pids": ["5892"]}
+{"claude agents --json": {"exit": 0, "took_s": 1.963, "out": ["exit=0 ms=448", "rows=1", "other row: kind=interactive pid=9988"], "err": ""}}
+{"kill-session": 0}
+{"agent processes left after kill-session": "0"}
+
+-- agentcheck.py ping, standard account
+{"new-session": 0}
+{"pane_before": "4880|cmd|<host2>"}
+{"send-keys": 0}
+{"pane_after": "4880|PING|<host2>"}
+{"tree": {"pane_pid": 4880, "exit": 0, "took_s": 2.875, "out": ["compile_ms=762 snapshot_ms=12 count=172 lang=FullLanguage", "child pid=6192 ppid=4880 name=PING.EXE | path=C:\\Windows\\System32\\PING.EXE | cmd=ping  -n 60 127.0.0.1 | path+cmd_ms=6"], "err": ""}}
+{"agent_pids": ["6192"]}
+{"kill-session": 0}
+{"agent processes left after kill-session": "0"}
+
+-- agentwait.py, admin account: the trust dialog left open
+screen at 12 s and at 30 s (condensed): the prompt line, then Claude's dialog
+  "Accessing workspace: C:\Users\<user>", "Quick safety check: Is this a project you created
+  or one you trust? ... This is your home folder, so Yes lasts for this session only.",
+  "> No, exit / Yes, I trust this folder"
+{"agents_12s": ["exit=0", "row: kind=interactive status=idle waitingFor= pid=9988"]}
+{"claude_pids_12s": "9088/s0 9988/s1"}
+{"agents_30s": ["exit=0", "row: kind=interactive status=idle waitingFor= pid=9988"]}
+{"claude_pids_30s": "9088/s0 9988/s1"}
+{"kill-session": 0}
+{"claude_pids_after": "9988/s1"}
+
+-- agentwait2.py, admin account: the trust dialog answered with Down, Enter
+screen at 20 s and at 35 s (condensed): Claude Code v2.1.346 at its empty prompt, in C:\Users\<user>
+{"pane": "6280|claude|<host2>"}
+{"agents_20s": ["exit=0", "row: kind=interactive interactive status=idle idle waitingFor=  pid=9988 2560"]}
+{"claude_parents_20s": "9988<-8560/s1 2560<-6280/s0"}
+{"agents_35s": ["exit=0", "row: kind=interactive interactive status=idle idle waitingFor=  pid=9988 2560"]}
+{"claude_parents_35s": "9988<-8560/s1 2560<-6280/s0"}
+{"kill-session": 0}
+{"claude_pids_after": "9988/s1"}
+
+-- afterwards (condensed): `psmux -L abtest_wcl kill-server` answered "no server running" for
+both accounts; no psmux, PING.EXE or Claude Code from the runs was left (only 9988 in session 1);
+`claude agents --json` listed only 9988, and ~\.claude\sessions held only 9988.json; no .cs file
+from Add-Type was left in %TEMP%.

@@ -13,7 +13,7 @@ through a pull request, as always. The status column is kept current.
 | Step | Content | Done when | Status |
 | --- | --- | --- | --- |
 | 1a | New module `src-tauri/src/platform.rs`: `HostPlatform` (Linux, WSL, macOS, Windows, other Unix, unknown), the two probe lines as constants, their parsing and `detect`. `preflight::check` detects first and then runs the unchanged `preflight::run`, except on Windows. `HostCheck::blocking_problem` gives the platform messages of spec §4.2 before all others. `PreflightReportDto` carries the system, `platform_ok` and `tools_checked`. The host check shows the system as its first row. | Unit tests for every probe answer (spec §7). The Linux preflight lines are unchanged and come after the probe. `cargo test`, `npm test` and `typecheck` are green. Live: this PC (Windows) and the test Mac. | merged as PR #134 |
-| 1b | `HostConnection::platform` probes once per connection and keeps the answer; the host check uses it. The session list asks for it before `tmux -V`: a Windows host fails with `windows_host`, a macOS host with `macos_host`. The sidebar names the system in the list's box, without "Retry", and blocks "New session" with its own reason. The system next to every host name is not built (spec §4.3). | Fixture tests for Windows, macOS and one probe per connection; the existing list tests script the probe first. Frontend tests for the box, the blocked button and the blocked shortcut. | in progress |
+| 1b | `HostConnection::platform` probes once per connection and keeps the answer; the host check uses it. The session list asks for it before `tmux -V`: a Windows host fails with `windows_host`, a macOS host with `macos_host`. The sidebar names the system in the list's box, without "Retry", and blocks "New session" with its own reason. The system next to every host name is not built (spec §4.3). | Fixture tests for Windows, macOS and one probe per connection; the existing list tests script the probe first. Frontend tests for the box, the blocked button and the blocked shortcut. | merged as PR #135 |
 | 1c | Seams as traits (spec §3): host shell, host facts and multiplexer, each with the Linux code as its only implementation. | Command lines byte for byte unchanged: the existing tests stay as they are, plus an acceptance run on both Linux VMs. | open |
 
 ## Phase 2: Windows
@@ -24,6 +24,19 @@ through a pull request, as always. The status column is kept current.
    cases of `remote/command.rs`, and its behaviour under cmd and under
    PowerShell as the `DefaultShell`. Write a measurement report and a spec
    addendum.
+   - Status: on the maintainer's word of 2026-12-12 this came before step
+     1c. Done for cmd as the default shell and an elevated login: see the
+     [report](../messungen/messung-2026-12-12-windows-command-layer.md) and
+     spec §3.1. It recommends the worker. A key login of an account without
+     administrator rights on a second machine changed one thing: the
+     process table is planned from Toolhelp, because WMI refuses that
+     account over SSH (report, findings 23 to 31). Toolhelp with the full
+     path found Claude Code under its pane (findings 32 and 33). With
+     Windows PowerShell as the `DefaultShell`, set and removed again on the
+     second machine, the worker ran unchanged, while cmd lines became
+     PowerShell code and each exec cost about 1 s more (findings 34 to 39).
+     Still open: a password login without administrator rights, and
+     concurrent exec channels over russh.
 2. **Implement the host shell for Windows.**
 3. **psmux backend** (spec §3.3):
    - inventory per session

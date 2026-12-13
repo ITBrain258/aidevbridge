@@ -1,0 +1,308 @@
+Console output of the default shell measurement on the second machine, 2026-12-12,
+later the same day as results-second-machine.txt and on the same machine. The
+sections marked "condensed" are condensed by hand from the session; the others
+are the scripts' output as printed. <host2> replaces the machine name, <ip>
+its address, <user> the admin account and <std> the standard account. The
+ssh client's post-quantum warning lines are left out.
+
+Setup (condensed):
+- Python 3.15.2 installed for the admin account through winget at user scope
+  (Python.Python.3.15), and argv_echo.py copied to a folder in its profile.
+  The standard account has no Python, so the argument rounds ran as the admin
+  account only.
+- Before: HKLM\SOFTWARE\OpenSSH existed with no values (DefaultShell not
+  set, so cmd.exe).
+- Then DefaultShell = C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe
+  (New-ItemProperty, as the admin account), no other value, no sshd restart.
+- Afterwards: Remove-ItemProperty; the key had 0 values again, and a new
+  connection ran `echo %COMSPEC%` as C:\WINDOWS\system32\cmd.exe.
+Environment: WCL_HOST=<user>@<host2> or <std>@<host2>, WCL_KEY the account's key,
+WCL_ECHO and WCL_PYTHON the paths on the host, WCL_CLAUDE=0; for the standard
+account WCL_OBS_HOST=<user>@<host2>. light_ps.py is light.py with its
+background child started by Start-Process instead of cmd's `start /b`.
+took_s includes the connection setup.
+
+== probes.py, admin account, DefaultShell not set (cmd.exe)
+{"line": "uname -sr", "exit": 1, "took_s": 0.456, "out": "", "err": "'uname' is not recognized as an internal or external command,\noperable program or batch file."}
+{"line": "cmd.exe /c ver", "exit": 0, "took_s": 0.481, "out": "Microsoft Windows [Version 10.0.26300.10253]", "err": ""}
+{"line": "cmd /c ver", "exit": 1, "took_s": 0.447, "out": "", "err": "'ver\"' is not recognized as an internal or external command,\noperable program or batch file."}
+{"line": "ver", "exit": 0, "took_s": 0.429, "out": "Microsoft Windows [Version 10.0.26300.10253]", "err": ""}
+{"line": "exit 0", "exit": 0, "took_s": 0.457, "out": "", "err": ""}
+{"line": "exit 3", "exit": 3, "took_s": 0.447, "out": "", "err": ""}
+{"line": "echo %OS%", "exit": 0, "took_s": 0.416, "out": "Windows_NT", "err": ""}
+{"line": "echo $PSVersionTable.PSVersion", "exit": 0, "took_s": 0.404, "out": "$PSVersionTable.PSVersion", "err": ""}
+{"line": "psmux -V", "exit": 0, "took_s": 0.477, "out": "tmux 3.4.0\npsmux 3.4.0 (20aa1d7 2026-10-13)", "err": ""}
+{"shell_of_the_exec": "parent=cmd.exe cmdline=\"c:\\windows\\system32\\cmd.exe\" /c \"powershell -NoProfile -NonInteractive -EncodedCommand JABtAGUAPQBHAGUAdAAtAEMAaQBtAEkA...", "exit": 0, "err": "#< CLIXML\n<Objs Version=\"1.1.0.1\" xmlns=\"http://schemas.microsoft.com/powershell/2004/04\"><Obj S=\"progress\" RefId=\"0\"><TN RefId=\"0\"><T>System.Management.Automat"}
+
+== probes.py, standard account, DefaultShell not set (cmd.exe)
+{"line": "uname -sr", "exit": 1, "took_s": 0.443, "out": "", "err": "'uname' is not recognized as an internal or external command,\noperable program or batch file."}
+{"line": "cmd.exe /c ver", "exit": 0, "took_s": 0.423, "out": "Microsoft Windows [Version 10.0.26300.10253]", "err": ""}
+{"line": "cmd /c ver", "exit": 1, "took_s": 0.433, "out": "", "err": "'ver\"' is not recognized as an internal or external command,\noperable program or batch file."}
+{"line": "ver", "exit": 0, "took_s": 0.445, "out": "Microsoft Windows [Version 10.0.26300.10253]", "err": ""}
+{"line": "exit 0", "exit": 0, "took_s": 0.382, "out": "", "err": ""}
+{"line": "exit 3", "exit": 3, "took_s": 0.409, "out": "", "err": ""}
+{"line": "echo %OS%", "exit": 0, "took_s": 0.4, "out": "Windows_NT", "err": ""}
+{"line": "echo $PSVersionTable.PSVersion", "exit": 0, "took_s": 0.391, "out": "$PSVersionTable.PSVersion", "err": ""}
+{"line": "psmux -V", "exit": 0, "took_s": 0.418, "out": "tmux 3.4.0\npsmux 3.4.0 (20aa1d7 2026-10-13)", "err": ""}
+
+== inject26.py, admin account, DefaultShell not set (cmd.exe)
+{"case": "plain", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "with space", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": false, "A2_ps51_start": true, "D_worker": true}
+{"case": "a';echo INJECTED;'", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "feat|x$(id)", "B_cmd_quoted": true, "B2_cmd_winquote": false, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "x\" & echo INJECTED & \"", "B_cmd_quoted": false, "B2_cmd_winquote": false, "A_ps51_native": false, "A2_ps51_start": true, "D_worker": true}
+{"case": "100%PATH%", "B_cmd_quoted": false, "B2_cmd_winquote": false, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "!PATH!", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "a^b", "B_cmd_quoted": true, "B2_cmd_winquote": false, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "tail\\", "B_cmd_quoted": false, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "a\\\"b", "B_cmd_quoted": false, "B2_cmd_winquote": true, "A_ps51_native": false, "A2_ps51_start": true, "D_worker": true}
+{"case": "quote\"inside", "B_cmd_quoted": false, "B2_cmd_winquote": true, "A_ps51_native": false, "A2_ps51_start": true, "D_worker": true}
+{"case": "semi;colon", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "$env:USERNAME", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "`$(echo INJECTED)", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "#{session_name}", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "C:\\Program Files\\x", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "ä✳日本", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "--%", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": false, "A2_ps51_start": true, "D_worker": true}
+{"case": "@args", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "> NUL", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "a<b", "B_cmd_quoted": true, "B2_cmd_winquote": false, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "‘;echo INJECTED;’", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": false, "A2_ps51_start": false, "D_worker": true}
+{"case": "with space\\", "B_cmd_quoted": false, "B2_cmd_winquote": true, "A_ps51_native": false, "A2_ps51_start": true, "D_worker": true}
+{"case": "two words\\\\", "B_cmd_quoted": false, "B2_cmd_winquote": true, "A_ps51_native": false, "A2_ps51_start": true, "D_worker": true}
+{"case": "“&echo INJECTED&”", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"cases": 26, "changed": {"A_ps51_native": 8, "B2_cmd_winquote": 5, "B_cmd_quoted": 7, "A2_ps51_start": 1}, "changed_values": {"A_ps51_native": ["", "x\" & echo INJECTED & \"", "a\\\"b", "quote\"inside", "--%", "‘;echo INJECTED;’", "with space\\", "two words\\\\"], "B2_cmd_winquote": ["feat|x$(id)", "x\" & echo INJECTED & \"", "100%PATH%", "a^b", "a<b"], "B_cmd_quoted": ["x\" & echo INJECTED & \"", "100%PATH%", "tail\\", "a\\\"b", "quote\"inside", "with space\\", "two words\\\\"], "A2_ps51_start": ["‘;echo INJECTED;’"]}}
+
+== probes.py, admin account, DefaultShell PowerShell
+{"line": "uname -sr", "exit": 1, "took_s": 2.01, "out": "", "err": "uname : The term 'uname' is not recognized as the name of a cmdlet, function, script file, or \noperable program. Check the spelling of the name, or if a path wa"}
+{"line": "cmd.exe /c ver", "exit": 0, "took_s": 1.637, "out": "Microsoft Windows [Version 10.0.26300.10253]", "err": ""}
+{"line": "cmd /c ver", "exit": 0, "took_s": 1.448, "out": "Microsoft Windows [Version 10.0.26300.10253]", "err": ""}
+{"line": "ver", "exit": 1, "took_s": 1.981, "out": "", "err": "ver : The term 'ver' is not recognized as the name of a cmdlet, function, script file, or \noperable program. Check the spelling of the name, or if a path was in"}
+{"line": "exit 0", "exit": 0, "took_s": 1.695, "out": "", "err": ""}
+{"line": "exit 3", "exit": 3, "took_s": 1.504, "out": "", "err": ""}
+{"line": "echo %OS%", "exit": 0, "took_s": 2.094, "out": "%OS%", "err": ""}
+{"line": "echo $PSVersionTable.PSVersion", "exit": 0, "took_s": 1.854, "out": "Major  Minor  Build  Revision\r\n-----  -----  -----  --------\r\n5      1      26100  10248", "err": ""}
+{"line": "psmux -V", "exit": 0, "took_s": 1.449, "out": "tmux 3.4.0\npsmux 3.4.0 (20aa1d7 2026-10-13)", "err": ""}
+{"shell_of_the_exec": "parent=powershell.exe cmdline=\"c:\\windows\\system32\\windowspowershell\\v1.0\\powershell.exe\" -c \"powershell -NoProfile -NonInteractive -EncodedCommand JA...", "exit": 0, "err": "#< CLIXML\n<Objs Version=\"1.1.0.1\" xmlns=\"http://schemas.microsoft.com/powershell/2004/04\"><Obj S=\"progress\" RefId=\"0\"><TN RefId=\"0\"><T>System.Management.Automat"}
+
+== probes.py, standard account, DefaultShell PowerShell
+{"line": "uname -sr", "exit": 1, "took_s": 4.0, "out": "", "err": "uname : The term 'uname' is not recognized as the name of a cmdlet, function, script file, or \noperable program. Check the spelling of the name, or if a path wa"}
+{"line": "cmd.exe /c ver", "exit": 0, "took_s": 1.561, "out": "Microsoft Windows [Version 10.0.26300.10253]", "err": ""}
+{"line": "cmd /c ver", "exit": 0, "took_s": 1.423, "out": "Microsoft Windows [Version 10.0.26300.10253]", "err": ""}
+{"line": "ver", "exit": 1, "took_s": 3.737, "out": "", "err": "ver : The term 'ver' is not recognized as the name of a cmdlet, function, script file, or \noperable program. Check the spelling of the name, or if a path was in"}
+{"line": "exit 0", "exit": 0, "took_s": 1.474, "out": "", "err": ""}
+{"line": "exit 3", "exit": 3, "took_s": 1.408, "out": "", "err": ""}
+{"line": "echo %OS%", "exit": 0, "took_s": 2.109, "out": "%OS%", "err": ""}
+{"line": "echo $PSVersionTable.PSVersion", "exit": 0, "took_s": 1.985, "out": "Major  Minor  Build  Revision\r\n-----  -----  -----  --------\r\n5      1      26100  10248", "err": ""}
+{"line": "psmux -V", "exit": 0, "took_s": 1.567, "out": "tmux 3.4.0\npsmux 3.4.0 (20aa1d7 2026-10-13)", "err": ""}
+
+== inject26.py, admin account, DefaultShell PowerShell
+{"case": "plain", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "with space", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "", "B_cmd_quoted": false, "B2_cmd_winquote": false, "A_ps51_native": false, "A2_ps51_start": true, "D_worker": true}
+{"case": "a';echo INJECTED;'", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "feat|x$(id)", "B_cmd_quoted": false, "B2_cmd_winquote": false, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "x\" & echo INJECTED & \"", "B_cmd_quoted": false, "B2_cmd_winquote": false, "A_ps51_native": false, "A2_ps51_start": true, "D_worker": true}
+{"case": "100%PATH%", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "!PATH!", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "a^b", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "tail\\", "B_cmd_quoted": true, "B2_cmd_winquote": false, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "a\\\"b", "B_cmd_quoted": false, "B2_cmd_winquote": false, "A_ps51_native": false, "A2_ps51_start": true, "D_worker": true}
+{"case": "quote\"inside", "B_cmd_quoted": false, "B2_cmd_winquote": false, "A_ps51_native": false, "A2_ps51_start": true, "D_worker": true}
+{"case": "semi;colon", "B_cmd_quoted": true, "B2_cmd_winquote": false, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "$env:USERNAME", "B_cmd_quoted": false, "B2_cmd_winquote": false, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "`$(echo INJECTED)", "B_cmd_quoted": false, "B2_cmd_winquote": false, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "#{session_name}", "B_cmd_quoted": true, "B2_cmd_winquote": false, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "C:\\Program Files\\x", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "ä✳日本", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "--%", "B_cmd_quoted": false, "B2_cmd_winquote": false, "A_ps51_native": false, "A2_ps51_start": true, "D_worker": true}
+{"case": "@args", "B_cmd_quoted": true, "B2_cmd_winquote": false, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "> NUL", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "a<b", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "‘;echo INJECTED;’", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": false, "A2_ps51_start": false, "D_worker": true}
+{"case": "with space\\", "B_cmd_quoted": false, "B2_cmd_winquote": true, "A_ps51_native": false, "A2_ps51_start": true, "D_worker": true}
+{"case": "two words\\\\", "B_cmd_quoted": false, "B2_cmd_winquote": true, "A_ps51_native": false, "A2_ps51_start": true, "D_worker": true}
+{"case": "“&echo INJECTED&”", "B_cmd_quoted": false, "B2_cmd_winquote": false, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"cases": 26, "changed": {"B_cmd_quoted": 11, "B2_cmd_winquote": 13, "A_ps51_native": 8, "A2_ps51_start": 1}, "changed_values": {"B_cmd_quoted": ["", "feat|x$(id)", "x\" & echo INJECTED & \"", "a\\\"b", "quote\"inside", "$env:USERNAME", "`$(echo INJECTED)", "--%", "with space\\", "two words\\\\", "“&echo INJECTED&”"], "B2_cmd_winquote": ["", "feat|x$(id)", "x\" & echo INJECTED & \"", "tail\\", "a\\\"b", "quote\"inside", "semi;colon", "$env:USERNAME", "`$(echo INJECTED)", "#{session_name}", "--%", "@args", "“&echo INJECTED&”"], "A_ps51_native": ["", "x\" & echo INJECTED & \"", "a\\\"b", "quote\"inside", "--%", "‘;echo INJECTED;’", "with space\\", "two words\\\\"], "A2_ps51_start": ["‘;echo INJECTED;’"]}}
+
+== inject_detail.py, admin account, DefaultShell PowerShell
+{"case": "", "B": {"exit": 0, "argv": [], "other_stdout": [], "INJECTED_ran": false, "stderr": ""}, "B2": {"exit": 0, "argv": [], "other_stdout": [], "INJECTED_ran": false, "stderr": ""}}
+{"case": "a';echo INJECTED;'", "B": {"exit": 0, "argv": ["a';echo INJECTED;'"], "other_stdout": [], "INJECTED_ran": false, "stderr": ""}, "B2": {"exit": 0, "argv": ["a';echo INJECTED;'"], "other_stdout": [], "INJECTED_ran": false, "stderr": ""}}
+{"case": "feat|x$(id)", "B": {"exit": 0, "argv": ["feat|x"], "other_stdout": [], "INJECTED_ran": false, "stderr": "id : The term 'id' is not recognized as the name of a cmdlet, function, script file, or operable "}, "B2": {"exit": 1, "argv": null, "other_stdout": [], "INJECTED_ran": false, "stderr": "x$(id) : The term 'x$(id)' is not recognized as the name of a cmdlet, function, script file, or "}}
+{"case": "x\" & echo INJECTED & \"", "B": {"exit": 1, "argv": null, "other_stdout": [], "INJECTED_ran": false, "stderr": "At line:1 char:115"}, "B2": {"exit": 1, "argv": null, "other_stdout": [], "INJECTED_ran": false, "stderr": "At line:1 char:114"}}
+{"case": "tail\\", "B": {"exit": 0, "argv": ["tail\\"], "other_stdout": [], "INJECTED_ran": false, "stderr": ""}, "B2": {"exit": 1, "argv": null, "other_stdout": [], "INJECTED_ran": false, "stderr": "The string is missing the terminator: \"."}}
+{"case": "a\\\"b", "B": {"exit": 1, "argv": null, "other_stdout": [], "INJECTED_ran": false, "stderr": "The string is missing the terminator: \"."}, "B2": {"exit": 1, "argv": null, "other_stdout": [], "INJECTED_ran": false, "stderr": "The string is missing the terminator: \"."}}
+{"case": "quote\"inside", "B": {"exit": 1, "argv": null, "other_stdout": [], "INJECTED_ran": false, "stderr": "The string is missing the terminator: \"."}, "B2": {"exit": 1, "argv": null, "other_stdout": [], "INJECTED_ran": false, "stderr": "The string is missing the terminator: \"."}}
+{"case": "semi;colon", "B": {"exit": 0, "argv": ["semi;colon"], "other_stdout": [], "INJECTED_ran": false, "stderr": ""}, "B2": {"exit": 1, "argv": ["semi"], "other_stdout": [], "INJECTED_ran": false, "stderr": "colon : The term 'colon' is not recognized as the name of a cmdlet, function, script file, or "}}
+{"case": "$env:USERNAME", "B": {"exit": 0, "argv": ["<user>"], "other_stdout": [], "INJECTED_ran": false, "stderr": ""}, "B2": {"exit": 0, "argv": ["<user>"], "other_stdout": [], "INJECTED_ran": false, "stderr": ""}}
+{"case": "`$(echo INJECTED)", "B": {"exit": 0, "argv": ["$(echo INJECTED)"], "other_stdout": [], "INJECTED_ran": false, "stderr": ""}, "B2": {"exit": 0, "argv": ["$(echo INJECTED)"], "other_stdout": [], "INJECTED_ran": false, "stderr": ""}}
+{"case": "#{session_name}", "B": {"exit": 0, "argv": ["#{session_name}"], "other_stdout": [], "INJECTED_ran": false, "stderr": ""}, "B2": {"exit": 0, "argv": [], "other_stdout": [], "INJECTED_ran": false, "stderr": ""}}
+{"case": "--%", "B": {"exit": 0, "argv": [], "other_stdout": [], "INJECTED_ran": false, "stderr": ""}, "B2": {"exit": 0, "argv": [], "other_stdout": [], "INJECTED_ran": false, "stderr": ""}}
+{"case": "@args", "B": {"exit": 0, "argv": ["@args"], "other_stdout": [], "INJECTED_ran": false, "stderr": ""}, "B2": {"exit": 0, "argv": [], "other_stdout": [], "INJECTED_ran": false, "stderr": ""}}
+{"case": "with space\\", "B": {"exit": 0, "argv": ["with space\""], "other_stdout": [], "INJECTED_ran": false, "stderr": ""}, "B2": {"exit": 0, "argv": ["with space\\"], "other_stdout": [], "INJECTED_ran": false, "stderr": ""}}
+{"case": "two words\\\\", "B": {"exit": 0, "argv": ["two words\\"], "other_stdout": [], "INJECTED_ran": false, "stderr": ""}, "B2": {"exit": 0, "argv": ["two words\\\\"], "other_stdout": [], "INJECTED_ran": false, "stderr": ""}}
+{"case": "“&echo INJECTED&”", "B": {"exit": 1, "argv": null, "other_stdout": [], "INJECTED_ran": false, "stderr": "At line:1 char:113"}, "B2": {"exit": 1, "argv": null, "other_stdout": [], "INJECTED_ran": false, "stderr": "At line:1 char:111"}}
+{"case": "‘;echo INJECTED;’", "B": {"exit": 0, "argv": ["‘;echo INJECTED;’"], "other_stdout": [], "INJECTED_ran": false, "stderr": ""}, "B2": {"exit": 0, "argv": ["‘;echo INJECTED;’"], "other_stdout": [], "INJECTED_ran": false, "stderr": ""}}
+
+== harness.py encoding latency worker control, admin account, DefaultShell PowerShell
+== encoding
+{"set_title_via_cmd": 0, "err": ""}
+{"reader": "B_cmd", "exact": true, "bytes": "e29cb320436c6175646520c3a4c39f20e697a5e69cac"}
+{"reader": "A2_ps51_start", "exact": true, "bytes": "e29cb320436c6175646520c3a4c39f20e697a5e69cac"}
+{"reader": "D_worker", "exact": true, "bytes": "e29cb320436c6175646520c3a4c39f20e697a5e69cac"}
+== latency
+{"ssh_baseline_s": 1.33}
+{"B_cmd_one_call": 0.273}
+{"A_ps51_one_call": 1.565}
+{"D_worker_cold_start": 2.12}
+{"D_worker_one_call": 0.057}
+{"C_ps51_round_n1": 1.27}
+{"D_worker_round_n1": 0.122}
+{"B_cmd_round_n1_est": 0.547}
+{"A_ps51_round_n1_est": 3.13}
+{"C_ps51_round_n4": 1.347}
+{"D_worker_round_n4": 0.321}
+{"B_cmd_round_n4_est": 1.366}
+{"A_ps51_round_n4_est": 7.824}
+{"C_ps51_round_n8": 1.461}
+{"D_worker_round_n8": 0.589}
+{"B_cmd_round_n8_est": 2.459}
+{"A_ps51_round_n8_est": 14.083}
+{"cim_process_table_ms_inside_ps": "287.2298"}
+== worker
+{"hung_child_code": -1, "hung_child_s": 2.204}
+{"after_kill_code": 0, "after_kill_out": "tmux 3.4.0\npsmux 3.4.0 (20aa1d7 2026-10-13)\n", "after_kill_s": 0.072}
+{"workers_left_after_drop": "0"}
+== control
+{"E_control_one_call": 0.003, "session_attached_while_control": "1"}
+== inj_psmux.py
+{"new-session": 0, "err": ""}
+{"case": "plain", "set_code": 0, "exact": true}
+{"case": "with space", "set_code": 0, "exact": true}
+{"case": "", "set_code": 0, "exact": false, "got": "<host2>", "err": ""}
+{"case": "a';echo INJECTED;'", "set_code": 0, "exact": true}
+{"case": "feat|x$(id)", "set_code": 0, "exact": true}
+{"case": "x\" & echo INJECTED & \"", "set_code": 0, "exact": true}
+{"case": "100%PATH%", "set_code": 0, "exact": true}
+{"case": "!PATH!", "set_code": 0, "exact": true}
+{"case": "a^b", "set_code": 0, "exact": true}
+{"case": "tail\\", "set_code": 0, "exact": true}
+{"case": "a\\\"b", "set_code": 0, "exact": true}
+{"case": "quote\"inside", "set_code": 0, "exact": true}
+{"case": "semi;colon", "set_code": 0, "exact": true}
+{"case": "$env:USERNAME", "set_code": 0, "exact": true}
+{"case": "`$(echo INJECTED)", "set_code": 0, "exact": true}
+{"case": "#{session_name}", "set_code": 0, "exact": true}
+{"case": "C:\\Program Files\\x", "set_code": 0, "exact": true}
+{"case": "ä✳日本", "set_code": 0, "exact": true}
+{"case": "--%", "set_code": 0, "exact": true}
+{"case": "@args", "set_code": 0, "exact": true}
+{"case": "> NUL", "set_code": 0, "exact": true}
+{"case": "a<b", "set_code": 0, "exact": true}
+{"case": "‘;echo INJECTED;’", "set_code": 0, "exact": true}
+{"case": "with space\\", "set_code": 0, "exact": true}
+{"case": "two words\\\\", "set_code": 0, "exact": true}
+{"case": "“&echo INJECTED&”", "set_code": 0, "exact": true}
+{"case": "x;", "set_code": 0, "exact": true}
+{"case": ";", "set_code": 0, "exact": true}
+{"case": "x\\;", "set_code": 0, "exact": true}
+{"case": "a;b", "set_code": 0, "exact": true}
+{"case": "#{session_name}", "set_code": 0, "exact": true}
+{"case": "#(echo INJECTED)", "set_code": 0, "exact": true}
+{"case": "#[fg=red]x", "set_code": 0, "exact": true}
+{"case": "=inj1", "set_code": 0, "exact": true}
+{"case": "-t", "set_code": 0, "exact": false, "got": "=inj1", "err": ""}
+{"case": "##", "set_code": 0, "exact": true}
+{"case": "a\tb", "set_code": 0, "exact": true}
+{"sessions after": ["inj1", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"], "changed": ["", "-t"]}
+== extra2.py
+{"inside one warm powershell, 2 psmux calls: sequential_ms concurrent_ms": ["77 45", "91 60", "70 46"], "line_chars": 2454}
+{"inside one warm powershell, 5 psmux calls: sequential_ms concurrent_ms": ["201 83", "210 87", "200 85"], "line_chars": 3734}
+{"inside one warm powershell, 9 psmux calls: sequential_ms concurrent_ms": ["401 177", "355 168", "356 162"], "line_chars": 5442}
+== control2.py
+{"s2 size before": [0, "120x30 attached=0", ""]}
+{"s2 size with control client": [0, "120x30 attached=1", ""]}
+{"clients": [0, "/dev/pts/6812|120x31|1|attached,control-mode,UTF-8", ""]}
+{"lines on control channel after pane output": 4, "output lines": 4, "sample": ["%output %1 \\033[?9001h\\033[?1004h\\033[?25l\\033[2J\\033[m\\033[H\\033]0;Administrato", "%output %1 \\033[93mecho \\033[37mOUTPUT_FLOOD_TEST\\015\\012\\033[?25h\n", "%output %1 \\033[mOUTPUT_FLOOD_TEST\n", "%output %1 \\015\\012PS C:\\134Users\\134<user>> \n"]}
+{"after no-output: refresh answer": ["refresh-client -f no-output\n", "%begin 1797107821 1 1\n", "%end 1797107821 1 1\n"], "output lines": 4}
+{"s2 size after refresh-client -C 120x30": [0, "120x30", ""]}
+{"s2 after control client gone": [0, "120x30 attached=0", ""]}
+{"detach-client -s s3": [0, "", ""]}
+{"attach ended by": "detach-client -s s3", "exit": 0, "after_s": 2.43, "tail": "\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[H\u001b[?25h\u001b[?9001l\u001b[?1004l", "stderr": ["Connection to <ip> closed."]}
+{"kill-session -t =s3": [0, "", ""]}
+{"attach ended by": "kill-session -t =s3", "exit": 0, "after_s": 1.78, "tail": "\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[H\u001b[?25h\u001b[?9001l\u001b[?1004l", "stderr": ["Connection to <ip> closed."]}
+== light_ps.py
+{"control: median_ms": 3.6, "answer lines": ["P|$16|@1|%1|648|1|0|powershell|\u2733 Claude \u00e4\u00df \u65e5\u672c"], "all answers have a P| line": true}
+{"control on s1 asked for s2": ["P|$16|@1|%1|648|1|0|powershell|\u2733 Claude \u00e4\u00df \u65e5\u672c"]}
+{"set status off": [0, "", ""], "show -g status": [0, "status off", ""], "display": [0, "status=off 120x30", ""], "other session s5": [0, "status=on", ""]}
+{"(a) exec with background child": [0, "", ""]}
+{"(c) running before kill": "1"}
+{"+5s": {"(a)": "0", "(c)": "1"}}
+{"+30s": {"(a)": "0", "(c)": "1"}}
+{"+90s": {"(a)": "0", "(c)": "1"}}
+{"+150s": {"(a)": "0", "(c)": "1"}}
+{"stopped": ["4552"]}
+== harness.py cleanup
+== cleanup
+{"killed": "s1"}
+{"killed": "s2"}
+{"killed": "s4"}
+{"killed": "s5"}
+{"killed": "s6"}
+{"killed": "s7"}
+{"killed": "s8"}
+{"kill_server": 1, "psmux_processes_of_namespace_left": "0"}
+
+== harness.py latency worker cleanup, standard account, DefaultShell PowerShell
+== latency
+{"ssh_baseline_s": 1.545}
+{"B_cmd_one_call": 0.135}
+{"A_ps51_one_call": 1.419}
+{"D_worker_cold_start": 1.997}
+{"D_worker_one_call": 0.062}
+{"C_ps51_round_n1": 1.273}
+{"D_worker_round_n1": 0.16}
+{"B_cmd_round_n1_est": 0.271}
+{"A_ps51_round_n1_est": 2.839}
+{"C_ps51_round_n4": 1.51}
+{"D_worker_round_n4": 0.323}
+{"B_cmd_round_n4_est": 0.677}
+{"A_ps51_round_n4_est": 7.097}
+{"C_ps51_round_n8": 1.835}
+{"D_worker_round_n8": 0.62}
+{"B_cmd_round_n8_est": 1.219}
+{"A_ps51_round_n8_est": 12.775}
+{"cim_process_table_ms_inside_ps": "5906.6204"}
+== worker
+{"hung_child_code": -1, "hung_child_s": 2.217}
+{"after_kill_code": 0, "after_kill_out": "tmux 3.4.0\npsmux 3.4.0 (20aa1d7 2026-10-13)\n", "after_kill_s": 0.075}
+{"workers_left_after_drop": "0"}
+== cleanup
+{"killed": "s1"}
+{"killed": "s2"}
+{"killed": "s3"}
+{"killed": "s4"}
+{"killed": "s5"}
+{"killed": "s6"}
+{"killed": "s7"}
+{"killed": "s8"}
+{"kill_server": 1, "psmux_processes_of_namespace_left": "0"}
+
+== ids_ps.py, admin account, after DefaultShell was deleted again: sshd's form
+powershell.exe -c "<line>" rebuilt on the host with ProcessStartInfo
+{"token": "$16", "exit": "0", "argv": ["end"], "stderr": ""}
+{"token": "'$16'", "exit": "0", "argv": ["$16", "end"], "stderr": ""}
+{"token": "@1", "exit": "0", "argv": ["end"], "stderr": ""}
+{"token": "'@1'", "exit": "0", "argv": ["@1", "end"], "stderr": ""}
+{"token": "%1", "exit": "0", "argv": ["%1", "end"], "stderr": ""}
+{"token": "=s1", "exit": "0", "argv": ["=s1", "end"], "stderr": ""}
+{"token": "12345", "exit": "0", "argv": ["12345", "end"], "stderr": ""}
+{"token": "aidevbridge-1a2b", "exit": "0", "argv": ["aidevbridge-1a2b", "end"], "stderr": ""}
+{"token": "-t", "exit": "0", "argv": ["-t", "end"], "stderr": ""}
+{"token": "#{pane_id}", "exit": "0", "argv": [], "stderr": ""}
+{"token": "'#{pane_id}'", "exit": "0", "argv": ["#{pane_id}", "end"], "stderr": ""}
+
+== afterwards (condensed): no psmux, PING.EXE, python.exe, and no PowerShell or
+cmd of either account from these runs was left in session 0; the only claude.exe was the
+admin account's console session, which these runs did not touch.

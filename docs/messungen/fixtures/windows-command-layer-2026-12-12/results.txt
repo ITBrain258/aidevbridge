@@ -1,0 +1,300 @@
+Console output of the command layer measurement on 2026-12-12, copied from
+the session. <host> replaces the machine name, <user> the account, <python>
+the Python path, <key> and <known_hosts> the key and known_hosts files, <dir>
+the scratch folder and <id> a Claude session id. The ssh client's
+post-quantum warning lines are left out.
+
+All runs: Windows 11 build 26300, Win32-OpenSSH 9.5 on localhost,
+DefaultShell not set (cmd.exe), a key login of an account in the
+Administrators group (an elevated login), psmux 3.4.0, Windows PowerShell 5.1.
+
+== psmux control mode, first look (ssh, stdin piped)
+printf 'list-sessions\ndisplay-message -p "#{pid}"\n' | ssh ... "psmux -L abtest_wcl -C attach -t =c1"
+%window-add @1
+%sessions-changed
+%session-changed $10 c1
+list-sessions
+%begin 1797081907 1 1
+c1: 1 windows (created Sat Dec 12 14:25:05 2026) (attached)
+%end 1797081907 1 1
+display-message -p "#{pid}"
+%begin 1797081907 2 1
+7532
+%end 1797081907 2 1
+rc=0
+(-CC: the same blocks after a DCS prefix "P1000p", the attach's own block
+ with flag 0 first, and "%exit" at stdin EOF.)
+
+== Reading stdin line by line over SSH (stdin_test.py, stdin_test2.py)
+three lines written one by one, each answer awaited for 8 s
+python sys.stdin.readline          ['line0', 'line1', 'line2']
+== Injection round trips and bytes (harness.py inject encoding)
+== inject
+{"case": "plain", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "with space", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": false, "A2_ps51_start": true, "D_worker": true}
+{"case": "a';echo INJECTED;'", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "feat|x$(id)", "B_cmd_quoted": true, "B2_cmd_winquote": false, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "x\" & echo INJECTED & \"", "B_cmd_quoted": false, "B2_cmd_winquote": false, "A_ps51_native": false, "A2_ps51_start": true, "D_worker": true}
+{"case": "100%PATH%", "B_cmd_quoted": false, "B2_cmd_winquote": false, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "!PATH!", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "a^b", "B_cmd_quoted": true, "B2_cmd_winquote": false, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "tail\\", "B_cmd_quoted": false, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "a\\\"b", "B_cmd_quoted": false, "B2_cmd_winquote": true, "A_ps51_native": false, "A2_ps51_start": true, "D_worker": true}
+{"case": "quote\"inside", "B_cmd_quoted": false, "B2_cmd_winquote": true, "A_ps51_native": false, "A2_ps51_start": true, "D_worker": true}
+{"case": "semi;colon", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "$env:USERNAME", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "`$(echo INJECTED)", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "#{session_name}", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "C:\\Program Files\\x", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "ä✳日本", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "--%", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": false, "A2_ps51_start": true, "D_worker": true}
+{"case": "@args", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "> NUL", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"case": "a<b", "B_cmd_quoted": true, "B2_cmd_winquote": false, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+== encoding
+{"set_title_via_cmd": 0, "err": ""}
+{"reader": "B_cmd", "exact": true, "bytes": "e29cb320436c6175646520c3a4c39f20e697a5e69cac"}
+{"reader": "A2_ps51_start", "exact": true, "bytes": "e29cb320436c6175646520c3a4c39f20e697a5e69cac"}
+{"reader": "D_worker", "exact": true, "bytes": "e29cb320436c6175646520c3a4c39f20e697a5e69cac"}
+
+== More injection cases, old workers, first concurrency try (extra.py)
+{"case": "‘;echo INJECTED;’", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": false, "A2_ps51_start": false, "D_worker": true}
+{"case": "with space\\", "B_cmd_quoted": false, "B2_cmd_winquote": true, "A_ps51_native": false, "A2_ps51_start": true, "D_worker": true}
+{"case": "two words\\\\", "B_cmd_quoted": false, "B2_cmd_winquote": true, "A_ps51_native": false, "A2_ps51_start": true, "D_worker": true}
+{"case": "“&echo INJECTED&”", "B_cmd_quoted": true, "B2_cmd_winquote": true, "A_ps51_native": true, "A2_ps51_start": true, "D_worker": true}
+{"old worker boot": ["3740", "14:27:40", "5596", "14:39:49", "9936", "14:40:22", "13460", "14:41:12", "6764", "14:41:44", "6596", "14:42:43"]}
+{"new worker boot": []}
+{"inside one powershell, 2 psmux calls: concurrent_ms sequential_ms": ["308 158", "342 176", "342 184"]}
+{"n4": "line 11662 chars, over cmd's limit"}
+{"n8": "line 20770 chars, over cmd's limit"}
+
+== Old workers stopped, concurrency inside one warm PowerShell (extra2.py)
+{"stopped old workers": ["3740", "5596", "9936", "13460", "6764", "6596"]}
+{"old workers left": "0"}
+{"inside one warm powershell, 2 psmux calls: sequential_ms concurrent_ms": ["177 97", "179 112", "201 104"], "line_chars": 2454}
+{"inside one warm powershell, 5 psmux calls: sequential_ms concurrent_ms": ["396 164", "395 155", "397 169"], "line_chars": 3734}
+{"inside one warm powershell, 9 psmux calls: sequential_ms concurrent_ms": ["840 227", "723 205", "727 195"], "line_chars": 5442}
+
+== Worker, control mode, latency over fresh ssh connections (harness.py worker control latency)
+== worker
+{"hung_child_code": -1, "hung_child_s": 2.368}
+{"after_kill_code": 0, "after_kill_out": "tmux 3.4.0\npsmux 3.4.0 (20aa1d7 2026-10-13)\n", "after_kill_s": 0.135}
+{"workers_left_after_drop": "0"}
+== control
+{"E_control_one_call": 0.007, "session_attached_while_control": "1"}
+== latency
+{"ssh_baseline_s": 0.669}
+{"B_cmd_one_call": 0.027}
+{"A_ps51_one_call": 0.663}
+{"D_worker_cold_start": 3.036}
+{"D_worker_one_call": 0.141}
+{"C_ps51_round_n1": 1.03}
+{"D_worker_round_n1": 0.368}
+{"B_cmd_round_n1_est": 0.053}
+{"A_ps51_round_n1_est": 1.326}
+{"C_ps51_round_n4": 1.281}
+{"D_worker_round_n4": 0.84}
+{"B_cmd_round_n4_est": 0.133}
+{"A_ps51_round_n4_est": 3.315}
+{"C_ps51_round_n8": 2.032}
+{"D_worker_round_n8": 1.5}
+{"B_cmd_round_n8_est": 0.239}
+{"A_ps51_round_n8_est": 5.967}
+{"claude_agents_json_cmd": 0.694}
+{"D_worker_claude_agents_json": 0.475}
+{"cim_process_table_ms_inside_ps": "547.9562"}
+
+== Latency over one warm russh connection (russh_probe.rs, zz_latency_warm)
+
+running 1 test
+empty exec (cmd: rem): first=282 ms, median of rest=114 ms, min=107, max=133 (code=0 out_len=0 out_head="" err="")
+cmd.exe /c ver: first=174 ms, median of rest=176 ms, min=158, max=194 (code=0 out_len=48 out_head="\r\nMicrosoft Windows [Version 10.0.26300." err="")
+uname -sr (Git usr/bin): first=150 ms, median of rest=137 ms, min=127, max=155 (code=1 out_len=0 out_head="" err="'uname' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n")
+psmux -V: first=229 ms, median of rest=215 ms, min=201, max=268 (code=0 out_len=44 out_head="tmux 3.4.0\npsmux 3.4.0 (20aa1d7 2026-10-" err="")
+B: list-panes via cmd: first=246 ms, median of rest=203 ms, min=185, max=252 (code=0 out_len=49 out_head="P|$11|@1|%1|14156|1|0|cmd|✳ Claude äß 日本" err="")
+B: list-sessions via cmd: first=240 ms, median of rest=233 ms, min=212, max=252 (code=0 out_len=229 out_head="L|7532|1797081905|$10|c1\nL|13692|1797083" err="")
+A: powershell, empty: first=922 ms, median of rest=657 ms, min=598, max=701 (code=0 out_len=0 out_head="" err="")
+A2: powershell, one psmux via ProcessStartInfo: first=1080 ms, median of rest=964 ms, min=843, max=1240 (code=0 out_len=89 out_head="UHwkMTF8QDF8JTF8MTQxNTZ8MXwwfGNtZHzDlMKj" err="#< CLIXML\r\n<Objs Version=\"1.1.0.1\" xmlns=\"http://schemas.microsoft.com/powershell/2004/04\"><Obj S=\"progress\" RefId=\"0\"><")
+C: one powershell per round, 1 sessions (2 psmux calls): first=1205 ms, median of rest=1181 ms, min=1076, max=1216 (code=0 out_len=398 out_head="THw3NTMyfDE3OTcwODE5MDV8JDEwfGMxCkx8MTM2" err="#< CLIXML\r\n<Objs Version=\"1.1.0.1\" xmlns=\"http://schemas.microsoft.com/powershell/2004/04\"><Obj S=\"progress\" RefId=\"0\"><")
+B: round via cmd execs, 1 sessions: 470 ms
+C: one powershell per round, 4 sessions (5 psmux calls): first=1506 ms, median of rest=1484 ms, min=1438, max=1678 (code=0 out_len=545 out_head="THw3NTMyfDE3OTcwODE5MDV8JDEwfGMxCkx8MTM2" err="#< CLIXML\r\n<Objs Version=\"1.1.0.1\" xmlns=\"http://schemas.microsoft.com/powershell/2004/04\"><Obj S=\"progress\" RefId=\"0\"><")
+B: round via cmd execs, 4 sessions: 1083 ms
+C: one powershell per round, 8 sessions (9 psmux calls): first=160 ms, median of rest=109 ms, min=107, max=113 (code=1 out_len=0 out_head="" err="The command line is too long.\r\n")
+B: round via cmd execs, 8 sessions: 2028 ms
+claude agents --json via cmd: first=504 ms, median of rest=459 ms, min=444, max=467 (code=0 out_len=2236 out_head="[\n  {\n    \"id\": \"<id>\",\n    \"cwd\": \"" err="")
+process table via CIM: first=1441 ms, median of rest=1176 ms, min=1082, max=1208 (code=0 out_len=0 out_head="" err="#< CLIXML\r\n<Objs Version=\"1.1.0.1\" xmlns=\"http://schemas.microsoft.com/powershell/2004/04\"><Obj S=\"progress\" RefId=\"0\"><")
+process table via CIM, warm inside one powershell (3rd of 3): first=1563 ms, median of rest=1576 ms, min=1400, max=1576 (code=0 out_len=10 out_head="171.5031\r\n" err="#< CLIXML\r\n<Objs Version=\"1.1.0.1\" xmlns=\"http://schemas.microsoft.com/powershell/2004/04\"><Obj S=\"progress\" RefId=\"0\"><")
+test zz_latency_warm ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 68.45s
+
+
+== Attach line over russh without the app's options (russh_probe.rs, first version zz_attach_line)
+
+running 2 tests
+test zz_attach_line ... new: code=0 out="" err=""
+first_chunk_ms=84
+paint_bytes=850 first_chunk="\u{1b}[?9001h\u{1b}[?1004h"
+paint contains home ESC[H: true
+paint contains clear ESC[2J: true
+paint contains scrollback ESC[3J: false
+paint contains alt screen ESC[?1049h: true
+paint contains mouse 1000h: true
+paint contains mouse 1002h: true
+paint contains mouse 1003h: true
+paint contains mouse sgr 1006h: true
+paint contains bracketed paste 2004h: true
+paint contains focus 1004h: true
+paint contains title OSC 0/2: true
+text before first escape: ""
+clients: code=0 out="120x30 xterm-256color" err=""
+window: code=0 out="120x29 mouse=on" err=""
+resize_repaint_bytes=981 ms=658 has_home=true
+window after resize: code=0 out="100x39" err=""
+input echoed: true
+after wheel: code=0 out="in_mode=1 mode=copy-mode" err=""
+detach: code=1 out="" err="psmux: no session 'abtest_wcl__=att1'"
+closed_after_detach=false ms=6053 tail=""
+clients after detach: code=0 out="/dev/pts/8572: att1 [100x40 xterm-256color] (attached,UTF-8)" err=""
+clients after drop: code=0 out="" err=""
+attach processes after drop: code=0 out="0" err=""
+kill: code=0 out="" err=""
+ok
+test zz_exec_leftovers ... deadline exec: Err(The SSH command failed (read, timeout).) after 2003 ms
+
+thread 'zz_exec_leftovers' (7992) panicked at src-tauri\tests\zz_local_attach_probe.rs:53:32:
+called `Result::unwrap()` on an `Err` value: The SSH command failed (admission, unavailable).
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    zz_exec_leftovers
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 26.40s
+
+error: test failed, to rerun pass `--test zz_local_attach_probe`
+
+
+== Attach with the app's options, exec leftovers short (russh_probe.rs)
+
+running 2 tests
+test zz_attach_options ... new: code=0 out="" err=""
+set overrides: code=0 out="" err=""
+set status: code=0 out="" err=""
+show: code=0 out="terminal-overrides[0] *:smcup@:rmcup@" err=""
+with overrides: alt screen false / 9001h true / mouse 1000h true
+window: code=0 out="120x29" err=""
+clients: code=0 out="/dev/pts/5968|/dev/pts/5968|5968|att2" err=""
+detach -s att2: code=0 out="" err=""
+closed=true ms=270 tail="\u{1b}[?1003;1006l\u{1b}[?2004l\u{1b}[?25l\u{1b}[H\u{1b}[?25h\u{1b}[2J\u{1b}[?25l\u{1b}[K\r\n\u{1b}[K\r\n\u{1b}[K\r\n\u{1b}[K\r\n\u{1b}[K\r\n\u{1b}[K\r\n\u{1b}[K\r\n\u{1b}[K\r\n\u{1b}[K\r\n\u{1b}[K\r\n\u{1b}[K\r\n\u{1b}[K\r\n\u{1b}[K\r\n\u{1b}[K\r\n\u{1b}[K\r\n\u{1b}[K\r\n\u{1b}[K\r\n\u{1b}[K\r\n\u{1b}[K\r\n\u{1b}[K\r\n\u{1b}[K\r\n\u{1b}[K\r\n\u{1b}[K\r\n\u{1b}[K\r\n\u{1b}[K\r\n\u{1b}[K\r\n\u{1b}[K\r\n\u{1b}[K\r\n\u{1b}[K\r\n\u{1b}[K\u{1b}[H\u{1b}[?25h\u{1b}[?9001l\u{1b}[?1004l"
+clients after: code=0 out="" err=""
+kill: code=0 out="" err=""
+ok
+test zz_exec_leftovers ... deadline exec: Err(The SSH command failed (read, timeout).) after 2000 ms
+usable after timeout: true
+ping left after deadline, connection still open: code=0 out="1" err=""
+ping left after that connection closed: code=0 out="1" err=""
+deadline exec under powershell: Err(The SSH command failed (read, timeout).)
+ping left under powershell, connection open: code=0 out="1" err=""
+ping left under powershell, connection closed: code=0 out="1" err=""
+ping 63 running before drop: code=0 out="1" err=""
+ping left after connection drop: code=0 out="1" err=""
+ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 35.35s
+
+
+== Control mode side effects, attach exit codes (control2.py)
+{"s2 size before": [0, "120x30 attached=0", ""]}
+{"s2 size with control client": [0, "120x30 attached=1", ""]}
+{"clients": [0, "/dev/pts/15164|120x31|1|attached,control-mode,UTF-8", ""]}
+{"lines on control channel after pane output": 2, "output lines": 2, "sample": ["%output %1 \\033[?9001h\\033[?1004h\\033[?25l\\033[2J\\033[m\\033[HMicrosoft Windows [", "%output %1 \\033[?25lOUTPUT_FLOOD_TEST\\033[7;1H<user>@<host> C:\\134Users\\134<user>>"]}
+{"after no-output: refresh answer": ["refresh-client -f no-output\n", "%begin 1797083862 1 1\n", "%end 1797083862 1 1\n"], "output lines": 2}
+{"s2 size after refresh-client -C 120x30": [0, "120x30", ""]}
+{"s2 after control client gone": [0, "120x30 attached=0", ""]}
+{"detach-client -s s3": [0, "", ""]}
+{"attach ended by": "detach-client -s s3", "exit": 0, "after_s": 0.76, "tail": "\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[H\u001b[?25h\u001b[?9001l\u001b[?1004l", "stderr": ["Connection to localhost closed."]}
+{"kill-session -t =s3": [0, "", ""]}
+{"attach ended by": "kill-session -t =s3", "exit": 0, "after_s": 0.93, "tail": "\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[H\u001b[?25h\u001b[?9001l\u001b[?1004l", "stderr": ["Connection to localhost closed."]}
+
+== Control answers, status off, leftovers over 150 s (light.py)
+{"control: median_ms": 4.7, "answer lines": ["P|$11|@1|%1|14156|1|0|cmd|\u2733 Claude \u00e4\u00df \u65e5\u672c"], "all answers have a P| line": true}
+{"control on s1 asked for s2": ["P|$11|@1|%1|14156|1|0|cmd|\u2733 Claude \u00e4\u00df \u65e5\u672c"]}
+{"set status off": [0, "", ""], "show -g status": [0, "status off", ""], "display": [0, "status=off 120x30", ""], "other session s5": [0, "status=on", ""]}
+{"(a) exec with background child": [0, "", ""]}
+{"(c) running before kill": "1"}
+{"+5s": {"(a)": "0", "(c)": "1"}}
+{"+30s": {"(a)": "0", "(c)": "1"}}
+{"+90s": {"(a)": "0", "(c)": "1"}}
+{"+150s": {"(a)": "0", "(c)": "1"}}
+{"stopped": ["8504"]}
+
+== Exec leftovers over time, OpenSSH client (leftover.py; copied from the session)
+{"left from russh runs (61,62,63) now": ["1", "1", "1"]}
+{"openssh 64 running": "1"}
+{"openssh client killed, after +3s": "1"}
+{"openssh client killed, after +15s": "1"}
+(All of these pings ended by themselves within about 64 s.)
+
+== The injection set through the worker into psmux titles (inj_psmux.py)
+{"new-session": 0, "err": ""}
+{"case": "plain", "set_code": 0, "exact": true}
+{"case": "with space", "set_code": 0, "exact": true}
+{"case": "", "set_code": 0, "exact": false, "got": "<host>", "err": ""}
+{"case": "a';echo INJECTED;'", "set_code": 0, "exact": true}
+{"case": "feat|x$(id)", "set_code": 0, "exact": true}
+{"case": "x\" & echo INJECTED & \"", "set_code": 0, "exact": true}
+{"case": "100%PATH%", "set_code": 0, "exact": true}
+{"case": "!PATH!", "set_code": 0, "exact": true}
+{"case": "a^b", "set_code": 0, "exact": true}
+{"case": "tail\\", "set_code": 0, "exact": true}
+{"case": "a\\\"b", "set_code": 0, "exact": true}
+{"case": "quote\"inside", "set_code": 0, "exact": true}
+{"case": "semi;colon", "set_code": 0, "exact": true}
+{"case": "$env:USERNAME", "set_code": 0, "exact": true}
+{"case": "`$(echo INJECTED)", "set_code": 0, "exact": true}
+{"case": "#{session_name}", "set_code": 0, "exact": true}
+{"case": "C:\\Program Files\\x", "set_code": 0, "exact": true}
+{"case": "ä✳日本", "set_code": 0, "exact": true}
+{"case": "--%", "set_code": 0, "exact": true}
+{"case": "@args", "set_code": 0, "exact": true}
+{"case": "> NUL", "set_code": 0, "exact": true}
+{"case": "a<b", "set_code": 0, "exact": true}
+{"case": "‘;echo INJECTED;’", "set_code": 0, "exact": true}
+{"case": "with space\\", "set_code": 0, "exact": true}
+{"case": "two words\\\\", "set_code": 0, "exact": true}
+{"case": "“&echo INJECTED&”", "set_code": 0, "exact": true}
+{"case": "x;", "set_code": 0, "exact": true}
+{"case": ";", "set_code": 0, "exact": true}
+{"case": "x\\;", "set_code": 0, "exact": true}
+{"case": "a;b", "set_code": 0, "exact": true}
+{"case": "#{session_name}", "set_code": 0, "exact": true}
+{"case": "#(echo INJECTED)", "set_code": 0, "exact": true}
+{"case": "#[fg=red]x", "set_code": 0, "exact": true}
+{"case": "=inj1", "set_code": 0, "exact": true}
+{"case": "-t", "set_code": 0, "exact": false, "got": "=inj1", "err": ""}
+{"case": "##", "set_code": 0, "exact": true}
+{"case": "a\tb", "set_code": 0, "exact": true}
+{"sessions after": ["inj1"], "changed": ["", "-t"]}
+
+== Cleanup (harness.py cleanup)
+== cleanup
+{"killed": "c1"}
+{"killed": "s1"}
+{"killed": "s2"}
+{"killed": "s4"}
+{"killed": "s5"}
+{"killed": "s6"}
+{"killed": "s7"}
+{"killed": "s8"}
+{"kill_server": 1, "psmux_processes_of_namespace_left": "0"}
+
+== Final check after the psmux round trip (copied from the session)
+left: the warm server of abtest_wcl (started by inj_psmux.py) and two
+PowerShell 5.1 stdin trials of 14:42 and 14:43 ([Console]::In, 1-byte reads)
+stopped 11636
+stopped 12772
+{"kill-server": 1, "psmux of namespace": "0", "powershell -EncodedCommand left": "0"}
