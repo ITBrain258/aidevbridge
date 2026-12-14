@@ -300,16 +300,19 @@ shows a failure:
 - A Windows host has no history above the screen, no attach confirmation
   and no Codex or Grok status (spec §10.7).
 
-A second reader saw only the changes of this check, after they were made,
-and found no defect. Besides the here-documents of finding 5 it noted,
-unmeasured:
+A second reader saw only the code changes up to `b7540ac`, after they were
+made, and found no defect; the script of `c9ad4b4` was measured and not
+read by another. Besides the here-documents of finding 5 it noted:
 
 - A program that is missing is now searched on every request for it, so on
   a Windows host without Claude Code every status read walks the `PATH`
-  and reads it from the registry. A `PATH` folder on a share that does not
-  answer would hold up each of these reads, where it held up one before.
+  and reads it from the registry. Measured on the development PC, whose
+  registry names 23 folders: a repeated miss takes 4 to 9 ms, and took 2 to
+  3 ms while the miss was kept (`worker-miss.txt`). Not measured: a `PATH`
+  folder on a share that does not answer, which would hold up each of
+  these reads, where it held up one before.
 - The test of finding 2 allows the answer three seconds past the limit and
   the worker waits two, so a loaded CI machine has one second to spare.
-- With `TMUX_TMPDIR` naming a folder that does not exist, newer tmux may
-  fall back to `/tmp` while the host check reports the folder as not
-  writable. That was so before this check.
+- Not measured: with `TMUX_TMPDIR` naming a folder that does not exist,
+  newer tmux may fall back to `/tmp` while the host check reports the
+  folder as not writable. That was so before this check.

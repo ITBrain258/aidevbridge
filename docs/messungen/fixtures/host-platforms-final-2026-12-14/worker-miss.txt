@@ -1,0 +1,29 @@
+folders named by the registry PATH of this PC (machine and user): 23
+=== the worker script of 0.3.14, run 1
+ready line: READY
+whoami (warm-up): fault=null code=0 451 ms out="<machine>\\<user>\r\n" err=""
+first miss: fault=missing code=0 130 ms out="" err=""
+twenty more misses, ms: least 2, middle 2, most 2
+whoami (found, for comparison): fault=null code=0 81 ms out="<machine>\\<user>\r\n" err=""
+worker exited with 0
+=== the worker script of this change, run 1
+ready line: READY
+whoami (warm-up): fault=null code=0 353 ms out="<machine>\\<user>\r\n" err=""
+first miss: fault=missing code=0 69 ms out="" err=""
+twenty more misses, ms: least 4, middle 5, most 9
+whoami (found, for comparison): fault=null code=0 79 ms out="<machine>\\<user>\r\n" err=""
+worker exited with 0
+=== the worker script of 0.3.14, run 2
+ready line: READY
+whoami (warm-up): fault=null code=0 367 ms out="<machine>\\<user>\r\n" err=""
+first miss: fault=missing code=0 113 ms out="" err=""
+twenty more misses, ms: least 2, middle 2, most 3
+whoami (found, for comparison): fault=null code=0 88 ms out="<machine>\\<user>\r\n" err=""
+worker exited with 0
+=== the worker script of this change, run 2
+ready line: READY
+whoami (warm-up): fault=null code=0 344 ms out="<machine>\\<user>\r\n" err=""
+first miss: fault=missing code=0 67 ms out="" err=""
+twenty more misses, ms: least 5, middle 5, most 8
+whoami (found, for comparison): fault=null code=0 88 ms out="<machine>\\<user>\r\n" err=""
+worker exited with 0
