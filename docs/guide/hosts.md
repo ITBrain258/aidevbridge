@@ -54,8 +54,9 @@ the default socket. It needs:
   folders on its `PATH`, so the app also looks for tmux in
   `/opt/homebrew/bin`, `/usr/local/bin` and `/opt/local/bin`. The status
   needs one of the measured versions above. On the test Mac, MacPorts gave
-  `tmux 3.8`. Homebrew's formula gives 3.8a, which was not measured on a
-  Mac.
+  `tmux 3.8`. Homebrew supports Apple silicon only: its installer stops on
+  an Intel Mac, so use MacPorts there. Homebrew's formula gives 3.8a, which
+  was not measured on a Mac.
 - **Nothing else:** the app reads the processes with `ps` and `lsof`, which
   come with macOS. zsh, the default shell, works. As on Linux, it must
   print nothing in non-interactive SSH commands.
@@ -65,8 +66,10 @@ For Claude's status, install Claude Code on the Mac with its installer
 locked; Claude Code's documentation says it then keeps the login in
 `~/.claude/.credentials.json`.
 
-Measured on an Intel Mac with macOS 26.7.3 and MacPorts' tmux 3.8. Apple
-silicon is not measured yet.
+Measured on an Intel Mac with macOS 26.7.3 and MacPorts' tmux 3.8, with a
+key file login. Not measured yet: Apple silicon, Homebrew's tmux, a password
+or ssh-agent login on a Mac, and whether the guard against a stalled
+session works on a Mac.
 
 ## Windows hosts
 
@@ -75,15 +78,18 @@ A Windows host runs psmux, a tmux for Windows, in place of tmux. It needs:
 - **The OpenSSH server of Windows,** an optional feature of Windows, with
   its service running.
 - **psmux 3.4.0** for the SSH account, from PowerShell:
-  `winget install --id marlocarlo.psmux --scope user`. Other versions are
-  not tested yet and block the host check.
+  `winget install --id marlocarlo.psmux --exact --version 3.4.0 --scope user --source winget`.
+  Other versions are not tested yet and block the host check.
 - **Preferably an account without administrator rights.** With
   administrator rights, any program of the account could run commands with
   full rights through psmux, without a UAC prompt. The host check warns
-  about such an account, and the app works with it all the same.
+  about such an account, and when it cannot read the account's rights; the
+  app works with it all the same.
 
 An account that has only ever logged on over SSH has no `winget` at first.
-Two registrations, in PowerShell over SSH, made it work on the test host:
+Two registrations, in PowerShell over SSH, made it work on the test host,
+where another account had used winget before; on a machine where no account
+has, this is not measured:
 
 ```powershell
 Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe
@@ -96,6 +102,8 @@ What differs from a Linux host:
 - The status comes from Claude Code only. Codex and Grok show "Unknown".
   Claude reports a session once you have trusted its folder in Claude.
 - The folder tree of **New session** starts at the drives, such as `C:\`.
+- Sessions started with plain `psmux` don't appear: the app lists only the
+  sessions in its own psmux namespace.
 
 ## The first connection
 
@@ -105,7 +113,8 @@ the fingerprint of the host key. Compare it with the host, for example with
 `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`, and choose **Trust and
 continue**. The question waits 60 seconds for your answer, so look up the
 fingerprint on the host before you connect. The app then checks tmux, `base64`
-and the tmux socket directory on the host.
+and the tmux socket directory on the host; on a Windows host, psmux and the
+account's rights instead.
 
 If something is missing, the app names it. Fix it on the host and choose
 **Check again**; the connection stays open meanwhile, so you neither connect
