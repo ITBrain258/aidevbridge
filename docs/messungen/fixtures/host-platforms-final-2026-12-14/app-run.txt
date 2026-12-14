@@ -1,0 +1,72 @@
+The app itself (debug build of b7540ac, an isolated instance with its own settings
+folder, WebView2 folder and psmux namespace abtest_app), driven in its real window
+through the WebView's debugging port, against the Windows test host. <std> is the
+standard account, <admin> the administrator account. The texts are the page's own.
+
+##### A. First run as <std>, psmux not on the account's PATH
+
+Before the start, the psmux package folder was taken out of the account's user PATH
+in the registry (windows-path.txt).
+
+1. First run page; no host was found in ~/.ssh/config, so it shows the form: name
+   wintest, the host, user <std>, a key file. "Connect".
+2. "Unknown host key ... Fingerprint (ssh-ed25519)": the fingerprint was the host's
+   known one. "Trust and continue".
+3. The host check:
+
+   WINTEST IS NOT READY YET
+   ✓ Operating system — Windows
+   ✗ psmux 3.4.0
+   ✓ Account without administrator rights
+   Cannot continue: psmux is not installed on this host, or not on the PATH of its
+   SSH sessions; aidevbridge needs psmux on a Windows host
+   [Back] [Check again]
+
+4. The folder was put back on the account's user PATH (windows-path.txt). Nothing
+   else changed; the app's connection and its worker stayed as they were.
+   "Check again":
+
+   WINTEST IS READY
+   ✓ Operating system — Windows
+   ✓ psmux 3.4.0 — found 3.4.0
+   ✓ Account without administrator rights
+   [Back] [Save host]
+
+5. "Save host": the sidebar shows wintest, Online, "No sessions".
+6. "New session": the folder tree shows "/", "C:" with its folders, the account's
+   profile opened, and "D:". "New folder" abtest-app-1214 under the profile: the
+   tree selects it, the working directory reads C:\Users\<std>\abtest-app-1214.
+   "Create session": the terminal opens with cmd's prompt in that folder. Status
+   "Unknown".
+7. `claude` typed in the terminal, the folder trusted in Claude Code's prompt:
+   Claude Code 2.1.346 starts. Status "Idle" in the sidebar and on the tile. A
+   short prompt was answered in 2 s; twelve reads over the next 24 s all said
+   "Idle", so no "Busy" was seen in this run.
+8. `/exit` in Claude Code: cmd's prompt is back. Status "Unknown" in the next four
+   reads.
+9. "Close terminal": no terminal open. A click on the session: the terminal opens
+   again, by name.
+10. "End session…": "End session abtest-app-1214final-check? The session and
+    everything running inside it will be terminated on the host. This cannot be
+    undone." "End session": the sidebar shows "No sessions". On the host,
+    `psmux -L abtest_app list-sessions` answers "no server running".
+
+##### B. "Add host" as <admin>
+
+   WINADMIN IS READY
+   ✓ Operating system — Windows
+   ✓ psmux 3.4.0 — found 3.4.0
+   ⚠ Account without administrator rights
+   Warning: this account has administrator rights on the Windows host. Through
+   psmux, any program of the account could then run commands with full rights,
+   without a UAC prompt. Use an account without administrator rights for aidevbridge
+   [Back] [Save host]
+
+   Left with "Back", not saved.
+
+##### Afterwards
+
+The instance was closed, and the client's known_hosts and the instance's settings
+were put back from their copies. On the host, the folder abtest-app-1214 and the
+conversation Claude Code had saved for it under the account's .claude\projects were
+removed. The trust entry for the folder in the account's .claude.json stays.

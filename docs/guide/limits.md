@@ -154,6 +154,11 @@
   through a link that needed 0.77 seconds per command: 20 sessions on the
   app's own socket listed in 36 seconds, 40 did not. The status display of
   that host pauses while its list loads.
+- **Many sessions on a Mac:** the app reads the titles and programs of all
+  panes of a socket in one command that has one second; if that runs out,
+  the status of Codex and Grok keeps its last value, marked as stale. On the
+  test Mac, an Intel one, 16 panes with four processes each took 0.45 s.
+  More panes, and Apple silicon, are not measured.
 - **Working directory of a new session:** a directory whose name ends with a
   semicolon (`;`) is refused: tmux would drop the semicolon and start the
   session somewhere else. A semicolon inside the name is fine. On tmux 3.0a, a

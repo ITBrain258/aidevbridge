@@ -214,7 +214,7 @@ done"#,
             list(" ")
         ),
         ProcessFacts::Ps => format!(
-            r#"ps -o pid=,ppid= -p {}
+            r#"/bin/ps -o pid=,ppid= -p {}
 test "$?" -le 1"#,
             list(",")
         ),
@@ -795,7 +795,7 @@ mod tests {
         assert_eq!(args[0], "sh");
         assert_eq!(
             args[2],
-            "ps -o pid=,ppid= -p 25040,906266\ntest \"$?\" -le 1"
+            "/bin/ps -o pid=,ppid= -p 25040,906266\ntest \"$?\" -le 1"
         );
         assert!(!args[2].contains("/proc/"));
         assert_eq!(

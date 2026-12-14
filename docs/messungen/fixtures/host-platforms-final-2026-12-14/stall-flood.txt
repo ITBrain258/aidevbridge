@@ -1,0 +1,77 @@
+=== mac, a flood of 4 MiB (four ack windows)
+tmux 3.8
+t+1s: client got 92221 bytes, pane runs: zsh
+t+2s: client got 94036 bytes, pane runs: zsh
+t+3s: client got 94036 bytes, pane runs: zsh
+t+4s: client got 94036 bytes, pane runs: zsh
+t+5s: client got 94036 bytes, pane runs: zsh
+t+6s: client got 94036 bytes, pane runs: zsh
+t+7s: client got 94036 bytes, pane runs: zsh
+t+8s: client got 94036 bytes, pane runs: zsh
+total at the client: 94036 bytes for a flood of 4194304 ()
+=== l20, a flood of 4 MiB (four ack windows)
+tmux 3.6
+t+1s: client got 1749405 bytes, pane runs: bash
+t+2s: client got 1751281 bytes, pane runs: bash
+t+3s: client got 1751281 bytes, pane runs: bash
+t+4s: client got 1751281 bytes, pane runs: bash
+t+5s: client got 1751281 bytes, pane runs: bash
+t+6s: client got 1751281 bytes, pane runs: bash
+t+7s: client got 1751281 bytes, pane runs: bash
+t+8s: client got 1751281 bytes, pane runs: bash
+total at the client: 1751281 bytes for a flood of 4194304 ()
+=== l10, a flood of 4 MiB (four ack windows)
+tmux 3.3a
+t+1s: client got 1747323 bytes, pane runs: bash
+t+2s: client got 1747331 bytes, pane runs: bash
+t+3s: client got 1747331 bytes, pane runs: bash
+t+4s: client got 1747331 bytes, pane runs: bash
+t+5s: client got 1747331 bytes, pane runs: bash
+t+6s: client got 1747331 bytes, pane runs: bash
+t+7s: client got 1747331 bytes, pane runs: bash
+t+8s: client got 1747331 bytes, pane runs: bash
+total at the client: 1747331 bytes for a flood of 4194304 ()
+=== mac, an endless flood, the client reads for 8 s
+tmux 3.8
+t+1s: client got 177337 bytes, pane runs: yes
+t+2s: client got 476897 bytes, pane runs: yes
+t+3s: client got 695061 bytes, pane runs: yes
+t+4s: client got 955905 bytes, pane runs: yes
+t+5s: client got 1195539 bytes, pane runs: yes
+t+6s: client got 1445050 bytes, pane runs: yes
+t+7s: client got 1659943 bytes, pane runs: yes
+t+8s: client got 1659943 bytes, pane runs: yes
+total at the client: 1659943 bytes for a flood of 0 (endless)
+=== l20, an endless flood, the client reads for 8 s
+tmux 3.6
+t+1s: client got 11335442 bytes, pane runs: yes
+t+2s: client got 26115228 bytes, pane runs: yes
+t+3s: client got 40498009 bytes, pane runs: yes
+t+4s: client got 57011127 bytes, pane runs: yes
+t+5s: client got 73580051 bytes, pane runs: yes
+t+6s: client got 77505320 bytes, pane runs: yes
+t+7s: client got 77589411 bytes, pane runs: yes
+t+8s: client got 77589411 bytes, pane runs: yes
+total at the client: 77589411 bytes for a flood of 0 (endless)
+=== l10, an endless flood, the client reads for 8 s
+tmux 3.3a
+t+1s: client got 1983346 bytes, pane runs: yes
+t+2s: client got 2101946 bytes, pane runs: yes
+t+3s: client got 2236234 bytes, pane runs: yes
+t+4s: client got 2349337 bytes, pane runs: yes
+t+5s: client got 2456698 bytes, pane runs: yes
+t+6s: client got 2561760 bytes, pane runs: yes
+t+7s: client got 2653311 bytes, pane runs: yes
+t+8s: client got 2653311 bytes, pane runs: yes
+total at the client: 2653311 bytes for a flood of 0 (endless)
+=== mac, a flood of 64 MiB
+tmux 3.8
+t+1s: client got 213299 bytes, pane runs: yes
+t+2s: client got 446898 bytes, pane runs: yes
+t+3s: client got 694610 bytes, pane runs: yes
+t+4s: client got 935733 bytes, pane runs: yes
+t+5s: client got 1167028 bytes, pane runs: zsh
+t+6s: client got 1197834 bytes, pane runs: zsh
+t+7s: client got 1197852 bytes, pane runs: zsh
+t+8s: client got 1197852 bytes, pane runs: zsh
+total at the client: 1197852 bytes for a flood of 67108864 ()

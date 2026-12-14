@@ -1,0 +1,22 @@
+The worker's answer for a program ended at its deadline whose child keeps both
+outputs open. Run on the development PC in Windows PowerShell 5.1, through the
+worker's own boot line (the test
+winhost::worker::tests::on_this_machine::a_child_that_keeps_the_outputs_open_delays_the_answer_within_the_grace).
+
+Request: cmd /c "ping -n 8 127.0.0.1" with a limit of 700 ms. cmd is ended at the
+limit; ping lives on for about seven seconds and holds cmd's standard output and
+standard error. The app waits for the answer until limit + 3 s = 3.7 s.
+
+The script of 0.3.14, one wait of 2 s per output, one after the other:
+
+  thread '...a_child_that_keeps_the_outputs_open_delays_the_answer_within_the_grace' panicked at src-tauri\src\winhost\worker.rs:667:13:
+  5.614454s
+
+  (this run was the worker's first request and includes what PowerShell loads once)
+
+The script of this change, one wait of 2 s for both:
+
+  test winhost::worker::tests::on_this_machine::a_child_that_keeps_the_outputs_open_delays_the_answer_within_the_grace ... ok
+
+  The test asserts fault "deadline", at least 2.6 s (the child did hold the outputs)
+  and less than 3.7 s, after a first request that pays for PowerShell's loading.

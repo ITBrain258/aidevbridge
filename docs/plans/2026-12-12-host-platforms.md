@@ -56,8 +56,9 @@ through a pull request, as always. The status column is kept current.
 6. **Acceptance** on the Windows test host, as the admin account and as
    an account without administrator rights. The integration tests cover
    surviving a disconnect, opening, resizing, New session in a folder and
-   ending a session (spec §10.6); of the Claude statuses only "waiting"
-   was seen, as the admin account. History on open is not built. A run
+   ending a session (spec §10.6); of the Claude statuses "waiting" was
+   seen as the admin account and "idle" as the standard account (spec
+   §13), "busy" not yet. History on open is not built. A run
    in the app itself, driven through its WebView, passed the same steps
    (spec §10.6); the hand acceptance with keyboard and screen reader is
    open. It covers:
@@ -83,22 +84,32 @@ through a pull request, as always. The status column is kept current.
 3. **Implement:** the `PATH`, the macOS facts and the host check message.
    Phase 3a (spec §11, branch `feat/host-platforms-3-macos`) built the
    `PATH`, names only and the host check message, and lifted the block.
-   Phase 3b, the attach identity and with it the history, ending by
-   numeric identity, titles and the Claude status, needs a design and the
-   maintainer's word.
+   Phase 3b (spec §12, PR #145) built the attach identity and with it the
+   history, ending by numeric identity, titles and the Claude status. The
+   maintainer accepted it on 2026-12-14.
 4. **Acceptance on the Mac**, and a guide covering Remote Login, full disk
-   access for remote users and Claude's keychain.
+   access for remote users and Claude's keychain. Done with 0.3.14: the
+   live suites, the acceptance suite and a run of the app itself (spec
+   §12.7), and the [host guide](../guide/hosts.md) with Remote Login and
+   Claude's login over SSH. Full disk access for remote users is not in the
+   guide: on the test Mac an SSH command listed Documents, Desktop and
+   Downloads, and the switch's state there was not read.
 
 ## Phase 4: wording and release
 
 README and the first run text say "Linux host" today. Each system gets a
 guide under `docs/guide/`, and the changes go into `CHANGELOG.md`. The release
-version is decided by the maintainer.
+version is decided by the maintainer. Done with PR #146 and release 0.3.14;
+the two systems have their sections in the [host guide](../guide/hosts.md).
+
+## After the release
+
+A final check on 2026-12-14 ran everything again on all four test hosts and
+fixed six findings (PR #148, spec §13,
+[report](../messungen/messung-2026-12-14-host-platforms-final-check.md)).
+What stays open is in [`stand.md`](../stand.md), point 23.
 
 ## Notes
 
-- **Disk:** C: has about 11 GB free, so this worktree builds into the main
-  checkout's `target` folder with `CARGO_TARGET_DIR` and
-  `CARGO_INCREMENTAL=0`. Check the free space before a full build.
 - **Test hosts:** see the spec §7. Tests use only their own sockets and
   namespaces (`abtest_*`).
