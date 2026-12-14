@@ -122,16 +122,22 @@ exit 0"#;
 /// one `hexdump` writes all executables, a byte per line, from which a
 /// second `awk` puts each path together again, cut to the 4097 bytes of the
 /// Linux script and with a 1 behind a path that ends in `/codex`. The shell
-/// itself picks the lines of a pane. What stays per pane is the title.
-/// Sixteen panes with four processes each took 0.55 s this way on the test
-/// Mac, an Intel one, and 2 s with the steps of the Linux script; eight panes
-/// took 0.3 s and 1 s (measured 2026-12-14).
+/// itself picks the lines of a pane, by splitting the lists at line ends:
+/// the shell of macOS reads a here-document from a temp file, and the
+/// script must not need a folder it can write to. What stays per pane is
+/// the title. Sixteen panes with four processes each took 0.45 s this way
+/// on the test Mac, an Intel one, and 1.6 to 2.2 s with the steps of the
+/// Linux script; eight panes took 0.2 s and about 1 s (measured
+/// 2026-12-14).
 /// `ps`, `lsof` and `hexdump` are named by their paths: they come with
 /// macOS, and another one earlier on the account's `PATH` might not print
 /// what this script reads.
 const DETAILS_SCRIPT_PS: &str = r#"sock=$1
 shift
 codex=
+ifs=$IFS
+nl='
+'
 hex() { /usr/bin/hexdump -v -n "$1" -e '/1 "%02x"'; }
 tree=$(/bin/ps -A -o pid=,ppid= | awk -v want="$*" '
   BEGIN { n = split(want, arg, " ") }
@@ -147,11 +153,9 @@ tree=$(/bin/ps -A -o pid=,ppid= | awk -v want="$*" '
     }
   }')
 pids=
-while read -r owner kind member; do
-  [ -z "$member" ] || pids="$pids,$member"
-done <<EOF
-$tree
-EOF
+IFS=$nl
+for row in $tree; do pids="$pids,${row##* }"; done
+IFS=$ifs
 exes=
 if [ -n "$pids" ]; then
   exes=$(/usr/sbin/lsof -a -d txt -p "${pids#,}" -Fpn -n -P -w 2>/dev/null | awk '/^p/ { pid = substr($0, 2); seen = 0; next } /^n/ && !seen { print pid " " substr($0, 2); seen = 1 }' | /usr/bin/hexdump -v -e '/1 "%02x\n"' | awk '
@@ -163,25 +167,31 @@ if [ -n "$pids" ]; then
     { path = path $0 }')
 fi
 prog() {
-  while read -r id exe mark; do
-    [ "$id" = "$2" ] || continue
-    [ "$mark" = 0 ] || codex=1
+  IFS=$nl
+  for entry in $exes; do
+    IFS=$ifs
+    [ "${entry%% *}" = "$2" ] || continue
+    case $entry in *' 1') codex=1 ;; esac
+    exe=${entry#* }
+    exe=${exe% *}
     printf '%s %s %s\n' "$1" "$pane" "$exe"
     break
-  done <<EOF
-$exes
-EOF
+  done
+  IFS=$ifs
 }
 while [ "$#" -ge 2 ]; do
   pane=$1
   pid=$2
   shift 2
   printf 'T %s %s\n' "$pane" "$(tmux -u -L "$sock" display-message -p -t "$pane" '#{pane_title}' 2>/dev/null | hex 1025)"
-  while read -r owner kind member; do
-    [ "$owner" != "$pid" ] || prog "$kind" "$member"
-  done <<EOF
-$tree
-EOF
+  IFS=$nl
+  for row in $tree; do
+    IFS=$ifs
+    [ "${row%% *}" = "$pid" ] || continue
+    rest=${row#* }
+    prog "${rest%% *}" "${rest#* }"
+  done
+  IFS=$ifs
 done
 if [ -n "$codex" ]; then
   for file in /etc/codex/config.toml "${CODEX_HOME:-$HOME/.codex}/config.toml"; do
@@ -1022,6 +1032,9 @@ mod tests {
         for absent in ["/proc", "comm", "cmdline", "environ", "agentbridge"] {
             assert!(!script.contains(absent), "{absent}");
         }
+        // No here-document: the shell of macOS reads one from a temp file,
+        // and the script must work without a folder it can write to.
+        assert!(!script.contains("<<"));
         // The lines and their limits are those of Linux.
         for shared in [
             "-L \"$sock\" display-message -p -t \"$pane\" '#{pane_title}' 2>/dev/null | hex 1025",
