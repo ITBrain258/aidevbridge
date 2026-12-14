@@ -229,6 +229,22 @@ export function mountAppearanceSection(
       follows = id === DEFAULT_ACCENT[base];
       select(themeIdOf(id, base));
     });
+    // The own swatch can already be the chosen one, when a picked accent
+    // arrived on the theme that brings it. A chosen radio fires no `change`,
+    // so its click leads back, and the space key as well: Chromium makes no
+    // click of it on a chosen radio. The pair stays the same: nothing to
+    // apply or to write. A click or key that chooses the swatch does not get
+    // past the check, because `theme` still holds the accent from before it.
+    const leadBack = (): void => {
+      const { accent, base } = themeParts(theme);
+      if (follows || id !== accent || id !== DEFAULT_ACCENT[base]) return;
+      follows = true;
+      sync();
+    };
+    input.addEventListener("click", leadBack);
+    input.addEventListener("keyup", (event) => {
+      if (event.key === " ") leadBack();
+    });
     const dot = span("accent-dot");
     dot.setAttribute("aria-hidden", "true");
     dot.appendChild(icon("check", 14));

@@ -243,6 +243,47 @@ describe("settings-appearance (appearance spec 2026-12-14 §5, settings framewor
     expect(cardDescriptions(container)).toEqual(Array(6).fill("Accent color: Violet"));
   });
 
+  // There the own swatch is already the chosen one and fires no `change`;
+  // its click still leads back to "each theme brings its accent".
+  it("on such a theme a click on the chosen swatch leads back, and changes nothing else", () => {
+    const { container, onThemeChange, onPersist } = mount("violet-graphite");
+    choose(radio(container, "base", "midnight"));
+    vi.useFakeTimers();
+    onThemeChange.mockClear();
+    radio(container, "accent", "violet").click();
+    expect(cardAccents(container)).toEqual(["turquoise", "blue", "violet", "orange", "pink", "turquoise"]);
+    expect(checked(container, "accent")).toEqual(["violet"]);
+    vi.advanceTimersByTime(500);
+    expect(onThemeChange).not.toHaveBeenCalled();
+    expect(onPersist).not.toHaveBeenCalled();
+    choose(radio(container, "base", "mocha"));
+    expect(onThemeChange).toHaveBeenLastCalledWith("orange-mocha");
+  });
+
+  // Chromium makes no click of the space key on a chosen radio, so the key
+  // is heard by itself.
+  it("the space key on that swatch leads back as the click does", () => {
+    const { container, onThemeChange } = mount("pink-graphite");
+    choose(radio(container, "base", "plum"));
+    const own = radio(container, "accent", "pink");
+    own.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", bubbles: true }));
+    expect(cardAccents(container)).toEqual(Array(6).fill("pink"));
+    own.dispatchEvent(new KeyboardEvent("keyup", { key: " ", bubbles: true }));
+    expect(cardAccents(container)).toEqual(["turquoise", "blue", "violet", "orange", "pink", "turquoise"]);
+    choose(radio(container, "base", "pine"));
+    expect(onThemeChange).toHaveBeenLastCalledWith("turquoise-pine");
+  });
+
+  // A click that chooses a swatch is no way back by itself: only the theme's
+  // own swatch is.
+  it("a click on the chosen swatch of a picked accent keeps the pick", () => {
+    const { container, onThemeChange } = mount("violet-graphite");
+    radio(container, "accent", "violet").click();
+    expect(cardAccents(container)).toEqual(Array(6).fill("violet"));
+    choose(radio(container, "base", "mocha"));
+    expect(onThemeChange).toHaveBeenLastCalledWith("violet-mocha");
+  });
+
   // No stored value says whether an accent was picked: a page that opens on
   // a theme with its own accent follows the theme.
   it("opened on a theme with its own accent, the accent goes along", () => {

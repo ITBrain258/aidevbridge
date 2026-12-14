@@ -104,9 +104,13 @@ Violet would count as Midnight's own there and be replaced by Orange one step
 later.
 
 What remains of having no stored flag: a picked accent that equals the own
-accent of its theme follows the theme the next time the page opens. On such a
-theme the hint reads "Violet · theme default" (§5.3), and the cards go on
-showing Violet while the page stays open.
+accent of its theme follows the theme the next time the section opens. That
+is also the case after a change to another section of the settings and back,
+because the dialog builds a section anew each time. While the section stays
+open on such a theme, the hint reads "Violet · theme default" (§5.3) and the
+cards go on showing Violet. The swatch is the chosen one there, and a chosen
+radio reports no change; a click on it, or the space key, still leads back to
+"each theme brings its own".
 
 ### 3.4 Storage
 
@@ -283,7 +287,7 @@ described by the hint, native radios in the group `accent`).
 - The swatch of the theme's own accent carries a small dot in its ink while
   another accent is chosen. Its name, as tooltip and for screen readers, is
   "Orange (theme default)". A click on it is the way back to the theme's
-  accent.
+  accent, also where it is the chosen one already (§3.3).
 
 ### 5.4 Sizes
 
@@ -353,7 +357,8 @@ Checked on 2026-12-14:
   and as background, with samples from the 256-colour table and RGB; xterm.js
   drew each theme's palette and left the 256-colour and RGB samples alone.
 - In the same setup: the changes of §3.3 by click and with the arrow keys,
-  among them a picked accent on the way through the theme that brings it, an
+  among them a picked accent on the way through the theme that brings it and
+  the way back from there by click and by the space key, an
   open terminal taking the palette of the theme chosen in the dialog, the
   stored id after the delay and after closing, a card under the pointer, an
   unknown stored value, a forced-colours emulation, and the compact view at
