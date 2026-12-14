@@ -1,9 +1,10 @@
 # Hosts on Linux, macOS and Windows: design
 
 **Date:** 2026-12-12
-**Status:** Draft. On 2026-12-12 the maintainer chose native Windows hosts as
-the goal, with macOS hosts after it, and asked to start with phase 1 (§6) on
-the branch `feat/host-platforms`. Nothing of it has shipped.
+**Status:** Built and shipped with release 0.3.14 (2026-12-14); the addenda
+§10 to §13 say what was built and measured. On 2026-12-12 the maintainer
+chose native Windows hosts as the goal, with macOS hosts after it, and asked
+to start with phase 1 (§6) on the branch `feat/host-platforms`.
 **Builds on:**
 - the [measurement of 2026-12-12](../messungen/messung-2026-12-12-windows-psmux.md),
   cited as M1 to M18
@@ -533,8 +534,8 @@ live suite passed on the Windows test host:
   [gaps measurement](../messungen/messung-2026-12-13-platform-gaps.md)
   found that psmux 3.4.0 captures and ends a session by `$id` or `=name`,
   without a pane ID, and takes the `-c` folder literally, also with `#(…)`.
-- The title status of Codex and Grok on Windows, and the busy and idle
-  statuses of Claude seen live on Windows.
+- The title status of Codex and Grok on Windows, and Claude's status
+  "busy" seen live on Windows; "idle" was seen on 2026-12-14 (§13).
 - A password login without administrator rights; Windows PowerShell as
   the default shell with the finished commands.
 - A Windows column in the hand acceptance (`docs/abnahme-handarbeit.md`),
@@ -800,8 +801,58 @@ opening.
 
 ### 12.8 Still open
 
-- The stall test on macOS: fewer bytes arrive than the ack window holds.
+- The stall test on macOS: settled on 2026-12-14 (§13). tmux hands a
+  client only part of a pane's output, and the test's flood was too small
+  for that on a Mac.
 - What `lsof` shows for an executable replaced while it runs.
 - Apple silicon and Homebrew's tmux 3.8a. Homebrew's installer stops on an
   Intel Mac (measured 2026-12-13), so the test Mac has MacPorts.
 - A password or ssh-agent login on the Mac; the runs used a key file.
+
+## 13. Final check (addendum of 2026-12-14)
+
+After release 0.3.14 everything ran again on all four test hosts, also on
+the tmux 3.3a VM that could not be reached for phases 3b and 4. The
+[report](../messungen/messung-2026-12-14-host-platforms-final-check.md) has
+the runs and the figures. Six findings changed the code (PR #148):
+
+- **Worker, finding a program (§10.2).** The worker no longer keeps a miss.
+  It searches the `PATH` folders for `<name>.exe` itself. After a miss it
+  adds the folders that the registry's machine and user `PATH` name by now
+  to its own `PATH`, which the programs it starts inherit. A program
+  installed while the connection is open is so found on the next request,
+  which "Check again" in the host check needs.
+- **Worker, output of an ended program (§10.2).** One wait of two seconds
+  for both outputs, in place of one after the other. Four seconds were more
+  than the three the app waits past a deadline, so a child that kept the
+  outputs open cost the worker. This may be the worker that "ended after a
+  list that took 7 s" in §10.6: `claude agents --json` has four seconds
+  there. It was not reproduced with Claude Code. The worker still ends the
+  program only, not its children: ending the tree could end a psmux server
+  that a timed-out `new-session` had just started.
+- **macOS tools by path (§12.2 to §12.4).** The macOS scripts name
+  `/bin/ps`, `/bin/date`, `/usr/sbin/lsof` and `/usr/bin/hexdump`.
+  Another `date` earlier on the account's `PATH` does not know `-j`.
+  `tmux` and `claude` still come from the `PATH` of §11.1.
+- **Pane details on macOS (§12.3).** One `awk` over the process table for
+  all panes, and one `hexdump` with a second `awk` for all executables;
+  the lines are the same. Sixteen panes with four processes each take
+  0.55 s on the test Mac; the script of 0.3.14 took 2 s of the one second
+  the read has.
+- **Host check, socket folder.** `${TMUX_TMPDIR:-/tmp}` without `TMPDIR`:
+  tmux does not use it, and macOS sets it for every SSH command.
+- **The stall test (§12.8).** It floods 256 ack windows. With it the stall
+  guard was seen on the Mac, and on tmux 3.3a and 3.6 as before.
+
+In the app itself, against the Windows test host: the first run with psmux
+off the account's `PATH`, "Check again" after it was back, and the steps
+of §10.6 with Claude's status "Idle".
+
+`HostPlatform::binds_sessions` in §11.2 and §12.1 is `process_facts()` in
+the code.
+
+Read in the code and not changed, since no measurement shows a failure:
+the worker's own operations have no time limit on the host; a caller waits
+for the worker's slot without its own deadline; the worker's start takes
+only `READY` as its first line; a Windows session's options are set only
+when it is created. The report lists them.

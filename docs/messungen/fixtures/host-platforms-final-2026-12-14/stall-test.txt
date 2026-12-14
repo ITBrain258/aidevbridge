@@ -1,0 +1,19 @@
+##### The stall test with a flood of 256 ack windows (613866d), one run per host
+### Test Mac, tmux 3.8
+=== tests\integration_commands.rs
+running 1 test
+test a_stalled_session_does_not_take_the_whole_connection_down ... [flut] eingesammelt bis Stille: total=1044099 bytes (Fenster 1048576)
+ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 25 filtered out; finished in 42.23s
+### Linux VM, tmux 3.3a
+=== tests\integration_commands.rs
+running 1 test
+test a_stalled_session_does_not_take_the_whole_connection_down ... [flut] eingesammelt bis Stille: total=1021498 bytes (Fenster 1048576)
+ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 25 filtered out; finished in 31.54s
+### Linux VM, tmux 3.6
+=== tests\integration_commands.rs
+running 1 test
+test a_stalled_session_does_not_take_the_whole_connection_down ... [flut] eingesammelt bis Stille: total=1020442 bytes (Fenster 1048576)
+ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 25 filtered out; finished in 32.38s

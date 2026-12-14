@@ -1,0 +1,31 @@
+== 1. where the BSD tools are
+date -> /bin/date
+ps -> /bin/ps
+lsof -> /usr/sbin/lsof
+id -> /usr/bin/id
+tty -> /usr/bin/tty
+awk -> /usr/bin/awk
+sed -> /usr/bin/sed
+wc -> /usr/bin/wc
+head -> /usr/bin/head
+od -> /usr/bin/od
+tr -> /usr/bin/tr
+readlink -> /usr/bin/readlink
+base64 -> /usr/bin/base64
+-rwxr-xr-x  1 root  wheel  135104 Nov  6 06:12 /bin/date
+-rwsr-xr-x  1 root  wheel  170432 Nov  6 06:12 /bin/ps
+-rwxr-xr-x  1 root  wheel  306768 Nov  6 06:12 /usr/sbin/lsof
+PATH of this SSH command: /usr/bin:/bin:/usr/sbin:/sbin
+TMPDIR=/var/folders/<..>/T/ TMUX_TMPDIR=unset
+== 2. a date that is not the BSD one, first on the PATH
+date: invalid option -- j
+date through PATH with a foreign date first: exit 1
+1797263108
+/bin/date: exit 0
+== 3. folders macOS guards (privacy) as an SSH command sees them
+Documents: 1 entries, error: none
+Desktop: 1 entries, error: none
+Downloads: 4 entries, error: none
+== 4. base64
+abc <- base64 -d (exit 0)
+26.7.3

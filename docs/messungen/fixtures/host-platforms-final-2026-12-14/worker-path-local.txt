@@ -1,0 +1,42 @@
+=== the worker script of 0.3.14
+ready line: READY
+whoami: fault=null code=0 621 ms out="<machine>\\<user>\r\n" err=""
+abprobe (not there yet): fault=missing code=0 443 ms out="" err=""
+abprobe (again): fault=missing code=0 3 ms out="" err=""
+abprobe (copied into a PATH folder): fault=missing code=0 4 ms out="" err=""
+abprobe (removed again): fault=missing code=0 4 ms out="" err=""
+powershell (registry PATH only): fault=missing code=0 231 ms out="" err=""
+missing x5: fault=missing code=0 118 ms out="" err=""
+missing (6th): fault=missing code=0 3 ms out="" err=""
+ping deadline: fault=deadline code=0 772 ms out="\r\nPinging 127.0.0.1 with 32 bytes of data:\r\nReply from 127.0.0.1: bytes=32 time<" err=""
+whoami after deadline: fault=null code=0 119 ms out="<machine>\\<user>\r\n" err=""
+folders of temp: fault=null code=0 127 ms out="OK C:\\Users\\<user>\\AppData\\Local\\Temp\\abworker-K815Oa\n" err=""
+mkdir: fault=null code=0 47 ms out="OK\n" err=""
+mkdir again: fault=null code=0 4 ms out="ERR exists\n" err=""
+folders of temp: fault=null code=0 31 ms out="OK C:\\Users\\<user>\\AppData\\Local\\Temp\\abworker-K815Oa\nnew one\n" err=""
+folders missing: fault=null code=0 10 ms out="ERR notfound\n" err=""
+drives: fault=null code=0 51 ms out="OK /\nC:/\nD:/\n" err=""
+processes: fault=null 562 ms, 188 rows, own child listed=true
+processes again: 26 ms
+worker exited with 0
+=== the worker script of this change
+ready line: READY
+whoami: fault=null code=0 422 ms out="<machine>\\<user>\r\n" err=""
+abprobe (not there yet): fault=missing code=0 90 ms out="" err=""
+abprobe (again): fault=missing code=0 13 ms out="" err=""
+abprobe (copied into a PATH folder): fault=null code=0 241 ms out="<machine>\\<user>\r\n" err=""
+abprobe (removed again): fault=missing code=0 9 ms out="" err=""
+powershell (registry PATH only): fault=null code=7 675 ms out="" err=""
+missing x5: fault=missing code=0 8 ms out="" err=""
+missing (6th): fault=missing code=0 8 ms out="" err=""
+ping deadline: fault=deadline code=0 739 ms out="\r\nPinging 127.0.0.1 with 32 bytes of data:\r\nReply from 127.0.0.1: bytes=32 time<" err=""
+whoami after deadline: fault=null code=0 106 ms out="<machine>\\<user>\r\n" err=""
+folders of temp: fault=null code=0 92 ms out="OK C:\\Users\\<user>\\AppData\\Local\\Temp\\abworker-7gkO4Y\n" err=""
+mkdir: fault=null code=0 37 ms out="OK\n" err=""
+mkdir again: fault=null code=0 6 ms out="ERR exists\n" err=""
+folders of temp: fault=null code=0 31 ms out="OK C:\\Users\\<user>\\AppData\\Local\\Temp\\abworker-7gkO4Y\nnew one\n" err=""
+folders missing: fault=null code=0 56 ms out="ERR notfound\n" err=""
+drives: fault=null code=0 54 ms out="OK /\nC:/\nD:/\n" err=""
+processes: fault=null 520 ms, 188 rows, own child listed=true
+processes again: 20 ms
+worker exited with 0

@@ -67,9 +67,8 @@ locked; Claude Code's documentation says it then keeps the login in
 `~/.claude/.credentials.json`.
 
 Measured on an Intel Mac with macOS 26.7.3 and MacPorts' tmux 3.8, with a
-key file login. Not measured yet: Apple silicon, Homebrew's tmux, a password
-or ssh-agent login on a Mac, and whether the guard against a stalled
-session works on a Mac.
+key file login. Not measured yet: Apple silicon, Homebrew's tmux, and a
+password or ssh-agent login on a Mac.
 
 ## Windows hosts
 
@@ -100,7 +99,10 @@ What differs from a Linux host:
 
 - A session opens by name, without the history above the screen.
 - The status comes from Claude Code only. Codex and Grok show "Unknown".
-  Claude reports a session once you have trusted its folder in Claude.
+  Claude reports a session once you have trusted its folder in Claude. The
+  app starts `claude.exe` from the `PATH` of the account's SSH sessions;
+  Claude Code's installer put it in `%USERPROFILE%\.local\bin` on the test
+  host. The app starts no `.cmd` file, so a `claude.cmd` gives no status.
 - The folder tree of **New session** starts at the drives, such as `C:\`.
 - Sessions started with plain `psmux` don't appear: the app lists only the
   sessions in its own psmux namespace.

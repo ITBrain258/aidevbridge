@@ -6,6 +6,14 @@ privately, still under the name agentbridge.
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows hosts: After "psmux is not installed", installing psmux and choosing "Check again" still named it missing until the host was connected again, although the connection stays open for exactly that. On the host, the app's PowerShell kept a program it had not found for the whole connection and searched the `PATH` from its own start. It now looks again on every request and takes up the folders that the account's and the machine's `PATH` name by then. Claude Code installed while the app is connected gets its status the same way.
+- Windows hosts: A program that the app ended at its time limit, and whose own child went on running, could make the app take its PowerShell on the host for lost and start a new one, which takes some seconds. The answer came four seconds after the limit, and the app waits three; it now comes after two.
+- macOS hosts: The app found `ps`, `date` and `lsof` on a Mac through the account's `PATH`. If the account's startup files put another `date` first there, as the `gnubin` folder of GNU coreutils does, opening a session would fail with "tmux didn't confirm the terminal". The app now calls the ones macOS comes with, by their paths. Measured with a stand-in for such a `date`, not with GNU coreutils themselves.
+- macOS hosts: With about eight sessions or more on a Mac, the status of Codex and Grok could go stale, because reading the titles and programs of all panes took longer than the second it has: about 1 s for eight panes with four processes each on the test Mac, an Intel one, and 2 s for sixteen. It now takes 0.3 s and 0.55 s. Claude's status was not affected.
+- Host check: The check for a writable tmux socket folder tested `TMPDIR` before `/tmp`. tmux never uses `TMPDIR`, and macOS sets it for every SSH command, so on a Mac the check tested a folder tmux does not use. It now tests `$TMUX_TMPDIR` or `/tmp`, as its text says.
+
 ## [0.3.14] - 2026-12-14
 
 The app works with macOS and Windows hosts as well as Linux hosts. A Mac with tmux from Homebrew or MacPorts works as a Linux host does, with the history and the agent status; measured on an Intel Mac with MacPorts' tmux 3.8. A Windows host needs psmux 3.4.0; its sessions open by name and show Claude's status, and the host check warns about an account with administrator rights. tmux 3.8 and 3.8a count as measured versions.

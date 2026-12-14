@@ -1,0 +1,27 @@
+The user PATH of the standard account <std> on the Windows test host, in the registry
+(HKCU\Environment, value Path), before and after each test that took psmux off it.
+<profile> is the account's profile folder. The value came back byte for byte each
+time, with its kind; the script that put it back compared both.
+
+kind: String
+before: <profile>\AppData\Local\Microsoft\WindowsApps;<profile>\AppData\Local\Microsoft\WinGet\Packages\marlocarlo.psmux_Microsoft.Winget.Source_8wekyb3d8bbwe;<profile>\.local\bin
+without psmux: <profile>\AppData\Local\Microsoft\WindowsApps;<profile>\.local\bin
+restored (String): <profile>\AppData\Local\Microsoft\WindowsApps;<profile>\AppData\Local\Microsoft\WinGet\Packages\marlocarlo.psmux_Microsoft.Winget.Source_8wekyb3d8bbwe;<profile>\.local\bin
+
+##### The worker over SSH while the PATH changed (as <std>, cmd as sshd's shell)
+
+The worker was started while psmux was off the PATH, asked for `psmux -V`, the PATH
+was put back, and it was asked again on the same connection.
+
+The script of 0.3.14:
+  psmux -V before the PATH came back: fault=missing
+  psmux -V after it came back:        fault=missing
+
+The script of this change:
+  psmux -V before the PATH came back: fault=missing (14 ms)
+  psmux -V after it came back:        code 0, "tmux 3.4.0" and "psmux 3.4.0" (93 ms)
+  where.exe psmux.exe, started by the worker afterwards: finds it, so the programs
+  the worker starts have the folder on their PATH too
+
+On the same host, as <std>: a miss with Get-Command took 25 to 80 ms, reading the
+two PATH values from the registry 7 to 43 ms.

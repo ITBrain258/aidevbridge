@@ -1,0 +1,18 @@
+--- next host
+tmux 3.3a
+TMPDIR of this SSH command: unset; TMUX_TMPDIR: unset
+socket under /tmp: /tmp/tmux-<uid>/abtest_tmpdir
+0
+folder removed
+--- next host
+tmux 3.6
+TMPDIR of this SSH command: unset; TMUX_TMPDIR: unset
+socket under /tmp: /tmp/tmux-<uid>/abtest_tmpdir
+0
+folder removed
+--- next host
+tmux 3.8
+TMPDIR of this SSH command: set; TMUX_TMPDIR: unset
+socket under /tmp: /private/tmp/tmux-<uid>/abtest_tmpdir
+0
+folder removed

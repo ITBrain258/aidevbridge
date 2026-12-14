@@ -1,0 +1,289 @@
+##### Linux VM with tmux 3.3a, at b7540ac
+=== tests\integration_commands.rs
+running 26 tests
+test a_bound_open_of_a_fresh_session_sends_no_history ... ok
+test a_bound_open_restores_the_pane_history_before_live_output ... ok
+test a_bound_open_receives_osc8_links_on_tmux_36_only ... ok
+test a_host_known_only_by_its_ecdsa_key_connects_without_a_prompt ... ok
+test a_hostile_session_name_is_rejected_and_creates_nothing ... ok
+test a_socket_without_a_server_lists_no_sessions ... ok
+test a_bound_open_at_another_size_restores_every_line_exactly_once ... ok
+test a_duplicate_user_name_is_an_end_error_not_a_silent_replacement ... ok
+test an_externally_killed_session_emits_exactly_one_connection_lost_event ... ok
+test closing_a_terminal_deliberately_emits_no_connection_lost_event ... ok
+test connect_accepts_a_truly_unknown_real_host_key_after_an_explicit_accept_and_persists_it ... ok
+test connect_rejects_a_host_missing_from_known_hosts ... ok
+test connect_rejects_a_mismatched_key_with_a_distinct_message ... ok
+test connect_succeeds_with_the_real_hosts_actual_key ... ok
+test create_directory_creates_one_folder_and_tells_the_refusals_apart ... ok
+test closing_a_terminal_while_the_pump_task_is_blocked_on_the_ack_gate_unblocks_it_instead_of_leaking_it ... ok
+test disconnecting_a_host_deliberately_emits_no_connection_lost_event ... ok
+test ending_the_last_session_by_its_numeric_identity_succeeds_and_lists_nothing ... ok
+test disconnecting_a_host_while_the_pump_task_is_blocked_on_the_ack_gate_unblocks_it_instead_of_leaking_it ... ok
+test killing_a_session_deliberately_emits_no_connection_lost_event ... ok
+test full_round_trip_connect_create_open_write_echo_close ... ok
+test killing_an_absent_session_is_success_not_a_failed_exit_code ... ok
+test production_default_socket_is_agentbridge ... ok
+test open_terminal_twice_for_the_same_key_closes_the_first_channel_instead_of_leaking_it ... ok
+test ack_backpressure_actually_stalls_and_then_resumes ... ok
+test a_stalled_session_does_not_take_the_whole_connection_down ... ok
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 34.38s
+=== tests\integration_default_socket.rs
+running 2 tests
+test a_default_socket_without_a_server_is_empty_and_stays_without_one ... ok
+test sessions_of_the_default_socket_are_listed_attached_and_left_unchanged ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.64s
+=== tests\integration_preflight.rs
+running 2 tests
+test run_finds_all_three_blocking_requirements_satisfied_on_the_real_vm ... ok
+test check_detects_the_system_of_the_real_vm ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+=== tests\integration_pty.rs
+running 4 tests
+test closing_frees_the_channel_slot ... ok
+test resize_reaches_the_remote_pane ... ok
+test attach_yields_a_working_terminal ... ok
+test open_attach_does_not_hit_a_prefix_sibling ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.21s
+=== tests\integration_status_title.rs
+running 1 test
+test the_title_counts_only_below_an_agent_executable_and_within_codex_settings ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.88s
+=== tests\integration_tmux.rs
+running 6 tests
+test history_limit_is_set_before_sessions_exist ... ok
+test kill_session_does_not_hit_a_prefix_sibling ... ok
+test create_list_and_kill_session ... ok
+test kill_session_leaves_no_server_running_behind ... ok
+test remain_on_exit_and_terminal_overrides_are_applied ... ok
+test a_hash_in_the_start_directory_stays_literal ... ok
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.53s
+=== tests\integration_transport.rs
+running 8 tests
+test key_auth_error_survives_the_anyhow_boundary ... ok
+test nonzero_exit_is_reported_not_swallowed ... ok
+test exec_returns_stdout_and_exit_code ... ok
+test exec_sends_eof_so_stdin_reading_commands_do_not_hang ... ok
+test rsa_key_authenticates_against_openssh_8_8_or_newer ... ok
+test exec_reports_a_nonzero_code_when_the_remote_process_dies_by_signal ... ok
+test rejected_host_key_is_actually_consulted_before_failing ... ok
+test rejected_host_key_fails_the_connection ... ok
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+=== tests\acceptance_vm.rs
+running 11 tests
+test connect_succeeds_via_password_when_configured ... ok
+test connect_succeeds_via_ssh_agent_when_available ... ok
+test connect_succeeds_via_stored_key ... ok
+test disconnecting_a_not_yet_assigned_host_id_is_a_harmless_noop_while_connect_is_in_flight ... ok
+test editing_a_connected_host_disconnects_removes_and_readds ... ok
+test list_directories_sees_a_symlinked_directory_and_distinguishes_denied_from_notfound ... ok
+test removing_a_connected_host_disconnects_and_removes_from_settings ... ok
+test session_lifecycle_create_open_send_receive_close_no_attach_remains_disconnect ... ok
+test seven_failure_branches_are_pairwise_distinguishable ... ok
+test tofu_reject_leaves_known_hosts_untouched_and_accept_appends_a_byte_identical_line ... ok
+test two_terminals_on_one_host_survive_beyond_the_stall_timeout ... ok
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 52.11s
+
+##### Linux VM with tmux 3.6, at b7540ac
+=== tests\integration_commands.rs
+running 26 tests
+test a_bound_open_of_a_fresh_session_sends_no_history ... ok
+test a_bound_open_restores_the_pane_history_before_live_output ... ok
+test a_bound_open_receives_osc8_links_on_tmux_36_only ... ok
+test a_host_known_only_by_its_ecdsa_key_connects_without_a_prompt ... ok
+test a_hostile_session_name_is_rejected_and_creates_nothing ... ok
+test a_socket_without_a_server_lists_no_sessions ... ok
+test a_duplicate_user_name_is_an_end_error_not_a_silent_replacement ... ok
+test a_bound_open_at_another_size_restores_every_line_exactly_once ... ok
+test an_externally_killed_session_emits_exactly_one_connection_lost_event ... ok
+test closing_a_terminal_deliberately_emits_no_connection_lost_event ... ok
+test connect_accepts_a_truly_unknown_real_host_key_after_an_explicit_accept_and_persists_it ... ok
+test connect_rejects_a_host_missing_from_known_hosts ... ok
+test connect_rejects_a_mismatched_key_with_a_distinct_message ... ok
+test connect_succeeds_with_the_real_hosts_actual_key ... ok
+test create_directory_creates_one_folder_and_tells_the_refusals_apart ... ok
+test closing_a_terminal_while_the_pump_task_is_blocked_on_the_ack_gate_unblocks_it_instead_of_leaking_it ... ok
+test disconnecting_a_host_deliberately_emits_no_connection_lost_event ... ok
+test ending_the_last_session_by_its_numeric_identity_succeeds_and_lists_nothing ... ok
+test disconnecting_a_host_while_the_pump_task_is_blocked_on_the_ack_gate_unblocks_it_instead_of_leaking_it ... ok
+test killing_a_session_deliberately_emits_no_connection_lost_event ... ok
+test full_round_trip_connect_create_open_write_echo_close ... ok
+test killing_an_absent_session_is_success_not_a_failed_exit_code ... ok
+test production_default_socket_is_agentbridge ... ok
+test open_terminal_twice_for_the_same_key_closes_the_first_channel_instead_of_leaking_it ... ok
+test ack_backpressure_actually_stalls_and_then_resumes ... ok
+test a_stalled_session_does_not_take_the_whole_connection_down ... ok
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 35.91s
+=== tests\integration_default_socket.rs
+running 2 tests
+test a_default_socket_without_a_server_is_empty_and_stays_without_one ... ok
+test sessions_of_the_default_socket_are_listed_attached_and_left_unchanged ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.37s
+=== tests\integration_preflight.rs
+running 2 tests
+test run_finds_all_three_blocking_requirements_satisfied_on_the_real_vm ... ok
+test check_detects_the_system_of_the_real_vm ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.32s
+=== tests\integration_pty.rs
+running 4 tests
+test closing_frees_the_channel_slot ... ok
+test resize_reaches_the_remote_pane ... ok
+test attach_yields_a_working_terminal ... ok
+test open_attach_does_not_hit_a_prefix_sibling ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.56s
+=== tests\integration_status_title.rs
+running 1 test
+test the_title_counts_only_below_an_agent_executable_and_within_codex_settings ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.65s
+=== tests\integration_tmux.rs
+running 6 tests
+test history_limit_is_set_before_sessions_exist ... ok
+test kill_session_does_not_hit_a_prefix_sibling ... ok
+test create_list_and_kill_session ... ok
+test kill_session_leaves_no_server_running_behind ... ok
+test remain_on_exit_and_terminal_overrides_are_applied ... ok
+test a_hash_in_the_start_directory_stays_literal ... ok
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.36s
+=== tests\integration_transport.rs
+running 8 tests
+test key_auth_error_survives_the_anyhow_boundary ... ok
+test exec_reports_a_nonzero_code_when_the_remote_process_dies_by_signal ... ok
+test nonzero_exit_is_reported_not_swallowed ... ok
+test exec_returns_stdout_and_exit_code ... ok
+test exec_sends_eof_so_stdin_reading_commands_do_not_hang ... ok
+test rsa_key_authenticates_against_openssh_8_8_or_newer ... ok
+test rejected_host_key_fails_the_connection ... ok
+test rejected_host_key_is_actually_consulted_before_failing ... ok
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.33s
+=== tests\acceptance_vm.rs
+running 11 tests
+test connect_succeeds_via_password_when_configured ... ok
+test connect_succeeds_via_ssh_agent_when_available ... ok
+test connect_succeeds_via_stored_key ... ok
+test disconnecting_a_not_yet_assigned_host_id_is_a_harmless_noop_while_connect_is_in_flight ... ok
+test editing_a_connected_host_disconnects_removes_and_readds ... ok
+test list_directories_sees_a_symlinked_directory_and_distinguishes_denied_from_notfound ... ok
+test removing_a_connected_host_disconnects_and_removes_from_settings ... ok
+test session_lifecycle_create_open_send_receive_close_no_attach_remains_disconnect ... ok
+test seven_failure_branches_are_pairwise_distinguishable ... ok
+test tofu_reject_leaves_known_hosts_untouched_and_accept_appends_a_byte_identical_line ... ok
+test two_terminals_on_one_host_survive_beyond_the_stall_timeout ... ok
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 53.10s
+
+##### Test Mac with tmux 3.8, at b7540ac (AIDEVBRIDGE_TEST_HOST_MACOS=1)
+=== tests\integration_commands.rs
+running 26 tests
+test a_bound_open_restores_the_pane_history_before_live_output ... ok
+test a_bound_open_of_a_fresh_session_sends_no_history ... ok
+test a_bound_open_receives_osc8_links_on_tmux_36_only ... ok
+test a_host_known_only_by_its_ecdsa_key_connects_without_a_prompt ... ok
+test a_hostile_session_name_is_rejected_and_creates_nothing ... ok
+test a_socket_without_a_server_lists_no_sessions ... ok
+test a_bound_open_at_another_size_restores_every_line_exactly_once ... ok
+test a_duplicate_user_name_is_an_end_error_not_a_silent_replacement ... ok
+test an_externally_killed_session_emits_exactly_one_connection_lost_event ... ok
+test closing_a_terminal_deliberately_emits_no_connection_lost_event ... ok
+test connect_accepts_a_truly_unknown_real_host_key_after_an_explicit_accept_and_persists_it ... ok
+test connect_rejects_a_host_missing_from_known_hosts ... ok
+test connect_rejects_a_mismatched_key_with_a_distinct_message ... ok
+test connect_succeeds_with_the_real_hosts_actual_key ... ok
+test create_directory_creates_one_folder_and_tells_the_refusals_apart ... ok
+test disconnecting_a_host_deliberately_emits_no_connection_lost_event ... ok
+test closing_a_terminal_while_the_pump_task_is_blocked_on_the_ack_gate_unblocks_it_instead_of_leaking_it ... ok
+test ack_backpressure_actually_stalls_and_then_resumes ... ok
+test full_round_trip_connect_create_open_write_echo_close ... ok
+test ending_the_last_session_by_its_numeric_identity_succeeds_and_lists_nothing ... ok
+test disconnecting_a_host_while_the_pump_task_is_blocked_on_the_ack_gate_unblocks_it_instead_of_leaking_it ... ok
+test killing_an_absent_session_is_success_not_a_failed_exit_code ... ok
+test production_default_socket_is_agentbridge ... ok
+test killing_a_session_deliberately_emits_no_connection_lost_event ... ok
+test open_terminal_twice_for_the_same_key_closes_the_first_channel_instead_of_leaking_it ... ok
+test a_stalled_session_does_not_take_the_whole_connection_down ... ok
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 44.43s
+=== tests\integration_default_socket.rs
+running 2 tests
+test a_default_socket_without_a_server_is_empty_and_stays_without_one ... ok
+test sessions_of_the_default_socket_are_listed_attached_and_left_unchanged ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.30s
+=== tests\integration_preflight.rs
+running 2 tests
+test run_finds_all_three_blocking_requirements_satisfied_on_the_real_vm ... ok
+test check_detects_the_system_of_the_real_vm ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.52s
+=== tests\integration_pty.rs
+running 4 tests
+test closing_frees_the_channel_slot ... ok
+test resize_reaches_the_remote_pane ... ok
+test attach_yields_a_working_terminal ... ok
+test open_attach_does_not_hit_a_prefix_sibling ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.47s
+=== tests\integration_status_title.rs
+running 1 test
+test the_title_counts_only_below_an_agent_executable_and_within_codex_settings ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.77s
+=== tests\integration_tmux.rs
+running 6 tests
+test history_limit_is_set_before_sessions_exist ... ok
+test kill_session_does_not_hit_a_prefix_sibling ... ok
+test create_list_and_kill_session ... ok
+test kill_session_leaves_no_server_running_behind ... ok
+test remain_on_exit_and_terminal_overrides_are_applied ... ok
+test a_hash_in_the_start_directory_stays_literal ... ok
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.39s
+=== tests\integration_transport.rs
+running 8 tests
+test key_auth_error_survives_the_anyhow_boundary ... ok
+test nonzero_exit_is_reported_not_swallowed ... ok
+test exec_reports_a_nonzero_code_when_the_remote_process_dies_by_signal ... ok
+test exec_returns_stdout_and_exit_code ... ok
+test exec_sends_eof_so_stdin_reading_commands_do_not_hang ... ok
+test rsa_key_authenticates_against_openssh_8_8_or_newer ... ok
+test rejected_host_key_is_actually_consulted_before_failing ... ok
+test rejected_host_key_fails_the_connection ... ok
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.40s
+=== tests\acceptance_vm.rs
+running 11 tests
+test connect_succeeds_via_password_when_configured ... ok
+test connect_succeeds_via_ssh_agent_when_available ... ok
+test connect_succeeds_via_stored_key ... ok
+test disconnecting_a_not_yet_assigned_host_id_is_a_harmless_noop_while_connect_is_in_flight ... ok
+test editing_a_connected_host_disconnects_removes_and_readds ... ok
+test list_directories_sees_a_symlinked_directory_and_distinguishes_denied_from_notfound ... ok
+test removing_a_connected_host_disconnects_and_removes_from_settings ... ok
+test session_lifecycle_create_open_send_receive_close_no_attach_remains_disconnect ... ok
+test seven_failure_branches_are_pairwise_distinguishable ... ok
+test tofu_reject_leaves_known_hosts_untouched_and_accept_appends_a_byte_identical_line ... ok
+test two_terminals_on_one_host_survive_beyond_the_stall_timeout ... ok
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 59.51s
+=== tests\integration_claude_status.rs
+running 1 test
+test a_claude_started_in_a_session_gets_a_status_of_its_own ... [diag] status with Claude after 897.9483ms: idle (agent is idle)
+ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.16s
+
+##### Windows test host, standard account with Claude Code, at b7540ac
+=== tests\integration_winhost.rs
+running 2 tests
+test a_session_is_created_listed_opened_and_ended_on_windows ... [diag] first poll (probe, worker start) in 2.3345287s
+[diag] second poll in 41.9939ms
+[diag] list in 89.7097ms: 0 sessions
+[diag] create in 533.9562ms
+[diag] list in 395.5043ms
+[diag] open in 26.5189ms
+[diag] window 120x29, after the resize 100x39 in 54.5936ms
+[diag] poll in 308.7855ms
+[diag] status with Claude: idle (agent is idle)
+ok
+test the_worker_starts_programs_and_survives_a_hung_one ... [diag] worker ready after 894.5363ms
+[diag] psmux -V in 201.7669ms: "tmux 3.4.0\npsmux 3.4.0 (20aa1d7 2026-10-13)\n"
+ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 23.38s
+
+##### Windows test host, administrator account, at b7540ac
+=== tests\integration_winhost.rs
+running 2 tests
+test a_session_is_created_listed_opened_and_ended_on_windows ... ok
+test the_worker_starts_programs_and_survives_a_hung_one ... [diag] worker ready after 1.220327s
+[diag] psmux -V in 241.6286ms: "tmux 3.4.0\npsmux 3.4.0 (20aa1d7 2026-10-13)\n"
+ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.07s

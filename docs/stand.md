@@ -48,7 +48,7 @@ The full German text of each point, as of 2026-12-08, is in the
 | 20 | CodeQL for Rust | done | Own workflow since PR #130 (2026-12-10); of the first 19 Rust alerts, PR #132 fixed the one in shipped code and the other 18 are closed with a reason (see the note). |
 | 21 | Review of 2026-11-28 | open | Two test gaps and a latent Windows case are left; option C needs its own spec. |
 | 22 | "New session" dialog (spec 2026-12-06) | hands | Check it at the real window, on an Android device and with a screen reader; the dot-name rule (spec §9 item 5) awaits a decision. |
-| 23 | Hosts on macOS and Windows (spec 2026-12-12) | hands | Shipped with 0.3.14. Windows hosts work through psmux 3.4.0 and one PowerShell worker per connection (PR #139, spec §10): the session list with Claude's status, folders, a new folder, a new session, a terminal by name, ending a session, and the host check. Since PR #146 the host check warns about an SSH account with administrator rights instead of blocking it, and no command refuses such an account (spec §5, §10.5; the maintainer's decision of 2026-12-14). macOS hosts work as Linux hosts do, with the process facts from `ps` and `lsof` (PR #140 and #145, spec §11 and §12); the start time to the second was accepted on 2026-12-14. tmux 3.8 and 3.8a are measured versions (PR #144). The texts, the README and the host guide name all three systems (PR #146). Open: the hand acceptance with keyboard and screen reader on both systems; the attach confirmation and the history when a Windows terminal opens; Codex and Grok on Windows; Apple silicon and Homebrew's tmux; the stall test on macOS (spec §12.8). The tmux 3.3a VM could not be reached for phases 3b and 4, so their live runs there are missing. `docs/images/social-preview.png` still says "Linux hosts"; it is uploaded by hand. See the [plan](plans/2026-12-12-host-platforms.md). |
+| 23 | Hosts on macOS and Windows (spec 2026-12-12) | hands | Shipped with 0.3.14. Windows hosts work through psmux 3.4.0 and one PowerShell worker per connection (PR #139, spec §10): the session list with Claude's status, folders, a new folder, a new session, a terminal by name, ending a session, and the host check. Since PR #146 the host check warns about an SSH account with administrator rights instead of blocking it, and no command refuses such an account (spec §5, §10.5; the maintainer's decision of 2026-12-14). macOS hosts work as Linux hosts do, with the process facts from `ps` and `lsof` (PR #140 and #145, spec §11 and §12); the start time to the second was accepted on 2026-12-14. tmux 3.8 and 3.8a are measured versions (PR #144). The texts, the README and the host guide name all three systems (PR #146). A final check on 2026-12-14 (PR #148, spec §13, [report](messungen/messung-2026-12-14-host-platforms-final-check.md)) ran everything again on all four test hosts, also on the tmux 3.3a VM that was missing for phases 3b and 4, and fixed six findings, not released yet: on Windows a program installed after the connection began was not found (psmux after "Check again"), and an ended program whose child kept its output open could cost the worker; on macOS the scripts found `ps`, `date` and `lsof` through the account's `PATH`, the pane details took longer than their second from about eight panes on, and the host check tested `TMPDIR` for the socket folder; the stall test now fills the ack window on a Mac, where the guard works. Open: the hand acceptance with keyboard and screen reader on both systems; the attach confirmation and the history when a Windows terminal opens; Codex and Grok on Windows; Apple silicon and Homebrew's tmux; a password or ssh-agent sign-in on a Mac or a Windows host; the review notes at the report's end (the worker's own operations without a time limit on the host, the worker's slot, its start line, session options set once). `docs/images/social-preview.png` still says "Linux hosts"; it is uploaded by hand. See the [plan](plans/2026-12-12-host-platforms.md). |
 | 24 | Links over several rows | hands | OSC 8 links on tmux 3.6, shipped with 0.3.13: Ctrl+click on a wrapped link in the app window by hand (see the note). |
 
 ## Notes
@@ -286,6 +286,28 @@ The full German text of each point, as of 2026-12-08, is in the
   - **Still to check:** a Ctrl+click in the app window, by hand.
 
 ## Last check
+
+After release 0.3.14, a final check of the macOS and Windows hosts
+(2026-12-14, PR #148, on `c8c5854` and then on the PR's code):
+- Before any change: the seven live suites and the acceptance suite on the
+  Linux VMs with tmux 3.3a and 3.6, 49 of 49 and 11 of 11 each; on the test
+  Mac 48 of 49 (the stall test) and 11 of 11, and Claude's status; on the
+  Windows test host the live suite as the standard account, with Claude's
+  status "idle" for the first time, and as the administrator account.
+- Two neutral reviews, one per system, read the code. Each finding was
+  measured before it was acted on; six led to a change (point 23), the rest
+  are in the [report](messungen/messung-2026-12-14-host-platforms-final-check.md).
+- After the changes: 49 of 49 and 11 of 11 on each of the three Unix hosts,
+  Claude's status on the Mac, 2 of 2 for each Windows account; `cargo fmt`,
+  clippy and the whole hermetic suite on the development PC.
+- The app itself ran in its real window against the Windows test host:
+  first run with psmux off the account's `PATH`, "Check again" after it
+  was back, Save host, folder tree, new folder, new session, Claude's
+  status "Idle", close and reopen, End session, and the administrator
+  account's warning with "Save host" still offered.
+- Not checked: a password or ssh-agent sign-in, Apple silicon and
+  Homebrew's tmux as hosts, "Busy" on Windows in the app, a screen reader,
+  an Android device.
 
 At release 0.3.14 (2026-12-14, tag `v0.3.14` on `a30914b`, PR #147):
 - The content is #144 (tmux 3.8 and 3.8a), #145 (macOS phase 3b) and #146

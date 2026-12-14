@@ -1,0 +1,40 @@
+== part 1: panes of different kinds
+old and new: identical
+%1 codex %6 direct %0 idle %3 longtitle %2 space %5 tree %4 utf8
+T %1 20 bytes: (the host's name)$
+C %1 34 bytes: /private/tmp/abtest-det/bin/codex$
+T %6 20 bytes: (the host's name)$
+C %6 11 bytes: /bin/sleep$
+C %6 34 bytes: /private/tmp/abtest-det/bin/codex$
+T %0 20 bytes: (the host's name)$
+T %3 1025 bytes: (1025 bytes of x)
+C %3 11 bytes: /bin/sleep$
+T %2 20 bytes: (the host's name)$
+C %2 41 bytes: /private/tmp/abtest-det/my dir/sleep two$
+T %5 20 bytes: (the host's name)$
+C %5 10 bytes: /bin/bash$
+G %5 11 bytes: /bin/sleep$
+G %5 11 bytes: /bin/sleep$
+G %5 11 bytes: /bin/sleep$
+T %4 19 bytes: Grüße ✳ 日本$
+C %4 50 bytes: /private/tmp/abtest-det/gr\xc3\xb6\xc3\x9fe/sleep$
+K 5b7475695d0a6e6f74696669636174696f6e73203d20747275650a0a 0 bytes:
+exit 0
+-- a pane whose process is gone (a pid that does not exist)
+old exit 0
+new exit 0
+identical, 1 line
+== part 2: time
+4 panes, old, ms per run: 530 543 607 716 615
+4 panes, new, ms per run: 219 212 218 195 195
+4 panes: 20 lines, output of old and new: identical
+8 panes, old, ms per run: 1152 1063 1032 958 1061
+8 panes, new, ms per run: 346 326 309 293 259
+8 panes: 40 lines, output of old and new: identical
+12 panes, old, ms per run: 1607 1608 1477 1413 1590
+12 panes, new, ms per run: 437 406 399 380 375
+12 panes: 60 lines, output of old and new: identical
+16 panes, old, ms per run: 2181 2086 2101 2003 1989
+16 panes, new, ms per run: 533 559 574 572 582
+16 panes: 80 lines, output of old and new: identical
+folder left: no
