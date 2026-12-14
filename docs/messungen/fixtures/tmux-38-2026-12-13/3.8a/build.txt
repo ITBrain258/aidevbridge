@@ -1,0 +1,8 @@
+archive: tmux-3.8a.tar.gz sha256 fabf29af2d69e2760f3d07aed912f281907290a25ec4459e31e4b8cff154d0c9
+configure: --prefix=/usr/local
+runner image: ubuntu24 20261129.29.1
+compiler: cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+libevent: 2.1.12-stable
+ncurses: 6.4.20240113
+binary: /usr/local/bin/tmux 1608024 bytes sha256 643d3e8e90a2dc9b3cbb428fca3398ab8fac5245e560932607956cc01e324470
+tmux -V bytes: 74 6d 75 78 20 33 2e 38 61 0a

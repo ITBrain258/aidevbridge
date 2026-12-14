@@ -1,0 +1,143 @@
+name: tmux versions
+# A measurement, not a required check (docs/plans/2026-12-09-z3-1-tmux-versions.md
+# §2). It builds an upstream tmux release from its pinned source archive on a
+# fresh runner. Then it runs the inventory helper, the two start folder
+# scripts and the live suites against that tmux over the runner's own SSH
+# server, and keeps the raw data as an artifact. The runner is a throwaway
+# machine, so the built tmux is the only tmux on it. Runs by hand, and on a
+# pull request that changes this file or the helper.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/tmux-versions.yml
+      - scripts/m1-tmux-inventory.py
+permissions:
+  contents: read
+concurrency:
+  group: tmux-versions-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  measure:
+    name: tmux ${{ matrix.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The SHA-256 digests GitHub lists for the release assets.
+          - { version: "3.8", sha256: e79c699c7e949dccd0a4a125e17b8d1261e311b16979dbc8eb34542f3966d82e }
+          - { version: "3.8a", sha256: fabf29af2d69e2760f3d07aed912f281907290a25ec4459e31e4b8cff154d0c9 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ matrix.version }}
+      ARCHIVE_SHA256: ${{ matrix.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: dtolnay/rust-toolchain@59a558e8c538bf4a23bbffa19e5a278b703f2920 # 1.97.1
+      # The Tauri libraries and sshd as in ci.yml, and what building tmux needs.
+      - name: Install dependencies
+        timeout-minutes: 20
+        run: |
+          set -uo pipefail
+          apt_opts=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+          for attempt in 1 2 3; do
+            if timeout -k 15 90 sudo apt-get "${apt_opts[@]}" update &&
+              timeout -k 15 180 sudo apt-get "${apt_opts[@]}" install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf openssh-server libevent-dev libncurses-dev bison pkg-config; then
+              exit 0
+            fi
+            echo "::warning::apt try $attempt failed or ran out of time"
+            timeout -k 15 60 sudo dpkg --configure -a || true
+            if [ "$attempt" -lt 3 ]; then sleep 10; fi
+          done
+          exit 1
+      - name: Build tmux from the release archive
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/measure"
+          mkdir -p "$out" "$RUNNER_TEMP/src"
+          echo "OUT=$out" >> "$GITHUB_ENV"
+          # The runner image brings the distribution's tmux; the built one is
+          # to be the only one.
+          if dpkg -s tmux > /dev/null 2>&1; then sudo apt-get remove -y --purge tmux > "$out/remove-tmux.log" 2>&1; fi
+          hash -r
+          if command -v tmux; then echo "::error::a tmux is still installed"; exit 1; fi
+          cd "$RUNNER_TEMP/src"
+          curl -fsSL -o tmux.tar.gz "https://github.com/tmux/tmux/releases/download/$VERSION/tmux-$VERSION.tar.gz"
+          echo "$ARCHIVE_SHA256  tmux.tar.gz" | sha256sum -c -
+          tar xzf tmux.tar.gz
+          cd "tmux-$VERSION"
+          ./configure --prefix=/usr/local > "$out/configure.log" 2>&1
+          make -j"$(nproc)" > "$out/make.log" 2>&1
+          sudo make install > "$out/install.log" 2>&1
+          {
+            echo "archive: tmux-$VERSION.tar.gz sha256 $ARCHIVE_SHA256"
+            echo "configure: --prefix=/usr/local"
+            echo "runner image: ${ImageOS:-?} ${ImageVersion:-?}"
+            echo "compiler: $(cc --version | head -1)"
+            echo "libevent: $(pkg-config --modversion libevent)"
+            echo "ncurses: $(pkg-config --modversion ncursesw 2>/dev/null || pkg-config --modversion ncurses)"
+            echo "binary: $(command -v tmux) $(stat -c %s /usr/local/bin/tmux) bytes sha256 $(sha256sum /usr/local/bin/tmux | cut -d' ' -f1)"
+            printf 'tmux -V bytes:'; tmux -V | od -An -tx1
+          } | tee "$out/build.txt"
+          echo "BINARY_SHA256=$(sha256sum /usr/local/bin/tmux | cut -d' ' -f1)" >> "$GITHUB_ENV"
+      # As in ci.yml. The check after it insists that an SSH command finds the
+      # built tmux and that it answers with exactly its version.
+      - name: Local SSH test host for the live tests
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/id_ed25519
+          ssh-keygen -q -t rsa -b 3072 -N '' -f ~/.ssh/id_rsa_ci
+          cat ~/.ssh/id_ed25519.pub ~/.ssh/id_rsa_ci.pub >> ~/.ssh/authorized_keys
+          chmod 600 ~/.ssh/authorized_keys
+          printf '%s\n' 'MaxStartups 100' 'MaxSessions 100' | sudo tee /etc/ssh/sshd_config.d/aidevbridge-ci.conf > /dev/null
+          sudo systemctl restart ssh
+          seen=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new 127.0.0.1 'command -v tmux; tmux -V')
+          printf '%s\n' "$seen" | tee "$OUT/ssh-tmux.txt"
+          test "$seen" = "$(printf '/usr/local/bin/tmux\ntmux %s' "$VERSION")"
+          {
+            echo "AIDEVBRIDGE_TEST_HOST=127.0.0.1"
+            echo "AIDEVBRIDGE_TEST_USER=$(id -un)"
+            echo "AIDEVBRIDGE_TEST_HOST_KEY=$(cut -d' ' -f2 /etc/ssh/ssh_host_ed25519_key.pub)"
+            echo "AIDEVBRIDGE_TEST_SOCKET=abtest_ci_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+            echo "AIDEVBRIDGE_TEST_RSA_KEY=$HOME/.ssh/id_rsa_ci"
+          } >> "$GITHUB_ENV"
+      - name: Inventory and session binding helper
+        run: |
+          set -u
+          rc=0
+          for mode in inventory session-binding; do
+            flag=; [ "$mode" = session-binding ] && flag=--session-binding
+            python3 -I scripts/m1-tmux-inventory.py $flag --tmux-binary /usr/local/bin/tmux \
+              --expected-version "$VERSION" --expected-sha256 "$BINARY_SHA256" > "$OUT/m1-$mode.jsonl"
+            code=$?
+            echo "$mode exit $code" | tee -a "$OUT/m1-exit.txt"
+            [ "$code" -eq 0 ] || rc=1
+          done
+          exit "$rc"
+      - name: Start folder scripts
+        run: |
+          set -u
+          work=$(mktemp -d)
+          bash docs/messungen/fixtures/tmux-cwd-format-2026-10-26/cwd-format-measure.sh /usr/local/bin/tmux "$work" > "$OUT/cwd-format.txt" 2>&1
+          echo "cwd-format exit $?" | tee "$OUT/cwd-exit.txt"
+          rm -rf "$work"
+          sh docs/messungen/fixtures/tmux-cwd-semikolon-2026-11-16/cwd-semicolon-measure.sh > "$OUT/cwd-semicolon.txt" 2>&1
+          echo "cwd-semicolon exit $?" | tee -a "$OUT/cwd-exit.txt"
+          ! grep -qv ' exit 0$' "$OUT/cwd-exit.txt"
+      # The whole suite as in ci.yml, so the live tests run against the built
+      # tmux. The log is the raw data; the step fails with the suite.
+      - name: Live suites
+        working-directory: src-tauri
+        run: |
+          set -o pipefail
+          cargo test --locked --all --no-fail-fast -- --test-threads=4 2>&1 | tee "$OUT/cargo-test.txt"
+      - name: Keep the raw data
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tmux-${{ matrix.version }}-measure
+          path: ${{ env.OUT }}
+          retention-days: 30

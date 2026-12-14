@@ -16,6 +16,10 @@ pub enum MeasuredVersion {
     V3_3A,
     V3_4,
     V3_6,
+    /// The upstream releases 3.8 and 3.8a, each its own `tmux -V` answer
+    /// (messung-2026-12-13-tmux38.md).
+    V3_8,
+    V3_8A,
 }
 
 impl MeasuredVersion {
@@ -27,6 +31,8 @@ impl MeasuredVersion {
             "3.3a" => Some(Self::V3_3A),
             "3.4" => Some(Self::V3_4),
             "3.6" => Some(Self::V3_6),
+            "3.8" => Some(Self::V3_8),
+            "3.8a" => Some(Self::V3_8A),
             _ => None,
         }
     }
@@ -39,7 +45,7 @@ impl MeasuredVersion {
     pub fn supports_default_socket(self) -> bool {
         // Exhaustive on purpose: a newly measured version needs its own decision.
         match self {
-            Self::V3_3A | Self::V3_6 => true,
+            Self::V3_3A | Self::V3_6 | Self::V3_8 | Self::V3_8A => true,
             Self::V3_0 | Self::V3_4 => false,
         }
     }
@@ -53,11 +59,13 @@ impl MeasuredVersion {
     ///   measured.
     /// - **3.0:** has no `-T`; the attach would fail.
     /// - **3.3a:** accepts the flag but has no OSC 8.
+    /// - **3.8, 3.8a:** have OSC 8, but the links in the app's window were
+    ///   not measured with them; off until they are.
     pub fn forwards_hyperlinks(self) -> bool {
         // Exhaustive on purpose: a newly measured version needs its own decision.
         match self {
             Self::V3_6 => true,
-            Self::V3_0 | Self::V3_3A | Self::V3_4 => false,
+            Self::V3_0 | Self::V3_3A | Self::V3_4 | Self::V3_8 | Self::V3_8A => false,
         }
     }
 
@@ -66,7 +74,8 @@ impl MeasuredVersion {
     /// `tmux 3.6\n` is the exact answer of the Ubuntu 26.04 package
     /// `tmux 3.6a-2ubuntu0.1` (messung-2026-10-11-tmux36.md). An unmodified
     /// upstream 3.6a build answers `tmux 3.6a\n`; that, 3.5 and 3.5a stay
-    /// unmeasured.
+    /// unmeasured. 3.8 and 3.8a are upstream builds
+    /// (messung-2026-12-13-tmux38.md); 3.7 and its letters stay unmeasured.
     pub fn from_response(result: &ExecResult) -> Option<Self> {
         if result.code != 0 || !result.stderr.is_empty() {
             return None;
@@ -76,6 +85,8 @@ impl MeasuredVersion {
             "tmux 3.3a\n" => Some(Self::V3_3A),
             "tmux 3.4\n" => Some(Self::V3_4),
             "tmux 3.6\n" => Some(Self::V3_6),
+            "tmux 3.8\n" => Some(Self::V3_8),
+            "tmux 3.8a\n" => Some(Self::V3_8A),
             _ => None,
         }
     }
@@ -102,7 +113,9 @@ impl MeasuredVersion {
     fn envelope(self) -> CommandEnvelope {
         match self {
             Self::V3_0 => CommandEnvelope::ConservativelyGuarded,
-            Self::V3_3A | Self::V3_4 | Self::V3_6 => CommandEnvelope::DirectDisplay,
+            Self::V3_3A | Self::V3_4 | Self::V3_6 | Self::V3_8 | Self::V3_8A => {
+                CommandEnvelope::DirectDisplay
+            }
         }
     }
 }
