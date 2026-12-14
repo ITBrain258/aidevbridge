@@ -6,6 +6,12 @@ privately, still under the name agentbridge.
 
 ## [Unreleased]
 
+### Changed
+
+- Appearance: The six backgrounds are now themes. A theme sets the surfaces, the terminal colours and an accent colour of its own: Graphite brings Turquoise, Slate Blue, Midnight Violet, Mocha Orange, Plum Pink and Pine Turquoise. Each theme is a card with a small picture of the window in that theme. The seven accent colours stay as a second choice in the same card. An accent you pick yourself stays when you change the theme; the swatch of the theme's own accent carries a dot and leads back to it. Your theme and your accent stay as they are after the update: `settings.toml` holds the same values as before, and an older build still reads them.
+- Terminal: Slate, Midnight, Mocha, Plum and Pine each have terminal colours of their own for the default text and the 16 ANSI colours; until now every background shared one palette. Graphite keeps its colours. In every theme each colour keeps at least 7:1 on the terminal background (bright black 4:1), and no two colours are closer to each other than in Graphite. A program that takes its colours from the 256-colour table or as RGB keeps them: in a Claude Code session, which does that for nearly everything, a theme changes the default text, the links and the background.
+- Settings: The settings window is 40 px higher, so that Appearance fits without scrolling.
+
 ### Fixed
 
 - Windows hosts: After "psmux is not installed", installing psmux and choosing "Check again" still named it missing until the host was connected again, although the connection stays open for exactly that. On the host, the app's PowerShell kept a program it had not found for the whole connection and searched the `PATH` from its own start. It now looks again on every request and takes up the folders that the account's and the machine's `PATH` name by then. Claude Code installed while the app is connected gets its status the same way.

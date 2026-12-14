@@ -50,9 +50,13 @@ A finding that blocks the release also goes into the open points of
 ## 1. Colours and display
 
 **What to do:** Under Settings → Appearance, switch through the six
-backgrounds (Graphite, Slate, Midnight, Mocha, Plum, Pine) and the seven
+themes (Graphite, Slate, Midnight, Mocha, Plum, Pine) and the seven
 accents. The app has only dark variants and does not follow the Windows
-theme. For each variant, look at the sidebar, the tile grid, the terminal
+theme. A theme brings its own accent and its own terminal colours; pick
+another accent, change the theme and see that the accent stays, then click
+the swatch with the dot and see that the next theme brings its own again.
+In a shell, print the 16 colours once per theme. For each variant, look at
+the sidebar, the tile grid, the terminal
 text, the status pills, search matches (Ctrl+Shift+F), the TOFU prompt
 (provoke it as in section 7) and the connection loss (section 5). Turn on a
 Windows contrast theme once (Settings → Accessibility → Contrast themes). At
@@ -61,11 +65,14 @@ Settings → Terminal, and the buttons, pills and chips.
 
 **What you must see:** Text is readable on every background. The terminal
 background and the xterm palette match the interface; no element stays stuck
-in another variant. Search matches can be made out in all 42 variants. Danger
+in another variant. The small window on each theme card shows the colours
+that theme then has. In every theme the 16 colours can be told apart and
+read on the terminal background. Search matches can be made out in all 42
+variants. Danger
 buttons stay recognizable with a red accent too (warning symbol), and
 "Connecting" does not look connected with a green accent either. In the
 contrast theme the focus is drawn solid and the selection (tab, session,
-colour swatch, background card) dashed, both in the system colour Highlight;
+colour swatch, theme card) dashed, both in the system colour Highlight;
 the line of the sidebar handle stays visible. At every scaling the menu,
 switches, steppers and segmented controls sit cleanly and uncut, and text
 sits optically centred in buttons, pills and chips (E-10, `text-box-trim`).
