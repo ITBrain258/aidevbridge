@@ -6,6 +6,10 @@ privately, still under the name agentbridge.
 
 ## [Unreleased]
 
+## [0.3.16] - 2026-12-14
+
+The six backgrounds are now themes: each one sets the surfaces, the terminal colours and an accent colour of its own, and the seven accent colours stay as a second choice. Slate, Midnight, Mocha, Plum and Pine get terminal colours of their own; Graphite keeps its colours. A program that brings its own colours keeps them, as Claude Code does for nearly all of its colours.
+
 ### Changed
 
 - Appearance: The six backgrounds are now themes. A theme sets the surfaces, the terminal colours and an accent colour of its own: Graphite brings Turquoise, Slate Blue, Midnight Violet, Mocha Orange, Plum Pink and Pine Turquoise. Each theme is a card with a small picture of the window in that theme. The seven accent colours stay as a second choice in the same card. An accent you pick yourself stays when you change the theme; the swatch of the theme's own accent carries a dot and leads back to it. A screen reader reads each theme with the accent it brings. Your theme and your accent stay as they are after the update: `settings.toml` holds the same values as before, and an older build still reads them.

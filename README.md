@@ -73,10 +73,11 @@ answer. **Nothing is installed on the hosts.**
   <tr>
     <td>
       <h3>Make it yours</h3>
-      Seven accent colors on six backgrounds give you 42 themes, the sidebar
+      Six themes each set the surfaces, the terminal colors and an accent
+      color, and you can pick any of seven accents instead. The sidebar
       collapses to a narrow icon rail, and the terminal font size is yours to set.
     </td>
-    <td><img src="docs/images/themes.png" alt="Settings, Appearance: seven accent colors and six backgrounds"></td>
+    <td><img src="docs/images/themes.png" alt="Settings, Appearance: six themes as cards, each with a small picture of the window, and seven accent colors below them"></td>
   </tr>
 </table>
 

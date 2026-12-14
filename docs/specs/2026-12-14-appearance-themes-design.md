@@ -1,11 +1,11 @@
 # Appearance: six themes with their own accent and terminal colours: design
 
 **Date:** 2026-12-14
-**Status:** Built on the branch `feat/appearance-themes`; not merged and not
-shipped. On 2026-12-14 the maintainer asked for a cleaner Appearance section,
-"away from the two-tone design", saw a mockup with six themes and asked to
-build it. The single decisions of §2 were not asked one by one: they are the
-author's and wait for the maintainer's word.
+**Status:** Merged as PR #150 and shipped with 0.3.16. On 2026-12-14 the
+maintainer asked for a cleaner Appearance section, "away from the two-tone
+design", saw a mockup with six themes and asked to build it. The single
+decisions of §2 were not asked one by one: they are the author's, and the
+maintainer let the work merge and ship on the report of it.
 **Builds on:**
 - the [colour choice spec](2026-09-14-farbwahl-design.md): its rules (§2), its
   tokens (§3) and its ids (§4) stay; this spec replaces its page (§6)
@@ -372,8 +372,8 @@ Not checked:
 - The Rust checks were not run locally, because no Rust file changed; CI runs
   them.
 
-`docs/images/themes.png` and the README sentence next to it show the old page
-until the next release renders the images again.
+Release 0.3.16 rendered `docs/images/themes.png` again and rewrote the README
+sentence next to it.
 
 ## 8. Not part of this
 
