@@ -1158,7 +1158,16 @@ async fn a_stalled_session_does_not_take_the_whole_connection_down() {
 
     // A flood far beyond the ack window. Nobody acknowledges: exactly the
     // state of a view that has stopped acknowledging.
-    let flood_bytes = ACK_WINDOW_BYTES * 4;
+    //
+    // 256 times the window, because tmux hands a client only a part of what
+    // a pane prints, and on macOS a small part. Measured with a plain SSH
+    // client that reads at full speed: of a flood of four windows, tmux 3.8
+    // on a Mac delivered about 140 KB and tmux 3.6 on Linux 1.75 MB; while
+    // a flood runs, the Mac delivers about 200 KB a second. So four windows
+    // filled the ack window on Linux and never on a Mac. This flood runs for
+    // about 30 s on the Mac and 5 to 7 s on the Linux hosts, and it ends by
+    // itself if the test stops early.
+    let flood_bytes = ACK_WINDOW_BYTES * 256;
     send_input_impl(
         &state,
         host_id.clone(),
