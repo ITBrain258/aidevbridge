@@ -126,7 +126,7 @@ exit 0"#;
 /// the shell of macOS reads a here-document from a temp file, and the
 /// script must not need a folder it can write to. What stays per pane is
 /// the title. Sixteen panes with four processes each took 0.45 s this way
-/// on the test Mac, an Intel one, and 1.8 to 2.2 s with the steps of the
+/// on the test Mac, an Intel one, and 1.7 to 2.2 s with the steps of the
 /// Linux script; eight panes took 0.2 s and about 1 s (measured
 /// 2026-12-14).
 /// `ps`, `lsof` and `hexdump` are named by their paths: they come with

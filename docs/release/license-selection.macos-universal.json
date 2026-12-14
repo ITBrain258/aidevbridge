@@ -13,7 +13,7 @@
       "tauri/custom-protocol"
     ],
     "rust_toolchain": "1.97.1",
-    "product_version": "0.3.14",
+    "product_version": "0.3.15",
     "bundle_targets": [
       "app",
       "dmg"
@@ -61,7 +61,7 @@
       {
         "path": "Cargo.lock",
         "bytes": 146593,
-        "sha256": "09db3a85b20f2fd562e415a3872e4b98d9810106df63fdadbff3c382524d684d"
+        "sha256": "42de75be7259fdcd23e6bff31bbc15abcfff42e7aed73d18f9f200907120e4fa"
       },
       {
         "path": "Cargo.toml",
@@ -136,12 +136,12 @@
       {
         "path": "docs/release/license-inventory-2026-10-25-macos-rust.json",
         "bytes": 181186,
-        "sha256": "8e0c8998a0eb215298b0d39c8a48ea1e95d273615ca82f7571bda18369e1d1e4"
+        "sha256": "afff31fde670ffb3897b73c7b227a087f2a1909f60dfcc20860b800bd4d07f01"
       },
       {
         "path": "docs/release/license-macos-universal-2026-10-25.json",
         "bytes": 140449,
-        "sha256": "91c109b75a88709e2978699c74e8629012a167aa9a12e33eac970cdcdfe7f33d"
+        "sha256": "241087161715931f4029163fb20ca5cbc38a0e0e4d3d9da23e5abbdbd93b7872"
       },
       {
         "path": "docs/release/license-mpl-selection-2026-09-12.json",
@@ -616,12 +616,12 @@
       {
         "path": "package-lock.json",
         "bytes": 65467,
-        "sha256": "23d31bc215a6d6e37d0b05956c99371c34d616c57f087ee3a826d39f16a98b4c"
+        "sha256": "85f15e7b5b81f5e628f3fd93f10087bd106be7ff9c1d42a0ad8de6a67c39730e"
       },
       {
         "path": "package.json",
         "bytes": 1806,
-        "sha256": "aa5b111a35d88f6624d6ca7642a65ab0b6278b147c2cfc33c2f2a389e7f058c8"
+        "sha256": "e674abb1571ab91cd2a8739aea581732d1a198b03ebee51674963d0f94839d11"
       },
       {
         "path": "rust-toolchain.toml",
@@ -651,7 +651,7 @@
       {
         "path": "src-tauri/Cargo.toml",
         "bytes": 6296,
-        "sha256": "a2ae6e6a8a4e3233f178947d89bb65b96c290f989aeae88deefa5990f5b9e8a6"
+        "sha256": "96369c8abe8fca5fb5c77d0748475b0b05ea39793b2081ba51b5eae62ff78775"
       },
       {
         "path": "src-tauri/Info.plist",
@@ -666,7 +666,7 @@
       {
         "path": "src-tauri/tauri.conf.json",
         "bytes": 1511,
-        "sha256": "e0b01cf9d2ff8f22a7441d3d388ea71c0cec1f473fd6813e5fcb36b536c33c34"
+        "sha256": "fe3d1ab1e5cab14d1c4b70969614ac8b232aeeb1d4c769f90cda0700a016a9cb"
       },
       {
         "path": "src-tauri/tauri.release.macos.json",
@@ -1224,8 +1224,8 @@
           },
           {
             "path": "src-tauri/src/preflight.rs",
-            "bytes": 30750,
-            "sha256": "8267103abad0028f63fe988c6b66fdfdfeea882cdc999ac6ba8a8792f72ce9c7"
+            "bytes": 30551,
+            "sha256": "b8ab0e075ad8e8d2ac7376e429ffd93479f2c3141061c1bc6c1453bedbb8d9a3"
           },
           {
             "path": "src-tauri/src/remote/command.rs",
@@ -1289,23 +1289,23 @@
           },
           {
             "path": "src-tauri/src/status.rs",
-            "bytes": 42899,
-            "sha256": "8a03ee0073788e537b10afbacd594e4802f1c30c42ab386f4f99d1a36523b75e"
+            "bytes": 42909,
+            "sha256": "0d72bc2016a853ea103015956cc74965d89d2eafe0b2598d3af4f54b709f6304"
           },
           {
             "path": "src-tauri/src/status/title.rs",
-            "bytes": 40656,
-            "sha256": "74d68eff6c766cbe42e87344938998a786e1905d9094ebcccc99742dcbe4edbf"
+            "bytes": 45777,
+            "sha256": "a759e4a66410a50a9f3a4637e56783861082ee643d00535c2929e43bad258b25"
           },
           {
             "path": "src-tauri/src/tmux/attach_confirmation.rs",
-            "bytes": 22478,
-            "sha256": "b65b0514cdab31d3157b245b39e6e9696654f629a306cc612711a30b134ef7df"
+            "bytes": 22743,
+            "sha256": "7ebb2a0b5ef404a99ccf664572fe30edc79648d6910cc6e61f14ddc8c7c46a52"
           },
           {
             "path": "src-tauri/src/tmux/attach_confirmation/tests.rs",
-            "bytes": 21232,
-            "sha256": "b58496628e12f98dab1b4ec5fd1d70dbee4a92bc3339575530833f8e947822b8"
+            "bytes": 22047,
+            "sha256": "ee599a2ac90114a8d5b521b1f9f2bc5dfbaa7eab6b848b3fb98a05949d783f2a"
           },
           {
             "path": "src-tauri/src/tmux/client.rs",
@@ -1434,13 +1434,13 @@
           },
           {
             "path": "src-tauri/src/winhost/worker.ps1",
-            "bytes": 8476,
-            "sha256": "945776213f9f0346a43707d1c10afcda50d15bf4f646de62fce280d6636556d7"
+            "bytes": 10163,
+            "sha256": "f6b1422912dc7e627c4933da05697e8081f7ef68484cf91853df4d26e50ddec4"
           },
           {
             "path": "src-tauri/src/winhost/worker.rs",
-            "bytes": 17064,
-            "sha256": "d59e874626c2bb07300565cbf1c907e7a55511b6744c79d84f87b25df7a869d2"
+            "bytes": 27805,
+            "sha256": "27d9303dec4a31b5c8eb9893dba1a91042a34ca80e17432629e202bfea5aea1b"
           }
         ]
       },
@@ -2276,11 +2276,11 @@
         "declared_license": "Unlicense OR MIT"
       },
       {
-        "package": "aidevbridge@0.3.14",
+        "package": "aidevbridge@0.3.15",
         "source": null,
         "manifest": {
           "bytes": 6296,
-          "sha256": "a2ae6e6a8a4e3233f178947d89bb65b96c290f989aeae88deefa5990f5b9e8a6"
+          "sha256": "96369c8abe8fca5fb5c77d0748475b0b05ea39793b2081ba51b5eae62ff78775"
         },
         "declared_license": "MIT OR Apache-2.0"
       },
@@ -5455,25 +5455,25 @@
         "sha256": "7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c"
       },
       {
-        "package": "aidevbridge@0.3.14",
+        "package": "aidevbridge@0.3.15",
         "path": "tests/fixtures/rsa-signing/LICENSE-APACHE-2.0",
         "bytes": 10846,
         "sha256": "769f80b5bcb42ed0af4e4d2fd74e1ac9bf843cb80c5a29219d1ef3544428a6bb"
       },
       {
-        "package": "aidevbridge@0.3.14",
+        "package": "aidevbridge@0.3.15",
         "path": "tests/fixtures/rsa-signing/LICENSE-RSA-MIT",
         "bytes": 1022,
         "sha256": "30fefc3a7d6a0041541858293bcbea2dde4caa4c0a5802f996a7f7e8c0085652"
       },
       {
-        "package": "aidevbridge@0.3.14",
+        "package": "aidevbridge@0.3.15",
         "path": "tests/fixtures/rsa-signing/LICENSE-SSH-MIT",
         "bytes": 1082,
         "sha256": "57a4d75c1d095bb94754a478f3cd15e60ac66a5c5627d844be01a918eea5fe88"
       },
       {
-        "package": "aidevbridge@0.3.14",
+        "package": "aidevbridge@0.3.15",
         "path": "tests/fixtures/rsa-signing/NOTICE-RUSSH",
         "bytes": 802,
         "sha256": "190a6875ae3da6099c774da73bc593a35e4443967e527137d1e571c7f5aca90d"
@@ -11344,9 +11344,9 @@
       }
     },
     {
-      "id": "cargo:aidevbridge@0.3.14",
+      "id": "cargo:aidevbridge@0.3.15",
       "name": "aidevbridge",
-      "version": "0.3.14",
+      "version": "0.3.15",
       "declared_license": "MIT OR Apache-2.0",
       "selected_license": "MIT OR Apache-2.0",
       "disposition": "include",
