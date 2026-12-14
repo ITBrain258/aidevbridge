@@ -6,6 +6,10 @@ privately, still under the name agentbridge.
 
 ## [Unreleased]
 
+## [0.3.15] - 2026-12-14
+
+Five fixes for macOS and Windows hosts, found in a final check on the test hosts. On a Windows host, "Check again" finds psmux once it is on the account's `PATH`, without connecting again, and a program ended at its time limit no longer costs some seconds. On a Mac, the status of Codex and Grok no longer goes stale with many sessions, and opening a session no longer depends on which `date` comes first on the account's `PATH`.
+
 ### Fixed
 
 - Windows hosts: After "psmux is not installed", installing psmux and choosing "Check again" still named it missing until the host was connected again, although the connection stays open for exactly that. On the host, the app's PowerShell kept a program it had not found for the whole connection and searched the `PATH` from its own start. It now looks again on every request and takes up the folders that the account's and the machine's `PATH` name by then. Claude Code installed while the app is connected gets its status the same way.

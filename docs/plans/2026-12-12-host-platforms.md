@@ -106,7 +106,8 @@ the two systems have their sections in the [host guide](../guide/hosts.md).
 
 A final check on 2026-12-14 ran everything again on all four test hosts and
 fixed six findings (PR #148, spec §13,
-[report](../messungen/messung-2026-12-14-host-platforms-final-check.md)).
+[report](../messungen/messung-2026-12-14-host-platforms-final-check.md)),
+which shipped with 0.3.15.
 What stays open is in [`stand.md`](../stand.md), point 23.
 
 ## Notes

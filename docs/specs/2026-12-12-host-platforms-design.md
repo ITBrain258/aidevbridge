@@ -814,7 +814,8 @@ opening.
 After release 0.3.14 everything ran again on all four test hosts, also on
 the tmux 3.3a VM that could not be reached for phases 3b and 4. The
 [report](../messungen/messung-2026-12-14-host-platforms-final-check.md) has
-the runs and the figures. Six findings changed the code (PR #148):
+the runs and the figures. Six findings changed the code (PR #148, shipped
+with 0.3.15):
 
 - **Worker, finding a program (§10.2).** The worker no longer keeps a miss.
   It searches the `PATH` folders for `<name>.exe` itself. After a miss it
