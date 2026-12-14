@@ -38,6 +38,7 @@ $ProgressPreference = 'SilentlyContinue'
 $writer = New-Object IO.StreamWriter([Console]::OpenStandardOutput(), [Text.Encoding]::ASCII)
 $writer.AutoFlush = $true
 $programs = @{}
+$registry = @{ path = $null }
 $none = New-Object byte[] 0
 $toolhelp = $null
 $toolhelpSource = @'
@@ -72,14 +73,53 @@ public static class AidevbridgeToolhelp {
 }
 '@
 
-function Find-Program([string]$name) {
-  if (-not $programs.ContainsKey($name)) {
-    # Only an .exe: a .cmd or .bat shim would bring cmd and its parsing back.
-    $found = Get-Command -Name $name -CommandType Application -ErrorAction SilentlyContinue |
-      Where-Object { $_.Extension -eq '.exe' } | Select-Object -First 1
-    $programs[$name] = if ($found) { $found.Source } else { $null }
+function Search-Path([string]$file) {
+  foreach ($folder in $env:PATH.Split(';')) {
+    $folder = $folder.Trim().Trim('"')
+    try {
+      if ($folder -and [IO.Path]::IsPathRooted($folder)) {
+        $path = [IO.Path]::Combine($folder, $file)
+        if ([IO.File]::Exists($path)) { return $path }
+      }
+    } catch {}
   }
-  $programs[$name]
+  $null
+}
+
+# Adds the folders the registry names by now to this shell's PATH, after the
+# ones it has. The programs it starts inherit them. False when the registry
+# names the same folders as at the last look.
+function Update-Path {
+  $now = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' +
+    [Environment]::GetEnvironmentVariable('Path', 'User')
+  if ($now -ceq $registry.path) { return $false }
+  $registry.path = $now
+  $have = @{}
+  foreach ($folder in $env:PATH.Split(';')) { $have[$folder.Trim().Trim('"').TrimEnd('\')] = $true }
+  foreach ($folder in $now.Split(';')) {
+    $folder = $folder.Trim()
+    $key = $folder.Trim('"').TrimEnd('\')
+    if ($key -and -not $have.ContainsKey($key)) { $have[$key] = $true; $env:PATH += ";$folder" }
+  }
+  $true
+}
+
+function Find-Program([string]$name) {
+  $known = $programs[$name]
+  if ($known -and [IO.File]::Exists($known)) { return $known }
+  # Only an .exe: a .cmd or .bat shim would bring cmd and its parsing back.
+  $file = if ($name.EndsWith('.exe', [StringComparison]::OrdinalIgnoreCase)) { $name } else { "$name.exe" }
+  $found = Search-Path $file
+  if (-not $found) {
+    # A miss is not kept: the user may install the program and ask again on
+    # the same connection. This shell's PATH is the one sshd gave it at its
+    # start; a program installed since is on the registry's PATH only.
+    $changed = $false
+    try { $changed = Update-Path } catch {}
+    if ($changed) { $found = Search-Path $file }
+  }
+  $programs[$name] = $found
+  $found
 }
 
 function Get-Reason($exception) {

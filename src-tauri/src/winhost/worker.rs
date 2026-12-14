@@ -412,7 +412,8 @@ mod tests {
     #[test]
     fn the_script_reads_input_and_starts_only_exe_files() {
         assert!(SCRIPT.contains("$reader.MoveNext()"));
-        assert!(SCRIPT.contains("$_.Extension -eq '.exe'"));
+        assert!(SCRIPT.contains("\"$name.exe\""));
+        assert!(!SCRIPT.contains("Get-Command"));
         assert!(SCRIPT.contains("UseShellExecute = $false"));
         let code: Vec<&str> = SCRIPT
             .lines()
@@ -469,5 +470,214 @@ mod tests {
                 },
             ]
         );
+    }
+
+    /// The script itself, run by this machine's Windows PowerShell through
+    /// the boot line, as sshd starts it on a host. Only on Windows, where a
+    /// developer's PC and the CI runner have Windows PowerShell.
+    #[cfg(windows)]
+    mod on_this_machine {
+        use super::*;
+        use serde_json::{json, Value};
+        use std::io::{BufRead, BufReader, Write};
+        use std::path::PathBuf;
+        use std::process::{Child, ChildStdin, Command, Stdio};
+        use std::sync::atomic::AtomicU32;
+        use std::sync::mpsc;
+
+        const ANSWER: Duration = Duration::from_secs(60);
+
+        struct Local {
+            child: Child,
+            stdin: Option<ChildStdin>,
+            lines: mpsc::Receiver<String>,
+            next_id: u64,
+            /// An empty folder of the test's own, on the worker's `PATH`.
+            folder: PathBuf,
+            system32: PathBuf,
+        }
+
+        struct Reply {
+            code: i64,
+            fault: Option<String>,
+            out: String,
+        }
+
+        impl Local {
+            /// Starts the worker with a `PATH` of `System32` and the test's
+            /// folder only. The registry's `PATH` names more folders, such
+            /// as the one of Windows PowerShell.
+            fn start() -> Self {
+                static NEXT: AtomicU32 = AtomicU32::new(0);
+                let root = PathBuf::from(std::env::var_os("SystemRoot").expect("SystemRoot"));
+                let system32 = root.join("System32");
+                let folder = std::env::temp_dir().join(format!(
+                    "aidevbridge-worker-{}-{}",
+                    std::process::id(),
+                    NEXT.fetch_add(1, Ordering::SeqCst)
+                ));
+                std::fs::create_dir(&folder).expect("the test's folder");
+                let line = boot_line();
+                let mut words = line.split(' ');
+                assert_eq!(words.next(), Some("powershell"));
+                let mut path = system32.clone().into_os_string();
+                path.push(";");
+                path.push(&folder);
+                let mut child =
+                    Command::new(system32.join("WindowsPowerShell\\v1.0\\powershell.exe"))
+                        .args(words)
+                        .env("PATH", path)
+                        .stdin(Stdio::piped())
+                        .stdout(Stdio::piped())
+                        .stderr(Stdio::inherit())
+                        .spawn()
+                        .expect("Windows PowerShell starts");
+                let stdout = child.stdout.take().expect("stdout");
+                let (tx, lines) = mpsc::channel();
+                std::thread::spawn(move || {
+                    for line in BufReader::new(stdout).lines() {
+                        let Ok(line) = line else { return };
+                        if tx.send(line).is_err() {
+                            return;
+                        }
+                    }
+                });
+                let mut worker = Self {
+                    stdin: child.stdin.take(),
+                    child,
+                    lines,
+                    next_id: 0,
+                    folder,
+                    system32,
+                };
+                worker.write(&STANDARD.encode(SCRIPT));
+                assert_eq!(worker.line(), "READY");
+                worker
+            }
+
+            fn write(&mut self, line: &str) {
+                let stdin = self.stdin.as_mut().expect("stdin");
+                writeln!(stdin, "{line}").expect("the worker reads");
+                stdin.flush().expect("the worker reads");
+            }
+
+            fn line(&mut self) -> String {
+                self.lines
+                    .recv_timeout(ANSWER)
+                    .expect("the worker answers")
+            }
+
+            fn call(&mut self, mut request: Value) -> Reply {
+                self.next_id += 1;
+                request["id"] = self.next_id.into();
+                self.write(&STANDARD.encode(request.to_string()));
+                let line = self.line();
+                let answer: Answer =
+                    serde_json::from_slice(&STANDARD.decode(line.trim()).expect("base64"))
+                        .expect("the answer's JSON");
+                assert_eq!(answer.id, self.next_id);
+                assert!(STANDARD.decode(&answer.err).is_ok());
+                Reply {
+                    code: answer.code,
+                    fault: answer.fault,
+                    out: String::from_utf8(STANDARD.decode(&answer.out).expect("base64"))
+                        .expect("UTF-8"),
+                }
+            }
+
+            fn run(&mut self, program: &str, args: &[&str], ms: u64) -> Reply {
+                self.call(json!({ "file": program, "args": argv::command_line(args), "ms": ms }))
+            }
+        }
+
+        impl Drop for Local {
+            fn drop(&mut self) {
+                // The end of its input ends the worker.
+                drop(self.stdin.take());
+                let _ = self.child.wait();
+                let _ = std::fs::remove_dir_all(&self.folder);
+            }
+        }
+
+        #[test]
+        fn a_program_installed_after_the_start_is_found_on_the_next_request() {
+            let mut worker = Local::start();
+            assert_eq!(worker.run("whoami", &[], 20_000).fault, None);
+            for _ in 0..2 {
+                let missing = worker.run("abprobe", &[], 20_000);
+                assert_eq!(missing.fault.as_deref(), Some("missing"));
+            }
+            let installed = worker.folder.join("abprobe.exe");
+            std::fs::copy(worker.system32.join("whoami.exe"), &installed).expect("copy");
+            let found = worker.run("abprobe", &[], 20_000);
+            assert_eq!(found.fault, None);
+            assert_eq!(found.code, 0);
+            assert!(!found.out.trim().is_empty());
+            // Gone again: the path the worker remembers is checked too.
+            std::fs::remove_file(&installed).expect("remove");
+            let gone = worker.run("abprobe", &[], 20_000);
+            assert_eq!(gone.fault.as_deref(), Some("missing"));
+        }
+
+        /// A folder that only the registry's `PATH` names, as after an
+        /// installation that happened while the worker ran: here the folder
+        /// of Windows PowerShell, which the worker's own `PATH` lacks.
+        #[test]
+        fn a_program_on_the_registry_path_only_is_found_and_started() {
+            let mut worker = Local::start();
+            let exit = ["-NoProfile", "-NonInteractive", "-Command", "exit 7"];
+            let ran = worker.run("powershell", &exit, 60_000);
+            assert_eq!(ran.fault, None);
+            assert_eq!(ran.code, 7);
+            // Its folder is on the worker's `PATH` from then on, so a program
+            // the worker starts finds it too.
+            let shown = worker.run("where.exe", &["powershell.exe"], 20_000);
+            assert_eq!(shown.code, 0, "{}", shown.out);
+            assert!(
+                shown.out.to_lowercase().contains("windowspowershell"),
+                "{}",
+                shown.out
+            );
+        }
+
+        #[test]
+        fn a_program_past_its_deadline_is_ended_and_the_worker_goes_on() {
+            let mut worker = Local::start();
+            let hung = worker.run("ping", &["-n", "30", "127.0.0.1"], 700);
+            assert_eq!(hung.fault.as_deref(), Some("deadline"));
+            let after = worker.run("whoami", &[], 20_000);
+            assert_eq!(after.fault, None);
+            assert_eq!(after.code, 0);
+        }
+
+        #[test]
+        fn folders_drives_and_processes_answer_in_their_line_formats() {
+            let mut worker = Local::start();
+            let folder = worker.folder.to_str().expect("a UTF-8 path").to_owned();
+            let made = worker.call(json!({ "op": "mkdir", "parent": folder, "name": "new one" }));
+            assert_eq!(made.out, "OK\n");
+            let again = worker.call(json!({ "op": "mkdir", "parent": folder, "name": "new one" }));
+            assert_eq!(again.out, "ERR exists\n");
+            let listed = worker.call(json!({ "op": "folders", "path": folder, "hidden": false }));
+            let listing = crate::remote::dirs::parse(&listed.out).expect("a listing");
+            assert_eq!(listing.entries, ["new one"]);
+            let missing = format!("{folder}\\nope");
+            let none = worker.call(json!({ "op": "folders", "path": missing, "hidden": false }));
+            assert_eq!(none.out, "ERR notfound\n");
+            let drives = worker.call(json!({ "op": "drives" }));
+            let drives = crate::remote::dirs::parse(&drives.out).expect("the drives");
+            assert_eq!(drives.path, "/");
+            assert!(drives.entries.iter().all(|d| d.len() == 3 && d.ends_with(":/")));
+            assert!(!drives.entries.is_empty());
+            let table = worker.call(json!({ "op": "processes" }));
+            assert_eq!(table.fault, None);
+            let own = worker.child.id();
+            let row = parse_processes(&table.out)
+                .into_iter()
+                .find(|process| process.pid == own)
+                .expect("the worker's own row");
+            assert_eq!(row.parent, std::process::id());
+            assert_eq!(row.program.to_lowercase(), "powershell.exe");
+        }
     }
 }
