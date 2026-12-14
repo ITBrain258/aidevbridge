@@ -116,43 +116,72 @@ exit 0"#;
 /// the executable, which, unlike `ps -o comm=`, a process cannot choose
 /// (measured 2026-12-13). A process that ended in between has no line and
 /// is left out, as on Linux.
+///
+/// Starting a process costs several times more on macOS than on Linux, and
+/// the read has one second. So one `awk` walks the table for all panes, and
+/// one `hexdump` writes all executables, a byte per line, from which a
+/// second `awk` puts each path together again, cut to the 4097 bytes of the
+/// Linux script and with a 1 behind a path that ends in `/codex`. The shell
+/// itself picks the lines of a pane. What stays per pane is the title.
+/// Sixteen panes with four processes each took 0.55 s this way on the test
+/// Mac, an Intel one, and 2 s with the steps of the Linux script; eight panes
+/// took 0.3 s and 1 s (measured 2026-12-14).
+/// `ps`, `lsof` and `hexdump` are named by their paths: they come with
+/// macOS, and another one earlier on the account's `PATH` might not print
+/// what this script reads.
 const DETAILS_SCRIPT_PS: &str = r#"sock=$1
 shift
 codex=
-hex() { head -c "$1" | od -An -v -tx1 | tr -d ' \n'; }
-table=$(ps -A -o pid=,ppid=)
-kids() { printf '%s\n' "$table" | awk -v p="$1" '$2 == p { print $1 }'; }
+hex() { /usr/bin/hexdump -v -n "$1" -e '/1 "%02x"'; }
+tree=$(/bin/ps -A -o pid=,ppid= | awk -v want="$*" '
+  BEGIN { n = split(want, arg, " ") }
+  { kids[$2] = kids[$2] " " $1 }
+  END {
+    for (i = 2; i <= n; i += 2) {
+      c = split(kids[arg[i]], child, " ")
+      for (j = 1; j <= c; j++) {
+        print arg[i], "C", child[j]
+        g = split(kids[child[j]], grand, " ")
+        for (k = 1; k <= g; k++) print arg[i], "G", grand[k]
+      }
+    }
+  }')
 pids=
-odd=1
-for arg in "$@"; do
-  if [ -n "$odd" ]; then odd=; continue; fi
-  odd=1
-  for child in $(kids "$arg"); do
-    pids="$pids,$child"
-    for grandchild in $(kids "$child"); do pids="$pids,$grandchild"; done
-  done
-done
+while read -r owner kind member; do
+  [ -z "$member" ] || pids="$pids,$member"
+done <<EOF
+$tree
+EOF
 exes=
 if [ -n "$pids" ]; then
-  exes=$(lsof -a -d txt -p "${pids#,}" -Fpn -n -P -w 2>/dev/null | awk '/^p/ { pid = substr($0, 2); seen = 0; next } /^n/ && !seen { print pid " " substr($0, 2); seen = 1 }')
+  exes=$(/usr/sbin/lsof -a -d txt -p "${pids#,}" -Fpn -n -P -w 2>/dev/null | awk '/^p/ { pid = substr($0, 2); seen = 0; next } /^n/ && !seen { print pid " " substr($0, 2); seen = 1 }' | /usr/bin/hexdump -v -e '/1 "%02x\n"' | awk '
+    $0 == "0a" {
+      if (path != "") print pid, substr(path "0a", 1, 8194), (path ~ /2f636f646578$/)
+      pid = ""; path = ""; named = 0; next
+    }
+    !named { if ($0 == "20") named = 1; else pid = pid substr($0, 2); next }
+    { path = path $0 }')
 fi
 prog() {
-  exe=$(printf '%s\n' "$exes" | awk -v p="$2" '$1 == p { sub(/^[^ ]* /, ""); print; exit }')
-  [ -n "$exe" ] || return 0
-  case $exe in */codex) codex=1 ;; esac
-  printf '%s %s %s\n' "$1" "$pane" "$(printf '%s\n' "$exe" | hex 4097)"
+  while read -r id exe mark; do
+    [ "$id" = "$2" ] || continue
+    [ "$mark" = 0 ] || codex=1
+    printf '%s %s %s\n' "$1" "$pane" "$exe"
+    break
+  done <<EOF
+$exes
+EOF
 }
 while [ "$#" -ge 2 ]; do
   pane=$1
   pid=$2
   shift 2
   printf 'T %s %s\n' "$pane" "$(tmux -u -L "$sock" display-message -p -t "$pane" '#{pane_title}' 2>/dev/null | hex 1025)"
-  for child in $(kids "$pid"); do
-    prog C "$child"
-    for grandchild in $(kids "$child"); do
-      prog G "$grandchild"
-    done
-  done
+  while read -r owner kind member; do
+    [ "$owner" != "$pid" ] || prog "$kind" "$member"
+  done <<EOF
+$tree
+EOF
 done
 if [ -n "$codex" ]; then
   for file in /etc/codex/config.toml "${CODEX_HOME:-$HOME/.codex}/config.toml"; do
@@ -996,12 +1025,94 @@ mod tests {
         // The lines and their limits are those of Linux.
         for shared in [
             "-L \"$sock\" display-message -p -t \"$pane\" '#{pane_title}' 2>/dev/null | hex 1025",
-            "printf '%s %s %s\\n' \"$1\" \"$pane\" \"$(printf '%s\\n' \"$exe\" | hex 4097)\"",
             "if [ -n \"$codex\" ]; then",
         ] {
             assert!(linux[2].contains(shared), "linux: {shared}");
             assert!(script.contains(shared), "macos: {shared}");
         }
+        // An executable's line: on Linux `hex` cuts it to 4097 bytes; on
+        // macOS `awk` cuts the hex of all of them to twice as many digits,
+        // and knows `/codex` at a path's end by its hex.
+        assert!(linux[2].contains("\"$(printf '%s\\n' \"$exe\" | hex 4097)\""));
+        assert!(script.contains("substr(path \"0a\", 1, 8194)"));
+        assert_eq!(decode_bytes("2f636f646578").unwrap(), b"/codex");
+        assert!(script.contains("(path ~ /2f636f646578$/)"));
+        assert!(script.contains("printf '%s %s %s\\n' \"$1\" \"$pane\" \"$exe\""));
         assert!(details_command(&agentbridge(), &[], ProcessFacts::Ps).is_none());
+    }
+
+    /// Each tool the macOS script takes from macOS itself is named by its
+    /// path, so that another one earlier on the account's PATH is not used.
+    #[test]
+    fn the_macos_details_script_names_the_system_tools_by_path() {
+        for tool in ["/bin/ps -A", "/usr/sbin/lsof -a", "/usr/bin/hexdump -v"] {
+            assert!(DETAILS_SCRIPT_PS.contains(tool), "{tool}");
+        }
+        for bare in [
+            " ps -",
+            "(ps -",
+            " lsof -",
+            "(lsof -",
+            " hexdump -",
+            "od -An",
+        ] {
+            assert!(!DETAILS_SCRIPT_PS.contains(bare), "{bare}");
+        }
+    }
+
+    /// The macOS script itself, run on this Mac against a shell that stands
+    /// for a pane's process: its child is a shell, and that shell's child is
+    /// `sleep`. No tmux server has the socket, so the title is empty.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_macos_details_script_names_a_panes_processes_on_this_mac() {
+        use std::os::unix::process::CommandExt;
+        use std::process::{Command, Stdio};
+
+        let mut shell = Command::new("/bin/sh")
+            .args(["-c", "/bin/sh -c '/bin/sleep 60 & wait' & wait"])
+            .stdin(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let pid = shell.id().to_string();
+        let read = || {
+            let output = Command::new("/bin/sh")
+                .args(["-c", DETAILS_SCRIPT_PS, "aidevbridge-panes"])
+                .args(["abtest_no_server", "%7", &pid])
+                .stdin(Stdio::null())
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+            String::from_utf8(output.stdout).unwrap()
+        };
+        // The hex of "/bin/sleep" and its line end; until then the processes
+        // may still be copies of the shell that starts them.
+        let sleep = "G %7 2f62696e2f736c6565700a";
+        assert_eq!(decode_bytes(&sleep[5..]).unwrap(), b"/bin/sleep\n");
+        let mut stdout = read();
+        for _ in 0..50 {
+            if stdout.lines().any(|line| line == sleep) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            stdout = read();
+        }
+        let group = format!("-{pid}");
+        let _ = Command::new("/bin/kill")
+            .args(["-9", "--", &group])
+            .status();
+        let _ = shell.kill();
+        let _ = shell.wait();
+
+        let details = parse_details(&stdout);
+        let pane = details
+            .get(&PaneId(7))
+            .unwrap_or_else(|| panic!("{stdout}"));
+        assert_eq!(pane.title, None, "{stdout}");
+        assert_eq!(pane.children.len(), 1, "{stdout}");
+        assert!(pane.children[0].ends_with("sh"), "{stdout}");
+        assert_eq!(pane.grandchildren, ["/bin/sleep"], "{stdout}");
+        assert_eq!(stdout.lines().count(), 3, "{stdout}");
     }
 }
