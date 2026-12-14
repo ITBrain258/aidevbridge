@@ -1,6 +1,6 @@
 # aidevbridge: status and open points
 
-**Status:** Version `0.3.15` of 2026-12-14 (tag `v0.3.15` on the merge commit of the release pull request).
+**Status:** Version `0.3.15` of 2026-12-14 (tag `v0.3.15` on `d737a0c`, PR #149).
 
 What each release brought is in the [CHANGELOG](../CHANGELOG.md). `main` is
 protected by a ruleset. Since 2026-11-15 pure prose may go straight to `main`;
@@ -286,6 +286,38 @@ The full German text of each point, as of 2026-12-08, is in the
   - **Still to check:** a Ctrl+click in the app window, by hand.
 
 ## Last check
+
+At release 0.3.15 (2026-12-14, tag `v0.3.15` on `d737a0c`, PR #149):
+- The content is #148, the final check of macOS and Windows hosts described
+  below, with its five fixes in the app. The maintainer asked for this
+  release on 2026-12-14.
+- The audit and the dry runs with **release** on the head `29f666c`
+  (Packages 49361736143, Android 49361742608) were green, and so were the
+  tag runs (Android 49371226878 at the first attempt, Packages 49371226899
+  at the fourth). GitHub had no macOS runner for a job several times that
+  evening and cancelled it after a quarter of an hour: the macOS build of
+  the dry run once, the macOS build of the tag run twice and its install
+  test on Apple silicon once, and `rust (macos)` on `main`. Each time
+  only the jobs that had not run were repeated, so every package was built
+  once. The Android build stopped three times earlier that day on "429 Too
+  Many Requests" from Maven Central and passed when repeated.
+- The six release assets are consistent: checksums in the text, the API and
+  the `.sha256` file, five attestations for the tag and `d737a0c`, APK
+  versionCode 3015 with the known certificate. The Play upload was skipped
+  (no service account).
+- Two neutral fact checks of the release texts, one against the code and
+  the measurements and one as a reader, found claims that said more than
+  was measured or read, fixed before the dry runs: the read of titles and
+  programs covers each session's active pane, not all panes; only the
+  status of a running Claude is independent of it; the Windows worker
+  searches again after a miss, not on every request; what was shown with a
+  stand-in or on the development PC is named as such; the store texts leave
+  out Claude Code, which was not measured.
+- No new live run for the release head: it differs from the code validated
+  in #148 only in the version places, the texts, the license selections,
+  the pictures and one comment.
+- Not checked: the real window with the 0.3.15 packages, an Android device,
+  a screen reader.
 
 After release 0.3.14, a final check of the macOS and Windows hosts
 (2026-12-14, PR #148, on `c8c5854` and then on the PR's code):
