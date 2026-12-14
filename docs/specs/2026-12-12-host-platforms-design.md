@@ -518,6 +518,14 @@ Once, as the standard account, the worker ended after a list that took
 7 s, and the next start ended at once. Repeated runs did not show it again,
 and the cause is not known.
 
+On 2026-12-14, with the warning in place of the block (§5, PR #146), the
+live suite passed on the Windows test host:
+- as the standard account, with Claude: Claude's status "waiting (dialog
+  open)";
+- as the admin account: the poll, the list and the folders worked before
+  any host check, and the host check warned with the reason and blocked
+  nothing.
+
 ### 10.7 Still open
 
 - The attach confirmation and detach of §3.3.
@@ -526,13 +534,12 @@ and the cause is not known.
   found that psmux 3.4.0 captures and ends a session by `$id` or `=name`,
   without a pane ID, and takes the `-c` folder literally, also with `#(…)`.
 - The title status of Codex and Grok on Windows, and the busy and idle
-  statuses of Claude seen live.
+  statuses of Claude seen live on Windows.
 - A password login without administrator rights; Windows PowerShell as
   the default shell with the finished commands.
 - A Windows column in the hand acceptance (`docs/abnahme-handarbeit.md`),
   checked by hand with keyboard and screen reader, and the Claude status
-  in the app. Since the admin account gets only the host check, the
-  Claude status needs Claude Code for the standard account.
+  in the app.
 
 ## 11. What phase 3a built (addendum of 2026-12-13)
 
@@ -694,6 +701,8 @@ within that second. Everything else on the list of the gaps measurement
 - the terminal device;
 - the terminal of fd 0.
 
+The maintainer accepted this weaker check on 2026-12-14 (PR #145).
+
 ### 12.3 The agent of a pane
 
 On macOS, `DETAILS_SCRIPT` reads the children and grandchildren of each
@@ -761,8 +770,32 @@ Two findings changed more than the macOS scripts:
 - **The live title test.** On the Mac its dummy agents are signed copies of
   `/bin/bash`, and its helper counts children through `ps`.
 
+On 2026-12-14, the app itself ran against the test Mac. It was a debug
+build of the release head, with its own settings, driven through the
+WebView's DevTools protocol. It went through:
+- the first run, with the new texts and the host key question;
+- the host check: macOS, tmux 3.8, base64 and the socket folder, all
+  ticked;
+- Save host, and the folder tree of "New session" with the Mac's folders;
+- a new session, whose terminal opened with the prompt in its first row,
+  without an empty line above it;
+- 60 lines of output;
+- Claude Code started in a throwaway folder: the session's status went
+  from Unknown to Idle and Busy;
+- closing and reopening the terminal;
+- End session, after which no tmux server was left.
+
+Claude was then ended over SSH, since Ctrl+C sent through the DevTools
+protocol did not reach it. Killed that way, it left its mouse tracking and
+its theme reports (mode 2031) on in the pane, so after the reopen a wheel
+turn and a theme report reached the shell as text. Whether the reopened
+terminal showed the history above the screen was therefore not checked in
+the app; the live suites check it on the Mac.
+
 ### 12.8 Still open
 
 - The stall test on macOS: fewer bytes arrive than the ack window holds.
 - What `lsof` shows for an executable replaced while it runs.
-- Apple silicon and Homebrew's tmux 3.8a.
+- Apple silicon and Homebrew's tmux 3.8a. Homebrew's installer stops on an
+  Intel Mac (measured 2026-12-13), so the test Mac has MacPorts.
+- A password or ssh-agent login on the Mac; the runs used a key file.

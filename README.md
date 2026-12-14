@@ -157,9 +157,10 @@ A Windows host needs psmux 3.4.0 in place of tmux
 3. Choose **Save host**, then **New session** under the host, and pick a working
    directory, or create one there with **New folder**.
 4. Start your agent in that terminal, for example `claude` or `codex`. Its status
-   appears next to the session.
+   appears next to the session; on a Windows host only Claude's.
 
-Sessions you started with plain `tmux` show up as well, under **tmux sessions**.
+On Linux and macOS hosts, sessions you started with plain `tmux` show up as well,
+under **tmux sessions**.
 
 ## Documentation
 

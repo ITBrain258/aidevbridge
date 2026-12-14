@@ -14,13 +14,13 @@
     "features": [
       "tauri/custom-protocol"
     ],
-    "product_version": "0.3.13"
+    "product_version": "0.3.14"
   },
   "base_selection": {
     "path": "docs/release/license-selection.windows-x64.json",
     "selection_id": "aidevbridge-windows-x64-2026-10-20",
-    "bytes": 1064028,
-    "sha256": "62cf7381e015c3aada9511a4865c267d40271766f7fd863fd8b4ca90fc30a4c9"
+    "bytes": 1066016,
+    "sha256": "28eec0b63941da018f1cbfc1193dd898c72d6f7b968bd9416e217d2a518567bc"
   },
   "method": [
     "Start from the reviewed Windows x64 selection. Every cargo package of the macOS graph that the Windows selection covers keeps its decision, selected license and texts; only role, features and platform-specific wording change.",
