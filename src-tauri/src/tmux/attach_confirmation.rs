@@ -384,13 +384,16 @@ printf 'P|%s|%s|%s|%s|%s|%s\n' "$pid" "$ticks" "$uid" "$device" "$terminal" "$st
 // seconds since the epoch, and the terminal device `major/minor` as the
 // macOS dev_t. Only `ps` and `date` get LC_ALL=C and TZ=UTC; the tmux client
 // this shell becomes keeps the session's locale. A process without a
-// terminal (`??`) fails.
+// terminal (`??`) fails. `ps`, `date` and `lsof` are named by their paths in
+// both macOS scripts: another `date` earlier on the account's `PATH`, such
+// as the one of GNU coreutils, does not know `-j`, and the open would fail
+// (measured 2026-12-14).
 const WRAPPER_PS: &str = r#"set -efu
 nonce=$1
 shift
-stamp=$(LC_ALL=C TZ=UTC ps -o lstart= -p $$)
-start=$(set -- $stamp; LC_ALL=C TZ=UTC date -j -u -f '%a %b %e %T %Y' "$*" +%s)
-tdev=$(set -- $(ps -o tdev= -p $$); printf '%s' "$*")
+stamp=$(LC_ALL=C TZ=UTC /bin/ps -o lstart= -p $$)
+start=$(set -- $stamp; LC_ALL=C TZ=UTC /bin/date -j -u -f '%a %b %e %T %Y' "$*" +%s)
+tdev=$(set -- $(/bin/ps -o tdev= -p $$); printf '%s' "$*")
 case $tdev in *[!0-9/]* | */*/*) exit 1 ;; [0-9]*/[0-9]*) ;; *) exit 1 ;; esac
 device=$((${tdev%/*} * 16777216 + ${tdev#*/}))
 uid=$(id -u)
@@ -404,7 +407,7 @@ exec "$@"
 // second and the terminal of fd 0, in the order of `PROCESS`.
 const PROCESS_PS: &str = r#"set -efu
 pid=$1
-row=$(LC_ALL=C TZ=UTC ps -o stat=,uid=,ruid=,svuid=,tdev=,lstart= -p "$pid")
+row=$(LC_ALL=C TZ=UTC /bin/ps -o stat=,uid=,ruid=,svuid=,tdev=,lstart= -p "$pid")
 set -- $row
 test "$#" -eq 10
 state=$(printf '%.1s' "$1")
@@ -415,8 +418,8 @@ tdev=$5
 case $tdev in *[!0-9/]* | */*/*) exit 1 ;; [0-9]*/[0-9]*) ;; *) exit 1 ;; esac
 device=$((${tdev%/*} * 16777216 + ${tdev#*/}))
 shift 5
-start=$(LC_ALL=C TZ=UTC date -j -u -f '%a %b %e %T %Y' "$*" +%s)
-names=$(lsof -a -p "$pid" -d 0 -Fn -n -P -w)
+start=$(LC_ALL=C TZ=UTC /bin/date -j -u -f '%a %b %e %T %Y' "$*" +%s)
+names=$(/usr/sbin/lsof -a -p "$pid" -d 0 -Fn -n -P -w)
 terminal=$(printf '%s\n' "$names" | sed -n 's/^n//p')
 test -n "$terminal"
 test "$(printf '%s\n' "$terminal" | wc -l)" -eq 1

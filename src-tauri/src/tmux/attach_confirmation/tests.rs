@@ -627,3 +627,20 @@ fn a_macos_host_gets_the_ps_scripts_and_the_same_guard() {
     )
     .unwrap();
 }
+
+/// `ps`, `date` and `lsof` are named by their paths in both macOS scripts:
+/// with another `date` earlier on the account's PATH, one that does not
+/// know `-j`, the wrapper would end before its line and the open would fail.
+#[test]
+fn the_macos_scripts_name_ps_date_and_lsof_by_path() {
+    assert_eq!(WRAPPER_PS.matches("/bin/ps -o ").count(), 2);
+    assert_eq!(WRAPPER_PS.matches("/bin/date -j ").count(), 1);
+    assert_eq!(PROCESS_PS.matches("/bin/ps -o ").count(), 1);
+    assert_eq!(PROCESS_PS.matches("/bin/date -j ").count(), 1);
+    assert_eq!(PROCESS_PS.matches("/usr/sbin/lsof -a ").count(), 1);
+    for script in [WRAPPER_PS, PROCESS_PS] {
+        for bare in [" ps -", "(ps -", " date -", "(date -", " lsof -", "(lsof -"] {
+            assert!(!script.contains(bare), "{bare}");
+        }
+    }
+}
