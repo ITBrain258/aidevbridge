@@ -82,22 +82,31 @@ it means, even though the warning triangle keeps the two apart.
 
 ### 3.3 Changing the theme
 
-When the user picks another theme, the accent goes along while it is the
-theme's own, and an accent the user picked stays (`themeWithBase`):
+When the user picks another theme, the accent goes along while it follows the
+theme, and an accent the user picked stays (`themeWithBase`):
 
-| Before | Click | After |
+| Before | Choice | After |
 | --- | --- | --- |
 | Graphite, Turquoise (its own) | Mocha | Mocha, Orange |
 | Mocha, Violet (picked) | Pine | Pine, Violet |
-| Graphite, Orange (picked) | Mocha | Mocha, Orange: now Mocha's own |
-| Mocha, Orange (its own) | Plum | Plum, Pink |
+| Graphite, Violet (picked) | Slate, Midnight, Mocha, one after the other | Mocha, Violet |
+| Mocha, Violet (picked) | the swatch Orange, then Plum | Plum, Pink |
 
-There is no stored flag that says "the accent follows the theme". The accent
-counts as the theme's own exactly when it equals `DEFAULT_ACCENT` of the base
-(`hasThemeAccent`). The third row shows the consequence: a picked accent that
-meets the own accent of the theme it arrives on is that theme's accent from
-then on. The page shows this state in words (§5.3), so it never happens
-unseen.
+Whether the accent follows is held by the open page, not stored:
+- When the page opens, it is read from the pair: the accent follows exactly
+  when it equals `DEFAULT_ACCENT` of the base (`hasThemeAccent`).
+- From then on the swatches set it: the theme's own swatch means "follow", any
+  other one is a pick that stays.
+
+The third row is why the page holds it. The arrow keys choose every theme on
+the way, and Midnight brings Violet: read from the pair alone, the picked
+Violet would count as Midnight's own there and be replaced by Orange one step
+later.
+
+What remains of having no stored flag: a picked accent that equals the own
+accent of its theme follows the theme the next time the page opens. On such a
+theme the hint reads "Violet · theme default" (§5.3), and the cards go on
+showing Violet while the page stays open.
 
 ### 3.4 Storage
 
@@ -136,7 +145,30 @@ set in OKLCH:
 - The six hues are set per theme in lightness, chroma and hue: Midnight, almost
   black and neutral, carries the most chroma; Slate, Mocha, Plum and Pine are
   quieter and lean towards their base.
-- Each bright hue is its hue with 0.06 more lightness and 0.82 of the chroma.
+- Each bright hue is derived from its hue, lighter and with less chroma.
+
+The inputs, as lightness, chroma and hue in OKLCH; for the greys, chroma `c`
+and hue `h`:
+
+| Theme | Greys c, h | Text L | Red | Green | Yellow | Blue | Magenta | Cyan |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Slate | 0.022, 258 | 0.86 | 0.745 0.135 12 | 0.80 0.14 150 | 0.835 0.105 88 | 0.74 0.135 260 | 0.79 0.125 309 | 0.82 0.10 205 |
+| Midnight | 0.006, 262 | 0.885 | 0.735 0.185 24 | 0.82 0.20 146 | 0.86 0.15 92 | 0.745 0.15 256 | 0.775 0.165 312 | 0.825 0.125 200 |
+| Mocha | 0.022, 72 | 0.865 | 0.735 0.14 30 | 0.78 0.125 135 | 0.835 0.125 78 | 0.75 0.105 252 | 0.775 0.105 335 | 0.815 0.085 192 |
+| Plum | 0.026, 302 | 0.865 | 0.745 0.14 12 | 0.82 0.125 158 | 0.85 0.10 86 | 0.755 0.12 272 | 0.785 0.145 325 | 0.825 0.095 218 |
+| Pine | 0.02, 165 | 0.87 | 0.74 0.13 30 | 0.81 0.16 147 | 0.84 0.12 102 | 0.75 0.11 250 | 0.78 0.105 335 | 0.815 0.09 195 |
+
+From them:
+- text: the lightness of the table with 0.7 c;
+- the selection text and bright white: lightness 0.963 with 0.3 c;
+- white: 0.81 with 0.8 c; bright black: 0.565 with 1.2 c; black: 0.205 with
+  0.6 c;
+- a bright hue: the lightness of its hue plus 0.06, at most 0.9, with 0.82 of
+  its chroma.
+
+A colour outside sRGB loses chroma in steps of 3 % until it is inside; then
+each channel is rounded to 8 bits. The values in `src/terminal-palette.ts`
+are the result.
 
 ### 4.3 What every palette keeps
 
@@ -224,11 +256,17 @@ with the chosen session in the accent, and one focused tile on the terminal
 surface with the accent as its frame. The lines in the tile are bars in the
 colours of the theme's palette: green and the default text, blue, magenta and
 yellow, bright black, cyan and red. The window is decoration
-(`aria-hidden`); the name below it is all a screen reader gets.
+(`aria-hidden`); the name of a card is the name of its theme.
 
 `data-accent` of a card is the accent a click on that card gives (§3.3): while
-the accent is the theme's own, every card shows its own accent, and with a
+the accent follows the theme, every card shows its own accent, and with a
 picked accent every card shows that accent.
+
+Choosing a theme can therefore change the accent, and only the hidden window
+shows it. So each theme radio is described (`aria-describedby`) by a line
+that names that accent, "Accent color: Orange". The six lines stand in the
+group, outside the cards and not shown; a screen reader reads the line after
+the name of the theme.
 
 The chosen card has the accent as its border, 2 px together with an inset
 shadow, its name in semibold and a tick. A card under the pointer shows a
@@ -264,7 +302,7 @@ focus ring is drawn inside it.
 Two tab stops, one per group, each on its chosen radio; the arrow keys move
 within a group and choose at once, as native radios do. Moving through the
 themes takes the accent along by the rule of §3.3, so the tab stop of the
-accent group moves with it.
+accent group moves with it; a picked accent stays on the whole way.
 
 As before, a choice applies at once and is written 150 ms after the last
 change, at the latest when the section or the dialog closes.
@@ -282,6 +320,7 @@ colours (`forced-color-adjust: none`), the chosen card gets a dashed outline in
 | `settings.theme` | Theme |
 | `settings.theme.note` | A theme sets the surfaces, the terminal colors and an accent color of its own. |
 | `settings.theme.<base>` | Graphite, Slate, Midnight, Mocha, Plum, Pine (the names the backgrounds had) |
+| `settings.theme.accentOf` | Accent color: {name} (read by screen readers only) |
 | `settings.accent` | Accent color (unchanged) |
 | `settings.accent.themeDefault` | {name} · theme default |
 | `settings.accent.custom` | {name} · theme default is {default} |
@@ -313,7 +352,9 @@ Checked on 2026-12-14:
   six themes. The terminal printed the 16 colours as text, bold, dim, inverse
   and as background, with samples from the 256-colour table and RGB; xterm.js
   drew each theme's palette and left the 256-colour and RGB samples alone.
-- In the same setup: the changes of §3.3 by click and with the arrow keys, the
+- In the same setup: the changes of §3.3 by click and with the arrow keys,
+  among them a picked accent on the way through the theme that brings it, an
+  open terminal taking the palette of the theme chosen in the dialog, the
   stored id after the delay and after closing, a card under the pointer, an
   unknown stored value, a forced-colours emulation, and the compact view at
   484 and 360 px.

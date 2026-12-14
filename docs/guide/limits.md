@@ -6,6 +6,12 @@
   when creating a session; code signing, automatic updates and winget.
 - **Shortcuts are fixed:** Settings → Shortcuts lists them; choosing your
   own is not planned. (macOS variants with ⌘ are a separate point, below.)
+- **Themes and a program's own colours:** a theme sets the terminal's default
+  text, its background and the 16 ANSI colours. A program that takes its
+  colours from the 256-colour table or as RGB keeps them in every theme.
+  Claude Code (measured with 2.1.346) does that for nearly all of its
+  colours, so in its sessions a theme changes the text, the links and the
+  background. The app has dark themes only and does not follow the system.
 - **Installers:** `npm run build:windows` builds and checks MSI, setup EXE
   and ZIP, `npm run build:macos` the macOS disk image. They are unsigned (the
   disk image ad-hoc signed). For every release the packages workflow installs

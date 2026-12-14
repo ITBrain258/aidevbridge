@@ -885,7 +885,9 @@ open from them and from point 7 of the status.
    with the result of the host check, the sentence under "Show tmux
    sessions", the names of the buttons in the icon rail, the switches under
    Appearance, the status in the row of the focused tile, and the head of the
-   waiting lane.
+   waiting lane. Under Appearance, each theme is read with the accent it
+   brings ("Mocha", then "Accent color: Orange"), and each swatch with its
+   name; the theme's own says "(theme default)".
 
 **E. Still open from the older sections**
 
