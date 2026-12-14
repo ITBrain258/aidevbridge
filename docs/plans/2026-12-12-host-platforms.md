@@ -102,12 +102,12 @@ guide under `docs/guide/`, and the changes go into `CHANGELOG.md`. The release
 version is decided by the maintainer. Done with PR #146 and release 0.3.14;
 the two systems have their sections in the [host guide](../guide/hosts.md).
 
-## After the release
+## After release 0.3.14
 
 A final check on 2026-12-14 ran everything again on all four test hosts and
-fixed six findings (PR #148, spec §13,
-[report](../messungen/messung-2026-12-14-host-platforms-final-check.md)),
-which shipped with 0.3.15.
+fixed six findings, five in the app and one in a test (PR #148, spec §13,
+[report](../messungen/messung-2026-12-14-host-platforms-final-check.md)).
+They shipped with 0.3.15.
 What stays open is in [`stand.md`](../stand.md), point 23.
 
 ## Notes

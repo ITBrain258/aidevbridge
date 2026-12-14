@@ -814,8 +814,8 @@ opening.
 After release 0.3.14 everything ran again on all four test hosts, also on
 the tmux 3.3a VM that could not be reached for phases 3b and 4. The
 [report](../messungen/messung-2026-12-14-host-platforms-final-check.md) has
-the runs and the figures. Six findings changed the code (PR #148, shipped
-with 0.3.15):
+the runs and the figures. Six findings changed the code, five in the app
+and one in a test (PR #148, shipped with 0.3.15):
 
 - **Worker, finding a program (§10.2).** The worker no longer keeps a miss.
   It searches the `PATH` folders for `<name>.exe` itself. After a miss it
@@ -839,9 +839,9 @@ with 0.3.15):
   all panes, and one `hexdump` with a second `awk` for all executables;
   the lines are the same. The shell picks a pane's lines by splitting at
   line ends and not with here-documents, which the shell of macOS reads
-  from a temp file. Sixteen panes with four processes each take 0.45 s on
-  the test Mac; the script of 0.3.14 took 1.8 to 2.2 s of the one second
-  the read has.
+  from a temp file. The read has one second. Sixteen panes with four
+  processes each take 0.41 to 0.47 s on the test Mac; the script of 0.3.14
+  took 1.7 to 2.2 s.
 - **Host check, socket folder.** `${TMUX_TMPDIR:-/tmp}` without `TMPDIR`:
   tmux does not use it, and macOS sets it for every SSH command.
 - **The stall test (§12.8).** It floods 256 ack windows. With it the stall

@@ -161,8 +161,8 @@ GNU coreutils themselves were not installed on the test Mac; the foreign
 
 ### 5. macOS: reading the pane details took longer than its second
 
-The app reads the titles and the programs of all panes of a socket in one
-command that has one second. If it runs out, the status that comes from
+The app reads the title and the programs of each session's active pane on
+a socket in one command that has one second. If it runs out, the status that comes from
 titles (Codex, Grok) keeps its last value, marked stale; Claude's status
 has its own source.
 

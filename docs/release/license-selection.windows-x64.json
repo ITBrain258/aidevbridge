@@ -1375,7 +1375,7 @@
           {
             "path": "src-tauri/src/status/title.rs",
             "bytes": 45777,
-            "sha256": "0debd2cc8b0d6282fb412a80fa08b279734ee3ce622614cf5e4923c133c16d5c"
+            "sha256": "a759e4a66410a50a9f3a4637e56783861082ee643d00535c2929e43bad258b25"
           },
           {
             "path": "src-tauri/src/tmux/attach_confirmation.rs",
