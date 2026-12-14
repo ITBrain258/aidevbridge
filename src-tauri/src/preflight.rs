@@ -202,17 +202,17 @@ pub async fn run(t: &dyn Transport) -> anyhow::Result<PreflightReport> {
     let b64 = t
         .exec(&remote::build(&["sh", "-c", "command -v base64"]))
         .await?;
-    // `TMUX_TMPDIR` before `TMPDIR`: tmux itself puts its socket under
-    // `TMUX_TMPDIR` if set, and only then falls back to `TMPDIR` and `/tmp`
-    // (see `tmux(1)`, section "FILES"). A probe that checks only `TMPDIR`
-    // could report a writable `TMPDIR` while the `TMUX_TMPDIR` tmux really
-    // uses is not writable, and the preflight would wrongly report that all
-    // is well.
+    // The folder tmux puts its socket folder in: `TMUX_TMPDIR` if set,
+    // else `/tmp` (tmux.c, make_label; `tmux::client` builds the socket
+    // path the same way). `TMPDIR` plays no part: with it set to another
+    // folder, tmux 3.3a, 3.6 and 3.8 made their socket under `/tmp`
+    // (measured 2026-12-14). macOS sets `TMPDIR` for every SSH command, so
+    // a probe that took it before `/tmp` checked a folder tmux never uses.
     let dir = t
         .exec(&remote::build(&[
             "sh",
             "-c",
-            "test -w \"${TMUX_TMPDIR:-${TMPDIR:-/tmp}}\"",
+            "test -w \"${TMUX_TMPDIR:-/tmp}\"",
         ]))
         .await?;
     Ok(PreflightReport {
@@ -546,10 +546,8 @@ mod run_tests {
         assert!(!report.socket_dir_writable);
     }
 
-    /// tmux takes `TMUX_TMPDIR` before `TMPDIR` (see `tmux(1)`, section
-    /// "FILES"), so the socket folder probe has to check in exactly this
-    /// order, or the preflight reports a writable `TMPDIR` while the
-    /// `TMUX_TMPDIR` tmux really uses is not writable.
+    /// The probe checks the folder tmux uses: `TMUX_TMPDIR` if set, else
+    /// `/tmp`, and never `TMPDIR`.
     ///
     /// Every line made by `remote::build` carries its arguments base64
     /// encoded (see `remote::command::build`), so a plain `str::contains` on
@@ -558,17 +556,14 @@ mod run_tests {
     /// `tmux::client` and `transport::russh_transport`) makes the actual
     /// command readable again.
     #[tokio::test]
-    async fn socket_dir_probe_checks_tmux_tmpdir_before_tmpdir() {
+    async fn socket_dir_probe_checks_tmux_tmpdir_or_tmp_and_never_tmpdir() {
         let t = ScriptedTransport::new(vec![ok("tmux 3.3a\n"), ok(""), ok("")]);
         let _ = run(&t).await.unwrap();
         let calls = t.calls.lock().unwrap();
         let argv = crate::remote::command::decoded_argv(&calls[2]);
-        let script = argv.last().expect("sh -c erwartet ein Skript-Argument");
-        assert!(
-            script.contains("TMUX_TMPDIR"),
-            "die Socket-Verzeichnis-Sonde muss TMUX_TMPDIR pruefen, bevor sie auf TMPDIR \
-             zurueckfaellt: {script}"
-        );
+        let script = argv.last().expect("sh -c takes a script");
+        assert_eq!(script, "test -w \"${TMUX_TMPDIR:-/tmp}\"");
+        assert_eq!(script.matches("TMPDIR").count(), 1, "{script}");
     }
 
     /// EVERY line made by `remote::build` needs `base64 -d` in its own prelude

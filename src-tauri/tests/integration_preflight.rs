@@ -21,7 +21,7 @@ async fn run_finds_all_three_blocking_requirements_satisfied_on_the_real_vm() {
     assert!(report.has_base64, "base64 fehlt auf dem Testhost");
     assert!(
         report.socket_dir_writable,
-        "Socket-Verzeichnis (${{TMUX_TMPDIR:-${{TMPDIR:-/tmp}}}}) ist nicht beschreibbar"
+        "the socket folder (${{TMUX_TMPDIR:-/tmp}}) is not writable"
     );
     assert!(
         report.blocking_problem().is_none(),
