@@ -220,7 +220,9 @@ while ($reader.MoveNext()) {
     $fault = $null
     if ($p.WaitForExit([int]$req.ms)) { $p.WaitForExit(); $code = $p.ExitCode }
     else { try { $p.Kill() } catch {}; $code = 0; $fault = 'deadline' }
-    [void]$ot.Wait(2000); [void]$et.Wait(2000)
+    # Both together: a child of the program that lives on keeps both open,
+    # and the app waits three seconds past the deadline for this answer.
+    [void][Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($ot, $et), 2000)
     Send-Answer $id $code $ob.ToArray() $eb.ToArray() $fault
   } catch {
     Send-Answer $id 0 $none ([Text.Encoding]::UTF8.GetBytes($_.Exception.Message)) 'start'

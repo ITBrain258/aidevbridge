@@ -25,7 +25,7 @@ const SCRIPT: &str = include_str!("worker.ps1");
 
 /// How much longer than a program's own deadline the app waits for its
 /// answer: the worker ends the program at the deadline and then still
-/// collects its output for up to two seconds.
+/// collects its output for up to two seconds, both streams together.
 const ANSWER_GRACE: Duration = Duration::from_secs(3);
 /// Kept free before a caller's deadline for the answer's way back.
 const MARGIN: Duration = Duration::from_millis(300);
@@ -562,9 +562,7 @@ mod tests {
             }
 
             fn line(&mut self) -> String {
-                self.lines
-                    .recv_timeout(ANSWER)
-                    .expect("the worker answers")
+                self.lines.recv_timeout(ANSWER).expect("the worker answers")
             }
 
             fn call(&mut self, mut request: Value) -> Reply {
@@ -650,6 +648,30 @@ mod tests {
             assert_eq!(after.code, 0);
         }
 
+        /// A program ended at its deadline whose own child lives on and keeps
+        /// both outputs open: `cmd` starts `ping`, which runs for about seven
+        /// seconds. The worker waits for the two outputs together, two
+        /// seconds, so its answer comes within the grace the app gives it;
+        /// one wait after the other came to four seconds, and the app took
+        /// the worker for lost.
+        #[test]
+        fn a_child_that_keeps_the_outputs_open_delays_the_answer_within_the_grace() {
+            let mut worker = Local::start();
+            // The first request also pays for what PowerShell loads once.
+            assert_eq!(worker.run("whoami", &[], 20_000).fault, None);
+            let limit = Duration::from_millis(700);
+            let started = std::time::Instant::now();
+            let hung = worker.run("cmd", &["/c", "ping -n 8 127.0.0.1"], 700);
+            let took = started.elapsed();
+            assert_eq!(hung.fault.as_deref(), Some("deadline"));
+            // The child did hold the outputs: the wait ran its full time.
+            assert!(took >= limit + Duration::from_millis(1900), "{took:?}");
+            assert!(took < limit + ANSWER_GRACE, "{took:?}");
+            let after = worker.run("whoami", &[], 20_000);
+            assert_eq!(after.fault, None);
+            assert_eq!(after.code, 0);
+        }
+
         #[test]
         fn folders_drives_and_processes_answer_in_their_line_formats() {
             let mut worker = Local::start();
@@ -667,7 +689,10 @@ mod tests {
             let drives = worker.call(json!({ "op": "drives" }));
             let drives = crate::remote::dirs::parse(&drives.out).expect("the drives");
             assert_eq!(drives.path, "/");
-            assert!(drives.entries.iter().all(|d| d.len() == 3 && d.ends_with(":/")));
+            assert!(drives
+                .entries
+                .iter()
+                .all(|d| d.len() == 3 && d.ends_with(":/")));
             assert!(!drives.entries.is_empty());
             let table = worker.call(json!({ "op": "processes" }));
             assert_eq!(table.fault, None);
