@@ -836,8 +836,10 @@ the runs and the figures. Six findings changed the code (PR #148):
   `tmux` and `claude` still come from the `PATH` of §11.1.
 - **Pane details on macOS (§12.3).** One `awk` over the process table for
   all panes, and one `hexdump` with a second `awk` for all executables;
-  the lines are the same. Sixteen panes with four processes each take
-  0.55 s on the test Mac; the script of 0.3.14 took 2 s of the one second
+  the lines are the same. The shell picks a pane's lines by splitting at
+  line ends and not with here-documents, which the shell of macOS reads
+  from a temp file. Sixteen panes with four processes each take 0.45 s on
+  the test Mac; the script of 0.3.14 took 1.6 to 2.2 s of the one second
   the read has.
 - **Host check, socket folder.** `${TMUX_TMPDIR:-/tmp}` without `TMPDIR`:
   tmux does not use it, and macOS sets it for every SSH command.

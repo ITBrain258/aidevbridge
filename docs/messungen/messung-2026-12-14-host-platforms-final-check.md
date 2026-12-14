@@ -172,19 +172,22 @@ panes whose shell runs a child with three children (`mac-details.txt`):
 
 | Panes | Script of 0.3.14 | Changed script |
 | --- | --- | --- |
-| 4 | 0.53 to 0.72 s | 0.20 to 0.22 s |
-| 8 | 0.96 to 1.15 s | 0.26 to 0.35 s |
-| 12 | 1.41 to 1.61 s | 0.38 to 0.44 s |
-| 16 | 1.99 to 2.18 s | 0.53 to 0.58 s |
+| 4 | 0.46 to 0.47 s | 0.14 to 0.16 s |
+| 8 | 0.88 to 0.96 s | 0.21 to 0.23 s |
+| 12 | 1.33 to 1.49 s | 0.30 to 0.31 s |
+| 16 | 1.75 to 1.93 s | 0.41 to 0.47 s |
 
-So with 0.3.14 the read ran out of time from about eight such panes on,
-before the time of the SSH command itself.
+The script of 0.3.14 varied between runs: an earlier run of the same day
+gave 0.96 to 1.15 s for eight panes and 1.99 to 2.18 s for sixteen
+(`mac-details-first.txt`). So with 0.3.14 the read ran out of time from
+about eight such panes on, before the time of the SSH command itself.
 
 - The change: one `awk` walks the process table for all panes; one
   `hexdump` writes all executables, a byte per line, and a second `awk`
   puts each path together, cut to the 4097 bytes of the Linux script and
-  marked when it ends in `/codex`; the shell picks each pane's lines. Per
-  pane, only the title is still read by a process of its own.
+  marked when it ends in `/codex`; the shell picks each pane's lines by
+  splitting the two lists at line ends. Per pane, only the title is still
+  read by a process of its own.
 - The output is the same byte for byte, compared on the same panes: a pane
   without a child, an executable under a path with a space, one whose path
   ends in `/codex` (with the `K` line of a Codex settings file), one under
@@ -192,7 +195,18 @@ before the time of the SSH command itself.
   title, a shell with a child and grandchildren, and a pane whose process
   is gone.
 - A new test runs the script itself on a Mac against a shell with a child
-  and a grandchild. CI runs it on its macOS runner, which is Apple silicon.
+  and a grandchild. CI ran it on its macOS runner, which is Apple silicon,
+  and it passed there.
+- The first version of the change picked a pane's lines with
+  here-documents (`mac-details-first.txt`, 0.53 to 0.58 s for sixteen
+  panes). `/bin/sh` of macOS and zsh read a here-document from a regular
+  file, dash from a pipe, so that version needed a temp folder it can write
+  to, which the script of 0.3.14 did not. A reader of the changes pointed
+  this out. The version without them gives the same output under
+  `/bin/sh`, bash, dash and zsh as `sh`. With `TMPDIR` naming a folder
+  that does not exist, both versions printed every line, so the shell falls
+  back to another folder; a Mac without any temp folder it can write to
+  was not produced.
 
 Seen on the way: `lsof` writes the non-ASCII bytes of a path as `\xc3\xb6`.
 The agent is known by the file name of its executable, so only an agent
@@ -230,6 +244,11 @@ At `b7540ac` (`live-runs-after.txt`):
 | Windows, standard account | 2 of 2 | not for Windows | "idle" |
 | Windows, administrator account | 2 of 2 | not for Windows | not run |
 
+The last change, the pane details script without here-documents
+(`c9ad4b4`, finding 5), touches only the macOS script. After it the seven
+live suites ran again on the test Mac, 49 of 49; the other figures of the
+table are those of `b7540ac`.
+
 On the Windows host the first poll, which starts the worker, took 2.3 s and
 the second 42 ms; a new session 0.53 s, a list 0.09 to 0.40 s, opening a
 terminal 27 ms. The runs before the changes gave the same times within
@@ -237,7 +256,8 @@ their spread.
 
 On the development PC: `cargo fmt`, `cargo clippy -D warnings` and the whole
 hermetic suite (835 unit tests and the integration tests without a host)
-passed.
+passed at `b7540ac`; after `c9ad4b4`, the first two and the tests of the
+status module again.
 
 The app itself ran in its real window against the Windows test host
 (`app-run.txt`): the first run with psmux missing and "Check again" after
@@ -279,3 +299,17 @@ shows a failure:
   not again when it is opened.
 - A Windows host has no history above the screen, no attach confirmation
   and no Codex or Grok status (spec §10.7).
+
+A second reader saw only the changes of this check, after they were made,
+and found no defect. Besides the here-documents of finding 5 it noted,
+unmeasured:
+
+- A program that is missing is now searched on every request for it, so on
+  a Windows host without Claude Code every status read walks the `PATH`
+  and reads it from the registry. A `PATH` folder on a share that does not
+  answer would hold up each of these reads, where it held up one before.
+- The test of finding 2 allows the answer three seconds past the limit and
+  the worker waits two, so a loaded CI machine has one second to spare.
+- With `TMUX_TMPDIR` naming a folder that does not exist, newer tmux may
+  fall back to `/tmp` while the host check reports the folder as not
+  writable. That was so before this check.
