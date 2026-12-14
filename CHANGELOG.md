@@ -6,7 +6,7 @@ privately, still under the name agentbridge.
 
 ## [Unreleased]
 
-## [0.3.16] - 2026-12-14
+## [0.3.16] - 2026-12-15
 
 The six backgrounds are now themes: a theme sets the surfaces, the terminal colours and an accent colour, and the seven accent colours stay as a second choice. Changing the theme now changes the accent too, unless you picked one that is not the theme's own. With Slate, Midnight, Mocha, Plum or Pine the terminal colours look different after the update; with Graphite, the default, they stay. A colour that a program picks itself stays in every theme.
 
