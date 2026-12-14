@@ -4738,8 +4738,8 @@ const PSMUX_VERSION: &str = "tmux 3.4.0\npsmux 3.4.0 (20aa1d7 2026-10-13)\n";
 /// connection, and the control connection gets no tmux line: no capture of
 /// the history, even when the open names a pane, and no options. A name psmux
 /// would read as an option is refused before a terminal entry comes into
-/// being. The open reads the login's rights first; ending a session goes
-/// through the same host shell and drops the terminal first.
+/// being. Ending a session goes through the host shell and drops the
+/// terminal first.
 #[tokio::test]
 async fn open_and_kill_send_no_tmux_line_on_windows() {
     let (fixture, state) = hermetic_list_host(windows_probe_replies()).await;
@@ -4822,151 +4822,103 @@ async fn open_and_kill_send_no_tmux_line_on_windows() {
     );
     let requests = fixture.worker_requests();
     let programs: Vec<&str> = requests.iter().map(|(p, _)| p.as_str()).collect();
-    assert_eq!(programs, ["whoami", "psmux"], "{requests:?}");
-    assert!(requests[1].1.contains("kill-session"), "{requests:?}");
+    assert_eq!(programs, ["psmux"], "{requests:?}");
+    assert!(requests[0].1.contains("kill-session"), "{requests:?}");
     hermetic_finish(fixture, &state).await;
 }
 
-/// A login with administrator rights gets only the host check, which names
-/// the reason (host platforms spec 2026-12-12 §5). Every other command
-/// refuses it before psmux, a folder or a terminal is reached. So a host
-/// saved without a passing check cannot use psmux with those rights. The
-/// rights the host check read stay with the host shell, so no command asks
-/// again.
+/// A login with administrator rights gets a warning from the host check,
+/// which names the reason, and nothing blocks (host platforms spec
+/// 2026-12-12 §5, as decided on 2026-12-14). Later commands reach psmux
+/// without asking for the rights again.
 #[tokio::test]
-async fn every_windows_command_refuses_a_login_with_administrator_rights() {
+async fn the_host_check_warns_about_a_login_with_administrator_rights() {
     let (fixture, state) = hermetic_list_host(windows_probe_replies()).await;
     fixture.script_worker(&[("whoami", 0, WHOAMI_ADMIN), ("psmux", 0, PSMUX_VERSION)]);
-    let id = || "hermetic-h0".to_string();
-    let elevated = crate::winhost::account::ELEVATED;
-
-    let check = tokio::time::timeout(Duration::from_secs(8), run_preflight_impl(&state, id()))
-        .await
-        .unwrap()
-        .expect("the host check runs");
+    let check = tokio::time::timeout(
+        Duration::from_secs(8),
+        run_preflight_impl(&state, "hermetic-h0".into()),
+    )
+    .await
+    .unwrap()
+    .expect("the host check runs");
     assert!(check.psmux_ok, "{check:?}");
     assert!(!check.account_ok, "{check:?}");
-    assert_eq!(check.blocking_problem.as_deref(), Some(elevated));
+    assert_eq!(check.blocking_problem, None);
+    assert_eq!(
+        check.warning.as_deref(),
+        Some(crate::winhost::account::ELEVATED)
+    );
 
-    let listed = hermetic_list(&state).await.expect_err("list");
-    assert_eq!(listed.message, elevated);
-    let polled = tokio::time::timeout(Duration::from_secs(8), async {
-        poll_sockets_impl(&state, id(), false)
-            .await
-            .map(|_| ())
-            .map_err(|e| e.message)
-    })
-    .await
-    .unwrap();
-    assert_eq!(polled, Err(elevated.to_string()));
-    let folders = tokio::time::timeout(Duration::from_secs(8), async {
-        list_directories_impl(&state, id(), String::new(), false)
-            .await
-            .map(|_| ())
-    })
-    .await
-    .unwrap();
-    assert_eq!(folders, Err(elevated.to_string()));
-    let drives = tokio::time::timeout(Duration::from_secs(8), async {
-        list_directories_impl(&state, id(), "/".into(), false)
-            .await
-            .map(|_| ())
-    })
-    .await
-    .unwrap();
-    assert_eq!(drives, Err(elevated.to_string()));
-    let folder = tokio::time::timeout(Duration::from_secs(8), async {
-        create_directory_impl(&state, id(), "C:\\Users".into(), "new".into())
-            .await
-            .map(|_| ())
-    })
-    .await
-    .unwrap();
-    assert_eq!(folder, Err(elevated.to_string()));
-    let created = tokio::time::timeout(Duration::from_secs(8), async {
-        create_session_impl(&state, id(), "C:\\Users".into(), Some("work".into()))
-            .await
-            .map(|_| ())
-            .map_err(|e| e.message)
-    })
-    .await
-    .unwrap();
-    assert_eq!(created, Err(elevated.to_string()));
-    let opened = tokio::time::timeout(Duration::from_secs(8), async {
-        open_terminal_impl(&state, NullSink, id(), "work".into(), 80, 24).await
-    })
-    .await
-    .unwrap();
-    assert_eq!(opened, Err(elevated.to_string()));
-    assert!(state.terminals.lock().unwrap().is_empty());
-    assert!(state.terminals.lock().unwrap().pending.is_empty());
-    let killed = tokio::time::timeout(Duration::from_secs(8), async {
+    tokio::time::timeout(
+        Duration::from_secs(8),
         kill_session_impl(
             &state,
-            id(),
+            "hermetic-h0".into(),
             SocketKind::App,
             "work".into(),
             None,
             None,
             None,
-        )
-        .await
-    })
+        ),
+    )
     .await
-    .unwrap();
-    assert_eq!(killed, Err(elevated.to_string()));
-
-    // Only the host check's two questions reached the host shell, and
-    // nothing reached the terminal connection.
+    .unwrap()
+    .expect("kill through the host shell");
     let requests = fixture.worker_requests();
     let programs: Vec<&str> = requests.iter().map(|(p, _)| p.as_str()).collect();
-    assert_eq!(programs, ["psmux", "whoami"], "{requests:?}");
-    assert!(requests[0].1.ends_with("-V"), "{requests:?}");
-    assert!(fixture.commands().iter().all(|(leg, _)| *leg == 0));
-    assert_eq!(fixture.pty_requests(), 0);
+    assert_eq!(programs, ["psmux", "whoami", "psmux"], "{requests:?}");
+    assert!(requests[2].1.contains("kill-session"), "{requests:?}");
     hermetic_finish(fixture, &state).await;
 }
 
-/// The case the refusal is for: a saved host whose login has administrator
-/// rights, and no host check in this connection. The first command reads
-/// the rights and refuses; the next one refuses on the kept answer without
-/// asking again. psmux is never started.
+/// A saved host whose login has administrator rights, and no host check in
+/// this connection: its commands reach psmux, and nothing reads the rights.
 #[tokio::test]
-async fn a_saved_host_with_an_administrator_login_is_refused_without_a_host_check() {
+async fn a_saved_host_with_an_administrator_login_works_without_a_host_check() {
     let (fixture, state) = hermetic_list_host(windows_probe_replies()).await;
-    fixture.script_worker(&[("whoami", 0, WHOAMI_ADMIN), ("psmux", 0, PSMUX_VERSION)]);
-    let elevated = crate::winhost::account::ELEVATED;
-    let listed = hermetic_list(&state).await.expect_err("list");
-    assert_eq!(listed.message, elevated);
-    let polled = tokio::time::timeout(Duration::from_secs(8), async {
-        poll_sockets_impl(&state, "hermetic-h0".into(), false)
-            .await
-            .map(|_| ())
-            .map_err(|e| e.message)
-    })
+    fixture.script_worker(&[("whoami", 0, WHOAMI_ADMIN), ("psmux", 0, "")]);
+    tokio::time::timeout(
+        Duration::from_secs(8),
+        kill_session_impl(
+            &state,
+            "hermetic-h0".into(),
+            SocketKind::App,
+            "work".into(),
+            None,
+            None,
+            None,
+        ),
+    )
     .await
-    .unwrap();
-    assert_eq!(polled, Err(elevated.to_string()));
+    .unwrap()
+    .expect("kill through the host shell");
     let requests = fixture.worker_requests();
     let programs: Vec<&str> = requests.iter().map(|(p, _)| p.as_str()).collect();
-    assert_eq!(programs, ["whoami"], "{requests:?}");
+    assert_eq!(programs, ["psmux"], "{requests:?}");
     hermetic_finish(fixture, &state).await;
 }
 
-/// When `whoami` gives no answer the app can read, a command refuses the
-/// login, and the next command asks again: an unreadable answer is not
-/// kept.
+/// When `whoami` gives no answer the app can read, the host check warns
+/// that it could not read the rights, and does not block.
 #[tokio::test]
-async fn an_unreadable_answer_about_the_rights_refuses_and_is_asked_again() {
+async fn unreadable_rights_are_a_warning_of_the_host_check() {
     let (fixture, state) = hermetic_list_host(windows_probe_replies()).await;
     fixture.script_worker(&[("whoami", 1, ""), ("psmux", 0, PSMUX_VERSION)]);
-    for _ in 0..2 {
-        let error = hermetic_list(&state).await.expect_err("unreadable rights");
-        assert_eq!(error.message, crate::winhost::account::UNREADABLE);
-    }
-    let requests = fixture.worker_requests();
-    let programs: Vec<&str> = requests.iter().map(|(p, _)| p.as_str()).collect();
-    assert_eq!(programs, ["whoami", "whoami"], "{requests:?}");
+    let check = tokio::time::timeout(
+        Duration::from_secs(8),
+        run_preflight_impl(&state, "hermetic-h0".into()),
+    )
+    .await
+    .unwrap()
+    .expect("the host check runs");
+    assert!(check.psmux_ok, "{check:?}");
+    assert!(!check.account_ok, "{check:?}");
+    assert_eq!(check.blocking_problem, None);
+    assert_eq!(
+        check.warning.as_deref(),
+        Some(crate::winhost::account::UNREADABLE)
+    );
     hermetic_finish(fixture, &state).await;
 }
 

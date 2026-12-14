@@ -1183,6 +1183,10 @@ html.compact .global-error-banner .btn--row {
   color: var(--ab-danger);
 }
 
+.preflight-check-warn .icon-box {
+  color: var(--ab-warn);
+}
+
 .first-run-preflight-actions {
   display: flex;
   justify-content: flex-end;

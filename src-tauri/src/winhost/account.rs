@@ -1,7 +1,7 @@
 //! Whether the SSH account of a Windows host has administrator rights
 //! (host platforms spec 2026-12-12 §5). With them, any program of the
 //! account without administrator rights could run commands with full rights
-//! through psmux, without a UAC prompt, so the host check blocks.
+//! through psmux, without a UAC prompt, so the host check warns about them.
 //!
 //! The answer is the integrity level of the login's token: the mandatory
 //! label that `whoami /groups` lists. Its SID (`S-1-16-<level>`) is read,
@@ -34,7 +34,8 @@ pub const UNREADABLE: &str =
     "could not read whether this account has administrator rights on the Windows host";
 
 impl Integrity {
-    /// Why the app does not work with this account, or `None`.
+    /// Why the host check warns about this account, or `None`. The app
+    /// works with it all the same (host platforms spec 2026-12-12 §5).
     pub fn problem(self) -> Option<&'static str> {
         match self {
             Integrity::Standard => None,

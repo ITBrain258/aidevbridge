@@ -91,6 +91,9 @@ interface PreflightReportPayload {
    * platforms spec 2026-12-12 §5). */
   account_ok?: boolean;
   blocking_problem: string | null;
+  /** What the check warns about without blocking: on a Windows host, an
+   * account with administrator rights, or rights it could not read. */
+  warning?: string | null;
 }
 
 /** UX spec §10: every `ConnectError` code except `other` already carries the
@@ -144,7 +147,25 @@ export interface FirstRunOptions {
 // as a contradiction. Before a neutral subject both symbols read as what they
 // are, the result of THIS check (see the `firstRun.preflight.*` strings in
 // `en.json`).
-function checkRow(label: string, ok: boolean, detail?: string): HTMLLIElement {
+/** A row of the check: passed, failed, or `"warn"` for a finding that does
+ * not block (an account with administrator rights on a Windows host). */
+function checkRow(label: string, ok: boolean | "warn", detail?: string): HTMLLIElement {
+  if (ok === "warn") {
+    const li = document.createElement("li");
+    li.className = "preflight-check preflight-check-warn";
+    const box = document.createElement("span");
+    box.className = "icon-box";
+    box.dataset.icon = "triangle-alert";
+    box.setAttribute("aria-hidden", "true");
+    box.appendChild(icon("triangle-alert"));
+    li.appendChild(box);
+    const glyph = document.createElement("span");
+    glyph.className = "preflight-check-glyph ab-visually-hidden";
+    glyph.textContent = "⚠";
+    li.appendChild(glyph);
+    li.appendChild(document.createTextNode(detail ? ` ${label} — ${detail}` : ` ${label}`));
+    return li;
+  }
   const li = document.createElement("li");
   li.className = ok ? "preflight-check preflight-check-ok" : "preflight-check preflight-check-fail";
   // UI v2 spec §9.4: an icon in a 16 px box. The state word for assistive
@@ -304,6 +325,12 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
   const preflightBlocked = document.createElement("p");
   preflightBlocked.setAttribute("role", "alert");
   preflightSection.appendChild(preflightBlocked);
+  // A finding that does not block: shown once, at the check, and "Save
+  // host" stays (host platforms spec 2026-12-12 §5).
+  const preflightWarning = document.createElement("p");
+  preflightWarning.setAttribute("role", "status");
+  preflightWarning.hidden = true;
+  preflightSection.appendChild(preflightWarning);
 
   // One row for the buttons instead of stacked blocks.
   const preflightActions = document.createElement("div");
@@ -1022,6 +1049,8 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
     recheckButton.hidden = true;
     preflightBlocked.hidden = true;
     preflightBlocked.textContent = "";
+    preflightWarning.hidden = true;
+    preflightWarning.textContent = "";
     // The list and the heading too: after a failed `run_preflight`, "Running
     // checks…" and "Checking {alias}" would otherwise remain above the error
     // message, though nothing runs any more.
@@ -1070,7 +1099,16 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
           version === null ? undefined : t("firstRun.preflight.tmuxFound", { version }),
         ),
       );
-      preflightList.appendChild(checkRow(t("firstRun.preflight.account"), report.account_ok === true));
+      preflightList.appendChild(
+        checkRow(t("firstRun.preflight.account"), report.account_ok === true ? true : "warn"),
+      );
+    }
+    if (report.warning) {
+      preflightWarning.textContent = t("firstRun.preflight.warning", { message: report.warning });
+      preflightWarning.hidden = false;
+    } else {
+      preflightWarning.hidden = true;
+      preflightWarning.textContent = "";
     }
 
     if (report.blocking_problem) {

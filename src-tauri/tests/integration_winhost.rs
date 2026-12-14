@@ -211,51 +211,30 @@ async fn a_session_is_created_listed_opened_and_ended_on_windows() {
     let host_id = connect_app().await.expect("connect");
 
     // An administrator's login: set `AIDEVBRIDGE_TEST_WINDOWS_ADMIN=1` for
-    // such an account. As on a saved host, the first command comes before
-    // any host check, starts the host shell and refuses (spec §5); the host
-    // check names the reason, and every other command refuses too.
+    // such an account. As on a saved host, the first commands come before
+    // any host check and work; the host check warns with the reason and
+    // blocks nothing (spec §5, as decided on 2026-12-14).
     let admin = env("AIDEVBRIDGE_TEST_WINDOWS_ADMIN").as_deref() == Some("1");
-    let elevated = aidevbridge_lib::winhost::account::ELEVATED;
     if admin {
-        let refused = Err(elevated.to_string());
-        let polled = poll_sockets_impl(&state, host_id.clone(), false).await;
-        assert_eq!(polled.map(|_| ()).map_err(|e| e.message), refused);
-        let listed = list_sessions_impl(&state, host_id.clone()).await;
-        assert_eq!(listed.map(|_| ()).map_err(|e| e.message), refused);
+        poll_sockets_impl(&state, host_id.clone(), false)
+            .await
+            .expect("poll");
+        list_sessions_impl(&state, host_id.clone())
+            .await
+            .expect("list");
         let check = run_preflight_impl(&state, host_id.clone())
             .await
             .expect("host check");
         assert!(check.psmux_ok, "{check:?}");
         assert!(!check.account_ok, "{check:?}");
-        assert_eq!(check.blocking_problem.as_deref(), Some(elevated));
-        let folders = list_directories_impl(&state, host_id.clone(), String::new(), false).await;
-        assert_eq!(folders.map(|_| ()), refused);
-        let name = format!("abwin_{}", std::process::id());
-        let created =
-            create_session_impl(&state, host_id.clone(), cwd.clone(), Some(name.clone())).await;
-        assert_eq!(created.map(|_| ()).map_err(|e| e.message), refused);
-        let (tx, _rx) = mpsc::unbounded_channel();
-        let opened = open_terminal_impl(
-            &state,
-            ChannelSink(tx),
-            host_id.clone(),
-            name.clone(),
-            120,
-            30,
-        )
-        .await;
-        assert_eq!(opened, refused);
-        let killed = kill_session_impl(
-            &state,
-            host_id.clone(),
-            SocketKind::App,
-            name,
-            None,
-            None,
-            None,
-        )
-        .await;
-        assert_eq!(killed, refused);
+        assert_eq!(check.blocking_problem, None, "{check:?}");
+        assert_eq!(
+            check.warning.as_deref(),
+            Some(aidevbridge_lib::winhost::account::ELEVATED)
+        );
+        list_directories_impl(&state, host_id.clone(), String::new(), false)
+            .await
+            .expect("profile folder");
         disconnect_host_impl(&state, host_id)
             .await
             .expect("disconnect");
@@ -317,6 +296,7 @@ async fn a_session_is_created_listed_opened_and_ended_on_windows() {
     assert!(check.psmux_ok, "{check:?}");
     assert!(check.account_ok, "{check:?}");
     assert_eq!(check.blocking_problem, None, "{check:?}");
+    assert_eq!(check.warning, None, "{check:?}");
 
     let folder_name = format!("abwin-{}", std::process::id());
     let folder = create_directory_impl(&state, host_id.clone(), cwd.clone(), folder_name.clone())
