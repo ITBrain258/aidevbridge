@@ -116,12 +116,16 @@ radio reports no change; a click on it, or the space key, still leads back to
 
 Nothing changes. `[ui] theme` in `settings.toml` holds one of the 42 ids
 `<accent>-<base>`, with `turquoise` and `slate` as the short forms of the two
-UI v2 themes. Rust keeps the value as a free string. An older build reads
-every id this page can write, because all of them were valid before.
+UI v2 themes. Rust keeps the value as a free string. The page writes no id
+that was not valid before, so a build that read a user's theme still reads it.
 
 A user who updates keeps their theme id and therefore their accent. Their
 accent counts as picked or as the theme's own by the rule of §3.3, whatever
-they did before the update.
+they did before the update. That is a change for some: whoever had chosen
+Blue on Slate, Violet on Midnight, Orange on Mocha, Pink on Plum or Turquoise
+on Pine gets the new theme's accent at the next change of the theme, and so
+does everyone on the default, Turquoise on Graphite. Before, a change of the
+background never touched the accent.
 
 ## 4. Terminal palettes
 
@@ -213,7 +217,7 @@ Counted in the streams captured for the
 
 | Program | 16 named colours | 256-colour table | RGB |
 | --- | --- | --- | --- |
-| Claude Code 2.1.346, four captures | 2 to 13 codes, all of them 94 (bright blue, the links) | 86 to 150 codes: 246, 174, 231, 216, 244 as text, 16 and 237 as background | 0 |
+| Claude Code 2.1.346, four captures of short sessions | 2 to 13 codes, all of them 94 (bright blue, the links) | 86 to 150 codes: 246, 174, 231, 216, 244 as text, 16 and 237 as background | 0 |
 | Codex 0.93, one capture of its prompt only | 21 codes: 36, 33, 31 | 1 code | 0 |
 
 So in a Claude Code session a theme changes the default text, the links and
@@ -294,7 +298,9 @@ described by the hint, native radios in the group `accent`).
 The page is 490 px high in the default window, 35 px more than the 540 px
 dialog had room for. The dialog is therefore 580 px high (`.dialog-panel--large`),
 for every section; it still shrinks with a low window, and then the panel
-scrolls as before.
+scrolls as before. Measured in a browser at the sizes the app sets for its
+window: at the default, 1280 by 800, the page fits; at the minimum, 1100 by
+600, it scrolls by 23 px.
 
 In the compact view on a narrow screen the theme cards stand in two columns.
 The swatches wrap below their label and share the width of the card: each gets
