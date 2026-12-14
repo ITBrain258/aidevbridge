@@ -66,5 +66,7 @@ in the registry (windows-path.txt).
 
 ##### Afterwards
 
-The instance was closed, the folder abtest-app-1214 removed on the host, and the
-client's known_hosts and the instance's settings put back from their copies.
+The instance was closed, and the client's known_hosts and the instance's settings
+were put back from their copies. On the host, the folder abtest-app-1214 and the
+conversation Claude Code had saved for it under the account's .claude\projects were
+removed. The trust entry for the folder in the account's .claude.json stays.

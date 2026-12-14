@@ -22,8 +22,11 @@ of other people on the tmux 3.6 VM were not touched.
 **Changes on the hosts:** on the Windows test host the psmux package folder
 was taken out of the standard account's user `PATH` three times and put back
 byte for byte each time (`windows-path.txt`). Each Claude run left a trust
-entry for a throwaway folder in the account's Claude Code settings, on the
-Mac and on the Windows host. Nothing else stayed.
+entry for a throwaway folder in the account's Claude Code settings
+(`.claude.json`), on the Mac and on the Windows host; these stay. The app
+run also left its conversation with Claude Code under the Windows account's
+`.claude\projects`, which was removed again, as was the folder the run had
+made.
 
 The scripts and their output, with `<user>`, `<std>`, `<admin>`,
 `<machine>` and `<host>` for the accounts and machines, are in
