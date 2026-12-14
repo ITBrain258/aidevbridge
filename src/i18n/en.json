@@ -377,6 +377,7 @@
   "settings.theme.mocha": "Mocha",
   "settings.theme.plum": "Plum",
   "settings.theme.pine": "Pine",
+  "settings.theme.accentOf": "Accent color: {name}",
   "settings.accent": "Accent color",
   "settings.accent.themeDefault": "{name} · theme default",
   "settings.accent.custom": "{name} · theme default is {default}",

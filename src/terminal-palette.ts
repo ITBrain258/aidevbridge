@@ -37,7 +37,7 @@ export interface TerminalPalette {
 }
 
 export const TERMINAL_PALETTES: Readonly<Record<BaseId, Readonly<TerminalPalette>>> = {
-  // Neutral grey; the palette of UI v2 spec §5.5.
+  // Neutral grey; §5.5 of the UI v2 spec sets these values.
   graphite: {
     foreground: "#C9D1D9",
     selectionForeground: "#F0F3F6",

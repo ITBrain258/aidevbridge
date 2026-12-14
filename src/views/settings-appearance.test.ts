@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { mountAppearanceSection } from "./settings-appearance";
 import { DEFAULT_KEYMAP } from "../keymap";
 import { TERMINAL_PALETTES } from "../terminal-palette";
-import { DEFAULT_ACCENT, THEMES, themeParts, themeWithBase, type BaseId, type ThemeId } from "../theme";
+import {
+  DEFAULT_ACCENT, hasThemeAccent, THEMES, themeParts, themeWithBase, type BaseId, type ThemeId,
+} from "../theme";
 
 function mount(current: ThemeId = "turquoise", unknownStoredTheme: string | null = null, sidebarRail = true) {
   const container = document.createElement("div");
@@ -43,6 +45,11 @@ const cardAccents = (container: HTMLElement) =>
   Array.from(container.querySelectorAll<HTMLElement>("label.theme-card"), (card) => card.dataset.accent);
 
 const accentHint = (container: HTMLElement) => container.querySelector(".accent-row .settings-row-hint")?.textContent;
+
+/** What describes each theme radio for a screen reader, in the order of the
+ * cards. */
+const cardDescriptions = (container: HTMLElement) =>
+  radios(container, "base").map((r) => document.getElementById(r.getAttribute("aria-describedby")!)!.textContent);
 
 /** `#RRGGBB` as jsdom gives an inline colour back. */
 function rgb(hex: string): string {
@@ -102,7 +109,7 @@ describe("settings-appearance (appearance spec 2026-12-14 §5, settings framewor
       "Plum",
       "Pine",
     ]);
-    // The small window is decoration: the name is all a screen reader gets.
+    // The small window is decoration: the name of a card is its theme alone.
     expect(container.querySelectorAll(".theme-preview[aria-hidden='true']")).toHaveLength(6);
     for (const card of cards) expect(card.textContent, card.dataset.base).toBe(card.querySelector(".theme-card-name")!.textContent);
   });
@@ -148,9 +155,35 @@ describe("settings-appearance (appearance spec 2026-12-14 §5, settings framewor
     for (const current of THEMES) {
       const { container } = mount(current);
       expect(cardAccents(container), current).toEqual(
-        BASE_IDS.map((base) => themeParts(themeWithBase(current, base as BaseId)).accent),
+        BASE_IDS.map((base) => themeParts(themeWithBase(current, base as BaseId, hasThemeAccent(current))).accent),
       );
       document.body.replaceChildren();
+    }
+  });
+
+  // Choosing a theme can change the accent, and the preview that shows it is
+  // hidden from a screen reader. So the radio says it.
+  it("each theme radio is described by the accent a click on it gives", () => {
+    const { container } = mount("turquoise");
+    expect(cardDescriptions(container)).toEqual([
+      "Accent color: Turquoise",
+      "Accent color: Blue",
+      "Accent color: Violet",
+      "Accent color: Orange",
+      "Accent color: Pink",
+      "Accent color: Turquoise",
+    ]);
+    choose(radio(container, "accent", "red"));
+    expect(cardDescriptions(container)).toEqual(Array(6).fill("Accent color: Red"));
+    // The lines are not shown and are no part of a card's name; they stand
+    // in the group they describe.
+    const ids = radios(container, "base").map((r) => r.getAttribute("aria-describedby"));
+    expect(new Set(ids).size).toBe(6);
+    for (const id of ids) {
+      const line = document.getElementById(id!)!;
+      expect(line.closest("[hidden]")).not.toBeNull();
+      expect(line.closest("label")).toBeNull();
+      expect(line.closest("fieldset.settings-group")).not.toBeNull();
     }
   });
 
@@ -182,6 +215,41 @@ describe("settings-appearance (appearance spec 2026-12-14 §5, settings framewor
     expect(accentHint(container)).toBe("Orange · theme default");
     choose(radio(container, "base", "plum"));
     expect(onThemeChange).toHaveBeenLastCalledWith("pink-plum");
+  });
+
+  // The arrow keys choose every theme on the way. A picked accent must not
+  // turn into the theme's own just because it passes the theme that brings
+  // it.
+  it("a picked accent passes a theme whose own accent it is and stays", () => {
+    const { container, onThemeChange } = mount("turquoise");
+    choose(radio(container, "accent", "violet"));
+    for (const base of ["slate", "midnight", "mocha"]) choose(radio(container, "base", base));
+    expect(onThemeChange.mock.calls.map(([id]) => id)).toEqual([
+      "violet-graphite",
+      "violet-slate",
+      "violet-midnight",
+      "violet-mocha",
+    ]);
+    expect(checked(container, "accent")).toEqual(["violet"]);
+    expect(cardAccents(container)).toEqual(Array(6).fill("violet"));
+    expect(accentHint(container)).toBe("Violet · theme default is Orange");
+  });
+
+  it("on such a theme the cards go on showing the picked accent", () => {
+    const { container } = mount("violet-graphite");
+    choose(radio(container, "base", "midnight"));
+    expect(accentHint(container)).toBe("Violet · theme default");
+    expect(cardAccents(container)).toEqual(Array(6).fill("violet"));
+    expect(cardDescriptions(container)).toEqual(Array(6).fill("Accent color: Violet"));
+  });
+
+  // No stored value says whether an accent was picked: a page that opens on
+  // a theme with its own accent follows the theme.
+  it("opened on a theme with its own accent, the accent goes along", () => {
+    const { container, onThemeChange } = mount("violet-midnight");
+    expect(cardAccents(container)).toEqual(["turquoise", "blue", "violet", "orange", "pink", "turquoise"]);
+    choose(radio(container, "base", "mocha"));
+    expect(onThemeChange).toHaveBeenLastCalledWith("orange-mocha");
   });
 
   it("each swatch names itself as aria-label and title; the theme's own says so", () => {

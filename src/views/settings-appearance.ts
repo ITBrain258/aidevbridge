@@ -125,6 +125,12 @@ export function mountAppearanceSection(
   root.className = "settings-appearance";
 
   let theme = opts.current;
+  // Does the accent go along with the theme? No stored value says so: on
+  // opening it is read from the pair, and from then on it is what the user
+  // last did in the swatches. So a picked accent also survives a theme whose
+  // own accent it happens to be, on the way through the themes with the
+  // arrow keys for example.
+  let follows = hasThemeAccent(theme);
   let pending: ThemeId | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -165,26 +171,37 @@ export function mountAppearanceSection(
 
   // Theme: `data-base` shows each card in ITS surfaces, `data-accent` in the
   // accent a click on it gives (`sync`), so the card previews the result.
+  // The preview is hidden from a screen reader, so each radio is described
+  // by a line that names that accent: choosing a theme can change the accent,
+  // and the name of the theme alone would not say so. The lines sit outside
+  // the labels, where they do not become part of the name, and stay
+  // `hidden`: a description may point to a hidden element.
   const cards = document.createElement("div");
   cards.className = "theme-cards";
-  const themeCards = new Map<BaseId, HTMLLabelElement>();
+  const accentLines = document.createElement("div");
+  accentLines.hidden = true;
+  const themeCards = new Map<BaseId, { card: HTMLLabelElement; accentLine: HTMLSpanElement }>();
   for (const id of BASES) {
     const card = document.createElement("label");
     card.className = "theme-card";
     card.dataset.base = id;
     const input = radio("base", id, id === themeParts(theme).base);
     input.addEventListener("change", () => {
-      if (input.checked) select(themeWithBase(theme, id));
+      if (input.checked) select(themeWithBase(theme, id, follows));
     });
+    const accentLine = document.createElement("span");
+    accentLine.id = settingsId("settings-theme-accent");
+    input.setAttribute("aria-describedby", accentLine.id);
+    accentLines.appendChild(accentLine);
     const name = span("theme-card-name");
     name.textContent = t(THEME_LABEL[id]);
     const check = span("theme-card-check icon-box");
     check.appendChild(icon("check"));
     card.append(input, themePreview(id), name, check);
     cards.appendChild(card);
-    themeCards.set(id, card);
+    themeCards.set(id, { card, accentLine });
   }
-  themeGroup.append(legend, note, cards);
+  themeGroup.append(legend, note, cards, accentLines);
 
   // Accent: round swatches without visible text. So each swatch carries its
   // name as `aria-label` and `title` (design system spec 2026-07-27 §9, item
@@ -205,7 +222,12 @@ export function mountAppearanceSection(
     option.dataset.accent = id;
     const input = radio("accent", id, false);
     input.addEventListener("change", () => {
-      if (input.checked) select(themeIdOf(id, themeParts(theme).base));
+      if (!input.checked) return;
+      const { base } = themeParts(theme);
+      // The theme's own swatch is the way back to "each theme brings its
+      // accent"; any other one is a pick that stays.
+      follows = id === DEFAULT_ACCENT[base];
+      select(themeIdOf(id, base));
     });
     const dot = span("accent-dot");
     dot.setAttribute("aria-hidden", "true");
@@ -226,7 +248,11 @@ export function mountAppearanceSection(
   function sync(): void {
     const { accent, base } = themeParts(theme);
     const own = DEFAULT_ACCENT[base];
-    for (const [id, card] of themeCards) card.dataset.accent = themeParts(themeWithBase(theme, id)).accent;
+    for (const [id, { card, accentLine }] of themeCards) {
+      const brings = themeParts(themeWithBase(theme, id, follows)).accent;
+      card.dataset.accent = brings;
+      accentLine.textContent = t("settings.theme.accentOf", { name: t(ACCENT_LABEL[brings]) });
+    }
     for (const [id, { option, input }] of accentOptions) {
       input.checked = id === accent;
       const name = t(ACCENT_LABEL[id]);

@@ -53,17 +53,19 @@ export const DEFAULT_ACCENT: Readonly<Record<BaseId, AccentId>> = {
 };
 
 /** Is the accent of this id the one its theme brings along? There is no
- * stored flag for it: an accent the user picked that equals the theme's own
- * counts as the theme's. */
+ * stored flag for it, so this is also how a stored id is read: an accent
+ * that equals the theme's own counts as the theme's. */
 export function hasThemeAccent(id: ThemeId): boolean {
   const { accent, base } = themeParts(id);
   return accent === DEFAULT_ACCENT[base];
 }
 
-/** The id after a change to another theme: the accent goes along while it is
- * the theme's own, and an accent the user picked stays. */
-export function themeWithBase(id: ThemeId, base: BaseId): ThemeId {
-  return themeIdOf(hasThemeAccent(id) ? DEFAULT_ACCENT[base] : themeParts(id).accent, base);
+/** The id after a change to another theme. With `follows` the accent goes
+ * along: the new theme brings its own. Without it the accent of `id` stays.
+ * The caller holds `follows`, because the id alone cannot tell a picked
+ * accent from the theme's own once the two are the same. */
+export function themeWithBase(id: ThemeId, base: BaseId, follows: boolean): ThemeId {
+  return themeIdOf(follows ? DEFAULT_ACCENT[base] : themeParts(id).accent, base);
 }
 
 export function isThemeId(value: unknown): value is ThemeId {

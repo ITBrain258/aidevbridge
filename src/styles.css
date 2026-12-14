@@ -4818,10 +4818,13 @@ input.terminal-search-input:not([type="checkbox"]):not([type="radio"]) {
 }
 
 /* `position: relative` anchors the visually hidden radio in the swatch
-   itself, as for `.theme-card`. */
+   itself, as for `.theme-card`. The row direction is set against the
+   column of the global `label` rule: with it `justify-content` places
+   the swatch across its hit area, where the compact view centres it. */
 .accent-option {
   position: relative;
   display: inline-flex;
+  flex-direction: row;
   border-radius: var(--ab-radius-pill);
   cursor: pointer;
 }

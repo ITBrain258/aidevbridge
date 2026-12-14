@@ -69,31 +69,38 @@ describe("themes with an accent of their own (appearance spec 2026-12-14 §3)", 
     }
   });
 
-  it("a change of the theme takes the theme's own accent along", () => {
-    expect(themeWithBase("turquoise", "mocha")).toBe("orange-mocha");
-    expect(themeWithBase("orange-mocha", "slate")).toBe("slate");
-    expect(themeWithBase("slate", "graphite")).toBe("turquoise");
-    expect(themeWithBase("pink-plum", "pine")).toBe("turquoise-pine");
+  it("while the accent follows, a change of the theme takes the theme's own accent along", () => {
+    expect(themeWithBase("turquoise", "mocha", true)).toBe("orange-mocha");
+    expect(themeWithBase("orange-mocha", "slate", true)).toBe("slate");
+    expect(themeWithBase("slate", "graphite", true)).toBe("turquoise");
+    expect(themeWithBase("pink-plum", "pine", true)).toBe("turquoise-pine");
     // Graphite and Pine bring the same accent.
-    expect(themeWithBase("turquoise-pine", "graphite")).toBe("turquoise");
+    expect(themeWithBase("turquoise-pine", "graphite", true)).toBe("turquoise");
   });
 
   it("an accent the user picked stays through a change of the theme", () => {
-    expect(themeWithBase("red-graphite", "plum")).toBe("red-plum");
-    expect(themeWithBase("violet-mocha", "pine")).toBe("violet-pine");
-    expect(themeWithBase("green-pine", "slate")).toBe("green-slate");
+    expect(themeWithBase("red-graphite", "plum", false)).toBe("red-plum");
+    expect(themeWithBase("violet-mocha", "pine", false)).toBe("violet-pine");
+    expect(themeWithBase("green-pine", "slate", false)).toBe("green-slate");
   });
 
-  // There is no stored flag: a picked accent that equals the own accent of
-  // the theme it arrives on is that theme's accent from then on.
-  it("a picked accent that meets the theme's own counts as the theme's", () => {
-    const onMocha = themeWithBase("orange-graphite", "mocha");
-    expect(onMocha).toBe("orange-mocha");
-    expect(themeWithBase(onMocha, "plum")).toBe("pink-plum");
+  // The id alone cannot say whether an accent was picked once it equals the
+  // theme's own, so the caller says it: a picked accent passes such a theme
+  // unchanged.
+  it("a picked accent stays on a theme whose own accent it is, and beyond it", () => {
+    const onMidnight = themeWithBase("violet-graphite", "midnight", false);
+    expect(onMidnight).toBe("violet-midnight");
+    expect(themeWithBase(onMidnight, "mocha", false)).toBe("violet-mocha");
+    // Read from the id alone, the same pair follows the theme.
+    expect(hasThemeAccent(onMidnight)).toBe(true);
+    expect(themeWithBase(onMidnight, "mocha", hasThemeAccent(onMidnight))).toBe("orange-mocha");
   });
 
-  it("the same theme again changes nothing", () => {
-    for (const id of THEMES) expect(themeWithBase(id, themeParts(id).base), id).toBe(id);
+  it("the same theme again changes nothing, following or not", () => {
+    for (const id of THEMES) {
+      expect(themeWithBase(id, themeParts(id).base, hasThemeAccent(id)), id).toBe(id);
+      expect(themeWithBase(id, themeParts(id).base, false), id).toBe(id);
+    }
   });
 });
 

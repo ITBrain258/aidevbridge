@@ -1089,6 +1089,10 @@ describe("compact view: hit areas, dialogs and banner", () => {
     const swatch = ruleBody("html.compact .accent-option");
     expect(swatch).toMatch(/padding:\s*calc\(\(var\(--ab-touch-target\) - 24px\) \/ 2\) 0;/);
     expect(swatch).toMatch(/flex:\s*1 1 0;/);
+    // The swatch stands in the middle of its area: `justify-content` works
+    // across it only in a row, and the global `label` rule sets a column.
+    expect(swatch).toMatch(/justify-content:\s*center;/);
+    expect(ruleBody(".accent-option")).toMatch(/flex-direction:\s*row;/);
     const swatches = ruleBody("html.compact .accent-swatches");
     expect(swatches).toMatch(/flex:\s*1 1 100%;/);
     expect(swatches).toMatch(/gap:\s*0;/);
