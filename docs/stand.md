@@ -313,7 +313,7 @@ At release 0.3.14 (2026-12-14, tag `v0.3.14` on `a30914b`, PR #147):
   could not be reached, so nothing ran there.
 - The app itself ran against the test Mac (spec §12.7): first run, host
   check, Save host, folder tree, new session, Claude's status, close and
-  reopen, End session. The history on reopen was not checked in the app.
+  reopen with the history above the screen, End session.
 - Not checked: the real window with 0.3.14, an Android device, a screen
   reader, Apple silicon and Homebrew's tmux. `docs/images/social-preview.png`
   still says "Linux hosts". Earlier checks are in the

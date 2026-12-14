@@ -788,9 +788,15 @@ WebView's DevTools protocol. It went through:
 Claude was then ended over SSH, since Ctrl+C sent through the DevTools
 protocol did not reach it. Killed that way, it left its mouse tracking and
 its theme reports (mode 2031) on in the pane, so after the reopen a wheel
-turn and a theme report reached the shell as text. Whether the reopened
-terminal showed the history above the screen was therefore not checked in
-the app; the live suites check it on the Mac.
+turn and a theme report reached the shell as text.
+
+A second run the same day, without an agent, checked the history. In a new
+session, 80 lines of output went past the screen. The app's tmux has
+`mouse on`, so the wheel opened tmux's copy mode (`[0/28]`). Shift+PageUp,
+which scrolls xterm itself, showed only two rows above the screen. After
+closing and reopening, Shift+PageUp showed the command line and the lines
+from the first one on above the screen: the `capture-pane` history of the
+opening.
 
 ### 12.8 Still open
 
