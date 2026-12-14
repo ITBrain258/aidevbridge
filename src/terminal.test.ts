@@ -371,6 +371,7 @@ import {
   type TerminalHandle,
 } from "./terminal";
 import { createOpenQueue, type OpenQueue } from "./terminal-open-queue";
+import { TERMINAL_PALETTES, type TerminalPalette } from "./terminal-palette";
 import { DEFAULT_TERMINAL_PREFS, onTerminalPrefsChanged, setTerminalPrefs, terminalPrefs } from "./terminal-prefs";
 import { clearModifiers } from "./touch-keys";
 import type { TerminalMenuTexts } from "./views/terminal-menu";
@@ -5765,9 +5766,9 @@ describe("searchDecorations (UX spec §6.6)", () => {
   }
 });
 
-describe("terminalTheme (UI v2 spec §5.5)", () => {
-  it("changes only surfaces, cursor, selection and thumb per theme; ANSI and foreground stay", async () => {
-    const { terminalTheme, TERMINAL_ANSI } = await import("./terminal");
+describe("terminalTheme (UI v2 spec §5.5, appearance spec 2026-12-14 §4)", () => {
+  it("takes surfaces and thumb from the base, cursor and selection from the accent", async () => {
+    const { terminalTheme } = await import("./terminal");
     const t = terminalTheme("turquoise");
     const s = terminalTheme("slate");
     expect(t.background).toBe("#0F1115");
@@ -5776,14 +5777,24 @@ describe("terminalTheme (UI v2 spec §5.5)", () => {
     expect(s.background).toBe("#0D111A");
     expect(s.cursor).toBe("#6FA8FF");
     expect(s.cursorAccent).toBe(s.background);
-    expect(t.foreground).toBe("#C9D1D9");
-    expect(s.foreground).toBe(t.foreground);
-    for (const key of Object.keys(TERMINAL_ANSI) as (keyof typeof TERMINAL_ANSI)[]) {
-      expect(s[key], key).toBe(t[key]);
-    }
     expect(t.selectionBackground).toBe("#2B4A52");
     expect(s.selectionBackground).toBe("#2B3E5C");
     expect(t.scrollbarSliderBackground).toBe("rgba(255, 255, 255, 0.34)");
+  });
+
+  // The palette belongs to the theme, so to the base: another accent on the
+  // same base leaves the text and the 16 ANSI colours as they are.
+  it("takes the text and the 16 ANSI colours from the palette of the base, whatever the accent", async () => {
+    const { terminalTheme } = await import("./terminal");
+    for (const id of THEMES) {
+      const theme = terminalTheme(id);
+      const palette = TERMINAL_PALETTES[themeParts(id).base];
+      for (const key of Object.keys(palette) as (keyof TerminalPalette)[]) {
+        expect(theme[key], `${id} ${key}`).toBe(palette[key]);
+      }
+    }
+    expect(terminalTheme("turquoise").foreground).toBe("#C9D1D9");
+    expect(terminalTheme("slate").foreground).not.toBe(terminalTheme("turquoise").foreground);
   });
 
   it("puts new combinations of base and accent together (colour spec §5)", async () => {

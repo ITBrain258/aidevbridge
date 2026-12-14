@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  ACCENTS, applyTheme, BASES, currentTheme, isThemeId, normalizeTheme, onThemeApplied, readCachedTheme,
-  THEME_STORAGE_KEY, THEMES, themeIdOf, themeParts,
+  ACCENTS, applyTheme, BASES, currentTheme, DEFAULT_ACCENT, hasThemeAccent, isThemeId, normalizeTheme,
+  onThemeApplied, readCachedTheme, THEME_STORAGE_KEY, THEMES, themeIdOf, themeParts, themeWithBase,
 } from "./theme";
 
 afterEach(() => {
@@ -44,6 +44,56 @@ describe("colour choice: ids (colour spec 2026-09-14 §4)", () => {
     expect(isThemeId("blue-mocha")).toBe(true);
     expect(themeParts("green-pine")).toEqual({ accent: "green", base: "pine" });
     expect(themeParts("pink-plum")).toEqual({ accent: "pink", base: "plum" });
+  });
+});
+
+describe("themes with an accent of their own (appearance spec 2026-12-14 §3)", () => {
+  it("every theme brings an accent; Graphite and Slate bring the two of UI v2", () => {
+    expect(DEFAULT_ACCENT).toEqual({
+      graphite: "turquoise",
+      slate: "blue",
+      midnight: "violet",
+      mocha: "orange",
+      plum: "pink",
+      pine: "turquoise",
+    });
+    // The two ids of UI v2 are themes with their own accent.
+    expect(themeIdOf(DEFAULT_ACCENT.graphite, "graphite")).toBe("turquoise");
+    expect(themeIdOf(DEFAULT_ACCENT.slate, "slate")).toBe("slate");
+  });
+
+  it("hasThemeAccent holds for exactly one accent per base", () => {
+    for (const base of BASES) {
+      const own = ACCENTS.filter((accent) => hasThemeAccent(themeIdOf(accent, base)));
+      expect(own, base).toEqual([DEFAULT_ACCENT[base]]);
+    }
+  });
+
+  it("a change of the theme takes the theme's own accent along", () => {
+    expect(themeWithBase("turquoise", "mocha")).toBe("orange-mocha");
+    expect(themeWithBase("orange-mocha", "slate")).toBe("slate");
+    expect(themeWithBase("slate", "graphite")).toBe("turquoise");
+    expect(themeWithBase("pink-plum", "pine")).toBe("turquoise-pine");
+    // Graphite and Pine bring the same accent.
+    expect(themeWithBase("turquoise-pine", "graphite")).toBe("turquoise");
+  });
+
+  it("an accent the user picked stays through a change of the theme", () => {
+    expect(themeWithBase("red-graphite", "plum")).toBe("red-plum");
+    expect(themeWithBase("violet-mocha", "pine")).toBe("violet-pine");
+    expect(themeWithBase("green-pine", "slate")).toBe("green-slate");
+  });
+
+  // There is no stored flag: a picked accent that equals the own accent of
+  // the theme it arrives on is that theme's accent from then on.
+  it("a picked accent that meets the theme's own counts as the theme's", () => {
+    const onMocha = themeWithBase("orange-graphite", "mocha");
+    expect(onMocha).toBe("orange-mocha");
+    expect(themeWithBase(onMocha, "plum")).toBe("pink-plum");
+  });
+
+  it("the same theme again changes nothing", () => {
+    for (const id of THEMES) expect(themeWithBase(id, themeParts(id).base), id).toBe(id);
   });
 });
 

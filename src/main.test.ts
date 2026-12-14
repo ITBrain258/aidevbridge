@@ -5604,12 +5604,15 @@ describe("themes (UI v2 spec §12)", () => {
     slate.checked = true;
     slate.dispatchEvent(new Event("change", { bubbles: true }));
     expect(document.documentElement.dataset.base).toBe("slate");
+    // The accent was Graphite's own, so it becomes Slate's own (appearance
+    // spec 2026-12-14 §3.3).
+    expect(document.documentElement.dataset.accent).toBe("blue");
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await flush();
     expect(document.querySelector(".dialog-panel")).toBeNull();
     expect(document.activeElement).toBe(gear);
     const writes = invokeMock.mock.calls.filter((c) => c[0] === "ui_settings");
-    expect(writes[writes.length - 1]).toEqual(["ui_settings", { patch: { theme: "turquoise-slate" } }]);
+    expect(writes[writes.length - 1]).toEqual(["ui_settings", { patch: { theme: "slate" } }]);
   });
 
   // The backend writes on the blocking pool in no fixed order; if two writes
@@ -5644,11 +5647,11 @@ describe("themes (UI v2 spec §12)", () => {
     await flush();
     chooseBase("graphite");
     await flush();
-    expect(writes()).toEqual([{ patch: { theme: "turquoise-slate" } }]);
+    expect(writes()).toEqual([{ patch: { theme: "slate" } }]);
 
     answers[0]();
     await flush();
-    expect(writes()).toEqual([{ patch: { theme: "turquoise-slate" } }, { patch: { theme: "turquoise" } }]);
+    expect(writes()).toEqual([{ patch: { theme: "slate" } }, { patch: { theme: "turquoise" } }]);
   });
 
   // Appearance is mounted again after a switch of sections and must show the
@@ -5695,14 +5698,15 @@ describe("themes (UI v2 spec §12)", () => {
         (el) => el instanceof HTMLInputElement && el.type === "radio",
       );
 
-    expect(focusableRadios()).toEqual([radio("accent", "turquoise"), radio("base", "graphite")]);
+    expect(focusableRadios()).toEqual([radio("base", "graphite"), radio("accent", "turquoise")]);
 
     // When the choice moves, the tab stop of its group moves with it; jsdom
     // unchecks the other radio of the group itself when `checked` is set.
+    // The accent follows the theme here, so its tab stop moves as well.
     const slate = radio("base", "slate");
     slate.checked = true;
     slate.dispatchEvent(new Event("change", { bubbles: true }));
-    expect(focusableRadios()).toEqual([radio("accent", "turquoise"), slate]);
+    expect(focusableRadios()).toEqual([slate, radio("accent", "blue")]);
 
     // Clean up as in the test above: Escape disposes the dialog and writes
     // the pending value at once, instead of carrying the 150 ms delayed write
