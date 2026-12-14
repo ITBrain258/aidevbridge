@@ -306,6 +306,16 @@ pub fn live_test_prefix() -> &'static str {
     }
 }
 
+/// Where the app's scripts read process facts on the test host: `ps` and
+/// `lsof` when `AIDEVBRIDGE_TEST_HOST_MACOS=1` says the host is a Mac, else
+/// `/proc` (`platform::ProcessFacts`).
+pub fn live_test_process_facts() -> aidevbridge_lib::platform::ProcessFacts {
+    match std::env::var("AIDEVBRIDGE_TEST_HOST_MACOS").as_deref() {
+        Ok("1") => aidevbridge_lib::platform::ProcessFacts::Ps,
+        _ => aidevbridge_lib::platform::ProcessFacts::Proc,
+    }
+}
+
 /// The test host's connection as the suites use it: the lines of a raw
 /// `RusshTransport` with `live_test_prefix` in front, as the app's
 /// `CommandTransport` sends them. Everything else goes to the transport

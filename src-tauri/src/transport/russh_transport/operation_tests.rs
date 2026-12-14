@@ -2315,7 +2315,7 @@ async fn operation_pending_wrapper_strips_first_w_and_keeps_later_bytes() {
                     80,
                     24,
                     OperationControl::new(END),
-                    Some(NONCE),
+                    Some((NONCE, crate::platform::ProcessFacts::Proc)),
                 )
                 .await
                 .unwrap();
@@ -2344,7 +2344,7 @@ async fn operation_pending_wrapper_wait_ends_with_the_operation_deadline() {
                     80,
                     24,
                     OperationControl::new(Duration::from_millis(300)),
-                    Some(NONCE),
+                    Some((NONCE, crate::platform::ProcessFacts::Proc)),
                 )
                 .await
                 .unwrap();

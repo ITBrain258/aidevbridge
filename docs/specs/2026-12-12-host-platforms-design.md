@@ -570,6 +570,9 @@ PATH="${PATH:-/usr/bin:/bin}:/opt/homebrew/bin:/usr/local/bin:/opt/local/bin"; e
 
 ### 11.2 Names only
 
+Superseded by phase 3b (§12): since then a macOS host binds its sessions as
+a Linux host does. What follows is the state of phase 3a.
+
 A macOS host lists and opens its sessions by name, whatever its tmux version
 (`HostPlatform::binds_sessions`). Three parts of a bound session read
 `/proc`, which macOS does not have:
@@ -619,10 +622,7 @@ failing live test needs a binding, `/proc` or a Linux `/tmp`.
 ### 11.5 Still open
 
 - Phase 3b: the attach identity, the history, ending by numeric identity,
-  titles and the Claude status on macOS. This needs a design and the
-  maintainer's word. The `ps` source for each field of the `/proc` stamp,
-  and tmux 3.8's client row, are in the
-  [gaps measurement](../messungen/messung-2026-12-13-platform-gaps.md).
+  titles and the Claude status on macOS. Designed and built in §12.
 - The texts of phase 4: `firstRun.checked.system` and the README still say
   that macOS hosts are not supported.
 - Apple silicon: `/opt/homebrew/bin` is untested, because the test Mac is
@@ -631,3 +631,143 @@ failing live test needs a binding, `/proc` or a Linux `/tmp`.
   The login keychain is locked over SSH, also inside tmux; Claude Code's
   docs say it then keeps the login in `~/.claude/.credentials.json`.
 - A run of the app itself against the Mac, and the hand acceptance.
+
+## 12. Design of phase 3b (addendum of 2026-12-13)
+
+Phase 3b gives a macOS host the bound path of a Linux host:
+- the confirmed open;
+- the history when a terminal opens;
+- ending a session by its numeric identity;
+- titles and the agent status;
+- sessions on the default socket.
+
+Three parts of that path read `/proc` (§11.2). Each gets a macOS variant
+that reads the same facts from `ps` and `lsof`, and that prints the same
+lines, so the Rust parsers stay the same. The Linux scripts stay byte for
+byte the same. The facts are in the
+[gaps measurement](../messungen/messung-2026-12-13-platform-gaps.md) and the
+[phase 3b measurement](../messungen/messung-2026-12-13-macos-processes.md).
+
+### 12.1 Which source a host gets
+
+`HostConnection` derives a `ProcessFacts` from the probed system:
+- `Ps` on macOS;
+- `Proc` everywhere else, also while the system is unknown, which is today's
+  behaviour.
+
+The attach confirmation, the details script of `status/title.rs` and the
+parent query of `status.rs` pick their script by it.
+`HostPlatform::binds_sessions` becomes true for macOS once all three have
+their variant.
+
+### 12.2 The attach confirmation
+
+`WRAPPER` and `PROCESS` print `W|…` and `P|…` with the same fields. On macOS
+they read each one from another source:
+
+| Field | Linux | macOS |
+| --- | --- | --- |
+| start | `/proc/<pid>/stat` field 22, clock ticks since boot | `ps -o lstart=` with `LC_ALL=C TZ=UTC`, turned into seconds since the epoch by `date -j -u -f '%a %b %e %T %Y'` |
+| uid | the `Uid:` line, all four the same | `ps -o uid=,ruid=,svuid=`, all three the same |
+| terminal device | `stat` field 7 | `ps -o tdev=` (`16/2`) as `major * 2^24 + minor`, the macOS `dev_t`; `??` (no terminal) fails |
+| terminal of fd 0 | `readlink /proc/<pid>/fd/0` | `lsof -a -p <pid> -d 0 -Fn -n -P -w`, exactly one `n` line |
+| state | `stat` field 3 | the first letter of `ps -o stat=` |
+
+- **Environment.** Only the `ps` and `date` calls get `LC_ALL=C TZ=UTC`.
+  The local time zone shifts `lstart` (measured), and both scripts must turn
+  the same moment into the same number. The wrapper does not export them, so
+  the tmux client it becomes keeps the session's locale.
+- **Terminal names.** A macOS terminal is `/dev/ttys` and at least three
+  digits (`ttys002`); three digits may start with a zero. The W and J
+  parsers take the terminal form of the host's `ProcessFacts`, so a Linux
+  host still accepts only `/dev/pts/<n>`. The form travels with the nonce
+  into the PTY layer's `WrapperStream`.
+- **`client_created`** stays unchecked, as on Linux. It matched `lstart` in
+  the measurement, but the client registers after the wrapper's stamp, so it
+  is no proof.
+- **New programs on the host.** `ps`, `lsof` and `date` are in `/bin`,
+  `/usr/sbin` and `/bin`, so on the bare SSH `PATH`. They come with macOS.
+
+**What this checks less than on Linux.** The start time has whole seconds
+instead of clock ticks. A pid reused by another process of the same account,
+on the same terminal and within the same second would pass. macOS gives
+out pids in order up to 99999, so that would take a whole round of pids
+within that second. Everything else on the list of the gaps measurement
+(point 3) is still checked:
+- the uids are the same (macOS has no file system uid);
+- the process is not a zombie;
+- the terminal device;
+- the terminal of fd 0.
+
+### 12.3 The agent of a pane
+
+On macOS, `DETAILS_SCRIPT` reads the children and grandchildren of each
+pane from one `ps -A -o pid=,ppid=` table. It reads their executables from
+one `lsof -a -d txt -p <pids> -Fpn -n -P -w` call, taking the first `txt`
+line per process. That is the kernel's path of the executable, like
+`/proc/<pid>/exe`. Measured:
+- Claude Code shows as `…/.local/share/claude/versions/2.1.346`, which
+  `agent_named` already knows;
+- a `sleep` started with the name `fakeclaude` shows as `/bin/sleep`.
+
+`ps -o comm=` would give the name the program was started with, which a
+process chooses itself, so the script does not use it. The `T`, `C`, `G` and
+`K` lines stay the same. What `lsof` shows for an executable replaced while
+it runs is not measured. On Linux that is the "(deleted)" suffix that
+`agent_named` strips.
+
+### 12.4 The parent of a Claude row
+
+`parents_command` reads `ps -o pid=,ppid= -p <list>`. Its lines have the
+`<pid> <ppid>` shape of the Linux `awk` output. A pid that has ended is
+missing from the output, as on Linux.
+
+### 12.5 Unchanged
+
+These are the same on both systems:
+- the socket path script (`client.rs`), since `pwd -P` resolves macOS's
+  `/tmp` to `/private/tmp`;
+- the history (`capture-pane` on the bound pane);
+- ending a session by numeric identity;
+- the default socket guards;
+- `claude agents --json`.
+
+The live suites show whether that holds.
+
+### 12.6 Tests and acceptance
+
+- **Hermetic tests:**
+  - a macOS host sends the macOS scripts;
+  - a Linux host sends the same lines as before;
+  - the W and J parsers take `ttys` only with `Ps`, and `pts` only with
+    `Proc`;
+  - the macOS details script is parsed into the same `PaneDetails`.
+- **Live:** the Mac suites with tmux 3.8, `AIDEVBRIDGE_TEST_HOST_MACOS=1`,
+  every remaining failure explained. Then Linux live and acceptance on both
+  VMs.
+- **Claude status on the Mac:** Claude Code's first run is completed once on
+  the test Mac, as on the Windows host.
+
+### 12.7 Measured on 2026-12-13
+
+See the
+[phase 3b measurement](../messungen/messung-2026-12-13-macos-processes.md).
+In short, every live suite passes on the test Mac with tmux 3.8, except the
+stall test, which also failed by name in phase 3a and passes on Linux with
+3.8. That covers the bound open, the history, ending by numeric identity,
+the agent of a pane, the default socket and the acceptance suite. A new
+live test, `integration_claude_status` (`AIDEVBRIDGE_TEST_CLAUDE=1`), got
+Claude's status for a session through the poll on the Mac.
+
+Two findings changed more than the macOS scripts:
+- **History of blank lines.** zsh's `PROMPT_SP` leaves one line of spaces in
+  tmux's history when a pane starts. A history of blank lines only now
+  counts as no history (`tmux/history.rs`), on every system.
+- **The live title test.** On the Mac its dummy agents are signed copies of
+  `/bin/bash`, and its helper counts children through `ps`.
+
+### 12.8 Still open
+
+- The stall test on macOS: fewer bytes arrive than the ack window holds.
+- What `lsof` shows for an executable replaced while it runs.
+- Apple silicon and Homebrew's tmux 3.8a.

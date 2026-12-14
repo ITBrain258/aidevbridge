@@ -476,12 +476,7 @@ pub async fn list_sockets_impl(
         )
         .await
     {
-        // On macOS a measured version lists by name all the same
-        // (`HostPlatform::binds_sessions`).
-        Ok(result) => match VersionAnswer::from_response(&result) {
-            VersionAnswer::Measured(_) if !transport.binds_sessions() => VersionAnswer::Unmeasured,
-            answer => answer,
-        },
+        Ok(result) => VersionAnswer::from_response(&result),
         Err(error) => return Err(operation_error(&transport, &error)),
     };
     let (installed, shell_messages) = match answer {
@@ -508,7 +503,7 @@ pub async fn list_sockets_impl(
     // socket spec 2026-10-25 §6.3, the own socket first).
     let mut agents = None;
     if observed(&own) {
-        agents = Some(read_claude_agents(&transport, deadline).await);
+        agents = Some(read_claude_agents(&transport, transport.process_facts(), deadline).await);
     }
     let default = match (include_default, &shell_messages) {
         (false, _) => None,
@@ -524,7 +519,7 @@ pub async fn list_sockets_impl(
         (true, None) => Some(list_default_socket(state, &transport, installed, deadline).await),
     };
     if agents.is_none() && default.as_ref().is_some_and(observed) {
-        agents = Some(read_claude_agents(&transport, deadline).await);
+        agents = Some(read_claude_agents(&transport, transport.process_facts(), deadline).await);
     }
     let (agents, parents, _, claude_failure) = agents.unwrap_or_default();
     let claude_failure = claude_failure.as_deref();
@@ -589,9 +584,7 @@ async fn list_default_socket(
         Ok(None) => return Ok(SocketListing::Empty),
         Err(error) => return Err(operation_error(transport, &error)),
     };
-    match MeasuredVersion::from_server_version(&version)
-        .filter(|v| v.supports_default_socket() && transport.binds_sessions())
-    {
+    match MeasuredVersion::from_server_version(&version).filter(|v| v.supports_default_socket()) {
         Some(measured) => observed_listing(&client, &socket, transport, measured, deadline).await,
         None => Ok(SocketListing::Unsupported(version)),
     }
@@ -615,6 +608,7 @@ async fn observed_listing(
         transport,
         socket,
         &crate::status::listed_title_panes(&observed.sessions),
+        transport.process_facts(),
         deadline,
     )
     .await;
@@ -733,6 +727,7 @@ const CLAUDE_RESERVE: Duration = Duration::from_millis(700);
 /// (`status::explain_claude_failure`).
 async fn read_claude_agents(
     transport: &dyn Transport,
+    facts: crate::platform::ProcessFacts,
     deadline: tokio::time::Instant,
 ) -> ClaudeAgents {
     let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
@@ -764,7 +759,7 @@ async fn read_claude_agents(
         Err(_) => return (Vec::new(), Default::default(), false, None),
     };
     let pids: Vec<u32> = agents.iter().map(|row| row.pid).collect();
-    let Some(command) = crate::status::parents_command(&pids) else {
+    let Some(command) = crate::status::parents_command(&pids, facts) else {
         return (agents, Default::default(), true, failure);
     };
     let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
@@ -827,12 +822,13 @@ async fn read_pane_details(
     transport: &dyn Transport,
     socket: &TmuxSocket,
     panes: &[(crate::tmux::inventory::PaneId, u32)],
+    facts: crate::platform::ProcessFacts,
     deadline: tokio::time::Instant,
 ) -> (
     std::collections::BTreeMap<crate::tmux::inventory::PaneId, crate::status::title::PaneDetails>,
     bool,
 ) {
-    let Some(command) = crate::status::title::details_command(socket, panes) else {
+    let Some(command) = crate::status::title::details_command(socket, panes, facts) else {
         return (Default::default(), true);
     };
     let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
@@ -888,9 +884,15 @@ pub(super) async fn poll_status_with(
     socket: &TmuxSocket,
     deadline: tokio::time::Instant,
 ) -> anyhow::Result<StatusPollDto> {
-    poll_sockets_with(transport, socket, None, true, deadline)
-        .await?
-        .own
+    poll_sockets_with(
+        transport,
+        socket,
+        None,
+        crate::platform::ProcessFacts::Proc,
+        deadline,
+    )
+    .await?
+    .own
 }
 
 /// The slim status poll: `tmux -V`, one complete numeric inventory, the
@@ -913,16 +915,14 @@ pub(super) async fn poll_sockets_with(
     transport: &dyn Transport,
     own: &TmuxSocket,
     default: Option<&TmuxSocket>,
-    binds_sessions: bool,
+    facts: crate::platform::ProcessFacts,
     deadline: tokio::time::Instant,
 ) -> anyhow::Result<SocketsPoll> {
     let remaining = || deadline.saturating_duration_since(tokio::time::Instant::now());
     let version = transport
         .exec_with_deadline(&TmuxClient::new(own).version_command(), remaining())
         .await?;
-    // A host that lists by name only (`HostPlatform::binds_sessions`) gets
-    // the poll of an unmeasured version.
-    let Some(version) = MeasuredVersion::from_response(&version).filter(|_| binds_sessions) else {
+    let Some(version) = MeasuredVersion::from_response(&version) else {
         // Neither titles nor claude were read.
         let unmeasured = || {
             Ok(StatusPollDto {
@@ -951,9 +951,9 @@ pub(super) async fn poll_sockets_with(
     // after the other, they cost 0.5 s more per poll
     // (messung-2026-10-25-m31-abnahme.md).
     let own_branch = async {
-        let polled = poll_socket(transport, own, version, deadline).await;
+        let polled = poll_socket(transport, own, version, facts, deadline).await;
         let agents = if observed(&polled) {
-            Some(read_claude_agents(transport, deadline).await)
+            Some(read_claude_agents(transport, facts, deadline).await)
         } else {
             None
         };
@@ -961,13 +961,13 @@ pub(super) async fn poll_sockets_with(
     };
     let default_branch = async {
         match default {
-            Some(socket) => Some(poll_socket(transport, socket, version, deadline).await),
+            Some(socket) => Some(poll_socket(transport, socket, version, facts, deadline).await),
             None => None,
         }
     };
     let ((own_polled, mut agents), default_polled) = tokio::join!(own_branch, default_branch);
     if agents.is_none() && default_polled.as_ref().is_some_and(observed) {
-        agents = Some(read_claude_agents(transport, deadline).await);
+        agents = Some(read_claude_agents(transport, facts, deadline).await);
     }
     let (agents, parents, agents_ok, claude_failure) = agents.unwrap_or_default();
     let rows = |polled: anyhow::Result<PolledSocket>| {
@@ -991,6 +991,7 @@ async fn poll_socket(
     transport: &dyn Transport,
     socket: &TmuxSocket,
     version: MeasuredVersion,
+    facts: crate::platform::ProcessFacts,
     deadline: tokio::time::Instant,
 ) -> anyhow::Result<PolledSocket> {
     let remaining = || deadline.saturating_duration_since(tokio::time::Instant::now());
@@ -1025,6 +1026,7 @@ async fn poll_socket(
         transport,
         socket,
         &crate::status::title_panes(&inventory),
+        facts,
         deadline,
     )
     .await;
@@ -1101,7 +1103,7 @@ pub async fn poll_sockets_impl(
         &transport,
         &state.own_tmux_socket(),
         default_socket.as_ref(),
-        transport.binds_sessions(),
+        transport.process_facts(),
         deadline,
     )
     .await

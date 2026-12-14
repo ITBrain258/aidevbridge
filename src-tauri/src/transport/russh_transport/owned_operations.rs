@@ -214,7 +214,7 @@ impl Operations {
         cols: u16,
         rows: u16,
         control: OperationControl,
-        nonce: Option<&str>,
+        wrapper: Option<(&str, crate::platform::ProcessFacts)>,
     ) -> anyhow::Result<PendingPty> {
         let mut lease = control.caller_lease();
         let phase = Arc::new(Mutex::new(PtyPhase::Admission));
@@ -224,13 +224,13 @@ impl Operations {
                 reason: error.into(),
             })?;
             let (slot, unpublished) = self.admit_pty(&control).await?;
-            let wrapper = match nonce {
-                Some(nonce) => {
-                    Some(WrapperStream::new(nonce.to_owned()).map_err(|_| PtyError {
+            let wrapper = match wrapper {
+                Some((nonce, facts)) => Some(WrapperStream::new(nonce.to_owned(), facts).map_err(
+                    |_| PtyError {
                         phase: PtyPhase::Admission,
                         reason: PtyReason::Rejected,
-                    })?)
-                }
+                    },
+                )?),
                 None => None,
             };
             let (reply, receiver) = oneshot::channel();

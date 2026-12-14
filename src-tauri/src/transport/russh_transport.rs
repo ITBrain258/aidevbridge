@@ -557,10 +557,10 @@ impl RusshTransport {
         cols: u16,
         rows: u16,
         control: OperationControl,
-        nonce: Option<&str>,
+        wrapper: Option<(&str, crate::platform::ProcessFacts)>,
     ) -> anyhow::Result<PendingPty> {
         self.operations
-            .open_attach_pending(line, cols, rows, control, nonce)
+            .open_attach_pending(line, cols, rows, control, wrapper)
             .await
     }
 

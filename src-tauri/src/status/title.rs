@@ -11,6 +11,7 @@
 //! only while the agent's own program runs below the pane shell; every other
 //! title shape is unknown.
 
+use crate::platform::ProcessFacts;
 use crate::status::StatusKind;
 use crate::tmux::inventory::PaneId;
 use crate::tmux::TmuxSocket;
@@ -108,15 +109,82 @@ if [ -n "$codex" ]; then
 fi
 exit 0"#;
 
-/// One read-only exec for the given panes (id, pane start process).
-pub fn details_command(socket: &TmuxSocket, panes: &[(PaneId, u32)]) -> Option<String> {
+/// `DETAILS_SCRIPT` for macOS, which has no `/proc` (host platforms spec
+/// 2026-12-12 §12.3), with the same lines. The children and grandchildren
+/// come from one `ps -A -o pid=,ppid=` table. Their executables come from one
+/// `lsof` call, the first `txt` line of each process: the kernel's path of
+/// the executable, which, unlike `ps -o comm=`, a process cannot choose
+/// (measured 2026-12-13). A process that ended in between has no line and
+/// is left out, as on Linux.
+const DETAILS_SCRIPT_PS: &str = r#"sock=$1
+shift
+codex=
+hex() { head -c "$1" | od -An -v -tx1 | tr -d ' \n'; }
+table=$(ps -A -o pid=,ppid=)
+kids() { printf '%s\n' "$table" | awk -v p="$1" '$2 == p { print $1 }'; }
+pids=
+odd=1
+for arg in "$@"; do
+  if [ -n "$odd" ]; then odd=; continue; fi
+  odd=1
+  for child in $(kids "$arg"); do
+    pids="$pids,$child"
+    for grandchild in $(kids "$child"); do pids="$pids,$grandchild"; done
+  done
+done
+exes=
+if [ -n "$pids" ]; then
+  exes=$(lsof -a -d txt -p "${pids#,}" -Fpn -n -P -w 2>/dev/null | awk '/^p/ { pid = substr($0, 2); seen = 0; next } /^n/ && !seen { print pid " " substr($0, 2); seen = 1 }')
+fi
+prog() {
+  exe=$(printf '%s\n' "$exes" | awk -v p="$2" '$1 == p { sub(/^[^ ]* /, ""); print; exit }')
+  [ -n "$exe" ] || return 0
+  case $exe in */codex) codex=1 ;; esac
+  printf '%s %s %s\n' "$1" "$pane" "$(printf '%s\n' "$exe" | hex 4097)"
+}
+while [ "$#" -ge 2 ]; do
+  pane=$1
+  pid=$2
+  shift 2
+  printf 'T %s %s\n' "$pane" "$(tmux -u -L "$sock" display-message -p -t "$pane" '#{pane_title}' 2>/dev/null | hex 1025)"
+  for child in $(kids "$pid"); do
+    prog C "$child"
+    for grandchild in $(kids "$child"); do
+      prog G "$grandchild"
+    done
+  done
+done
+if [ -n "$codex" ]; then
+  for file in /etc/codex/config.toml "${CODEX_HOME:-$HOME/.codex}/config.toml"; do
+    [ -r "$file" ] || continue
+    printf 'K %s\n' "$(awk '
+      cont { print; if (index($0, "]")) cont = 0; next }
+      /^[ \t]*\[/ { hdr = 1; h = $0; gsub(/[ \t]/, "", h); keep = (h ~ /^\[tui[].]/) }
+      keep { print; next }
+      !hdr && /^[ \t]*tui[ \t]*[.=]/ { print; if (gsub(/\[/, "[") > gsub(/\]/, "]")) cont = 1 }
+    ' "$file" | hex 16385)"
+  done
+fi
+exit 0"#;
+
+/// One read-only exec for the given panes (id, pane start process), with
+/// the script of the host's process source.
+pub fn details_command(
+    socket: &TmuxSocket,
+    panes: &[(PaneId, u32)],
+    facts: ProcessFacts,
+) -> Option<String> {
     if panes.is_empty() {
         return None;
     }
+    let script = match facts {
+        ProcessFacts::Proc => DETAILS_SCRIPT,
+        ProcessFacts::Ps => DETAILS_SCRIPT_PS,
+    };
     let mut argv = vec![
         "sh".to_owned(),
         "-c".to_owned(),
-        DETAILS_SCRIPT.to_owned(),
+        script.to_owned(),
         "aidevbridge-panes".to_owned(),
         socket.name().to_owned(),
     ];
@@ -864,6 +932,7 @@ mod tests {
         let command = details_command(
             &agentbridge(),
             &[(PaneId(5), 1054885), (PaneId(4), 1051105)],
+            ProcessFacts::Proc,
         )
         .unwrap();
         let args = crate::remote::command::decoded_argv(&command);
@@ -900,6 +969,39 @@ mod tests {
         assert!(
             script.contains("/etc/codex/config.toml \"${CODEX_HOME:-$HOME/.codex}/config.toml\"")
         );
-        assert!(details_command(&agentbridge(), &[]).is_none());
+        assert!(details_command(&agentbridge(), &[], ProcessFacts::Proc).is_none());
+    }
+
+    /// The macOS script (host platforms spec 2026-12-12 §12.3) takes the
+    /// same arguments and prints the same lines. It reads the process table
+    /// once and the executables through one `lsof` call, never `/proc`,
+    /// `comm`, command lines or environments.
+    #[test]
+    fn the_macos_details_script_reads_ps_and_lsof_only() {
+        let panes = [(PaneId(5), 1054885), (PaneId(4), 1051105)];
+        let linux = crate::remote::command::decoded_argv(
+            &details_command(&agentbridge(), &panes, ProcessFacts::Proc).unwrap(),
+        );
+        let mac = crate::remote::command::decoded_argv(
+            &details_command(&agentbridge(), &panes, ProcessFacts::Ps).unwrap(),
+        );
+        assert_eq!(linux[..2], mac[..2]);
+        assert_eq!(linux[3..], mac[3..]);
+        let script = &mac[2];
+        assert_eq!(script.matches("ps -A -o pid=,ppid=").count(), 1);
+        assert_eq!(script.matches("lsof -a -d txt").count(), 1);
+        for absent in ["/proc", "comm", "cmdline", "environ", "agentbridge"] {
+            assert!(!script.contains(absent), "{absent}");
+        }
+        // The lines and their limits are those of Linux.
+        for shared in [
+            "-L \"$sock\" display-message -p -t \"$pane\" '#{pane_title}' 2>/dev/null | hex 1025",
+            "printf '%s %s %s\\n' \"$1\" \"$pane\" \"$(printf '%s\\n' \"$exe\" | hex 4097)\"",
+            "if [ -n \"$codex\" ]; then",
+        ] {
+            assert!(linux[2].contains(shared), "linux: {shared}");
+            assert!(script.contains(shared), "macos: {shared}");
+        }
+        assert!(details_command(&agentbridge(), &[], ProcessFacts::Ps).is_none());
     }
 }

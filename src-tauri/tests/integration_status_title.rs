@@ -1,8 +1,9 @@
 // The title source against a real host with dummy agents: a copy of the
 // shell under the name `codex`, the title set with OSC 2. Checks the read
-// script itself (tmux, /proc/<pid>/exe, the awk filter of the Codex
-// settings), not only its parser. A socket of its own; nothing is written
+// script itself (tmux, /proc/<pid>/exe or on a Mac lsof, the awk filter of
+// the Codex settings), not only its parser. A socket of its own; nothing is written
 // outside a temporary folder of its own.
+use aidevbridge_lib::platform::ProcessFacts;
 use aidevbridge_lib::remote;
 use aidevbridge_lib::status::title::{details_command, pane_status, parse_details, CodexTitle};
 use aidevbridge_lib::status::StatusKind;
@@ -48,15 +49,23 @@ async fn sh(t: &dyn Transport, script: &str) -> String {
 /// The session's pane and start process, once `want` processes run below its
 /// shell (children and grandchildren together).
 async fn pane_of(t: &dyn Transport, socket: &str, name: &str, want: usize) -> (PaneId, u32) {
+    // The children of a process, from `/proc` or, on a Mac, from `ps`.
+    let kids = match common::live_test_process_facts() {
+        ProcessFacts::Proc => "kids() { cat /proc/$1/task/*/children 2>/dev/null; }",
+        ProcessFacts::Ps => {
+            "kids() { ps -A -o pid=,ppid= | awk -v p=\"$1\" '$2 == p { print $1 }'; }"
+        }
+    };
     for _ in 0..50 {
         let out = sh(
             t,
             &format!(
                 // `=name` alone matches no pane; `=name:` does (3.3a, 3.6).
-                "set -- $(tmux -L '{socket}' display-message -p -t '={name}:' '#{{pane_id}} #{{pane_pid}}')\n\
+                "{kids}\n\
+                 set -- $(tmux -L '{socket}' display-message -p -t '={name}:' '#{{pane_id}} #{{pane_pid}}')\n\
                  n=0\n\
-                 for c in $(cat /proc/$2/task/*/children 2>/dev/null); do\n\
-                   n=$((n+1)); for g in $(cat /proc/$c/task/*/children 2>/dev/null); do n=$((n+1)); done\n\
+                 for c in $(kids $2); do\n\
+                   n=$((n+1)); for g in $(kids $c); do n=$((n+1)); done\n\
                  done\n\
                  echo $1 $2 $n"
             ),
@@ -100,7 +109,16 @@ async fn the_title_counts_only_below_an_agent_executable_and_within_codex_settin
     // 26.04 it is a name of the multicall program `coreutils`, which aborts
     // when called as `codex`. `; :` keeps the shell itself alive while
     // `sleep` runs, so the process named `codex` stays.
-    let agent = |name: &str| format!("cp \"$(command -v sh)\" \"$1/{name}\"");
+    // On macOS `/bin/sh` only starts bash or zsh, so its copy would run as
+    // `/bin/bash`; there the dummy is a copy of bash itself. macOS kills a
+    // copy of its own programs outside their folder (exit 137, measured on
+    // macOS 26.7), unless the copy is signed again ad hoc.
+    let agent = |name: &str| match common::live_test_process_facts() {
+        ProcessFacts::Proc => format!("cp \"$(command -v sh)\" \"$1/{name}\""),
+        ProcessFacts::Ps => {
+            format!("cp /bin/bash \"$1/{name}\" && codesign -f -s - \"$1/{name}\" 2>/dev/null")
+        }
+    };
     let run_codex = "\"$1/codex\" -c 'sleep 120; :' &";
 
     // 1: Codex right below the shell, working.
@@ -175,6 +193,7 @@ async fn the_title_counts_only_below_an_agent_executable_and_within_codex_settin
         let command = details_command(
             &TmuxSocket::own(&OwnSocket::new(socket.clone()).unwrap()),
             &panes,
+            common::live_test_process_facts(),
         )
         .unwrap();
         let t = &t;
