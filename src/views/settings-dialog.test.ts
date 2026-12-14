@@ -93,7 +93,7 @@ describe("settings-dialog: frame with vertical tabs (settings framework spec 202
     choose(container.querySelector<HTMLInputElement>('input[name="base"][value="slate"]')!);
     tab(container, "Shortcuts").click();
     expect(onPersist).toHaveBeenCalledTimes(1);
-    expect(onPersist).toHaveBeenCalledWith("turquoise-slate");
+    expect(onPersist).toHaveBeenCalledWith("slate");
     expect(selected(container)).toEqual(only("Shortcuts"));
     expect(tabs(container).map((t) => t.tabIndex)).toEqual([-1, -1, -1, 0, -1]);
     expect(panel(container).getAttribute("aria-labelledby")).toBe(tab(container, "Shortcuts").id);
@@ -156,7 +156,9 @@ describe("settings-dialog: frame with vertical tabs (settings framework spec 202
   it("the hint of the switch names the shortcut from the key bindings passed in", () => {
     const { container } = mount({ keymap: { ...DEFAULT_KEYMAP, "sidebar.toggle": "Ctrl+Alt+S" } });
     tab(container, "Appearance").click();
-    expect(panel(container).querySelector(".settings-row-hint")?.textContent).toContain("Ctrl+Alt+S hides the sidebar and brings it back.");
+    const toggle = panel(container).querySelector<HTMLButtonElement>('button[role="switch"]')!;
+    const hint = panel(container).querySelector(`#${toggle.getAttribute("aria-describedby")}`);
+    expect(hint?.textContent).toContain("Ctrl+Alt+S hides the sidebar and brings it back.");
   });
 
   it("after switching sections, Appearance shows the switch as last set", () => {
@@ -234,7 +236,8 @@ describe("settings-dialog: frame with vertical tabs (settings framework spec 202
     tab(container, "Appearance").click();
 
     expect(panel(container).querySelector<HTMLInputElement>('input[name="base"][value="slate"]')!.checked).toBe(true);
-    expect(panel(container).querySelector<HTMLInputElement>('input[name="accent"][value="turquoise"]')!.checked).toBe(true);
+    // The accent was Graphite's own and went along to Slate's own.
+    expect(panel(container).querySelector<HTMLInputElement>('input[name="accent"][value="blue"]')!.checked).toBe(true);
   });
 
   it("the hint about an unknown theme follows its source", () => {

@@ -1,8 +1,10 @@
 // Colour choice (colour spec `2026-09-14-farbwahl-design.md`, UI v2 spec
-// §12.5): accent x base tone, 7 x 6 = 42 themes (spec 2026-11-14 on the
-// sidebar and base tones, §4). A base tone is named with ONE word without a
-// hyphen: `themeParts` splits the id at the hyphen. The attributes
-// `data-accent` and `data-base` on <html> pick the token blocks in
+// §12.5): accent x base tone, 7 x 6 = 42 ids (spec 2026-11-14 on the
+// sidebar and base tones, §4). The settings offer the six base tones as
+// themes, each with an accent of its own (`DEFAULT_ACCENT`, appearance spec
+// 2026-12-14 §3); the stored id stays the pair. A base tone is named with ONE
+// word without a hyphen: `themeParts` splits the id at the hyphen. The
+// attributes `data-accent` and `data-base` on <html> pick the token blocks in
 // styles.css; `localStorage["ab.theme"]` only gives the first paint a head
 // start -- the truth is in settings.toml (`ui_settings`, main.ts).
 
@@ -36,6 +38,35 @@ export function themeParts(id: ThemeId): { accent: AccentId; base: BaseId } {
 export const THEMES: readonly ThemeId[] = ACCENTS.flatMap((accent) =>
   BASES.map((base) => themeIdOf(accent, base)),
 );
+
+/** The accent each theme brings along (appearance spec 2026-12-14 §3.2). None
+ * of them sits closer to a state colour than the two pairs of UI v2 do
+ * (`styles.test.ts`). That is why Pine takes turquoise: green is next to
+ * indistinguishable from "Online". */
+export const DEFAULT_ACCENT: Readonly<Record<BaseId, AccentId>> = {
+  graphite: "turquoise",
+  slate: "blue",
+  midnight: "violet",
+  mocha: "orange",
+  plum: "pink",
+  pine: "turquoise",
+};
+
+/** Is the accent of this id the one its theme brings along? There is no
+ * stored flag for it, so this is also how a stored id is read: an accent
+ * that equals the theme's own counts as the theme's. */
+export function hasThemeAccent(id: ThemeId): boolean {
+  const { accent, base } = themeParts(id);
+  return accent === DEFAULT_ACCENT[base];
+}
+
+/** The id after a change to another theme. With `follows` the accent goes
+ * along: the new theme brings its own. Without it the accent of `id` stays.
+ * The caller holds `follows`, because the id alone cannot tell a picked
+ * accent from the theme's own once the two are the same. */
+export function themeWithBase(id: ThemeId, base: BaseId, follows: boolean): ThemeId {
+  return themeIdOf(follows ? DEFAULT_ACCENT[base] : themeParts(id).accent, base);
+}
 
 export function isThemeId(value: unknown): value is ThemeId {
   return typeof value === "string" && (THEMES as readonly string[]).includes(value);

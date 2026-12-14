@@ -258,12 +258,12 @@ export const renderers = {
     await page.evaluate(clickByText(".settings-tab", "Appearance"));
     await page.waitFor(`document.querySelector('.settings-appearance') !== null`, "Darstellung");
     await sleep(200);
-    // Down to below the "Background" card with the base tones (two rows of
-    // three, sidebar spec 2026-11-14 §4); the "Sidebar" card below it is left
+    // Down to below the "Theme" card with the six themes and the accent row
+    // (appearance spec 2026-12-14 §5); the "Sidebar" card below it is left
     // out.
     const dialog = await page.rect(".settings-view");
-    const backgrounds = await page.rect(".settings-appearance > .settings-card:nth-child(2)");
-    await page.shot(join(images, "themes.png"), { ...dialog, height: backgrounds.y + backgrounds.height - dialog.y + 12 });
+    const themes = await page.rect(".settings-appearance > .settings-card:first-child");
+    await page.shot(join(images, "themes.png"), { ...dialog, height: themes.y + themes.height - dialog.y + 12 });
     await page.close();
   },
 

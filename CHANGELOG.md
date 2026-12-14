@@ -6,6 +6,12 @@ privately, still under the name agentbridge.
 
 ## [Unreleased]
 
+### Changed
+
+- Appearance: The six backgrounds are now themes. A theme sets the surfaces, the terminal colours and an accent colour of its own: Graphite brings Turquoise, Slate Blue, Midnight Violet, Mocha Orange, Plum Pink and Pine Turquoise. Each theme is a card with a small picture of the window in that theme. The seven accent colours stay as a second choice in the same card. An accent you pick yourself stays when you change the theme; the swatch of the theme's own accent carries a dot and leads back to it. A screen reader reads each theme with the accent it brings. Your theme and your accent stay as they are after the update: `settings.toml` holds the same values as before, and an older build still reads them.
+- Terminal: Slate, Midnight, Mocha, Plum and Pine each have terminal colours of their own for the default text and the 16 ANSI colours; until now every background shared one palette. Graphite keeps its colours. In every theme the text, white and the twelve hues keep at least 7:1 on the terminal background and bright black 4:1; among the six hues, and among the six bright ones, no two are closer to each other than in Graphite. A program that takes its colours from the 256-colour table or as RGB keeps them: Claude Code 2.1.346 takes nearly all of its colours from that table, so in its sessions a theme changes the default text, the links and the background.
+- Settings: The settings window is 40 px higher, so that Appearance fits without scrolling.
+
 ## [0.3.15] - 2026-12-14
 
 Five fixes for macOS and Windows hosts, found in a final check of the support for them. On a Windows host, "Check again" finds psmux once it is on the `PATH` of the account's SSH sessions, without connecting again, and a program that is ended at its time limit while its own child runs on no longer makes the app start its PowerShell on the host again. On a Mac, the status of Codex and Grok stays current with more sessions, measured up to sixteen, and opening a session no longer depends on which `date` comes first on the `PATH` an SSH command gets.

@@ -1,5 +1,6 @@
 import css from "./styles.css?raw";
 import { describe, expect, it } from "vitest";
+import { DEFAULT_ACCENT } from "./theme";
 import { SIDEBAR_WIDTH_DEFAULT } from "./views/sidebar-resize";
 
 function ruleBody(selector: string): string {
@@ -253,6 +254,55 @@ describe("contrast of all 42 colour variants (UI v2 spec §5.4, colour choice sp
   });
   it("the focus ring is fixed and neutral", () => {
     expect(tokenBlock(":root")["--ab-focus-ring"]).toBe("#E6EAF0");
+  });
+});
+
+// Appearance spec 2026-12-14 §3.2: the accent a theme brings along is what
+// most users will see, so it keeps a distance from the colours that mean a
+// state. The two pairs of UI v2 set the measure: turquoise next to "Online"
+// on Graphite and blue next to "Busy" on Slate. Green, at a third of that
+// distance from "Online", can still be picked, but no theme brings it.
+describe("the accent a theme brings along keeps its distance from the state colours", () => {
+  /** OKLab, in which equal distances look about equally large. */
+  function oklab(value: string): [number, number, number] {
+    const { rgb } = parseColor(value);
+    const lin = (c: number) => {
+      const s = c / 255;
+      return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    };
+    const [r, g, b] = [lin(rgb.r), lin(rgb.g), lin(rgb.b)];
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    return [
+      0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+      1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+      0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+    ];
+  }
+  const distance = (a: string, b: string) => {
+    const [x, y] = [oklab(a), oklab(b)];
+    return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
+  };
+  const STATES = ["--ab-ok", "--ab-warn", "--ab-danger", "--ab-busy"] as const;
+  const root = tokenBlock(":root");
+  /** The distance of an accent from the state colour nearest to it. */
+  const nearestState = (accent: string) =>
+    Math.min(...STATES.map((state) => distance(accentBlock(accent)["--ab-accent"], root[state])));
+  const measure = Math.min(
+    distance(accentBlock("turquoise")["--ab-accent"], root["--ab-ok"]),
+    distance(accentBlock("blue")["--ab-accent"], root["--ab-busy"]),
+  );
+
+  for (const base of BASE_IDS) {
+    it(`${base}: ${DEFAULT_ACCENT[base]} is no closer to a state colour than the pairs of UI v2`, () => {
+      expect(nearestState(DEFAULT_ACCENT[base])).toBeGreaterThanOrEqual(measure);
+    });
+  }
+
+  it("green fails that measure by far, which is why Pine does not bring it", () => {
+    expect(nearestState("green")).toBeLessThan(measure / 2);
+    expect(Object.values(DEFAULT_ACCENT)).not.toContain("green");
   });
 });
 
@@ -759,9 +809,9 @@ describe("resize handle and width of the sidebar (UX spec §7.8)", () => {
     expect(mark).toMatch(/width:\s*18px;/);
     expect(mark).toMatch(/height:\s*18px;/);
   });
-  it("six base cards stand in three columns of equal width, in two on a narrow phone", () => {
-    expect(ruleBody(".base-cards")).toMatch(/grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\);/);
-    expect(css).toMatch(/html\.compact \.base-cards \{\s*grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\);/);
+  it("six theme cards stand in three columns of equal width, in two on a narrow phone", () => {
+    expect(ruleBody(".theme-cards")).toMatch(/grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\);/);
+    expect(css).toMatch(/html\.compact \.theme-cards \{\s*grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\);/);
   });
   it("Reload sessions is a square row button of the toolbar", () => {
     const button = ruleBody(".host-icon-btn");
@@ -1032,6 +1082,22 @@ describe("compact view: hit areas, dialogs and banner", () => {
       ),
     ).toMatch(/height:\s*var\(--ab-touch-target\);/);
     expect(ruleBody("html.compact .settings-stepper-btn")).toMatch(/width:\s*var\(--ab-touch-target\);/);
+    // The accent swatches stay 24 px. The seven share the width of the card,
+    // each at the height of the touch target; the focus ring moves inside,
+    // away from the neighbouring swatch.
+    expect(ruleBody(".accent-dot")).toMatch(/width:\s*24px;\s*height:\s*24px;/);
+    const swatch = ruleBody("html.compact .accent-option");
+    expect(swatch).toMatch(/padding:\s*calc\(\(var\(--ab-touch-target\) - 24px\) \/ 2\) 0;/);
+    expect(swatch).toMatch(/flex:\s*1 1 0;/);
+    // The swatch stands in the middle of its area: `justify-content` works
+    // across it only in a row, and the global `label` rule sets a column.
+    expect(swatch).toMatch(/justify-content:\s*center;/);
+    expect(ruleBody(".accent-option")).toMatch(/flex-direction:\s*row;/);
+    const swatches = ruleBody("html.compact .accent-swatches");
+    expect(swatches).toMatch(/flex:\s*1 1 100%;/);
+    expect(swatches).toMatch(/gap:\s*0;/);
+    expect(ruleBody("html.compact .accent-option:has(input:focus-visible)")).toMatch(/outline-offset:\s*-2px;/);
+    expect(ruleBody("html.compact .accent-row")).toMatch(/flex-wrap:\s*wrap;/);
     for (const selector of [".btn--row", ".settings-stepper", ".settings-seg"]) {
       expect(ruleBody(selector), selector).toMatch(/height:\s*var\(--ab-row-btn-h\);/);
     }
@@ -1088,9 +1154,9 @@ describe("dialogs, fields, buttons (UI v2 spec §11)", () => {
 });
 
 describe("settings (settings framework spec 2026-09-14 §2, §6.3)", () => {
-  it("large dialog shell: 760 wide, a fixed 540 high, the body without padding and without scrolling of its own", () => {
+  it("large dialog shell: 760 wide, a fixed 580 high, the body without padding and without scrolling of its own", () => {
     expect(ruleBody(".dialog-panel--large")).toMatch(/width:\s*min\(760px/);
-    expect(ruleBody(".dialog-panel--large")).toMatch(/height:\s*min\(540px/);
+    expect(ruleBody(".dialog-panel--large")).toMatch(/height:\s*min\(580px/);
     const body = ruleBody(".dialog-panel--large .dialog-body");
     expect(body).toMatch(/padding:\s*0;/);
     expect(body).toMatch(/overflow:\s*hidden;/);
@@ -1274,12 +1340,41 @@ describe("accessibility and look (UX spec §11)", () => {
     expect(focus).not.toMatch(/border-radius/);
   });
 
-  it("the base card draws the selection as a box-shadow; the focus ring stays the outline", () => {
-    const chosen = ruleBody(".base-card:has(input:checked)");
+  it("the theme card draws the selection as a box-shadow; the focus ring stays the outline", () => {
+    const chosen = ruleBody(".theme-card:has(input:checked)");
     expect(chosen).toMatch(/box-shadow:\s*inset 0 0 0 1px var\(--ab-accent\);/);
     expect(chosen).toMatch(/border-color:\s*var\(--ab-accent\);/);
     expect(chosen).not.toMatch(/outline/);
-    expect(ruleBody(".base-card:has(input:focus-visible)")).toMatch(/outline:\s*var\(--ab-focus-w\)/);
+    expect(ruleBody(".theme-card:has(input:focus-visible)")).toMatch(/outline:\s*var\(--ab-focus-w\)/);
+  });
+
+  // Appearance spec 2026-12-14 §5.2: the small window of a theme card takes
+  // every surface from the tokens of ITS base and accent, so it has no colour
+  // of its own in this file. The bars of its terminal get theirs from
+  // `terminal-palette.ts` (`settings-appearance.test.ts`).
+  it("the preview of a theme card is built from the tokens of its base and accent", () => {
+    expect(ruleBody(".theme-card")).toMatch(/background-color:\s*var\(--ab-bg-card\);/);
+    expect(ruleBody(".theme-preview")).toMatch(/background-color:\s*var\(--ab-bg-canvas\);/);
+    expect(ruleBody(".theme-preview-side")).toMatch(/background-color:\s*var\(--ab-bg-panel\);/);
+    expect(ruleBody(".theme-preview-row--current")).toMatch(/background-color:\s*var\(--ab-accent\);/);
+    const tile = ruleBody(".theme-preview-tile");
+    expect(tile).toMatch(/background-color:\s*var\(--ab-term-bg\);/);
+    expect(tile).toMatch(/border:\s*var\(--ab-border-w\) solid var\(--ab-accent\);/);
+    const start = css.indexOf("\n.theme-note {");
+    const end = css.indexOf("\n.settings-hint {");
+    expect(start).toBeGreaterThan(0);
+    expect(end).toBeGreaterThan(start);
+    expect(css.slice(start, end).replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/i);
+  });
+
+  // The swatch of the accent a theme brings along is the way back from a
+  // picked accent. Its dot gives way to the tick once it is chosen.
+  it("the theme's own accent carries a dot in its ink until it is chosen", () => {
+    const dot = ruleBody(".accent-option--theme .accent-dot::before");
+    expect(dot).toMatch(/content:\s*"";/);
+    expect(dot).toMatch(/background-color:\s*currentColor;/);
+    expect(ruleBody(".accent-dot")).toMatch(/color:\s*var\(--ab-accent-ink\);/);
+    expect(ruleBody(".accent-option:has(input:checked) .accent-dot::before")).toMatch(/content:\s*none;/);
   });
 
   it("the first run centres with safe center, so that an overflow at the top stays reachable", () => {
@@ -1326,17 +1421,17 @@ describe("accessibility and look (UX spec §11)", () => {
     // Here the browser draws the focus ring in Highlight and solid, too. Focus
     // and selection can be on different rows (the pointer of the list against
     // `aria-current`), so the selection is dashed.
-    it("the selection of tab, session, icon rail host, quick open row, base card and folder row as a dashed outline in Highlight", () => {
+    it("the selection of tab, session, icon rail host, quick open row, theme card and folder row as a dashed outline in Highlight", () => {
       const chosen = blockRule(
         block(),
-        ':where(.settings-tab[aria-selected="true"], .row-session[aria-current="true"], .sb-rail-host[aria-current="true"], .quick-open-option[aria-selected="true"], .base-card:has(input:checked), .dir-row[aria-current="true"])',
+        ':where(.settings-tab[aria-selected="true"], .row-session[aria-current="true"], .sb-rail-host[aria-current="true"], .quick-open-option[aria-selected="true"], .theme-card:has(input:checked), .dir-row[aria-current="true"])',
       );
       expect(chosen).toMatch(/outline:\s*var\(--ab-focus-w\) dashed Highlight;/);
       expect(chosen).toMatch(/outline-offset:\s*-2px;/);
     });
 
-    it("swatches keep their colour; the selection on the accent swatch is dashed in Highlight", () => {
-      expect(blockRule(block(), ".accent-dot,\n  .base-swatch")).toMatch(/forced-color-adjust:\s*none;/);
+    it("swatches and theme previews keep their colours; the selection on the accent swatch is dashed in Highlight", () => {
+      expect(blockRule(block(), ".accent-dot,\n  .theme-preview")).toMatch(/forced-color-adjust:\s*none;/);
       const dot = blockRule(block(), ".accent-option:has(input:checked) .accent-dot");
       expect(dot).toMatch(/outline-color:\s*Highlight;/);
       expect(dot).toMatch(/outline-style:\s*dashed;/);

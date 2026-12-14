@@ -141,7 +141,8 @@
 
 /* ===== Base tone (colour choice spec 2026-09-14 §3): surfaces and text.
    Every block names the same tokens. The selectors also apply below <html>:
-   the settings dialog shows each card in ITS base tone through `data-base`.
+   the settings dialog shows each theme card in ITS base tone through
+   `data-base`.
    Set on <html> by src/theme.ts::applyTheme. ===== */
 
 /* Graphite (default): the surfaces of "Turquoise on Graphite" (UI v2 spec
@@ -815,17 +816,36 @@ html.compact .dir-new input[type="text"] {
     border-bottom: var(--ab-border-w) solid var(--ab-line);
   }
 
-  /* Three base tone cards side by side would each be about 90 px wide on
-     the phone, narrower than their four colour squares. */
-  html.compact .base-cards {
+  /* Three theme cards side by side would each be about 90 px wide on the
+     phone, too narrow for the small window in them. */
+  html.compact .theme-cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-/* The name of the chosen accent does not fit next to the seven swatches
-   in the narrow card; there it wraps below them. */
+/* The seven swatches do not fit next to their label in the narrow card;
+   there they wrap below it and share the width of the card. Each swatch
+   gets its seventh as the hit area, at the height of the touch target, and
+   the focus ring moves inside, where it does not reach the neighbouring
+   swatch. */
 html.compact .accent-row {
   flex-wrap: wrap;
+}
+
+html.compact .accent-swatches {
+  flex: 1 1 100%;
+  gap: 0;
+  padding: 0;
+}
+
+html.compact .accent-option {
+  flex: 1 1 0;
+  justify-content: center;
+  padding: calc((var(--ab-touch-target) - 24px) / 2) 0;
+}
+
+html.compact .accent-option:has(input:focus-visible) {
+  outline-offset: -2px;
 }
 
 /* The global banner: centred with `left: 50%`, a box without a width
@@ -3260,7 +3280,7 @@ kbd {
    field below, 4 pixels between them. Labels with a build of their own set
    their `display` themselves and beat this rule through their class
    (`.dir-tree-hidden`, `.host-notice-passphrase`, `.accent-option`,
-   `.base-card`). */
+   `.theme-card`). */
 label {
   display: flex;
   flex-direction: column;
@@ -4235,12 +4255,13 @@ input.terminal-search-input:not([type="checkbox"]):not([type="radio"]) {
    spec 2026-09-14 §6) =====
    A large box with a fixed height, so that the dialog does not jump when
    the section changes; the body does not scroll itself, the panel does.
+   580 px hold the whole Appearance page (appearance spec 2026-12-14 §5.4).
    `grid-template-rows: minmax(0, 1fr)` keeps the row at the height of the
    body -- an `auto` row would grow with the content, and the panel would
    never scroll. */
 .dialog-panel--large {
   width: min(760px, calc(100vw - 2 * var(--ab-space-6)));
-  height: min(540px, calc(100vh - 2 * var(--ab-space-8)));
+  height: min(580px, calc(100vh - 2 * var(--ab-space-8)));
 }
 
 .dialog-panel--large .dialog-body {
@@ -4331,7 +4352,7 @@ input.terminal-search-input:not([type="checkbox"]):not([type="radio"]) {
   margin-top: var(--ab-space-5);
 }
 
-/* Also the legend of the Appearance groups (settings-appearance.ts). */
+/* Also the legend of the Theme group (settings-appearance.ts). */
 .settings-card-title {
   margin: 0 0 var(--ab-space-5);
   padding: 0;
@@ -4634,33 +4655,182 @@ input.terminal-search-input:not([type="checkbox"]):not([type="radio"]) {
   outline-offset: 2px;
 }
 
-/* Accent: round swatches with 12 px between them -- room for the selection
-   ring (2 px at a distance of 2) and the focus ring (2 px at a distance of
-   6) without the rings of neighbouring swatches touching. The selection
-   ring is neutral, because the swatch itself is the accent colour. */
-.accent-row {
-  display: flex;
-  align-items: center;
-  gap: var(--ab-space-6);
-  padding: var(--ab-space-3) var(--ab-space-2);
+/* Theme (appearance spec 2026-12-14 §5): `data-base` and `data-accent` on
+   the card set its tokens (the base tone and accent blocks further up) --
+   card and preview appear in the theme's OWN surfaces and in the accent a
+   click on the card gives. Six cards in three columns; `minmax(0, 1fr)`
+   keeps the columns equally wide, even when one name is longer. */
+.theme-note {
+  margin-bottom: var(--ab-space-5);
 }
 
-.accent-swatches {
-  display: flex;
-  gap: var(--ab-space-5);
+.theme-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--ab-space-4);
 }
 
 /* `position: relative` anchors the visually hidden, absolutely positioned
-   radio in the swatch itself (as for `.base-card`) -- otherwise it would
-   hang on a distant ancestor, and scrolling to the focus would miss. */
+   radio in the card itself -- otherwise it would hang on a distant
+   ancestor, and scrolling to the focus would miss. */
+.theme-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: var(--ab-space-3) var(--ab-space-2);
+  padding: var(--ab-space-3) var(--ab-space-3) var(--ab-space-4);
+  border: var(--ab-border-w) solid var(--ab-line-strong);
+  border-radius: var(--ab-radius-md);
+  background-color: var(--ab-bg-card);
+  cursor: pointer;
+  transition: border-color var(--ab-motion-fast) var(--ab-motion-ease);
+}
+
+.theme-card:hover {
+  border-color: var(--ab-text-muted);
+}
+
+/* The selection as border plus inset shadow (UX spec §11), 2 px together:
+   the `outline` belongs to the focus ring below, and that would otherwise
+   push the selection out as soon as the card has the focus. */
+.theme-card:has(input:checked) {
+  border-color: var(--ab-accent);
+  box-shadow: inset 0 0 0 1px var(--ab-accent);
+}
+
+.theme-card:has(input:focus-visible) {
+  outline: var(--ab-focus-w) solid var(--ab-focus-ring);
+  outline-offset: 2px;
+}
+
+/* The small window of a card: a strip of the sidebar on the panel surface
+   and one focused tile on the terminal surface. Its sizes are those of a
+   picture, not of the scale. `settings-appearance.ts` sets the colour and
+   the width of each bar in the tile from the theme's terminal palette. */
+.theme-preview {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 30% minmax(0, 1fr);
+  gap: 3px;
+  height: 56px;
+  padding: 3px;
+  border-radius: var(--ab-radius-xs);
+  background-color: var(--ab-bg-canvas);
+}
+
+.theme-preview-side {
+  gap: 3px;
+  padding: 5px 4px;
+  background-color: var(--ab-bg-panel);
+}
+
+.theme-preview-row {
+  height: 5px;
+  border-radius: 2px;
+  background-color: var(--ab-bg-active);
+}
+
+.theme-preview-row--host {
+  width: 70%;
+  background-color: var(--ab-text-muted);
+}
+
+.theme-preview-row--current {
+  background-color: var(--ab-accent);
+}
+
+.theme-preview-tile {
+  box-sizing: border-box;
+  gap: 4px;
+  border: var(--ab-border-w) solid var(--ab-accent);
+  background-color: var(--ab-term-bg);
+}
+
+.theme-preview-side,
+.theme-preview-tile {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.theme-preview-head {
+  flex: none;
+  height: 8px;
+  background-color: var(--ab-bg-active);
+}
+
+.theme-preview-line {
+  display: flex;
+  gap: 3px;
+  padding: 0 5px;
+}
+
+.theme-preview-bar {
+  height: 4px;
+  border-radius: 2px;
+}
+
+.theme-card-name {
+  min-width: 0;
+  padding-left: var(--ab-space-1);
+  font-size: var(--ab-fs-sm);
+  line-height: var(--ab-lh-sm);
+  color: var(--ab-text-secondary);
+}
+
+.theme-card:has(input:checked) .theme-card-name {
+  font-weight: var(--ab-fw-semibold);
+  color: var(--ab-text-primary);
+}
+
+.theme-card-check {
+  color: var(--ab-accent);
+  visibility: hidden;
+}
+
+.theme-card:has(input:checked) .theme-card-check {
+  visibility: visible;
+}
+
+/* Accent: a row below the theme cards, set off by a hairline. Round
+   swatches with 12 px between them -- room for the selection ring (2 px at a
+   distance of 2) and the focus ring (2 px at a distance of 6) without the
+   rings of neighbouring swatches touching. The selection ring is neutral,
+   because the swatch itself is the accent colour. */
+.theme-accent {
+  margin-top: var(--ab-space-5);
+  padding-top: var(--ab-space-3);
+  border-top: var(--ab-border-w) solid var(--ab-line);
+}
+
+.accent-row {
+  padding-bottom: 0;
+}
+
+.accent-swatches {
+  flex: none;
+  display: flex;
+  gap: var(--ab-space-5);
+  padding: 0 var(--ab-space-2);
+}
+
+/* `position: relative` anchors the visually hidden radio in the swatch
+   itself, as for `.theme-card`. The row direction is set against the
+   column of the global `label` rule: with it `justify-content` places
+   the swatch across its hit area, where the compact view centres it. */
 .accent-option {
   position: relative;
   display: inline-flex;
+  flex-direction: row;
   border-radius: var(--ab-radius-pill);
   cursor: pointer;
 }
 
 .accent-dot {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -4675,6 +4845,25 @@ input.terminal-search-input:not([type="checkbox"]):not([type="radio"]) {
   visibility: hidden;
 }
 
+/* The accent the theme brings along carries a dot in its ink while another
+   one is chosen: that swatch is the way back. The hint next to the swatches
+   names it as well. */
+.accent-option--theme .accent-dot::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 6px;
+  height: 6px;
+  margin: auto;
+  border-radius: var(--ab-radius-pill);
+  background-color: currentColor;
+  opacity: 0.6;
+}
+
+.accent-option:has(input:checked) .accent-dot::before {
+  content: none;
+}
+
 .accent-option:has(input:checked) .accent-dot {
   outline: 2px solid var(--ab-text-secondary);
   outline-offset: 2px;
@@ -4687,85 +4876,6 @@ input.terminal-search-input:not([type="checkbox"]):not([type="radio"]) {
 .accent-option:has(input:focus-visible) {
   outline: var(--ab-focus-w) solid var(--ab-focus-ring);
   outline-offset: 6px;
-}
-
-.accent-current {
-  font-size: var(--ab-fs-sm);
-  line-height: var(--ab-lh-sm);
-  color: var(--ab-text-secondary);
-}
-
-/* Base tone: `data-base` on the card sets its surface tokens (the base tone
-   blocks further up) -- card and swatches appear in their OWN base tone.
-   Six cards in three columns (sidebar spec 2026-11-14 §4); `minmax(0, 1fr)`
-   keeps the columns equally wide, even when one name is longer. */
-.base-cards {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--ab-space-4);
-}
-
-.base-card {
-  position: relative;
-  display: grid;
-  grid-template-columns: 1fr 16px;
-  gap: var(--ab-space-3);
-  padding: var(--ab-space-5);
-  border: var(--ab-border-w) solid var(--ab-line-strong);
-  border-radius: var(--ab-radius-md);
-  background-color: var(--ab-bg-card);
-  cursor: pointer;
-}
-
-/* The selection as border plus inset shadow (UX spec §11), 2 px together:
-   the `outline` belongs to the focus ring below, and that would otherwise
-   push the selection out as soon as the card has the focus. */
-.base-card:has(input:checked) {
-  border-color: var(--ab-accent);
-  box-shadow: inset 0 0 0 1px var(--ab-accent);
-}
-
-.base-card:has(input:focus-visible) {
-  outline: var(--ab-focus-w) solid var(--ab-focus-ring);
-  outline-offset: 2px;
-}
-
-.base-swatches {
-  grid-column: 1 / -1;
-  display: flex;
-  gap: var(--ab-space-2);
-}
-
-.base-swatch {
-  width: 20px;
-  height: 20px;
-  border-radius: var(--ab-radius-xs);
-  border: var(--ab-border-w) solid var(--ab-line-strong);
-}
-
-.base-swatch--canvas { background-color: var(--ab-bg-canvas); }
-.base-swatch--panel  { background-color: var(--ab-bg-panel); }
-.base-swatch--card   { background-color: var(--ab-bg-card); }
-.base-swatch--accent { background-color: var(--ab-accent); }
-
-.base-card-name {
-  font-size: var(--ab-fs-sm);
-  line-height: var(--ab-lh-sm);
-  color: var(--ab-text-secondary);
-}
-
-.base-card:has(input:checked) .base-card-name {
-  font-weight: var(--ab-fw-semibold);
-  color: var(--ab-text-primary);
-}
-
-.base-card-check {
-  color: var(--ab-accent);
-  visibility: hidden;
-}
-
-.base-card:has(input:checked) .base-card-check {
-  visibility: visible;
 }
 
 .settings-hint {
@@ -5071,7 +5181,7 @@ input.terminal-search-input:not([type="checkbox"]):not([type="radio"]) {
   .row-label, .row-meta, .row-state-word, .row-session-count, .state-pill, .st, .sb-avatar, .badge, .tile-number,
   .sb-lane-title, .sb-lane-count, .row-lane-time, .row-lane-reason, .row-lane-more,
   .tile-title, .tile-host, .tile-lock-chip, .tile-quiet, .tile-copied, .tile-narrow, .key-hint, kbd, .btn, .sb-btn, .host-action-btn,
-  .first-run-suggestion-alias, .first-run-suggestion-detail, .preflight-check, .base-card-name, .accent-current,
+  .first-run-suggestion-alias, .first-run-suggestion-detail, .preflight-check, .theme-card-name,
   .settings-tab, .settings-row > dt, .settings-value, .terminal-search-count,
   .settings-label, .settings-seg-option, .settings-stepper-value {
     text-box: trim-both cap alphabetic;
@@ -5088,7 +5198,7 @@ input.terminal-search-input:not([type="checkbox"]):not([type="radio"]) {
 
 @supports not (text-box: trim-both cap alphabetic) {
   .row-host .chev { position: relative; top: 2px; }
-  .row-session .ind-box, .dir-row .chev, .preflight-check .icon-box, .base-card-check,
+  .row-session .ind-box, .dir-row .chev, .preflight-check .icon-box, .theme-card-check,
   .tile-btn .icon-box, .tile-copied .icon-box, .sb-btn .icon-box, .st .icon-box, .btn--danger::before { position: relative; top: 1px; }
 }
 
@@ -5150,17 +5260,17 @@ input.terminal-search-input:not([type="checkbox"]):not([type="radio"]) {
    focus and selection can stand on different rows (the pointer of the
    list against `aria-current`). `:where()` keeps the selection without
    specificity: when the focus is on a chosen element, the focus ring wins
-   (the tab, the session row, the base tone card with its tick). */
+   (the tab, the session row, the theme card with its tick). */
 @media (forced-colors: active) {
-  :where(.settings-tab[aria-selected="true"], .row-session[aria-current="true"], .sb-rail-host[aria-current="true"], .quick-open-option[aria-selected="true"], .base-card:has(input:checked), .dir-row[aria-current="true"]) {
+  :where(.settings-tab[aria-selected="true"], .row-session[aria-current="true"], .sb-rail-host[aria-current="true"], .quick-open-option[aria-selected="true"], .theme-card:has(input:checked), .dir-row[aria-current="true"]) {
     outline: var(--ab-focus-w) dashed Highlight;
     outline-offset: -2px;
   }
 
-  /* Colour swatches show colours -- without their own surface they would
-     all look the same. */
+  /* Swatches and the small windows of the theme cards show colours --
+     without their own surfaces they would all look the same. */
   .accent-dot,
-  .base-swatch {
+  .theme-preview {
     forced-color-adjust: none;
   }
 

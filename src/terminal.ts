@@ -16,6 +16,7 @@ import { clipboardKeyAction, decodeOsc52, sanitizePaste } from "./terminal-clipb
 import { FitWithoutScrollbar } from "./terminal-fit";
 import { linkShowsTarget, rangeShowsTarget } from "./terminal-links";
 import type { OpenQueue } from "./terminal-open-queue";
+import { TERMINAL_PALETTES } from "./terminal-palette";
 import { clampFontSize, onTerminalPrefsChanged, setTerminalPrefs, terminalPrefs } from "./terminal-prefs";
 import { currentTheme, themeParts, type AccentId, type BaseId, type ThemeId } from "./theme";
 import { isAndroid } from "./platform";
@@ -231,32 +232,6 @@ interface ConnectionLostEventPayload {
   open_id: string;
 }
 
-/** Foreground, selection foreground and the 16 ANSI colours: the same in all
- * themes (UI v2 spec §5.5). The background, however, is the `--ab-term-bg` of
- * each base (see `TERMINAL_BASES` below), not `--ab-bg-canvas`, and it must
- * be set: without `theme.background` xterm would take `#000`, and the tile
- * would show two different blacks. */
-export const TERMINAL_ANSI = {
-  foreground: "#C9D1D9",
-  selectionForeground: "#F0F3F6",
-  black: "#15181D",
-  red: "#FF7B72",
-  green: "#56D364",
-  yellow: "#E3B341",
-  blue: "#6CB0FF",
-  magenta: "#D2A8FF",
-  cyan: "#39C5CF",
-  white: "#B9C2CC",
-  brightBlack: "#6B7683",
-  brightRed: "#FFA198",
-  brightGreen: "#7EE787",
-  brightYellow: "#F2CC60",
-  brightBlue: "#9BCBFF",
-  brightMagenta: "#E2C5FF",
-  brightCyan: "#56D4DD",
-  brightWhite: "#F0F3F6",
-} as const;
-
 type BaseSurfaces = Pick<
   ITheme,
   | "background" | "cursorAccent" | "selectionInactiveBackground"
@@ -264,8 +239,11 @@ type BaseSurfaces = Pick<
 >;
 type AccentSurfaces = Pick<ITheme, "cursor" | "selectionBackground">;
 
-/** Per base (colour spec §5). The values are the tokens in `styles.css`; a
- * test in `terminal.test.ts` binds the two. */
+/** The surfaces per base (colour spec §5). The values are the tokens in
+ * `styles.css`; a test in `terminal.test.ts` binds the two. The background
+ * is the `--ab-term-bg` of each base, not `--ab-bg-canvas`, and it must be
+ * set: without `theme.background` xterm would take `#000`, and the tile
+ * would show two different blacks. */
 const TERMINAL_BASES: Record<BaseId, BaseSurfaces> = {
   graphite: {
     background: "#0F1115",
@@ -330,9 +308,11 @@ const TERMINAL_ACCENTS: Record<AccentId, AccentSurfaces> = {
   green: { cursor: "#59D483", selectionBackground: "#3B443D" },
 };
 
+/** The base gives the surfaces and the palette (text and the 16 ANSI
+ * colours, `terminal-palette.ts`), the accent the cursor and the selection. */
 export function terminalTheme(id: ThemeId): ITheme {
   const { accent, base } = themeParts(id);
-  return { ...TERMINAL_ANSI, ...TERMINAL_BASES[base], ...TERMINAL_ACCENTS[accent] };
+  return { ...TERMINAL_PALETTES[base], ...TERMINAL_BASES[base], ...TERMINAL_ACCENTS[accent] };
 }
 
 /** The colours of search matches (UX spec §6.6), taken from the terminal
@@ -346,7 +326,7 @@ export function terminalTheme(id: ThemeId): ITheme {
  * here is one. The type requires the overview ruler colours, although the
  * terminal shows no overview ruler. */
 export function searchDecorations(theme: ITheme): SearchDecorations {
-  const accent = theme.cursor ?? TERMINAL_ANSI.foreground;
+  const accent = theme.cursor ?? theme.foreground ?? TERMINAL_PALETTES.graphite.foreground;
   const active = theme.selectionBackground ?? accent;
   const others = theme.selectionInactiveBackground ?? active;
   return {
