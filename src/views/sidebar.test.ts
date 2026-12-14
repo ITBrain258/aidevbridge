@@ -4110,8 +4110,8 @@ describe("mountSidebar: inventory freshness", () => {
       {
         code: "windows_host",
         sentence:
-          "This is a Windows host. aidevbridge works with Linux hosts for now; support for Windows hosts is in the works.",
-        reason: "New session isn't possible on a Windows host yet.",
+          "The app sent a command meant for Linux and macOS to this Windows host.",
+        reason: "New session isn't possible here: the app sent a command meant for Linux and macOS to this Windows host.",
       },
     ];
     for (const { code, sentence, reason } of cases) {

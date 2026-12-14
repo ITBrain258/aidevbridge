@@ -2564,7 +2564,7 @@ describe("main: replacing, the limits and finding the tile again (grid spec 2026
       if (command === "list_sessions" && hostId === "r-h1") {
         return Promise.reject({
           code: "windows_host",
-          message: "this is a Windows host. aidevbridge works with Linux hosts for now; support for Windows hosts is in the works.",
+          message: "this is a Windows host: the app reaches it through psmux, and this command has no way there",
         });
       }
       return base(command, rawArgs as never);
@@ -2581,7 +2581,7 @@ describe("main: replacing, the limits and finding the tile again (grid spec 2026
     const banner = document.querySelector<HTMLElement>(".global-error-banner")!;
     expect(banner.hidden).toBe(false);
     expect(banner.textContent).toContain(
-      "New session is blocked on h1: it is a Windows host, and aidevbridge works with Linux hosts for now.",
+      "New session is blocked on h1: the app sent a command meant for Linux and macOS to this Windows host.",
     );
     const commands = invokeMock.mock.calls.map(([command]) => command);
     expect(commands).not.toContain("list_directories");

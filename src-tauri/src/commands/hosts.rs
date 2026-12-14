@@ -594,6 +594,10 @@ pub struct PreflightReportDto {
     /// (`winhost::account`). `false` on every other system.
     pub account_ok: bool,
     pub blocking_problem: Option<String>,
+    /// What the host check warns about without blocking: on a Windows host,
+    /// an account with administrator rights, or rights it could not read.
+    /// `None` on every other system.
+    pub warning: Option<String>,
 }
 
 impl From<crate::preflight::HostCheck> for PreflightReportDto {
@@ -616,6 +620,7 @@ impl From<crate::preflight::HostCheck> for PreflightReportDto {
                     psmux_ok: false,
                     account_ok: false,
                     blocking_problem,
+                    warning: None,
                 }
             }
             None => Self {
@@ -630,6 +635,7 @@ impl From<crate::preflight::HostCheck> for PreflightReportDto {
                 psmux_ok: false,
                 account_ok: false,
                 blocking_problem,
+                warning: None,
             },
         }
     }

@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>See which coding agent is waiting for you.</strong><br>
-  All your tmux sessions, on all your Linux hosts, in one app.
+  All your tmux sessions, on all your Linux, macOS and Windows hosts, in one app.
 </p>
 
 <p align="center">
@@ -98,7 +98,7 @@ And the parts you only notice when they are missing:
 
 ## How it works
 
-![aidevbridge on your PC, Mac or phone connects over SSH to each of your Linux hosts, where agents run in tmux sessions](docs/images/how-it-works.png)
+![aidevbridge on your PC, Mac or phone connects over SSH to each of your hosts, where agents run in tmux sessions](docs/images/how-it-works.png)
 
 No daemon, no hook, no configuration change on the host: only SSH, tmux and the
 agent you start yourself. Passwords and key passphrases are never stored.
@@ -134,12 +134,17 @@ There are no packages for Linux desktops or iOS.
 
 ## Quick start
 
-**On each host** you need SSH access, a POSIX login shell and `tmux` 3.0 or newer
-([details](docs/guide/hosts.md)):
+**On each Linux or macOS host** you need SSH access, a POSIX login shell and `tmux`
+3.0 or newer ([details](docs/guide/hosts.md)):
 
 ```sh
 sudo apt install tmux      # Debian, Ubuntu
+brew install tmux          # macOS with Homebrew
+sudo port install tmux     # macOS with MacPorts
 ```
+
+A Windows host needs psmux 3.4.0 in place of tmux
+([Windows hosts](docs/guide/hosts.md#windows-hosts)).
 
 **In the app:**
 

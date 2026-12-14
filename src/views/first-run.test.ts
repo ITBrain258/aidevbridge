@@ -210,7 +210,7 @@ describe("mountFirstRun: suggestions from suggest_hosts", () => {
     const intro = container.querySelector<HTMLElement>(".first-run-intro")!;
     expect(intro.hidden).toBe(false);
     expect(intro.textContent).toBe(
-      "A host is a Linux machine you reach over SSH — the one your agents run on. None were found in ~/.ssh/config, so enter it here.",
+      "A host is a machine you reach over SSH — Linux, macOS or Windows — the one your agents run on. None were found in ~/.ssh/config, so enter it here.",
     );
     expect(container.querySelector<HTMLElement>(".first-run-suggested-list")?.hidden).toBe(true);
     expect(container.querySelector(".host-form-view")).not.toBeNull();
@@ -258,7 +258,7 @@ describe("mountFirstRun: suggestions from suggest_hosts", () => {
       expect(container.querySelector<HTMLElement>(".first-run-suggested-list")?.hidden).toBe(true);
       expect(container.querySelector(".first-run-card > .first-run-section-label")?.textContent).toBe("Add your first host");
       expect(container.querySelector(".first-run-intro")?.textContent).toBe(
-        "A host is a Linux machine you reach over SSH — the one your agents run on.",
+        "A host is a machine you reach over SSH — Linux, macOS or Windows — the one your agents run on.",
       );
       expect(container.querySelector(".host-form-view")).not.toBeNull();
     } finally {
@@ -1249,7 +1249,7 @@ describe("UI v2 first run, structure (UI v2 spec §9.2, §9.5, §9.6)", () => {
       "Your coding agents in tmux, on your machines. Nothing gets installed on the host.",
     );
     expect(container.querySelector(".first-run-footer .first-run-requirements")?.textContent).toBe(
-      "Linux host · OpenSSH · tmux 3.0+",
+      "Linux, macOS or Windows host · OpenSSH · tmux 3.0+ or psmux",
     );
     const disclosure = container.querySelector<HTMLButtonElement>(".first-run-disclosure")!;
     expect(disclosure.textContent).toBe("What gets checked");
@@ -1857,9 +1857,10 @@ describe("UI v2 first run, sign-in branch and check list (UI v2 spec §9.3 to §
     expect(document.activeElement?.textContent).toBe("Save host");
   });
 
-  // An administrator's SSH login blocks: any program of the account could
-  // gain full rights through psmux.
-  it("a Windows host with an administrator account blocks with its reason", async () => {
+  // An administrator's SSH login gets a warning with its reason, and the host
+  // can be saved: any program of the account could gain full rights through
+  // psmux, but the maintainer chose a warning over a block (2026-12-14).
+  it("a Windows host with an administrator account warns and can be saved", async () => {
     const message =
       "this account has administrator rights on the Windows host. Through psmux, any program of the account could then run commands with full rights, without a UAC prompt. Use an account without administrator rights for aidevbridge";
     invokeMock.mockImplementation(
@@ -1876,7 +1877,8 @@ describe("UI v2 first run, sign-in branch and check list (UI v2 spec §9.3 to §
           psmux_version: "3.4.0",
           psmux_ok: true,
           account_ok: false,
-          blocking_problem: message,
+          blocking_problem: null,
+          warning: message,
         }),
       }),
     );
@@ -1887,12 +1889,14 @@ describe("UI v2 first run, sign-in branch and check list (UI v2 spec §9.3 to §
     const rows = Array.from(container.querySelectorAll<HTMLElement>(".preflight-check"));
     expect(rows).toHaveLength(3);
     expect(rows[1].classList.contains("preflight-check-fail")).toBe(false);
-    expect(rows[2].classList.contains("preflight-check-fail")).toBe(true);
-    expect(rows[2].textContent).toContain("✗ Account without administrator rights");
-    expect(container.querySelector(".first-run-preflight [role=alert]")?.textContent).toBe(
-      `Cannot continue: ${message}`,
+    expect(rows[2].classList.contains("preflight-check-fail")).toBe(false);
+    expect(rows[2].classList.contains("preflight-check-warn")).toBe(true);
+    expect(rows[2].textContent).toContain("⚠ Account without administrator rights");
+    expect(container.querySelector(".first-run-preflight [role=status]")?.textContent).toBe(
+      `Warning: ${message}`,
     );
-    expect(document.activeElement?.textContent).toBe("Check again");
+    expect(container.querySelector<HTMLElement>(".first-run-preflight [role=alert]")?.hidden).toBe(true);
+    expect(document.activeElement?.textContent).toBe("Save host");
   });
 
   // A Windows host without psmux blocks with the backend's reason.

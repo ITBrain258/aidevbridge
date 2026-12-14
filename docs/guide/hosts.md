@@ -5,7 +5,8 @@
 ## Host requirements
 
 aidevbridge installs nothing on a host and changes no configuration there.
-Each host needs:
+A host runs Linux, macOS or Windows; macOS and Windows have their own
+sections below. Each Linux or macOS host needs:
 
 - SSH access with a key file, ssh-agent or password, and a POSIX login shell
   such as bash, zsh or dash. fish and csh are not supported. The shell must
@@ -39,6 +40,62 @@ sudo apk add tmux          # Alpine
 When a host is added, aidevbridge checks these requirements and names the
 missing one. Agent status also needs the agent started by hand in a session;
 see [Agents and status](agents.md).
+
+## macOS hosts
+
+A Mac works as a host the way a Linux host does: sessions with their
+numeric identity, the history when a terminal opens, the agent status and
+the default socket. It needs:
+
+- **Remote Login** turned on in System Settings, under General, Sharing.
+  That is the Mac's own SSH server.
+- **tmux from Homebrew or MacPorts:** `brew install tmux` or
+  `sudo port install tmux`. An SSH command on a Mac does not have their
+  folders on its `PATH`, so the app also looks for tmux in
+  `/opt/homebrew/bin`, `/usr/local/bin` and `/opt/local/bin`. The status
+  needs one of the measured versions above. On the test Mac, MacPorts gave
+  `tmux 3.8`. Homebrew's formula gives 3.8a, which was not measured on a
+  Mac.
+- **Nothing else:** the app reads the processes with `ps` and `lsof`, which
+  come with macOS. zsh, the default shell, works. As on Linux, it must
+  print nothing in non-interactive SSH commands.
+
+For Claude's status, install Claude Code on the Mac with its installer
+(`~/.local/bin/claude`) and log in once. Over SSH the login keychain is
+locked; Claude Code's documentation says it then keeps the login in
+`~/.claude/.credentials.json`.
+
+Measured on an Intel Mac with macOS 26.7.3 and MacPorts' tmux 3.8. Apple
+silicon is not measured yet.
+
+## Windows hosts
+
+A Windows host runs psmux, a tmux for Windows, in place of tmux. It needs:
+
+- **The OpenSSH server of Windows,** an optional feature of Windows, with
+  its service running.
+- **psmux 3.4.0** for the SSH account, from PowerShell:
+  `winget install --id marlocarlo.psmux --scope user`. Other versions are
+  not tested yet and block the host check.
+- **Preferably an account without administrator rights.** With
+  administrator rights, any program of the account could run commands with
+  full rights through psmux, without a UAC prompt. The host check warns
+  about such an account, and the app works with it all the same.
+
+An account that has only ever logged on over SSH has no `winget` at first.
+Two registrations, in PowerShell over SSH, made it work on the test host:
+
+```powershell
+Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe
+Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.Winget.Source_8wekyb3d8bbwe
+```
+
+What differs from a Linux host:
+
+- A session opens by name, without the history above the screen.
+- The status comes from Claude Code only. Codex and Grok show "Unknown".
+  Claude reports a session once you have trusted its folder in Claude.
+- The folder tree of **New session** starts at the drives, such as `C:\`.
 
 ## The first connection
 

@@ -1,8 +1,8 @@
 # Security policy
 
 aidevbridge is an app for Windows, macOS and Android that connects to your own
-Linux hosts over SSH and shows the tmux sessions your AI coding agents run
-there. It handles SSH keys, passwords and host keys, so please report
+Linux, macOS and Windows hosts over SSH and shows the tmux sessions your AI
+coding agents run there. It handles SSH keys, passwords and host keys, so please report
 security problems privately.
 
 ## Reporting a vulnerability
@@ -57,7 +57,8 @@ In scope:
   including links (they open only for `http` and `https` and only with
   Ctrl+click; a link whose text doesn't show its address shows the address
   first) and clipboard writes via OSC 52;
-- the commands the app runs on your hosts (tmux, status polling);
+- the commands the app runs on your hosts (tmux, or psmux and a PowerShell
+  host shell on Windows, and the status polling);
 - the release scripts, the workflow that builds, attests and publishes the
   packages, and the packages themselves: the setup EXE, the MSI and the ZIP
   for Windows, the disk image for macOS and the APK and App Bundle for Android.
@@ -129,6 +130,24 @@ installed. On macOS the app uses the system's WebKit.
 These are the weak points aidevbridge knowingly accepts for now, each with
 the reason and what would resolve it. If you find that one of them is worse
 than described here, please report it privately.
+
+### A Windows host with an administrator account
+
+On a Windows host, any program of an account with administrator rights can
+run commands with full rights through psmux, without a UAC prompt. The host
+check reads the login's integrity level and warns about such an account,
+but the app works with it. The maintainer chose a warning over a block on
+2026-12-14; before, the app refused such a login. Use an account without
+administrator rights for aidevbridge.
+
+### The open on a macOS host confirms the start time to the second
+
+Before a terminal opens a session bound to its numbers, the app confirms
+that the tmux client it started is the process it sees. Through `/proc` on
+Linux, it compares the start time in clock ticks. On macOS, `ps` gives
+whole seconds, so a process number reused within the same second, by the
+same account, on the same terminal would pass. The maintainer accepted
+this on 2026-12-14.
 
 ### SHA-1 signatures for servers that offer only `ssh-rsa`
 

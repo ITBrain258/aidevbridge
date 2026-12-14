@@ -72,36 +72,6 @@ async fn worker(
         .map_err(|e| error(transport, &e))
 }
 
-/// The host shell, for a login without administrator rights (spec §5).
-/// The host check only reports the rights; every other command refuses
-/// such a login here. So a host saved without a passing check, or whose
-/// account changed since, cannot reach psmux with them. The rights are read
-/// once per host shell, which means once per login. An unreadable answer
-/// refuses too, and is read again by the next command.
-async fn allowed_worker(
-    host: &HostConnection,
-    transport: &CommandTransport,
-    deadline: Instant,
-) -> Result<Arc<Worker>, OperationErrorDto> {
-    let worker = worker(host, transport, deadline).await?;
-    let rights = match worker.rights() {
-        Some(rights) => rights,
-        None => {
-            let rights = integrity(&worker, deadline)
-                .await
-                .map_err(|e| error(transport, &e))?;
-            if rights != account::Integrity::Unreadable {
-                worker.remember_rights(rights);
-            }
-            rights
-        }
-    };
-    match rights.problem() {
-        None => Ok(worker),
-        Some(problem) => Err(failure(transport, "other", problem.into())),
-    }
-}
-
 /// What the host shell found of psmux.
 enum Psmux {
     /// A version the app was measured with (`psmux::MEASURED_VERSIONS`).
@@ -256,7 +226,7 @@ pub(super) async fn list_sessions(
     transport: &CommandTransport,
     deadline: Instant,
 ) -> Result<SessionListDto, OperationErrorDto> {
-    let worker = allowed_worker(host, transport, deadline).await?;
+    let worker = worker(host, transport, deadline).await?;
     let unsupported = match psmux_version(&worker, deadline)
         .await
         .map_err(|e| error(transport, &e))?
@@ -313,7 +283,7 @@ pub(super) async fn poll_sockets(
     transport: &CommandTransport,
     deadline: Instant,
 ) -> Result<StatusPollsDto, OperationErrorDto> {
-    let worker = allowed_worker(host, transport, deadline).await?;
+    let worker = worker(host, transport, deadline).await?;
     let own = match list_rows(&worker, transport, state.own_socket.name(), deadline).await {
         Ok(rows) => {
             let (statuses, agents_ok) = statuses(&worker, &rows, deadline).await;
@@ -359,7 +329,7 @@ pub(super) async fn create_session(
         return Err(SessionError::other(WINDOWS_PATH_RULE));
     }
     let cwd = &winpath::native(cwd);
-    let worker = allowed_worker(host, transport, deadline)
+    let worker = worker(host, transport, deadline)
         .await
         .map_err(|e| SessionError::other(e.message))?;
     // psmux starts a session in the profile folder when `-c` names a folder
@@ -457,7 +427,7 @@ pub(super) async fn kill_session(
     session: &str,
     deadline: Instant,
 ) -> Result<(), String> {
-    let worker = allowed_worker(host, transport, deadline)
+    let worker = worker(host, transport, deadline)
         .await
         .map_err(|e| e.message)?;
     let namespace = state.own_socket.name();
@@ -480,27 +450,16 @@ pub(super) async fn kill_session(
     ))
 }
 
-/// The terminal's command line for `session`, for a login without
-/// administrator rights (`allowed_worker`). The app set the session's
+/// The terminal's command line for `session`. The app set the session's
 /// options when it created it (`create_session`); setting them again at each
 /// open would append to `terminal-overrides` every time.
-pub(super) async fn attach_line(
-    state: &AppState,
-    host: &HostConnection,
-    transport: &CommandTransport,
-    session: &str,
-    deadline: Instant,
-) -> Result<String, String> {
-    let line = psmux::attach_line(state.own_socket.name(), session).ok_or_else(|| {
+pub(super) fn attach_line(state: &AppState, session: &str) -> Result<String, String> {
+    psmux::attach_line(state.own_socket.name(), session).ok_or_else(|| {
         format!(
             "{}, and may not start with '-'",
             crate::tmux::SESSION_NAME_RULE
         )
-    })?;
-    allowed_worker(host, transport, deadline)
-        .await
-        .map_err(|e| e.message)?;
-    Ok(line)
+    })
 }
 
 /// The folders in `path` on a Windows host: the drives for the tree's root,
@@ -515,12 +474,12 @@ pub(super) async fn list_directories(
     deadline: Instant,
 ) -> Result<crate::remote::dirs::Listing, String> {
     let answer = if path == winpath::ROOT {
-        let worker = allowed_worker(host, transport, deadline)
+        let worker = worker(host, transport, deadline)
             .await
             .map_err(|e| e.message)?;
         worker.drives(deadline).await
     } else if path.is_empty() || winpath::is_absolute(path) {
-        let worker = allowed_worker(host, transport, deadline)
+        let worker = worker(host, transport, deadline)
             .await
             .map_err(|e| e.message)?;
         worker
@@ -555,7 +514,7 @@ pub(super) async fn create_directory(
         return Err(problem.into());
     }
     let parent = winpath::native(parent);
-    let worker = allowed_worker(host, transport, deadline)
+    let worker = worker(host, transport, deadline)
         .await
         .map_err(|e| e.message)?;
     match worker.make_folder(&parent, name, deadline).await {
@@ -584,7 +543,8 @@ async fn integrity(worker: &Worker, deadline: Instant) -> anyhow::Result<account
 
 /// The host check of a Windows host: the system passes, and psmux and the
 /// account's rights take the place of the tool probes, which need a POSIX
-/// shell. A psmux problem is named before the account's.
+/// shell. Only psmux can block. An account with administrator rights, or
+/// rights that cannot be read, gets a warning and works (spec §5).
 pub(super) async fn preflight(
     host: &HostConnection,
     transport: &CommandTransport,
@@ -599,13 +559,10 @@ pub(super) async fn preflight(
     let rights = integrity(&worker, deadline)
         .await
         .map_err(|e| e.to_string())?;
-    if rights != account::Integrity::Unreadable {
-        worker.remember_rights(rights);
-    }
-    let psmux_problem = found.problem();
-    let psmux_ok = psmux_problem.is_none();
-    let account_ok = rights.problem().is_none();
-    let blocking_problem = psmux_problem.or_else(|| rights.problem().map(String::from));
+    let blocking_problem = found.problem();
+    let psmux_ok = blocking_problem.is_none();
+    let warning = rights.problem().map(String::from);
+    let account_ok = warning.is_none();
     let psmux_version = match found {
         Psmux::Measured(version) | Psmux::Untested(version) => Some(version),
         Psmux::Unreadable(_) | Psmux::Missing => None,
@@ -622,5 +579,6 @@ pub(super) async fn preflight(
         psmux_version,
         account_ok,
         blocking_problem,
+        warning,
     })
 }
