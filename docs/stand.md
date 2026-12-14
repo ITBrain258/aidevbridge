@@ -1,6 +1,6 @@
 # aidevbridge: status and open points
 
-**Status:** Version `0.3.14` of 2026-12-14 (tag `v0.3.14` on the merge commit of the release pull request).
+**Status:** Version `0.3.14` of 2026-12-14 (tag `v0.3.14` on `a30914b`, PR #147).
 
 What each release brought is in the [CHANGELOG](../CHANGELOG.md). `main` is
 protected by a ruleset. Since 2026-11-15 pure prose may go straight to `main`;
@@ -287,33 +287,37 @@ The full German text of each point, as of 2026-12-08, is in the
 
 ## Last check
 
-At release 0.3.13 (2026-12-13, tag `v0.3.13` on `a227c93`, PR #138):
-- Windows hosts do not connect yet (step 1c and phase 2 of point 23 are
-  still to come); 0.3.13 recognizes and refuses them. The wording of point
-  23, decided on 2026-12-13 (Windows "in the works", macOS "not supported
-  yet"), went into the release pull request.
+At release 0.3.14 (2026-12-14, tag `v0.3.14` on `a30914b`, PR #147):
+- The content is #144 (tmux 3.8 and 3.8a), #145 (macOS phase 3b) and #146
+  (texts, and a warning instead of a block for Windows administrator
+  accounts). The maintainer decided the four open points of point 23 on
+  2026-12-14: the start-second check on macOS, the texts, warn only, and
+  this release.
 - The audit on the release head, the dry runs with **release** on the head
-  `31ad743` (Packages 49098627653, Android 49098630682) and the tag runs
-  (Packages 49099991839, Android 49099991819) were green at the first
-  attempt. The six release assets are consistent: checksums in the text, the
-  API and the `.sha256` file, five attestations for the tag and `a227c93`,
-  APK versionCode 3013 with the known certificate. The Play upload was
-  skipped (no service account).
-- Two neutral fact checks of the release texts found real errors and were
-  fixed before the dry runs: a macOS host's list worked before and a terminal
-  there could fail, not did; the host check still sends `tmux -V` to a macOS
-  host; "tmux 3.6" means the exact answer; the link fix needs a program that
-  sends links. The store texts leave out the link fix, which needs Ctrl+click.
-- Live run of the release head's code on both test VMs: 863 of 863 and the
-  acceptance 11 of 11 on each. Skipped: password (no password set) and
-  ssh-agent (service not running). The test sockets were removed by literal
-  path; the tests touched no session outside their own sockets.
-- Not checked: the real window with 0.3.13 (point 24's Ctrl+click), an
-  Android device, a screen reader. The app's macOS sentence says terminals
-  can't open there, but a tmux the app has not measured (such as Homebrew's)
-  would open by name; the wording is a follow-up for point 23. Earlier
-  checks are in the [archive](plans/2026-12-08-stand-archiv.md) and the
-  history of this page.
+  `87b16c0` (Packages 49287251361, Android 49287258196) and the tag runs
+  (Packages 49290569309, Android 49290569180) were green at the first
+  attempt. The six release assets are consistent: checksums in the text,
+  the API and the `.sha256` file, five attestations for the tag and
+  `a30914b`, APK versionCode 3014 with the known certificate. The Play
+  upload was skipped (no service account).
+- Two neutral fact checks of the release texts, one against the code and
+  one against the measurement reports, found real gaps, fixed before the
+  dry runs: Homebrew's tmux, Apple silicon, other logins and the stall guard
+  on a Mac were not named as unmeasured; the winget line did not pin psmux
+  3.4.0; the texts did not say that a Windows host shows only Claude's
+  status and no plain psmux sessions.
+- Live runs: on the test Mac (tmux 3.8) every live suite but the stall test,
+  the acceptance 11 of 11 and the new Claude status test; on the tmux 3.6
+  VM all live suites and the acceptance 11 of 11; on the Windows test host
+  the live suite as the standard and the admin account. The tmux 3.3a VM
+  could not be reached, so nothing ran there.
+- The app itself ran against the test Mac (spec §12.7): first run, host
+  check, Save host, folder tree, new session, Claude's status, close and
+  reopen, End session. The history on reopen was not checked in the app.
+- Not checked: the real window with 0.3.14, an Android device, a screen
+  reader, Apple silicon and Homebrew's tmux. `docs/images/social-preview.png`
+  still says "Linux hosts". Earlier checks are in the
+  [archive](plans/2026-12-08-stand-archiv.md) and the history of this page.
 
 ## Standing rules
 
