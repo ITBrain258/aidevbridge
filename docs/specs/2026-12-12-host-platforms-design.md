@@ -316,14 +316,15 @@ system.
 
 ## 5. Security
 
-- **Windows account:** On a Windows host, the SSH account for the app must
-  not be an administrator (M9, M17). With an administrator account, any
-  process of that user without administrator rights can run commands with
-  full rights through psmux, without a UAC prompt. The host check in phase
-  2 reads the token's integrity level (`whoami /groups`). At
-  `High Mandatory Level` it blocks with an explanation. Since 2026-12-13
-  every other command refuses such a login as well (§10.5), so a host
-  saved without a passing check cannot reach psmux with those rights.
+- **Windows account:** On a Windows host, the SSH account for the app
+  should not be an administrator (M9, M17). With an administrator account,
+  any process of that user without administrator rights can run commands
+  with full rights through psmux, without a UAC prompt. The host check
+  reads the token's integrity level (`whoami /groups`). At
+  `High Mandatory Level` it warns with that explanation, and the host can
+  be saved and used. The maintainer chose the warning over a block on
+  2026-12-14; from 2026-12-13 to then, the check and every other command
+  refused such a login (§10.5).
 - **Phase 1:** It adds no new path for host data into a command line. The
   two probe lines are constants.
 
@@ -470,27 +471,21 @@ and is replaced when it ended or the control connection changed.
 
 A Windows host passes the system row. The worker asks for psmux and the
 account's rights instead of the tool probes; the check shows a row for
-each and blocks when psmux is missing, untested or unreadable, or when the
-account has administrator rights (§5).
+each. It blocks when psmux is missing, untested or unreadable. When the
+account has administrator rights, or its rights cannot be read, the row
+shows a warning, and the warning's sentence appears below the list
+(`PreflightReportDto.warning`); "Save host" stays (§5).
 
 The rights come from `whoami /groups /fo csv /nh`: the mandatory label's
 SID, `S-1-16-<level>`, since its name is in the host's language. At High
-(12288) or above the check blocks, and so it does when no label can be
+(12288) or above the check warns, and so it does when no label can be
 read. Measured on the Windows test host: the admin account's SSH login
-has High, the standard account's Medium (8192). A psmux problem is named
-first.
+has High, the standard account's Medium (8192).
 
-The host check only reports the rights. Every other command of a Windows
-host refuses a login with administrator rights, or whose rights cannot be
-read, with the same reason (`commands::windows::allowed_worker`, added on
-2026-12-13). This covers the list, the poll, folders, a new folder, a new
-session, opening a terminal and ending a session. Before, a host could be
-saved without a passing check, or its account changed afterwards, and
-psmux then ran with administrator rights. The rights are read once per
-host shell, so once per login, and the host check's answer counts for
-it. An unreadable answer is read again by the next command. Live on
-the Windows test host: the admin account gets the host check and nothing
-else, and the standard account's whole run passes.
+From 2026-12-13 to 2026-12-14 the check blocked such an account, and every
+other command refused it (`commands::windows::allowed_worker`). Since the
+maintainer's decision of 2026-12-14 only the host check reads the rights,
+once, and no command refuses a login for them.
 
 ### 10.6 Measured on 2026-12-13
 
@@ -623,13 +618,13 @@ failing live test needs a binding, `/proc` or a Linux `/tmp`.
 
 - Phase 3b: the attach identity, the history, ending by numeric identity,
   titles and the Claude status on macOS. Designed and built in §12.
-- The texts of phase 4: `firstRun.checked.system` and the README still say
-  that macOS hosts are not supported.
+- The texts of phase 4: decided and changed on 2026-12-14.
 - Apple silicon: `/opt/homebrew/bin` is untested, because the test Mac is
   an Intel Mac.
-- Claude Code on the Mac: not installed, so there is no status acceptance.
-  The login keychain is locked over SSH, also inside tmux; Claude Code's
-  docs say it then keeps the login in `~/.claude/.credentials.json`.
+- Claude Code on the Mac: installed on 2026-12-13, and its status measured
+  in §12.7. The login keychain is locked over SSH, also inside tmux;
+  Claude Code's docs say it then keeps the login in
+  `~/.claude/.credentials.json`.
 - A run of the app itself against the Mac, and the hand acceptance.
 
 ## 12. Design of phase 3b (addendum of 2026-12-13)
