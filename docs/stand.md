@@ -1,6 +1,6 @@
 # aidevbridge: status and open points
 
-**Status:** Version `0.3.16` of 2026-12-15 (tag `v0.3.16` on the merge commit of the release pull request).
+**Status:** Version `0.3.16` of 2026-12-15 (tag `v0.3.16` on `cf55434`, PR #151).
 
 What each release brought is in the [CHANGELOG](../CHANGELOG.md). `main` is
 protected by a ruleset. Since 2026-11-15 pure prose may go straight to `main`;
@@ -219,8 +219,11 @@ The full German text of each point, as of 2026-12-08, is in the
     fallback for a clock before 1970. On 2026-12-12, on the maintainer's
     yes: PR #132 takes the tag from 128 random bits, and CodeQL closed #34
     as fixed; the 16 test alerts are closed as "used in tests", the two
-    3DES ones as "won't fix", each with a comment that points here. No
-    alert is open.
+    3DES ones as "won't fix", each with a comment that points here. The
+    two that PR #145 brought on 2026-12-14 (#53 and #54, fixed nonces in
+    `russh_transport/operation_tests.rs`, a `#[cfg(test)]` module) were
+    closed as "used in tests" on 2026-12-15 by the rule below. No alert is
+    open.
   - Rule for new Rust findings: fix in `src-tauri/src`; in tests close as
     "used in tests"; in `vendor/russh` fix only our patch lines, else report
     upstream or close as a false positive.
@@ -287,6 +290,35 @@ The full German text of each point, as of 2026-12-08, is in the
   - **Still to check:** a Ctrl+click in the app window, by hand.
 
 ## Last check
+
+At release 0.3.16 (2026-12-15, tag `v0.3.16` on `cf55434`, PR #151):
+- The content is #150, the six appearance themes (point 25). The
+  maintainer asked on 2026-12-14 to plan a new release with it and gave the
+  go for the tag on 2026-12-15.
+- Before the release pull request, on `main` after #150 (`f599c62`): the
+  typecheck, 5423 unit tests, 290 script tests and the build were green.
+  No Rust file changed, so there was no live run against a host; CI ran the
+  cargo checks.
+- The audit and the dry runs with **release** on the head `9091cfe`
+  (Packages 49398258480, Android 49398265353, Audit 49398272081) were
+  green. The merge commit has the same tree as that head, so the dry runs
+  cover the tagged content. The tag runs (Packages 49475979240, Android
+  49475979334) and every run on `main` at `cf55434` were green at the first
+  attempt.
+- The six release assets are consistent: checksums in the text, the API and
+  the `.sha256` file match the downloaded files, five attestations for the
+  tag and `cf55434`, APK versionCode 3016 with the known certificate. The
+  Play upload was skipped (no service account).
+- Two neutral fact checks of the release texts, one against the code and
+  the tests and one as a user, found nothing false about what ships, but
+  sentences that said more than the evidence: the texts now say that a
+  change of theme also changes the accent, that the contrast figures are
+  calculated, that the screen reader line was not run with a screen reader,
+  that the page fits without scrolling only at the default window size,
+  and which part of Claude Code's colours a theme does not reach.
+- Not checked: the real window with the 0.3.16 packages (WebView2,
+  WKWebView, Android), the maintainer's look at the Appearance page, a
+  screen reader, a Windows contrast theme, real agents in the new palettes.
 
 At release 0.3.15 (2026-12-14, tag `v0.3.15` on `d737a0c`, PR #149):
 - The content is #148, the final check of macOS and Windows hosts described
