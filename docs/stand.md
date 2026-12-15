@@ -77,8 +77,8 @@ The full German text of each point, as of 2026-12-08, is in the
   #135 and #137 changed were rebound with 0.3.13.
 - **7.** The [hand acceptance](abnahme-handarbeit.md) on Windows (keyboard,
   right click, 100 and 150 % scaling, standby, network change, screen reader,
-  42 colour themes, §10 to §12). The open points of the UI v2 gate
-  ([spec](specs/2026-09-05-ui-v2-design.md) §17): WebGL under 10 minutes of
+  the six themes and seven accents, §10 to §12). The open points of the
+  UI v2 gate ([spec](specs/2026-09-05-ui-v2-design.md) §17): WebGL under 10 minutes of
   flooding, 125 and 150 % scaling, a colour change with running tiles, a real
   first run, the keyboard in the fingerprint and session dialogs; its density
   point is given up (see 18). A second computer: install from the README only,
@@ -295,8 +295,9 @@ At release 0.3.16 (2026-12-15, tag `v0.3.16` on `cf55434`, PR #151):
 - The content is #150, the six appearance themes (point 25). The
   maintainer asked on 2026-12-14 to plan a new release with it and gave the
   go for the tag on 2026-12-15.
-- Before the release pull request, on `main` after #150 (`f599c62`): the
-  typecheck, 5423 unit tests, 290 script tests and the build were green.
+- Before the release pull request was merged, on `main` after #150
+  (`f599c62`): the typecheck, 5423 unit tests, 290 script tests and the
+  build were green.
   No Rust file changed, so there was no live run against a host; CI ran the
   cargo checks.
 - The audit and the dry runs with **release** on the head `9091cfe`
