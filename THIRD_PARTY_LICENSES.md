@@ -187,7 +187,7 @@ PERFORMANCE OF THIS SOFTWARE.
 
 ## Vite (generated modulepreload polyfill)
 
-Source: package `vite` 8.3.6. The frontend contains Vite's modulepreload polyfill; since Vite 8 rolldown's built-in Vite plugin emits it (see rolldown below). The Vite core MIT text from `node_modules/vite/LICENSE.md` follows verbatim.
+Source: package `vite` 8.3.8. The frontend contains Vite's modulepreload polyfill; since Vite 8 rolldown's built-in Vite plugin emits it (see rolldown below). The Vite core MIT text from `node_modules/vite/LICENSE.md` follows verbatim.
 
 MIT License
 
@@ -215,7 +215,7 @@ SOFTWARE.
 
 ## rolldown (bundler that emits the polyfill and the helpers)
 
-Source: package `rolldown` 1.2.16, which Vite 8 builds with. Its native library (`@rolldown/binding-*`) carries the modulepreload polyfill above and the Babel helpers below and writes them into the bundle. The MIT part of `node_modules/rolldown/LICENSE` follows verbatim; the rest of that file points to rolldown's list of the libraries it derives from, which covers rolldown's own code, not the polyfill or the helpers.
+Source: package `rolldown` 1.2.19, which Vite 8 builds with. Its native library (`@rolldown/binding-*`) carries the modulepreload polyfill above and the Babel helpers below and writes them into the bundle. The MIT part of `node_modules/rolldown/LICENSE` follows verbatim; the rest of that file points to rolldown's list of the libraries it derives from, which covers rolldown's own code, not the polyfill or the helpers.
 
 MIT License
 

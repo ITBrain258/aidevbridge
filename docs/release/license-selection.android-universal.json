@@ -51,6 +51,7 @@
     "docs/release/license-frontend-lucide-1.69.0-2026-11-05.json",
     "docs/release/license-frontend-tools-2026-11-05.json",
     "docs/release/license-frontend-vite-8-2026-11-05.json",
+    "docs/release/license-frontend-vite-8.3.8-2026-12-19.json",
     "docs/release/license-crypto-bigint-notices-2026-11-05.json",
     "docs/release/license-source-notices-2026-11-06.json",
     "docs/release/license-source-notices-2026-11-06-scan.json",
@@ -91,7 +92,7 @@
       {
         "path": "THIRD_PARTY_LICENSES.md",
         "bytes": 18588,
-        "sha256": "eeea441d4d6f8377ab7bea44f1b1fe339982be2f53f1ab5ab5499c876ae691f9"
+        "sha256": "49d29785743ca9df5faefa5f556904e55134ba19574486f5a5f54779f5bb0071"
       },
       {
         "path": "docs/release/license-and-unicode-2026-09-12.json",
@@ -101,7 +102,7 @@
       {
         "path": "docs/release/license-android-universal-2026-10-28.json",
         "bytes": 167000,
-        "sha256": "c24480ced17c7410a272f1b8ca00d49e005f41f1810afce74ad8f8dab6798aa6"
+        "sha256": "5b5444226a2115de680dcfcb0c1b20826240a84bff35e5d30214bb2c14bb8805"
       },
       {
         "path": "docs/release/license-crypto-bigint-notices-2026-11-05.json",
@@ -142,6 +143,11 @@
         "path": "docs/release/license-frontend-vite-8-2026-11-05.json",
         "bytes": 14038,
         "sha256": "cf92027b95e38191375a46f0d36cd13e69e53e8e26c630514e4cba3896649f53"
+      },
+      {
+        "path": "docs/release/license-frontend-vite-8.3.8-2026-12-19.json",
+        "bytes": 7428,
+        "sha256": "81d08803956bae7edd003baa3bdab2ca167429b620f17eaef0432c9a03c54d72"
       },
       {
         "path": "docs/release/license-inventory-2026-09-12-rust.json",
@@ -680,8 +686,8 @@
       },
       {
         "path": "node_modules/rolldown/package.json",
-        "bytes": 6097,
-        "sha256": "525884560d75c4eecb362453e6bbf92b1618d2261ddfbb1a806f164be0813f84"
+        "bytes": 6145,
+        "sha256": "73ea5ca898ac22574e23d66e54dc9c5b3714f9d8c1be934412824d62f25e21fc"
       },
       {
         "path": "node_modules/typescript/package.json",
@@ -691,17 +697,17 @@
       {
         "path": "node_modules/vite/package.json",
         "bytes": 5058,
-        "sha256": "c190c4c3dadb457bedc5d756a2269cd648b134a293da9f4d873c01fc66f4186c"
+        "sha256": "149cf436b89044371ae3cb35ac0e687ee75c6e8412962c7ce671f3d1a4a09d82"
       },
       {
         "path": "package-lock.json",
-        "bytes": 65467,
-        "sha256": "9e2848a2aa62e4529a896c94de69546d3e3c9cd47447c3e7266d0afbb0a57b64"
+        "bytes": 68924,
+        "sha256": "7922427384757310650ae078752269283b218cfd0685a3d0ff5c72ee13e3a734"
       },
       {
         "path": "package.json",
         "bytes": 1806,
-        "sha256": "373de012bf9f3c1498835731899976b410ad507004e80a3d7d5c38935cfd1c04"
+        "sha256": "ea4b2edddbaebb2b19d8d2ebb7750f65c3991b6369ea02460123f3ebeda0a54b"
       },
       {
         "path": "rust-toolchain.toml",
@@ -22635,16 +22641,17 @@
     {
       "id": "frontend:oxc-runtime-helpers",
       "name": "oxc runtime helpers (copied from @babel/runtime)",
-      "version": "@oxc-project/runtime 0.156.0, embedded in rolldown 1.2.16",
+      "version": "@oxc-project/runtime 0.156.0, embedded in rolldown 1.2.19",
       "declared_license": "MIT",
       "selected_license": "MIT",
       "disposition": "include",
       "documents": [
-        "sha256:eeea441d4d6f8377ab7bea44f1b1fe339982be2f53f1ab5ab5499c876ae691f9"
+        "sha256:49d29785743ca9df5faefa5f556904e55134ba19574486f5a5f54779f5bb0071"
       ],
-      "reason": "Ten helpers for private class members (checkPrivateRedeclaration, classPrivateMethodInitSpec, typeof, toPrimitive, toPropertyKey, defineProperty, classPrivateFieldInitSpec, assertClassBrand, classPrivateFieldGet2, classPrivateFieldSet2), 1118 bytes, which oxc adds for the Safari 14 and Chrome 87 targets. @oxc-project/runtime states that its code is copied from @babel/runtime; THIRD_PARTY_LICENSES.md retains the MIT texts of both. Decided on 2026-11-05 (docs/release/license-frontend-vite-8-2026-11-05.json).",
+      "reason": "Ten helpers for private class members (checkPrivateRedeclaration, classPrivateMethodInitSpec, typeof, toPrimitive, toPropertyKey, defineProperty, classPrivateFieldInitSpec, assertClassBrand, classPrivateFieldGet2, classPrivateFieldSet2), 1118 bytes, which oxc adds for the Safari 14 and Chrome 87 targets. @oxc-project/runtime states that its code is copied from @babel/runtime; THIRD_PARTY_LICENSES.md retains the MIT texts of both. Decided on 2026-11-05 (docs/release/license-frontend-vite-8-2026-11-05.json). Unchanged with rolldown 1.2.19 on 2026-12-19 (docs/release/license-frontend-vite-8.3.8-2026-12-19.json).",
       "decision_basis": [
-        "docs/release/license-frontend-vite-8-2026-11-05.json"
+        "docs/release/license-frontend-vite-8-2026-11-05.json",
+        "docs/release/license-frontend-vite-8.3.8-2026-12-19.json"
       ],
       "source_urls": [
         "https://www.npmjs.com/package/@oxc-project/runtime/v/0.156.0",
@@ -22659,7 +22666,7 @@
       "selected_license": "0BSD",
       "disposition": "include",
       "documents": [
-        "sha256:eeea441d4d6f8377ab7bea44f1b1fe339982be2f53f1ab5ab5499c876ae691f9"
+        "sha256:49d29785743ca9df5faefa5f556904e55134ba19574486f5a5f54779f5bb0071"
       ],
       "reason": "Re-decided on 2026-10-20: the production JS contains __classPrivateFieldGet and __classPrivateFieldSet, reached through @tauri-apps/api/window -> image.js (Image extends Resource from core.js); the earlier exclusion no longer holds. The verbatim Microsoft notice of the vendored file (0BSD terms, no attribution duty) is retained in THIRD_PARTY_LICENSES.md.",
       "decision_basis": [
@@ -22677,7 +22684,7 @@
       "selected_license": "MIT",
       "disposition": "include",
       "documents": [
-        "sha256:eeea441d4d6f8377ab7bea44f1b1fe339982be2f53f1ab5ab5499c876ae691f9"
+        "sha256:49d29785743ca9df5faefa5f556904e55134ba19574486f5a5f54779f5bb0071"
       ],
       "reason": "Actual rendered frontend module contribution and retained original source notices. For the window-title and attention calls the bundle also contains window.js, dpi.js and image.js, and for the Android back gesture app.js; they carry the same Commons Conservancy header, which THIRD_PARTY_LICENSES.md lists. Updated to 2.12.4 on 2026-10-29 (docs/release/license-frontend-tauri-2.12-2026-10-29.json): same notices in every bundled module, license files renamed with the same bytes.",
       "decision_basis": [
@@ -22696,7 +22703,7 @@
       "selected_license": "MIT",
       "disposition": "include",
       "documents": [
-        "sha256:eeea441d4d6f8377ab7bea44f1b1fe339982be2f53f1ab5ab5499c876ae691f9"
+        "sha256:49d29785743ca9df5faefa5f556904e55134ba19574486f5a5f54779f5bb0071"
       ],
       "reason": "Actual rendered frontend module contribution and retained original source notices. Updated to 2.8.4 on 2026-10-29 (docs/release/license-frontend-tauri-2.12-2026-10-29.json): same license file and notices.",
       "decision_basis": [
@@ -22732,7 +22739,7 @@
       "selected_license": "MIT",
       "disposition": "include",
       "documents": [
-        "sha256:eeea441d4d6f8377ab7bea44f1b1fe339982be2f53f1ab5ab5499c876ae691f9"
+        "sha256:49d29785743ca9df5faefa5f556904e55134ba19574486f5a5f54779f5bb0071"
       ],
       "reason": "Actual rendered frontend module contribution and retained original source notices.",
       "decision_basis": [
@@ -22750,7 +22757,7 @@
       "selected_license": "MIT",
       "disposition": "include",
       "documents": [
-        "sha256:eeea441d4d6f8377ab7bea44f1b1fe339982be2f53f1ab5ab5499c876ae691f9"
+        "sha256:49d29785743ca9df5faefa5f556904e55134ba19574486f5a5f54779f5bb0071"
       ],
       "reason": "Actual rendered frontend module contribution and retained original source notices.",
       "decision_basis": [
@@ -22768,7 +22775,7 @@
       "selected_license": "MIT",
       "disposition": "include",
       "documents": [
-        "sha256:eeea441d4d6f8377ab7bea44f1b1fe339982be2f53f1ab5ab5499c876ae691f9"
+        "sha256:49d29785743ca9df5faefa5f556904e55134ba19574486f5a5f54779f5bb0071"
       ],
       "reason": "Actual rendered frontend module contribution and retained original source notices.",
       "decision_basis": [
@@ -22786,7 +22793,7 @@
       "selected_license": "MIT",
       "disposition": "include",
       "documents": [
-        "sha256:eeea441d4d6f8377ab7bea44f1b1fe339982be2f53f1ab5ab5499c876ae691f9"
+        "sha256:49d29785743ca9df5faefa5f556904e55134ba19574486f5a5f54779f5bb0071"
       ],
       "reason": "Bundled for Ctrl+click links. Its MIT text and copyright line (identical bytes to addon-search) and the two module headers shared with the other xterm packages are retained in THIRD_PARTY_LICENSES.md.",
       "decision_basis": [
@@ -22805,7 +22812,7 @@
       "selected_license": "MIT",
       "disposition": "include",
       "documents": [
-        "sha256:eeea441d4d6f8377ab7bea44f1b1fe339982be2f53f1ab5ab5499c876ae691f9"
+        "sha256:49d29785743ca9df5faefa5f556904e55134ba19574486f5a5f54779f5bb0071"
       ],
       "reason": "Actual rendered frontend module contribution and retained original source notices.",
       "decision_basis": [
@@ -22823,7 +22830,7 @@
       "selected_license": "MIT",
       "disposition": "include",
       "documents": [
-        "sha256:eeea441d4d6f8377ab7bea44f1b1fe339982be2f53f1ab5ab5499c876ae691f9"
+        "sha256:49d29785743ca9df5faefa5f556904e55134ba19574486f5a5f54779f5bb0071"
       ],
       "reason": "Actual rendered frontend module contribution and retained original source notices.",
       "decision_basis": [
@@ -22857,7 +22864,7 @@
       "selected_license": "ISC AND MIT (Feather)",
       "disposition": "include",
       "documents": [
-        "sha256:eeea441d4d6f8377ab7bea44f1b1fe339982be2f53f1ab5ab5499c876ae691f9"
+        "sha256:49d29785743ca9df5faefa5f556904e55134ba19574486f5a5f54779f5bb0071"
       ],
       "reason": "Icon geometries copied into src/icons.ts (ICON_NAMES, generated by scripts/gen-icons.mjs) and the triangle-alert geometry inlined as a CSS mask in src/styles.css; the full ISC and Feather MIT texts are retained. Updated to 1.69.0 on 2026-11-05 (docs/release/license-frontend-lucide-1.69.0-2026-11-05.json): same license text, byte-identical geometries.",
       "decision_basis": [
@@ -22869,21 +22876,22 @@
       ]
     },
     {
-      "id": "npm:rolldown@1.2.16",
+      "id": "npm:rolldown@1.2.19",
       "name": "rolldown",
-      "version": "1.2.16",
+      "version": "1.2.19",
       "declared_license": "MIT",
       "selected_license": "MIT",
       "disposition": "include",
       "documents": [
-        "sha256:eeea441d4d6f8377ab7bea44f1b1fe339982be2f53f1ab5ab5499c876ae691f9"
+        "sha256:49d29785743ca9df5faefa5f556904e55134ba19574486f5a5f54779f5bb0071"
       ],
-      "reason": "Vite 8 bundles with it. Its native library (@rolldown/binding-*, same version) carries and emits the modulepreload polyfill and the Babel helpers for private class members into the frontend output; the rolldown MIT text is retained in THIRD_PARTY_LICENSES.md. Decided on 2026-11-05 (docs/release/license-frontend-vite-8-2026-11-05.json).",
+      "reason": "Vite 8 bundles with it. Its native library (@rolldown/binding-*, same version) carries and emits the modulepreload polyfill and the Babel helpers for private class members into the frontend output; the rolldown MIT text is retained in THIRD_PARTY_LICENSES.md. Decided on 2026-11-05 (docs/release/license-frontend-vite-8-2026-11-05.json). Updated to 1.2.19 with Vite 8.3.8 on 2026-12-19 (docs/release/license-frontend-vite-8.3.8-2026-12-19.json): the same polyfill text, the same helpers and the same MIT text.",
       "decision_basis": [
-        "docs/release/license-frontend-vite-8-2026-11-05.json"
+        "docs/release/license-frontend-vite-8-2026-11-05.json",
+        "docs/release/license-frontend-vite-8.3.8-2026-12-19.json"
       ],
       "source_urls": [
-        "https://www.npmjs.com/package/rolldown/v/1.2.16"
+        "https://www.npmjs.com/package/rolldown/v/1.2.19"
       ]
     },
     {
@@ -22904,24 +22912,25 @@
       ]
     },
     {
-      "id": "npm:vite@8.3.6",
+      "id": "npm:vite@8.3.8",
       "name": "vite",
-      "version": "8.3.6",
+      "version": "8.3.8",
       "declared_license": "MIT",
       "selected_license": "MIT",
       "disposition": "include",
       "documents": [
-        "sha256:eeea441d4d6f8377ab7bea44f1b1fe339982be2f53f1ab5ab5499c876ae691f9"
+        "sha256:49d29785743ca9df5faefa5f556904e55134ba19574486f5a5f54779f5bb0071"
       ],
-      "reason": "Only the emitted modulepreload polyfill; no wholesale Vite build dependency payload. Updated to 8.3.6 on 2026-11-05 (docs/release/license-frontend-vite-8-2026-11-05.json): rolldown's built-in Vite plugin now emits the same polyfill program; the Vite core MIT text is unchanged.",
+      "reason": "Only the emitted modulepreload polyfill; no wholesale Vite build dependency payload. Updated to 8.3.6 on 2026-11-05 (docs/release/license-frontend-vite-8-2026-11-05.json): rolldown's built-in Vite plugin now emits the same polyfill program; the Vite core MIT text is unchanged. Updated to 8.3.8 on 2026-12-19 for GHSA-p4f5-76q4-ffq7 (docs/release/license-frontend-vite-8.3.8-2026-12-19.json): the same polyfill text and the same frontend output, byte for byte.",
       "decision_basis": [
         "docs/release/license-frontend-output-2026-09-12.json",
         "docs/release/license-frontend-vite-6.4.4-2026-10-22.json",
         "docs/release/license-frontend-vite-6.4.5-2026-10-29.json",
-        "docs/release/license-frontend-vite-8-2026-11-05.json"
+        "docs/release/license-frontend-vite-8-2026-11-05.json",
+        "docs/release/license-frontend-vite-8.3.8-2026-12-19.json"
       ],
       "source_urls": [
-        "https://www.npmjs.com/package/vite/v/8.3.6"
+        "https://www.npmjs.com/package/vite/v/8.3.8"
       ]
     },
     {
@@ -29664,10 +29673,10 @@
       ]
     },
     {
-      "id": "sha256:eeea441d4d6f8377ab7bea44f1b1fe339982be2f53f1ab5ab5499c876ae691f9",
+      "id": "sha256:49d29785743ca9df5faefa5f556904e55134ba19574486f5a5f54779f5bb0071",
       "file_name": "THIRD_PARTY_LICENSES.md",
       "bytes": 18588,
-      "sha256": "eeea441d4d6f8377ab7bea44f1b1fe339982be2f53f1ab5ab5499c876ae691f9",
+      "sha256": "49d29785743ca9df5faefa5f556904e55134ba19574486f5a5f54779f5bb0071",
       "sources": [
         {
           "kind": "file",
