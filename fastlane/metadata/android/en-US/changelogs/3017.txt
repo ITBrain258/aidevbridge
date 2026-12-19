@@ -1,0 +1,1 @@
+Terminal: with a hardware keyboard, Shift+Enter now starts a new line in Claude Code and Codex instead of sending the message, as in a native terminal. In other programs it acts as Alt+Enter. Not yet tried on an Android device.

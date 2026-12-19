@@ -6,6 +6,10 @@
   when creating a session; code signing, automatic updates and winget.
 - **Shortcuts are fixed:** Settings → Shortcuts lists them; choosing your
   own is not planned. (macOS variants with ⌘ are a separate point, below.)
+- **Shift+Enter** sends `ESC CR` in every terminal, so that Claude Code and
+  Codex start a new line. In other programs it acts as Alt+Enter: bash and
+  Windows PowerShell 5.1 do nothing, cmd runs the line, and vi leaves insert
+  mode.
 - **Themes and a program's own colours:** a theme sets the terminal's default
   text, its background and the 16 ANSI colours. A colour that a program takes
   from the indices 16 to 255 of the 256-colour table or as RGB stays the same
