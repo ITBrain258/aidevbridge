@@ -1,0 +1,2 @@
+inventory exit 0
+session-binding exit 0

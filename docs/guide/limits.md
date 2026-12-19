@@ -24,12 +24,12 @@
   and ZIP, `npm run build:macos` the macOS disk image. They are unsigned (the
   disk image ad-hoc signed). For every release the packages workflow installs
   each one on a fresh runner and starts the app.
-- **tmux's default socket:** only servers running tmux 3.3a, 3.6, 3.8 or
+- **tmux's default socket:** only servers running tmux 3.3a or 3.5a to
   3.8a are attached to; sessions of a session group are listed but not opened; a
   server outside `/tmp/tmux-<uid>` is not found (see
   [Sessions on tmux's default socket](hosts.md#sessions-on-tmuxs-default-socket)).
   The status poll reads the default socket in the form of the tmux on the
-  PATH: if that tmux is not 3.3a, 3.4, 3.6, 3.8 or 3.8a while the server is,
+  PATH: if that tmux is not 3.3a, 3.4 or 3.5a to 3.8a while the server is,
   the sessions are listed but their status stays unknown, and sessions
   started later appear only after **Reload sessions**.
 - **macOS:** the shortcuts are those of Windows (Ctrl, Ctrl+Shift); ⌘C, ⌘V,
@@ -77,8 +77,8 @@
   connection needed no passphrase. Password and passphrase hosts reconnect
   by hand; when only the live updates stopped, **Restore updates** in the
   sidebar asks for the password again.
-- **History on attach** needs the pane identity that only tmux 3.3a, 3.4,
-  3.6, 3.8 and 3.8a provide; on tmux 3.0 and unmeasured versions a reopened terminal
+- **History on attach** needs the pane identity that only tmux 3.3a, 3.4
+  and 3.5a to 3.8a provide; on tmux 3.0 and unmeasured versions a reopened terminal
   starts without history. While a full-screen program runs (alternate
   screen), no history is loaded.
 - **Resizing:** opening or closing a terminal, releasing a dragged gap and
@@ -178,8 +178,8 @@
   semicolon (`;`) is refused: tmux would drop the semicolon and start the
   session somewhere else. A semicolon inside the name is fine. On tmux 3.0a, a
   name with `##` directly before `[` (for example `a##[b]`) starts the session
-  in the home directory instead; with 3.3a, 3.4, 3.6, 3.8 and 3.8a it starts
-  in the directory itself, and the versions in between are not measured.
+  in the home directory instead; with 3.3a, 3.4 and 3.5a to 3.8a it starts
+  in the directory itself, and the other versions are not measured.
 - **Unconfirmed changes:** if creating or ending a session times out after
   the command was sent, the app says that it may already have happened and
   does not repeat it. Reload the session list before trying again. The same

@@ -590,8 +590,8 @@ fn multiple_sessions_windows_and_dead_panes_are_numeric_evidence_only() {
 /// Each measured version answers `tmux -V` with its own exact line
 /// (messung-2026-12-19-tmux-newest.md, messung-2026-12-13-tmux38.md). 3.5,
 /// 3.2a and a package suffix stay unmeasured, and a longer line or one with
-/// stderr is no version. Every version from 3.3a on sends the inventory
-/// query of 3.6.
+/// stderr is no version. Every version from 3.3a on sends the same
+/// inventory query as 3.6 does.
 #[test]
 fn measured_versions_are_exact_tmux_v_answers_with_the_direct_display_query() {
     let names: Vec<&str> = MeasuredVersion::ALL.iter().map(|v| v.name()).collect();
