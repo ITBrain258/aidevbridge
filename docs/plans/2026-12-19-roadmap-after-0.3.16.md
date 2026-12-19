@@ -1,7 +1,9 @@
 # Roadmap after 0.3.16 (plan of 2026-12-19)
 
-This plan proposes the order of the work from here on; its decisions D1 to D6
-(section 5) wait for the maintainer. The package numbers of the
+This plan sets the order of the work from here on. On 2026-12-19 the
+maintainer took the recommendations of section 5 (D1 to D6) and left the
+website out of it: the maintainer looks after it separately and later, and
+until then the work is on the product alone. The package numbers of the
 [roadmap of 2026-11-23](2026-11-23-fahrplan.md) (Z3.x, Z4.x, P1 to P6) and
 its decisions E1 to E12 stay. Where this plan says nothing, the old one
 applies. The open points are numbered as in [`stand.md`](../stand.md).
@@ -36,10 +38,10 @@ to test in detail.
   run, no result was recorded, and the log of the
   [hand acceptance](../abnahme-handarbeit.md) gets no row.
 - `stand.md` marks the points it closes with the new status `waived`.
-- It does not settle the five small decisions of section 5, D4.
+- It did not settle the five small decisions of section 5; D4 settled them.
 
-**A proposed release rule (D3).** Without the appointment of the old
-roadmap's §5 and its step in the cadence of E2, a release would need:
+**The release rule (D3).** Without the appointment of the old roadmap's §5
+and its step in the cadence of E2, a release needs:
 - green CI and the dry runs with **release**
 - the live suites against the test hosts whenever Rust changed
 - from train C on, the automated window run (P5)
@@ -49,7 +51,7 @@ leaves unchecked.
 
 **The gates that needed a person:**
 
-| Gate | It held back | Proposed |
+| Gate | It held back | Decided (D3 to D6) |
 | --- | --- | --- |
 | Device test of `STALL_TIMEOUT` and of the APK (point 11) | Jackson 2.18.11 (Z1.5); Android in the background (Z4.6) | Jackson is updated without the device test (D5). Z4.6 stays parked until Play has testers. |
 | Acceptance at a Mac window (point 9) | the Mac parts of Z3.4 (`IdentityAgent`) and Z3.7 (Dock badge) | Both are client features at the window. They get the CI build and install test only; the window stays unverified, and so does Apple silicon. |
@@ -132,12 +134,11 @@ with the status "Unknown". The core of the app is missing there.
 ### Train E: reach (E1, cheap steps only)
 
 Train E begins after trains B and D. Steps marked H need the maintainer.
+The website is not part of this plan (decision of 2026-12-19).
 
 - **winget (Z3.11, H):** first an install from the README alone on the
   Windows test host. The pull request in `winget-pkgs` runs under the
   maintainer's account and token.
-- **The website (H):** a separate repository, prepared locally and not
-  public. Publishing it needs the maintainer's details for the legal notice.
 - **The repository:**
   - a short clip in the README of a session that turns "Waiting"
   - GitHub Discussions
@@ -187,7 +188,9 @@ for E11.
 
 ## 5. Decisions
 
-| No. | Question | Recommendation |
+The maintainer took every recommendation on 2026-12-19.
+
+| No. | Question | Recommendation, taken |
 | --- | --- | --- |
 | D1 | The order A, B, C, D, E, F (section 3) | Yes. |
 | D2 | Release 0.3.17 once A1 and A2 are merged | Yes. |
