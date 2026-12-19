@@ -206,6 +206,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { focusableElements, main, NEUTRAL_NOTICE_MS, stopSessionStatusPoll } from "./main";
 import { MAX_TILES_PER_HOST } from "./state/tile-assignment";
+import { TRUST_DELAY_MS } from "./views/host-key-prompt";
 import { DEFAULT_TERMINAL_PREFS, setTerminalPrefs, terminalPrefs } from "./terminal-prefs";
 import { appVersionLine } from "./version";
 import type {
@@ -319,7 +320,6 @@ interface HostKeyRequestLike {
   key_type: string;
   fingerprint: string;
   expires_at_unix_ms: number;
-  known_key_types: string[];
 }
 
 const SAMPLE_FINGERPRINT = "SHA256:cd4xJCbJywoyJ+atpjT31411tIy9KUZajEpme8VfVOc";
@@ -334,9 +334,6 @@ function hostKeyRequest(overrides: Partial<HostKeyRequestLike> = {}): HostKeyReq
     // Far in the future: the expiry itself is tested in
     // `host-key-prompt.test.ts`; this file is about the overlay.
     expires_at_unix_ms: Date.now() + 60_000,
-    // Empty by default: the hint at another key type already known is
-    // tested in `host-key-prompt.test.ts`; this file is about the overlay.
-    known_key_types: [],
     ...overrides,
   };
 }
@@ -1988,7 +1985,11 @@ describe("main: the TOFU prompt wins over the dialog overlay", () => {
 
   it("answers the prompt by click and then releases the overlay again", async () => {
     await openAddHostAndSubmit();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     emitHostKeyRequest(hostKeyRequest({ request_id: 7 }));
+    // "Trust and continue" is locked briefly when a question appears.
+    vi.advanceTimersByTime(TRUST_DELAY_MS);
+    vi.useRealTimers();
 
     // The click reaches the prompt, not a scrim over it: the mouse half of
     // the same stacking problem.

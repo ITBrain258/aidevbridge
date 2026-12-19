@@ -46,7 +46,7 @@ The full German text of each point, as of 2026-12-08, is in the
 | 12 | Dependencies | open | Vite 8.3.8 for GHSA-p4f5-76q4-ffq7 shipped with 0.3.17 (PR #152, train A1); Dependabot #23 is fixed. Jackson 2.18.11 (Z1.5) comes without a device test (D5). |
 | 13 | Review of 2026-11-03, deferred | deferred | None until `IdentityAgent` (Z3.4) or Linux packages (Z4.8) bring it back; the macOS part is hand acceptance §11 step 5. |
 | 14 | Review of 2026-11-07 | open | Removing an old host key in the desktop app (Z3.8) comes before the wildcards. |
-| 15 | Review of 2026-11-10 | open | The strict rule for a host key of another type (Z3.12) comes before winget. The GitHub setting "Keep my email addresses private" is on since 2026-12-08. |
+| 15 | Review of 2026-11-10 | open | A host key of another type is refused as by OpenSSH, "Trust and continue" is locked for 0.7 s, and `known_hosts` is read again before the append (Z3.12, train D, [measurement](messungen/messung-2026-12-19-openssh-other-key-type.md)); not yet released. The GitHub setting "Keep my email addresses private" is on since 2026-12-08. |
 | 16 | Review of 2026-11-13 | open | Shift+F10 with "Screen reader support" stays as it behaves today (D4); the screen reader test is waived (note 7). Left: the low-priority items of the note. |
 | 17 | Sidebar and backgrounds (spec 2026-11-14) | waived | The six window checks of spec §7 (hand acceptance §12) are waived (note 7). |
 | 18 | Status display and host toolbar (spec 2026-11-14) | waived | The window checks of spec §8 are waived (note 7). |
@@ -178,9 +178,10 @@ The full German text of each point, as of 2026-12-08, is in the
   split `main.ts` into controllers with teardown; one error type for the
   commands; `IdentityAgent` (Z3.4); Linux packages (Z4.8); test hosts with
   more tmux versions and shells (Z3.1).
-- **15.** The app asks about a host key of another type where OpenSSH
-  refuses (`check_hostkeys_by_key_or_type`; a limit in
-  [`SECURITY.md`](../SECURITY.md)). The session list has 60 s per walk and
+- **15.** Since train D the app refuses a host key of another type as a
+  changed key, as OpenSSH does (`check_hostkeys_by_key_or_type`, measured
+  with OpenSSH 10.6p2 and 9.5p2); the limit is gone from
+  [`SECURITY.md`](../SECURITY.md). The session list has 60 s per walk and
   15 s per command since 2026-11-16
   ([measurement](messungen/messung-2026-11-16-shell-ausgabe-und-listenfrist.md));
   the concurrent call (Z3.2) needs a measurement on tmux 3.0, 3.3a, 3.4 and

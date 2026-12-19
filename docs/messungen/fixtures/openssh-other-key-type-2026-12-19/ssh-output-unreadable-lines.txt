@@ -1,0 +1,45 @@
+### client: OpenSSH_10.6p2, OpenSSL 4.1.0 23 Oct 2026
+## known_hosts: kh_dss: ssh-dss line; HostKeyAlgorithms=ssh-ed25519
+No ED25519 host key is known for 192.0.2.20 and you have requested strict checking.
+Host key verification failed.
+exit=255
+## known_hosts: kh_corrupt: ssh-rsa line; HostKeyAlgorithms=ssh-ed25519
+No ED25519 host key is known for 192.0.2.20 and you have requested strict checking.
+Host key verification failed.
+exit=255
+## known_hosts: kh_unknown_type: ssh-foo line; HostKeyAlgorithms=ssh-ed25519
+No ED25519 host key is known for 192.0.2.20 and you have requested strict checking.
+Host key verification failed.
+exit=255
+## known_hosts: kh_ssh1: 1024 line; HostKeyAlgorithms=ssh-ed25519
+No ED25519 host key is known for 192.0.2.20 and you have requested strict checking.
+Host key verification failed.
+exit=255
+### client: OpenSSH_for_Windows_9.5p2, LibreSSL 3.8.2
+## known_hosts: kh_dss: ssh-dss line; HostKeyAlgorithms=ssh-ed25519
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+IT IS POSSIBLE THAT SOMEONE IS DOING SOMETHING NASTY!
+Someone could be eavesdropping on you right now (man-in-the-middle attack)!
+It is also possible that a host key has just been changed.
+The fingerprint for the ED25519 key sent by the remote host is
+SHA256:<ED25519 key of the host>.
+Please contact your system administrator.
+Add correct host key in <scratch>/kh_dss to get rid of this message.
+Offending DSA key in <scratch>/kh_dss:1
+Host key for 192.0.2.20 has changed and you have requested strict checking.
+Host key verification failed.
+exit=255
+## known_hosts: kh_corrupt: ssh-rsa line; HostKeyAlgorithms=ssh-ed25519
+No ED25519 host key is known for 192.0.2.20 and you have requested strict checking.
+Host key verification failed.
+exit=255
+## known_hosts: kh_unknown_type: ssh-foo line; HostKeyAlgorithms=ssh-ed25519
+No ED25519 host key is known for 192.0.2.20 and you have requested strict checking.
+Host key verification failed.
+exit=255
+## known_hosts: kh_ssh1: 1024 line; HostKeyAlgorithms=ssh-ed25519
+No ED25519 host key is known for 192.0.2.20 and you have requested strict checking.
+Host key verification failed.
+exit=255

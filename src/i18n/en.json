@@ -120,8 +120,6 @@
   "hostKeyPrompt.listenerError": "Host key confirmation is unavailable. Restart aidevbridge before connecting.",
   "hostKeyPrompt.persistFailed": "The host key for {host}:{port} was accepted for this connection, but could not be saved permanently ({message}). The next connection to this host will ask again.",
 
-  "hostKey.otherTypeKnown": "This host is already trusted with a {types} key. It now presents a {keyType} key. If you did not change the server, reject.",
-
   "firstRun.back": "Back",
 
   "hostForm.heading.edit": "Edit host",

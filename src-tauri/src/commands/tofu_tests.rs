@@ -164,7 +164,7 @@ async fn tofu_policy_rejects_mismatch_without_ever_prompting_or_touching_known_h
     );
     assert!(
         !known_hosts_path.exists(),
-        "Mismatch darf niemals append_entry erreichen -- die Datei haette sonst \
+        "Mismatch darf niemals append_if_still_unknown erreichen -- die Datei haette sonst \
          (neu) entstehen muessen"
     );
 }
@@ -270,7 +270,7 @@ async fn tofu_policy_rejects_a_changed_key_behind_a_hashed_entry_without_prompti
 
 /// `Unknown` asks exactly ONE question, and an explicit
 /// `respond_host_key(..., true)` makes `decide()` return `true` AND really
-/// persists the accepted key in `known_hosts` (`append_entry`). A second
+/// persists the accepted key in `known_hosts` (`append_if_still_unknown`). A second
 /// `std::thread` answers while `decide()` waits asynchronously. The
 /// connection may go on only after the explicit answer.
 #[tokio::test]
@@ -324,10 +324,74 @@ async fn tofu_policy_prompts_on_unknown_and_an_explicit_accept_persists_the_key(
         .expect("ein akzeptierter Unknown-Schluessel muss known_hosts anlegen");
     assert_eq!(
         persisted, "10.0.9.9 ssh-ed25519 AAAAACCEPTME\n",
-        "append_entry muss genau die Zeile schreiben, die format_entry fuer diesen \
+        "append_if_still_unknown muss genau die Zeile schreiben, die format_entry fuer diesen \
          Host/Key erzeugen wuerde"
     );
     let _ = std::fs::remove_file(&known_hosts_path);
+}
+
+/// Point 15 of the review of 2026-11-10: the file is read again before the
+/// accepted key is written. What another program wrote while the question
+/// was open decides: another key for the host refuses the trusted one as a
+/// changed key, and the same key is not written twice.
+#[tokio::test]
+async fn tofu_policy_reads_known_hosts_again_before_writing_the_accepted_key() {
+    for (written_meanwhile, expect_accept, expect_decision) in [
+        (
+            "10.0.9.8 ssh-ed25519 AAAAOTHERKEY\n",
+            false,
+            HostKeyDecision::Mismatch,
+        ),
+        (
+            // A real, thrown-away ECDSA key: a line of another type counts
+            // only with a key that can be read.
+            "10.0.9.8 ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBN7ID23tH1da+2G7+C2vjXScMomsPimhqH9qh3fTgKx7PcUbae0y6gEPF32H9axD9wpfHVZzjBjSO30xG1DvrZg=\n",
+            false,
+            HostKeyDecision::Mismatch,
+        ),
+        (
+            "10.0.9.8 ssh-ed25519 AAAAACCEPTME\n",
+            true,
+            HostKeyDecision::Known,
+        ),
+    ] {
+        let (req_tx, req_rx) = std::sync::mpsc::channel::<HostKeyRequest>();
+        let path = unique_temp_known_hosts_path("reread");
+        let state = Arc::new(AppState::default());
+        // The decision reads the empty file of the start: Unknown.
+        let p = TofuPolicy::new(
+            String::new(),
+            path.clone(),
+            state.clone(),
+            Arc::new(ChannelSink(req_tx)),
+            Duration::from_secs(5),
+        );
+        let write_path = path.clone();
+        let responder = std::thread::spawn(move || {
+            let req = req_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            std::fs::write(&write_path, written_meanwhile).unwrap();
+            assert!(respond_host_key_impl(&state, req.request_id, true).is_ok());
+        });
+        let accepted = p
+            .decide("10.0.9.8", 22, "ssh-ed25519", "AAAAACCEPTME")
+            .await;
+        tokio::task::spawn_blocking(move || responder.join())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(accepted, expect_accept, "{written_meanwhile}");
+        assert_eq!(
+            p.last_decision(),
+            Some(expect_decision),
+            "{written_meanwhile}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            written_meanwhile,
+            "nothing is appended to a file that knows the host by now"
+        );
+        let _ = std::fs::remove_file(&path);
+    }
 }
 
 /// The counterpart: an explicit reject makes `decide()` return `false` and
@@ -722,7 +786,7 @@ async fn tofu_policy_sets_the_requests_deadline_to_roughly_now_plus_the_configur
 /// A sink that passes requests on through a channel (like `ChannelSink`
 /// above) AND also records every `notify_persist_failed` call: for the two
 /// tests below, which must show that THIS event fires if and only if
-/// `append_entry` really fails.
+/// saving the key (`known_hosts::append_if_still_unknown`) really fails.
 struct ChannelAndPersistFailureSink {
     req_tx: std::sync::mpsc::Sender<HostKeyRequest>,
     persist_failures: Arc<std::sync::Mutex<Vec<(String, u16)>>>,
@@ -740,18 +804,13 @@ impl HostKeyRequestSink for ChannelAndPersistFailureSink {
 }
 
 /// Puts an empty directory at the known_hosts path for the length of the
-/// test, so that the `OpenOptions::create(true).append(true).open(..)` in
-/// `known_hosts::append_entry` is sure to fail: on Linux and macOS with
-/// EISDIR, for root too, who would simply ignore a read-only bit; on
-/// Windows with "access denied", because a directory cannot be opened
-/// without `FILE_FLAG_BACKUP_SEMANTICS`.
-///
-/// Only the open for appending may fail: `TofuPolicy::decide` decides on
-/// the known_hosts text it was given in memory and does not touch the path
-/// for that, and `append_entry` reads the path before the open only to
-/// decide on a leading line break; the read error on the directory leaves
-/// the failure to the open. `Drop` removes the directory with `remove_dir`,
-/// which deletes only empty directories.
+/// test, so that saving the key (`known_hosts::append_if_still_unknown`) is
+/// sure to fail, for root too, who would simply ignore a read-only bit: the
+/// file is read again before the append, and reading a directory fails on
+/// every system. A write that fails after a good read is tested in
+/// `known_hosts` (`the_confirmed_key_is_appended_only_while_the_file_does_not_know_the_host`).
+/// `Drop` removes the directory with `remove_dir`, which deletes only empty
+/// directories.
 struct KnownHostsDirectoryGuard(PathBuf);
 impl KnownHostsDirectoryGuard {
     fn new(path: PathBuf) -> Self {
@@ -765,10 +824,11 @@ impl Drop for KnownHostsDirectoryGuard {
     }
 }
 
-/// A failed `append_entry` is reported through the sink; the connection the
-/// user has already confirmed still goes ahead.
+/// A key that could not be saved is reported through the sink; the
+/// connection the user has already confirmed still goes ahead.
 #[tokio::test]
-async fn tofu_policy_notifies_the_sink_when_append_entry_fails_but_still_accepts_the_connection() {
+async fn tofu_policy_notifies_the_sink_when_saving_the_key_fails_but_still_accepts_the_connection()
+{
     let known_hosts_path = unique_temp_known_hosts_path("persist_fail");
     let _guard = KnownHostsDirectoryGuard::new(known_hosts_path.clone());
 
@@ -811,7 +871,7 @@ async fn tofu_policy_notifies_the_sink_when_append_entry_fails_but_still_accepts
     assert_eq!(
         persist_failures.lock().unwrap().as_slice(),
         &[("10.0.9.20".to_string(), 22)],
-        "ein fehlgeschlagenes append_entry muss ueber den Sink an die \
+        "ein fehlgeschlagenes append_if_still_unknown muss ueber den Sink an die \
          Oberflaeche gemeldet werden -- eine `eprintln!`-Zeile allein \
          sieht in einer gepackten Anwendung niemand, und der Nutzer \
          haelt die naechste, erneute Rueckfrage sonst faelschlich fuer \
@@ -819,12 +879,12 @@ async fn tofu_policy_notifies_the_sink_when_append_entry_fails_but_still_accepts
     );
 }
 
-/// The counterpart of the test above: a SUCCESSFUL `append_entry` must NOT
+/// The counterpart of the test above: a key SAVED successfully must NOT
 /// fire `notify_persist_failed`. Without this test, an implementation that
 /// notifies the sink on EVERY accept, not only on a real failure, would
 /// still pass the test above.
 #[tokio::test]
-async fn tofu_policy_does_not_notify_persist_failure_when_append_entry_succeeds() {
+async fn tofu_policy_does_not_notify_persist_failure_when_saving_the_key_succeeds() {
     let known_hosts_path = unique_temp_known_hosts_path("persist_ok");
     assert!(!known_hosts_path.exists());
 
@@ -860,7 +920,7 @@ async fn tofu_policy_does_not_notify_persist_failure_when_append_entry_succeeds(
     assert!(accepted);
     assert!(
         persist_failures.lock().unwrap().is_empty(),
-        "ein ERFOLGREICHES append_entry darf keinen Persistenzfehler melden"
+        "ein ERFOLGREICHES append_if_still_unknown darf keinen Persistenzfehler melden"
     );
     let _ = std::fs::remove_file(&known_hosts_path);
 }

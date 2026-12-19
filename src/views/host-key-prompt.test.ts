@@ -26,7 +26,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { mountHostKeyPrompt, type HostKeyPromptHandle } from "./host-key-prompt";
+import { mountHostKeyPrompt, TRUST_DELAY_MS, type HostKeyPromptHandle } from "./host-key-prompt";
 
 const invokeMock = vi.mocked(invoke);
 const listenMock = vi.mocked(listen);
@@ -38,7 +38,6 @@ interface Payload {
   key_type: string;
   fingerprint: string;
   expires_at_unix_ms: number;
-  known_key_types: string[];
 }
 
 interface PersistFailurePayload {
@@ -48,8 +47,10 @@ interface PersistFailurePayload {
 }
 
 const activeHandles: HostKeyPromptHandle[] = [];
-function mount(root: HTMLElement): HostKeyPromptHandle {
-  const handle = mountHostKeyPrompt(root);
+/** Without the lock of "Trust and continue", which only the tests in
+ * "the brief lock of Trust and continue" are about. */
+function mount(root: HTMLElement, trustDelayMs = 0): HostKeyPromptHandle {
+  const handle = mountHostKeyPrompt(root, { trustDelayMs });
   activeHandles.push(handle);
   return handle;
 }
@@ -64,9 +65,6 @@ function samplePayload(overrides: Partial<Payload> = {}): Payload {
     // By default comfortably far in the future; tests that check the expiry
     // set this field themselves.
     expires_at_unix_ms: Date.now() + 60_000,
-    // Empty by default (a real first contact, no other type known yet); the
-    // tests of the other-type hint set it themselves.
-    known_key_types: [],
     ...overrides,
   };
 }
@@ -216,36 +214,17 @@ describe("mountHostKeyPrompt: no automatic answer", () => {
   });
 });
 
-describe("mountHostKeyPrompt: the hint for a host already known under another key type", () => {
-  it("shows the hint when known_key_types is not empty", () => {
-    const root = document.createElement("div");
-    mount(root);
-    emitRequest(samplePayload({ known_key_types: ["ecdsa-sha2-nistp256"] }));
-
-    expect(root.textContent).toContain("already trusted with a ecdsa-sha2-nistp256 key");
-  });
-
-  it("does NOT show the hint when known_key_types is empty (a real first contact)", () => {
-    const root = document.createElement("div");
-    mount(root);
-    emitRequest(samplePayload({ known_key_types: [] }));
-
-    expect(root.textContent).not.toContain("already trusted with a");
-  });
-});
-
-// First-run spec 2026-11-15 §6: on a real first contact, one sentence says
-// that the question is expected and what to compare the fingerprint with. It
-// is missing for the other key type: there the question is not the usual
-// case.
+// First-run spec 2026-11-15 §6: one sentence says that the question is
+// expected and what to compare the fingerprint with. The question comes only
+// for a host `known_hosts` does not list at all.
 describe("mountHostKeyPrompt: the first-contact sentence (first-run spec 2026-11-15 §6)", () => {
   const SENTENCE =
     "This is expected the first time you connect — to be sure it is your host, compare the fingerprint with the one the host itself shows.";
 
-  it("appears below the fingerprint and above the countdown on a real first contact", () => {
+  it("appears below the fingerprint and above the countdown", () => {
     const root = document.createElement("div");
     mount(root);
-    emitRequest(samplePayload({ known_key_types: [] }));
+    emitRequest(samplePayload());
 
     const sentence = root.querySelector(".host-key-prompt-first-contact")!;
     expect(sentence.textContent).toBe(SENTENCE);
@@ -254,14 +233,68 @@ describe("mountHostKeyPrompt: the first-contact sentence (first-run spec 2026-11
     expect(fingerprint.compareDocumentPosition(sentence) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(sentence.compareDocumentPosition(countdown) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
+});
 
-  it("is missing when the host is already known under another key type", () => {
+// Point 15 of the review of 2026-11-10: a question that appears, also the
+// next waiting one, must not be trusted by the second click of a double click
+// on the one before.
+describe("mountHostKeyPrompt: the brief lock of Trust and continue", () => {
+  function buttons(root: HTMLElement): { trust: HTMLButtonElement; reject: HTMLButtonElement } {
+    const all = Array.from(root.querySelectorAll<HTMLButtonElement>("button"));
+    return {
+      trust: all.find((b) => b.textContent === "Trust and continue")!,
+      reject: all.find((b) => b.textContent === "Reject")!,
+    };
+  }
+
+  it("locks Trust for TRUST_DELAY_MS when a question appears; Reject stays active", () => {
+    vi.useFakeTimers();
     const root = document.createElement("div");
-    mount(root);
-    emitRequest(samplePayload({ known_key_types: ["ecdsa-sha2-nistp256"] }));
+    mount(root, TRUST_DELAY_MS);
+    emitRequest(samplePayload());
 
-    expect(root.querySelector(".host-key-prompt-first-contact")).toBeNull();
-    expect(root.textContent).not.toContain("This is expected");
+    expect(buttons(root).trust.disabled).toBe(true);
+    expect(buttons(root).reject.disabled).toBe(false);
+    buttons(root).trust.click();
+    expect(invokeMock).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(TRUST_DELAY_MS - 1);
+    expect(buttons(root).trust.disabled).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(buttons(root).trust.disabled).toBe(false);
+  });
+
+  it("locks Trust again for the next waiting question", async () => {
+    vi.useFakeTimers();
+    const root = document.createElement("div");
+    mount(root, TRUST_DELAY_MS);
+    emitRequest(samplePayload({ request_id: 1, host: "host-a" }));
+    emitRequest(samplePayload({ request_id: 2, host: "host-b" }));
+    vi.advanceTimersByTime(TRUST_DELAY_MS);
+
+    // A double click: the first trusts host-a, the second meets host-b.
+    buttons(root).trust.click();
+    await flush();
+    expect(root.textContent).toContain("host-b");
+    buttons(root).trust.click();
+    await flush();
+
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    expect(invokeMock).toHaveBeenCalledWith("respond_host_key", { requestId: 1, accept: true });
+    expect(buttons(root).trust.disabled).toBe(true);
+    vi.advanceTimersByTime(TRUST_DELAY_MS);
+    expect(buttons(root).trust.disabled).toBe(false);
+  });
+
+  it("is the default", () => {
+    vi.useFakeTimers();
+    const root = document.createElement("div");
+    activeHandles.push(mountHostKeyPrompt(root));
+    emitRequest(samplePayload());
+
+    expect(buttons(root).trust.disabled).toBe(true);
+    vi.advanceTimersByTime(TRUST_DELAY_MS);
+    expect(buttons(root).trust.disabled).toBe(false);
   });
 });
 

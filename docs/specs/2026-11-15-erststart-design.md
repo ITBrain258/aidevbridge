@@ -144,6 +144,12 @@ Beim echten Erstkontakt (`known_key_types` leer) steht unter dem Fingerabdruck e
 
 Er steht in der Lesefarbe (12/16, `--ab-text-secondary`), über der Frist. Mehr als diesen einen Satz bekommt die Abfrage nicht. Unverändert bleiben Titel, Text, Knöpfe und Frist; unverändert bleibt der Fall eines Hosts, der unter einem anderen Schlüsseltyp bekannt ist (dort steht der Satz nicht, die Frage ist dort kein Normalfall), und der abweichende Schlüssel, der ohne Rückfrage scheitert. Wie man den Fingerabdruck am Host abliest, steht in `docs/guide/hosts.md`.
 
+> Changed 2026-12-19 (Z3.12, PR #158): a host that `known_hosts` lists with
+> a readable key of another type no longer gets the question; that key is
+> refused as a changed key, as in OpenSSH. `known_key_types` is gone, and
+> the sentence is shown with every question
+> ([measurement](../messungen/messung-2026-12-19-openssh-other-key-type.md)).
+
 ## 7. Was diese Spec ersetzt
 
 - **UI v2 §9.2 Punkt 4:** „Ohne Funde: `firstRun.suggested.empty` und das Formular direkt aufgeklappt.“ Im Willkommen gilt §5.1; die Zeile bleibt nur im Dialog „Add host“.

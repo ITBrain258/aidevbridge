@@ -1,0 +1,117 @@
+### client: OpenSSH_10.6p2, OpenSSL 4.1.0 23 Oct 2026
+## known_hosts: kh_ed_only (ssh-ed25519); HostKeyAlgorithms=ssh-ed25519
+user@192.0.2.20: Permission denied (publickey,password).
+exit=255
+## known_hosts: kh_ed_other (ssh-ed25519); HostKeyAlgorithms=ssh-ed25519
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+IT IS POSSIBLE THAT SOMEONE IS DOING SOMETHING NASTY!
+Someone could be eavesdropping on you right now (man-in-the-middle attack)!
+It is also possible that a host key has just been changed.
+The fingerprint for the ED25519 key sent by the remote host is
+SHA256:<ED25519 key of the host>.
+Please contact your system administrator.
+Add correct host key in <scratch>/kh_ed_other to get rid of this message.
+Offending ED25519 key in <scratch>/kh_ed_other:1
+Host key for 192.0.2.20 has changed and you have requested strict checking.
+Host key verification failed.
+exit=255
+## known_hosts: kh_rsa_only (ssh-rsa); HostKeyAlgorithms=ssh-ed25519
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+IT IS POSSIBLE THAT SOMEONE IS DOING SOMETHING NASTY!
+Someone could be eavesdropping on you right now (man-in-the-middle attack)!
+It is also possible that a host key has just been changed.
+The fingerprint for the ED25519 key sent by the remote host is
+SHA256:<ED25519 key of the host>.
+Please contact your system administrator.
+Add correct host key in <scratch>/kh_rsa_only to get rid of this message.
+Offending RSA key in <scratch>/kh_rsa_only:1
+Host key for 192.0.2.20 has changed and you have requested strict checking.
+Host key verification failed.
+exit=255
+## known_hosts: kh_rsa_only (ssh-rsa); HostKeyAlgorithms=ecdsa-sha2-nistp256
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+IT IS POSSIBLE THAT SOMEONE IS DOING SOMETHING NASTY!
+Someone could be eavesdropping on you right now (man-in-the-middle attack)!
+It is also possible that a host key has just been changed.
+The fingerprint for the ECDSA key sent by the remote host is
+SHA256:<ECDSA key of the host>.
+Please contact your system administrator.
+Add correct host key in <scratch>/kh_rsa_only to get rid of this message.
+Offending RSA key in <scratch>/kh_rsa_only:1
+Host key for 192.0.2.20 has changed and you have requested strict checking.
+Host key verification failed.
+exit=255
+### client: OpenSSH_for_Windows_9.5p2, LibreSSL 3.8.2
+## known_hosts: kh_ed_only (ssh-ed25519); HostKeyAlgorithms=ssh-ed25519
+user@192.0.2.20: Permission denied (publickey,password).
+exit=255
+## known_hosts: kh_ed_other (ssh-ed25519); HostKeyAlgorithms=ssh-ed25519
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+IT IS POSSIBLE THAT SOMEONE IS DOING SOMETHING NASTY!
+Someone could be eavesdropping on you right now (man-in-the-middle attack)!
+It is also possible that a host key has just been changed.
+The fingerprint for the ED25519 key sent by the remote host is
+SHA256:<ED25519 key of the host>.
+Please contact your system administrator.
+Add correct host key in <scratch>/kh_ed_other to get rid of this message.
+Offending ED25519 key in <scratch>/kh_ed_other:1
+Host key for 192.0.2.20 has changed and you have requested strict checking.
+Host key verification failed.
+exit=255
+## known_hosts: kh_rsa_only (ssh-rsa); HostKeyAlgorithms=ssh-ed25519
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+IT IS POSSIBLE THAT SOMEONE IS DOING SOMETHING NASTY!
+Someone could be eavesdropping on you right now (man-in-the-middle attack)!
+It is also possible that a host key has just been changed.
+The fingerprint for the ED25519 key sent by the remote host is
+SHA256:<ED25519 key of the host>.
+Please contact your system administrator.
+Add correct host key in <scratch>/kh_rsa_only to get rid of this message.
+Offending RSA key in <scratch>/kh_rsa_only:1
+Host key for 192.0.2.20 has changed and you have requested strict checking.
+Host key verification failed.
+exit=255
+## known_hosts: kh_rsa_only (ssh-rsa); HostKeyAlgorithms=ecdsa-sha2-nistp256
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+IT IS POSSIBLE THAT SOMEONE IS DOING SOMETHING NASTY!
+Someone could be eavesdropping on you right now (man-in-the-middle attack)!
+It is also possible that a host key has just been changed.
+The fingerprint for the ECDSA key sent by the remote host is
+SHA256:<ECDSA key of the host>.
+Please contact your system administrator.
+Add correct host key in <scratch>/kh_rsa_only to get rid of this message.
+Offending RSA key in <scratch>/kh_rsa_only:1
+Host key for 192.0.2.20 has changed and you have requested strict checking.
+Host key verification failed.
+exit=255
+### client: OpenSSH_10.6p2, OpenSSL 4.1.0 23 Oct 2026, StrictHostKeyChecking=ask (the default), stdin from /dev/null
+## known_hosts: kh_rsa_only; HostKeyAlgorithms=ssh-ed25519
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+IT IS POSSIBLE THAT SOMEONE IS DOING SOMETHING NASTY!
+Someone could be eavesdropping on you right now (man-in-the-middle attack)!
+It is also possible that a host key has just been changed.
+The fingerprint for the ED25519 key sent by the remote host is
+SHA256:<ED25519 key of the host>.
+Please contact your system administrator.
+Add correct host key in <scratch>/kh_rsa_only to get rid of this message.
+Offending RSA key in <scratch>/kh_rsa_only:1
+Host key for 192.0.2.20 has changed and you have requested strict checking.
+Host key verification failed.
+exit=255
+## known_hosts: kh_empty; HostKeyAlgorithms=ssh-ed25519
+Host key verification failed.
+exit=255

@@ -13,8 +13,9 @@ pub enum HostKeyDecision {
     /// `known_hosts` lists the host with exactly this key, and no `@revoked`
     /// line covers the key (see `lookup`).
     Known,
-    /// No line lists this host with this key type, and no `@revoked` line
-    /// covers the key: the user is asked (TOFU). CA lines, patterns and hashed
+    /// No line lists this host with this key type, no plain line lists it
+    /// with a readable key of another type, and no `@revoked` line covers the
+    /// key: the user is asked (TOFU). CA lines, patterns and hashed
     /// `@revoked` fields do not list a host.
     Unknown,
     /// A different or explicitly revoked key. Never accept it silently or let
@@ -68,8 +69,8 @@ pub(crate) fn is_acceptable_hostname(host: &str) -> bool {
             .any(|c| c.is_whitespace() || c.is_control() || NEVER_IN_A_HOSTNAME.contains(&c))
 }
 
-/// Serializes the writers of this file within the process: `append_entry`
-/// and `forget_host`. Without it, a line appended between the read and the
+/// Serializes the writers of this file within the process:
+/// `append_if_still_unknown` and `forget_host`. Without it, a line appended between the read and the
 /// replace in `forget_host` would be lost with the replace. It does not cover
 /// other processes (OpenSSH, a second instance); that is why the app forgets
 /// keys only on Android, where no one else knows the file.
@@ -116,7 +117,7 @@ pub(crate) fn without_host(known_hosts: &str, host: &str, port: u16) -> (String,
 /// host (`commands::remove_host_impl`): there the file lives in the app's
 /// private storage, and without this way a host would stay unreachable after
 /// a new server key. On the desktop the app shares the file with OpenSSH and
-/// only appends (`append_entry`).
+/// only appends (`append_if_still_unknown`).
 ///
 /// Replaces the file atomically and durably (`settings::replace_durably`),
 /// and only when something changes. A missing file has nothing to forget.
@@ -144,8 +145,62 @@ pub(crate) fn forget_host(path: &Path, host: &str, port: u16) -> anyhow::Result<
     Ok(removed)
 }
 
+/// What [`append_if_still_unknown`] found in the file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Confirmation {
+    /// The file still did not know the host: the entry was appended.
+    Appended,
+    /// The key is in the file by now (written by OpenSSH, say): nothing to
+    /// append.
+    AlreadyKnown,
+    /// The file lists the host with another key by now: nothing was written,
+    /// and the key the user trusted is a changed key after all.
+    Changed,
+}
+
+/// Appends the entry for a key the user has just trusted, after reading
+/// `known_hosts` again. The question can stay open for minutes, and the
+/// decision behind it read the file when the connection began: OpenSSH or
+/// another instance may have written the host meanwhile. Only a host the
+/// file still does not know gets the entry; a key that is a change by now is
+/// not written. Read and append happen under the same lock as every other
+/// write of the app.
+pub fn append_if_still_unknown(
+    path: &Path,
+    host: &str,
+    port: u16,
+    key_type: &str,
+    key_b64: &str,
+) -> anyhow::Result<Confirmation> {
+    let _writers = writers();
+    let current = match std::fs::read(path) {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => {
+            return Err(error).with_context(|| format!("could not read {}", path.display()))
+        }
+    };
+    match lookup(&current, host, port, key_type, key_b64) {
+        HostKeyDecision::Known => Ok(Confirmation::AlreadyKnown),
+        HostKeyDecision::Mismatch => Ok(Confirmation::Changed),
+        HostKeyDecision::Unknown => {
+            append_line(path, &format_entry(host, port, key_type, key_b64))?;
+            Ok(Confirmation::Appended)
+        }
+    }
+}
+
+/// [`append_line`] under the writers' lock, for the tests of the append
+/// itself; the app appends through [`append_if_still_unknown`].
+#[cfg(test)]
+pub fn append_entry(path: &Path, line: &str) -> anyhow::Result<()> {
+    let _writers = writers();
+    append_line(path, line)
+}
+
 /// Appends `line` to the file at `path` (TOFU, spec 2026-07-25 §8.1). Creates
-/// the file and its parent directory if they do not exist yet.
+/// the file and its parent directory if they do not exist yet. The caller
+/// holds [`writers`].
 ///
 /// Existing lines are NEVER changed or rewritten; the file is read only to
 /// see whether it ends with a line break. It is written only with
@@ -158,13 +213,7 @@ pub(crate) fn forget_host(path: &Path, host: &str, port: u16) -> anyhow::Result<
 /// otherwise `line` would merge with the last existing line into one invalid
 /// entry (see the test
 /// `append_entry_adds_a_missing_trailing_newline_before_the_new_line`).
-///
-/// Takes NO `HostKeyDecision` on purpose: the caller
-/// (`commands::TofuPolicy::decide`) calls this function only in the `Unknown`
-/// branch, after the user explicitly agreed. There is no parameter here
-/// through which a `Mismatch` could take the same way by mistake.
-pub fn append_entry(path: &Path, line: &str) -> anyhow::Result<()> {
-    let _writers = writers();
+fn append_line(path: &Path, line: &str) -> anyhow::Result<()> {
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
             create_private_dir_all(parent)
@@ -259,11 +308,21 @@ pub fn fingerprint(key_b64: &str) -> anyhow::Result<String> {
 /// entirely: they count neither as a match nor as "host seen". A host trusted
 /// only through a CA therefore appears as `Unknown`, not `Known`.
 ///
+/// A plain line for the host with ANOTHER key type also counts as an entry
+/// for the host when its key can be read (`readable_key`): a server that
+/// presents a type the file does not list for it gets `Mismatch`, as in
+/// OpenSSH, so nobody on the network can offer only a new type to reach the
+/// question instead of the refusal. A line of another type that cannot be
+/// read is skipped, as OpenSSH skips it. A line of the presented type counts
+/// even when its key cannot be read, which is stricter than OpenSSH: the
+/// refusal of a changed key never depends on the app's key parser.
+///
 /// Hashed host fields (`|1|salt|hash`, as `HashKnownHosts yes` and
 /// `ssh-keygen -H` write them) are evaluated by `host_field_matches` as
-/// OpenSSH does: a hashed entry for the host counts like a plain one, so a
-/// presented key of the same type that differs from the hashed entry's key is
-/// `Mismatch`, not a first contact. That holds for positive lines; a hashed
+/// OpenSSH does: a hashed entry for the host counts like a plain one, under
+/// the same rules, so a presented key that differs from the hashed entry's
+/// key is `Mismatch` (for an entry of another type, when its key can be
+/// read), not a first contact. That holds for positive lines; a hashed
 /// `@revoked` field takes the conservative way above.
 ///
 /// Apart from that, host fields stay literal alias lists: wildcards
@@ -334,14 +393,15 @@ pub fn lookup(
         } else {
             host_field_matches(host_field, &token)
         };
-        if host_matches {
-            if line_key_type != key_type {
-                // Another type does not count as "host seen"; the question
-                // then names the known type (`key_types_for`). OpenSSH refuses
-                // this as a changed key (`check_hostkeys_by_key_or_type` in
-                // `hostfile.c`); the app asks for now, see SECURITY.md.
-                continue;
-            }
+        if !host_matches {
+            continue;
+        }
+        if line_key_type == key_type {
+            // A line of the presented type counts as an entry for the host
+            // whatever its key, also one that cannot be read or a `@revoked`
+            // one: stricter than OpenSSH, which skips an unreadable line (see
+            // the doc comment above), so that refusing a changed key never
+            // depends on what the app's key parser reads.
             saw_host = true;
             if k == key_b64 {
                 if revoked {
@@ -350,6 +410,18 @@ pub fn lookup(
                     key_matched = true;
                 }
             }
+        } else {
+            // A plain line of another type counts as "host seen" when
+            // OpenSSH can read its key: the key the server presents is then a
+            // changed key, refused without a question, as OpenSSH does
+            // (`check_hostkeys_by_key_or_type` in `hostfile.c`; measured
+            // 2026-12-19 with OpenSSH 10.6p2 and 9.5p2). A line OpenSSH
+            // cannot read (a DSA key, which OpenSSH 10 no longer reads, a
+            // broken key, an unknown type, an SSH1 line) does not count:
+            // OpenSSH skips it with "parse error in hostkeys file" and asks
+            // as for a new host. Nor does a `@revoked` line of another type:
+            // OpenSSH judges a change by the lines without a marker.
+            saw_host |= !revoked && readable_key(line_key_type, k);
         }
     }
 
@@ -367,14 +439,42 @@ pub fn lookup(
     }
 }
 
+/// The key types OpenSSH 10 reads as plain host keys: not DSA, which it has
+/// dropped (russh still reads it), and no certificate type (`known_hosts`
+/// holds plain keys; a CA's key sits under `@cert-authority`, which the app
+/// skips).
+const READABLE_KEY_TYPES: &[&str] = &[
+    "ssh-ed25519",
+    "ecdsa-sha2-nistp256",
+    "ecdsa-sha2-nistp384",
+    "ecdsa-sha2-nistp521",
+    "ssh-rsa",
+    "sk-ssh-ed25519@openssh.com",
+    "sk-ecdsa-sha2-nistp256@openssh.com",
+];
+
+/// Whether `key_b64` is a public key of type `key_type` that OpenSSH 10
+/// reads, as far as the app tells: the type is one of `READABLE_KEY_TYPES`,
+/// and the key decodes as a key of that type. Any other name, such as
+/// `foo@example.com`, does not count, though russh would decode it as an
+/// opaque key. russh also reads a few keys OpenSSH 10 refuses (RSA under
+/// 1024 bits, say); such a line counts, which is stricter than OpenSSH.
+fn readable_key(key_type: &str, key_b64: &str) -> bool {
+    READABLE_KEY_TYPES.contains(&key_type)
+        && STANDARD
+            .decode(key_b64)
+            .ok()
+            .and_then(|raw| russh::keys::PublicKey::from_bytes(&raw).ok())
+            .is_some_and(|key| key.algorithm().to_string() == key_type)
+}
+
 /// The key types `known_hosts` already lists the host with (marker lines left
 /// out). The host key negotiation puts their algorithms first, as OpenSSH
 /// does (`HostKeyPolicy::known_key_types`, `host_key_order` in the russh
-/// transport). If the server presents a type that is not in this list anyway,
-/// `lookup` gives `Unknown`, not `Mismatch`, unless a `@revoked` line names
-/// the host with that type or covers the key. The TOFU question then names
-/// the listed types, so that the user does not take it for a plain first
-/// contact.
+/// transport), so that a server that still has its known key presents it. A
+/// line whose key cannot be read is left out, as OpenSSH leaves it out; a
+/// key the server presents in another type than these meets the rules of
+/// `lookup`.
 pub fn key_types_for(known_hosts: &str, host: &str, port: u16) -> Vec<String> {
     let token = host_token(host, port);
     let mut types = Vec::new();
@@ -384,10 +484,16 @@ pub fn key_types_for(known_hosts: &str, host: &str, port: u16) -> Vec<String> {
             continue;
         }
         let mut fields = line.split_whitespace();
-        let (Some(host_field), Some(t)) = (fields.next(), fields.next()) else {
+        let (Some(host_field), Some(t), Some(k)) = (fields.next(), fields.next(), fields.next())
+        else {
             continue;
         };
-        if host_field_matches(host_field, &token) && !types.iter().any(|x| x == t) {
+        // A line `lookup` skips as unreadable steers nothing either, as in
+        // OpenSSH, which orders the types by the keys it could read.
+        if host_field_matches(host_field, &token)
+            && !types.iter().any(|x| x == t)
+            && readable_key(t, k)
+        {
             types.push(t.to_string());
         }
     }
@@ -469,6 +575,15 @@ fn create_private_dir_all(dir: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A real ECDSA (nistp256) and RSA (2048 bit) public key, made for these
+    /// tests with `ssh-keygen` and thrown away: a line of another type counts
+    /// only with a key that can be read (`readable_key`).
+    const ECDSA_KEY: &str =
+        "AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBN7ID23tH1da+2G7+C2vjXScMomsPimhqH9qh3fTgKx7PcUbae0y6gEPF32H9axD9wpfHVZzjBjSO30xG1DvrZg=";
+    const RSA_KEY: &str = "AAAAB3NzaC1yc2EAAAADAQABAAABAQCIS2letsPimVExfJuS6GuD7cbA14AYXIh/zwgkKxFC2cTv8cCclrjfe4S2qJ9B7ZgE6y6n1o/h2TgrXHyn6boqNOr41c0HhJBLx1ZI4TtjUBUpTuUT9Kf2gjet6ARZnzd2LDXv1w9eiyPqc2u/wYhhzIuzOv9cv6S4GYk2caUDmF2nLv8H/jCn9tCKpmMtaLZlpxdyC7H9qEo58LlF10EX3mAVxpomOvJ/1D2UpAHzSxIXBS1lvgjXF8Jvb2Be4a/hRxNsrg4Dle6Qd8FGMIWS2Bwhyd2NJUSaaMcZif8VxneTLLtirALSrrG5Cb0lXZkbYv0rWYGvHcHC0yxM+1An";
+    /// A DSA key in the wire form, which OpenSSH 10 no longer reads.
+    const DSA_KEY: &str = "AAAAB3NzaC1kc3MAAACCAIEREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREREQAAABUAIiIiIiIiIiIiIiIiIiIiIiIiIiIAAACCAIEzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMwAAAIIAgURERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERE";
 
     const KH: &str = "\
 192.0.2.20 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKEY1
@@ -751,15 +866,14 @@ mod tests {
     }
 
     /// As with plain entries: when the host's hashed entry has another type,
-    /// the app treats the presented key as a new key, not as a change, and the
-    /// question names the type already known (OpenSSH refuses it; see
-    /// SECURITY.md).
+    /// the presented key is a changed key, and the known type goes first in
+    /// the negotiation.
     #[test]
-    fn hashed_entry_of_another_type_is_unknown_and_listed_as_known_type() {
-        let kh = hashed_line(HASHED_NODE, "ecdsa-sha2-nistp256", "AAAAecdsa");
+    fn hashed_entry_of_another_type_is_mismatch_and_listed_as_known_type() {
+        let kh = hashed_line(HASHED_NODE, "ecdsa-sha2-nistp256", ECDSA_KEY);
         assert_eq!(
             lookup(&kh, "node.example.test", 22, "ssh-ed25519", HASHED_NEW_KEY),
-            HostKeyDecision::Unknown
+            HostKeyDecision::Mismatch
         );
         assert_eq!(
             key_types_for(&kh, "node.example.test", 22),
@@ -1409,8 +1523,8 @@ mod tests {
         assert!(fingerprint("!!!!").is_err());
     }
 
-    // --- Another key type for a known host: the app treats it as a new ---
-    // --- key, not a Mismatch; OpenSSH refuses it (SECURITY.md).        ---
+    // --- Another key or key type for a known host: a changed key ---
+    // --- (`Mismatch`), as in OpenSSH (SECURITY.md).              ---
 
     #[test]
     fn same_type_different_key_is_mismatch() {
@@ -1421,20 +1535,172 @@ mod tests {
         );
     }
 
+    /// known_hosts lists only ECDSA, the server presents ed25519: a changed
+    /// key, refused as OpenSSH refuses it (measured 2026-12-19, see
+    /// `docs/messungen/messung-2026-12-19-openssh-other-key-type.md`).
     #[test]
-    fn other_type_for_known_host_is_unknown_not_mismatch() {
-        // known_hosts lists only ECDSA, the server presents ed25519. The app
-        // asks as on a first contact, where OpenSSH would refuse a changed
-        // key (SECURITY.md).
-        let kh = "192.0.2.20 ecdsa-sha2-nistp256 AAAAecdsa\n";
+    fn other_type_for_known_host_is_mismatch_as_in_openssh() {
+        let kh = format!("192.0.2.20 ecdsa-sha2-nistp256 {ECDSA_KEY}\n");
         assert_eq!(
-            lookup(kh, "192.0.2.20", 22, "ssh-ed25519", "AAAAed"),
-            HostKeyDecision::Unknown
+            lookup(&kh, "192.0.2.20", 22, "ssh-ed25519", "AAAAed"),
+            HostKeyDecision::Mismatch
         );
+        // The known type still goes first in the negotiation.
         assert_eq!(
-            key_types_for(kh, "192.0.2.20", 22),
+            key_types_for(&kh, "192.0.2.20", 22),
             vec!["ecdsa-sha2-nistp256".to_string()]
         );
+        // A matching key of the presented type elsewhere in the file wins.
+        let both = format!("{kh}192.0.2.20 ssh-ed25519 AAAAed\n");
+        assert_eq!(
+            lookup(&both, "192.0.2.20", 22, "ssh-ed25519", "AAAAed"),
+            HostKeyDecision::Known
+        );
+        // The same through an alias list, in another case, with a port and
+        // for an RSA key.
+        for (line, host, port) in [
+            (
+                format!("build,192.0.2.20 ecdsa-sha2-nistp256 {ECDSA_KEY}\n"),
+                "192.0.2.20",
+                22,
+            ),
+            (
+                format!("Build.Example ecdsa-sha2-nistp256 {ECDSA_KEY}\n"),
+                "build.example",
+                22,
+            ),
+            (
+                format!("[192.0.2.20]:2222 ecdsa-sha2-nistp256 {ECDSA_KEY}\n"),
+                "192.0.2.20",
+                2222,
+            ),
+            (format!("192.0.2.20 ssh-rsa {RSA_KEY}\n"), "192.0.2.20", 22),
+        ] {
+            assert_eq!(
+                lookup(&line, host, port, "ssh-ed25519", "AAAAed"),
+                HostKeyDecision::Mismatch,
+                "{line}"
+            );
+        }
+        // Another host's or port's line of another type does not count.
+        for other in [
+            format!("192.0.2.21 ecdsa-sha2-nistp256 {ECDSA_KEY}\n"),
+            format!("[192.0.2.20]:2222 ecdsa-sha2-nistp256 {ECDSA_KEY}\n"),
+        ] {
+            assert_eq!(
+                lookup(&other, "192.0.2.20", 22, "ssh-ed25519", "AAAAed"),
+                HostKeyDecision::Unknown,
+                "{other}"
+            );
+        }
+    }
+
+    /// Measured 2026-12-19: OpenSSH counts only lines it can read. A DSA
+    /// key (OpenSSH 10 has dropped DSA), a broken key, an unknown type, a
+    /// key whose inner type is not the line's, and an SSH1 line leave the
+    /// host new.
+    #[test]
+    fn an_unreadable_line_of_another_type_does_not_count() {
+        for line in [
+            format!("192.0.2.20 ssh-dss {DSA_KEY}\n"),
+            "192.0.2.20 ssh-rsa AAAAgarbage\n".to_string(),
+            "192.0.2.20 ssh-foo AAAAC3NzaC1lZDI1NTE5AAAAIOFF\n".to_string(),
+            format!("192.0.2.20 ssh-rsa {ECDSA_KEY}\n"),
+            "192.0.2.20 1024 35 1234567890\n".to_string(),
+            // A name russh would decode as an opaque key.
+            "192.0.2.20 foo@example.com AAAAD2Zvb0BleGFtcGxlLmNvbQAAAAA=\n".to_string(),
+        ] {
+            assert_eq!(
+                lookup(&line, "192.0.2.20", 22, "ssh-ed25519", "AAAAed"),
+                HostKeyDecision::Unknown,
+                "{line}"
+            );
+            // Nor does it steer the negotiation to its type: the server would
+            // then present that type and meet the strict rule below.
+            assert!(key_types_for(&line, "192.0.2.20", 22).is_empty(), "{line}");
+        }
+        // A readable line steers, a broken one beside it does not.
+        let both =
+            format!("192.0.2.20 ecdsa-sha2-nistp256 AAAAgarbage\n192.0.2.20 ssh-rsa {RSA_KEY}\n");
+        assert_eq!(
+            key_types_for(&both, "192.0.2.20", 22),
+            vec!["ssh-rsa".to_string()]
+        );
+    }
+
+    /// A line of the presented type counts whatever its key, stricter than
+    /// OpenSSH, which skips a broken key there too (measured 2026-12-19): the
+    /// refusal of a changed key does not depend on the app's key parser.
+    #[test]
+    fn an_unreadable_line_of_the_presented_type_still_counts() {
+        let kh = "192.0.2.20 ssh-ed25519 AAAAgarbage\n";
+        assert_eq!(
+            lookup(kh, "192.0.2.20", 22, "ssh-ed25519", "AAAAed"),
+            HostKeyDecision::Mismatch
+        );
+    }
+
+    /// As in OpenSSH, which judges a change by the plain lines only: a
+    /// `@revoked` line of another type for the host does not make the
+    /// presented key a changed one.
+    #[test]
+    fn a_revocation_of_another_type_does_not_count_as_an_entry() {
+        let kh = format!("@revoked 192.0.2.20 ecdsa-sha2-nistp256 {ECDSA_KEY}\n");
+        assert_eq!(
+            lookup(&kh, "192.0.2.20", 22, "ssh-ed25519", "AAAAed"),
+            HostKeyDecision::Unknown
+        );
+    }
+
+    #[test]
+    fn the_confirmed_key_is_appended_only_while_the_file_does_not_know_the_host() {
+        let root =
+            std::env::temp_dir().join(format!("ab_known_hosts_confirm_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let path = root.join("known_hosts");
+        let confirm =
+            || append_if_still_unknown(&path, "192.0.2.70", 2222, "ssh-ed25519", "AAAAnew");
+
+        assert_eq!(confirm().unwrap(), Confirmation::Appended);
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "[192.0.2.70]:2222 ssh-ed25519 AAAAnew\n"
+        );
+        assert_eq!(confirm().unwrap(), Confirmation::AlreadyKnown);
+        for meanwhile in [
+            "[192.0.2.70]:2222 ssh-ed25519 AAAAother\n".to_string(),
+            format!("[192.0.2.70]:2222 ssh-rsa {RSA_KEY}\n"),
+            "@revoked [192.0.2.70]:2222 ssh-ed25519 AAAAnew\n".to_string(),
+        ] {
+            std::fs::write(&path, &meanwhile).unwrap();
+            assert_eq!(confirm().unwrap(), Confirmation::Changed, "{meanwhile}");
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), meanwhile);
+        }
+        // A write that fails after a good read: a read-only file.
+        std::fs::write(&path, "192.0.2.71 ssh-ed25519 AAAAother\n").unwrap();
+        let writable = std::fs::metadata(&path).unwrap().permissions();
+        let mut read_only = writable.clone();
+        read_only.set_readonly(true);
+        std::fs::set_permissions(&path, read_only).unwrap();
+        // Root may write a read-only file anyway; only where the file really
+        // refuses a write must the append fail.
+        let refuses = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .is_err();
+        let failed = confirm();
+        std::fs::set_permissions(&path, writable).unwrap();
+        assert_eq!(failed.is_err(), refuses, "{failed:?}");
+        if refuses {
+            assert_eq!(
+                std::fs::read_to_string(&path).unwrap(),
+                "192.0.2.71 ssh-ed25519 AAAAother\n"
+            );
+        }
+        // Port 22 is another host: the entry goes in after it.
+        std::fs::write(&path, "192.0.2.70 ssh-ed25519 AAAAother\n").unwrap();
+        assert_eq!(confirm().unwrap(), Confirmation::Appended);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

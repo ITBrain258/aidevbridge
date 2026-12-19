@@ -49,8 +49,10 @@ In scope:
   (WebView2 on Windows, WebKit on macOS, the system WebView on Android), the
   Rust backend and the commands
   the frontend may call;
-- SSH: host key checks against `~/.ssh/known_hosts`, confirming a new host
-  key, and signing in with a key file, a password or an SSH agent: the
+- SSH: host key checks against `~/.ssh/known_hosts` (a key that differs from
+  the host's lines, also one of another type, is refused as a changed key,
+  as OpenSSH does; a line of another type whose key OpenSSH 10 cannot read,
+  such as an old DSA key, does not count), confirming a new host key, and signing in with a key file, a password or an SSH agent: the
   Windows OpenSSH agent, or on macOS the agent of `SSH_AUTH_SOCK`; on Android
   the keys generated in or imported into the app;
 - remote output: everything a host sends to a terminal is untrusted,
@@ -98,8 +100,13 @@ Out of scope:
   "Several windows at the same time" below).
 - `~/.ssh/known_hosts` (on Windows `%USERPROFILE%\.ssh\known_hosts`): a host
   key you confirm on first contact is appended to this file, which OpenSSH
-  uses as well. The app never rewrites or removes lines there, so the
-  entries stay after you uninstall.
+  uses as well. The app reads the file again right before it appends: if
+  OpenSSH or another aidevbridge window wrote the host there while the
+  question was open, the same key is not written twice, and another key
+  refuses the connection as a changed key. If the file cannot be read then,
+  the connection goes on and the app reports that the key was not saved.
+  The app never rewrites or removes lines there, so the entries stay after
+  you uninstall.
 - Window position and size, in `.window-state.json` in the same folder as
   `settings.toml`, and the data of the web view: on Windows the WebView2
   data folder `%LOCALAPPDATA%\io.github.itbrain258.aidevbridge\`, on macOS
@@ -206,32 +213,6 @@ check again on a rekey, so the app can be adapted to it.
 
 To resolve: a change in russh that compares the host key on a rekey,
 upstream or as a local patch of `vendor/russh`.
-
-### A known host that presents a key of another type gets the first-contact question
-
-`known_hosts` can list a host with a key of one type, for example ed25519.
-If the server then presents a key of a type the file does not list for that
-host, for example ECDSA, aidevbridge does not refuse it as a changed key: it
-asks as on a first contact, with one more sentence that names the key type
-the host is already trusted with and tells you to reject unless you changed
-the server. A different key of a type the file does list is refused without
-a question. OpenSSH refuses in both cases.
-
-What it means: someone who can intercept the connection can offer only a key
-type that the file does not list for the host, and so gets the question
-instead of the refusal. The connection still needs your **Trust and
-continue**; if you did not change the server's keys, choose **Reject**.
-
-Why it is accepted for now: the question is never skipped and says which key
-type the host was trusted with, and the app asks a server for the key types
-it already knows first, so a server that still has its known key does not
-get there. One exception: a host known only by its RSA key, whose server can
-sign with that key only as `ssh-rsa` (SHA-1) and also has a key of another
-type, gets the question although nothing changed, because `ssh-rsa` stays
-the last resort. The app is still under development, and the stricter rule
-is planned.
-
-To resolve: refuse such a key as a changed key, as OpenSSH does.
 
 ### Clipboard writes from programs when tmux passes them on
 

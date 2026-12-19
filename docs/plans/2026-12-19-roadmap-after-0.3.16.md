@@ -140,8 +140,11 @@ with the status "Unknown". The core of the app is missing there.
 - **Z3.10 a log file** (E12: in the settings folder, 2 × 1 MB, host IDs and
   error codes only). Without it, someone else's bug report has nothing to go
   on.
+  Merged as PR #157 ([spec](../specs/2026-12-19-log-file-design.md)).
 - **Z3.12 a host key of another type**, refused as strictly as OpenSSH does
   (E10: before winget).
+  Measured first with OpenSSH 10.6p2 and 9.5p2, which refuse such a key as
+  changed ([measurement](../messungen/messung-2026-12-19-openssh-other-key-type.md)).
 - **Z3.8 removing an old host key in the desktop app.** After it come the
   deferred wildcards (point 14).
 
