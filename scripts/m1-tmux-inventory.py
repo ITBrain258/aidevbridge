@@ -61,7 +61,7 @@ def configure_binary(argv):
                       help="run only the own-session L/R/C binding cases")
     mode.add_argument("--binding-selftest", action="store_true")
     parser.add_argument("--tmux-binary")
-    parser.add_argument("--expected-version", choices=("3.0", "3.4", "3.8", "3.8a"))
+    parser.add_argument("--expected-version", choices=("3.0", "3.4", "3.5a", "3.6a", "3.6b", "3.7", "3.7a", "3.7b", "3.7c", "3.8", "3.8a"))
     parser.add_argument("--expected-sha256")
     args = parser.parse_args(argv)
     supplied = [args.tmux_binary, args.expected_version, args.expected_sha256]
