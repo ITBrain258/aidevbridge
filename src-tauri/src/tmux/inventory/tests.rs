@@ -145,11 +145,10 @@ fn version_selection_rejects_unmeasured_or_incomplete_responses() {
         "tmux 3.4",
         "tmux 3.4\r\n",
         "tmux 3.4\nextra\n",
-        // Only the measured output `tmux 3.6\n` (Ubuntu package
-        // 3.6a-2ubuntu0.1) counts. The unmodified upstream release reports
-        // `3.6a`, 3.5 and 3.5a are not measured, and `\r\n` is another answer.
-        "tmux 3.6a\n",
-        "tmux 3.5a\n",
+        // Only exact answers count: 3.5 and 3.2a are not measured, 3.6c has
+        // no release, and `\r\n` is another answer.
+        "tmux 3.2a\n",
+        "tmux 3.6c\n",
         "tmux 3.5\n",
         "tmux 3.6\r\n",
         "tmux 3.6",
@@ -588,25 +587,49 @@ fn multiple_sessions_windows_and_dead_panes_are_numeric_evidence_only() {
     incomplete(&data.replace("11|0|1|0|1|2", "11|0|1|0|1|3"));
 }
 
-/// Upstream 3.8 and 3.8a answer `tmux -V` with their own exact lines
-/// (messung-2026-12-13-tmux38.md); 3.7 and its letters stay unmeasured, and
-/// a longer line or one with stderr is no version.
+/// Each measured version answers `tmux -V` with its own exact line
+/// (messung-2026-12-19-tmux-newest.md, messung-2026-12-13-tmux38.md). 3.5,
+/// 3.2a and a package suffix stay unmeasured, and a longer line or one with
+/// stderr is no version. Every version from 3.3a on sends the same
+/// inventory query as 3.6 does.
 #[test]
-fn v3_8_and_v3_8a_are_exact_measured_direct_display_versions() {
+fn measured_versions_are_exact_tmux_v_answers_with_the_direct_display_query() {
+    let names: Vec<&str> = MeasuredVersion::ALL.iter().map(|v| v.name()).collect();
     assert_eq!(
-        MeasuredVersion::from_response(&output(0, "tmux 3.8\n", "")),
-        Some(MeasuredVersion::V3_8)
+        names,
+        [
+            "3.0", "3.3a", "3.4", "3.5a", "3.6", "3.6a", "3.6b", "3.7", "3.7a", "3.7b", "3.7c",
+            "3.8", "3.8a"
+        ]
     );
-    assert_eq!(
-        MeasuredVersion::from_response(&output(0, "tmux 3.8a\n", "")),
-        Some(MeasuredVersion::V3_8A)
-    );
+    for version in MeasuredVersion::ALL {
+        let line = format!("tmux {}\n", version.name());
+        assert_eq!(
+            MeasuredVersion::from_response(&output(0, &line, "")),
+            Some(version),
+            "{line:?}"
+        );
+        assert_eq!(
+            MeasuredVersion::from_response(&output(0, &line, "warn\n")),
+            None,
+            "{line:?}"
+        );
+        assert_eq!(
+            MeasuredVersion::from_response(&output(1, &line, "")),
+            None,
+            "{line:?}"
+        );
+    }
     for text in [
-        "tmux 3.7\n",
-        "tmux 3.7a\n",
+        "tmux 3.5\n",
+        "tmux 3.2a\n",
         "tmux 3.8b\n",
+        "tmux 3.7-1\n",
         "tmux 3.8",
+        "tmux 3.8\n\n",
+        "tmux  3.8\n",
         "tmux next-3.8\n",
+        "3.8\n",
     ] {
         assert_eq!(
             MeasuredVersion::from_response(&output(0, text, "")),
@@ -614,11 +637,10 @@ fn v3_8_and_v3_8a_are_exact_measured_direct_display_versions() {
             "{text:?}"
         );
     }
-    assert_eq!(
-        MeasuredVersion::from_response(&output(0, "tmux 3.8\n", "warn\n")),
-        None
-    );
-    for version in [MeasuredVersion::V3_8, MeasuredVersion::V3_8A] {
+    for version in MeasuredVersion::ALL
+        .into_iter()
+        .filter(|v| *v != MeasuredVersion::V3_0)
+    {
         assert_eq!(
             decoded_argv(
                 &InventoryQuery::named(version, "own-socket")
@@ -629,7 +651,8 @@ fn v3_8_and_v3_8a_are_exact_measured_direct_display_versions() {
                 &InventoryQuery::named(MeasuredVersion::V3_6, "own-socket")
                     .unwrap()
                     .command()
-            )
+            ),
+            "{version:?}"
         );
     }
 }
@@ -639,64 +662,33 @@ fn v3_8_and_v3_8a_are_exact_measured_direct_display_versions() {
 /// binding, confirmation and the guard with `-E` are measured.
 #[test]
 fn server_versions_are_exact_and_only_measured_ones_serve_the_default_socket() {
-    assert_eq!(
-        MeasuredVersion::from_server_version("3.3a"),
-        Some(MeasuredVersion::V3_3A)
-    );
-    assert_eq!(
-        MeasuredVersion::from_server_version("3.6"),
-        Some(MeasuredVersion::V3_6)
-    );
-    assert_eq!(
-        MeasuredVersion::from_server_version("3.8"),
-        Some(MeasuredVersion::V3_8)
-    );
-    assert_eq!(
-        MeasuredVersion::from_server_version("3.8a"),
-        Some(MeasuredVersion::V3_8A)
-    );
+    for version in MeasuredVersion::ALL {
+        assert_eq!(
+            MeasuredVersion::from_server_version(version.name()),
+            Some(version)
+        );
+    }
     for text in [
-        "3.6a", "3.5", "3.7", "3.7a", "3.8b", "tmux 3.6", "3.6
-", "",
+        "3.5", "3.2a", "3.8b", "3.7-1", "tmux 3.6", "3.6\n", " 3.6", "",
     ] {
         assert_eq!(MeasuredVersion::from_server_version(text), None, "{text:?}");
     }
-    let supported: Vec<_> = [
-        MeasuredVersion::V3_0,
-        MeasuredVersion::V3_3A,
-        MeasuredVersion::V3_4,
-        MeasuredVersion::V3_6,
-        MeasuredVersion::V3_8,
-        MeasuredVersion::V3_8A,
-    ]
-    .into_iter()
-    .filter(|version| version.supports_default_socket())
-    .collect();
-    assert_eq!(
-        supported,
-        [
-            MeasuredVersion::V3_3A,
-            MeasuredVersion::V3_6,
-            MeasuredVersion::V3_8,
-            MeasuredVersion::V3_8A
-        ]
-    );
+    // Every measured version but 3.0 (no proof of a missing server, no
+    // confirmation) and 3.4 (no host with 3.4 measured).
+    let refused: Vec<_> = MeasuredVersion::ALL
+        .into_iter()
+        .filter(|version| !version.supports_default_socket())
+        .collect();
+    assert_eq!(refused, [MeasuredVersion::V3_0, MeasuredVersion::V3_4]);
 }
 
 /// Only 3.6 asks for OSC 8: 3.0 has no `-T`, 3.3a no OSC 8, and the links
-/// of 3.4, 3.8 and 3.8a are not measured. Without a measured answer the
+/// of 3.4 and of 3.5a to 3.8a are not measured. Without a measured answer the
 /// attach stays without `-T`.
 #[test]
 fn only_a_measured_36_client_asks_for_hyperlinks() {
     use crate::tmux::ClientFeatures;
-    let all = [
-        MeasuredVersion::V3_0,
-        MeasuredVersion::V3_3A,
-        MeasuredVersion::V3_4,
-        MeasuredVersion::V3_6,
-        MeasuredVersion::V3_8,
-        MeasuredVersion::V3_8A,
-    ];
+    let all = MeasuredVersion::ALL;
     let linked: Vec<_> = all
         .into_iter()
         .filter(|version| version.forwards_hyperlinks())

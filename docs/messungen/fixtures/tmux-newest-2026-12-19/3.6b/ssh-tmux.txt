@@ -1,0 +1,2 @@
+/usr/local/bin/tmux
+tmux 3.6b

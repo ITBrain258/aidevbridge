@@ -58,6 +58,7 @@ The full German text of each point, as of 2026-12-08, is in the
 | 24 | Links over several rows | waived | OSC 8 links on tmux 3.6, shipped with 0.3.13; the Ctrl+click on a wrapped link in the app window by hand is waived (note 7). |
 | 25 | Appearance: six themes (spec 2026-12-14) | done | Shipped with 0.3.16 (PR #150). The decisions of [spec](specs/2026-12-14-appearance-themes-design.md) §2 are the author's; the maintainer let the work merge and ship without answering them one by one, and kept them as shipped on 2026-12-19 (D4). The hand check of the page and the five new terminal palettes (hand acceptance §1 and the Narrator step) is waived (note 7). |
 | 26 | Shift+Enter | done | Shift+Enter sends `ESC CR`, so Claude Code and Codex start a new line (PR #153, shipped with 0.3.17). Measured on all four test hosts; the maintainer chose `ESC CR` (see the note). |
+| 27 | Newest tmux versions (train B) | open | tmux 3.5a, 3.6a, 3.6b and 3.7 to 3.7c are measured on a fresh CI runner and admitted, each for its exact `tmux -V` answer (PR #156, [report](messungen/messung-2026-12-19-tmux-newest.md)); with them every release from 3.5a on counts. The tmux packages of Debian 13, Ubuntu 24.04 and 26.04, Fedora 44, Alpine and Arch answer with a measured version. Not yet released. Open: OSC 8 links with these versions, and the live run on the test VMs before the release. |
 
 ## Notes
 

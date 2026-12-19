@@ -30,11 +30,10 @@ fn bound_listing(id: u32) -> crate::tmux::client::ListedSessionObservation {
 /// the frontend into that open; kill and status stay bound.
 #[test]
 fn list_item_offers_the_confirmed_open_only_where_it_can_register() {
-    for version in [
-        MeasuredVersion::V3_3A,
-        MeasuredVersion::V3_4,
-        MeasuredVersion::V3_6,
-    ] {
+    for version in MeasuredVersion::ALL
+        .into_iter()
+        .filter(|v| *v != MeasuredVersion::V3_0)
+    {
         let listing = bound_listing(3);
         let status = crate::status::from_listing(&listing);
         let row = session_list_item(listing, status, version, None);
@@ -470,9 +469,9 @@ async fn status_poll_runs_the_measured_tmux_3_6_exactly_like_3_4() {
 
 #[tokio::test]
 async fn status_poll_on_an_unmeasured_tmux_version_claims_nothing() {
-    // 3.5, 3.5a and upstream 3.6a built without changes are not measured;
-    // `tmux 3.6\r\n` is not the measured answer.
-    for version in ["tmux 3.5a\n", "tmux 3.5\n", "tmux 3.6a\n", "tmux 3.6\r\n"] {
+    // 3.5, 3.2a and a package suffix are not measured; `tmux 3.6\r\n` is not
+    // the measured answer.
+    for version in ["tmux 3.5\n", "tmux 3.2a\n", "tmux 3.7-1\n", "tmux 3.6\r\n"] {
         let t = ScriptedTransport::new(vec![poll_exec(version)]);
         let poll = poll_status_with(&t, &sock(), tokio::time::Instant::now() + COMMAND_TIMEOUT)
             .await
@@ -3246,7 +3245,7 @@ async fn ending_a_bound_session_without_tmux_for_the_version_is_not_reported_don
 async fn ending_a_bound_session_on_an_unmeasured_tmux_is_not_reported_done() {
     let (result, calls) = end_bound_session_with_version(ExecResult {
         utf8_valid: true,
-        stdout: "tmux 3.5a\n".into(),
+        stdout: "tmux 3.5\n".into(),
         ..created()
     })
     .await;
@@ -4008,7 +4007,7 @@ async fn a_macos_host_lists_with_the_linux_lines_behind_its_path() {
     for probe in ["Linux 6.8.0-49-generic\n", "Darwin 25.6.0\n"] {
         let (fixture, state) = hermetic_list_host(vec![
             (Some(0), probe, ""),
-            (Some(0), "tmux 3.7\n", ""),
+            (Some(0), "tmux 3.5\n", ""),
             (Some(0), "work\n", ""),
         ])
         .await;
@@ -4532,7 +4531,7 @@ async fn create_session_on_a_macos_host_sends_the_linux_lines_behind_its_path() 
     for probe in ["Linux 6.8.0-49-generic\n", "Darwin 25.6.0\n"] {
         let (created, commands) = create_on_scripted_host(vec![
             (Some(0), probe, ""),
-            (Some(0), "tmux 3.7\n", ""),
+            (Some(0), "tmux 3.5\n", ""),
             (
                 Some(1),
                 "",
@@ -4985,7 +4984,7 @@ fn the_version_answer_tells_shell_text_from_an_unmeasured_tmux() {
             VersionAnswer::Measured(MeasuredVersion::V3_4),
         ),
         // A "tmux …" line of an unmeasured version: names only.
-        ("tmux 3.5a\n", "", 0, VersionAnswer::Unmeasured),
+        ("tmux 3.5\n", "", 0, VersionAnswer::Unmeasured),
         ("tmux next-3.7\n", "", 0, VersionAnswer::Unmeasured),
         // The same line with text on standard error beside it: names with a
         // reason, even if the version itself were measured.
@@ -4998,7 +4997,7 @@ fn the_version_answer_tells_shell_text_from_an_unmeasured_tmux() {
             ),
         ),
         (
-            "tmux 3.5a\n",
+            "tmux 3.5\n",
             "warn\nmore\n",
             0,
             VersionAnswer::ShellMessages("warn".into()),
@@ -5019,7 +5018,7 @@ fn the_version_answer_tells_shell_text_from_an_unmeasured_tmux() {
             VersionAnswer::ShellMessages(String::new()),
         ),
         (
-            " \ntmux 3.5a\n",
+            " \ntmux 3.5\n",
             "",
             0,
             VersionAnswer::ShellMessages(String::new()),
@@ -5383,7 +5382,8 @@ fn a_name_list_says_whether_the_tmux_version_or_the_shell_is_the_reason() {
         assert_eq!(row.unverified.as_deref(), Some("unmeasured_tmux_version"));
         assert_eq!(
             row.status_reason,
-            "tmux version is not a measured 3.0/3.3a/3.4/3.6/3.8/3.8a inventory"
+            "tmux version is not a measured \
+             3.0/3.3a/3.4/3.5a/3.6/3.6a/3.6b/3.7/3.7a/3.7b/3.7c/3.8/3.8a inventory"
         );
     }
     // Only empty lines from the shell: no quote, and the reason names the

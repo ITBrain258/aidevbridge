@@ -49,7 +49,7 @@ pub struct InventoryObservationUnavailable(pub InventoryOutcome);
 #[error("no tmux server is running on this socket")]
 pub struct ServerAbsent;
 
-/// The socket path tmux 3.3a/3.4/3.6/3.8/3.8a derive for `-L <name>`: realpath of
+/// The socket path every measured tmux from 3.3a on derives for `-L <name>`: realpath of
 /// `$TMUX_TMPDIR` or /tmp, then `tmux-<uid>/<name>` (tmux.c, make_label).
 /// Read-only: no tmux call, no file written. A missing directory predicts
 /// nothing, so a differently derived path stays an error. (3.6 insists on
@@ -231,8 +231,9 @@ impl TmuxClient {
         })
     }
 
-    /// The one failed first list that proves no sessions: on 3.3a/3.4/3.6 and
-    /// 3.8/3.8a (messung-2026-12-13-tmux38.md) tmux's exact connection diagnosis names the path that a separate
+    /// The one failed first list that proves no sessions: on every measured
+    /// version from 3.3a on (messung-2026-12-13-tmux38.md,
+    /// messung-2026-12-19-tmux-newest.md) tmux's exact connection diagnosis names the path that a separate
     /// read-only query predicts for this socket. Everything else stays the
     /// list's error. Only 3.0 is excluded: its first call derives the path
     /// differently and no prediction was measured there.

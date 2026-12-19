@@ -1,0 +1,51 @@
+# tmux packages of distributions, job "tmux package of <image>" of run 50507649564
+# (.github/workflows/tmux-versions.yml, job packages), 2026-12-19. Log lines as printed;
+# the job failed unless tmux -V exited 0 with output and empty standard error.
+
+image: debian:13
+os: Debian GNU/Linux 13 (trixie)
+package: tmux 3.5a-3
+tmux -V exit: 0
+tmux -V: tmux 3.5a
+tmux -V bytes: 74 6d 75 78 20 33 2e 35 61 0a
+tmux -V stderr bytes:
+
+image: ubuntu:24.04
+os: Ubuntu 24.04.5 LTS
+package: tmux 3.4-1ubuntu0.3
+tmux -V exit: 0
+tmux -V: tmux 3.4
+tmux -V bytes: 74 6d 75 78 20 33 2e 34 0a
+tmux -V stderr bytes:
+
+image: ubuntu:26.04
+os: Ubuntu 26.04.1 LTS
+package: tmux 3.6a-2ubuntu0.3
+tmux -V exit: 0
+tmux -V: tmux 3.6
+tmux -V bytes: 74 6d 75 78 20 33 2e 36 0a
+tmux -V stderr bytes:
+
+image: fedora:44
+os: Fedora Linux 44 (Container Image)
+package: tmux-3.8-2.fc44.x86_64
+tmux -V exit: 0
+tmux -V: tmux 3.8
+tmux -V bytes: 74 6d 75 78 20 33 2e 38 0a
+tmux -V stderr bytes:
+
+image: alpine:latest
+os: Alpine Linux v3.25
+package: tmux-3.8a-r0 x86_64 {tmux} (ISC) [installed]
+tmux -V exit: 0
+tmux -V: tmux 3.8a
+tmux -V bytes: 74 6d 75 78 20 33 2e 38 61 0a
+tmux -V stderr bytes:
+
+image: archlinux:latest
+os: Arch Linux
+package: tmux 3.8_a-1
+tmux -V exit: 0
+tmux -V: tmux 3.8a
+tmux -V bytes: 74 6d 75 78 20 33 2e 38 61 0a
+tmux -V stderr bytes:
