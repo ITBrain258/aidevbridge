@@ -55,11 +55,6 @@ interface HostKeyRequestPayload {
   key_type: string;
   fingerprint: string;
   expires_at_unix_ms: number;
-  /** The key types this host is already known by in `known_hosts`
-   * (`known_hosts::key_types_for`). Empty on a real first contact; not empty
-   * when the server offers ANOTHER type than the ones stored (see
-   * `buildDialog`: only then does the extra hint appear). */
-  known_key_types: string[];
 }
 
 /** Matches `commands::HostKeyPersistFailure`. */
@@ -104,7 +99,17 @@ export interface HostKeyPromptOptions {
    * knows whether it has to be announced, so this view reports only the host
    * and port of the question (`host` is the hostname the connect used). */
   onExpired?(request: { host: string; port: number }): void;
+  /** How long "Trust and continue" stays locked after a question appears;
+   * [`TRUST_DELAY_MS`] by default, 0 for none. */
+  trustDelayMs?: number;
 }
+
+/** How long "Trust and continue" stays locked when a question appears, also
+ * the next waiting one: the second click of a double click on the first
+ * question must not trust the next one unread (point 15 of the review of
+ * 2026-11-10). "Reject" stays active: rejecting by mistake only fails the
+ * connection. */
+export const TRUST_DELAY_MS = 700;
 
 /**
  * Mounts the host key prompt view into `root`. `root` stays empty while no
@@ -195,11 +200,17 @@ export function mountHostKeyPrompt(
   // (remove a next request early, say).
   let expiryTimer: ReturnType<typeof setTimeout> | null = null;
   let countdownTimer: ReturnType<typeof setInterval> | null = null;
+  let trustTimer: ReturnType<typeof setTimeout> | null = null;
+  const trustDelayMs = opts.trustDelayMs ?? TRUST_DELAY_MS;
 
   function clearTimers(): void {
     if (expiryTimer !== null) {
       clearTimeout(expiryTimer);
       expiryTimer = null;
+    }
+    if (trustTimer !== null) {
+      clearTimeout(trustTimer);
+      trustTimer = null;
     }
     if (countdownTimer !== null) {
       clearInterval(countdownTimer);
@@ -351,31 +362,15 @@ export function mountHostKeyPrompt(
     fingerprintValue.textContent = req.fingerprint;
     body.appendChild(fingerprintValue);
 
-    // The server offers ANOTHER key type than the ones in `known_hosts`:
-    // `lookup` gives `Unknown` for that, not `Mismatch`. OpenSSH refuses it
-    // as a changed key; the app asks for now (SECURITY.md, "A known host that
-    // presents a key of another type gets the first-contact question"), but
-    // the user should see it rather than assume a complete first contact.
-    // Shown only when the list holds something: a real first contact (empty
-    // list) gets no misleading hint about a type that never existed.
-    if (req.known_key_types.length > 0) {
-      const otherTypeNotice = document.createElement("p");
-      otherTypeNotice.textContent = t("hostKey.otherTypeKnown", {
-        types: req.known_key_types.join(", "),
-        keyType: req.key_type,
-      });
-      body.appendChild(otherTypeNotice);
-    } else {
-      // First-run spec 2026-11-15 §6: the real first contact. One sentence
-      // says that the question is expected here and what to compare the
-      // fingerprint with; without it a new user is left with blind trust or
-      // rejecting. Not for the other key type above: there the question is
-      // NOT the usual case.
-      const firstContact = document.createElement("p");
-      firstContact.className = "host-key-prompt-first-contact";
-      firstContact.textContent = t("hostKeyPrompt.firstContact");
-      body.appendChild(firstContact);
-    }
+    // First-run spec 2026-11-15 §6: one sentence says that the question is
+    // expected here and what to compare the fingerprint with; without it a
+    // new user is left with blind trust or rejecting. The question comes
+    // only for a host `known_hosts` does not list at all: a key of another
+    // type than the listed ones is refused as a changed key, as in OpenSSH.
+    const firstContact = document.createElement("p");
+    firstContact.className = "host-key-prompt-first-contact";
+    firstContact.textContent = t("hostKeyPrompt.firstContact");
+    body.appendChild(firstContact);
 
     // The countdown ((b) at the top): a security decision with a time limit
     // should not hide the limit; otherwise the dialog seems to vanish for no
@@ -415,6 +410,13 @@ export function mountHostKeyPrompt(
     acceptButton.addEventListener("click", () => {
       void respond(req.request_id, true);
     });
+    if (trustDelayMs > 0) {
+      acceptButton.disabled = true;
+      trustTimer = setTimeout(() => {
+        trustTimer = null;
+        if (!responsePending) acceptButton.disabled = false;
+      }, trustDelayMs);
+    }
 
     actions.appendChild(rejectButton);
     actions.appendChild(acceptButton);
