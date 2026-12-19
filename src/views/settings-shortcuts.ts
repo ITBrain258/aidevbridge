@@ -129,6 +129,8 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
         alternatives: [{ keys: ["Ctrl", "V"] }, { action: "clipboard.paste" }, { keys: ["Shift", "Insert"] }],
         labelKey: "settings.shortcut.clipboard.paste",
       },
+      // UX spec §6.1, addendum of 2026-12-19: Shift+Enter sends ESC CR.
+      { kind: "fixed", keys: ["Shift", "Enter"], labelKey: "settings.shortcut.newLine" },
       { kind: "action", action: "search.local", labelKey: "settings.shortcut.search.local" },
       { kind: "action", action: "session.close", labelKey: "settings.shortcut.session.close" },
       // UX spec §6.4: with Shift, xterm selects locally, even while a program

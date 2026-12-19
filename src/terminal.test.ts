@@ -1039,6 +1039,49 @@ describe("mountTerminal: input goes out in order, large input in parts", () => {
     expect(sends.bytes()).toHaveLength(3);
   });
 
+  // psmux 3.4.0 drops the ESC of an ESC CR that follows other bytes of the
+  // same write (`docs/messungen/messung-2026-12-19-shift-enter.md`): ESC CR
+  // joined to "s" would reach the agent as a plain Enter and send the message.
+  it("ESC CR (Shift+Enter) goes out alone, neither joined to the input before it nor to the input after it", async () => {
+    const sends = heldSends();
+    mount(document.createElement("div"), "host-1", "sess-1");
+    await flush(); // attached: before that, the tile only buffers
+
+    hoisted.dataListener?.("l");
+    hoisted.dataListener?.("s");
+    hoisted.dataListener?.("\x1b\r");
+    hoisted.dataListener?.("a");
+    hoisted.dataListener?.("b");
+    await sends.answer();
+    await sends.answer();
+    await sends.answer();
+
+    expect(sends.bytes()).toEqual([[108], [115], [0x1b, 0x0d], [97, 98]]);
+  });
+
+  // The touch bar's Alt before Enter gives ESC CR only after
+  // `consumeModifiers`, so the check reads the text after it.
+  it("ESC CR from the touch bar's Alt and Enter goes out alone as well", async () => {
+    const sends = heldSends();
+    const handle = mount(document.createElement("div"), "host-1", "sess-1");
+    await flush(); // attached: before that, the tile only buffers
+
+    try {
+      hoisted.dataListener?.("l");
+      hoisted.dataListener?.("s");
+      handle.sendTouchKey("alt");
+      hoisted.dataListener?.("\r");
+      hoisted.dataListener?.("a");
+      await sends.answer();
+      await sends.answer();
+      await sends.answer();
+
+      expect(sends.bytes()).toEqual([[108], [115], [0x1b, 0x0d], [97]]);
+    } finally {
+      clearModifiers();
+    }
+  });
+
   it("input is collected only up to INPUT_CHUNK_BYTES", async () => {
     const sends = heldSends();
     mount(document.createElement("div"), "host-1", "sess-1");
@@ -3281,6 +3324,65 @@ describe("mountTerminal: touch bar (Android spec 2026-10-27 §5.2)", () => {
 
     expect(sentBytes()).toEqual([]);
   });
+});
+
+// UX spec §6.1, addendum of 2026-12-19 (`docs/stand.md` point 26): xterm.js
+// sends CR for Enter whether Shift is held or not; the app sends ESC CR for
+// Shift+Enter instead, the way of typed input.
+describe("mountTerminal: Shift+Enter (UX spec §6.1, addendum of 2026-12-19)", () => {
+  function sentBytes(): number[][] {
+    return invokeMock.mock.calls
+      .filter(([command]) => command === "send_input")
+      .map(([, args]) => (args as { bytes: number[] }).bytes);
+  }
+
+  const shiftEnter = { key: "Enter", code: "Enter", shiftKey: true };
+
+  it("sends ESC CR once and keeps xterm and the browser's default out", async () => {
+    mount(document.createElement("div"), "host-1", "sess-1");
+    await flush();
+
+    const { handled, event } = fireKeyEvent(shiftEnter);
+    const keypress = new KeyboardEvent("keypress", { bubbles: true, cancelable: true, ...shiftEnter });
+    const keyup = new KeyboardEvent("keyup", { bubbles: true, cancelable: true, ...shiftEnter });
+    expect(hoisted.customKeyEventHandler?.(keypress)).toBe(false);
+    expect(hoisted.customKeyEventHandler?.(keyup)).toBe(false);
+    await flush();
+
+    expect(handled).toBe(false);
+    expect(event.defaultPrevented).toBe(true);
+    expect(sentBytes()).toEqual([[0x1b, 0x0d]]);
+  });
+
+  it("sends ESC CR for the numpad Enter with Shift as well", async () => {
+    mount(document.createElement("div"), "host-1", "sess-1");
+    await flush();
+
+    expect(fireKey({ key: "Enter", code: "NumpadEnter", shiftKey: true })).toBe(false);
+    await flush();
+
+    expect(sentBytes()).toEqual([[0x1b, 0x0d]]);
+  });
+
+  it.each([
+    ["Enter", { key: "Enter", code: "Enter" }],
+    ["Alt+Enter", { key: "Enter", code: "Enter", altKey: true }],
+    ["Ctrl+Enter", { key: "Enter", code: "Enter", ctrlKey: true }],
+    ["Shift+Enter in a composition", { key: "Enter", code: "Enter", shiftKey: true, isComposing: true }],
+  ] as [string, KeyboardEventInit & { key: string }][])(
+    "leaves %s to xterm.js, which encodes it itself",
+    async (_name, init) => {
+      mount(document.createElement("div"), "host-1", "sess-1");
+      await flush();
+
+      const { handled, event } = fireKeyEvent(init);
+      await flush();
+
+      expect(handled).toBe(true);
+      expect(event.defaultPrevented).toBe(false);
+      expect(sentBytes()).toEqual([]);
+    },
+  );
 });
 
 describe("mountTerminal: WebGL fallback", () => {

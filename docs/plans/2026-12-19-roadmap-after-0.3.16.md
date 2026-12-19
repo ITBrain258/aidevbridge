@@ -67,11 +67,13 @@ and the maintainer gives the go.
 
 ### Train A: two fixes, then 0.3.17
 
-- **A1 Vite 8.3.7 or later**, before 2026-12-21 if possible.
+- **A1 Vite 8.3.7 or later**, before 2026-12-21 if possible. Done:
+  Vite 8.3.8 in PR #152, merged on 2026-12-19; Dependabot #23 is fixed.
   - It gets its own pull request (point 12).
   - `package-lock.json` is bound in all three license selections, so the
     licenses are rebound.
-- **A2 Shift+Enter** (point 26).
+- **A2 Shift+Enter** (point 26). Measured on all four test hosts on
+  2026-12-19; the maintainer chose `ESC CR`; PR #153.
   - First a measurement on the test hosts, each with its own test socket:
     what `ESC CR` and a line feed do in Claude Code, Codex, bash, zsh and
     PowerShell under psmux.

@@ -5,10 +5,12 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_KEYMAP,
   PLAIN_CTRL_KEYS,
+  SHIFT_ENTER_SEQUENCE,
   eventBinding,
   fontSizeKeyChange,
   isAppChord,
   isPlainCtrlAppKey,
+  isShiftEnter,
   matchAction,
 } from "./keymap";
 
@@ -356,5 +358,30 @@ describe("fontSizeKeyChange", () => {
     ["Ctrl+1", { key: "1", code: "Digit1", ctrlKey: true }],
   ] as const)("%s is not a font size key", (_name, init) => {
     expect(fontSizeKeyChange(key(init))).toBeNull();
+  });
+});
+
+describe("isShiftEnter (UX spec §6.1, addendum of 2026-12-19)", () => {
+  it("is ESC CR, the sequence Claude Code's /terminal-setup binds", () => {
+    expect(SHIFT_ENTER_SEQUENCE).toBe("\x1b\r");
+  });
+
+  it.each([
+    ["Shift+Enter", { key: "Enter", code: "Enter", shiftKey: true }],
+    ["Shift+Num Enter", { key: "Enter", code: "NumpadEnter", shiftKey: true }],
+  ] as [string, KeyboardEventInit & { key: string }][])("takes %s", (_name, init) => {
+    expect(isShiftEnter(key(init))).toBe(true);
+  });
+
+  it.each([
+    ["Enter", { key: "Enter", code: "Enter" }],
+    ["Ctrl+Shift+Enter", { key: "Enter", code: "Enter", shiftKey: true, ctrlKey: true }],
+    ["Alt+Shift+Enter", { key: "Enter", code: "Enter", shiftKey: true, altKey: true }],
+    ["Meta+Shift+Enter", { key: "Enter", code: "Enter", shiftKey: true, metaKey: true }],
+    ["AltGr+Shift+Enter", { key: "Enter", code: "Enter", shiftKey: true, modifierAltGraph: true }],
+    ["Shift+Enter in a composition", { key: "Enter", code: "Enter", shiftKey: true, isComposing: true }],
+    ["Shift+A", { key: "A", code: "KeyA", shiftKey: true }],
+  ] as [string, KeyboardEventInit & { key: string }][])("leaves %s alone", (_name, init) => {
+    expect(isShiftEnter(key(init))).toBe(false);
   });
 });

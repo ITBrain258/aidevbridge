@@ -1,0 +1,33 @@
+# Bytes a program in a tmux pane reads, by tmux version.
+# Typed through an attached client (ssh -tt, TERM=xterm-256color): 'x ESC CR y', 'x LF y', 'x CR y'.
+# The pane runs: stty raw -echo; dd bs=1 count=N | od -An -tx1
+
+== Linux VM, tmux 3.6
+d1: 78 1b 0d 79
+d2: 78 0a 79
+d3: 78 0d 79
+-- options
+tmux 3.6
+escape-time 10
+extended-keys off
+extended-keys-format xterm
+
+== Linux VM, tmux 3.3a
+d1: 78 1b 0d 79
+d2: 78 0a 79
+d3: 78 0d 79
+-- options
+tmux 3.3a
+escape-time 500
+extended-keys off
+invalid option: extended-keys-format
+
+== Test Mac, tmux 3.8
+d1: 78 1b 0d 79
+d2: 78 0a 79
+d3: 78 0d 79
+-- options
+tmux 3.8
+escape-time 10
+extended-keys off
+extended-keys-format xterm

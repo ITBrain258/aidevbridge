@@ -1,0 +1,101 @@
+# Linux VM: Ubuntu 26.04.1, tmux 3.6, escape-time 10, extended-keys off.
+tmux 3.6
+GNU bash, version 5.3.9(1)-release (x86_64-pc-linux-gnu)
+2.1.353 (Claude Code)
+codex-cli 0.93.0
+
+== bash: 'echo A1' ESC CR 'echo B1' in one write, then Ctrl+C and 'set -o' separately (b3)
+<user>@<machine>:~$ echo A1echo B1^C
+<user>@<machine>:~$ set -o | grep -E "^(emacs|vi) "
+emacs          	on
+vi             	off
+<user>@<machine>:~$
+
+== bash: 'echo A1' ESC CR 'echo B1' in one write, then Ctrl+C and 'set -o' CR in ONE write (b1, first lines)
+<user>@<machine>:~$ echo A1echo B1set -o | grep -E "^(emacs|vi) "
+
+Command 'cho' not found, did you mean:
+
+== bash: the same without any ESC: 'echo A1 echo B1', then Ctrl+C and 'set -o' CR in ONE write (b2, first lines)
+<user>@<machine>:~$ echo A1 echo B1set -o | grep -E "^(emacs|vi) "
+
+Command 'cho' not found, did you mean:
+
+== bash: 'echo A6' ESC CR, then Ctrl+C, then 'echo after-ctrl-c' CR, each separately (sh6)
+<user>@<machine>:~$ echo A6^C
+<user>@<machine>:~$ echo after-ctrl-c
+after-ctrl-c
+<user>@<machine>:~$
+
+== bash: 'echo A2' LF 'echo B2' (sh2)
+<user>@<machine>:~$ echo A2
+A2
+<user>@<machine>:~$ echo B2
+
+== bash: 'echo A3' CR 'echo B3' (sh3)
+<user>@<machine>:~$ echo A3
+A3
+<user>@<machine>:~$ echo B3
+
+== bash: bindings of CR and LF (sh4)
+<user>@<machine>:~$ bind -q vi-editing-mode; bind -q accept-line; bind -p | grep -E
+ "C-m|C-j"
+vi-editing-mode is not bound to any keys.
+accept-line can be invoked via "\C-j", "\C-m".
+"\C-j": accept-line
+"\C-m": accept-line
+<user>@<machine>:~$
+
+== nano 8.7.1: 'eins', then ESC CR alone (n3, after the sequence)
+  GNU nano 8.7.1                 /tmp/abtest-se-n3.txt *
+eins
+                            [ Unbindable key: M-^M ]
+
+== nano: then 'zwei' separately; buffer saved at the end
+  GNU nano 8.7.1                 /tmp/abtest-se-n3.txt *
+einszwei
+/tmp/abtest-se-n3.txt.save:  e i n s z w e i \n
+
+== nano: 'eins', then LF alone (n4)
+  GNU nano 8.7.1                 /tmp/abtest-se-n4.txt *
+eins
+                            [ Justified paragraph ]
+
+== nano: then 'zwei'; buffer saved at the end
+  GNU nano 8.7.1                 /tmp/abtest-se-n4.txt *
+eins
+zwei
+/tmp/abtest-se-n4.txt.save:  e i n s \n z w e i \n
+
+== vi (vim.tiny): 'ieins', ESC CR alone, then 'zwei' separately (v3)
+eins
+
+== vi: 'ieins', LF alone, then 'zwei' separately (v4)
+eins
+zwei
+
+== Claude Code 2.1.353: 'zeile eins' ESC CR 'zeile zwei' in one write
+────────────────────────────────────────────────────────────────────────────────
+❯ zeile eins
+  zeile zwei
+────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on
+
+== Claude Code: Ctrl+C, then 'zeile drei' LF 'zeile vier' in one write
+────────────────────────────────────────────────────────────────────────────────
+❯ zeile drei
+  zeile vier
+────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on
+
+== Codex 0.93.0 (its update prompt answered with Skip): 'zeile eins' ESC CR 'zeile zwei' in one write
+› zeile eins
+  zeile zwei
+
+                                                             100% context left
+
+== Codex: Ctrl+C, then 'zeile drei' LF 'zeile vier' in one write
+› zeile drei
+  zeile vier
+
+                                                             100% context left
