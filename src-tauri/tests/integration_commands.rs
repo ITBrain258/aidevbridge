@@ -25,7 +25,8 @@ fn own(socket: &str) -> OwnTmuxClient {
     OwnTmuxClient::new(&OwnSocket::new(socket).unwrap())
 }
 
-/// A `known_hosts` path for test connections that never reach `append_entry`.
+/// A `known_hosts` path for test connections that never save a key
+/// (`known_hosts::append_if_still_unknown`).
 /// Every connect with it ends in the `Known` or `Mismatch` branch of
 /// `TofuPolicy::decide`, which never touches the path, except
 /// `connect_rejects_a_host_missing_from_known_hosts`, whose `Unknown` prompt
@@ -163,7 +164,7 @@ async fn a_host_known_only_by_its_ecdsa_key_connects_without_a_prompt() {
 /// `respond_host_key_impl` (the very function behind the `respond_host_key`
 /// command) WHILE `connect_host_with_known_hosts` still waits for the
 /// answer; and the accepted REAL host key really lands in a (temporary) file
-/// through `append_entry`.
+/// through `append_if_still_unknown`.
 ///
 /// It adds to the hermetic `TofuPolicy` unit tests in
 /// `src/commands/tofu_tests.rs`, which use made-up key material: the same

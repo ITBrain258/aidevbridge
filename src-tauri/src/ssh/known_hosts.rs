@@ -440,8 +440,9 @@ pub fn lookup(
 }
 
 /// The key types OpenSSH 10 reads as plain host keys: not DSA, which it has
-/// dropped (russh still reads it), and no certificate (OpenSSH keeps host
-/// certificates under `@cert-authority`, which the app skips).
+/// dropped (russh still reads it), and no certificate type (`known_hosts`
+/// holds plain keys; a CA's key sits under `@cert-authority`, which the app
+/// skips).
 const READABLE_KEY_TYPES: &[&str] = &[
     "ssh-ed25519",
     "ecdsa-sha2-nistp256",
@@ -1681,12 +1682,16 @@ mod tests {
         let mut read_only = writable.clone();
         read_only.set_readonly(true);
         std::fs::set_permissions(&path, read_only).unwrap();
+        // Root may write a read-only file anyway; only where the file really
+        // refuses a write must the append fail.
+        let refuses = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .is_err();
         let failed = confirm();
         std::fs::set_permissions(&path, writable).unwrap();
-        #[cfg(windows)]
-        assert!(failed.is_err());
-        // Root writes a read-only file anyway; then the line went in.
-        if failed.is_err() {
+        assert_eq!(failed.is_err(), refuses, "{failed:?}");
+        if refuses {
             assert_eq!(
                 std::fs::read_to_string(&path).unwrap(),
                 "192.0.2.71 ssh-ed25519 AAAAother\n"

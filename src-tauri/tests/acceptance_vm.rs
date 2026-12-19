@@ -225,7 +225,7 @@ fn unique_temp_path(tag: &str) -> PathBuf {
 /// Once per test run (shared by all `#[test]` functions of this file, as
 /// `cargo test` runs them in the same process): connects against an EMPTY
 /// temporary known_hosts file, accepts the key actually presented through
-/// TOFU, and returns exactly the line that `known_hosts::append_entry`
+/// TOFU, and returns exactly the line that `known_hosts::append_if_still_unknown`
 /// (product code) wrote. That is the ground truth for this host's real key,
 /// taken from the real SSH handshake, not from an `ssh-keyscan` subprocess or
 /// a constant copied by hand. No access to ~/.ssh/known_hosts of the machine
@@ -879,7 +879,7 @@ vm_test!(
         // A: an empty temporary known_hosts -> Unknown -> REAL IPC
         // `respond_host_key(true)` -> the product code appends the line
         // actually presented. This line is the ground truth for the
-        // byte-identity proof below: it comes from `append_entry` itself,
+        // byte-identity proof below: it comes from `append_if_still_unknown` itself,
         // not from a separate source.
         let state_a = Arc::new(commands::AppState::with_own_socket(common::test_socket()));
         let app_a = app_with_state(state_a.clone());

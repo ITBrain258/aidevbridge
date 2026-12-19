@@ -104,9 +104,9 @@ the account by `user`, the fingerprints of its keys by
   (RSA of 1024 and 8192 bits, ECDSA P-256, P-384 and P-521,
   `sk-ssh-ed25519@openssh.com`). It also reads a few keys OpenSSH 10
   refuses, such as RSA under 1024 bits; such a line counts, which is
-  stricter. A certificate in a plain line does not count (OpenSSH keeps host
-  certificates under `@cert-authority`); what OpenSSH does with one there
-  was not measured.
+  stricter. A line with a certificate type does not count: `known_hosts`
+  holds plain keys, and a CA's key sits under `@cert-authority`. What
+  OpenSSH does with a certificate in a plain line was not measured.
 - A `@revoked` line of another type does not count: OpenSSH judges a change
   by the plain lines only (`check_hostkeys_by_key_or_type` in `hostfile.c`
   skips lines with another marker).

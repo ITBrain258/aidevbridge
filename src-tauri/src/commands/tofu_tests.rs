@@ -164,7 +164,7 @@ async fn tofu_policy_rejects_mismatch_without_ever_prompting_or_touching_known_h
     );
     assert!(
         !known_hosts_path.exists(),
-        "Mismatch darf niemals append_entry erreichen -- die Datei haette sonst \
+        "Mismatch darf niemals append_if_still_unknown erreichen -- die Datei haette sonst \
          (neu) entstehen muessen"
     );
 }
@@ -324,7 +324,7 @@ async fn tofu_policy_prompts_on_unknown_and_an_explicit_accept_persists_the_key(
         .expect("ein akzeptierter Unknown-Schluessel muss known_hosts anlegen");
     assert_eq!(
         persisted, "10.0.9.9 ssh-ed25519 AAAAACCEPTME\n",
-        "append_entry muss genau die Zeile schreiben, die format_entry fuer diesen \
+        "append_if_still_unknown muss genau die Zeile schreiben, die format_entry fuer diesen \
          Host/Key erzeugen wuerde"
     );
     let _ = std::fs::remove_file(&known_hosts_path);
@@ -827,7 +827,8 @@ impl Drop for KnownHostsDirectoryGuard {
 /// A key that could not be saved is reported through the sink; the
 /// connection the user has already confirmed still goes ahead.
 #[tokio::test]
-async fn tofu_policy_notifies_the_sink_when_append_entry_fails_but_still_accepts_the_connection() {
+async fn tofu_policy_notifies_the_sink_when_saving_the_key_fails_but_still_accepts_the_connection()
+{
     let known_hosts_path = unique_temp_known_hosts_path("persist_fail");
     let _guard = KnownHostsDirectoryGuard::new(known_hosts_path.clone());
 
@@ -870,7 +871,7 @@ async fn tofu_policy_notifies_the_sink_when_append_entry_fails_but_still_accepts
     assert_eq!(
         persist_failures.lock().unwrap().as_slice(),
         &[("10.0.9.20".to_string(), 22)],
-        "ein fehlgeschlagenes append_entry muss ueber den Sink an die \
+        "ein fehlgeschlagenes append_if_still_unknown muss ueber den Sink an die \
          Oberflaeche gemeldet werden -- eine `eprintln!`-Zeile allein \
          sieht in einer gepackten Anwendung niemand, und der Nutzer \
          haelt die naechste, erneute Rueckfrage sonst faelschlich fuer \
@@ -883,7 +884,7 @@ async fn tofu_policy_notifies_the_sink_when_append_entry_fails_but_still_accepts
 /// notifies the sink on EVERY accept, not only on a real failure, would
 /// still pass the test above.
 #[tokio::test]
-async fn tofu_policy_does_not_notify_persist_failure_when_append_entry_succeeds() {
+async fn tofu_policy_does_not_notify_persist_failure_when_saving_the_key_succeeds() {
     let known_hosts_path = unique_temp_known_hosts_path("persist_ok");
     assert!(!known_hosts_path.exists());
 
@@ -919,7 +920,7 @@ async fn tofu_policy_does_not_notify_persist_failure_when_append_entry_succeeds(
     assert!(accepted);
     assert!(
         persist_failures.lock().unwrap().is_empty(),
-        "ein ERFOLGREICHES append_entry darf keinen Persistenzfehler melden"
+        "ein ERFOLGREICHES append_if_still_unknown darf keinen Persistenzfehler melden"
     );
     let _ = std::fs::remove_file(&known_hosts_path);
 }
