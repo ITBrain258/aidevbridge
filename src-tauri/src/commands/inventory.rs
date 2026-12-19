@@ -75,7 +75,14 @@ pub(super) fn session_list_item(
         MeasuredVersion::V3_0 => false,
         MeasuredVersion::V3_3A
         | MeasuredVersion::V3_4
+        | MeasuredVersion::V3_5A
         | MeasuredVersion::V3_6
+        | MeasuredVersion::V3_6A
+        | MeasuredVersion::V3_6B
+        | MeasuredVersion::V3_7
+        | MeasuredVersion::V3_7A
+        | MeasuredVersion::V3_7B
+        | MeasuredVersion::V3_7C
         | MeasuredVersion::V3_8
         | MeasuredVersion::V3_8A => true,
     };
@@ -149,6 +156,16 @@ pub(super) enum SocketListing {
     /// Default socket whose server runs a version the app does not attach to
     /// there (`MeasuredVersion::supports_default_socket`).
     Unsupported(String),
+}
+
+/// The reason of a row listed by name because its tmux version is not
+/// measured; it names every measured version.
+pub(super) fn unmeasured_version_reason() -> String {
+    let names: Vec<&str> = MeasuredVersion::ALL.iter().map(|v| v.name()).collect();
+    format!(
+        "tmux version is not a measured {} inventory",
+        names.join("/")
+    )
 }
 
 /// What the answer to `tmux -V` allows the session list.
@@ -636,11 +653,7 @@ pub(super) fn socket_sessions(
         }) => {
             let (unverified, reason) = match &shell_messages {
                 Some(line) => (SHELL_MESSAGES, shell_messages_reason(line)),
-                None => (
-                    "unmeasured_tmux_version",
-                    "tmux version is not a measured 3.0/3.3a/3.4/3.6/3.8/3.8a inventory"
-                        .to_string(),
-                ),
+                None => ("unmeasured_tmux_version", unmeasured_version_reason()),
             };
             dto.sessions = names
                 .into_iter()
@@ -908,8 +921,8 @@ pub(super) async fn poll_status_with(
 /// 2026-10-25 §6.3). For the own socket, the order of the calls is the same
 /// as without the default socket.
 ///
-/// The frame of the inventory query follows the `tmux` in `PATH`; versions
-/// 3.3a, 3.4, 3.6, 3.8 and 3.8a share it. Which sessions of the default socket the app
+/// The frame of the inventory query follows the `tmux` in `PATH`; every
+/// measured version from 3.3a on shares it. Which sessions of the default socket the app
 /// binds is decided by the list, from the version of the running server.
 pub(super) async fn poll_sockets_with(
     transport: &dyn Transport,

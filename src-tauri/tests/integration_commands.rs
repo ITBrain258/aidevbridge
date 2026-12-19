@@ -1650,7 +1650,7 @@ async fn ending_the_last_session_by_its_numeric_identity_succeeds_and_lists_noth
 
 /// The binding of a listed row, as the frontend passes it to `open_terminal`
 /// for a session from the list. All six fields exist only on tmux versions
-/// where the open can be confirmed (3.3a, 3.4, 3.6).
+/// where the open can be confirmed (every measured version but 3.0).
 fn bound_identity(row: &SessionListItemDto) -> PaneIdentity {
     let (
         Some(pid),

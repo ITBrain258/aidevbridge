@@ -408,11 +408,10 @@ const DIAGNOSES: [&str; 2] = [
 
 #[tokio::test(start_paused = true)]
 async fn a_named_socket_is_absent_only_when_tmux_names_the_predicted_path() {
-    for version in [
-        MeasuredVersion::V3_3A,
-        MeasuredVersion::V3_4,
-        MeasuredVersion::V3_6,
-    ] {
+    for version in MeasuredVersion::ALL
+        .into_iter()
+        .filter(|v| *v != MeasuredVersion::V3_0)
+    {
         for diagnosis in DIAGNOSES {
             let transport = ScriptedTransport::new(
                 vec![absent(diagnosis), predicted("/tmp/tmux-1000/own")],

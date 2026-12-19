@@ -15,26 +15,63 @@ pub enum MeasuredVersion {
     V3_0,
     V3_3A,
     V3_4,
+    /// The upstream releases 3.5a, 3.6a, 3.6b, 3.7 to 3.7c, 3.8 and 3.8a,
+    /// each its own `tmux -V` answer (messung-2026-12-19-tmux-newest.md,
+    /// messung-2026-12-13-tmux38.md).
+    V3_5A,
     V3_6,
-    /// The upstream releases 3.8 and 3.8a, each its own `tmux -V` answer
-    /// (messung-2026-12-13-tmux38.md).
+    V3_6A,
+    V3_6B,
+    V3_7,
+    V3_7A,
+    V3_7B,
+    V3_7C,
     V3_8,
     V3_8A,
 }
 
 impl MeasuredVersion {
+    /// Every measured version, in release order.
+    pub const ALL: [Self; 13] = [
+        Self::V3_0,
+        Self::V3_3A,
+        Self::V3_4,
+        Self::V3_5A,
+        Self::V3_6,
+        Self::V3_6A,
+        Self::V3_6B,
+        Self::V3_7,
+        Self::V3_7A,
+        Self::V3_7B,
+        Self::V3_7C,
+        Self::V3_8,
+        Self::V3_8A,
+    ];
+
+    /// The version as `tmux -V` prints it after `tmux ` and as the server
+    /// gives `#{version}`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::V3_0 => "3.0",
+            Self::V3_3A => "3.3a",
+            Self::V3_4 => "3.4",
+            Self::V3_5A => "3.5a",
+            Self::V3_6 => "3.6",
+            Self::V3_6A => "3.6a",
+            Self::V3_6B => "3.6b",
+            Self::V3_7 => "3.7",
+            Self::V3_7A => "3.7a",
+            Self::V3_7B => "3.7b",
+            Self::V3_7C => "3.7c",
+            Self::V3_8 => "3.8",
+            Self::V3_8A => "3.8a",
+        }
+    }
+
     /// The version of a running server from `#{version}` (without `tmux `),
     /// as strict as [`Self::from_response`].
     pub fn from_server_version(text: &str) -> Option<Self> {
-        match text {
-            "3.0" => Some(Self::V3_0),
-            "3.3a" => Some(Self::V3_3A),
-            "3.4" => Some(Self::V3_4),
-            "3.6" => Some(Self::V3_6),
-            "3.8" => Some(Self::V3_8),
-            "3.8a" => Some(Self::V3_8A),
-            _ => None,
-        }
+        Self::ALL.into_iter().find(|version| version.name() == text)
     }
 
     /// Whether the app attaches on the default socket of a server of this
@@ -45,7 +82,17 @@ impl MeasuredVersion {
     pub fn supports_default_socket(self) -> bool {
         // Exhaustive on purpose: a newly measured version needs its own decision.
         match self {
-            Self::V3_3A | Self::V3_6 | Self::V3_8 | Self::V3_8A => true,
+            Self::V3_3A
+            | Self::V3_5A
+            | Self::V3_6
+            | Self::V3_6A
+            | Self::V3_6B
+            | Self::V3_7
+            | Self::V3_7A
+            | Self::V3_7B
+            | Self::V3_7C
+            | Self::V3_8
+            | Self::V3_8A => true,
             Self::V3_0 | Self::V3_4 => false,
         }
     }
@@ -59,36 +106,41 @@ impl MeasuredVersion {
     ///   measured.
     /// - **3.0:** has no `-T`; the attach would fail.
     /// - **3.3a:** accepts the flag but has no OSC 8.
-    /// - **3.8, 3.8a:** have OSC 8, but the links in the app's window were
-    ///   not measured with them; off until they are.
+    /// - **3.5a to 3.8a apart from 3.6:** have OSC 8, but the links in the
+    ///   app's window were not measured with them; off until they are.
     pub fn forwards_hyperlinks(self) -> bool {
         // Exhaustive on purpose: a newly measured version needs its own decision.
         match self {
             Self::V3_6 => true,
-            Self::V3_0 | Self::V3_3A | Self::V3_4 | Self::V3_8 | Self::V3_8A => false,
+            Self::V3_0
+            | Self::V3_3A
+            | Self::V3_4
+            | Self::V3_5A
+            | Self::V3_6A
+            | Self::V3_6B
+            | Self::V3_7
+            | Self::V3_7A
+            | Self::V3_7B
+            | Self::V3_7C
+            | Self::V3_8
+            | Self::V3_8A => false,
         }
     }
 
     /// Accept the complete measured `tmux -V` response, not a version prefix.
     ///
     /// `tmux 3.6\n` is the exact answer of the Ubuntu 26.04 package
-    /// `tmux 3.6a-2ubuntu0.1` (messung-2026-10-11-tmux36.md). An unmodified
-    /// upstream 3.6a build answers `tmux 3.6a\n`; that, 3.5 and 3.5a stay
-    /// unmeasured. 3.8 and 3.8a are upstream builds
-    /// (messung-2026-12-13-tmux38.md); 3.7 and its letters stay unmeasured.
+    /// `tmux 3.6a-2ubuntu0.1` (messung-2026-10-11-tmux36.md). 3.5a, 3.6a,
+    /// 3.6b, 3.7 to 3.7c, 3.8 and 3.8a are upstream builds
+    /// (messung-2026-12-19-tmux-newest.md, messung-2026-12-13-tmux38.md); 3.5
+    /// and 3.2a stay unmeasured. A distribution package that answers with
+    /// more than the version, such as `tmux 3.7-1`, is unmeasured as well.
     pub fn from_response(result: &ExecResult) -> Option<Self> {
         if result.code != 0 || !result.stderr.is_empty() {
             return None;
         }
-        match result.stdout.as_str() {
-            "tmux 3.0\n" => Some(Self::V3_0),
-            "tmux 3.3a\n" => Some(Self::V3_3A),
-            "tmux 3.4\n" => Some(Self::V3_4),
-            "tmux 3.6\n" => Some(Self::V3_6),
-            "tmux 3.8\n" => Some(Self::V3_8),
-            "tmux 3.8a\n" => Some(Self::V3_8A),
-            _ => None,
-        }
+        let text = result.stdout.strip_prefix("tmux ")?.strip_suffix('\n')?;
+        Self::from_server_version(text)
     }
 }
 
@@ -113,9 +165,18 @@ impl MeasuredVersion {
     fn envelope(self) -> CommandEnvelope {
         match self {
             Self::V3_0 => CommandEnvelope::ConservativelyGuarded,
-            Self::V3_3A | Self::V3_4 | Self::V3_6 | Self::V3_8 | Self::V3_8A => {
-                CommandEnvelope::DirectDisplay
-            }
+            Self::V3_3A
+            | Self::V3_4
+            | Self::V3_5A
+            | Self::V3_6
+            | Self::V3_6A
+            | Self::V3_6B
+            | Self::V3_7
+            | Self::V3_7A
+            | Self::V3_7B
+            | Self::V3_7C
+            | Self::V3_8
+            | Self::V3_8A => CommandEnvelope::DirectDisplay,
         }
     }
 }
