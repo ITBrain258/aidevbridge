@@ -45,7 +45,7 @@ The full German text of each point, as of 2026-12-08, is in the
 | 11 | Android | deferred | The device test of `STALL_TIMEOUT` is waived (note 7); the Play Console steps wait for testers. |
 | 12 | Dependencies | open | Vite 8.3.8 for GHSA-p4f5-76q4-ffq7 shipped with 0.3.17 (PR #152, train A1); Dependabot #23 is fixed. Jackson 2.18.11 (Z1.5) comes without a device test (D5). |
 | 13 | Review of 2026-11-03, deferred | deferred | None until `IdentityAgent` (Z3.4) or Linux packages (Z4.8) bring it back; the macOS part is hand acceptance §11 step 5. |
-| 14 | Review of 2026-11-07 | open | Removing an old host key in the desktop app (Z3.8) comes before the wildcards. |
+| 14 | Review of 2026-11-07 | open | Removing an old host key in the desktop app is built ("Remove old key", Z3.8, train D, [spec](specs/2026-12-19-remove-old-host-key-design.md)); not yet released. The wildcards come next; the removal keeps pattern lines until then. |
 | 15 | Review of 2026-11-10 | open | A host key of another type is refused as by OpenSSH, "Trust and continue" is locked for 0.7 s, and `known_hosts` is read again before the append (Z3.12, train D, [measurement](messungen/messung-2026-12-19-openssh-other-key-type.md)); not yet released. The GitHub setting "Keep my email addresses private" is on since 2026-12-08. |
 | 16 | Review of 2026-11-13 | open | Shift+F10 with "Screen reader support" stays as it behaves today (D4); the screen reader test is waived (note 7). Left: the low-priority items of the note. |
 | 17 | Sidebar and backgrounds (spec 2026-11-14) | waived | The six window checks of spec §7 (hand acceptance §12) are waived (note 7). |

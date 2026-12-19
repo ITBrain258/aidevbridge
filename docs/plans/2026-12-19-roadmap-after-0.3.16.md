@@ -147,6 +147,9 @@ with the status "Unknown". The core of the app is missing there.
   changed ([measurement](../messungen/messung-2026-12-19-openssh-other-key-type.md)).
 - **Z3.8 removing an old host key in the desktop app.** After it come the
   deferred wildcards (point 14).
+  Built as "Remove old key" after a measurement of `ssh-keygen -R`
+  ([spec](../specs/2026-12-19-remove-old-host-key-design.md),
+  [measurement](../messungen/messung-2026-12-19-ssh-keygen-remove.md)).
 
 ### Train E: reach (E1, cheap steps only)
 

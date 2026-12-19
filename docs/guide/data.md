@@ -44,7 +44,8 @@ The short version is in the [privacy policy](../../PRIVACY.md): aidevbridge coll
     messages, paths or terminal contents. Nothing sends it anywhere; attach
     it to a bug report if you want to.
   - `%USERPROFILE%\.ssh\known_hosts`: the host keys you accepted. The file is
-    shared with OpenSSH; the app only appends to it.
+    shared with OpenSSH; the app appends to it, and rewrites it only for
+    "Remove old key", keeping the previous file as `known_hosts.old`.
   - `%LOCALAPPDATA%\io.github.itbrain258.aidevbridge\`: WebView2 data.
   - On macOS, `settings.toml`, the log file and the window position are in
     `~/Library/Application Support/io.github.itbrain258.aidevbridge/`, the
@@ -62,6 +63,7 @@ The short version is in the [privacy policy](../../PRIVACY.md): aidevbridge coll
 - On Windows and macOS, removing the app keeps `known_hosts`,
   `settings.toml` and the log file; only the uninstaller of the setup EXE can delete the app
   data, and it asks first. Delete the folders by hand if you no longer need
-  them, and remove a host key with `ssh-keygen -R <host>`. On Android,
+  them, and remove a host key with `ssh-keygen -R <host>` or "Remove old
+  key" in the app. On Android,
   uninstalling the app deletes all of it; to forget a single host key, remove
   the host in the app.
