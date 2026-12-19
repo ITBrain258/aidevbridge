@@ -177,14 +177,22 @@ jobs:
             package=$(rpm -q tmux)
           elif command -v apk > /dev/null; then
             apk add -q tmux
-            package=$(apk info -v tmux 2> /dev/null | head -1)
+            package=$(apk list --installed tmux)
           else
-            pacman -Sy --noconfirm --quiet tmux > /dev/null
+            # A full upgrade: a partial one can leave tmux needing a newer C library than the image has.
+            pacman -Syu --noconfirm --quiet tmux > /dev/null
             package=$(pacman -Q tmux)
           fi
           . /etc/os-release
           echo "image: $IMAGE"
           echo "os: $PRETTY_NAME"
           echo "package: $package"
-          echo "tmux -V: $(tmux -V)"
-          printf 'tmux -V bytes:'; tmux -V | od -An -tx1
+          # The app counts an answer only with exit code 0, empty standard
+          # error and exactly one line; all three are recorded.
+          code=0
+          tmux -V > out.txt 2> err.txt || code=$?
+          echo "tmux -V exit: $code"
+          echo "tmux -V: $(cat out.txt)"
+          printf 'tmux -V bytes:'; od -An -tx1 out.txt
+          printf 'tmux -V stderr bytes:'; od -An -tx1 err.txt; echo
+          test "$code" -eq 0 && test -s out.txt && ! test -s err.txt

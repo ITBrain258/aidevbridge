@@ -570,7 +570,8 @@ async fn a_bound_attach_asks_for_hyperlinks_only_on_a_measured_36() {
     for (version, linked) in [
         ((Some(0), "tmux 3.6\n", ""), true),
         ((Some(0), "tmux 3.3a\n", ""), false),
-        ((Some(0), "tmux 3.5a\n", ""), false),
+        ((Some(0), "tmux 3.7c\n", ""), false),
+        ((Some(0), "tmux 3.5\n", ""), false),
         ((Some(127), "", "sh: tmux: not found\n"), false),
     ] {
         let (fixture, state) = connected().await;

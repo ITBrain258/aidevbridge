@@ -8,7 +8,7 @@ privately, still under the name agentbridge.
 
 ### Added
 
-- tmux 3.5a, 3.6a, 3.6b and 3.7 to 3.7c: Sessions on a host with one of these versions get their numeric identity, the history when a terminal opens and the agent status, as with 3.6 and 3.8, and the app attaches to them on tmux's default socket. With these, every tmux release from 3.5a on is measured. Measured with upstream builds of each release on a Linux CI runner: only the exact answers, such as `tmux 3.5a` or `tmux 3.7c`, count; 3.5, 3.2a and a package that answers with more than its version still list by name. The app does not ask these versions for links (OSC 8) yet; that was measured with 3.6 only.
+- tmux 3.5a, 3.6a, 3.6b and 3.7 to 3.7c: Sessions on a host with one of these versions get their numeric identity, the history when a terminal opens and the agent status, as with 3.6 and 3.8, and the app attaches to them on tmux's default socket. With these, every tmux release from 3.5a on is measured, and the tmux package of Debian 13 (3.5a) gets the status for the first time. The packages of Debian 13, Ubuntu 24.04 and 26.04, Fedora 44, Alpine 3.25 and Arch all answered with a measured version. Measured with upstream builds of each release on a Linux CI runner: only the exact answers, such as `tmux 3.5a` or `tmux 3.7c`, count; 3.5, 3.2a and a package that answers with more than its version still list by name. The app does not ask these versions for links (OSC 8) yet; that was measured with 3.6 only.
 
 ## [0.3.17] - 2026-12-19
 

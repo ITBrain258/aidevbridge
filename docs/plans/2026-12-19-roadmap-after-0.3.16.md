@@ -93,7 +93,9 @@ and the maintainer gives the go.
 
 Measured on 2026-12-19 in PR #156
 ([report](../messungen/messung-2026-12-19-tmux-newest.md)): all seven
-versions behave as 3.6 and 3.8 and are admitted.
+versions behave as 3.6 and 3.8 and are admitted. The same day, the tmux
+packages of Debian 13 (3.5a), Ubuntu 24.04 and 26.04, Fedora 44 (3.8, not
+3.7), Alpine and Arch answered with a measured version.
 
 This is the largest barrier for anyone else. A host whose `tmux -V` is not
 exactly 3.0, 3.3a, 3.4, 3.6, 3.8 or 3.8a lists its sessions by name only,

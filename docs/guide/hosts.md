@@ -18,9 +18,10 @@ sections below. Each Linux or macOS host needs:
   identity and agent status work with the measured versions 3.0, 3.3a, 3.4
   and 3.5a to 3.8a, that is every release from 3.5a on: 3.5a, 3.6, 3.6a,
   3.6b, 3.7, 3.7a, 3.7b, 3.7c, 3.8 and 3.8a. Other versions, such as 3.5 and
-  3.2a, list sessions by name and show "Unknown". Debian 12 ships 3.3a and
-  Ubuntu 24.04 ships 3.4; Ubuntu 22.04 ships 3.2a, which runs without
-  status. A version counts only when `tmux -V` answers exactly with it, such
+  3.2a, list sessions by name and show "Unknown". Debian 12 ships 3.3a,
+  Debian 13 3.5a, Ubuntu 24.04 3.4, Ubuntu 26.04 3.6, Fedora 44 3.8, and
+  Alpine 3.25 and Arch 3.8a; the packages of the last six answered exactly
+  so on 2026-12-19. Ubuntu 22.04 ships 3.2a, which runs without status. A version counts only when `tmux -V` answers exactly with it, such
   as `tmux 3.5a` or `tmux 3.7c`. The releases from 3.5a on were measured as
   built from their release archives; `tmux 3.6` was also measured on Ubuntu
   26.04.1, whose package `tmux 3.6a-2ubuntu0.1` answers that way. A package

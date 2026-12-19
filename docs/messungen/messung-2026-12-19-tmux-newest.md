@@ -110,6 +110,29 @@ runner, not in a container.
    `acceptance_vm` was ignored: it needs an account with a password, which
    the runner does not have.
 
+5. **The packages of six distributions answer with a measured version.**
+   A job per container image installed the distribution's tmux and printed
+   its `tmux -V` answer (run
+   [50505242914](https://github.com/ITBrain258/aidevbridge/actions/runs/50505242914)):
+
+   | Image | Package | `tmux -V` |
+   | --- | --- | --- |
+   | `debian:13` (trixie) | `tmux 3.5a-3` | `tmux 3.5a` |
+   | `ubuntu:24.04` (24.04.5) | `tmux 3.4-1ubuntu0.3` | `tmux 3.4` |
+   | `ubuntu:26.04` (26.04.1) | `tmux 3.6a-2ubuntu0.3` | `tmux 3.6` |
+   | `fedora:44` | `tmux-3.8-2.fc44` | `tmux 3.8` |
+   | `alpine:latest` (3.25) | not captured | `tmux 3.8a` |
+   | `archlinux:latest` | `tmux 3.8_a-1` | `tmux 3.8a` |
+
+   Only Debian 13's 3.5a is new to the app; the other answers were measured
+   before. Fedora 44 ships 3.8, not the 3.7 the roadmap assumed. Only the
+   answer was read: the suites ran against the upstream builds of the same
+   releases, not against these packages. The Alpine job printed the
+   package's description instead of its version; the workflow now asks
+   `apk list` for it. That run did not record the exit code and standard
+   error of `tmux -V`; the job now records both and fails unless the answer
+   is one line with exit code 0 and nothing on standard error.
+
 ## What the app does with it
 
 Every `match` on `MeasuredVersion` decides the new versions one by one, as
@@ -122,8 +145,9 @@ for 3.8:
 | Default socket | yes, as 3.3a, 3.6 and 3.8 | `integration_default_socket` |
 | OSC 8 links (`-T hyperlinks`) | no | not measured with the app's window |
 
-One table of versions (`MeasuredVersion::ALL` and `name`) now feeds both
-version matches and the reason of a list by name. 3.5 and 3.2a stay
+One list in a macro generates the enum, `MeasuredVersion::ALL` and `name`;
+`ALL` feeds both version matches and the reason of a list by name, so a
+version added to the enum cannot be left out of them. 3.5 and 3.2a stay
 unmeasured and serve as the unmeasured examples in the tests.
 
 ## Not covered
@@ -131,9 +155,9 @@ unmeasured and serve as the unmeasured examples in the tests.
 - **The acceptance suite** (password account, IPC). It runs on the test
   VMs before a release.
 - **Links over OSC 8** with these versions.
-- **Packages of distributions.** A package can answer `tmux -V` differently
-  from its release, as Ubuntu's 3.6a answers `tmux 3.6`, and is then
-  unmeasured.
+- **Packages of distributions beyond their answer.** A package can carry
+  patches that its release has not; the suites did not run against one.
+  Other distributions and older releases of these were not asked.
 - **macOS** with these versions.
 
 ## Raw data
@@ -143,3 +167,6 @@ The raw data of each job are in `fixtures/tmux-newest-2026-12-19/<version>/`:
 - the helper's records (`m1-*.jsonl`, `m1-exit.txt`);
 - the start folder results (`cwd-*.txt`);
 - the test log (`cargo-test.txt`, colour codes removed).
+
+The answers of the distribution packages are in
+`fixtures/tmux-newest-2026-12-19/packages.txt`.
