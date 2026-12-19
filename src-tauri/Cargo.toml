@@ -1,6 +1,6 @@
 [package]
 name = "aidevbridge"
-version = "0.3.16"
+version = "0.3.17"
 description = "aidevbridge desktop client for remote coding agents"
 authors = ["Lukas Hellbach"]
 edition = "2021"

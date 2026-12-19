@@ -6,6 +6,19 @@ privately, still under the name agentbridge.
 
 ## [Unreleased]
 
+## [0.3.17] - 2026-12-19
+
+Shift+Enter starts a new line in Claude Code and Codex instead of sending the message. Vite 8.3.8 closes a flaw in Vite's development server, which the released app does not contain.
+
+### Fixed
+
+- Terminal: Shift+Enter sent the message in Claude Code and Codex, because the terminal sent a plain Enter whether Shift was held or not. Shift+Enter now sends Escape and Return (`ESC CR`), the bytes of Alt+Enter, which Claude Code's own `/terminal-setup` makes other terminals send for Shift+Enter; Claude Code and Codex start a new line on it. Measured outside the app, through a tmux or psmux client over SSH: with Claude Code 2.1.353 on a Linux host and 2.1.346 on a macOS and a Windows host, and with Codex 0.93.0 on a Linux host; Codex on macOS and Windows hosts was not measured. In other programs Shift+Enter no longer acts as Enter but as Alt+Enter. With their default key bindings, bash and Windows PowerShell 5.1 do nothing, zsh starts a second line of the command, cmd runs the line, nano reports a key it cannot bind, and vi leaves insert mode, so the next letters you type run as vi commands. Shift+Enter with Ctrl, Alt, Meta or AltGr as well does what it did before. Settings → Shortcuts lists Shift+Enter under "Inside a terminal". In the app window it was checked on Windows against a Windows host, with key presses sent by a script over the Chrome DevTools Protocol, and Claude Code 2.1.353 kept two lines unsent; it was not checked with a physical keyboard, nor in the window on macOS or Android.
+- Windows hosts: psmux 3.4.0 drops the Escape of `ESC CR` when it arrives together with other input before it, and the program then gets a plain Enter. The app now sends `ESC CR` as an input of its own, also for Alt+Enter and for the key bar's Alt before Enter, which give the same bytes. Sent on its own, it arrived as Alt+Enter in every try: ten times over plain SSH, also 2 ms after the input before it, and seven times in the app window. If the network still delivers it together with the keys before it, Shift+Enter acts as Enter and Claude Code sends the message. Input typed before the terminal has attached still goes out in one piece.
+
+### Security
+
+- Vite 8.3.8, with rolldown 1.2.19, for GHSA-p4f5-76q4-ffq7. The flaw is in Vite's development server, which runs only while the app is developed and is reachable from the network only while `TAURI_DEV_HOST` is set, as `tauri android dev` does. The released app contains no Vite server. A build of the same source gave the same interface files, byte for byte, with Vite 8.3.6 and 8.3.8 (checked on Windows).
+
 ## [0.3.16] - 2026-12-15
 
 The six backgrounds are now themes: a theme sets the surfaces, the terminal colours and an accent colour, and the seven accent colours stay as a second choice. Changing the theme now changes the accent too, unless you picked one that is not the theme's own. With Slate, Midnight, Mocha, Plum or Pine the terminal colours look different after the update; with Graphite, the default, they stay. A colour that a program picks itself stays in every theme.

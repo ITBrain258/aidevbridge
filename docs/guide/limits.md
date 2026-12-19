@@ -6,6 +6,13 @@
   when creating a session; code signing, automatic updates and winget.
 - **Shortcuts are fixed:** Settings → Shortcuts lists them; choosing your
   own is not planned. (macOS variants with ⌘ are a separate point, below.)
+- **Shift+Enter** sends `ESC CR`, the bytes of Alt+Enter, in every tile, so
+  that Claude Code and Codex start a new line (Codex was measured on Linux
+  hosts only). In other programs it acts as Alt+Enter: bash and Windows
+  PowerShell 5.1 do nothing, cmd runs the line, and vi leaves insert mode, so
+  the next letters run as vi commands. On Windows hosts (psmux 3.4.0) it can
+  still arrive as a plain Enter, and send the message, if the network
+  delivers it together with the input before it.
 - **Themes and a program's own colours:** a theme sets the terminal's default
   text, its background and the 16 ANSI colours. A colour that a program takes
   from the indices 16 to 255 of the 256-colour table or as RGB stays the same

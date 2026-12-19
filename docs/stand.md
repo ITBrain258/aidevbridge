@@ -1,6 +1,6 @@
 # aidevbridge: status and open points
 
-**Status:** Version `0.3.16` of 2026-12-15 (tag `v0.3.16` on `cf55434`, PR #151).
+**Status:** Version `0.3.17` of 2026-12-19 (tag `v0.3.17` on the merge commit of the release pull request).
 
 What each release brought is in the [CHANGELOG](../CHANGELOG.md). `main` is
 protected by a ruleset. Since 2026-11-15 pure prose may go straight to `main`;
@@ -43,7 +43,7 @@ The full German text of each point, as of 2026-12-08, is in the
 | 9 | macOS | waived | The acceptance at the window of a Mac (macOS spec §9) is waived (note 7); the Mac parts of Z3.4 and Z3.7 would get the CI build and install test only, the window stays unverified. |
 | 10 | Review of 2026-10-26 | done | Hand acceptance §10 is waived (note 7); U1 and U2 stand. The `#` rule and U5 stay as built (D4 of the roadmap after 0.3.16, 2026-12-19). |
 | 11 | Android | deferred | The device test of `STALL_TIMEOUT` is waived (note 7); the Play Console steps wait for testers. |
-| 12 | Dependencies | open | Vite 8.3.8 for GHSA-p4f5-76q4-ffq7 merged in PR #152 (train A1); Dependabot #23 is fixed. Jackson 2.18.11 (Z1.5) comes without a device test (D5). |
+| 12 | Dependencies | open | Vite 8.3.8 for GHSA-p4f5-76q4-ffq7 shipped with 0.3.17 (PR #152, train A1); Dependabot #23 is fixed. Jackson 2.18.11 (Z1.5) comes without a device test (D5). |
 | 13 | Review of 2026-11-03, deferred | deferred | None until `IdentityAgent` (Z3.4) or Linux packages (Z4.8) bring it back; the macOS part is hand acceptance §11 step 5. |
 | 14 | Review of 2026-11-07 | open | Removing an old host key in the desktop app (Z3.8) comes before the wildcards. |
 | 15 | Review of 2026-11-10 | open | The strict rule for a host key of another type (Z3.12) comes before winget. The GitHub setting "Keep my email addresses private" is on since 2026-12-08. |
@@ -57,7 +57,7 @@ The full German text of each point, as of 2026-12-08, is in the
 | 23 | Hosts on macOS and Windows (spec 2026-12-12) | open | Shipped with 0.3.14. Windows hosts work through psmux 3.4.0 and one PowerShell worker per connection (PR #139, spec §10): the session list with Claude's status, folders, a new folder, a new session, a terminal by name, ending a session, and the host check. Since PR #146 the host check warns about an SSH account with administrator rights instead of blocking it, and no command refuses such an account (spec §5, §10.5; the maintainer's decision of 2026-12-14). macOS hosts work as Linux hosts do, with the process facts from `ps` and `lsof` (PR #140 and #145, spec §11 and §12); the start time to the second was accepted on 2026-12-14. tmux 3.8 and 3.8a are measured versions (PR #144). The texts, the README and the host guide name all three systems (PR #146). A final check on 2026-12-14 (PR #148, spec §13, [report](messungen/messung-2026-12-14-host-platforms-final-check.md)) ran everything again on all four test hosts, also on the tmux 3.3a VM that was missing for phases 3b and 4, and fixed six findings, five in the app and one in a test, shipped with 0.3.15: on Windows a program installed after the connection began was not found (psmux after "Check again"), and an ended program whose child kept its output open could cost the worker; on macOS the scripts found `ps`, `date` and `lsof` through the account's `PATH`, the pane details took longer than their second from about eight panes on, and the host check tested `TMPDIR` for the socket folder; the stall test now fills the ack window on a Mac, where the guard works. The hand acceptance with keyboard and screen reader on both systems is waived (note 7). Open: the attach confirmation and the history when a Windows terminal opens; Codex and Grok on Windows; Apple silicon and Homebrew's tmux; a password or ssh-agent sign-in on a Mac or a Windows host; the review notes at the report's end (the worker's own operations without a time limit on the host, the worker's slot, its start line, session options set once). `docs/images/social-preview.png` still says "Linux hosts"; it is uploaded by hand. See the [plan](plans/2026-12-12-host-platforms.md). |
 | 24 | Links over several rows | waived | OSC 8 links on tmux 3.6, shipped with 0.3.13; the Ctrl+click on a wrapped link in the app window by hand is waived (note 7). |
 | 25 | Appearance: six themes (spec 2026-12-14) | done | Shipped with 0.3.16 (PR #150). The decisions of [spec](specs/2026-12-14-appearance-themes-design.md) §2 are the author's; the maintainer let the work merge and ship without answering them one by one, and kept them as shipped on 2026-12-19 (D4). The hand check of the page and the five new terminal palettes (hand acceptance §1 and the Narrator step) is waived (note 7). |
-| 26 | Shift+Enter | done | Shift+Enter sends `ESC CR`, so Claude Code and Codex start a new line (PR #153, merged 2026-12-19, not released yet). Measured on all four test hosts; the maintainer chose `ESC CR` (see the note). |
+| 26 | Shift+Enter | done | Shift+Enter sends `ESC CR`, so Claude Code and Codex start a new line (PR #153, shipped with 0.3.17). Measured on all four test hosts; the maintainer chose `ESC CR` (see the note). |
 
 ## Notes
 

@@ -17,12 +17,14 @@ Enter|Alt|13
 K|Shift|75
 
 == key events through psmux: 'm', 50 ms, 'ESC CR', 50 ms, 'n' as three writes
+# sent as: { sleep 3; printf 'm'; sleep 0.05; printf '\033\r'; sleep 0.05; printf 'n'; sleep 3; } | ssh -tt <std>@<host> 'psmux -L <ns> attach -t "=k1"'
 start
 M|0|109
 Enter|Alt|13
 N|0|110
 
 == key events through psmux: the same with 10 ms gaps five times, then with 2 ms gaps five times
+# sent as: { sleep 3; for i in 1 2 3 4 5; do printf 'm'; sleep 0.01; printf '\033\r'; sleep 0.01; printf 'n'; sleep 0.5; done; (the same with p, q and sleep 0.002); sleep 2; } | ssh -tt ... attach; the gaps are timed at the sender
 start
 M|0|109
 Enter|Alt|13
