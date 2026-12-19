@@ -73,7 +73,8 @@ and the maintainer gives the go.
   - `package-lock.json` is bound in all three license selections, so the
     licenses are rebound.
 - **A2 Shift+Enter** (point 26). Measured on all four test hosts on
-  2026-12-19; the maintainer chose `ESC CR`; PR #153.
+  2026-12-19; the maintainer chose `ESC CR`. Done: PR #153, merged on
+  2026-12-19.
   - First a measurement on the test hosts, each with its own test socket:
     what `ESC CR` and a line feed do in Claude Code, Codex, bash, zsh and
     PowerShell under psmux.
