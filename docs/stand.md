@@ -328,8 +328,11 @@ The full German text of each point, as of 2026-12-08, is in the
     sequence Claude Code's `/terminal-setup` binds.
   - **psmux:** 3.4.0 drops an ESC that follows other bytes of the same
     write, so the app sends `ESC CR` as an input of its own.
-  - **Still to check:** one press in the app's window; Codex on the Mac and
-    on Windows.
+  - **App window:** a debug build against the Windows host, with CDP key
+    events: seven Shift+Enter presses right after typed letters all arrived
+    as Alt+Enter, and Claude Code kept two lines unsent.
+  - **Still to check:** a physical keyboard, WKWebView and Android; Codex on
+    the Mac and on Windows.
 
 ## Last check
 

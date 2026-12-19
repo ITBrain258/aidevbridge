@@ -1,0 +1,50 @@
+# The app's window: debug build of this branch (WebView2, Windows development PC), connected to the Windows test host.
+# Key events dispatched over the Chrome DevTools Protocol (Input.dispatchKeyEvent), each keyDown and keyUp right after the other.
+# The tile 'keys' ran key-events.ps1 under psmux; each line is Key|Modifiers|code of KeyChar.
+
+== a, b, Shift+Enter, c; d, Shift+Enter; five times e, f, g, Shift+Enter, h
+start
+A|0|97
+B|0|98
+Enter|Alt|13
+C|0|99
+D|0|100
+Enter|Alt|13
+E|0|101
+F|0|102
+G|0|103
+Enter|Alt|13
+H|0|104
+E|0|101
+F|0|102
+G|0|103
+Enter|Alt|13
+H|0|104
+E|0|101
+F|0|102
+G|0|103
+Enter|Alt|13
+H|0|104
+E|0|101
+F|0|102
+G|0|103
+Enter|Alt|13
+H|0|104
+E|0|101
+F|0|102
+G|0|103
+Enter|Alt|13
+H|0|104
+
+== x, Enter, y
+start
+X|0|120
+Enter|0|13
+Y|0|121
+
+== Claude Code 2.1.353 in the tile: "zeile eins" inserted, Shift+Enter, "zeile zwei" inserted (psmux capture-pane)
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ zeile eins
+  zeile zwei
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on

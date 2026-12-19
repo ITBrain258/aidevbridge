@@ -95,6 +95,23 @@ The scripts and the captured screens are in
      the Ctrl+C sent in the same write as the text after it. Sent
      separately (`b3`, `sh6`), bash stayed intact.
 
+## The app's window
+
+A debug build of this branch ran as an isolated instance on the Windows
+development PC (WebView2), connected to the Windows test host. The key
+events came over the Chrome DevTools Protocol (`Input.dispatchKeyEvent`),
+each press right after the other (`app-window.txt`):
+- **Shift+Enter after typed letters:** `a, b, Shift+Enter, c`, then
+  `d, Shift+Enter`, then five times `e, f, g, Shift+Enter, h`. All seven
+  Shift+Enter presses reached the psmux pane as Alt+Enter, none as a plain
+  Enter.
+- **Plain Enter** still arrived as Enter.
+- **Claude Code** in a tile: "zeile eins", Shift+Enter and "zeile zwei"
+  left two lines in the prompt, unsent.
+
+The host key the instance had to trust was removed from the PC's
+`known_hosts` afterwards, which is byte for byte as before.
+
 ## What the app does now
 
 - **Shift+Enter** (main or numpad Enter, Shift only) sends `ESC CR` through
@@ -107,9 +124,9 @@ The scripts and the captured screens are in
 
 ## What stays open
 
-- **Not measured:** the app's own window (one press in the real WebView2,
-  WKWebView and Android), Codex on the Mac and on Windows, PowerShell 7,
-  zsh with a vi keymap, fish, Apple silicon.
+- **Not measured:** a physical keyboard (the window check used CDP key
+  events), WKWebView and Android, Codex on the Mac and on Windows,
+  PowerShell 7, zsh with a vi keymap, fish, Apple silicon.
 - **psmux can still join writes.** Separate sends arrived separately in
   every try here, but nothing stops a slow network or sshd from handing
   psmux two of them in one read. Then Shift+Enter acts as Enter, as it did
