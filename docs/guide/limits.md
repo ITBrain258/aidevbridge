@@ -129,8 +129,10 @@
   included, keeps the file as it was as `known_hosts.old` (replacing an
   older one), and connects again, and you compare the new key's
   fingerprint ([measurement of `ssh-keygen -R`](../messungen/messung-2026-12-19-ssh-keygen-remove.md)).
-  An `@revoked` line for the key stays, as with `ssh-keygen -R`, and still
-  refuses it; only an edit by hand removes it. Unlike `ssh-keygen -R`, the
+  An `@revoked` line for the host stays, as with `ssh-keygen -R`. If it
+  names the key the server presents, the notice says so and offers no
+  removal; one of the same key type still refuses a new key of that type.
+  Only an edit by hand removes such a line. Unlike `ssh-keygen -R`, the
   app also keeps lines that name the host only by a pattern; they never make
   it refuse a key, because it does not evaluate patterns. On Android,
   where nobody can reach the file, remove the host in the app and add it

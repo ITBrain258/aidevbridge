@@ -23,9 +23,10 @@ OpenSSH for Windows 9.5p2:
 
 ## 3. What is removed
 
-The removal takes exactly the lines that make `known_hosts::lookup` count
+The removal takes the positive lines that make `known_hosts::lookup` count
 the host as seen, so that the next connection cannot be refused by such a
-line again:
+line again (a `@revoked` line of the same type can still refuse it, see
+below):
 
 - every line without one of the two markers (`@revoked`,
   `@cert-authority`) whose host field names the host as `lookup` reads
@@ -51,8 +52,10 @@ Everything else stays byte for byte:
 - line ends (LF or CRLF), a missing final newline, and bytes that are not
   UTF-8.
 
-A `@revoked` line for the key can still refuse the host afterwards; §6
-says what the user then sees.
+A `@revoked` line for the host stays, and it can still refuse the host
+afterwards: one for exactly the presented key always, and one of the
+presented type any new key of that type, because `lookup` counts it as an
+entry (stricter than OpenSSH). §6 says what the user then sees.
 
 ## 4. How the file is written
 
@@ -93,9 +96,10 @@ the host forgets the key (Android spec 2026-10-27, addendum of
 (`forget_host_key` with the result, never the host name).
 
 It takes host name and port, not a saved host's ID: the error box of the
-first start connects a host that is not saved yet. A check that the backend
-saw a changed key for that host first would add nothing: the WebView
-answers the host key question anyway.
+first start connects a host that is not saved yet. The gate above, that
+the backend refused a changed key for that host first, came after the
+review: without it a web view running foreign script could clear an entry
+and then answer the question for a new key itself.
 
 ## 6. Where it appears
 
@@ -104,6 +108,14 @@ answers the host key question anyway.
   key the user did not confirm and for the control connection that meets
   another key than the terminal connection's (`PairIdentityRejected`). The
   reconnect series stops at both, as before: neither is a network error.
+- A key that a `@revoked` line covers (`known_hosts::revokes`) is refused
+  as `Mismatch` too, but it is no changed key: removing the host's lines
+  would delete valid ones and still refuse it. It keeps
+  `host_key_rejected`, gets no mark and no button, and its own message:
+  "The host key of {host} is marked as revoked in known_hosts (a @revoked
+  line), so aidevbridge refuses it. Someone may be intercepting the
+  connection. If the server really uses this key again, remove that line
+  by hand."
 - The notice of the failed host in the sidebar, for `host_key_changed`,
   gets a "Remove old key…" button next to Retry. It opens a confirmation
   bar in the notice, like the one before Remove host:
@@ -184,3 +196,5 @@ Made by me, to report to the maintainer:
    sentence too (§7).
 10. Old temporary copies beside `known_hosts` go with the next removal
     (§4).
+11. A revoked key gets its own message and no button (§6), added after the
+    second review.

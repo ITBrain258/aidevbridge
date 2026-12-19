@@ -1854,6 +1854,25 @@ describe("UI v2 first run, sign-in branch and check list (UI v2 spec §9.3 to §
       expect(invokeMock.mock.calls.filter((c) => c[0] === "connect_host")).toHaveLength(2);
     });
 
+    it("the form's button goes with its error, also when an empty password stops the next attempt", async () => {
+      invokeMock.mockImplementation((command: string, args?: unknown) => {
+        if (command === "connect_host") return Promise.reject({ code: "host_key_changed", message: "The host key of 192.0.2.10 has changed." });
+        return scriptedInvoke()(command, args);
+      });
+      const { container } = mount();
+      await flush();
+      chooseAuth(container, "agent");
+      fillForm(container, "192.0.2.10", "ops", "22");
+      submitForm(container);
+      await flush();
+      const area = container.querySelector<HTMLElement>(".first-run-form-key-removal")!;
+      expect(buttonIn(area, "Remove old key…")).toBeDefined();
+      chooseAuth(container, "password");
+      submitForm(container);
+      await flush();
+      expect(area.childElementCount).toBe(0);
+    });
+
     it("Cancel brings the buttons back without removing anything", async () => {
       changedKeyWorld(1);
       const { container } = mount();

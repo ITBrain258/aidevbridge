@@ -463,8 +463,9 @@ pub fn fingerprint(key_b64: &str) -> anyhow::Result<String> {
 /// the TOFU confirmation as `Unknown`. `HostKeyDecision` has exactly three
 /// variants on purpose: `Mismatch` already carries "known and not
 /// trustworthy", so it covers a revoked key too and gets the same handling as
-/// a real MITM suspicion. A `Revoked` variant of its own would be more precise
-/// (for a more specific message to the user, say), but is not built.
+/// a real MITM suspicion. A `Revoked` variant of its own would be more precise,
+/// but is not built: `revokes` tells the case apart where the message and
+/// "Remove old key" need it.
 ///
 /// `@cert-authority` lines (CA-based trust) are not supported and are skipped
 /// entirely: they count neither as a match nor as "host seen". A host trusted
@@ -498,6 +499,40 @@ pub fn lookup(
     key_type: &str,
     key_b64: &str,
 ) -> HostKeyDecision {
+    let found = scan(known_hosts, host, port, key_type, key_b64);
+    // In order of priority: a revocation of exactly the presented key beats
+    // any `Known` match found elsewhere (see the doc comment above). Only then
+    // does a regular key match count, and then the bare "host seen" fallback.
+    if found.revoked_hit {
+        HostKeyDecision::Mismatch
+    } else if found.key_matched {
+        HostKeyDecision::Known
+    } else if found.saw_host {
+        HostKeyDecision::Mismatch
+    } else {
+        HostKeyDecision::Unknown
+    }
+}
+
+/// Whether a `@revoked` line covers exactly the presented key, which makes
+/// `lookup` give `Mismatch` whatever else the file holds. Such a refusal is
+/// no changed key: removing the host's entries ("Remove old key") would not
+/// let the key in, so the app names the revocation instead (design
+/// 2026-12-19 §6).
+pub fn revokes(known_hosts: &str, host: &str, port: u16, key_type: &str, key_b64: &str) -> bool {
+    scan(known_hosts, host, port, key_type, key_b64).revoked_hit
+}
+
+/// What `scan` found for one host and key, which `lookup` weighs.
+struct Scan {
+    saw_host: bool,
+    key_matched: bool,
+    revoked_hit: bool,
+}
+
+/// The pass over the file behind `lookup` and `revokes`; the rules are in
+/// the doc comment of `lookup`.
+fn scan(known_hosts: &str, host: &str, port: u16, key_type: &str, key_b64: &str) -> Scan {
     let token = host_token(host, port);
     let mut saw_host = false;
     let mut key_matched = false;
@@ -586,18 +621,10 @@ pub fn lookup(
             saw_host |= !revoked && readable_key(line_key_type, k);
         }
     }
-
-    // In order of priority: a revocation of exactly the presented key beats
-    // any `Known` match found elsewhere (see the doc comment above). Only then
-    // does a regular key match count, and then the bare "host seen" fallback.
-    if revoked_hit {
-        HostKeyDecision::Mismatch
-    } else if key_matched {
-        HostKeyDecision::Known
-    } else if saw_host {
-        HostKeyDecision::Mismatch
-    } else {
-        HostKeyDecision::Unknown
+    Scan {
+        saw_host,
+        key_matched,
+        revoked_hit,
     }
 }
 
@@ -1375,6 +1402,34 @@ mod tests {
             ),
             HostKeyDecision::Mismatch
         );
+    }
+
+    /// `revokes` names the refusals a `@revoked` line makes for exactly the
+    /// presented key, not the ones it makes only by counting as an entry of
+    /// the presented type, and not a plain changed key.
+    #[test]
+    fn revokes_tells_a_revoked_key_from_a_changed_one() {
+        let revoked = "AAAAC3NzaC1lZDI1NTE5AAAAIREVOKED";
+        let kh = format!("192.0.2.40 ssh-ed25519 AAAAgood\n{KH_REVOKED}");
+        assert!(revokes(&kh, "192.0.2.40", 22, "ssh-ed25519", revoked));
+        assert!(!revokes(&kh, "192.0.2.40", 22, "ssh-ed25519", "AAAAnew"));
+        assert!(!revokes(
+            KH_REVOKED,
+            "192.0.2.40",
+            22,
+            "ssh-ed25519",
+            "AAAAnew"
+        ));
+        assert!(!revokes(&kh, "192.0.2.40", 2222, "ssh-ed25519", revoked));
+        // A revocation under a pattern covers the key on every host.
+        let pattern = format!("@revoked 192.0.2.* ssh-ed25519 {revoked}\n");
+        assert!(revokes(
+            &pattern,
+            "198.51.100.7",
+            22,
+            "ssh-ed25519",
+            revoked
+        ));
     }
 
     // The real danger: an admin adds a revocation without deleting the old

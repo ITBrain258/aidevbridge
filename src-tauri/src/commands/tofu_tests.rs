@@ -437,7 +437,7 @@ async fn tofu_policy_marks_the_question_after_a_removed_key_until_one_is_saved()
 
 /// Design 2026-12-19 §5: a changed key the policy refuses marks the host, so
 /// that "Remove old key" may remove its entry; a known or unknown key does
-/// not.
+/// not, and a known key takes an older mark away.
 #[tokio::test]
 async fn tofu_policy_marks_a_refused_changed_key_for_the_removal() {
     let path = unique_temp_known_hosts_path("changed_mark");
@@ -460,6 +460,51 @@ async fn tofu_policy_marks_a_refused_changed_key_for_the_removal() {
             .await
     );
     assert!(state.take_host_key_changed("10.0.9.8", 22));
+    assert!(
+        !p.decide("10.0.9.8", 22, "ssh-ed25519", "AAAANEWKEYAB")
+            .await
+    );
+    assert!(
+        p.decide("10.0.9.8", 22, "ssh-ed25519", "AAAAOLDKEYAB")
+            .await
+    );
+    assert!(!state.take_host_key_changed("10.0.9.8", 22));
+    assert!(!path.exists());
+}
+
+/// A key a `@revoked` line covers is refused, but it is no changed key: no
+/// mark for "Remove old key", the code `host_key_rejected` (so no button),
+/// and a message that names the revocation.
+#[tokio::test]
+async fn tofu_policy_refuses_a_revoked_key_without_offering_the_removal() {
+    let path = unique_temp_known_hosts_path("revoked_mark");
+    let state = Arc::new(AppState::default());
+    let (req_tx, _req_rx) = std::sync::mpsc::channel::<HostKeyRequest>();
+    let p = TofuPolicy::new(
+        "10.0.9.7 ssh-ed25519 AAAAGOODKEYA\n@revoked 10.0.9.7 ssh-ed25519 AAAABADKEYAB\n"
+            .to_string(),
+        path.clone(),
+        state.clone(),
+        Arc::new(ChannelSink(req_tx)),
+        Duration::from_secs(5),
+    );
+    assert!(
+        !p.decide("10.0.9.7", 22, "ssh-ed25519", "AAAABADKEYAB")
+            .await
+    );
+    assert!(!state.take_host_key_changed("10.0.9.7", 22));
+    let error = classify_refusal(&anyhow::anyhow!("host key refused"), &p, "10.0.9.7");
+    assert_eq!(error.code, "host_key_rejected");
+    assert!(
+        error.message.contains("marked as revoked"),
+        "{}",
+        error.message
+    );
+    assert!(
+        !error.message.contains("Remove old key"),
+        "{}",
+        error.message
+    );
     assert!(!path.exists());
 }
 

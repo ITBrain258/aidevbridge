@@ -223,6 +223,8 @@ function specFieldsFromAuth(
  * exist twice, and the `aria-controls` of both disclosure buttons would
  * point to the same (the first) element. */
 let checksIdCounter = 0;
+/** The same for the IDs of the question before "Remove old key". */
+let forgetKeyQuestions = 0;
 
 export function mountFirstRun(container: HTMLElement, options: FirstRunOptions): FirstRunHandle {
   let disposed = false;
@@ -316,6 +318,11 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
   const formKeyRemoval = document.createElement("div");
   formKeyRemoval.className = "first-run-form-key-removal";
   card.appendChild(formKeyRemoval);
+  /** The form's error goes, and the button that belongs to it with it. */
+  function clearFormError(): void {
+    errorEl.textContent = "";
+    formKeyRemoval.replaceChildren();
+  }
 
   // --- The host check ---
   const preflightSection = document.createElement("section");
@@ -688,14 +695,14 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
     // anything below, which would lock the buttons or reset the check.
     if (value.auth.kind === "password" && value.auth.password === "") {
       statusEl.textContent = "";
+      clearFormError();
       errorEl.textContent = t("firstRun.passwordRequired");
       hostFormContainer.querySelector<HTMLElement>('[name="password"]')?.focus();
       return;
     }
     const attempt = ++attemptGeneration;
     resetPreflight();
-    errorEl.textContent = "";
-    formKeyRemoval.replaceChildren();
+    clearFormError();
     lastSource = source;
 
     const { key_path, passphrase, password } = specFieldsFromAuth(value.auth);
@@ -859,7 +866,7 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
   async function runCheck(hostId: string, alias: string, attempt: number): Promise<void> {
     checkInFlightFor = hostId;
     resetPreflight();
-    errorEl.textContent = "";
+    clearFormError();
     statusEl.textContent = t("connect.connected", { alias });
     // UI v2 spec §9.3: the heading names the host being checked; after a
     // connect from a suggestion, the row that showed the name is hidden by
@@ -1061,8 +1068,6 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
     retry.focus();
   }
 
-  let forgetKeyQuestions = 0;
-
   /** "Remove old key…" for a changed host key (design 2026-12-19 §6): the
    * button goes into `acts`, which hides while its question (in `container`)
    * is open. Once the removal has done its work, or found nothing to remove,
@@ -1098,9 +1103,10 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
 
   /** The question before "Remove old key", the same words as in the
    * sidebar. "Remove key" removes the host's entries; with a line removed the
-   * attempt runs again and the host key question follows. A click while the
-   * call runs does nothing (no `disabled`: the focus must stay on the button,
-   * and another attempt's end enables every button in the list). */
+   * attempt runs again and the host key question follows. While the call
+   * runs, a flag and `aria-disabled` hold the bar, not `disabled`: the focus
+   * must stay on the button, and the end of another row's attempt enables
+   * every button in the list (which its start disables, these too). */
   function forgetKeyConfirm(
     source: ConnectSource,
     value: HostFormValue,
@@ -1159,12 +1165,13 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
       void invoke<{ removed: number }>("forget_host_key", { hostname: value.hostname, port: value.port }).then(
         ({ removed }) => {
           if (disposed) return;
-          if (removed > 0 && !connectInFlight) {
+          if (removed > 0 && !connectInFlight && !saveInFlight && connectedHostId === null) {
             bar.remove();
             void connect(value, source);
             return;
           }
-          // Another host's attempt runs meanwhile: this one waits for Retry.
+          // Another attempt runs or another host is connected meanwhile: this
+          // one waits for Retry.
           note.textContent = removed > 0
             ? t("hostKeyRemove.removedRetry", { host: knownHostsName(value.hostname, value.port) })
             : t("hostKeyRemove.nothing", { host: knownHostsName(value.hostname, value.port) });
@@ -1333,7 +1340,7 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
     // the form is collapsed.
     manualToggle.setAttribute("aria-expanded", String(!hostFormContainer.hidden));
     statusEl.textContent = "";
-    errorEl.textContent = "";
+    clearFormError();
     // The focus returns to where the attempt began. Only HERE, after the
     // `hidden` changes above: the Connect button is in the suggestion list,
     // which was hidden until `showEntry()`.
@@ -1353,7 +1360,7 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
     saveInFlight = true;
     continueButton.disabled = true;
     backButton.disabled = true;
-    errorEl.textContent = "";
+    clearFormError();
     try {
       const entry = await invoke<HostEntry>("add_host", {
         entry: {
