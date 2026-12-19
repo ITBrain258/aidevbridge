@@ -111,9 +111,11 @@ runner, not in a container.
    the runner does not have.
 
 5. **The packages of six distributions answer with a measured version.**
-   A job per container image installed the distribution's tmux and printed
-   its `tmux -V` answer (run
-   [50505242914](https://github.com/ITBrain258/aidevbridge/actions/runs/50505242914)):
+   A job per container image installed the distribution's tmux and recorded
+   the exit code, the answer and the standard error of `tmux -V` (run
+   [50507649564](https://github.com/ITBrain258/aidevbridge/actions/runs/50507649564)).
+   Each exited with 0 and nothing on standard error, and its bytes are one
+   line:
 
    | Image | Package | `tmux -V` |
    | --- | --- | --- |
@@ -121,17 +123,15 @@ runner, not in a container.
    | `ubuntu:24.04` (24.04.5) | `tmux 3.4-1ubuntu0.3` | `tmux 3.4` |
    | `ubuntu:26.04` (26.04.1) | `tmux 3.6a-2ubuntu0.3` | `tmux 3.6` |
    | `fedora:44` | `tmux-3.8-2.fc44` | `tmux 3.8` |
-   | `alpine:latest` (3.25) | not captured | `tmux 3.8a` |
+   | `alpine:latest` (3.25) | `tmux-3.8a-r0` | `tmux 3.8a` |
    | `archlinux:latest` | `tmux 3.8_a-1` | `tmux 3.8a` |
 
    Only Debian 13's 3.5a is new to the app; the other answers were measured
    before. Fedora 44 ships 3.8, not the 3.7 the roadmap assumed. Only the
    answer was read: the suites ran against the upstream builds of the same
-   releases, not against these packages. The Alpine job printed the
-   package's description instead of its version; the workflow now asks
-   `apk list` for it. That run did not record the exit code and standard
-   error of `tmux -V`; the job now records both and fails unless the answer
-   is one line with exit code 0 and nothing on standard error.
+   releases, not against these packages. An earlier run of the job
+   ([50505242914](https://github.com/ITBrain258/aidevbridge/actions/runs/50505242914))
+   gave the same answers but recorded neither exit code nor standard error.
 
 ## What the app does with it
 
