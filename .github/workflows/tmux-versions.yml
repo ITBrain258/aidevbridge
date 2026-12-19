@@ -150,3 +150,41 @@ jobs:
           name: tmux-${{ matrix.version }}-measure
           path: ${{ env.OUT }}
           retention-days: 30
+  # What the tmux package of a distribution answers to `tmux -V`: the app
+  # counts only the exact answer of a measured version, and a package can
+  # answer differently from the release it is built from. The log is the
+  # raw data; nothing else runs against these packages.
+  packages:
+    name: tmux package of ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:13", "ubuntu:24.04", "ubuntu:26.04", "fedora:44", "alpine:latest", "archlinux:latest"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container: ${{ matrix.image }}
+    env:
+      IMAGE: ${{ matrix.image }}
+    steps:
+      - name: Install the distribution's tmux and read its answer
+        run: |
+          set -eu
+          if command -v apt-get > /dev/null; then
+            apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq tmux > /dev/null
+            package=$(dpkg-query -W -f '${Package} ${Version}' tmux)
+          elif command -v dnf > /dev/null; then
+            dnf install -y -q tmux > /dev/null
+            package=$(rpm -q tmux)
+          elif command -v apk > /dev/null; then
+            apk add -q tmux
+            package=$(apk info -v tmux 2> /dev/null | head -1)
+          else
+            pacman -Sy --noconfirm --quiet tmux > /dev/null
+            package=$(pacman -Q tmux)
+          fi
+          . /etc/os-release
+          echo "image: $IMAGE"
+          echo "os: $PRETTY_NAME"
+          echo "package: $package"
+          echo "tmux -V: $(tmux -V)"
+          printf 'tmux -V bytes:'; tmux -V | od -An -tx1
