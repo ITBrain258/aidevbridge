@@ -1,4 +1,4 @@
-aidevbridge verbindet sich per SSH mit deinen eigenen Linux-Rechnern, listet ihre tmux-Sessions und zeigt, welcher Coding-Agent auf dich wartet. Ein Tipp auf eine Session öffnet ein echtes Terminal – dieselbe Session, die du am Desktop verlassen hast.
+aidevbridge verbindet sich per SSH mit deinen eigenen Linux-, macOS- und Windows-Rechnern, listet ihre tmux-Sessions und zeigt, welcher Coding-Agent auf dich wartet. Ein Tipp auf eine Session öffnet ein echtes Terminal – dieselbe Session, die du am Desktop verlassen hast.
 
 <b>Was die App kann</b>
 • Hosts und Sessions in einer Liste, mit dem Zustand jedes Agenten: Waiting, Busy, Idle oder Ended. Wartende Sessions stehen oben, die älteste zuerst, mit ihrer Wartezeit.
@@ -8,7 +8,7 @@ aidevbridge verbindet sich per SSH mit deinen eigenen Linux-Rechnern, listet ihr
 • Hostschlüssel werden beim ersten Kontakt geprüft (Trust on first use) und gemerkt.
 
 <b>Nichts auf dem Host</b>
-Kein Dienst, kein Hook, keine geänderte Konfiguration: nur SSH, tmux 3.0 oder neuer und der Agent, den du selbst startest. Den Zustand erkennt die App für Claude Code und Codex; jedes andere Programm läuft wie gewohnt im Terminal.
+Kein Dienst, kein Hook, keine geänderte Konfiguration: nur SSH, tmux 3.0 oder neuer (unter Windows psmux 3.4.0) und der Agent, den du selbst startest. Den Zustand erkennt die App für Claude Code und Codex, auf Windows-Hosts nur für Claude Code; jedes andere Programm läuft wie gewohnt im Terminal.
 
 <b>Privat von Grund auf</b>
 Kein Konto, keine Cloud, keine Analyse, keine Werbung. Die App spricht nur mit den Hosts, die du einträgst. Hosts, Schlüssel und bekannte Hostschlüssel bleiben im privaten Speicher der App und sind von Android-Sicherungen ausgenommen. Passwörter und Passphrasen speichert sie nie.
