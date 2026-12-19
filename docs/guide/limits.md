@@ -112,8 +112,10 @@
   ed25519 key (for RSA with `rsa-sha2-256` or `rsa-sha2-512`; `ssh-rsa` with
   SHA-1 stays the last resort). If that known key has changed, or the
   server presents a key of a type that `known_hosts` does not list for the
-  host, the app refuses it as a changed key, as OpenSSH does (a line it
-  cannot read, such as an old DSA key, does not count, as in OpenSSH 10)
+  host, the app refuses it as a changed key, as OpenSSH does (a line of
+  another type it cannot read, such as an old DSA key, does not count, as
+  in OpenSSH 10; a broken line of the presented type still refuses, which
+  is stricter than OpenSSH)
   ([measurement](../messungen/messung-2026-12-19-openssh-other-key-type.md)).
   A host known only by its RSA key whose server signs with it only as
   `ssh-rsa` and also has another key is refused for that reason, as by

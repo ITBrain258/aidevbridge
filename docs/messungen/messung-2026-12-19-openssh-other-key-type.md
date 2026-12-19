@@ -68,6 +68,17 @@ strict checking": OpenSSH skips a line it cannot read and would ask.
 OpenSSH 10 no longer reads DSA keys; 9.5 still does and counts the line.
 Raw output:
 [fixtures/openssh-other-key-type-2026-12-19/ssh-output-unreadable-lines.txt](fixtures/openssh-other-key-type-2026-12-19/ssh-output-unreadable-lines.txt).
+
+Two more cases, with both clients alike:
+
+- A broken key of the presented type (`ssh-ed25519 AAAAgarbage`, ed25519
+  forced): new host. OpenSSH skips a broken line whatever its type.
+- `ssh-rsa AAAAgarbage` with the host key algorithms left to the client:
+  `parse error in hostkeys file`, the server presents ed25519, new host. The
+  broken line does not put RSA first.
+
+Raw output:
+[fixtures/openssh-other-key-type-2026-12-19/ssh-output-unreadable-same-type.txt](fixtures/openssh-other-key-type-2026-12-19/ssh-output-unreadable-same-type.txt).
   The host's address is replaced by `192.0.2.20`, the account by `user`,
   the fingerprints of its keys by `SHA256:<… key of the host>` and the
   folder of the throwaway files by `<scratch>`.
@@ -80,7 +91,13 @@ Raw output:
   matches no line of its own type is then `Mismatch`, refused without a
   question. A line that cannot be read does not count, as in OpenSSH 10,
   and neither does a DSA line, which russh would read: the app follows
-  OpenSSH 10 there, unlike 9.5.
+  OpenSSH 10 there, unlike 9.5. Such a line does not put its type first in
+  the negotiation either (`key_types_for`).
+- A line of the presented type counts whatever its key, also a broken one:
+  stricter than OpenSSH, so that the refusal of a changed key never depends
+  on what russh reads. russh reads every key type OpenSSH 10 reads (tried
+  with RSA of 1024 and 8192 bits, ECDSA P-256, P-384 and P-521, and
+  `sk-ssh-ed25519@openssh.com`).
 - A `@revoked` line of another type does not count: OpenSSH judges a change
   by the plain lines only (`check_hostkeys_by_key_or_type` in `hostfile.c`
   skips lines with another marker).

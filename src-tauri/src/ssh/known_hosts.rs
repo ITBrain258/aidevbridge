@@ -309,9 +309,13 @@ pub fn fingerprint(key_b64: &str) -> anyhow::Result<String> {
 /// only through a CA therefore appears as `Unknown`, not `Known`.
 ///
 /// A plain line for the host with ANOTHER key type also counts as an entry
-/// for the host: a server that presents a type the file does not list for it
-/// gets `Mismatch`, as in OpenSSH, so nobody on the network can offer only a
-/// new type to reach the question instead of the refusal.
+/// for the host when its key can be read (`readable_key`): a server that
+/// presents a type the file does not list for it gets `Mismatch`, as in
+/// OpenSSH, so nobody on the network can offer only a new type to reach the
+/// question instead of the refusal. A line of another type that cannot be
+/// read is skipped, as OpenSSH skips it. A line of the presented type counts
+/// even when its key cannot be read, which is stricter than OpenSSH: the
+/// refusal of a changed key never depends on the app's key parser.
 ///
 /// Hashed host fields (`|1|salt|hash`, as `HashKnownHosts yes` and
 /// `ssh-keygen -H` write them) are evaluated by `host_field_matches` as
@@ -388,21 +392,15 @@ pub fn lookup(
         } else {
             host_field_matches(host_field, &token)
         };
-        if host_matches {
-            if line_key_type != key_type {
-                // A plain line of another type with a key OpenSSH can read
-                // counts as "host seen": the key the server presents is then
-                // a changed key, refused without a question, as OpenSSH does
-                // (`check_hostkeys_by_key_or_type` in `hostfile.c`; measured
-                // 2026-12-19 with OpenSSH 10.6p2 and 9.5p2). A line it cannot
-                // read (a DSA key, which OpenSSH 10 no longer reads, a broken
-                // key, an unknown type, an SSH1 line) does not count, nor
-                // does a `@revoked` line of another type: OpenSSH judges a
-                // change by the lines without a marker. A `@revoked` line of
-                // the same type is stricter (see the doc comment above).
-                saw_host |= !revoked && readable_key(line_key_type, k);
-                continue;
-            }
+        if !host_matches {
+            continue;
+        }
+        if line_key_type == key_type {
+            // A line of the presented type counts as an entry for the host
+            // whatever its key, also one that cannot be read or a `@revoked`
+            // one: stricter than OpenSSH, which skips an unreadable line (see
+            // the doc comment above), so that refusing a changed key never
+            // depends on what the app's key parser reads.
             saw_host = true;
             if k == key_b64 {
                 if revoked {
@@ -411,6 +409,18 @@ pub fn lookup(
                     key_matched = true;
                 }
             }
+        } else {
+            // A plain line of another type counts as "host seen" when
+            // OpenSSH can read its key: the key the server presents is then a
+            // changed key, refused without a question, as OpenSSH does
+            // (`check_hostkeys_by_key_or_type` in `hostfile.c`; measured
+            // 2026-12-19 with OpenSSH 10.6p2 and 9.5p2). A line OpenSSH
+            // cannot read (a DSA key, which OpenSSH 10 no longer reads, a
+            // broken key, an unknown type, an SSH1 line) does not count:
+            // OpenSSH skips it with "parse error in hostkeys file" and asks
+            // as for a new host. Nor does a `@revoked` line of another type:
+            // OpenSSH judges a change by the lines without a marker.
+            saw_host |= !revoked && readable_key(line_key_type, k);
         }
     }
 
@@ -445,7 +455,8 @@ fn readable_key(key_type: &str, key_b64: &str) -> bool {
 /// out). The host key negotiation puts their algorithms first, as OpenSSH
 /// does (`HostKeyPolicy::known_key_types`, `host_key_order` in the russh
 /// transport), so that a server that still has its known key presents it. A
-/// type that is not in this list is refused (`lookup` gives `Mismatch`).
+/// type that is not in this list is refused (`lookup` gives `Mismatch`). A
+/// line whose key cannot be read is left out, as `lookup` skips it.
 pub fn key_types_for(known_hosts: &str, host: &str, port: u16) -> Vec<String> {
     let token = host_token(host, port);
     let mut types = Vec::new();
@@ -455,10 +466,16 @@ pub fn key_types_for(known_hosts: &str, host: &str, port: u16) -> Vec<String> {
             continue;
         }
         let mut fields = line.split_whitespace();
-        let (Some(host_field), Some(t)) = (fields.next(), fields.next()) else {
+        let (Some(host_field), Some(t), Some(k)) = (fields.next(), fields.next(), fields.next())
+        else {
             continue;
         };
-        if host_field_matches(host_field, &token) && !types.iter().any(|x| x == t) {
+        // A line `lookup` skips as unreadable steers nothing either, as in
+        // OpenSSH, which orders the types by the keys it could read.
+        if host_field_matches(host_field, &token)
+            && !types.iter().any(|x| x == t)
+            && readable_key(t, k)
+        {
             types.push(t.to_string());
         }
     }
@@ -1578,7 +1595,29 @@ mod tests {
                 HostKeyDecision::Unknown,
                 "{line}"
             );
+            // Nor does it steer the negotiation to its type: the server would
+            // then present that type and meet the strict rule below.
+            assert!(key_types_for(&line, "192.0.2.20", 22).is_empty(), "{line}");
         }
+        // A readable line steers, a broken one beside it does not.
+        let both =
+            format!("192.0.2.20 ecdsa-sha2-nistp256 AAAAgarbage\n192.0.2.20 ssh-rsa {RSA_KEY}\n");
+        assert_eq!(
+            key_types_for(&both, "192.0.2.20", 22),
+            vec!["ssh-rsa".to_string()]
+        );
+    }
+
+    /// A line of the presented type counts whatever its key, stricter than
+    /// OpenSSH, which skips a broken key there too (measured 2026-12-19): the
+    /// refusal of a changed key does not depend on the app's key parser.
+    #[test]
+    fn an_unreadable_line_of_the_presented_type_still_counts() {
+        let kh = "192.0.2.20 ssh-ed25519 AAAAgarbage\n";
+        assert_eq!(
+            lookup(kh, "192.0.2.20", 22, "ssh-ed25519", "AAAAed"),
+            HostKeyDecision::Mismatch
+        );
     }
 
     /// As in OpenSSH, which judges a change by the plain lines only: a

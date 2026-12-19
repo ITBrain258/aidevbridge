@@ -1,0 +1,24 @@
+### client: OpenSSH_10.6p2, OpenSSL 4.1.0 23 Oct 2026
+## known_hosts: ssh-ed25519 AAAAgarbage (broken key of the presented type); HostKeyAlgorithms=ssh-ed25519
+No ED25519 host key is known for 192.0.2.20 and you have requested strict checking.
+Host key verification failed.
+exit=255
+## known_hosts: ssh-rsa AAAAgarbage (broken key); host key algorithms left to the client
+debug1: <scratch>/kh_corrupt_free:1: parse error in hostkeys file
+debug1: Server host key: ssh-ed25519 SHA256:<ssh-ed25519 key of the host>
+debug1: <scratch>/kh_corrupt_free:1: parse error in hostkeys file
+No ED25519 host key is known for 192.0.2.20 and you have requested strict checking.
+Host key verification failed.
+exit=255
+### client: OpenSSH_for_Windows_9.5p2, LibreSSL 3.8.2
+## known_hosts: ssh-ed25519 AAAAgarbage (broken key of the presented type); HostKeyAlgorithms=ssh-ed25519
+No ED25519 host key is known for 192.0.2.20 and you have requested strict checking.
+Host key verification failed.
+exit=255
+## known_hosts: ssh-rsa AAAAgarbage (broken key); host key algorithms left to the client
+debug1: <scratch>/kh_corrupt_free:1: parse error in hostkeys file
+debug1: Server host key: ssh-ed25519 SHA256:<ssh-ed25519 key of the host>
+debug1: <scratch>/kh_corrupt_free:1: parse error in hostkeys file
+No ED25519 host key is known for 192.0.2.20 and you have requested strict checking.
+Host key verification failed.
+exit=255
