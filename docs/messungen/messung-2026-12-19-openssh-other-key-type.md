@@ -50,15 +50,37 @@ another type gets the first-contact question").
   ask and had no terminal.
 - The raw output is in
   [fixtures/openssh-other-key-type-2026-12-19/ssh-output.txt](fixtures/openssh-other-key-type-2026-12-19/ssh-output.txt).
+
+### Lines OpenSSH cannot read
+
+A second round, after the review of the change, with one line per file that
+OpenSSH may not read, and the server presenting ed25519:
+
+| known_hosts line | OpenSSH 10.6p2 | OpenSSH for Windows 9.5p2 |
+| --- | --- | --- |
+| `ssh-dss` with a key in the wire form of DSA | new host | changed key, refused |
+| `ssh-rsa AAAAgarbage` (a broken key) | new host | new host |
+| `ssh-foo` (an unknown type) | new host | new host |
+| `1024 35 1234567890` (an SSH1 line) | new host | new host |
+
+"New host" is "No ED25519 host key is known for … and you have requested
+strict checking": OpenSSH skips a line it cannot read and would ask.
+OpenSSH 10 no longer reads DSA keys; 9.5 still does and counts the line.
+Raw output:
+[fixtures/openssh-other-key-type-2026-12-19/ssh-output-unreadable-lines.txt](fixtures/openssh-other-key-type-2026-12-19/ssh-output-unreadable-lines.txt).
   The host's address is replaced by `192.0.2.20`, the account by `user`,
   the fingerprints of its keys by `SHA256:<… key of the host>` and the
   folder of the throwaway files by `<scratch>`.
 
 ## What follows for the app
 
-- `known_hosts::lookup` counts a plain line for the host of any type as an
-  entry for the host. A presented key that matches no line of its own type
-  is then `Mismatch`, refused without a question.
+- `known_hosts::lookup` counts a plain line for the host of another type as
+  an entry for the host when its key can be read: it decodes as a key of a
+  type russh knows, and the type inside is the line's. A presented key that
+  matches no line of its own type is then `Mismatch`, refused without a
+  question. A line that cannot be read does not count, as in OpenSSH 10,
+  and neither does a DSA line, which russh would read: the app follows
+  OpenSSH 10 there, unlike 9.5.
 - A `@revoked` line of another type does not count: OpenSSH judges a change
   by the plain lines only (`check_hostkeys_by_key_or_type` in `hostfile.c`
   skips lines with another marker).

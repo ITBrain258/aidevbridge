@@ -330,8 +330,6 @@ async fn tofu_policy_prompts_on_unknown_and_an_explicit_accept_persists_the_key(
     let _ = std::fs::remove_file(&known_hosts_path);
 }
 
-/// The counterpart: an explicit reject makes `decide()` return `false` and
-/// persists NOTHING.
 /// Point 15 of the review of 2026-11-10: the file is read again before the
 /// accepted key is written. What another program wrote while the question
 /// was open decides: another key for the host refuses the trusted one as a
@@ -345,7 +343,9 @@ async fn tofu_policy_reads_known_hosts_again_before_writing_the_accepted_key() {
             HostKeyDecision::Mismatch,
         ),
         (
-            "10.0.9.8 ecdsa-sha2-nistp256 AAAAOTHERTYPE\n",
+            // A real, thrown-away ECDSA key: a line of another type counts
+            // only with a key that can be read.
+            "10.0.9.8 ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBN7ID23tH1da+2G7+C2vjXScMomsPimhqH9qh3fTgKx7PcUbae0y6gEPF32H9axD9wpfHVZzjBjSO30xG1DvrZg=\n",
             false,
             HostKeyDecision::Mismatch,
         ),
@@ -394,6 +394,8 @@ async fn tofu_policy_reads_known_hosts_again_before_writing_the_accepted_key() {
     }
 }
 
+/// The counterpart: an explicit reject makes `decide()` return `false` and
+/// persists NOTHING.
 #[tokio::test]
 async fn tofu_policy_prompts_on_unknown_and_an_explicit_reject_does_not_persist() {
     let (req_tx, req_rx) = std::sync::mpsc::channel::<HostKeyRequest>();

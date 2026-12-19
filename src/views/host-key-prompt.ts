@@ -335,8 +335,8 @@ export function mountHostKeyPrompt(
     heading.id = "host-key-prompt-title";
     dialog.setAttribute("aria-labelledby", heading.id);
 
-    // Everything else goes into the scrolling body: a long fingerprint or a
-    // hint about several known key types must not push the head away.
+    // Everything else goes into the scrolling body: a long fingerprint must
+    // not push the head away.
     const body = document.createElement("div");
     body.className = "dialog-body";
     dialog.appendChild(body);
@@ -364,9 +364,9 @@ export function mountHostKeyPrompt(
 
     // First-run spec 2026-11-15 §6: one sentence says that the question is
     // expected here and what to compare the fingerprint with; without it a
-    // new user is left with blind trust or rejecting. The question comes
-    // only for a host `known_hosts` does not list at all: a key of another
-    // type than the listed ones is refused as a changed key, as in OpenSSH.
+    // new user is left with blind trust or rejecting. A host `known_hosts`
+    // lists with a readable key of another type gets no question: its key
+    // is refused as a changed key, as in OpenSSH.
     const firstContact = document.createElement("p");
     firstContact.className = "host-key-prompt-first-contact";
     firstContact.textContent = t("hostKeyPrompt.firstContact");

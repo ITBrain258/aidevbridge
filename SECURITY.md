@@ -99,10 +99,13 @@ Out of scope:
   "Several windows at the same time" below).
 - `~/.ssh/known_hosts` (on Windows `%USERPROFILE%\.ssh\known_hosts`): a host
   key you confirm on first contact is appended to this file, which OpenSSH
-  uses as well. The app reads the file again before it appends, so a line
-  that OpenSSH wrote for the host while the question was open is not
-  doubled or contradicted. The app never rewrites or removes lines there,
-  so the entries stay after you uninstall.
+  uses as well. The app reads the file again right before it appends: if
+  OpenSSH or another aidevbridge window wrote the host there while the
+  question was open, the same key is not written twice, and another key
+  refuses the connection as a changed key. If the file cannot be read then,
+  the connection goes on and the app reports that the key was not saved.
+  The app never rewrites or removes lines there, so the entries stay after
+  you uninstall.
 - Window position and size, in `.window-state.json` in the same folder as
   `settings.toml`, and the data of the web view: on Windows the WebView2
   data folder `%LOCALAPPDATA%\io.github.itbrain258.aidevbridge\`, on macOS
