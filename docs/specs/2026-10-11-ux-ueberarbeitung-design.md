@@ -382,8 +382,8 @@ programs `ESC CR` acts as Alt+Enter: bash and PowerShell 5.1 ignore it, zsh
 starts a second line of the command, cmd runs the line, nano reports an
 unbindable key, and vi leaves insert mode. With Ctrl, Alt, Meta or AltGr, or
 during an input method composition, Enter stays with xterm.js. `ESC CR` goes
-out as an input of its own, because psmux 3.4.0 drops an ESC that follows
-other bytes of the same write. Settings → Shortcuts lists the key under
+out as an input of its own, because psmux 3.4.0 drops the ESC of an `ESC CR`
+that follows other bytes of the same write. Settings → Shortcuts lists the key under
 "Inside a terminal". The maintainer chose `ESC CR` over a line feed on
 2026-12-19; the measurement is
 `docs/messungen/messung-2026-12-19-shift-enter.md`.

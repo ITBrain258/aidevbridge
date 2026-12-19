@@ -10,9 +10,9 @@ sends).
 
 **Result:** both start a new line in Claude Code and Codex. Elsewhere they
 differ, and neither is harmless in every program. The maintainer chose
-`ESC CR` everywhere on 2026-12-19. psmux 3.4.0 drops the ESC when other
-bytes come before it in the same write; the app therefore sends `ESC CR` as
-an input of its own (finding 4).
+`ESC CR` everywhere on 2026-12-19. psmux 3.4.0 drops the ESC of an `ESC CR`
+when other bytes come before it in the same write; the app therefore sends
+`ESC CR` as an input of its own (finding 4).
 
 ## Setup
 
@@ -56,7 +56,7 @@ The scripts and the captured screens are in
 
    | Program | `ESC CR` | `LF` |
    | --- | --- | --- |
-   | bash 5.2 and 5.3 | nothing: the line stays, nothing runs | runs the line, like Enter |
+   | bash 5.3 (5.2 for `ESC CR`) | nothing: the line stays, nothing runs | runs the line, like Enter |
    | zsh 5.9 (Mac) | a second line in the same command; Enter runs both | not measured (zsh binds Ctrl+J to accept-line) |
    | nano 8.7.1 | "Unbindable key: M-^M"; the text stays | runs Justify, which reflows the paragraph; the next text lands on a new line |
    | vi (vim.tiny), insert mode | leaves insert mode; the next letters are not inserted (normal mode reads them as commands) | a new line |
@@ -67,7 +67,8 @@ The scripts and the captured screens are in
    psmux hands `ESC CR` to a Windows program as Alt+Enter
    (`windows-psmux.txt`). PSReadLine 2.0.0 does nothing with Alt+Enter, and
    cmd treats it as Enter.
-4. **psmux 3.4.0 drops an ESC that follows other bytes of the same write.**
+4. **psmux 3.4.0 drops the ESC of an `ESC CR` that follows other bytes of
+   the same write.**
    A PowerShell script in a psmux pane recorded the console key events
    (`key-events.ps1`, `windows-psmux.txt`):
    - **Bytes before the ESC:** `f ESC CR` and `a ESC CR b` came out as
@@ -80,6 +81,8 @@ The scripts and the captured screens are in
      times) it gave the same ten times out of ten.
    - **Without psmux:** over plain `ssh -tt`, `a ESC CR b` in one write gave
      `A, Alt+Enter, B`. So psmux drops the ESC, not sshd or the console.
+   - **Other sequences after a letter:** `a ESC b` gave `A, Alt+B`, and
+     `a ESC [A` gave `A, UpArrow`. Only `ESC CR` lost its ESC.
 
    Until now the app joined small inputs that waited behind a send still in
    flight, so `ESC CR` could follow a typed letter in one write. It now goes
@@ -139,5 +142,7 @@ The host key the instance had to trust was removed from the PC's
     for the Windows standard account when it started for this measurement.
   - **Trust entries:** the Claude runs left one trust entry each for a
     throwaway folder in the account's Claude Code settings, on the Mac, on
-    the Windows host and on the tmux 3.6 VM. These stay.
+    the Windows host and on the tmux 3.6 VM. These stay, and so does the
+    Claude Code project folder named after the throwaway folder on the
+    tmux 3.6 VM.
   - **Codex:** its session file on the tmux 3.6 VM was removed.

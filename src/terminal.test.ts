@@ -1039,9 +1039,9 @@ describe("mountTerminal: input goes out in order, large input in parts", () => {
     expect(sends.bytes()).toHaveLength(3);
   });
 
-  // psmux 3.4.0 drops an ESC that follows other bytes of the same write
-  // (`docs/messungen/messung-2026-12-19-shift-enter.md`): ESC CR joined to
-  // "s" would reach the agent as a plain Enter and send the message.
+  // psmux 3.4.0 drops the ESC of an ESC CR that follows other bytes of the
+  // same write (`docs/messungen/messung-2026-12-19-shift-enter.md`): ESC CR
+  // joined to "s" would reach the agent as a plain Enter and send the message.
   it("ESC CR (Shift+Enter) goes out alone, neither joined to the input before it nor to the input after it", async () => {
     const sends = heldSends();
     mount(document.createElement("div"), "host-1", "sess-1");
@@ -1057,6 +1057,29 @@ describe("mountTerminal: input goes out in order, large input in parts", () => {
     await sends.answer();
 
     expect(sends.bytes()).toEqual([[108], [115], [0x1b, 0x0d], [97, 98]]);
+  });
+
+  // The touch bar's Alt before Enter gives ESC CR only after
+  // `consumeModifiers`, so the check reads the text after it.
+  it("ESC CR from the touch bar's Alt and Enter goes out alone as well", async () => {
+    const sends = heldSends();
+    const handle = mount(document.createElement("div"), "host-1", "sess-1");
+    await flush(); // attached: before that, the tile only buffers
+
+    try {
+      hoisted.dataListener?.("l");
+      hoisted.dataListener?.("s");
+      handle.sendTouchKey("alt");
+      hoisted.dataListener?.("\r");
+      hoisted.dataListener?.("a");
+      await sends.answer();
+      await sends.answer();
+      await sends.answer();
+
+      expect(sends.bytes()).toEqual([[108], [115], [0x1b, 0x0d], [97]]);
+    } finally {
+      clearModifiers();
+    }
   });
 
   it("input is collected only up to INPUT_CHUNK_BYTES", async () => {

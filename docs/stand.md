@@ -43,7 +43,7 @@ The full German text of each point, as of 2026-12-08, is in the
 | 9 | macOS | waived | The acceptance at the window of a Mac (macOS spec §9) is waived (note 7); the Mac parts of Z3.4 and Z3.7 would get the CI build and install test only, the window stays unverified. |
 | 10 | Review of 2026-10-26 | done | Hand acceptance §10 is waived (note 7); U1 and U2 stand. The `#` rule and U5 stay as built (D4 of the roadmap after 0.3.16, 2026-12-19). |
 | 11 | Android | deferred | The device test of `STALL_TIMEOUT` is waived (note 7); the Play Console steps wait for testers. |
-| 12 | Dependencies | open | Vite 8.3.6 (GHSA-p4f5-76q4-ffq7, only the dev server) gets its own pull request (train A1). Jackson 2.18.11 (Z1.5) comes without a device test (D5). |
+| 12 | Dependencies | open | Vite 8.3.8 for GHSA-p4f5-76q4-ffq7 merged in PR #152 (train A1); Dependabot #23 is fixed. Jackson 2.18.11 (Z1.5) comes without a device test (D5). |
 | 13 | Review of 2026-11-03, deferred | deferred | None until `IdentityAgent` (Z3.4) or Linux packages (Z4.8) bring it back; the macOS part is hand acceptance §11 step 5. |
 | 14 | Review of 2026-11-07 | open | Removing an old host key in the desktop app (Z3.8) comes before the wildcards. |
 | 15 | Review of 2026-11-10 | open | The strict rule for a host key of another type (Z3.12) comes before winget. The GitHub setting "Keep my email addresses private" is on since 2026-12-08. |
@@ -145,10 +145,12 @@ The full German text of each point, as of 2026-12-08, is in the
   release pull request #133, an exception to this rule: the audit found the
   advisory during the release. `vendor/russh/Cargo.lock` (upstream's file,
   not used by this workspace) still names the old versions. Dependabot #23
-  of 2026-12-17: Vite 8.3.6, GHSA-p4f5-76q4-ffq7, critical. It hits only a
+  of 2026-12-17: Vite 8.3.6, GHSA-p4f5-76q4-ffq7, critical. It hit only a
   Vite dev server that the network can reach, here only while
-  `TAURI_DEV_HOST` is set (`tauri android dev`); `npm audit --omit=dev` finds
-  nothing, and the full audit fails from the weekly run of 2026-12-21. Open:
+  `TAURI_DEV_HOST` is set (`tauri android dev`). PR #152 (2026-12-19)
+  updated Vite to 8.3.8 and rolldown to 1.2.19, with the license records
+  rebound; the built frontend stayed byte for byte the same, and Dependabot
+  marked #23 fixed. Open:
   Jackson 2.15.3 on Android (not reachable,
   [`SECURITY.md`](../SECURITY.md)); Tauri v3 and
   TypeScript 7 (upstream); Rust 1.99 when a crate needs it; 22 scripts with
@@ -326,8 +328,8 @@ The full German text of each point, as of 2026-12-08, is in the
     Justify on a line feed, bash runs the line on a line feed).
   - **Decided:** the maintainer chose `ESC CR` everywhere on 2026-12-19, the
     sequence Claude Code's `/terminal-setup` binds.
-  - **psmux:** 3.4.0 drops an ESC that follows other bytes of the same
-    write, so the app sends `ESC CR` as an input of its own.
+  - **psmux:** 3.4.0 drops the ESC of an `ESC CR` that follows other bytes
+    of the same write, so the app sends `ESC CR` as an input of its own.
   - **App window:** a debug build against the Windows host, with CDP key
     events: seven Shift+Enter presses right after typed letters all arrived
     as Alt+Enter, and Claude Code kept two lines unsent.

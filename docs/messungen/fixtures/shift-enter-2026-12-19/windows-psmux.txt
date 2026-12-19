@@ -63,6 +63,19 @@ B|0|98
 Enter|Alt|13
 C|0|99
 
+== key events through psmux: 'a ESC b', 'Z', 'ESC b', 'Y', 'a ESC [A', 'X', 'ESC [A', 'W', each in one write
+start
+A|0|97
+B|Alt|98
+Z|Shift|90
+B|Alt|98
+Y|Shift|89
+A|0|97
+UpArrow|0|0
+X|Shift|88
+UpArrow|0|0
+W|Shift|87
+
 == PowerShell: 'echo eins', then ESC CR alone (the pane held an earlier 'echo zwei')
 PS C:\Users\<std>> echo zwei
 zwei
@@ -82,7 +95,7 @@ zwei
 PS C:\Users\<std>>
 
 == cmd: 'echo eins', then ESC CR alone
-Microsoft Windows [Version <host>]
+Microsoft Windows [Version 10.0.26300.10253]
 (c) Microsoft Corporation. All rights reserved.
 
 <std>@<machine> C:\Users\<std>>echo eins

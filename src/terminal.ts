@@ -1208,18 +1208,19 @@ export function mountTerminal(
   // `pasteText`) never takes the latch, and `consumeModifiers` leaves escape
   // sequences such as xterm's answers alone.
   //
-  // ESC CR, from Shift+Enter or xterm's Alt+Enter, goes out as a send of its
-  // own: psmux 3.4.0 drops an ESC that follows other bytes of the same write,
-  // and the program then gets a plain Enter
-  // (`docs/messungen/messung-2026-12-19-shift-enter.md`).
+  // ESC CR, from Shift+Enter, xterm's Alt+Enter or the touch bar's Alt
+  // before Enter, goes out as a send of its own: psmux 3.4.0 drops the ESC of
+  // an ESC CR that follows other bytes of the same write, and the program
+  // then gets a plain Enter (`docs/messungen/messung-2026-12-19-shift-enter.md`).
   term.onData((data) => {
     if (disposed || channelClosed) return;
-    const encoded = new TextEncoder().encode(pasting ? data : consumeModifiers(data));
+    const text = pasting ? data : consumeModifiers(data);
+    const encoded = new TextEncoder().encode(text);
     if (!attached) {
       pendingInput?.push(encoded);
       return;
     }
-    enqueueInput(encoded, data === SHIFT_ENTER_SEQUENCE);
+    enqueueInput(encoded, text === SHIFT_ENTER_SEQUENCE);
   });
 
   // The native paste of the keys: this listener catches it in the capture
