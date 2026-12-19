@@ -1,1 +1,1 @@
-Watch and answer the coding agents in tmux on your own Linux hosts, over SSH.
+Watch and answer coding agents in tmux on your Linux, macOS and Windows hosts.

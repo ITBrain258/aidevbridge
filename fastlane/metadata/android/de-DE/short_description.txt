@@ -1,1 +1,1 @@
-Coding-Agenten in tmux auf deinen Linux-Hosts per SSH sehen und beantworten.
+Coding-Agenten in tmux auf Linux-, Mac- und Windows-Hosts sehen und beantworten.

@@ -82,11 +82,16 @@ and the maintainer gives the go.
     chosen sequence for Shift+Enter.
   - It comes with a unit test and an addendum to UX spec §6.1, because one
     more key no longer reaches the terminal unchanged.
-- **A3 Texts that still say "Linux hosts":**
+- **A3 Texts that still say "Linux hosts":** done on 2026-12-19, on the
+  maintainer's yes. The store texts and the Play feature graphic said it
+  too.
   - the repository description, a GitHub setting changed on the
     maintainer's yes
   - `docs/images/social-preview.png`, rendered by
     `scripts/readme-images/render.mjs` and uploaded by the maintainer
+  - the short and full store descriptions in both locales, and the feature
+    graphic from `fastlane/store-graphics/feature-graphic.html`, rendered by
+    `scripts/android-store-graphics.ps1`
 - **Release 0.3.17** with A1 and A2.
 
 ### Train B: the newest tmux versions (Z3.1, re-scoped)
