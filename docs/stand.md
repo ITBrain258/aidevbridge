@@ -15,12 +15,15 @@ versions 0.1.1 and 0.1.2 were private, under the name agentbridge.
 The numbers stay: code, workflows and other documents cite them. Status is
 one of `open`, `decision` (waits for the maintainer's decision), `hands`
 (waits for the maintainer's hands: a hand check, a console click, an admin
-step), `deferred` or `done`.
+step), `waived` (a hand check the maintainer closed on 2026-12-19 without
+running it, see note 7), `deferred` or `done`.
 Train 2 (comments and docs in English) finished on 2026-12-08; the
 [train 2 ledger](plans/2026-12-07-train-2-ledger.md) keeps what is left for
 a later decision and its findings 1 to 30. The code freeze that began on
 2026-12-07 ended on 2026-12-09 after release 0.3.11, on the maintainer's word. The packages Z3.x and Z4.x
-are in the [roadmap](plans/2026-11-23-fahrplan.md).
+are in the [roadmap of 2026-11-23](plans/2026-11-23-fahrplan.md); since
+2026-12-19 the [roadmap after 0.3.16](plans/2026-12-19-roadmap-after-0.3.16.md)
+sets their order and holds the decisions D1 to D6.
 The full German text of each point, as of 2026-12-08, is in the
 [archive](plans/2026-12-08-stand-archiv.md), with the decisions and checks.
 
@@ -31,26 +34,27 @@ The full German text of each point, as of 2026-12-08, is in the
 | 3 | Status source | done | Grok is measured again only if it comes back. |
 | 4 | M2 gate (reconnect) | done | Accepted on 2026-10-24; self-healing only for keys and ssh-agent. |
 | 5 | M3 and Windows polish | open | Log file (Z3.10) and winget (Z3.11) in train 3. |
-| 6 | Delivery and licenses | hands | The maintainer checks the setup EXE built with NSIS 3.13. |
-| 7 | Real acceptance runs | hands | The hand check appointment (roadmap section 5), hand acceptance §12 first. |
+| 6 | Delivery and licenses | waived | The check of the setup EXE built with NSIS 3.13 is waived (note 7). |
+| 7 | Real acceptance runs | waived | Closed by the maintainer on 2026-12-19 without a detailed run (note 7). From train C on, the automated window run (P5) takes the appointment's place. |
 | 8 | Grid | open | The motion step (step 2) is still open and needs its own plan. |
-| 9 | macOS | hands | The acceptance at the window of a Mac (macOS spec §9). |
-| 10 | Review of 2026-10-26 | hands | Hand acceptance §10; the maintainer may still object to U1 and U2 and confirm the `#` rule. |
-| 11 | Android | hands | A device test of `STALL_TIMEOUT`; the Play Console steps wait for testers. |
-| 12 | Dependencies | open | p521 0.14.1 (RUSTSEC-2026-0662) shipped with 0.3.12; Jackson 2.18.11 (Z1.5) waits for a device test of the APK. |
+| 9 | macOS | waived | The acceptance at the window of a Mac (macOS spec §9) is waived (note 7); the Mac parts of Z3.4 and Z3.7 are checked on the test Mac. |
+| 10 | Review of 2026-10-26 | decision | Hand acceptance §10 is waived (note 7); U1 and U2 stand. The `#` rule waits for D4 of the roadmap after 0.3.16. |
+| 11 | Android | deferred | The device test of `STALL_TIMEOUT` is waived (note 7); the Play Console steps wait for testers. |
+| 12 | Dependencies | open | Vite 8.3.6 (GHSA-p4f5-76q4-ffq7, only the dev server) gets its own pull request (train A1). Jackson 2.18.11 (Z1.5) waits for D5, no longer for a device test. |
 | 13 | Review of 2026-11-03, deferred | deferred | None until `IdentityAgent` (Z3.4) or Linux packages (Z4.8) bring it back; the macOS part is hand acceptance §11 step 5. |
 | 14 | Review of 2026-11-07 | open | Removing an old host key in the desktop app (Z3.8) comes before the wildcards. |
 | 15 | Review of 2026-11-10 | open | The strict rule for a host key of another type (Z3.12) comes before winget. The GitHub setting "Keep my email addresses private" is on since 2026-12-08. |
-| 16 | Review of 2026-11-13 | decision | The maintainer decides Shift+F10 with "Screen reader support", best after a real screen reader test. |
-| 17 | Sidebar and backgrounds (spec 2026-11-14) | hands | The six window checks of spec §7 (hand acceptance §12). |
-| 18 | Status display and host toolbar (spec 2026-11-14) | hands | The window checks of spec §8. |
-| 19 | First run (spec 2026-11-15) | hands | The five window checks of spec §10 (hand acceptance §12). |
+| 16 | Review of 2026-11-13 | decision | Shift+F10 with "Screen reader support" waits for D4; the screen reader test is waived (note 7). |
+| 17 | Sidebar and backgrounds (spec 2026-11-14) | waived | The six window checks of spec §7 (hand acceptance §12) are waived (note 7). |
+| 18 | Status display and host toolbar (spec 2026-11-14) | waived | The window checks of spec §8 are waived (note 7). |
+| 19 | First run (spec 2026-11-15) | waived | The five window checks of spec §10 (hand acceptance §12) are waived (note 7). |
 | 20 | CodeQL for Rust | done | Own workflow since PR #130 (2026-12-10); of the first 19 Rust alerts, PR #132 fixed the one in shipped code and the other 18 are closed with a reason (see the note). |
 | 21 | Review of 2026-11-28 | open | Two test gaps and a latent Windows case are left; option C needs its own spec. |
-| 22 | "New session" dialog (spec 2026-12-06) | hands | Check it at the real window, on an Android device and with a screen reader; the dot-name rule (spec §9 item 5) awaits a decision. |
-| 23 | Hosts on macOS and Windows (spec 2026-12-12) | hands | Shipped with 0.3.14. Windows hosts work through psmux 3.4.0 and one PowerShell worker per connection (PR #139, spec §10): the session list with Claude's status, folders, a new folder, a new session, a terminal by name, ending a session, and the host check. Since PR #146 the host check warns about an SSH account with administrator rights instead of blocking it, and no command refuses such an account (spec §5, §10.5; the maintainer's decision of 2026-12-14). macOS hosts work as Linux hosts do, with the process facts from `ps` and `lsof` (PR #140 and #145, spec §11 and §12); the start time to the second was accepted on 2026-12-14. tmux 3.8 and 3.8a are measured versions (PR #144). The texts, the README and the host guide name all three systems (PR #146). A final check on 2026-12-14 (PR #148, spec §13, [report](messungen/messung-2026-12-14-host-platforms-final-check.md)) ran everything again on all four test hosts, also on the tmux 3.3a VM that was missing for phases 3b and 4, and fixed six findings, five in the app and one in a test, shipped with 0.3.15: on Windows a program installed after the connection began was not found (psmux after "Check again"), and an ended program whose child kept its output open could cost the worker; on macOS the scripts found `ps`, `date` and `lsof` through the account's `PATH`, the pane details took longer than their second from about eight panes on, and the host check tested `TMPDIR` for the socket folder; the stall test now fills the ack window on a Mac, where the guard works. Open: the hand acceptance with keyboard and screen reader on both systems; the attach confirmation and the history when a Windows terminal opens; Codex and Grok on Windows; Apple silicon and Homebrew's tmux; a password or ssh-agent sign-in on a Mac or a Windows host; the review notes at the report's end (the worker's own operations without a time limit on the host, the worker's slot, its start line, session options set once). `docs/images/social-preview.png` still says "Linux hosts"; it is uploaded by hand. See the [plan](plans/2026-12-12-host-platforms.md). |
-| 24 | Links over several rows | hands | OSC 8 links on tmux 3.6, shipped with 0.3.13: Ctrl+click on a wrapped link in the app window by hand (see the note). |
-| 25 | Appearance: six themes (spec 2026-12-14) | hands | Shipped with 0.3.16 (PR #150). The decisions of [spec](specs/2026-12-14-appearance-themes-design.md) §2 are the author's; the maintainer let the work merge and ship without answering them one by one. By hand: the page and the five new terminal palettes in the app window, with real agents, a screen reader and a Windows contrast theme (hand acceptance §1 and the Narrator step). |
+| 22 | "New session" dialog (spec 2026-12-06) | decision | The checks at the real window, on an Android device and with a screen reader are waived (note 7); the dot-name rule (spec §9 item 5) waits for D4. |
+| 23 | Hosts on macOS and Windows (spec 2026-12-12) | open | Shipped with 0.3.14. Windows hosts work through psmux 3.4.0 and one PowerShell worker per connection (PR #139, spec §10): the session list with Claude's status, folders, a new folder, a new session, a terminal by name, ending a session, and the host check. Since PR #146 the host check warns about an SSH account with administrator rights instead of blocking it, and no command refuses such an account (spec §5, §10.5; the maintainer's decision of 2026-12-14). macOS hosts work as Linux hosts do, with the process facts from `ps` and `lsof` (PR #140 and #145, spec §11 and §12); the start time to the second was accepted on 2026-12-14. tmux 3.8 and 3.8a are measured versions (PR #144). The texts, the README and the host guide name all three systems (PR #146). A final check on 2026-12-14 (PR #148, spec §13, [report](messungen/messung-2026-12-14-host-platforms-final-check.md)) ran everything again on all four test hosts, also on the tmux 3.3a VM that was missing for phases 3b and 4, and fixed six findings, five in the app and one in a test, shipped with 0.3.15: on Windows a program installed after the connection began was not found (psmux after "Check again"), and an ended program whose child kept its output open could cost the worker; on macOS the scripts found `ps`, `date` and `lsof` through the account's `PATH`, the pane details took longer than their second from about eight panes on, and the host check tested `TMPDIR` for the socket folder; the stall test now fills the ack window on a Mac, where the guard works. The hand acceptance with keyboard and screen reader on both systems is waived (note 7). Open: the attach confirmation and the history when a Windows terminal opens; Codex and Grok on Windows; Apple silicon and Homebrew's tmux; a password or ssh-agent sign-in on a Mac or a Windows host; the review notes at the report's end (the worker's own operations without a time limit on the host, the worker's slot, its start line, session options set once). `docs/images/social-preview.png` still says "Linux hosts"; it is uploaded by hand. See the [plan](plans/2026-12-12-host-platforms.md). |
+| 24 | Links over several rows | waived | OSC 8 links on tmux 3.6, shipped with 0.3.13; the Ctrl+click on a wrapped link in the app window by hand is waived (note 7). |
+| 25 | Appearance: six themes (spec 2026-12-14) | decision | Shipped with 0.3.16 (PR #150). The decisions of [spec](specs/2026-12-14-appearance-themes-design.md) §2 are the author's; the maintainer let the work merge and ship without answering them one by one, and they wait for D4. The hand check of the page and the five new terminal palettes (hand acceptance §1 and the Narrator step) is waived (note 7). |
+| 26 | Shift+Enter | open | Shift+Enter sends the message instead of starting a new line. Measure `ESC CR` and a line feed on the test hosts, then a pull request (train A2, see the note). |
 
 ## Notes
 
@@ -84,6 +88,14 @@ The full German text of each point, as of 2026-12-08, is in the
   point is given up (see 18). A second computer: install from the README only,
   sign in with `id_rsa`, ed25519 and password, a session started by hand with
   status, uninstall.
+  - **Closed on 2026-12-19.** The maintainer wrote (translated) that the hand
+    checks are done, that they will report anything wrong, and that there is
+    no time to test in detail. No check was run, and the log of the hand
+    acceptance gets no row. The points whose only open step was such a check
+    say `waived`; their decisions stay open (D4 of the
+    [roadmap after 0.3.16](plans/2026-12-19-roadmap-after-0.3.16.md)). A
+    release no longer waits for a hand appointment; from train C on, the
+    automated window run (P5) takes its place.
 - **8.** Step 3 (eight tiles per host) is
   [accepted](messungen/messung-2026-10-21-acht-kacheln.md). Step 2, the
   motion ([grid spec](specs/2026-10-19-dynamisches-raster-design.md) §6 and
@@ -126,7 +138,11 @@ The full German text of each point, as of 2026-12-08, is in the
   and ecdsa 0.17.1 for RUSTSEC-2026-0662 shipped with 0.3.12 inside the
   release pull request #133, an exception to this rule: the audit found the
   advisory during the release. `vendor/russh/Cargo.lock` (upstream's file,
-  not used by this workspace) still names the old versions. Open:
+  not used by this workspace) still names the old versions. Dependabot #23
+  of 2026-12-17: Vite 8.3.6, GHSA-p4f5-76q4-ffq7, critical. It hits only a
+  Vite dev server that the network can reach, here only while
+  `TAURI_DEV_HOST` is set (`tauri android dev`); `npm audit --omit=dev` finds
+  nothing, and the full audit fails from the weekly run of 2026-12-21. Open:
   Jackson 2.15.3 on Android (not reachable,
   [`SECURITY.md`](../SECURITY.md)); Tauri v3 and
   TypeScript 7 (upstream); Rust 1.99 when a crate needs it; 22 scripts with
@@ -287,7 +303,22 @@ The full German text of each point, as of 2026-12-08, is in the
     - A break inside the host name asks first.
     - A later row that reads like a host name without a scheme still
       counts; the first row shows the real host.
-  - **Still to check:** a Ctrl+click in the app window, by hand.
+  - **Still to check:** a Ctrl+click in the app window, by hand (waived on
+    2026-12-19, note 7).
+- **26.** Reported by the maintainer on 2026-12-19: in a session, Shift+Enter
+  sends the message, where a native terminal starts a new line.
+  - **Cause:** xterm.js 6.0.0 encodes Enter as CR whether Shift is held or
+    not; only Alt gives `ESC CR`. The key handler in `src/terminal.ts`
+    (`attachCustomKeyEventHandler`) passes Shift+Enter on unchanged, so the
+    agent sees a plain Enter.
+  - **What Claude Code expects:** its own `/terminal-setup` binds Shift+Enter
+    in VS Code to `\u001b\r` (`ESC CR`), as the installed binary shows.
+  - **Before the fix:** the sequence reaches whatever runs in the tile,
+    through tmux or psmux. A measurement on the test hosts compares `ESC CR`
+    with a line feed in Claude Code, Codex, bash, zsh and PowerShell under
+    psmux; readline may bind Meta-Return.
+  - **Until then, not tried in the app:** Alt+Enter (xterm already sends
+    `ESC CR`), `\` and then Enter, or Ctrl+J.
 
 ## Last check
 
