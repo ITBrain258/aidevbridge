@@ -15,15 +15,17 @@ versions 0.1.1 and 0.1.2 were private, under the name agentbridge.
 The numbers stay: code, workflows and other documents cite them. Status is
 one of `open`, `decision` (waits for the maintainer's decision), `hands`
 (waits for the maintainer's hands: a hand check, a console click, an admin
-step), `waived` (a hand check the maintainer closed on 2026-12-19 without
-running it, see note 7), `deferred` or `done`.
+step), `waived` (a hand check the maintainer closed on 2026-12-19 without a
+detailed run and without a recorded result, see note 7), `deferred` or
+`done`.
 Train 2 (comments and docs in English) finished on 2026-12-08; the
 [train 2 ledger](plans/2026-12-07-train-2-ledger.md) keeps what is left for
 a later decision and its findings 1 to 30. The code freeze that began on
 2026-12-07 ended on 2026-12-09 after release 0.3.11, on the maintainer's word. The packages Z3.x and Z4.x
-are in the [roadmap of 2026-11-23](plans/2026-11-23-fahrplan.md); since
-2026-12-19 the [roadmap after 0.3.16](plans/2026-12-19-roadmap-after-0.3.16.md)
-sets their order and holds the decisions D1 to D6.
+are in the [roadmap of 2026-11-23](plans/2026-11-23-fahrplan.md). The
+[roadmap after 0.3.16](plans/2026-12-19-roadmap-after-0.3.16.md) of
+2026-12-19 proposes their order; its decisions D1 to D6 wait for the
+maintainer.
 The full German text of each point, as of 2026-12-08, is in the
 [archive](plans/2026-12-08-stand-archiv.md), with the decisions and checks.
 
@@ -35,10 +37,10 @@ The full German text of each point, as of 2026-12-08, is in the
 | 4 | M2 gate (reconnect) | done | Accepted on 2026-10-24; self-healing only for keys and ssh-agent. |
 | 5 | M3 and Windows polish | open | Log file (Z3.10) and winget (Z3.11) in train 3. |
 | 6 | Delivery and licenses | waived | The check of the setup EXE built with NSIS 3.13 is waived (note 7). |
-| 7 | Real acceptance runs | waived | Closed by the maintainer on 2026-12-19 without a detailed run (note 7). From train C on, the automated window run (P5) takes the appointment's place. |
+| 7 | Real acceptance runs | waived | Closed by the maintainer on 2026-12-19 without a detailed run (note 7). The roadmap after 0.3.16 proposes the automated window run (P5) in the appointment's place (D3). |
 | 8 | Grid | open | The motion step (step 2) is still open and needs its own plan. |
-| 9 | macOS | waived | The acceptance at the window of a Mac (macOS spec §9) is waived (note 7); the Mac parts of Z3.4 and Z3.7 are checked on the test Mac. |
-| 10 | Review of 2026-10-26 | decision | Hand acceptance §10 is waived (note 7); U1 and U2 stand. The `#` rule waits for D4 of the roadmap after 0.3.16. |
+| 9 | macOS | waived | The acceptance at the window of a Mac (macOS spec §9) is waived (note 7); the Mac parts of Z3.4 and Z3.7 would get the CI build and install test only, the window stays unverified. |
+| 10 | Review of 2026-10-26 | decision | Hand acceptance §10 is waived (note 7); U1 and U2 stand. The `#` rule and U5 wait for D4 of the roadmap after 0.3.16. |
 | 11 | Android | deferred | The device test of `STALL_TIMEOUT` is waived (note 7); the Play Console steps wait for testers. |
 | 12 | Dependencies | open | Vite 8.3.6 (GHSA-p4f5-76q4-ffq7, only the dev server) gets its own pull request (train A1). Jackson 2.18.11 (Z1.5) waits for D5, no longer for a device test. |
 | 13 | Review of 2026-11-03, deferred | deferred | None until `IdentityAgent` (Z3.4) or Linux packages (Z4.8) bring it back; the macOS part is hand acceptance §11 step 5. |
@@ -90,12 +92,14 @@ The full German text of each point, as of 2026-12-08, is in the
   status, uninstall.
   - **Closed on 2026-12-19.** The maintainer wrote (translated) that the hand
     checks are done, that they will report anything wrong, and that there is
-    no time to test in detail. No check was run, and the log of the hand
-    acceptance gets no row. The points whose only open step was such a check
-    say `waived`; their decisions stay open (D4 of the
-    [roadmap after 0.3.16](plans/2026-12-19-roadmap-after-0.3.16.md)). A
-    release no longer waits for a hand appointment; from train C on, the
-    automated window run (P5) takes its place.
+    no time to test in detail. No result was recorded, and the log of the
+    hand acceptance gets no row. The points whose only open step was such a
+    check say `waived`; their decisions stay open (D4 of the
+    [roadmap after 0.3.16](plans/2026-12-19-roadmap-after-0.3.16.md)). The
+    plan proposes (D3) that a release no longer waits for a hand appointment
+    and that, from train C on, the automated window run (P5) takes its
+    place; WKWebView, an Android device and a screen reader would then stay
+    unchecked.
 - **8.** Step 3 (eight tiles per host) is
   [accepted](messungen/messung-2026-10-21-acht-kacheln.md). Step 2, the
   motion ([grid spec](specs/2026-10-19-dynamisches-raster-design.md) §6 and

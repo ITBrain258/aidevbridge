@@ -1,6 +1,7 @@
 # Roadmap after 0.3.16 (plan of 2026-12-19)
 
-From here on this plan sets the order of the work. The package numbers of the
+This plan proposes the order of the work from here on; its decisions D1 to D6
+(section 5) wait for the maintainer. The package numbers of the
 [roadmap of 2026-11-23](2026-11-23-fahrplan.md) (Z3.x, Z4.x, P1 to P6) and
 its decisions E1 to E12 stay. Where this plan says nothing, the old one
 applies. The open points are numbered as in [`stand.md`](../stand.md).
@@ -31,25 +32,27 @@ checks are done; if something is wrong, they will report it; there is no time
 to test in detail.
 
 **What it is and what it is not.**
-- It is a decision, not a result. No check was run, and the log of the
+- It is a decision, not a result: the checks were closed without a detailed
+  run, no result was recorded, and the log of the
   [hand acceptance](../abnahme-handarbeit.md) gets no row.
 - `stand.md` marks the points it closes with the new status `waived`.
-- It does not settle the four small decisions of section 5, D4.
+- It does not settle the five small decisions of section 5, D4.
 
-**The release rule changes.** The appointment of the old roadmap's §5 is
-gone, and so is its step in the cadence of E2. A release now needs:
+**A proposed release rule (D3).** Without the appointment of the old
+roadmap's §5 and its step in the cadence of E2, a release would need:
 - green CI and the dry runs with **release**
 - the live suites against the test hosts whenever Rust changed
 - from train C on, the automated window run (P5)
 
-The tag stays the maintainer's go each time.
+The tag stays the maintainer's go each time. Section 6 names what this rule
+leaves unchecked.
 
 **The gates that needed a person:**
 
-| Gate | It held back | From now on |
+| Gate | It held back | Proposed |
 | --- | --- | --- |
 | Device test of `STALL_TIMEOUT` and of the APK (point 11) | Jackson 2.18.11 (Z1.5); Android in the background (Z4.6) | Jackson is updated without the device test (D5). Z4.6 stays parked until Play has testers. |
-| Acceptance at a Mac window (point 9) | the Mac parts of Z3.4 (`IdentityAgent`) and Z3.7 (Dock badge) | Built and checked on the Intel test Mac over SSH and in CI. Apple silicon stays unmeasured. |
+| Acceptance at a Mac window (point 9) | the Mac parts of Z3.4 (`IdentityAgent`) and Z3.7 (Dock badge) | Both are client features at the window. They get the CI build and install test only; the window stays unverified, and so does Apple silicon. |
 | A second computer, installed from the README only (point 7) | winget (Z3.11) | The Windows test host takes its place (D6). The winget pull request stays under the maintainer's account. |
 | A real screen reader | Shift+F10 (point 16) | Decided without it (D4). |
 | The social preview | the picture still says "Linux hosts" | Claude renders the new picture; the upload stays a click of the maintainer. |
@@ -189,12 +192,16 @@ for E11.
 | D1 | The order A, B, C, D, E, F (section 3) | Yes. |
 | D2 | Release 0.3.17 once A1 and A2 are merged | Yes. |
 | D3 | The release rule without the hand appointment (section 2) | Yes. |
-| D4 | The four small decisions still open | Keep each as built: the `#` rule as measured (point 10); Shift+F10 as it behaves today (point 16); a leading dot switches on "Show hidden entries" (point 22); the choices of the themes spec §2 as shipped (point 25). |
-| D5 | Jackson 2.18.11 on Android without a device test | Yes: the maintainer uses the APK daily and reports what breaks. |
+| D4 | The five small decisions still open | Keep each as built: the `#` rule as measured and typing ahead while a terminal opens (U5), both point 10; Shift+F10 as it behaves today (point 16); a leading dot switches on "Show hidden entries" (point 22); the choices of the themes spec §2 as shipped (point 25). |
+| D5 | Jackson 2.18.11 on Android without a device test | Yes: the APK is for the maintainer's own use, and they report what breaks. |
 | D6 | The Windows test host as the second computer for winget | Yes, when train E begins. |
 
 ## 6. Limits of this plan
 
+- What stays unchecked under the release rule of D3: P5 drives only the
+  Windows window (WebView2). WKWebView on macOS, an Android device and a
+  screen reader are checked by nothing in this plan; there the maintainer's
+  reports are the only signal.
 - The tmux versions of Debian 13 and Fedora 44 come from a note of
   2026-12-12 and were not checked again.
 - The usage figures are those of 2026-12-19: stars, forks and the
