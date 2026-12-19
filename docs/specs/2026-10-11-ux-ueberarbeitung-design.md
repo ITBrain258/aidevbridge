@@ -374,6 +374,20 @@ Fokus im Terminal:
 - **Fehlertexte:** `terminal.copyFailed` und `terminal.pasteFailed` statt
   `terminal.openFailed` (§10).
 
+**Addendum of 2026-12-19 (Shift+Enter, `docs/stand.md` point 26):**
+Shift+Enter, the main or the numpad Enter with Shift alone, sends `ESC CR`
+(`\x1b\r`) through the path of typed input; xterm.js gets `false` for the
+key and sends no CR. Claude Code and Codex start a new line on it. In other
+programs `ESC CR` acts as Alt+Enter: bash and PowerShell 5.1 ignore it, zsh
+starts a second line of the command, cmd runs the line, nano reports an
+unbindable key, and vi leaves insert mode. With Ctrl, Alt, Meta or AltGr, or
+during an input method composition, Enter stays with xterm.js. `ESC CR` goes
+out as an input of its own, because psmux 3.4.0 drops an ESC that follows
+other bytes of the same write. Settings → Shortcuts lists the key under
+"Inside a terminal". The maintainer chose `ESC CR` over a line feed on
+2026-12-19; the measurement is
+`docs/messungen/messung-2026-12-19-shift-enter.md`.
+
 ### 6.2 OSC 52
 
 - `term.parser.registerOscHandler(52, …)`, eigener Handler ohne neues Paket.

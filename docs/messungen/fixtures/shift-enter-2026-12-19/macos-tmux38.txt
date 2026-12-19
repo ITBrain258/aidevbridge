@@ -1,0 +1,35 @@
+# Test Mac: macOS 26.7.3 x86_64, tmux 3.8 (MacPorts), zsh 5.9 (emacs keymap, no EDITOR or VISUAL), Claude Code 2.1.346, which updated itself to 2.1.353 during the run.
+
+== zsh: 'echo eins', then ESC CR alone
+<user>@<machine> ~ % echo eins
+
+== zsh: then 'echo zwei'
+<user>@<machine> ~ % echo eins
+echo zwei
+
+== zsh: then CR alone
+<user>@<machine> ~ % echo eins
+echo zwei
+eins
+zwei
+<user>@<machine> ~ %
+
+== Claude Code: 'zeile eins', then ESC CR alone
+
+
+                                        ✔ Update installed · /restart to apply
+────────────────────────────────────────────────────────────────────────────────
+❯ zeile eins
+
+────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on
+
+== Claude Code: then 'zeile zwei'
+
+
+                                        ✔ Update installed · /restart to apply
+────────────────────────────────────────────────────────────────────────────────
+❯ zeile eins
+  zeile zwei
+────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on

@@ -239,6 +239,29 @@ export function isPlainCtrlAppKey(event: KeyboardEvent): boolean {
   );
 }
 
+/** What Shift+Enter sends in place of Enter (UX spec §6.1, addendum of
+ * 2026-12-19; `docs/stand.md` point 26). xterm.js encodes Enter as CR whether
+ * Shift is held or not, so an agent saw a plain Enter and sent the message.
+ * ESC CR is the sequence Claude Code's own `/terminal-setup` binds to
+ * Shift+Enter; Claude Code and Codex start a new line on it
+ * (`docs/messungen/messung-2026-12-19-shift-enter.md`). */
+export const SHIFT_ENTER_SEQUENCE = "\x1b\r";
+
+/** `true` for Shift+Enter with no other modifier, the main or the numpad
+ * Enter. Not during an input method composition: there Enter belongs to the
+ * input method. */
+export function isShiftEnter(event: KeyboardEvent): boolean {
+  return (
+    event.key === "Enter" &&
+    event.shiftKey &&
+    !event.ctrlKey &&
+    !event.altKey &&
+    !event.metaKey &&
+    !event.getModifierState("AltGraph") &&
+    !event.isComposing
+  );
+}
+
 /** What a font size key does (UX spec §6.7). */
 export type FontSizeChange = "larger" | "smaller" | "reset";
 

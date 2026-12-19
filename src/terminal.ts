@@ -11,7 +11,14 @@ import { SearchAddon } from "@xterm/addon-search";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { fontSizeKeyChange, isAppChord, isPlainCtrlAppKey, matchAction } from "./keymap";
+import {
+  SHIFT_ENTER_SEQUENCE,
+  fontSizeKeyChange,
+  isAppChord,
+  isPlainCtrlAppKey,
+  isShiftEnter,
+  matchAction,
+} from "./keymap";
 import { clipboardKeyAction, decodeOsc52, sanitizePaste } from "./terminal-clipboard";
 import { FitWithoutScrollbar } from "./terminal-fit";
 import { linkShowsTarget, rangeShowsTarget } from "./terminal-links";
@@ -706,9 +713,10 @@ export function mountTerminal(
   // `navigator.clipboard.readText()`.
   //
   // Then the app's keys: xterm gets `false` for every Ctrl+Shift chord, and
-  // for Ctrl+, and the font size keys (UX spec §8.3). Every other
-  // combination, Ctrl+C without a selection, Ctrl+A, Alt+B and every AltGr
-  // character included, gets `true` and goes to the terminal unchanged.
+  // for Ctrl+, and the font size keys (UX spec §8.3). Shift+Enter sends its
+  // own sequence (below). Every other combination, Ctrl+C without a
+  // selection, Ctrl+A, Alt+B and every AltGr character included, gets `true`
+  // and goes to the terminal unchanged.
   // `isAppChord` checks ONLY the modifiers, not whether the chord is bound:
   // the whole Ctrl+Shift space belongs to the app, an unbound chord too (see
   // `keymap.ts`). Without this rule, either the app would swallow a key of
@@ -731,6 +739,17 @@ export function mountTerminal(
     // and AltGr drop out of both checks, so `}` on AltGr+0 still goes to the
     // terminal.
     if (isPlainCtrlAppKey(event) || fontSizeKeyChange(event) !== null) return false;
+    // Shift+Enter starts a new line in an agent (UX spec §6.1, addendum of
+    // 2026-12-19). The sequence goes the way of typed input. xterm gets `false`
+    // for keydown, keypress and keyup alike, or its keypress path would still
+    // send CR; `preventDefault` keeps the browser from raising that keypress.
+    if (isShiftEnter(event)) {
+      if (event.type === "keydown") {
+        event.preventDefault();
+        term.input(SHIFT_ENTER_SEQUENCE, true);
+      }
+      return false;
+    }
     if (!isAppChord(event)) return true;
     if (event.type === "keydown") {
       event.preventDefault();
@@ -1138,9 +1157,10 @@ export function mountTerminal(
 
   /** Queues input for an attached channel. A small input joins the last
    * waiting job as long as both may be merged and fit together. Input larger
-   * than `INPUT_CHUNK_BYTES` and input marked `whole` (the buffer from before
-   * attaching) never absorb later input, so that their failure does not also
-   * drop what is typed after them. */
+   * than `INPUT_CHUNK_BYTES` and input marked `whole` never join an earlier
+   * job or absorb later input. The buffer from before attaching is `whole`,
+   * so that its failure does not also drop what is typed after it; so is ESC
+   * CR (see `term.onData`). */
   function enqueueInput(encoded: Uint8Array, whole: boolean): void {
     if (encoded.length === 0) return;
     const mergeable = !whole && encoded.length <= INPUT_CHUNK_BYTES;
@@ -1187,6 +1207,11 @@ export function mountTerminal(
   // always on the desktop, input stays unchanged. A paste (`pasting`, see
   // `pasteText`) never takes the latch, and `consumeModifiers` leaves escape
   // sequences such as xterm's answers alone.
+  //
+  // ESC CR, from Shift+Enter or xterm's Alt+Enter, goes out as a send of its
+  // own: psmux 3.4.0 drops an ESC that follows other bytes of the same write,
+  // and the program then gets a plain Enter
+  // (`docs/messungen/messung-2026-12-19-shift-enter.md`).
   term.onData((data) => {
     if (disposed || channelClosed) return;
     const encoded = new TextEncoder().encode(pasting ? data : consumeModifiers(data));
@@ -1194,7 +1219,7 @@ export function mountTerminal(
       pendingInput?.push(encoded);
       return;
     }
-    enqueueInput(encoded, false);
+    enqueueInput(encoded, data === SHIFT_ENTER_SEQUENCE);
   });
 
   // The native paste of the keys: this listener catches it in the capture

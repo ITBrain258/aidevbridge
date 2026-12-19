@@ -57,7 +57,7 @@ The full German text of each point, as of 2026-12-08, is in the
 | 23 | Hosts on macOS and Windows (spec 2026-12-12) | open | Shipped with 0.3.14. Windows hosts work through psmux 3.4.0 and one PowerShell worker per connection (PR #139, spec §10): the session list with Claude's status, folders, a new folder, a new session, a terminal by name, ending a session, and the host check. Since PR #146 the host check warns about an SSH account with administrator rights instead of blocking it, and no command refuses such an account (spec §5, §10.5; the maintainer's decision of 2026-12-14). macOS hosts work as Linux hosts do, with the process facts from `ps` and `lsof` (PR #140 and #145, spec §11 and §12); the start time to the second was accepted on 2026-12-14. tmux 3.8 and 3.8a are measured versions (PR #144). The texts, the README and the host guide name all three systems (PR #146). A final check on 2026-12-14 (PR #148, spec §13, [report](messungen/messung-2026-12-14-host-platforms-final-check.md)) ran everything again on all four test hosts, also on the tmux 3.3a VM that was missing for phases 3b and 4, and fixed six findings, five in the app and one in a test, shipped with 0.3.15: on Windows a program installed after the connection began was not found (psmux after "Check again"), and an ended program whose child kept its output open could cost the worker; on macOS the scripts found `ps`, `date` and `lsof` through the account's `PATH`, the pane details took longer than their second from about eight panes on, and the host check tested `TMPDIR` for the socket folder; the stall test now fills the ack window on a Mac, where the guard works. The hand acceptance with keyboard and screen reader on both systems is waived (note 7). Open: the attach confirmation and the history when a Windows terminal opens; Codex and Grok on Windows; Apple silicon and Homebrew's tmux; a password or ssh-agent sign-in on a Mac or a Windows host; the review notes at the report's end (the worker's own operations without a time limit on the host, the worker's slot, its start line, session options set once). `docs/images/social-preview.png` still says "Linux hosts"; it is uploaded by hand. See the [plan](plans/2026-12-12-host-platforms.md). |
 | 24 | Links over several rows | waived | OSC 8 links on tmux 3.6, shipped with 0.3.13; the Ctrl+click on a wrapped link in the app window by hand is waived (note 7). |
 | 25 | Appearance: six themes (spec 2026-12-14) | done | Shipped with 0.3.16 (PR #150). The decisions of [spec](specs/2026-12-14-appearance-themes-design.md) §2 are the author's; the maintainer let the work merge and ship without answering them one by one, and kept them as shipped on 2026-12-19 (D4). The hand check of the page and the five new terminal palettes (hand acceptance §1 and the Narrator step) is waived (note 7). |
-| 26 | Shift+Enter | open | Shift+Enter sends the message instead of starting a new line. Measure `ESC CR` and a line feed on the test hosts, then a pull request (train A2, see the note). |
+| 26 | Shift+Enter | open | Shift+Enter sends the message instead of starting a new line. Measured on all four test hosts; the maintainer chose `ESC CR`; fix in a pull request (train A2, see the note). |
 
 ## Notes
 
@@ -316,16 +316,20 @@ The full German text of each point, as of 2026-12-08, is in the
   sends the message, where a native terminal starts a new line.
   - **Cause:** xterm.js 6.0.0 encodes Enter as CR whether Shift is held or
     not; only Alt gives `ESC CR`. The key handler in `src/terminal.ts`
-    (`attachCustomKeyEventHandler`) passes Shift+Enter on unchanged, so the
-    agent sees a plain Enter.
-  - **What Claude Code expects:** its own `/terminal-setup` binds Shift+Enter
-    in VS Code to `\u001b\r` (`ESC CR`), as the installed binary shows.
-  - **Before the fix:** the sequence reaches whatever runs in the tile,
-    through tmux or psmux. A measurement on the test hosts compares `ESC CR`
-    with a line feed in Claude Code, Codex, bash, zsh and PowerShell under
-    psmux; readline may bind Meta-Return.
-  - **Until then, not tried in the app:** Alt+Enter (xterm already sends
-    `ESC CR`), `\` and then Enter, or Ctrl+J.
+    (`attachCustomKeyEventHandler`) passed Shift+Enter on unchanged, so the
+    agent saw a plain Enter.
+  - **Measured** on the Linux VMs (tmux 3.3a, 3.6), the test Mac (tmux 3.8)
+    and the Windows test host (psmux 3.4.0), see
+    `docs/messungen/messung-2026-12-19-shift-enter.md`. `ESC CR` and a line
+    feed both start a new line in Claude Code and Codex; elsewhere neither
+    is harmless everywhere (vi leaves insert mode on `ESC CR`, nano runs
+    Justify on a line feed, bash runs the line on a line feed).
+  - **Decided:** the maintainer chose `ESC CR` everywhere on 2026-12-19, the
+    sequence Claude Code's `/terminal-setup` binds.
+  - **psmux:** 3.4.0 drops an ESC that follows other bytes of the same
+    write, so the app sends `ESC CR` as an input of its own.
+  - **Still to check:** one press in the app's window; Codex on the Mac and
+    on Windows.
 
 ## Last check
 

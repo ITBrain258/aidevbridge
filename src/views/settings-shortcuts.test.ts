@@ -86,6 +86,7 @@ describe("settings-shortcuts (settings framework spec 2026-09-14 §6)", () => {
       ["Move focus to sidebar", ["Ctrl", "Shift", "E"]],
       ["Copy", ["Ctrl", "C", "Ctrl", "Shift", "C", "Ctrl", "Insert"]],
       ["Paste", ["Ctrl", "V", "Ctrl", "Shift", "V", "Shift", "Insert"]],
+      ["New line in Claude Code and Codex", ["Shift", "Enter"]],
       ["Search", ["Ctrl", "Shift", "F"]],
       ["Close terminal (session keeps running)", ["Ctrl", "Shift", "W"]],
       ["Select while a program uses the mouse", ["Shift", "Drag"]],

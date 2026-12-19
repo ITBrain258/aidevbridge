@@ -1,0 +1,109 @@
+# Windows test host: Windows 11 Pro 26300, standard account, cmd as the SSH default shell, psmux 3.4.0, Windows PowerShell 5.1 with PSReadLine 2.0.0, Claude Code 2.1.346, which updated itself to 2.1.353 during the run.
+# key-events.ps1 writes each console key event as Key|Modifiers|code of KeyChar.
+
+== key events through psmux: 'f ESC CR', 'G', 'ESC CR h', 'I', 'a ESC CR b', 'J', 'ESC CR', 'K', each in one write
+start
+F|0|102
+Enter|0|13
+G|Shift|71
+Enter|Alt|13
+H|0|104
+I|Shift|73
+A|0|97
+Enter|0|13
+B|0|98
+J|Shift|74
+Enter|Alt|13
+K|Shift|75
+
+== key events through psmux: 'm', 50 ms, 'ESC CR', 50 ms, 'n' as three writes
+start
+M|0|109
+Enter|Alt|13
+N|0|110
+
+== key events through psmux: the same with 10 ms gaps five times, then with 2 ms gaps five times
+start
+M|0|109
+Enter|Alt|13
+N|0|110
+M|0|109
+Enter|Alt|13
+N|0|110
+M|0|109
+Enter|Alt|13
+N|0|110
+M|0|109
+Enter|Alt|13
+N|0|110
+M|0|109
+Enter|Alt|13
+N|0|110
+P|0|112
+Enter|Alt|13
+Q|0|113
+P|0|112
+Enter|Alt|13
+Q|0|113
+P|0|112
+Enter|Alt|13
+Q|0|113
+P|0|112
+Enter|Alt|13
+Q|0|113
+P|0|112
+Enter|Alt|13
+Q|0|113
+
+== key events over plain ssh -tt, no psmux: 'a ESC CR b' in one write, then 'ESC CR', then 'c'
+start
+A|0|97
+Enter|Alt|13
+B|0|98
+Enter|Alt|13
+C|0|99
+
+== PowerShell: 'echo eins', then ESC CR alone (the pane held an earlier 'echo zwei')
+PS C:\Users\<std>> echo zwei
+zwei
+PS C:\Users\<std>> echo eins
+
+== PowerShell: then 'echo zwei'
+PS C:\Users\<std>> echo zwei
+zwei
+PS C:\Users\<std>> echo einsecho zwei
+
+== PowerShell: then CR alone
+PS C:\Users\<std>> echo zwei
+zwei
+PS C:\Users\<std>> echo einsecho zwei
+einsecho
+zwei
+PS C:\Users\<std>>
+
+== cmd: 'echo eins', then ESC CR alone
+Microsoft Windows [Version <host>]
+(c) Microsoft Corporation. All rights reserved.
+
+<std>@<machine> C:\Users\<std>>echo eins
+eins
+
+<std>@<machine> C:\Users\<std>>
+
+== Claude Code: 'zeile eins', then ESC CR alone
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ zeile eins
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on                                                              ✔ Update installed · Restart to update
+                                                                                             ctrl+g to edit in Notepad
+
+== Claude Code: then 'zeile zwei'
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ zeile eins
+  zeile zwei
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on                                                              ✔ Update installed · Restart to update

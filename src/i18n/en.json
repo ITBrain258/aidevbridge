@@ -418,6 +418,7 @@
   "settings.shortcut.sidebar.focus": "Move focus to sidebar",
   "settings.shortcut.clipboard.copy": "Copy",
   "settings.shortcut.clipboard.paste": "Paste",
+  "settings.shortcut.newLine": "New line in Claude Code and Codex",
   "settings.shortcut.search.local": "Search",
   "settings.shortcut.session.close": "Close terminal (session keeps running)",
   "settings.shortcut.mouseSelect": "Select while a program uses the mouse",

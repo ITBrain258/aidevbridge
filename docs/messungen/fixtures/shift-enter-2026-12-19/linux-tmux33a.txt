@@ -1,0 +1,9 @@
+# Linux VM: Debian 12, tmux 3.3a, escape-time 500, bash 5.2.15.
+
+== bash: 'echo eins', then ESC CR alone
+<user>@<machine>:~$ echo eins
+
+== bash: then CR alone
+<user>@<machine>:~$ echo eins
+eins
+<user>@<machine>:~$
