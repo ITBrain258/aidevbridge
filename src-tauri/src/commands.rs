@@ -1166,14 +1166,6 @@ pub struct HostKeyRequest {
     pub key_type: String,
     pub fingerprint: String,
     pub expires_at_unix_ms: u64,
-    /// Key types under which `known_hosts` already knows this host
-    /// (`known_hosts::key_types_for`). Empty when the host has no entry at
-    /// all (a real first contact); not empty when the server offers a type
-    /// OTHER than the stored ones (`lookup` gives `Unknown` for that, not
-    /// `Mismatch`; see the doc comment of `key_types_for`). The frontend then
-    /// shows an extra note, so that the user does not take it for a plain
-    /// first contact.
-    pub known_key_types: Vec<String>,
 }
 
 /// Abstraction over "report a host key prompt to the WebView", the same
@@ -1397,7 +1389,6 @@ impl HostKeyPolicy for TofuPolicy {
             key_type: key_type.to_string(),
             fingerprint,
             expires_at_unix_ms,
-            known_key_types: known_hosts::key_types_for(&self.known_hosts_text, host, port),
         };
         if !self.sink.request(&request) {
             guard.event.reason = "unavailable";
@@ -1430,36 +1421,48 @@ impl HostKeyPolicy for TofuPolicy {
             .get_or_init(|| Arc::new(tokio::sync::Semaphore::new(8)))
             .clone();
         let path = self.known_hosts_path.clone();
-        let line = known_hosts::format_entry(host, port, key_type, key_b64);
-        let sink = self.sink.clone();
-        let owned_host = host.to_string();
+        let (owned_host, owned_type, owned_key) =
+            (host.to_string(), key_type.to_string(), key_b64.to_string());
         let launched = self
             .control
             .with_active(|| match slots.try_acquire_owned() {
                 Ok(permit) => Some(tokio::task::spawn_blocking(move || {
                     let _permit = permit;
-                    if let Err(error) = known_hosts::append_entry(&path, &line) {
-                        sink.notify_persist_failed(&owned_host, port, &error.to_string());
-                    }
+                    known_hosts::append_if_still_unknown(
+                        &path,
+                        &owned_host,
+                        port,
+                        &owned_type,
+                        &owned_key,
+                    )
                 })),
                 Err(_) => None,
             });
-        match launched {
-            Ok(Some(job)) => {
-                if matches!(self.control.wait_total(job).await, Ok(Err(_))) {
-                    self.sink.notify_persist_failed(
-                        host,
-                        port,
-                        "Host key persistence worker failed.",
-                    );
-                }
-            }
-            Ok(None) => self.sink.notify_persist_failed(
-                host,
-                port,
-                "Too many host key writes are already pending.",
-            ),
+        // The file is read again before the entry is written (point 15 of
+        // the review of 2026-11-10): if it lists the host with another key
+        // by now, the trusted key is a changed key after all and the
+        // connection is refused as one. A failed read or write keeps the
+        // connection, as the user trusted the key, and is reported.
+        let persisted = match launched {
+            Ok(Some(job)) => match self.control.wait_total(job).await {
+                Ok(Ok(result)) => result,
+                Ok(Err(_)) => Err(anyhow::anyhow!("Host key persistence worker failed.")),
+                Err(_) => return false,
+            },
+            Ok(None) => Err(anyhow::anyhow!(
+                "Too many host key writes are already pending."
+            )),
             Err(_) => return false,
+        };
+        match persisted {
+            Ok(known_hosts::Confirmation::Changed) => {
+                *self.last_decision.lock().unwrap() = Some(HostKeyDecision::Mismatch);
+                return false;
+            }
+            Ok(known_hosts::Confirmation::Appended | known_hosts::Confirmation::AlreadyKnown) => {}
+            Err(error) => self
+                .sink
+                .notify_persist_failed(host, port, &format!("{error:#}")),
         }
         true
     }

@@ -270,7 +270,7 @@ async fn tofu_policy_rejects_a_changed_key_behind_a_hashed_entry_without_prompti
 
 /// `Unknown` asks exactly ONE question, and an explicit
 /// `respond_host_key(..., true)` makes `decide()` return `true` AND really
-/// persists the accepted key in `known_hosts` (`append_entry`). A second
+/// persists the accepted key in `known_hosts` (`append_if_still_unknown`). A second
 /// `std::thread` answers while `decide()` waits asynchronously. The
 /// connection may go on only after the explicit answer.
 #[tokio::test]
@@ -332,6 +332,68 @@ async fn tofu_policy_prompts_on_unknown_and_an_explicit_accept_persists_the_key(
 
 /// The counterpart: an explicit reject makes `decide()` return `false` and
 /// persists NOTHING.
+/// Point 15 of the review of 2026-11-10: the file is read again before the
+/// accepted key is written. What another program wrote while the question
+/// was open decides: another key for the host refuses the trusted one as a
+/// changed key, and the same key is not written twice.
+#[tokio::test]
+async fn tofu_policy_reads_known_hosts_again_before_writing_the_accepted_key() {
+    for (written_meanwhile, expect_accept, expect_decision) in [
+        (
+            "10.0.9.8 ssh-ed25519 AAAAOTHERKEY\n",
+            false,
+            HostKeyDecision::Mismatch,
+        ),
+        (
+            "10.0.9.8 ecdsa-sha2-nistp256 AAAAOTHERTYPE\n",
+            false,
+            HostKeyDecision::Mismatch,
+        ),
+        (
+            "10.0.9.8 ssh-ed25519 AAAAACCEPTME\n",
+            true,
+            HostKeyDecision::Known,
+        ),
+    ] {
+        let (req_tx, req_rx) = std::sync::mpsc::channel::<HostKeyRequest>();
+        let path = unique_temp_known_hosts_path("reread");
+        let state = Arc::new(AppState::default());
+        // The decision reads the empty file of the start: Unknown.
+        let p = TofuPolicy::new(
+            String::new(),
+            path.clone(),
+            state.clone(),
+            Arc::new(ChannelSink(req_tx)),
+            Duration::from_secs(5),
+        );
+        let write_path = path.clone();
+        let responder = std::thread::spawn(move || {
+            let req = req_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            std::fs::write(&write_path, written_meanwhile).unwrap();
+            assert!(respond_host_key_impl(&state, req.request_id, true).is_ok());
+        });
+        let accepted = p
+            .decide("10.0.9.8", 22, "ssh-ed25519", "AAAAACCEPTME")
+            .await;
+        tokio::task::spawn_blocking(move || responder.join())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(accepted, expect_accept, "{written_meanwhile}");
+        assert_eq!(
+            p.last_decision(),
+            Some(expect_decision),
+            "{written_meanwhile}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            written_meanwhile,
+            "nothing is appended to a file that knows the host by now"
+        );
+        let _ = std::fs::remove_file(&path);
+    }
+}
+
 #[tokio::test]
 async fn tofu_policy_prompts_on_unknown_and_an_explicit_reject_does_not_persist() {
     let (req_tx, req_rx) = std::sync::mpsc::channel::<HostKeyRequest>();
