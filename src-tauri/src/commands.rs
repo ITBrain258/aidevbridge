@@ -750,10 +750,11 @@ fn owns_current_entry(current_generation: Option<u64>, my_generation: u64) -> bo
 /// `&'static str`, so the detail that `KeyUnreadable(detail)`,
 /// `AgentUnavailable(detail)` and the other variants carry is LOST here: the
 /// failed path, the operating system error, the method that was tried.
-/// `e.to_string()` would have passed it on. There is no log file to get it
-/// back from. The message is better for the user and worse for a bug report;
-/// only once there is a place for it (a log file or a detail field in the
-/// DTO) is it worth carrying the detail as well.
+/// `e.to_string()` would have passed it on. The log file has only the
+/// error's code (log file spec 2026-12-19 §3.2), so it holds no detail
+/// either. The message is better for the user and worse for a bug report;
+/// only once there is a place for it (a detail field in the DTO) is it worth
+/// carrying the detail as well.
 fn auth_error_message(e: &anyhow::Error) -> String {
     match e.downcast_ref::<AuthError>() {
         Some(auth) => auth.user_message().to_string(),
@@ -1213,14 +1214,22 @@ impl HostKeyRequestSink for AppHandle {
     }
 
     fn control_state(&self, event: ControlStateEvent) {
+        crate::event_log::event(
+            "control_state",
+            Some(&event.host_id),
+            &[("state", event.state.name())],
+        );
         let _ = self.emit("control://state", event);
     }
 
     fn terminal_transport_lost(&self, event: TerminalTransportLostEvent) {
+        crate::event_log::event("transport_lost", Some(&event.host_id), &[]);
         let _ = self.emit("terminal://transport-lost", event);
     }
 
+    /// `host` is the host's name, so the log file gets only that it failed.
     fn notify_persist_failed(&self, host: &str, port: u16, message: &str) {
+        crate::event_log::event("known_hosts_write_failed", None, &[]);
         let _ = self.emit(
             "hostkey://persist-failed",
             HostKeyPersistFailure {
@@ -1760,6 +1769,63 @@ impl SessionError {
             message: message.into(),
         }
     }
+}
+
+/// The code a command's error gives the log file (log file spec 2026-12-19
+/// §3.3): the code the frontend reads, as text from the source, never the
+/// message.
+pub(crate) trait LoggedError {
+    fn log_code(&self) -> &'static str;
+}
+
+impl LoggedError for ConnectError {
+    fn log_code(&self) -> &'static str {
+        self.code
+    }
+}
+
+impl LoggedError for OperationErrorDto {
+    fn log_code(&self) -> &'static str {
+        self.code
+    }
+}
+
+impl LoggedError for SessionError {
+    /// `kind` is a `String`; only its five values are written.
+    fn log_code(&self) -> &'static str {
+        match self.kind.as_str() {
+            "duplicate" => "duplicate",
+            "outcome_unknown" => "outcome_unknown",
+            SHELL_STDOUT => SHELL_STDOUT,
+            "windows_host" => "windows_host",
+            _ => "other",
+        }
+    }
+}
+
+/// A command whose error is plain text: the text can hold a host name or a
+/// path, so only that it failed is written.
+impl LoggedError for String {
+    fn log_code(&self) -> &'static str {
+        "text"
+    }
+}
+
+/// Passes a command's result through and writes `command_failed` to the log
+/// file when it is an error (log file spec 2026-12-19 §3.3).
+pub(crate) fn logged<T, E: LoggedError>(
+    command: &'static str,
+    host: Option<&str>,
+    result: Result<T, E>,
+) -> Result<T, E> {
+    if let Err(error) = &result {
+        crate::event_log::event(
+            "command_failed",
+            host,
+            &[("command", command), ("code", error.log_code())],
+        );
+    }
+    result
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -3060,7 +3126,8 @@ pub async fn disconnect_host_impl(state: &Arc<AppState>, host_id: String) -> Res
 
 #[tauri::command]
 pub fn begin_connect(state: State<'_, Arc<AppState>>) -> Result<String, ConnectError> {
-    begin_connect_impl(state.inner())
+    let result = begin_connect_impl(state.inner());
+    logged("begin_connect", None, result)
 }
 
 /// Only fresh authentication crosses this IPC boundary. Endpoint, user, socket
@@ -3155,7 +3222,9 @@ pub fn begin_control_repair(
     state: State<'_, Arc<AppState>>,
     host_id: String,
 ) -> Result<u64, ConnectError> {
-    begin_control_repair_impl(state.inner(), host_id)
+    let log_host = host_id.clone();
+    let result = begin_control_repair_impl(state.inner(), host_id);
+    logged("begin_control_repair", Some(&log_host), result)
 }
 
 #[tauri::command]
@@ -3164,7 +3233,9 @@ pub fn cancel_control_repair(
     host_id: String,
     control_generation: u64,
 ) -> Result<(), ConnectError> {
-    cancel_control_repair_impl(state.inner(), host_id, control_generation)
+    let log_host = host_id.clone();
+    let result = cancel_control_repair_impl(state.inner(), host_id, control_generation);
+    logged("cancel_control_repair", Some(&log_host), result)
 }
 
 #[tauri::command]
@@ -3174,7 +3245,9 @@ pub async fn repair_control(
     control_generation: u64,
     auth: RepairAuthDto,
 ) -> Result<(), ConnectError> {
-    repair_control_impl(state.inner(), host_id, control_generation, auth).await
+    let log_host = host_id.clone();
+    let result = repair_control_impl(state.inner(), host_id, control_generation, auth).await;
+    logged("repair_control", Some(&log_host), result)
 }
 
 #[tauri::command]
@@ -3184,17 +3257,25 @@ pub async fn connect_host(
     host_id: String,
     spec: HostSpecDto,
 ) -> Result<String, ConnectError> {
-    // Android 17: the permission for the local network before connecting
-    // (`local_network`). The dialog runs within the attempt's total deadline
-    // (240 s, counted from `begin_connect`), not within the network
-    // deadline. A name that can never be a host name reaches neither the
-    // dialog nor name resolution; `connect_host_core` refuses it at once.
-    let local_network = if known_hosts::is_acceptable_hostname(&spec.hostname) {
-        crate::local_network::prepare(&app, &spec.hostname, spec.port).await
-    } else {
-        crate::local_network::Gate::Open
-    };
-    connect_host_impl(state.inner(), Arc::new(app), host_id, spec, local_network).await
+    let log_host = host_id.clone();
+    let result = async move {
+        // Android 17: the permission for the local network before connecting
+        // (`local_network`). The dialog runs within the attempt's total deadline
+        // (240 s, counted from `begin_connect`), not within the network
+        // deadline. A name that can never be a host name reaches neither the
+        // dialog nor name resolution; `connect_host_core` refuses it at once.
+        let local_network = if known_hosts::is_acceptable_hostname(&spec.hostname) {
+            crate::local_network::prepare(&app, &spec.hostname, spec.port).await
+        } else {
+            crate::local_network::Gate::Open
+        };
+        connect_host_impl(state.inner(), Arc::new(app), host_id, spec, local_network).await
+    }
+    .await;
+    if result.is_ok() {
+        crate::event_log::event("connected", Some(&log_host), &[]);
+    }
+    logged("connect_host", Some(&log_host), result)
 }
 
 #[tauri::command]
@@ -3204,7 +3285,9 @@ pub async fn create_session(
     cwd: String,
     name: Option<String>,
 ) -> Result<String, SessionError> {
-    create_session_impl(state.inner(), host_id, cwd, name).await
+    let log_host = host_id.clone();
+    let result = create_session_impl(state.inner(), host_id, cwd, name).await;
+    logged("create_session", Some(&log_host), result)
 }
 
 #[tauri::command]
@@ -3225,45 +3308,50 @@ pub async fn open_terminal(
     pane_pid: Option<u32>,
     socket: Option<SocketKind>,
 ) -> Result<(), String> {
-    let selected = match (
-        session_id,
-        server_pid,
-        server_start_time,
-        window_id,
-        pane_id,
-        pane_pid,
-    ) {
-        (
-            Some(session_id),
-            Some(server_pid),
-            Some(server_start_time),
-            Some(window_id),
-            Some(pane_id),
-            Some(pane_pid),
-        ) => Some(PaneIdentity {
-            server: ServerIdentity {
-                pid: server_pid,
-                start_time: server_start_time,
-            },
-            session_id: SessionId(session_id),
-            window_id: WindowId(window_id),
-            pane_id: PaneId(pane_id),
+    let log_host = host_id.clone();
+    let result = async move {
+        let selected = match (
+            session_id,
+            server_pid,
+            server_start_time,
+            window_id,
+            pane_id,
             pane_pid,
-        }),
-        _ => None,
-    };
-    open_terminal_tagged_impl(
-        state.inner(),
-        app,
-        host_id,
-        socket.unwrap_or(SocketKind::App),
-        session,
-        cols,
-        rows,
-        open_id,
-        selected,
-    )
-    .await
+        ) {
+            (
+                Some(session_id),
+                Some(server_pid),
+                Some(server_start_time),
+                Some(window_id),
+                Some(pane_id),
+                Some(pane_pid),
+            ) => Some(PaneIdentity {
+                server: ServerIdentity {
+                    pid: server_pid,
+                    start_time: server_start_time,
+                },
+                session_id: SessionId(session_id),
+                window_id: WindowId(window_id),
+                pane_id: PaneId(pane_id),
+                pane_pid,
+            }),
+            _ => None,
+        };
+        open_terminal_tagged_impl(
+            state.inner(),
+            app,
+            host_id,
+            socket.unwrap_or(SocketKind::App),
+            session,
+            cols,
+            rows,
+            open_id,
+            selected,
+        )
+        .await
+    }
+    .await;
+    logged("open_terminal", Some(&log_host), result)
 }
 
 #[tauri::command]
@@ -3275,8 +3363,11 @@ pub async fn send_input(
     open_id: Option<String>,
     socket: Option<SocketKind>,
 ) -> Result<(), String> {
+    let log_host = host_id.clone();
     let socket = socket.unwrap_or(SocketKind::App);
-    send_input_tagged_impl(state.inner(), host_id, socket, session, bytes, open_id).await
+    let result =
+        send_input_tagged_impl(state.inner(), host_id, socket, session, bytes, open_id).await;
+    logged("send_input", Some(&log_host), result)
 }
 
 #[tauri::command]
@@ -3289,8 +3380,12 @@ pub async fn resize_terminal(
     open_id: Option<String>,
     socket: Option<SocketKind>,
 ) -> Result<(), String> {
+    let log_host = host_id.clone();
     let socket = socket.unwrap_or(SocketKind::App);
-    resize_terminal_tagged_impl(state.inner(), host_id, socket, session, cols, rows, open_id).await
+    let result =
+        resize_terminal_tagged_impl(state.inner(), host_id, socket, session, cols, rows, open_id)
+            .await;
+    logged("resize_terminal", Some(&log_host), result)
 }
 
 #[tauri::command]
@@ -3302,8 +3397,11 @@ pub async fn ack_output(
     open_id: Option<String>,
     socket: Option<SocketKind>,
 ) -> Result<(), String> {
+    let log_host = host_id.clone();
     let socket = socket.unwrap_or(SocketKind::App);
-    ack_output_tagged_impl(state.inner(), host_id, socket, session, byte_count, open_id)
+    let result =
+        ack_output_tagged_impl(state.inner(), host_id, socket, session, byte_count, open_id);
+    logged("ack_output", Some(&log_host), result)
 }
 
 #[tauri::command]
@@ -3314,8 +3412,10 @@ pub async fn close_terminal(
     open_id: Option<String>,
     socket: Option<SocketKind>,
 ) -> Result<(), String> {
+    let log_host = host_id.clone();
     let socket = socket.unwrap_or(SocketKind::App);
-    close_terminal_tagged_impl(state.inner(), host_id, socket, session, open_id)
+    let result = close_terminal_tagged_impl(state.inner(), host_id, socket, session, open_id);
+    logged("close_terminal", Some(&log_host), result)
 }
 
 #[tauri::command]
@@ -3328,16 +3428,21 @@ pub async fn kill_session(
     server_start_time: Option<u64>,
     socket: Option<SocketKind>,
 ) -> Result<(), String> {
-    kill_session_impl(
-        state.inner(),
-        host_id,
-        socket.unwrap_or(SocketKind::App),
-        session,
-        session_id,
-        server_pid,
-        server_start_time,
-    )
-    .await
+    let log_host = host_id.clone();
+    let result = async move {
+        kill_session_impl(
+            state.inner(),
+            host_id,
+            socket.unwrap_or(SocketKind::App),
+            session,
+            session_id,
+            server_pid,
+            server_start_time,
+        )
+        .await
+    }
+    .await;
+    logged("kill_session", Some(&log_host), result)
 }
 
 #[tauri::command]
@@ -3345,7 +3450,12 @@ pub async fn disconnect_host(
     state: State<'_, Arc<AppState>>,
     host_id: String,
 ) -> Result<(), String> {
-    disconnect_host_impl(state.inner(), host_id).await
+    let log_host = host_id.clone();
+    let result = disconnect_host_impl(state.inner(), host_id).await;
+    if result.is_ok() {
+        crate::event_log::event("disconnected", Some(&log_host), &[]);
+    }
+    logged("disconnect_host", Some(&log_host), result)
 }
 
 // Host management, settings and keys are in `commands/hosts.rs`; the session
@@ -3432,8 +3542,12 @@ fn is_invisible_format(c: char) -> bool {
 /// and that can block. The plugin's own `open_url` command is `async` too.
 #[tauri::command]
 pub async fn open_link(url: String) -> Result<(), String> {
-    validate_link(&url).map_err(String::from)?;
-    tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| e.to_string())
+    let result = async move {
+        validate_link(&url).map_err(String::from)?;
+        tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| e.to_string())
+    }
+    .await;
+    logged("open_link", None, result)
 }
 
 #[cfg(test)]

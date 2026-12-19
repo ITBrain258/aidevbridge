@@ -702,30 +702,35 @@ pub enum Migration {
 /// The migration at start, called from `lib.rs::run()` before the first
 /// load, on the desktop only. If it fails, the app starts as without a file
 /// (first run); the old folder stays, and the next start without a new
-/// `settings.toml` tries again. The app keeps no log: the one line on stderr
-/// shows in the console of a debug build, and the Windows release build has
-/// no console.
-pub fn migrate_legacy_settings() {
-    let Some((legacy_dir, new_dir)) = migration_dirs_from(
+/// `settings.toml` tries again. The line on stderr, with both folders,
+/// shows in the console of a debug build; the log file gets only the result,
+/// which this returns (`copied` or `failed`, `None` when nothing was to be
+/// done), because the log starts after the migration.
+pub fn migrate_legacy_settings() -> Option<&'static str> {
+    let (legacy_dir, new_dir) = migration_dirs_from(
         cfg!(debug_assertions),
         test_env(SETTINGS_DIR_ENV).as_deref(),
         test_env(LEGACY_SETTINGS_DIR_ENV).as_deref(),
         crate::paths::config_dir(),
-    ) else {
-        return;
-    };
+    )?;
     match copy_legacy_settings(&legacy_dir, &new_dir) {
-        Ok(Migration::Copied) => eprintln!(
-            "[settings] copied settings.toml from {} to {}; the old folder stays as it is",
-            legacy_dir.display(),
-            new_dir.display()
-        ),
-        Ok(Migration::NotNeeded | Migration::NoLegacy) => {}
-        Err(error) => eprintln!(
-            "[settings] could not copy settings.toml from {} to {}, starting without it: {error:#}",
-            legacy_dir.display(),
-            new_dir.display()
-        ),
+        Ok(Migration::Copied) => {
+            eprintln!(
+                "[settings] copied settings.toml from {} to {}; the old folder stays as it is",
+                legacy_dir.display(),
+                new_dir.display()
+            );
+            Some("copied")
+        }
+        Ok(Migration::NotNeeded | Migration::NoLegacy) => None,
+        Err(error) => {
+            eprintln!(
+                "[settings] could not copy settings.toml from {} to {}, starting without it: {error:#}",
+                legacy_dir.display(),
+                new_dir.display()
+            );
+            Some("failed")
+        }
     }
 }
 

@@ -64,6 +64,18 @@ pub enum ControlHealth {
     AuthenticationRequired,
 }
 
+impl ControlHealth {
+    /// The name the frontend gets (`snake_case`), for the log file.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Ready => "ready",
+            Self::Degraded => "degraded",
+            Self::Reconnecting => "reconnecting",
+            Self::AuthenticationRequired => "authentication_required",
+        }
+    }
+}
+
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct ControlStateEvent {
     pub host_id: String,

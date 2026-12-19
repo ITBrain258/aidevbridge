@@ -47,6 +47,20 @@ pub enum HostPlatform {
     Unknown,
 }
 
+impl HostPlatform {
+    /// The name the frontend gets, for the log file.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Linux => "linux",
+            Self::Wsl => "wsl",
+            Self::MacOs => "macos",
+            Self::Windows => "windows",
+            Self::OtherUnix => "other_unix",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
 /// Where the scripts of a bound session read the facts of a process: the
 /// attach confirmation (`tmux/attach_confirmation.rs`), the agent of a pane
 /// (`status/title.rs`) and the parent of a Claude row (`status.rs`). Host
@@ -386,5 +400,23 @@ mod tests {
     fn the_probe_lines_are_fixed() {
         assert_eq!(UNIX_PROBE, "uname -sr");
         assert_eq!(WINDOWS_PROBE, "cmd.exe /c ver");
+    }
+
+    /// The log file's name is the frontend's.
+    #[test]
+    fn the_logged_name_is_the_serialized_one() {
+        for platform in [
+            HostPlatform::Linux,
+            HostPlatform::Wsl,
+            HostPlatform::MacOs,
+            HostPlatform::Windows,
+            HostPlatform::OtherUnix,
+            HostPlatform::Unknown,
+        ] {
+            assert_eq!(
+                serde_json::to_string(&platform).unwrap(),
+                format!("\"{}\"", platform.name())
+            );
+        }
     }
 }

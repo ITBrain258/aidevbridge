@@ -1060,3 +1060,19 @@ async fn pump_limit_admits_sixteen_and_names_the_seventeenth_with_the_known_raw_
     host.dispose().await;
     fixture.finish(2).await;
 }
+
+/// The log file's name is the frontend's.
+#[test]
+fn the_logged_control_state_is_the_serialized_one() {
+    for state in [
+        ControlHealth::Ready,
+        ControlHealth::Degraded,
+        ControlHealth::Reconnecting,
+        ControlHealth::AuthenticationRequired,
+    ] {
+        assert_eq!(
+            serde_json::to_string(&state).unwrap(),
+            format!("\"{}\"", state.name())
+        );
+    }
+}
