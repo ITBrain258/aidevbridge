@@ -55,6 +55,9 @@ interface HostKeyRequestPayload {
   key_type: string;
   fingerprint: string;
   expires_at_unix_ms: number;
+  /** The user removed the host's old key in this run ("Remove old key",
+   * design 2026-12-19 §7). Optional: an older backend sends no field. */
+  after_removal?: boolean;
 }
 
 /** Matches `commands::HostKeyPersistFailure`. */
@@ -366,10 +369,12 @@ export function mountHostKeyPrompt(
     // expected here and what to compare the fingerprint with; without it a
     // new user is left with blind trust or rejecting. A host `known_hosts`
     // lists with a readable key of another type gets no question: its key
-    // is refused as a changed key, as in OpenSSH.
+    // is refused as a changed key, as in OpenSSH. Right after "Remove old
+    // key" a new key is expected for another reason, a server set up again,
+    // and the sentence says that instead (design 2026-12-19 §7).
     const firstContact = document.createElement("p");
     firstContact.className = "host-key-prompt-first-contact";
-    firstContact.textContent = t("hostKeyPrompt.firstContact");
+    firstContact.textContent = t(req.after_removal === true ? "hostKeyPrompt.afterRemoval" : "hostKeyPrompt.firstContact");
     body.appendChild(firstContact);
 
     // The countdown ((b) at the top): a security decision with a time limit

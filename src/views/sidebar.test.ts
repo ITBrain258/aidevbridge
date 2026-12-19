@@ -375,6 +375,91 @@ describe("mountSidebar: a field for the secret only after a sign-in error", () =
     expect(h.onConnectHost).toHaveBeenCalledWith("h1", undefined);
   });
 
+  // Design 2026-12-19 §6: a changed host key gets "Remove old key…", which
+  // asks first; only the bar's "Remove key" calls the handler.
+  describe("Remove old key", () => {
+    function failedWithChangedKey(code: string | null = "host_key_changed") {
+      const el = document.createElement("div");
+      document.body.appendChild(el);
+      const s = new AppState();
+      s.upsertHost({ ...host("h1"), ...AUTH_KINDS.key, state: "failed", error: "The host key of h1 has changed.", errorCode: code });
+      const h = { ...handlers(), onForgetHostKey: vi.fn() };
+      mountSidebar(el, s, h);
+      return { el, s, h };
+    }
+    const button = (el: HTMLElement, label: string) =>
+      Array.from(el.querySelectorAll<HTMLButtonElement>(".host-notice button")).find((b) => b.textContent === label);
+
+    it("offers the button only for a changed key", () => {
+      const { el } = failedWithChangedKey();
+      expect(noticeButtons(el)).toEqual(["Retry", "Remove old key…", "Details"]);
+      el.remove();
+      for (const code of ["host_key_rejected", "host_unreachable", null]) {
+        const other = failedWithChangedKey(code);
+        expect(noticeButtons(other.el)).not.toContain("Remove old key…");
+        other.el.remove();
+      }
+    });
+
+    it("offers no button without a handler or on Android", () => {
+      const el = document.createElement("div");
+      const s = new AppState();
+      s.upsertHost({ ...host("h1"), state: "failed", error: "changed", errorCode: "host_key_changed" });
+      mountSidebar(el, s, handlers());
+      expect(noticeButtons(el)).not.toContain("Remove old key…");
+      const agent = vi
+        .spyOn(navigator, "userAgent", "get")
+        .mockReturnValue("Mozilla/5.0 (Linux; Android 16; Pixel 7; wv) AppleWebKit/537.36 Chrome/141.0.0.0 Mobile Safari/537.36");
+      try {
+        const android = failedWithChangedKey();
+        expect(noticeButtons(android.el)).not.toContain("Remove old key…");
+        android.el.remove();
+      } finally {
+        agent.mockRestore();
+      }
+    });
+
+    it("asks before it removes, with the focus on Cancel", () => {
+      const { el, h } = failedWithChangedKey();
+      button(el, "Remove old key…")!.click();
+      const bar = el.querySelector<HTMLElement>(".host-confirm-forget-key")!;
+      expect(bar.textContent).toContain("Remove the old host key of h1?");
+      expect(bar.textContent).toContain("known_hosts.old");
+      expect(document.activeElement?.textContent).toBe("Cancel");
+      expect(h.onForgetHostKey).not.toHaveBeenCalled();
+
+      Array.from(bar.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent === "Remove key")!.click();
+      expect(h.onForgetHostKey).toHaveBeenCalledExactlyOnceWith("h1");
+      expect(el.querySelector(".host-confirm-forget-key")).toBeNull();
+      el.remove();
+    });
+
+    it("closes with Cancel or Escape and gives the focus back to the button", () => {
+      const { el, h } = failedWithChangedKey();
+      button(el, "Remove old key…")!.click();
+      Array.from(el.querySelectorAll<HTMLButtonElement>(".host-confirm-forget-key button")).find((b) => b.textContent === "Cancel")!.click();
+      expect(el.querySelector(".host-confirm-forget-key")).toBeNull();
+      expect(document.activeElement?.textContent).toBe("Remove old key…");
+
+      button(el, "Remove old key…")!.click();
+      el.querySelector(".host-confirm-forget-key")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      expect(el.querySelector(".host-confirm-forget-key")).toBeNull();
+      expect(document.activeElement?.textContent).toBe("Remove old key…");
+      expect(h.onForgetHostKey).not.toHaveBeenCalled();
+      el.remove();
+    });
+
+    it("drops the question when the host leaves the refused state", () => {
+      const { el, s } = failedWithChangedKey();
+      button(el, "Remove old key…")!.click();
+      expect(el.querySelector(".host-confirm-forget-key")).not.toBeNull();
+      s.setHostState("h1", "connecting");
+      s.setHostState("h1", "failed", "changed again", "host_key_changed");
+      expect(el.querySelector(".host-confirm-forget-key")).toBeNull();
+      el.remove();
+    });
+  });
+
   it.each([
     ["passphrase_required", "key", "passphrase"],
     ["auth_rejected", "key", "passphrase"],

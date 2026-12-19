@@ -8280,6 +8280,8 @@ describe("main: remember and restore the workspace (UX spec §7.1-§7.3)", () =>
     create?: () => Promise<unknown>;
     /** The answer to `update_host`; default: saved as sent (`saved`). */
     update?: (saved: Record<string, unknown>) => Promise<unknown>;
+    /** The answer to `forget_host_key`; default: one line removed. */
+    forget?: () => Promise<unknown>;
   }
 
   function emptyWorkspace(): WorkspaceDto {
@@ -8303,6 +8305,7 @@ describe("main: remember and restore the workspace (UX spec §7.1-§7.3)", () =>
         return args?.patch === null ? (world.read?.() ?? Promise.resolve(stored)) : (world.write?.() ?? Promise.resolve(stored));
       }
       if (command === "remove_host") return world.remove?.() ?? Promise.resolve(undefined);
+      if (command === "forget_host_key") return world.forget?.() ?? Promise.resolve({ removed: 1 });
       if (command === "begin_connect") return Promise.resolve(`r${++reservations}`);
       if (command === "connect_host") {
         const hostname = (args?.spec as { hostname: string }).hostname;
@@ -8825,6 +8828,57 @@ describe("main: remember and restore the workspace (UX spec §7.1-§7.3)", () =>
     // "Retry".
     expect(hostRow("C").parentElement!.querySelector(".host-notice input")).toBeNull();
     expect(document.activeElement).toBe(hostRetryButton("C"));
+  });
+
+  // Design 2026-12-19 §6: "Remove old key" after a changed host key.
+  describe("Remove old key", () => {
+    const CHANGED = { code: "host_key_changed", message: "The host key of 10.0.0.1 has changed." };
+    function noticeButton(label: string): HTMLButtonElement | undefined {
+      return Array.from(hostRow("A").parentElement!.querySelectorAll<HTMLButtonElement>(".host-notice button"))
+        .find((b) => b.textContent === label);
+    }
+    async function removeOldKey(): Promise<void> {
+      noticeButton("Remove old key…")!.click();
+      await flush();
+      noticeButton("Remove key")!.click();
+      await flush();
+    }
+    function changedOnce(): () => Promise<unknown> {
+      let attempts = 0;
+      return () => (++attempts === 1 ? Promise.reject(CHANGED) : Promise.resolve("ok"));
+    }
+
+    it("removes the entries of the host and connects again", async () => {
+      await start({ hosts: [KEY_A], workspace: { connected: ["host_a"] }, connect: changedOnce() });
+      expect(calls("connect_host")).toHaveLength(1);
+      await removeOldKey();
+      expect(calls("forget_host_key").map(([, args]) => args)).toEqual([{ hostname: "10.0.0.1", port: 22 }]);
+      expect(calls("connect_host")).toHaveLength(2);
+    });
+
+    it("says where else the refusal may come from when nothing was removed", async () => {
+      await start({
+        hosts: [KEY_A], workspace: { connected: ["host_a"] }, connect: changedOnce(),
+        forget: () => Promise.resolve({ removed: 0 }),
+      });
+      await removeOldKey();
+      expect(calls("connect_host")).toHaveLength(1);
+      expect(hostRow("A").parentElement!.querySelector(".host-notice")!.textContent).toContain(
+        "known_hosts has no entry for A that aidevbridge can remove.",
+      );
+      expect(noticeButton("Remove old key…")).toBeUndefined();
+    });
+
+    it("keeps an error in the notice, with the button to try again", async () => {
+      await start({
+        hosts: [KEY_A], workspace: { connected: ["host_a"] }, connect: changedOnce(),
+        forget: () => Promise.reject("~/.ssh/known_hosts changed while aidevbridge removed the entry, so nothing was removed; try again"),
+      });
+      await removeOldKey();
+      expect(calls("connect_host")).toHaveLength(1);
+      expect(hostRow("A").parentElement!.querySelector(".host-notice")!.textContent).toContain("so nothing was removed; try again");
+      expect(noticeButton("Remove old key…")).toBeDefined();
+    });
   });
 
   it("the startup does not expand a collapsed sidebar, even when a host needs its passphrase", async () => {

@@ -789,7 +789,7 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
             code === "auth_rejected",
           );
         } else {
-          showErrorFollowup(source, value, connectErrorText(code, value.label, message), message);
+          showErrorFollowup(source, value, connectErrorText(code, value.label, message), message, code === "host_key_changed");
         }
       } else {
         errorEl.textContent = connectErrorText(code, value.label, message);
@@ -1004,7 +1004,7 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
   }
 
   /** Every failure that does not ask for a secret (`host_unreachable`,
-   * `host_key_rejected`, `auth_rejected` after a key or a password, the
+   * `host_key_rejected`, `host_key_changed`, `auth_rejected` after a key or a password, the
    * `connect_*` codes, `other`, an error without a code) gets an error box in
    * the row with Retry, Edit details and Copy diagnostics (UI v2 spec §9.3;
    * Edit details from first-run spec 2026-11-15 §3.2). `text` is the sentence
@@ -1015,8 +1015,9 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
     value: HostFormValue,
     text: string,
     message: string,
+    keyChanged = false,
   ): void {
-    const { box } = followupBox(text, true);
+    const { box, note } = followupBox(text, true);
     const acts = document.createElement("div");
     acts.className = "acts";
     const retry = document.createElement("button");
@@ -1028,6 +1029,23 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
       void connect(value, source);
     });
     acts.appendChild(retry);
+    // A changed host key on the desktop: "Remove old key", as in the sidebar
+    // (design 2026-12-19 §6).
+    if (keyChanged && !isAndroid()) {
+      const removeKey = document.createElement("button");
+      removeKey.type = "button";
+      removeKey.className = "btn btn--secondary btn--row";
+      removeKey.textContent = t("hostKeyRemove.open");
+      removeKey.addEventListener("click", () => {
+        if (disposed || connectInFlight) return;
+        acts.hidden = true;
+        box.appendChild(forgetKeyConfirm(source, value, note, () => {
+          acts.hidden = false;
+          removeKey.focus();
+        }));
+      });
+      acts.appendChild(removeKey);
+    }
     acts.appendChild(editDetailsButton(source));
     const copy = document.createElement("button");
     copy.type = "button";
@@ -1041,6 +1059,80 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
     box.appendChild(acts);
     source.li.appendChild(box);
     retry.focus();
+  }
+
+  let forgetKeyQuestions = 0;
+
+  /** The question before "Remove old key" in the error box (design
+   * 2026-12-19 §6), the same words as in the sidebar. With a line removed the
+   * attempt runs again, and the host key question follows; with none, or on
+   * an error, the box says so and offers Retry as before. */
+  function forgetKeyConfirm(
+    source: Extract<ConnectSource, { kind: "suggestion" }>,
+    value: HostFormValue,
+    note: HTMLParagraphElement,
+    onCancel: () => void,
+  ): HTMLElement {
+    const bar = document.createElement("div");
+    bar.className = "first-run-forget-key";
+    // A number, not the alias: an ID must not contain a space, and the list
+    // in `aria-describedby` is split at spaces.
+    const n = ++forgetKeyQuestions;
+    const question = document.createElement("strong");
+    question.id = `ab-first-run-forget-q-${n}`;
+    question.textContent = t("hostKeyRemove.question", { host: value.label });
+    const explanation = document.createElement("p");
+    explanation.id = `ab-first-run-forget-n-${n}`;
+    explanation.textContent = t("hostKeyRemove.note");
+    const acts = document.createElement("div");
+    acts.className = "acts";
+    const describedBy = `${question.id} ${explanation.id}`;
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "btn btn--secondary btn--row";
+    cancel.textContent = t("hostKeyRemove.cancel");
+    cancel.setAttribute("aria-describedby", describedBy);
+    const confirm = document.createElement("button");
+    confirm.type = "button";
+    confirm.className = "btn btn--danger btn--row";
+    confirm.textContent = t("hostKeyRemove.confirm");
+    confirm.setAttribute("aria-describedby", describedBy);
+    const close = () => {
+      bar.remove();
+      onCancel();
+    };
+    cancel.addEventListener("click", close);
+    bar.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    });
+    confirm.addEventListener("click", () => {
+      if (disposed || connectInFlight) return;
+      confirm.disabled = true;
+      cancel.disabled = true;
+      void invoke<{ removed: number }>("forget_host_key", { hostname: value.hostname, port: value.port }).then(
+        ({ removed }) => {
+          if (disposed) return;
+          if (removed > 0) {
+            void connect(value, source);
+            return;
+          }
+          note.textContent = t("hostKeyRemove.nothing", { host: value.label });
+          close();
+        },
+        (error: unknown) => {
+          if (disposed) return;
+          note.textContent = String(error);
+          close();
+        },
+      );
+    });
+    acts.append(cancel, confirm);
+    bar.append(question, explanation, acts);
+    queueMicrotask(() => cancel.focus());
+    return bar;
   }
 
   function resetPreflight(): void {
