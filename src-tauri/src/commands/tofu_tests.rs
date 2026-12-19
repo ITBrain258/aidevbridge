@@ -394,6 +394,122 @@ async fn tofu_policy_reads_known_hosts_again_before_writing_the_accepted_key() {
     }
 }
 
+/// Design 2026-12-19 §7: after "Remove old key" the question says so, until
+/// a key for the host is saved; another host or port asks as before.
+#[tokio::test]
+async fn tofu_policy_marks_the_question_after_a_removed_key_until_one_is_saved() {
+    let path = unique_temp_known_hosts_path("after_removal");
+    let state = Arc::new(AppState::default());
+    state.note_host_keys_removed(&["[10.0.9.9]:2222".to_string()]);
+    let asked = |port: u16| {
+        let (req_tx, req_rx) = std::sync::mpsc::channel::<HostKeyRequest>();
+        let p = TofuPolicy::new(
+            String::new(),
+            path.clone(),
+            state.clone(),
+            Arc::new(ChannelSink(req_tx)),
+            Duration::from_secs(5),
+        );
+        let responder_state = state.clone();
+        let responder = std::thread::spawn(move || {
+            let req = req_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            assert!(respond_host_key_impl(&responder_state, req.request_id, true).is_ok());
+            req.after_removal
+        });
+        async move {
+            assert!(
+                p.decide("10.0.9.9", port, "ssh-ed25519", "AAAANEWKEYAB")
+                    .await
+            );
+            tokio::task::spawn_blocking(move || responder.join())
+                .await
+                .unwrap()
+                .unwrap()
+        }
+    };
+    assert!(!asked(22).await, "another port is another host");
+    assert!(asked(2222).await);
+    // The key was saved: the mark is gone. (The file knows the host now, so
+    // a new question needs a fresh file.)
+    assert!(!state.host_key_was_removed("10.0.9.9", 2222));
+    let _ = std::fs::remove_file(&path);
+}
+
+/// Design 2026-12-19 §5: a changed key the policy refuses marks the host, so
+/// that "Remove old key" may remove its entry; a known or unknown key does
+/// not, and a known key takes an older mark away.
+#[tokio::test]
+async fn tofu_policy_marks_a_refused_changed_key_for_the_removal() {
+    let path = unique_temp_known_hosts_path("changed_mark");
+    let state = Arc::new(AppState::default());
+    let (req_tx, _req_rx) = std::sync::mpsc::channel::<HostKeyRequest>();
+    let p = TofuPolicy::new(
+        "10.0.9.8 ssh-ed25519 AAAAOLDKEYAB\n".to_string(),
+        path.clone(),
+        state.clone(),
+        Arc::new(ChannelSink(req_tx)),
+        Duration::from_secs(5),
+    );
+    assert!(
+        p.decide("10.0.9.8", 22, "ssh-ed25519", "AAAAOLDKEYAB")
+            .await
+    );
+    assert!(!state.take_host_key_changed("10.0.9.8", 22));
+    assert!(
+        !p.decide("10.0.9.8", 22, "ssh-ed25519", "AAAANEWKEYAB")
+            .await
+    );
+    assert!(state.take_host_key_changed("10.0.9.8", 22));
+    assert!(
+        !p.decide("10.0.9.8", 22, "ssh-ed25519", "AAAANEWKEYAB")
+            .await
+    );
+    assert!(
+        p.decide("10.0.9.8", 22, "ssh-ed25519", "AAAAOLDKEYAB")
+            .await
+    );
+    assert!(!state.take_host_key_changed("10.0.9.8", 22));
+    assert!(!path.exists());
+}
+
+/// A key a `@revoked` line covers is refused, but it is no changed key: no
+/// mark for "Remove old key", the code `host_key_rejected` (so no button),
+/// and a message that names the revocation.
+#[tokio::test]
+async fn tofu_policy_refuses_a_revoked_key_without_offering_the_removal() {
+    let path = unique_temp_known_hosts_path("revoked_mark");
+    let state = Arc::new(AppState::default());
+    let (req_tx, _req_rx) = std::sync::mpsc::channel::<HostKeyRequest>();
+    let p = TofuPolicy::new(
+        "10.0.9.7 ssh-ed25519 AAAAGOODKEYA\n@revoked 10.0.9.7 ssh-ed25519 AAAABADKEYAB\n"
+            .to_string(),
+        path.clone(),
+        state.clone(),
+        Arc::new(ChannelSink(req_tx)),
+        Duration::from_secs(5),
+    );
+    // An older mark of a plain refusal goes too.
+    state.note_host_key_changed("10.0.9.7", 22);
+    assert!(
+        !p.decide("10.0.9.7", 22, "ssh-ed25519", "AAAABADKEYAB")
+            .await
+    );
+    assert!(!state.take_host_key_changed("10.0.9.7", 22));
+    let error = classify_refusal(&anyhow::anyhow!("host key refused"), &p, "10.0.9.7");
+    assert_eq!(error.code, "host_key_rejected");
+    assert!(
+        error.message.contains("marked as revoked"),
+        "{}",
+        error.message
+    );
+    assert!(
+        !error.message.contains("Remove old key"),
+        "{}",
+        error.message
+    );
+    assert!(!path.exists());
+}
+
 /// The counterpart: an explicit reject makes `decide()` return `false` and
 /// persists NOTHING.
 #[tokio::test]

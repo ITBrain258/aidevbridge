@@ -145,8 +145,13 @@ with the status "Unknown". The core of the app is missing there.
   (E10: before winget).
   Measured first with OpenSSH 10.6p2 and 9.5p2, which refuse such a key as
   changed ([measurement](../messungen/messung-2026-12-19-openssh-other-key-type.md)).
+  Merged as PR #158.
 - **Z3.8 removing an old host key in the desktop app.** After it come the
   deferred wildcards (point 14).
+  Built as "Remove old key" after a measurement of `ssh-keygen -R`
+  ([spec](../specs/2026-12-19-remove-old-host-key-design.md),
+  [measurement](../messungen/messung-2026-12-19-ssh-keygen-remove.md)),
+  PR #159.
 
 ### Train E: reach (E1, cheap steps only)
 

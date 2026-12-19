@@ -70,6 +70,7 @@ const COMMANDS: &[&str] = &[
     "add_host",
     "update_host",
     "remove_host",
+    "forget_host_key",
     "run_preflight",
     "respond_host_key",
     "list_ssh_keys",

@@ -1765,6 +1765,157 @@ describe("UI v2 first run, sign-in branch and check list (UI v2 spec §9.3 to §
     expect(container.querySelector("[role=alert]")?.textContent ?? "").toBe("");
   });
 
+  // Design 2026-12-19 §6: the error box offers "Remove old key" for a
+  // changed host key, asks first, and tries again after a removal.
+  describe("Remove old key in the error box", () => {
+    function changedKeyWorld(removed: number | Error, attempts = { n: 0 }) {
+      invokeMock.mockImplementation((command: string, args?: unknown) => {
+        if (command === "suggest_hosts") return Promise.resolve([JUMP]);
+        if (command === "connect_host") {
+          attempts.n += 1;
+          return Promise.reject({ code: "host_key_changed", message: "The host key of [bastion.example]:2222 has changed." });
+        }
+        if (command === "forget_host_key") return removed instanceof Error ? Promise.reject(removed.message) : Promise.resolve({ removed });
+        return scriptedInvoke()(command, args);
+      });
+    }
+    async function openBox(container: HTMLElement): Promise<HTMLElement> {
+      container.querySelector<HTMLButtonElement>("li.first-run-suggestion button")!.click();
+      await flush();
+      return container.querySelector<HTMLElement>(".first-run-suggestion-followup--error")!;
+    }
+    const buttonIn = (root: HTMLElement, label: string) =>
+      Array.from(root.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent === label && !b.closest("[hidden]"));
+
+    it("asks, removes the entries and connects again", async () => {
+      changedKeyWorld(1);
+      const { container } = mount();
+      await flush();
+      const box = await openBox(container);
+      expect(Array.from(box.querySelectorAll("button")).map((b) => b.textContent)).toEqual(["Retry", "Remove old key…", "Edit details", "Copy diagnostics"]);
+      buttonIn(box, "Remove old key…")!.click();
+      await flush();
+      expect(box.textContent).toContain("Remove the old host key of jump?");
+      expect(document.activeElement?.textContent).toBe("Cancel");
+      expect(invokeMock.mock.calls.filter((c) => c[0] === "forget_host_key")).toHaveLength(0);
+      buttonIn(box, "Remove key")!.click();
+      await flush();
+      expect(invokeMock.mock.calls.filter((c) => c[0] === "forget_host_key").map((c) => c[1])).toEqual([{ hostname: "bastion.example", port: 2222 }]);
+      expect(invokeMock.mock.calls.filter((c) => c[0] === "connect_host")).toHaveLength(2);
+    });
+
+    it("Tab closes the question like Cancel; the focus stays on Remove key while the call runs", async () => {
+      let answer: (value: { removed: number }) => void = () => {};
+      invokeMock.mockImplementation((command: string, args?: unknown) => {
+        if (command === "suggest_hosts") return Promise.resolve([JUMP]);
+        if (command === "connect_host") return Promise.reject({ code: "host_key_changed", message: "changed" });
+        if (command === "forget_host_key") return new Promise((resolve) => { answer = resolve; });
+        return scriptedInvoke()(command, args);
+      });
+      const { container } = mount();
+      await flush();
+      const box = await openBox(container);
+      buttonIn(box, "Remove old key…")!.click();
+      await flush();
+      box.querySelector(".first-run-forget-key")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+      expect(box.querySelector(".first-run-forget-key")).toBeNull();
+
+      buttonIn(box, "Remove old key…")!.click();
+      await flush();
+      const confirm = buttonIn(box, "Remove key")!;
+      confirm.focus();
+      confirm.click();
+      confirm.click();
+      expect(document.activeElement).toBe(confirm);
+      expect(invokeMock.mock.calls.filter((c) => c[0] === "forget_host_key")).toHaveLength(1);
+      answer({ removed: 0 });
+      await flush();
+      expect(box.querySelector(".first-run-forget-key")).toBeNull();
+    });
+
+    it("the form offers the button under its error too", async () => {
+      invokeMock.mockImplementation((command: string, args?: unknown) => {
+        if (command === "connect_host") return Promise.reject({ code: "host_key_changed", message: "The host key of 192.0.2.10 has changed." });
+        if (command === "forget_host_key") return Promise.resolve({ removed: 1 });
+        return scriptedInvoke()(command, args);
+      });
+      const { container } = mount();
+      await flush();
+      chooseAuth(container, "agent");
+      fillForm(container, "192.0.2.10", "ops", "22");
+      submitForm(container);
+      await flush();
+      const area = container.querySelector<HTMLElement>(".first-run-form-key-removal")!;
+      buttonIn(area, "Remove old key…")!.click();
+      await flush();
+      buttonIn(area, "Remove key")!.click();
+      await flush();
+      expect(invokeMock.mock.calls.filter((c) => c[0] === "forget_host_key").map((c) => c[1])).toEqual([{ hostname: "192.0.2.10", port: 22 }]);
+      expect(invokeMock.mock.calls.filter((c) => c[0] === "connect_host")).toHaveLength(2);
+    });
+
+    it("the form's button goes with its error, also when an empty password stops the next attempt", async () => {
+      invokeMock.mockImplementation((command: string, args?: unknown) => {
+        if (command === "connect_host") return Promise.reject({ code: "host_key_changed", message: "The host key of 192.0.2.10 has changed." });
+        return scriptedInvoke()(command, args);
+      });
+      const { container } = mount();
+      await flush();
+      chooseAuth(container, "agent");
+      fillForm(container, "192.0.2.10", "ops", "22");
+      submitForm(container);
+      await flush();
+      const area = container.querySelector<HTMLElement>(".first-run-form-key-removal")!;
+      expect(buttonIn(area, "Remove old key…")).toBeDefined();
+      chooseAuth(container, "password");
+      submitForm(container);
+      await flush();
+      expect(area.childElementCount).toBe(0);
+    });
+
+    it("Cancel brings the buttons back without removing anything", async () => {
+      changedKeyWorld(1);
+      const { container } = mount();
+      await flush();
+      const box = await openBox(container);
+      buttonIn(box, "Remove old key…")!.click();
+      await flush();
+      buttonIn(box, "Cancel")!.click();
+      expect(box.querySelector(".first-run-forget-key")).toBeNull();
+      expect(document.activeElement?.textContent).toBe("Remove old key…");
+      expect(invokeMock.mock.calls.filter((c) => c[0] === "forget_host_key")).toHaveLength(0);
+    });
+
+    it("says so when nothing was removed, and shows an error", async () => {
+      for (const [answer, text] of [
+        [0, "known_hosts has no entry for [bastion.example]:2222 that aidevbridge can remove."],
+        [new Error("Couldn't remove the old host key of [bastion.example]:2222: denied"), "denied"],
+      ] as const) {
+        changedKeyWorld(answer);
+        const { container } = mount();
+        await flush();
+        const box = await openBox(container);
+        buttonIn(box, "Remove old key…")!.click();
+        await flush();
+        buttonIn(box, "Remove key")!.click();
+        await flush();
+        expect(box.querySelector(".first-run-followup-message")!.textContent).toContain(text);
+        expect(invokeMock.mock.calls.filter((c) => c[0] === "connect_host")).toHaveLength(1);
+        expect(buttonIn(box, "Retry")).toBeDefined();
+        // Nothing left to remove: the button goes and Retry has the focus.
+        // After an error it stays, to try again.
+        if (answer === 0) {
+          expect(buttonIn(box, "Remove old key…")).toBeUndefined();
+          expect(document.activeElement?.textContent).toBe("Retry");
+        } else {
+          expect(document.activeElement?.textContent).toBe("Remove old key…");
+        }
+        container.remove();
+        invokeMock.mockClear();
+      }
+    });
+  });
+
   it("check rows: icon, hidden state word and text; a blocked check focuses Check again", async () => {
     invokeMock.mockImplementation(
       scriptedInvoke({

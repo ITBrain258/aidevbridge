@@ -53,6 +53,7 @@ import {
   type HostFormValue,
 } from "./host-form";
 import { hostInitials } from "./initials";
+import { knownHostsName } from "./known-hosts-name";
 import type { HostEntry, SshConfigHost } from "./types";
 
 /** The codes of `platform::HostPlatform` (host platforms spec 2026-12-12). */
@@ -222,6 +223,8 @@ function specFieldsFromAuth(
  * exist twice, and the `aria-controls` of both disclosure buttons would
  * point to the same (the first) element. */
 let checksIdCounter = 0;
+/** The same for the IDs of the question before "Remove old key". */
+let forgetKeyQuestions = 0;
 
 export function mountFirstRun(container: HTMLElement, options: FirstRunOptions): FirstRunHandle {
   let disposed = false;
@@ -310,6 +313,16 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
   const errorEl = document.createElement("p");
   errorEl.setAttribute("role", "alert");
   card.appendChild(errorEl);
+  // "Remove old key…" under the form's error, for a changed host key (design
+  // 2026-12-19 §6); empty otherwise.
+  const formKeyRemoval = document.createElement("div");
+  formKeyRemoval.className = "first-run-form-key-removal";
+  card.appendChild(formKeyRemoval);
+  /** The form's error goes, and the button that belongs to it with it. */
+  function clearFormError(): void {
+    errorEl.textContent = "";
+    formKeyRemoval.replaceChildren();
+  }
 
   // --- The host check ---
   const preflightSection = document.createElement("section");
@@ -682,13 +695,14 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
     // anything below, which would lock the buttons or reset the check.
     if (value.auth.kind === "password" && value.auth.password === "") {
       statusEl.textContent = "";
+      clearFormError();
       errorEl.textContent = t("firstRun.passwordRequired");
       hostFormContainer.querySelector<HTMLElement>('[name="password"]')?.focus();
       return;
     }
     const attempt = ++attemptGeneration;
     resetPreflight();
-    errorEl.textContent = "";
+    clearFormError();
     lastSource = source;
 
     const { key_path, passphrase, password } = specFieldsFromAuth(value.auth);
@@ -789,11 +803,18 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
             code === "auth_rejected",
           );
         } else {
-          showErrorFollowup(source, value, connectErrorText(code, value.label, message), message);
+          showErrorFollowup(source, value, connectErrorText(code, value.label, message), message, code === "host_key_changed");
         }
       } else {
         errorEl.textContent = connectErrorText(code, value.label, message);
         statusEl.textContent = "";
+        if (code === "host_key_changed" && !isAndroid()) {
+          const acts = document.createElement("div");
+          acts.className = "acts";
+          formKeyRemoval.appendChild(acts);
+          addKeyRemoval(acts, formKeyRemoval, source, value, errorEl, () =>
+            hostFormContainer.querySelector<HTMLButtonElement>('button[type="submit"]')?.focus());
+        }
       }
       return;
     } finally {
@@ -845,7 +866,7 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
   async function runCheck(hostId: string, alias: string, attempt: number): Promise<void> {
     checkInFlightFor = hostId;
     resetPreflight();
-    errorEl.textContent = "";
+    clearFormError();
     statusEl.textContent = t("connect.connected", { alias });
     // UI v2 spec §9.3: the heading names the host being checked; after a
     // connect from a suggestion, the row that showed the name is hidden by
@@ -1004,7 +1025,7 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
   }
 
   /** Every failure that does not ask for a secret (`host_unreachable`,
-   * `host_key_rejected`, `auth_rejected` after a key or a password, the
+   * `host_key_rejected`, `host_key_changed`, `auth_rejected` after a key or a password, the
    * `connect_*` codes, `other`, an error without a code) gets an error box in
    * the row with Retry, Edit details and Copy diagnostics (UI v2 spec §9.3;
    * Edit details from first-run spec 2026-11-15 §3.2). `text` is the sentence
@@ -1015,8 +1036,9 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
     value: HostFormValue,
     text: string,
     message: string,
+    keyChanged = false,
   ): void {
-    const { box } = followupBox(text, true);
+    const { box, note } = followupBox(text, true);
     const acts = document.createElement("div");
     acts.className = "acts";
     const retry = document.createElement("button");
@@ -1028,6 +1050,9 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
       void connect(value, source);
     });
     acts.appendChild(retry);
+    // A changed host key on the desktop: "Remove old key", as in the sidebar
+    // (design 2026-12-19 §6).
+    if (keyChanged && !isAndroid()) addKeyRemoval(acts, box, source, value, note, () => retry.focus());
     acts.appendChild(editDetailsButton(source));
     const copy = document.createElement("button");
     copy.type = "button";
@@ -1041,6 +1066,128 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
     box.appendChild(acts);
     source.li.appendChild(box);
     retry.focus();
+  }
+
+  /** "Remove old key…" for a changed host key (design 2026-12-19 §6): the
+   * button goes into `acts`, which hides while its question (in `container`)
+   * is open. Once the removal has done its work, or found nothing to remove,
+   * the button goes and `fallbackFocus` takes the focus; after Cancel or an
+   * error it stays, to try again. */
+  function addKeyRemoval(
+    acts: HTMLElement,
+    container: HTMLElement,
+    source: ConnectSource,
+    value: HostFormValue,
+    note: HTMLElement,
+    fallbackFocus: () => void,
+  ): void {
+    const removeKey = document.createElement("button");
+    removeKey.type = "button";
+    removeKey.className = "btn btn--secondary btn--row";
+    removeKey.textContent = t("hostKeyRemove.open");
+    removeKey.addEventListener("click", () => {
+      if (disposed || connectInFlight || container.querySelector(".first-run-forget-key")) return;
+      acts.hidden = true;
+      container.appendChild(forgetKeyConfirm(source, value, note, (outcome) => {
+        acts.hidden = false;
+        if (outcome === "cancel" || outcome === "error") {
+          removeKey.focus();
+          return;
+        }
+        removeKey.remove();
+        fallbackFocus();
+      }));
+    });
+    acts.appendChild(removeKey);
+  }
+
+  /** The question before "Remove old key", the same words as in the
+   * sidebar. "Remove key" removes the host's entries; with a line removed the
+   * attempt runs again and the host key question follows. While the call
+   * runs, a flag and `aria-disabled` hold the bar, not `disabled`: the focus
+   * must stay on the button, and the end of another row's attempt enables
+   * every button in the list (which its start disables, these too). */
+  function forgetKeyConfirm(
+    source: ConnectSource,
+    value: HostFormValue,
+    note: HTMLElement,
+    done: (outcome: "cancel" | "error" | "nothing" | "removed") => void,
+  ): HTMLElement {
+    const bar = document.createElement("div");
+    bar.className = "first-run-forget-key";
+    // A number, not the alias: an ID must not contain a space, and the list
+    // in `aria-describedby` is split at spaces.
+    const n = ++forgetKeyQuestions;
+    const question = document.createElement("strong");
+    question.id = `ab-first-run-forget-q-${n}`;
+    question.textContent = t("hostKeyRemove.question", { host: value.label });
+    const explanation = document.createElement("p");
+    explanation.id = `ab-first-run-forget-n-${n}`;
+    explanation.textContent = t("hostKeyRemove.note");
+    const acts = document.createElement("div");
+    acts.className = "acts";
+    const describedBy = `${question.id} ${explanation.id}`;
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "btn btn--secondary btn--row";
+    cancel.textContent = t("hostKeyRemove.cancel");
+    cancel.setAttribute("aria-describedby", describedBy);
+    const confirm = document.createElement("button");
+    confirm.type = "button";
+    confirm.className = "btn btn--danger btn--row";
+    confirm.textContent = t("hostKeyRemove.confirm");
+    confirm.setAttribute("aria-describedby", describedBy);
+    let pending = false;
+    const finish = (outcome: "cancel" | "error" | "nothing" | "removed") => {
+      bar.remove();
+      done(outcome);
+    };
+    cancel.addEventListener("click", () => {
+      if (!pending) finish("cancel");
+    });
+    bar.addEventListener("keydown", (event) => {
+      if (pending) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        finish("cancel");
+      } else if (event.key === "Tab") {
+        // Leaving the question with Tab answers it with "no", as in the
+        // sidebar.
+        finish("cancel");
+      }
+    });
+    confirm.addEventListener("click", () => {
+      if (disposed || pending || connectInFlight) return;
+      pending = true;
+      confirm.setAttribute("aria-disabled", "true");
+      cancel.setAttribute("aria-disabled", "true");
+      void invoke<{ removed: number }>("forget_host_key", { hostname: value.hostname, port: value.port }).then(
+        ({ removed }) => {
+          if (disposed) return;
+          if (removed > 0 && !connectInFlight && !saveInFlight && connectedHostId === null) {
+            bar.remove();
+            void connect(value, source);
+            return;
+          }
+          // Another attempt runs or another host is connected meanwhile: this
+          // one waits for Retry.
+          note.textContent = removed > 0
+            ? t("hostKeyRemove.removedRetry", { host: knownHostsName(value.hostname, value.port) })
+            : t("hostKeyRemove.nothing", { host: knownHostsName(value.hostname, value.port) });
+          finish(removed > 0 ? "removed" : "nothing");
+        },
+        (error: unknown) => {
+          if (disposed) return;
+          note.textContent = String(error);
+          finish("error");
+        },
+      );
+    });
+    acts.append(cancel, confirm);
+    bar.append(question, explanation, acts);
+    queueMicrotask(() => cancel.focus());
+    return bar;
   }
 
   function resetPreflight(): void {
@@ -1193,7 +1340,7 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
     // the form is collapsed.
     manualToggle.setAttribute("aria-expanded", String(!hostFormContainer.hidden));
     statusEl.textContent = "";
-    errorEl.textContent = "";
+    clearFormError();
     // The focus returns to where the attempt began. Only HERE, after the
     // `hidden` changes above: the Connect button is in the suggestion list,
     // which was hidden until `showEntry()`.
@@ -1213,7 +1360,7 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
     saveInFlight = true;
     continueButton.disabled = true;
     backButton.disabled = true;
-    errorEl.textContent = "";
+    clearFormError();
     try {
       const entry = await invoke<HostEntry>("add_host", {
         entry: {

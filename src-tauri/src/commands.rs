@@ -41,7 +41,7 @@ use crate::transport::operation_control::{ExecError, ExecReason, OperationContro
 use crate::transport::{HostKeyPolicy, HostSpec, PtyHandle, Transport};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, State};
@@ -186,12 +186,30 @@ pub struct AppState {
     // against cancellation through ConnectControl. No lock spans an await.
     pending_host_key: std::sync::Mutex<HashMap<u64, PendingHostKey>>,
     next_request_id: AtomicU64,
+    /// The hosts (`known_hosts::host_token`) whose old key "Remove old key"
+    /// removed in this run (`hosts::forget_host_key`): their next host key
+    /// question says so instead of "expected the first time" (design
+    /// 2026-12-19 §7). An entry goes when a key for the host is saved.
+    removed_host_keys: std::sync::Mutex<std::collections::HashSet<String>>,
+    /// The hosts (as in `removed_host_keys`) the TOFU policy refused in this
+    /// run because `known_hosts` holds another key for them. Only for these
+    /// does `hosts::forget_host_key` remove anything: a web view that runs
+    /// foreign script cannot clear a host's entry before the app has refused
+    /// its key (design 2026-12-19 §5). An entry goes with the removal, when
+    /// the host's key is accepted as known, and when a key for it is saved.
+    changed_host_keys: std::sync::Mutex<std::collections::HashSet<String>>,
 }
 
 impl Default for AppState {
     fn default() -> Self {
         Self::with_own_socket(settings::default_socket())
     }
+}
+
+/// The name under which `removed_host_keys` keeps a host: its `known_hosts`
+/// name, lowercased as `known_hosts::lookup` compares names.
+fn removed_key_name(host: &str, port: u16) -> String {
+    known_hosts::host_token(host, port).to_ascii_lowercase()
 }
 
 /// Locks one of the registries (`hosts`, `terminals`, `pending_host_key`),
@@ -243,6 +261,8 @@ impl AppState {
             next_host_id: AtomicU64::new(0),
             next_generation: AtomicU64::new(0),
             pending_host_key: std::sync::Mutex::new(HashMap::new()),
+            removed_host_keys: std::sync::Mutex::new(std::collections::HashSet::new()),
+            changed_host_keys: std::sync::Mutex::new(std::collections::HashSet::new()),
             next_request_id: AtomicU64::new(0),
         }
     }
@@ -288,6 +308,39 @@ impl AppState {
     /// `(host_id, session)` on the own socket.
     pub async fn has_terminal(&self, host_id: &str, session: &str) -> bool {
         registry(&self.terminals).contains_key(&session_key(host_id, SocketKind::App, session))
+    }
+
+    /// Notes the names whose old key was removed (`removed_host_keys`):
+    /// `known_hosts` names (`known_hosts::host_token`), lowercased, as
+    /// `known_hosts::Removed` lists them.
+    pub(crate) fn note_host_keys_removed(&self, names: &[String]) {
+        registry(&self.removed_host_keys).extend(names.iter().cloned());
+    }
+
+    /// Whether the old key of `host` on `port` was removed and no new key has
+    /// been saved since (`removed_host_keys`).
+    fn host_key_was_removed(&self, host: &str, port: u16) -> bool {
+        registry(&self.removed_host_keys).contains(&removed_key_name(host, port))
+    }
+
+    /// A key for the host was saved: it is neither "removed" nor "changed"
+    /// any more (`removed_host_keys`, `changed_host_keys`).
+    fn host_key_saved(&self, host: &str, port: u16) {
+        registry(&self.removed_host_keys).remove(&removed_key_name(host, port));
+        registry(&self.changed_host_keys).remove(&removed_key_name(host, port));
+    }
+
+    /// Notes that the key of `host` on `port` was refused as changed
+    /// (`changed_host_keys`).
+    pub(crate) fn note_host_key_changed(&self, host: &str, port: u16) {
+        registry(&self.changed_host_keys).insert(removed_key_name(host, port));
+    }
+
+    /// Takes the mark of a refused changed key (`changed_host_keys`): true if
+    /// it was there. `hosts::forget_host_key` asks before it removes and
+    /// puts the mark back if nothing went.
+    pub(crate) fn take_host_key_changed(&self, host: &str, port: u16) -> bool {
+        registry(&self.changed_host_keys).remove(&removed_key_name(host, port))
     }
 
     /// Registers the response channel awaited asynchronously by the policy.
@@ -812,8 +865,11 @@ fn connect_failure(error: ConnectFailure) -> ConnectError {
     }
 }
 
-/// The message for a changed host key (`Mismatch`, UX spec §10). Android has
-/// no `ssh-keygen` and no access to the file; there the app forgets the key
+/// The message for a changed host key (`Mismatch`, UX spec §10). On the
+/// desktop the notice offers "Remove old key" beside it
+/// (`hosts::forget_host_key`, design 2026-12-19 §6); the message names that
+/// and, for a file the app does not rewrite, `ssh-keygen -R`. Android has no
+/// `ssh-keygen` and no access to the file; there the app forgets the key
 /// when the user removes the host (`remove_host_impl`, Android spec
 /// 2026-10-27, the addendum on forgetting host keys), and the message says
 /// exactly that.
@@ -827,11 +883,32 @@ fn changed_host_key_message(host: &str, android: bool) -> String {
     } else {
         format!(
             "The host key of {host} has changed. Someone may be intercepting the connection \
-             — or the server was reinstalled. If you're sure, remove its old entry from \
-             ~/.ssh/known_hosts, for example with ssh-keygen -R \"{host}\", and connect \
-             again."
+             — or the server was reinstalled. If you're sure, choose Remove old key and \
+             compare the new key's fingerprint when aidevbridge asks (or remove the entry \
+             from ~/.ssh/known_hosts with ssh-keygen -R \"{host}\")."
         )
     }
+}
+
+/// `classify_connect_error` for an attempt of `policy`, with one case it
+/// cannot see in the decision alone: a key a `@revoked` line covers
+/// (`known_hosts::revokes`) is refused as `Mismatch` too, but it is no
+/// changed key. It keeps `host_key_rejected`, so that the notice offers no
+/// "Remove old key", which would remove valid lines and still refuse the key
+/// (design 2026-12-19 §6), and a message of its own. The reasons of the
+/// attempt itself (cancel, deadlines) still come first.
+fn classify_refusal(e: &anyhow::Error, policy: &TofuPolicy, host: &str) -> ConnectError {
+    if policy.revoked.load(Ordering::Acquire) && e.downcast_ref::<ConnectFailure>().is_none() {
+        return ConnectError {
+            code: "host_key_rejected",
+            message: format!(
+                "The host key of {host} is marked as revoked in known_hosts (a @revoked line), \
+                 so aidevbridge refuses it. Someone may be intercepting the connection. If the \
+                 server really uses this key again, remove that line by hand."
+            ),
+        };
+    }
+    classify_connect_error(e, policy.last_decision(), host)
 }
 
 /// Classifies a failed connect attempt as a `ConnectError` (MVP spec §4.8):
@@ -845,7 +922,8 @@ fn changed_host_key_message(host: &str, android: bool) -> String {
 /// any sign-in attempt, see `TofuPolicy` and
 /// `RusshTransport::connect_prepared_with`) and so needs a message of its
 /// own, written here. Both texts are in UX spec §10; the code is
-/// `host_key_rejected`.
+/// `host_key_rejected` for a key the user did not confirm and
+/// `host_key_changed` for a changed one (design 2026-12-19 §6).
 ///
 /// `host` is the name `known_hosts` keeps the host under
 /// (`known_hosts::host_token`: the host on port 22, otherwise `[host]:port`),
@@ -865,8 +943,10 @@ fn classify_connect_error(
             code: "host_key_rejected",
             message: "The host key wasn't confirmed, so aidevbridge didn't connect.".to_string(),
         },
+        // A code of its own: on the desktop the notice then offers "Remove
+        // old key" (design 2026-12-19 §6).
         Some(HostKeyDecision::Mismatch) => ConnectError {
-            code: "host_key_rejected",
+            code: "host_key_changed",
             message: changed_host_key_message(host, cfg!(target_os = "android")),
         },
         // `Known` (the key was in `known_hosts` already, or the user accepted
@@ -1166,6 +1246,10 @@ pub struct HostKeyRequest {
     pub key_type: String,
     pub fingerprint: String,
     pub expires_at_unix_ms: u64,
+    /// The user removed the host's old key in this run ("Remove old key"):
+    /// the question then does not call the key expected on a first
+    /// connection (design 2026-12-19 §7).
+    pub after_removal: bool,
 }
 
 /// Abstraction over "report a host key prompt to the WebView", the same
@@ -1287,6 +1371,10 @@ struct TofuPolicy {
     prompt_timeout: Duration,
     control: ConnectControl,
     last_decision: std::sync::Mutex<Option<HostKeyDecision>>,
+    /// The `Mismatch` came from a `@revoked` line for exactly the presented
+    /// key (`known_hosts::revokes`): not a changed key, see
+    /// `classify_refusal`.
+    revoked: AtomicBool,
 }
 
 impl TofuPolicy {
@@ -1327,6 +1415,7 @@ impl TofuPolicy {
             prompt_timeout,
             control,
             last_decision: std::sync::Mutex::new(None),
+            revoked: AtomicBool::new(false),
         }
     }
 
@@ -1346,6 +1435,22 @@ impl HostKeyPolicy for TofuPolicy {
     async fn decide(&self, host: &str, port: u16, key_type: &str, key_b64: &str) -> bool {
         let decision = known_hosts::lookup(&self.known_hosts_text, host, port, key_type, key_b64);
         *self.last_decision.lock().unwrap() = Some(decision);
+        match decision {
+            // A revoked key is no changed key: "Remove old key" would remove
+            // valid lines and still refuse it, so it gets no mark, and an
+            // older one goes, as the notice offers no button now.
+            HostKeyDecision::Mismatch
+                if known_hosts::revokes(&self.known_hosts_text, host, port, key_type, key_b64) =>
+            {
+                self.revoked.store(true, Ordering::Release);
+                self.state.take_host_key_changed(host, port);
+            }
+            HostKeyDecision::Mismatch => self.state.note_host_key_changed(host, port),
+            HostKeyDecision::Known => {
+                self.state.take_host_key_changed(host, port);
+            }
+            HostKeyDecision::Unknown => {}
+        }
         if decision != HostKeyDecision::Unknown {
             return self
                 .control
@@ -1389,6 +1494,7 @@ impl HostKeyPolicy for TofuPolicy {
             key_type: key_type.to_string(),
             fingerprint,
             expires_at_unix_ms,
+            after_removal: self.state.host_key_was_removed(host, port),
         };
         if !self.sink.request(&request) {
             guard.event.reason = "unavailable";
@@ -1461,9 +1567,12 @@ impl HostKeyPolicy for TofuPolicy {
         match persisted {
             Ok(known_hosts::Confirmation::Changed) => {
                 *self.last_decision.lock().unwrap() = Some(HostKeyDecision::Mismatch);
+                self.state.note_host_key_changed(host, port);
                 return false;
             }
-            Ok(known_hosts::Confirmation::Appended | known_hosts::Confirmation::AlreadyKnown) => {}
+            Ok(known_hosts::Confirmation::Appended | known_hosts::Confirmation::AlreadyKnown) => {
+                self.state.host_key_saved(host, port);
+            }
             Err(error) => self
                 .sink
                 .notify_persist_failed(host, port, &format!("{error:#}")),
@@ -1714,7 +1823,7 @@ async fn connect_host_core(
             message: error.to_string(),
         }),
         Err(error) => {
-            let classified = classify_connect_error(&error, policy.last_decision(), &host);
+            let classified = classify_refusal(&error, &policy, &host);
             Err(local_network.explain(classified, reached))
         }
     }

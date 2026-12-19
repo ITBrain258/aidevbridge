@@ -34,8 +34,10 @@ profile:
 - **Known host keys** (`known_hosts`), so that the app can warn you when a
   host's key changes. On Windows and macOS this is the file `known_hosts` in
   `~/.ssh` (on Windows `%USERPROFILE%\.ssh\known_hosts`), which OpenSSH uses
-  as well. The app only appends to it, and its entries stay after you
-  uninstall the app.
+  as well. The app appends to it, and removes a host's entries only when you
+  choose "Remove old key" after a changed key; it then keeps the file as it
+  was in `known_hosts.old` beside it. The entries stay after you uninstall
+  the app.
 - **SSH keys you generate or import in the app** (Android). On Windows and
   macOS the app reads your existing keys in `~/.ssh` and never copies them.
 - **Window position and size and the data of the web view** (Windows and
@@ -106,8 +108,9 @@ Remove a host in the app, or delete all of the app's data:
   `~/Library/WebKit/io.github.itbrain258.aidevbridge` and
   `~/Library/Caches/io.github.itbrain258.aidevbridge`.
 - **Host keys:** on Windows and macOS, remove a host's key from
-  `known_hosts` with `ssh-keygen -R <host>`. On Android, removing the host
-  in the app also forgets its key.
+  `known_hosts` with `ssh-keygen -R <host>`, or with "Remove old key" in the
+  app after it refused a changed key. On Android, removing the host in the
+  app also forgets its key.
 - If you used agentbridge before 0.2.0, its old folder `%APPDATA%\agentbridge`
   stays until you delete it.
 

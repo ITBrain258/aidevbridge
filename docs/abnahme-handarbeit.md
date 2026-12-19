@@ -765,7 +765,10 @@ open from them and from point 7 of the status.
 - For block A, an instance without saved hosts: a debug build with its own
   `AIDEVBRIDGE_SETTINGS_DIR` (see Prerequisites), and a test host that is not
   in `~/.ssh/known_hosts` yet. If it is already there, the host key prompt
-  does not appear; `ssh-keygen -R <host>` removes it.
+  does not appear; `ssh-keygen -R <host>` removes it. Since Z3.8
+  (2026-12-19) the desktop app removes a changed key itself ("Remove old
+  key" in the notice); this block still needs a host the file does not know
+  at all.
 - For A2, a host without tmux on which tmux can be installed afterwards, for
   example a fresh VM or a container with sshd. Do not remove tmux on a host
   with running sessions.

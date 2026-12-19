@@ -91,6 +91,10 @@ export interface SidebarOptions {
   onDisconnectHost: (hostId: string) => void;
   onEditHost: (hostId: string) => void;
   onRemoveHost: (hostId: string) => void | Promise<void>;
+  /** "Remove old key" in the notice of a host refused for a changed host key
+   * (`host_key_changed`, design 2026-12-19 §6), after its confirmation bar.
+   * Desktop only; without it the notice offers no such button. */
+  onForgetHostKey?: (hostId: string) => void | Promise<void>;
   onReloadSessions: (hostId: string) => void;
   onRepairControl?: (hostId: string, auth: AuthChoice) => void;
   onCancelControlRepair?: (hostId: string) => void;
@@ -847,6 +851,10 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
    * at once would invite confirming the wrong one. */
   let pendingRemoveHostId: string | null = null;
   const removalsInFlight = new Set<string>();
+  /** The host whose "Remove old key" question is open, at most one, for the
+   * same reason. */
+  let pendingForgetKeyHostId: string | null = null;
+  const keyRemovalsInFlight = new Set<string>();
   /** Removals that finished while a press held back the redraw
    * (`requestRender`). The next `render()` still needs them to move the focus
    * to "Add host", and empties the set afterwards. */
@@ -925,11 +933,54 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
    * `render()` that builds the bar at all: a reference kept earlier would not
    * exist yet, and after the next `replaceChildren()` it would be a node
    * outside the document, where `.focus()` does nothing. */
-  function focusConfirmCancel(hostId: string): void {
-    const wanted = focusKey("confirm", hostId, "cancel");
+  function focusConfirmCancel(scope: string): void {
+    const wanted = focusKey("confirm", scope, "cancel");
     Array.from(list.querySelectorAll<HTMLButtonElement>(".host-confirm-remove button"))
       .find((b) => b.dataset.focusKey === wanted)
       ?.focus();
+  }
+
+  /** The scope of the "Remove old key" bar's focus keys: apart from the
+   * Remove bar's of the same host. */
+  function forgetKeyScope(hostId: string): string {
+    return `key-${hostId}`;
+  }
+
+  function closeForgetKeyConfirm(hostId: string): void {
+    pendingForgetKeyHostId = null;
+    render();
+    findByKey(focusKey("host", hostId, "removeOldKey"))?.focus();
+  }
+
+  /** The question before "Remove old key" (design 2026-12-19 §6), in the
+   * notice of the refused host. The note says the one thing that decides:
+   * only after a server was set up again, and the new key is still compared
+   * before it is trusted. */
+  function buildForgetKeyConfirm(host: Host): HTMLElement {
+    const scope = forgetKeyScope(host.id);
+    return buildConfirmBar({
+      className: "host-confirm-remove host-confirm-forget-key",
+      questionId: `ab-confirm-q-${scope}`,
+      noteId: `ab-confirm-n-${scope}`,
+      question: t("hostKeyRemove.question", { host: host.label }),
+      note: t("hostKeyRemove.note"),
+      focusScope: scope,
+      cancelLabel: t("hostKeyRemove.cancel"),
+      confirmLabel: t("hostKeyRemove.confirm"),
+      onCancel: () => closeForgetKeyConfirm(host.id),
+      onConfirm: () => {
+        const hostId = host.id;
+        pendingForgetKeyHostId = null;
+        render();
+        findByKey(focusKey("host", hostId, "retry"))?.focus();
+        if (keyRemovalsInFlight.has(hostId) || !opts.onForgetHostKey) return;
+        keyRemovalsInFlight.add(hostId);
+        const finish = () => keyRemovalsInFlight.delete(hostId);
+        void Promise.resolve(opts.onForgetHostKey(hostId)).then(finish, finish);
+      },
+      onEscape: () => closeForgetKeyConfirm(host.id),
+      onTab: () => closeForgetKeyConfirm(host.id),
+    });
   }
 
   /** Cancel: the bar goes, and the focus returns to the `⋯` button it came
@@ -1324,12 +1375,32 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
       }
     });
     acts.appendChild(retryButton);
+    // A changed host key on the desktop: the way out without a terminal
+    // (design 2026-12-19 §6). Android forgets the key by Remove host.
+    const offersKeyRemoval = host.errorCode === "host_key_changed" && !!opts.onForgetHostKey && !isAndroid();
+    if (offersKeyRemoval) {
+      const removeKey = document.createElement("button");
+      removeKey.type = "button";
+      removeKey.className = "btn btn--secondary btn--row";
+      removeKey.dataset.focusKey = focusKey("host", host.id, "removeOldKey");
+      removeKey.textContent = t("hostKeyRemove.open");
+      removeKey.addEventListener("click", () => {
+        if (disposed || keyRemovalsInFlight.has(host.id)) return;
+        pendingForgetKeyHostId = host.id;
+        render();
+        focusConfirmCancel(forgetKeyScope(host.id));
+      });
+      acts.appendChild(removeKey);
+    }
     appendNoticeDetails(notice, acts, {
       host, kind: "connection", copyFocusPart: "copyDiagnostics",
       diagnostics: () => `${appVersionLine()}\n${host.error ?? ""}`,
     });
 
     notice.appendChild(acts);
+    if (offersKeyRemoval && pendingForgetKeyHostId === host.id) {
+      notice.appendChild(buildForgetKeyConfirm(host));
+    }
     return notice;
   }
 
@@ -2472,6 +2543,12 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     // behind and show up again if a host with the same ID came back.
     if (pendingRemoveHostId !== null && !state.hosts.some((h) => h.id === pendingRemoveHostId)) {
       pendingRemoveHostId = null;
+    }
+    // The key question only while its host is still refused for a changed
+    // key: after a new attempt it would answer a question nobody asked.
+    if (pendingForgetKeyHostId !== null && !state.hosts.some((h) =>
+      h.id === pendingForgetKeyHostId && h.state === "failed" && h.errorCode === "host_key_changed")) {
+      pendingForgetKeyHostId = null;
     }
 
     // The same for the kill question, and for the same reason: the session

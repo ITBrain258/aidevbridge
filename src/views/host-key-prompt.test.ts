@@ -38,6 +38,7 @@ interface Payload {
   key_type: string;
   fingerprint: string;
   expires_at_unix_ms: number;
+  after_removal?: boolean;
 }
 
 interface PersistFailurePayload {
@@ -215,8 +216,8 @@ describe("mountHostKeyPrompt: no automatic answer", () => {
 });
 
 // First-run spec 2026-11-15 §6: one sentence says that the question is
-// expected and what to compare the fingerprint with. The question comes only
-// for a host `known_hosts` does not list at all.
+// expected and what to compare the fingerprint with. Right after "Remove old
+// key" another sentence says why a new key comes (design 2026-12-19 §7).
 describe("mountHostKeyPrompt: the first-contact sentence (first-run spec 2026-11-15 §6)", () => {
   const SENTENCE =
     "This is expected the first time you connect — to be sure it is your host, compare the fingerprint with the one the host itself shows.";
@@ -232,6 +233,22 @@ describe("mountHostKeyPrompt: the first-contact sentence (first-run spec 2026-11
     const countdown = root.querySelector(".host-key-prompt-countdown")!;
     expect(fingerprint.compareDocumentPosition(sentence) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(sentence.compareDocumentPosition(countdown) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("says the old key was removed instead, after Remove old key", () => {
+    const root = document.createElement("div");
+    mount(root);
+    emitRequest(samplePayload({ after_removal: true }));
+    expect(root.querySelector(".host-key-prompt-first-contact")!.textContent).toBe(
+      "You removed the old key of this host. Trust this key only if its fingerprint is the one the server itself shows now.",
+    );
+  });
+
+  it("keeps the first-contact sentence for after_removal false", () => {
+    const root = document.createElement("div");
+    mount(root);
+    emitRequest(samplePayload({ after_removal: false }));
+    expect(root.querySelector(".host-key-prompt-first-contact")!.textContent).toBe(SENTENCE);
   });
 });
 

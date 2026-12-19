@@ -82,6 +82,7 @@ import { openQuickOpen, quickOpenItems, quickOpenLabels, type QuickOpenItem } fr
 import type { UiSettingsDto } from "./views/types";
 import { appVersionLine } from "./version";
 import { isAndroid } from "./platform";
+import { knownHostsName } from "./views/known-hosts-name";
 import { mountCompactShell, type CompactShellHandle } from "./views/compact-shell";
 import { mountTouchKeysBar, type TouchKeysBarHandle } from "./views/touch-keys-bar";
 
@@ -2017,6 +2018,41 @@ export function main(): void {
     }
   }
 
+  /** "Remove old key" for a host refused for a changed host key (design
+   * 2026-12-19 §6). With a line removed the app connects again, and the host
+   * key question with the new fingerprint follows; aidevbridge never trusts
+   * the new key by itself. With none, the notice says where else the refusal
+   * may come from. An error stays in the notice, with the button, to try
+   * again. */
+  async function onForgetHostKey(hostId: string): Promise<void> {
+    const host = state.hosts.find((h) => h.id === hostId);
+    if (!host || host.state !== "failed" || host.errorCode !== "host_key_changed") return;
+    let removed: number;
+    try {
+      ({ removed } = await invoke<{ removed: number }>("forget_host_key", { hostname: host.hostname, port: host.port }));
+    } catch (error) {
+      if (stillRefused(host)) settleKeyRemoval(hostId, String(error), "host_key_changed");
+      return;
+    }
+    // Something else happened to the host meanwhile (a Retry, an edit, a
+    // removal): it decides now.
+    if (!stillRefused(host)) return;
+    if (removed > 0) void onConnectHost(hostId);
+    else settleKeyRemoval(hostId, t("hostKeyRemove.nothing", { host: knownHostsName(host.hostname, host.port) }), "host_key_rejected");
+  }
+
+  /** The host stays failed with the result as its message. A change from
+   * failed to failed is announced by nobody else (`hostTransitionText`), and
+   * the focus has moved on, so the result is announced here. */
+  function settleKeyRemoval(hostId: string, text: string, code: string): void {
+    state.setHostState(hostId, "failed", text, code);
+    announce(text);
+  }
+
+  function stillRefused(host: Host): boolean {
+    return state.hosts.includes(host) && host.state === "failed" && host.errorCode === "host_key_changed";
+  }
+
   function onReloadSessions(hostId: string): void {
     void refreshSessions(hostId);
   }
@@ -3035,6 +3071,8 @@ export function main(): void {
     onDisconnectHost: onUserDisconnectHost,
     onEditHost,
     onRemoveHost,
+    // Desktop only: on Android removing the host forgets its key.
+    ...(isAndroid() ? {} : { onForgetHostKey: (hostId: string) => onForgetHostKey(hostId) }),
     onReloadSessions,
     onRepairControl: (hostId, auth) => void onRepairControl(hostId, auth),
     onCancelControlRepair,

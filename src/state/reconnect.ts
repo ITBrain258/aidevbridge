@@ -21,7 +21,7 @@ import { RETRY_DELAYS_MS, retryDelay } from "./retry-schedule";
  * connection attempts, key preparations or name resolutions were already
  * pending. Everything else needs the user: `auth_rejected`,
  * `password_required`, `passphrase_required`, `host_key_rejected`,
- * `connect_cancelled`, `local_network_denied` (on Android 17 the permission
+ * `host_key_changed`, `connect_cancelled`, `local_network_denied` (on Android 17 the permission
  * for the local network is missing) and `other` (among them a crashed
  * resolver worker). */
 const RETRYABLE_CONNECT_CODES: readonly string[] = ["host_unreachable", "connect_timeout", "connect_capacity"];

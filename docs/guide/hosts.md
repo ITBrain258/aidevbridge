@@ -118,7 +118,17 @@ the fingerprint of the host key. Compare it with the host, for example with
 continue**; it can be chosen a moment after the question appears, so that a
 double click on one question doesn't trust the next one unread. The question
 waits 60 seconds for your answer, so look up the fingerprint on the host
-before you connect. The app then checks tmux, `base64`
+before you connect.
+
+If the host was set up again and the app refuses its new key as a changed
+key, choose **Remove old key…** in the notice (on Windows and macOS). After
+you confirm, the app removes the host's old entries from `known_hosts`,
+keeps the file as it was as `known_hosts.old`, and connects again; the
+question then shows the new fingerprint, which you compare as above. Choose
+it only if you know the server changed: a changed key can also mean that
+someone intercepts the connection.
+
+The app then checks tmux, `base64`
 and the tmux socket directory on the host; on a Windows host, psmux and the
 account's rights instead.
 

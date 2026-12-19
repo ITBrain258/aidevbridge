@@ -517,7 +517,8 @@ pub fn remove_host_impl(settings_path: &Path, id: &str) -> Result<(), String> {
 /// on Android only. There the file lies in the app's private storage, nobody
 /// can reach it with `ssh-keygen -R`, and a host with a new server key would
 /// otherwise stay unreachable. On the desktop the app shares the file with
-/// OpenSSH and only appends to it (`docs/guide/data.md`).
+/// OpenSSH, and removing a host leaves it alone; the user removes an old key
+/// there with "Remove old key" (`forget_host_key`) or `ssh-keygen -R`.
 pub(super) fn forget_host_key_path() -> Option<PathBuf> {
     if cfg!(target_os = "android") {
         crate::paths::ssh_dir().map(|dir| dir.join("known_hosts"))
@@ -563,6 +564,96 @@ pub(super) fn remove_host_forgetting_key(
         Ok(())
     })
     .map_err(settings_error)
+}
+
+/// What `forget_host_key` gives the WebView: how many lines went.
+#[derive(Debug, serde::Serialize)]
+pub struct ForgetHostKeyResult {
+    pub removed: usize,
+}
+
+/// The `known_hosts` that "Remove old key" works on: the one shared with
+/// OpenSSH, on the desktop only. On Android removing and adding the host
+/// forgets the key (`forget_host_key_path`).
+fn desktop_known_hosts_path() -> Option<PathBuf> {
+    if cfg!(target_os = "android") {
+        None
+    } else {
+        crate::paths::ssh_dir().map(|dir| dir.join("known_hosts"))
+    }
+}
+
+/// "Remove old key" after a changed host key (design 2026-12-19 §5):
+/// removes the host's entries from `known_hosts`, keeping the file as it was
+/// in `known_hosts.old` (`known_hosts::remove_host_keys`), and notes the host,
+/// with the other names on the lines that went, so that their next host key
+/// question says the old key was removed (§7).
+/// Returns the number of removed lines; 0 changes nothing.
+///
+/// It takes host name and port rather than a saved host's ID: the first
+/// start connects hosts that are not saved yet. `known_hosts` is `None` where
+/// the way does not exist (Android).
+pub(super) fn forget_host_key_impl(
+    state: &AppState,
+    known_hosts: Option<&Path>,
+    hostname: &str,
+    port: u16,
+) -> Result<usize, String> {
+    let Some(known_hosts) = known_hosts else {
+        return Err(
+            "Removing a host key isn't available here: remove the host and add it again."
+                .to_string(),
+        );
+    };
+    if !known_hosts::is_acceptable_hostname(hostname) || port == 0 {
+        return Err(format!(
+            "{hostname:?} on port {port} isn't a host aidevbridge can look up in known_hosts."
+        ));
+    }
+    let token = known_hosts::host_token(hostname, port);
+    if !state.take_host_key_changed(hostname, port) {
+        return Err(format!(
+            "aidevbridge removes the key of {token} only after it refused a changed key for it; \
+             connect first."
+        ));
+    }
+    let removed = match known_hosts::remove_host_keys(known_hosts, hostname, port) {
+        Ok(removed) => removed,
+        Err(error) => {
+            state.note_host_key_changed(hostname, port);
+            return Err(format!(
+                "Couldn't remove the old host key of {token}: {error:#}"
+            ));
+        }
+    };
+    if removed.lines == 0 {
+        state.note_host_key_changed(hostname, port);
+    }
+    state.note_host_keys_removed(&removed.names);
+    Ok(removed.lines)
+}
+
+#[tauri::command]
+pub async fn forget_host_key(
+    state: tauri::State<'_, Arc<AppState>>,
+    hostname: String,
+    port: u16,
+) -> Result<ForgetHostKeyResult, String> {
+    let state = state.inner().clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        forget_host_key_impl(
+            &state,
+            desktop_known_hosts_path().as_deref(),
+            &hostname,
+            port,
+        )
+    })
+    .await
+    .map_err(|error| format!("Couldn't remove the old host key: {error}"))
+    .and_then(|result| result)
+    .map(|removed| ForgetHostKeyResult { removed });
+    // No host ID here: the log file never takes a host name.
+    logged("forget_host_key", None, result)
 }
 
 #[tauri::command]
