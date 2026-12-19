@@ -1,6 +1,6 @@
 # aidevbridge: status and open points
 
-**Status:** Version `0.3.17` of 2026-12-19 (tag `v0.3.17` on the merge commit of the release pull request).
+**Status:** Version `0.3.17` of 2026-12-19 (tag `v0.3.17` on `fb84233`, PR #154).
 
 What each release brought is in the [CHANGELOG](../CHANGELOG.md). `main` is
 protected by a ruleset. Since 2026-11-15 pure prose may go straight to `main`;
@@ -337,6 +337,36 @@ The full German text of each point, as of 2026-12-08, is in the
     the Mac and on Windows.
 
 ## Last check
+
+At release 0.3.17 (2026-12-19, tag `v0.3.17` on `fb84233`, PR #154):
+- The content is #152, Vite 8.3.8 for GHSA-p4f5-76q4-ffq7 (point 12), and
+  #153, Shift+Enter as `ESC CR` (point 26). The maintainer gave the go for
+  the release and the tag on 2026-12-19.
+- On the release branch the typecheck, 5441 unit tests, 290 script tests and
+  the build were green. #153 was measured on four test hosts and in the app
+  window on Windows (`docs/messungen/messung-2026-12-19-shift-enter.md`).
+- The audit and the dry runs with **release** on the head `9c3ed0c`
+  (Packages 50495111917, Android 50495114207, Audit 50495116845) were
+  green. The merge commit has the same tree as that head. The tag runs
+  (Packages 50497513676, Android 50497513674) and every run on `main` at
+  `fb84233` were green. Both Android dry runs and the Android tag run first
+  failed because Maven Central answered 429 (too many requests) while Gradle
+  resolved the Kotlin plugin; each passed at its second attempt unchanged.
+- The six release assets are consistent: checksums in the text, the API and
+  the `.sha256` file match the downloaded files, five attestations for the
+  tag and `fb84233`, APK versionCode 3017 with the known certificate. The
+  Play upload was skipped (no service account).
+- Two neutral fact checks of the release texts, one against the code, the
+  tests and the fixtures and one as a reader, found one false sentence:
+  that Shift+Enter with Ctrl went to the terminal as before. Ctrl+Shift+Enter
+  is an app chord and never reached it; the changelog, the spec addendum and
+  the report were corrected. Sentences that said more than the evidence now
+  name which Claude Code version ran on which host, that the hosts were
+  measured outside the app, the gap left on Windows hosts and what vi does
+  next; the store texts no longer claim a native terminal or a tried Android
+  device.
+- Not checked: a physical keyboard, the window of the 0.3.17 packages on
+  macOS and Android, Codex on macOS and Windows hosts.
 
 At release 0.3.16 (2026-12-15, tag `v0.3.16` on `cf55434`, PR #151):
 - The content is #150, the six appearance themes (point 25). The
