@@ -22,10 +22,13 @@ profile:
   `~/Library/Application Support/io.github.itbrain258.aidevbridge/`.
 - **A log file** (`aidevbridge.log`, and `aidevbridge.log.1` for the
   previous one, at most 1 MB each) in the same folder as `settings.toml`.
-  It records, each with its time, when the app started with which version
-  and system, when it connected to and disconnected from a host, and the
-  codes of errors. Hosts appear in it only by the app's internal ID for
-  them, never by name, address or user name; it holds no messages, paths,
+  It records, each with its time: when the app started, with its version
+  and the system it runs on; when it connected to and disconnected from a
+  host, and the state of that connection; the codes of errors, and for a
+  host check that found a blocking problem, the kind of system the host
+  runs (such as Linux or Windows); and the line in the app's source where
+  it crashed. Hosts appear in it only by the app's internal ID for them,
+  never by name, address or user name; it holds no messages, paths,
   passwords or terminal contents. The app never sends it anywhere; you can
   attach it to a bug report if you want to.
 - **Known host keys** (`known_hosts`), so that the app can warn you when a

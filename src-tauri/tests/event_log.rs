@@ -40,7 +40,11 @@ fn the_started_log_writes_its_start_line_events_and_panics() {
         "command_failed host=h4 command=connect_host code=host_unreachable"
     );
     assert_eq!(bodies[2], "connected host=?");
-    assert!(bodies[3].starts_with("panic at=event_log.rs:"), "{}", bodies[3]);
+    assert!(
+        bodies[3].starts_with("panic at=event_log.rs:"),
+        "{}",
+        bodies[3]
+    );
     assert!(!text.contains("secret") && !text.contains("example.com"));
     let _ = std::fs::remove_dir_all(&dir);
 }

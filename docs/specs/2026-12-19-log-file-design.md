@@ -88,27 +88,49 @@ One event per line, ASCII only:
   rows from `socket_failed` on) carry fixed codes too, so they are logged.
 - A panic logs the file name and line only, not its message, which can
   hold data.
-- `connected` and `disconnected` go beyond "error codes": with their times
-  they record when the app was connected to which host. They are what
-  places a run of errors in a connection, so the documents name them.
+- Beyond host IDs and error codes (E12), the file holds more closed sets:
+  the app's version and the system it runs on (`start`), connects and
+  disconnects with their times, the control connection's state, the kind
+  of system of a host whose check is blocked, and the source line of a
+  panic. They are what places a run of errors in a connection and a build.
+  The documents name each of them.
 ### 3.4 Repetitions
 
-Polling commands fail every few seconds while a host is away. The same
-line (event, command, host and code) is written at most once a minute; the
-next one written for it carries `repeated=<n>`, the number of lines left
-out in between. The writer remembers at most 256 lines for this; past that
-it forgets those older than a minute, and if that is not enough, all. This keeps such a run from pushing older lines out of the
-2 MiB.
+Polling commands fail every few seconds while a host is away. A line of
+the four failure events a poll repeats (`command_failed`, `socket_failed`,
+`sessions_unverified`, `preflight_blocked`) is written at most once a
+minute for the same event, command, host and code; the next one written
+for it carries `repeated=<n>`, the number of lines left out in between.
+This keeps such a run from pushing older lines out of the 2 MiB. The other
+events say what changed and are always written: holding one back would
+leave an old state as the last line.
+
+The writer remembers at most 256 such lines; past that it forgets those
+older than a minute, and if that is not enough, all, with their counts.
+The count of the end of a run is written only with the next line of the
+same kind, so it can be lost.
 
 ### 3.5 Failure
 
 Logging never fails a command and never panics. If the folder cannot be
-determined or a write fails, the line is lost; the writer tries again with
-the next line. Each line opens the file, appends and closes it, so a
-deleted file or a second instance leaves no stale handle. Writes are
-synchronous under one lock; a line is short, and the polls run seconds
-apart. The panic hook only tries the lock: a panic inside the writer
-loses its line instead of waiting for itself.
+determined, no log starts. A line that cannot be written is lost; it does
+not count as written, so the next line of the same kind is written and
+counts it.
+
+Each line opens the file, appends and closes it, so a deleted file or a
+second instance leaves no stale handle. If the full file cannot become
+`aidevbridge.log.1` (another program holds that open, say), the writer
+removes `aidevbridge.log.1` and tries once more; if that fails too, the
+current file starts over, so it stays within its size. Two instances that
+rotate at the same moment can lose the previous file; that is accepted.
+
+On Linux and macOS the folder is made for the owner only (0700), as for
+`settings.toml`, and the file is created with 0600.
+
+Writes are synchronous under one lock; a line is short, and the polls run
+seconds apart. The panic hook tries the lock for up to 100 ms instead of
+waiting for it: a panic inside the writer, which holds the lock, loses its
+line instead of waiting for itself.
 
 ## 4. Not part of this
 

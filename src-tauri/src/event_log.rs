@@ -24,6 +24,18 @@ pub const PREVIOUS_FILE_NAME: &str = "aidevbridge.log.1";
 const MAX_BYTES: u64 = 1024 * 1024;
 /// The same line is written at most once in this time (§3.4).
 const REPEAT_WINDOW: Duration = Duration::from_secs(60);
+/// The events a poll repeats while a host is away, the only ones held back
+/// by [`REPEAT_WINDOW`]. The others say what changed, and a dropped one
+/// would leave an old state as the last line.
+const REPEATING: [&str; 4] = [
+    "command_failed",
+    "socket_failed",
+    "sessions_unverified",
+    "preflight_blocked",
+];
+/// How often the panic hook tries the lock, 2 ms apart, before it gives
+/// up: a panic inside the writer holds the lock itself.
+const PANIC_LOCK_TRIES: u32 = 50;
 /// Above this many remembered lines, those older than the window are
 /// forgotten, and if that is not enough, all of them.
 const MAX_REMEMBERED: usize = 256;
@@ -74,16 +86,23 @@ pub fn event(name: &'static str, host: Option<&str>, fields: &[(&'static str, &'
 }
 
 /// The `panic` line: the source file's name and the line, not the message.
-/// `try_lock`, so that a panic inside the writer itself cannot wait for
-/// its own lock.
+/// It tries the lock for up to 100 ms instead of waiting for it, so that a
+/// panic inside the writer itself does not wait for its own lock.
 fn panic_at(file: &str, line: u32) {
     let Some(writer) = WRITER.get() else {
         return;
     };
-    let mut writer = match writer.try_lock() {
-        Ok(writer) => writer,
-        Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
-        Err(TryLockError::WouldBlock) => return,
+    let mut tries = 0;
+    let mut writer = loop {
+        match writer.try_lock() {
+            Ok(writer) => break writer,
+            Err(TryLockError::Poisoned(poisoned)) => break poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) if tries < PANIC_LOCK_TRIES => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            Err(TryLockError::WouldBlock) => return,
+        }
     };
     let at = source_location(file, line);
     let line = Line {
@@ -181,9 +200,13 @@ impl Writer {
         }
     }
 
-    /// Writes `line` unless the same line was written less than a minute
-    /// ago; the next one written then carries how many were left out.
+    /// Writes `line`. A [`REPEATING`] line written less than a minute ago
+    /// is held back; the next one written then carries how many were.
     fn write(&mut self, line: &Line<'_>, now: Instant, clock: SystemTime) {
+        if !REPEATING.contains(&line.name) {
+            let _ = self.append(&Self::text(line, None, clock));
+            return;
+        }
         let key = line.key();
         let repeated = match self.seen.get_mut(&key) {
             Some(seen) if now.duration_since(seen.written) < REPEAT_WINDOW => {
@@ -193,6 +216,14 @@ impl Writer {
             Some(seen) => (seen.left_out > 0).then_some(seen.left_out),
             None => None,
         };
+        // A line that did not reach the file does not count as written: the
+        // next one tries again, and carries this one in its count.
+        if self.append(&Self::text(line, repeated, clock)).is_err() {
+            if let Some(seen) = self.seen.get_mut(&key) {
+                seen.left_out += 1;
+            }
+            return;
+        }
         if self.seen.len() >= MAX_REMEMBERED {
             self.seen
                 .retain(|_, seen| now.duration_since(seen.written) < REPEAT_WINDOW);
@@ -207,26 +238,43 @@ impl Writer {
                 left_out: 0,
             },
         );
-        let text = format!("{} {}\n", utc_timestamp(clock), line.format_body(repeated));
-        let _ = self.append(text.as_bytes());
+    }
+
+    fn text(line: &Line<'_>, repeated: Option<u64>, clock: SystemTime) -> Vec<u8> {
+        format!("{} {}\n", utc_timestamp(clock), line.format_body(repeated)).into_bytes()
     }
 
     /// Opens, appends and closes, so that a deleted file or a second
-    /// instance does not leave a stale handle; rotates first if the line
-    /// would make the file pass [`MAX_BYTES`].
+    /// instance does not leave a stale handle. Before a line would make the
+    /// file pass [`MAX_BYTES`], it becomes the previous file. If it cannot
+    /// (the previous file is open in another program, say), the current
+    /// file starts over instead, so it stays within its size either way.
     fn append(&self, bytes: &[u8]) -> std::io::Result<()> {
         let size = fs::metadata(&self.path).map_or(0, |meta| meta.len());
-        if size > 0 && size + bytes.len() as u64 > MAX_BYTES {
-            fs::rename(&self.path, &self.previous)?;
+        let mut options = OpenOptions::new();
+        options.create(true);
+        if size > 0 && size + bytes.len() as u64 > MAX_BYTES && !self.rotate() {
+            options.write(true).truncate(true);
+        } else {
+            options.append(true);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
         }
         if let Some(dir) = self.path.parent() {
-            fs::create_dir_all(dir)?;
+            crate::settings::create_private_dir_all(dir)?;
         }
-        OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&self.path)?
-            .write_all(bytes)
+        options.open(&self.path)?.write_all(bytes)
+    }
+
+    /// Renames the current file to the previous one; if that fails, once
+    /// more after removing the previous one.
+    fn rotate(&self) -> bool {
+        fs::rename(&self.path, &self.previous).is_ok()
+            || (fs::remove_file(&self.previous).is_ok()
+                && fs::rename(&self.path, &self.previous).is_ok())
     }
 }
 

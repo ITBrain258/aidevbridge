@@ -1,7 +1,7 @@
 use super::*;
 
 fn tmpdir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("ab_event_log_{name}"));
+    let d = std::env::temp_dir().join(format!("ab_event_log_{}_{name}", std::process::id()));
     let _ = fs::remove_dir_all(&d);
     d
 }
@@ -159,17 +159,132 @@ fn a_repeated_line_is_written_once_a_minute_with_the_count_left_out() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+const FAILED: [(&str, &str); 2] = [("command", "poll_status"), ("code", "control_unavailable")];
+
+fn failed(host: &str) -> Line<'_> {
+    line("command_failed", Some(host), &FAILED)
+}
+
+fn bodies(path: &Path) -> Vec<String> {
+    read(path)
+        .lines()
+        .map(|l| l.split_once(' ').unwrap().1.to_string())
+        .collect()
+}
+
+/// Past 256 remembered lines, those older than a minute are forgotten, and
+/// if all are younger, all.
 #[test]
 fn the_remembered_lines_stay_bounded() {
     let dir = tmpdir("bounded");
     let mut writer = Writer::new(&dir);
     let start = Instant::now();
-    let ids: Vec<String> = (0..MAX_REMEMBERED * 2).map(|n| format!("h{n}")).collect();
-    for id in &ids {
-        writer.write(&line("connected", Some(id), &[]), start, clock());
+    let ids: Vec<String> = (0..MAX_REMEMBERED).map(|n| format!("h{n}")).collect();
+    for id in &ids[..MAX_REMEMBERED - 1] {
+        writer.write(&failed(id), start, clock());
+    }
+    writer.write(
+        &failed(&ids[MAX_REMEMBERED - 1]),
+        start + Duration::from_secs(30),
+        clock(),
+    );
+    assert_eq!(writer.seen.len(), MAX_REMEMBERED);
+    // The old ones go, the one from 31 s before stays.
+    writer.write(&failed("h9000"), start + Duration::from_secs(61), clock());
+    assert_eq!(writer.seen.len(), 2);
+    // All younger than a minute: all go.
+    let later = start + Duration::from_secs(200);
+    for n in 0..MAX_REMEMBERED + 1 {
+        writer.write(&failed(&format!("h{}", 10_000 + n)), later, clock());
     }
     assert!(writer.seen.len() <= MAX_REMEMBERED);
-    assert_eq!(read(&dir.join(FILE_NAME)).lines().count(), ids.len());
+    assert_eq!(
+        read(&dir.join(FILE_NAME)).lines().count(),
+        2 * MAX_REMEMBERED + 2
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// §3.4: only the failures a poll repeats are held back. A change of state
+/// is written every time, so the last line is the last state.
+#[test]
+fn a_change_of_state_is_never_held_back() {
+    let dir = tmpdir("states");
+    let mut writer = Writer::new(&dir);
+    let start = Instant::now();
+    for (second, state) in [(0, "degraded"), (5, "ready"), (10, "degraded")] {
+        let fields = [("state", state)];
+        writer.write(
+            &line("control_state", Some("h1"), &fields),
+            start + Duration::from_secs(second),
+            clock(),
+        );
+    }
+    writer.write(&line("transport_lost", Some("h1"), &[]), start, clock());
+    writer.write(&line("transport_lost", Some("h1"), &[]), start, clock());
+    assert_eq!(
+        bodies(&dir.join(FILE_NAME)),
+        [
+            "control_state host=h1 state=degraded",
+            "control_state host=h1 state=ready",
+            "control_state host=h1 state=degraded",
+            "transport_lost host=h1",
+            "transport_lost host=h1",
+        ]
+    );
+    assert!(writer.seen.is_empty());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// §3.5: a line that did not reach the file does not hold back the next
+/// one, and the next one counts it.
+#[test]
+fn a_line_that_failed_to_write_is_retried_and_counted() {
+    let dir = tmpdir("retry");
+    let current = dir.join(FILE_NAME);
+    let mut writer = Writer::new(&dir);
+    let start = Instant::now();
+    // A folder where the file should be: it cannot be opened.
+    fs::create_dir_all(&current).unwrap();
+    writer.write(&failed("h1"), start, clock());
+    fs::remove_dir(&current).unwrap();
+    writer.write(&failed("h1"), start + Duration::from_secs(1), clock());
+    assert_eq!(
+        bodies(&current),
+        ["command_failed host=h1 command=poll_status code=control_unavailable"]
+    );
+    // Once written, a minute later a failed write is counted in the next.
+    fs::rename(&current, dir.join("aside")).unwrap();
+    fs::create_dir_all(&current).unwrap();
+    writer.write(&failed("h1"), start + Duration::from_secs(62), clock());
+    fs::remove_dir(&current).unwrap();
+    writer.write(&failed("h1"), start + Duration::from_secs(63), clock());
+    assert_eq!(
+        bodies(&current),
+        ["command_failed host=h1 command=poll_status code=control_unavailable repeated=1"]
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// §3.5: when the full file cannot become the previous one, it starts over,
+/// so it still stays within its size and the logging goes on.
+#[test]
+fn a_full_file_that_cannot_be_rotated_starts_over() {
+    let dir = tmpdir("rotate_blocked");
+    let current = dir.join(FILE_NAME);
+    let previous = dir.join(PREVIOUS_FILE_NAME);
+    // A folder with a file in it where the previous file should be: it can
+    // be neither replaced nor removed.
+    fs::create_dir_all(&previous).unwrap();
+    fs::write(previous.join("keep"), "x").unwrap();
+    fs::write(&current, vec![b'x'; MAX_BYTES as usize - 10]).unwrap();
+    let mut writer = Writer::new(&dir);
+    writer.write(&line("connected", Some("h1"), &[]), Instant::now(), clock());
+    assert_eq!(
+        read(&current),
+        "2026-12-19T14:03:22.123Z connected host=h1\n"
+    );
+    assert!(previous.join("keep").is_file());
     let _ = fs::remove_dir_all(&dir);
 }
 

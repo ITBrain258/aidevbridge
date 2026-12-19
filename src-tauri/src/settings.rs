@@ -986,7 +986,7 @@ fn file_text(s: &Settings, path: &Path) -> anyhow::Result<String> {
 /// Creates missing folders, on Unix for the owner only (0700): the file
 /// names hosts, accounts and key paths. Existing folders keep their
 /// permissions.
-fn create_private_dir_all(dir: &Path) -> std::io::Result<()> {
+pub(crate) fn create_private_dir_all(dir: &Path) -> std::io::Result<()> {
     let mut builder = std::fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]

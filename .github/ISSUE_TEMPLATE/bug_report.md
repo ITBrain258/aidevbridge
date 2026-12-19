@@ -45,9 +45,9 @@ paste that text here after removing private data.
 
 <!--
 On Windows and macOS the app keeps aidevbridge.log in the folder that
-Settings → About shows for settings.toml. It holds times, the app version,
-connects and error codes, and names hosts only by an internal ID such as h0
-(docs/guide/data.md). Attach it or paste the lines from around the problem.
+Settings → About shows for settings.toml. It holds times, the app version
+and system, connects, connection states, error codes and crash locations,
+and names hosts only by an internal ID such as h0 (docs/guide/data.md). Attach it or paste the lines from around the problem.
 -->
 
 ### Additional context (optional)
