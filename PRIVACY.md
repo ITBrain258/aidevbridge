@@ -1,7 +1,7 @@
 # Privacy policy
 
 This policy covers aidevbridge on Android, Windows and macOS, including the app
-distributed through Google Play. It was last changed on 6 December 2026.
+distributed through Google Play. It was last changed on 19 December 2026.
 
 ## Short version
 
@@ -20,6 +20,14 @@ profile:
   and your settings (`settings.toml`). On Windows the file is in
   `%APPDATA%\io.github.itbrain258.aidevbridge\`, on macOS in
   `~/Library/Application Support/io.github.itbrain258.aidevbridge/`.
+- **A log file** (`aidevbridge.log`, and `aidevbridge.log.1` for the
+  previous one, at most 1 MB each) in the same folder as `settings.toml`.
+  It records, each with its time, when the app started with which version
+  and system, when it connected to and disconnected from a host, and the
+  codes of errors. Hosts appear in it only by the app's internal ID for
+  them, never by name, address or user name; it holds no messages, paths,
+  passwords or terminal contents. The app never sends it anywhere; you can
+  attach it to a bug report if you want to.
 - **Known host keys** (`known_hosts`), so that the app can warn you when a
   host's key changes. On Windows and macOS this is the file `known_hosts` in
   `~/.ssh` (on Windows `%USERPROFILE%\.ssh\known_hosts`), which OpenSSH uses

@@ -36,7 +36,7 @@ The full German text of each point, as of 2026-12-08, is in the
 | 2 | First release and repository security | done | `v0.2.0` on 2026-10-22; nothing open. |
 | 3 | Status source | done | Grok is measured again only if it comes back. |
 | 4 | M2 gate (reconnect) | done | Accepted on 2026-10-24; self-healing only for keys and ssh-agent. |
-| 5 | M3 and Windows polish | open | Log file (Z3.10) and winget (Z3.11) in train 3. |
+| 5 | M3 and Windows polish | open | Log file (Z3.10) built in train D ([spec](specs/2026-12-19-log-file-design.md)), not yet released; winget (Z3.11) open. |
 | 6 | Delivery and licenses | waived | The check of the setup EXE built with NSIS 3.13 is waived (note 7). |
 | 7 | Real acceptance runs | waived | Closed by the maintainer on 2026-12-19 without a detailed run (note 7). The automated window run (P5) takes the appointment's place (D3 of the roadmap after 0.3.16). |
 | 8 | Grid | open | The motion step (step 2) is still open and needs its own plan. |
@@ -72,8 +72,11 @@ The full German text of each point, as of 2026-12-08, is in the
 - **5.** M3.1 (standard socket) shipped with 0.2.2 and is
   [accepted](messungen/messung-2026-10-25-m31-abnahme.md); the status query
   reads the default socket in the form of the tmux in `PATH`
-  ([limits](guide/limits.md)). Open: the log file (E12: settings folder,
-  2 × 1 MB, host IDs and error codes only), a global diagnostic text, winget,
+  ([limits](guide/limits.md)). The log file (E12: settings folder,
+  2 × 1 MB, host IDs and error codes only) is built
+  ([spec](specs/2026-12-19-log-file-design.md)): it logs codes, connects and
+  disconnects, not russh's own output, and the commands that answer with
+  plain text log `code=text`. Open: a global diagnostic text, winget,
   signing once there are users (E11, Z4.9). A new logo waits on `feat/new-logo`.
 - **6.** The [Windows](release/license-selection.windows-x64.json),
   [macOS](release/license-selection.macos-universal.json) and

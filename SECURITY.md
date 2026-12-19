@@ -119,7 +119,13 @@ there too (`.ssh/aidevbridge_ed25519`, `.ssh/imported_<type>`, each with its
 `.pub`). The app excludes its storage from Google's cloud backup and
 from the transfer to a new device.
 
-The app writes no log files. It talks only SSH, to the hosts you add;
+The app keeps a log file, `aidevbridge.log`, next to `settings.toml` (at
+most two files of 1 MB). It holds the time, the app's version and system,
+connects and disconnects, and the codes of errors; hosts appear in it only
+by the app's internal ID for them, never by name, address or user name, and
+it holds no messages, paths or terminal contents
+([spec](docs/specs/2026-12-19-log-file-design.md)). It talks only SSH, to
+the hosts you add;
 Ctrl+click on a link opens your default browser. If WebView2 is missing, the
 setup EXE and the MSI download Microsoft's WebView2 bootstrapper and run it,
 which installs the WebView2 runtime; the ZIP expects WebView2 to be
