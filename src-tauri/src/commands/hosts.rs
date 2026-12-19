@@ -23,7 +23,8 @@ pub fn suggest_hosts_impl() -> Result<Vec<crate::ssh::SshConfigHost>, String> {
 
 #[tauri::command]
 pub fn suggest_hosts() -> Result<Vec<crate::ssh::SshConfigHost>, String> {
-    suggest_hosts_impl()
+    let result = suggest_hosts_impl();
+    logged("suggest_hosts", None, result)
 }
 
 /// Returns the hosts saved in `settings.toml` (read at start by `main.ts`
@@ -61,8 +62,11 @@ pub fn list_hosts_impl(settings_path: &Path) -> Result<Vec<HostEntry>, String> {
 
 #[tauri::command]
 pub fn list_hosts() -> Result<Vec<HostEntry>, String> {
-    let path = settings::settings_path().map_err(settings_error)?;
-    list_hosts_impl(&path)
+    let result = (move || {
+        let path = settings::settings_path().map_err(settings_error)?;
+        list_hosts_impl(&path)
+    })();
+    logged("list_hosts", None, result)
 }
 
 /// The values of the host form (`host-form.ts`), as `first-run.ts` sends
@@ -159,7 +163,8 @@ pub fn add_host_impl(settings_path: &Path, entry: NewHostEntryDto) -> Result<Hos
 
 #[tauri::command]
 pub async fn add_host(entry: NewHostEntryDto) -> Result<HostEntry, String> {
-    off_main_thread(move |path| add_host_impl(path, entry)).await
+    let result = off_main_thread(move |path| add_host_impl(path, entry)).await;
+    logged("add_host", None, result)
 }
 
 /// Changes a saved host in place, read-modify-write through
@@ -207,7 +212,9 @@ pub fn update_host_impl(
 
 #[tauri::command]
 pub async fn update_host(id: String, entry: NewHostEntryDto) -> Result<HostEntry, String> {
-    off_main_thread(move |path| update_host_impl(path, &id, entry)).await
+    let log_host = id.clone();
+    let result = off_main_thread(move |path| update_host_impl(path, &id, entry)).await;
+    logged("update_host", Some(&log_host), result)
 }
 
 /// One tile of the workspace on the wire (`settings::TileEntry`).
@@ -483,7 +490,8 @@ async fn off_main_thread<T: Send + 'static>(
 
 #[tauri::command]
 pub async fn ui_settings(patch: Option<UiSettingsPatchDto>) -> Result<UiSettingsDto, String> {
-    off_main_thread(move |path| ui_settings_impl(path, patch)).await
+    let result = off_main_thread(move |path| ui_settings_impl(path, patch)).await;
+    logged("ui_settings", None, result)
 }
 
 /// Removes a host from `settings.toml` by `id`. No error when `id` does not
@@ -559,7 +567,9 @@ pub(super) fn remove_host_forgetting_key(
 
 #[tauri::command]
 pub async fn remove_host(id: String) -> Result<(), String> {
-    off_main_thread(move |path| remove_host_impl(path, &id)).await
+    let log_host = id.clone();
+    let result = off_main_thread(move |path| remove_host_impl(path, &id)).await;
+    logged("remove_host", Some(&log_host), result)
 }
 
 /// A serializable view of `preflight::HostCheck` for the WebView
@@ -665,7 +675,18 @@ pub async fn run_preflight(
     state: State<'_, Arc<AppState>>,
     host_id: String,
 ) -> Result<PreflightReportDto, String> {
-    run_preflight_impl(state.inner(), host_id).await
+    let log_host = host_id.clone();
+    let result = run_preflight_impl(state.inner(), host_id).await;
+    if let Ok(report) = &result {
+        if report.blocking_problem.is_some() {
+            crate::event_log::event(
+                "preflight_blocked",
+                Some(&log_host),
+                &[("platform", report.platform.name())],
+            );
+        }
+    }
+    logged("run_preflight", Some(&log_host), result)
 }
 
 /// Answers a TOFU question raised through `hostkey://request`
@@ -698,7 +719,8 @@ pub fn respond_host_key(
     request_id: u64,
     accept: bool,
 ) -> Result<(), String> {
-    respond_host_key_impl(state.inner(), request_id, accept)
+    let result = respond_host_key_impl(state.inner(), request_id, accept);
+    logged("respond_host_key", None, result)
 }
 
 // ---------------------------------------------------------------------
@@ -710,8 +732,12 @@ pub fn respond_host_key(
 /// keep toward the real `known_hosts` holds here in the product.
 #[tauri::command]
 pub async fn list_ssh_keys() -> Result<Vec<crate::ssh::keys::SshKeyDto>, String> {
-    let dir = crate::paths::ssh_dir().ok_or_else(|| "Home directory not found".to_string())?;
-    Ok(crate::ssh::keys::list_keys_in(&dir))
+    let result = async move {
+        let dir = crate::paths::ssh_dir().ok_or_else(|| "Home directory not found".to_string())?;
+        Ok(crate::ssh::keys::list_keys_in(&dir))
+    }
+    .await;
+    logged("list_ssh_keys", None, result)
 }
 
 /// Creating and importing keys exist only on Android (Android spec
@@ -735,13 +761,17 @@ fn android_only() -> Result<(), String> {
 pub async fn generate_ssh_key(
     comment: String,
 ) -> Result<crate::ssh::key_files::GeneratedKeyDto, String> {
-    android_only()?;
-    let dir = crate::paths::ssh_dir().ok_or_else(|| "Home directory not found".to_string())?;
-    tauri::async_runtime::spawn_blocking(move || {
-        crate::ssh::key_files::generate_into(&dir, comment.trim())
-    })
-    .await
-    .map_err(|error| error.to_string())?
+    let result = async move {
+        android_only()?;
+        let dir = crate::paths::ssh_dir().ok_or_else(|| "Home directory not found".to_string())?;
+        tauri::async_runtime::spawn_blocking(move || {
+            crate::ssh::key_files::generate_into(&dir, comment.trim())
+        })
+        .await
+        .map_err(|error| error.to_string())?
+    }
+    .await;
+    logged("generate_ssh_key", None, result)
 }
 
 /// Android (Android spec 2026-10-27 §5.3): copies the key file chosen in the
@@ -753,14 +783,18 @@ pub async fn import_ssh_key<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     source: String,
 ) -> Result<crate::ssh::keys::SshKeyDto, String> {
-    android_only()?;
-    let dir = crate::paths::ssh_dir().ok_or_else(|| "Home directory not found".to_string())?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let bytes = read_picked_file(&app, &source)?;
-        crate::ssh::key_files::import_into(&dir, &bytes)
-    })
-    .await
-    .map_err(|error| error.to_string())?
+    let result = async move {
+        android_only()?;
+        let dir = crate::paths::ssh_dir().ok_or_else(|| "Home directory not found".to_string())?;
+        tauri::async_runtime::spawn_blocking(move || {
+            let bytes = read_picked_file(&app, &source)?;
+            crate::ssh::key_files::import_into(&dir, &bytes)
+        })
+        .await
+        .map_err(|error| error.to_string())?
+    }
+    .await;
+    logged("import_ssh_key", None, result)
 }
 
 /// Reads at most one byte more than a key file may have, so that

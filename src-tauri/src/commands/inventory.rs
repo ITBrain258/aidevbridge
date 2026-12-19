@@ -254,6 +254,10 @@ pub const SHELL_STDOUT: &str = "shell_stdout";
 /// only way to a first session; nothing is blocked.
 const SHELL_MESSAGES: &str = "shell_output";
 
+/// Code of the `unverified` reason of each row of a names-only list whose
+/// tmux is not a measured version.
+const UNMEASURED_VERSION: &str = "unmeasured_tmux_version";
+
 /// Code of a list that does not exist because the host runs Windows; the
 /// frontend blocks "New session" on it too.
 pub const WINDOWS_HOST: &str = "windows_host";
@@ -653,7 +657,7 @@ pub(super) fn socket_sessions(
         }) => {
             let (unverified, reason) = match &shell_messages {
                 Some(line) => (SHELL_MESSAGES, shell_messages_reason(line)),
-                None => ("unmeasured_tmux_version", unmeasured_version_reason()),
+                None => (UNMEASURED_VERSION, unmeasured_version_reason()),
             };
             dto.sessions = names
                 .into_iter()
@@ -709,7 +713,62 @@ pub async fn list_sessions(
     host_id: String,
     include_default: Option<bool>,
 ) -> Result<SessionListDto, OperationErrorDto> {
-    list_sockets_impl(state.inner(), host_id, include_default.unwrap_or(false)).await
+    let log_host = host_id.clone();
+    let result = list_sockets_impl(state.inner(), host_id, include_default.unwrap_or(false)).await;
+    if let Ok(list) = &result {
+        log_session_list(&log_host, list);
+    }
+    logged("list_sessions", Some(&log_host), result)
+}
+
+/// What a list that succeeded still tells the log file (log file spec
+/// 2026-12-19 §3.3): a socket that could not be read, and a socket whose
+/// sessions are listed by name only, with the code the frontend gets.
+fn log_session_list(host: &str, list: &SessionListDto) {
+    for (socket, dto) in [("own", Some(&list.own)), ("default", list.default.as_ref())] {
+        let Some(dto) = dto else {
+            continue;
+        };
+        if let Some(error) = &dto.error {
+            log_socket_failed("list_sessions", host, socket, error);
+        }
+        let unverified = if dto.unsupported_version.is_some() {
+            Some("unsupported_version")
+        } else {
+            dto.sessions
+                .first()
+                .and_then(|session| session.unverified.as_deref())
+                .and_then(|reason| {
+                    [SHELL_MESSAGES, UNMEASURED_VERSION]
+                        .into_iter()
+                        .find(|code| *code == reason)
+                })
+        };
+        if let Some(code) = unverified {
+            crate::event_log::event(
+                "sessions_unverified",
+                Some(host),
+                &[("socket", socket), ("code", code)],
+            );
+        }
+    }
+}
+
+fn log_socket_failed(
+    command: &'static str,
+    host: &str,
+    socket: &'static str,
+    error: &OperationErrorDto,
+) {
+    crate::event_log::event(
+        "socket_failed",
+        Some(host),
+        &[
+            ("command", command),
+            ("socket", socket),
+            ("code", error.code),
+        ],
+    );
 }
 
 /// MVP spec §4.1: the poll has five seconds, channel setup included.
@@ -1145,7 +1204,19 @@ pub async fn poll_status(
     host_id: String,
     include_default: Option<bool>,
 ) -> Result<StatusPollsDto, OperationErrorDto> {
-    poll_sockets_impl(state.inner(), host_id, include_default.unwrap_or(false)).await
+    let log_host = host_id.clone();
+    let result = poll_sockets_impl(state.inner(), host_id, include_default.unwrap_or(false)).await;
+    if let Ok(polls) = &result {
+        for (socket, dto) in [
+            ("own", Some(&polls.own)),
+            ("default", polls.default.as_ref()),
+        ] {
+            if let Some(error) = dto.and_then(|dto| dto.error.as_ref()) {
+                log_socket_failed("poll_status", &log_host, socket, error);
+            }
+        }
+    }
+    logged("poll_status", Some(&log_host), result)
 }
 
 // ---------------------------------------------------------------------
@@ -1245,11 +1316,16 @@ pub async fn list_directories(
     path: String,
     include_hidden: bool,
 ) -> Result<DirectoryListingDto, String> {
-    let listing = list_directories_impl(state.inner(), host_id, path, include_hidden).await?;
-    Ok(DirectoryListingDto {
-        path: listing.path,
-        entries: listing.entries,
-    })
+    let log_host = host_id.clone();
+    let result = async move {
+        let listing = list_directories_impl(state.inner(), host_id, path, include_hidden).await?;
+        Ok(DirectoryListingDto {
+            path: listing.path,
+            entries: listing.entries,
+        })
+    }
+    .await;
+    logged("list_directories", Some(&log_host), result)
 }
 
 // ---------------------------------------------------------------------
@@ -1381,6 +1457,11 @@ pub async fn create_directory(
     parent: String,
     name: String,
 ) -> Result<DirectoryCreatedDto, String> {
-    let path = create_directory_impl(state.inner(), host_id, parent, name).await?;
-    Ok(DirectoryCreatedDto { path })
+    let log_host = host_id.clone();
+    let result = async move {
+        let path = create_directory_impl(state.inner(), host_id, parent, name).await?;
+        Ok(DirectoryCreatedDto { path })
+    }
+    .await;
+    logged("create_directory", Some(&log_host), result)
 }

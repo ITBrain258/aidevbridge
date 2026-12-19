@@ -5439,3 +5439,34 @@ fn attach_nonces_are_valid_tags_and_all_differ() {
         .collect();
     assert_eq!(seen.len(), 64);
 }
+
+/// Log file spec 2026-12-19 §3.3: an error gives the log its code, never its
+/// message; a `SessionError` kind off its list and plain text give a fixed
+/// word.
+#[test]
+fn a_logged_error_gives_its_code_and_never_its_message() {
+    let connect = ConnectError {
+        code: "host_unreachable",
+        message: "build-box.example.com: connection refused".into(),
+    };
+    assert_eq!(connect.log_code(), "host_unreachable");
+    let operation = OperationErrorDto {
+        code: "control_unavailable",
+        message: "user@build-box".into(),
+        control_generation: 3,
+    };
+    assert_eq!(operation.log_code(), "control_unavailable");
+    for kind in ["duplicate", "outcome_unknown", SHELL_STDOUT, "windows_host"] {
+        let error = SessionError {
+            kind: kind.into(),
+            message: "/home/name".into(),
+        };
+        assert_eq!(error.log_code(), kind);
+    }
+    let unknown = SessionError {
+        kind: "build-box".into(),
+        message: String::new(),
+    };
+    assert_eq!(unknown.log_code(), "other");
+    assert_eq!("C:\\Users\\name".to_string().log_code(), "text");
+}

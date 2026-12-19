@@ -258,6 +258,11 @@ documentation names no separate declaration form for this permission; with
 the first App Bundle for target SDK 37, check anyway whether the Play Console
 flags anything.
 
+The log file (`aidevbridge.log`, [spec](specs/2026-12-19-log-file-design.md))
+changes none of them either: it stays in the app's private storage and the
+app sends it nowhere, and Google counts as collected only data that leaves
+the device.
+
 ### C6 Upload the first version (internal testing)
 
 The very first version must be uploaded by hand; after that, CI takes over.

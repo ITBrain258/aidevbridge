@@ -6,6 +6,7 @@
 
 pub mod commands;
 pub mod connection;
+pub mod event_log;
 pub mod local_network;
 pub mod paths;
 pub mod platform;
@@ -25,7 +26,13 @@ pub fn run() {
     // Android has no old folder, and the app's folders are known only in
     // `setup`.
     #[cfg(desktop)]
-    settings::migrate_legacy_settings();
+    {
+        let migration = settings::migrate_legacy_settings();
+        start_event_log();
+        if let Some(result) = migration {
+            event_log::event("settings_migration", None, &[("result", result)]);
+        }
+    }
     // Leftovers of aborted writes beside `settings.toml`; a failure here does
     // not hold up the start. On Android this runs in `setup`.
     #[cfg(desktop)]
@@ -56,6 +63,7 @@ pub fn run() {
             {
                 use tauri::Manager;
                 paths::init_mobile(app.path().app_data_dir()?);
+                start_event_log();
                 settings::remove_stale_temp_files();
             }
             let config = &app.config().app.windows[0];
@@ -157,6 +165,18 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+/// Starts the log file in the folder of `settings.toml` (log file spec
+/// 2026-12-19 §3.1): on the desktop at once, on Android once the data
+/// folder is known. Without a folder there is no log.
+fn start_event_log() {
+    if let Some(dir) = settings::settings_path()
+        .ok()
+        .and_then(|path| path.parent().map(std::path::Path::to_path_buf))
+    {
+        event_log::start(&dir);
+    }
 }
 
 /// window-state restores the saved size in physical pixels and does not check

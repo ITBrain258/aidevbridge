@@ -34,24 +34,33 @@ The short version is in the [privacy policy](../../PRIVACY.md): aidevbridge coll
     preferences and the workspace (open terminals, recent folders).
     Settings → About shows the exact path. The window position is stored in
     the same folder.
+  - `aidevbridge.log` in the same folder, and `aidevbridge.log.1` for the
+    previous one, at most 1 MB each: when the app started (version and
+    system), when it connected to and disconnected from a host and the
+    state of that connection, the codes of errors (with the kind of system
+    of a host whose check found a blocking problem) and the source line of
+    a crash, each with its time. Hosts appear only by the app's
+    internal ID (`h0`, `host_…`), never by name, address or user name; no
+    messages, paths or terminal contents. Nothing sends it anywhere; attach
+    it to a bug report if you want to.
   - `%USERPROFILE%\.ssh\known_hosts`: the host keys you accepted. The file is
     shared with OpenSSH; the app only appends to it.
   - `%LOCALAPPDATA%\io.github.itbrain258.aidevbridge\`: WebView2 data.
-  - On macOS, `settings.toml` and the window position are in
+  - On macOS, `settings.toml`, the log file and the window position are in
     `~/Library/Application Support/io.github.itbrain258.aidevbridge/`, the
     host keys in `~/.ssh/known_hosts` and the WebKit data under
     `~/Library/WebKit/io.github.itbrain258.aidevbridge/` and
     `~/Library/Caches/io.github.itbrain258.aidevbridge/`.
 - **On Android** everything stays in the app's private storage, which other
-  apps cannot read: `settings.toml`, `known_hosts` and the keys you generate
-  or import in the app. The app excludes this storage from Google's cloud
+  apps cannot read: `settings.toml`, the log file, `known_hosts` and the keys
+  you generate or import in the app. The app excludes this storage from Google's cloud
   backup and from the transfer to a new device. When you remove a host, the
   app also forgets the host key it saved for that name and port; other saved
   hosts with the same address ask you to confirm the key again.
 - **Passwords and key passphrases are never stored.** The app asks again
   when it needs them.
-- On Windows and macOS, removing the app keeps `known_hosts` and
-  `settings.toml`; only the uninstaller of the setup EXE can delete the app
+- On Windows and macOS, removing the app keeps `known_hosts`,
+  `settings.toml` and the log file; only the uninstaller of the setup EXE can delete the app
   data, and it asks first. Delete the folders by hand if you no longer need
   them, and remove a host key with `ssh-keygen -R <host>`. On Android,
   uninstalling the app deletes all of it; to forget a single host key, remove
