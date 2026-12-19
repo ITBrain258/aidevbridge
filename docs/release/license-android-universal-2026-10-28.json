@@ -16,13 +16,13 @@
     "features": [
       "tauri/custom-protocol"
     ],
-    "product_version": "0.3.16"
+    "product_version": "0.3.17"
   },
   "base_selection": {
     "path": "docs/release/license-selection.windows-x64.json",
     "selection_id": "aidevbridge-windows-x64-2026-10-20",
     "bytes": 1067135,
-    "sha256": "f3e7ae2fad78bb77a5fae59338924fd411ee38c570edc3a1bd997a87248c014d"
+    "sha256": "160075e6a665e8666dbe8f28f8811f95b61da7234539e917bf13dda4bc594162"
   },
   "method": [
     "Start from the reviewed Windows x64 selection. Every cargo package of the Android graph that the Windows selection covers keeps its decision, selected license and texts; only role, features and platform-specific wording change.",
