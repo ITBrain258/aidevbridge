@@ -1,1 +1,1 @@
-Terminal: Mit einer Hardware-Tastatur beginnt Umschalt+Enter in Claude Code und Codex jetzt eine neue Zeile, statt die Nachricht abzuschicken, wie in einem nativen Terminal. In anderen Programmen wirkt es wie Alt+Enter. Auf einem Android-Gerät noch nicht ausprobiert.
+Terminal: Mit einer Hardware-Tastatur sollte Umschalt+Enter in Claude Code und Codex jetzt eine neue Zeile beginnen, statt die Nachricht abzuschicken. In anderen Programmen wirkt es wie Alt+Enter; in bash etwa passiert nichts. Auf einem Android-Gerät noch nicht ausprobiert.

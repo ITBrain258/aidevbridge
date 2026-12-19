@@ -380,8 +380,9 @@ Shift+Enter, the main or the numpad Enter with Shift alone, sends `ESC CR`
 key and sends no CR. Claude Code and Codex start a new line on it. In other
 programs `ESC CR` acts as Alt+Enter: bash and PowerShell 5.1 ignore it, zsh
 starts a second line of the command, cmd runs the line, nano reports an
-unbindable key, and vi leaves insert mode. With Ctrl, Alt, Meta or AltGr, or
-during an input method composition, Enter stays with xterm.js. `ESC CR` goes
+unbindable key, and vi leaves insert mode. With Alt, Meta or AltGr, or during
+an input method composition, Enter stays with xterm.js; Ctrl+Shift+Enter stays
+an app chord (spec 2026-07-25 §7.4) and sends nothing, as before. `ESC CR` goes
 out as an input of its own, because psmux 3.4.0 drops the ESC of an `ESC CR`
 that follows other bytes of the same write. Settings → Shortcuts lists the key under
 "Inside a terminal". The maintainer chose `ESC CR` over a line feed on

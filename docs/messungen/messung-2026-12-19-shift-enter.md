@@ -118,8 +118,9 @@ The host key the instance had to trust was removed from the PC's
 ## What the app does now
 
 - **Shift+Enter** (main or numpad Enter, Shift only) sends `ESC CR` through
-  the path of typed input. Ctrl, Alt, Meta or AltGr with it, and an input
-  method composition, leave Enter to xterm.js. xterm gets `false` for
+  the path of typed input. Alt, Meta or AltGr with it, and an input method
+  composition, leave Enter to xterm.js; Ctrl+Shift+Enter stays an app chord
+  and sends nothing, as before. xterm gets `false` for
   keydown, keypress and keyup alike, so its keypress path sends no CR.
 - **`ESC CR` as its own input:** from Shift+Enter, and from xterm's own
   Alt+Enter, which sends the same bytes.
