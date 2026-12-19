@@ -150,6 +150,7 @@ pub fn run() {
             commands::add_host,
             commands::update_host,
             commands::remove_host,
+            commands::forget_host_key,
             commands::run_preflight,
             commands::respond_host_key,
             commands::list_ssh_keys,

@@ -186,6 +186,11 @@ pub struct AppState {
     // against cancellation through ConnectControl. No lock spans an await.
     pending_host_key: std::sync::Mutex<HashMap<u64, PendingHostKey>>,
     next_request_id: AtomicU64,
+    /// The hosts (`known_hosts::host_token`) whose old key "Remove old key"
+    /// removed in this run (`hosts::forget_host_key`): their next host key
+    /// question says so instead of "expected the first time" (design
+    /// 2026-12-19 §7). An entry goes when a key for the host is saved.
+    removed_host_keys: std::sync::Mutex<std::collections::HashSet<String>>,
 }
 
 impl Default for AppState {
@@ -243,6 +248,7 @@ impl AppState {
             next_host_id: AtomicU64::new(0),
             next_generation: AtomicU64::new(0),
             pending_host_key: std::sync::Mutex::new(HashMap::new()),
+            removed_host_keys: std::sync::Mutex::new(std::collections::HashSet::new()),
             next_request_id: AtomicU64::new(0),
         }
     }
@@ -288,6 +294,22 @@ impl AppState {
     /// `(host_id, session)` on the own socket.
     pub async fn has_terminal(&self, host_id: &str, session: &str) -> bool {
         registry(&self.terminals).contains_key(&session_key(host_id, SocketKind::App, session))
+    }
+
+    /// Notes that the old key of `host` on `port` was removed
+    /// (`removed_host_keys`).
+    pub(crate) fn note_host_key_removed(&self, host: &str, port: u16) {
+        registry(&self.removed_host_keys).insert(known_hosts::host_token(host, port));
+    }
+
+    /// Whether the old key of `host` on `port` was removed and no new key has
+    /// been saved since (`removed_host_keys`).
+    fn host_key_was_removed(&self, host: &str, port: u16) -> bool {
+        registry(&self.removed_host_keys).contains(&known_hosts::host_token(host, port))
+    }
+
+    fn host_key_saved(&self, host: &str, port: u16) {
+        registry(&self.removed_host_keys).remove(&known_hosts::host_token(host, port));
     }
 
     /// Registers the response channel awaited asynchronously by the policy.
@@ -812,8 +834,11 @@ fn connect_failure(error: ConnectFailure) -> ConnectError {
     }
 }
 
-/// The message for a changed host key (`Mismatch`, UX spec §10). Android has
-/// no `ssh-keygen` and no access to the file; there the app forgets the key
+/// The message for a changed host key (`Mismatch`, UX spec §10). On the
+/// desktop the notice offers "Remove old key" beside it
+/// (`hosts::forget_host_key`, design 2026-12-19 §6); the message names that
+/// and, for a file the app does not rewrite, `ssh-keygen -R`. Android has no
+/// `ssh-keygen` and no access to the file; there the app forgets the key
 /// when the user removes the host (`remove_host_impl`, Android spec
 /// 2026-10-27, the addendum on forgetting host keys), and the message says
 /// exactly that.
@@ -827,9 +852,9 @@ fn changed_host_key_message(host: &str, android: bool) -> String {
     } else {
         format!(
             "The host key of {host} has changed. Someone may be intercepting the connection \
-             — or the server was reinstalled. If you're sure, remove its old entry from \
-             ~/.ssh/known_hosts, for example with ssh-keygen -R \"{host}\", and connect \
-             again."
+             — or the server was reinstalled. If you're sure, choose Remove old key and \
+             compare the new key's fingerprint when aidevbridge asks (or remove the entry \
+             from ~/.ssh/known_hosts with ssh-keygen -R \"{host}\")."
         )
     }
 }
@@ -865,8 +890,10 @@ fn classify_connect_error(
             code: "host_key_rejected",
             message: "The host key wasn't confirmed, so aidevbridge didn't connect.".to_string(),
         },
+        // A code of its own: on the desktop the notice then offers "Remove
+        // old key" (design 2026-12-19 §6).
         Some(HostKeyDecision::Mismatch) => ConnectError {
-            code: "host_key_rejected",
+            code: "host_key_changed",
             message: changed_host_key_message(host, cfg!(target_os = "android")),
         },
         // `Known` (the key was in `known_hosts` already, or the user accepted
@@ -1166,6 +1193,10 @@ pub struct HostKeyRequest {
     pub key_type: String,
     pub fingerprint: String,
     pub expires_at_unix_ms: u64,
+    /// The user removed the host's old key in this run ("Remove old key"):
+    /// the question then does not call the key expected on a first
+    /// connection (design 2026-12-19 §7).
+    pub after_removal: bool,
 }
 
 /// Abstraction over "report a host key prompt to the WebView", the same
@@ -1389,6 +1420,7 @@ impl HostKeyPolicy for TofuPolicy {
             key_type: key_type.to_string(),
             fingerprint,
             expires_at_unix_ms,
+            after_removal: self.state.host_key_was_removed(host, port),
         };
         if !self.sink.request(&request) {
             guard.event.reason = "unavailable";
@@ -1463,7 +1495,9 @@ impl HostKeyPolicy for TofuPolicy {
                 *self.last_decision.lock().unwrap() = Some(HostKeyDecision::Mismatch);
                 return false;
             }
-            Ok(known_hosts::Confirmation::Appended | known_hosts::Confirmation::AlreadyKnown) => {}
+            Ok(known_hosts::Confirmation::Appended | known_hosts::Confirmation::AlreadyKnown) => {
+                self.state.host_key_saved(host, port);
+            }
             Err(error) => self
                 .sink
                 .notify_persist_failed(host, port, &format!("{error:#}")),

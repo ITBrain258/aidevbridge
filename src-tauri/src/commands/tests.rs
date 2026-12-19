@@ -1225,8 +1225,9 @@ fn classify_connect_error_falls_back_to_other_for_a_non_auth_error() {
 /// classification; only a `ConnectFailure` is checked earlier. The two
 /// messages are those of UX spec §10, word for word apart from the app's
 /// name, because the user reads them unchanged in the connection field. The
-/// `code` stays `host_key_rejected`: the frontend reads only the code, never
-/// the text.
+/// codes differ, `host_key_rejected` and `host_key_changed`: the frontend
+/// reads only the code, never the text, and offers "Remove old key" for the
+/// second (design 2026-12-19 §6).
 #[test]
 fn classify_connect_error_prefers_host_key_decision_over_auth_classification() {
     // A made-up underlying error: with a refused host key, the
@@ -1241,13 +1242,13 @@ fn classify_connect_error_prefers_host_key_decision_over_auth_classification() {
     );
 
     let mismatch = classify_connect_error(&e, Some(HostKeyDecision::Mismatch), CLASSIFY_HOST);
-    assert_eq!(mismatch.code, "host_key_rejected");
+    assert_eq!(mismatch.code, "host_key_changed");
     assert_eq!(
         mismatch.message,
         "The host key of 192.0.2.20 has changed. Someone may be intercepting the connection \
-         — or the server was reinstalled. If you're sure, remove its old entry from \
-         ~/.ssh/known_hosts, for example with ssh-keygen -R \"192.0.2.20\", and connect \
-         again."
+         — or the server was reinstalled. If you're sure, choose Remove old key and compare \
+         the new key's fingerprint when aidevbridge asks (or remove the entry from \
+         ~/.ssh/known_hosts with ssh-keygen -R \"192.0.2.20\")."
     );
 }
 
@@ -1267,7 +1268,7 @@ fn a_changed_host_key_names_the_known_hosts_token() {
     ] {
         let host = known_hosts::host_token(hostname, port);
         let mismatch = classify_connect_error(&e, Some(HostKeyDecision::Mismatch), &host);
-        assert_eq!(mismatch.code, "host_key_rejected");
+        assert_eq!(mismatch.code, "host_key_changed");
         assert!(
             mismatch
                 .message
@@ -2685,12 +2686,63 @@ fn unique_temp_known_hosts(tag: &str) -> PathBuf {
     std::env::temp_dir().join(format!("aidevbridge_test_cmd_known_hosts_{tag}_{nanos}"))
 }
 
-// On the desktop the app shares `known_hosts` with OpenSSH and only appends:
-// `remove_host_impl` never touches the file there.
+// On the desktop the app shares `known_hosts` with OpenSSH: `remove_host_impl`
+// never touches the file there (only "Remove old key" does, on request).
 #[test]
 #[cfg(not(target_os = "android"))]
 fn remove_host_impl_never_touches_known_hosts_on_the_desktop() {
     assert_eq!(forget_host_key_path(), None);
+}
+
+/// "Remove old key" (design 2026-12-19 §5): removes the host's lines, marks
+/// the host for its next question, and refuses where the way does not exist
+/// or the name cannot be a host.
+#[test]
+fn forget_host_key_removes_the_entries_and_marks_the_next_question() {
+    let state = AppState::default();
+    let kh = std::env::temp_dir().join(format!("ab_forget_host_key_{}", std::process::id()));
+    let backup = known_hosts::backup_path(&kh);
+    let keep = "192.0.2.82 ssh-ed25519 AAAAkeep\n";
+    std::fs::write(
+        &kh,
+        format!("[192.0.2.82]:2222 ssh-ed25519 AAAAold\n{keep}"),
+    )
+    .unwrap();
+
+    assert_eq!(
+        forget_host_key_impl(&state, Some(&kh), "192.0.2.82", 2222),
+        Ok(1)
+    );
+    assert_eq!(std::fs::read_to_string(&kh).unwrap(), keep);
+    assert!(state.host_key_was_removed("192.0.2.82", 2222));
+    assert!(!state.host_key_was_removed("192.0.2.82", 22));
+    // Nothing to remove: 0, and no mark.
+    assert_eq!(
+        forget_host_key_impl(&state, Some(&kh), "192.0.2.83", 22),
+        Ok(0)
+    );
+    assert!(!state.host_key_was_removed("192.0.2.83", 22));
+    // A saved key takes the mark away.
+    state.host_key_saved("192.0.2.82", 2222);
+    assert!(!state.host_key_was_removed("192.0.2.82", 2222));
+
+    assert!(forget_host_key_impl(&state, None, "192.0.2.82", 22)
+        .unwrap_err()
+        .contains("remove the host and add it again"));
+    for (host, port) in [
+        ("*", 22),
+        ("build,192.0.2.82", 22),
+        ("", 22),
+        ("192.0.2.82", 0),
+    ] {
+        assert!(
+            forget_host_key_impl(&state, Some(&kh), host, port).is_err(),
+            "{host}:{port}"
+        );
+    }
+    assert_eq!(std::fs::read_to_string(&kh).unwrap(), keep);
+    let _ = std::fs::remove_file(&backup);
+    let _ = std::fs::remove_file(&kh);
 }
 
 #[test]

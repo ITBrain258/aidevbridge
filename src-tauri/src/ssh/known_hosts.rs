@@ -70,10 +70,12 @@ pub(crate) fn is_acceptable_hostname(host: &str) -> bool {
 }
 
 /// Serializes the writers of this file within the process:
-/// `append_if_still_unknown` and `forget_host`. Without it, a line appended between the read and the
-/// replace in `forget_host` would be lost with the replace. It does not cover
-/// other processes (OpenSSH, a second instance); that is why the app forgets
-/// keys only on Android, where no one else knows the file.
+/// `append_if_still_unknown`, `forget_host` and `remove_host_keys`. Without
+/// it, a line appended between the read and the replace in a rewrite would
+/// be lost with the replace. It does not cover other processes (OpenSSH, a
+/// second instance): that is why `forget_host` runs only on Android, where no
+/// one else knows the file, and why `remove_host_keys` compares the file
+/// again right before it replaces it.
 static WRITERS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// The mutex guards no data, only the order; after a panic it stays usable.
@@ -116,8 +118,8 @@ pub(crate) fn without_host(known_hosts: &str, host: &str, port: u16) -> (String,
 /// shows the fingerprint. Called only on Android, when the user removes the
 /// host (`commands::remove_host_impl`): there the file lives in the app's
 /// private storage, and without this way a host would stay unreachable after
-/// a new server key. On the desktop the app shares the file with OpenSSH and
-/// only appends (`append_if_still_unknown`).
+/// a new server key. On the desktop the app shares the file with OpenSSH;
+/// there "Remove old key" goes through `remove_host_keys`, with a backup.
 ///
 /// Replaces the file atomically and durably (`settings::replace_durably`),
 /// and only when something changes. A missing file has nothing to forget.
@@ -142,6 +144,120 @@ pub(crate) fn forget_host(path: &Path, host: &str, port: u16) -> anyhow::Result<
         },
         || Ok(true),
     )?;
+    Ok(removed)
+}
+
+/// `known_hosts` without the host's entries, for "Remove old key"
+/// (`remove_host_keys`; design 2026-12-19 §3): every line without a marker
+/// whose host field names the host as `lookup` reads it (a literal name in a
+/// list, ASCII case-insensitive, or a hashed name; `[host]:port` off port
+/// 22), with a key type and a key, of any type and readable or not. The whole
+/// line goes, other names in its list included, as with `ssh-keygen -R`.
+/// Everything else stays byte for byte: comments, marker lines (a revocation
+/// must not go by a click), pattern lines (the app does not read patterns),
+/// other hosts' lines, broken ones too, line ends and bytes that are not
+/// UTF-8. Returns the new content and the number of removed lines.
+pub(crate) fn without_host_entries(known_hosts: &[u8], host: &str, port: u16) -> (Vec<u8>, usize) {
+    let token = host_token(host, port);
+    let mut kept = Vec::with_capacity(known_hosts.len());
+    let mut removed = 0;
+    for line in known_hosts.split_inclusive(|&byte| byte == b'\n') {
+        let text = String::from_utf8_lossy(line);
+        let mut fields = text.split_whitespace();
+        let names_host = fields.next().is_some_and(|field| {
+            !field.starts_with(['#', '@']) && host_field_matches(field, &token)
+        }) && fields.next().is_some()
+            && fields.next().is_some();
+        if names_host {
+            removed += 1;
+        } else {
+            kept.extend_from_slice(line);
+        }
+    }
+    (kept, removed)
+}
+
+/// The backup `remove_host_keys` writes before it changes the file: the
+/// file's name with `.old` added, as `ssh-keygen -R` names it.
+pub(crate) fn backup_path(path: &Path) -> std::path::PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".old");
+    path.with_file_name(name)
+}
+
+/// Removes the host's entries from `known_hosts` (`without_host_entries`)
+/// when the user chooses "Remove old key" after a changed key, on the
+/// desktop, where the file is shared with OpenSSH (design 2026-12-19 §4).
+/// The next connection then asks as on a first contact.
+///
+/// The complete previous content goes to `known_hosts.old` first, replacing
+/// an older one, as with `ssh-keygen -R`; if that fails, nothing changes.
+/// `known_hosts` is then replaced atomically, and only if it still holds what
+/// was read: the writer lock covers this process only, so OpenSSH or a second
+/// instance may have written meanwhile. A symbolic link is not rewritten: the
+/// rename would put a file in its place. A missing file, or one without an
+/// entry for the host, is left alone and gives 0.
+pub(crate) fn remove_host_keys(path: &Path, host: &str, port: u16) -> anyhow::Result<usize> {
+    remove_host_keys_with(path, host, port, || {})
+}
+
+/// `remove_host_keys` with `before_rename`, which runs right before the
+/// content is compared and the file replaced: a test writes there what
+/// another process might write.
+fn remove_host_keys_with(
+    path: &Path,
+    host: &str,
+    port: u16,
+    mut before_rename: impl FnMut(),
+) -> anyhow::Result<usize> {
+    let _writers = writers();
+    if std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink()) {
+        anyhow::bail!(
+            "{} is a symbolic link, which aidevbridge does not rewrite; remove the old entry \
+             with ssh-keygen -R",
+            path.display()
+        );
+    }
+    let before = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(error) => {
+            return Err(error).with_context(|| format!("could not read {}", path.display()))
+        }
+    };
+    let (after, removed) = without_host_entries(&before, host, port);
+    if removed == 0 {
+        return Ok(0);
+    }
+    let backup = backup_path(path);
+    crate::settings::replace_durably(
+        &backup,
+        |file, tmp_path| {
+            file.write_all(&before)
+                .with_context(|| format!("could not write {}", tmp_path.display()))
+        },
+        || Ok(true),
+    )
+    .with_context(|| format!("could not keep the old entries in {}", backup.display()))?;
+    let replaced = crate::settings::replace_durably(
+        path,
+        |file, tmp_path| {
+            file.write_all(&after)
+                .with_context(|| format!("could not write {}", tmp_path.display()))
+        },
+        || {
+            before_rename();
+            let now = std::fs::read(path)
+                .with_context(|| format!("could not read {} again", path.display()))?;
+            Ok(now == before)
+        },
+    )?;
+    if !replaced {
+        anyhow::bail!(
+            "{} changed while aidevbridge removed the entry, so nothing was removed; try again",
+            path.display()
+        );
+    }
     Ok(removed)
 }
 
@@ -1871,5 +1987,178 @@ mod tests {
             );
         }
         let _ = std::fs::remove_file(&path);
+    }
+
+    /// Design 2026-12-19 §3, after `ssh-keygen -R` (measured 2026-12-19):
+    /// the host's lines without a marker go, alias lines whole and hashed
+    /// ones too, of any type and broken or not; everything else stays byte
+    /// for byte.
+    #[test]
+    fn removal_takes_the_hosts_lines_as_lookup_reads_them() {
+        let kh = format!(
+            "# a comment\r\n\
+             node.example.test ssh-ed25519 AAAAold\n\
+             build,Node.Example.Test ecdsa-sha2-nistp256 {ECDSA_KEY}\n\
+             {HASHED_NODE} ssh-rsa {RSA_KEY}\n\
+             node.example.test ssh-rsa AAAAgarbage\r\n"
+        );
+        let kept = format!(
+            "192.0.2.31 ssh-ed25519 AAAAother\n\
+             [node.example.test]:2222 ssh-ed25519 AAAAport\n\
+             {HASHED_NODE_2222} ssh-ed25519 AAAAport\n\
+             @revoked node.example.test ssh-ed25519 AAAArevoked\n\
+             @cert-authority node.example.test ssh-ed25519 AAAAca\n\
+             node.example.* ssh-ed25519 AAAApattern\n\
+             192.0.2.32 ssh-dss AAAAbroken\n\
+             node.example.test\n\
+             \n\
+             192.0.2.33 ssh-ed25519 AAAAlast"
+        );
+        let (after, removed) =
+            without_host_entries(format!("{kh}{kept}").as_bytes(), "node.example.test", 22);
+        assert_eq!(removed, 4);
+        assert_eq!(
+            String::from_utf8(after.clone()).unwrap(),
+            format!("# a comment\r\n{kept}")
+        );
+
+        // Afterwards no line without a marker refuses a new key; the port
+        // 2222 entries are another host's and still do.
+        let after = String::from_utf8(after).unwrap();
+        for key_type in ["ecdsa-sha2-nistp256", "ssh-rsa"] {
+            assert_eq!(
+                lookup(&after, "node.example.test", 22, key_type, "AAAAnew"),
+                HostKeyDecision::Unknown,
+                "{key_type}"
+            );
+        }
+        assert!(key_types_for(&after, "node.example.test", 22).is_empty());
+        // A `@revoked` line of the presented type still refuses it: the
+        // removal leaves revocations alone.
+        assert_eq!(
+            lookup(&after, "node.example.test", 22, "ssh-ed25519", "AAAAnew"),
+            HostKeyDecision::Mismatch
+        );
+        assert_eq!(
+            lookup(&after, "node.example.test", 2222, "ssh-ed25519", "AAAAnew"),
+            HostKeyDecision::Mismatch
+        );
+    }
+
+    #[test]
+    fn removal_works_on_bytes_and_keeps_a_missing_final_newline() {
+        let kh: &[u8] = b"node.example.test ssh-ed25519 AAAAold caf\xe9\n# caf\xe9\n192.0.2.31 ssh-ed25519 AAAAx";
+        let (after, removed) = without_host_entries(kh, "node.example.test", 22);
+        assert_eq!(removed, 1);
+        assert_eq!(after, b"# caf\xe9\n192.0.2.31 ssh-ed25519 AAAAx");
+        // The last line without a newline goes too.
+        let (after, removed) = without_host_entries(
+            b"# c\nnode.example.test ssh-ed25519 AAAAold",
+            "node.example.test",
+            22,
+        );
+        assert_eq!((after.as_slice(), removed), (b"# c\n".as_slice(), 1));
+    }
+
+    fn removal_dir(tag: &str) -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!(
+            "ab_known_hosts_remove_{tag}_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    #[test]
+    fn remove_host_keys_keeps_the_old_file_and_changes_nothing_without_an_entry() {
+        let root = removal_dir("file");
+        let path = root.join("known_hosts");
+        let backup = root.join("known_hosts.old");
+
+        // A missing file: nothing to remove, nothing created.
+        assert_eq!(remove_host_keys(&path, "192.0.2.40", 22).unwrap(), 0);
+        assert!(!path.exists() && !backup.exists());
+
+        // No entry for the host: no write, no backup.
+        let before =
+            "192.0.2.41 ssh-ed25519 AAAAkeep\r\n[192.0.2.40]:2222 ssh-ed25519 AAAAport\r\n";
+        std::fs::write(&path, before).unwrap();
+        assert_eq!(remove_host_keys(&path, "192.0.2.40", 22).unwrap(), 0);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+        assert!(!backup.exists());
+
+        // An entry: it goes, and the backup holds the file as it was,
+        // replacing an older backup.
+        std::fs::write(&backup, "an older backup\n").unwrap();
+        let before = format!("{before}192.0.2.40 ssh-ed25519 AAAAold\r\n");
+        std::fs::write(&path, &before).unwrap();
+        assert_eq!(remove_host_keys(&path, "192.0.2.40", 22).unwrap(), 1);
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "192.0.2.41 ssh-ed25519 AAAAkeep\r\n[192.0.2.40]:2222 ssh-ed25519 AAAAport\r\n"
+        );
+        assert_eq!(std::fs::read_to_string(&backup).unwrap(), before);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn remove_host_keys_changes_nothing_when_the_backup_fails() {
+        let root = removal_dir("backup");
+        let path = root.join("known_hosts");
+        // A folder where the backup would go: it cannot be replaced.
+        std::fs::create_dir(root.join("known_hosts.old")).unwrap();
+        let before = "192.0.2.40 ssh-ed25519 AAAAold\n";
+        std::fs::write(&path, before).unwrap();
+        let error = remove_host_keys(&path, "192.0.2.40", 22).unwrap_err();
+        assert!(
+            format!("{error:#}").contains("known_hosts.old"),
+            "{error:#}"
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn remove_host_keys_gives_up_when_the_file_changed_meanwhile() {
+        let root = removal_dir("changed");
+        let path = root.join("known_hosts");
+        std::fs::write(&path, "192.0.2.40 ssh-ed25519 AAAAold\n").unwrap();
+        let meanwhile = "192.0.2.40 ssh-ed25519 AAAAold\n192.0.2.42 ssh-ed25519 AAAAnew\n";
+        let error = remove_host_keys_with(&path, "192.0.2.40", 22, || {
+            std::fs::write(&path, meanwhile).unwrap();
+        })
+        .unwrap_err();
+        assert!(format!("{error:#}").contains("changed"), "{error:#}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), meanwhile);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn remove_host_keys_does_not_rewrite_a_symbolic_link() {
+        let root = removal_dir("link");
+        let target = root.join("elsewhere");
+        let path = root.join("known_hosts");
+        let before = "192.0.2.40 ssh-ed25519 AAAAold\n";
+        std::fs::write(&target, before).unwrap();
+        std::os::unix::fs::symlink(&target, &path).unwrap();
+        let error = remove_host_keys(&path, "192.0.2.40", 22).unwrap_err();
+        assert!(format!("{error:#}").contains("ssh-keygen -R"), "{error:#}");
+        assert!(std::fs::symlink_metadata(&path)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), before);
+        assert!(!root.join("known_hosts.old").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_backup_is_the_file_name_with_old_added() {
+        assert_eq!(
+            backup_path(Path::new("/home/user/.ssh/known_hosts")),
+            Path::new("/home/user/.ssh/known_hosts.old")
+        );
     }
 }

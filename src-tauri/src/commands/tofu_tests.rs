@@ -394,6 +394,47 @@ async fn tofu_policy_reads_known_hosts_again_before_writing_the_accepted_key() {
     }
 }
 
+/// Design 2026-12-19 §7: after "Remove old key" the question says so, until
+/// a key for the host is saved; another host or port asks as before.
+#[tokio::test]
+async fn tofu_policy_marks_the_question_after_a_removed_key_until_one_is_saved() {
+    let path = unique_temp_known_hosts_path("after_removal");
+    let state = Arc::new(AppState::default());
+    state.note_host_key_removed("10.0.9.9", 2222);
+    let asked = |port: u16| {
+        let (req_tx, req_rx) = std::sync::mpsc::channel::<HostKeyRequest>();
+        let p = TofuPolicy::new(
+            String::new(),
+            path.clone(),
+            state.clone(),
+            Arc::new(ChannelSink(req_tx)),
+            Duration::from_secs(5),
+        );
+        let responder_state = state.clone();
+        let responder = std::thread::spawn(move || {
+            let req = req_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            assert!(respond_host_key_impl(&responder_state, req.request_id, true).is_ok());
+            req.after_removal
+        });
+        async move {
+            assert!(
+                p.decide("10.0.9.9", port, "ssh-ed25519", "AAAANEWKEYAB")
+                    .await
+            );
+            tokio::task::spawn_blocking(move || responder.join())
+                .await
+                .unwrap()
+                .unwrap()
+        }
+    };
+    assert!(!asked(22).await, "another port is another host");
+    assert!(asked(2222).await);
+    // The key was saved: the mark is gone. (The file knows the host now, so
+    // a new question needs a fresh file.)
+    assert!(!state.host_key_was_removed("10.0.9.9", 2222));
+    let _ = std::fs::remove_file(&path);
+}
+
 /// The counterpart: an explicit reject makes `decide()` return `false` and
 /// persists NOTHING.
 #[tokio::test]

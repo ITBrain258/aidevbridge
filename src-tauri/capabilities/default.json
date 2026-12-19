@@ -30,6 +30,7 @@
     "allow-add-host",
     "allow-update-host",
     "allow-remove-host",
+    "allow-forget-host-key",
     "allow-run-preflight",
     "allow-respond-host-key",
     "allow-list-ssh-keys",

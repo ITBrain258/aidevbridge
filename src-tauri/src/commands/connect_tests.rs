@@ -553,7 +553,8 @@ async fn connect_expecting_host_key_failure(
 /// UX spec §10: a known host with another key is called "changed", and the
 /// message names the host as the line in `known_hosts` does: with a port
 /// other than 22 as `[host]:port`, the way the user finds the entry to
-/// remove it. The error code stays `host_key_rejected`.
+/// remove it. The error code is `host_key_changed`, for which the notice
+/// offers "Remove old key" (design 2026-12-19 §6).
 #[tokio::test]
 async fn a_changed_host_key_names_the_host_and_the_way_out() {
     let server = host_key_server().await;
@@ -571,20 +572,21 @@ async fn a_changed_host_key_names_the_host_and_the_way_out() {
         Duration::from_secs(1),
     )
     .await;
-    assert_eq!(error.code, "host_key_rejected");
+    assert_eq!(error.code, "host_key_changed");
     assert_eq!(
         error.message,
         format!(
             "The host key of [127.0.0.1]:{port} has changed. Someone may be intercepting the \
-             connection — or the server was reinstalled. If you're sure, remove its old entry \
-             from ~/.ssh/known_hosts, for example with ssh-keygen -R \"[127.0.0.1]:{port}\", \
-             and connect again."
+             connection — or the server was reinstalled. If you're sure, choose Remove old key \
+             and compare the new key's fingerprint when aidevbridge asks (or remove the entry \
+             from ~/.ssh/known_hosts with ssh-keygen -R \"[127.0.0.1]:{port}\")."
         )
     );
 }
 
 /// UX spec §10: a question the user does not confirm is not a fault of the
-/// host. The code stays `host_key_rejected` here too.
+/// host. Its code is `host_key_rejected`, not `host_key_changed`: there is
+/// no old key to remove.
 #[tokio::test]
 async fn a_declined_host_key_says_it_was_not_confirmed() {
     let server = host_key_server().await;
