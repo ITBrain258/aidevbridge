@@ -8863,10 +8863,12 @@ describe("main: remember and restore the workspace (UX spec §7.1-§7.3)", () =>
       });
       await removeOldKey();
       expect(calls("connect_host")).toHaveLength(1);
-      expect(hostRow("A").parentElement!.querySelector(".host-notice")!.textContent).toContain(
-        "known_hosts has no entry for A that aidevbridge can remove.",
-      );
+      const text = "known_hosts has no entry for 10.0.0.1 that aidevbridge can remove.";
+      expect(hostRow("A").parentElement!.querySelector(".host-notice")!.textContent).toContain(text);
       expect(noticeButton("Remove old key…")).toBeUndefined();
+      // The host goes from failed to failed: the result is announced here.
+      const region = Array.from(document.body.children).find((el) => el.matches('.ab-visually-hidden[aria-live="polite"]'))!;
+      expect(region.textContent).toContain(text);
     });
 
     it("keeps an error in the notice, with the button to try again", async () => {
@@ -8878,6 +8880,8 @@ describe("main: remember and restore the workspace (UX spec §7.1-§7.3)", () =>
       expect(calls("connect_host")).toHaveLength(1);
       expect(hostRow("A").parentElement!.querySelector(".host-notice")!.textContent).toContain("so nothing was removed; try again");
       expect(noticeButton("Remove old key…")).toBeDefined();
+      const region = Array.from(document.body.children).find((el) => el.matches('.ab-visually-hidden[aria-live="polite"]'))!;
+      expect(region.textContent).toContain("so nothing was removed; try again");
     });
   });
 

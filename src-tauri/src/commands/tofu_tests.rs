@@ -400,7 +400,7 @@ async fn tofu_policy_reads_known_hosts_again_before_writing_the_accepted_key() {
 async fn tofu_policy_marks_the_question_after_a_removed_key_until_one_is_saved() {
     let path = unique_temp_known_hosts_path("after_removal");
     let state = Arc::new(AppState::default());
-    state.note_host_key_removed("10.0.9.9", 2222);
+    state.note_host_keys_removed(&["[10.0.9.9]:2222".to_string()]);
     let asked = |port: u16| {
         let (req_tx, req_rx) = std::sync::mpsc::channel::<HostKeyRequest>();
         let p = TofuPolicy::new(
@@ -433,6 +433,34 @@ async fn tofu_policy_marks_the_question_after_a_removed_key_until_one_is_saved()
     // a new question needs a fresh file.)
     assert!(!state.host_key_was_removed("10.0.9.9", 2222));
     let _ = std::fs::remove_file(&path);
+}
+
+/// Design 2026-12-19 §5: a changed key the policy refuses marks the host, so
+/// that "Remove old key" may remove its entry; a known or unknown key does
+/// not.
+#[tokio::test]
+async fn tofu_policy_marks_a_refused_changed_key_for_the_removal() {
+    let path = unique_temp_known_hosts_path("changed_mark");
+    let state = Arc::new(AppState::default());
+    let (req_tx, _req_rx) = std::sync::mpsc::channel::<HostKeyRequest>();
+    let p = TofuPolicy::new(
+        "10.0.9.8 ssh-ed25519 AAAAOLDKEYAB\n".to_string(),
+        path.clone(),
+        state.clone(),
+        Arc::new(ChannelSink(req_tx)),
+        Duration::from_secs(5),
+    );
+    assert!(
+        p.decide("10.0.9.8", 22, "ssh-ed25519", "AAAAOLDKEYAB")
+            .await
+    );
+    assert!(!state.take_host_key_changed("10.0.9.8", 22));
+    assert!(
+        !p.decide("10.0.9.8", 22, "ssh-ed25519", "AAAANEWKEYAB")
+            .await
+    );
+    assert!(state.take_host_key_changed("10.0.9.8", 22));
+    assert!(!path.exists());
 }
 
 /// The counterpart: an explicit reject makes `decide()` return `false` and

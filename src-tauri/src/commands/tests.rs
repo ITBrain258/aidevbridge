@@ -2695,8 +2695,9 @@ fn remove_host_impl_never_touches_known_hosts_on_the_desktop() {
 }
 
 /// "Remove old key" (design 2026-12-19 §5): removes the host's lines, marks
-/// the host for its next question, and refuses where the way does not exist
-/// or the name cannot be a host.
+/// the host for its next question, and refuses where the way does not exist,
+/// where the name cannot be a host, and for a host whose changed key was not
+/// refused in this run.
 #[test]
 fn forget_host_key_removes_the_entries_and_marks_the_next_question() {
     let state = AppState::default();
@@ -2705,23 +2706,44 @@ fn forget_host_key_removes_the_entries_and_marks_the_next_question() {
     let keep = "192.0.2.82 ssh-ed25519 AAAAkeep\n";
     std::fs::write(
         &kh,
-        format!("[192.0.2.82]:2222 ssh-ed25519 AAAAold\n{keep}"),
+        format!("[192.0.2.82]:2222,Build.Example ssh-ed25519 AAAAold\n{keep}"),
     )
     .unwrap();
+    let before = std::fs::read_to_string(&kh).unwrap();
 
+    // No refused changed key for the host in this run: nothing is touched.
+    let error = forget_host_key_impl(&state, Some(&kh), "192.0.2.82", 2222).unwrap_err();
+    assert!(
+        error.contains("only after it refused a changed key"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read_to_string(&kh).unwrap(), before);
+    assert!(!backup.exists());
+
+    state.note_host_key_changed("192.0.2.82", 2222);
     assert_eq!(
         forget_host_key_impl(&state, Some(&kh), "192.0.2.82", 2222),
         Ok(1)
     );
     assert_eq!(std::fs::read_to_string(&kh).unwrap(), keep);
+    // The mark is used up: a second call refuses.
+    assert!(forget_host_key_impl(&state, Some(&kh), "192.0.2.82", 2222).is_err());
     assert!(state.host_key_was_removed("192.0.2.82", 2222));
     assert!(!state.host_key_was_removed("192.0.2.82", 22));
-    // Nothing to remove: 0, and no mark.
+    // The other name on the line that went is marked too, in any case.
+    assert!(state.host_key_was_removed("build.example", 22));
+    // Nothing to remove: 0, no mark for the question, and the refusal's mark
+    // stays for another try.
+    state.note_host_key_changed("192.0.2.83", 22);
     assert_eq!(
         forget_host_key_impl(&state, Some(&kh), "192.0.2.83", 22),
         Ok(0)
     );
     assert!(!state.host_key_was_removed("192.0.2.83", 22));
+    assert_eq!(
+        forget_host_key_impl(&state, Some(&kh), "192.0.2.83", 22),
+        Ok(0)
+    );
     // A saved key takes the mark away.
     state.host_key_saved("192.0.2.82", 2222);
     assert!(!state.host_key_was_removed("192.0.2.82", 2222));

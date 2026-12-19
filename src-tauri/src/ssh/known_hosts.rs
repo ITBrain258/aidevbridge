@@ -156,25 +156,63 @@ pub(crate) fn forget_host(path: &Path, host: &str, port: u16) -> anyhow::Result<
 /// Everything else stays byte for byte: comments, marker lines (a revocation
 /// must not go by a click), pattern lines (the app does not read patterns),
 /// other hosts' lines, broken ones too, line ends and bytes that are not
-/// UTF-8. Returns the new content and the number of removed lines.
-pub(crate) fn without_host_entries(known_hosts: &[u8], host: &str, port: u16) -> (Vec<u8>, usize) {
+/// UTF-8. Returns the new content and what went (`Removed`).
+pub(crate) fn without_host_entries(
+    known_hosts: &[u8],
+    host: &str,
+    port: u16,
+) -> (Vec<u8>, Removed) {
     let token = host_token(host, port);
     let mut kept = Vec::with_capacity(known_hosts.len());
-    let mut removed = 0;
+    let mut removed = Removed::default();
     for line in known_hosts.split_inclusive(|&byte| byte == b'\n') {
         let text = String::from_utf8_lossy(line);
         let mut fields = text.split_whitespace();
-        let names_host = fields.next().is_some_and(|field| {
-            !field.starts_with(['#', '@']) && host_field_matches(field, &token)
-        }) && fields.next().is_some()
-            && fields.next().is_some();
-        if names_host {
-            removed += 1;
-        } else {
-            kept.extend_from_slice(line);
+        // The same lines `lookup` reads as entries: every first field but a
+        // comment and the two markers it knows.
+        let host_field = fields.next().filter(|field| {
+            !field.starts_with('#')
+                && *field != "@revoked"
+                && *field != "@cert-authority"
+                && host_field_matches(field, &token)
+        });
+        match host_field {
+            Some(field) if fields.next().is_some() && fields.next().is_some() => {
+                removed.lines += 1;
+                removed.note_names(field);
+            }
+            _ => kept.extend_from_slice(line),
         }
     }
+    if removed.lines > 0 {
+        removed.note_names(&token);
+    }
     (kept, removed)
+}
+
+/// What `without_host_entries` took out: the number of lines, and the
+/// literal names on them (lowercased, as `lookup` compares them), the host
+/// asked for included. An alias line goes whole, so its other names lose
+/// their entry too; their next host key question then says so as well.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Removed {
+    pub lines: usize,
+    pub names: Vec<String>,
+}
+
+impl Removed {
+    fn note_names(&mut self, host_field: &str) {
+        for name in host_field.split(',') {
+            // A hashed name tells nothing, and a pattern is no host.
+            if name.is_empty() || name.starts_with('|') || name.contains(['*', '?', '!']) {
+                continue;
+            }
+            let name = name.to_ascii_lowercase();
+            if !self.names.contains(&name) {
+                self.names.push(name);
+            }
+        }
+    }
 }
 
 /// The backup `remove_host_keys` writes before it changes the file: the
@@ -196,8 +234,8 @@ pub(crate) fn backup_path(path: &Path) -> std::path::PathBuf {
 /// was read: the writer lock covers this process only, so OpenSSH or a second
 /// instance may have written meanwhile. A symbolic link is not rewritten: the
 /// rename would put a file in its place. A missing file, or one without an
-/// entry for the host, is left alone and gives 0.
-pub(crate) fn remove_host_keys(path: &Path, host: &str, port: u16) -> anyhow::Result<usize> {
+/// entry for the host, is left alone and gives `Removed` with 0 lines.
+pub(crate) fn remove_host_keys(path: &Path, host: &str, port: u16) -> anyhow::Result<Removed> {
     remove_host_keys_with(path, host, port, || {})
 }
 
@@ -209,7 +247,7 @@ fn remove_host_keys_with(
     host: &str,
     port: u16,
     mut before_rename: impl FnMut(),
-) -> anyhow::Result<usize> {
+) -> anyhow::Result<Removed> {
     let _writers = writers();
     if std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink()) {
         anyhow::bail!(
@@ -218,16 +256,24 @@ fn remove_host_keys_with(
             path.display()
         );
     }
+    // A temporary file that an aborted run left here holds a full copy of
+    // the file; the cleanup at start only looks beside settings.toml.
+    for file in [path.to_path_buf(), backup_path(path)] {
+        let now = std::time::SystemTime::now();
+        for error in crate::settings::remove_stale_temp_files_beside(&file, now) {
+            eprintln!("[known_hosts] could not remove a leftover temporary file: {error:#}");
+        }
+    }
     let before = match std::fs::read(path) {
         Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Removed::default()),
         Err(error) => {
             return Err(error).with_context(|| format!("could not read {}", path.display()))
         }
     };
     let (after, removed) = without_host_entries(&before, host, port);
-    if removed == 0 {
-        return Ok(0);
+    if removed.lines == 0 {
+        return Ok(removed);
     }
     let backup = backup_path(path);
     crate::settings::replace_durably(
@@ -2016,7 +2062,10 @@ mod tests {
         );
         let (after, removed) =
             without_host_entries(format!("{kh}{kept}").as_bytes(), "node.example.test", 22);
-        assert_eq!(removed, 4);
+        assert_eq!(removed.lines, 4);
+        // The other name on the alias line goes too; hashed names tell
+        // nothing.
+        assert_eq!(removed.names, ["node.example.test", "build"]);
         assert_eq!(
             String::from_utf8(after.clone()).unwrap(),
             format!("# a comment\r\n{kept}")
@@ -2049,7 +2098,7 @@ mod tests {
     fn removal_works_on_bytes_and_keeps_a_missing_final_newline() {
         let kh: &[u8] = b"node.example.test ssh-ed25519 AAAAold caf\xe9\n# caf\xe9\n192.0.2.31 ssh-ed25519 AAAAx";
         let (after, removed) = without_host_entries(kh, "node.example.test", 22);
-        assert_eq!(removed, 1);
+        assert_eq!(removed.lines, 1);
         assert_eq!(after, b"# caf\xe9\n192.0.2.31 ssh-ed25519 AAAAx");
         // The last line without a newline goes too.
         let (after, removed) = without_host_entries(
@@ -2057,7 +2106,21 @@ mod tests {
             "node.example.test",
             22,
         );
-        assert_eq!((after.as_slice(), removed), (b"# c\n".as_slice(), 1));
+        assert_eq!((after.as_slice(), removed.lines), (b"# c\n".as_slice(), 1));
+    }
+
+    /// A first field with an `@` that is not one of the two markers is a host
+    /// field to `lookup`, so the removal takes the line as well; otherwise
+    /// the refusal could not be removed.
+    #[test]
+    fn removal_takes_what_lookup_reads_as_an_entry_also_after_an_unknown_marker() {
+        let kh = "@x,node.example.test ssh-ed25519 AAAAold\n";
+        assert_eq!(
+            lookup(kh, "node.example.test", 22, "ssh-ed25519", "AAAAnew"),
+            HostKeyDecision::Mismatch
+        );
+        let (after, removed) = without_host_entries(kh.as_bytes(), "node.example.test", 22);
+        assert_eq!((after.as_slice(), removed.lines), (b"".as_slice(), 1));
     }
 
     fn removal_dir(tag: &str) -> std::path::PathBuf {
@@ -2077,14 +2140,14 @@ mod tests {
         let backup = root.join("known_hosts.old");
 
         // A missing file: nothing to remove, nothing created.
-        assert_eq!(remove_host_keys(&path, "192.0.2.40", 22).unwrap(), 0);
+        assert_eq!(remove_host_keys(&path, "192.0.2.40", 22).unwrap().lines, 0);
         assert!(!path.exists() && !backup.exists());
 
         // No entry for the host: no write, no backup.
         let before =
             "192.0.2.41 ssh-ed25519 AAAAkeep\r\n[192.0.2.40]:2222 ssh-ed25519 AAAAport\r\n";
         std::fs::write(&path, before).unwrap();
-        assert_eq!(remove_host_keys(&path, "192.0.2.40", 22).unwrap(), 0);
+        assert_eq!(remove_host_keys(&path, "192.0.2.40", 22).unwrap().lines, 0);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
         assert!(!backup.exists());
 
@@ -2093,12 +2156,44 @@ mod tests {
         std::fs::write(&backup, "an older backup\n").unwrap();
         let before = format!("{before}192.0.2.40 ssh-ed25519 AAAAold\r\n");
         std::fs::write(&path, &before).unwrap();
-        assert_eq!(remove_host_keys(&path, "192.0.2.40", 22).unwrap(), 1);
+        assert_eq!(remove_host_keys(&path, "192.0.2.40", 22).unwrap().lines, 1);
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
             "192.0.2.41 ssh-ed25519 AAAAkeep\r\n[192.0.2.40]:2222 ssh-ed25519 AAAAport\r\n"
         );
         assert_eq!(std::fs::read_to_string(&backup).unwrap(), before);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A temporary copy an aborted run left beside the file goes with the
+    /// next removal, once it is old; a young one may be another instance's
+    /// write in progress and stays.
+    #[test]
+    fn remove_host_keys_clears_old_leftover_temporary_copies() {
+        let root = removal_dir("leftover");
+        let path = root.join("known_hosts");
+        std::fs::write(&path, "192.0.2.40 ssh-ed25519 AAAAold\n").unwrap();
+        let old = [
+            root.join("known_hosts.4294967295.0.tmp"),
+            root.join("known_hosts.old.4294967295.1.tmp"),
+        ];
+        let young = root.join("known_hosts.4294967295.2.tmp");
+        for file in old.iter().chain([&young]) {
+            std::fs::write(file, "a copy").unwrap();
+        }
+        let day_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(24 * 60 * 60);
+        for file in &old {
+            std::fs::File::options()
+                .write(true)
+                .open(file)
+                .unwrap()
+                .set_modified(day_ago)
+                .unwrap();
+        }
+
+        assert_eq!(remove_host_keys(&path, "192.0.2.41", 22).unwrap().lines, 0);
+        assert!(old.iter().all(|file| !file.exists()));
+        assert!(young.exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 

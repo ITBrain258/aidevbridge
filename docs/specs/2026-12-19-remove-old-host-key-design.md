@@ -27,9 +27,11 @@ The removal takes exactly the lines that make `known_hosts::lookup` count
 the host as seen, so that the next connection cannot be refused by such a
 line again:
 
-- every line without a marker whose host field names the host as `lookup`
-  reads it: a literal name in a comma list (ASCII case-insensitive), a
-  hashed name, `[host]:port` for a port other than 22;
+- every line without one of the two markers (`@revoked`,
+  `@cert-authority`) whose host field names the host as `lookup` reads
+  it: a literal name in a comma list (ASCII case-insensitive), a hashed
+  name, `[host]:port` for a port other than 22. Another word with `@` in
+  the first field is a host field to `lookup`, so such a line goes too;
 - of any key type, with a readable key or not;
 - the whole line, other names in its list included, as `ssh-keygen -R`
   does.
@@ -54,8 +56,11 @@ says what the user then sees.
 
 ## 4. How the file is written
 
-1. Under the app's writer lock (`known_hosts::WRITERS`), read the file as
-   bytes. A missing file has nothing to remove.
+1. Under the app's writer lock (`known_hosts::WRITERS`), remove the
+   temporary copies an aborted run left beside `known_hosts` and
+   `known_hosts.old` (older than ten minutes, the pattern of
+   `settings::create_temp_beside`), then read the file as bytes. A
+   missing file has nothing to remove.
 2. Work out the new content. If no line goes, write nothing and make no
    backup.
 3. Write `known_hosts.old` with the complete previous content, durably
@@ -77,7 +82,11 @@ says what the user then sees.
 ## 5. The command
 
 `forget_host_key { hostname, port }` returns `{ removed }`, the number of
-lines removed. Desktop only: on Android it fails; there removing and adding
+lines removed. It removes only for a host whose changed key the app refused
+in this run (`AppState::changed_host_keys`): a web view that runs foreign
+script cannot clear an entry first and then answer the question for a new
+key itself. The mark is used up by a removal and stays after 0 or an
+error. Desktop only: on Android it fails; there removing and adding
 the host forgets the key (Android spec 2026-10-27, addendum of
 2026-11-13). The host name is checked as a saved host's is
 (`known_hosts::is_acceptable_hostname`); the port must not be 0. The call goes through `logged` into the log file
@@ -106,9 +115,14 @@ answers the host key question anyway.
 - On "Remove key": the command runs. With `removed` ≥ 1 the app connects
   again, as Retry does, and the host key question appears. With 0 the
   notice says "known_hosts has no entry for {host} that aidevbridge can
-  remove. A @revoked line or a file of its own may refuse the key; check
-  ~/.ssh/known_hosts." An error stays in the notice with its text.
-- The error box of the first start gets the same button and bar.
+  remove. …", with the host as `known_hosts` names it, and the button
+  goes. An error stays in the notice with its text and the button. The
+  host goes from failed to failed, which nothing else announces, so both
+  results are announced in the live region.
+- The first start gets the same button and bar: in the error box under a
+  suggestion and under the form's error. There a connect of another row
+  that runs meanwhile does not wait: the note says the key was removed and
+  to connect again. The focus stays on "Remove key" while the call runs.
 - Not on Android, and not in the notice of the control connection.
 - The desktop message for a changed key names the button instead of
   `ssh-keygen -R`: "… If you're sure, choose Remove old key and compare
@@ -125,7 +139,8 @@ quits, the hosts whose key it removed, and `HostKeyRequest` carries
 `after_removal: true` for them. The question then says instead: "You
 removed the old key of this host. Trust this key only if its fingerprint
 is the one the server shows now." The mark goes when a key for the host
-is saved.
+is saved. A line that names other hosts too goes whole (§3), so their
+literal names get the mark as well.
 
 ## 8. Text that changes
 
@@ -163,3 +178,9 @@ Made by me, to report to the maintainer:
 5. A code of its own, `host_key_changed` (§6).
 6. The other sentence in the question after a removal (§7).
 7. Host name and port rather than a saved host's ID (§5).
+8. The removal only after a refused changed key of this run (§5), added
+   after the review.
+9. The other names on a removed alias line get the question's other
+   sentence too (§7).
+10. Old temporary copies beside `known_hosts` go with the next removal
+    (§4).

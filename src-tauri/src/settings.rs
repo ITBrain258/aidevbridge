@@ -1028,7 +1028,9 @@ fn write_text(file: &mut File, tmp_path: &Path, text: &str) -> anyhow::Result<()
 /// `std::fs::rename` replaces an existing target atomically for readers, on
 /// Windows as on POSIX.
 ///
-/// `known_hosts::forget_host` replaces `known_hosts` on Android this way too.
+/// `known_hosts::forget_host` replaces `known_hosts` on Android this way too,
+/// and `known_hosts::remove_host_keys` writes `known_hosts.old` and replaces
+/// `known_hosts` this way on the desktop.
 pub(crate) fn replace_durably(
     path: &Path,
     fill: impl FnOnce(&mut File, &Path) -> anyhow::Result<()>,
@@ -1195,7 +1197,7 @@ pub fn remove_stale_temp_files() {
 /// Between checking and removing, no foreign, fresh file can take the place
 /// of the old leftover: while the leftover is there, `create_new` fails on
 /// its name, and `create_temp_beside` takes the next one.
-fn remove_stale_temp_files_beside(path: &Path, now: SystemTime) -> Vec<anyhow::Error> {
+pub(crate) fn remove_stale_temp_files_beside(path: &Path, now: SystemTime) -> Vec<anyhow::Error> {
     let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {
         return Vec::new();
     };

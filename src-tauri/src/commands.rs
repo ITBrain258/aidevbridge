@@ -191,12 +191,24 @@ pub struct AppState {
     /// question says so instead of "expected the first time" (design
     /// 2026-12-19 §7). An entry goes when a key for the host is saved.
     removed_host_keys: std::sync::Mutex<std::collections::HashSet<String>>,
+    /// The hosts (as in `removed_host_keys`) the TOFU policy refused in this
+    /// run because `known_hosts` holds another key for them. Only for these
+    /// does `hosts::forget_host_key` remove anything: a web view that runs
+    /// foreign script cannot clear a host's entry before the app has refused
+    /// its key (design 2026-12-19 §5). An entry goes with the removal.
+    changed_host_keys: std::sync::Mutex<std::collections::HashSet<String>>,
 }
 
 impl Default for AppState {
     fn default() -> Self {
         Self::with_own_socket(settings::default_socket())
     }
+}
+
+/// The name under which `removed_host_keys` keeps a host: its `known_hosts`
+/// name, lowercased as `known_hosts::lookup` compares names.
+fn removed_key_name(host: &str, port: u16) -> String {
+    known_hosts::host_token(host, port).to_ascii_lowercase()
 }
 
 /// Locks one of the registries (`hosts`, `terminals`, `pending_host_key`),
@@ -249,6 +261,7 @@ impl AppState {
             next_generation: AtomicU64::new(0),
             pending_host_key: std::sync::Mutex::new(HashMap::new()),
             removed_host_keys: std::sync::Mutex::new(std::collections::HashSet::new()),
+            changed_host_keys: std::sync::Mutex::new(std::collections::HashSet::new()),
             next_request_id: AtomicU64::new(0),
         }
     }
@@ -296,20 +309,34 @@ impl AppState {
         registry(&self.terminals).contains_key(&session_key(host_id, SocketKind::App, session))
     }
 
-    /// Notes that the old key of `host` on `port` was removed
-    /// (`removed_host_keys`).
-    pub(crate) fn note_host_key_removed(&self, host: &str, port: u16) {
-        registry(&self.removed_host_keys).insert(known_hosts::host_token(host, port));
+    /// Notes the names whose old key was removed (`removed_host_keys`):
+    /// `known_hosts` names (`known_hosts::host_token`), lowercased, as
+    /// `known_hosts::Removed` lists them.
+    pub(crate) fn note_host_keys_removed(&self, names: &[String]) {
+        registry(&self.removed_host_keys).extend(names.iter().cloned());
     }
 
     /// Whether the old key of `host` on `port` was removed and no new key has
     /// been saved since (`removed_host_keys`).
     fn host_key_was_removed(&self, host: &str, port: u16) -> bool {
-        registry(&self.removed_host_keys).contains(&known_hosts::host_token(host, port))
+        registry(&self.removed_host_keys).contains(&removed_key_name(host, port))
     }
 
     fn host_key_saved(&self, host: &str, port: u16) {
-        registry(&self.removed_host_keys).remove(&known_hosts::host_token(host, port));
+        registry(&self.removed_host_keys).remove(&removed_key_name(host, port));
+    }
+
+    /// Notes that the key of `host` on `port` was refused as changed
+    /// (`changed_host_keys`).
+    pub(crate) fn note_host_key_changed(&self, host: &str, port: u16) {
+        registry(&self.changed_host_keys).insert(removed_key_name(host, port));
+    }
+
+    /// Takes the mark of a refused changed key (`changed_host_keys`): true if
+    /// it was there. `hosts::forget_host_key` asks before it removes and
+    /// puts the mark back if nothing went.
+    pub(crate) fn take_host_key_changed(&self, host: &str, port: u16) -> bool {
+        registry(&self.changed_host_keys).remove(&removed_key_name(host, port))
     }
 
     /// Registers the response channel awaited asynchronously by the policy.
@@ -870,7 +897,8 @@ fn changed_host_key_message(host: &str, android: bool) -> String {
 /// any sign-in attempt, see `TofuPolicy` and
 /// `RusshTransport::connect_prepared_with`) and so needs a message of its
 /// own, written here. Both texts are in UX spec §10; the code is
-/// `host_key_rejected`.
+/// `host_key_rejected` for a key the user did not confirm and
+/// `host_key_changed` for a changed one (design 2026-12-19 §6).
 ///
 /// `host` is the name `known_hosts` keeps the host under
 /// (`known_hosts::host_token`: the host on port 22, otherwise `[host]:port`),
@@ -1377,6 +1405,9 @@ impl HostKeyPolicy for TofuPolicy {
     async fn decide(&self, host: &str, port: u16, key_type: &str, key_b64: &str) -> bool {
         let decision = known_hosts::lookup(&self.known_hosts_text, host, port, key_type, key_b64);
         *self.last_decision.lock().unwrap() = Some(decision);
+        if decision == HostKeyDecision::Mismatch {
+            self.state.note_host_key_changed(host, port);
+        }
         if decision != HostKeyDecision::Unknown {
             return self
                 .control
@@ -1493,6 +1524,7 @@ impl HostKeyPolicy for TofuPolicy {
         match persisted {
             Ok(known_hosts::Confirmation::Changed) => {
                 *self.last_decision.lock().unwrap() = Some(HostKeyDecision::Mismatch);
+                self.state.note_host_key_changed(host, port);
                 return false;
             }
             Ok(known_hosts::Confirmation::Appended | known_hosts::Confirmation::AlreadyKnown) => {

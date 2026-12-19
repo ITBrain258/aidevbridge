@@ -1804,6 +1804,56 @@ describe("UI v2 first run, sign-in branch and check list (UI v2 spec §9.3 to §
       expect(invokeMock.mock.calls.filter((c) => c[0] === "connect_host")).toHaveLength(2);
     });
 
+    it("Tab closes the question like Cancel; the focus stays on Remove key while the call runs", async () => {
+      let answer: (value: { removed: number }) => void = () => {};
+      invokeMock.mockImplementation((command: string, args?: unknown) => {
+        if (command === "suggest_hosts") return Promise.resolve([JUMP]);
+        if (command === "connect_host") return Promise.reject({ code: "host_key_changed", message: "changed" });
+        if (command === "forget_host_key") return new Promise((resolve) => { answer = resolve; });
+        return scriptedInvoke()(command, args);
+      });
+      const { container } = mount();
+      await flush();
+      const box = await openBox(container);
+      buttonIn(box, "Remove old key…")!.click();
+      await flush();
+      box.querySelector(".first-run-forget-key")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+      expect(box.querySelector(".first-run-forget-key")).toBeNull();
+
+      buttonIn(box, "Remove old key…")!.click();
+      await flush();
+      const confirm = buttonIn(box, "Remove key")!;
+      confirm.focus();
+      confirm.click();
+      confirm.click();
+      expect(document.activeElement).toBe(confirm);
+      expect(invokeMock.mock.calls.filter((c) => c[0] === "forget_host_key")).toHaveLength(1);
+      answer({ removed: 0 });
+      await flush();
+      expect(box.querySelector(".first-run-forget-key")).toBeNull();
+    });
+
+    it("the form offers the button under its error too", async () => {
+      invokeMock.mockImplementation((command: string, args?: unknown) => {
+        if (command === "connect_host") return Promise.reject({ code: "host_key_changed", message: "The host key of 192.0.2.10 has changed." });
+        if (command === "forget_host_key") return Promise.resolve({ removed: 1 });
+        return scriptedInvoke()(command, args);
+      });
+      const { container } = mount();
+      await flush();
+      chooseAuth(container, "agent");
+      fillForm(container, "192.0.2.10", "ops", "22");
+      submitForm(container);
+      await flush();
+      const area = container.querySelector<HTMLElement>(".first-run-form-key-removal")!;
+      buttonIn(area, "Remove old key…")!.click();
+      await flush();
+      buttonIn(area, "Remove key")!.click();
+      await flush();
+      expect(invokeMock.mock.calls.filter((c) => c[0] === "forget_host_key").map((c) => c[1])).toEqual([{ hostname: "192.0.2.10", port: 22 }]);
+      expect(invokeMock.mock.calls.filter((c) => c[0] === "connect_host")).toHaveLength(2);
+    });
+
     it("Cancel brings the buttons back without removing anything", async () => {
       changedKeyWorld(1);
       const { container } = mount();
@@ -1819,7 +1869,7 @@ describe("UI v2 first run, sign-in branch and check list (UI v2 spec §9.3 to §
 
     it("says so when nothing was removed, and shows an error", async () => {
       for (const [answer, text] of [
-        [0, "known_hosts has no entry for jump that aidevbridge can remove."],
+        [0, "known_hosts has no entry for [bastion.example]:2222 that aidevbridge can remove."],
         [new Error("Couldn't remove the old host key of [bastion.example]:2222: denied"), "denied"],
       ] as const) {
         changedKeyWorld(answer);
@@ -1833,6 +1883,14 @@ describe("UI v2 first run, sign-in branch and check list (UI v2 spec §9.3 to §
         expect(box.querySelector(".first-run-followup-message")!.textContent).toContain(text);
         expect(invokeMock.mock.calls.filter((c) => c[0] === "connect_host")).toHaveLength(1);
         expect(buttonIn(box, "Retry")).toBeDefined();
+        // Nothing left to remove: the button goes and Retry has the focus.
+        // After an error it stays, to try again.
+        if (answer === 0) {
+          expect(buttonIn(box, "Remove old key…")).toBeUndefined();
+          expect(document.activeElement?.textContent).toBe("Retry");
+        } else {
+          expect(document.activeElement?.textContent).toBe("Remove old key…");
+        }
         container.remove();
         invokeMock.mockClear();
       }

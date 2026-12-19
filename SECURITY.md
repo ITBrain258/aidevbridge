@@ -106,11 +106,13 @@ Out of scope:
   refuses the connection as a changed key. If the file cannot be read then,
   the connection goes on and the app reports that the key was not saved.
   The app removes lines there only when you choose "Remove old key" after
-  it refused a changed key: then the host's entries go (comments,
-  `@revoked` and `@cert-authority` lines and other hosts' lines stay byte
-  for byte), the file as it was is kept as `known_hosts.old`, and the new
-  key still gets the question with its fingerprint. A symbolic link is not
-  rewritten. The entries stay after you uninstall.
+  it refused a changed key, and only for that host and only after such a
+  refusal since the app started: then the host's entries go, a line that names
+  the host among other names whole (comments, `@revoked` and
+  `@cert-authority` lines and the lines of other hosts stay byte for byte),
+  the file as it was is kept as `known_hosts.old`, and the new key still
+  gets the question with its fingerprint. A symbolic link is not rewritten.
+  The entries stay after you uninstall.
 - Window position and size, in `.window-state.json` in the same folder as
   `settings.toml`, and the data of the web view: on Windows the WebView2
   data folder `%LOCALAPPDATA%\io.github.itbrain258.aidevbridge\`, on macOS

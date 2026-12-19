@@ -129,10 +129,10 @@
   included, keeps the file as it was as `known_hosts.old` (replacing an
   older one), and connects again, and you compare the new key's
   fingerprint ([measurement of `ssh-keygen -R`](../messungen/messung-2026-12-19-ssh-keygen-remove.md)).
-  Unlike `ssh-keygen -R`, it keeps lines that name the host only by a
-  pattern, and `@revoked` lines, which can still refuse the key; then
-  `ssh-keygen -R <host>` (`"[host]:port"` for another port) or an edit by
-  hand is the way. On Android,
+  An `@revoked` line for the key stays, as with `ssh-keygen -R`, and still
+  refuses it; only an edit by hand removes it. Unlike `ssh-keygen -R`, the
+  app also keeps lines that name the host only by a pattern; they never make
+  it refuse a key, because it does not evaluate patterns. On Android,
   where nobody can reach the file, remove the host in the app and add it
   again: removing it forgets the key, also for other saved hosts with the
   same address, and the next connection shows the first-contact prompt with

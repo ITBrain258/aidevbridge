@@ -82,6 +82,7 @@ import { openQuickOpen, quickOpenItems, quickOpenLabels, type QuickOpenItem } fr
 import type { UiSettingsDto } from "./views/types";
 import { appVersionLine } from "./version";
 import { isAndroid } from "./platform";
+import { knownHostsName } from "./views/known-hosts-name";
 import { mountCompactShell, type CompactShellHandle } from "./views/compact-shell";
 import { mountTouchKeysBar, type TouchKeysBarHandle } from "./views/touch-keys-bar";
 
@@ -2030,14 +2031,22 @@ export function main(): void {
     try {
       ({ removed } = await invoke<{ removed: number }>("forget_host_key", { hostname: host.hostname, port: host.port }));
     } catch (error) {
-      if (stillRefused(host)) state.setHostState(hostId, "failed", String(error), "host_key_changed");
+      if (stillRefused(host)) settleKeyRemoval(hostId, String(error), "host_key_changed");
       return;
     }
     // Something else happened to the host meanwhile (a Retry, an edit, a
     // removal): it decides now.
     if (!stillRefused(host)) return;
     if (removed > 0) void onConnectHost(hostId);
-    else state.setHostState(hostId, "failed", t("hostKeyRemove.nothing", { host: host.label }), "host_key_rejected");
+    else settleKeyRemoval(hostId, t("hostKeyRemove.nothing", { host: knownHostsName(host.hostname, host.port) }), "host_key_rejected");
+  }
+
+  /** The host stays failed with the result as its message. A change from
+   * failed to failed is announced by nobody else (`hostTransitionText`), and
+   * the focus has moved on, so the result is announced here. */
+  function settleKeyRemoval(hostId: string, text: string, code: string): void {
+    state.setHostState(hostId, "failed", text, code);
+    announce(text);
   }
 
   function stillRefused(host: Host): boolean {

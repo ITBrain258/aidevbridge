@@ -585,8 +585,9 @@ fn desktop_known_hosts_path() -> Option<PathBuf> {
 
 /// "Remove old key" after a changed host key (design 2026-12-19 §5):
 /// removes the host's entries from `known_hosts`, keeping the file as it was
-/// in `known_hosts.old` (`known_hosts::remove_host_keys`), and notes the host
-/// so that its next host key question says the old key was removed (§7).
+/// in `known_hosts.old` (`known_hosts::remove_host_keys`), and notes the host,
+/// with the other names on the lines that went, so that their next host key
+/// question says the old key was removed (§7).
 /// Returns the number of removed lines; 0 changes nothing.
 ///
 /// It takes host name and port rather than a saved host's ID: the first
@@ -609,16 +610,27 @@ pub(super) fn forget_host_key_impl(
             "{hostname:?} on port {port} isn't a host aidevbridge can look up in known_hosts."
         ));
     }
-    let removed = known_hosts::remove_host_keys(known_hosts, hostname, port).map_err(|error| {
-        format!(
-            "Couldn't remove the old host key of {}: {error:#}",
-            known_hosts::host_token(hostname, port)
-        )
-    })?;
-    if removed > 0 {
-        state.note_host_key_removed(hostname, port);
+    let token = known_hosts::host_token(hostname, port);
+    if !state.take_host_key_changed(hostname, port) {
+        return Err(format!(
+            "aidevbridge removes the key of {token} only after it refused a changed key for it; \
+             connect first."
+        ));
     }
-    Ok(removed)
+    let removed = match known_hosts::remove_host_keys(known_hosts, hostname, port) {
+        Ok(removed) => removed,
+        Err(error) => {
+            state.note_host_key_changed(hostname, port);
+            return Err(format!(
+                "Couldn't remove the old host key of {token}: {error:#}"
+            ));
+        }
+    };
+    if removed.lines == 0 {
+        state.note_host_key_changed(hostname, port);
+    }
+    state.note_host_keys_removed(&removed.names);
+    Ok(removed.lines)
 }
 
 #[tauri::command]

@@ -31,7 +31,7 @@ const TAURI_CONF_JSON: &str = include_str!("../tauri.conf.json");
 /// A number in the test, not derived: a new command turns this test red on
 /// purpose. That is the point: it should force someone to touch all five
 /// lists, not adapt itself silently.
-const EXPECTED_COMMAND_COUNT: usize = 29;
+const EXPECTED_COMMAND_COUNT: usize = 30;
 
 /// Extracts the commands from `generate_handler![...]`.
 ///
