@@ -786,7 +786,7 @@ async fn tofu_policy_sets_the_requests_deadline_to_roughly_now_plus_the_configur
 /// A sink that passes requests on through a channel (like `ChannelSink`
 /// above) AND also records every `notify_persist_failed` call: for the two
 /// tests below, which must show that THIS event fires if and only if
-/// `append_entry` really fails.
+/// saving the key (`known_hosts::append_if_still_unknown`) really fails.
 struct ChannelAndPersistFailureSink {
     req_tx: std::sync::mpsc::Sender<HostKeyRequest>,
     persist_failures: Arc<std::sync::Mutex<Vec<(String, u16)>>>,
@@ -804,18 +804,13 @@ impl HostKeyRequestSink for ChannelAndPersistFailureSink {
 }
 
 /// Puts an empty directory at the known_hosts path for the length of the
-/// test, so that the `OpenOptions::create(true).append(true).open(..)` in
-/// `known_hosts::append_entry` is sure to fail: on Linux and macOS with
-/// EISDIR, for root too, who would simply ignore a read-only bit; on
-/// Windows with "access denied", because a directory cannot be opened
-/// without `FILE_FLAG_BACKUP_SEMANTICS`.
-///
-/// Only the open for appending may fail: `TofuPolicy::decide` decides on
-/// the known_hosts text it was given in memory and does not touch the path
-/// for that, and `append_entry` reads the path before the open only to
-/// decide on a leading line break; the read error on the directory leaves
-/// the failure to the open. `Drop` removes the directory with `remove_dir`,
-/// which deletes only empty directories.
+/// test, so that saving the key (`known_hosts::append_if_still_unknown`) is
+/// sure to fail, for root too, who would simply ignore a read-only bit: the
+/// file is read again before the append, and reading a directory fails on
+/// every system. A write that fails after a good read is tested in
+/// `known_hosts` (`the_confirmed_key_is_appended_only_while_the_file_does_not_know_the_host`).
+/// `Drop` removes the directory with `remove_dir`, which deletes only empty
+/// directories.
 struct KnownHostsDirectoryGuard(PathBuf);
 impl KnownHostsDirectoryGuard {
     fn new(path: PathBuf) -> Self {
@@ -829,8 +824,8 @@ impl Drop for KnownHostsDirectoryGuard {
     }
 }
 
-/// A failed `append_entry` is reported through the sink; the connection the
-/// user has already confirmed still goes ahead.
+/// A key that could not be saved is reported through the sink; the
+/// connection the user has already confirmed still goes ahead.
 #[tokio::test]
 async fn tofu_policy_notifies_the_sink_when_append_entry_fails_but_still_accepts_the_connection() {
     let known_hosts_path = unique_temp_known_hosts_path("persist_fail");
@@ -883,7 +878,7 @@ async fn tofu_policy_notifies_the_sink_when_append_entry_fails_but_still_accepts
     );
 }
 
-/// The counterpart of the test above: a SUCCESSFUL `append_entry` must NOT
+/// The counterpart of the test above: a key SAVED successfully must NOT
 /// fire `notify_persist_failed`. Without this test, an implementation that
 /// notifies the sink on EVERY accept, not only on a real failure, would
 /// still pass the test above.

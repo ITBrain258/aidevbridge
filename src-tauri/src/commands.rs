@@ -1447,6 +1447,10 @@ impl HostKeyPolicy for TofuPolicy {
             Ok(Some(job)) => match self.control.wait_total(job).await {
                 Ok(Ok(result)) => result,
                 Ok(Err(_)) => Err(anyhow::anyhow!("Host key persistence worker failed.")),
+                // The attempt was cancelled or ran out of time while the file
+                // was read and written: it ends as such
+                // (`classify_connect_error` reads the cancellation first).
+                // The worker may still save the key the user trusted.
                 Err(_) => return false,
             },
             Ok(None) => Err(anyhow::anyhow!(

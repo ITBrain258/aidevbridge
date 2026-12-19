@@ -79,9 +79,11 @@ Two more cases, with both clients alike:
 
 Raw output:
 [fixtures/openssh-other-key-type-2026-12-19/ssh-output-unreadable-same-type.txt](fixtures/openssh-other-key-type-2026-12-19/ssh-output-unreadable-same-type.txt).
-  The host's address is replaced by `192.0.2.20`, the account by `user`,
-  the fingerprints of its keys by `SHA256:<… key of the host>` and the
-  folder of the throwaway files by `<scratch>`.
+
+In all three fixture files the host's address is replaced by `192.0.2.20`,
+the account by `user`, the fingerprints of its keys by
+`SHA256:<… key of the host>` and the folder of the throwaway files by
+`<scratch>`.
 
 ## What follows for the app
 
@@ -95,9 +97,16 @@ Raw output:
   the negotiation either (`key_types_for`).
 - A line of the presented type counts whatever its key, also a broken one:
   stricter than OpenSSH, so that the refusal of a changed key never depends
-  on what russh reads. russh reads every key type OpenSSH 10 reads (tried
-  with RSA of 1024 and 8192 bits, ECDSA P-256, P-384 and P-521, and
-  `sk-ssh-ed25519@openssh.com`).
+  on what russh reads.
+- "Readable" means: one of the plain key types OpenSSH 10 reads (ed25519,
+  ECDSA P-256, P-384 and P-521, RSA, and the two security-key types), and
+  the key decodes as one of that type. russh read every such key tried
+  (RSA of 1024 and 8192 bits, ECDSA P-256, P-384 and P-521,
+  `sk-ssh-ed25519@openssh.com`). It also reads a few keys OpenSSH 10
+  refuses, such as RSA under 1024 bits; such a line counts, which is
+  stricter. A certificate in a plain line does not count (OpenSSH keeps host
+  certificates under `@cert-authority`); what OpenSSH does with one there
+  was not measured.
 - A `@revoked` line of another type does not count: OpenSSH judges a change
   by the plain lines only (`check_hostkeys_by_key_or_type` in `hostfile.c`
   skips lines with another marker).

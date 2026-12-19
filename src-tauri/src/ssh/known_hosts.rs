@@ -319,9 +319,10 @@ pub fn fingerprint(key_b64: &str) -> anyhow::Result<String> {
 ///
 /// Hashed host fields (`|1|salt|hash`, as `HashKnownHosts yes` and
 /// `ssh-keygen -H` write them) are evaluated by `host_field_matches` as
-/// OpenSSH does: a hashed entry for the host counts like a plain one, so a
-/// presented key that differs from the hashed entry's key is `Mismatch`, not
-/// a first contact. That holds for positive lines; a hashed
+/// OpenSSH does: a hashed entry for the host counts like a plain one, under
+/// the same rules, so a presented key that differs from the hashed entry's
+/// key is `Mismatch` (for an entry of another type, when its key can be
+/// read), not a first contact. That holds for positive lines; a hashed
 /// `@revoked` field takes the conservative way above.
 ///
 /// Apart from that, host fields stay literal alias lists: wildcards
@@ -438,12 +439,27 @@ pub fn lookup(
     }
 }
 
+/// The key types OpenSSH 10 reads as plain host keys: not DSA, which it has
+/// dropped (russh still reads it), and no certificate (OpenSSH keeps host
+/// certificates under `@cert-authority`, which the app skips).
+const READABLE_KEY_TYPES: &[&str] = &[
+    "ssh-ed25519",
+    "ecdsa-sha2-nistp256",
+    "ecdsa-sha2-nistp384",
+    "ecdsa-sha2-nistp521",
+    "ssh-rsa",
+    "sk-ssh-ed25519@openssh.com",
+    "sk-ecdsa-sha2-nistp256@openssh.com",
+];
+
 /// Whether `key_b64` is a public key of type `key_type` that OpenSSH 10
-/// reads, as far as the app tells: not DSA, which OpenSSH 10 has dropped
-/// (russh still reads it), and it decodes as a key of a type russh knows,
-/// with the line's type inside.
+/// reads, as far as the app tells: the type is one of `READABLE_KEY_TYPES`,
+/// and the key decodes as a key of that type. Any other name, such as
+/// `foo@example.com`, does not count, though russh would decode it as an
+/// opaque key. russh also reads a few keys OpenSSH 10 refuses (RSA under
+/// 1024 bits, say); such a line counts, which is stricter than OpenSSH.
 fn readable_key(key_type: &str, key_b64: &str) -> bool {
-    key_type != "ssh-dss"
+    READABLE_KEY_TYPES.contains(&key_type)
         && STANDARD
             .decode(key_b64)
             .ok()
@@ -455,8 +471,9 @@ fn readable_key(key_type: &str, key_b64: &str) -> bool {
 /// out). The host key negotiation puts their algorithms first, as OpenSSH
 /// does (`HostKeyPolicy::known_key_types`, `host_key_order` in the russh
 /// transport), so that a server that still has its known key presents it. A
-/// type that is not in this list is refused (`lookup` gives `Mismatch`). A
-/// line whose key cannot be read is left out, as `lookup` skips it.
+/// line whose key cannot be read is left out, as OpenSSH leaves it out; a
+/// key the server presents in another type than these meets the rules of
+/// `lookup`.
 pub fn key_types_for(known_hosts: &str, host: &str, port: u16) -> Vec<String> {
     let token = host_token(host, port);
     let mut types = Vec::new();
@@ -1505,8 +1522,8 @@ mod tests {
         assert!(fingerprint("!!!!").is_err());
     }
 
-    // --- Another key type for a known host: the app treats it as a new ---
-    // --- key, not a Mismatch; OpenSSH refuses it (SECURITY.md).        ---
+    // --- Another key or key type for a known host: a changed key ---
+    // --- (`Mismatch`), as in OpenSSH (SECURITY.md).              ---
 
     #[test]
     fn same_type_different_key_is_mismatch() {
@@ -1589,6 +1606,8 @@ mod tests {
             "192.0.2.20 ssh-foo AAAAC3NzaC1lZDI1NTE5AAAAIOFF\n".to_string(),
             format!("192.0.2.20 ssh-rsa {ECDSA_KEY}\n"),
             "192.0.2.20 1024 35 1234567890\n".to_string(),
+            // A name russh would decode as an opaque key.
+            "192.0.2.20 foo@example.com AAAAD2Zvb0BleGFtcGxlLmNvbQAAAAA=\n".to_string(),
         ] {
             assert_eq!(
                 lookup(&line, "192.0.2.20", 22, "ssh-ed25519", "AAAAed"),
@@ -1655,6 +1674,23 @@ mod tests {
             std::fs::write(&path, &meanwhile).unwrap();
             assert_eq!(confirm().unwrap(), Confirmation::Changed, "{meanwhile}");
             assert_eq!(std::fs::read_to_string(&path).unwrap(), meanwhile);
+        }
+        // A write that fails after a good read: a read-only file.
+        std::fs::write(&path, "192.0.2.71 ssh-ed25519 AAAAother\n").unwrap();
+        let writable = std::fs::metadata(&path).unwrap().permissions();
+        let mut read_only = writable.clone();
+        read_only.set_readonly(true);
+        std::fs::set_permissions(&path, read_only).unwrap();
+        let failed = confirm();
+        std::fs::set_permissions(&path, writable).unwrap();
+        #[cfg(windows)]
+        assert!(failed.is_err());
+        // Root writes a read-only file anyway; then the line went in.
+        if failed.is_err() {
+            assert_eq!(
+                std::fs::read_to_string(&path).unwrap(),
+                "192.0.2.71 ssh-ed25519 AAAAother\n"
+            );
         }
         // Port 22 is another host: the entry goes in after it.
         std::fs::write(&path, "192.0.2.70 ssh-ed25519 AAAAother\n").unwrap();
