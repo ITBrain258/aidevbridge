@@ -1437,11 +1437,13 @@ impl HostKeyPolicy for TofuPolicy {
         *self.last_decision.lock().unwrap() = Some(decision);
         match decision {
             // A revoked key is no changed key: "Remove old key" would remove
-            // valid lines and still refuse it, so it gets no mark.
+            // valid lines and still refuse it, so it gets no mark, and an
+            // older one goes, as the notice offers no button now.
             HostKeyDecision::Mismatch
                 if known_hosts::revokes(&self.known_hosts_text, host, port, key_type, key_b64) =>
             {
                 self.revoked.store(true, Ordering::Release);
+                self.state.take_host_key_changed(host, port);
             }
             HostKeyDecision::Mismatch => self.state.note_host_key_changed(host, port),
             HostKeyDecision::Known => {

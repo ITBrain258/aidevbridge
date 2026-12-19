@@ -136,9 +136,11 @@ and then answer the question for a new key itself.
   that runs meanwhile does not wait: the note says the key was removed and
   to connect again. The focus stays on "Remove key" while the call runs.
 - Not on Android, and not in the notice of the control connection.
-- The desktop message for a changed key names the button instead of
-  `ssh-keygen -R`: "… If you're sure, choose Remove old key and compare
-  the new key's fingerprint when aidevbridge asks." The text stays true
+- The desktop message for a changed key names the button first and keeps
+  `ssh-keygen -R` as the other way: "… If you're sure, choose Remove old
+  key and compare the new key's fingerprint when aidevbridge asks (or
+  remove the entry from ~/.ssh/known_hosts with ssh-keygen -R
+  "{host}")." The text stays true
   where the message appears without the button (Details, Copy
   diagnostics).
 

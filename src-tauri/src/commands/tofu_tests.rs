@@ -488,6 +488,8 @@ async fn tofu_policy_refuses_a_revoked_key_without_offering_the_removal() {
         Arc::new(ChannelSink(req_tx)),
         Duration::from_secs(5),
     );
+    // An older mark of a plain refusal goes too.
+    state.note_host_key_changed("10.0.9.7", 22);
     assert!(
         !p.decide("10.0.9.7", 22, "ssh-ed25519", "AAAABADKEYAB")
             .await
