@@ -1,0 +1,146 @@
+{
+  "schema_version": 1,
+  "observed_utc": "2026-12-19T11:00:00.000Z",
+  "scope": "Vite 8.3.6 to 8.3.8, which builds with rolldown 1.2.19 instead of 1.2.16 (security update of a build tool, GHSA-p4f5-76q4-ffq7: code execution through a dev server that the network can reach, dev server only); whether the frontend output and the selected notices change. Not final application compliance or installer delivery.",
+  "basis": "docs/release/license-frontend-vite-8-2026-11-05.json",
+  "packages": {
+    "vite": {
+      "8.3.6": {
+        "url": "https://registry.npmjs.org/vite/-/vite-8.3.6.tgz",
+        "archive_bytes": 588019,
+        "archive_sha256": "37d3d625af80de80e6fb51b97bebd79c15a767aace9818675cd475f480a840ee",
+        "lock_integrity": "sha512-UI7dK29NnS54Fk+mmo7o+jI6U8Fp7hDl+X5Q1k45WH+d4dSlbLVUETGQ+hfkNgvLQGyoElPj837nZyv4MBc0VA=="
+      },
+      "8.3.8": {
+        "url": "https://registry.npmjs.org/vite/-/vite-8.3.8.tgz",
+        "archive_bytes": 592262,
+        "archive_sha256": "96b14ea41f889b70b1ccf74dd5861e365816fce8632c5073ce8d70c90509738b",
+        "lock_integrity": "sha512-LzOn3h9rG/0vhLdXrV4yJ4QFA9eEoqCl+Yx+kGJd7aB9w6nfNgVHKSYwLPZUHrz4ZGa+t+kXjV9itvcHDLQouA==",
+        "package_json": {
+          "path": "node_modules/vite/package.json",
+          "bytes": 5058,
+          "sha256": "149cf436b89044371ae3cb35ac0e687ee75c6e8412962c7ce671f3d1a4a09d82"
+        }
+      }
+    },
+    "rolldown": {
+      "1.2.16": {
+        "url": "https://registry.npmjs.org/rolldown/-/rolldown-1.2.16.tgz",
+        "archive_bytes": 205329,
+        "archive_sha256": "9a86591756be331a7686bc11bdc3f41d51ced8bcb13a888d9e34038cae31030b",
+        "lock_integrity": "sha512-bWvlMpFKiTfDKfnK7FC2MPgPeWCf/Kpwsq49ApdW+FQaBZb6O6dZ4MAPbPUjp7hYQrw/RobqCzn64BRrQecGHw=="
+      },
+      "1.2.19": {
+        "url": "https://registry.npmjs.org/rolldown/-/rolldown-1.2.19.tgz",
+        "archive_bytes": 205330,
+        "archive_sha256": "f9a8f5065c938c361c9cc5cabc8da4e378fdd13d36bd63c56892a0fa2da9d43c",
+        "lock_integrity": "sha512-QIiV1J9d0pzN4jeeTH4sjPy0AZ6cAy2cG0ExeoE1+U8Rvj+hR3gYkokx0YbeUNGlZqiQJJ2utcETe0oKXwzsuA==",
+        "package_json": {
+          "path": "node_modules/rolldown/package.json",
+          "bytes": 6145,
+          "sha256": "73ea5ca898ac22574e23d66e54dc9c5b3714f9d8c1be934412824d62f25e21fc"
+        },
+        "oxc": "rolldown 1.2.19 still pins @oxc-project/types to =0.156.0, as 1.2.16 did; the lock file keeps 0.156.0."
+      }
+    },
+    "@rolldown/binding-win32-x64-msvc": {
+      "1.2.16": {
+        "url": "https://registry.npmjs.org/@rolldown/binding-win32-x64-msvc/-/binding-win32-x64-msvc-1.2.16.tgz",
+        "archive_bytes": 8914933,
+        "archive_sha256": "57365e17933bf69965a180f0e06bd47bcac3dcc6ba5a902b39c448b2da378314",
+        "lock_integrity": "sha512-1lv1KvX0Z871zfk7vw+dnXMMnHNyDwMzWG8Kv3HxDXMOhzCX4SHc7HK319fInP0i+0p9D8brkfzL7pJOaGl+tw=="
+      },
+      "1.2.19": {
+        "url": "https://registry.npmjs.org/@rolldown/binding-win32-x64-msvc/-/binding-win32-x64-msvc-1.2.19.tgz",
+        "archive_bytes": 8925226,
+        "archive_sha256": "a84c57e86c32f0dcf36b8c5591782315972e2cfd18cba3e1a9c64db24a266cd6",
+        "lock_integrity": "sha512-y/sqRRc6d7hECzOFc5n3LSeqctmIp9mMjY1Kq4s14uLPd/LZ4z7i1zrW6fMtp2mPeuQIC4e6ULMcwQzMomqQag=="
+      }
+    },
+    "lock_only": {
+      "packages": [
+        "@rolldown/binding-wasm32-wasi 1.2.19",
+        "@napi-rs/wasm-runtime 1.2.6",
+        "@emnapi/core 2.0.0-beta.2",
+        "@emnapi/runtime 2.0.0-beta.2",
+        "@emnapi/wasi-threads 2.2.0",
+        "@tybys/wasm-util 0.10.5",
+        "tslib 2.9.1"
+      ],
+      "reason": "New in package-lock.json with rolldown 1.2.19: its WebAssembly binding for the cpu wasm32 and that binding's runtime. All are optional development packages; npm installs none of them on the x64 and arm64 build hosts (installed_packages stays 85, as with 1.2.16), and the frontend output does not change (below)."
+    }
+  },
+  "license_text": {
+    "vite": {
+      "path": "LICENSE.md",
+      "8.3.6_sha256": "a22152baa1aef74402443008e767e7c689a524c0909d19b0431d97f5ab066a13",
+      "8.3.8_sha256": "a22152baa1aef74402443008e767e7c689a524c0909d19b0431d97f5ab066a13",
+      "equal": true
+    },
+    "rolldown": {
+      "path": "LICENSE",
+      "1.2.16_sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734",
+      "1.2.19_sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734",
+      "equal": true
+    }
+  },
+  "modulepreload_polyfill": {
+    "method": "scripts/release-license-inventory-frontend.mjs on the same checkout before and after the update; it finds the polyfill by a text search in rolldown's native library.",
+    "1.2.16": {
+      "binding": "node_modules/@rolldown/binding-win32-x64-msvc/rolldown-binding.win32-x64-msvc.node",
+      "binding_bytes": 23133184,
+      "binding_sha256": "b252bf9b3444ccfda599aad473d2c5a2600c0d41de7ffe3d61dab636b600e1d4",
+      "byte_offset": 17646992,
+      "function_sha256": "dc840ad154f459f6092f1e36cb3dd93a6ddca873930ae310fbce04e9de5f1696"
+    },
+    "1.2.19": {
+      "binding": "node_modules/@rolldown/binding-win32-x64-msvc/rolldown-binding.win32-x64-msvc.node",
+      "binding_bytes": 23150080,
+      "binding_sha256": "e0a939498db49f5803a626f9d3bbeb4006d0d3f59b50d8f49ec2abc3654bf819",
+      "byte_offset": 17661960,
+      "function_sha256": "dc840ad154f459f6092f1e36cb3dd93a6ddca873930ae310fbce04e9de5f1696"
+    },
+    "equal": true,
+    "note": "The library itself changed; the embedded polyfill text is the same, and equal to the one recorded on 2026-11-05."
+  },
+  "frontend_output": {
+    "command": "npm run build (tsc && vite build) on 0fd6f27, first with the locked Vite 8.3.6, then with Vite 8.3.8 installed by npm install --save-dev vite@8.3.8",
+    "8.3.6": [
+      {
+        "path": "dist/assets/index-Cs5WtKLQ.js",
+        "bytes": 804931,
+        "sha256": "0012042448588307b99f5170f0a52eac46f1589e6d4b3ddbd346065c131d0b40"
+      },
+      {
+        "path": "dist/assets/index-CPA2afqb.css",
+        "bytes": 80768,
+        "sha256": "ade7ec23c41c6d9513fb2c9306fc8ac4f03cae10ebd10d57869985a39114b9e3"
+      },
+      {
+        "path": "dist/index.html",
+        "bytes": 1704,
+        "sha256": "1f937b02f8997e8979d2e38703a057d124e84818b75209a8582ecf1c28c1304d"
+      }
+    ],
+    "8.3.8": [
+      {
+        "path": "dist/assets/index-Cs5WtKLQ.js",
+        "bytes": 804931,
+        "sha256": "0012042448588307b99f5170f0a52eac46f1589e6d4b3ddbd346065c131d0b40"
+      },
+      {
+        "path": "dist/assets/index-CPA2afqb.css",
+        "bytes": 80768,
+        "sha256": "ade7ec23c41c6d9513fb2c9306fc8ac4f03cae10ebd10d57869985a39114b9e3"
+      },
+      {
+        "path": "dist/index.html",
+        "bytes": 1704,
+        "sha256": "1f937b02f8997e8979d2e38703a057d124e84818b75209a8582ecf1c28c1304d"
+      }
+    ],
+    "equal": true,
+    "note": "Byte-identical output also means the same ten oxc runtime helpers and the same license comments; check-dist-notices passed on both builds."
+  },
+  "decision": "Unchanged decisions for Vite, rolldown and the oxc runtime helpers: the frontend contains the same polyfill and the same helpers, byte for byte, under the same MIT texts. The components move to npm:vite@8.3.8 and npm:rolldown@1.2.19, frontend:oxc-runtime-helpers names rolldown 1.2.19, and THIRD_PARTY_LICENSES.md names the new versions. The lock-only packages above are not part of the delivery."
+}
