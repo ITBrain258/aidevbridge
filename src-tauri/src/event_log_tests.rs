@@ -251,7 +251,7 @@ fn a_line_that_failed_to_write_is_retried_and_counted() {
     writer.write(&failed("h1"), start + Duration::from_secs(1), clock());
     assert_eq!(
         bodies(&current),
-        ["command_failed host=h1 command=poll_status code=control_unavailable"]
+        ["command_failed host=h1 command=poll_status code=control_unavailable repeated=1"]
     );
     // Once written, a minute later a failed write is counted in the next.
     fs::rename(&current, dir.join("aside")).unwrap();
@@ -266,10 +266,10 @@ fn a_line_that_failed_to_write_is_retried_and_counted() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// §3.5: when the full file cannot become the previous one, it starts over,
-/// so it still stays within its size and the logging goes on.
+/// §3.5: when the full file cannot become the previous one, the line is
+/// lost and both files keep what they hold; the size limit holds.
 #[test]
-fn a_full_file_that_cannot_be_rotated_starts_over() {
+fn a_full_file_that_cannot_be_rotated_keeps_both_files() {
     let dir = tmpdir("rotate_blocked");
     let current = dir.join(FILE_NAME);
     let previous = dir.join(PREVIOUS_FILE_NAME);
@@ -280,11 +280,16 @@ fn a_full_file_that_cannot_be_rotated_starts_over() {
     fs::write(&current, vec![b'x'; MAX_BYTES as usize - 10]).unwrap();
     let mut writer = Writer::new(&dir);
     writer.write(&line("connected", Some("h1"), &[]), Instant::now(), clock());
+    assert_eq!(fs::metadata(&current).unwrap().len(), MAX_BYTES - 10);
+    assert!(previous.join("keep").is_file());
+    // Once the way is free, the next line rotates.
+    fs::remove_dir_all(&previous).unwrap();
+    writer.write(&line("connected", Some("h2"), &[]), Instant::now(), clock());
+    assert_eq!(fs::metadata(&previous).unwrap().len(), MAX_BYTES - 10);
     assert_eq!(
         read(&current),
-        "2026-12-19T14:03:22.123Z connected host=h1\n"
+        "2026-12-19T14:03:22.123Z connected host=h2\n"
     );
-    assert!(previous.join("keep").is_file());
     let _ = fs::remove_dir_all(&dir);
 }
 

@@ -107,6 +107,7 @@ leave an old state as the last line.
 
 The writer remembers at most 256 such lines; past that it forgets those
 older than a minute, and if that is not enough, all, with their counts.
+A line that failed to write is remembered as not yet written.
 The count of the end of a run is written only with the next line of the
 same kind, so it can be lost.
 
@@ -119,10 +120,10 @@ counts it.
 
 Each line opens the file, appends and closes it, so a deleted file or a
 second instance leaves no stale handle. If the full file cannot become
-`aidevbridge.log.1` (another program holds that open, say), the writer
-removes `aidevbridge.log.1` and tries once more; if that fails too, the
-current file starts over, so it stays within its size. Two instances that
-rotate at the same moment can lose the previous file; that is accepted.
+`aidevbridge.log.1` (another program holds one of them open, say), the line
+is lost and the next line tries again: the size limit holds, and neither
+file loses what it holds. If the full file is gone by then, because another
+instance rotated it a moment before, a new file starts.
 
 On Linux and macOS the folder is made for the owner only (0700), as for
 `settings.toml`, and the file is created with 0600.

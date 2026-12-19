@@ -181,7 +181,8 @@ impl Line<'_> {
 }
 
 struct Seen {
-    written: Instant,
+    /// `None` while no line of this kind has reached the file yet.
+    written: Option<Instant>,
     left_out: u64,
 }
 
@@ -208,36 +209,39 @@ impl Writer {
             return;
         }
         let key = line.key();
+        let recent = |seen: &Seen| {
+            seen.written
+                .is_some_and(|written| now.duration_since(written) < REPEAT_WINDOW)
+        };
         let repeated = match self.seen.get_mut(&key) {
-            Some(seen) if now.duration_since(seen.written) < REPEAT_WINDOW => {
+            Some(seen) if recent(seen) => {
                 seen.left_out += 1;
                 return;
             }
             Some(seen) => (seen.left_out > 0).then_some(seen.left_out),
             None => None,
         };
-        // A line that did not reach the file does not count as written: the
-        // next one tries again, and carries this one in its count.
-        if self.append(&Self::text(line, repeated, clock)).is_err() {
-            if let Some(seen) = self.seen.get_mut(&key) {
-                seen.left_out += 1;
-            }
-            return;
-        }
-        if self.seen.len() >= MAX_REMEMBERED {
-            self.seen
-                .retain(|_, seen| now.duration_since(seen.written) < REPEAT_WINDOW);
+        if self.seen.len() >= MAX_REMEMBERED && !self.seen.contains_key(&key) {
+            self.seen.retain(|_, seen| recent(seen));
             if self.seen.len() >= MAX_REMEMBERED {
                 self.seen.clear();
             }
         }
-        self.seen.insert(
-            key,
-            Seen {
-                written: now,
+        let written = self.append(&Self::text(line, repeated, clock)).is_ok();
+        let seen = self.seen.entry(key).or_insert(Seen {
+            written: None,
+            left_out: 0,
+        });
+        if written {
+            *seen = Seen {
+                written: Some(now),
                 left_out: 0,
-            },
-        );
+            };
+        } else {
+            // A line that did not reach the file does not count as written:
+            // the next one tries again, and carries this one in its count.
+            seen.left_out += 1;
+        }
     }
 
     fn text(line: &Line<'_>, repeated: Option<u64>, clock: SystemTime) -> Vec<u8> {
@@ -247,17 +251,20 @@ impl Writer {
     /// Opens, appends and closes, so that a deleted file or a second
     /// instance does not leave a stale handle. Before a line would make the
     /// file pass [`MAX_BYTES`], it becomes the previous file. If it cannot
-    /// (the previous file is open in another program, say), the current
-    /// file starts over instead, so it stays within its size either way.
+    /// (another program holds one of them open, say), the line is lost and
+    /// the next one tries again: neither file loses what it holds. If the
+    /// file is gone meanwhile (another instance rotated it), a new one
+    /// starts.
     fn append(&self, bytes: &[u8]) -> std::io::Result<()> {
         let size = fs::metadata(&self.path).map_or(0, |meta| meta.len());
-        let mut options = OpenOptions::new();
-        options.create(true);
-        if size > 0 && size + bytes.len() as u64 > MAX_BYTES && !self.rotate() {
-            options.write(true).truncate(true);
-        } else {
-            options.append(true);
+        if size > 0 && size + bytes.len() as u64 > MAX_BYTES {
+            match fs::rename(&self.path, &self.previous) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
+                _ => {}
+            }
         }
+        let mut options = OpenOptions::new();
+        options.create(true).append(true);
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
@@ -267,14 +274,6 @@ impl Writer {
             crate::settings::create_private_dir_all(dir)?;
         }
         options.open(&self.path)?.write_all(bytes)
-    }
-
-    /// Renames the current file to the previous one; if that fails, once
-    /// more after removing the previous one.
-    fn rotate(&self) -> bool {
-        fs::rename(&self.path, &self.previous).is_ok()
-            || (fs::remove_file(&self.previous).is_ok()
-                && fs::rename(&self.path, &self.previous).is_ok())
     }
 }
 
