@@ -70,14 +70,17 @@ Two more observations:
   algorithm.** With only the VM's real ECDSA P-256 line, the app connected
   without a question. It moves known types to the front, as OpenSSH does
   (`host_key_order`), so the server presented that key. The refusal of
-  Z3.12 therefore applies only when the server does not offer the listed
-  type, so the second row uses P-384.
+  Z3.12 therefore applies only when the server cannot present the listed
+  type with an algorithm the app puts first: it lacks the type, or it signs
+  an RSA key only as `ssh-rsa`. The second row uses P-384, which the VM
+  lacks.
 - **The log file:**
   - it recorded each connection under its own ID (`h0` to `h7`) with the
     codes `host_key_changed` and `host_key_rejected`, and nothing else
     about the host;
-  - on each connection it also recorded `socket_failed command=poll_status
-    socket=own code=other`, because the own socket had no server yet. The
+  - on each connection that got through it also recorded `socket_failed
+    command=poll_status socket=own code=other`, because the own socket had
+    no server yet. The
     poll counts a missing server it cannot prove as a failed poll, never as
     an empty list (`commands/inventory.rs`, `poll_socket`). The sidebar
     showed "No sessions". A new user's log will hold that line until the
@@ -85,8 +88,9 @@ Two more observations:
 
 ## What the run leaves open
 
-- **OSC 8 links with tmux 3.5a to 3.7c:** the link test ran on tmux 3.6,
-  3.3a and 3.8, and the CI runner admitted those versions without it.
+- **OSC 8 links with tmux 3.5a to 3.7c:** on the CI runner the link test
+  ran against these versions too, but there it only checks that no link
+  arrives: the app does not ask them for links (`tmux/inventory.rs`).
 - **The admission failure on the Mac,** seen once under four parallel tests.
 - **The first-run suggestion** for a host from `~/.ssh/config`: the test
   PC has no such file, so only the form was shown.
