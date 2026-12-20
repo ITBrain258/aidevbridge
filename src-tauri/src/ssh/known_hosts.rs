@@ -154,7 +154,8 @@ pub(crate) fn forget_host(path: &Path, host: &str, port: u16) -> anyhow::Result<
 /// 22), with a key type and a key, of any type and readable or not. The whole
 /// line goes, other names in its list included, as with `ssh-keygen -R`.
 /// Everything else stays byte for byte: comments, marker lines (a revocation
-/// must not go by a click), pattern lines (the app does not read patterns),
+/// must not go by a click) and lines with an invalid marker, which `lookup`
+/// skips as OpenSSH does, pattern lines (the app does not read patterns),
 /// other hosts' lines, broken ones too, line ends and bytes that are not
 /// UTF-8. Returns the new content and what went (`Removed`).
 pub(crate) fn without_host_entries(
@@ -168,14 +169,12 @@ pub(crate) fn without_host_entries(
     for line in known_hosts.split_inclusive(|&byte| byte == b'\n') {
         let text = String::from_utf8_lossy(line);
         let mut fields = text.split_whitespace();
-        // The same lines `lookup` reads as entries: every first field but a
-        // comment and the two markers it knows.
-        let host_field = fields.next().filter(|field| {
-            !field.starts_with('#')
-                && *field != "@revoked"
-                && *field != "@cert-authority"
-                && host_field_matches(field, &token)
-        });
+        // The same lines `lookup` reads as entries: a first field that is
+        // neither a comment nor a marker. A line with an invalid marker
+        // (`@x,host`) is no entry to `lookup` and stays as well.
+        let host_field = fields
+            .next()
+            .filter(|field| !field.starts_with(['#', '@']) && host_field_matches(field, &token));
         match host_field {
             Some(field) if fields.next().is_some() && fields.next().is_some() => {
                 removed.lines += 1;
@@ -315,9 +314,10 @@ pub enum Confirmation {
     /// The key is in the file by now (written by OpenSSH, say): nothing to
     /// append.
     AlreadyKnown,
-    /// The file lists the host with another key by now: nothing was written,
-    /// and the key the user trusted is a changed key after all.
-    Changed,
+    /// The file lists the host with another key by now, or revokes the key:
+    /// nothing was written, and the key is refused after all, for the reason
+    /// `refusal` gives.
+    Changed(Refusal),
 }
 
 /// Appends the entry for a key the user has just trusted, after reading
@@ -344,7 +344,9 @@ pub fn append_if_still_unknown(
     };
     match lookup(&current, host, port, key_type, key_b64) {
         HostKeyDecision::Known => Ok(Confirmation::AlreadyKnown),
-        HostKeyDecision::Mismatch => Ok(Confirmation::Changed),
+        HostKeyDecision::Mismatch => Ok(Confirmation::Changed(refusal(
+            &current, host, port, key_type, key_b64,
+        ))),
         HostKeyDecision::Unknown => {
             append_line(path, &format_entry(host, port, key_type, key_b64))?;
             Ok(Confirmation::Appended)
@@ -464,7 +466,7 @@ pub fn fingerprint(key_b64: &str) -> anyhow::Result<String> {
 /// variants on purpose: `Mismatch` already carries "known and not
 /// trustworthy", so it covers a revoked key too and gets the same handling as
 /// a real MITM suspicion. A `Revoked` variant of its own would be more precise,
-/// but is not built: `revokes` tells the case apart where the message and
+/// but is not built: `refusal` tells the cases apart where the message and
 /// "Remove old key" need it.
 ///
 /// `@cert-authority` lines (CA-based trust) are not supported and are skipped
@@ -514,13 +516,35 @@ pub fn lookup(
     }
 }
 
-/// Whether a `@revoked` line covers exactly the presented key, which makes
-/// `lookup` give `Mismatch` whatever else the file holds. Such a refusal is
-/// no changed key: removing the host's entries ("Remove old key") would not
-/// let the key in, so the app names the revocation instead (design
-/// 2026-12-19 §6).
-pub fn revokes(known_hosts: &str, host: &str, port: u16, key_type: &str, key_b64: &str) -> bool {
-    scan(known_hosts, host, port, key_type, key_b64).revoked_hit
+/// Why `lookup` refuses a key (`Mismatch`): what the message says, and
+/// whether "Remove old key" can help (design 2026-12-19 §6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// The file lists the host with another key; removing the host's entries
+    /// (`without_host_entries`) lets the next connection ask.
+    Changed,
+    /// A `@revoked` line covers exactly the presented key; removing entries
+    /// would delete valid lines and still refuse it.
+    RevokedKey,
+    /// Only a `@revoked` line of the presented type for the host refuses the
+    /// key, because `lookup` counts it as an entry (stricter than OpenSSH,
+    /// which asks); the removal keeps such a line, so it cannot help.
+    RevocationLine,
+}
+
+/// The reason for a `Mismatch` of `lookup` on the same input (`Refusal`).
+/// For a key `lookup` does not refuse it says `Changed`, which nothing reads.
+pub fn refusal(known_hosts: &str, host: &str, port: u16, key_type: &str, key_b64: &str) -> Refusal {
+    if scan(known_hosts, host, port, key_type, key_b64).revoked_hit {
+        return Refusal::RevokedKey;
+    }
+    let (after, _) = without_host_entries(known_hosts.as_bytes(), host, port);
+    let after = String::from_utf8_lossy(&after);
+    if lookup(&after, host, port, key_type, key_b64) == HostKeyDecision::Mismatch {
+        Refusal::RevocationLine
+    } else {
+        Refusal::Changed
+    }
 }
 
 /// What `scan` found for one host and key, which `lookup` weighs.
@@ -552,6 +576,15 @@ fn scan(known_hosts: &str, host: &str, port: u16, key_type: &str, key_b64: &str)
         // `@cert-authority`: CA-based trust is not supported. The line is
         // skipped entirely; it counts neither as a match nor as "host seen".
         if first == "@cert-authority" {
+            continue;
+        }
+
+        // Any other first field with `@` is no marker and no host field:
+        // OpenSSH skips the line as an "invalid marker", `@REVOKED` and
+        // `@revoked,host` included (measured 2026-12-20 with OpenSSH 10.6p2
+        // and 9.5p2). Read as a host field, `@revoked,host KEY` would trust
+        // KEY without a question.
+        if first.starts_with('@') && first != "@revoked" {
             continue;
         }
 
@@ -1404,32 +1437,38 @@ mod tests {
         );
     }
 
-    /// `revokes` names the refusals a `@revoked` line makes for exactly the
-    /// presented key, not the ones it makes only by counting as an entry of
-    /// the presented type, and not a plain changed key.
+    /// `refusal` tells the three reasons of a `Mismatch` apart: a changed
+    /// key, which removing the host's entries lets through to the question; a
+    /// revoked key; and a key refused only by a `@revoked` line of its type,
+    /// which the removal keeps.
     #[test]
-    fn revokes_tells_a_revoked_key_from_a_changed_one() {
+    fn refusal_tells_a_changed_key_from_a_revoked_one_and_a_revocation_line() {
         let revoked = "AAAAC3NzaC1lZDI1NTE5AAAAIREVOKED";
+        let r = |kh: &str, host: &str, port: u16, key: &str| {
+            refusal(kh, host, port, "ssh-ed25519", key)
+        };
         let kh = format!("192.0.2.40 ssh-ed25519 AAAAgood\n{KH_REVOKED}");
-        assert!(revokes(&kh, "192.0.2.40", 22, "ssh-ed25519", revoked));
-        assert!(!revokes(&kh, "192.0.2.40", 22, "ssh-ed25519", "AAAAnew"));
-        assert!(!revokes(
-            KH_REVOKED,
-            "192.0.2.40",
-            22,
-            "ssh-ed25519",
-            "AAAAnew"
-        ));
-        assert!(!revokes(&kh, "192.0.2.40", 2222, "ssh-ed25519", revoked));
+        assert_eq!(r(&kh, "192.0.2.40", 22, revoked), Refusal::RevokedKey);
+        let plain = "192.0.2.40 ssh-ed25519 AAAAgood\n";
+        assert_eq!(r(plain, "192.0.2.40", 22, "AAAAnew"), Refusal::Changed);
+        // The `@revoked` line of the type stays after a removal and would
+        // refuse the key again, alone or beside a plain line.
+        for kh in [KH_REVOKED, kh.as_str()] {
+            assert_eq!(
+                r(kh, "192.0.2.40", 22, "AAAAnew"),
+                Refusal::RevocationLine,
+                "{kh}"
+            );
+        }
+        // Another key type of a plain line: changed, the removal takes it.
+        let rsa = format!("192.0.2.40 ssh-rsa {RSA_KEY}\n");
+        assert_eq!(r(&rsa, "192.0.2.40", 22, "AAAAnew"), Refusal::Changed);
         // A revocation under a pattern covers the key on every host.
         let pattern = format!("@revoked 192.0.2.* ssh-ed25519 {revoked}\n");
-        assert!(revokes(
-            &pattern,
-            "198.51.100.7",
-            22,
-            "ssh-ed25519",
-            revoked
-        ));
+        assert_eq!(
+            r(&pattern, "198.51.100.7", 22, revoked),
+            Refusal::RevokedKey
+        );
     }
 
     // The real danger: an admin adds a revocation without deleting the old
@@ -1884,13 +1923,32 @@ mod tests {
             "[192.0.2.70]:2222 ssh-ed25519 AAAAnew\n"
         );
         assert_eq!(confirm().unwrap(), Confirmation::AlreadyKnown);
-        for meanwhile in [
-            "[192.0.2.70]:2222 ssh-ed25519 AAAAother\n".to_string(),
-            format!("[192.0.2.70]:2222 ssh-rsa {RSA_KEY}\n"),
-            "@revoked [192.0.2.70]:2222 ssh-ed25519 AAAAnew\n".to_string(),
+        // The reason travels with it, so that a revocation written while the
+        // question was open gets its own message, not the changed-key one.
+        for (meanwhile, reason) in [
+            (
+                "[192.0.2.70]:2222 ssh-ed25519 AAAAother\n".to_string(),
+                Refusal::Changed,
+            ),
+            (
+                format!("[192.0.2.70]:2222 ssh-rsa {RSA_KEY}\n"),
+                Refusal::Changed,
+            ),
+            (
+                "@revoked [192.0.2.70]:2222 ssh-ed25519 AAAAnew\n".to_string(),
+                Refusal::RevokedKey,
+            ),
+            (
+                "@revoked [192.0.2.70]:2222 ssh-ed25519 AAAAother\n".to_string(),
+                Refusal::RevocationLine,
+            ),
         ] {
             std::fs::write(&path, &meanwhile).unwrap();
-            assert_eq!(confirm().unwrap(), Confirmation::Changed, "{meanwhile}");
+            assert_eq!(
+                confirm().unwrap(),
+                Confirmation::Changed(reason),
+                "{meanwhile}"
+            );
             assert_eq!(std::fs::read_to_string(&path).unwrap(), meanwhile);
         }
         // A write that fails after a good read: a read-only file.
@@ -2164,18 +2222,41 @@ mod tests {
         assert_eq!((after.as_slice(), removed.lines), (b"# c\n".as_slice(), 1));
     }
 
-    /// A first field with an `@` that is not one of the two markers is a host
-    /// field to `lookup`, so the removal takes the line as well; otherwise
-    /// the refusal could not be removed.
+    /// A first field with an `@` that is not one of the two markers makes no
+    /// entry, as OpenSSH skips such a line ("invalid marker", measured
+    /// 2026-12-20): it trusts no key, refuses none, steers no negotiation,
+    /// and the removal leaves it alone.
     #[test]
-    fn removal_takes_what_lookup_reads_as_an_entry_also_after_an_unknown_marker() {
-        let kh = "@x,node.example.test ssh-ed25519 AAAAold\n";
+    fn a_line_with_an_invalid_marker_is_no_entry_as_in_openssh() {
+        let host = "node.example.test";
+        for line in [
+            "@x,node.example.test ssh-ed25519 AAAAkey\n",
+            "@revoked,node.example.test ssh-ed25519 AAAAkey\n",
+            "@REVOKED node.example.test ssh-ed25519 AAAAkey\n",
+            "@ node.example.test ssh-ed25519 AAAAkey\n",
+        ] {
+            for key in ["AAAAkey", "AAAAnew"] {
+                assert_eq!(
+                    lookup(line, host, 22, "ssh-ed25519", key),
+                    HostKeyDecision::Unknown,
+                    "{line:?} {key}"
+                );
+            }
+            assert!(key_types_for(line, host, 22).is_empty(), "{line:?}");
+            let (after, removed) = without_host_entries(line.as_bytes(), host, 22);
+            assert_eq!(
+                (after.as_slice(), removed.lines),
+                (line.as_bytes(), 0),
+                "{line:?}"
+            );
+        }
+        // Beside a plain line it changes nothing either: OpenSSH connected
+        // with `@REVOKED host KEY` above `host KEY`.
+        let kh = "@REVOKED node.example.test ssh-ed25519 AAAAkey\nnode.example.test ssh-ed25519 AAAAkey\n";
         assert_eq!(
-            lookup(kh, "node.example.test", 22, "ssh-ed25519", "AAAAnew"),
-            HostKeyDecision::Mismatch
+            lookup(kh, host, 22, "ssh-ed25519", "AAAAkey"),
+            HostKeyDecision::Known
         );
-        let (after, removed) = without_host_entries(kh.as_bytes(), "node.example.test", 22);
-        assert_eq!((after.as_slice(), removed.lines), (b"".as_slice(), 1));
     }
 
     fn removal_dir(tag: &str) -> std::path::PathBuf {

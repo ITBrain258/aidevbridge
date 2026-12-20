@@ -510,6 +510,37 @@ async fn tofu_policy_refuses_a_revoked_key_without_offering_the_removal() {
     assert!(!path.exists());
 }
 
+/// A key refused only by a `@revoked` line of its type, which a removal
+/// keeps: no mark, no button, and a message that says the removal would not
+/// help.
+#[tokio::test]
+async fn tofu_policy_refuses_by_a_revocation_line_without_offering_the_removal() {
+    let path = unique_temp_known_hosts_path("revocation_line");
+    let state = Arc::new(AppState::default());
+    let (req_tx, _req_rx) = std::sync::mpsc::channel::<HostKeyRequest>();
+    let p = TofuPolicy::new(
+        "@revoked 10.0.9.6 ssh-ed25519 AAAABADKEYAB\n".to_string(),
+        path.clone(),
+        state.clone(),
+        Arc::new(ChannelSink(req_tx)),
+        Duration::from_secs(5),
+    );
+    state.note_host_key_changed("10.0.9.6", 22);
+    assert!(
+        !p.decide("10.0.9.6", 22, "ssh-ed25519", "AAAANEWKEYAB")
+            .await
+    );
+    assert!(!state.take_host_key_changed("10.0.9.6", 22));
+    let error = classify_refusal(&anyhow::anyhow!("host key refused"), &p, "10.0.9.6");
+    assert_eq!(error.code, "host_key_rejected");
+    assert!(
+        error.message.contains("would not change that"),
+        "{}",
+        error.message
+    );
+    assert!(!path.exists());
+}
+
 /// The counterpart: an explicit reject makes `decide()` return `false` and
 /// persists NOTHING.
 #[tokio::test]

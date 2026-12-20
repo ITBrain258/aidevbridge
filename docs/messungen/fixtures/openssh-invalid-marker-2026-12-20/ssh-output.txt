@@ -1,0 +1,80 @@
+### client: OpenSSH_10.6p2, OpenSSL 4.1.0 23 Oct 2026
+## known_hosts: kh_unknown_marker_right: @x,192.0.2.20 ssh-ed25519 <ED25519 key of the host>; HostKeyAlgorithms=ssh-ed25519
+debug1: kex: host key algorithm: ssh-ed25519
+hostkeys_foreach_file: invalid marker at <scratch>/kh_unknown_marker_right:1
+No ED25519 host key is known for 192.0.2.20 and you have requested strict checking.
+Host key verification failed.
+exit=255
+## known_hosts: kh_revoked_comma_right: @revoked,192.0.2.20 ssh-ed25519 <ED25519 key of the host>; HostKeyAlgorithms=ssh-ed25519
+debug1: kex: host key algorithm: ssh-ed25519
+hostkeys_foreach_file: invalid marker at <scratch>/kh_revoked_comma_right:1
+No ED25519 host key is known for 192.0.2.20 and you have requested strict checking.
+Host key verification failed.
+exit=255
+## known_hosts: kh_unknown_marker_other: @x,192.0.2.20 ssh-ed25519 <other ED25519 key>; HostKeyAlgorithms=ssh-ed25519
+debug1: kex: host key algorithm: ssh-ed25519
+hostkeys_foreach_file: invalid marker at <scratch>/kh_unknown_marker_other:1
+No ED25519 host key is known for 192.0.2.20 and you have requested strict checking.
+Host key verification failed.
+exit=255
+## known_hosts: kh_revoked_comma_other: @revoked,192.0.2.20 ssh-ed25519 <other ED25519 key>; HostKeyAlgorithms=ssh-ed25519
+debug1: kex: host key algorithm: ssh-ed25519
+hostkeys_foreach_file: invalid marker at <scratch>/kh_revoked_comma_other:1
+No ED25519 host key is known for 192.0.2.20 and you have requested strict checking.
+Host key verification failed.
+exit=255
+## known_hosts: kh_upper_revoked_plus_plain: @REVOKED 192.0.2.20 ssh-ed25519 <ED25519 key of the host>, then 192.0.2.20 ssh-ed25519 <ED25519 key of the host>; HostKeyAlgorithms=ssh-ed25519
+debug1: kex: host key algorithm: ssh-ed25519
+hostkeys_foreach_file: invalid marker at <scratch>/kh_upper_revoked_plus_plain:1
+debug1: Host '192.0.2.20' is known and matches the ED25519 host key.
+debug1: Found key in <scratch>/kh_upper_revoked_plus_plain:2
+debug1: Sending command: echo connected
+connected
+exit=0
+## known_hosts: kh_revoked_plus_plain: @revoked 192.0.2.20 ssh-ed25519 <ED25519 key of the host>, then 192.0.2.20 ssh-ed25519 <ED25519 key of the host>; HostKeyAlgorithms=ssh-ed25519
+debug1: kex: host key algorithm: ssh-ed25519
+@       WARNING: REVOKED HOST KEY DETECTED!               @
+The ED25519 host key for 192.0.2.20 is marked as revoked.
+ED25519 host key for 192.0.2.20 was revoked and you have requested strict checking.
+Host key verification failed.
+exit=255
+### client: OpenSSH_for_Windows_9.5p2, LibreSSL 3.8.2
+## known_hosts: kh_unknown_marker_right: @x,192.0.2.20 ssh-ed25519 <ED25519 key of the host>; HostKeyAlgorithms=ssh-ed25519
+debug1: kex: host key algorithm: ssh-ed25519
+hostkeys_foreach_file: invalid marker at <scratch>/kh_unknown_marker_right:1
+No ED25519 host key is known for 192.0.2.20 and you have requested strict checking.
+Host key verification failed.
+exit=255
+## known_hosts: kh_revoked_comma_right: @revoked,192.0.2.20 ssh-ed25519 <ED25519 key of the host>; HostKeyAlgorithms=ssh-ed25519
+debug1: kex: host key algorithm: ssh-ed25519
+hostkeys_foreach_file: invalid marker at <scratch>/kh_revoked_comma_right:1
+No ED25519 host key is known for 192.0.2.20 and you have requested strict checking.
+Host key verification failed.
+exit=255
+## known_hosts: kh_unknown_marker_other: @x,192.0.2.20 ssh-ed25519 <other ED25519 key>; HostKeyAlgorithms=ssh-ed25519
+debug1: kex: host key algorithm: ssh-ed25519
+hostkeys_foreach_file: invalid marker at <scratch>/kh_unknown_marker_other:1
+No ED25519 host key is known for 192.0.2.20 and you have requested strict checking.
+Host key verification failed.
+exit=255
+## known_hosts: kh_revoked_comma_other: @revoked,192.0.2.20 ssh-ed25519 <other ED25519 key>; HostKeyAlgorithms=ssh-ed25519
+debug1: kex: host key algorithm: ssh-ed25519
+hostkeys_foreach_file: invalid marker at <scratch>/kh_revoked_comma_other:1
+No ED25519 host key is known for 192.0.2.20 and you have requested strict checking.
+Host key verification failed.
+exit=255
+## known_hosts: kh_upper_revoked_plus_plain: @REVOKED 192.0.2.20 ssh-ed25519 <ED25519 key of the host>, then 192.0.2.20 ssh-ed25519 <ED25519 key of the host>; HostKeyAlgorithms=ssh-ed25519
+debug1: kex: host key algorithm: ssh-ed25519
+hostkeys_foreach_file: invalid marker at <scratch>/kh_upper_revoked_plus_plain:1
+debug1: Host '192.0.2.20' is known and matches the ED25519 host key.
+debug1: Found key in <scratch>/kh_upper_revoked_plus_plain:2
+debug1: Sending command: echo connected
+connected
+exit=0
+## known_hosts: kh_revoked_plus_plain: @revoked 192.0.2.20 ssh-ed25519 <ED25519 key of the host>, then 192.0.2.20 ssh-ed25519 <ED25519 key of the host>; HostKeyAlgorithms=ssh-ed25519
+debug1: kex: host key algorithm: ssh-ed25519
+@       WARNING: REVOKED HOST KEY DETECTED!               @
+The ED25519 host key for 192.0.2.20 is marked as revoked.
+ED25519 host key for 192.0.2.20 was revoked and you have requested strict checking.
+Host key verification failed.
+exit=255

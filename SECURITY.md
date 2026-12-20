@@ -52,7 +52,8 @@ In scope:
 - SSH: host key checks against `~/.ssh/known_hosts` (a key that differs from
   the host's lines, also one of another type, is refused as a changed key,
   as OpenSSH does; a line of another type whose key OpenSSH 10 cannot read,
-  such as an old DSA key, does not count), confirming a new host key, and signing in with a key file, a password or an SSH agent: the
+  such as an old DSA key, does not count, nor does a line with an invalid
+  marker such as `@revoked,host`, which OpenSSH skips too), confirming a new host key, and signing in with a key file, a password or an SSH agent: the
   Windows OpenSSH agent, or on macOS the agent of `SSH_AUTH_SOCK`; on Android
   the keys generated in or imported into the app;
 - remote output: everything a host sends to a terminal is untrusted,

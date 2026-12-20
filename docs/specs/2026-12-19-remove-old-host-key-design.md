@@ -31,8 +31,10 @@ below):
 - every line without one of the two markers (`@revoked`,
   `@cert-authority`) whose host field names the host as `lookup` reads
   it: a literal name in a comma list (ASCII case-insensitive), a hashed
-  name, `[host]:port` for a port other than 22. Another word with `@` in
-  the first field is a host field to `lookup`, so such a line goes too;
+  name, `[host]:port` for a port other than 22. A line whose first field
+  is another word with `@` (`@x,host`, `@revoked,host`) is no entry:
+  `lookup` skips it as OpenSSH does, and it stays (measurement of
+  2026-12-20, `docs/messungen/messung-2026-12-20-openssh-invalid-marker.md`);
 - of any key type, with a readable key or not;
 - the whole line, other names in its list included, as `ssh-keygen -R`
   does.
@@ -108,14 +110,24 @@ and then answer the question for a new key itself.
   key the user did not confirm and for the control connection that meets
   another key than the terminal connection's (`PairIdentityRejected`). The
   reconnect series stops at both, as before: neither is a network error.
-- A key that a `@revoked` line covers (`known_hosts::revokes`) is refused
-  as `Mismatch` too, but it is no changed key: removing the host's lines
-  would delete valid ones and still refuse it. It keeps
-  `host_key_rejected`, gets no mark and no button, and its own message:
-  "The host key of {host} is marked as revoked in known_hosts (a @revoked
-  line), so aidevbridge refuses it. Someone may be intercepting the
-  connection. If the server really uses this key again, remove that line
-  by hand."
+- A `Mismatch` caused by a `@revoked` line is no changed key, and removing
+  the host's lines cannot help, because the removal keeps that line.
+  `known_hosts::refusal` tells three reasons apart; the same reason also
+  comes back when the file changed while the question was open
+  (`Confirmation::Changed`). Only `Changed` keeps `host_key_changed`, the
+  mark and the button. The other two keep `host_key_rejected`, get no mark
+  (an older one goes) and a message of their own:
+  - `RevokedKey`, a `@revoked` line covers the presented key: "The host key
+    of {host} is marked as revoked in known_hosts (a @revoked line), so
+    aidevbridge refuses it. Someone may be intercepting the connection. If
+    the server really uses this key again, remove that line by hand."
+  - `RevocationLine`, only a `@revoked` line of the presented type for
+    another key refuses it (`lookup` counts it as an entry, stricter than
+    OpenSSH, which asks): "known_hosts holds a @revoked line for {host}
+    with another key of this type. aidevbridge reads it as an entry for the
+    host, so it refuses this key, and removing the host's entries would not
+    change that. If you're sure the server's key is right, edit known_hosts
+    by hand."
 - The notice of the failed host in the sidebar, for `host_key_changed`,
   gets a "Remove old key…" button next to Retry. It opens a confirmation
   bar in the notice, like the one before Remove host:
@@ -200,3 +212,6 @@ Made by me, to report to the maintainer:
     (§4).
 11. A revoked key gets its own message and no button (§6), added after the
     second review.
+12. Lines with an invalid marker are skipped as in OpenSSH and kept by the
+    removal (§3), and a key refused only by a revocation line gets its own
+    message and no button (§6); both measured and added on 2026-12-20.
