@@ -333,14 +333,19 @@ async fn tofu_policy_prompts_on_unknown_and_an_explicit_accept_persists_the_key(
 /// Point 15 of the review of 2026-11-10: the file is read again before the
 /// accepted key is written. What another program wrote while the question
 /// was open decides: another key for the host refuses the trusted one as a
-/// changed key, and the same key is not written twice.
+/// changed key, and the same key is not written twice. A revocation written
+/// meanwhile refuses it as such (design 2026-12-19 §6): `host_key_rejected`
+/// and no mark for "Remove old key".
 #[tokio::test]
 async fn tofu_policy_reads_known_hosts_again_before_writing_the_accepted_key() {
-    for (written_meanwhile, expect_accept, expect_decision) in [
+    // (written meanwhile, accepted, decision, code of the refusal, marked)
+    for (written_meanwhile, expect_accept, expect_decision, expect_code, expect_mark) in [
         (
             "10.0.9.8 ssh-ed25519 AAAAOTHERKEY\n",
             false,
             HostKeyDecision::Mismatch,
+            Some("host_key_changed"),
+            true,
         ),
         (
             // A real, thrown-away ECDSA key: a line of another type counts
@@ -348,11 +353,29 @@ async fn tofu_policy_reads_known_hosts_again_before_writing_the_accepted_key() {
             "10.0.9.8 ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBN7ID23tH1da+2G7+C2vjXScMomsPimhqH9qh3fTgKx7PcUbae0y6gEPF32H9axD9wpfHVZzjBjSO30xG1DvrZg=\n",
             false,
             HostKeyDecision::Mismatch,
+            Some("host_key_changed"),
+            true,
+        ),
+        (
+            "@revoked 10.0.9.8 ssh-ed25519 AAAAACCEPTME\n",
+            false,
+            HostKeyDecision::Mismatch,
+            Some("host_key_rejected"),
+            false,
+        ),
+        (
+            "@revoked 10.0.9.8 ssh-ed25519 AAAAOTHERKEY\n",
+            false,
+            HostKeyDecision::Mismatch,
+            Some("host_key_rejected"),
+            false,
         ),
         (
             "10.0.9.8 ssh-ed25519 AAAAACCEPTME\n",
             true,
             HostKeyDecision::Known,
+            None,
+            false,
         ),
     ] {
         let (req_tx, req_rx) = std::sync::mpsc::channel::<HostKeyRequest>();
@@ -367,10 +390,11 @@ async fn tofu_policy_reads_known_hosts_again_before_writing_the_accepted_key() {
             Duration::from_secs(5),
         );
         let write_path = path.clone();
+        let responder_state = state.clone();
         let responder = std::thread::spawn(move || {
             let req = req_rx.recv_timeout(Duration::from_secs(5)).unwrap();
             std::fs::write(&write_path, written_meanwhile).unwrap();
-            assert!(respond_host_key_impl(&state, req.request_id, true).is_ok());
+            assert!(respond_host_key_impl(&responder_state, req.request_id, true).is_ok());
         });
         let accepted = p
             .decide("10.0.9.8", 22, "ssh-ed25519", "AAAAACCEPTME")
@@ -383,6 +407,15 @@ async fn tofu_policy_reads_known_hosts_again_before_writing_the_accepted_key() {
         assert_eq!(
             p.last_decision(),
             Some(expect_decision),
+            "{written_meanwhile}"
+        );
+        if let Some(code) = expect_code {
+            let error = classify_refusal(&anyhow::anyhow!("host key refused"), &p, "10.0.9.8");
+            assert_eq!(error.code, code, "{written_meanwhile}");
+        }
+        assert_eq!(
+            state.take_host_key_changed("10.0.9.8", 22),
+            expect_mark,
             "{written_meanwhile}"
         );
         assert_eq!(
@@ -504,6 +537,37 @@ async fn tofu_policy_refuses_a_revoked_key_without_offering_the_removal() {
     );
     assert!(
         !error.message.contains("Remove old key"),
+        "{}",
+        error.message
+    );
+    assert!(!path.exists());
+}
+
+/// A key refused only by a `@revoked` line of its type, which a removal
+/// keeps: no mark, no button, and a message that says the removal would not
+/// help.
+#[tokio::test]
+async fn tofu_policy_refuses_by_a_revocation_line_without_offering_the_removal() {
+    let path = unique_temp_known_hosts_path("revocation_line");
+    let state = Arc::new(AppState::default());
+    let (req_tx, _req_rx) = std::sync::mpsc::channel::<HostKeyRequest>();
+    let p = TofuPolicy::new(
+        "@revoked 10.0.9.6 ssh-ed25519 AAAABADKEYAB\n".to_string(),
+        path.clone(),
+        state.clone(),
+        Arc::new(ChannelSink(req_tx)),
+        Duration::from_secs(5),
+    );
+    state.note_host_key_changed("10.0.9.6", 22);
+    assert!(
+        !p.decide("10.0.9.6", 22, "ssh-ed25519", "AAAANEWKEYAB")
+            .await
+    );
+    assert!(!state.take_host_key_changed("10.0.9.6", 22));
+    let error = classify_refusal(&anyhow::anyhow!("host key refused"), &p, "10.0.9.6");
+    assert_eq!(error.code, "host_key_rejected");
+    assert!(
+        error.message.contains("would not change that"),
         "{}",
         error.message
     );

@@ -130,9 +130,14 @@
   older one), and connects again, and you compare the new key's
   fingerprint ([measurement of `ssh-keygen -R`](../messungen/messung-2026-12-19-ssh-keygen-remove.md)).
   An `@revoked` line for the host stays, as with `ssh-keygen -R`. If it
-  names the key the server presents, the notice says so and offers no
-  removal; one of the same key type still refuses a new key of that type.
-  Only an edit by hand removes such a line. Unlike `ssh-keygen -R`, the
+  names the key the server presents, or if it is of the same key type and
+  so still refuses a new key of that type (stricter than OpenSSH, which
+  asks), the notice says so and offers no removal. Only an edit by hand
+  removes such a line. A line whose first field starts with an `@` that is
+  not `@revoked` or `@cert-authority` (`@revoked,host`) is skipped, as
+  OpenSSH skips it, and the removal keeps it, where `ssh-keygen -R` refuses
+  to rewrite such a file
+  ([measurement](../messungen/messung-2026-12-20-openssh-invalid-marker.md)). Unlike `ssh-keygen -R`, the
   app also keeps lines that name the host only by a pattern; they never make
   it refuse a key, because it does not evaluate patterns. On Android,
   where nobody can reach the file, remove the host in the app and add it

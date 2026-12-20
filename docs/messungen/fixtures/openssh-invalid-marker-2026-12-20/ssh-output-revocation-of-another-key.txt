@@ -1,0 +1,10 @@
+### client: OpenSSH_10.6p2, OpenSSL 4.1.0 23 Oct 2026
+## known_hosts: kh_revocation_of_another_key: @revoked 192.0.2.20 ssh-ed25519 <other ED25519 key>; HostKeyAlgorithms=ssh-ed25519
+No ED25519 host key is known for 192.0.2.20 and you have requested strict checking.
+Host key verification failed.
+exit=255
+### client: OpenSSH_for_Windows_9.5p2, LibreSSL 3.8.2
+## known_hosts: kh_revocation_of_another_key: @revoked 192.0.2.20 ssh-ed25519 <other ED25519 key>; HostKeyAlgorithms=ssh-ed25519
+No ED25519 host key is known for 192.0.2.20 and you have requested strict checking.
+Host key verification failed.
+exit=255
