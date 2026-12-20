@@ -1,0 +1,1 @@
+Host keys: a known host that presents a key of a type the app does not know for it is now refused as a changed key, as OpenSSH does. In the host key question, "Trust and continue" works only after 0.7 seconds. Sessions on tmux 3.5a to 3.7c now get the agent status.

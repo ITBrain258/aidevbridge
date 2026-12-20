@@ -1,0 +1,1 @@
+Hostschlüssel: Legt ein bekannter Host einen Schlüssel eines Typs vor, den die App für ihn nicht kennt, lehnt sie ihn jetzt wie OpenSSH als geänderten Schlüssel ab. In der Rückfrage zum Hostschlüssel wirkt „Trust and continue“ erst nach 0,7 Sekunden. Sessions auf tmux 3.5a bis 3.7c bekommen jetzt den Agentenstatus.
