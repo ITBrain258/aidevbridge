@@ -5,6 +5,9 @@ issues and pull requests as time allows; there is no response deadline.
 
 ## Before you start
 
+- **Questions:** ask in the
+  [Discussions](https://github.com/ITBrain258/aidevbridge/discussions), so
+  that the answer stays findable for the next person.
 - **Bugs:** open an issue with the bug report template. It asks for the line
   from Settings → About → **Copy version info**.
 - **Larger changes:** open an issue first and describe the idea, so that we
