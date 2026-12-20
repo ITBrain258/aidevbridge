@@ -135,7 +135,8 @@
   asks), the notice says so and offers no removal. Only an edit by hand
   removes such a line. A line whose first field starts with an `@` that is
   not `@revoked` or `@cert-authority` (`@revoked,host`) is skipped, as
-  OpenSSH skips it
+  OpenSSH skips it, and the removal keeps it, where `ssh-keygen -R` refuses
+  to rewrite such a file
   ([measurement](../messungen/messung-2026-12-20-openssh-invalid-marker.md)). Unlike `ssh-keygen -R`, the
   app also keeps lines that name the host only by a pattern; they never make
   it refuse a key, because it does not evaluate patterns. On Android,

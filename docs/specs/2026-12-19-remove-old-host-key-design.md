@@ -121,8 +121,9 @@ and then answer the question for a new key itself.
     of {host} is marked as revoked in known_hosts (a @revoked line), so
     aidevbridge refuses it. Someone may be intercepting the connection. If
     the server really uses this key again, remove that line by hand."
-  - `RevocationLine`, only a `@revoked` line of the presented type for
-    another key refuses it (`lookup` counts it as an entry, stricter than
+  - `RevocationLine`, a `@revoked` line of the presented type for another
+    key would still refuse it after the removal, whatever else the file
+    holds for the host (`lookup` counts it as an entry, stricter than
     OpenSSH, which asks): "known_hosts holds a @revoked line for {host}
     with another key of this type. aidevbridge reads it as an entry for the
     host, so it refuses this key, and removing the host's entries would not

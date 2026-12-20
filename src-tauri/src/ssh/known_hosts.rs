@@ -15,8 +15,8 @@ pub enum HostKeyDecision {
     Known,
     /// No line lists this host with this key type, no plain line lists it
     /// with a readable key of another type, and no `@revoked` line covers the
-    /// key: the user is asked (TOFU). CA lines, patterns and hashed
-    /// `@revoked` fields do not list a host.
+    /// key: the user is asked (TOFU). CA lines, patterns, hashed `@revoked`
+    /// fields and lines with an invalid marker do not list a host.
     Unknown,
     /// A different or explicitly revoked key. Never accept it silently or let
     /// the user confirm it through TOFU.
@@ -471,7 +471,9 @@ pub fn fingerprint(key_b64: &str) -> anyhow::Result<String> {
 ///
 /// `@cert-authority` lines (CA-based trust) are not supported and are skipped
 /// entirely: they count neither as a match nor as "host seen". A host trusted
-/// only through a CA therefore appears as `Unknown`, not `Known`.
+/// only through a CA therefore appears as `Unknown`, not `Known`. A line whose
+/// first field is another word with `@` (`@revoked,host`, `@REVOKED`) is
+/// skipped as well, as OpenSSH skips it as an invalid marker.
 ///
 /// A plain line for the host with ANOTHER key type also counts as an entry
 /// for the host when its key can be read (`readable_key`): a server that
@@ -526,9 +528,11 @@ pub enum Refusal {
     /// A `@revoked` line covers exactly the presented key; removing entries
     /// would delete valid lines and still refuse it.
     RevokedKey,
-    /// Only a `@revoked` line of the presented type for the host refuses the
-    /// key, because `lookup` counts it as an entry (stricter than OpenSSH,
-    /// which asks); the removal keeps such a line, so it cannot help.
+    /// A `@revoked` line of the presented type for the host, with another
+    /// key, would still refuse the key after the removal, because `lookup`
+    /// counts it as an entry (stricter than OpenSSH, which asks) and the
+    /// removal keeps it; so the removal cannot help, whatever else the file
+    /// holds for the host.
     RevocationLine,
 }
 
@@ -554,7 +558,7 @@ struct Scan {
     revoked_hit: bool,
 }
 
-/// The pass over the file behind `lookup` and `revokes`; the rules are in
+/// The pass over the file behind `lookup` and `refusal`; the rules are in
 /// the doc comment of `lookup`.
 fn scan(known_hosts: &str, host: &str, port: u16, key_type: &str, key_b64: &str) -> Scan {
     let token = host_token(host, port);
@@ -1463,6 +1467,24 @@ mod tests {
         // Another key type of a plain line: changed, the removal takes it.
         let rsa = format!("192.0.2.40 ssh-rsa {RSA_KEY}\n");
         assert_eq!(r(&rsa, "192.0.2.40", 22, "AAAAnew"), Refusal::Changed);
+        // A hashed `@revoked` field is no literal revocation line: beside a
+        // plain line the key is changed. A literal name beside a pattern is.
+        let hashed = format!(
+            "node.example.test ssh-ed25519 AAAAgood\n@revoked {HASHED_NODE} ssh-ed25519 AAAAother\n"
+        );
+        assert_eq!(
+            r(&hashed, "node.example.test", 22, "AAAAnew"),
+            Refusal::Changed
+        );
+        let listed = "@revoked 192.0.2.*,192.0.2.40 ssh-ed25519 AAAAother\n";
+        assert_eq!(
+            r(listed, "192.0.2.40", 22, "AAAAnew"),
+            Refusal::RevocationLine
+        );
+        // An unreadable plain line of the type counts as an entry, and the
+        // removal takes it.
+        let broken = "192.0.2.40 ssh-ed25519 not-base64\n";
+        assert_eq!(r(broken, "192.0.2.40", 22, "AAAAnew"), Refusal::Changed);
         // A revocation under a pattern covers the key on every host.
         let pattern = format!("@revoked 192.0.2.* ssh-ed25519 {revoked}\n");
         assert_eq!(
@@ -2234,6 +2256,7 @@ mod tests {
             "@revoked,node.example.test ssh-ed25519 AAAAkey\n",
             "@REVOKED node.example.test ssh-ed25519 AAAAkey\n",
             "@ node.example.test ssh-ed25519 AAAAkey\n",
+            "  \t@x,node.example.test ssh-ed25519 AAAAkey\n",
         ] {
             for key in ["AAAAkey", "AAAAnew"] {
                 assert_eq!(
