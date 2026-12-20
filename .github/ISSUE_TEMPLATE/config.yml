@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Ask a question
+    url: https://github.com/ITBrain258/aidevbridge/discussions/categories/q-a
+    about: Questions about setting up or using aidevbridge go to the Discussions.
   - name: Report a security vulnerability
     url: https://github.com/ITBrain258/aidevbridge/security/advisories/new
     about: Please report security problems privately, not in a public issue. See SECURITY.md.

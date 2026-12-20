@@ -181,7 +181,9 @@ What changed is in the [CHANGELOG](CHANGELOG.md), where the project stands in
 
 Bug reports and ideas are welcome as
 [issues](https://github.com/ITBrain258/aidevbridge/issues/new/choose); please use
-the templates. aidevbridge has a single maintainer, so answers can take a while.
+the templates. Questions go to the
+[Discussions](https://github.com/ITBrain258/aidevbridge/discussions).
+aidevbridge has a single maintainer, so answers can take a while.
 Read [CONTRIBUTING.md](CONTRIBUTING.md) before a pull request.
 
 aidevbridge is built with [Tauri 2](https://tauri.app/): a Rust backend and a
