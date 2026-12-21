@@ -143,8 +143,8 @@ function serdeEntries(text: string): Map<string, string> {
       const [key, value = ""] = entry.replace(/"/g, "").split(" = ");
       const known =
         key === "rename_all"
-          ? value === "camelCase" || value === "snake_case"
-          : ["default", "rename", "deserialize_with", "skip_serializing_if"].includes(key);
+          ? value === "camelCase"
+          : ["default", "rename", "deserialize_with"].includes(key);
       if (!known) throw new Error(`cannot read #[serde(${entry})]`);
       entries.set(key, value);
     }
@@ -213,18 +213,16 @@ function registeredCommands(): string[] {
     .filter((name) => name !== "");
 }
 
-/** The keys of the object literals an expression can yield. */
-function literalKeys(node: ts.Node, source: ts.SourceFile): string[] {
-  const keys: string[] = [];
-  const visit = (inner: ts.Node): void => {
-    if (ts.isObjectLiteralExpression(inner)) {
-      for (const property of inner.properties) if (property.name) keys.push(property.name.getText(source));
-      return;
-    }
-    ts.forEachChild(inner, visit);
-  };
-  visit(node);
-  return keys;
+/** The keys of the object literal an expression yields, for a condition those
+ * of both sides; `null` when it can yield anything else. */
+function literalKeys(node: ts.Expression, source: ts.SourceFile): string[] | null {
+  if (ts.isParenthesizedExpression(node)) return literalKeys(node.expression, source);
+  if (ts.isConditionalExpression(node)) {
+    const sides = [node.whenTrue, node.whenFalse].map((side) => literalKeys(side, source));
+    return sides.every((side) => side !== null) ? sides.flat() : null;
+  }
+  if (!ts.isObjectLiteralExpression(node) || node.properties.some(ts.isSpreadAssignment)) return null;
+  return node.properties.map((property) => property.name!.getText(source));
 }
 
 /** A spread such as `...socketArg` or `...includeDefaultArg(hostId)`: the
@@ -244,13 +242,13 @@ function resolveSpread(expression: ts.Expression, source: ts.SourceFile): string
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === name && node.initializer) {
       keys = literalKeys(node.initializer, source);
     } else if (ts.isFunctionDeclaration(node) && node.name?.text === name && node.body) {
-      const found: string[] = [];
+      const found: Array<string[] | null> = [];
       const returns = (inner: ts.Node): void => {
-        if (ts.isReturnStatement(inner) && inner.expression) found.push(...literalKeys(inner.expression, source));
+        if (ts.isReturnStatement(inner) && inner.expression) found.push(literalKeys(inner.expression, source));
         else if (!ts.isFunctionLike(inner)) ts.forEachChild(inner, returns);
       };
       ts.forEachChild(node.body, returns);
-      keys = found;
+      keys = found.every((side) => side !== null) ? found.flat() : null;
     } else {
       ts.forEachChild(node, visit);
     }
@@ -324,8 +322,10 @@ describe("IPC contract: invoke calls against the Tauri commands", () => {
       if (required && !value) problems.push(`${at}: missing ${key}`);
       const fields = structOf(type, structs);
       if (fields && object.spreadKeys.includes(key)) problems.push(`${at} ${key}: cannot read it in a spread`);
-      if (!value || value.kind === ts.SyntaxKind.NullKeyword) continue;
-      if (fields) problems.push(...compare(readObject(value, value.getSourceFile()), fields, `${at} ${key}`));
+      if (!value) continue;
+      if (value.kind === ts.SyntaxKind.NullKeyword) {
+        if (!type.startsWith("Option<")) problems.push(`${at}: Rust takes no null for ${key}`);
+      } else if (fields) problems.push(...compare(readObject(value, value.getSourceFile()), fields, `${at} ${key}`));
       else if (ts.isObjectLiteralExpression(value)) problems.push(`${at} ${key}: cannot read ${type}`);
     }
     return problems;
