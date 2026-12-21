@@ -1,6 +1,6 @@
 # aidevbridge: status and open points
 
-**Status:** Version `0.3.18` of 2026-12-21 (tag `v0.3.18` on the merge commit of the release pull request).
+**Status:** Version `0.3.18` of 2026-12-21 (tag `v0.3.18` on `c409791`, PR #166).
 
 What each release brought is in the [CHANGELOG](../CHANGELOG.md). `main` is
 protected by a ruleset. Since 2026-11-15 pure prose may go straight to `main`;
@@ -36,7 +36,7 @@ The full German text of each point, as of 2026-12-08, is in the
 | 2 | First release and repository security | done | `v0.2.0` on 2026-10-22; nothing open. |
 | 3 | Status source | done | Grok is measured again only if it comes back. |
 | 4 | M2 gate (reconnect) | done | Accepted on 2026-10-24; self-healing only for keys and ssh-agent. |
-| 5 | M3 and Windows polish | open | Log file (Z3.10) built in train D ([spec](specs/2026-12-19-log-file-design.md)), shipped with 0.3.18; winget (Z3.11): the manifests for 0.3.17 are written and were tested by a silent install on the Windows test host ([publishing](winget-publishing.md)); left are the install from the README alone and the submission to `winget-pkgs`, which runs under the maintainer's account. |
+| 5 | M3 and Windows polish | open | Log file (Z3.10) built in train D ([spec](specs/2026-12-19-log-file-design.md)), shipped with 0.3.18; winget (Z3.11): the manifests for 0.3.17 are written and were tested by a silent install on the Windows test host ([publishing](winget-publishing.md)); left are the install from the README alone and the submission to `winget-pkgs`, which runs under the maintainer's account. Notes of the release review of 2026-12-21: the log's mode 0600 is set only when the file is created; two app instances rotating at the same moment can lose the previous file, and their lines cannot be told apart; a crash's `at=` names only the file, and a few file names occur twice. |
 | 6 | Delivery and licenses | waived | The check of the setup EXE built with NSIS 3.13 is waived (note 7). |
 | 7 | Real acceptance runs | waived | Closed by the maintainer on 2026-12-19 without a detailed run (note 7). The automated window run (P5) takes the appointment's place (D3 of the roadmap after 0.3.16). |
 | 8 | Grid | open | The motion step (step 2) is still open and needs its own plan. |
@@ -45,8 +45,8 @@ The full German text of each point, as of 2026-12-08, is in the
 | 11 | Android | deferred | The device test of `STALL_TIMEOUT` is waived (note 7); the Play Console steps wait for testers. |
 | 12 | Dependencies | open | Vite 8.3.8 for GHSA-p4f5-76q4-ffq7 shipped with 0.3.17 (PR #152, train A1); Dependabot #23 is fixed. Jackson 2.18.11 (Z1.5) comes without a device test (D5). |
 | 13 | Review of 2026-11-03, deferred | deferred | None until `IdentityAgent` (Z3.4) or Linux packages (Z4.8) bring it back; the macOS part is hand acceptance §11 step 5. |
-| 14 | Review of 2026-11-07 | open | Removing an old host key in the desktop app is built ("Remove old key", Z3.8, train D, PR #159, [spec](specs/2026-12-19-remove-old-host-key-design.md)); shipped with 0.3.18. The wildcards come next; the removal keeps pattern lines until then. Lines with an invalid marker (`@revoked,host`) are skipped as in OpenSSH since 2026-12-20 ([measurement](messungen/messung-2026-12-20-openssh-invalid-marker.md)), and a refusal by a `@revoked` line offers no removal. Open: a host known only by a `@revoked` line of the presented type for another key is refused, where OpenSSH asks (older design, the maintainer decides). |
-| 15 | Review of 2026-11-10 | open | A host key of another type is refused as by OpenSSH, "Trust and continue" is locked for 0.7 s, and `known_hosts` is read again before the append (Z3.12, train D, [measurement](messungen/messung-2026-12-19-openssh-other-key-type.md)); shipped with 0.3.18. The GitHub setting "Keep my email addresses private" is on since 2026-12-08. |
+| 14 | Review of 2026-11-07 | open | Removing an old host key in the desktop app is built ("Remove old key", Z3.8, train D, PR #159, [spec](specs/2026-12-19-remove-old-host-key-design.md)); shipped with 0.3.18. The wildcards come next; the removal keeps pattern lines until then. Lines with an invalid marker (`@revoked,host`) are skipped as in OpenSSH since 2026-12-20 ([measurement](messungen/messung-2026-12-20-openssh-invalid-marker.md)), and a refusal by a `@revoked` line offers no removal. Open: a host known only by a `@revoked` line of the presented type for another key is refused, where OpenSSH asks (older design, the maintainer decides). Notes of the release review of 2026-12-21: the refusal reason looks only at the key type presented, so with a `@revoked` line next to a plain line a removal can help where no button is offered, or the button helps nothing; lines are split on any whitespace, also Unicode spaces, where OpenSSH splits on space and tab (unmeasured, older than 0.3.18); the symbolic-link test runs only on Unix; two saved hosts with the same host and port share one refusal mark, so the second removal says to connect first; a double Enter after "Remove key" can start a connection before the rewrite, and the next removal then finds nothing. |
+| 15 | Review of 2026-11-10 | open | A host key of another type is refused as by OpenSSH, "Trust and continue" is locked for 0.7 s, and `known_hosts` is read again before the append (Z3.12, train D, [measurement](messungen/messung-2026-12-19-openssh-other-key-type.md)); shipped with 0.3.18. The GitHub setting "Keep my email addresses private" is on since 2026-12-08. Note of the release review of 2026-12-21: the `sk-*` key types count as known for the refusal but are never negotiated, so a host known only by such a line is refused instead of asked. |
 | 16 | Review of 2026-11-13 | open | Shift+F10 with "Screen reader support" stays as it behaves today (D4); the screen reader test is waived (note 7). Left: the low-priority items of the note. |
 | 17 | Sidebar and backgrounds (spec 2026-11-14) | waived | The six window checks of spec §7 (hand acceptance §12) are waived (note 7). |
 | 18 | Status display and host toolbar (spec 2026-11-14) | waived | The window checks of spec §8 are waived (note 7). |
@@ -58,7 +58,7 @@ The full German text of each point, as of 2026-12-08, is in the
 | 24 | Links over several rows | waived | OSC 8 links on tmux 3.6, shipped with 0.3.13; the Ctrl+click on a wrapped link in the app window by hand is waived (note 7). |
 | 25 | Appearance: six themes (spec 2026-12-14) | done | Shipped with 0.3.16 (PR #150). The decisions of [spec](specs/2026-12-14-appearance-themes-design.md) §2 are the author's; the maintainer let the work merge and ship without answering them one by one, and kept them as shipped on 2026-12-19 (D4). The hand check of the page and the five new terminal palettes (hand acceptance §1 and the Narrator step) is waived (note 7). |
 | 26 | Shift+Enter | done | Shift+Enter sends `ESC CR`, so Claude Code and Codex start a new line (PR #153, shipped with 0.3.17). Measured on all four test hosts; the maintainer chose `ESC CR` (see the note). |
-| 27 | Newest tmux versions (train B) | open | tmux 3.5a, 3.6a, 3.6b and 3.7 to 3.7c are measured on a fresh CI runner and admitted, each for its exact `tmux -V` answer (PR #156, [report](messungen/messung-2026-12-19-tmux-newest.md)); with them every release from 3.5a on counts. The tmux packages of Debian 13, Ubuntu 24.04 and 26.04, Fedora 44, Alpine and Arch answer with a measured version. Shipped with 0.3.18. The live run of main on all four test hosts and in the app passed on 2026-12-20 ([report](messungen/messung-2026-12-20-live-run-main.md)). Open: OSC 8 links with these versions. |
+| 27 | Newest tmux versions (train B) | open | tmux 3.5a, 3.6a, 3.6b and 3.7 to 3.7c are measured on a fresh CI runner and admitted, each for its exact `tmux -V` answer (PR #156, [report](messungen/messung-2026-12-19-tmux-newest.md)); with them every release from 3.5a on counts. The tmux packages of Debian 13, Ubuntu 24.04 and 26.04, Fedora 44, Alpine and Arch answer with a measured version. Shipped with 0.3.18. The live run of main on all four test hosts and in the app passed on 2026-12-20 ([report](messungen/messung-2026-12-20-live-run-main.md)). Open: OSC 8 links with these versions. Note of the release review of 2026-12-21: the attach asks for links by the installed `tmux -V`, so an installed 3.6 asks a default-socket server of 3.5a to 3.7c for them, as it has asked a 3.8 or 3.3a server since 0.3.17. |
 
 ## Notes
 
@@ -342,6 +342,42 @@ The full German text of each point, as of 2026-12-08, is in the
     the Mac and on Windows.
 
 ## Last check
+
+At release 0.3.18 (2026-12-21, tag `v0.3.18` on `c409791`, PR #166):
+- The content is #156 (tmux 3.5a to 3.7c, point 27), #157 (the log file,
+  point 5), #158 (a host key of another type, point 15), #159 ("Remove old
+  key", point 14) and #160 (invalid markers). The maintainer gave the go for
+  the release and the tag on 2026-12-21, after a final review.
+- The live run of `main` at `2490b76` on all four test hosts and in the app
+  window passed on 2026-12-20 (`docs/messungen/messung-2026-12-20-live-run-main.md`);
+  after it only the version, texts, a test and the fix below changed.
+- Four independent reviewers read `v0.3.17..993b500`, one area each:
+  `known_hosts.rs` (#158, #159 and #160 together), the flow from refusal to
+  removal to the next question, the log file, and the tmux admission with
+  the update from 0.3.17. None found a blocker. One finding was fixed before
+  the tag: after "Remove old key" a password host started no attempt and
+  its notice said only "Password required"; it now says that the old key
+  was removed and asks for the password. The removal tests now also check
+  the backup and that no temporary copy is left. The other findings are
+  notes in points 5, 14, 15 and 27.
+- On the release head `89c1672` cargo fmt, clippy, 869 library tests,
+  5459 unit tests, 290 script tests, the version check and the license
+  check were green, and so were the dry runs with **release** (Packages
+  50844295855, Android 50844301732) and the audit (50844307999). The
+  Packages dry run got no macOS arm64 runner within 15 minutes and passed
+  at its second attempt unchanged. The merge commit has the same tree as
+  that head. Both tag runs (Packages 50851033353, Android 50851033350)
+  were green at the first attempt.
+- The six release assets are consistent: the checksums in the text, the
+  API and the `.sha256` file match the downloaded files, the attestations
+  name the tag and `c409791`, the APK has versionCode 3018 and the known
+  certificate. The Play upload was skipped (no service account).
+- Two fact checks of the release texts on 2026-12-20 found no false
+  sentence about the app; the imprecise ones were fixed in the release
+  pull request.
+- Not checked: the password and agent sign-in and an RSA key in the live
+  run, the app window on macOS and Android, the install from the README
+  alone, OSC 8 links with tmux 3.5a to 3.7c.
 
 At release 0.3.17 (2026-12-19, tag `v0.3.17` on `fb84233`, PR #154):
 - The content is #152, Vite 8.3.8 for GHSA-p4f5-76q4-ffq7 (point 12), and
