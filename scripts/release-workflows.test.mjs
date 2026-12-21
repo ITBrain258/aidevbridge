@@ -466,3 +466,12 @@ for (const name of ['packages.yml', 'android.yml']) test(`${name} skips prose-on
   assert.deepEqual(push.filter(entry => entry.startsWith('!')).sort(), ['!*.md', '!docs/**'], 'only prose is excluded');
   assert.match(text, /^ {4}tags: \['v\*'\]$/m, 'a tag v* still triggers the workflow');
 });
+
+// workflow_run names the workflows it follows by their `name:`. After a rename
+// it would simply never fire again.
+test('rerun-unstarted.yml follows workflows that exist', () => {
+  const names = fs.readdirSync(path.join(ROOT, ...WORKFLOWS.split('/'))).map(file => /^name: (.+)$/m.exec(read(`${WORKFLOWS}/${file}`))?.[1].trim());
+  const followed = /^ {4}workflows: \[(.+)\]$/m.exec(lines(read(`${WORKFLOWS}/rerun-unstarted.yml`)).join('\n'))?.[1].split(', ') ?? [];
+  assert.ok(followed.length > 0, 'the list of followed workflows was not found');
+  assert.deepEqual(followed.filter(name => !names.includes(name)), []);
+});
