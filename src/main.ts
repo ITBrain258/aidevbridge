@@ -2019,8 +2019,9 @@ export function main(): void {
   }
 
   /** "Remove old key" for a host refused for a changed host key (design
-   * 2026-12-19 §6). With a line removed the app connects again, and the host
-   * key question with the new fingerprint follows; aidevbridge never trusts
+   * 2026-12-19 §6). With a line removed the app connects again (a password
+   * host once its password is entered), and the host key question with the
+   * new fingerprint follows; aidevbridge never trusts
    * the new key by itself. With none, the notice says where else the refusal
    * may come from. An error stays in the notice, with the button, to try
    * again. */
@@ -2037,7 +2038,12 @@ export function main(): void {
     // Something else happened to the host meanwhile (a Retry, an edit, a
     // removal): it decides now.
     if (!stillRefused(host)) return;
-    if (removed > 0) void onConnectHost(hostId);
+    // A password host starts no attempt without its password
+    // (`connectHost`), so the notice asks for it and says that the old key
+    // is gone; Retry with the password then brings the host key question.
+    if (removed > 0 && host.authKind === "password") {
+      settleKeyRemoval(hostId, t("hostKeyRemove.removedPassword", { host: knownHostsName(host.hostname, host.port) }), "password_required");
+    } else if (removed > 0) void onConnectHost(hostId);
     else settleKeyRemoval(hostId, t("hostKeyRemove.nothing", { host: knownHostsName(host.hostname, host.port) }), "host_key_rejected");
   }
 
