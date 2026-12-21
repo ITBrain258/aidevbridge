@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.10.0.schema.json
 
 PackageIdentifier: ITBrain258.aidevbridge
-PackageVersion: 0.3.17
+PackageVersion: 0.3.18
 InstallerType: wix
 Scope: machine
 InstallModes:
@@ -9,15 +9,15 @@ InstallModes:
 - silent
 - silentWithProgress
 UpgradeBehavior: install
-ProductCode: '{51A27348-8242-4694-8D77-2566892FBC83}'
+ProductCode: '{9D479A83-D1A1-4838-8C6A-5807E96894DA}'
 AppsAndFeaturesEntries:
 - DisplayName: aidevbridge
   Publisher: Lukas Hellbach
-  ProductCode: '{51A27348-8242-4694-8D77-2566892FBC83}'
+  ProductCode: '{9D479A83-D1A1-4838-8C6A-5807E96894DA}'
   UpgradeCode: '{94AF4537-041D-51F3-B648-546EBF8B45BD}'
 Installers:
 - Architecture: x64
-  InstallerUrl: https://github.com/ITBrain258/aidevbridge/releases/download/v0.3.17/aidevbridge-0.3.17-windows-x64.msi
-  InstallerSha256: 111E167EC7AD0C9ADBE9ED9DC27BBF22CE5BB1EA0D23B5CB1B8A79B1FDFA43F8
+  InstallerUrl: https://github.com/ITBrain258/aidevbridge/releases/download/v0.3.18/aidevbridge-0.3.18-windows-x64.msi
+  InstallerSha256: 1F7DCA979BE5270F86E822C49A36471F15EFCD9D8AECD35BA1859808F45322B7
 ManifestType: installer
 ManifestVersion: 1.10.0

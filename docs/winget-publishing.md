@@ -6,9 +6,9 @@ the maintainer's GitHub account and token; this page has what it needs.
 
 ## The manifests
 
-[`release/winget/0.3.17/`](release/winget/0.3.17/) holds the three manifests
-(version, installer, default locale) for the release 0.3.17. Their schema is
-1.10.0.
+[`release/winget/0.3.18/`](release/winget/0.3.18/) holds the three manifests
+(version, installer, default locale) for the release 0.3.18. Their schema is
+1.10.0. They replace those of 0.3.17, which the git history keeps.
 
 - **Installer:** the MSI of the release (`InstallerType: wix`,
   `Scope: machine`). The setup EXE and the ZIP are not listed.
@@ -23,7 +23,20 @@ the maintainer's GitHub account and token; this page has what it needs.
   nothing.
 - **License:** `MIT OR Apache-2.0`, as in `package.json`.
 
-## Checked on 2026-12-20
+## Checked on 2026-12-21, for 0.3.18
+
+- `winget validate --manifest docs/release/winget/0.3.18` (winget 1.30.320
+  on this PC): "Manifest validation succeeded".
+- The hash is the SHA-256 of the MSI downloaded from the release, and it
+  equals the digest GitHub lists for the asset.
+- `ProductCode` `{9D479A83-D1A1-4838-8C6A-5807E96894DA}`, `UpgradeCode`,
+  `Manufacturer` (`Lukas Hellbach`), `ProductVersion` (`0.3.18`) and
+  `ALLUSERS` (`1`, a machine install) were read from the MSI's own
+  property table.
+- No install on the Windows test host this time: only these values changed
+  against 0.3.17, whose install test is below.
+
+## Checked on 2026-12-20, for 0.3.17
 
 - `winget validate --manifest docs/release/winget/0.3.17` (winget 1.30.320
   on this PC): "Manifest validation succeeded".
@@ -49,7 +62,8 @@ the maintainer's GitHub account and token; this page has what it needs.
   folder was removed.
 - The app was installed silently and not started; an install by hand from
   the README alone, the precondition of Z3.11, is still open.
-- `ProductCode` changes with every release (0.3.16 and 0.3.17 differ);
+- `ProductCode` changes with every release (0.3.16, 0.3.17 and 0.3.18
+  differ);
   `UpgradeCode` stays `{94AF4537-041D-51F3-B648-546EBF8B45BD}`.
 
 ## Submitting
@@ -57,7 +71,7 @@ the maintainer's GitHub account and token; this page has what it needs.
 Steps for the maintainer, with a GitHub token that may fork and open pull
 requests:
 
-1. Submit after a release, for that release. For a release after 0.3.17,
+1. Submit after a release, for that release. For a release after 0.3.18,
    let `wingetcreate` write the new manifests from the MSI's URL. It reads
    the hash and the new `ProductCode` itself:
    `wingetcreate update ITBrain258.aidevbridge --version <version> --urls <MSI URL>`.
