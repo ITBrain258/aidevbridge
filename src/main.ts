@@ -1024,7 +1024,12 @@ export function main(): void {
   const firstRunOptions: FirstRunOptions = {
     beforeConnect: () => connectionListenersReady,
     onRuntimeOwnershipChange: trackRuntimeOwnership,
-    isConnectionLost: (runtimeId) => pendingRuntimeEvents.get(runtimeId)?.lost === true,
+    // The control connection counts too: the host check runs on it alone, and
+    // nothing repairs it before the host is saved.
+    isConnectionLost: (runtimeId) => {
+      const pending = pendingRuntimeEvents.get(runtimeId);
+      return pending !== undefined && (pending.lost || (pending.control !== null && pending.control.state !== "ready"));
+    },
     onHostReady: handleHostReady,
     onHostSaved: handleHostSaved,
   };

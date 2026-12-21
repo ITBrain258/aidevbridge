@@ -829,7 +829,7 @@ describe("main: control health and inventory, kept apart", () => {
     }
   });
 
-  it("offers only Back once the first run's connection is gone: Check again asks on the same one", async () => {
+  it.each(["transport", "control"] as const)("offers only Back once the first run has lost its %s connection: Check again asks on the same one", async (kind) => {
     invokeMock.mockImplementation((command: string) => {
       if (["list_hosts", "list_ssh_keys", "suggest_hosts"].includes(command)) return Promise.resolve([]);
       if (command === "begin_connect" || command === "connect_host") return Promise.resolve("r-first");
@@ -847,7 +847,8 @@ describe("main: control health and inventory, kept apart", () => {
       .filter((button) => !button.hidden).map((button) => button.textContent);
     expect(offered()).toEqual(["Back", "Check again"]);
 
-    emitTransportLost("r-first");
+    if (kind === "transport") emitTransportLost("r-first");
+    else emitControlState("r-first", 0, "degraded");
     document.querySelector<HTMLButtonElement>(".first-run-recheck")!.click();
     await flush();
     expect(offered()).toEqual(["Back"]);
