@@ -67,6 +67,7 @@ test('Codex: each value the app reads is compared', () => {
     ['surfaces', '"⠙"', '"/"', ['spinner frame "/" is new, outside the range of is_spinner']],
     ['setup', '" | "', '" - "', ['separator " | " is gone', 'separator " - " is new']],
     ['schema', 'terminal_title', 'window_title', ['setting "tui.terminal_title" is gone']],
+    ['schema', '"effects":{},', '', ['setting "tui.effects" is gone']],
     ['schema', '"progress":{"default":true', '"progress":{"default":false', ['setting "tui.effects.progress" is no longer on by default']],
   ];
   for (const [file, from, to, expected] of cases) {
