@@ -2035,16 +2035,26 @@ export function main(): void {
       if (stillRefused(host)) settleKeyRemoval(hostId, String(error), "host_key_changed");
       return;
     }
-    // Something else happened to the host meanwhile (a Retry, an edit, a
-    // removal): it decides now.
-    if (!stillRefused(host)) return;
+    const name = knownHostsName(host.hostname, host.port);
     // A password host starts no attempt without its password
     // (`connectHost`), so the notice asks for it and says that the old key
     // is gone; Retry with the password then brings the host key question.
-    if (removed > 0 && host.authKind === "password") {
-      settleKeyRemoval(hostId, t("hostKeyRemove.removedPassword", { host: knownHostsName(host.hostname, host.port) }), "password_required");
-    } else if (removed > 0) void onConnectHost(hostId);
-    else settleKeyRemoval(hostId, t("hostKeyRemove.nothing", { host: knownHostsName(host.hostname, host.port) }), "host_key_rejected");
+    const settleRemoved = (h: Host): void =>
+      h.authKind === "password"
+        ? settleKeyRemoval(h.id, t("hostKeyRemove.removedPassword", { host: name }), "password_required")
+        : settleKeyRemoval(h.id, t("hostKeyRemove.removedRetry", { host: name }), "host_key_rejected");
+    if (removed > 0) {
+      // The entries were also those of every other saved host with this name
+      // and port (another user, say): it needs no removal any more.
+      const sameName = (h: Host): boolean => knownHostsName(h.hostname, h.port).toLowerCase() === name.toLowerCase();
+      state.hosts.filter((h) => h !== host && sameName(h) && stillRefused(h)).forEach(settleRemoved);
+    }
+    // Something else happened to the host meanwhile (a Retry, an edit, a
+    // removal): it decides now.
+    if (!stillRefused(host)) return;
+    if (removed > 0 && host.authKind === "password") settleRemoved(host);
+    else if (removed > 0) void onConnectHost(hostId);
+    else settleKeyRemoval(hostId, t("hostKeyRemove.nothing", { host: name }), "host_key_rejected");
   }
 
   /** The host stays failed with the result as its message. A change from

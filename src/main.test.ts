@@ -8856,6 +8856,25 @@ describe("main: remember and restore the workspace (UX spec §7.1-§7.3)", () =>
       expect(calls("connect_host")).toHaveLength(2);
     });
 
+    it("offers no second removal for another saved host with the same name and port", async () => {
+      const key = { hostname: "build.example", auth_kind: "key" as const, key_path: "C:/keys/a" };
+      const first = hostEntry({ ...key, id: "host_1", label: "A" });
+      const second = hostEntry({ ...key, id: "host_2", label: "A2", user: "second", hostname: "Build.example" });
+      const otherPort = hostEntry({ ...key, id: "host_3", label: "A3", port: 2222 });
+      let attempts = 0;
+      await start({
+        hosts: [first, second, otherPort], workspace: { connected: ["host_1", "host_2", "host_3"] },
+        connect: () => (++attempts <= 3 ? Promise.reject(CHANGED) : Promise.resolve("ok")),
+      });
+      expect(calls("connect_host")).toHaveLength(3);
+      await removeOldKey();
+      expect(calls("connect_host")).toHaveLength(4);
+      const notice = (label: string) => hostRow(label).parentElement!.querySelector(".host-notice")!.textContent;
+      expect(notice("A2")).toContain("The old key of build.example was removed. Connect again");
+      expect(notice("A2")).not.toContain("Remove old key…");
+      expect(notice("A3")).toContain("Remove old key…");
+    });
+
     it("asks a password host for its password after the removal and says the old key is gone", async () => {
       const B = { code: "host_key_changed", message: "The host key of 10.0.0.2 has changed." };
       let attempts = 0;

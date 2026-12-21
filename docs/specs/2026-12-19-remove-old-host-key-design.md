@@ -145,7 +145,10 @@ and then answer the question for a new key itself.
   remove. …", with the host as `known_hosts` names it, and the button
   goes. An error stays in the notice with its text and the button. The
   host goes from failed to failed, which nothing else announces, so both
-  results are announced in the live region.
+  results are announced in the live region. Another saved host with the same
+  name and port (another user, say) that was refused too loses its button
+  after a removal, because its entries are gone as well: its notice says
+  that the old key was removed and to connect again.
 - The first start gets the same button and bar: in the error box under a
   suggestion and under the form's error. There a connect of another row
   that runs meanwhile does not wait: the note says the key was removed and
