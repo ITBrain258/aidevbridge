@@ -2653,16 +2653,6 @@ export function main(): void {
     if (state.focusedTile !== null) gridHandle?.revealTile(state.focusedTile);
   }
 
-  /** The host of the session in this tile; `null` without a tile. Compared
-   * through `sessionKeyOf()` rather than by splitting the string: outside
-   * `app-state.ts` the key is an opaque value (the same pattern as
-   * `grid.ts`'s `resolveSession`). */
-  function hostIdOfTile(id: number | null): string | null {
-    const key = state.tileById(id)?.sessionKey;
-    if (!key) return null;
-    return state.hosts.find((h) => h.sessions.some((s) => sessionKeyOf(s) === key))?.id ?? null;
-  }
-
   /** The target host of Ctrl+Shift+N (UX spec §7.9), the first that applies:
    *  1. the host of the focused occupied tile,
    *  2. the host of the occupied tile focused last (recorded in `AppState`;
@@ -2672,7 +2662,7 @@ export function main(): void {
    * Otherwise `null`. A host from 1 or 2 need not be connected: then
    * `onNewSession` says what to do. */
   function newSessionTargetHostId(): string | null {
-    const fromTile = hostIdOfTile(state.focusedTile) ?? hostIdOfTile(state.lastFocusedOccupiedTile());
+    const fromTile = state.hostIdOfTile(state.focusedTile) ?? state.hostIdOfTile(state.lastFocusedOccupiedTile());
     if (fromTile !== null) return fromTile;
     // `sidebarHandle` is declared further down; this runs only after the
     // mount, from a key press or a click (the same pattern as
