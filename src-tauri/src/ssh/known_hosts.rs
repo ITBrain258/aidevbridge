@@ -2356,6 +2356,15 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// The temporary copies an aborted write would leave in `dir`.
+    fn leftover_temp_files(dir: &Path) -> Vec<String> {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|name| name.ends_with(".tmp"))
+            .collect()
+    }
+
     #[test]
     fn remove_host_keys_changes_nothing_when_the_backup_fails() {
         let root = removal_dir("backup");
@@ -2370,6 +2379,7 @@ mod tests {
             "{error:#}"
         );
         assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+        assert_eq!(leftover_temp_files(&root), Vec::<String>::new());
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -2385,6 +2395,12 @@ mod tests {
         .unwrap_err();
         assert!(format!("{error:#}").contains("changed"), "{error:#}");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), meanwhile);
+        // The backup holds what the app had read, and no copy is left.
+        assert_eq!(
+            std::fs::read_to_string(root.join("known_hosts.old")).unwrap(),
+            "192.0.2.40 ssh-ed25519 AAAAold\n"
+        );
+        assert_eq!(leftover_temp_files(&root), Vec::<String>::new());
         let _ = std::fs::remove_dir_all(&root);
     }
 

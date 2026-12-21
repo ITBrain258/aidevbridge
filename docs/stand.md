@@ -1,6 +1,6 @@
 # aidevbridge: status and open points
 
-**Status:** Version `0.3.18` of 2026-12-20 (tag `v0.3.18` on the merge commit of the release pull request).
+**Status:** Version `0.3.18` of 2026-12-21 (tag `v0.3.18` on the merge commit of the release pull request).
 
 What each release brought is in the [CHANGELOG](../CHANGELOG.md). `main` is
 protected by a ruleset. Since 2026-11-15 pure prose may go straight to `main`;
@@ -36,7 +36,7 @@ The full German text of each point, as of 2026-12-08, is in the
 | 2 | First release and repository security | done | `v0.2.0` on 2026-10-22; nothing open. |
 | 3 | Status source | done | Grok is measured again only if it comes back. |
 | 4 | M2 gate (reconnect) | done | Accepted on 2026-10-24; self-healing only for keys and ssh-agent. |
-| 5 | M3 and Windows polish | open | Log file (Z3.10) built in train D ([spec](specs/2026-12-19-log-file-design.md)), shipped with 0.3.18; winget (Z3.11): the manifests for 0.3.17 are written and were tested by a silent install on the Windows test host ([publishing](winget-publishing.md)); the submission to `winget-pkgs` runs under the maintainer's account. |
+| 5 | M3 and Windows polish | open | Log file (Z3.10) built in train D ([spec](specs/2026-12-19-log-file-design.md)), shipped with 0.3.18; winget (Z3.11): the manifests for 0.3.17 are written and were tested by a silent install on the Windows test host ([publishing](winget-publishing.md)); left are the install from the README alone and the submission to `winget-pkgs`, which runs under the maintainer's account. |
 | 6 | Delivery and licenses | waived | The check of the setup EXE built with NSIS 3.13 is waived (note 7). |
 | 7 | Real acceptance runs | waived | Closed by the maintainer on 2026-12-19 without a detailed run (note 7). The automated window run (P5) takes the appointment's place (D3 of the roadmap after 0.3.16). |
 | 8 | Grid | open | The motion step (step 2) is still open and needs its own plan. |

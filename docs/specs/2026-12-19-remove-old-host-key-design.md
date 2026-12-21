@@ -11,8 +11,9 @@ After a server was set up again, the app refuses its new key as a changed
 key, and today the only way on is `ssh-keygen -R` in a terminal. With this
 change the notice of the failed connection offers "Remove old key…". After
 a confirmation the app removes the host's entries from `known_hosts`,
-keeps the file as it was in `known_hosts.old`, and connects again. The
-new key then gets the usual host key question with its fingerprint. The
+keeps the file as it was in `known_hosts.old`, and connects again; a
+password host, which starts no attempt without its password, asks for it
+first. The new key then gets the usual host key question with its fingerprint. The
 app never trusts the new key by itself.
 
 ## 2. Reference

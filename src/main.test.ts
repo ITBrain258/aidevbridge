@@ -8856,6 +8856,37 @@ describe("main: remember and restore the workspace (UX spec §7.1-§7.3)", () =>
       expect(calls("connect_host")).toHaveLength(2);
     });
 
+    it("asks a password host for its password after the removal and says the old key is gone", async () => {
+      const B = { code: "host_key_changed", message: "The host key of 10.0.0.2 has changed." };
+      let attempts = 0;
+      await start({
+        hosts: [PASSWORD_B],
+        connect: () => (++attempts === 1 ? Promise.reject(B) : Promise.resolve("ok")),
+      });
+      await connectFromSidebar("B");
+      expect(calls("connect_host")).toHaveLength(1);
+      const button = (label: string) => Array.from(hostRow("B").parentElement!.querySelectorAll<HTMLButtonElement>(".host-notice button"))
+        .find((b) => b.textContent === label);
+      button("Remove old key…")!.click();
+      await flush();
+      button("Remove key")!.click();
+      await flush();
+      expect(calls("forget_host_key").map(([, args]) => args)).toEqual([{ hostname: "10.0.0.2", port: 22 }]);
+      // No attempt without the password, which is never stored.
+      expect(calls("connect_host")).toHaveLength(1);
+      const text = "The old key of 10.0.0.2 was removed. Enter the password below and retry";
+      const notice = hostRow("B").parentElement!.querySelector(".host-notice")!;
+      expect(notice.textContent).toContain(text);
+      expect(button("Remove old key…")).toBeUndefined();
+      const region = Array.from(document.body.children).find((el) => el.matches('.ab-visually-hidden[aria-live="polite"]'))!;
+      expect(region.textContent).toContain(text);
+      const password = notice.querySelector<HTMLInputElement>("input[name=password]")!;
+      password.value = "host-password";
+      hostRetryButton("B").click();
+      await flush();
+      expect(calls("connect_host")).toHaveLength(2);
+    });
+
     it("says where else the refusal may come from when nothing was removed", async () => {
       await start({
         hosts: [KEY_A], workspace: { connected: ["host_a"] }, connect: changedOnce(),

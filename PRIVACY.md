@@ -21,7 +21,7 @@ profile:
   `%APPDATA%\io.github.itbrain258.aidevbridge\`, on macOS in
   `~/Library/Application Support/io.github.itbrain258.aidevbridge/`.
 - **A log file** (`aidevbridge.log`, and `aidevbridge.log.1` for the
-  previous one, at most 1 MB each) in the same folder as `settings.toml`.
+  previous one, at most 1 MiB each) in the same folder as `settings.toml`.
   It records, each with its time: when the app started, with its version
   and the system it runs on; when it connected to and disconnected from a
   host, and the state of that connection; the codes of errors, and for a
