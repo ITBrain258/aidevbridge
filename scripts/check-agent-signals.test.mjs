@@ -24,6 +24,7 @@ test('the expected values come from the Rust sources', () => {
   assert.deepEqual(codex, {
     items: ['activity', 'thread-name', 'project-name'],
     waiting: ['[ ! ] Action Required', '[ . ] Action Required'],
+    microphone: ['●'],
     separators: [' ', ' | '],
     spinner: [0x2800, 0x28ff],
     settings: ['effects', 'animations', 'terminal_title'],
@@ -39,6 +40,13 @@ pub(super) const TERMINAL_TITLE_SPINNER_FRAMES: [&str; 2] =
     ["⠋", "⠙"];
 const TERMINAL_TITLE_ACTION_REQUIRED_PREFIX: &str = "[ ! ] Action Required";
 const TERMINAL_TITLE_ACTION_REQUIRED_PREFIX_HIDDEN: &str = "[ . ] Action Required";
+fn title(&self) -> String {
+    if self.realtime_microphone_is_listening() {
+        format!("● {title}")
+    } else {
+        format!("{} other", 1)
+    }
+}
 `;
 const SETUP = `
 impl TerminalTitleItem {
@@ -53,7 +61,7 @@ impl TerminalTitleItem {
 fn other() -> &'static str { "other" }
 `;
 const SCHEMA = JSON.stringify({ definitions: {
-  Tui: { properties: { animations: { default: true, type: 'boolean' }, effects: {}, terminal_title: { default: null, type: 'array' }, other: {} } },
+  Tui: { properties: { animations: { default: true, type: 'boolean' }, effects: { allOf: [{ $ref: '#/definitions/TuiEffects' }] }, terminal_title: { default: null, type: 'array' }, other: {} } },
   TuiEffects: { properties: { progress: { default: true, type: 'boolean' } } },
 } });
 const SOURCE = { surfaces: SURFACES, setup: SETUP, schema: SCHEMA };
@@ -64,11 +72,15 @@ test('Codex: each value the app reads is compared', () => {
   const cases = [
     ['surfaces', '"activity", "thread-name"', '"thread-name", "activity"', ['default title items "activity, thread-name, project-name" is gone', 'default title items "thread-name, activity, project-name" is new']],
     ['surfaces', '"[ . ] Action Required"', '"[ . ] Input Required"', ['waiting prefix "[ . ] Action Required" is gone', 'waiting prefix "[ . ] Input Required" is new']],
+    ['surfaces', '● {title}', '◉ {title}', ['microphone mark "●" is gone', 'microphone mark "◉" is new']],
     ['surfaces', '"⠙"', '"/"', ['spinner frame "/" is new, outside the range of is_spinner']],
     ['setup', '" | "', '" - "', ['separator " | " is gone', 'separator " - " is new']],
     ['schema', 'terminal_title', 'window_title', ['setting "tui.terminal_title" is gone']],
-    ['schema', '"effects":{},', '', ['setting "tui.effects" is gone']],
-    ['schema', '"progress":{"default":true', '"progress":{"default":false', ['setting "tui.effects.progress" is no longer on by default']],
+    ['schema', '"terminal_title":{"default":null,"type":"array"', '"terminal_title":{"default":null,"type":"object"', ['setting "tui.terminal_title" has another type: "object", not "array"']],
+    ['schema', '"effects":', '"looks":', ['setting "tui.effects" is gone']],
+    ['schema', '"allOf"', '"anyOf"', ['setting "tui.effects" has another allOf: undefined, not [{"$ref":"#/definitions/TuiEffects"}]']],
+    ['schema', '"progress":{"default":true', '"progress":{"default":false', ['setting "tui.effects.progress" has another default: false, not true']],
+    ['schema', '"animations":{"default":true,"type":"boolean"', '"animations":{"default":true,"type":["boolean","null"]', ['setting "tui.animations" has another type: ["boolean","null"], not "boolean"']],
   ];
   for (const [file, from, to, expected] of cases) {
     assert.deepEqual(codexChanges(codex, { ...SOURCE, [file]: SOURCE[file].replace(from, to) }), expected);
@@ -80,11 +92,12 @@ test('Codex: a source with another layout is no changed signal', () => {
   const cases = [
     ['surfaces', 'DEFAULT_TERMINAL_TITLE_ITEMS', /DEFAULT_TERMINAL_TITLE_ITEMS not found/],
     ['surfaces', 'TERMINAL_TITLE_SPINNER_FRAMES', /TERMINAL_TITLE_SPINNER_FRAMES not found/],
+    ['surfaces', 'realtime_microphone_is_listening', /the microphone mark not found/],
     ['setup', 'separator_from_previous', /separator_from_previous not found/],
     ['schema', 'TuiEffects', /tui\.effects settings not found/],
   ];
   for (const [file, name, message] of cases) {
-    assert.throws(() => codexChanges(codex, { ...SOURCE, [file]: SOURCE[file].replace(name, 'Moved') }), message);
+    assert.throws(() => codexChanges(codex, { ...SOURCE, [file]: SOURCE[file].replaceAll(name, 'Moved') }), message);
   }
 });
 
@@ -118,7 +131,7 @@ test('Claude Code: the documented table is compared, and may lack a value the ap
 /** @param {string[]} chunks */
 async function* unpacked(...chunks) { for (const chunk of chunks) yield Buffer.from(chunk, 'latin1'); }
 
-test('Claude Code: a value counts in the package only as a string of its own', async () => {
+test('Claude Code: a value that stands only in prose is gone from the package', async () => {
   const packed = `one${claude.waitingFor.join('')}two`;
   assert.deepEqual(await packageChanges(claude, unpacked(packed)), []);
   // A value may lie across two chunks.

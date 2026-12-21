@@ -12,17 +12,29 @@
 // another layout; that says nothing about the signals.
 //
 // Green means that the words are the same, not that the agent still shows
-// them at the same moment: only a measurement on a host tells that.
+// them at the same moment: only a measurement on a host tells that. Not
+// compared: "spinner", Codex's other name for the title item "activity".
 //
 // Everything fetched is untrusted. It is only read as text, never written to
 // disk, installed or run.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 
 const RUST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../src-tauri/src');
 const QUOTED = /"([^"]*)"/g;
 const TICKED = /`([^`]+)`/g;
+
+// How codex_title reads each setting. A switch that is not set counts as on.
+const SWITCH = { type: 'boolean', default: true };
+/** @type {Record<string, object>} */
+const READ_AS = {
+  animations: SWITCH,
+  effects: { allOf: [{ $ref: '#/definitions/TuiEffects' }] },
+  progress: SWITCH,
+  terminal_title: { type: 'array' },
+};
 
 /** @param {string} name @returns {never} */
 const missing = name => { throw new Error(`${name} not found`); };
@@ -30,7 +42,7 @@ const missing = name => { throw new Error(`${name} not found`); };
 const part = (text, pattern, name) => pattern.exec(text)?.[1] ?? missing(name);
 /** @param {string} text @param {RegExp} pattern @param {string} name */
 const all = (text, pattern, name) => {
-  const found = [...text.matchAll(pattern)].map(match => match[1]);
+  const found = [...new Set([...text.matchAll(pattern)].map(match => match[1]))];
   return found.length ? found : missing(name);
 };
 
@@ -44,25 +56,26 @@ const differences = (what, app, agent) => [...gone(what, app, agent), ...added(w
 // What the app reads of `claude agents --json`.
 /** @param {string} rust status.rs */
 export function appClaude(rust) {
-  const parse = part(rust, /fn parse_agents\(([\s\S]*?)\n\}/, 'fn parse_agents');
-  const row = part(rust, /fn agent_row\(([\s\S]*?)\n\}/, 'fn agent_row');
+  const parse = part(rust, /fn parse_agents\(([\s\S]*?)\n\}/, 'fn parse_agents in status.rs');
+  const row = part(rust, /fn agent_row\(([\s\S]*?)\n\}/, 'fn agent_row in status.rs');
   return {
     fields: all(parse, /\bmap\s*\.get\("(\w+)"\)/g, 'the fields in parse_agents'),
     kind: all(parse, /!= Some\("(\w+)"\)/g, 'the kind in parse_agents'),
     status: all(row, /\(Some\("(\w+)"\), /g, 'the status values in agent_row'),
-    waitingFor: all(part(rust, /const WAITING: [^=]*= &\[([^\]]*)\]/, 'WAITING'), QUOTED, 'the values of WAITING'),
+    waitingFor: all(part(rust, /const WAITING: [^=]*= &\[([^\]]*)\]/, 'WAITING in status.rs'), QUOTED, 'the values of WAITING'),
   };
 }
 
 // What the app reads of a Codex title and of Codex's `tui` settings.
 /** @param {string} rust status/title.rs */
 export function appCodex(rust) {
-  const title = part(rust, /fn codex\(([\s\S]*?)\n\}/, 'fn codex');
-  const settings = part(rust, /fn codex_title\(([\s\S]*?)\n\}/, 'fn codex_title');
-  const spinner = part(rust, /fn is_spinner\(([\s\S]*?)\n\}/, 'fn is_spinner');
+  const title = part(rust, /fn codex\(([\s\S]*?)\n\}/, 'fn codex in title.rs');
+  const settings = part(rust, /fn codex_title\(([\s\S]*?)\n\}/, 'fn codex_title in title.rs');
+  const spinner = part(rust, /fn is_spinner\(([\s\S]*?)\n\}/, 'fn is_spinner in title.rs');
   return {
-    items: all(part(rust, /const DEFAULT_TERMINAL_TITLE: [^=]*= \[([^\]]*)\]/, 'DEFAULT_TERMINAL_TITLE'), QUOTED, 'the default title items'),
+    items: all(part(rust, /const DEFAULT_TERMINAL_TITLE: [^=]*= \[([^\]]*)\]/, 'DEFAULT_TERMINAL_TITLE in title.rs'), QUOTED, 'the default title items'),
     waiting: all(title, /title\.starts_with\("([^"]+)"\)/g, 'the waiting prefixes in fn codex'),
+    microphone: all(title, /title\.starts_with\(\['\[', '([^']+)'\]\)/g, 'the microphone mark in fn codex'),
     separators: all(title, /(?:after_spinner\(title, |&& title\.contains\()"([^"]+)"\)/g, 'the separators in fn codex'),
     spinner: all(spinner, /\\u\{(\w+)\}/g, 'the range in is_spinner').map(hex => parseInt(hex, 16)),
     settings: all(settings, /\btui\.get\("(\w+)"\)/g, 'the tui keys in codex_title'),
@@ -78,16 +91,18 @@ export function codexChanges(app, { surfaces, setup, schema }) {
   /** @param {string} name */
   const list = name => all(part(surfaces, new RegExp(`const ${name}: [^=]*=\\s*\\[([^\\]]*)\\]`), name), QUOTED, name);
   const { Tui, TuiEffects } = JSON.parse(schema).definitions ?? {};
-  // The app takes a switch that is not set as on.
   /** @param {string} table @param {string[]} keys @param {Record<string, any>} properties */
   const settings = (table, keys, properties = missing(`the ${table} settings`)) => keys.flatMap(key => {
     if (!properties[key]) return [`setting "${table}.${key}" is gone`];
-    return properties[key].type === 'boolean' && properties[key].default !== true ? [`setting "${table}.${key}" is no longer on by default`] : [];
+    return Object.entries(READ_AS[key])
+      .filter(([name, value]) => !isDeepStrictEqual(properties[key][name], value))
+      .map(([name, value]) => `setting "${table}.${key}" has another ${name}: ${JSON.stringify(properties[key][name])}, not ${JSON.stringify(value)}`);
   });
   return [
     // One string each: the app compares the whole list, order included.
     ...differences('default title items', [app.items.join(', ')], [list('DEFAULT_TERMINAL_TITLE_ITEMS').join(', ')]),
     ...differences('waiting prefix', app.waiting, all(surfaces, /const TERMINAL_TITLE_ACTION_REQUIRED_PREFIX\w*: &str = "([^"]+)"/g, 'TERMINAL_TITLE_ACTION_REQUIRED_PREFIX')),
+    ...differences('microphone mark', app.microphone, all(surfaces, /realtime_microphone_is_listening\(\) \{[^"]*format!\("(\S+) \{/g, 'the microphone mark')),
     // Without the empty one in front of the first item.
     ...differences('separator', app.separators, all(part(setup, /fn separator_from_previous\(([\s\S]*?)\n {4}\}/, 'fn separator_from_previous'), QUOTED, 'the separators').filter(Boolean)),
     ...list('TERMINAL_TITLE_SPINNER_FRAMES')
@@ -102,9 +117,10 @@ export function codexChanges(app, { surfaces, setup, schema }) {
 // The package holds one executable. Up to 2.1.337 it carried its source in
 // readable form, since 2.1.339 only the words, packed next to each other. So
 // a renamed field or a new value does not show here (the documented table
-// stands in for that), only whether a value the app knows is still a string
-// of its own: in prose a space or a bracket stands before it or a space
-// behind it.
+// stands in for that), only that a value the app knows is no longer there.
+// Prose does not count: there a space or a bracket stands before the words or
+// a space behind them. A value that only got longer ("dialog opened") is not
+// noticed, as nothing separates it from the word packed behind it.
 /** @param {ReturnType<typeof appClaude>} app @param {AsyncIterable<Uint8Array>} unpacked */
 export async function packageChanges(app, unpacked) {
   const left = new Set(app.waitingFor);
