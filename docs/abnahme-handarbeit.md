@@ -322,7 +322,7 @@ the sign of its status to the left of its buttons. On tmux 3.6 the session
 opens without delay, accepts input and shows a status instead of "Unknown".
 After the agent ends it says "Unknown", after the pane ends "Ended". The
 window title counts the waiting sessions, at the first wait the taskbar
-flashes once, and Ctrl+Shift+A jumps there. The collapsed host shows
+flashes a few times, and Ctrl+Shift+A jumps there. The collapsed host shows
 "1 waiting" in place of the state pill, and its name stays readable next to
 it. The session list does not change by itself while this happens. At the
 top of the sidebar the waiting lane, a card with the head "Waiting for you"
@@ -406,7 +406,7 @@ the public repository).
    `sleep 15 && touch /tmp/m1-b`, `touch /tmp/m1-c`." Give the first
    approval, close the tile, put the window in the background.
    Expected: at the second approval the session row shows Waiting, the window
-   title counts it, the taskbar flashes once, Ctrl+Shift+A jumps there.
+   title counts it, the taskbar flashes a few times, Ctrl+Shift+A jumps there.
    Approve, close the tile again; at the third approval the same.
 3. **BEL and resize.** In `m1-f1`: `printf '\a'`. In `m1-f2`:
    `bash -c 'trap "echo WINCH" WINCH; while :; do sleep 1 & wait $!; done'`
@@ -551,8 +551,8 @@ terminal opens, the messages at the window, and two windows on one
 2. **Title and taskbar.** Let a session become waiting while the window has
    no focus.
    Expected: the window title reads "(1) aidevbridge", the taskbar flashes
-   once and stops when the window gets the focus; when nobody waits any more,
-   it reads "aidevbridge" again.
+   a few times, and the focus ends the flashing early; when nobody waits any
+   more, the title reads "aidevbridge" again.
 3. **Input while opening.** On the host with latency, open a session and at
    once type `echo hallo` and Enter; once use the emoji panel (Win+.) or an
    IME while the tile opens. Right after another click, paste a multi-line
