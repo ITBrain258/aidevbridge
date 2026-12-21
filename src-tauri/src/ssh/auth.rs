@@ -67,6 +67,11 @@ pub enum AuthError {
     HostUnreachable,
     #[error("key unreadable: {0}")]
     KeyUnreadable(String),
+    /// An encrypted key in the PEM format older than PKCS#8 (a `DEK-Info:`
+    /// line) that russh cannot read: it takes only an RSA key encrypted with
+    /// AES-128-CBC.
+    #[error("legacy encrypted PEM key unreadable")]
+    LegacyPemUnreadable,
     #[error("passphrase required")]
     PassphraseRequired,
     #[error("passphrase wrong")]
@@ -108,6 +113,10 @@ impl AuthError {
         match self {
             Self::HostUnreachable => "Host not reachable. Check hostname, port and network.",
             Self::KeyUnreadable(_) => "Key file could not be read. Check the path and permissions.",
+            Self::LegacyPemUnreadable => {
+                "This key is encrypted in an old PEM format, and aidevbridge could not read it. \
+                 Convert it with: ssh-keygen -p -f <key file>"
+            }
             Self::PassphraseRequired => "This key is passphrase-protected. Enter the passphrase.",
             Self::PassphraseWrong => "Wrong passphrase for this key.",
             Self::PasswordWrong => "Wrong password for this account.",
@@ -511,6 +520,14 @@ pub(super) fn decode_key_source(
             // Without a passphrase none can be wrong: a checksum error
             // ("cryptographic error") then means the file itself is damaged.
             AuthError::PassphraseWrong if passphrase.is_none() => AuthError::KeyUnreadable(message),
+            // russh parses a key with a cipher it does not know as if it were
+            // not encrypted, and any key it decrypts as RSA; its error names
+            // neither cause.
+            AuthError::KeyUnreadable(_)
+                if source.lines().any(|line| line.starts_with("DEK-Info: ")) =>
+            {
+                AuthError::LegacyPemUnreadable
+            }
             classified => classified,
         }
     })
@@ -1092,6 +1109,7 @@ mod tests {
         let msgs: HashSet<String> = [
             AuthError::HostUnreachable,
             AuthError::KeyUnreadable("x".into()),
+            AuthError::LegacyPemUnreadable,
             AuthError::PassphraseRequired,
             AuthError::PassphraseWrong,
             AuthError::PasswordWrong,
@@ -1106,7 +1124,7 @@ mod tests {
         .collect();
         assert_eq!(
             msgs.len(),
-            10,
+            11,
             "Meldungen muessen unterscheidbar sein (Spec §7.5)"
         );
     }
@@ -1125,6 +1143,7 @@ mod tests {
         let msgs: HashSet<&'static str> = [
             AuthError::HostUnreachable.user_message(),
             AuthError::KeyUnreadable("x".into()).user_message(),
+            AuthError::LegacyPemUnreadable.user_message(),
             AuthError::PassphraseRequired.user_message(),
             AuthError::PassphraseWrong.user_message(),
             AuthError::PasswordWrong.user_message(),
@@ -1138,7 +1157,7 @@ mod tests {
         .collect();
         assert_eq!(
             msgs.len(),
-            10,
+            11,
             "alle erreichbaren Meldungen muessen unterscheidbar sein"
         );
     }
@@ -1288,6 +1307,25 @@ sJWR7W+cGvJ/vLsw==
             Err(AuthError::PassphraseRequired)
         ));
         assert!(decode_key_source(LEGACY_PEM, Some("legacy-pem-test-passphrase")).is_ok());
+    }
+
+    /// russh goes by the cipher in the header, so the fixture with another name
+    /// there stands for a key encrypted with that cipher. No passphrase helps,
+    /// so none is asked for.
+    #[test]
+    fn a_legacy_encrypted_pem_key_russh_cannot_read_names_the_way_out() {
+        let passphrase = Some("legacy-pem-test-passphrase");
+        for cipher in ["DES-EDE3-CBC", "AES-192-CBC", "AES-256-CBC"] {
+            let source = LEGACY_PEM.replace("AES-128-CBC", cipher);
+            assert_ne!(source, LEGACY_PEM);
+            for passphrase in [None, passphrase] {
+                let err = decode_key_source(&source, passphrase).unwrap_err();
+                assert!(
+                    matches!(err, AuthError::LegacyPemUnreadable),
+                    "{cipher} {passphrase:?}: {err:?}"
+                );
+            }
+        }
     }
 
     /// Only PuTTY's "incorrect MAC" means a wrong passphrase. An encrypted

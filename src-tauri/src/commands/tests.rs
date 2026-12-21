@@ -1199,6 +1199,7 @@ fn classify_connect_error_maps_method_not_offered_key_unreadable_and_agent_unava
         AuthError::MethodNotOffered("publickey".into()),
         AuthError::MultiFactorRequired("publickey".into()),
         AuthError::KeyUnreadable("x".into()),
+        AuthError::LegacyPemUnreadable,
         AuthError::AgentUnavailable("x".into()),
         AuthError::AgentNoIdentities("x".into()),
     ] {

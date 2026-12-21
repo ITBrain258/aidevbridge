@@ -976,6 +976,7 @@ fn classify_connect_error(
                 Some(AuthError::MethodNotOffered(_))
                 | Some(AuthError::MultiFactorRequired(_))
                 | Some(AuthError::KeyUnreadable(_))
+                | Some(AuthError::LegacyPemUnreadable)
                 | Some(AuthError::SigningFailed)
                 | Some(AuthError::AgentUnavailable(_))
                 | Some(AuthError::AgentNoIdentities(_)) => "auth_rejected",
