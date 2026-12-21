@@ -3,8 +3,9 @@
 //! One event per line in `aidevbridge.log` next to `settings.toml`, rotated
 //! to `aidevbridge.log.1` before it would pass 1 MiB. A line holds the time,
 //! the event name and fields whose values are text from the source
-//! (`&'static str`) or a host ID in its exact form; nothing else can reach
-//! the file, so no host name, path, user name or message does (§3.2).
+//! (`&'static str`), a host ID in its exact form or a crash's place in the
+//! source; nothing else can reach the file, so no host name, user name,
+//! message or path on a device does (§3.2).
 //!
 //! Logging never fails the caller. Until [`start`] runs, and in unit tests,
 //! which never call it, every event is dropped.
