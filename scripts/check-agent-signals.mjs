@@ -109,8 +109,8 @@ export function codexChanges(app, { surfaces, setup, schema }) {
       .filter(frame => [...frame].length !== 1 || frame.codePointAt(0) < app.spinner[0] || frame.codePointAt(0) > app.spinner[1])
       .map(frame => `spinner frame ${JSON.stringify(frame)} is new, outside the range of is_spinner`),
     ...settings('tui', app.settings, Tui?.properties),
-    // Without "tui.effects", which is a change of its own, there is no table to look into.
-    ...(Tui.properties.effects ? settings('tui.effects', app.effects, TuiEffects?.properties) : []),
+    // A "tui.effects" that is gone or no table is a change of its own, listed above.
+    ...(Tui.properties.effects?.allOf ? settings('tui.effects', app.effects, TuiEffects?.properties) : []),
   ];
 }
 

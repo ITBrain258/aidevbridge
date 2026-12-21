@@ -78,13 +78,15 @@ test('Codex: each value the app reads is compared', () => {
     ['schema', 'terminal_title', 'window_title', ['setting "tui.terminal_title" is gone']],
     ['schema', '"terminal_title":{"default":null,"type":"array"', '"terminal_title":{"default":null,"type":"object"', ['setting "tui.terminal_title" has another type: "object", not "array"']],
     ['schema', '"effects":', '"looks":', ['setting "tui.effects" is gone']],
-    ['schema', '"allOf"', '"anyOf"', ['setting "tui.effects" has another allOf: undefined, not [{"$ref":"#/definitions/TuiEffects"}]']],
     ['schema', '"progress":{"default":true', '"progress":{"default":false', ['setting "tui.effects.progress" has another default: false, not true']],
     ['schema', '"animations":{"default":true,"type":"boolean"', '"animations":{"default":true,"type":["boolean","null"]', ['setting "tui.animations" has another type: ["boolean","null"], not "boolean"']],
   ];
   for (const [file, from, to, expected] of cases) {
     assert.deepEqual(codexChanges(codex, { ...SOURCE, [file]: SOURCE[file].replace(from, to) }), expected);
   }
+  // A plain value instead of the table takes the definition with it.
+  const schema = SCHEMA.replace(/"allOf":\[.*?\]/, '"type":"boolean"').replace('"TuiEffects"', '"Other"');
+  assert.deepEqual(codexChanges(codex, { ...SOURCE, schema }), ['setting "tui.effects" has another allOf: undefined, not [{"$ref":"#/definitions/TuiEffects"}]']);
 });
 
 test('Codex: a source with another layout is no changed signal', () => {
