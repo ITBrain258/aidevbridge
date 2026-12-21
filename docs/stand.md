@@ -376,8 +376,14 @@ At release 0.3.18 (2026-12-21, tag `v0.3.18` on `c409791`, PR #166):
   sentence about the app; the imprecise ones were fixed in the release
   pull request.
 - Not checked: the password and agent sign-in and an RSA key in the live
-  run, the app window on macOS and Android, the install from the README
-  alone, OSC 8 links with tmux 3.5a to 3.7c.
+  run, so the fix for password hosts ran only in a unit test and never in
+  a window; the acceptance suite against the Windows host; the app window
+  on macOS and Android; the install from the README alone; OSC 8 links
+  with tmux 3.5a to 3.7c. The texts changed on 2026-12-21 (the sentence on
+  password hosts, 1 MiB) had no fact check; the sentence on password hosts
+  was made exact afterwards, and the published "What's new" still says "a
+  password host asks for its password first", which holds for saved
+  hosts.
 
 At release 0.3.17 (2026-12-19, tag `v0.3.17` on `fb84233`, PR #154):
 - The content is #152, Vite 8.3.8 for GHSA-p4f5-76q4-ffq7 (point 12), and

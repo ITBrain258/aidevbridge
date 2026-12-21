@@ -123,8 +123,8 @@ before you connect.
 If the host was set up again and the app refuses its new key as a changed
 key, choose **Remove old key…** in the notice (on Windows and macOS). After
 you confirm, the app removes the host's old entries from `known_hosts`,
-keeps the file as it was as `known_hosts.old`, and connects again (a host
-that signs in with a password asks for it first); the question then shows
+keeps the file as it was as `known_hosts.old`, and connects again (a saved
+host that signs in with a password asks for the password first); the question then shows
 the new fingerprint, which you compare as above. Choose
 it only if you know the server changed: a changed key can also mean that
 someone intercepts the connection.
