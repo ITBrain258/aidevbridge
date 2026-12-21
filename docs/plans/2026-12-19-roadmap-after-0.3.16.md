@@ -162,7 +162,8 @@ The website is not part of this plan (decision of 2026-12-19).
   Windows test host. The pull request in `winget-pkgs` runs under the
   maintainer's account and token.
   Manifests written and tested on 2026-12-20
-  ([publishing](../winget-publishing.md)); the submission is left.
+  ([publishing](../winget-publishing.md)); the install from the README
+  alone and the submission are left.
 - **The repository:**
   - a short clip in the README of a session that turns "Waiting"
   - GitHub Discussions

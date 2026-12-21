@@ -15,7 +15,12 @@ the maintainer's GitHub account and token; this page has what it needs.
 - **Identifier:** `ITBrain258.aidevbridge`.
 - **Publisher:** the name the MSI and `tauri.conf.json` carry.
 - **Codes:** `ProductCode` is the MSI's own, and `AppsAndFeaturesEntries`
-  adds the `UpgradeCode`, so that winget recognises an installed copy.
+  adds the `UpgradeCode`, so that winget can match an installed copy to
+  the package. Whether it does, and whether `winget upgrade` finds a new
+  version, shows only once the package is in the community source: after
+  the install from a local manifest, `winget list --id
+  ITBrain258.aidevbridge` and `winget list --name aidevbridge` printed
+  nothing.
 - **License:** `MIT OR Apache-2.0`, as in `package.json`.
 
 ## Checked on 2026-12-20
@@ -42,6 +47,8 @@ the maintainer's GitHub account and token; this page has what it needs.
     uninstall entry, no folder, no Start menu shortcut.
 - Afterwards `LocalManifestFiles` was switched off again, and the scratch
   folder was removed.
+- The app was installed silently and not started; an install by hand from
+  the README alone, the precondition of Z3.11, is still open.
 - `ProductCode` changes with every release (0.3.16 and 0.3.17 differ);
   `UpgradeCode` stays `{94AF4537-041D-51F3-B648-546EBF8B45BD}`.
 
