@@ -95,6 +95,7 @@
   "firstRun.preflight.blocked": "Cannot continue: {message}",
   "firstRun.preflight.warning": "Warning: {message}",
   "firstRun.preflight.failed": "Connected, but the host check failed: {message}. Check again, or go back.",
+  "firstRun.preflight.lost": "The connection to {alias} was lost. Go back and connect again.",
   "firstRun.preflight.recheck": "Check again",
   "firstRun.checked.system": "The host's operating system — Linux and macOS hosts use tmux, Windows hosts psmux",
   "firstRun.checked.tmux": "tmux 3.0 or newer — it runs your sessions and keeps them alive when you disconnect",

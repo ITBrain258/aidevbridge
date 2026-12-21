@@ -52,7 +52,7 @@ import { mountSidebar, type KillTarget } from "./views/sidebar";
 import { mountSidebarRail } from "./views/sidebar-rail";
 import { mountSidebarResize } from "./views/sidebar-resize";
 import { mountGrid, type GridHandle } from "./views/grid";
-import { mountFirstRun, type FirstRunHandle } from "./views/first-run";
+import { mountFirstRun, type FirstRunHandle, type FirstRunOptions } from "./views/first-run";
 import { mountHostForm, storedAuthChoice, type AuthChoice, type HostFormValue } from "./views/host-form";
 import {
   changesConnection,
@@ -1019,18 +1019,23 @@ export function main(): void {
     }
   }
 
+  /** What the first run gets in both places, the grid area and the "Add host"
+   * dialog. */
+  const firstRunOptions: FirstRunOptions = {
+    beforeConnect: () => connectionListenersReady,
+    onRuntimeOwnershipChange: trackRuntimeOwnership,
+    isConnectionLost: (runtimeId) => pendingRuntimeEvents.get(runtimeId)?.lost === true,
+    onHostReady: handleHostReady,
+    onHostSaved: handleHostSaved,
+  };
+
   /** UI v2 spec §9.1: with no saved host, the first run mounts in the grid
    * area, so that the sidebar stays visible. `mountGrid` and `mountFirstRun`
    * never share `elements.grid`: the grid is simply not mounted yet (see the
    * comment at `gridHandle` above; with no hosts there is no tile a dispose
    * could harm). */
   function showFirstRunInGrid(): void {
-    firstRunInGridHandle = mountFirstRun(elements.grid, {
-      beforeConnect: () => connectionListenersReady,
-      onRuntimeOwnershipChange: trackRuntimeOwnership,
-      onHostReady: handleHostReady,
-      onHostSaved: handleHostSaved,
-    });
+    firstRunInGridHandle = mountFirstRun(elements.grid, firstRunOptions);
   }
 
   function showHostsLoadError(message: string): void {
@@ -2420,13 +2425,7 @@ export function main(): void {
     openDialog({ title: t("firstRun.heading") }, (container) =>
       // `compact` (UI v2 spec §9.6): no logo, name, tagline or requirements
       // line here; the dialog header already carries the title.
-      mountFirstRun(container, {
-        onHostReady: handleHostReady,
-        onHostSaved: handleHostSaved,
-        compact: true,
-        beforeConnect: () => connectionListenersReady,
-      onRuntimeOwnershipChange: trackRuntimeOwnership,
-      }),
+      mountFirstRun(container, { ...firstRunOptions, compact: true }),
     );
   }
 

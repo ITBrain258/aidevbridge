@@ -828,6 +828,34 @@ describe("main: control health and inventory, kept apart", () => {
       expect(notice()).toBeNull();
     }
   });
+
+  it("offers only Back once the first run's connection is gone: Check again asks on the same one", async () => {
+    invokeMock.mockImplementation((command: string) => {
+      if (["list_hosts", "list_ssh_keys", "suggest_hosts"].includes(command)) return Promise.resolve([]);
+      if (command === "begin_connect" || command === "connect_host") return Promise.resolve("r-first");
+      if (command === "run_preflight") return Promise.reject("The SSH command failed (exec, channel closed).");
+      return Promise.resolve();
+    });
+    main();
+    await flush();
+    const view = document.querySelector<HTMLElement>("#grid .host-form-view")!;
+    fillHostForm(view, "10.0.0.1", "m", "22");
+    chooseAgentAuth(view);
+    view.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await flush();
+    const offered = () => Array.from(document.querySelectorAll<HTMLButtonElement>(".first-run-preflight-actions button"))
+      .filter((button) => !button.hidden).map((button) => button.textContent);
+    expect(offered()).toEqual(["Back", "Check again"]);
+
+    emitTransportLost("r-first");
+    document.querySelector<HTMLButtonElement>(".first-run-recheck")!.click();
+    await flush();
+    expect(offered()).toEqual(["Back"]);
+    expect(document.activeElement?.textContent).toBe("Back");
+    expect(document.querySelector(".first-run-preflight > p[role=alert]")!.textContent).toBe(
+      "The connection to 10.0.0.1 was lost. Go back and connect again.",
+    );
+  });
 });
 
 describe("main: recovery and connection lifetime", () => {

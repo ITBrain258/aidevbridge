@@ -141,6 +141,9 @@ export interface FirstRunOptions {
    * for the runtime ID, so that the caller can hold them; `false` when the
    * view releases the ID. A handover goes through `onHostReady` instead. */
   onRuntimeOwnershipChange?: (runtimeId: string, owned: boolean) => void;
+  /** Has the connection behind this runtime ID been lost? Asked when a check
+   * fails: the check's own error does not tell. */
+  isConnectionLost?: (runtimeId: string) => boolean;
 }
 
 // `label` names a NEUTRAL subject of the check ("tmux 3.0 or newer"), not a
@@ -891,13 +894,16 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
       // above the buttons, where the reason of a blocked check appears too
       // (first-run spec 2026-11-15 §4.3). In the error line of the card it
       // would appear ABOVE a heading with nothing under it.
-      preflightBlocked.textContent = t("firstRun.preflight.failed", { message: withoutFinalPeriod(String(error)) });
+      // "Check again" asks on the same connection, so only "Back" helps once
+      // that is gone. "Save host" is not visible here.
+      const lost = options.isConnectionLost?.(hostId) === true;
+      preflightBlocked.textContent = lost
+        ? t("firstRun.preflight.lost", { alias })
+        : t("firstRun.preflight.failed", { message: withoutFinalPeriod(String(error)) });
       preflightBlocked.hidden = false;
       statusEl.textContent = "";
-      // The connection is still up: "Check again" asks on it once more, "Back"
-      // releases it. "Save host" is not visible here.
-      recheckButton.hidden = false;
-      recheckButton.focus();
+      recheckButton.hidden = lost;
+      (lost ? backButton : recheckButton).focus();
     } finally {
       // Only the run that set the mark clears it: after "Back" and a new
       // connect it already belongs to the next host.
