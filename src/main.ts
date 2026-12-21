@@ -683,7 +683,7 @@ export function main(): void {
   // connection may keep running meanwhile and may also be set up again. That
   // applies to every edit, because "Save" saves first and disconnects only
   // after success (UX spec §7.7); a reconnect attempt (§5.4) would otherwise
-  // end as `superseded`. Only a removal disconnects the host and lets no new
+  // end as `superseded`. Removing the host, or its old key, lets no new
   // connection start meanwhile.
   const hostChangesInFlight = new Map<string, { keepsConnection: boolean }>();
   interface ControlRepairAttempt {
@@ -2027,17 +2027,20 @@ export function main(): void {
    * again. */
   async function onForgetHostKey(hostId: string): Promise<void> {
     const host = state.hosts.find((h) => h.id === hostId);
-    if (!host || host.state !== "failed" || host.errorCode !== "host_key_changed") return;
+    if (!host || host.state !== "failed" || host.errorCode !== "host_key_changed" || hostChangesInFlight.has(hostId)) return;
+    // A connection started before the file is rewritten (a second Enter lands
+    // on Retry) would be refused for the old key once more, and the next
+    // removal would find nothing.
+    hostChangesInFlight.set(hostId, { keepsConnection: false });
     let removed: number;
     try {
       ({ removed } = await invoke<{ removed: number }>("forget_host_key", { hostname: host.hostname, port: host.port }));
     } catch (error) {
-      if (stillRefused(host)) settleKeyRemoval(hostId, String(error), "host_key_changed");
+      settleKeyRemoval(hostId, String(error), "host_key_changed");
       return;
+    } finally {
+      hostChangesInFlight.delete(hostId);
     }
-    // Something else happened to the host meanwhile (a Retry, an edit, a
-    // removal): it decides now.
-    if (!stillRefused(host)) return;
     // A password host starts no attempt without its password
     // (`connectHost`), so the notice asks for it and says that the old key
     // is gone; Retry with the password then brings the host key question.
@@ -2053,10 +2056,6 @@ export function main(): void {
   function settleKeyRemoval(hostId: string, text: string, code: string): void {
     state.setHostState(hostId, "failed", text, code);
     announce(text);
-  }
-
-  function stillRefused(host: Host): boolean {
-    return state.hosts.includes(host) && host.state === "failed" && host.errorCode === "host_key_changed";
   }
 
   function onReloadSessions(hostId: string): void {

@@ -8856,6 +8856,23 @@ describe("main: remember and restore the workspace (UX spec §7.1-§7.3)", () =>
       expect(calls("connect_host")).toHaveLength(2);
     });
 
+    it("starts no connection while the removal runs: it would still read the old key", async () => {
+      let answer: (value: { removed: number }) => void = () => {};
+      await start({
+        hosts: [KEY_A], workspace: { connected: ["host_a"] }, connect: changedOnce(),
+        forget: () => new Promise((resolve) => { answer = resolve; }),
+      });
+      await removeOldKey();
+      // The question gave the focus to "Retry", where a second Enter lands.
+      expect(document.activeElement).toBe(hostRetryButton("A"));
+      hostRetryButton("A").click();
+      await flush();
+      expect(calls("connect_host")).toHaveLength(1);
+      answer({ removed: 1 });
+      await flush();
+      expect(calls("connect_host")).toHaveLength(2);
+    });
+
     it("asks a password host for its password after the removal and says the old key is gone", async () => {
       const B = { code: "host_key_changed", message: "The host key of 10.0.0.2 has changed." };
       let attempts = 0;

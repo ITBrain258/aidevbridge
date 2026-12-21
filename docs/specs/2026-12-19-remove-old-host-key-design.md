@@ -147,9 +147,11 @@ and then answer the question for a new key itself.
   host goes from failed to failed, which nothing else announces, so both
   results are announced in the live region.
 - The first start gets the same button and bar: in the error box under a
-  suggestion and under the form's error. There a connect of another row
-  that runs meanwhile does not wait: the note says the key was removed and
-  to connect again. The focus stays on "Remove key" while the call runs.
+  suggestion and under the form's error. The focus stays on "Remove key"
+  while the call runs.
+- While the call runs, no connection starts, neither to the host in the
+  sidebar nor anywhere in the first start: it would still read the old key,
+  be refused, and the next removal would find nothing.
 - Not on Android, and not in the notice of the control connection.
 - The desktop message for a changed key names the button first and keeps
   `ssh-keygen -R` as the other way: "… If you're sure, choose Remove old
