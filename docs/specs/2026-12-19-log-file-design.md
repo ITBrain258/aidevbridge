@@ -129,7 +129,8 @@ file loses what it holds. If the full file is gone by then, because another
 instance rotated it a moment before, a new file starts.
 
 On Linux and macOS the folder is made for the owner only (0700), as for
-`settings.toml`, and the file is created with 0600.
+`settings.toml`, and the file has mode 0600: a new one from the start, an
+existing one with other rights from the next line on.
 
 Writes are synchronous under one lock; a line is short, and the polls run
 seconds apart. The panic hook tries the lock for up to 100 ms instead of

@@ -281,7 +281,15 @@ impl Writer {
         if let Some(dir) = self.path.parent() {
             crate::settings::create_private_dir_all(dir)?;
         }
-        options.open(&self.path)?.write_all(bytes)
+        let mut file = options.open(&self.path)?;
+        // `mode` counts only for a new file; an existing one may have other
+        // rights. If they cannot be changed, the line is written all the same.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = file.set_permissions(fs::Permissions::from_mode(0o600));
+        }
+        file.write_all(bytes)
     }
 }
 

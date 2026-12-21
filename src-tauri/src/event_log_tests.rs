@@ -328,6 +328,25 @@ fn the_file_rotates_before_it_passes_one_mebibyte() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// §3.5: on Unix the file is for its owner only, also one that was there
+/// before with other rights.
+#[cfg(unix)]
+#[test]
+fn an_existing_file_becomes_private_with_the_next_line() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tmpdir("mode");
+    fs::create_dir_all(&dir).unwrap();
+    let current = dir.join(FILE_NAME);
+    fs::write(&current, "older\n").unwrap();
+    fs::set_permissions(&current, fs::Permissions::from_mode(0o644)).unwrap();
+    let mut writer = Writer::new(&dir);
+    writer.write(&line("connected", Some("h1"), &[]), Instant::now(), clock());
+    assert_eq!(read(&current).lines().count(), 2);
+    let mode = fs::metadata(&current).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+    let _ = fs::remove_dir_all(&dir);
+}
+
 /// §3.5: a folder that cannot be written loses the line without an error.
 #[test]
 fn a_failed_write_is_dropped_without_an_error() {
