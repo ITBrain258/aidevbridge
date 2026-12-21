@@ -85,6 +85,18 @@ fn writers() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// The fields of a `known_hosts` line, split at space and tab only, as
+/// OpenSSH reads them (measured 2026-12-21 with `ssh-keygen -F` of OpenSSH
+/// 10.6p2 and 9.5p2): a no-break space after the host name belongs to the
+/// name, so the line is no entry for the host. CR, vertical tab and form feed
+/// at the line end are not part of the key: OpenSSH's base64 reader skips
+/// them.
+fn line_fields(line: &str) -> impl Iterator<Item = &str> {
+    line.trim_end_matches(['\n', '\r', '\x0b', '\x0c'])
+        .split([' ', '\t'])
+        .filter(|field| !field.is_empty())
+}
+
 /// `known_hosts` without the entries the app itself writes for `host` and
 /// `port` (`format_entry`): lines whose host field is exactly one literal
 /// name equal to `host_token` (ASCII case-insensitive, as in `lookup`),
@@ -98,7 +110,7 @@ pub(crate) fn without_host(known_hosts: &str, host: &str, port: u16) -> (String,
     let mut kept = String::with_capacity(known_hosts.len());
     let mut removed = 0;
     for line in known_hosts.split_inclusive('\n') {
-        let mut fields = line.split_whitespace();
+        let mut fields = line_fields(line);
         let ours = fields
             .next()
             .is_some_and(|field| !field.contains(',') && field.eq_ignore_ascii_case(&token))
@@ -168,7 +180,7 @@ pub(crate) fn without_host_entries(
     let mut removed = Removed::default();
     for line in known_hosts.split_inclusive(|&byte| byte == b'\n') {
         let text = String::from_utf8_lossy(line);
-        let mut fields = text.split_whitespace();
+        let mut fields = line_fields(&text);
         // The same lines `lookup` reads as entries: a first field that is
         // neither a comment nor a marker. A line with an invalid marker
         // (`@x,host`) is no entry to `lookup` and stays as well.
@@ -567,13 +579,8 @@ fn scan(known_hosts: &str, host: &str, port: u16, key_type: &str, key_b64: &str)
     let mut revoked_hit = false;
 
     for line in known_hosts.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-
-        let mut fields = line.split_whitespace();
-        let Some(first) = fields.next() else {
+        let mut fields = line_fields(line);
+        let Some(first) = fields.next().filter(|first| !first.starts_with('#')) else {
             continue;
         };
 
@@ -705,15 +712,14 @@ pub fn key_types_for(known_hosts: &str, host: &str, port: u16) -> Vec<String> {
     let token = host_token(host, port);
     let mut types = Vec::new();
     for line in known_hosts.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') || line.starts_with('@') {
-            continue;
-        }
-        let mut fields = line.split_whitespace();
+        let mut fields = line_fields(line);
         let (Some(host_field), Some(t), Some(k)) = (fields.next(), fields.next(), fields.next())
         else {
             continue;
         };
+        if host_field.starts_with(['#', '@']) {
+            continue;
+        }
         // A line `lookup` skips as unreadable steers nothing either, as in
         // OpenSSH, which orders the types by the keys it could read.
         if host_field_matches(host_field, &token)
@@ -2242,6 +2248,46 @@ mod tests {
             22,
         );
         assert_eq!((after.as_slice(), removed.lines), (b"# c\n".as_slice(), 1));
+    }
+
+    /// Space and tab separate the fields, as in OpenSSH (`line_fields`). Any
+    /// other whitespace belongs to the field it touches: the line trusts no
+    /// key, refuses none, and both removals leave it alone.
+    #[test]
+    fn only_space_and_tab_separate_the_fields_as_in_openssh() {
+        let host = "node.example.test";
+        for line in [
+            format!("{host}\tssh-ed25519\t{OTHER_KEY}\n"),
+            format!("  \t{host} \t ssh-ed25519  {OTHER_KEY} a comment\n"),
+            format!("{host} ssh-ed25519 {OTHER_KEY}\t\r\n"),
+            format!("{host} ssh-ed25519 {OTHER_KEY}\r"),
+            format!("{host} ssh-ed25519 {OTHER_KEY}\u{b}\n"),
+            format!("{host} ssh-ed25519 {OTHER_KEY}\u{c}\n"),
+        ] {
+            let decision = lookup(&line, host, 22, "ssh-ed25519", OTHER_KEY);
+            assert_eq!(decision, HostKeyDecision::Known, "{line:?}");
+            assert_eq!(key_types_for(&line, host, 22), ["ssh-ed25519"], "{line:?}");
+            assert_eq!(without_host(&line, host, 22).1, 1, "{line:?}");
+            let (_, removed) = without_host_entries(line.as_bytes(), host, 22);
+            assert_eq!(removed.lines, 1, "{line:?}");
+        }
+        for line in [
+            format!("{host}\u{a0}ssh-ed25519 {OTHER_KEY}\n"),
+            format!("{host}\u{2003}ssh-ed25519 {OTHER_KEY}\n"),
+            format!("{host}\u{b}ssh-ed25519 {OTHER_KEY}\n"),
+            format!("{host}\rssh-ed25519 {OTHER_KEY}\n"),
+            format!("\u{a0}{host} ssh-ed25519 {OTHER_KEY}\n"),
+            format!("@revoked\u{a0}{host} ssh-ed25519 {OTHER_KEY}\n"),
+            // The line ends before the key.
+            format!("{host} ssh-ed25519 \r\n"),
+        ] {
+            let decision = lookup(&line, host, 22, "ssh-ed25519", OTHER_KEY);
+            assert_eq!(decision, HostKeyDecision::Unknown, "{line:?}");
+            assert!(key_types_for(&line, host, 22).is_empty(), "{line:?}");
+            assert_eq!(without_host(&line, host, 22), (line.clone(), 0));
+            let (after, removed) = without_host_entries(line.as_bytes(), host, 22);
+            assert_eq!((after.as_slice(), removed.lines), (line.as_bytes(), 0));
+        }
     }
 
     /// A first field with an `@` that is not one of the two markers makes no
