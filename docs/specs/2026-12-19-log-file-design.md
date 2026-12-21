@@ -52,10 +52,13 @@ One event per line, ASCII only:
   the file: event names, command names, codes, the app version and the
   names of the operating system and the processor. Two values are made at
   run time from fixed parts: `repeated=` is a number, and a panic's `at=`
-  is the source file's name (what follows the last `/` or `\`, or `?` if
-  it holds anything but `A-Z a-z 0-9 _ . -`) and its line. A code that arrives as a
-  `String` (`SessionError.kind`) is matched against its fixed list first and
-  logged as `other` if it is not on it.
+  is the source file and its line. A file of this repository is written with
+  its path from the repository's root, which tells files with the same name
+  apart; of an absolute path (another crate, the standard library), which can
+  name a folder of the machine that built the app, only the file's name is
+  written. If anything but `A-Z a-z 0-9 _ . - /` is in it, it reads `?`. A
+  code that arrives as a `String` (`SessionError.kind`) is matched against
+  its fixed list first and logged as `other` if it is not on it.
 - **A host is written only in the exact form of a host ID:** `h` and digits
   for a connection (`next_host_id`), or `host_` and 16 hex digits for a
   saved host (`new_host_id`). Anything else reads `host=?`. A host name, a
@@ -86,7 +89,7 @@ One event per line, ASCII only:
   Giving them codes is a change of its own.
 - The failures that arrive inside a successful answer or as an event (the
   rows from `socket_failed` on) carry fixed codes too, so they are logged.
-- A panic logs the file name and line only, not its message, which can
+- A panic logs the source file and line only, not its message, which can
   hold data.
 - Beyond host IDs and error codes (E12), the file holds more closed sets:
   the app's version and the system it runs on (`start`), connects and

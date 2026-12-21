@@ -85,7 +85,7 @@ pub fn event(name: &'static str, host: Option<&str>, fields: &[(&'static str, &'
     writer.write(&line, Instant::now(), SystemTime::now());
 }
 
-/// The `panic` line: the source file's name and the line, not the message.
+/// The `panic` line: the place in the source, not the message.
 /// It tries the lock for up to 100 ms instead of waiting for it, so that a
 /// panic inside the writer itself does not wait for its own lock.
 fn panic_at(file: &str, line: u32) {
@@ -114,16 +114,24 @@ fn panic_at(file: &str, line: u32) {
     writer.write(&line, Instant::now(), SystemTime::now());
 }
 
-/// `name.rs:42` from a panic's location: the part after the last `/` or
-/// `\`, and `?` if that holds anything but `A-Z a-z 0-9 _ . -`.
+/// `src-tauri/src/lib.rs:42` from a panic's location. Cargo gives the files of
+/// this repository relative to its root; that path tells files with the same
+/// name apart. An absolute path (a crate from the registry, the standard
+/// library) can name a folder of the machine that built the app, so only the
+/// file's name is left of it. `?` if anything but `A-Z a-z 0-9 _ . - /` is in
+/// the result.
 fn source_location(file: &str, line: u32) -> String {
-    let name = file.rsplit(['/', '\\']).next().unwrap_or("");
-    let plain = !name.is_empty()
-        && name.len() <= 64
-        && name
+    let path = file.replace('\\', "/");
+    let absolute = path.starts_with('/') || path.contains(':');
+    let place = match path.rsplit_once('/') {
+        Some((_, name)) if absolute => name,
+        _ => &path,
+    };
+    let plain = !place.is_empty()
+        && place
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'));
-    format!("{}:{line}", if plain { name } else { "?" })
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-' | b'/'));
+    format!("{}:{line}", if plain { place } else { "?" })
 }
 
 /// `id` if it has the exact form of a host ID, otherwise `?`: `h` and up to

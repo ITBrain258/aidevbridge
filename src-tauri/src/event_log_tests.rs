@@ -83,15 +83,21 @@ fn only_the_exact_forms_of_a_host_id_are_written() {
 }
 
 #[test]
-fn a_panic_location_keeps_the_file_name_and_line_only() {
+fn a_panic_location_keeps_the_path_in_the_repository_and_of_others_the_name() {
     assert_eq!(
-        source_location("src-tauri/src/commands.rs", 42),
-        "commands.rs:42"
+        source_location("src-tauri/src/commands/inventory.rs", 42),
+        "src-tauri/src/commands/inventory.rs:42"
+    );
+    assert_eq!(
+        source_location("src-tauri\\src\\tmux\\inventory.rs", 42),
+        "src-tauri/src/tmux/inventory.rs:42"
     );
     assert_eq!(
         source_location("C:\\Users\\name\\.cargo\\registry\\src\\x\\lib.rs", 7),
         "lib.rs:7"
     );
+    assert_eq!(source_location("\\\\server\\name\\lib.rs", 7), "lib.rs:7");
+    assert_eq!(source_location("/home/name/src/lib.rs", 7), "lib.rs:7");
     assert_eq!(source_location("/home/name/odd file.rs", 3), "?:3");
     assert_eq!(source_location("", 1), "?:1");
 }
@@ -350,7 +356,7 @@ fn a_panic_line_holds_its_location_only() {
     writer.write(&panic, Instant::now(), clock());
     assert_eq!(
         read(&dir.join(FILE_NAME)),
-        "2026-12-19T14:03:22.123Z panic at=commands.rs:42\n"
+        "2026-12-19T14:03:22.123Z panic at=src-tauri/src/commands.rs:42\n"
     );
     let _ = fs::remove_dir_all(&dir);
 }
