@@ -563,3 +563,18 @@ die erzeugten Schlüssel; oder der Host bekam einen anderen Namen.
 - **Desktop unverändert:** Dort teilt sich die App die Datei mit OpenSSH und
   hängt nur an; ein eigener Weg zum Entfernen auf allen Plattformen bleibt
   offen (`docs/stand.md` Punkt 14).
+
+## Addendum of 2026-12-21: no key bar without an open terminal
+
+This adds to §5.2; the maintainer decided it on 2026-11-16.
+
+- The key bar is hidden while no tile is open. Before, it also stood below the
+  welcome, the host list and the empty grid, where its keys go nowhere.
+- It appears together with the first tile, before that tile's terminal measures
+  its size: a bar that came later would resize the terminal, and a resize can
+  cost an agent its scrollback.
+- It stays while a tile is open, also when that tile is locked or the drawer
+  covers it: hiding it there would resize the terminal.
+
+Checked in jsdom only (`src/main.test.ts`); the look on a device is not
+checked.

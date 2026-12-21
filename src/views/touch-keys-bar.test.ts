@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { AppState } from "../state/app-state";
 import { clearModifiers, consumeModifiers, latchedModifiers, TOUCH_KEYS } from "../touch-keys";
 import { mountTouchKeysBar } from "./touch-keys-bar";
 
@@ -6,7 +7,7 @@ function setup() {
   const parent = document.createElement("div");
   document.body.appendChild(parent);
   const onKey = vi.fn();
-  const bar = mountTouchKeysBar(parent, onKey);
+  const bar = mountTouchKeysBar(parent, new AppState(), onKey);
   const button = (id: string) => parent.querySelector<HTMLButtonElement>(`.touch-key[data-key="${id}"]`)!;
   return { parent, onKey, bar, button };
 }

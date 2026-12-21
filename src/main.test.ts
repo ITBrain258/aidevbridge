@@ -6350,6 +6350,27 @@ describe("main: on Android", () => {
     expect(app().classList.contains("sidebar-rail")).toBe(false);
   });
 
+  // A bar that appeared after the terminal has measured would resize it (Android
+  // spec 2026-10-27 §5.2), and a resize can cost an agent its scrollback.
+  it("the key bar is there only with an open terminal, and before that measures", async () => {
+    const barHidden = () => document.querySelector("#touch-keys")!.hasAttribute("hidden");
+    const hiddenAtMount: boolean[] = [];
+    vi.spyOn(terminalHoisted.mountsByKey, "set").mockImplementation(() => {
+      hiddenAtMount.push(barHidden());
+      return terminalHoisted.mountsByKey;
+    });
+    await start();
+    await connectFromSidebar("h1");
+    expect(barHidden()).toBe(true);
+
+    openViaSidebar("h1", "a");
+    expect(hiddenAtMount).toEqual([false]);
+    expect(barHidden()).toBe(false);
+
+    document.querySelector<HTMLButtonElement>('.tile-btn[aria-label="Close terminal"]')!.click();
+    expect(barHidden()).toBe(true);
+  });
+
   // The window's `resize` event comes before the media query changes, so the
   // grid has then measured with the columns of the old view.
   it("a change of the view fits the open terminals to the new area", async () => {

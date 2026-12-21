@@ -3139,7 +3139,7 @@ export function main(): void {
         gridHandle?.refit();
       },
     });
-    touchKeys = mountTouchKeysBar(elements.app, (key) => gridHandle?.sendTouchKey(key));
+    touchKeys = mountTouchKeysBar(elements.app, state, (key) => gridHandle?.sendTouchKey(key));
   }
 
   // --- Errors nobody caught ---------------------------------------------
