@@ -17,19 +17,20 @@ name: Android
 # signing on macOS).
 #
 # A push or pull request that changes only prose does not build, with the
-# same paths as packages.yml: the docs outside docs/release/ and the Markdown
-# files at the root, except THIRD_PARTY_LICENSES.md, which the license
-# selections bind. The store texts in fastlane/ still build. GitHub does not
-# apply path filters to tag pushes: a tag v* always builds. No required check
-# comes from this workflow, so a skipped run blocks no pull request.
-# scripts/release-workflows.test.mjs keeps the lists of both workflows equal.
+# same paths as packages.yml: the docs outside docs/release/, the winget
+# manifests in it and the Markdown files at the root, except
+# THIRD_PARTY_LICENSES.md, which the license selections bind. The store texts
+# in fastlane/ still build. GitHub does not apply path filters to tag pushes:
+# a tag v* always builds. No required check comes from this workflow, so a
+# skipped run blocks no pull request. scripts/release-workflows.test.mjs keeps
+# the lists of both workflows equal.
 on:
   push:
     branches: [main]
     tags: ['v*']
-    paths: ['**', '!docs/**', 'docs/release/**', '!*.md', 'THIRD_PARTY_LICENSES.md']
+    paths: ['**', '!docs/**', 'docs/release/**', '!docs/release/winget/**', '!*.md', 'THIRD_PARTY_LICENSES.md']
   pull_request:
-    paths: ['**', '!docs/**', 'docs/release/**', '!*.md', 'THIRD_PARTY_LICENSES.md']
+    paths: ['**', '!docs/**', 'docs/release/**', '!docs/release/winget/**', '!*.md', 'THIRD_PARTY_LICENSES.md']
   workflow_dispatch:
     inputs:
       release:
