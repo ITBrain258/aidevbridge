@@ -2698,16 +2698,17 @@ export function main(): void {
   let sidebarCollapsed = false;
 
   /** Shows the icon rail exactly when the sidebar is collapsed and the
-   * setting wants it (sidebar spec 2026-11-14 §2.2). The class on `#app`
-   * gives the rail the first column, and `hidden` takes it out of the box
-   * tree and the tab order; both are set only here. Returns whether the grid
-   * area changed. */
+   * setting wants it (sidebar spec 2026-11-14 §2.2), and never in the compact
+   * view, where the switch in the top bar opens the sidebar. The class on
+   * `#app` gives the rail the first column, and `hidden` takes it out of the
+   * box tree and the tab order; both are set only here. Returns whether the
+   * grid area changed. */
   function applySidebarRail(): boolean {
     // Without the rail only the keyboard leads back; styles.css then takes
     // the collapse button out of the footer, so that no click or tap removes
     // the sidebar in a way the same hand cannot undo.
     elements.app.classList.toggle("sidebar-no-rail", !sidebarRail);
-    const show = sidebarCollapsed && sidebarRail;
+    const show = sidebarCollapsed && sidebarRail && !compactShell?.isCompact();
     if (elements.app.classList.contains("sidebar-rail") === show) return false;
     elements.app.classList.toggle("sidebar-rail", show);
     sidebarRailHandle.setHidden(!show);
@@ -3133,6 +3134,10 @@ export function main(): void {
       state,
       waitingCount: () => waitingSessions(state.hosts, statusCurrent).length,
       focusedLabel: focusedSessionLabel,
+      onCompactChange: () => {
+        applySidebarRail();
+        gridHandle?.refit();
+      },
     });
     touchKeys = mountTouchKeysBar(elements.app, (key) => gridHandle?.sendTouchKey(key));
   }

@@ -6285,6 +6285,83 @@ describe("main: loading the settings and writing them debounced (UX spec §9.2)"
   });
 });
 
+// Android spec 2026-10-27 §5: the compact view and the touch key bar, which
+// `main()` mounts on Android only.
+describe("main: on Android", () => {
+  const app = () => document.getElementById("app")!;
+  let compact: boolean;
+  let onQueryChange: () => void;
+
+  function setCompact(value: boolean): void {
+    compact = value;
+    onQueryChange();
+  }
+
+  /** Starts the app on a phone in portrait, with one host that has the
+   * session "a". */
+  async function start(workspace: Partial<WorkspaceDto> = {}): Promise<void> {
+    const ui = uiSettingsDto({ workspace: { ...uiSettingsDto().workspace, expanded: ["s1"], ...workspace } });
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "list_hosts") return Promise.resolve([hostEntry()]);
+      if (command === "ui_settings") return Promise.resolve(ui);
+      if (command === "begin_connect" || command === "connect_host") return Promise.resolve("r1");
+      if (command === "list_sessions") return Promise.resolve(sessionList(["a"]));
+      return Promise.resolve(undefined);
+    });
+    main();
+    await flush();
+  }
+
+  beforeEach(() => {
+    compact = true;
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
+      "Mozilla/5.0 (Linux; Android 16; Pixel 7; wv) AppleWebKit/537.36 Chrome/141.0.0.0 Mobile Safari/537.36",
+    );
+    // jsdom has none; `COMPACT_QUERY` is the only query of the app.
+    vi.stubGlobal("matchMedia", () => ({
+      get matches() { return compact; },
+      addEventListener: (_type: string, listener: () => void) => { onQueryChange = listener; },
+      removeEventListener: () => {},
+    }));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    document.documentElement.classList.remove("compact");
+  });
+
+  // The switch in the top bar opens the sidebar there; the rail would only
+  // redraw unseen with every notification.
+  it("the compact view has no icon rail; a wider window brings it back", async () => {
+    await start({ sidebar_collapsed: true });
+    const rail = document.querySelector<HTMLElement>("#app > .sb-rail")!;
+    expect(app().classList.contains("sidebar-collapsed")).toBe(true);
+    expect(rail.hidden).toBe(true);
+    expect(rail.querySelectorAll(".sb-rail-host")).toHaveLength(0);
+    expect(app().classList.contains("sidebar-rail")).toBe(false);
+
+    setCompact(false);
+    expect(rail.hidden).toBe(false);
+    expect(rail.querySelectorAll(".sb-rail-host")).toHaveLength(1);
+    expect(app().classList.contains("sidebar-rail")).toBe(true);
+
+    setCompact(true);
+    expect(rail.hidden).toBe(true);
+    expect(app().classList.contains("sidebar-rail")).toBe(false);
+  });
+
+  // The window's `resize` event comes before the media query changes, so the
+  // grid has then measured with the columns of the old view.
+  it("a change of the view fits the open terminals to the new area", async () => {
+    await start();
+    await connectFromSidebar("h1");
+    openViaSidebar("h1", "a");
+    const before = terminalHoisted.refitCountByKey.get("r1/a") ?? 0;
+    setCompact(false);
+    expect(terminalHoisted.refitCountByKey.get("r1/a")).toBe(before + 1);
+  });
+});
+
 // Sidebar spec 2026-11-14 §2 and §3: the collapse button in the footer, the
 // icon rail of the collapsed sidebar with its setting, and the brand mark in
 // the footer.

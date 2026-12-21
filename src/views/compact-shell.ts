@@ -39,6 +39,9 @@ export interface CompactShellOptions {
   /** The header bar's title for the session in the focused tile, `null`
    * without one. */
   focusedLabel(): string | null;
+  /** The view has become compact, or is no longer: the classes are set, and
+   * the grid has another area. Not called for the state at the mount. */
+  onCompactChange(): void;
   /** For tests: the media query match. */
   matchMedia?: (query: string) => MediaQueryList;
   /** For tests: Android's back gesture. */
@@ -149,6 +152,7 @@ export function mountCompactShell(opts: CompactShellOptions): CompactShellHandle
     if (compact()) keepOneTile();
     else releaseMaximize();
     render();
+    opts.onCompactChange();
   }
 
   function render(): void {

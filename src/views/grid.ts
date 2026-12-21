@@ -2219,8 +2219,9 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
 
   return {
     // The sidebar has been released after a drag, collapsed or expanded, the
-    // icon rail came or went, or the stored width arrived (`main.ts`): a new
-    // area, a new layout, and every visible tile through the debounced path.
+    // icon rail or the compact view came or went, or the stored width arrived
+    // (`main.ts`): a new area, a new layout, and every visible tile through
+    // the debounced path.
     refit() {
       if (disposed) return;
       updateLayout();

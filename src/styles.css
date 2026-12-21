@@ -614,11 +614,10 @@ textarea,
   display: none;
 }
 
-/* The switch in the top bar opens and closes the drawer: neither the
-   collapse button in the foot nor the icon rail has a job here. With the
-   rail out of the box tree, `#app.compact` keeps its single column. */
-#app.compact .sb-collapse,
-#app.compact .sb-rail {
+/* The switch in the top bar opens and closes the drawer: the collapse
+   button in the foot has no job here. The icon rail has none either;
+   `main.ts` does not show it in this view. */
+#app.compact .sb-collapse {
   display: none;
 }
 
@@ -628,10 +627,6 @@ textarea,
    no way to get it back. Ctrl+Shift+B still collapses and expands. */
 #app.sidebar-no-rail .sb-collapse {
   display: none;
-}
-
-#app.compact.sidebar-rail {
-  grid-template-columns: 1fr;
 }
 
 /* On the phone every tile is narrow, and it cannot get wider: the "narrow"

@@ -38,8 +38,8 @@ export interface SidebarRailOptions {
 export interface SidebarRailHandle {
   /** While hidden, the rail does not redraw; when shown, it catches up. */
   setHidden(hidden: boolean): void;
-  /** Puts the focus on the expand button. `false` when the rail is not
-   * visible: hidden, or in the compact view. */
+  /** Puts the focus on the expand button; `false` while the rail is
+   * hidden. */
   focusExpand(): boolean;
   /** Is `node` in the rail? For callers that need to know whether the focus
    * disappears with it. */
@@ -284,9 +284,7 @@ export function mountSidebarRail(after: HTMLElement, state: AppState, opts: Side
     focusExpand() {
       if (disposed || hidden) return false;
       expandButton.focus();
-      // In the compact view the stylesheet takes the rail out of the box
-      // tree; a button without a box takes no focus.
-      return document.activeElement === expandButton;
+      return true;
     },
     contains(node) {
       return node !== null && root.contains(node);
