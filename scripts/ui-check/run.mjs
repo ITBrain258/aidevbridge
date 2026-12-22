@@ -49,7 +49,10 @@ for (const { name, scene, run } of chosen) {
     result = { problems: [{ what: "the scenario", expected: "to run to its end", seen: error.message }] };
   }
   const { problems, known = [] } = result;
-  for (const id of known) seen.add(id);
+  for (const id of new Set(known)) {
+    if (KNOWN[id]) seen.add(id);
+    else problems.push({ what: "a finding without an entry in KNOWN (scenarios.mjs)", expected: "none", seen: id });
+  }
   if (problems.length > 0) failed++;
   console.log(`${problems.length > 0 ? "FAIL " : "ok   "} ${name} (${((Date.now() - start) / 1000).toFixed(1)} s)`);
   for (const { what, expected, seen } of problems) console.log(`        ${what}\n          expected: ${expected}\n          seen:     ${seen}`);

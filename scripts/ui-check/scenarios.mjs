@@ -419,7 +419,7 @@ export const KNOWN = {
   "stale sign": "the sign of an out-of-date status is dimmed to below 3:1; the words next to it (\"As of ...\") are not",
   "filled signs": "contrast mode drops the signs drawn by a fill; the words next to them stay (docs/abnahme-handarbeit.md)",
   "cards without a name": "the buttons of every host card and every tile have the same names, and no group in the accessibility tree names the host or the session",
-  "session rows without a name": "End session has the same name on every session row, and nothing in the accessibility tree names the session",
+  "session rows without a name": "the buttons of every session row (\"End session...\", \"Close terminal\") have the same names, and no group in the accessibility tree names the session",
 };
 
 /** @type {Scenario[]} */
