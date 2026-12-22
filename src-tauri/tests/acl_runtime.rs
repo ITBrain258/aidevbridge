@@ -204,7 +204,8 @@ fn a_command_without_an_allow_entry_is_actually_denied() {
 /// - `listen`/`unlisten`: `@tauri-apps/api/event` (`src/main.ts`,
 ///   `src/terminal.ts`, `src/views/host-key-prompt.ts`).
 /// - `set_title`/`request_user_attention`: `getCurrentWindow()` in
-///   `src/main.ts`.
+///   `src/views/announcements.ts`; `src/main.ts` ends the attention request
+///   when the window gets the focus.
 /// - `dialog|open`: `@tauri-apps/plugin-dialog` in `src/views/host-form.ts`.
 /// - `app|register_listener`/`app|remove_listener`: `onBackButtonPress` from
 ///   `@tauri-apps/api/app` in `src/views/compact-shell.ts` (on Android the
