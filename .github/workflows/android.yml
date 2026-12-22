@@ -142,17 +142,17 @@ jobs:
           else
             printf 'aidevbridge preview build of commit %s.\n\nThis build is for testing and not for distribution. It does not carry the\nthird-party license texts; release builds do, in this folder.\n' "$GITHUB_SHA" > "$assets/README.txt"
           fi
-      # Maven Central answers 429 (too many requests) to some runners, because
-      # it counts per address and they share theirs. Gradle's retries
-      # (gradle.properties) come from the same address and run out. With the
-      # modules of an earlier run in place, the build does not ask Maven
-      # Central. A release takes them too: Gradle checks each file against
+      # Maven Central answers 429 (too many requests) to some runners, and
+      # Gradle's retries (gradle.properties) run out. With the modules of an
+      # earlier run in place, the build does not ask Maven Central for them. A
+      # release takes them too: Gradle checks each file against
       # verification-metadata.xml, wherever it comes from.
       - name: Keep the modules that Gradle downloads
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.gradle/caches/modules-2
           key: gradle-modules-${{ hashFiles('src-tauri/gen/android/gradle/**') }}
+          restore-keys: gradle-modules-
       - name: Build
         run: |
           set -euo pipefail
