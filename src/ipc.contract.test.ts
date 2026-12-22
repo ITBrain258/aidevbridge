@@ -93,7 +93,7 @@ function rustCommands(): RustCommand[] {
       offset += line.length + 1;
     }
     for (let i = 0; i < lines.length; i++) {
-      if (lines[i].trim() !== "#[tauri::command]") continue;
+      if (!/^#\[tauri::command(\(async\))?\]$/.test(lines[i].trim())) continue;
       let j = i + 1;
       while (j < lines.length && /^\s*(?:#\[|\/\/)/.test(lines[j])) j++;
       const signature = /^\s*(?:pub(?:\([^)]*\))? )?(?:async )?fn (\w+)[^(]*\(/.exec(lines[j] ?? "");
