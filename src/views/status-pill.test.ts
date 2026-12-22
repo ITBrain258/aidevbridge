@@ -67,7 +67,7 @@ describe("buildStatusPill", () => {
     expect(box.querySelector(".ag.ag-idle")).not.toBeNull();
   });
 
-  it("draws a stale pill neutral, with the faded shape of the last value", () => {
+  it("draws a stale pill neutral, with the shape of the last value", () => {
     const pill = buildStatusPill({ kind: "stale", shape: "waiting", word: "As of 14:02", title: "t" });
     expect(pill.className).toBe("st st-stale");
     expect(pill.querySelector(".ag.ag-waiting.ag-stale")).not.toBeNull();

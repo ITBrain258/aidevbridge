@@ -61,6 +61,13 @@ Der Schleier ist durchscheinend, damit die Pille auf jeder Fläche sichtbar blei
 
 Die Kontrastprüfung (`styles.test.ts`) rechnet für alle 42 Farbkombinationen: das Wort auf dem Schleier über Karte, Panel, Zeile unter dem Zeiger und fokussiertem Kachelkopf (4,5:1) und die Zeichen dort als Grafik (3:1).
 
+**Addendum 2026-12-22:** The sign of an out-of-date status is no longer faded
+("blass" in the UI v2 spec). At 45 % it fell to about 2:1, and the grey diamond
+of "Idle" would need an opacity of 0.92 on the chosen row to keep 3:1, which
+looks like a current one. It is now drawn in `--ab-text-muted` in every shape,
+and the pill has a dashed edge in the same grey, which also marks it where the
+word is hidden (§3.4, narrow tiles). `scripts/ui-check` holds the 3:1.
+
 ### 3.3 Session ohne Kachel
 
 Eine nicht geöffnete Session zeigte links den Ring von „Offline“, obwohl sie auf einem verbundenen Host läuft. Sie trägt jetzt einen kleinen grauen Punkt (`ind-closed`), der den Platz der Kachelnummer hält. Er ist als Rahmen gezeichnet, nicht als Fläche, und bleibt so im Windows-Kontrastdesign sichtbar. Das Wort „Not open“ steht wie bisher in der Zeile, sichtbar, wenn die Session keinen Agentenstatus hat.

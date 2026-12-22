@@ -81,7 +81,15 @@ export const everyState = scene(
         { id: 6, name: "unknown", status: "unknown" },
       ],
     },
-    { id: "stale", poll: "control_unavailable", sessions: [{ id: 11, name: "stale", status: "idle" }] },
+    {
+      id: "stale",
+      poll: "control_unavailable",
+      sessions: [
+        { id: 11, name: "stale", status: "idle" },
+        { id: 12, name: "stale-busy", status: "busy" },
+        { id: 13, name: "stale-waiting", status: "waiting" },
+      ],
+    },
     { id: "empty", sessions: [] },
     { id: "collapsed", sessions: [{ id: 21, name: "hidden", status: "waiting" }] },
     { id: "counted", sessions: [{ id: 31, name: "hidden", status: "idle" }] },

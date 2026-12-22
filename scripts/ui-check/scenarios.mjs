@@ -267,18 +267,10 @@ const views = [
   },
 ];
 
-/** The dimmed sign of an out-of-date status. Its worst contrast today is
- * 2.0:1; anything lower is a new finding.
- * @param {{ name: string, ratio: number }} found */
-const isStaleSign = ({ name, ratio }) => name.includes("ag-stale") && ratio >= 1.9;
-
 /** @param {Page} page @returns {Promise<Result>} */
 async function contrastInEveryVariant(page) {
   const { low, variants } = await page.evaluate(`(() => { const variants = uiCheck.variants(); return { low: uiCheck.lowContrasts(variants), variants: variants.length }; })()`);
-  return {
-    problems: [...compare("themes x accents", 6 * 7, variants), ...low.filter((found) => !isStaleSign(found)).map(tooLow)],
-    known: low.some(isStaleSign) ? ["stale sign"] : [],
-  };
+  return { problems: [...compare("themes x accents", 6 * 7, variants), ...low.map(tooLow)] };
 }
 
 /** @param {{ kind: string, name: string, least: number, ratio: number, variant: string, count: number }} found @returns {Problem} */
@@ -408,7 +400,6 @@ const viewIsReadable = ({ name, scene = everyState, open, chosen = {} }) => ({
 /** What the views show and the check lets pass, each with its reason. A full
  * run fails when one of them no longer occurs. @type {Record<string, string>} */
 export const KNOWN = {
-  "stale sign": "the sign of an out-of-date status is dimmed to below 3:1; the words next to it (\"As of ...\") are not",
   "filled signs": "contrast mode drops the signs drawn by a fill; the words next to them stay (docs/abnahme-handarbeit.md)",
 };
 
