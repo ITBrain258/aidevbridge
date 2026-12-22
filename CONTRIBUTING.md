@@ -77,6 +77,18 @@ These checks need no SSH host. Tests that would need one return early, print
 a line starting with `SKIP` (visible with `-- --nocapture`) and still count
 as passed, so a green run does not prove a real SSH connection.
 
+If you change the interface, also run
+
+```sh
+node scripts/ui-check/run.mjs
+```
+
+It builds the frontend and checks it in a headless Microsoft Edge or Google
+Chrome (or the browser in `AIDEVBRIDGE_BROWSER`), with sample data and without
+a host: which host an action hits, the waiting lane at narrow widths, the
+contrast in every theme and accent, Windows contrast mode and the names in the
+accessibility tree. The CI job `ui` runs it on Linux.
+
 There are no packages for Linux desktops, but the Rust checks, the frontend
 tests and the build from these checks also run on Linux, as in the CI. The
 Rust checks need the packages that the step "Install Linux dependencies for

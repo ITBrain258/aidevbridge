@@ -10,12 +10,13 @@
 // new dependencies. The version in the image comes from package.json, the
 // commit from the tag of that version (from HEAD if there is no tag yet).
 // Run it again after a release that changes the UI.
-import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createServer } from "vite";
+import { openPage, startBrowser } from "../headless-browser.mjs";
 import { desktopScene, phoneScene, waitingSteps } from "./scenes.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -33,127 +34,21 @@ function tagCommit() {
   }
 }
 
-function findBrowser() {
-  const candidates = [
-    process.env.AIDEVBRIDGE_BROWSER,
-    "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
-    "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
-    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    "/usr/bin/google-chrome",
-    "/usr/bin/chromium",
-  ];
-  const found = candidates.find((path) => path && existsSync(path));
-  if (!found) throw new Error("Kein Browser gefunden; AIDEVBRIDGE_BROWSER setzen.");
-  return found;
-}
-
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
-async function startBrowser() {
-  const profile = mkdtempSync(join(tmpdir(), "aidevbridge-readme-images-"));
-  // The double density comes as a start option, not from emulation: with an
-  // emulated factor, the WebGL renderer of xterm.js draws twice as large.
-  const child = spawn(
-    findBrowser(),
-    ["--headless=new", "--hide-scrollbars", "--force-device-scale-factor=2", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"],
-    { stdio: "ignore" },
-  );
-  const portFile = join(profile, "DevToolsActivePort");
-  for (let i = 0; i < 100 && !existsSync(portFile); i++) await sleep(100);
-  const [port] = readFileSync(portFile, "utf8").split("\n");
-  const info = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
-  const socket = new WebSocket(info.webSocketDebuggerUrl);
-  await new Promise((done, fail) => {
-    socket.addEventListener("open", done, { once: true });
-    socket.addEventListener("error", fail, { once: true });
-  });
-  let nextId = 1;
-  const waiting = new Map();
-  socket.addEventListener("message", ({ data }) => {
-    const message = JSON.parse(data);
-    const pending = waiting.get(message.id);
-    if (!pending) return;
-    waiting.delete(message.id);
-    if (message.error) pending.fail(new Error(`${pending.method}: ${message.error.message}`));
-    else pending.done(message.result);
-  });
-  const send = (method, params = {}, sessionId) =>
-    new Promise((done, fail) => {
-      const id = nextId++;
-      waiting.set(id, { done, fail, method });
-      socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
-    });
-  return {
-    send,
-    async close() {
-      socket.close();
-      child.kill();
-      await sleep(300);
-      try {
-        rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-      } catch {
-        // Edge sometimes holds on to the profile folder for a moment; it is
-        // in the temp folder anyway.
-      }
-    },
-  };
-}
+const rect = (page, selector) =>
+  page.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`);
 
-async function openPage(browser, { width, height, userAgent, touch = false, init = "" }) {
-  const { targetId } = await browser.send("Target.createTarget", { url: "about:blank" });
-  const { sessionId } = await browser.send("Target.attachToTarget", { targetId, flatten: true });
-  const send = (method, params) => browser.send(method, params, sessionId);
-  await send("Page.enable");
-  await send("Runtime.enable");
-  await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 0, mobile: false });
-  if (userAgent) await send("Emulation.setUserAgentOverride", { userAgent });
-  if (touch) await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
-  await send("Emulation.setDefaultBackgroundColorOverride", { color: { r: 0, g: 0, b: 0, a: 0 } });
-  if (init) await send("Page.addScriptToEvaluateOnNewDocument", { source: init });
-  return {
-    send,
-    goto: (url) => send("Page.navigate", { url }),
-    async evaluate(expression) {
-      const { result, exceptionDetails } = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
-      if (exceptionDetails) throw new Error(`${expression}: ${exceptionDetails.exception?.description ?? exceptionDetails.text}`);
-      return result.value;
-    },
-    async waitFor(expression, what = expression, timeoutMs = 20000) {
-      const end = Date.now() + timeoutMs;
-      while (Date.now() < end) {
-        if (await this.evaluate(expression)) return;
-        await sleep(100);
-      }
-      throw new Error(`Zeitueberschreitung: ${what}`);
-    },
-    async press(key, code, windowsVirtualKeyCode, modifiers = 0) {
-      const base = { key, code, windowsVirtualKeyCode, modifiers };
-      await send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...base });
-      await send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
-    },
-    async click(x, y) {
-      const base = { x, y, button: "left", clickCount: 1 };
-      await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
-      await send("Input.dispatchMouseEvent", { type: "mousePressed", ...base });
-      await send("Input.dispatchMouseEvent", { type: "mouseReleased", ...base });
-    },
-    async rect(selector) {
-      return this.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`);
-    },
-    /** `outScale` 0.5 gives an image in CSS pixels instead of double density. */
-    async shot(target, clip, outScale = 1) {
-      const { data } = await send("Page.captureScreenshot", {
-        format: "png",
-        captureBeyondViewport: false,
-        ...(clip ? { clip: { ...clip, scale: outScale } } : {}),
-      });
-      mkdirSync(dirname(target), { recursive: true });
-      writeFileSync(target, Buffer.from(data, "base64"));
-      if (target.startsWith(root)) console.log(target.slice(root.length + 1).replaceAll("\\", "/"));
-    },
-    close: () => browser.send("Target.closeTarget", { targetId }),
-  };
+/** `outScale` 0.5 gives an image in CSS pixels instead of double density. */
+async function shot(page, target, clip, outScale = 1) {
+  const { data } = await page.send("Page.captureScreenshot", {
+    format: "png",
+    captureBeyondViewport: false,
+    ...(clip ? { clip: { ...clip, scale: outScale } } : {}),
+  });
+  mkdirSync(dirname(target), { recursive: true });
+  writeFileSync(target, Buffer.from(data, "base64"));
+  if (target.startsWith(root)) console.log(target.slice(root.length + 1).replaceAll("\\", "/"));
 }
 
 function appInit(scene) {
@@ -191,7 +86,7 @@ async function openApp(browser, url, scene, viewport) {
 
 /** Focuses the first tile; the redraw also shows the waiting times in the lane. */
 async function focusFirstTile(page) {
-  const box = await page.rect(".tile .xterm-screen");
+  const box = await rect(page, ".tile .xterm-screen");
   await page.click(box.x + box.width / 2, box.y + box.height - 40);
   await sleep(500);
 }
@@ -215,7 +110,7 @@ async function renderTemplate(browser, template, viewport, target, query = {}, o
   await page.waitFor(`document.readyState === 'complete' && [...document.images].every((img) => img.complete && img.naturalWidth > 0)`, template);
   await page.evaluate(`document.fonts.ready.then(() => true)`);
   await sleep(200);
-  await page.shot(target, { x: 0, y: 0, width: viewport.width, height: viewport.height }, outScale);
+  await shot(page, target, { x: 0, y: 0, width: viewport.width, height: viewport.height }, outScale);
   await page.close();
 }
 
@@ -224,7 +119,7 @@ export const renderers = {
     const page = await openApp(browser, url, desktopScene, DESKTOP);
     await focusFirstTile(page);
     const raw = join(temp, "hero-raw.png");
-    await page.shot(raw);
+    await shot(page, raw);
     const title = await page.evaluate("document.title");
     await page.close();
     await renderTemplate(browser, "window-frame.html", { width: DESKTOP.width + 2, height: DESKTOP.height + 38 }, join(images, "hero.png"), {
@@ -236,20 +131,20 @@ export const renderers = {
   async details({ browser, url }) {
     const page = await openApp(browser, url, desktopScene, DESKTOP);
     await focusFirstTile(page);
-    const sidebar = await page.rect("#sidebar");
+    const sidebar = await rect(page, "#sidebar");
     // Down to below the last host block: every host shows its row of action
     // buttons (`.host-actions`, status display spec 2026-11-14 §2), so a fixed
     // height would cut through the middle of a block.
     const lastHost = await page.evaluate(`Math.max(...[...document.querySelectorAll("#sidebar .sb-host-block")].map((block) => block.getBoundingClientRect().bottom))`);
-    await page.shot(join(images, "waiting-lane.png"), { x: sidebar.x, y: sidebar.y, width: sidebar.width + 2, height: Math.ceil(lastHost - sidebar.y) + 10 });
+    await shot(page, join(images, "waiting-lane.png"), { x: sidebar.x, y: sidebar.y, width: sidebar.width + 2, height: Math.ceil(lastHost - sidebar.y) + 10 });
 
     await page.press("P", "KeyP", 80, 10);
     await page.waitFor(`document.querySelector('.quick-open-input') !== null`, "Schnelloeffnen");
     await page.send("Input.insertText", { text: "build" });
     await sleep(300);
-    const quick = await page.rect(".quick-open");
+    const quick = await rect(page, ".quick-open");
     const margin = 10;
-    await page.shot(join(images, "quick-open.png"), { x: quick.x - margin, y: quick.y - margin, width: quick.width + 2 * margin, height: quick.height + 2 * margin });
+    await shot(page, join(images, "quick-open.png"), { x: quick.x - margin, y: quick.y - margin, width: quick.width + 2 * margin, height: quick.height + 2 * margin });
     await page.press("Escape", "Escape", 27);
     await sleep(200);
 
@@ -261,9 +156,9 @@ export const renderers = {
     // Down to below the "Theme" card with the six themes and the accent row
     // (appearance spec 2026-12-14 §5); the "Sidebar" card below it is left
     // out.
-    const dialog = await page.rect(".settings-view");
-    const themes = await page.rect(".settings-appearance > .settings-card:first-child");
-    await page.shot(join(images, "themes.png"), { ...dialog, height: themes.y + themes.height - dialog.y + 12 });
+    const dialog = await rect(page, ".settings-view");
+    const themes = await rect(page, ".settings-appearance > .settings-card:first-child");
+    await shot(page, join(images, "themes.png"), { ...dialog, height: themes.y + themes.height - dialog.y + 12 });
     await page.close();
   },
 
@@ -271,10 +166,10 @@ export const renderers = {
     const shots = [join(temp, "phone-1.png"), join(temp, "phone-2.png"), join(temp, "phone-3.png")];
     const page = await openApp(browser, url, phoneScene, PHONE);
     await focusFirstTile(page);
-    await page.shot(shots[0]);
+    await shot(page, shots[0]);
     await page.evaluate(`document.querySelector('.compact-bar-toggle').click()`);
     await sleep(500);
-    await page.shot(shots[1]);
+    await shot(page, shots[1]);
     await page.evaluate(clickByText("button", "Add host"));
     await page.waitFor(`document.querySelector('select[name=auth]') !== null`, "Hostformular");
     await page.evaluate(`(() => {
@@ -293,7 +188,7 @@ export const renderers = {
     await sleep(500);
     await page.evaluate(`document.activeElement?.blur()`);
     await sleep(200);
-    await page.shot(shots[2]);
+    await shot(page, shots[2]);
     await page.close();
     for (const locale of readdirSync(stores)) {
       shots.forEach((shot, index) => {
@@ -330,7 +225,9 @@ async function main() {
   });
   await server.listen();
   const url = server.resolvedUrls.local[0];
-  const browser = await startBrowser();
+  // The double density comes as a start option, not from emulation: with an
+  // emulated factor, the WebGL renderer of xterm.js draws twice as large.
+  const browser = await startBrowser(["--hide-scrollbars", "--force-device-scale-factor=2"]);
   const temp = mkdtempSync(join(tmpdir(), "aidevbridge-readme-shots-"));
   try {
     for (const [name, render] of Object.entries(renderers)) {
