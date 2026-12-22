@@ -359,8 +359,8 @@ describe("IPC contract: invoke calls against the Tauri commands", () => {
       const command = byName.get(call.name);
       return command ? compare(call, command.params, `${call.file}:${call.line} ${call.name}`) : [];
     });
-    // The one gap: `writeUiSettings` (`main.ts`) gets its patch as a
-    // parameter, so the call does not show its fields.
+    // The one gap: `writeUiSettings` (`state/ui-settings.ts`) gets its patch
+    // as a parameter, so the call does not show its fields.
     expect(problems).toEqual([expect.stringMatching(/ ui_settings patch: cannot read patch$/)]);
   });
 

@@ -405,9 +405,9 @@ beforeEach(() => {
   });
   setupDom();
   // The default mock answers `ui_settings` with `undefined`, and
-  // `loadStoredSettings` (main.ts) warns exactly then. Without this stub
-  // every test that never mentions `ui_settings` would write a warning into
-  // the test log.
+  // `loadStoredSettings` (`state/ui-settings.ts`) warns exactly then. Without
+  // this stub every test that never mentions `ui_settings` would write a
+  // warning into the test log.
   vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 

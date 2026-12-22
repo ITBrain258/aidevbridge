@@ -70,13 +70,12 @@ import type {
   StatusPollDto,
   StatusPollsDto,
 } from "./views/types";
-import { applyTheme, currentTheme, isThemeId, normalizeTheme, onThemeApplied, readCachedTheme, type ThemeId } from "./theme";
+import { applyTheme, currentTheme, onThemeApplied, readCachedTheme } from "./theme";
 import type { FontSizeChange } from "./keymap";
-import { DEFAULT_TERMINAL_FONT_SIZE, onTerminalPrefsChanged, setTerminalPrefs, terminalPrefs } from "./terminal-prefs";
-import { createUiSettingsSync } from "./state/ui-settings-sync";
+import { DEFAULT_TERMINAL_FONT_SIZE, setTerminalPrefs, terminalPrefs } from "./terminal-prefs";
+import { createUiSettings } from "./state/ui-settings";
 import { mountSettingsDialog, type SettingsSectionId } from "./views/settings-dialog";
 import { openQuickOpen, quickOpenItems, quickOpenLabels, type QuickOpenItem } from "./views/quick-open";
-import type { UiSettingsDto } from "./views/types";
 import { isAndroid } from "./platform";
 import { knownHostsName } from "./views/known-hosts-name";
 import { mountCompactShell, type CompactShellHandle } from "./views/compact-shell";
@@ -261,10 +260,6 @@ export function main(): void {
     return null;
   }
 
-  /** The raw value from settings.toml when it was no known theme (the
-   * settings dialog shows a hint, colour choice spec 2026-09-14 §6). */
-  let unknownStoredTheme: string | null = null;
-
   // UI v2 spec §12.2: every theme change reaches the open tiles, without
   // fit() and without a resize. The unsubscribe function is not called, not
   // even by `stopBackgroundWork`: the app runs `main()` once, and the
@@ -273,151 +268,33 @@ export function main(): void {
   const offThemeApplied = onThemeApplied((theme) => gridHandle?.applyTerminalTheme(theme));
   void offThemeApplied;
 
-  /** "Restore hosts and terminals" (`ui.restore_workspace`, UX spec §7.2,
-   * §9.1); the default until `ui_settings` answers. */
-  let restoreWorkspace = true;
-  /** "Icon rail when collapsed" (`ui.sidebar_rail`, sidebar spec 2026-11-14
-   * §2.3): the collapsed sidebar leaves a narrow icon rail. Off hides the
-   * sidebar completely. The default until `ui_settings` answers. */
-  let sidebarRail = true;
-  /** The path of settings.toml for About (UX spec §9.1), from the first
-   * answer of `ui_settings`; `null` until it comes. */
-  let settingsPath: string | null = null;
-  /** Has the user chosen the sidebar width in this run already (UX spec
-   * §7.8)? Then a stored width that arrives later no longer replaces it; the
-   * user's width is the one saved anyway. */
-  let sidebarWidthChosen = false;
-
-  // Each write of `ui_settings` from this window goes out only once the
-  // previous one has been answered. The backend writes on the blocking pool
-  // and keeps no order there: two calls in quick succession, say two theme
-  // changes, could overtake each other, and the older value would end up in
-  // `settings.toml`.
-  let uiSettingsWrites: Promise<unknown> = Promise.resolve();
-  function writeUiSettings(patch: Record<string, unknown>): Promise<UiSettingsDto> {
-    const write = uiSettingsWrites.then(() => invoke<UiSettingsDto>("ui_settings", { patch }));
-    uiSettingsWrites = write.catch(() => {});
-    return write;
-  }
-
-  // UX spec §9.2: the [ui] fields go out debounced, with only the changed
-  // fields (`state/ui-settings-sync.ts`). The theme has its own path
-  // (`persistTheme`), and `workspaceSync` writes the workspace.
-  const uiSettingsSync = createUiSettingsSync((patch) => writeUiSettings(patch));
-
   // UX spec §7.1: the workspace goes out debounced as a whole snapshot, with
   // a writer of its own next to the one for the [ui] fields. Both send
-  // partial patches, one after the other through `writeUiSettings`. It writes
+  // partial patches, one after the other through `uiSettings.write`. It writes
   // nothing until `start` (from `bootstrap`), and never without a state read
   // from the file.
   const workspaceSync = createWorkspaceSync({
     state,
-    write: (snapshot) => writeUiSettings({ workspace: snapshot }).then(() => {}),
-    // `sidebarCollapsed` is declared further down; it is read only after
-    // `start`.
+    // `uiSettings` and `sidebarCollapsed` are declared further down; both are
+    // used only after `start`.
+    write: (snapshot) => uiSettings.write({ workspace: snapshot }).then(() => {}),
     sidebarCollapsed: () => sidebarCollapsed,
     setSidebarCollapsed: (collapsed) => setSidebarCollapsed(collapsed),
   });
   state.subscribe(() => workspaceSync.changed());
 
-  // UX spec §6.7: a new font size reaches every open tile, whoever changed it
-  // (Ctrl+mouse wheel in `terminal.ts`, the keys, the settings). A tile
-  // mounted later reads it itself when it is built. Every change of the
-  // terminal settings goes to the writer. Unlike the theme listener, this one
-  // is removed (`stopBackgroundWork`): `main()` runs several times in tests,
-  // and an old run would otherwise reach its grid and write as well.
-  let lastPrefs = terminalPrefs();
-  const offTerminalPrefs = onTerminalPrefsChanged((prefs) => {
-    const previous = lastPrefs;
-    lastPrefs = prefs;
-    if (prefs.fontSize !== previous.fontSize) gridHandle?.applyTerminalFontSize(prefs.fontSize);
-    uiSettingsSync.prefsChanged(previous, prefs);
-  });
-
-  /** UI v2 spec §12.5, UX spec §9.2: reads the stored settings, corrects the
-   * theme taken from localStorage and applies the terminal settings. Without
-   * a usable answer the local values stay (no banner, only console.warn) and
-   * the result is `null`: then the startup restores nothing and never writes
-   * the workspace. Otherwise it returns, from the SAME answer, what the
-   * startup needs for that (UX spec §7.2). */
-  async function loadStoredSettings(): Promise<{ restore: boolean; workspace: unknown } | null> {
-    let dto: Partial<UiSettingsDto> | null | undefined;
-    try {
-      dto = await invoke<UiSettingsDto | null | undefined>("ui_settings", { patch: null });
-    } catch (error) {
-      console.warn(`[settings] ui_settings failed: ${String(error)}`);
-      return null;
-    }
-    if (!dto) {
-      console.warn("[settings] ui_settings returned nothing, keeping the local values");
-      return null;
-    }
-    applyStoredTheme(dto.theme);
-    applyStoredUi(dto);
-    return { restore: restoreWorkspace, workspace: dto.workspace };
-  }
-
-  function applyStoredTheme(raw: unknown): void {
-    if (typeof raw !== "string") {
-      console.warn("[theme] ui_settings returned no theme, keeping the local value");
-      return;
-    }
-    if (isThemeId(raw)) {
-      unknownStoredTheme = null;
-      if (raw !== currentTheme()) applyTheme(raw);
-    } else {
-      unknownStoredTheme = raw;
-      applyTheme(normalizeTheme(raw)); // warns and falls back to turquoise
-    }
-  }
-
-  /** Each field is checked on its own (`ui-settings-sync.ts`): an older or
-   * incomplete answer leaves the other values as they are. The writer learns
-   * the stored state BEFORE `setTerminalPrefs`, so that the echo through the
-   * listener above writes nothing. */
-  function applyStoredUi(dto: Partial<UiSettingsDto>): void {
-    if (typeof dto.settings_path === "string") settingsPath = dto.settings_path;
-    const stored = uiSettingsSync.applyStored(dto);
-    if (stored.fields.restore_workspace !== undefined) restoreWorkspace = stored.fields.restore_workspace;
-    // `applySidebarRail` is declared further down; as with the width, this
-    // runs only after the `await` in `loadStoredSettings`, so after the mount.
-    if (stored.fields.sidebar_rail !== undefined && stored.fields.sidebar_rail !== sidebarRail) {
-      sidebarRail = stored.fields.sidebar_rail;
+  const uiSettings = createUiSettings({
+    applyFontSize: (size) => gridHandle?.applyTerminalFontSize(size),
+    // `applySidebarRail` and `sidebarResize` are declared further down;
+    // both run only after the `await` in `load` or from the settings dialog,
+    // so after the mount.
+    applySidebarRail: () => {
       if (applySidebarRail()) gridHandle?.refit();
-    }
-    setTerminalPrefs(stored.prefs);
-    // UX spec §7.8: the stored width applies as soon as the answer is there,
-    // without `onCommit` (so without a write), and only while the user has
-    // not chosen one in this run. If it comes before the grid, the terminals
-    // measure right when they mount; if the grid is there already, it adapts
-    // once. `sidebarResize` is declared further down; this runs only after
-    // the `await` in `loadStoredSettings`, so after the mount.
-    const width = stored.fields.sidebar_width;
-    if (width !== undefined && !sidebarWidthChosen && sidebarResize.setWidth(width)) gridHandle?.refit();
-  }
-
-  function onRestoreWorkspaceChange(value: boolean): void {
-    restoreWorkspace = value;
-    uiSettingsSync.schedule("restore_workspace", value);
-  }
-
-  function onSidebarRailChange(value: boolean): void {
-    sidebarRail = value;
-    uiSettingsSync.schedule("sidebar_rail", value);
-    // With the sidebar collapsed, the grid area changes at once, behind the
-    // open dialog.
-    if (applySidebarRail()) gridHandle?.refit();
-  }
-
-  function persistTheme(theme: ThemeId): void {
-    void writeUiSettings({ theme })
-      .then(() => {
-        unknownStoredTheme = null;
-      })
-      .catch((error: unknown) => {
-        console.warn(`[theme] ui_settings write failed: ${String(error)}`);
-      });
-  }
+    },
+    applySidebarWidth: (width) => {
+      if (sidebarResize.setWidth(width)) gridHandle?.refit();
+    },
+  });
 
   /** Opens the settings, on the first section when none is given. The gear
    * buttons, the keyboard and quick open call it without an argument; the
@@ -435,14 +312,14 @@ export function main(): void {
         // when it mounts (see `SettingsDialogOptions`).
         const settings = mountSettingsDialog(container, {
           currentTheme,
-          unknownStoredTheme: () => unknownStoredTheme,
+          unknownStoredTheme: uiSettings.unknownStoredTheme,
           onThemeChange: applyTheme,
-          onPersist: persistTheme,
-          restoreWorkspace: () => restoreWorkspace,
-          onRestoreWorkspaceChange,
-          sidebarRail: () => sidebarRail,
-          onSidebarRailChange,
-          settingsPath: () => settingsPath,
+          onPersist: uiSettings.persistTheme,
+          restoreWorkspace: uiSettings.restoreWorkspace,
+          onRestoreWorkspaceChange: uiSettings.onRestoreWorkspaceChange,
+          sidebarRail: uiSettings.sidebarRail,
+          onSidebarRailChange: uiSettings.onSidebarRailChange,
+          settingsPath: uiSettings.settingsPath,
           initialSection: section,
         });
         return {
@@ -2399,8 +2276,8 @@ export function main(): void {
     // Without the rail only the keyboard leads back; styles.css then takes
     // the collapse button out of the footer, so that no click or tap removes
     // the sidebar in a way the same hand cannot undo.
-    elements.app.classList.toggle("sidebar-no-rail", !sidebarRail);
-    const show = sidebarCollapsed && sidebarRail && !compactShell?.isCompact();
+    elements.app.classList.toggle("sidebar-no-rail", !uiSettings.sidebarRail());
+    const show = sidebarCollapsed && uiSettings.sidebarRail() && !compactShell?.isCompact();
     if (elements.app.classList.contains("sidebar-rail") === show) return false;
     elements.app.classList.toggle("sidebar-rail", show);
     sidebarRailHandle.setHidden(!show);
@@ -2711,9 +2588,8 @@ export function main(): void {
     target: elements.app,
     onInput: () => gridHandle?.relayout(),
     onCommit: (width) => {
-      sidebarWidthChosen = true;
       gridHandle?.refit();
-      uiSettingsSync.schedule("sidebar_width", width);
+      uiSettings.onSidebarWidthChange(width);
     },
   });
 
@@ -2743,10 +2619,9 @@ export function main(): void {
     touchKeys?.dispose();
     sidebarRailHandle.dispose();
     uninstallKeyboard();
-    offTerminalPrefs();
     // A pending write belongs to this run; in the app `main()` runs only
     // once, and in tests it would otherwise write into the next run.
-    uiSettingsSync.dispose();
+    uiSettings.dispose();
     workspaceSync.dispose();
     window.removeEventListener("focus", onWindowFocus);
     window.removeEventListener("online", onOnline);
@@ -2783,7 +2658,7 @@ export function main(): void {
    * least one); the sidebar is already mounted in BOTH cases (UI v2 spec
    * §9.1). Then it restores the workspace (UX spec §7.2). */
   async function bootstrap(): Promise<void> {
-    const storedSettings = loadStoredSettings();
+    const storedSettings = uiSettings.load();
     try {
       await connectionListenersReady;
     } catch {

@@ -475,8 +475,8 @@ pub fn ui_settings_impl(
 /// `settings::update_at` runs concurrent saves one at a time, but does not
 /// keep their order: whoever gets the lock first writes first. So the
 /// frontend sends `ui_settings` only after the answer to the previous call
-/// (`writeUiSettings` in `main.ts`); the host commands come from dialogs
-/// that wait for their answer.
+/// (`writeUiSettings` in `state/ui-settings.ts`); the host commands come from
+/// dialogs that wait for their answer.
 async fn off_main_thread<T: Send + 'static>(
     work: impl FnOnce(&Path) -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
