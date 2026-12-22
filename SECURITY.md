@@ -136,10 +136,10 @@ from the transfer to a new device.
 The app keeps a log file, `aidevbridge.log`, next to `settings.toml` (at
 most two files of 1 MB). It holds the time, the app's version and system,
 connects, disconnects and the connection's state, the codes of errors, the
-kind of system of a host whose check is blocked, and the source line of a
-crash; hosts appear in it only by the app's internal ID for them, never by
-name, address or user name, and it holds no messages, paths or terminal
-contents ([spec](docs/specs/2026-12-19-log-file-design.md)). The app talks
+kind of system of a host whose check is blocked, and the source file and
+line of a crash; hosts appear in it only by the app's internal ID for them,
+never by name, address or user name, and it holds no messages, no paths on
+the device or a host and no terminal contents ([spec](docs/specs/2026-12-19-log-file-design.md)). The app talks
 only SSH, to the hosts you add;
 Ctrl+click on a link opens your default browser. If WebView2 is missing, the
 setup EXE and the MSI download Microsoft's WebView2 bootstrapper and run it,

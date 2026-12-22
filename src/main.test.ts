@@ -828,6 +828,35 @@ describe("main: control health and inventory, kept apart", () => {
       expect(notice()).toBeNull();
     }
   });
+
+  it.each(["transport", "control"] as const)("offers only Back once the first run has lost its %s connection: Check again asks on the same one", async (kind) => {
+    invokeMock.mockImplementation((command: string) => {
+      if (["list_hosts", "list_ssh_keys", "suggest_hosts"].includes(command)) return Promise.resolve([]);
+      if (command === "begin_connect" || command === "connect_host") return Promise.resolve("r-first");
+      if (command === "run_preflight") return Promise.reject("The SSH command failed (exec, channel closed).");
+      return Promise.resolve();
+    });
+    main();
+    await flush();
+    const view = document.querySelector<HTMLElement>("#grid .host-form-view")!;
+    fillHostForm(view, "10.0.0.1", "m", "22");
+    chooseAgentAuth(view);
+    view.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await flush();
+    const offered = () => Array.from(document.querySelectorAll<HTMLButtonElement>(".first-run-preflight-actions button"))
+      .filter((button) => !button.hidden).map((button) => button.textContent);
+    expect(offered()).toEqual(["Back", "Check again"]);
+
+    if (kind === "transport") emitTransportLost("r-first");
+    else emitControlState("r-first", 0, "degraded");
+    document.querySelector<HTMLButtonElement>(".first-run-recheck")!.click();
+    await flush();
+    expect(offered()).toEqual(["Back"]);
+    expect(document.activeElement?.textContent).toBe("Back");
+    expect(document.querySelector(".first-run-preflight > p[role=alert]")!.textContent).toBe(
+      "The connection to 10.0.0.1 was lost. Go back and connect again.",
+    );
+  });
 });
 
 describe("main: recovery and connection lifetime", () => {
@@ -6257,6 +6286,104 @@ describe("main: loading the settings and writing them debounced (UX spec §9.2)"
   });
 });
 
+// Android spec 2026-10-27 §5: the compact view and the touch key bar, which
+// `main()` mounts on Android only.
+describe("main: on Android", () => {
+  const app = () => document.getElementById("app")!;
+  let compact: boolean;
+  let onQueryChange: () => void;
+
+  function setCompact(value: boolean): void {
+    compact = value;
+    onQueryChange();
+  }
+
+  /** Starts the app on a phone in portrait, with one host that has the
+   * session "a". */
+  async function start(workspace: Partial<WorkspaceDto> = {}): Promise<void> {
+    const ui = uiSettingsDto({ workspace: { ...uiSettingsDto().workspace, expanded: ["s1"], ...workspace } });
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "list_hosts") return Promise.resolve([hostEntry()]);
+      if (command === "ui_settings") return Promise.resolve(ui);
+      if (command === "begin_connect" || command === "connect_host") return Promise.resolve("r1");
+      if (command === "list_sessions") return Promise.resolve(sessionList(["a"]));
+      return Promise.resolve(undefined);
+    });
+    main();
+    await flush();
+  }
+
+  beforeEach(() => {
+    compact = true;
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
+      "Mozilla/5.0 (Linux; Android 16; Pixel 7; wv) AppleWebKit/537.36 Chrome/141.0.0.0 Mobile Safari/537.36",
+    );
+    // jsdom has none; `COMPACT_QUERY` is the only query of the app.
+    vi.stubGlobal("matchMedia", () => ({
+      get matches() { return compact; },
+      addEventListener: (_type: string, listener: () => void) => { onQueryChange = listener; },
+      removeEventListener: () => {},
+    }));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    document.documentElement.classList.remove("compact");
+  });
+
+  // The switch in the top bar opens the sidebar there; the rail would only
+  // redraw unseen with every notification.
+  it("the compact view has no icon rail; a wider window brings it back", async () => {
+    await start({ sidebar_collapsed: true });
+    const rail = document.querySelector<HTMLElement>("#app > .sb-rail")!;
+    expect(app().classList.contains("sidebar-collapsed")).toBe(true);
+    expect(rail.hidden).toBe(true);
+    expect(rail.querySelectorAll(".sb-rail-host")).toHaveLength(0);
+    expect(app().classList.contains("sidebar-rail")).toBe(false);
+
+    setCompact(false);
+    expect(rail.hidden).toBe(false);
+    expect(rail.querySelectorAll(".sb-rail-host")).toHaveLength(1);
+    expect(app().classList.contains("sidebar-rail")).toBe(true);
+
+    setCompact(true);
+    expect(rail.hidden).toBe(true);
+    expect(app().classList.contains("sidebar-rail")).toBe(false);
+  });
+
+  // A bar that appeared after the terminal has measured would resize it (Android
+  // spec 2026-10-27 §5.2), and a resize can cost an agent its scrollback.
+  it("the key bar is there only with an open terminal, and before that measures", async () => {
+    const barHidden = () => document.querySelector("#touch-keys")!.hasAttribute("hidden");
+    const hiddenAtMount: boolean[] = [];
+    vi.spyOn(terminalHoisted.mountsByKey, "set").mockImplementation(() => {
+      hiddenAtMount.push(barHidden());
+      return terminalHoisted.mountsByKey;
+    });
+    await start();
+    await connectFromSidebar("h1");
+    expect(barHidden()).toBe(true);
+
+    openViaSidebar("h1", "a");
+    expect(hiddenAtMount).toEqual([false]);
+    expect(barHidden()).toBe(false);
+
+    document.querySelector<HTMLButtonElement>('.tile-btn[aria-label="Close terminal"]')!.click();
+    expect(barHidden()).toBe(true);
+  });
+
+  // The window's `resize` event comes before the media query changes, so the
+  // grid has then measured with the columns of the old view.
+  it("a change of the view fits the open terminals to the new area", async () => {
+    await start();
+    await connectFromSidebar("h1");
+    openViaSidebar("h1", "a");
+    const before = terminalHoisted.refitCountByKey.get("r1/a") ?? 0;
+    setCompact(false);
+    expect(terminalHoisted.refitCountByKey.get("r1/a")).toBe(before + 1);
+  });
+});
+
 // Sidebar spec 2026-11-14 §2 and §3: the collapse button in the footer, the
 // icon rail of the collapsed sidebar with its setting, and the brand mark in
 // the footer.
@@ -8856,6 +8983,42 @@ describe("main: remember and restore the workspace (UX spec §7.1-§7.3)", () =>
       expect(calls("connect_host")).toHaveLength(2);
     });
 
+    it("offers no second removal for another saved host with the same name and port", async () => {
+      const key = { hostname: "build.example", auth_kind: "key" as const, key_path: "C:/keys/a" };
+      const first = hostEntry({ ...key, id: "host_1", label: "A" });
+      const second = hostEntry({ ...key, id: "host_2", label: "A2", user: "second", hostname: "Build.example" });
+      const otherPort = hostEntry({ ...key, id: "host_3", label: "A3", port: 2222 });
+      let attempts = 0;
+      await start({
+        hosts: [first, second, otherPort], workspace: { connected: ["host_1", "host_2", "host_3"] },
+        connect: () => (++attempts <= 3 ? Promise.reject(CHANGED) : Promise.resolve("ok")),
+      });
+      expect(calls("connect_host")).toHaveLength(3);
+      await removeOldKey();
+      expect(calls("connect_host")).toHaveLength(4);
+      const notice = (label: string) => hostRow(label).parentElement!.querySelector(".host-notice")!.textContent;
+      expect(notice("A2")).toContain("The old key of build.example was removed. Connect again");
+      expect(notice("A2")).not.toContain("Remove old key…");
+      expect(notice("A3")).toContain("Remove old key…");
+    });
+
+    it("starts no connection while the removal runs: it would still read the old key", async () => {
+      let answer: (value: { removed: number }) => void = () => {};
+      await start({
+        hosts: [KEY_A], workspace: { connected: ["host_a"] }, connect: changedOnce(),
+        forget: () => new Promise((resolve) => { answer = resolve; }),
+      });
+      await removeOldKey();
+      // The question gave the focus to "Retry", where a second Enter lands.
+      expect(document.activeElement).toBe(hostRetryButton("A"));
+      hostRetryButton("A").click();
+      await flush();
+      expect(calls("connect_host")).toHaveLength(1);
+      answer({ removed: 1 });
+      await flush();
+      expect(calls("connect_host")).toHaveLength(2);
+    });
+
     it("asks a password host for its password after the removal and says the old key is gone", async () => {
       const B = { code: "host_key_changed", message: "The host key of 10.0.0.2 has changed." };
       let attempts = 0;
@@ -8913,6 +9076,10 @@ describe("main: remember and restore the workspace (UX spec §7.1-§7.3)", () =>
       expect(noticeButton("Remove old key…")).toBeDefined();
       const region = Array.from(document.body.children).find((el) => el.matches('.ab-visually-hidden[aria-live="polite"]'))!;
       expect(region.textContent).toContain("so nothing was removed; try again");
+      // The removal is over, so it no longer holds back an attempt.
+      hostRetryButton("A").click();
+      await flush();
+      expect(calls("connect_host")).toHaveLength(2);
     });
   });
 

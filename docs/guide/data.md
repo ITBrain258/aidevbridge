@@ -38,11 +38,11 @@ The short version is in the [privacy policy](../../PRIVACY.md): aidevbridge coll
     previous one, at most 1 MiB each: when the app started (version and
     system), when it connected to and disconnected from a host and the
     state of that connection, the codes of errors (with the kind of system
-    of a host whose check found a blocking problem) and the source line of
-    a crash, each with its time. Hosts appear only by the app's
+    of a host whose check found a blocking problem) and the source file and
+    line of a crash, each with its time. Hosts appear only by the app's
     internal ID (`h0`, `host_…`), never by name, address or user name; no
-    messages, paths or terminal contents. Nothing sends it anywhere; attach
-    it to a bug report if you want to.
+    messages, no paths on your PC or a host and no terminal contents. Nothing
+    sends it anywhere; attach it to a bug report if you want to.
   - `%USERPROFILE%\.ssh\known_hosts`: the host keys you accepted. The file is
     shared with OpenSSH; the app appends to it, and rewrites it only for
     "Remove old key", keeping the previous file as `known_hosts.old`.

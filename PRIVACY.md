@@ -26,11 +26,12 @@ profile:
   and the system it runs on; when it connected to and disconnected from a
   host, and the state of that connection; the codes of errors, and for a
   host check that found a blocking problem, the kind of system the host
-  runs (such as Linux or Windows); and the line in the app's source where
-  it crashed. Hosts appear in it only by the app's internal ID for them,
-  never by name, address or user name; it holds no messages, paths,
-  passwords or terminal contents. The app never sends it anywhere; you can
-  attach it to a bug report if you want to.
+  runs (such as Linux or Windows); and the file and line in the app's
+  source where it crashed. Hosts appear in it only by the app's internal ID
+  for them, never by name, address or user name; it holds no messages, no
+  paths on your device or a host, no passwords and no terminal contents. The
+  app never sends it anywhere; you can attach it to a bug report if you want
+  to.
 - **Known host keys** (`known_hosts`), so that the app can warn you when a
   host's key changes. On Windows and macOS this is the file `known_hosts` in
   `~/.ssh` (on Windows `%USERPROFILE%\.ssh\known_hosts`), which OpenSSH uses

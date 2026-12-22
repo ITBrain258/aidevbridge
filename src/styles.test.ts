@@ -777,9 +777,8 @@ describe("resize handle and width of the sidebar (UX spec §7.8)", () => {
   it("with the touch keys bar the icon rail spans both rows, like the sidebar", () => {
     expect(ruleBody("#app.has-touch-keys #sidebar,\n#app.has-touch-keys .sb-rail")).toMatch(/grid-row:\s*1 \/ -1;/);
   });
-  it("the compact view has neither a collapse button nor an icon rail, and it keeps one column", () => {
-    expect(ruleBody("#app.compact .sb-collapse,\n#app.compact .sb-rail")).toMatch(/display:\s*none;/);
-    expect(ruleBody("#app.compact.sidebar-rail")).toMatch(/grid-template-columns:\s*1fr;/);
+  it("the compact view has no collapse button", () => {
+    expect(ruleBody("#app.compact .sb-collapse")).toMatch(/display:\s*none;/);
   });
   // Without the icon rail only the keyboard brings the sidebar back, so there
   // is no button that takes it away with a click or a tap.

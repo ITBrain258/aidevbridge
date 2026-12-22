@@ -3,8 +3,9 @@
 //! One event per line in `aidevbridge.log` next to `settings.toml`, rotated
 //! to `aidevbridge.log.1` before it would pass 1 MiB. A line holds the time,
 //! the event name and fields whose values are text from the source
-//! (`&'static str`) or a host ID in its exact form; nothing else can reach
-//! the file, so no host name, path, user name or message does (§3.2).
+//! (`&'static str`), a host ID in its exact form or a crash's place in the
+//! source; nothing else can reach the file, so no host name, user name,
+//! message or path on a device does (§3.2).
 //!
 //! Logging never fails the caller. Until [`start`] runs, and in unit tests,
 //! which never call it, every event is dropped.
@@ -85,7 +86,7 @@ pub fn event(name: &'static str, host: Option<&str>, fields: &[(&'static str, &'
     writer.write(&line, Instant::now(), SystemTime::now());
 }
 
-/// The `panic` line: the source file's name and the line, not the message.
+/// The `panic` line: the place in the source, not the message.
 /// It tries the lock for up to 100 ms instead of waiting for it, so that a
 /// panic inside the writer itself does not wait for its own lock.
 fn panic_at(file: &str, line: u32) {
@@ -114,16 +115,24 @@ fn panic_at(file: &str, line: u32) {
     writer.write(&line, Instant::now(), SystemTime::now());
 }
 
-/// `name.rs:42` from a panic's location: the part after the last `/` or
-/// `\`, and `?` if that holds anything but `A-Z a-z 0-9 _ . -`.
+/// `src-tauri/src/lib.rs:42` from a panic's location. Cargo gives the files of
+/// this repository relative to its root; that path tells files with the same
+/// name apart. An absolute path (a crate from the registry, the standard
+/// library) can name a folder of the machine that built the app, so only the
+/// file's name is left of it. `?` if anything but `A-Z a-z 0-9 _ . - /` is in
+/// the result.
 fn source_location(file: &str, line: u32) -> String {
-    let name = file.rsplit(['/', '\\']).next().unwrap_or("");
-    let plain = !name.is_empty()
-        && name.len() <= 64
-        && name
+    let path = file.replace('\\', "/");
+    let absolute = path.starts_with('/') || path.contains(':');
+    let place = match path.rsplit_once('/') {
+        Some((_, name)) if absolute => name,
+        _ => &path,
+    };
+    let plain = !place.is_empty()
+        && place
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'));
-    format!("{}:{line}", if plain { name } else { "?" })
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-' | b'/'));
+    format!("{}:{line}", if plain { place } else { "?" })
 }
 
 /// `id` if it has the exact form of a host ID, otherwise `?`: `h` and up to
@@ -273,7 +282,15 @@ impl Writer {
         if let Some(dir) = self.path.parent() {
             crate::settings::create_private_dir_all(dir)?;
         }
-        options.open(&self.path)?.write_all(bytes)
+        let mut file = options.open(&self.path)?;
+        // `mode` counts only for a new file; an existing one may have other
+        // rights. If they cannot be changed, the line is written all the same.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = file.set_permissions(fs::Permissions::from_mode(0o600));
+        }
+        file.write_all(bytes)
     }
 }
 

@@ -26,6 +26,7 @@
   "session.createdListStale": "The session '{name}' was created, but the session list could not be refreshed. Reload sessions to find it.",
   "session.error.duplicate": "A session named '{name}' already exists on '{host}'. Pick a different name, or open the existing session from the sidebar.",
   "session.hostNotConnected": "Connect to '{host}' before opening a session.",
+  "session.onHost": "{session} on {host}",
 
   "terminal.openFailed": "Couldn't open '{session}'. It may have ended on the host — reload sessions and try again.",
   "terminal.openFailedShell": "Couldn't open '{session}': tmux didn't confirm the terminal. A common cause is a shell that prints text when it gets a terminal, for example in ~/.bashrc. Print such text only in interactive shells, then try again.",
@@ -95,6 +96,7 @@
   "firstRun.preflight.blocked": "Cannot continue: {message}",
   "firstRun.preflight.warning": "Warning: {message}",
   "firstRun.preflight.failed": "Connected, but the host check failed: {message}. Check again, or go back.",
+  "firstRun.preflight.lost": "The connection to {alias} was lost. Go back and connect again.",
   "firstRun.preflight.recheck": "Check again",
   "firstRun.checked.system": "The host's operating system — Linux and macOS hosts use tmux, Windows hosts psmux",
   "firstRun.checked.tmux": "tmux 3.0 or newer — it runs your sessions and keeps them alive when you disconnect",
