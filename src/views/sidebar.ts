@@ -120,8 +120,8 @@ export interface SidebarOptions {
    * §2.1); `main.ts` takes the same path as Ctrl+Shift+B. */
   onCollapse: () => void;
   /** When the waiting episode of each `waitingKey` began (spec 2026-10-19 §7;
-   * `main.ts` keeps them). Without it every waiting session counts as
-   * "now". */
+   * `views/announcements.ts` keeps them). Without it every waiting session
+   * counts as "now". */
   waitingSince?: (key: string) => number | undefined;
 }
 
