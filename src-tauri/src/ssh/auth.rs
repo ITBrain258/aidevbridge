@@ -1322,7 +1322,7 @@ sJWR7W+cGvJ/vLsw==
                 let err = decode_key_source(&source, passphrase).unwrap_err();
                 assert!(
                     matches!(err, AuthError::LegacyPemUnreadable),
-                    "{cipher} {passphrase:?}: {err:?}"
+                    "{cipher}: {err:?}"
                 );
             }
         }
