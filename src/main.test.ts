@@ -10413,6 +10413,25 @@ describe("main: sessions of the default socket (standard-socket spec 2026-10-25 
     expect(sessionRows("app").map(word)).toEqual(["Not open"]);
   });
 
+  it("lists the server that replaced an unsupported one right after a list", async () => {
+    let server = { pid: 60, start: 2000 };
+    let listed = sessionList(["main"], { default: socketSessions([], { unsupported_version: "3.4" }) });
+    await connect({}, listed, () =>
+      statusPolls(statusPoll([]), { poll: statusPoll([{ session_id: 7, status: "idle" }], server), error: null }),
+    );
+    const answers = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation((command: string) => (command === "list_sessions" ? Promise.resolve(listed) : answers(command)));
+    await vi.advanceTimersByTimeAsync(4000);
+    hostActionButton("h1", "Reload sessions").click();
+    await flush();
+    expect(names()).toEqual(["main"]);
+    server = { pid: 61, start: 3000 };
+    listed = sessionList(["main"], { default: socketSessions(["tmux-main"]) });
+    await vi.advanceTimersByTimeAsync(2000);
+    await flush();
+    expect(names()).toEqual(["main", "tmux-main"]);
+  });
+
   // The answer still has the sessions. Written, it would also drop the list
   // that the switch asked for.
   it("drops the default socket's sessions when the switch goes off while a list is running", async () => {
