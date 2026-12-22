@@ -58,7 +58,7 @@ import {
 } from "./views/session-dialog";
 import { mountHostKeyPrompt } from "./views/host-key-prompt";
 import { hostFailedText, mountAnnouncements } from "./views/announcements";
-import { mountGlobalErrorBanner, NEUTRAL_NOTICE_MS, watchUnexpectedErrors } from "./views/error-banner";
+import { mountGlobalErrorBanner, watchUnexpectedErrors } from "./views/error-banner";
 import type {
   ControlStateEventDto,
   HostEntry,
@@ -106,10 +106,9 @@ function collectElements(): Elements {
 }
 
 // The focus trap's list of tab stops (`focusableElements`) lives with the
-// dialog shell in `views/dialog.ts`, `NEUTRAL_NOTICE_MS` with the banner in
-// `views/error-banner.ts`. Both are passed on so that `main.test.ts` can keep
-// importing them from here.
-export { focusableElements, NEUTRAL_NOTICE_MS };
+// dialog shell in `views/dialog.ts`. It is passed on so that `main.test.ts`
+// can keep importing it from here.
+export { focusableElements };
 
 /** Matches `HostEntry` (`views/types.ts`, Rust `settings::HostEntry`).
  * `tmux_socket` and `history_limit` are taken over as they are:
@@ -1997,7 +1996,7 @@ export function main(): void {
 
   /** The font size keys (UX spec §6.7, keyboard.ts): one larger, one
    * smaller, or back to 13. `setTerminalPrefs` enforces the bounds 10 and
-   * 20; the tiles get the size through the listener above. */
+   * 20; the tiles get the size through `state/ui-settings.ts`. */
   function changeTerminalFontSize(change: FontSizeChange): void {
     const size = terminalPrefs().fontSize;
     const next = change === "reset" ? DEFAULT_TERMINAL_FONT_SIZE : change === "larger" ? size + 1 : size - 1;

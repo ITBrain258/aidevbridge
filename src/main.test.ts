@@ -204,8 +204,9 @@ vi.mock("./terminal", () => ({
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { focusableElements, main, NEUTRAL_NOTICE_MS, stopSessionStatusPoll } from "./main";
+import { focusableElements, main, stopSessionStatusPoll } from "./main";
 import { MAX_TILES_PER_HOST } from "./state/tile-assignment";
+import { NEUTRAL_NOTICE_MS } from "./views/error-banner";
 import { TRUST_DELAY_MS } from "./views/host-key-prompt";
 import { DEFAULT_TERMINAL_PREFS, setTerminalPrefs, terminalPrefs } from "./terminal-prefs";
 import { appVersionLine } from "./version";
