@@ -58,7 +58,8 @@ for (const { name, scene, run } of chosen) {
   for (const { what, expected, seen } of problems) console.log(`        ${what}\n          expected: ${expected}\n          seen:     ${seen}`);
 }
 for (const id of seen) console.log(`known: ${KNOWN[id]}`);
-const gone = wanted ? [] : Object.keys(KNOWN).filter((id) => !seen.has(id));
+// A scenario that failed may not have got as far as its known findings.
+const gone = wanted || failed > 0 ? [] : Object.keys(KNOWN).filter((id) => !seen.has(id));
 if (gone.length > 0) {
   failed++;
   console.log(`FAIL  no longer seen, take it out of KNOWN (scenarios.mjs): ${gone.join(", ")}`);

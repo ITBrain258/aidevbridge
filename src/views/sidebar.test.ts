@@ -3107,6 +3107,62 @@ describe("UI v2 spec §7: head, initials, pill, the active host", () => {
     expect(rows.map((r) => r.getAttribute("aria-current"))).toEqual([null, "true"]);
   });
 
+  /** The nearest named group around each button of the list, "" for none. */
+  const groupsOfButtons = (el: HTMLElement) =>
+    Array.from(el.querySelectorAll<HTMLElement>(".sb-list button")).map((button) => [
+      (button.getAttribute("aria-label") ?? button.textContent ?? "").trim(),
+      button.closest('[role="group"]')?.getAttribute("aria-label") ?? "",
+    ]);
+
+  it("the buttons of a card and of a row are in a group that names their host or session; the rows are in none", () => {
+    const s = new AppState();
+    s.upsertHost(host("h1", ["a"]));
+    s.upsertHost(host("h2", ["a"]));
+    s.openSession("h1", "a");
+    const { el } = mount(s);
+    const card = (id: string) => ["Disconnect", "New session", "Reload sessions", "More actions"].map((name) => [name, id]);
+    const groups = groupsOfButtons(el);
+    for (const id of ["h1", "h2"]) for (const button of card(id)) expect(groups).toContainEqual(button);
+    expect(groups).toContainEqual(["Close terminal", "a on h1"]);
+    expect(groups.filter(([name]) => name === "End session…")).toEqual([
+      ["End session…", "a on h1"],
+      ["End session…", "a on h2"],
+    ]);
+    // A row says its own name; in a group with that name a screen reader
+    // would say it twice at every step through the list.
+    for (const row of el.querySelectorAll(".row-host, .row-session")) expect(row.closest('[role="group"]')).toBeNull();
+  });
+
+  it("the buttons of a notice and of an empty list are in a group with the host's name", () => {
+    const s = new AppState();
+    s.upsertHost({ ...host("down"), state: "failed", error: "refused" });
+    s.upsertHost(host("empty"));
+    s.setSessions("empty", []);
+    const { el } = mount(s);
+    const group = (selector: string) => el.querySelector(selector)!.closest('[role="group"]')?.getAttribute("aria-label");
+    expect(group(".host-notice .host-notice-link")).toBe("down");
+    expect(group(".session-list-new")).toBe("empty");
+  });
+
+  it("the groups follow the host's new name", () => {
+    const s = new AppState();
+    s.upsertHost(host("h1", ["a"]));
+    const { el } = mount(s);
+    const { hostname, port, user, keyPath, authKind } = s.hosts[0];
+    s.updateHostSettings("h1", { label: "renamed", hostname, port, user, keyPath, authKind });
+    const groups = groupsOfButtons(el);
+    expect(groups).toContainEqual(["More actions", "renamed"]);
+    expect(groups).toContainEqual(["End session…", "a on renamed"]);
+  });
+
+  it("a row without buttons has no named group", () => {
+    const s = new AppState();
+    s.upsertHost({ ...host("h1", ["a"]), state: "disconnected" });
+    const { el } = mount(s);
+    expect(el.querySelector(".session-acts")!.childElementCount).toBe(0);
+    expect(el.querySelector(".session-acts")!.hasAttribute("role")).toBe(false);
+  });
+
   it("a session in a tile shows the tile's number instead of the indicator, filled when focused (grid spec 2026-10-19 §7)", () => {
     const s = new AppState();
     s.upsertHost(host("h1", ["a", "b", "c"]));

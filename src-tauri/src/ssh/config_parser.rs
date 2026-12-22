@@ -1,4 +1,40 @@
-use std::path::Path;
+//! Host suggestions from `~/.ssh/config`: for each concrete name on a `Host`
+//! line the `HostName`, `User`, `Port` and `IdentityFile` that OpenSSH would
+//! use. Measured against `ssh -G` (OpenSSH 9.5 and 10.6).
+//!
+//! Different on purpose:
+//!
+//! - `Match` blocks stay unread, `Match all` too, and so does an `Include` on
+//!   a network share or with `[...]`, `~user/`, a `%` token, an environment
+//!   variable, or `/C:/` or `__PROGRAMDATA__` as in Windows' own OpenSSH, or
+//!   `/c/` as in Git's. A value only they set is missing, or a later default
+//!   such as that of `Host *` takes its place.
+//! - Only the user's own file counts, not the system-wide one. A field without
+//!   a line stays empty: no local user name, no default key files.
+//! - Where OpenSSH stops with an error (a line without a value or with two, an
+//!   open quote, an unreadable `Include`), only that line or file is left out.
+//! - A line that starts with `=`, or has a carriage return between keyword
+//!   and value, is misread. No editor writes one.
+//! - Beyond the limits below there are no suggestions at all: without the rest
+//!   of the files a later default could win.
+//! - A `Port` that is no number (a service name) leaves the field empty. So
+//!   does a `User` that `expand` cannot resolve; the form then asks for it.
+//! - Host names keep their case; OpenSSH makes them lower case.
+//! - The app takes one key file: the first `IdentityFile` that exists, else the
+//!   first. One that `expand` cannot resolve is left out.
+
+use std::path::{is_separator, Component, Path, PathBuf, Prefix};
+
+/// OpenSSH nests `Include` this deep.
+const MAX_DEPTH: usize = 16;
+
+/// The limit for all files together. A file counts as at least
+/// `MIN_FILE_BYTES`, because a small one can include itself again and again.
+/// Each pattern costs `PATTERN_BYTES` more, because every name is matched
+/// against every pattern.
+const MAX_BYTES: u64 = 1024 * 1024;
+const MIN_FILE_BYTES: u64 = 1024;
+const PATTERN_BYTES: u64 = 50;
 
 // `serde::Serialize`: `suggest_hosts()` returns this type to the WebView as
 // the result of a `#[tauri::command]`, and Tauri's IPC needs `Serialize` for
@@ -12,488 +48,651 @@ pub struct SshConfigHost {
     pub identity_file: Option<String>,
 }
 
-/// A minimal parser for `~/.ssh/config`. It covers `Host`, `HostName`,
-/// `User`, `Port` and `IdentityFile`; the many other keywords of the real
-/// `ssh_config` (`ProxyJump` and `Include`, among others) are left out on
-/// purpose. The function reads only the text it is given; the caller does the
-/// file I/O. One exception: `IdentityFile` resolves a leading `~/` against
-/// `crate::paths::home_dir()` (see `resolve_identity_file`). It is a LOCAL
-/// path that only this process can resolve, so a literal `~/` must not leave
-/// this process.
-///
-/// As far as the suggestions are concerned, lines are read as OpenSSH reads
-/// them: a suggestion can connect directly on the first start, so a value
-/// read wrong leads to a failed attempt.
-///
-/// - The keyword ends at the first whitespace or `=`; `Key=value`,
-///   `Key = value` and `Key value` are the same. An `=` in the value itself
-///   stays.
-/// - A single value (`HostName`, `User`, `Port`, `IdentityFile`) loses one
-///   enclosing pair of double quotes. Backslashes are NOT read as escapes, so
-///   that Windows paths like `"C:\Users\Max Muster\.ssh\id_ed25519"` stay as
-///   they are.
-/// - A `#` at the start of a word outside double quotes starts a comment up
-///   to the end of the line, as in OpenSSH: `Host web # prod` gives only
-///   `web`, `HostName h # lab` the name `h`. A `#` inside a word stays
-///   (`web#1`). Only the double quote counts as a quote here; OpenSSH also
-///   knows the single one. If no value is left after the comment, the line
-///   does not count.
-/// - A `Host` line can carry several patterns (quotes group them). Each
-///   concrete pattern becomes a suggestion of its own; patterns with `*` or
-///   `?` and negated patterns (`!x`) name no target host and are skipped. The
-///   keywords that follow apply to ALL aliases of the line. A `Host` line
-///   without a concrete pattern ends the previous block.
-/// - `Match` ends the current block too; its conditions are not evaluated,
-///   and its keywords reach no suggestion.
-/// - Within a block the FIRST value of a keyword applies, as in OpenSSH for
-///   `HostName`, `User` and `Port`; later repetitions change nothing.
-///   (OpenSSH tries every `IdentityFile`; this parser keeps the first.) This
-///   also holds for a first value this parser cannot use (a `Port` that is
-///   not a number, a `~/` path without a known home directory): the
-///   suggestion gets the field empty, and a later value does not fill it.
-///   OpenSSH takes no later `Port` either: it resolves a service name such as
-///   `ssh` itself or stops with an error. A line with no value at all (such
-///   as `HostName # x`) is not a first value.
-///
-/// Keyword lines before the first `Host` are dropped. In the real
-/// `ssh_config` they apply to every host, and as first values they win over
-/// the blocks below; but this parser only makes concrete suggestions per host
-/// and has no host to give them to. Also not handled: `Include`, `%` tokens,
-/// merging `Host` blocks that occur more than once, and several
-/// `IdentityFile` values.
-pub fn parse(text: &str) -> Vec<SshConfigHost> {
-    parse_with_home(text, crate::paths::home_dir().as_deref())
+/// Reads `.ssh/config` in the folder `home` with everything it includes. A
+/// missing file gives no suggestions.
+pub fn suggest_hosts(home: &Path) -> Vec<SshConfigHost> {
+    let mut reader = Reader {
+        home,
+        names: Vec::new(),
+        bytes_left: MAX_BYTES,
+    };
+    let Some(blocks) = reader.read(&home.join(".ssh").join("config"), 0) else {
+        return Vec::new();
+    };
+    reader
+        .names
+        .iter()
+        .filter_map(|name| resolve(&blocks, name, home))
+        .collect()
 }
 
-/// The testable core of [`parse`]: `home` is the home directory that
-/// `resolve_identity_file` resolves a leading tilde against.
-fn parse_with_home(text: &str, home: Option<&Path>) -> Vec<SshConfigHost> {
-    let mut out: Vec<SshConfigHost> = Vec::new();
-    // The indices in `out` that belong to the current host block. `out` grows
-    // only on a `Host` line, so the range stays valid until the next `Host`
-    // or `Match` line. Empty while no block with a concrete alias is open; the
-    // keywords then go nowhere.
-    let mut block = 0..0;
-    // Shared by all aliases of `block`: they come from the same `Host` line
-    // and get every assignment together.
-    let mut seen = Seen::default();
+/// A `Host` line and what stands under it. The lines before the first `Host`
+/// of a file stand under `*`.
+struct Block {
+    patterns: Vec<String>,
+    lines: Vec<Line>,
+}
 
-    for raw in text.lines() {
-        let line = raw.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let (key, value) = split_keyword(line);
-        let value = strip_comment(value);
-        // Without a value (such as `HostName # x`) OpenSSH stops with an error
-        // ("missing argument"); here the line does not count, so that no
-        // empty name or user gets into a suggestion. `Host` and `Match`
-        // without an argument end the block all the same.
-        if value.is_empty() && !matches!(key.to_ascii_lowercase().as_str(), "host" | "match") {
-            continue;
-        }
+enum Line {
+    Value(String, String),
+    /// The blocks of one included file.
+    Include(Vec<Block>),
+}
 
-        match key.to_ascii_lowercase().as_str() {
-            "host" => {
-                let start = out.len();
-                for pattern in split_patterns(value) {
-                    if is_concrete_pattern(&pattern) {
-                        out.push(SshConfigHost {
-                            alias: pattern,
-                            hostname: None,
-                            user: None,
-                            port: None,
-                            identity_file: None,
-                        });
+struct Reader<'a> {
+    home: &'a Path,
+    /// The concrete names of all `Host` lines, each once.
+    names: Vec<String>,
+    bytes_left: u64,
+}
+
+impl Reader<'_> {
+    /// `None` beyond the limits.
+    fn read(&mut self, path: &Path, depth: usize) -> Option<Vec<Block>> {
+        // Only regular files: a pipe would block.
+        let size = match std::fs::metadata(path) {
+            Ok(meta) if meta.is_file() => meta.len().max(MIN_FILE_BYTES),
+            _ => return Some(Vec::new()),
+        };
+        if depth > MAX_DEPTH {
+            return None;
+        }
+        self.bytes_left = self.bytes_left.checked_sub(size)?;
+        let bytes = std::fs::read(path).unwrap_or_default();
+        // Lossy: a comment in another encoding must not cost the whole file.
+        let text = String::from_utf8_lossy(&bytes);
+
+        let mut blocks = Vec::new();
+        let mut block = Block {
+            patterns: vec!["*".to_string()],
+            lines: Vec::new(),
+        };
+        // With a byte order mark, as Windows editors write it, the first
+        // `Host` would go unread and its values would apply to every host.
+        for line in text.trim_start_matches('\u{feff}').lines() {
+            let (keyword, words) = split_line(line);
+            match (keyword.as_str(), words.as_slice()) {
+                ("host" | "match", _) => {
+                    // Without patterns a block applies to no host.
+                    let patterns = if keyword == "host" { words } else { Vec::new() };
+                    let cost = PATTERN_BYTES * patterns.len() as u64;
+                    self.bytes_left = self.bytes_left.checked_sub(cost)?;
+                    for name in patterns.iter().filter(|p| is_concrete(p)) {
+                        if !self.names.contains(name) {
+                            self.names.push(name.clone());
+                        }
+                    }
+                    let lines = Vec::new();
+                    blocks.push(std::mem::replace(&mut block, Block { patterns, lines }));
+                }
+                ("include", patterns) => {
+                    for file in patterns.iter().flat_map(|p| included(self.home, p)) {
+                        let file = self.read(&file, depth + 1)?;
+                        block.lines.push(Line::Include(file));
                     }
                 }
-                block = start..out.len();
-                seen = Seen::default();
-            }
-            "match" => {
-                block = out.len()..out.len();
-                seen = Seen::default();
-            }
-            // The guard marks the field as seen; every repetition in the same
-            // block falls through to the empty arm below.
-            "hostname" if first(&mut seen.hostname) => {
-                let value = unquote(value);
-                for h in &mut out[block.clone()] {
-                    h.hostname = Some(value.to_string());
+                ("hostname" | "user" | "port" | "identityfile", [value]) if !value.is_empty() => {
+                    block.lines.push(Line::Value(keyword, value.clone()));
                 }
+                _ => {}
             }
-            "user" if first(&mut seen.user) => {
-                let value = unquote(value);
-                for h in &mut out[block.clone()] {
-                    h.user = Some(value.to_string());
-                }
+        }
+        blocks.push(block);
+        Some(blocks)
+    }
+}
+
+/// The suggestion for a name, or `None` if it stands only on `Host` lines that
+/// do not apply to it: negated there, or included for other hosts.
+fn resolve(blocks: &[Block], alias: &str, home: &Path) -> Option<SshConfigHost> {
+    let mut values = Vec::new();
+    if !collect(blocks, alias, &mut values) {
+        return None;
+    }
+    // The first value wins, wherever it stands. Only `IdentityFile` adds up,
+    // and OpenSSH tries the files in turn.
+    let all = |keyword| {
+        values
+            .iter()
+            .filter(move |(k, _)| *k == keyword)
+            .map(|(_, value)| *value)
+    };
+
+    let hostname = all("hostname").next().map(|v| {
+        // With the text from the file the connection fails, as in OpenSSH;
+        // without it the app would connect to the alias.
+        expand(v, |token| (token == 'h').then_some(alias)).unwrap_or_else(|| v.to_string())
+    });
+    let target = hostname.as_deref().unwrap_or(alias).to_ascii_lowercase();
+    let token_value = |token| match token {
+        'd' => home.to_str(),
+        'h' => Some(target.as_str()),
+        'n' => Some(alias),
+        _ => None,
+    };
+    let user = all("user").next().and_then(|v| expand(v, token_value));
+    let keys: Vec<String> = all("identityfile")
+        .filter(|v| !v.eq_ignore_ascii_case("none"))
+        .filter_map(|v| {
+            expand(v, |token| match token {
+                'r' => user.as_deref(),
+                _ => token_value(token),
+            })
+        })
+        // A local path: the SSH layer would take the `~` for a file name.
+        .map(|v| match v.strip_prefix("~/") {
+            Some(rest) => in_home(home, rest).to_string_lossy().into_owned(),
+            None => v,
+        })
+        .collect();
+    let existing = keys.iter().find(|key| {
+        let key = Path::new(key);
+        !is_share(key) && key.is_file()
+    });
+
+    Some(SshConfigHost {
+        alias: alias.to_string(),
+        port: all("port").next().and_then(|v| v.parse().ok()),
+        identity_file: existing.or(keys.first()).cloned(),
+        hostname,
+        user,
+    })
+}
+
+/// Collects the values that apply to a host, in the order in which OpenSSH
+/// reads them, and returns whether a `Host` line that applies names it.
+fn collect<'a>(blocks: &'a [Block], alias: &str, values: &mut Vec<(&'a str, &'a str)>) -> bool {
+    let mut named = false;
+    for block in blocks.iter().filter(|b| applies(&b.patterns, alias)) {
+        named |= block.patterns.iter().any(|p| p == alias);
+        for line in &block.lines {
+            match line {
+                Line::Value(keyword, value) => values.push((keyword, value)),
+                Line::Include(blocks) => named |= collect(blocks, alias, values),
             }
-            "port" if first(&mut seen.port) => {
-                let port = unquote(value).parse().ok();
-                for h in &mut out[block.clone()] {
-                    h.port = port;
-                }
-            }
-            "identityfile" if first(&mut seen.identity_file) => {
-                let path = resolve_identity_file(unquote(value), home);
-                for h in &mut out[block.clone()] {
-                    h.identity_file.clone_from(&path);
-                }
-            }
-            _ => {}
         }
     }
-    out
+    named
 }
 
-/// Which fields already had a value in the current block. A field counts as
-/// seen from its first keyword on, even if the value was unusable and the
-/// field stayed empty: otherwise a later value would fill it, and the first
-/// would no longer apply. A line without a value does not reach `Seen`.
-#[derive(Default)]
-struct Seen {
-    hostname: bool,
-    user: bool,
-    port: bool,
-    identity_file: bool,
+/// Splits a line into its keyword in lower case and its words. The keyword
+/// ends at the first space, tab or `=`, and one `=` after it is dropped; in
+/// double quotes it ends with them. Other whitespace, such as a no-break space
+/// from a web page, separates nothing in OpenSSH.
+fn split_line(line: &str) -> (String, Vec<String>) {
+    let line = line.trim_matches([' ', '\t', '\r', '\x0c']);
+    let quoted = line.strip_prefix('"').and_then(|l| l.split_once('"'));
+    let (keyword, rest) = quoted.unwrap_or_else(|| {
+        let end = line.find([' ', '\t', '=']).unwrap_or(line.len());
+        let (keyword, rest) = line.split_at(end);
+        let rest = rest.trim_start_matches([' ', '\t']);
+        (keyword, rest.strip_prefix('=').unwrap_or(rest))
+    });
+    (keyword.to_ascii_lowercase(), split_words(rest))
 }
 
-/// `true` only on the first call for a field of the block.
-fn first(seen: &mut bool) -> bool {
-    !std::mem::replace(seen, true)
-}
-
-/// Splits an (already trimmed) line into keyword and value, as OpenSSH does:
-/// the keyword ends at the first whitespace or `=`; after it, whitespace, at
-/// most ONE `=` and more whitespace are dropped. The rest is the value, so an
-/// `=` inside it stays.
-fn split_keyword(line: &str) -> (&str, &str) {
-    let end = line
-        .find(|c: char| c.is_whitespace() || c == '=')
-        .unwrap_or(line.len());
-    let (key, rest) = line.split_at(end);
-    let rest = rest.trim_start();
-    let rest = rest.strip_prefix('=').unwrap_or(rest).trim_start();
-    (key, rest)
-}
-
-/// Cuts off a comment at the end of a line, from a `#` that starts a word
-/// outside double quotes (at the start of the value or after whitespace).
-/// Otherwise the `#` and the words after it would become more aliases or part
-/// of the value.
-fn strip_comment(value: &str) -> &str {
-    let mut quoted = false;
-    let mut word_start = true;
-    for (index, c) in value.char_indices() {
+/// OpenSSH's `argv_split`: a `#` at the start of a word begins a comment, and
+/// a backslash escapes only quotes, itself and a space outside quotes, so
+/// `C:\Users\u` stays as it is. An open quote gives no words at all.
+fn split_words(text: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word: Option<String> = None;
+    let mut quote = None;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
         match c {
-            '#' if !quoted && word_start => return value[..index].trim_end(),
-            '"' => quoted = !quoted,
-            _ => {}
-        }
-        word_start = c.is_whitespace() && !quoted;
-    }
-    value
-}
-
-/// Removes one enclosing pair of double quotes. On purpose without escape
-/// handling: a backslash stays a backslash, or every Windows path would fall
-/// apart.
-fn unquote(value: &str) -> &str {
-    value
-        .strip_prefix('"')
-        .and_then(|v| v.strip_suffix('"'))
-        .unwrap_or(value)
-}
-
-/// Splits the arguments of a `Host` line at whitespace outside double quotes;
-/// the quotes themselves are dropped. An unclosed quote runs to the end of the
-/// line. Empty patterns (such as `""`) are dropped.
-fn split_patterns(value: &str) -> Vec<String> {
-    let mut patterns = Vec::new();
-    let mut current = String::new();
-    let mut quoted = false;
-    for c in value.chars() {
-        match c {
-            '"' => quoted = !quoted,
-            c if c.is_whitespace() && !quoted => {
-                if !current.is_empty() {
-                    patterns.push(std::mem::take(&mut current));
-                }
+            '#' if word.is_none() => break,
+            ' ' | '\t' if quote.is_none() => words.extend(word.take()),
+            '"' | '\'' if quote.is_none() => {
+                quote = Some(c);
+                word.get_or_insert_default();
             }
-            c => current.push(c),
+            _ if quote == Some(c) => quote = None,
+            '\\' => {
+                let escaped = chars.next_if(|&next| {
+                    matches!(next, '"' | '\'' | '\\') || (next == ' ' && quote.is_none())
+                });
+                word.get_or_insert_default().push(escaped.unwrap_or(c));
+            }
+            _ => word.get_or_insert_default().push(c),
         }
     }
-    if !current.is_empty() {
-        patterns.push(current);
+    if quote.is_some() {
+        return Vec::new();
     }
-    patterns
+    words.extend(word);
+    words
 }
 
-/// A pattern names a concrete target host only if it has no wildcards (`*`,
-/// `?`) and is not negated (`!x` excludes `x` instead of naming it).
-fn is_concrete_pattern(pattern: &str) -> bool {
-    !pattern.contains(['*', '?']) && !pattern.starts_with('!')
+/// Whether a pattern names one host: no wildcard, not negated. OpenSSH reads
+/// `git@work` on its command line as a user and `work`, so a name with `@`
+/// never reaches its own block.
+fn is_concrete(pattern: &str) -> bool {
+    !pattern.is_empty() && !pattern.contains(['*', '?', '@']) && !pattern.starts_with('!')
 }
 
-/// Resolves a leading `~/` in an `IdentityFile` value against `home`
-/// (`crate::paths::home_dir()` in [`parse`]). Unlike working directories on
-/// the REMOTE host (there the path MUST be absolute and a tilde is never
-/// resolved, see `settings::is_absolute_remote_path`), an `IdentityFile` is a
-/// LOCAL path: this process can and must resolve it before it reaches the SSH
-/// layer, where a tilde passed on literally would just be a file name that
-/// does not exist.
-///
-/// Returns `None` for a `~/` path when the home directory is unknown (on
-/// Android, `crate::paths::home_dir()` knows none before the app's `setup`);
-/// any other value comes back unchanged. Without the field, a suggestion that
-/// connects directly uses the SSH agent (`AuthMethod::Agent`, see
-/// `resolve_auth_method`): known to be inconvenient (on Windows the agent
-/// service is off by default), but at least an HONEST state. Passing the `~/`
-/// on literally would be the worse choice: it would look like a valid path and
-/// fail only on connecting, with a misleading "file not found".
-///
-/// Only the leading `~/` form is handled, the only one common for
-/// `IdentityFile` in real `ssh_config` files; `~`, `~user/` and `~\` pass
-/// unchanged. No globbing, no multiple values, no `IdentitiesOnly`.
-fn resolve_identity_file(raw: &str, home: Option<&Path>) -> Option<String> {
-    match raw.strip_prefix("~/") {
-        Some(rest) => home.map(|home| home.join(rest).to_string_lossy().into_owned()),
-        None => Some(raw.to_string()),
+/// Whether the patterns of a `Host` line match: one of them does, and none of
+/// the negated ones.
+fn applies(patterns: &[String], host: &str) -> bool {
+    patterns.iter().any(|p| matches(p, host))
+        && !patterns
+            .iter()
+            .filter_map(|p| p.strip_prefix('!'))
+            .any(|p| matches(p, host))
+}
+
+/// `*` stands for any text, `?` for one character. A loop that goes back to
+/// the last `*`, because recursion could overflow the stack on a huge word.
+fn matches(pattern: &str, text: &str) -> bool {
+    let (pattern, text) = (pattern.as_bytes(), text.as_bytes());
+    let (mut p, mut t) = (0, 0);
+    let mut last_star = None;
+    while t < text.len() {
+        match pattern.get(p) {
+            Some(b'*') => {
+                last_star = Some((p, t));
+                p += 1;
+            }
+            Some(&c) if c == b'?' || c == text[t] => {
+                p += 1;
+                t += 1;
+            }
+            _ => {
+                let Some((star, from)) = last_star else {
+                    return false;
+                };
+                last_star = Some((star, from + 1));
+                p = star + 1;
+                t = from + 1;
+            }
+        }
     }
+    pattern[p..].iter().all(|&c| c == b'*')
+}
+
+/// The files an `Include` pattern names, sorted as OpenSSH reads them. A
+/// relative path starts in `~/.ssh`; wildcards may stand in any part. Windows'
+/// own OpenSSH reads `~\` like `~/`.
+fn included(home: &Path, pattern: &str) -> Vec<PathBuf> {
+    let tilde = pattern
+        .strip_prefix('~')
+        .filter(|rest| rest.starts_with(is_separator));
+    let path = match tilde {
+        Some(rest) => in_home(home, rest),
+        None => home.join(".ssh").join(pattern),
+    };
+    if is_share(&path) {
+        return Vec::new();
+    }
+    let mut found = vec![PathBuf::new()];
+    for part in path.components() {
+        let name = part.as_os_str().to_string_lossy();
+        found = if name.contains(['*', '?']) {
+            found.iter().flat_map(|dir| entries(dir, &name)).collect()
+        } else {
+            found.iter().map(|dir| dir.join(part)).collect()
+        };
+    }
+    // By the text of the whole path: sorted by its parts, `web/c` would come
+    // before `web-old/c`.
+    found.sort_by_key(|path| path.to_string_lossy().replace('\\', "/"));
+    found
+}
+
+/// The path for what follows `~/`. In `~//x` that is `/x`, which `join` would
+/// take for an absolute path.
+fn in_home(home: &Path, rest: &str) -> PathBuf {
+    home.join(rest.trim_start_matches(is_separator))
+}
+
+/// The entries of a folder that match; hidden ones only if the pattern starts
+/// with a dot itself.
+fn entries(dir: &Path, pattern: &str) -> Vec<PathBuf> {
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            matches(pattern, &name) && (pattern.starts_with('.') || !name.starts_with('.'))
+        })
+        .map(|entry| entry.path())
+        .collect()
+}
+
+/// Whether a path lies on a Windows network share. The suggestions touch none:
+/// they would wait for a server that does not answer, and Windows would offer
+/// it the account's sign-in.
+fn is_share(path: &Path) -> bool {
+    matches!(path.components().next(), Some(Component::Prefix(prefix))
+        if !matches!(prefix.kind(), Prefix::Disk(_)))
+}
+
+/// Replaces the `%` tokens of a value. `None` if `value_of` does not know one,
+/// or if the value has an environment variable or a byte that is not UTF-8.
+fn expand<'a>(value: &str, value_of: impl Fn(char) -> Option<&'a str>) -> Option<String> {
+    if value.contains("${") || value.contains(char::REPLACEMENT_CHARACTER) {
+        return None;
+    }
+    let mut out = String::new();
+    let mut chars = value.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '%' => match chars.next()? {
+                '%' => out.push('%'),
+                token => out.push_str(value_of(token)?),
+            },
+            _ => out.push(c),
+        }
+    }
+    Some(out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const SAMPLE: &str = "\
-Host 192.0.2.20
-  HostName 192.0.2.20
-  User u
+    /// Writes the files into `.ssh` of an empty home folder and returns the
+    /// suggestions as lines "alias hostname user port key", `-` for an empty
+    /// field and `~` for the home folder.
+    fn suggest(files: &[(&str, &str)]) -> Vec<String> {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let home = std::env::temp_dir().join(format!(
+            "ab_ssh_config_{}_{}",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        for (name, text) in files {
+            let path = home.join(".ssh").join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            // Latin-1: each char of the test text is one byte.
+            std::fs::write(path, text.chars().map(|c| c as u8).collect::<Vec<_>>()).unwrap();
+        }
+        let hosts = suggest_hosts(&home);
+        std::fs::remove_dir_all(&home).unwrap();
+        let or_dash = |field: Option<String>| field.unwrap_or_else(|| "-".to_string());
+        hosts
+            .into_iter()
+            .map(|h| {
+                let key = or_dash(h.identity_file).replace(home.to_str().unwrap(), "~");
+                [
+                    h.alias,
+                    or_dash(h.hostname),
+                    or_dash(h.user),
+                    or_dash(h.port.map(|p| p.to_string())),
+                    key.replace("~\\", "~/"),
+                ]
+                .join(" ")
+            })
+            .collect()
+    }
 
-Host jump
-  HostName bastion.example
-  User ops
-  Port 2222
-";
-
-    #[test]
-    fn parses_two_hosts() {
-        let hosts = parse(SAMPLE);
-        assert_eq!(hosts.len(), 2);
-        assert_eq!(hosts[0].alias, "192.0.2.20");
-        assert_eq!(hosts[0].user.as_deref(), Some("u"));
-        assert_eq!(hosts[0].port, None);
-        assert_eq!(hosts[1].port, Some(2222));
+    fn suggest_from(config: &str) -> Vec<String> {
+        suggest(&[("config", config)])
     }
 
     #[test]
-    fn ignores_comments_and_wildcards() {
-        let hosts = parse("# comment\nHost *\n  User nobody\nHost real\n  HostName r\n");
-        assert_eq!(hosts.len(), 1);
-        assert_eq!(hosts[0].alias, "real");
+    fn the_first_value_that_applies_wins() {
+        let hosts = suggest_from(
+            "Port 2200\nHost a\n  User ua\n  User again\n  Port 1\nHost b\n  HostName hb\n\
+             Host *\n  User all\n  HostName star\nHost a\n  HostName late\n",
+        );
+        assert_eq!(hosts, ["a star ua 2200 -", "b hb all 2200 -"]);
     }
 
     #[test]
-    fn keywords_are_case_insensitive() {
-        let hosts = parse("host a\n  hostname h\n  USER u\n");
-        assert_eq!(hosts[0].hostname.as_deref(), Some("h"));
-        assert_eq!(hosts[0].user.as_deref(), Some("u"));
-    }
-
-    #[test]
-    fn keywords_before_first_host_are_ignored() {
-        let hosts = parse("User global\nPort 22\nHost real\n  HostName r\n");
-        assert_eq!(hosts.len(), 1);
-        assert_eq!(hosts[0].alias, "real");
-        assert_eq!(hosts[0].user, None);
-        assert_eq!(hosts[0].port, None);
-    }
-
-    #[test]
-    fn wildcard_block_does_not_leak_into_previous_named_host() {
-        let hosts = parse("Host real\n  HostName r\nHost *\n  User nobody\n");
-        assert_eq!(hosts.len(), 1);
-        assert_eq!(hosts[0].alias, "real");
-        assert_eq!(hosts[0].hostname.as_deref(), Some("r"));
+    fn patterns_and_negations_choose_the_hosts() {
+        let hosts = suggest_from(
+            "Host web-* !web-9\n  User w\nHost web-1 web-9 Web-1\n  HostName %h.example\n\
+             Host web-?\n  Port 9\nHost x !x\nHost web-10 !y\nHost !z git@work\n  User nobody\n",
+        );
         assert_eq!(
-            hosts[0].user, None,
-            "User aus dem Wildcard-Block darf nicht beim vorherigen Host landen"
+            hosts,
+            [
+                "web-1 web-1.example w 9 -",
+                "web-9 web-9.example - 9 -",
+                "Web-1 Web-1.example - - -",
+                "web-10 - w - -",
+            ]
         );
-    }
-
-    #[test]
-    fn reads_the_identity_file_and_resolves_the_tilde() {
-        let hosts =
-            parse("Host vm\n  HostName 192.0.2.20\n  User u\n  IdentityFile ~/.ssh/id_ed25519\n");
-        let h = &hosts[0];
-        let got = h.identity_file.as_deref().expect("IdentityFile fehlt");
-        assert!(
-            !got.starts_with('~'),
-            "die Tilde muss aufgeloest sein -- sie zeigt auf einen LOKALEN Pfad, \
-             den die App selbst aufloesen kann; woertlich weitergereicht waere sie \
-             ein nicht existierender Dateiname. Bekommen: {got:?}"
-        );
-        assert!(got.ends_with("id_ed25519"));
-    }
-
-    #[test]
-    fn without_an_identity_file_the_field_stays_empty() {
-        let hosts = parse("Host vm\n  HostName 192.0.2.20\n  User u\n");
-        assert_eq!(hosts[0].identity_file, None);
-    }
-
-    #[test]
-    fn match_block_does_not_leak_into_previous_host() {
-        let hosts = parse(
-            "Host real\n  HostName r\nMatch host other exec \"true\"\n  User nobody\n  Port 2200\n",
-        );
-        assert_eq!(hosts.len(), 1);
-        assert_eq!(hosts[0].alias, "real");
-        assert_eq!(hosts[0].hostname.as_deref(), Some("r"));
-        assert_eq!(
-            hosts[0].user, None,
-            "User aus dem Match-Block darf nicht beim vorherigen Host landen"
-        );
-        assert_eq!(hosts[0].port, None);
-    }
-
-    #[test]
-    fn first_value_wins() {
-        let hosts = parse(
-            "Host a\n  HostName first\n  HostName second\n  User u1\n  User u2\n  \
-             Port 2201\n  Port 2202\n  IdentityFile /k/one\n  IdentityFile /k/two\n",
-        );
-        assert_eq!(hosts.len(), 1);
-        assert_eq!(hosts[0].hostname.as_deref(), Some("first"));
-        assert_eq!(hosts[0].user.as_deref(), Some("u1"));
-        assert_eq!(hosts[0].port, Some(2201));
-        assert_eq!(hosts[0].identity_file.as_deref(), Some("/k/one"));
-    }
-
-    /// An unusable first value counts too: a later `Port` in the same block
-    /// does not fill the field, it stays empty. The next block starts afresh.
-    #[test]
-    fn an_unparsable_first_port_is_not_replaced_by_a_later_one() {
-        let hosts = parse("Host a\n  Port ssh\n  Port 2222\nHost b\n  Port 2200\n");
-        assert_eq!(hosts.len(), 2);
-        assert_eq!(hosts[0].port, None);
-        assert_eq!(hosts[1].port, Some(2200));
-    }
-
-    /// A `~/` path without a known home directory is the first value as well:
-    /// a later `IdentityFile` does not fill the field.
-    #[test]
-    fn a_tilde_identity_file_without_a_home_is_not_replaced_by_a_later_one() {
-        let text = "Host a\n  IdentityFile ~/.ssh/id\n  IdentityFile /k/two\n\
-                    Host b\n  IdentityFile /k/three\n";
-        let hosts = parse_with_home(text, None);
-        assert_eq!(hosts.len(), 2);
-        assert_eq!(hosts[0].identity_file, None);
-        assert_eq!(hosts[1].identity_file.as_deref(), Some("/k/three"));
-
-        let home = Path::new("/home/u");
-        let hosts = parse_with_home(text, Some(home));
-        assert_eq!(
-            hosts[0].identity_file.as_deref(),
-            Some(home.join(".ssh/id").to_string_lossy().as_ref())
-        );
-    }
-
-    #[test]
-    fn host_line_with_several_patterns() {
-        let hosts = parse("Host a b *.x !c\n  HostName h\n  User u\n");
-        let aliases: Vec<&str> = hosts.iter().map(|h| h.alias.as_str()).collect();
-        assert_eq!(aliases, ["a", "b"]);
-        for h in &hosts {
-            assert_eq!(h.hostname.as_deref(), Some("h"), "Alias {}", h.alias);
-            assert_eq!(h.user.as_deref(), Some("u"), "Alias {}", h.alias);
+        for (pattern, text, expected) in [
+            ("*", "", true),
+            ("a*b*c", "a-b-b-c", true),
+            ("a*b*c", "a-b-b", false),
+            ("?", "", false),
+            ("a?", "ab", true),
+        ] {
+            assert_eq!(matches(pattern, text), expected, "{pattern} {text}");
         }
     }
 
     #[test]
-    fn a_comment_at_the_end_of_a_line_is_dropped() {
-        let hosts = parse(
-            r##"Host web # prod servers
-  HostName 192.0.2.30 # lab
-  User u #x
-  Port 2222 # ssh
-Host "#quoted" web#1
-  IdentityFile "C:\keys #2\id" # key
+    fn lines_split_into_words_as_in_openssh() {
+        let hosts = suggest_from(
+            r##"host=web # prod
+  HOSTNAME 192.0.2.30 # lab
+  User = x=y
+  Port "2222"
+Host "#q" web#1 'one two'
+  HostName fe80::1%%eth0
+  User a\ b
+  IdentityFile "C:\Users\Max Muster\keys #2\id" # key
+Host esc
+  User 'x "y"'
+  IdentityFile C:\\Users\u\id
 "##,
         );
-        let aliases: Vec<&str> = hosts.iter().map(|h| h.alias.as_str()).collect();
-        assert_eq!(aliases, ["web", "#quoted", "web#1"]);
-        assert_eq!(hosts[0].hostname.as_deref(), Some("192.0.2.30"));
-        assert_eq!(hosts[0].user.as_deref(), Some("u"));
-        assert_eq!(hosts[0].port, Some(2222));
-        assert_eq!(hosts[1].identity_file.as_deref(), Some(r"C:\keys #2\id"));
-        assert_eq!(hosts[2].identity_file.as_deref(), Some(r"C:\keys #2\id"));
-        // If no value is left after the comment, the line does not count.
-        let hosts = parse("Host a\n  HostName # x\n  User #\n  HostName h\n");
-        assert_eq!(hosts[0].hostname.as_deref(), Some("h"));
-        assert_eq!(hosts[0].user, None);
-        assert_eq!(strip_comment("# all of it"), "");
-        assert_eq!(strip_comment("a#b c"), "a#b c");
-    }
-
-    #[test]
-    fn key_equals_value_forms() {
-        let hosts = parse(
-            "Host=a\n  HostName=h\n  Port = 2222\n  User=u\n  IdentityFile=C:\\x\n  \
-             HostKeyAlias=x=y\n",
-        );
-        assert_eq!(hosts.len(), 1);
-        assert_eq!(hosts[0].alias, "a");
-        assert_eq!(hosts[0].hostname.as_deref(), Some("h"));
-        assert_eq!(hosts[0].port, Some(2222));
-        assert_eq!(hosts[0].user.as_deref(), Some("u"));
-        assert_eq!(hosts[0].identity_file.as_deref(), Some("C:\\x"));
-
-        // A value may itself contain an '='; only the one separator after the
-        // keyword is dropped.
-        let hosts = parse("Host a\n  User = x=y\n");
-        assert_eq!(hosts[0].user.as_deref(), Some("x=y"));
-    }
-
-    #[test]
-    fn quoted_identity_file_with_spaces() {
-        let hosts = parse(
-            r#"Host win
-  HostName "w.example"
-  IdentityFile "C:\Users\Max Muster\.ssh\id_ed25519"
-Host tilde
-  IdentityFile "~/.ssh/id"
-"#,
-        );
-        assert_eq!(hosts.len(), 2);
-        assert_eq!(hosts[0].hostname.as_deref(), Some("w.example"));
+        let key = r"fe80::1%eth0 a b - C:\Users\Max Muster\keys #2\id";
         assert_eq!(
-            hosts[0].identity_file.as_deref(),
-            Some(r"C:\Users\Max Muster\.ssh\id_ed25519"),
-            "Anfuehrungszeichen fallen weg, einfache Backslashes bleiben stehen"
+            hosts,
+            [
+                "web 192.0.2.30 x=y 2222 -".to_string(),
+                format!("#q {key}"),
+                format!("web#1 {key}"),
+                format!("one two {key}"),
+                r#"esc - x "y" - C:\Users\u\id"#.to_string(),
+            ]
         );
-        let tilde = hosts[1]
-            .identity_file
-            .as_deref()
-            .expect("IdentityFile fehlt");
-        assert!(
-            !tilde.starts_with('~') && !tilde.contains('"'),
-            "die Tilde muss auch in Anfuehrungszeichen aufgeloest werden: {tilde:?}"
-        );
-        assert!(tilde.ends_with("id"), "{tilde:?}");
     }
 
     #[test]
-    fn negated_pattern_is_skipped() {
-        assert_eq!(parse("Host !c\n  HostName h\n"), Vec::new());
-
-        let hosts = parse("Host real\n  HostName r\nHost !c\n  User nobody\n");
-        assert_eq!(hosts.len(), 1);
-        assert_eq!(hosts[0].alias, "real");
-        assert_eq!(
-            hosts[0].user, None,
-            "eine Host-Zeile ohne konkretes Muster beendet den vorherigen Block"
+    fn a_quoted_keyword_and_a_no_break_space_are_read_as_in_openssh() {
+        // \u{c2}\u{a0} are the two bytes of the no-break space.
+        let hosts = suggest_from(
+            "Host a\n  \"User\" ua\n\"Host\" b\n  User one\u{c2}\u{a0}two\u{c2}\u{a0}\n  \
+             \"Port\" 99 \u{c}\nHost c\n  \"User\"=uc\nHost *\n  User star\n",
         );
+        assert_eq!(
+            hosts,
+            ["a - ua - -", "b - one\u{a0}two\u{a0} 99 -", "c - =uc - -"]
+        );
+    }
+
+    #[test]
+    fn tokens_are_expanded_or_leave_the_user_empty() {
+        let hosts = suggest_from(
+            "Host a\n  User %n-%h\n  HostName H.%h\nHost b\n  User x%%y\n\
+             Host c\n  User ${USER}\nHost d\n  User %u\nHost e\n  User m\u{fc}ller\n\
+             Host f\n  HostName %n.example\nHost *\n  User star\n",
+        );
+        assert_eq!(
+            hosts,
+            [
+                "a H.a a-h.a - -",
+                "b - x%y - -",
+                "c - - - -",
+                "d - - - -",
+                "e - - - -",
+                "f %n.example star - -",
+            ]
+        );
+    }
+
+    /// OpenSSH stops with an error at each of these lines.
+    #[test]
+    fn a_broken_line_is_left_out() {
+        let hosts = suggest_from(
+            "Host a\n  HostName # x\n  HostName one two\n  HostName \"open\n  HostName\n  \
+             HostName h\n  User \"\"\nHost \"b\n  User nobody\nHost\n  Port 1\n",
+        );
+        assert_eq!(hosts, ["a h - - -"]);
+    }
+
+    /// OpenSSH looks the name up as a service; the app leaves the field empty
+    /// and does not take the later line.
+    #[test]
+    fn a_port_that_is_no_number_leaves_the_field_empty() {
+        let hosts = suggest_from("Host a\n  Port ssh\n  Port 2222\n");
+        assert_eq!(hosts, ["a - - - -"]);
+    }
+
+    #[test]
+    fn match_blocks_stay_unread() {
+        let hosts = suggest(&[
+            (
+                "config",
+                "Host a\n  User u\nMatch all\n  Port 9\n  Include more\nHost b\n  Port 7\n",
+            ),
+            ("more", "Host c\n  User c\n"),
+        ]);
+        assert_eq!(hosts, ["a - u - -", "b - - 7 -"]);
+    }
+
+    #[test]
+    fn the_encoding_of_the_file_costs_nothing() {
+        let hosts = suggest_from("# Stra\u{df}e\r\nHost a\r\n  User u\r\n");
+        assert_eq!(hosts, ["a - u - -"]);
+        // The byte order mark of UTF-8.
+        let hosts = suggest_from("\u{ef}\u{bb}\u{bf}Host a\n  User u\nHost b\n");
+        assert_eq!(hosts, ["a - u - -", "b - - - -"]);
+    }
+
+    #[test]
+    fn include_reads_the_named_files_in_order() {
+        let hosts = suggest(&[
+            (
+                "config",
+                "Include ~.ssh/user nope d/* \"my conf\"\nInclude ~//.ssh/p/*/conf?\nInclude d */c\n\
+                 Host *\n  User all\n",
+            ),
+            ("d/b", "Host b a\n  HostName from-b\n"),
+            ("d/a", "Host a\n  HostName from-a\n"),
+            ("d/.hidden", "User hidden\n"),
+            // `~.ssh` would be the home folder of a user `.ssh`.
+            ("user", "User nobody\n"),
+            ("my conf", "Host spaced\n  Port 5\n"),
+            ("p/z/conf1", "Host b\n  Port 1\n"),
+            ("p/y/conf2", "Host b\n  Port 2\n"),
+            ("web/c", "Host web two\n  Port 3\n"),
+            ("web-old/c", "Host web\n  Port 4\n"),
+            // Sorts before `web/c` with a backslash as the separator.
+            ("web2/c", "Host two\n  Port 6\n"),
+        ]);
+        assert_eq!(
+            hosts,
+            [
+                "a from-a all - -",
+                "b from-b all 2 -",
+                "spaced - all 5 -",
+                "web - all 4 -",
+                "two - all 3 -",
+            ]
+        );
+    }
+
+    #[test]
+    fn an_include_in_a_host_block_applies_only_there() {
+        let hosts = suggest(&[
+            (
+                "config",
+                "Host a\n  Include in-a\n  Port 23\nHost c\n  User c\nHost web-*\n  Include web\n",
+            ),
+            (
+                "in-a",
+                "User in-a\nHost c\n  Port 99\nHost a\n  HostName h-a\nHost zzz\n",
+            ),
+            ("web", "Host web-1 db-1\n  User w\n"),
+        ]);
+        assert_eq!(hosts, ["a h-a in-a 23 -", "c - c - -", "web-1 - w - -"]);
+    }
+
+    /// A chain of includes: OpenSSH still reads the 16th and stops at the 17th.
+    #[test]
+    fn includes_end_at_the_depth_of_openssh() {
+        let chain = |length: usize| {
+            let files: Vec<(String, String)> = (0..=length)
+                .map(|n| match n {
+                    0 => ("config".to_string(), "Include 1\n".to_string()),
+                    _ => (n.to_string(), format!("Include {}\nHost h{n}\n", n + 1)),
+                })
+                .collect();
+            let files: Vec<(&str, &str)> = files.iter().map(|(n, t)| (&**n, &**t)).collect();
+            suggest(&files).len()
+        };
+        assert_eq!((chain(16), chain(17)), (16, 0));
+    }
+
+    #[test]
+    fn beyond_the_limits_there_are_no_suggestions() {
+        let cycle = "Host a\n  User u\nHost *\n  Include config config\n".to_string();
+        let bytes = format!("Host a\n{}", "#".repeat(MAX_BYTES as usize));
+        let patterns = "a ".repeat((MAX_BYTES / PATTERN_BYTES) as usize);
+        let patterns = format!("Host {patterns}\n");
+        for text in [cycle, bytes, patterns] {
+            let hosts = suggest(&[("config", "Include big\nHost b\n"), ("big", &text)]);
+            assert_eq!(hosts, Vec::<String>::new(), "{}", &text[..20]);
+        }
+    }
+
+    #[test]
+    fn the_first_identity_file_that_exists_is_taken() {
+        let config = "Host a\n  IdentityFile ~//.ssh/one\n  IdentityFile \"~/.ssh/two\"\n\
+                      Host b\n  IdentityFile none\nHost c\n  IdentityFile /k/%r@%h_%n%%\n  \
+                      HostName C.example\n  User u\nHost d\n  IdentityFile /k/%C\n  \
+                      IdentityFile ${HOME}/k\n  IdentityFile %d/k\n\
+                      Host a b\n  IdentityFile ~/.ssh/three\n";
+        let missing = suggest_from(config);
+        assert_eq!(
+            missing,
+            [
+                "a - - - ~/.ssh/one",
+                "b - - - ~/.ssh/three",
+                "c C.example u - /k/u@c.example_c%",
+                "d - - - ~/k",
+            ]
+        );
+        let existing = suggest(&[("config", config), ("two", ""), ("three", "")]);
+        assert_eq!(existing[0], "a - - - ~/.ssh/two");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_include_may_name_the_home_folder_with_a_backslash() {
+        let hosts = suggest(&[
+            (
+                "config",
+                "Include ~\\.ssh\\x \"~\\.ssh\\d\\*\"\nHost *\n  User star\n",
+            ),
+            ("x", "Host a\n  User x\n"),
+            ("d/y", "Host b\n  User y\n"),
+        ]);
+        assert_eq!(hosts, ["a - x - -", "b - y - -"]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn network_shares_are_skipped() {
+        for share in [r"\\srv\share\config", "//srv/share/*"] {
+            assert!(is_share(Path::new(share)), "{share}");
+            assert!(included(Path::new(r"C:\Users\u"), share).is_empty());
+        }
+        assert!(!is_share(Path::new(r"C:\Users\u\.ssh\config")));
+        assert!(!is_share(Path::new("id_ed25519")));
+    }
+
+    #[test]
+    fn no_file_no_suggestions() {
+        assert_eq!(suggest(&[("other", "Host a\n")]), Vec::<String>::new());
     }
 }

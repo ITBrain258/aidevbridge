@@ -112,7 +112,10 @@ What differs from a Linux host:
 ## The first connection
 
 The welcome page suggests the hosts from your `~/.ssh/config`
-(`%USERPROFILE%\.ssh\config` on Windows). On the first connection the app shows
+(`%USERPROFILE%\.ssh\config` on Windows), with the host name, user, port and
+key file OpenSSH would use for them. Files named by `Include` and defaults for
+several hosts, such as those under `Host *`, count too; the exceptions are in
+[Limits](limits.md). On the first connection the app shows
 the fingerprint of the host key. Compare it with the host, for example with
 `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`, and choose **Trust and
 continue**; it can be chosen a moment after the question appears, so that a

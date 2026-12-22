@@ -702,7 +702,7 @@
       {
         "path": "package-lock.json",
         "bytes": 68924,
-        "sha256": "de57c9a508ac6b70cb2215dd518056b4768f6f4e1d615f7e63e88ea0da8985db"
+        "sha256": "c2b040fbf51e6dda13389edffc7a24a0c09a6b3d78dd67c0b84922a372c5bca6"
       },
       {
         "path": "package.json",

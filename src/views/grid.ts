@@ -701,6 +701,9 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     const tileRoot = document.createElement("div");
     tileRoot.className = "tile";
     tileRoot.dataset.tileId = String(id);
+    // The buttons and the terminal have the same names in every tile; the
+    // group says whose they are (its name: `updateTileHead`).
+    tileRoot.setAttribute("role", "group");
     // `focusin` bubbles both on a click (xterm focuses its inner `<textarea>`
     // from code, which fires `focusin`) and on Tab to a button of the tile:
     // ONE mechanism for mouse AND keyboard instead of separate click and
@@ -1894,6 +1897,7 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     const resolved = key === null ? null : resolveSession(state, key);
     refs.title.textContent = resolved?.name ?? "";
     refs.host.textContent = resolved?.hostLabel ?? "";
+    refs.root.setAttribute("aria-label", resolved ? t("session.onHost", { session: resolved.name, host: resolved.hostLabel }) : "");
     refs.tmuxMark.hidden = resolved?.socket !== "default";
 
     // The three focus signals (UI v2 spec §8.4): the inner accent outline and
