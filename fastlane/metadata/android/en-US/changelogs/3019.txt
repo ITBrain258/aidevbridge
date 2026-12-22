@@ -1,0 +1,1 @@
+Sessions that another device starts now appear in the list by themselves, usually within about 15 seconds. The key bar with Esc, Tab and Ctrl is hidden while no terminal is open. When the view changes between narrow and wide, open terminals fit themselves to it again. The bundled Jackson library is updated to 2.18.13, which closes known security flaws.
