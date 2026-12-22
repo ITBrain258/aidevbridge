@@ -1935,6 +1935,10 @@ describe("UI v2 first run, sign-in branch and check list (UI v2 spec §9.3 to §
         } else {
           expect(document.activeElement?.textContent).toBe("Remove old key…");
         }
+        // The removal is over either way, so it no longer holds back an attempt.
+        buttonIn(box, "Retry")!.click();
+        await flush();
+        expect(invokeMock.mock.calls.filter((c) => c[0] === "connect_host")).toHaveLength(2);
         container.remove();
         invokeMock.mockClear();
       }

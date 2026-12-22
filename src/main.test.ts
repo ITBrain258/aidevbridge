@@ -9057,6 +9057,10 @@ describe("main: remember and restore the workspace (UX spec §7.1-§7.3)", () =>
       expect(noticeButton("Remove old key…")).toBeDefined();
       const region = Array.from(document.body.children).find((el) => el.matches('.ab-visually-hidden[aria-live="polite"]'))!;
       expect(region.textContent).toContain("so nothing was removed; try again");
+      // The removal is over, so it no longer holds back an attempt.
+      hostRetryButton("A").click();
+      await flush();
+      expect(calls("connect_host")).toHaveLength(2);
     });
   });
 
