@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
 
 PackageIdentifier: ITBrain258.aidevbridge
-PackageVersion: 0.3.18
+PackageVersion: 0.3.19
 PackageLocale: en-US
 Publisher: Lukas Hellbach
 PublisherUrl: https://github.com/ITBrain258
@@ -21,6 +21,6 @@ Tags:
 - claude-code
 - codex
 - ai-agents
-ReleaseNotesUrl: https://github.com/ITBrain258/aidevbridge/releases/tag/v0.3.18
+ReleaseNotesUrl: https://github.com/ITBrain258/aidevbridge/releases/tag/v0.3.19
 ManifestType: defaultLocale
 ManifestVersion: 1.10.0

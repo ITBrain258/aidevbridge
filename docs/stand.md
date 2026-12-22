@@ -1,6 +1,6 @@
 # aidevbridge: status and open points
 
-**Status:** Version `0.3.19` of 2026-12-22 (tag `v0.3.19` on the merge commit of the release pull request).
+**Status:** Version `0.3.19` of 2026-12-22 (tag `v0.3.19` on `0069c54`, PR #184).
 
 What each release brought is in the [CHANGELOG](../CHANGELOG.md). `main` is
 protected by a ruleset. Since 2026-11-15 pure prose may go straight to `main`;
@@ -36,14 +36,14 @@ The full German text of each point, as of 2026-12-08, is in the
 | 2 | First release and repository security | done | `v0.2.0` on 2026-10-22; nothing open. |
 | 3 | Status source | done | Grok is measured again only if it comes back. |
 | 4 | M2 gate (reconnect) | done | Accepted on 2026-10-24; self-healing only for keys and ssh-agent. |
-| 5 | M3 and Windows polish | open | The log file (Z3.10, [spec](specs/2026-12-19-log-file-design.md)) shipped with 0.3.18; its mode 0600 and the file name of a crash were corrected on 2026-12-22 (PR #175). winget (Z3.11): the manifests for 0.3.18 are written and validated ([publishing](winget-publishing.md)); left are the install from the README alone and the submission to `winget-pkgs`, which runs under the maintainer's account. Accepted: two app instances that rotate the log at the same moment can lose the previous file, and their lines cannot be told apart. |
+| 5 | M3 and Windows polish | open | The log file (Z3.10, [spec](specs/2026-12-19-log-file-design.md)) shipped with 0.3.18; its mode 0600 and the file name of a crash were corrected on 2026-12-22 (PR #175). winget (Z3.11): the manifests for 0.3.19 are written and validated ([publishing](winget-publishing.md)); left are the install from the README alone and the submission to `winget-pkgs`, which runs under the maintainer's account. Accepted: two app instances that rotate the log at the same moment can lose the previous file, and their lines cannot be told apart. |
 | 6 | Delivery and licenses | waived | The check of the setup EXE built with NSIS 3.13 is waived (note 7). |
 | 7 | Real acceptance runs | waived | Closed by the maintainer on 2026-12-19 without a detailed run (note 7). The automated window run (P5) takes the appointment's place (D3 of the roadmap after 0.3.16). |
 | 8 | Grid | open | The motion step (step 2) is still open and needs its own plan. |
 | 9 | macOS | waived | The acceptance at the window of a Mac (macOS spec §9) is waived (note 7); the Mac parts of Z3.4 and Z3.7 would get the CI build and install test only, the window stays unverified. |
 | 10 | Review of 2026-10-26 | done | Hand acceptance §10 is waived (note 7); U1 and U2 stand. The `#` rule and U5 stay as built (D4 of the roadmap after 0.3.16, 2026-12-19). |
 | 11 | Android | deferred | The device test of `STALL_TIMEOUT` is waived (note 7); the Play Console steps wait for testers. |
-| 12 | Dependencies | open | Jackson on Android goes to 2.18.13 with PR #176 (Z1.5, without a device test, D5), and `audit.yml` checks the Android libraries against OSV. parse5 8.1.1 for GHSA-wp8c-jm64-5g84 (PR #177) is only in the test environment. Open: whether to leave the 2.18 line, see the note. |
+| 12 | Dependencies | open | Jackson on Android is at 2.18.13 since 0.3.19 (PR #176, Z1.5, without a device test, D5), and `audit.yml` checks the Android libraries against OSV. parse5 8.1.1 for GHSA-wp8c-jm64-5g84 (PR #177) is only in the test environment. Open: whether to leave the 2.18 line, see the note. |
 | 13 | Review of 2026-11-03, deferred | deferred | None until `IdentityAgent` (Z3.4) or Linux packages (Z4.8) bring it back; the macOS part is hand acceptance §11 step 5. |
 | 14 | Review of 2026-11-07 | open | Removing an old host key in the desktop app ("Remove old key", Z3.8, [spec](specs/2026-12-19-remove-old-host-key-design.md)) shipped with 0.3.18; the wildcards come next, and the removal keeps pattern lines until then. PR #175 and #172 settled most notes of the release review of 2026-12-21. Left for the maintainer: a host known only by a `@revoked` line of the presented type for another key is refused, where OpenSSH asks; with it hangs that the refusal reason looks only at the key type presented, so the button can be missing where a removal would help. Also left: the symbolic-link test runs only on Unix, and a removal in the "Add host" dialog does not settle a saved host with the same address. |
 | 15 | Review of 2026-11-10 | open | A host key of another type is refused as by OpenSSH, "Trust and continue" is locked for 0.7 s, and `known_hosts` is read again before the append (Z3.12, train D, [measurement](messungen/messung-2026-12-19-openssh-other-key-type.md)); shipped with 0.3.18. The GitHub setting "Keep my email addresses private" is on since 2026-12-08. Note of the release review of 2026-12-21: the `sk-*` key types count as known for the refusal but are never negotiated, so a host known only by such a line is refused instead of asked. |
@@ -307,14 +307,13 @@ The full German text of each point, as of 2026-12-08, is in the
 
 ## Last check
 
-At release 0.3.18 (2026-12-21, tag `v0.3.18` on `c409791`, PR #166): the
-local checks, the dry runs, the audit and both tag runs were green, the six
-assets match their checksums, attestations and certificate, and four
-independent reviewers found no blocker. The live run of `main` on all four
-test hosts passed the day before
-([report](messungen/messung-2026-12-20-live-run-main.md)). Not checked: the
-sign-in by password and agent in the live run, the app window on macOS and
-Android, the install from the README alone. The checks of earlier releases
+At release 0.3.19 (2026-12-22, tag `v0.3.19` on `0069c54`, PR #184): the
+local checks, the dry runs, the audit and both tag runs were green, and the six
+assets match their checksums, attestations and certificate. An independent
+reviewer compared the release texts with the code; four sentences were
+corrected before the tag. Not checked: the sign-in by password and agent in
+the live run, the app window on macOS and Android, the install from the
+README alone. The checks of earlier releases
 are in the [archive](plans/2026-12-08-stand-archiv.md) and the git history of
 this page.
 
