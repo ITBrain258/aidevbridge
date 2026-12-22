@@ -253,7 +253,8 @@ list loaded this way, on either socket:
   tile is missing from it or is another one now. Tiles go by the session's
   name, so this also holds for a session that was renamed. Every other list
   is written as before: after "Reload sessions", a new connection, a create or
-  kill, a lost terminal connection and a repaired control connection.
+  kill, a lost terminal connection, a repaired control connection and the
+  switch "Show tmux sessions".
 - **It shows no error.** When it fails, the app tries again.
 - **Rhythm:** at most every 10 s per host, counted from the end of the last
   one. The wait doubles while the same news stay, up to 80 s.
