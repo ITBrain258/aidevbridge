@@ -115,8 +115,9 @@ const hitsItsHost = ({ name, command, act }, host, other) => ({
     await page.waitFor(`__CALLS__.some((call) => call.command === "open_terminal" && call.host === ${quote(other)})`);
     const before = await page.evaluate("__CALLS__.length");
     await act(page, host);
-    // The status poll of both hosts goes on in the background.
-    const calls = `__CALLS__.slice(${before}).filter((call) => call.host && call.command !== "poll_status")`;
+    // The app sends these two for both hosts at any time: the status poll,
+    // and the new size of a tile a moment after the layout has changed.
+    const calls = `__CALLS__.slice(${before}).filter((call) => call.host && !["poll_status", "resize_terminal"].includes(call.command))`;
     await page.waitFor(`${calls}.some((call) => call.command === ${quote(command)})`, `a call of ${command}`);
     return { problems: compare("hosts called", [host], await page.evaluate(`[...new Set(${calls}.map((call) => call.host))]`)) };
   },
@@ -330,9 +331,6 @@ async function contrastMode(page, chosen) {
 /** What the eye takes as one thing: within it, a name stands for one action.
  * By class, with the entry in `KNOWN` for a name that occurs on several. */
 const CARDS = { "sb-host-block": "cards without a name", tile: "cards without a name", "sb-session-row": "session rows without a name" };
-/** An empty host card offers the action twice: in its toolbar and as the next
- * step below "No sessions". */
-const SAME_ACTION = ["button New session"];
 const CONTROLS = ["button", "link", "textbox", "searchbox", "combobox", "listbox", "option", "checkbox", "radio", "switch", "slider", "spinbutton", "tab", "menuitem"];
 
 /** @param {any} node */
@@ -385,6 +383,9 @@ async function accessibleNames(page) {
     const { card, tag } = elements.get(node.backendDOMNodeId);
     const name = `${node.role.value} ${nameOf(node)}`;
     if (nameOf(node) === "") problems.push({ what: "name of a control", expected: "a name", seen: `none on ${tag}` });
+    // An empty host card offers New session twice: in its toolbar and, with
+    // this button, as the next step below "No sessions".
+    if (name === "button New session" && tag.includes("session-list-new")) continue;
     let place = byId.get(node.parentId);
     while (place && nameOf(place) === "") place = byId.get(place.parentId);
     const key = `${name}, in ${nameOf(place)}`;
@@ -394,7 +395,7 @@ async function accessibleNames(page) {
   for (const [key, cards] of cardsOf) {
     if (new Set(cards).size > 1) known.push(...cards.flatMap((card) => card.known ?? []));
     const twice = cards.find((card, i) => cards.indexOf(card) !== i);
-    if (twice === undefined || SAME_ACTION.some((action) => key.startsWith(`${action},`))) continue;
+    if (twice === undefined) continue;
     const count = cards.filter((card) => card === twice).length;
     problems.push({ what: "controls with the same name in one place", expected: "one", seen: `${count} x ${key}${twice.id ? `, on ${elements.get(twice.id).tag}` : ""}` });
   }
