@@ -430,28 +430,34 @@ GTK and D-Bus crates.
 
 ### Known advisories for Jackson in the Android app
 
-The Android app contains `jackson-core` and `jackson-databind` 2.15.3, with
+The Android app contains `jackson-core` and `jackson-databind` 2.18.13, with
 `jackson-annotations` and `jackson-datatype-json-org`. They come with
-Tauri's Android library (`tauri` 2.12.5), which pins that version; the
-desktop packages contain no Java code. GitHub's advisory database lists 15
-advisories for 2.15.3, seven of them rated high, published between February
-and October 2026 and fixed in 2.18.11: denial of service through very long
-numbers or tokens and through forward references, bypasses of the validators
-for polymorphic types, and name lookups while reading `InetAddress`,
-`InetSocketAddress` or `Path` values.
+Tauri's Android library (`tauri` 2.12.7), which asks for 2.15.3; a constraint
+in `src-tauri/gen/android/app/build.gradle.kts` raises them. The desktop
+packages contain no Java code.
+
+Up to 0.3.18 the app contained 2.15.3. GitHub's advisory database lists 15
+advisories for it, all fixed in 2.18.11. Jackson's own repositories list
+more; the newest version of the 2.18 line fixes those too, among them
+[GHSA-m8xf-2cr7-77ph](https://github.com/FasterXML/jackson-databind/security/advisories/GHSA-m8xf-2cr7-77ph)
+(critical, fixed in 2.18.12), except for two denial-of-service advisories
+rated medium that are fixed only from 2.21.10 on:
+
+- [GHSA-wvjw-39xc-4jxc](https://github.com/FasterXML/jackson-databind/security/advisories/GHSA-wvjw-39xc-4jxc):
+  nested polymorphic values are buffered again at every level;
+- [GHSA-qfgh-52x5-cx93](https://github.com/FasterXML/jackson-core/security/advisories/GHSA-qfgh-52x5-cx93):
+  colliding property names slow down the parsing of byte input.
 
 The app doesn't use Jackson in a way these need. Tauri reads with it only the
 calls to the app's Android plugins and their configuration: JSON that Tauri's
-Rust side writes, read with `ObjectMapper.readValue` into fixed classes,
-without default typing or `@JsonTypeInfo` (`mobile/android` in the `tauri`
-crate, `Invoke.kt` and `PluginManager.kt`). Text from a host, such as a link
-you open, can reach it only as a string inside well-formed JSON.
+Rust side writes, read as a string with `ObjectMapper.readValue` into fixed
+classes, without default typing or `@JsonTypeInfo` (`mobile/android` in the
+`tauri` crate, `Invoke.kt`, `Plugin.kt` and `PluginManager.kt`). Text from a
+host, such as a link you open, can reach it only as a string inside
+well-formed JSON.
 
-To resolve: the advisories go away when Tauri moves to a fixed Jackson
-version, or with a Gradle constraint on 2.18.11 in the app. That needs its own
-pull request: lockfile, `verification-metadata.xml`, the license check and a
-test on Android 7.0. Dependabot and the audit workflow don't check the
-Android libraries.
+To resolve: raise the constraint to 2.21.10 or newer; it goes once Tauri asks
+for a fixed version itself.
 
 ### Unsigned binaries and checking a download
 
