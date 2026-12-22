@@ -27,6 +27,7 @@
 
 import {
   AppState,
+  replacedSince,
   sessionKey,
   sessionKeyOf,
   socketOf,
@@ -348,22 +349,6 @@ function boundIdentity(session: ResolvedSession): BoundIdentity | null {
   return session.sessionId === null
     ? null
     : { sessionId: session.sessionId, serverPid: session.serverPid, serverStartTime: session.serverStartTime };
-}
-
-/** Does the name stand for another session by now: another session ID, or
- * another tmux server (compared only when both sides know its PID and start
- * time)? The name is never the identity (MVP spec §4.2 and its addendum of
- * 2026-09-13): a new session of the same name is a new session, and the old
- * one has ended. Unless both sides carry a numeric binding, there is no
- * telling. */
-function replacedSince(identity: BoundIdentity | null, now: ResolvedSession): boolean {
-  if (identity === null || now.sessionId === null) return false;
-  if (now.sessionId !== identity.sessionId) return true;
-  const servers = [identity.serverPid, identity.serverStartTime, now.serverPid, now.serverStartTime];
-  return (
-    servers.every((value) => value !== null) &&
-    (now.serverPid !== identity.serverPid || now.serverStartTime !== identity.serverStartTime)
-  );
 }
 
 /** Compared through `sessionKeyOf()`, not by taking the key apart: outside

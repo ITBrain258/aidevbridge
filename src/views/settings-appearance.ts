@@ -36,7 +36,8 @@ export interface AppearanceOptions {
   /** "Icon rail when collapsed" (`ui.sidebar_rail`) as stored in
    * settings.toml. */
   sidebarRail: boolean;
-  /** On every toggle, with the new value; main.ts writes it debounced. */
+  /** On every toggle, with the new value; `state/ui-settings.ts` writes it
+   * debounced. */
   onSidebarRailChange: (value: boolean) => void;
   /** The key bindings for the shortcut in the hint of the switch. */
   keymap: Readonly<Record<KeymapAction, string>>;

@@ -17,7 +17,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Shape guard for `list_sessions` and `poll_status`: main.ts only gets the
+// Shape guard for `list_sessions` and `poll_status`: the app only gets the
 // shapes Rust sends (`commands::SessionListDto`, `commands::StatusPollsDto`,
 // every field serialized). A mock with another shape would test a path that
 // does not exist in the real program. So every resolved answer of these two
@@ -86,8 +86,8 @@ vi.mock("@tauri-apps/api/core", () => ({
     const result = ipcShapes.invoke(...args);
     const command = args[0];
     if (command === "list_sessions" || command === "poll_status") {
-      // Only watch: main.ts gets the same promise and handles a rejection
-      // itself.
+      // Only watch: `state/session-lists.ts` gets the same promise and handles
+      // a rejection itself.
       void Promise.resolve(result).then((value) => ipcShapes.record(command, value), () => {});
     }
     return result;
@@ -204,8 +204,9 @@ vi.mock("./terminal", () => ({
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { focusableElements, main, NEUTRAL_NOTICE_MS, stopSessionStatusPoll } from "./main";
+import { focusableElements, main, stopSessionStatusPoll } from "./main";
 import { MAX_TILES_PER_HOST } from "./state/tile-assignment";
+import { NEUTRAL_NOTICE_MS } from "./views/error-banner";
 import { TRUST_DELAY_MS } from "./views/host-key-prompt";
 import { DEFAULT_TERMINAL_PREFS, setTerminalPrefs, terminalPrefs } from "./terminal-prefs";
 import { appVersionLine } from "./version";
@@ -405,9 +406,9 @@ beforeEach(() => {
   });
   setupDom();
   // The default mock answers `ui_settings` with `undefined`, and
-  // `loadStoredSettings` (main.ts) warns exactly then. Without this stub
-  // every test that never mentions `ui_settings` would write a warning into
-  // the test log.
+  // `loadStoredSettings` (`state/ui-settings.ts`) warns exactly then. Without
+  // this stub every test that never mentions `ui_settings` would write a
+  // warning into the test log.
   vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 
@@ -3712,7 +3713,7 @@ describe("main: probe after a lost terminal", () => {
 
     // "Disconnect" sets the state to `disconnected`, a state the user has just
     // chosen. Without a live connection there is nothing to ask
-    // (`sessionConnection` in main.ts).
+    // (`sessionConnection` in `state/session-lists.ts`).
     hostActionButton("h1", "Disconnect").click();
     await flush();
     invokeMock.mockClear();
@@ -3732,7 +3733,8 @@ describe("main: probe after a lost terminal", () => {
     // The probe fails only AFTER the user has reconnected: a slow rejection
     // must not write over the state of the new connection. `refreshSessions`
     // drops it, because the answer belongs to an older connection
-    // (`isCurrentConnection` in main.ts compares the connect generation).
+    // (`isCurrentConnection` in `state/session-lists.ts` compares the connect
+    // generation).
     //
     // ONLY the FIRST `list_sessions` call hangs, later ones answer normally,
     // so `rejectProbe` stays the rejection of EXACTLY this probe. After a
@@ -3799,8 +3801,8 @@ describe("main: probe after a lost terminal", () => {
     // reconnect. The connect generation cannot catch this: `onDisconnectHost`
     // raises it only in its `connecting` branch, and a connected host is
     // disconnected without a change. What drops the late rejection is the
-    // rest of `isCurrentConnection` (main.ts): the host is no longer
-    // "connected" and has no runtime ID.
+    // rest of `isCurrentConnection` (`state/session-lists.ts`): the host is no
+    // longer "connected" and has no runtime ID.
     //
     // The same mock as in the test above: ONLY the FIRST `list_sessions` call
     // hangs, so `rejectProbe` is the rejection of EXACTLY this probe (see the
@@ -6191,7 +6193,8 @@ describe("main: loading the settings and writing them debounced (UX spec §9.2)"
   });
 
   // A switch of sections mounts the section again; the switch must show the
-  // state main.ts holds, not the one from when the dialog opened.
+  // state `state/ui-settings.ts` holds, not the one from when the dialog
+  // opened.
   it("after switching sections the switch shows how it was set last", async () => {
     main();
     await flush();
@@ -7105,34 +7108,214 @@ describe("main: session status overlay poll", () => {
     await flush();
   }
 
-  it("does not add a session that appears only in a later poll", async () => {
-    await connectWithItems([
-      sessionItem({ display_name: "s1", session_id: 1, status: "unknown", status_reason: "no agent source is attached yet" }),
-    ]);
+  /** From here on the host answers with these rows and this list. */
+  function answer(poll: StatusPollDto | StatusPollsDto, list: SessionListItemDto[] | SessionListDto): void {
+    invokeMock.mockClear();
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "poll_status") return Promise.resolve("own" in poll ? poll : statusPolls(poll));
+      if (command === "list_sessions") return Promise.resolve(Array.isArray(list) ? sessionList(list) : list);
+      return Promise.resolve(undefined);
+    });
+  }
+  async function pass(ms: number): Promise<void> {
+    await vi.advanceTimersByTimeAsync(ms);
+    await flush();
+  }
+  const callsOf = (name: string) => invokeMock.mock.calls.filter(([command]) => command === name).length;
+  const names = () => Array.from(document.querySelectorAll("#sidebar .row-session .row-label")).map((el) => el.textContent);
+  const S1 = sessionItem({ display_name: "s1", session_id: 1 });
+  const S2 = sessionItem({ display_name: "s2", session_id: 2 });
+
+  it("lists a session another device started, without opening it", async () => {
+    await connectWithItems([S1]);
     expandHost("h1");
     openViaSidebar("h1", "s1");
     await flush();
-    const names = () => Array.from(document.querySelectorAll("#sidebar .row-session .row-label")).map((el) => el.textContent);
     expect(names()).toEqual(["s1"]);
-    invokeMock.mockClear();
-    invokeMock.mockImplementation((command: string) => {
-      if (command === "poll_status") {
-        return Promise.resolve(
-          statusPolls(statusPoll([
-            { session_id: 1, status: "idle", status_reason: "agent is idle" },
-            { session_id: 2, status: "busy", status_reason: "agent is busy" },
-          ])),
-        );
-      }
-      return Promise.resolve(undefined);
-    });
-    await vi.advanceTimersByTimeAsync(2000);
-    await flush();
-    // The poll is the slim query, not the full list with its name binding.
-    expect(invokeMock.mock.calls.filter(([command]) => command === "poll_status")).toHaveLength(1);
-    expect(invokeMock.mock.calls.filter(([command]) => command === "list_sessions")).toHaveLength(0);
-    expect(names()).toEqual(["s1"]);
+    answer(statusPoll([{ session_id: 1, status: "idle" }, { session_id: 2, status: "busy" }]), [S1, S2]);
+    await pass(2000);
+    expect(callsOf("list_sessions")).toBe(1);
+    expect(names()).toEqual(["s1", "s2"]);
+    expect(document.querySelectorAll(".tile")).toHaveLength(1);
+    await pass(12000);
+    // Every ID is in the list now, so the polls load it no more.
+    expect(callsOf("list_sessions")).toBe(1);
     expect(document.querySelector(".tile-agent:not([hidden]) .st")?.textContent).toBe("Idle");
+  });
+
+  it("loads the list again for a new tmux server that gives out the same IDs", async () => {
+    await connectWithItems([S1]);
+    answer(statusPoll([{ session_id: 1, status: "idle" }], { pid: 51, start: 2000 }), [
+      { ...S1, display_name: "other", server_pid: 51, server_start_time: 2000 },
+    ]);
+    expandHost("h1");
+    await pass(2000);
+    expect(names()).toEqual(["other"]);
+    await pass(12000);
+    expect(callsOf("list_sessions")).toBe(1);
+  });
+
+  const BOTH = statusPoll([{ session_id: 1, status: "idle" }, { session_id: 2, status: "busy" }]);
+  const LIST_FAILED: SessionListErrorDto = { code: "other", message: "boom", control_generation: 0 };
+  const FOREIGN = { ...sessionItem({ display_name: "main", session_id: 7 }), server_pid: 60, server_start_time: 2000 };
+  const FOREIGN_POLL: SocketPollDto = { poll: statusPoll([{ session_id: 7, status: "idle" }], { pid: 60, start: 2000 }), error: null };
+
+  // A tile goes by the session's name. Without the check, the list would close
+  // the tile of a live session that was renamed, and the focus with it.
+  it.each([
+    ["is gone", statusPoll([{ session_id: 2, status: "idle" }]), [S2], ["s2"]],
+    ["was renamed", BOTH, [{ ...S1, display_name: "renamed" }, S2], ["renamed", "s2"]],
+    [
+      "was on a server that is gone",
+      statusPoll([{ session_id: 1, status: "idle" }], { pid: 51, start: 2000 }),
+      [{ ...S1, server_pid: 51, server_start_time: 2000 }, { ...S2, server_pid: 51, server_start_time: 2000 }],
+      ["s1", "s2"],
+    ],
+  ])("does not write a list by itself while a tile shows a session that %s", async (_, poll, list, after) => {
+    await connectWithItems([S1]);
+    expandHost("h1");
+    openViaSidebar("h1", "s1");
+    await flush();
+    answer(poll, list);
+    await pass(30000);
+    expect(callsOf("list_sessions")).toBeGreaterThan(0);
+    expect(names()).toEqual(["s1"]);
+    expect(document.querySelectorAll(".tile")).toHaveLength(1);
+    document.querySelector<HTMLButtonElement>('.tile [aria-label="Close terminal"]')!.click();
+    await pass(30000);
+    expect(names()).toEqual(after);
+  });
+
+  it("writes the other socket's sessions while a tile holds back the list of its own", async () => {
+    await connectWithItems([S1]);
+    expandHost("h1");
+    openViaSidebar("h1", "s1");
+    await flush();
+    answer(statusPolls(BOTH, FOREIGN_POLL), sessionList([{ ...S1, display_name: "renamed" }, S2], { default: socketSessions([FOREIGN]) }));
+    await pass(2000);
+    expect(names()).toEqual(["s1", "main"]);
+    expect(document.querySelectorAll(".tile")).toHaveLength(1);
+  });
+
+  // Such as a Windows host whose psmux version is not measured: the poll names
+  // the sessions, the list stays empty.
+  it("asks less and less often while the list does not have the session", async () => {
+    await connectWithItems([S1]);
+    answer(BOTH, [S1]);
+    await pass(2000);
+    expect(callsOf("list_sessions")).toBe(1);
+    await pass(8000);
+    expect(callsOf("list_sessions")).toBe(1);
+    await pass(4000);
+    expect(callsOf("list_sessions")).toBe(2);
+    // After 10 s, then 20, 40 and 80 s.
+    await pass(130000);
+    expect(callsOf("list_sessions")).toBe(4);
+    // Other news do not wait for that.
+    answer(statusPoll([...BOTH.sessions, { session_id: 3, status: "idle", status_reason: "" }]), [
+      S1,
+      S2,
+      sessionItem({ display_name: "s3", session_id: 3 }),
+    ]);
+    expandHost("h1");
+    await pass(2000);
+    expect(names()).toEqual(["s1", "s2", "s3"]);
+  });
+
+  it("shows no error for a list that failed by itself, and tries again", async () => {
+    await connectWithItems([S1]);
+    expandHost("h1");
+    answer(BOTH, { own: { ...socketSessions([]), error: LIST_FAILED }, default: null });
+    await pass(4000);
+    expect(callsOf("list_sessions")).toBe(1);
+    expect(document.querySelector(".session-list-notice")).toBeNull();
+    answer(BOTH, [S1, S2]);
+    await pass(12000);
+    expect(names()).toEqual(["s1", "s2"]);
+  });
+
+  it.each([
+    ["own", { own: { ...socketSessions([]), error: LIST_FAILED }, default: socketSessions([FOREIGN]) }, ["s1", "main"]],
+    ["default", { own: socketSessions([S1, S2]), default: { ...socketSessions([]), error: LIST_FAILED } }, ["s1", "s2"]],
+  ])("writes the other half of a list by itself when the %s socket fails", async (_, list, after) => {
+    await connectWithItems([S1]);
+    expandHost("h1");
+    answer(statusPolls(BOTH, FOREIGN_POLL), list);
+    await pass(2000);
+    expect(names()).toEqual(after);
+    expect(document.querySelector(".session-list-notice")).toBeNull();
+  });
+
+  // `tmux new -t` puts both sessions in a group, and the list no longer names
+  // their server. That is still the same session.
+  it("lists other sessions when the one in a tile has lost its binding in the list", async () => {
+    const bound = { ...FOREIGN, window_id: 1, pane_id: 1, pane_pid: 101 };
+    await connectWithItems([S1]);
+    answer(statusPolls(statusPoll([{ session_id: 1, status: "idle" }]), FOREIGN_POLL), sessionList([S1], { default: socketSessions([bound]) }));
+    expandHost("h1");
+    await pass(2000);
+    openViaSidebar("h1", "main");
+    await flush();
+    const unbound = { server_pid: null, server_start_time: null, window_id: null, pane_id: null, pane_pid: null };
+    answer(
+      statusPolls(statusPoll([{ session_id: 1, status: "idle" }]), {
+        poll: statusPoll([{ session_id: 7, status: "idle" }, { session_id: 8, status: "idle" }], { pid: 60, start: 2000 }),
+        error: null,
+      }),
+      sessionList([S1], { default: socketSessions([{ ...bound, ...unbound }, { ...bound, ...unbound, display_name: "main-1", session_id: 8 }]) }),
+    );
+    await pass(14000);
+    expect(names()).toEqual(["s1", "main", "main-1"]);
+    expect(document.querySelectorAll(".tile")).toHaveLength(1);
+  });
+
+  it("takes no longer than 80 s after a tile that held back the list for an hour", async () => {
+    await connectWithItems([S1]);
+    expandHost("h1");
+    openViaSidebar("h1", "s1");
+    await flush();
+    answer(BOTH, [{ ...S1, display_name: "renamed" }, S2]);
+    await pass(3_600_000);
+    expect(names()).toEqual(["s1"]);
+    document.querySelector<HTMLButtonElement>('.tile [aria-label="Close terminal"]')!.click();
+    await pass(83000);
+    expect(names()).toEqual(["renamed", "s2"]);
+  });
+
+  it("does not load a list for news while another one is running", async () => {
+    await connectWithItems([S1]);
+    expandHost("h1");
+    answer(BOTH, [S1, S2]);
+    const fast = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation((command: string) =>
+      command === "poll_status" || command === "list_sessions"
+        ? new Promise((resolve) => setTimeout(() => resolve(fast(command)), command === "poll_status" ? 500 : 3000))
+        : fast(command),
+    );
+    await pass(2100);
+    expect(callsOf("poll_status")).toBe(1);
+    hostActionButton("h1", "Reload sessions").click();
+    await pass(1000);
+    expect(callsOf("list_sessions")).toBe(1);
+    await pass(2000);
+    expect(names()).toEqual(["s1", "s2"]);
+  });
+
+  // The polls pause while a list runs. Counted from its start, the next one
+  // would follow a slow list at once.
+  it("counts the wait from the end of a slow list", async () => {
+    await connectWithItems([S1]);
+    answer(statusPolls(BOTH), sessionList([S1]));
+    const fast = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation((command: string) =>
+      command === "list_sessions"
+        ? new Promise((resolve) => setTimeout(() => resolve(sessionList([S1])), 14000))
+        : fast(command),
+    );
+    await pass(24000);
+    expect(callsOf("list_sessions")).toBe(1);
+    await pass(4000);
+    expect(callsOf("list_sessions")).toBe(2);
   });
 
   it("marks a missing bound session ended without closing its tile", async () => {
@@ -7403,6 +7586,13 @@ describe("main: session status overlay poll", () => {
         return Promise.resolve(
           statusPolls(statusPoll([{ session_id: 1, status: "busy", status_reason: "agent is busy" }], { pid: 77, start: 2000 })),
         );
+      }
+      // The list has another session of the same name; the tile must not take
+      // its status.
+      if (command === "list_sessions") {
+        return Promise.resolve(sessionList([{
+          ...sessionItem({ display_name: "s1", session_id: 1, status: "busy" }), server_pid: 77, server_start_time: 2000,
+        }]));
       }
       return Promise.resolve(undefined);
     });
@@ -10223,6 +10413,34 @@ describe("main: sessions of the default socket (standard-socket spec 2026-10-25 
     expect(sessionRows("app").map(word)).toEqual(["Not open"]);
   });
 
+  // The answer still has the sessions. Written, it would also drop the list
+  // that the switch asked for.
+  it("drops the default socket's sessions when the switch goes off while a list is running", async () => {
+    await connect({}, sessionList(["main"], { default: socketSessions(["tmux-main"]) }));
+    expect(names()).toEqual(["main", "tmux-main"]);
+    const answers = invokeMock.getMockImplementation()!;
+    let listMs = 3000;
+    invokeMock.mockImplementation((command: string, args?: unknown) => {
+      if (command === "update_host") return Promise.resolve({ ...hostEntry(), show_default_socket: false });
+      if (command !== "list_sessions") return answers(command);
+      const listed = sessionList(["main"], { default: (args as { includeDefault?: boolean }).includeDefault ? socketSessions(["tmux-main"]) : null });
+      const ms = listMs;
+      listMs += 3000;
+      return new Promise((resolve) => setTimeout(() => resolve(listed), ms));
+    });
+    hostActionButton("h1", "Reload sessions").click();
+    await flush();
+    hostMenuItem("h1", "Edit…").click();
+    await flush();
+    dialogHostFormView().querySelector<HTMLInputElement>("input[name=showDefaultSocket]")!.checked = false;
+    submitDialogForm();
+    await flush();
+    expect(invokeMock).toHaveBeenCalledWith("update_host", expect.anything());
+    await vi.advanceTimersByTimeAsync(12000);
+    await flush();
+    expect(names()).toEqual(["main"]);
+  });
+
   it("with an unsupported server, reloads only when the server changes", async () => {
     let server = { pid: 60, start: 2000 };
     await connect(
@@ -10238,6 +10456,29 @@ describe("main: sessions of the default socket (standard-socket spec 2026-10-25 
     await vi.advanceTimersByTimeAsync(2000);
     await flush();
     expect(lists()).toBe(listedAtConnect + 1);
+    await vi.advanceTimersByTimeAsync(24000);
+    await flush();
+    expect(lists()).toBe(listedAtConnect + 1);
+  });
+
+  // The list of such a server is empty, so only the polls tell that another
+  // one runs now.
+  it("still lists the server that replaced an unsupported one after a list that failed", async () => {
+    let server = { pid: 60, start: 2000 };
+    let listed = sessionList(["main"], { default: socketSessions([], { unsupported_version: "3.4" }) });
+    await connect({}, listed, () =>
+      statusPolls(statusPoll([]), { poll: statusPoll([{ session_id: 7, status: "idle" }], server), error: null }),
+    );
+    const answers = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation((command: string) => (command === "list_sessions" ? Promise.resolve(listed) : answers(command)));
+    await vi.advanceTimersByTimeAsync(4000);
+    server = { pid: 61, start: 3000 };
+    listed = sessionList(["main"], { default: socketSessions([], { error: failure }) });
+    await vi.advanceTimersByTimeAsync(4000);
+    listed = sessionList(["main"], { default: socketSessions(["tmux-main"]) });
+    await vi.advanceTimersByTimeAsync(12000);
+    await flush();
+    expect(names()).toEqual(["main", "tmux-main"]);
   });
 
   it("reloads the default socket's list on an unknown session, at most every 10 s", async () => {

@@ -1,8 +1,8 @@
 // The terminal settings (UX spec §6.1, §6.3, §6.4, §6.7). Module state after
 // the pattern of `theme.ts`: `terminal.ts` reads the values whenever it needs
 // them (keys, clicks, selections); the settings, the mouse wheel and the font
-// size keys write them. `main.ts` has every change written to
-// `settings.toml` and applies a new font size to the tiles; open terminals
+// size keys write them. `state/ui-settings.ts` has every change written to
+// `settings.toml` and a new font size applied to the tiles; open terminals
 // follow "Screen reader support" through their own subscriber. Until the
 // values come from `settings.toml` (UX spec §9.2), the defaults apply.
 

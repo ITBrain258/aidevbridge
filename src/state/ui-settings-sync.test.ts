@@ -237,8 +237,8 @@ describe("ui-settings-sync: debounced writes", () => {
   });
 });
 
-// `main.ts` writes the sidebar width this way, once per finished change at the
-// resize handle.
+// `ui-settings.ts` writes the sidebar width this way, once per finished change
+// at the resize handle.
 describe("ui-settings-sync: planning a single field", () => {
   it("numbers are written as integers", async () => {
     sync.schedule("sidebar_width", 301.6);

@@ -1,7 +1,8 @@
 // Settings, section "Terminal" (UX spec §9.1): the cards "Text" (font size),
 // "Clipboard" (two switches, right click) and "Accessibility" (screen reader
 // support). The section reads and writes `terminal-prefs`; what follows from
-// that (settings.toml, the font size of the tiles) is up to main.ts.
+// that (settings.toml, the font size of the tiles) is up to
+// `state/ui-settings.ts`.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_TERMINAL_PREFS, setTerminalPrefs, terminalPrefs } from "../terminal-prefs";
 import { mountTerminalSection } from "./settings-terminal";
