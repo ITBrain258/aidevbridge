@@ -1,7 +1,8 @@
 name: Audit
-# Checks Cargo.lock and package-lock.json against the known security
-# advisories: weekly, because new advisories appear without any change here,
-# on every change to a lock file, to vendor/ or to this check, and on demand.
+# Checks Cargo.lock, package-lock.json and the Android app's gradle.lockfile
+# against the known security advisories: weekly, because new advisories appear
+# without any change here, on every change to a lock file, to vendor/ or to
+# this check, and on demand.
 # Not one of the checks a pull request must pass (those run in ci.yml).
 # cargo audit matches only packages with a registry source; it does not see
 # path dependencies such as the vendored russh under vendor/russh, and
@@ -12,14 +13,14 @@ on:
     - cron: '23 4 * * 1'
   push:
     branches: [main]
-    paths: [Cargo.lock, package-lock.json, 'vendor/**', scripts/check-vendored-advisories.mjs, .github/workflows/audit.yml]
+    paths: [Cargo.lock, package-lock.json, src-tauri/gen/android/app/gradle.lockfile, 'vendor/**', 'scripts/check-*-advisories.mjs', .github/workflows/audit.yml]
   pull_request:
-    paths: [Cargo.lock, package-lock.json, 'vendor/**', scripts/check-vendored-advisories.mjs, .github/workflows/audit.yml]
+    paths: [Cargo.lock, package-lock.json, src-tauri/gen/android/app/gradle.lockfile, 'vendor/**', 'scripts/check-*-advisories.mjs', .github/workflows/audit.yml]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  # Three jobs, so that an advisory in one of them does not hide the checks of
+  # Four jobs, so that an advisory in one of them does not hide the checks of
   # the others.
   rust:
     runs-on: ubuntu-24.04
@@ -76,3 +77,13 @@ jobs:
       - run: node scripts/check-vendored-advisories.mjs
         env:
           GITHUB_TOKEN: ${{ github.token }}
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      # Any advisory for a library in the APK fails the run.
+      - run: node scripts/check-android-advisories.mjs

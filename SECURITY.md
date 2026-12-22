@@ -448,13 +448,18 @@ rated medium that are fixed only from 2.21.10 on:
 - [GHSA-qfgh-52x5-cx93](https://github.com/FasterXML/jackson-core/security/advisories/GHSA-qfgh-52x5-cx93):
   colliding property names slow down the parsing of byte input.
 
-The app doesn't use Jackson in a way these need. Tauri reads with it only the
-calls to the app's Android plugins and their configuration: JSON that Tauri's
-Rust side writes, read as a string with `ObjectMapper.readValue` into fixed
-classes, without default typing or `@JsonTypeInfo` (`mobile/android` in the
-`tauri` crate, `Invoke.kt`, `Plugin.kt` and `PluginManager.kt`). Text from a
-host, such as a link you open, can reach it only as a string inside
-well-formed JSON.
+The app doesn't use Jackson in a way any of these need. Tauri reads with it
+only the calls to the app's Android plugins and their configuration: JSON
+that Tauri's Rust side writes, read as a string with `ObjectMapper.readValue`
+into fixed classes, without default typing or `@JsonTypeInfo`
+(`mobile/android` in the `tauri` crate, `Invoke.kt`, `Plugin.kt` and
+`PluginManager.kt`). Text from a host, such as a link you open, can reach it
+only as a string inside well-formed JSON.
+
+The audit workflow checks the Java and Kotlin libraries of the app against
+[OSV](https://osv.dev), which carries GitHub's advisory database
+(`scripts/check-android-advisories.mjs`). An advisory that only Jackson's own
+repositories list, as the ones above on 2026-12-22, doesn't show up there.
 
 To resolve: raise the constraint to 2.21.10 or newer; it goes once Tauri asks
 for a fixed version itself.
