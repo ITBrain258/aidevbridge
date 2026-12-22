@@ -66,8 +66,8 @@
     "files": [
       {
         "path": ".github/workflows/android.yml",
-        "bytes": 28675,
-        "sha256": "529c15905cb771f8751252158009e8bfa1c902121e757c4cdfa2ff4175299b3e"
+        "bytes": 29423,
+        "sha256": "84a8237988668caaecde52db8335173c8613ee3b89a7d5acaed00d5662cc26ae"
       },
       {
         "path": "Cargo.lock",
@@ -102,7 +102,7 @@
       {
         "path": "docs/release/license-android-universal-2026-10-28.json",
         "bytes": 167000,
-        "sha256": "45c4611040c3e286c86ee10828af84e7efb02ca9198ab9a9f56b36e03dc13cc6"
+        "sha256": "97e43077f0b48da3fc8a006d73a94d149dc4c0e1e17d4eb7c60deb48a5d7992a"
       },
       {
         "path": "docs/release/license-crypto-bigint-notices-2026-11-05.json",
@@ -702,7 +702,7 @@
       {
         "path": "package-lock.json",
         "bytes": 68924,
-        "sha256": "de57c9a508ac6b70cb2215dd518056b4768f6f4e1d615f7e63e88ea0da8985db"
+        "sha256": "c2b040fbf51e6dda13389edffc7a24a0c09a6b3d78dd67c0b84922a372c5bca6"
       },
       {
         "path": "package.json",
