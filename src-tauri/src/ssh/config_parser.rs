@@ -5,13 +5,16 @@
 //! Different on purpose:
 //!
 //! - `Match` blocks stay unread, `Match all` too, and so does an `Include` on
-//!   a network share or with `[...]`, a `%` token or an environment variable.
-//!   A value only they set is missing, or a later default such as that of
+//!   a network share or with `[...]`, `~user/`, a `%` token, an environment
+//!   variable, or `/C:/` or `__PROGRAMDATA__` as in Windows' own OpenSSH. A
+//!   value only they set is missing, or a later default such as that of
 //!   `Host *` takes its place.
 //! - Only the user's own file counts, not the system-wide one. A field without
 //!   a line stays empty: no local user name, no default key files.
 //! - Where OpenSSH stops with an error (a line without a value or with two, an
 //!   open quote, an unreadable `Include`), only that line or file is left out.
+//! - A line that starts with `=`, or has a carriage return between keyword
+//!   and value, is misread. No editor writes one.
 //! - Beyond the limits below there are no suggestions at all: without the rest
 //!   of the files a later default could win.
 //! - A `Port` that is no number (a service name) leaves the field empty. So
@@ -20,7 +23,7 @@
 //! - The app takes one key file: the first `IdentityFile` that exists, else the
 //!   first. One that `expand` cannot resolve is left out.
 
-use std::path::{Component, Path, PathBuf, Prefix};
+use std::path::{is_separator, Component, Path, PathBuf, Prefix};
 
 /// OpenSSH nests `Include` this deep.
 const MAX_DEPTH: usize = 16;
@@ -178,7 +181,7 @@ fn resolve(blocks: &[Block], alias: &str, home: &Path) -> Option<SshConfigHost> 
         })
         // A local path: the SSH layer would take the `~` for a file name.
         .map(|v| match v.strip_prefix("~/") {
-            Some(rest) => home.join(rest).to_string_lossy().into_owned(),
+            Some(rest) => in_home(home, rest).to_string_lossy().into_owned(),
             None => v,
         })
         .collect();
@@ -306,10 +309,14 @@ fn matches(pattern: &str, text: &str) -> bool {
 }
 
 /// The files an `Include` pattern names, sorted as OpenSSH reads them. A
-/// relative path starts in `~/.ssh`; wildcards may stand in any part.
+/// relative path starts in `~/.ssh`; wildcards may stand in any part. Windows'
+/// own OpenSSH reads `~\` like `~/`.
 fn included(home: &Path, pattern: &str) -> Vec<PathBuf> {
-    let path = match pattern.strip_prefix("~/") {
-        Some(rest) => home.join(rest),
+    let tilde = pattern
+        .strip_prefix('~')
+        .filter(|rest| rest.starts_with(is_separator));
+    let path = match tilde {
+        Some(rest) => in_home(home, rest),
         None => home.join(".ssh").join(pattern),
     };
     if is_share(&path) {
@@ -328,6 +335,12 @@ fn included(home: &Path, pattern: &str) -> Vec<PathBuf> {
     // before `web-old/c`.
     found.sort_by_key(|path| path.to_string_lossy().replace('\\', "/"));
     found
+}
+
+/// The path for what follows `~/`. In `~//x` that is `/x`, which `join` would
+/// take for an absolute path.
+fn in_home(home: &Path, rest: &str) -> PathBuf {
+    home.join(rest.trim_start_matches(is_separator))
 }
 
 /// The entries of a folder that match; hidden ones only if the pattern starts
@@ -558,12 +571,14 @@ Host esc
         let hosts = suggest(&[
             (
                 "config",
-                "Include nope d/* \"my conf\"\nInclude ~/.ssh/p/*/conf?\nInclude d */c\n\
+                "Include ~.ssh/user nope d/* \"my conf\"\nInclude ~//.ssh/p/*/conf?\nInclude d */c\n\
                  Host *\n  User all\n",
             ),
             ("d/b", "Host b a\n  HostName from-b\n"),
             ("d/a", "Host a\n  HostName from-a\n"),
             ("d/.hidden", "User hidden\n"),
+            // `~.ssh` would be the home folder of a user `.ssh`.
+            ("user", "User nobody\n"),
             ("my conf", "Host spaced\n  Port 5\n"),
             ("p/z/conf1", "Host b\n  Port 1\n"),
             ("p/y/conf2", "Host b\n  Port 2\n"),
@@ -627,7 +642,7 @@ Host esc
 
     #[test]
     fn the_first_identity_file_that_exists_is_taken() {
-        let config = "Host a\n  IdentityFile ~/.ssh/one\n  IdentityFile \"~/.ssh/two\"\n\
+        let config = "Host a\n  IdentityFile ~//.ssh/one\n  IdentityFile \"~/.ssh/two\"\n\
                       Host b\n  IdentityFile none\nHost c\n  IdentityFile /k/%r@%h_%n%%\n  \
                       HostName C.example\n  User u\nHost d\n  IdentityFile /k/%C\n  \
                       IdentityFile ${HOME}/k\n  IdentityFile %d/k\n\
@@ -644,6 +659,20 @@ Host esc
         );
         let existing = suggest(&[("config", config), ("two", ""), ("three", "")]);
         assert_eq!(existing[0], "a - - - ~/.ssh/two");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_include_may_name_the_home_folder_with_a_backslash() {
+        let hosts = suggest(&[
+            (
+                "config",
+                "Include ~\\.ssh\\x \"~\\.ssh\\d\\*\"\nHost *\n  User star\n",
+            ),
+            ("x", "Host a\n  User x\n"),
+            ("d/y", "Host b\n  User y\n"),
+        ]);
+        assert_eq!(hosts, ["a - x - -", "b - y - -"]);
     }
 
     #[cfg(windows)]

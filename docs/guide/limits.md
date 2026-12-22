@@ -57,9 +57,10 @@
   Pageant, no jump hosts or proxies. The suggestions from `~/.ssh/config`
   read `Host`, `HostName`, `User`, `Port`, `IdentityFile` and `Include`; other
   keywords such as `ProxyJump` are ignored. So are all `Match` blocks, and an
-  `Include` on a network share or with `[...]`, a `%` token or an environment
-  variable: a value that only they set is missing, or a later default such as
-  that of `Host *` takes its place. Of several `IdentityFile` lines the app
+  `Include` the app cannot resolve, such as one on a network share or with
+  `[...]`, `~user/`, a `%` token or an environment variable: a value that only
+  they set is missing, or a later default such as that of `Host *` takes its
+  place. Of several `IdentityFile` lines the app
   takes the first file that exists. A `User` the app cannot resolve, such as
   one with an environment variable, stays empty, and the app asks for it. A
   configuration of more than 1 MiB, about 1000 files or several thousand hosts
