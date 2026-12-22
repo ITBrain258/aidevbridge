@@ -12,7 +12,7 @@ import type {
   StatusPollDto,
   StatusPollsDto,
 } from "../views/types";
-import { sessionKey, socketOf, type AppState, type Host, type SessionListError, type SessionSocket } from "./app-state";
+import { replacedSince, sessionKey, sessionKeyOf, socketOf, type AppState, type Host, type SessionListError, type SessionSocket } from "./app-state";
 
 /** The poll rhythm per host (UX spec §5.2): the next poll starts this long
  * after the start of the previous one ... */
@@ -77,7 +77,7 @@ export interface SessionLists {
   /** The host's live connection; `null` without one. */
   sessionConnection(hostId: string): SessionConnection | null;
   isCurrentConnection(connection: SessionConnection): boolean;
-  /** Loads the list again. */
+  /** Loads the list again, because the user or the connection asks for it. */
   refreshSessions(hostId: string): Promise<SessionRefresh>;
   /** The control generation the current list was loaded under. */
   listedGeneration(host: Host): number;
@@ -196,6 +196,7 @@ export function createSessionLists(deps: SessionListsDeps): SessionLists {
     // Every caller writes only under the generation it asked under.
     listedGenerations.set(hostId, { runtimeId: host.runtimeId, generation: state.controlForHost(hostId).generation });
     sessionListVersionByHostId.set(hostId, (sessionListVersionByHostId.get(hostId) ?? 0) + 1);
+    polledServers.app.delete(hostId);
     state.setSessionRecords(hostId, sessionRecords(listed.own.sessions), Date.now());
     writeDefaultSessions(hostId, listed.default);
     // Every accepted list ends up here, whatever path it took.
@@ -225,17 +226,17 @@ export function createSessionLists(deps: SessionListsDeps): SessionLists {
    * only then), and its state stays as it was. A server version that has not
    * been measured gives an empty group. */
   function writeDefaultSessions(hostId: string, listed: SocketSessionsDto | null): void {
-    if (listed === null) {
-      if (!showsDefaultSocket(hostId)) {
-        state.setUnsupportedDefaultVersion(hostId, null);
-        state.clearSocket(hostId, "default");
-      }
+    if (!showsDefaultSocket(hostId)) {
+      state.setUnsupportedDefaultVersion(hostId, null);
+      state.clearSocket(hostId, "default");
       return;
     }
+    if (listed === null) return;
     if (listed.error) {
       state.setSessionListError(hostId, sessionListError(listed.error), "default");
       return;
     }
+    polledServers.default.delete(hostId);
     state.setUnsupportedDefaultVersion(hostId, listed.unsupported_version);
     // For the window size notice, `attached` counts only OTHER clients: when
     // the app shows the session right now, one of them is its own.
@@ -282,11 +283,8 @@ export function createSessionLists(deps: SessionListsDeps): SessionLists {
       const mutationAfter = sessionMutations.get(hostId);
       if (mutationAfter && isCurrentConnection(mutationAfter.connection)) return;
       applyStatusPoll(hostId, polls.own, "app");
-      if (polls.default) {
-        applyStatusPoll(hostId, polls.default, "default");
-        const poll = polls.default.poll;
-        if (poll?.complete) reloadDefaultListOnNews(hostId, poll);
-      }
+      if (polls.default) applyStatusPoll(hostId, polls.default, "default");
+      void reloadListOnNews(hostId, polls);
     } catch {
       // A failed poll must not rewrite the list or invent ended. It does make
       // the shown values history until a later query succeeds (MVP spec
@@ -327,39 +325,75 @@ export function createSessionLists(deps: SessionListsDeps): SessionLists {
     );
   }
 
-  /** Standard-socket spec 2026-10-25 §6.3: sessions of the default socket
-   * are created outside the app. When its poll shows an unknown session ID
-   * or a new server, the app loads the list again, at most every 10 s per
-   * host. If a server runs there whose version the app does not support, its
-   * sessions are never in the list; then only a new server causes a reload,
-   * or the reloading would never end. */
-  const DEFAULT_LIST_RELOAD_MS = 10_000;
-  const defaultListReloads = new Map<string, number>();
-  /** The server of the last complete poll of the default socket. */
-  const defaultPollServers = new Map<string, string>();
+  /** Sessions can start outside this window: on tmux's default socket always
+   * (standard-socket spec 2026-10-25 §6.3), on the app's own socket from
+   * another device (addendum of 2026-12-22 to UX spec §5.2). When a poll shows
+   * an unknown session ID or a new server, the app loads the list again, at
+   * most every 10 s per host. The wait doubles up to 80 s while the same news
+   * stay, because the list failed, was not written (`writeNews`) or does not
+   * have the session. */
+  const LIST_RELOAD_MS = 10_000;
+  const LIST_RELOAD_MAX_MS = 80_000;
+  const listReloads = new Map<string, { news: string; wait: number; at: number }>();
+  /** The first server the polls showed since the last list of a socket, by
+   * host. It stands in for that list while its rows name no server. */
+  const polledServers = { app: new Map<string, string>(), default: new Map<string, string>() };
 
-  function reloadDefaultListOnNews(hostId: string, poll: StatusPollDto): void {
+  /** What a poll shows that the list does not have; empty without news. */
+  function newsOf(host: Host, poll: StatusPollDto | null | undefined, socket: SessionSocket): string {
+    if (!poll?.complete) return "";
+    const polled = poll.server_pid === null ? null : `${poll.server_pid}:${poll.server_start_time}`;
+    const known = host.sessions.filter((session) => socketOf(session) === socket);
+    const server = known.find((session) => session.serverPid != null && session.serverStartTime != null);
+    const before = server ? `${server.serverPid}:${server.serverStartTime}` : polledServers[socket].get(host.id);
+    if (before === undefined && polled !== null) polledServers[socket].set(host.id, polled);
+    const newServer = polled !== null && before !== undefined && before !== polled;
+    // The list of a default server whose version the app does not support
+    // stays empty, so its IDs are no news.
+    const listable = socket === "app" || state.unsupportedDefaultVersion(host.id) === null;
+    const ids = new Set(known.map((session) => session.sessionId));
+    const unknown = listable ? poll.sessions.map((row) => row.session_id).filter((id) => !ids.has(id)) : [];
+    return newServer || unknown.length > 0 ? `${socket} ${polled} ${unknown.join(",")}` : "";
+  }
+
+  async function reloadListOnNews(hostId: string, polls: StatusPollsDto): Promise<void> {
     const host = state.hosts.find((candidate) => candidate.id === hostId);
     if (!host) return;
-    const polled = poll.server_pid === null ? null : `${poll.server_pid}:${poll.server_start_time}`;
-    const previous = defaultPollServers.get(hostId);
-    if (polled === null) defaultPollServers.delete(hostId);
-    else defaultPollServers.set(hostId, polled);
-    const known = host.sessions.filter((session) => socketOf(session) === "default");
-    const ids = new Set(known.map((session) => session.sessionId).filter((id) => id != null));
-    const server = known.find((session) => session.serverPid != null && session.serverStartTime != null);
-    const listedServer = server === undefined ? undefined : `${server.serverPid}:${server.serverStartTime}`;
-    const newServer =
-      polled !== null &&
-      ((listedServer !== undefined && listedServer !== polled) || (previous !== undefined && previous !== polled));
-    const unknownSession =
-      state.unsupportedDefaultVersion(hostId) === null && poll.sessions.some((row) => !ids.has(row.session_id));
-    if (!newServer && !unknownSession) return;
-    const now = Date.now();
-    const last = defaultListReloads.get(hostId);
-    if (last !== undefined && now - last < DEFAULT_LIST_RELOAD_MS) return;
-    defaultListReloads.set(hostId, now);
-    void refreshSessions(hostId);
+    const news = newsOf(host, polls.own.poll, "app") + newsOf(host, polls.default?.poll, "default");
+    // A list that is running already brings them.
+    if (news === "" || listsInFlight.has(hostId)) return;
+    const last = listReloads.get(hostId);
+    const same = last?.news === news ? last : undefined;
+    if (last && Date.now() - last.at < (same?.wait ?? LIST_RELOAD_MS)) return;
+    const reload = { news, wait: same ? Math.min(same.wait * 2, LIST_RELOAD_MAX_MS) : LIST_RELOAD_MS, at: Date.now() };
+    listReloads.set(hostId, reload);
+    await refreshSessions(hostId, true);
+    // A slow list must not fill the time between two polls.
+    reload.at = Date.now();
+  }
+
+  /** Writes the list that `reloadListOnNews` loaded. Each socket's part counts by itself: one
+   * that failed shows no error, and one that would close a tile is left out.
+   * "Reload sessions" writes both. */
+  function writeNews(hostId: string, own: SocketSessionsDto | null, other: SocketSessionsDto | null): void {
+    const usable = (part: SocketSessionsDto | null, socket: SessionSocket) =>
+      part && !part.error && keepsTiles(hostId, part.sessions, socket) ? part : null;
+    const ownPart = usable(own, "app");
+    const defaultPart = usable(other, "default");
+    if (ownPart) writeSessionRecords(hostId, { own: ownPart, default: defaultPart });
+    else if (defaultPart) writeDefaultSessions(hostId, defaultPart);
+  }
+
+  /** Whether every session in a tile is still the same one in this list. Tiles
+   * go by name: without its name the tile closes, although a renamed session
+   * lives on, and the focus moves to another terminal. */
+  function keepsTiles(hostId: string, items: SessionListItemDto[], socket: SessionSocket): boolean {
+    const host = state.hosts.find((candidate) => candidate.id === hostId);
+    return (host?.sessions ?? [])
+      .filter((session) => socketOf(session) === socket && state.tileForSession(sessionKeyOf(session)) !== null)
+      .every((session) =>
+        sessionRecords(items).some((now) => now.name === session.name && !replacedSince(session, now)),
+      );
   }
 
   // The poll rhythm per host (UX spec §5.2): the next poll starts 2 s after
@@ -408,8 +442,9 @@ export function createSessionLists(deps: SessionListsDeps): SessionLists {
     pollTimers.delete(hostId);
     pollStarts.delete(hostId);
     // The server of an earlier connection is not a "new" one for the next.
-    defaultPollServers.delete(hostId);
-    defaultListReloads.delete(hostId);
+    polledServers.app.delete(hostId);
+    polledServers.default.delete(hostId);
+    listReloads.delete(hostId);
   }
 
   /** `list_sessions` on the live connection; the poll pauses meanwhile. The
@@ -443,8 +478,10 @@ export function createSessionLists(deps: SessionListsDeps): SessionLists {
    *
    * Without a live connection it does not ask at all: the backend would
    * answer an unknown ID with "host not connected" anyway, and the result is
-   * the same. */
-  async function refreshSessions(hostId: string): Promise<SessionRefresh> {
+   * the same.
+   *
+   * `byItself` is a reload because of a poll (`reloadListOnNews`). */
+  async function refreshSessions(hostId: string, byItself = false): Promise<SessionRefresh> {
     const connection = sessionConnection(hostId);
     if (!connection) return { ok: false, error: "host not connected" };
     const { runtimeId } = connection;
@@ -465,7 +502,10 @@ export function createSessionLists(deps: SessionListsDeps): SessionLists {
       if (
         !(mutation && isCurrentConnection(mutation.connection)) &&
         (sessionListVersionByHostId.get(hostId) ?? 0) === version
-      ) writeSessionRecords(hostId, listed);
+      ) {
+        if (byItself) writeNews(hostId, listed.own, listed.default);
+        else writeSessionRecords(hostId, listed);
+      }
       return { ok: true };
     } catch (error) {
       const failure = sessionListError(error);
@@ -473,8 +513,13 @@ export function createSessionLists(deps: SessionListsDeps): SessionLists {
       if ((sessionListVersionByHostId.get(hostId) ?? 0) !== version) return { ok: true };
       const mutation = sessionMutations.get(hostId);
       if (mutation && isCurrentConnection(mutation.connection)) return { ok: true };
-      if (error instanceof SessionListFailure) writeDefaultSessions(hostId, error.defaultPart);
-      state.setSessionListError(hostId, failure);
+      const defaultPart = error instanceof SessionListFailure ? error.defaultPart : undefined;
+      if (byItself) {
+        writeNews(hostId, null, defaultPart ?? null);
+      } else {
+        if (defaultPart !== undefined) writeDefaultSessions(hostId, defaultPart);
+        state.setSessionListError(hostId, failure);
+      }
       return { ok: false, error: failure.message };
     }
   }
@@ -482,7 +527,7 @@ export function createSessionLists(deps: SessionListsDeps): SessionLists {
   return {
     sessionConnection,
     isCurrentConnection,
-    refreshSessions,
+    refreshSessions: (hostId) => refreshSessions(hostId),
     listedGeneration,
     mutateSessions,
     beginListRead,
