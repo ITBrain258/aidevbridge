@@ -196,7 +196,7 @@ export function createSessionLists(deps: SessionListsDeps): SessionLists {
     // Every caller writes only under the generation it asked under.
     listedGenerations.set(hostId, { runtimeId: host.runtimeId, generation: state.controlForHost(hostId).generation });
     sessionListVersionByHostId.set(hostId, (sessionListVersionByHostId.get(hostId) ?? 0) + 1);
-    polledServers.app.delete(hostId);
+    listStandsForServer(hostId, "app");
     state.setSessionRecords(hostId, sessionRecords(listed.own.sessions), Date.now());
     writeDefaultSessions(hostId, listed.default);
     // Every accepted list ends up here, whatever path it took.
@@ -236,7 +236,7 @@ export function createSessionLists(deps: SessionListsDeps): SessionLists {
       state.setSessionListError(hostId, sessionListError(listed.error), "default");
       return;
     }
-    polledServers.default.delete(hostId);
+    listStandsForServer(hostId, "default");
     state.setUnsupportedDefaultVersion(hostId, listed.unsupported_version);
     // For the window size notice, `attached` counts only OTHER clients: when
     // the app shows the session right now, one of them is its own.
@@ -335,9 +335,19 @@ export function createSessionLists(deps: SessionListsDeps): SessionLists {
   const LIST_RELOAD_MS = 10_000;
   const LIST_RELOAD_MAX_MS = 80_000;
   const listReloads = new Map<string, { news: string; wait: number; at: number }>();
-  /** The first server the polls showed since the last list of a socket, by
-   * host. It stands in for that list while its rows name no server. */
-  const polledServers = { app: new Map<string, string>(), default: new Map<string, string>() };
+  /** By socket and host: the server the current list stands for, needed while
+   * the list's rows name none, and the server polled last. */
+  const polledServers = {
+    app: new Map<string, { listed: string; last: string }>(),
+    default: new Map<string, { listed: string; last: string }>(),
+  };
+
+  /** Call when a list of this socket is written. A server that runs since the
+   * last poll stays news. */
+  function listStandsForServer(hostId: string, socket: SessionSocket): void {
+    const servers = polledServers[socket].get(hostId);
+    if (servers) servers.listed = servers.last;
+  }
 
   /** What a poll shows that the list does not have; empty without news. */
   function newsOf(host: Host, poll: StatusPollDto | null | undefined, socket: SessionSocket): string {
@@ -345,8 +355,8 @@ export function createSessionLists(deps: SessionListsDeps): SessionLists {
     const polled = poll.server_pid === null ? null : `${poll.server_pid}:${poll.server_start_time}`;
     const known = host.sessions.filter((session) => socketOf(session) === socket);
     const server = known.find((session) => session.serverPid != null && session.serverStartTime != null);
-    const before = server ? `${server.serverPid}:${server.serverStartTime}` : polledServers[socket].get(host.id);
-    if (before === undefined && polled !== null) polledServers[socket].set(host.id, polled);
+    const before = server ? `${server.serverPid}:${server.serverStartTime}` : polledServers[socket].get(host.id)?.listed;
+    if (polled !== null) polledServers[socket].set(host.id, { listed: before ?? polled, last: polled });
     const newServer = polled !== null && before !== undefined && before !== polled;
     // The list of a default server whose version the app does not support
     // stays empty, so its IDs are no news.
