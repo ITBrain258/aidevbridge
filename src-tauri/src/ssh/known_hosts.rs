@@ -88,13 +88,19 @@ fn writers() -> std::sync::MutexGuard<'static, ()> {
 /// The fields of a `known_hosts` line, split at space and tab only, as
 /// OpenSSH reads them (measured 2026-12-21 with `ssh-keygen -F` of OpenSSH
 /// 10.6p2 and 9.5p2): a no-break space after the host name belongs to the
-/// name, so the line is no entry for the host. CR, vertical tab and form feed
-/// at the line end are not part of the key: OpenSSH's base64 reader skips
-/// them.
+/// name, so the line is no entry for the host, a `@revoked` line included.
+/// CR, vertical tab and form feed at the line end make no field of their own.
 fn line_fields(line: &str) -> impl Iterator<Item = &str> {
     line.trim_end_matches(['\n', '\r', '\x0b', '\x0c'])
         .split([' ', '\t'])
         .filter(|field| !field.is_empty())
+}
+
+/// The key field as OpenSSH reads it: its base64 reader skips CR, vertical tab
+/// and form feed anywhere in the key (measured as for `line_fields`), so
+/// `KEY<CR> comment` still trusts, or revokes, KEY.
+fn key_text(field: &str) -> String {
+    field.replace(['\r', '\x0b', '\x0c'], "")
 }
 
 /// `known_hosts` without the entries the app itself writes for `host` and
@@ -609,7 +615,7 @@ fn scan(known_hosts: &str, host: &str, port: u16, key_type: &str, key_b64: &str)
             (false, first)
         };
 
-        let (Some(line_key_type), Some(k)) = (fields.next(), fields.next()) else {
+        let (Some(line_key_type), Some(k)) = (fields.next(), fields.next().map(key_text)) else {
             continue;
         };
 
@@ -662,7 +668,7 @@ fn scan(known_hosts: &str, host: &str, port: u16, key_type: &str, key_b64: &str)
             // OpenSSH skips it with "parse error in hostkeys file" and asks
             // as for a new host. Nor does a `@revoked` line of another type:
             // OpenSSH judges a change by the lines without a marker.
-            saw_host |= !revoked && readable_key(line_key_type, k);
+            saw_host |= !revoked && readable_key(line_key_type, &k);
         }
     }
     Scan {
@@ -724,7 +730,7 @@ pub fn key_types_for(known_hosts: &str, host: &str, port: u16) -> Vec<String> {
         // OpenSSH, which orders the types by the keys it could read.
         if host_field_matches(host_field, &token)
             && !types.iter().any(|x| x == t)
-            && readable_key(t, k)
+            && readable_key(t, &key_text(k))
         {
             types.push(t.to_string());
         }
@@ -2256,6 +2262,7 @@ mod tests {
     #[test]
     fn only_space_and_tab_separate_the_fields_as_in_openssh() {
         let host = "node.example.test";
+        let (start, end) = OTHER_KEY.split_at(30);
         for line in [
             format!("{host}\tssh-ed25519\t{OTHER_KEY}\n"),
             format!("  \t{host} \t ssh-ed25519  {OTHER_KEY} a comment\n"),
@@ -2263,6 +2270,12 @@ mod tests {
             format!("{host} ssh-ed25519 {OTHER_KEY}\r"),
             format!("{host} ssh-ed25519 {OTHER_KEY}\u{b}\n"),
             format!("{host} ssh-ed25519 {OTHER_KEY}\u{c}\n"),
+            // OpenSSH skips these characters anywhere in the key.
+            format!("{host} ssh-ed25519 {OTHER_KEY}\r a comment\n"),
+            format!("{host} ssh-ed25519 {OTHER_KEY}\r \r\n"),
+            format!("{host} ssh-ed25519 {OTHER_KEY}\u{c} a comment\n"),
+            format!("{host} ssh-ed25519 \u{b}{OTHER_KEY}\n"),
+            format!("{host} ssh-ed25519 {start}\r{end}\n"),
         ] {
             let decision = lookup(&line, host, 22, "ssh-ed25519", OTHER_KEY);
             assert_eq!(decision, HostKeyDecision::Known, "{line:?}");
@@ -2270,6 +2283,18 @@ mod tests {
             assert_eq!(without_host(&line, host, 22).1, 1, "{line:?}");
             let (_, removed) = without_host_entries(line.as_bytes(), host, 22);
             assert_eq!(removed.lines, 1, "{line:?}");
+            // The same line as a revocation, for the host and for every host:
+            // no plain entry outweighs it, and no removal is offered.
+            for revoked in [line.clone(), line.replace(host, "*")] {
+                for entry in [OTHER_KEY, "AAAAold"] {
+                    let kh = format!("{host} ssh-ed25519 {entry}\n@revoked {revoked}");
+                    assert_eq!(
+                        refusal(&kh, host, 22, "ssh-ed25519", OTHER_KEY),
+                        Refusal::RevokedKey,
+                        "{kh:?}"
+                    );
+                }
+            }
         }
         for line in [
             format!("{host}\u{a0}ssh-ed25519 {OTHER_KEY}\n"),
