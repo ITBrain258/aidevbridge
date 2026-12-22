@@ -1890,18 +1890,7 @@ html.compact .global-error-banner .btn--row {
   border: 1.5px dashed var(--ab-text-secondary);
   border-radius: 50%;
 }
-/* Out of date: the shape of the last value in grey, in a pill with a dashed
-   edge. Dimming cannot do it: the sign of "Idle" is grey already and would fall
-   below 3:1. The edge also shows where the word is hidden (the row of the
-   focused tile, a narrow tile). */
-.ag-stale {
-  --ab-warn: var(--ab-text-muted);
-  --ab-busy: var(--ab-text-muted);
-}
-.st-stale {
-  outline: 1px dashed var(--ab-text-muted);
-  outline-offset: -1px;
-}
+.ag-stale { opacity: 0.45; }
 
 .sb-host-block {
   display: flex;

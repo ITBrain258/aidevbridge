@@ -125,6 +125,15 @@ workspace and runs its library and integration tests
 list in the workflow still matches. Like `audit.yml`, the workflow is not
 part of the checks above.
 
+`.github/workflows/agent-signals.yml` runs `scripts/check-agent-signals.mjs`
+weekly, on a change to either of them and when started by hand. It compares
+what the app reads of Claude Code and Codex (`src-tauri/src/status.rs` and
+`status/title.rs`) with their newest releases. `SIGNAL CHANGED` (exit code 1)
+means that a value differs: measure it on a host before you change the app.
+`SOURCE NOT READABLE` (exit code 2) means that the script could not compare.
+Green means that the words are the same, not that the agents still show them
+at the same moment. The workflow is not part of the checks above either.
+
 ## Live tests against a test host
 
 Some integration tests and the VM acceptance suite
