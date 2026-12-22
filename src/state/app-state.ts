@@ -183,6 +183,24 @@ export function sessionKeyOf(session: Pick<Session, "hostId" | "name" | "socket"
   return sessionKey(session.hostId, session.name, socketOf(session));
 }
 
+/** Does the name stand for another session by now: another session ID, or
+ * another tmux server (compared only when both sides know its PID and start
+ * time)? The name is never the identity (MVP spec §4.2 and its addendum of
+ * 2026-09-13): a new session of the same name is a new session, and the old
+ * one has ended. Unless both sides carry a numeric binding, there is no
+ * telling. */
+export function replacedSince(before: SessionIdentity | null, now: SessionIdentity): boolean {
+  if (before?.sessionId == null || now.sessionId == null) return false;
+  if (now.sessionId !== before.sessionId) return true;
+  const servers = [before.serverPid, before.serverStartTime, now.serverPid, now.serverStartTime];
+  return (
+    servers.every((value) => value != null) &&
+    (now.serverPid !== before.serverPid || now.serverStartTime !== before.serverStartTime)
+  );
+}
+
+type SessionIdentity = Pick<Session, "sessionId" | "serverPid" | "serverStartTime">;
+
 /** What choosing a session did (spec 2026-10-19 §5.1, §5.2, §5.3). */
 export type OpenResult =
   | { kind: "focused"; tileId: number }

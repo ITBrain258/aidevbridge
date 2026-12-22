@@ -324,7 +324,9 @@ After the agent ends it says "Unknown", after the pane ends "Ended". The
 window title counts the waiting sessions, at the first wait the taskbar
 flashes a few times, and Ctrl+Shift+A jumps there. The collapsed host shows
 "1 waiting" in place of the state pill, and its name stays readable next to
-it. The session list does not change by itself while this happens. At the
+it. The session list does not change by itself while this happens; only a
+session started elsewhere, for example on the phone, appears in it within
+about 12 seconds. At the
 top of the sidebar the waiting lane, a card with the head "Waiting for you"
 and the number of waiting sessions, lists the waiting sessions, oldest first,
 with wait time and reason; it opens no tile by itself. At 208 px width only
@@ -449,11 +451,10 @@ the public repository).
    `tmux -L agentbridge kill-session -t m1-f4 && tmux -L agentbridge new-session -d -s m1-f4`.
    Expected: the tile of `m1-f4` does not live on: lock strip
    "This session has ended on the host", without Reconnect, no tmux client on
-   the new session. The old row `m1-f4` shows Ended as long as the list of its
-   entry has not been read again; the host of the tile reads it again by
-   itself after the channel loss and then shows the new session. After
-   "Reload sessions", `m1-f4` stands there as a new session, without the old
-   status.
+   the new session. The old row `m1-f4` shows Ended until the list is read again,
+   which happens by itself: at once for the entry of the tile, after the
+   channel loss, and within about 12 seconds for another entry of the same
+   host. Then `m1-f4` stands there as a new session, without the old status.
 8. **Restart.** In `m1-claude1`, end Claude with `/exit`, then start `claude`
    again. End the shell in `m1-f1` with `exit`. Close the app, start it again
    and connect both hosts.

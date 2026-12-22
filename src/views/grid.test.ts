@@ -2767,7 +2767,7 @@ describe("mountGrid: silent reattach (UX spec §5.5)", () => {
   // `kill-session` and a `new-session` of the same name: the probe after the
   // loss reads the list again, and a new session now has that name. A
   // reattach by name would attach the tile to it. The name is never the
-  // identity (`replacedSince` in `grid.ts`): the old session has ended.
+  // identity (`replacedSince` in `app-state.ts`): the old session has ended.
   describe("a new session of the same name", () => {
     const bound = { name: "s1", sessionId: 1, serverPid: 50, serverStartTime: 1000 };
     const bindOld = (state: AppState): void => state.setSessionRecords("h1", [bound]);
