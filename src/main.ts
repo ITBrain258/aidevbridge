@@ -17,7 +17,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { t, type TranslationKey } from "./i18n/t";
 import {
   AppState,
@@ -27,23 +27,18 @@ import {
   socketOf,
   type Host,
   type HostSettings,
-  type HostState,
   type NewSessionBlock,
   type OpenResult,
   type Session,
-  type SessionListError,
   type SessionSocket,
 } from "./state/app-state";
 import { MAX_TILES, MAX_TILES_PER_HOST } from "./state/tile-assignment";
 import {
   nextWaitingSession,
-  updateSeenWaiting,
-  updateWaitingSince,
-  waitingKey,
   waitingSessions,
-  windowTitle,
 } from "./state/attention";
-import { retryDelay } from "./state/retry-schedule";
+import { createSelfRepair, type RepairOutcome } from "./state/self-repair";
+import { createSessionLists, sessionListError, type SessionConnection } from "./state/session-lists";
 import { createHostReconnector, isRetryableConnectError, type ReconnectAttemptResult } from "./state/reconnect";
 import { connectInOrder, createWorkspaceSync, withRecentDir } from "./state/workspace";
 import { installKeyboard } from "./keyboard";
@@ -62,25 +57,19 @@ import {
   type SessionDialogHandle,
 } from "./views/session-dialog";
 import { mountHostKeyPrompt } from "./views/host-key-prompt";
+import { hostFailedText, mountAnnouncements } from "./views/announcements";
+import { mountGlobalErrorBanner, watchUnexpectedErrors } from "./views/error-banner";
 import type {
   ControlStateEventDto,
   HostEntry,
   SessionListDto,
-  SessionListErrorDto,
-  SessionListItemDto,
-  SocketPollDto,
-  SocketSessionsDto,
-  StatusPollDto,
-  StatusPollsDto,
 } from "./views/types";
-import { applyTheme, currentTheme, isThemeId, normalizeTheme, onThemeApplied, readCachedTheme, type ThemeId } from "./theme";
+import { applyTheme, currentTheme, onThemeApplied, readCachedTheme } from "./theme";
 import type { FontSizeChange } from "./keymap";
-import { DEFAULT_TERMINAL_FONT_SIZE, onTerminalPrefsChanged, setTerminalPrefs, terminalPrefs } from "./terminal-prefs";
-import { createUiSettingsSync } from "./state/ui-settings-sync";
+import { DEFAULT_TERMINAL_FONT_SIZE, setTerminalPrefs, terminalPrefs } from "./terminal-prefs";
+import { createUiSettings } from "./state/ui-settings";
 import { mountSettingsDialog, type SettingsSectionId } from "./views/settings-dialog";
 import { openQuickOpen, quickOpenItems, quickOpenLabels, type QuickOpenItem } from "./views/quick-open";
-import type { UiSettingsDto } from "./views/types";
-import { appVersionLine } from "./version";
 import { isAndroid } from "./platform";
 import { knownHostsName } from "./views/known-hosts-name";
 import { mountCompactShell, type CompactShellHandle } from "./views/compact-shell";
@@ -188,34 +177,13 @@ function settingsFromEntry(entry: HostEntry): HostSettings {
  * a word (`app-state.ts`). So no caller should ever be able to feed a
  * function the wrong ID space.
  *
- * Outside this file, `grid.ts::reconcile` passes the runtime ID to
+ * Outside this file, `state/session-lists.ts` and `state/self-repair.ts`
+ * translate the same way, and `grid.ts::reconcile` passes the runtime ID to
  * `mountTerminal`; below that boundary every call means a live connection
  * (see `ResolvedSession.runtimeHostId`). */
 
-/** The poll rhythm per host (UX spec §5.2): the next poll starts this long
- * after the start of the previous one ... */
-const SESSION_STATUS_POLL_MS = 2000;
-/** ... but at least this long after its end. */
-const SESSION_STATUS_POLL_GAP_MS = 500;
 /** Clears the background work of the running `main()`; set there. */
 let stopBackgroundWork: (() => void) | null = null;
-
-/** How long a neutral notice such as the limit (spec 2026-10-19 §5.3) stays
- * before it closes itself (`mountGlobalErrorBanner`). */
-export const NEUTRAL_NOTICE_MS = 6000;
-
-/** A `list_sessions` whose own socket failed (standard-socket spec 2026-10-25
- * §7): the backend's error and the default socket's list from the same
- * answer, which the error path of `refreshSessions` still writes (§6.2). */
-class SessionListFailure {
-  readonly dto: SessionListErrorDto;
-  readonly defaultPart: SocketSessionsDto | null;
-
-  constructor(dto: SessionListErrorDto, defaultPart: SocketSessionsDto | null) {
-    this.dto = dto;
-    this.defaultPart = defaultPart;
-  }
-}
 
 /** Stops the per-host status polls, the self-repair and reconnect timers with
  * their window listeners, disposes the grid (its quiet reattach timers), and
@@ -236,160 +204,9 @@ export function main(): void {
   document.title = t("app.title");
 
   const state = new AppState();
-  let seenWaiting = new Set<string>();
-  /** Spec 2026-10-19 §7: the start of each waiting episode (`waitingKey`),
-   * from its first observation in this run. The waiting lane shows the
-   * waiting time from it and puts the oldest at the top. */
-  let waitingSince = new Map<string, number>();
   const statusCurrent = (host: Host, session: Session): boolean =>
     state.isSessionStatusCurrent(host.id, session.name, socketOf(session));
-  const attentionLive = document.createElement("div");
-  attentionLive.className = "ab-visually-hidden";
-  attentionLive.setAttribute("aria-live", "polite");
-  // OUTSIDE `#app` (UX spec §11): an open dialog makes `#app` inert, and
-  // assistive technology would no longer see a live region inside it, so an
-  // announcement made while a dialog is open would never arrive.
-  document.body.appendChild(attentionLive);
-  /** Does the region show the number of waiting sessions right now? Only that
-   * text is cleared again when nobody waits any more. A single announcement
-   * (`announce`) stays until the next one replaces it; otherwise the next
-   * redraw would clear it before assistive technology has read it. */
-  let liveShowsWaiting = false;
-  /** Counts the announcements of `announce`. The comparison of host states
-   * below tells from it whether its sentence was already said in this pass. */
-  let announcements = 0;
-
-  /** Announces a sentence through the same polite live region. */
-  function announce(text: string): void {
-    attentionLive.textContent = text;
-    liveShowsWaiting = false;
-    announcements += 1;
-  }
-
-  // Connected, failed, connection lost: the sidebar only shows these. Its
-  // notice is not an alert, because the sidebar redraws on every change, so
-  // they are announced here, once per transition. Each host's state is compared
-  // with the one seen last; a poll or a redraw does not change it and so
-  // announces nothing.
-  interface AnnouncedHost {
-    state: HostState;
-    /** Was the reconnect series (UX spec §5.4) running? */
-    reconnecting: boolean;
-  }
-  const announcedHosts = new Map<string, AnnouncedHost>();
-  let hostAnnouncementPending = false;
-
-  /** The sentence for a failed connection. Like the three other
-   * announcements, it always names the host: the region is not tied to the
-   * host row, and the backend's sentence alone ("Host not reachable. …")
-   * would not say which host is meant when there are several. Without a
-   * message, the sentence names only the host, with no trailing space. */
-  function hostFailedText(label: string, message: string): string {
-    return t("host.announce.failed", { host: label, message }).trim();
-  }
-
-  /** The sentence for this host's change; `null` when there is nothing to
-   * announce. "Connecting…" and "Offline" are not announced: mostly the user
-   * causes them at the button they are on. */
-  function hostTransitionText(host: Host, before: AnnouncedHost, reconnecting: boolean): string | null {
-    if (host.state === "connected") {
-      return before.state === "connected" ? null : t("host.announce.connected", { host: host.label });
-    }
-    // The series announces its start when it follows a live connection, and
-    // later its end; not the attempts in between.
-    if (reconnecting) {
-      return !before.reconnecting && before.state === "connected"
-        ? t("host.announce.reconnecting", { host: host.label })
-        : null;
-    }
-    if (host.state !== "failed") return null;
-    if (before.state === "connected") return t("host.announce.lost", { host: host.label });
-    if (before.state === "failed" && !before.reconnecting) return null;
-    return hostFailedText(host.label, host.error ?? "");
-  }
-
-  /** Compares after every notification, but only in a microtask: a change
-   * often takes several steps in one go (a loss first sets "failed" and then
-   * starts the series; "Retry" ends the series and sets "connecting"). What is
-   * announced is where the host ends up. */
-  function scheduleHostAnnouncements(): void {
-    if (hostAnnouncementPending) return;
-    hostAnnouncementPending = true;
-    const announcedBefore = announcements;
-    queueMicrotask(() => {
-      hostAnnouncementPending = false;
-      const texts: string[] = [];
-      const present = new Set<string>();
-      for (const host of state.hosts) {
-        present.add(host.id);
-        const before = announcedHosts.get(host.id);
-        const reconnecting = state.isHostReconnecting(host.id);
-        announcedHosts.set(host.id, { state: host.state, reconnecting });
-        // A new host has no transition: after loading it is disconnected, and
-        // from "Add host" it arrives connected, which that view already says.
-        const text = before ? hostTransitionText(host, before, reconnecting) : null;
-        if (text !== null) texts.push(text);
-      }
-      for (const hostId of [...announcedHosts.keys()]) {
-        if (!present.has(hostId)) announcedHosts.delete(hostId);
-      }
-      if (texts.length === 0) return;
-      const text = texts.join(" ");
-      // Someone already said the sentence in this pass: `connectHost` says
-      // the one of a host key prompt that expired.
-      if (announcements !== announcedBefore && attentionLive.textContent === text) return;
-      announce(text);
-    });
-  }
-  state.subscribe(scheduleHostAnnouncements);
-
-  /** The title last sent to the native window; `null` while none is known to
-   * be set. Every AppState notification passes through here, and an IPC call
-   * per notification would almost always send the same title. */
-  let nativeTitle: string | null = null;
-
-  function applyWaitingAttention(): void {
-    const waiting = waitingSessions(state.hosts, statusCurrent);
-    const title = windowTitle(t("app.title"), waiting.length);
-    if (document.title !== title) document.title = title;
-    if (nativeTitle !== title) {
-      // Set before the call: notifications while it is in flight do not send
-      // the same title again.
-      nativeTitle = title;
-      void getCurrentWindow()
-        .setTitle(title)
-        .catch(() => {
-          // The next notification tries again. If a newer title is recorded
-          // by now, it belongs to a call of its own, and this old rejection
-          // must not clear it.
-          if (nativeTitle === title) nativeTitle = null;
-        });
-    }
-    const focusedKey = state.focusedSessionKey();
-    const episodes = updateSeenWaiting(seenWaiting, state.hosts, statusCurrent);
-    seenWaiting = episodes.seen;
-    waitingSince = updateWaitingSince(waitingSince, episodes.seen, Date.now());
-    const newcomers = episodes.newcomers.filter((key) => {
-      const session = waiting.find((row) => waitingKey(row) === key);
-      return session !== undefined && sessionKeyOf(session) !== focusedKey;
-    });
-    if (newcomers.length > 0) {
-      attentionLive.textContent = t("attention.waiting", { count: String(waiting.length) });
-      liveShowsWaiting = true;
-      if (!document.hasFocus()) {
-        void getCurrentWindow()
-          .requestUserAttention(UserAttentionType.Informational)
-          .catch(() => {});
-      }
-    } else if (waiting.length === 0 && liveShowsWaiting) {
-      attentionLive.textContent = "";
-      liveShowsWaiting = false;
-    }
-  }
-
-  state.subscribe(applyWaitingAttention);
-  // The window focus ends the flashing and brings a waiting self-repair
-  // attempt forward (`onWindowFocus`, registered below with the teardown).
+  const announcements = mountAnnouncements({ state, statusCurrent });
 
   // The grid's handle. It holds no APPLICATION STATE (`AppState` does), only
   // WHICH VIEW is mounted, so that it can be disposed cleanly. `gridHandle` is
@@ -401,6 +218,10 @@ export function main(): void {
   // overlays lie OUTSIDE `elements.grid` (`openDialog` in `views/dialog.ts`)
   // and do not displace the grid.
   let gridHandle: GridHandle | null = null;
+
+  /** This run was torn down (`stopBackgroundWork`): what still arrives
+   * belongs to no view any more. */
+  let backgroundStopped = false;
 
   // Android spec 2026-10-27 §5.1 and §5.2: set only on Android, see
   // `mountCompactShell` further down.
@@ -419,10 +240,6 @@ export function main(): void {
     return null;
   }
 
-  /** The raw value from settings.toml when it was no known theme (the
-   * settings dialog shows a hint, colour choice spec 2026-09-14 §6). */
-  let unknownStoredTheme: string | null = null;
-
   // UI v2 spec §12.2: every theme change reaches the open tiles, without
   // fit() and without a resize. The unsubscribe function is not called, not
   // even by `stopBackgroundWork`: the app runs `main()` once, and the
@@ -431,151 +248,33 @@ export function main(): void {
   const offThemeApplied = onThemeApplied((theme) => gridHandle?.applyTerminalTheme(theme));
   void offThemeApplied;
 
-  /** "Restore hosts and terminals" (`ui.restore_workspace`, UX spec §7.2,
-   * §9.1); the default until `ui_settings` answers. */
-  let restoreWorkspace = true;
-  /** "Icon rail when collapsed" (`ui.sidebar_rail`, sidebar spec 2026-11-14
-   * §2.3): the collapsed sidebar leaves a narrow icon rail. Off hides the
-   * sidebar completely. The default until `ui_settings` answers. */
-  let sidebarRail = true;
-  /** The path of settings.toml for About (UX spec §9.1), from the first
-   * answer of `ui_settings`; `null` until it comes. */
-  let settingsPath: string | null = null;
-  /** Has the user chosen the sidebar width in this run already (UX spec
-   * §7.8)? Then a stored width that arrives later no longer replaces it; the
-   * user's width is the one saved anyway. */
-  let sidebarWidthChosen = false;
-
-  // Each write of `ui_settings` from this window goes out only once the
-  // previous one has been answered. The backend writes on the blocking pool
-  // and keeps no order there: two calls in quick succession, say two theme
-  // changes, could overtake each other, and the older value would end up in
-  // `settings.toml`.
-  let uiSettingsWrites: Promise<unknown> = Promise.resolve();
-  function writeUiSettings(patch: Record<string, unknown>): Promise<UiSettingsDto> {
-    const write = uiSettingsWrites.then(() => invoke<UiSettingsDto>("ui_settings", { patch }));
-    uiSettingsWrites = write.catch(() => {});
-    return write;
-  }
-
-  // UX spec §9.2: the [ui] fields go out debounced, with only the changed
-  // fields (`state/ui-settings-sync.ts`). The theme has its own path
-  // (`persistTheme`), and `workspaceSync` writes the workspace.
-  const uiSettingsSync = createUiSettingsSync((patch) => writeUiSettings(patch));
-
   // UX spec §7.1: the workspace goes out debounced as a whole snapshot, with
   // a writer of its own next to the one for the [ui] fields. Both send
-  // partial patches, one after the other through `writeUiSettings`. It writes
+  // partial patches, one after the other through `uiSettings.write`. It writes
   // nothing until `start` (from `bootstrap`), and never without a state read
   // from the file.
   const workspaceSync = createWorkspaceSync({
     state,
-    write: (snapshot) => writeUiSettings({ workspace: snapshot }).then(() => {}),
-    // `sidebarCollapsed` is declared further down; it is read only after
-    // `start`.
+    // `uiSettings` and `sidebarCollapsed` are declared further down; both are
+    // used only after `start`.
+    write: (snapshot) => uiSettings.write({ workspace: snapshot }).then(() => {}),
     sidebarCollapsed: () => sidebarCollapsed,
     setSidebarCollapsed: (collapsed) => setSidebarCollapsed(collapsed),
   });
   state.subscribe(() => workspaceSync.changed());
 
-  // UX spec §6.7: a new font size reaches every open tile, whoever changed it
-  // (Ctrl+mouse wheel in `terminal.ts`, the keys, the settings). A tile
-  // mounted later reads it itself when it is built. Every change of the
-  // terminal settings goes to the writer. Unlike the theme listener, this one
-  // is removed (`stopBackgroundWork`): `main()` runs several times in tests,
-  // and an old run would otherwise reach its grid and write as well.
-  let lastPrefs = terminalPrefs();
-  const offTerminalPrefs = onTerminalPrefsChanged((prefs) => {
-    const previous = lastPrefs;
-    lastPrefs = prefs;
-    if (prefs.fontSize !== previous.fontSize) gridHandle?.applyTerminalFontSize(prefs.fontSize);
-    uiSettingsSync.prefsChanged(previous, prefs);
-  });
-
-  /** UI v2 spec §12.5, UX spec §9.2: reads the stored settings, corrects the
-   * theme taken from localStorage and applies the terminal settings. Without
-   * a usable answer the local values stay (no banner, only console.warn) and
-   * the result is `null`: then the startup restores nothing and never writes
-   * the workspace. Otherwise it returns, from the SAME answer, what the
-   * startup needs for that (UX spec §7.2). */
-  async function loadStoredSettings(): Promise<{ restore: boolean; workspace: unknown } | null> {
-    let dto: Partial<UiSettingsDto> | null | undefined;
-    try {
-      dto = await invoke<UiSettingsDto | null | undefined>("ui_settings", { patch: null });
-    } catch (error) {
-      console.warn(`[settings] ui_settings failed: ${String(error)}`);
-      return null;
-    }
-    if (!dto) {
-      console.warn("[settings] ui_settings returned nothing, keeping the local values");
-      return null;
-    }
-    applyStoredTheme(dto.theme);
-    applyStoredUi(dto);
-    return { restore: restoreWorkspace, workspace: dto.workspace };
-  }
-
-  function applyStoredTheme(raw: unknown): void {
-    if (typeof raw !== "string") {
-      console.warn("[theme] ui_settings returned no theme, keeping the local value");
-      return;
-    }
-    if (isThemeId(raw)) {
-      unknownStoredTheme = null;
-      if (raw !== currentTheme()) applyTheme(raw);
-    } else {
-      unknownStoredTheme = raw;
-      applyTheme(normalizeTheme(raw)); // warns and falls back to turquoise
-    }
-  }
-
-  /** Each field is checked on its own (`ui-settings-sync.ts`): an older or
-   * incomplete answer leaves the other values as they are. The writer learns
-   * the stored state BEFORE `setTerminalPrefs`, so that the echo through the
-   * listener above writes nothing. */
-  function applyStoredUi(dto: Partial<UiSettingsDto>): void {
-    if (typeof dto.settings_path === "string") settingsPath = dto.settings_path;
-    const stored = uiSettingsSync.applyStored(dto);
-    if (stored.fields.restore_workspace !== undefined) restoreWorkspace = stored.fields.restore_workspace;
-    // `applySidebarRail` is declared further down; as with the width, this
-    // runs only after the `await` in `loadStoredSettings`, so after the mount.
-    if (stored.fields.sidebar_rail !== undefined && stored.fields.sidebar_rail !== sidebarRail) {
-      sidebarRail = stored.fields.sidebar_rail;
+  const uiSettings = createUiSettings({
+    applyFontSize: (size) => gridHandle?.applyTerminalFontSize(size),
+    // `applySidebarRail` and `sidebarResize` are declared further down;
+    // both run only after the `await` in `load` or from the settings dialog,
+    // so after the mount.
+    applySidebarRail: () => {
       if (applySidebarRail()) gridHandle?.refit();
-    }
-    setTerminalPrefs(stored.prefs);
-    // UX spec §7.8: the stored width applies as soon as the answer is there,
-    // without `onCommit` (so without a write), and only while the user has
-    // not chosen one in this run. If it comes before the grid, the terminals
-    // measure right when they mount; if the grid is there already, it adapts
-    // once. `sidebarResize` is declared further down; this runs only after
-    // the `await` in `loadStoredSettings`, so after the mount.
-    const width = stored.fields.sidebar_width;
-    if (width !== undefined && !sidebarWidthChosen && sidebarResize.setWidth(width)) gridHandle?.refit();
-  }
-
-  function onRestoreWorkspaceChange(value: boolean): void {
-    restoreWorkspace = value;
-    uiSettingsSync.schedule("restore_workspace", value);
-  }
-
-  function onSidebarRailChange(value: boolean): void {
-    sidebarRail = value;
-    uiSettingsSync.schedule("sidebar_rail", value);
-    // With the sidebar collapsed, the grid area changes at once, behind the
-    // open dialog.
-    if (applySidebarRail()) gridHandle?.refit();
-  }
-
-  function persistTheme(theme: ThemeId): void {
-    void writeUiSettings({ theme })
-      .then(() => {
-        unknownStoredTheme = null;
-      })
-      .catch((error: unknown) => {
-        console.warn(`[theme] ui_settings write failed: ${String(error)}`);
-      });
-  }
+    },
+    applySidebarWidth: (width) => {
+      if (sidebarResize.setWidth(width)) gridHandle?.refit();
+    },
+  });
 
   /** Opens the settings, on the first section when none is given. The gear
    * buttons, the keyboard and quick open call it without an argument; the
@@ -593,14 +292,14 @@ export function main(): void {
         // when it mounts (see `SettingsDialogOptions`).
         const settings = mountSettingsDialog(container, {
           currentTheme,
-          unknownStoredTheme: () => unknownStoredTheme,
+          unknownStoredTheme: uiSettings.unknownStoredTheme,
           onThemeChange: applyTheme,
-          onPersist: persistTheme,
-          restoreWorkspace: () => restoreWorkspace,
-          onRestoreWorkspaceChange,
-          sidebarRail: () => sidebarRail,
-          onSidebarRailChange,
-          settingsPath: () => settingsPath,
+          onPersist: uiSettings.persistTheme,
+          restoreWorkspace: uiSettings.restoreWorkspace,
+          onRestoreWorkspaceChange: uiSettings.onRestoreWorkspaceChange,
+          sidebarRail: uiSettings.sidebarRail,
+          onSidebarRailChange: uiSettings.onSidebarRailChange,
+          settingsPath: uiSettings.settingsPath,
           initialSection: section,
         });
         return {
@@ -642,6 +341,32 @@ export function main(): void {
   // Ready host state owns them after handoff; release removes the entire record.
   const pendingRuntimeEvents = new Map<string, { lost: boolean; control: ControlStateEventDto | null }>();
 
+  const sessionLists = createSessionLists({
+    state,
+    connectGeneration: (hostId) => connectGenerationByHostId.get(hostId) ?? 0,
+    // Only now do the sessions exist: the saved tiles of this host take their
+    // places (UX spec §7.2), and a session asked for by a click opens (§7.3).
+    // The order is deliberate: saved tiles keep their place, and the user's
+    // choice then takes the next free one.
+    onListed: (hostId) => {
+      workspaceSync.hostListed(hostId);
+      openSessionAfterConnect(hostId);
+    },
+  });
+  const {
+    sessionConnection,
+    isCurrentConnection,
+    refreshSessions,
+    listedGeneration,
+    mutateSessions,
+    beginListRead,
+    listSessions,
+    recordSessionListSuccess,
+    writeSessionRecords,
+    scheduleStatusPoll,
+    stopStatusPoll,
+  } = sessionLists;
+
   function trackRuntimeOwnership(runtimeId: string, owned: boolean): void {
     if (owned) pendingRuntimeEvents.set(runtimeId, { lost: false, control: null });
     else pendingRuntimeEvents.delete(runtimeId);
@@ -650,7 +375,7 @@ export function main(): void {
   function markTerminalTransportLost(host: Host): void {
     // No self-repair of the control connection without a terminal connection
     // (UX spec §5.3).
-    cancelSelfRepair(host.id);
+    selfRepair.cancel(host.id);
     // With the session's socket: without it, the lock for an open session of
     // the default socket would hit the session of the same name on the app's
     // own socket.
@@ -668,7 +393,7 @@ export function main(): void {
     state.setControlState(host.id, {
       generation: event.control_generation, state: event.state, message: event.message ?? null,
     });
-    followControlForSelfRepair(host);
+    selfRepair.follow(host);
   }
 
   function applyPendingRuntimeEvents(host: Host): void {
@@ -693,15 +418,6 @@ export function main(): void {
     cancelled: boolean;
   }
   const controlRepairs = new Map<string, ControlRepairAttempt>();
-
-  /** What a repair call means for the self-repair: `started` when it reached
-   * the backend (only then does it count as an attempt), and the error code
-   * of a refusal. On a host key error the series stops by this code, even
-   * when the error's event came first. */
-  interface RepairOutcome {
-    started: boolean;
-    failure: string | null;
-  }
 
   async function onRepairControl(hostId: string, auth: AuthChoice): Promise<RepairOutcome> {
     const connection = sessionConnection(hostId);
@@ -772,166 +488,14 @@ export function main(): void {
     }
   }
 
-  // --- Self-repair of the control connection (UX spec §5.3) --------------
-  //
-  // Hosts with a key or ssh-agent repair a broken control connection
-  // themselves while their terminal connection lives: attempts after 2, 5,
-  // 15, 30 and 60 s (each +-20 %), at most five per outage, by the same path
-  // as "Restore updates" but without a secret. The series ends with `ready`
-  // (the outage is over), with `authentication_required` (the form appears),
-  // after the fifth failure (the box appears), on a host key error, and when
-  // the connection ends. No new outage begins before `ready`: further
-  // `degraded` events of the same outage start no second series.
-  interface SelfRepair {
-    connection: SessionConnection;
-    /** Attempts of this outage that reached the backend. */
-    attempts: number;
-    /** waiting: the timer runs; running: an attempt is in flight; settling:
-     * the attempt has returned and its result is still to come as an event;
-     * stopped: the series is over, and the box or the form stays until
-     * `ready`. */
-    phase: "waiting" | "running" | "settling" | "stopped";
-    /** The delay before the next attempt, or the deadline for "settling". */
-    timer: ReturnType<typeof setTimeout> | null;
-  }
-  const selfRepairs = new Map<string, SelfRepair>();
-  /** If the deciding event does not arrive after an attempt, the attempt
-   * counts as failed after this deadline. The call has returned by then, and
-   * its event otherwise comes at the same moment. */
-  const SELF_REPAIR_SETTLE_MS = 20_000;
-
-  function selfRepairAuth(host: Host): AuthChoice {
-    // The same choice as the form, without passphrase and without password.
-    // Deliberately not `storedAuthChoice`: the self-repair never takes a
-    // password (`startSelfRepair` skips password hosts).
-    return host.authKind === "key" && host.keyPath
-      ? { kind: "key", path: host.keyPath, passphrase: "" }
-      : { kind: "agent" };
-  }
-
-  /** Follows the control state an event has just applied. */
-  function followControlForSelfRepair(host: Host): void {
-    const stale = selfRepairs.get(host.id);
-    if (stale && !isCurrentConnection(stale.connection)) cancelSelfRepair(host.id);
-    const repair = selfRepairs.get(host.id);
-    const control = state.controlForHost(host.id).state;
-    if (control === "ready") finishSelfRepair(host.id);
-    else if (!repair) {
-      if (control === "degraded") startSelfRepair(host);
-    } else if (control === "authentication_required" && repair.phase !== "stopped") {
-      stopSelfRepair(host.id, repair, true);
-    } else if (repair.phase === "settling") {
-      settleSelfRepair(host.id, repair);
-    }
-  }
-
-  function startSelfRepair(host: Host): void {
-    const connection = sessionConnection(host.id);
-    if (!connection || (host.authKind !== "agent" && host.authKind !== "key")) return;
-    const repair: SelfRepair = { connection, attempts: 0, phase: "waiting", timer: null };
-    selfRepairs.set(host.id, repair);
-    state.setControlSelfRepairing(host.id, true);
-    scheduleSelfRepair(host.id, repair);
-  }
-
-  function clearSelfRepairTimer(repair: SelfRepair): void {
-    if (repair.timer !== null) clearTimeout(repair.timer);
-    repair.timer = null;
-  }
-
-  /** Waits for the next attempt, or ends the series after the fifth. */
-  function scheduleSelfRepair(hostId: string, repair: SelfRepair): void {
-    clearSelfRepairTimer(repair);
-    const delay = retryDelay(repair.attempts);
-    if (delay === null) {
-      stopSelfRepair(hostId, repair, false);
-      return;
-    }
-    repair.phase = "waiting";
-    if (!backgroundStopped) repair.timer = setTimeout(() => void runSelfRepair(hostId, repair), delay);
-  }
-
-  async function runSelfRepair(hostId: string, repair: SelfRepair): Promise<void> {
-    if (backgroundStopped || selfRepairs.get(hostId) !== repair || repair.phase !== "waiting") return;
-    clearSelfRepairTimer(repair);
-    if (!isCurrentConnection(repair.connection)) {
-      cancelSelfRepair(hostId);
-      return;
-    }
-    repair.phase = "running";
-    const outcome = await onRepairControl(hostId, selfRepairAuth(repair.connection.host));
-    if (selfRepairs.get(hostId) !== repair || repair.phase !== "running") return;
-    // Only an attempt that reached the backend uses up one of the five.
-    if (outcome.started) repair.attempts += 1;
-    // Never go on after a host key error: the backend reports it as degraded,
-    // but it must not cause another attempt.
-    if (outcome.failure === "host_key_rejected") stopSelfRepair(hostId, repair, false);
-    else settleSelfRepair(hostId, repair);
-  }
-
-  /** Evaluates the control state after an attempt. */
-  function settleSelfRepair(hostId: string, repair: SelfRepair): void {
-    const control = state.controlForHost(hostId).state;
-    if (control === "ready") finishSelfRepair(hostId);
-    else if (control === "authentication_required") stopSelfRepair(hostId, repair, true);
-    else if (control === "degraded") scheduleSelfRepair(hostId, repair);
-    else {
-      // reconnecting: the call returned before its event, or another repair
-      // is still running. The next event decides; if it does not come, the
-      // attempt counts as failed after the deadline.
-      clearSelfRepairTimer(repair);
-      repair.phase = "settling";
-      if (!backgroundStopped) repair.timer = setTimeout(() => giveUpSettling(hostId, repair), SELF_REPAIR_SETTLE_MS);
-    }
-  }
-
-  /** The deciding event did not come: the attempt counts as failed. A
-   * `reconnecting` state left behind is ended; otherwise the next attempt
-   * could not start, would not count, and the series would never end. */
-  function giveUpSettling(hostId: string, repair: SelfRepair): void {
-    if (backgroundStopped || selfRepairs.get(hostId) !== repair || repair.phase !== "settling") return;
-    repair.timer = null;
-    if (!isCurrentConnection(repair.connection)) {
-      cancelSelfRepair(hostId);
-      return;
-    }
-    // A repair still running releases its ownership (no effect without an
-    // owner).
-    onCancelControlRepair(hostId);
-    const control = state.controlForHost(hostId);
-    if (control.state === "reconnecting") {
-      void invoke("cancel_control_repair", { hostId: repair.connection.runtimeId, controlGeneration: control.generation })
-        .catch(() => {});
-      state.setControlState(hostId, { ...control, state: "degraded", message: null });
-    }
-    scheduleSelfRepair(hostId, repair);
-  }
-
-  /** Ends the series within the outage; the entry stays until `ready`, so
-   * that the same outage starts no new series. */
-  function stopSelfRepair(hostId: string, repair: SelfRepair, showForm: boolean): void {
-    clearSelfRepairTimer(repair);
-    repair.phase = "stopped";
-    state.setControlSelfRepairing(hostId, false);
-    // No focus change: the event comes in the background, and the user may
-    // be typing in a terminal.
-    if (showForm) sidebarHandle.openControlRepair(hostId);
-  }
-
-  /** The outage is over. */
-  function finishSelfRepair(hostId: string): void {
-    cancelSelfRepair(hostId);
-    state.setControlSelfRepairing(hostId, false);
-  }
-
-  /** Clears the timer and the entry. When the connection ends, AppState takes
-   * the display back itself (`setRuntimeId`, `setHostState`, `removeHost`). */
-  function cancelSelfRepair(hostId: string): void {
-    const repair = selfRepairs.get(hostId);
-    if (!repair) return;
-    clearSelfRepairTimer(repair);
-    selfRepairs.delete(hostId);
-  }
+  const selfRepair = createSelfRepair({
+    state,
+    sessionConnection,
+    isCurrentConnection,
+    onRepairControl,
+    onCancelControlRepair,
+    openControlRepair: (hostId) => sidebarHandle.openControlRepair(hostId),
+  });
 
   // --- Reconnecting after the terminal connection is lost (UX spec §5.4) -
   //
@@ -970,9 +534,7 @@ export function main(): void {
       .catch(() => {});
     // UX spec §5.3: when the window gets the focus, a waiting attempt starts
     // at once.
-    for (const [hostId, repair] of selfRepairs) {
-      if (repair.phase === "waiting") void runSelfRepair(hostId, repair);
-    }
+    selfRepair.wake();
     // UX spec §5.4: so does a waiting reconnect attempt.
     hostReconnects.wake();
   }
@@ -1098,421 +660,6 @@ export function main(): void {
     if (backgroundStopped) return;
     state.upsertHost(hostFromEntry(entry));
     ensureGridMounted();
-  }
-
-  /** List errors describe inventory freshness, never terminal transport health. */
-  type SessionRefresh = { ok: true } | { ok: false; error: string };
-
-  function sessionListError(error: unknown): SessionListError {
-    const raw = error instanceof SessionListFailure ? error.dto : error;
-    const dto = raw as Partial<SessionListErrorDto> | null;
-    return {
-      message: typeof dto?.message === "string" ? dto.message : String(raw),
-      ...(typeof dto?.code === "string" ? { code: dto.code } : {}),
-      ...(typeof dto?.control_generation === "number" && Number.isSafeInteger(dto.control_generation)
-        ? { controlGeneration: dto.control_generation } : {}),
-    };
-  }
-
-  /** A refresh must overwrite neither a newer list nor a create or kill
-   * sequence in flight. The revision goes up when a mutation starts and on
-   * every write of the session list. */
-  const sessionListVersionByHostId = new Map<string, number>();
-  // A successful snapshot is also a sign of life. A probe error from a probe
-  // started before it must not replace this newer sign of life.
-  const successfulSessionLists = new WeakMap<Host, number>();
-
-  function recordSessionListSuccess(host: Host): void {
-    successfulSessionLists.set(host, (successfulSessionLists.get(host) ?? 0) + 1);
-  }
-
-  interface SessionConnection {
-    host: Host;
-    runtimeId: string;
-    generation: number;
-  }
-
-  function sessionConnection(hostId: string): SessionConnection | null {
-    const host = state.hosts.find((candidate) => candidate.id === hostId);
-    if (!host || host.state !== "connected" || !host.runtimeId) return null;
-    return { host, runtimeId: host.runtimeId, generation: connectGenerationByHostId.get(hostId) ?? 0 };
-  }
-
-  // Each answer belongs to the connection it was requested on. Errors for a
-  // host row that was removed or connected again are stale as well.
-  function isCurrentConnection(connection: SessionConnection): boolean {
-    const { host, runtimeId, generation } = connection;
-    return (
-      state.hosts.includes(host) &&
-      host.state === "connected" &&
-      host.runtimeId === runtimeId &&
-      (connectGenerationByHostId.get(host.id) ?? 0) === generation
-    );
-  }
-
-  /** The situation in which a read of the session list began. */
-  interface ListRead {
-    /** The connection is no longer the same, or the control generation has
-     * changed: the answer no longer belongs to the current state. */
-    superseded(): boolean;
-    /** Like `superseded()`, and also after a list that has succeeded since,
-     * or for an error of another control generation. Such a failure says
-     * nothing about the current list any more. */
-    failureSuperseded(failure: SessionListError): boolean;
-  }
-
-  /** Call right before `list_sessions` or `poll_status`: both checks
-   * compare with the state of that moment. */
-  function beginListRead(hostId: string, connection: SessionConnection): ListRead {
-    const controlGeneration = state.controlForHost(hostId).generation;
-    const lastSuccess = successfulSessionLists.get(connection.host) ?? 0;
-    const superseded = (): boolean =>
-      !isCurrentConnection(connection) || state.controlForHost(hostId).generation !== controlGeneration;
-    return {
-      superseded,
-      failureSuperseded: (failure) =>
-        superseded() ||
-        (successfulSessionLists.get(connection.host) ?? 0) !== lastSuccess ||
-        (failure.controlGeneration !== undefined && failure.controlGeneration !== controlGeneration),
-    };
-  }
-
-  const sessionMutations = new Map<string, { connection: SessionConnection; tail: Promise<void> }>();
-  const overlayStatusInFlight = new Set<string>();
-
-  /** Create and kill, each with the list read after it, form one sequence
-   * per connection. So the list of an earlier mutation cannot remove a tile
-   * created later. A new connection does not wait for the old sequence. */
-  function mutateSessions(connection: SessionConnection, operation: () => Promise<void>): Promise<void> {
-    const hostId = connection.host.id;
-    const controlGeneration = state.controlForHost(hostId).generation;
-    sessionListVersionByHostId.set(hostId, (sessionListVersionByHostId.get(hostId) ?? 0) + 1);
-    const previous = sessionMutations.get(hostId);
-    const ready = previous && isCurrentConnection(previous.connection) ? previous.tail : Promise.resolve();
-    const tail = ready.then(async () => {
-      if (isCurrentConnection(connection)) await operation();
-    }).finally(() => {
-      if (sessionMutations.get(hostId)?.tail !== tail) return;
-      sessionMutations.delete(hostId);
-      // A repaired control's ready refresh may have completed while this older
-      // mutation still owned the inventory. Reconcile once after releasing it.
-      const control = state.controlForHost(hostId);
-      if (isCurrentConnection(connection) && control.generation !== controlGeneration &&
-        control.state === "ready" && state.sessionListForHost(hostId).status !== "current") {
-        void refreshSessions(hostId);
-      }
-    });
-    sessionMutations.set(hostId, { connection, tail });
-    return tail;
-  }
-
-  /** The control generation under which the session list of the current
-   * connection was last written. A new connection starts at 0, like the
-   * backend. The list is loaded again only for another generation (UX spec
-   * §5.2). */
-  const listedGenerations = new Map<string, { runtimeId: string | null; generation: number }>();
-
-  function listedGeneration(host: Host): number {
-    const listed = listedGenerations.get(host.id);
-    return listed && listed.runtimeId === host.runtimeId ? listed.generation : 0;
-  }
-
-  /** Membership, numeric identity and status in ONE state write: attention
-   * and a tile that mounts on this notification must already see the ids and
-   * the status, not the name-only intermediate state. */
-  function writeSessionRecords(hostId: string, listed: SessionListDto): void {
-    const host = state.hosts.find((candidate) => candidate.id === hostId);
-    if (!host) return;
-    // Every caller writes only under the generation it asked under.
-    listedGenerations.set(hostId, { runtimeId: host.runtimeId, generation: state.controlForHost(hostId).generation });
-    sessionListVersionByHostId.set(hostId, (sessionListVersionByHostId.get(hostId) ?? 0) + 1);
-    state.setSessionRecords(hostId, sessionRecords(listed.own.sessions), Date.now());
-    writeDefaultSessions(hostId, listed.default);
-    // Every accepted list ends up here, whatever path it took. Only now do
-    // the sessions exist: the saved tiles of this host take their places (UX
-    // spec §7.2), and a session asked for by a click opens (§7.3). The order
-    // is deliberate: saved tiles keep their place, and the user's choice then
-    // takes the next free one.
-    workspaceSync.hostListed(hostId);
-    openSessionAfterConnect(hostId);
-  }
-
-  function sessionRecords(items: SessionListItemDto[]): Parameters<AppState["setSessionRecords"]>[1] {
-    return items.map((item) => ({
-      name: item.display_name,
-      sessionId: item.session_id,
-      serverPid: item.server_pid,
-      serverStartTime: item.server_start_time,
-      windowId: item.window_id,
-      paneId: item.pane_id,
-      panePid: item.pane_pid,
-      status: item.status,
-      statusReason: item.status_reason,
-      unverified: item.unverified,
-      attached: item.session_attached ?? null,
-    }));
-  }
-
-  /** The default socket's list (standard-socket spec 2026-10-25 §6.2, §7):
-   * its error applies only to it; with the switch off, the host has no
-   * sessions there. If the part is missing although the switch is on now,
-   * the request went out while the switch was still off (Rust leaves it out
-   * only then), and its state stays as it was. A server version that has not
-   * been measured gives an empty group. */
-  function writeDefaultSessions(hostId: string, listed: SocketSessionsDto | null): void {
-    if (listed === null) {
-      if (!showsDefaultSocket(hostId)) {
-        state.setUnsupportedDefaultVersion(hostId, null);
-        state.clearSocket(hostId, "default");
-      }
-      return;
-    }
-    if (listed.error) {
-      state.setSessionListError(hostId, sessionListError(listed.error), "default");
-      return;
-    }
-    state.setUnsupportedDefaultVersion(hostId, listed.unsupported_version);
-    // For the window size notice, `attached` counts only OTHER clients: when
-    // the app shows the session right now, one of them is its own.
-    const records = sessionRecords(listed.sessions).map((record) => {
-      const shown = state.tileForSession(sessionKey(hostId, record.name, "default")) !== null;
-      const attached = record.attached == null ? null : Math.max(0, record.attached - (shown ? 1 : 0));
-      return { ...record, attached };
-    });
-    state.setSessionRecords(hostId, records, Date.now(), "default");
-  }
-
-  /** The switch "Show tmux sessions" (standard-socket spec 2026-10-25 §10,
-   * item 1): when it is off, the app does not read this host's default socket
-   * at all. When it is missing, it counts as on. */
-  function showsDefaultSocket(hostId: string): boolean {
-    return state.hosts.find((host) => host.id === hostId)?.showDefaultSocket !== false;
-  }
-
-  function includeDefaultArg(hostId: string): { includeDefault?: true } {
-    return showsDefaultSocket(hostId) ? { includeDefault: true } : {};
-  }
-
-  /** Status overlay only, via the slim poll_status query; membership of the
-   * sidebar list stays with writeSessionRecords (connect/create/kill/reload).
-   * Per socket (standard-socket spec 2026-10-25 §6.3): a failure of the
-   * default socket makes only that socket's sessions stale. The answer is
-   * always Rust `commands::StatusPollsDto` with `own`, and with `default`
-   * only when the default socket was asked for. */
-  async function overlaySessionStatus(hostId: string): Promise<void> {
-    if (!document.getElementById("app")) return;
-    const connection = sessionConnection(hostId);
-    if (!connection) return;
-    if (overlayStatusInFlight.has(hostId)) return;
-    const mutation = sessionMutations.get(hostId);
-    if (mutation && isCurrentConnection(mutation.connection)) return;
-    overlayStatusInFlight.add(hostId);
-    const read = beginListRead(hostId, connection);
-    const version = sessionListVersionByHostId.get(hostId) ?? 0;
-    try {
-      const polls = await invoke<StatusPollsDto>("poll_status", { hostId: connection.runtimeId, ...includeDefaultArg(hostId) });
-      if (!document.getElementById("app")) return;
-      if (read.superseded()) return;
-      if ((sessionListVersionByHostId.get(hostId) ?? 0) !== version) return;
-      const mutationAfter = sessionMutations.get(hostId);
-      if (mutationAfter && isCurrentConnection(mutationAfter.connection)) return;
-      applyStatusPoll(hostId, polls.own, "app");
-      if (polls.default) {
-        applyStatusPoll(hostId, polls.default, "default");
-        const poll = polls.default.poll;
-        if (poll?.complete) reloadDefaultListOnNews(hostId, poll);
-      }
-    } catch {
-      // A failed poll must not rewrite the list or invent ended. It does make
-      // the shown values history until a later query succeeds (MVP spec
-      // §4.6).
-      if (isCurrentConnection(connection)) {
-        state.markStatusStale(hostId);
-        state.markStatusStale(hostId, "default");
-      }
-    } finally {
-      overlayStatusInFlight.delete(hostId);
-    }
-  }
-
-  function applyStatusPoll(hostId: string, result: SocketPollDto, socket: SessionSocket): void {
-    const poll = result.poll;
-    if (!poll?.complete) {
-      // A failed socket, or an unmeasured tmux version that answers without
-      // numeric rows: nothing is observed, so shown live values become
-      // history, not guesses.
-      state.markStatusStale(hostId, socket);
-      return;
-    }
-    state.patchSessionStatus(
-      hostId,
-      poll.sessions.map((row) => ({
-        // Numeric rows never bind by name (patchSessionStatus).
-        name: "",
-        sessionId: row.session_id,
-        serverPid: poll.server_pid,
-        serverStartTime: poll.server_start_time,
-        status: row.status,
-        statusReason: row.status_reason,
-      })),
-      Date.now(),
-      // UX spec §5.2: when a source failed, its "unknown" overwrites no live
-      // value; the old value stays, marked as stale.
-      { keepUnknown: !poll.agents_ok || !poll.titles_ok, ...(socket === "default" ? { socket } : {}) },
-    );
-  }
-
-  /** Standard-socket spec 2026-10-25 §6.3: sessions of the default socket
-   * are created outside the app. When its poll shows an unknown session ID
-   * or a new server, the app loads the list again, at most every 10 s per
-   * host. If a server runs there whose version the app does not support, its
-   * sessions are never in the list; then only a new server causes a reload,
-   * or the reloading would never end. */
-  const DEFAULT_LIST_RELOAD_MS = 10_000;
-  const defaultListReloads = new Map<string, number>();
-  /** The server of the last complete poll of the default socket. */
-  const defaultPollServers = new Map<string, string>();
-
-  function reloadDefaultListOnNews(hostId: string, poll: StatusPollDto): void {
-    const host = state.hosts.find((candidate) => candidate.id === hostId);
-    if (!host) return;
-    const polled = poll.server_pid === null ? null : `${poll.server_pid}:${poll.server_start_time}`;
-    const previous = defaultPollServers.get(hostId);
-    if (polled === null) defaultPollServers.delete(hostId);
-    else defaultPollServers.set(hostId, polled);
-    const known = host.sessions.filter((session) => socketOf(session) === "default");
-    const ids = new Set(known.map((session) => session.sessionId).filter((id) => id != null));
-    const server = known.find((session) => session.serverPid != null && session.serverStartTime != null);
-    const listedServer = server === undefined ? undefined : `${server.serverPid}:${server.serverStartTime}`;
-    const newServer =
-      polled !== null &&
-      ((listedServer !== undefined && listedServer !== polled) || (previous !== undefined && previous !== polled));
-    const unknownSession =
-      state.unsupportedDefaultVersion(hostId) === null && poll.sessions.some((row) => !ids.has(row.session_id));
-    if (!newServer && !unknownSession) return;
-    const now = Date.now();
-    const last = defaultListReloads.get(hostId);
-    if (last !== undefined && now - last < DEFAULT_LIST_RELOAD_MS) return;
-    defaultListReloads.set(hostId, now);
-    void refreshSessions(hostId);
-  }
-
-  // The poll rhythm per host (UX spec §5.2): the next poll starts 2 s after
-  // the start of the previous one, at the earliest 0.5 s after its end; two
-  // polls of one host never run at the same time. Measured from the end, the
-  // interval grew with every query's duration, to about 4.5 s under four
-  // flooding tiles (UX spec §5.2). While `list_sessions` runs for the host,
-  // the poll skips; the list never waits for the poll. Every connection
-  // starts the chain, and without a connection it ends by itself.
-  let backgroundStopped = false;
-  const pollTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  const pollStarts = new Map<string, number>();
-  const listsInFlight = new Map<string, number>();
-
-  function scheduleStatusPoll(hostId: string): void {
-    if (backgroundStopped || pollTimers.has(hostId)) return;
-    const started = pollStarts.get(hostId);
-    // The upper bound applies only when the clock was set back since
-    // `started`; otherwise the host's poll would pause by that amount.
-    const delay = started === undefined
-      ? SESSION_STATUS_POLL_MS
-      : Math.min(
-        SESSION_STATUS_POLL_MS,
-        Math.max(SESSION_STATUS_POLL_GAP_MS, started + SESSION_STATUS_POLL_MS - Date.now()),
-      );
-    pollTimers.set(hostId, setTimeout(() => {
-      pollTimers.delete(hostId);
-      void runStatusPoll(hostId);
-    }, delay));
-  }
-
-  async function runStatusPoll(hostId: string): Promise<void> {
-    if (!sessionConnection(hostId)) return;
-    // A skipped poll counts as a beat too: while a list runs, the poll looks
-    // again every 2 s.
-    pollStarts.set(hostId, Date.now());
-    try {
-      if (!listsInFlight.has(hostId)) await overlaySessionStatus(hostId);
-    } finally {
-      if (sessionConnection(hostId)) scheduleStatusPoll(hostId);
-    }
-  }
-
-  function stopStatusPoll(hostId: string): void {
-    const timer = pollTimers.get(hostId);
-    if (timer !== undefined) clearTimeout(timer);
-    pollTimers.delete(hostId);
-    pollStarts.delete(hostId);
-    // The server of an earlier connection is not a "new" one for the next.
-    defaultPollServers.delete(hostId);
-    defaultListReloads.delete(hostId);
-  }
-
-  /** `list_sessions` on the live connection; the poll pauses meanwhile. The
-   * answer is always Rust `commands::SessionListDto` (standard-socket spec
-   * 2026-10-25 §6.2), every row with all fields. */
-  async function listSessions(hostId: string, runtimeId: string): Promise<SessionListDto> {
-    listsInFlight.set(hostId, (listsInFlight.get(hostId) ?? 0) + 1);
-    try {
-      const listed = await invoke<SessionListDto>("list_sessions", { hostId: runtimeId, ...includeDefaultArg(hostId) });
-      // The own socket decides whether the list succeeded (standard-socket
-      // spec 2026-10-25 §7): its error takes the path of every failed call.
-      // The default socket's list goes along with the error, so that an error
-      // path can still write it, since an error of one socket leaves the
-      // other's list valid (§6.2). `refreshSessions` writes it; after a create
-      // or a kill it stays as it was.
-      if (listed.own.error) throw new SessionListFailure(listed.own.error, listed.default);
-      return listed;
-    } finally {
-      const left = (listsInFlight.get(hostId) ?? 1) - 1;
-      if (left > 0) listsInFlight.set(hostId, left);
-      else listsInFlight.delete(hostId);
-    }
-  }
-
-  /** `hostId` is the SETTINGS ID; the translation to the runtime ID happens
-   * in here and nowhere else. This function uses both spaces at once:
-   * `list_sessions` means the live connection, `writeSessionRecords` and
-   * `sessionListVersionByHostId` mean the saved host. One parameter for both
-   * would be the one place where a caller COULD pass the wrong space, so it
-   * takes the space the rest of the program thinks in.
-   *
-   * Without a live connection it does not ask at all: the backend would
-   * answer an unknown ID with "host not connected" anyway, and the result is
-   * the same. */
-  async function refreshSessions(hostId: string): Promise<SessionRefresh> {
-    const connection = sessionConnection(hostId);
-    if (!connection) return { ok: false, error: "host not connected" };
-    const { runtimeId } = connection;
-    const version = sessionListVersionByHostId.get(hostId) ?? 0;
-    const read = beginListRead(hostId, connection);
-    try {
-      const listed = await listSessions(hostId, runtimeId);
-      if (read.superseded()) return { ok: true };
-      // A current success confirms the connection even when a mutation in
-      // flight or a newer list blocks the write of the inventory.
-      recordSessionListSuccess(connection.host);
-      // The guard is ONLY about the write. A refresh that was overtaken
-      // stays a SUCCESSFUL refresh and returns `{ ok: true }`: the host has
-      // answered. No caller reads the result (`probeHost` and `connectHost`
-      // only await it); a caller that did must not take an overtaken refresh
-      // as a sign that a live host failed.
-      const mutation = sessionMutations.get(hostId);
-      if (
-        !(mutation && isCurrentConnection(mutation.connection)) &&
-        (sessionListVersionByHostId.get(hostId) ?? 0) === version
-      ) writeSessionRecords(hostId, listed);
-      return { ok: true };
-    } catch (error) {
-      const failure = sessionListError(error);
-      if (read.failureSuperseded(failure)) return { ok: true };
-      if ((sessionListVersionByHostId.get(hostId) ?? 0) !== version) return { ok: true };
-      const mutation = sessionMutations.get(hostId);
-      if (mutation && isCurrentConnection(mutation.connection)) return { ok: true };
-      if (error instanceof SessionListFailure) writeDefaultSessions(hostId, error.defaultPart);
-      state.setSessionListError(hostId, failure);
-      return { ok: false, error: failure.message };
-    }
   }
 
   // One probe per live connection. A hanging call of the old connection must
@@ -1707,7 +854,7 @@ export function main(): void {
     // Reconnecting a failed terminal transport also retires any unfinished
     // control repair owned by that runtime, even before its IPC reply arrives.
     onCancelControlRepair(hostId);
-    cancelSelfRepair(hostId);
+    selfRepair.cancel(hostId);
 
     // Raises (does not set) this host's generation AND keeps the new value
     // locally, BEFORE the `connect_host` call. This local value is what BOTH
@@ -1839,7 +986,7 @@ export function main(): void {
         // the comparison of host states, which tells from it that the
         // sentence was already said.
         if (expiredHostKeyPrompts.delete(endpoint) && code === "connect_timeout") {
-          announce(hostFailedText(host.label, String(message ?? error)));
+          announcements.announce(hostFailedText(host.label, String(message ?? error)));
         }
         // UX spec §7.3: a failed connection opens nothing, not even later.
         // Only when the host first needs its secret (the field then appears
@@ -1959,7 +1106,7 @@ export function main(): void {
     onCancelControlRepair(hostId);
     // Disconnecting and removing end the self-repair, the reconnect series
     // (UX spec §5.4) and the poll rhythm.
-    cancelSelfRepair(hostId);
+    selfRepair.cancel(hostId);
     hostReconnects.stop(hostId);
     stopStatusPoll(hostId);
     const reservation = connectReservations.get(hostId);
@@ -2014,8 +1161,7 @@ export function main(): void {
       connectGenerationByHostId.delete(hostId);
       hostsConnectedWithSecret.delete(hostId);
       hostProbesInFlight.delete(hostId);
-      sessionListVersionByHostId.delete(hostId);
-      listedGenerations.delete(hostId);
+      sessionLists.forget(hostId);
       state.removeHost(hostId);
       workspaceSync.hostRemoved(hostId);
     } catch (error) {
@@ -2074,11 +1220,12 @@ export function main(): void {
   }
 
   /** The host stays failed with the result as its message. A change from
-   * failed to failed is announced by nobody else (`hostTransitionText`), and
-   * the focus has moved on, so the result is announced here. */
+   * failed to failed is announced by nobody else (`hostTransitionText` in
+   * `views/announcements.ts`), and the focus has moved on, so the result is
+   * announced here. */
   function settleKeyRemoval(hostId: string, text: string, code: string): void {
     state.setHostState(hostId, "failed", text, code);
-    announce(text);
+    announcements.announce(text);
   }
 
   function onReloadSessions(hostId: string): void {
@@ -2725,8 +1872,8 @@ export function main(): void {
     // Without the rail only the keyboard leads back; styles.css then takes
     // the collapse button out of the footer, so that no click or tap removes
     // the sidebar in a way the same hand cannot undo.
-    elements.app.classList.toggle("sidebar-no-rail", !sidebarRail);
-    const show = sidebarCollapsed && sidebarRail && !compactShell?.isCompact();
+    elements.app.classList.toggle("sidebar-no-rail", !uiSettings.sidebarRail());
+    const show = sidebarCollapsed && uiSettings.sidebarRail() && !compactShell?.isCompact();
     if (elements.app.classList.contains("sidebar-rail") === show) return false;
     elements.app.classList.toggle("sidebar-rail", show);
     sidebarRailHandle.setHidden(!show);
@@ -2820,7 +1967,7 @@ export function main(): void {
    * if it can be opened right now. */
   function openNextWaitingSession(): void {
     const focusedKey = state.focusedSessionKey();
-    const next = nextWaitingSession(state.hosts, focusedKey, statusCurrent, (key) => waitingSince.get(key), Date.now());
+    const next = nextWaitingSession(state.hosts, focusedKey, statusCurrent, announcements.waitingSince, Date.now());
     if (!next) return;
     const host = state.hosts.find((candidate) => candidate.id === next.hostId);
     if (host && canOpenSession(host, next.name, socketOf(next))) openSidebarSession(next);
@@ -2849,7 +1996,7 @@ export function main(): void {
 
   /** The font size keys (UX spec §6.7, keyboard.ts): one larger, one
    * smaller, or back to 13. `setTerminalPrefs` enforces the bounds 10 and
-   * 20; the tiles get the size through the listener above. */
+   * 20; the tiles get the size through `state/ui-settings.ts`. */
   function changeTerminalFontSize(change: FontSizeChange): void {
     const size = terminalPrefs().fontSize;
     const next = change === "reset" ? DEFAULT_TERMINAL_FONT_SIZE : change === "larger" ? size + 1 : size - 1;
@@ -2929,107 +2076,7 @@ export function main(): void {
     isDialogOpen: dialogs.isDialogOpen,
   });
 
-  /** Spec 2026-10-19 §5.3: neutral for a notice that is not an error. */
-  type BannerTone = "danger" | "neutral";
-
-  /** The banner for messages that have no host- or tile-specific place:
-   * `GridOptions.onTerminalError` (which passes no tile ID), failed session
-   * creation, kills and edits, the tile limits and other notices. A global
-   * notice the user can dismiss is the one place that carries all of them.
-   * The same pattern as `host-key-prompt.ts`'s `persistFailureBanner`: its
-   * own node, independent of `elements`, directly in `document.body`.
-   *
-   * UX spec §10: the sentence says what happened and what to do; the
-   * backend's raw text (`details`) is only behind "Copy details", with the
-   * version line before it as for "Copy diagnostics". Without raw text the
-   * button is hidden. */
-  function mountGlobalErrorBanner(): (message: string, details?: string, tone?: BannerTone) => void {
-    const banner = document.createElement("div");
-    banner.className = "global-error-banner";
-    banner.setAttribute("role", "alert");
-    banner.hidden = true;
-
-    const text = document.createElement("span");
-    banner.appendChild(text);
-
-    let currentDetails: string | null = null;
-    const copyButton = document.createElement("button");
-    copyButton.type = "button";
-    copyButton.className = "btn btn--text btn--row";
-    copyButton.textContent = t("app.copyDetails");
-    copyButton.hidden = true;
-    copyButton.addEventListener("click", () => {
-      // Best effort like "Copy diagnostics": without a clipboard nothing
-      // happens.
-      if (currentDetails === null || !navigator.clipboard) return;
-      void navigator.clipboard.writeText(`${appVersionLine()}\n${currentDetails}`).catch(() => {});
-    });
-    banner.appendChild(copyButton);
-
-    const dismissButton = document.createElement("button");
-    dismissButton.type = "button";
-    // A row button in the strip (UI v2 spec §11.2): secondary, 26 px high; a
-    // 32 px button would not fit the narrow banner strip.
-    dismissButton.className = "btn btn--secondary btn--row";
-    dismissButton.textContent = t("app.dismiss");
-    banner.appendChild(dismissButton);
-
-    document.body.appendChild(banner);
-
-    // Spec 2026-10-19 §5.3: the neutral notice (the limit) closes itself
-    // after `NEUTRAL_NOTICE_MS` and on the next press in a tile; staying, it
-    // would cover the headers of the first two tiles at 9 tiles. An error
-    // stays until the user closes it.
-    let neutral = false;
-    let hideTimer: number | undefined;
-    // An error covered by a neutral notice comes back as soon as the notice
-    // closes (timer, press in a tile, or "Dismiss"): an error stays until the
-    // user closes it (spec 2026-10-19 §5.3). A new error replaces older
-    // ones.
-    let coveredError: { message: string; details: string | null } | null = null;
-
-    const show = (message: string, details: string | null, tone: BannerTone) => {
-      text.textContent = message;
-      currentDetails = details;
-      copyButton.hidden = currentDetails === null;
-      neutral = tone === "neutral";
-      banner.classList.toggle("global-error-banner--neutral", neutral);
-      window.clearTimeout(hideTimer);
-      hideTimer = neutral ? window.setTimeout(hide, NEUTRAL_NOTICE_MS) : undefined;
-      banner.hidden = false;
-    };
-    const hide = () => {
-      window.clearTimeout(hideTimer);
-      hideTimer = undefined;
-      if (neutral && coveredError !== null) {
-        const covered = coveredError;
-        coveredError = null;
-        show(covered.message, covered.details, "danger");
-        return;
-      }
-      banner.hidden = true;
-    };
-    dismissButton.addEventListener("click", hide);
-    elements.grid.addEventListener(
-      "pointerdown",
-      (event) => {
-        if (neutral && !banner.hidden && event.target instanceof Element && event.target.closest(".tile")) hide();
-      },
-      true,
-    );
-
-    return (message: string, details?: string, tone: BannerTone = "danger") => {
-      if (tone === "neutral") {
-        // A notice over a notice keeps the error already covered.
-        if (!banner.hidden && !neutral) coveredError = { message: text.textContent ?? "", details: currentDetails };
-      } else {
-        coveredError = null;
-      }
-      show(message, details ?? null, tone);
-    };
-  }
-
-  const showGlobalError = mountGlobalErrorBanner();
+  const showGlobalError = mountGlobalErrorBanner(elements.grid);
 
   // Global, independent of the view shown right now: any `connect_host` call
   // can raise a TOFU prompt at any time, and the prompt blocks the SSH
@@ -3102,7 +2149,7 @@ export function main(): void {
       setSidebarCollapsed(true);
       if (!sidebarRailHandle.focusExpand()) gridHandle?.focusActiveTile();
     },
-    waitingSince: (key) => waitingSince.get(key),
+    waitingSince: announcements.waitingSince,
   });
 
   // Sidebar spec 2026-11-14 §2.2: the icon rail of the collapsed sidebar, a
@@ -3137,9 +2184,8 @@ export function main(): void {
     target: elements.app,
     onInput: () => gridHandle?.relayout(),
     onCommit: (width) => {
-      sidebarWidthChosen = true;
       gridHandle?.refit();
-      uiSettingsSync.schedule("sidebar_width", width);
+      uiSettings.onSidebarWidthChange(width);
     },
   });
 
@@ -3160,93 +2206,24 @@ export function main(): void {
     touchKeys = mountTouchKeysBar(elements.app, state, (key) => gridHandle?.sendTouchKey(key));
   }
 
-  // --- Errors nobody caught ---------------------------------------------
-  //
-  // A rejected promise without `catch`, or a throw in a callback, would
-  // otherwise show only in a console nobody has open, and the interface
-  // would stall without saying why. The global banner shows both, with the
-  // raw text behind "Copy details".
-  /** The raw texts of errors already shown: each appears once per run.
-   * Otherwise an error that comes back with every poll would bring the
-   * banner back after every "Dismiss". */
-  const reportedUnexpectedErrors = new Set<string>();
-  /** At most this many different errors per run. If each carries another
-   * raw text (a counter, a time), the set above does not help, and the
-   * banner would come back without end. */
-  const UNEXPECTED_ERROR_LIMIT = 20;
-
-  function unexpectedErrorDetails(error: unknown): string {
-    if (error instanceof Error) {
-      // Chromium starts `stack` with the name and message; WebKit leaves
-      // them out.
-      const head = String(error);
-      const stack = error.stack ?? "";
-      return stack === "" || stack.startsWith(head) ? stack || head : `${head}\n${stack}`;
-    }
-    // The backend's errors are objects like `{ code, message }`.
-    if (typeof error === "object" && error !== null) return JSON.stringify(error) ?? String(error);
-    return String(error);
-  }
-
-  /** Shows an unexpected error in the banner. Never throws itself: a throw
-   * here would arrive at the same listeners as a new error. */
-  function reportUnexpectedError(error: unknown): void {
-    try {
-      let details = "";
-      try {
-        details = unexpectedErrorDetails(error);
-      } catch {
-        // A value that cannot be described: the banner without raw text.
-      }
-      if (reportedUnexpectedErrors.has(details) || reportedUnexpectedErrors.size >= UNEXPECTED_ERROR_LIMIT) return;
-      reportedUnexpectedErrors.add(details);
-      showGlobalError(t("app.unexpectedError"), details === "" ? undefined : details);
-    } catch {
-      // See above: nothing to do that could not throw again.
-    }
-  }
-
-  function onUnhandledRejection(event: PromiseRejectionEvent): void {
-    reportUnexpectedError(event.reason);
-  }
-
-  function onWindowError(event: ErrorEvent): void {
-    try {
-      const message = typeof event.message === "string" ? event.message : "";
-      // This is how Chromium reports that a ResizeObserver did not finish
-      // in one pass; it catches up in the next. Not an error.
-      if (message.startsWith("ResizeObserver loop")) return;
-      // Without an error object: "Script error." from a foreign origin,
-      // about which the browser reveals nothing; there would be nothing to
-      // show.
-      if (event.error == null && (message === "" || message.startsWith("Script error"))) return;
-      reportUnexpectedError(event.error ?? message);
-    } catch {
-      // Like `reportUnexpectedError`: the listener never throws.
-    }
-  }
-
   window.addEventListener("focus", onWindowFocus);
   window.addEventListener("online", onOnline);
-  window.addEventListener("unhandledrejection", onUnhandledRejection);
-  window.addEventListener("error", onWindowError);
+  const unexpectedErrors = watchUnexpectedErrors(showGlobalError);
   stopBackgroundWork = () => {
     backgroundStopped = true;
     compactShell?.dispose();
     touchKeys?.dispose();
     sidebarRailHandle.dispose();
     uninstallKeyboard();
-    offTerminalPrefs();
     // A pending write belongs to this run; in the app `main()` runs only
     // once, and in tests it would otherwise write into the next run.
-    uiSettingsSync.dispose();
+    uiSettings.dispose();
     workspaceSync.dispose();
     window.removeEventListener("focus", onWindowFocus);
     window.removeEventListener("online", onOnline);
-    window.removeEventListener("unhandledrejection", onUnhandledRejection);
-    window.removeEventListener("error", onWindowError);
-    for (const hostId of [...pollTimers.keys()]) stopStatusPoll(hostId);
-    for (const hostId of [...selfRepairs.keys()]) cancelSelfRepair(hostId);
+    unexpectedErrors.dispose();
+    sessionLists.dispose();
+    selfRepair.dispose();
     hostReconnects.dispose();
     // This run's grid holds the timers of the quiet reattach (UX spec
     // §5.5); an attempt firing later would otherwise mount into the next
@@ -3270,14 +2247,14 @@ export function main(): void {
     // run.
     if (backgroundStopped) throw error;
     if (gridHandle === null && firstRunInGridHandle === null) reportFatalStartupError(error);
-    else reportUnexpectedError(error);
+    else unexpectedErrors.report(error);
   }
 
   /** Decides at startup between the first run (no hosts) and the grid (at
    * least one); the sidebar is already mounted in BOTH cases (UI v2 spec
    * §9.1). Then it restores the workspace (UX spec §7.2). */
   async function bootstrap(): Promise<void> {
-    const storedSettings = loadStoredSettings();
+    const storedSettings = uiSettings.load();
     try {
       await connectionListenersReady;
     } catch {

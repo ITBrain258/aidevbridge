@@ -17,7 +17,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Shape guard for `list_sessions` and `poll_status`: main.ts only gets the
+// Shape guard for `list_sessions` and `poll_status`: the app only gets the
 // shapes Rust sends (`commands::SessionListDto`, `commands::StatusPollsDto`,
 // every field serialized). A mock with another shape would test a path that
 // does not exist in the real program. So every resolved answer of these two
@@ -86,8 +86,8 @@ vi.mock("@tauri-apps/api/core", () => ({
     const result = ipcShapes.invoke(...args);
     const command = args[0];
     if (command === "list_sessions" || command === "poll_status") {
-      // Only watch: main.ts gets the same promise and handles a rejection
-      // itself.
+      // Only watch: `state/session-lists.ts` gets the same promise and handles
+      // a rejection itself.
       void Promise.resolve(result).then((value) => ipcShapes.record(command, value), () => {});
     }
     return result;
@@ -204,8 +204,9 @@ vi.mock("./terminal", () => ({
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { focusableElements, main, NEUTRAL_NOTICE_MS, stopSessionStatusPoll } from "./main";
+import { focusableElements, main, stopSessionStatusPoll } from "./main";
 import { MAX_TILES_PER_HOST } from "./state/tile-assignment";
+import { NEUTRAL_NOTICE_MS } from "./views/error-banner";
 import { TRUST_DELAY_MS } from "./views/host-key-prompt";
 import { DEFAULT_TERMINAL_PREFS, setTerminalPrefs, terminalPrefs } from "./terminal-prefs";
 import { appVersionLine } from "./version";
@@ -405,9 +406,9 @@ beforeEach(() => {
   });
   setupDom();
   // The default mock answers `ui_settings` with `undefined`, and
-  // `loadStoredSettings` (main.ts) warns exactly then. Without this stub
-  // every test that never mentions `ui_settings` would write a warning into
-  // the test log.
+  // `loadStoredSettings` (`state/ui-settings.ts`) warns exactly then. Without
+  // this stub every test that never mentions `ui_settings` would write a
+  // warning into the test log.
   vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 
@@ -3712,7 +3713,7 @@ describe("main: probe after a lost terminal", () => {
 
     // "Disconnect" sets the state to `disconnected`, a state the user has just
     // chosen. Without a live connection there is nothing to ask
-    // (`sessionConnection` in main.ts).
+    // (`sessionConnection` in `state/session-lists.ts`).
     hostActionButton("h1", "Disconnect").click();
     await flush();
     invokeMock.mockClear();
@@ -3732,7 +3733,8 @@ describe("main: probe after a lost terminal", () => {
     // The probe fails only AFTER the user has reconnected: a slow rejection
     // must not write over the state of the new connection. `refreshSessions`
     // drops it, because the answer belongs to an older connection
-    // (`isCurrentConnection` in main.ts compares the connect generation).
+    // (`isCurrentConnection` in `state/session-lists.ts` compares the connect
+    // generation).
     //
     // ONLY the FIRST `list_sessions` call hangs, later ones answer normally,
     // so `rejectProbe` stays the rejection of EXACTLY this probe. After a
@@ -3799,8 +3801,8 @@ describe("main: probe after a lost terminal", () => {
     // reconnect. The connect generation cannot catch this: `onDisconnectHost`
     // raises it only in its `connecting` branch, and a connected host is
     // disconnected without a change. What drops the late rejection is the
-    // rest of `isCurrentConnection` (main.ts): the host is no longer
-    // "connected" and has no runtime ID.
+    // rest of `isCurrentConnection` (`state/session-lists.ts`): the host is no
+    // longer "connected" and has no runtime ID.
     //
     // The same mock as in the test above: ONLY the FIRST `list_sessions` call
     // hangs, so `rejectProbe` is the rejection of EXACTLY this probe (see the
@@ -6191,7 +6193,8 @@ describe("main: loading the settings and writing them debounced (UX spec §9.2)"
   });
 
   // A switch of sections mounts the section again; the switch must show the
-  // state main.ts holds, not the one from when the dialog opened.
+  // state `state/ui-settings.ts` holds, not the one from when the dialog
+  // opened.
   it("after switching sections the switch shows how it was set last", async () => {
     main();
     await flush();

@@ -262,8 +262,8 @@ export class AppState {
 
   /** Is this host in its self-repair series for the control connection (UX
    * spec §5.3)? The sidebar then shows the quiet line instead of the box.
-   * `main.ts` runs the series; this only holds what the display needs to
-   * know. */
+   * `state/self-repair.ts` runs the series; this only holds what the display
+   * needs to know. */
   isControlSelfRepairing(hostId: string): boolean {
     return this.#controlSelfRepairs.has(hostId);
   }
@@ -529,10 +529,11 @@ export class AppState {
 
   /** Takes over the saved fields of an edited host in place (UX spec §7.7):
    * the same object; connection, sessions, tiles and the expanded state stay.
-   * Not `upsertHost`: that replaces the whole host, and in `main.ts` the host
-   * object is also the identity of running connection and list requests,
-   * which a mere rename would then throw away. Assigned field by field, so
-   * that a wider object never overwrites the ID or the state. */
+   * Not `upsertHost`: that replaces the whole host, and in `main.ts` and
+   * `state/session-lists.ts` the host object is also the identity of running
+   * connection and list requests, which a mere rename would then throw away.
+   * Assigned field by field, so that a wider object never overwrites the ID
+   * or the state. */
   updateHostSettings(hostId: string, settings: HostSettings): void {
     const host = this.hosts.find((h) => h.id === hostId);
     if (!host) return;

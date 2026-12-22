@@ -115,7 +115,7 @@ export interface FirstRunOptions {
    * `hostId` and shows the host. `entry` is the full `HostEntry` the backend
    * returned. Its `id` is the settings ID, which differs from `hostId`, the
    * runtime ID that `begin_connect` reserved (see the comment on the two ID
-   * spaces before `SESSION_STATUS_POLL_MS` in main.ts): editing and removing
+   * spaces before `stopBackgroundWork` in main.ts): editing and removing
    * the host use the settings ID, every call on the live connection the
    * runtime ID.
    *

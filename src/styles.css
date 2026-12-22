@@ -3788,7 +3788,7 @@ input.terminal-search-input:not([type="checkbox"]):not([type="radio"]) {
   margin-top: var(--ab-space-6);
 }
 
-/* Global error notice (`mountGlobalErrorBanner` in main.ts) for messages
+/* Global error notice (`views/error-banner.ts`) for messages
    that no tile and no host notice can show: terminal errors from the grid
    (`GridOptions.onTerminalError`), failed session actions such as
    `create_session`, and others (`showGlobalError`). */

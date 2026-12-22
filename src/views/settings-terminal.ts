@@ -9,9 +9,9 @@
 // that can only be the stored settings arriving from `ui_settings`: `#app` is
 // inert, so Ctrl+mouse wheel cannot reach a terminal, and the font size keys
 // do nothing while a dialog is open (keyboard.ts). What follows from a change
-// is the same for every writer: main.ts has it written to settings.toml and
-// passes a new font size to the tiles, and the terminals read the other
-// values themselves (`terminal.ts`).
+// is the same for every writer: `state/ui-settings.ts` has it written to
+// settings.toml and a new font size applied to the tiles, and the terminals
+// read the other values themselves (`terminal.ts`).
 import { t } from "../i18n/t";
 import { isMacOS } from "../platform";
 import type { TranslationKey } from "../i18n/t";

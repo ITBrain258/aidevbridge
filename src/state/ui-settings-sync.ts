@@ -1,8 +1,9 @@
 // Writes the [ui] fields of settings.toml (UX spec §6.7, §9.2): the terminal
 // settings (`terminal-prefs`), "Restore hosts and terminals", the sidebar
 // width (UX spec §7.8) and "Icon rail when collapsed" (sidebar spec 2026-11-14
-// §2.3). The theme has its own path (`persistTheme` in `main.ts`), and the
-// workspace has its own writer (`state/workspace.ts`).
+// §2.3). The theme has its own path (`persistTheme` in
+// `state/ui-settings.ts`), and the workspace has its own writer
+// (`state/workspace.ts`).
 //
 // One field table decides everything about fields: which exist, how a value
 // is checked (numbers as integers -- `ui_settings` refuses fractions) and

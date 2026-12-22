@@ -267,7 +267,8 @@ fn no_deny_entry_shadows_a_command() {
 /// frontend (`src/terminal.ts`), and the terminal renders nothing, with no
 /// build or test failure. The same holds for `unlisten`, the window title,
 /// the taskbar hint, the file picker and the Android back gesture
-/// (`src/main.ts`, `src/views/host-form.ts`, `src/views/compact-shell.ts`).
+/// (`src/main.ts`, `src/views/announcements.ts`, `src/views/host-form.ts`,
+/// `src/views/compact-shell.ts`).
 ///
 /// More would silently allow too much: a permission set such as `core:default`
 /// or `dialog:default` gives the WebView commands it never calls (`emit`, menu,

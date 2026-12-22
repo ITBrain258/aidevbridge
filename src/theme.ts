@@ -6,7 +6,7 @@
 // word without a hyphen: `themeParts` splits the id at the hyphen. The
 // attributes `data-accent` and `data-base` on <html> pick the token blocks in
 // styles.css; `localStorage["ab.theme"]` only gives the first paint a head
-// start -- the truth is in settings.toml (`ui_settings`, main.ts).
+// start -- the truth is in settings.toml (`state/ui-settings.ts`).
 
 export const ACCENTS = ["turquoise", "blue", "violet", "pink", "red", "orange", "green"] as const;
 export type AccentId = (typeof ACCENTS)[number];
