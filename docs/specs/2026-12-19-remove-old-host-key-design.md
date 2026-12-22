@@ -148,7 +148,9 @@ and then answer the question for a new key itself.
   results are announced in the live region. Another saved host with the same
   name and port (another user, say) that was refused too loses its button
   after a removal, because its entries are gone as well: its notice says
-  that the old key was removed and to connect again.
+  that the old key was removed and to connect again. A removal in the "Add
+  host" overlay does not do this: the button of such a saved host then
+  answers to connect first.
 - The first start gets the same button and bar: in the error box under a
   suggestion and under the form's error. There a connect of another row
   that runs meanwhile does not wait: the note says the key was removed and

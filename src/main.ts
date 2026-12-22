@@ -2028,6 +2028,8 @@ export function main(): void {
   async function onForgetHostKey(hostId: string): Promise<void> {
     const host = state.hosts.find((h) => h.id === hostId);
     if (!host || host.state !== "failed" || host.errorCode !== "host_key_changed") return;
+    // Read before the call: an edit meanwhile changes the host in place.
+    const name = knownHostsName(host.hostname, host.port);
     let removed: number;
     try {
       ({ removed } = await invoke<{ removed: number }>("forget_host_key", { hostname: host.hostname, port: host.port }));
@@ -2035,7 +2037,6 @@ export function main(): void {
       if (stillRefused(host)) settleKeyRemoval(hostId, String(error), "host_key_changed");
       return;
     }
-    const name = knownHostsName(host.hostname, host.port);
     // A password host starts no attempt without its password
     // (`connectHost`), so the notice asks for it and says that the old key
     // is gone; Retry with the password then brings the host key question.

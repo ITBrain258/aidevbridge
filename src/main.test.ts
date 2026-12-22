@@ -8875,6 +8875,26 @@ describe("main: remember and restore the workspace (UX spec §7.1-§7.3)", () =>
       expect(notice("A3")).toContain("Remove old key…");
     });
 
+    it("leaves a host alone whose address the first one gets while the removal runs", async () => {
+      const other = hostEntry({ id: "host_2", label: "A2", user: "second", hostname: "10.0.0.9" });
+      let attempts = 0;
+      let answer!: (dto: unknown) => void;
+      await start({
+        hosts: [KEY_A, other], workspace: { connected: ["host_a", "host_2"] },
+        connect: () => (++attempts <= 2 ? Promise.reject(CHANGED) : Promise.resolve("ok")),
+        forget: () => new Promise((resolve) => (answer = resolve)),
+      });
+      await removeOldKey();
+      hostMenuItem("A", "Edit…").click();
+      await flush();
+      submitEditForm("10.0.0.9");
+      await flush();
+      expect(connectedHostnames()).toEqual(["10.0.0.1", "10.0.0.9", "10.0.0.9"]);
+      answer({ removed: 1 });
+      await flush();
+      expect(hostRow("A2").parentElement!.querySelector(".host-notice")!.textContent).toContain("Remove old key…");
+    });
+
     it("asks a password host for its password after the removal and says the old key is gone", async () => {
       const B = { code: "host_key_changed", message: "The host key of 10.0.0.2 has changed." };
       let attempts = 0;
