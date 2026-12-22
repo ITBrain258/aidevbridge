@@ -1,35 +1,37 @@
 //! Host suggestions from `~/.ssh/config`: for each concrete name on a `Host`
 //! line the `HostName`, `User`, `Port` and `IdentityFile` that OpenSSH would
-//! use, as `ssh -G` (OpenSSH 10.6) prints them.
+//! use. Measured against `ssh -G` (OpenSSH 9.5 and 10.6).
 //!
 //! Different on purpose:
 //!
-//! - `Match` blocks stay unread, `Match all` too, with any `Include` in them.
+//! - `Match` blocks stay unread, `Match all` too, and so does an `Include` on
+//!   a network share or with `[...]`, a `%` token or an environment variable.
+//!   A value only they set is missing, or a later default such as that of
+//!   `Host *` takes its place.
 //! - Only the user's own file counts, not the system-wide one. A field without
 //!   a line stays empty: no local user name, no default key files.
 //! - Where OpenSSH stops with an error (a line without a value or with two, an
-//!   open quote, an unreadable or too deeply nested `Include`), only that line
-//!   or file is left out.
-//! - `Include` knows `*` and `?`, but no `[...]`, `%` token or environment
-//!   variable, and network shares are skipped. All files together end at
-//!   `MAX_BYTES`; a file beyond it is left out.
-//! - A `Port` that is no number (a service name) leaves the field empty, and
-//!   `%` tokens in `User` stay as they are.
+//!   open quote, an unreadable `Include`), only that line or file is left out.
+//! - Beyond the limits below there are no suggestions at all: without the rest
+//!   of the files a later default could win.
+//! - A `Port` that is no number (a service name) leaves the field empty. So
+//!   does a `User` that `expand` cannot resolve; the form then asks for it.
+//! - Host names keep their case; OpenSSH makes them lower case.
 //! - The app takes one key file: the first `IdentityFile` that exists, else the
-//!   first. One with an environment variable or a `%` token that
-//!   `Config::resolve` does not know is left out.
+//!   first. One that `expand` cannot resolve is left out.
 
 use std::path::{Component, Path, PathBuf, Prefix};
-use std::rc::Rc;
 
 /// OpenSSH nests `Include` this deep.
 const MAX_DEPTH: usize = 16;
 
-/// The limit for all files together. Each counts as at least
-/// `MIN_FILE_BYTES`: a small file that includes itself twice would otherwise be
-/// read 2^16 times.
+/// The limit for all files together. A file counts as at least
+/// `MIN_FILE_BYTES`, because a small one can include itself again and again.
+/// Each pattern costs `PATTERN_BYTES` more, because every name is matched
+/// against every pattern.
 const MAX_BYTES: u64 = 1024 * 1024;
 const MIN_FILE_BYTES: u64 = 1024;
+const PATTERN_BYTES: u64 = 50;
 
 // `serde::Serialize`: `suggest_hosts()` returns this type to the WebView as
 // the result of a `#[tauri::command]`, and Tauri's IPC needs `Serialize` for
@@ -46,146 +48,183 @@ pub struct SshConfigHost {
 /// Reads `.ssh/config` in the folder `home` with everything it includes. A
 /// missing file gives no suggestions.
 pub fn suggest_hosts(home: &Path) -> Vec<SshConfigHost> {
-    let mut config = Config {
+    let mut reader = Reader {
         home,
-        aliases: Vec::new(),
-        settings: Vec::new(),
+        names: Vec::new(),
         bytes_left: MAX_BYTES,
     };
-    config.read(&home.join(".ssh").join("config"), &Scope::from([]), 0);
-    config.aliases.iter().map(|a| config.resolve(a)).collect()
+    let Some(blocks) = reader.read(&home.join(".ssh").join("config"), 0) else {
+        return Vec::new();
+    };
+    reader
+        .names
+        .iter()
+        .filter_map(|name| resolve(&blocks, name, home))
+        .collect()
 }
 
-/// The patterns of the `Host` lines a line stands under: its own and, in an
-/// included file, those around the `Include`. All of them have to match.
-type Scope = Rc<[Vec<String>]>;
-
-struct Setting {
-    scope: Scope,
-    keyword: String,
-    value: String,
+/// A `Host` line and what stands under it. The lines before the first `Host`
+/// of a file stand under `*`.
+struct Block {
+    patterns: Vec<String>,
+    lines: Vec<Line>,
 }
 
-/// All files, read in the order in which OpenSSH reads them.
-struct Config<'a> {
+enum Line {
+    Value(String, String),
+    /// The blocks of one included file.
+    Include(Vec<Block>),
+}
+
+struct Reader<'a> {
     home: &'a Path,
-    aliases: Vec<String>,
-    settings: Vec<Setting>,
+    /// The concrete names of all `Host` lines, each once.
+    names: Vec<String>,
     bytes_left: u64,
 }
 
-impl Config<'_> {
-    fn read(&mut self, path: &Path, outer: &Scope, depth: usize) {
+impl Reader<'_> {
+    /// `None` beyond the limits.
+    fn read(&mut self, path: &Path, depth: usize) -> Option<Vec<Block>> {
         // Only regular files: a pipe would block.
         let size = match std::fs::metadata(path) {
             Ok(meta) if meta.is_file() => meta.len().max(MIN_FILE_BYTES),
-            _ => return,
+            _ => return Some(Vec::new()),
         };
-        if depth > MAX_DEPTH || size > self.bytes_left {
-            return;
+        if depth > MAX_DEPTH {
+            return None;
         }
-        self.bytes_left -= size;
+        self.bytes_left = self.bytes_left.checked_sub(size)?;
         let bytes = std::fs::read(path).unwrap_or_default();
-
-        let mut scope = outer.clone();
         // Lossy: a comment in another encoding must not cost the whole file.
         let text = String::from_utf8_lossy(&bytes);
+
+        let mut blocks = Vec::new();
+        let mut block = Block {
+            patterns: vec!["*".to_string()],
+            lines: Vec::new(),
+        };
         // With a byte order mark, as Windows editors write it, the first
         // `Host` would go unread and its values would apply to every host.
         for line in text.trim_start_matches('\u{feff}').lines() {
             let (keyword, words) = split_line(line);
             match (keyword.as_str(), words.as_slice()) {
-                ("host", patterns) => {
-                    scope = [outer, [patterns.to_vec()].as_slice()].concat().into();
-                    for name in patterns {
-                        if is_concrete(name)
-                            && applies(&scope, name)
-                            && !self.aliases.contains(name)
-                        {
-                            self.aliases.push(name.clone());
+                ("host" | "match", _) => {
+                    // Without patterns a block applies to no host.
+                    let patterns = if keyword == "host" { words } else { Vec::new() };
+                    let cost = PATTERN_BYTES * patterns.len() as u64;
+                    self.bytes_left = self.bytes_left.checked_sub(cost)?;
+                    for name in patterns.iter().filter(|p| is_concrete(p)) {
+                        if !self.names.contains(name) {
+                            self.names.push(name.clone());
                         }
                     }
+                    let lines = Vec::new();
+                    blocks.push(std::mem::replace(&mut block, Block { patterns, lines }));
                 }
-                // An empty list of patterns matches no host.
-                ("match", _) => scope = Scope::from([Vec::new()]),
                 ("include", patterns) => {
                     for file in patterns.iter().flat_map(|p| included(self.home, p)) {
-                        self.read(&file, &scope, depth + 1);
+                        let file = self.read(&file, depth + 1)?;
+                        block.lines.push(Line::Include(file));
                     }
                 }
                 ("hostname" | "user" | "port" | "identityfile", [value]) if !value.is_empty() => {
-                    self.settings.push(Setting {
-                        scope: scope.clone(),
-                        keyword,
-                        value: value.clone(),
-                    });
+                    block.lines.push(Line::Value(keyword, value.clone()));
                 }
                 _ => {}
             }
         }
-    }
-
-    /// The first value of a keyword wins, wherever it stands. Only
-    /// `IdentityFile` adds up, and OpenSSH tries the files in turn.
-    fn resolve(&self, alias: &str) -> SshConfigHost {
-        let own: Vec<&Setting> = self
-            .settings
-            .iter()
-            .filter(|s| applies(&s.scope, alias))
-            .collect();
-        let values = |keyword| {
-            own.iter()
-                .filter(move |s| s.keyword == keyword)
-                .map(|s| s.value.as_str())
-        };
-
-        let hostname = values("hostname")
-            .next()
-            .and_then(|v| expand(v, |token| (token == 'h').then_some(alias)));
-        let user = values("user").next().map(str::to_string);
-        let target = hostname.as_deref().unwrap_or(alias).to_ascii_lowercase();
-        let keys: Vec<String> = values("identityfile")
-            .filter(|v| !v.eq_ignore_ascii_case("none") && !v.contains("${"))
-            .filter_map(|v| {
-                expand(v, |token| match token {
-                    'd' => self.home.to_str(),
-                    'h' => Some(&target),
-                    'n' => Some(alias),
-                    'r' => user.as_deref(),
-                    _ => None,
-                })
-            })
-            // A local path: the SSH layer would take the `~` for a file name.
-            .map(|v| match v.strip_prefix("~/") {
-                Some(rest) => self.home.join(rest).to_string_lossy().into_owned(),
-                None => v,
-            })
-            .collect();
-        let existing = keys.iter().find(|key| {
-            let key = Path::new(key);
-            !is_share(key) && key.is_file()
-        });
-
-        SshConfigHost {
-            alias: alias.to_string(),
-            port: values("port").next().and_then(|v| v.parse().ok()),
-            identity_file: existing.or(keys.first()).cloned(),
-            hostname,
-            user,
-        }
+        blocks.push(block);
+        Some(blocks)
     }
 }
 
+/// The suggestion for a name, or `None` if it stands only on `Host` lines that
+/// do not apply to it: negated there, or included for other hosts.
+fn resolve(blocks: &[Block], alias: &str, home: &Path) -> Option<SshConfigHost> {
+    let mut values = Vec::new();
+    if !collect(blocks, alias, &mut values) {
+        return None;
+    }
+    // The first value wins, wherever it stands. Only `IdentityFile` adds up,
+    // and OpenSSH tries the files in turn.
+    let all = |keyword| {
+        values
+            .iter()
+            .filter(move |(k, _)| *k == keyword)
+            .map(|(_, value)| *value)
+    };
+
+    let hostname = all("hostname").next().map(|v| {
+        // With the text from the file the connection fails, as in OpenSSH;
+        // without it the app would connect to the alias.
+        expand(v, |token| (token == 'h').then_some(alias)).unwrap_or_else(|| v.to_string())
+    });
+    let target = hostname.as_deref().unwrap_or(alias).to_ascii_lowercase();
+    let token_value = |token| match token {
+        'd' => home.to_str(),
+        'h' => Some(target.as_str()),
+        'n' => Some(alias),
+        _ => None,
+    };
+    let user = all("user").next().and_then(|v| expand(v, token_value));
+    let keys: Vec<String> = all("identityfile")
+        .filter(|v| !v.eq_ignore_ascii_case("none"))
+        .filter_map(|v| {
+            expand(v, |token| match token {
+                'r' => user.as_deref(),
+                _ => token_value(token),
+            })
+        })
+        // A local path: the SSH layer would take the `~` for a file name.
+        .map(|v| match v.strip_prefix("~/") {
+            Some(rest) => home.join(rest).to_string_lossy().into_owned(),
+            None => v,
+        })
+        .collect();
+    let existing = keys.iter().find(|key| {
+        let key = Path::new(key);
+        !is_share(key) && key.is_file()
+    });
+
+    Some(SshConfigHost {
+        alias: alias.to_string(),
+        port: all("port").next().and_then(|v| v.parse().ok()),
+        identity_file: existing.or(keys.first()).cloned(),
+        hostname,
+        user,
+    })
+}
+
+/// Collects the values that apply to a host, in the order in which OpenSSH
+/// reads them, and returns whether a `Host` line that applies names it.
+fn collect<'a>(blocks: &'a [Block], alias: &str, values: &mut Vec<(&'a str, &'a str)>) -> bool {
+    let mut named = false;
+    for block in blocks.iter().filter(|b| applies(&b.patterns, alias)) {
+        named |= block.patterns.iter().any(|p| p == alias);
+        for line in &block.lines {
+            match line {
+                Line::Value(keyword, value) => values.push((keyword, value)),
+                Line::Include(blocks) => named |= collect(blocks, alias, values),
+            }
+        }
+    }
+    named
+}
+
 /// Splits a line into its keyword in lower case and its words. The keyword
-/// ends at the first whitespace or `=`; one `=` after it is dropped.
+/// ends at the first space, tab or `=`, and one `=` after it is dropped; in
+/// double quotes it ends with them. Other whitespace, such as a no-break space
+/// from a web page, separates nothing in OpenSSH.
 fn split_line(line: &str) -> (String, Vec<String>) {
-    let line = line.trim();
-    let end = line
-        .find(|c: char| c.is_whitespace() || c == '=')
-        .unwrap_or(line.len());
-    let (keyword, rest) = line.split_at(end);
-    let rest = rest.trim_start();
-    let rest = rest.strip_prefix('=').unwrap_or(rest);
+    let line = line.trim_matches([' ', '\t', '\r', '\x0c']);
+    let quoted = line.strip_prefix('"').and_then(|l| l.split_once('"'));
+    let (keyword, rest) = quoted.unwrap_or_else(|| {
+        let end = line.find([' ', '\t', '=']).unwrap_or(line.len());
+        let (keyword, rest) = line.split_at(end);
+        let rest = rest.trim_start_matches([' ', '\t']);
+        (keyword, rest.strip_prefix('=').unwrap_or(rest))
+    });
     (keyword.to_ascii_lowercase(), split_words(rest))
 }
 
@@ -200,7 +239,7 @@ fn split_words(text: &str) -> Vec<String> {
     while let Some(c) = chars.next() {
         match c {
             '#' if word.is_none() => break,
-            _ if c.is_whitespace() && quote.is_none() => words.extend(word.take()),
+            ' ' | '\t' if quote.is_none() => words.extend(word.take()),
             '"' | '\'' if quote.is_none() => {
                 quote = Some(c);
                 word.get_or_insert_default();
@@ -227,16 +266,14 @@ fn is_concrete(pattern: &str) -> bool {
     !pattern.is_empty() && !pattern.contains(['*', '?']) && !pattern.starts_with('!')
 }
 
-/// Whether every `Host` line of the scope matches: one of its patterns does,
-/// and none of the negated ones.
-fn applies(scope: &Scope, host: &str) -> bool {
-    scope.iter().all(|patterns| {
-        patterns.iter().any(|p| matches(p, host))
-            && !patterns
-                .iter()
-                .filter_map(|p| p.strip_prefix('!'))
-                .any(|p| matches(p, host))
-    })
+/// Whether the patterns of a `Host` line match: one of them does, and none of
+/// the negated ones.
+fn applies(patterns: &[String], host: &str) -> bool {
+    patterns.iter().any(|p| matches(p, host))
+        && !patterns
+            .iter()
+            .filter_map(|p| p.strip_prefix('!'))
+            .any(|p| matches(p, host))
 }
 
 /// `*` stands for any text, `?` for one character. A loop that goes back to
@@ -287,7 +324,9 @@ fn included(home: &Path, pattern: &str) -> Vec<PathBuf> {
             found.iter().map(|dir| dir.join(part)).collect()
         };
     }
-    found.sort();
+    // By the text of the whole path: sorted by its parts, `web/c` would come
+    // before `web-old/c`.
+    found.sort_by_key(|path| path.to_string_lossy().replace('\\', "/"));
     found
 }
 
@@ -315,8 +354,12 @@ fn is_share(path: &Path) -> bool {
         if !matches!(prefix.kind(), Prefix::Disk(_)))
 }
 
-/// Replaces the `%` tokens of a value. `None` if `value_of` does not know one.
+/// Replaces the `%` tokens of a value. `None` if `value_of` does not know one,
+/// or if the value has an environment variable or a byte that is not UTF-8.
 fn expand<'a>(value: &str, value_of: impl Fn(char) -> Option<&'a str>) -> Option<String> {
+    if value.contains("${") || value.contains(char::REPLACEMENT_CHARACTER) {
+        return None;
+    }
     let mut out = String::new();
     let mut chars = value.chars();
     while let Some(c) = chars.next() {
@@ -438,6 +481,39 @@ Host esc
         );
     }
 
+    #[test]
+    fn a_quoted_keyword_and_a_no_break_space_are_read_as_in_openssh() {
+        // \u{c2}\u{a0} are the two bytes of the no-break space.
+        let hosts = suggest_from(
+            "Host a\n  \"User\" ua\n\"Host\" b\n  User one\u{c2}\u{a0}two\u{c2}\u{a0}\n  \
+             \"Port\" 99 \u{c}\nHost c\n  \"User\"=uc\nHost *\n  User star\n",
+        );
+        assert_eq!(
+            hosts,
+            ["a - ua - -", "b - one\u{a0}two\u{a0} 99 -", "c - =uc - -"]
+        );
+    }
+
+    #[test]
+    fn tokens_are_expanded_or_leave_the_user_empty() {
+        let hosts = suggest_from(
+            "Host a\n  User %n-%h\n  HostName H.%h\nHost b\n  User x%%y\n\
+             Host c\n  User ${USER}\nHost d\n  User %u\nHost e\n  User m\u{fc}ller\n\
+             Host f\n  HostName %n.example\nHost *\n  User star\n",
+        );
+        assert_eq!(
+            hosts,
+            [
+                "a H.a a-h.a - -",
+                "b - x%y - -",
+                "c - - - -",
+                "d - - - -",
+                "e - - - -",
+                "f %n.example star - -",
+            ]
+        );
+    }
+
     /// OpenSSH stops with an error at each of these lines.
     #[test]
     fn a_broken_line_is_left_out() {
@@ -482,7 +558,7 @@ Host esc
         let hosts = suggest(&[
             (
                 "config",
-                "Include nope d/* \"my conf\"\nInclude ~/.ssh/p/*/conf?\nInclude d\n\
+                "Include nope d/* \"my conf\"\nInclude ~/.ssh/p/*/conf?\nInclude d */c\n\
                  Host *\n  User all\n",
             ),
             ("d/b", "Host b a\n  HostName from-b\n"),
@@ -491,10 +567,17 @@ Host esc
             ("my conf", "Host spaced\n  Port 5\n"),
             ("p/z/conf1", "Host b\n  Port 1\n"),
             ("p/y/conf2", "Host b\n  Port 2\n"),
+            ("web/c", "Host web\n  Port 3\n"),
+            ("web-old/c", "Host web\n  Port 4\n"),
         ]);
         assert_eq!(
             hosts,
-            ["a from-a all - -", "b from-b all 2 -", "spaced - all 5 -"]
+            [
+                "a from-a all - -",
+                "b from-b all 2 -",
+                "spaced - all 5 -",
+                "web - all 4 -",
+            ]
         );
     }
 
@@ -514,27 +597,32 @@ Host esc
         assert_eq!(hosts, ["a h-a in-a 23 -", "c - c - -", "web-1 - w - -"]);
     }
 
-    /// A chain of includes: the last file OpenSSH still reads is the 16th.
+    /// A chain of includes: OpenSSH still reads the 16th and stops at the 17th.
     #[test]
     fn includes_end_at_the_depth_of_openssh() {
-        let mut files = vec![("config".to_string(), "Include 1\nHost a\n".to_string())];
-        for n in 1..=17 {
-            files.push((n.to_string(), format!("Include {}\nHost h{n}\n", n + 1)));
-        }
-        let files: Vec<(&str, &str)> = files.iter().map(|(n, t)| (&**n, &**t)).collect();
-        let hosts = suggest(&files);
-        assert_eq!(hosts.len(), 17);
-        assert_eq!(hosts[0], "h16 - - - -");
+        let chain = |length: usize| {
+            let files: Vec<(String, String)> = (0..=length)
+                .map(|n| match n {
+                    0 => ("config".to_string(), "Include 1\n".to_string()),
+                    _ => (n.to_string(), format!("Include {}\nHost h{n}\n", n + 1)),
+                })
+                .collect();
+            let files: Vec<(&str, &str)> = files.iter().map(|(n, t)| (&**n, &**t)).collect();
+            suggest(&files).len()
+        };
+        assert_eq!((chain(16), chain(17)), (16, 0));
     }
 
     #[test]
-    fn a_cycle_and_a_huge_file_come_to_an_end() {
-        let hosts = suggest_from("Host a\n  User u\nHost *\n  Include config config\n");
-        assert_eq!(hosts, ["a - u - -"]);
-
-        let huge = "#".repeat(MAX_BYTES as usize);
-        let hosts = suggest(&[("config", "Include huge\nHost a\n"), ("huge", &huge)]);
-        assert_eq!(hosts, ["a - - - -"]);
+    fn beyond_the_limits_there_are_no_suggestions() {
+        let cycle = "Host a\n  User u\nHost *\n  Include config config\n".to_string();
+        let bytes = format!("Host a\n{}", "#".repeat(MAX_BYTES as usize));
+        let patterns = "a ".repeat((MAX_BYTES / PATTERN_BYTES) as usize);
+        let patterns = format!("Host {patterns}\n");
+        for text in [cycle, bytes, patterns] {
+            let hosts = suggest(&[("config", "Include big\nHost b\n"), ("big", &text)]);
+            assert_eq!(hosts, Vec::<String>::new(), "{}", &text[..20]);
+        }
     }
 
     #[test]
