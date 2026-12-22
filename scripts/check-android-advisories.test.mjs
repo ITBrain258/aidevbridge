@@ -8,4 +8,5 @@ test('an advisory is reported with its library, an incomplete answer fails', () 
   assert.deepEqual(findings(libraries, { results: [{}, {}] }), []);
   assert.throws(() => findings(libraries, { results: [{}] }), /OSV answered 1 of 2 queries/);
   assert.throws(() => findings(libraries, {}), /OSV answered undefined of 2 queries/);
+  assert.throws(() => findings(libraries, { results: [{}, { next_page_token: 'x' }] }), /OSV answered only the first page/);
 });

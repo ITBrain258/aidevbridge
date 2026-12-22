@@ -441,7 +441,8 @@ advisories for it, all fixed in 2.18.11. Jackson's own repositories list
 more; the newest version of the 2.18 line fixes those too, among them
 [GHSA-m8xf-2cr7-77ph](https://github.com/FasterXML/jackson-databind/security/advisories/GHSA-m8xf-2cr7-77ph)
 (critical, fixed in 2.18.12), except for two denial-of-service advisories
-rated medium that are fixed only from 2.21.10 on:
+rated medium. Those are fixed in 2.21.10 and in 2.23.1, but not in 2.22.0 to
+2.23.0:
 
 - [GHSA-wvjw-39xc-4jxc](https://github.com/FasterXML/jackson-databind/security/advisories/GHSA-wvjw-39xc-4jxc):
   nested polymorphic values are buffered again at every level;
@@ -461,8 +462,8 @@ The audit workflow checks the Java and Kotlin libraries of the app against
 (`scripts/check-android-advisories.mjs`). An advisory that only Jackson's own
 repositories list, as the ones above on 2026-12-22, doesn't show up there.
 
-To resolve: raise the constraint to 2.21.10 or newer; it goes once Tauri asks
-for a fixed version itself.
+To resolve: raise the constraint to 2.21.10, or to 2.23.1 or newer; it goes
+once Tauri asks for a fixed version itself.
 
 ### Unsigned binaries and checking a download
 

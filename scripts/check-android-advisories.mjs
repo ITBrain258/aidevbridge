@@ -11,12 +11,14 @@ const LOCKFILE = new URL('../src-tauri/gen/android/app/gradle.lockfile', import.
 
 /**
  * One line per advisory. OSV answers in the order of the queries, so an answer
- * of another length can't be assigned and must not count as "no advisory".
+ * of another length can't be assigned. Neither that nor a result with further
+ * pages must count as "no advisory".
  * @param {string[]} libraries
- * @param {{ results?: { vulns?: { id: string }[] }[] }} answer
+ * @param {{ results?: { vulns?: { id: string }[], next_page_token?: string }[] }} answer
  */
 export function findings(libraries, { results }) {
   if (results?.length !== libraries.length) throw new Error(`OSV answered ${results?.length} of ${libraries.length} queries`);
+  if (results.some(result => result.next_page_token)) throw new Error('OSV answered only the first page');
   return libraries.flatMap((library, i) => (results[i].vulns ?? []).map(({ id }) => `${library}: https://osv.dev/${id}`));
 }
 
