@@ -6,9 +6,9 @@
 //!
 //! - `Match` blocks stay unread, `Match all` too, and so does an `Include` on
 //!   a network share or with `[...]`, `~user/`, a `%` token, an environment
-//!   variable, or `/C:/` or `__PROGRAMDATA__` as in Windows' own OpenSSH. A
-//!   value only they set is missing, or a later default such as that of
-//!   `Host *` takes its place.
+//!   variable, or `/C:/` or `__PROGRAMDATA__` as in Windows' own OpenSSH, or
+//!   `/c/` as in Git's. A value only they set is missing, or a later default
+//!   such as that of `Host *` takes its place.
 //! - Only the user's own file counts, not the system-wide one. A field without
 //!   a line stays empty: no local user name, no default key files.
 //! - Where OpenSSH stops with an error (a line without a value or with two, an
@@ -264,9 +264,11 @@ fn split_words(text: &str) -> Vec<String> {
     words
 }
 
-/// Whether a pattern names one host: no wildcard, not negated.
+/// Whether a pattern names one host: no wildcard, not negated. OpenSSH reads
+/// `git@work` on its command line as a user and `work`, so a name with `@`
+/// never reaches its own block.
 fn is_concrete(pattern: &str) -> bool {
-    !pattern.is_empty() && !pattern.contains(['*', '?']) && !pattern.starts_with('!')
+    !pattern.is_empty() && !pattern.contains(['*', '?', '@']) && !pattern.starts_with('!')
 }
 
 /// Whether the patterns of a `Host` line match: one of them does, and none of
@@ -443,7 +445,7 @@ mod tests {
     fn patterns_and_negations_choose_the_hosts() {
         let hosts = suggest_from(
             "Host web-* !web-9\n  User w\nHost web-1 web-9 Web-1\n  HostName %h.example\n\
-             Host web-?\n  Port 9\nHost x !x\nHost web-10 !y\nHost !z\n  User nobody\n",
+             Host web-?\n  Port 9\nHost x !x\nHost web-10 !y\nHost !z git@work\n  User nobody\n",
         );
         assert_eq!(
             hosts,
@@ -582,8 +584,10 @@ Host esc
             ("my conf", "Host spaced\n  Port 5\n"),
             ("p/z/conf1", "Host b\n  Port 1\n"),
             ("p/y/conf2", "Host b\n  Port 2\n"),
-            ("web/c", "Host web\n  Port 3\n"),
+            ("web/c", "Host web two\n  Port 3\n"),
             ("web-old/c", "Host web\n  Port 4\n"),
+            // Sorts before `web/c` with a backslash as the separator.
+            ("web2/c", "Host two\n  Port 6\n"),
         ]);
         assert_eq!(
             hosts,
@@ -592,6 +596,7 @@ Host esc
                 "b from-b all 2 -",
                 "spaced - all 5 -",
                 "web - all 4 -",
+                "two - all 3 -",
             ]
         );
     }

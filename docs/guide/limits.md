@@ -61,8 +61,9 @@
   `[...]`, `~user/`, a `%` token or an environment variable: a value that only
   they set is missing, or a later default such as that of `Host *` takes its
   place. Of several `IdentityFile` lines the app
-  takes the first file that exists. A `User` the app cannot resolve, such as
-  one with an environment variable, stays empty, and the app asks for it. A
+  takes the first file that exists and leaves out one with an environment
+  variable or a token it does not know. Such a `User` stays empty, and the app
+  asks for it. A
   configuration of more than 1 MiB, about 1000 files or several thousand hosts
   gives no suggestions.
 - **Two connections per host:** each host opens two SSH connections
