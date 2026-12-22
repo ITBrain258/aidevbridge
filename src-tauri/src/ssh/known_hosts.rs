@@ -600,7 +600,9 @@ fn scan(known_hosts: &str, host: &str, port: u16, key_type: &str, key_b64: &str)
         // OpenSSH skips the line as an "invalid marker", `@REVOKED` and
         // `@revoked,host` included (measured 2026-12-20 with OpenSSH 10.6p2
         // and 9.5p2). Read as a host field, `@revoked,host KEY` would trust
-        // KEY without a question.
+        // KEY without a question. After a no-break space or the like the
+        // field no longer starts with `@`: it is a host list, to OpenSSH too
+        // (measured 2026-12-22), and does trust KEY.
         if first.starts_with('@') && first != "@revoked" {
             continue;
         }
@@ -2256,9 +2258,10 @@ mod tests {
         assert_eq!((after.as_slice(), removed.lines), (b"# c\n".as_slice(), 1));
     }
 
-    /// Space and tab separate the fields, as in OpenSSH (`line_fields`). Any
-    /// other whitespace belongs to the field it touches: the line trusts no
-    /// key, refuses none, and both removals leave it alone.
+    /// Space and tab separate the fields, as in OpenSSH (`line_fields`); any
+    /// other whitespace belongs to the field it touches. The lines of the
+    /// second group therefore trust no key, refuse none, and both removals
+    /// leave them alone.
     #[test]
     fn only_space_and_tab_separate_the_fields_as_in_openssh() {
         let host = "node.example.test";
