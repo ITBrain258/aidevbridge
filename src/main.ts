@@ -38,7 +38,7 @@ import {
   nextWaitingSession,
   waitingSessions,
 } from "./state/attention";
-import { retryDelay } from "./state/retry-schedule";
+import { createSelfRepair, type RepairOutcome, type SessionConnection } from "./state/self-repair";
 import { createHostReconnector, isRetryableConnectError, type ReconnectAttemptResult } from "./state/reconnect";
 import { connectInOrder, createWorkspaceSync, withRecentDir } from "./state/workspace";
 import { installKeyboard } from "./keyboard";
@@ -492,7 +492,7 @@ export function main(): void {
   function markTerminalTransportLost(host: Host): void {
     // No self-repair of the control connection without a terminal connection
     // (UX spec §5.3).
-    cancelSelfRepair(host.id);
+    selfRepair.cancel(host.id);
     // With the session's socket: without it, the lock for an open session of
     // the default socket would hit the session of the same name on the app's
     // own socket.
@@ -510,7 +510,7 @@ export function main(): void {
     state.setControlState(host.id, {
       generation: event.control_generation, state: event.state, message: event.message ?? null,
     });
-    followControlForSelfRepair(host);
+    selfRepair.follow(host);
   }
 
   function applyPendingRuntimeEvents(host: Host): void {
@@ -535,15 +535,6 @@ export function main(): void {
     cancelled: boolean;
   }
   const controlRepairs = new Map<string, ControlRepairAttempt>();
-
-  /** What a repair call means for the self-repair: `started` when it reached
-   * the backend (only then does it count as an attempt), and the error code
-   * of a refusal. On a host key error the series stops by this code, even
-   * when the error's event came first. */
-  interface RepairOutcome {
-    started: boolean;
-    failure: string | null;
-  }
 
   async function onRepairControl(hostId: string, auth: AuthChoice): Promise<RepairOutcome> {
     const connection = sessionConnection(hostId);
@@ -614,166 +605,14 @@ export function main(): void {
     }
   }
 
-  // --- Self-repair of the control connection (UX spec §5.3) --------------
-  //
-  // Hosts with a key or ssh-agent repair a broken control connection
-  // themselves while their terminal connection lives: attempts after 2, 5,
-  // 15, 30 and 60 s (each +-20 %), at most five per outage, by the same path
-  // as "Restore updates" but without a secret. The series ends with `ready`
-  // (the outage is over), with `authentication_required` (the form appears),
-  // after the fifth failure (the box appears), on a host key error, and when
-  // the connection ends. No new outage begins before `ready`: further
-  // `degraded` events of the same outage start no second series.
-  interface SelfRepair {
-    connection: SessionConnection;
-    /** Attempts of this outage that reached the backend. */
-    attempts: number;
-    /** waiting: the timer runs; running: an attempt is in flight; settling:
-     * the attempt has returned and its result is still to come as an event;
-     * stopped: the series is over, and the box or the form stays until
-     * `ready`. */
-    phase: "waiting" | "running" | "settling" | "stopped";
-    /** The delay before the next attempt, or the deadline for "settling". */
-    timer: ReturnType<typeof setTimeout> | null;
-  }
-  const selfRepairs = new Map<string, SelfRepair>();
-  /** If the deciding event does not arrive after an attempt, the attempt
-   * counts as failed after this deadline. The call has returned by then, and
-   * its event otherwise comes at the same moment. */
-  const SELF_REPAIR_SETTLE_MS = 20_000;
-
-  function selfRepairAuth(host: Host): AuthChoice {
-    // The same choice as the form, without passphrase and without password.
-    // Deliberately not `storedAuthChoice`: the self-repair never takes a
-    // password (`startSelfRepair` skips password hosts).
-    return host.authKind === "key" && host.keyPath
-      ? { kind: "key", path: host.keyPath, passphrase: "" }
-      : { kind: "agent" };
-  }
-
-  /** Follows the control state an event has just applied. */
-  function followControlForSelfRepair(host: Host): void {
-    const stale = selfRepairs.get(host.id);
-    if (stale && !isCurrentConnection(stale.connection)) cancelSelfRepair(host.id);
-    const repair = selfRepairs.get(host.id);
-    const control = state.controlForHost(host.id).state;
-    if (control === "ready") finishSelfRepair(host.id);
-    else if (!repair) {
-      if (control === "degraded") startSelfRepair(host);
-    } else if (control === "authentication_required" && repair.phase !== "stopped") {
-      stopSelfRepair(host.id, repair, true);
-    } else if (repair.phase === "settling") {
-      settleSelfRepair(host.id, repair);
-    }
-  }
-
-  function startSelfRepair(host: Host): void {
-    const connection = sessionConnection(host.id);
-    if (!connection || (host.authKind !== "agent" && host.authKind !== "key")) return;
-    const repair: SelfRepair = { connection, attempts: 0, phase: "waiting", timer: null };
-    selfRepairs.set(host.id, repair);
-    state.setControlSelfRepairing(host.id, true);
-    scheduleSelfRepair(host.id, repair);
-  }
-
-  function clearSelfRepairTimer(repair: SelfRepair): void {
-    if (repair.timer !== null) clearTimeout(repair.timer);
-    repair.timer = null;
-  }
-
-  /** Waits for the next attempt, or ends the series after the fifth. */
-  function scheduleSelfRepair(hostId: string, repair: SelfRepair): void {
-    clearSelfRepairTimer(repair);
-    const delay = retryDelay(repair.attempts);
-    if (delay === null) {
-      stopSelfRepair(hostId, repair, false);
-      return;
-    }
-    repair.phase = "waiting";
-    if (!backgroundStopped) repair.timer = setTimeout(() => void runSelfRepair(hostId, repair), delay);
-  }
-
-  async function runSelfRepair(hostId: string, repair: SelfRepair): Promise<void> {
-    if (backgroundStopped || selfRepairs.get(hostId) !== repair || repair.phase !== "waiting") return;
-    clearSelfRepairTimer(repair);
-    if (!isCurrentConnection(repair.connection)) {
-      cancelSelfRepair(hostId);
-      return;
-    }
-    repair.phase = "running";
-    const outcome = await onRepairControl(hostId, selfRepairAuth(repair.connection.host));
-    if (selfRepairs.get(hostId) !== repair || repair.phase !== "running") return;
-    // Only an attempt that reached the backend uses up one of the five.
-    if (outcome.started) repair.attempts += 1;
-    // Never go on after a host key error: the backend reports it as degraded,
-    // but it must not cause another attempt.
-    if (outcome.failure === "host_key_rejected") stopSelfRepair(hostId, repair, false);
-    else settleSelfRepair(hostId, repair);
-  }
-
-  /** Evaluates the control state after an attempt. */
-  function settleSelfRepair(hostId: string, repair: SelfRepair): void {
-    const control = state.controlForHost(hostId).state;
-    if (control === "ready") finishSelfRepair(hostId);
-    else if (control === "authentication_required") stopSelfRepair(hostId, repair, true);
-    else if (control === "degraded") scheduleSelfRepair(hostId, repair);
-    else {
-      // reconnecting: the call returned before its event, or another repair
-      // is still running. The next event decides; if it does not come, the
-      // attempt counts as failed after the deadline.
-      clearSelfRepairTimer(repair);
-      repair.phase = "settling";
-      if (!backgroundStopped) repair.timer = setTimeout(() => giveUpSettling(hostId, repair), SELF_REPAIR_SETTLE_MS);
-    }
-  }
-
-  /** The deciding event did not come: the attempt counts as failed. A
-   * `reconnecting` state left behind is ended; otherwise the next attempt
-   * could not start, would not count, and the series would never end. */
-  function giveUpSettling(hostId: string, repair: SelfRepair): void {
-    if (backgroundStopped || selfRepairs.get(hostId) !== repair || repair.phase !== "settling") return;
-    repair.timer = null;
-    if (!isCurrentConnection(repair.connection)) {
-      cancelSelfRepair(hostId);
-      return;
-    }
-    // A repair still running releases its ownership (no effect without an
-    // owner).
-    onCancelControlRepair(hostId);
-    const control = state.controlForHost(hostId);
-    if (control.state === "reconnecting") {
-      void invoke("cancel_control_repair", { hostId: repair.connection.runtimeId, controlGeneration: control.generation })
-        .catch(() => {});
-      state.setControlState(hostId, { ...control, state: "degraded", message: null });
-    }
-    scheduleSelfRepair(hostId, repair);
-  }
-
-  /** Ends the series within the outage; the entry stays until `ready`, so
-   * that the same outage starts no new series. */
-  function stopSelfRepair(hostId: string, repair: SelfRepair, showForm: boolean): void {
-    clearSelfRepairTimer(repair);
-    repair.phase = "stopped";
-    state.setControlSelfRepairing(hostId, false);
-    // No focus change: the event comes in the background, and the user may
-    // be typing in a terminal.
-    if (showForm) sidebarHandle.openControlRepair(hostId);
-  }
-
-  /** The outage is over. */
-  function finishSelfRepair(hostId: string): void {
-    cancelSelfRepair(hostId);
-    state.setControlSelfRepairing(hostId, false);
-  }
-
-  /** Clears the timer and the entry. When the connection ends, AppState takes
-   * the display back itself (`setRuntimeId`, `setHostState`, `removeHost`). */
-  function cancelSelfRepair(hostId: string): void {
-    const repair = selfRepairs.get(hostId);
-    if (!repair) return;
-    clearSelfRepairTimer(repair);
-    selfRepairs.delete(hostId);
-  }
+  const selfRepair = createSelfRepair({
+    state,
+    sessionConnection,
+    isCurrentConnection,
+    onRepairControl,
+    onCancelControlRepair,
+    openControlRepair: (hostId) => sidebarHandle.openControlRepair(hostId),
+  });
 
   // --- Reconnecting after the terminal connection is lost (UX spec §5.4) -
   //
@@ -812,9 +651,7 @@ export function main(): void {
       .catch(() => {});
     // UX spec §5.3: when the window gets the focus, a waiting attempt starts
     // at once.
-    for (const [hostId, repair] of selfRepairs) {
-      if (repair.phase === "waiting") void runSelfRepair(hostId, repair);
-    }
+    selfRepair.wake();
     // UX spec §5.4: so does a waiting reconnect attempt.
     hostReconnects.wake();
   }
@@ -966,12 +803,6 @@ export function main(): void {
 
   function recordSessionListSuccess(host: Host): void {
     successfulSessionLists.set(host, (successfulSessionLists.get(host) ?? 0) + 1);
-  }
-
-  interface SessionConnection {
-    host: Host;
-    runtimeId: string;
-    generation: number;
   }
 
   function sessionConnection(hostId: string): SessionConnection | null {
@@ -1549,7 +1380,7 @@ export function main(): void {
     // Reconnecting a failed terminal transport also retires any unfinished
     // control repair owned by that runtime, even before its IPC reply arrives.
     onCancelControlRepair(hostId);
-    cancelSelfRepair(hostId);
+    selfRepair.cancel(hostId);
 
     // Raises (does not set) this host's generation AND keeps the new value
     // locally, BEFORE the `connect_host` call. This local value is what BOTH
@@ -1801,7 +1632,7 @@ export function main(): void {
     onCancelControlRepair(hostId);
     // Disconnecting and removing end the self-repair, the reconnect series
     // (UX spec §5.4) and the poll rhythm.
-    cancelSelfRepair(hostId);
+    selfRepair.cancel(hostId);
     hostReconnects.stop(hostId);
     stopStatusPoll(hostId);
     const reservation = connectReservations.get(hostId);
@@ -2921,7 +2752,7 @@ export function main(): void {
     window.removeEventListener("online", onOnline);
     unexpectedErrors.dispose();
     for (const hostId of [...pollTimers.keys()]) stopStatusPoll(hostId);
-    for (const hostId of [...selfRepairs.keys()]) cancelSelfRepair(hostId);
+    selfRepair.dispose();
     hostReconnects.dispose();
     // This run's grid holds the timers of the quiet reattach (UX spec
     // §5.5); an attempt firing later would otherwise mount into the next

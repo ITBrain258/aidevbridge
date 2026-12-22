@@ -262,8 +262,8 @@ export class AppState {
 
   /** Is this host in its self-repair series for the control connection (UX
    * spec §5.3)? The sidebar then shows the quiet line instead of the box.
-   * `main.ts` runs the series; this only holds what the display needs to
-   * know. */
+   * `state/self-repair.ts` runs the series; this only holds what the display
+   * needs to know. */
   isControlSelfRepairing(hostId: string): boolean {
     return this.#controlSelfRepairs.has(hostId);
   }
