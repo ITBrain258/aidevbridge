@@ -1,6 +1,6 @@
 # aidevbridge: status and open points
 
-**Status:** Version `0.3.18` of 2026-12-21 (tag `v0.3.18` on `c409791`, PR #166).
+**Status:** Version `0.3.19` of 2026-12-22 (tag `v0.3.19` on the merge commit of the release pull request).
 
 What each release brought is in the [CHANGELOG](../CHANGELOG.md). `main` is
 protected by a ruleset. Since 2026-11-15 pure prose may go straight to `main`;
@@ -59,10 +59,10 @@ The full German text of each point, as of 2026-12-08, is in the
 | 25 | Appearance: six themes (spec 2026-12-14) | done | Shipped with 0.3.16 (PR #150). The decisions of [spec](specs/2026-12-14-appearance-themes-design.md) §2 are the author's; the maintainer let the work merge and ship without answering them one by one, and kept them as shipped on 2026-12-19 (D4). The hand check of the page and the five new terminal palettes (hand acceptance §1 and the Narrator step) is waived (note 7). |
 | 26 | Shift+Enter | done | Shift+Enter sends `ESC CR`, so Claude Code and Codex start a new line (PR #153, shipped with 0.3.17). Measured on all four test hosts; the maintainer chose `ESC CR` (see the note). |
 | 27 | Newest tmux versions (train B) | open | Every tmux release from 3.5a to 3.8a is measured and admitted, each for its exact `tmux -V` answer (PR #156, [report](messungen/messung-2026-12-19-tmux-newest.md)), shipped with 0.3.18; the live run of 2026-12-20 on all four test hosts passed ([report](messungen/messung-2026-12-20-live-run-main.md)). Open: OSC 8 links with these versions. The attach asks for links by the installed `tmux -V`, so an installed 3.6 also asks a default-socket server of another version for them. |
-| 28 | Safety net in place of the hand checks (train C) | open | Built on 2026-12-22: a weekly early warning that compares the measured agent signals with the newest releases (PR #171), and a check of the built interface in a headless browser in CI (P4, PR #173). Open: the new measurement of the signals on a host, and the automated window run (P5); both need the test hosts. |
+| 28 | Safety net in place of the hand checks (train C) | open | Built on 2026-12-22: a weekly early warning that compares the measured agent signals with the newest releases (PR #171), and a check of the built interface in a headless browser in CI (P4, PR #173). Open: the new measurement of the signals on a host, and the automated window run (P5). |
 | 29 | CI without reruns by hand | open | Since 2026-12-22 a workflow reruns jobs that never got a runner, and the Android build caches its Gradle modules (PR #169). Both work: the rerun first helped PR #172, and `main` loads the cache. Left: after four attempts without a runner a hand is needed again (PR #176), and a cold cache still downloads, so issue #163 (HTTP 429 from Maven Central) is rarer but not gone. |
 | 30 | Hosts from `~/.ssh/config` (Z3.5) | done | The suggestions follow `Include`, `Host *`, the lines before the first `Host` and several `IdentityFile` lines (PR #174); `Match` stays unread ([limits](guide/limits.md)). |
-| 31 | Sessions of other devices (Z3.6) | done | A session started elsewhere on the own socket appears by itself, without opening or closing a tile (PR #181, addendum to UX spec §5.2). It has not run on a real host yet; small limits in the note. |
+| 31 | Sessions of other devices (Z3.6) | done | A session started elsewhere on the own socket appears by itself, without opening or closing a tile (PR #181, addendum to UX spec §5.2). Shipped with 0.3.19, after a check in the app window against all four test hosts ([report](messungen/messung-2026-12-22-live-run-main.md)); small limits in the note. |
 | 32 | "Done" hint (Z4.2) | decision | [Proposal](specs/2026-12-22-done-hint-design.md), not built. Missing: how often an agent shows Idle in the middle of its work, measured on a host, and three answers (§6). |
 
 ## Notes
@@ -318,8 +318,9 @@ Android, the install from the README alone. The checks of earlier releases
 are in the [archive](plans/2026-12-08-stand-archiv.md) and the git history of
 this page.
 
-The changes merged on 2026-12-22 have not run against a real host, because the
-test hosts were off. That run is due before the next release.
+The live run of `main` for 0.3.19 passed on all four test hosts on 2026-12-22,
+with the sessions of other devices checked in the app window against each
+([report](messungen/messung-2026-12-22-live-run-main.md)).
 
 ## Standing rules
 

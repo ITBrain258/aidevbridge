@@ -6,13 +6,17 @@ privately, still under the name agentbridge.
 
 ## [Unreleased]
 
+## [0.3.19] - 2026-12-22
+
+A session that another device starts appears in the list by itself, the suggestions from `~/.ssh/config` follow `Include` and `Host *`, and the Android app contains Jackson 2.18.13.
+
 ### Added
 
 - Welcome page: the suggestions from `~/.ssh/config` follow `Include`, the defaults under `Host *` and in other patterns, the lines before the first `Host`, and several `IdentityFile` lines (the first file that exists). Compared with `ssh -G` of OpenSSH 10.6 and 9.5 on random configurations: no difference. `Match` blocks stay unread, so a default under `Host *` can take the place of a value that only a `Match` block sets ([limits](docs/guide/limits.md)).
 
 ### Changed
 
-- Sessions: a session that another device starts on the app's own socket appears in the list by itself, within about 12 seconds. No tile opens for it. On both sockets a list that loads for such a session no longer closes a tile, for example that of a session that was renamed, and shows no error when it fails.
+- Sessions: a session that another device starts on the app's own socket appears in the list by itself, within about 15 seconds. No tile opens for it. On both sockets a list that loads for such a session no longer closes a tile, for example that of a session that was renamed, and shows no error when it fails.
 - Host keys: the fields of a `known_hosts` line are split at space and tab only, as OpenSSH does (measured with 10.6p2 and 9.5p2). A line with a no-break space after the host name, for example from a web page, is no entry for the host any more, and the app asks. A `@revoked` line counts as before, whatever whitespace is in it.
 - Log file: a crash is written with the source file's path in the repository instead of its name alone, because some names occur more than once. Of a file outside the repository only the name is written, as before.
 - Android: the key bar with Esc, Tab and Ctrl is hidden while no terminal is open. Not tried on a device.

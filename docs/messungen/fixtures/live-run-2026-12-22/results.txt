@@ -1,0 +1,74 @@
+# Live run of main 6249732 on 2026-12-22: the result line of each test binary.
+# Hosts as in the report: tmux 3.6 VM = 192.0.2.20, tmux 3.3a VM = 192.0.2.10, Mac (tmux 3.8), Windows host (psmux 3.4.0).
+
+== full run, tmux 3.6 VM
+src/lib.rs test result: ok. 873 passed; 0 failed; 0 ignored; finished in 60.27s
+src/main.rs test result: ok. 0 passed; 0 failed; 0 ignored; finished in 0.00s
+tests/acceptance_vm.rs test result: ok. 0 passed; 0 failed; 11 ignored; finished in 0.01s
+tests/acl_runtime.rs test result: ok. 4 passed; 0 failed; 0 ignored; finished in 0.09s
+tests/capabilities_acl.rs test result: ok. 6 passed; 0 failed; 0 ignored; finished in 0.01s
+tests/event_log.rs test result: ok. 1 passed; 0 failed; 0 ignored; finished in 0.06s
+tests/integration_claude_status.rs test result: ok. 1 passed; 0 failed; 0 ignored; finished in 0.00s
+tests/integration_commands.rs test result: ok. 26 passed; 0 failed; 0 ignored; finished in 41.94s
+tests/integration_default_socket.rs test result: ok. 2 passed; 0 failed; 0 ignored; finished in 5.04s
+tests/integration_preflight.rs test result: ok. 2 passed; 0 failed; 0 ignored; finished in 0.50s
+tests/integration_pty.rs test result: ok. 4 passed; 0 failed; 0 ignored; finished in 4.47s
+tests/integration_status_title.rs test result: ok. 1 passed; 0 failed; 0 ignored; finished in 2.51s
+tests/integration_tmux.rs test result: ok. 6 passed; 0 failed; 0 ignored; finished in 5.41s
+tests/integration_transport.rs test result: ok. 8 passed; 0 failed; 0 ignored; finished in 0.93s
+tests/integration_winhost.rs test result: ok. 2 passed; 0 failed; 0 ignored; finished in 0.01s
+tests/socket_abort_probe.rs test result: ok. 13 passed; 0 failed; 0 ignored; finished in 0.71s
+tests/test_environment.rs test result: ok. 7 passed; 0 failed; 0 ignored; finished in 0.00s
+
+== acceptance, tmux 3.6 VM
+tests/acceptance_vm.rs test result: ok. 11 passed; 0 failed; 0 ignored; finished in 55.12s
+
+== full run, tmux 3.3a VM
+src/lib.rs test result: ok. 873 passed; 0 failed; 0 ignored; finished in 42.59s
+src/main.rs test result: ok. 0 passed; 0 failed; 0 ignored; finished in 0.00s
+tests/acceptance_vm.rs test result: ok. 0 passed; 0 failed; 11 ignored; finished in 0.00s
+tests/acl_runtime.rs test result: ok. 4 passed; 0 failed; 0 ignored; finished in 0.05s
+tests/capabilities_acl.rs test result: ok. 6 passed; 0 failed; 0 ignored; finished in 0.01s
+tests/event_log.rs test result: ok. 1 passed; 0 failed; 0 ignored; finished in 0.08s
+tests/integration_claude_status.rs test result: ok. 1 passed; 0 failed; 0 ignored; finished in 0.00s
+tests/integration_commands.rs test result: ok. 26 passed; 0 failed; 0 ignored; finished in 39.04s
+tests/integration_default_socket.rs test result: ok. 2 passed; 0 failed; 0 ignored; finished in 3.81s
+tests/integration_preflight.rs test result: ok. 2 passed; 0 failed; 0 ignored; finished in 0.34s
+tests/integration_pty.rs test result: ok. 4 passed; 0 failed; 0 ignored; finished in 3.47s
+tests/integration_status_title.rs test result: ok. 1 passed; 0 failed; 0 ignored; finished in 1.56s
+tests/integration_tmux.rs test result: ok. 6 passed; 0 failed; 0 ignored; finished in 3.25s
+tests/integration_transport.rs test result: ok. 8 passed; 0 failed; 0 ignored; finished in 0.81s
+tests/integration_winhost.rs test result: ok. 2 passed; 0 failed; 0 ignored; finished in 0.00s
+tests/socket_abort_probe.rs test result: ok. 13 passed; 0 failed; 0 ignored; finished in 0.72s
+tests/test_environment.rs test result: ok. 7 passed; 0 failed; 0 ignored; finished in 0.01s
+
+== acceptance, tmux 3.3a VM
+tests/acceptance_vm.rs test result: ok. 11 passed; 0 failed; 0 ignored; finished in 52.64s
+
+== full run, Mac
+src/lib.rs test result: ok. 873 passed; 0 failed; 0 ignored; finished in 55.17s
+src/main.rs test result: ok. 0 passed; 0 failed; 0 ignored; finished in 0.00s
+tests/acceptance_vm.rs test result: ok. 0 passed; 0 failed; 11 ignored; finished in 0.00s
+tests/acl_runtime.rs test result: ok. 4 passed; 0 failed; 0 ignored; finished in 0.08s
+tests/capabilities_acl.rs test result: ok. 6 passed; 0 failed; 0 ignored; finished in 0.01s
+tests/event_log.rs test result: ok. 1 passed; 0 failed; 0 ignored; finished in 0.07s
+tests/integration_claude_status.rs test result: ok. 1 passed; 0 failed; 0 ignored; finished in 0.00s
+tests/integration_commands.rs test result: ok. 26 passed; 0 failed; 0 ignored; finished in 75.35s
+tests/integration_default_socket.rs test result: ok. 2 passed; 0 failed; 0 ignored; finished in 10.87s
+tests/integration_preflight.rs test result: ok. 2 passed; 0 failed; 0 ignored; finished in 0.69s
+tests/integration_pty.rs test result: ok. 4 passed; 0 failed; 0 ignored; finished in 6.82s
+tests/integration_status_title.rs test result: ok. 1 passed; 0 failed; 0 ignored; finished in 6.90s
+tests/integration_tmux.rs test result: ok. 6 passed; 0 failed; 0 ignored; finished in 9.40s
+tests/integration_transport.rs test result: ok. 8 passed; 0 failed; 0 ignored; finished in 0.72s
+tests/integration_winhost.rs test result: ok. 2 passed; 0 failed; 0 ignored; finished in 0.00s
+tests/socket_abort_probe.rs test result: ok. 13 passed; 0 failed; 0 ignored; finished in 0.70s
+tests/test_environment.rs test result: ok. 7 passed; 0 failed; 0 ignored; finished in 0.01s
+
+== acceptance, Mac
+tests/acceptance_vm.rs test result: ok. 11 passed; 0 failed; 0 ignored; finished in 63.03s
+
+== integration_winhost, standard account
+tests/integration_winhost.rs test result: ok. 2 passed; 0 failed; 0 ignored; finished in 30.97s
+
+== integration_winhost, administrator
+tests/integration_winhost.rs test result: ok. 2 passed; 0 failed; 0 ignored; finished in 11.32s
