@@ -5294,6 +5294,21 @@ input.terminal-search-input:not([type="checkbox"]):not([type="radio"]) {
     background-color: Highlight;
   }
 
+  /* The outline of a tile is transparent at rest, and here the browser
+     draws it all the same: without a rule of its own the focused tile looks
+     like the others. */
+  .tile.focused {
+    outline-color: Highlight;
+    outline-style: dashed;
+  }
+
+  /* Here the browser puts every text on an opaque plate as high as its font.
+     The plate of the reason would cut into the letters of the name above it;
+     a positioned name is painted after it. */
+  .row-lane-main {
+    position: relative;
+  }
+
   /* The browser gives GrayText only to a native `disabled` button; the
      New session blocked through `aria-disabled` stays focusable and needs
      the colour set here, or it would look usable. */

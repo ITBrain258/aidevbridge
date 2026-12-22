@@ -53,8 +53,9 @@ and the same test socket.
 each of them and the rules for the socket name. `.github/workflows/ci.yml`
 runs the frontend tests and build on Linux, the Rust checks on Windows, Linux
 and macOS, the license check on Linux and the script tests on Windows; the
-Ubuntu job also runs the live tests against an SSH server on the runner, and
-the frontend job runs the type check.
+Ubuntu job also runs the live tests against an SSH server on the runner, the
+frontend job runs the type check, and the `ui` job checks the built interface
+in a headless browser ([CONTRIBUTING.md](../../CONTRIBUTING.md#build-and-test)).
 `.github/workflows/packages.yml` builds the installers, installs each one on
 a fresh runner and starts the app until its window appears; see
 [Release packages in CI](#release-packages-in-ci).

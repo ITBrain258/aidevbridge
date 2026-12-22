@@ -9,6 +9,11 @@
 // must be there, and every argument must exist as a parameter on the Rust
 // side.
 //
+// An argument whose type is a struct of this repository is compared in the
+// same way with the fields of that struct. They keep their Rust names unless
+// serde renames them (`key_path`, not `keyPath`), and serde drops an unknown
+// field without an error.
+//
 // The frontend tests replace `invoke` with mocks, so they do not notice a
 // renamed command or parameter; it shows only when the app runs. This test
 // reads both sides as source text, without building Rust.
@@ -29,23 +34,32 @@ import { describe, expect, it } from "vitest";
 // @ts-expect-error no Node types in src/, see the comment above
 const ROOT: string = process.cwd();
 
+/** A parameter of a command or a field of a struct. */
+interface RustMember {
+  type: string;
+  required: boolean;
+}
+
 interface RustCommand {
   name: string;
   file: string;
-  /** camelCase name -> required parameter? */
-  params: Map<string, boolean>;
+  /** By their camelCase names. */
+  params: Map<string, RustMember>;
 }
 
-interface InvokeCall {
-  file: string;
-  line: number;
-  name: string;
-  /** The keys written out in the argument object. */
-  keys: string[];
+interface ObjectArgument {
+  /** The keys written out, with their values. */
+  keys: Map<string, ts.Node>;
   /** Keys from `...` spreads: they may be missing. */
   spreadKeys: string[];
   /** What could not be read (no object literal, an unknown spread). */
   unreadable: string[];
+}
+
+interface InvokeCall extends ObjectArgument {
+  file: string;
+  line: number;
+  name: string;
 }
 
 /** Types Tauri fills in itself; they never come from the frontend. */
@@ -93,7 +107,7 @@ function rustCommands(): RustCommand[] {
       offset += line.length + 1;
     }
     for (let i = 0; i < lines.length; i++) {
-      if (lines[i].trim() !== "#[tauri::command]") continue;
+      if (!/^#\[tauri::command(\(async\))?\]$/.test(lines[i].trim())) continue;
       let j = i + 1;
       while (j < lines.length && /^\s*(?:#\[|\/\/)/.test(lines[j])) j++;
       const signature = /^\s*(?:pub(?:\([^)]*\))? )?(?:async )?fn (\w+)[^(]*\(/.exec(lines[j] ?? "");
@@ -107,18 +121,82 @@ function rustCommands(): RustCommand[] {
         if (text[end] === ")") depth--;
         end++;
       }
-      const params = new Map<string, boolean>();
+      const params = new Map<string, RustMember>();
       for (const param of splitTopLevel(text.slice(start, end - 1))) {
         const colon = param.indexOf(":");
         const name = param.slice(0, colon).replace(/^mut\s+/, "").trim();
         const type = param.slice(colon + 1).trim();
         if (INJECTED.test(type)) continue;
-        params.set(camel(name), !type.startsWith("Option<"));
+        params.set(camel(name), { type, required: !type.startsWith("Option<") });
       }
       commands.push({ name: signature[1], file, params });
     }
   }
   return commands;
+}
+
+/** The `#[serde(...)]` entries among the attributes in `text`. */
+function serdeEntries(text: string): Map<string, string> {
+  const entries = new Map<string, string>();
+  for (const [, list] of text.matchAll(/#\[serde\(([^\]]*)\)\]/g)) {
+    for (const entry of splitTopLevel(list)) {
+      const [key, value = ""] = entry.replace(/"/g, "").split(" = ");
+      const known =
+        key === "rename_all"
+          ? value === "camelCase"
+          : ["default", "rename", "deserialize_with"].includes(key);
+      if (!known) throw new Error(`cannot read #[serde(${entry})]`);
+      entries.set(key, value);
+    }
+  }
+  return entries;
+}
+
+/** The fields of the top-level struct `name` in a Rust source text, by the
+ * names serde reads. */
+function structFields(text: string, name: string): Map<string, RustMember> {
+  const lines = text.split("\n");
+  const start = lines.findIndex((line) => /^(?:pub(?:\([^)]*\))? )?struct (\w+) \{$/.exec(line)?.[1] === name);
+  const end = lines.indexOf("}", start);
+  if (start === -1 || end === -1) throw new Error(`cannot read struct ${name}`);
+  const code = (from: number, to: number): string =>
+    lines.slice(from, to).filter((line) => !line.trim().startsWith("//")).join("\n");
+  // The attributes of the struct reach up to the empty line above it.
+  const container = serdeEntries(code(lines.lastIndexOf("", start) + 1, start));
+  const fields = new Map<string, RustMember>();
+  for (const part of splitTopLevel(code(start + 1, end))) {
+    const field = /^((?:#\[[^\]]*\]\s*)*)(?:pub(?:\([^)]*\))? )?(\w+): ([^]+)$/.exec(part);
+    if (!field) throw new Error(`struct ${name}: cannot read ${part}`);
+    const [, attributes, rustName, type] = field;
+    const own = serdeEntries(attributes);
+    // With `deserialize_with`, serde no longer lets an `Option` be missing.
+    const mayBeMissing =
+      own.has("default") || container.has("default") || (type.startsWith("Option<") && !own.has("deserialize_with"));
+    const renamed = container.get("rename_all") === "camelCase" ? camel(rustName) : rustName;
+    fields.set(own.get("rename") ?? renamed, { type, required: !mayBeMissing });
+  }
+  return fields;
+}
+
+/** The name of each top-level struct -> the source texts that declare one. */
+function structSources(): Map<string, string[]> {
+  const sources = new Map<string, string[]>();
+  for (const { text } of rustFiles()) {
+    for (const [, name] of text.matchAll(/^(?:pub(?:\([^)]*\))? )?struct (\w+)/gm)) {
+      sources.set(name, [...(sources.get(name) ?? []), text]);
+    }
+  }
+  return sources;
+}
+
+/** The fields of the struct that `type` names, also inside `Option<...>`;
+ * `null` when it names none of this repository. */
+function structOf(type: string, sources: Map<string, string[]>): Map<string, RustMember> | null {
+  const name = type.match(/\w+/g)?.find((word) => sources.has(word));
+  if (!name) return null;
+  const [text, ...others] = sources.get(name)!;
+  if (others.length > 0) throw new Error(`more than one struct ${name}`);
+  return structFields(text, name);
 }
 
 /** The names in `tauri::generate_handler![...]` (`lib.rs`). */
@@ -135,24 +213,24 @@ function registeredCommands(): string[] {
     .filter((name) => name !== "");
 }
 
-/** The keys of the object literals an expression can yield. */
-function literalKeys(node: ts.Node, source: ts.SourceFile): string[] {
-  const keys: string[] = [];
-  const visit = (inner: ts.Node): void => {
-    if (ts.isObjectLiteralExpression(inner)) {
-      for (const property of inner.properties) if (property.name) keys.push(property.name.getText(source));
-      return;
-    }
-    ts.forEachChild(inner, visit);
-  };
-  visit(node);
-  return keys;
+/** The keys of the object literal an expression yields, for a condition those
+ * of both sides; `null` when it can yield anything else. */
+function literalKeys(node: ts.Expression, source: ts.SourceFile): string[] | null {
+  if (ts.isParenthesizedExpression(node)) return literalKeys(node.expression, source);
+  if (ts.isConditionalExpression(node)) {
+    const sides = [node.whenTrue, node.whenFalse].map((side) => literalKeys(side, source));
+    return sides.every((side) => side !== null) ? sides.flat() : null;
+  }
+  if (!ts.isObjectLiteralExpression(node) || node.properties.some(ts.isSpreadAssignment)) return null;
+  return node.properties.map((property) => property.name!.getText(source));
 }
 
 /** A spread such as `...socketArg` or `...includeDefaultArg(hostId)`: the
  * name is resolved in the same file, as a constant with an initializer or as
- * a function whose `return`s yield object literals. */
+ * a function whose `return`s yield object literals. A spread in parentheses,
+ * `...(condition ? {} : { key })`, holds its literals itself. */
 function resolveSpread(expression: ts.Expression, source: ts.SourceFile): string[] | null {
+  if (ts.isParenthesizedExpression(expression)) return literalKeys(expression, source);
   const name = ts.isIdentifier(expression)
     ? expression.text
     : ts.isCallExpression(expression) && ts.isIdentifier(expression.expression)
@@ -164,19 +242,38 @@ function resolveSpread(expression: ts.Expression, source: ts.SourceFile): string
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === name && node.initializer) {
       keys = literalKeys(node.initializer, source);
     } else if (ts.isFunctionDeclaration(node) && node.name?.text === name && node.body) {
-      const found: string[] = [];
+      const found: Array<string[] | null> = [];
       const returns = (inner: ts.Node): void => {
-        if (ts.isReturnStatement(inner) && inner.expression) found.push(...literalKeys(inner.expression, source));
+        if (ts.isReturnStatement(inner) && inner.expression) found.push(literalKeys(inner.expression, source));
         else if (!ts.isFunctionLike(inner)) ts.forEachChild(inner, returns);
       };
       ts.forEachChild(node.body, returns);
-      keys = found;
+      keys = found.every((side) => side !== null) ? found.flat() : null;
     } else {
       ts.forEachChild(node, visit);
     }
   };
   visit(source);
   return keys;
+}
+
+function readObject(node: ts.Node, source: ts.SourceFile): ObjectArgument {
+  const object: ObjectArgument = { keys: new Map(), spreadKeys: [], unreadable: [] };
+  if (!ts.isObjectLiteralExpression(node)) {
+    object.unreadable.push(node.getText(source));
+    return object;
+  }
+  for (const property of node.properties) {
+    if (ts.isSpreadAssignment(property)) {
+      const keys = resolveSpread(property.expression, source);
+      if (keys === null || keys.length === 0) object.unreadable.push(property.getText(source));
+      else object.spreadKeys.push(...keys);
+    } else if (property.name) {
+      const value = ts.isPropertyAssignment(property) ? property.initializer : property.name;
+      object.keys.set(property.name.getText(source), value);
+    }
+  }
+  return object;
 }
 
 function invokeCalls(): InvokeCall[] {
@@ -193,28 +290,12 @@ function invokeCalls(): InvokeCall[] {
       if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "invoke") {
         const [first, second] = node.arguments;
         const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
-        const call: InvokeCall = {
+        calls.push({
           file,
           line,
           name: first && ts.isStringLiteralLike(first) ? first.text : `<not a literal: ${first?.getText(source)}>`,
-          keys: [],
-          spreadKeys: [],
-          unreadable: [],
-        };
-        if (second && !ts.isObjectLiteralExpression(second)) {
-          call.unreadable.push(second.getText(source));
-        } else if (second) {
-          for (const property of second.properties) {
-            if (ts.isSpreadAssignment(property)) {
-              const keys = resolveSpread(property.expression, source);
-              if (keys === null || keys.length === 0) call.unreadable.push(property.getText(source));
-              else call.spreadKeys.push(...keys);
-            } else if (property.name) {
-              call.keys.push(property.name.getText(source));
-            }
-          }
-        }
-        calls.push(call);
+          ...(second ? readObject(second, source) : { keys: new Map(), spreadKeys: [], unreadable: [] }),
+        });
       }
       ts.forEachChild(node, visit);
     };
@@ -227,6 +308,28 @@ describe("IPC contract: invoke calls against the Tauri commands", () => {
   const commands = rustCommands();
   const byName = new Map(commands.map((command) => [command.name, command]));
   const calls = invokeCalls();
+  const structs = structSources();
+
+  /** Compares the arguments of a call with the parameters of its command,
+   * and an object among them with the fields of its struct. */
+  function compare(object: ObjectArgument, members: Map<string, RustMember>, at: string): string[] {
+    const problems = object.unreadable.map((text) => `${at}: cannot read ${text}`);
+    for (const key of [...object.keys.keys(), ...object.spreadKeys]) {
+      if (!members.has(key)) problems.push(`${at}: Rust has no ${key}`);
+    }
+    for (const [key, { type, required }] of members) {
+      const value = object.keys.get(key);
+      if (required && !value) problems.push(`${at}: missing ${key}`);
+      const fields = structOf(type, structs);
+      if (fields && object.spreadKeys.includes(key)) problems.push(`${at} ${key}: cannot read it in a spread`);
+      if (!value) continue;
+      if (value.kind === ts.SyntaxKind.NullKeyword) {
+        if (!type.startsWith("Option<")) problems.push(`${at}: Rust takes no null for ${key}`);
+      } else if (fields) problems.push(...compare(readObject(value, value.getSourceFile()), fields, `${at} ${key}`));
+      else if (ts.isObjectLiteralExpression(value)) problems.push(`${at} ${key}: cannot read ${type}`);
+    }
+    return problems;
+  }
 
   it("finds every registered command and only those", () => {
     const registered = registeredCommands();
@@ -251,32 +354,59 @@ describe("IPC contract: invoke calls against the Tauri commands", () => {
     expect(registeredCommands().filter((name) => !invoked.has(name))).toEqual([]);
   });
 
-  it("the arguments fit the parameters", () => {
-    const problems: string[] = [];
-    for (const call of calls) {
+  it("the arguments fit the parameters, and object arguments the fields of their struct", () => {
+    const problems = calls.flatMap((call) => {
       const command = byName.get(call.name);
-      if (!command) continue;
-      const at = `${call.file}:${call.line} ${call.name}`;
-      for (const text of call.unreadable) problems.push(`${at}: cannot read ${text}`);
-      for (const key of [...call.keys, ...call.spreadKeys]) {
-        if (!command.params.has(key)) problems.push(`${at}: no parameter ${key}`);
-      }
-      for (const [param, required] of command.params) {
-        if (required && !call.keys.includes(param)) problems.push(`${at}: missing ${param}`);
-      }
-    }
-    expect(problems).toEqual([]);
+      return command ? compare(call, command.params, `${call.file}:${call.line} ${call.name}`) : [];
+    });
+    // The one gap: `writeUiSettings` (`main.ts`) gets its patch as a
+    // parameter, so the call does not show its fields.
+    expect(problems).toEqual([expect.stringMatching(/ ui_settings patch: cannot read patch$/)]);
   });
 
   // A cross-check of the parsing: required, optional and filled-in
   // parameters, a command with a further attribute, and both kinds of
   // spread.
   it("reads required, optional and filled-in parameters and spreads", () => {
-    expect(Object.fromEntries(byName.get("create_session")!.params)).toEqual({ hostId: true, cwd: true, name: false });
+    expect(Object.fromEntries(byName.get("create_session")!.params)).toEqual({
+      hostId: { type: "String", required: true },
+      cwd: { type: "String", required: true },
+      name: { type: "Option<String>", required: false },
+    });
     expect(byName.get("begin_connect")!.params.size).toBe(0);
-    expect(byName.get("open_terminal")!.params.get("socket")).toBe(false);
+    expect(byName.get("open_terminal")!.params.get("socket")?.required).toBe(false);
     const spread = (name: string) => calls.filter((call) => call.name === name).flatMap((call) => call.spreadKeys);
     expect(spread("list_sessions")).toContain("includeDefault");
     expect(spread("close_terminal")).toContain("socket");
+  });
+
+  // No struct among the arguments is renamed by serde today, hence a sample.
+  it("reads the serde names of a struct and which fields may be missing", () => {
+    const sample = (field: string): string => `struct Before {
+    other: u8,
+}
+
+/// Not an attribute: \`#[serde(default)]\`.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Sample {
+    pub host_id: String,
+    // Not a field: String,
+    #[serde(rename = "sock")]
+    pub tmux_socket: BTreeMap<String, u8>,
+    pub key_path: Option<String>,
+    #[serde(default = "default_port")]
+    pub port: u16,
+    #[serde(deserialize_with = "lenient")]
+    pub font_size: Option<u8>,
+    ${field}
+}
+`;
+    const required = (text: string, name: string) =>
+      Object.fromEntries([...structFields(text, name)].map(([field, member]) => [field, member.required]));
+    expect(required(sample(""), "Sample")).toEqual({ hostId: true, sock: true, keyPath: false, port: false, fontSize: true });
+    expect(required('#[serde(default)]\nstruct Patch {\n    theme: String,\n}', "Patch")).toEqual({ theme: false });
+    expect(() => structFields(sample("#[serde(flatten)]\n    rest: Rest,"), "Sample")).toThrow("cannot read #[serde(flatten)]");
+    expect(() => structFields(sample(""), "Missing")).toThrow("cannot read struct Missing");
   });
 });

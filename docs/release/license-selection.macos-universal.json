@@ -147,7 +147,7 @@
       {
         "path": "docs/release/license-macos-universal-2026-10-25.json",
         "bytes": 140449,
-        "sha256": "bf8dd1cb6f4d2822bf8db90226dba791ffbd8532cda6cb7309bbd292dc46d73b"
+        "sha256": "f613b3eaab661f14f7c8652c94c8b1edf4aae93538bfefe97db3dbe2898b938a"
       },
       {
         "path": "docs/release/license-mpl-selection-2026-09-12.json",
@@ -622,7 +622,7 @@
       {
         "path": "package-lock.json",
         "bytes": 68924,
-        "sha256": "de57c9a508ac6b70cb2215dd518056b4768f6f4e1d615f7e63e88ea0da8985db"
+        "sha256": "c2b040fbf51e6dda13389edffc7a24a0c09a6b3d78dd67c0b84922a372c5bca6"
       },
       {
         "path": "package.json",

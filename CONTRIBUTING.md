@@ -77,6 +77,18 @@ These checks need no SSH host. Tests that would need one return early, print
 a line starting with `SKIP` (visible with `-- --nocapture`) and still count
 as passed, so a green run does not prove a real SSH connection.
 
+If you change the interface, also run
+
+```sh
+node scripts/ui-check/run.mjs
+```
+
+It builds the frontend and checks it in a headless Microsoft Edge or Google
+Chrome (or the browser in `AIDEVBRIDGE_BROWSER`), with sample data and without
+a host: which host an action hits, the waiting lane at narrow widths, the
+contrast in every theme and accent, Windows contrast mode and the names in the
+accessibility tree. The CI job `ui` runs it on Linux.
+
 There are no packages for Linux desktops, but the Rust checks, the frontend
 tests and the build from these checks also run on Linux, as in the CI. The
 Rust checks need the packages that the step "Install Linux dependencies for
@@ -113,6 +125,15 @@ workspace and runs its library and integration tests
 `src-tauri/Cargo.toml`; `scripts/vendored-workflow.test.mjs` checks that the
 list in the workflow still matches. Like `audit.yml`, the workflow is not
 part of the checks above.
+
+`.github/workflows/agent-signals.yml` runs `scripts/check-agent-signals.mjs`
+weekly, on a change to either of them and when started by hand. It compares
+what the app reads of Claude Code and Codex (`src-tauri/src/status.rs` and
+`status/title.rs`) with their newest releases. `SIGNAL CHANGED` (exit code 1)
+means that a value differs: measure it on a host before you change the app.
+`SOURCE NOT READABLE` (exit code 2) means that the script could not compare.
+Green means that the words are the same, not that the agents still show them
+at the same moment. The workflow is not part of the checks above either.
 
 ## Live tests against a test host
 
