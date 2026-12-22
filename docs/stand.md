@@ -228,7 +228,10 @@ The full German text of each point, as of 2026-12-08, is in the
 - **20.** `.github/workflows/codeql.yml` analyses actions,
   JavaScript/TypeScript and Rust without a build (PR #130, 2026-12-10); the
   default setup cannot take Rust and is off. The Rust extractor reads
-  `vendor/russh` without semantic analysis. No alert is open.
+  `vendor/russh` without semantic analysis. Open since 2026-12-22: #55 to #57
+  (`js/bad-code-sanitization`) in `scripts/ui-check` and
+  `scripts/readme-images`, which put their own constants into code for their
+  own headless page; to close as "used in tests" once the maintainer agrees.
   - Rule for new Rust findings: fix in `src-tauri/src`; in tests close as
     "used in tests"; in `vendor/russh` fix only our patch lines, else report
     upstream or close as a false positive.
