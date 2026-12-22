@@ -62,7 +62,7 @@ The full German text of each point, as of 2026-12-08, is in the
 | 28 | Safety net in place of the hand checks (train C) | open | Built on 2026-12-22: a weekly early warning that compares the measured agent signals with the newest releases (PR #171), and a check of the built interface in a headless browser in CI (P4, PR #173). Open: the new measurement of the signals on a host, and the automated window run (P5); both need the test hosts. |
 | 29 | CI without reruns by hand | open | Since 2026-12-22 a workflow reruns jobs that never got a runner, and the Android build caches its Gradle modules (PR #169). Both work: the rerun first helped PR #172, and `main` loads the cache. Left: after four attempts without a runner a hand is needed again (PR #176), and a cold cache still downloads, so issue #163 (HTTP 429 from Maven Central) is rarer but not gone. |
 | 30 | Hosts from `~/.ssh/config` (Z3.5) | done | The suggestions follow `Include`, `Host *`, the lines before the first `Host` and several `IdentityFile` lines (PR #174); `Match` stays unread ([limits](guide/limits.md)). |
-| 31 | Sessions of other devices (Z3.6) | done | A session started elsewhere on the own socket appears by itself, without opening or closing a tile (PR #181, addendum to UX spec §5.2). |
+| 31 | Sessions of other devices (Z3.6) | done | A session started elsewhere on the own socket appears by itself, without opening or closing a tile (PR #181, addendum to UX spec §5.2). It has not run on a real host yet; small limits in the note. |
 | 32 | "Done" hint (Z4.2) | decision | [Proposal](specs/2026-12-22-done-hint-design.md), not built. Missing: how often an agent shows Idle in the middle of its work, measured on a host, and three answers (§6). |
 
 ## Notes
@@ -292,6 +292,15 @@ The full German text of each point, as of 2026-12-08, is in the
     not tried. Not covered: the phone layout, a tile
     with locked input, the host key question, the terminal search, the
     right-click menu, the error banner and sessions of the default socket.
+- **31.** Known limits of the list that loads by itself:
+  - A Windows host with a psmux version that is not measured: the list is empty
+    while the poll names sessions, so the app asks again every 80 s; without
+    an open tile the rows vanish.
+  - When only the default socket's part is written, because a tile holds back
+    the other one, saved tiles of the default socket wait for the next full
+    list.
+  - The reloads after a lost terminal connection and after a repair of the
+    control connection still close the tile of a renamed session, as before.
 
 ## Last check
 
