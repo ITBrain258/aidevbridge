@@ -54,9 +54,18 @@
   host again until it restarts. Whether Android blocks loopback is untested.
 - **Authentication:** a key file, the Windows OpenSSH agent (the `ssh-agent`
   service; on macOS the agent of `SSH_AUTH_SOCK`) or a password. No keyboard-interactive or two-factor prompts, no
-  Pageant, no jump hosts or proxies. The import from `~/.ssh/config` reads
-  `Host`, `HostName`, `User`, `Port` and `IdentityFile`; other keywords such
-  as `ProxyJump`, `Include` and `Match`, and wildcard defaults, are ignored.
+  Pageant, no jump hosts or proxies. The suggestions from `~/.ssh/config`
+  read `Host`, `HostName`, `User`, `Port`, `IdentityFile` and `Include`; other
+  keywords such as `ProxyJump` are ignored. So are all `Match` blocks, and an
+  `Include` the app cannot resolve, such as one on a network share or with
+  `[...]`, `~user/`, a `%` token or an environment variable: a value that only
+  they set is missing, or a later default such as that of `Host *` takes its
+  place. Of several `IdentityFile` lines the app
+  takes the first file that exists and leaves out one with an environment
+  variable or a token it does not know. Such a `User` stays empty, and the app
+  asks for it. A
+  configuration of more than 1 MiB, about 1000 files or several thousand hosts
+  gives no suggestions.
 - **Two connections per host:** each host opens two SSH connections
   (control and terminals) bound to the same host key. An SSH agent that asks
   for approval may therefore ask twice, and again on every automatic
