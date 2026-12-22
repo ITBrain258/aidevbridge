@@ -114,6 +114,12 @@ dependencies {
     implementation("androidx.activity:activity-ktx:1.13.0")
     implementation("com.google.android.material:material:1.14.0")
     implementation("androidx.lifecycle:lifecycle-process:2.11.0")
+    // Tauri's Android library asks for Jackson 2.15.3, which has known
+    // advisories (SECURITY.md). The BOM of databind moves the other Jackson
+    // modules along.
+    constraints {
+        implementation("com.fasterxml.jackson.core:jackson-databind:2.18.13")
+    }
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.4")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.0")

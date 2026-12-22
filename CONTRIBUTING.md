@@ -99,12 +99,13 @@ some of these tests check Windows behaviour and are skipped elsewhere.
 `.github/workflows/audit.yml` checks `Cargo.lock` with `cargo audit` and
 `package-lock.json` with `npm audit` against known security advisories (the
 runtime packages at every severity, all packages, also the build tools, from
-`high` on): weekly, on every change of either lockfile or of
-`vendor/`, and when started by hand. It is not part of the checks above, which `ci.yml` runs
+`high` on), and the libraries of the Android app in `gradle.lockfile` with
+`scripts/check-android-advisories.mjs` against OSV: weekly, on every change of
+one of the lockfiles or of `vendor/`, and when started by hand. It is not part of the checks above, which `ci.yml` runs
 (see [Tests](docs/guide/building.md#tests)), and a new advisory can turn it red without
 any change here. `cargo audit` checks only packages that `Cargo.lock`
 records with a registry source and never matches advisories against a path
-dependency such as the vendored russh in `vendor/russh`; a third job runs
+dependency such as the vendored russh in `vendor/russh`; another job runs
 `scripts/check-vendored-advisories.mjs` for those, against GitHub's advisory
 database and the upstream repository's own advisories
 ([SECURITY.md](SECURITY.md)). The `cargo audit` job fails on vulnerabilities
