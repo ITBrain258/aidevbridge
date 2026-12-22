@@ -88,7 +88,7 @@ fn writers() -> std::sync::MutexGuard<'static, ()> {
 /// The fields of a `known_hosts` line, split at space and tab only, as
 /// OpenSSH reads them (measured 2026-12-21 with `ssh-keygen -F` of OpenSSH
 /// 10.6p2 and 9.5p2): a no-break space after the host name belongs to the
-/// name, so the line is no entry for the host, a `@revoked` line included.
+/// name, so the line is no entry for the host.
 /// CR, vertical tab and form feed at the line end make no field of their own.
 fn line_fields(line: &str) -> impl Iterator<Item = &str> {
     line.trim_end_matches(['\n', '\r', '\x0b', '\x0c'])
@@ -101,6 +101,14 @@ fn line_fields(line: &str) -> impl Iterator<Item = &str> {
 /// `KEY<CR> comment` still trusts, or revokes, KEY.
 fn key_text(field: &str) -> String {
     field.replace(['\r', '\x0b', '\x0c'], "")
+}
+
+/// Whether a line's first field makes it a comment or a marker line. Odd
+/// whitespace before the sign does not turn such a line into a host list,
+/// though OpenSSH reads one there: `<no-break space>@revoked,host KEY` would
+/// trust KEY without a question. On purpose stricter than OpenSSH.
+fn is_comment_or_marker(first: &str) -> bool {
+    first.trim_start().starts_with(['#', '@'])
 }
 
 /// `known_hosts` without the entries the app itself writes for `host` and
@@ -192,7 +200,7 @@ pub(crate) fn without_host_entries(
         // (`@x,host`) is no entry to `lookup` and stays as well.
         let host_field = fields
             .next()
-            .filter(|field| !field.starts_with(['#', '@']) && host_field_matches(field, &token));
+            .filter(|field| !is_comment_or_marker(field) && host_field_matches(field, &token));
         match host_field {
             Some(field) if fields.next().is_some() && fields.next().is_some() => {
                 removed.lines += 1;
@@ -584,26 +592,26 @@ fn scan(known_hosts: &str, host: &str, port: u16, key_type: &str, key_b64: &str)
     let mut key_matched = false;
     let mut revoked_hit = false;
 
-    for line in known_hosts.lines() {
-        let mut fields = line_fields(line);
-        let Some(first) = fields.next().filter(|first| !first.starts_with('#')) else {
+    // A `@revoked` line is read a second time, split at any whitespace: pasted
+    // text with a no-break space in it must still revoke its key.
+    let readings = known_hosts.lines().flat_map(|line| {
+        let generous = line
+            .trim_start()
+            .starts_with("@revoked")
+            .then(|| line.split_whitespace().collect());
+        [Some(line_fields(line).collect::<Vec<_>>()), generous]
+    });
+    for fields in readings.flatten() {
+        let mut fields = fields.into_iter();
+        let Some(first) = fields.next() else {
             continue;
         };
 
-        // `@cert-authority`: CA-based trust is not supported. The line is
-        // skipped entirely; it counts neither as a match nor as "host seen".
-        if first == "@cert-authority" {
-            continue;
-        }
-
-        // Any other first field with `@` is no marker and no host field:
-        // OpenSSH skips the line as an "invalid marker", `@REVOKED` and
-        // `@revoked,host` included (measured 2026-12-20 with OpenSSH 10.6p2
-        // and 9.5p2). Read as a host field, `@revoked,host KEY` would trust
-        // KEY without a question. After a no-break space or the like the
-        // field no longer starts with `@`: it is a host list, to OpenSSH too
-        // (measured 2026-12-22), and does trust KEY.
-        if first.starts_with('@') && first != "@revoked" {
+        // `@cert-authority`: CA-based trust is not supported. Any other first
+        // field with `@` is an "invalid marker", which OpenSSH skips too,
+        // `@REVOKED` and `@revoked,host` included (measured 2026-12-20 with
+        // OpenSSH 10.6p2 and 9.5p2). None counts as a match or as "host seen".
+        if first != "@revoked" && is_comment_or_marker(first) {
             continue;
         }
 
@@ -725,7 +733,7 @@ pub fn key_types_for(known_hosts: &str, host: &str, port: u16) -> Vec<String> {
         else {
             continue;
         };
-        if host_field.starts_with(['#', '@']) {
+        if is_comment_or_marker(host_field) {
             continue;
         }
         // A line `lookup` skips as unreadable steers nothing either, as in
@@ -2258,10 +2266,10 @@ mod tests {
         assert_eq!((after.as_slice(), removed.lines), (b"# c\n".as_slice(), 1));
     }
 
-    /// Space and tab separate the fields, as in OpenSSH (`line_fields`); any
-    /// other whitespace belongs to the field it touches. The lines of the
-    /// second group therefore trust no key, refuse none, and both removals
-    /// leave them alone.
+    /// Space and tab separate the fields of an entry, as in OpenSSH
+    /// (`line_fields`); any other whitespace belongs to the field it touches.
+    /// The lines of the second group therefore trust no key, refuse none, and
+    /// both removals leave them alone.
     #[test]
     fn only_space_and_tab_separate_the_fields_as_in_openssh() {
         let host = "node.example.test";
@@ -2305,7 +2313,10 @@ mod tests {
             format!("{host}\u{b}ssh-ed25519 {OTHER_KEY}\n"),
             format!("{host}\rssh-ed25519 {OTHER_KEY}\n"),
             format!("\u{a0}{host} ssh-ed25519 {OTHER_KEY}\n"),
-            format!("@revoked\u{a0}{host} ssh-ed25519 {OTHER_KEY}\n"),
+            // Stricter than OpenSSH, which reads a host list here.
+            format!("\u{a0}@revoked,{host} ssh-ed25519 {OTHER_KEY}\n"),
+            format!("\u{a0}@cert-authority,{host} ssh-ed25519 {OTHER_KEY}\n"),
+            format!("\u{a0}#a,{host} ssh-ed25519 {OTHER_KEY}\n"),
             // The line ends before the key.
             format!("{host} ssh-ed25519 \r\n"),
         ] {
@@ -2315,6 +2326,32 @@ mod tests {
             assert_eq!(without_host(&line, host, 22), (line.clone(), 0));
             let (after, removed) = without_host_entries(line.as_bytes(), host, 22);
             assert_eq!((after.as_slice(), removed.lines), (line.as_bytes(), 0));
+        }
+    }
+
+    /// Whatever whitespace stands in a `@revoked` line, it revokes its key, also
+    /// beside a plain line that trusts it, and no removal takes it.
+    #[test]
+    fn a_revocation_counts_with_any_whitespace_in_it() {
+        let host = "node.example.test";
+        for odd in ["\u{a0}", "\u{2003}", "\u{85}", "\r", "\u{b}", "\u{c}"] {
+            for line in [
+                format!("@revoked{odd}{host} ssh-ed25519 {OTHER_KEY}\n"),
+                format!("@revoked {host}{odd}ssh-ed25519 {OTHER_KEY}\n"),
+                format!("@revoked {host} ssh-ed25519 {OTHER_KEY}{odd}a comment\n"),
+                format!("{odd}@revoked {host} ssh-ed25519 {OTHER_KEY}\n"),
+                format!("{odd}@revoked{odd}a,{host} ssh-ed25519 {OTHER_KEY}\n"),
+            ] {
+                let kh = format!("{host} ssh-ed25519 {OTHER_KEY}\n{line}");
+                assert_eq!(
+                    refusal(&kh, host, 22, "ssh-ed25519", OTHER_KEY),
+                    Refusal::RevokedKey,
+                    "{line:?}"
+                );
+                assert_eq!(without_host(&line, host, 22).1, 0, "{line:?}");
+                let (_, removed) = without_host_entries(line.as_bytes(), host, 22);
+                assert_eq!(removed.lines, 0, "{line:?}");
+            }
         }
     }
 
