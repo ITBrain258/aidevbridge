@@ -1,0 +1,430 @@
+// The scenarios of `run.mjs`. Each one opens the app with its scene, brings it
+// into a state and returns what differs from what it expects. They wait for
+// states and never for a time.
+import { everyState, noHosts, sevenWaiting, twoHosts } from "./scenes.mjs";
+
+/** @typedef {import("../headless-browser.mjs").Page} Page */
+/** @typedef {{ what: string, expected: string, seen: string }} Problem */
+/** @typedef {{ problems: Problem[], known?: string[] }} Result */
+/** @typedef {{ name: string, scene: object, run: (page: Page) => Promise<Result> }} Scenario */
+
+const quote = JSON.stringify;
+
+/** @param {string} what @param {unknown} expected @param {unknown} seen @returns {Problem[]} */
+const compare = (what, expected, seen) =>
+  quote(expected) === quote(seen) ? [] : [{ what, expected: quote(expected), seen: quote(seen) }];
+
+/** One problem for each field that differs.
+ * @param {Record<string, unknown>} expected @param {Record<string, unknown>} seen */
+const compareFields = (expected, seen) => Object.keys(expected).flatMap((key) => compare(key, expected[key], seen[key]));
+
+/** Clicks with the mouse on the element that `expression` finds in the page,
+ * as soon as it is there.
+ * @param {Page} page @param {string} expression */
+async function click(page, expression) {
+  await page.waitFor(`!!(${expression})`);
+  const { x, y } = await page.evaluate(`uiCheck.target(${expression})`);
+  await page.click(x, y);
+}
+
+/** @param {string} selector */
+const one = (selector) => `document.querySelector(${quote(selector)})`;
+/** @param {string} name */
+const named = (name) => `uiCheck.named(${quote(name)})`;
+/** @param {string} host @param {string} name */
+const onCard = (host, name) => `uiCheck.onCard(${quote(host)}, ${quote(name)})`;
+
+/** Both hosts of `twoHosts` are connected and have their list. */
+const TWO_SESSIONS = `document.querySelectorAll(".row-session").length === 2`;
+
+// ---- Which host an action hits --------------------------------------------
+
+/** @typedef {{ name: string, command: string, act: (page: Page, host: string) => Promise<void> }} HostAction */
+
+/** @type {HostAction[]} */
+const hostActions = [
+  {
+    name: "Reload sessions",
+    command: "list_sessions",
+    act: (page, host) => click(page, onCard(host, "Reload sessions")),
+  },
+  {
+    name: "Reload sessions by keyboard",
+    command: "list_sessions",
+    async act(page, host) {
+      await page.press("E", "KeyE", 69, 10);
+      const row = "document.activeElement.dataset.hostId";
+      await page.waitFor(row);
+      for (let i = 0; i < 5 && (await page.evaluate(row)) !== host; i++) await page.press("ArrowDown", "ArrowDown", 40);
+      await page.press("Tab", "Tab", 9);
+      const button = "document.activeElement.textContent";
+      for (let i = 0; i < 5 && (await page.evaluate(button)) !== "Reload sessions"; i++) await page.press("ArrowRight", "ArrowRight", 39);
+      await page.press(" ", "Space", 32);
+    },
+  },
+  {
+    name: "New session",
+    command: "create_session",
+    async act(page, host) {
+      await click(page, onCard(host, "New session"));
+      await page.waitFor(`${one("input[name=cwd]")}?.value === "/home/dev"`);
+      await click(page, named("Create session"));
+    },
+  },
+  {
+    name: "Open a session",
+    command: "open_terminal",
+    act: (page, host) => click(page, `${onCard(host, "Reload sessions")}.closest(".sb-host-block").querySelector(".row-session")`),
+  },
+  {
+    name: "End session",
+    command: "kill_session",
+    async act(page, host) {
+      const row = await page.evaluate(`uiCheck.target(${onCard(host, "Reload sessions")}.closest(".sb-host-block").querySelector(".row-session"))`);
+      await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...row });
+      await click(page, onCard(host, "End session…"));
+      await click(page, onCard(host, "End session"));
+    },
+  },
+  {
+    name: "Disconnect",
+    command: "disconnect_host",
+    act: (page, host) => click(page, onCard(host, "Disconnect")),
+  },
+  {
+    name: "Remove",
+    command: "remove_host",
+    async act(page, host) {
+      await click(page, onCard(host, "More actions"));
+      await click(page, named("Remove…"));
+      await click(page, onCard(host, "Remove"));
+    },
+  },
+];
+
+/** The focus is in a tile of the other host: an action that went by the
+ * active host instead of the card it is on would hit that one.
+ * @param {HostAction} action @param {string} host @param {string} other @returns {Scenario} */
+const hitsItsHost = ({ name, command, act }, host, other) => ({
+  name: `host of an action: ${name} on ${host}`,
+  scene: twoHosts(other),
+  async run(page) {
+    await page.waitFor(TWO_SESSIONS);
+    await click(page, one(".tile-terminal"));
+    await page.waitFor(`${one(".tile.focused .tile-host")}?.textContent === ${quote(other)}`);
+    await page.waitFor(`__CALLS__.some((call) => call.command === "open_terminal" && call.host === ${quote(other)})`);
+    const before = await page.evaluate("__CALLS__.length");
+    await act(page, host);
+    // The status poll of both hosts goes on in the background.
+    const calls = `__CALLS__.slice(${before}).filter((call) => call.host && call.command !== "poll_status")`;
+    await page.waitFor(`${calls}.some((call) => call.command === ${quote(command)})`, `a call of ${command}`);
+    return { problems: compare("hosts called", [host], await page.evaluate(`[...new Set(${calls}.map((call) => call.host))]`)) };
+  },
+});
+
+// ---- The waiting lane at narrow widths ------------------------------------
+
+/** @param {number} width @returns {Scenario} */
+const laneAt = (width) => ({
+  name: `waiting lane at ${width} px`,
+  scene: sevenWaiting(width),
+  async run(page) {
+    const read = () =>
+      page.evaluate(`(() => {
+        const [title, count, more] = [".sb-lane-title", ".sb-lane-count", ".row-lane-more"].map((selector) => document.querySelector(selector));
+        const head = document.querySelector(".sb-lane-head");
+        return {
+          "width of the sidebar": document.querySelector("#sidebar").offsetWidth,
+          title: title.textContent, "title readable": uiCheck.readable(title, head),
+          count: count.textContent, "count readable": uiCheck.readable(count, head),
+          rows: document.querySelectorAll(".row-lane").length,
+          "last row": more.textContent, "last row readable": uiCheck.readable(more),
+        };
+      })()`);
+    const expected = {
+      "width of the sidebar": width,
+      title: "Waiting for you", "title readable": true,
+      count: "7", "count readable": true,
+      rows: 5,
+      "last row": "+2 more", "last row readable": true,
+    };
+    await page.waitFor(`!!${one(".row-lane-more")}`);
+    const problems = compareFields(expected, await read());
+    await click(page, one(".row-lane-more"));
+    await page.waitFor(`${one(".row-lane-more")}.ariaExpanded === "true"`);
+    problems.push(...compareFields({ ...expected, rows: 7, "last row": "Show less" }, await read()));
+    return { problems };
+  },
+});
+
+// ---- The views -------------------------------------------------------------
+
+/** Every pill there is and a New session that is blocked; the scene shows
+ * each of them. */
+const STATES = [
+  ".st-waiting", ".st-busy", ".st-idle", ".st-ended", ".st-unknown", ".st-stale",
+  ".state-pill--connected", ".state-pill--connecting", ".state-pill--disconnected", ".state-pill--failed",
+  '.host-action-btn[aria-disabled="true"]',
+];
+
+/** @param {Page} page */
+async function showEveryState(page) {
+  await page.waitFor(`${quote(STATES)}.every((state) => document.querySelector(state))`, "every state");
+  await click(page, one(".tile-terminal"));
+  await page.waitFor(`!!${one('.row-session[aria-current="true"]')}`);
+}
+
+/** @typedef {{ name: string, scene?: object, open: (page: Page) => Promise<void>, chosen?: Record<string, string> }} View */
+
+/** The views of the app. `chosen`: what is chosen there, and all it was
+ * chosen from; contrast mode drops the tint, so it has to be marked in
+ * another way. @type {View[]} */
+const views = [
+  {
+    name: "the main window",
+    async open(page) {
+      // The pointer is on a row that is not chosen, so that it shows its buttons.
+      await showEveryState(page);
+      const row = await page.evaluate(`uiCheck.target(${one('.row-session:not([aria-current])')})`);
+      await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...row });
+      await page.waitFor(`document.querySelectorAll(".session-kill-btn").length > 1 && !!${named("End session…")}`);
+    },
+    chosen: { ".row-session": '[aria-current="true"]', ".tile": ".focused" },
+  },
+  {
+    name: "the menu of a host",
+    async open(page) {
+      await showEveryState(page);
+      await click(page, onCard("online", "More actions"));
+      await page.waitFor(`!!${named("Remove…")}`);
+    },
+  },
+  {
+    name: "the question before Remove",
+    async open(page) {
+      await showEveryState(page);
+      await click(page, onCard("online", "More actions"));
+      await click(page, named("Remove…"));
+      await page.waitFor(`!!${onCard("online", "Cancel")}`);
+    },
+  },
+  {
+    name: "the icon rail",
+    async open(page) {
+      await showEveryState(page);
+      await click(page, named("Collapse sidebar"));
+      await page.waitFor(`!!${named("Expand sidebar")}`);
+    },
+    chosen: { ".sb-rail-host": '[aria-current="true"]' },
+  },
+  {
+    name: "quick open",
+    scene: twoHosts("alpha"),
+    async open(page) {
+      await page.waitFor(TWO_SESSIONS);
+      await page.press("P", "KeyP", 80, 10);
+      await page.waitFor(`!!${one(".quick-open-option")}`);
+    },
+    chosen: { ".quick-open-option": '[aria-selected="true"]' },
+  },
+  {
+    name: "the dialog New session",
+    scene: twoHosts("alpha"),
+    async open(page) {
+      await page.waitFor(TWO_SESSIONS);
+      await click(page, onCard("alpha", "New session"));
+      await click(page, one(".dir-row"));
+      await page.waitFor(`!!${one('.dir-row[aria-current="true"]')}`);
+    },
+    chosen: { ".dir-row": '[aria-current="true"]' },
+  },
+  {
+    name: "the dialog Add host",
+    scene: twoHosts("alpha"),
+    async open(page) {
+      await click(page, named("Add host"));
+      await page.waitFor(`!!${one("select[name=auth]")}`);
+    },
+  },
+  ...["General", "Appearance", "Terminal", "Shortcuts", "About"].map((section) => ({
+    name: `settings, ${section}`,
+    scene: twoHosts("alpha"),
+    async open(/** @type {Page} */ page) {
+      await click(page, named("Settings"));
+      await click(page, named(section));
+      await page.waitFor(`${one('.settings-tab[aria-selected="true"]')}.textContent === ${quote(section)}`);
+    },
+    chosen: {
+      ".settings-tab": '[aria-selected="true"]',
+      ...(section === "Appearance" ? { ".theme-card": ":has(input:checked)", ".accent-option .accent-dot": ":is(input:checked + *)" } : {}),
+    },
+  })),
+  {
+    name: "the first run",
+    scene: noHosts,
+    open: (page) => page.waitFor(`!!${one("#grid input[name=hostname]")}`),
+  },
+];
+
+/** The dimmed sign of an out-of-date status. Its worst contrast today is
+ * 2.0:1; anything lower is a new finding.
+ * @param {{ name: string, ratio: number }} found */
+const isStaleSign = ({ name, ratio }) => name.includes("ag-stale") && ratio >= 1.9;
+
+/** @param {Page} page @returns {Promise<Result>} */
+async function contrastInEveryVariant(page) {
+  const { low, variants } = await page.evaluate(`(() => { const variants = uiCheck.variants(); return { low: uiCheck.lowContrasts(variants), variants: variants.length }; })()`);
+  return {
+    problems: [...compare("themes x accents", 6 * 7, variants), ...low.filter((found) => !isStaleSign(found)).map(tooLow)],
+    known: low.some(isStaleSign) ? ["stale sign"] : [],
+  };
+}
+
+/** @param {{ kind: string, name: string, least: number, ratio: number, variant: string, count: number }} found @returns {Problem} */
+const tooLow = ({ kind, name, least, ratio, variant, count }) => ({
+  what: `contrast of the ${kind} ${name}`,
+  expected: `at least ${least}:1`,
+  seen: `${ratio.toFixed(2)}:1 in ${variant}, too low ${count} times in all`,
+});
+
+/** The signs drawn by a fill alone. */
+const FILLED_SIGNS = /ag-waiting|ag-busy|ag-ended|ind-on/;
+
+/** @param {Page} page @param {Record<string, string>} chosen @returns {Promise<Result>} */
+async function contrastMode(page, chosen) {
+  await page.send("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }] });
+  await page.waitFor(`matchMedia("(forced-colors: active)").matches`);
+  const { low, covered, usable, swatches, marks } = await page.evaluate(`(() => {
+    // The focus ring has the colour of a selection here.
+    document.activeElement.blur();
+    const names = (list) => list.map(uiCheck.nameOf);
+    const gray = uiCheck.systemColor("GrayText");
+    return {
+      low: uiCheck.lowContrasts([{ base: "graphite", accent: "turquoise" }]),
+      covered: uiCheck.coveredTexts(),
+      usable: names([...document.querySelectorAll("button:disabled, button[aria-disabled='true']")].filter((el) => getComputedStyle(el).color !== gray)),
+      swatches: [".accent-dot", ".theme-preview"].map((selector) => {
+        const colors = [...document.querySelectorAll(selector)].map((el) => getComputedStyle(el).backgroundColor);
+        return { what: selector, expected: colors.length, seen: new Set(colors).size };
+      }),
+      marks: ${quote(Object.entries(chosen))}.map(([selector, one]) => {
+        const all = [...document.querySelectorAll(selector)];
+        const numbers = (list) => list.map((el) => all.indexOf(el) + 1);
+        return { what: selector, expected: numbers(all.filter((el) => el.matches(one))), seen: numbers(uiCheck.outlined(all)) };
+      }),
+    };
+  })()`);
+  const signs = low.filter(({ name }) => FILLED_SIGNS.test(name));
+  return {
+    problems: [
+      ...low.filter((found) => !signs.includes(found)).map(tooLow),
+      ...compare("covered texts", [], covered),
+      ...compare("disabled buttons that look usable", [], usable),
+      ...swatches.flatMap(({ what, expected, seen }) => compare(`colours of ${what}`, expected, seen)),
+      ...marks.flatMap(({ what, expected, seen }) => [...compare(`${what} marked as chosen, by position`, expected, seen), ...(expected.length === 1 ? [] : compare(`chosen ${what}`, 1, expected.length))]),
+    ].map((problem) => ({ ...problem, what: `contrast mode: ${problem.what}` })),
+    known: signs.length > 0 ? ["filled signs"] : [],
+  };
+}
+
+/** What the eye takes as one thing: within it, a name stands for one action.
+ * By class, with the entry in `KNOWN` for a name that occurs on several. */
+const CARDS = { "sb-host-block": "cards without a name", tile: "cards without a name", "sb-session-row": "session rows without a name" };
+/** An empty host card offers the action twice: in its toolbar and as the next
+ * step below "No sessions". */
+const SAME_ACTION = ["button New session"];
+const CONTROLS = ["button", "link", "textbox", "searchbox", "combobox", "listbox", "option", "checkbox", "radio", "switch", "slider", "spinbutton", "tab", "menuitem"];
+
+/** @param {any} node */
+const isControl = ({ ignored, role, properties }) =>
+  !ignored && role.value !== "RootWebArea" &&
+  (CONTROLS.includes(role.value) || properties?.some((/** @type {any} */ { name, value }) => name === "focusable" && value.value));
+
+/** The accessibility tree, and the tag of each element with the card around
+ * it. The browser answers one after the other, and the app can draw a list
+ * anew in between; then the two do not fit and it asks again.
+ * @param {Page} page */
+async function readTree(page) {
+  for (let i = 0; i < 10; i++) {
+    const elements = elementsIn((await page.send("DOM.getDocument", { depth: -1 })).root);
+    const { nodes } = await page.send("Accessibility.getFullAXTree");
+    if (nodes.filter(isControl).every((/** @type {any} */ node) => elements.has(node.backendDOMNodeId))) return { elements, nodes };
+  }
+  throw new Error("the page keeps changing: the accessibility tree does not fit the elements");
+}
+
+/** @typedef {{ id: number, known?: string }} Card */
+
+/** @param {any} root @returns {Map<number, { card: Card, tag: string }>} */
+function elementsIn(root) {
+  const elements = new Map();
+  const visit = (/** @type {any} */ node, /** @type {Card} */ card) => {
+    // The attributes come as one list: name, value, name, value ...
+    const at = (node.attributes ?? []).findIndex((/** @type {string} */ value, /** @type {number} */ i) => i % 2 === 0 && value === "class");
+    const classes = at < 0 ? "" : node.attributes[at + 1];
+    const kind = Object.keys(CARDS).find((name) => classes.split(" ").includes(name));
+    const own = kind ? { id: node.backendNodeId, known: CARDS[kind] } : card;
+    elements.set(node.backendNodeId, { card: own, tag: `<${node.localName} class="${classes}">` });
+    for (const child of node.children ?? []) visit(child, own);
+  };
+  visit(root, { id: 0 });
+  return elements;
+}
+
+/** The names in the accessibility tree: what a screen reader gets.
+ * @param {Page} page @returns {Promise<Result>} */
+async function accessibleNames(page) {
+  const { elements, nodes } = await readTree(page);
+  const byId = new Map(nodes.map((/** @type {any} */ node) => [node.nodeId, node]));
+  const nameOf = (/** @type {any} */ node) => (node.ignored ? "" : (node.name?.value ?? "").trim());
+  /** @type {Problem[]} */
+  const problems = [];
+  /** The cards in which a name occurs, by the nearest named ancestor. @type {Map<string, Card[]>} */
+  const cardsOf = new Map();
+  for (const node of nodes.filter(isControl)) {
+    const { card, tag } = elements.get(node.backendDOMNodeId);
+    const name = `${node.role.value} ${nameOf(node)}`;
+    if (nameOf(node) === "") problems.push({ what: "name of a control", expected: "a name", seen: `none on ${tag}` });
+    let place = byId.get(node.parentId);
+    while (place && nameOf(place) === "") place = byId.get(place.parentId);
+    const key = `${name}, in ${nameOf(place)}`;
+    cardsOf.set(key, [...(cardsOf.get(key) ?? []), card]);
+  }
+  const known = [];
+  for (const [key, cards] of cardsOf) {
+    if (new Set(cards).size > 1) known.push(...cards.flatMap((card) => card.known ?? []));
+    const twice = cards.find((card, i) => cards.indexOf(card) !== i);
+    if (twice === undefined || SAME_ACTION.some((action) => key.startsWith(`${action},`))) continue;
+    const count = cards.filter((card) => card === twice).length;
+    problems.push({ what: "controls with the same name in one place", expected: "one", seen: `${count} x ${key}${twice.id ? `, on ${elements.get(twice.id).tag}` : ""}` });
+  }
+  if (cardsOf.size === 0) problems.push({ what: "controls in the accessibility tree", expected: "some", seen: "none" });
+  return { problems, known };
+}
+
+/** @param {View} view @returns {Scenario} */
+const viewIsReadable = ({ name, scene = everyState, open, chosen = {} }) => ({
+  name: `names, contrast and contrast mode: ${name}`,
+  scene,
+  async run(page) {
+    await open(page);
+    const results = [await accessibleNames(page), await contrastInEveryVariant(page), await contrastMode(page, chosen)];
+    return { problems: results.flatMap(({ problems }) => problems), known: results.flatMap(({ known }) => known) };
+  },
+});
+
+/** What the views show and the check lets pass, each with its reason. A full
+ * run fails when one of them no longer occurs. @type {Record<string, string>} */
+export const KNOWN = {
+  "stale sign": "the sign of an out-of-date status is dimmed to below 3:1; the words next to it (\"As of ...\") are not",
+  "filled signs": "contrast mode drops the signs drawn by a fill; the words next to them stay (docs/abnahme-handarbeit.md)",
+  "cards without a name": "the buttons of every host card and every tile have the same names, and no group in the accessibility tree names the host or the session",
+  "session rows without a name": "the buttons of every session row (\"End session...\", \"Close terminal\") have the same names, and no group in the accessibility tree names the session",
+};
+
+/** @type {Scenario[]} */
+export const scenarios = [
+  ...hostActions.flatMap((action) => [hitsItsHost(action, "alpha", "beta"), hitsItsHost(action, "beta", "alpha")]),
+  ...[208, 240, 320].map(laneAt),
+  ...views.map(viewIsReadable),
+];
