@@ -492,6 +492,12 @@ export class AppState {
     return this.tiles.find((tile) => tile.sessionKey === key) ?? null;
   }
 
+  /** The host whose session this tile shows, `null` without a tile. */
+  hostIdOfTile(id: number | null): string | null {
+    const tile = this.tileById(id);
+    return tile && this.#hostOfKey(tile.sessionKey);
+  }
+
   /** Session of the focused tile, `null` without focus. */
   focusedSessionKey(): string | null {
     return this.tileById(this.focusedTile)?.sessionKey ?? null;

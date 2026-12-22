@@ -1854,6 +1854,31 @@ describe("UI v2 first run, sign-in branch and check list (UI v2 spec §9.3 to §
       expect(invokeMock.mock.calls.filter((c) => c[0] === "connect_host")).toHaveLength(2);
     });
 
+    it("the form starts no attempt while the removal runs; the removal then connects itself", async () => {
+      let answer: (value: { removed: number }) => void = () => {};
+      invokeMock.mockImplementation((command: string, args?: unknown) => {
+        if (command === "connect_host") return Promise.reject({ code: "host_key_changed", message: "The host key of 192.0.2.10 has changed." });
+        if (command === "forget_host_key") return new Promise((resolve) => { answer = resolve; });
+        return scriptedInvoke()(command, args);
+      });
+      const { container } = mount();
+      await flush();
+      chooseAuth(container, "agent");
+      fillForm(container, "192.0.2.10", "ops", "22");
+      submitForm(container);
+      await flush();
+      const area = container.querySelector<HTMLElement>(".first-run-form-key-removal")!;
+      buttonIn(area, "Remove old key…")!.click();
+      await flush();
+      buttonIn(area, "Remove key")!.click();
+      submitForm(container);
+      await flush();
+      expect(invokeMock.mock.calls.filter((c) => c[0] === "connect_host")).toHaveLength(1);
+      answer({ removed: 1 });
+      await flush();
+      expect(invokeMock.mock.calls.filter((c) => c[0] === "connect_host")).toHaveLength(2);
+    });
+
     it("the form's button goes with its error, also when an empty password stops the next attempt", async () => {
       invokeMock.mockImplementation((command: string, args?: unknown) => {
         if (command === "connect_host") return Promise.reject({ code: "host_key_changed", message: "The host key of 192.0.2.10 has changed." });
@@ -1910,6 +1935,10 @@ describe("UI v2 first run, sign-in branch and check list (UI v2 spec §9.3 to §
         } else {
           expect(document.activeElement?.textContent).toBe("Remove old key…");
         }
+        // The removal is over either way, so it no longer holds back an attempt.
+        buttonIn(box, "Retry")!.click();
+        await flush();
+        expect(invokeMock.mock.calls.filter((c) => c[0] === "connect_host")).toHaveLength(2);
         container.remove();
         invokeMock.mockClear();
       }

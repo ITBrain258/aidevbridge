@@ -14,12 +14,13 @@
 // the document between press and release would get no click in Chromium
 // (measured, see sidebar spec 2026-11-14 §2.2 and `requestRender` in
 // sidebar.ts); here none leaves as long as its host exists.
-import { sessionKeyOf, socketOf, type AppState, type Host, type HostState } from "../state/app-state";
+import { socketOf, type AppState, type Host } from "../state/app-state";
 import { waitingSessions } from "../state/attention";
 import { icon, type IconName } from "../icons";
 import { t } from "../i18n/t";
 import type { KeymapAction } from "../keymap";
 import { buildBrandMark } from "./brand-mark";
+import { hostIndicator } from "./host-indicator";
 import { hostInitials } from "./initials";
 import type { SettingsSectionId } from "./settings-dialog";
 import { titleWithShortcut } from "./shortcut-title";
@@ -37,28 +38,13 @@ export interface SidebarRailOptions {
 export interface SidebarRailHandle {
   /** While hidden, the rail does not redraw; when shown, it catches up. */
   setHidden(hidden: boolean): void;
-  /** Puts the focus on the expand button. `false` when the rail is not
-   * visible: hidden, or in the compact view. */
+  /** Puts the focus on the expand button; `false` while the rail is
+   * hidden. */
   focusExpand(): boolean;
   /** Is `node` in the rail? For callers that need to know whether the focus
    * disappears with it. */
   contains(node: Node | null): boolean;
   dispose(): void;
-}
-
-/** Shape and word per host state, as in the pill of the host row
- * (`hostIndicator` in sidebar.ts); Online and Offline in the small size. */
-function hostShape(state: HostState): { cls: string; label: string } {
-  switch (state) {
-    case "connected":
-      return { cls: "ind ind-sm ind-on", label: t("sidebar.pill.connected") };
-    case "disconnected":
-      return { cls: "ind ind-sm ind-off", label: t("sidebar.pill.disconnected") };
-    case "connecting":
-      return { cls: "ind ind-connecting", label: t("sidebar.state.connecting") };
-    case "failed":
-      return { cls: "ind ind-fail", label: t("sidebar.state.failed") };
-  }
 }
 
 interface HostEntry {
@@ -209,12 +195,10 @@ export function mountSidebarRail(after: HTMLElement, state: AppState, opts: Side
   /** Returns how many sessions of this host are waiting. */
   function updateEntry(entry: HostEntry, host: Host, focusedHostId: string | null): number {
     setText(entry.avatar, hostInitials(host.label, host.hostname));
-    // UX spec §5.4, as in the host row: while the app reconnects the host by
-    // itself, the shape of "Offline" stands between two attempts instead of
-    // the triangle, and the word says "Reconnecting…".
+    // UX spec §5.4: while the app reconnects the host by itself, the word
+    // says "Reconnecting…".
     const reconnecting = host.state !== "connected" && state.isHostReconnecting(host.id);
-    const shown: HostState = reconnecting && host.state === "failed" ? "disconnected" : host.state;
-    const { cls, label } = hostShape(shown);
+    const { shown, cls, label } = hostIndicator(host.state, reconnecting, true);
     setAttr(entry.shape, "class", cls);
     setAttr(entry.button, "data-state", shown);
     const waiting = waitingSessions([host], (h, s) => state.isSessionStatusCurrent(h.id, s.name, socketOf(s))).length;
@@ -241,17 +225,6 @@ export function mountSidebarRail(after: HTMLElement, state: AppState, opts: Side
     return waiting;
   }
 
-  /** The host whose session the focused tile shows. Looked up through the
-   * session lists: the tile key stays opaque outside `app-state.ts`. */
-  function hostOfFocusedTile(): string | null {
-    const key = state.focusedSessionKey();
-    if (key === null) return null;
-    for (const host of state.hosts) {
-      if (host.sessions.some((session) => sessionKeyOf(session) === key)) return host.id;
-    }
-    return null;
-  }
-
   function render(): void {
     if (disposed) return;
     if (hidden) {
@@ -269,7 +242,7 @@ export function mountSidebarRail(after: HTMLElement, state: AppState, opts: Side
       entries.delete(hostId);
     }
 
-    const focusedHostId = hostOfFocusedTile();
+    const focusedHostId = state.hostIdOfTile(state.focusedTile);
     let waiting = 0;
     let previous: Element | null = null;
     for (const host of state.hosts) {
@@ -311,9 +284,7 @@ export function mountSidebarRail(after: HTMLElement, state: AppState, opts: Side
     focusExpand() {
       if (disposed || hidden) return false;
       expandButton.focus();
-      // In the compact view the stylesheet takes the rail out of the box
-      // tree; a button without a box takes no focus.
-      return document.activeElement === expandButton;
+      return true;
     },
     contains(node) {
       return node !== null && root.contains(node);

@@ -52,7 +52,7 @@ import { mountSidebar, type KillTarget } from "./views/sidebar";
 import { mountSidebarRail } from "./views/sidebar-rail";
 import { mountSidebarResize } from "./views/sidebar-resize";
 import { mountGrid, type GridHandle } from "./views/grid";
-import { mountFirstRun, type FirstRunHandle } from "./views/first-run";
+import { mountFirstRun, type FirstRunHandle, type FirstRunOptions } from "./views/first-run";
 import { mountHostForm, storedAuthChoice, type AuthChoice, type HostFormValue } from "./views/host-form";
 import {
   changesConnection,
@@ -683,7 +683,7 @@ export function main(): void {
   // connection may keep running meanwhile and may also be set up again. That
   // applies to every edit, because "Save" saves first and disconnects only
   // after success (UX spec §7.7); a reconnect attempt (§5.4) would otherwise
-  // end as `superseded`. Only a removal disconnects the host and lets no new
+  // end as `superseded`. Removing the host, or its old key, lets no new
   // connection start meanwhile.
   const hostChangesInFlight = new Map<string, { keepsConnection: boolean }>();
   interface ControlRepairAttempt {
@@ -1019,18 +1019,28 @@ export function main(): void {
     }
   }
 
+  /** What the first run gets in both places, the grid area and the "Add host"
+   * dialog. */
+  const firstRunOptions: FirstRunOptions = {
+    beforeConnect: () => connectionListenersReady,
+    onRuntimeOwnershipChange: trackRuntimeOwnership,
+    // The control connection counts too: the host check runs on it alone, and
+    // nothing repairs it before the host is saved.
+    isConnectionLost: (runtimeId) => {
+      const pending = pendingRuntimeEvents.get(runtimeId);
+      return pending !== undefined && (pending.lost || (pending.control !== null && pending.control.state !== "ready"));
+    },
+    onHostReady: handleHostReady,
+    onHostSaved: handleHostSaved,
+  };
+
   /** UI v2 spec §9.1: with no saved host, the first run mounts in the grid
    * area, so that the sidebar stays visible. `mountGrid` and `mountFirstRun`
    * never share `elements.grid`: the grid is simply not mounted yet (see the
    * comment at `gridHandle` above; with no hosts there is no tile a dispose
    * could harm). */
   function showFirstRunInGrid(): void {
-    firstRunInGridHandle = mountFirstRun(elements.grid, {
-      beforeConnect: () => connectionListenersReady,
-      onRuntimeOwnershipChange: trackRuntimeOwnership,
-      onHostReady: handleHostReady,
-      onHostSaved: handleHostSaved,
-    });
+    firstRunInGridHandle = mountFirstRun(elements.grid, firstRunOptions);
   }
 
   function showHostsLoadError(message: string): void {
@@ -2027,14 +2037,23 @@ export function main(): void {
    * again. */
   async function onForgetHostKey(hostId: string): Promise<void> {
     const host = state.hosts.find((h) => h.id === hostId);
-    if (!host || host.state !== "failed" || host.errorCode !== "host_key_changed") return;
-    // Read before the call: an edit meanwhile changes the host in place.
-    const name = knownHostsName(host.hostname, host.port);
+    if (!host || host.state !== "failed" || host.errorCode !== "host_key_changed" || hostChangesInFlight.has(hostId)) return;
+    // A connection started before the file is rewritten (a second Enter lands
+    // on Retry) would be refused for the old key once more, and the next
+    // removal would find nothing.
+    hostChangesInFlight.set(hostId, { keepsConnection: false });
     let removed: number;
     try {
       ({ removed } = await invoke<{ removed: number }>("forget_host_key", { hostname: host.hostname, port: host.port }));
     } catch (error) {
-      if (stillRefused(host)) settleKeyRemoval(hostId, String(error), "host_key_changed");
+      settleKeyRemoval(hostId, String(error), "host_key_changed");
+      return;
+    } finally {
+      hostChangesInFlight.delete(hostId);
+    }
+    const name = knownHostsName(host.hostname, host.port);
+    if (removed === 0) {
+      settleKeyRemoval(hostId, t("hostKeyRemove.nothing", { host: name }), "host_key_rejected");
       return;
     }
     // A password host starts no attempt without its password
@@ -2044,18 +2063,14 @@ export function main(): void {
       h.authKind === "password"
         ? settleKeyRemoval(h.id, t("hostKeyRemove.removedPassword", { host: name }), "password_required")
         : settleKeyRemoval(h.id, t("hostKeyRemove.removedRetry", { host: name }), "host_key_rejected");
-    if (removed > 0) {
-      // The entries were also those of every other saved host with this name
-      // and port (another user, say): it needs no removal any more.
-      const sameName = (h: Host): boolean => knownHostsName(h.hostname, h.port).toLowerCase() === name.toLowerCase();
-      state.hosts.filter((h) => h !== host && sameName(h) && stillRefused(h)).forEach(settleRemoved);
-    }
-    // Something else happened to the host meanwhile (a Retry, an edit, a
-    // removal): it decides now.
-    if (!stillRefused(host)) return;
-    if (removed > 0 && host.authKind === "password") settleRemoved(host);
-    else if (removed > 0) void onConnectHost(hostId);
-    else settleKeyRemoval(hostId, t("hostKeyRemove.nothing", { host: name }), "host_key_rejected");
+    // The entries were also those of every other saved host with this name
+    // and port (another user, say): it needs no removal any more.
+    state.hosts
+      .filter((h) => h !== host && h.state === "failed" && h.errorCode === "host_key_changed"
+        && knownHostsName(h.hostname, h.port).toLowerCase() === name.toLowerCase())
+      .forEach(settleRemoved);
+    if (host.authKind === "password") settleRemoved(host);
+    else void onConnectHost(hostId);
   }
 
   /** The host stays failed with the result as its message. A change from
@@ -2064,10 +2079,6 @@ export function main(): void {
   function settleKeyRemoval(hostId: string, text: string, code: string): void {
     state.setHostState(hostId, "failed", text, code);
     announce(text);
-  }
-
-  function stillRefused(host: Host): boolean {
-    return state.hosts.includes(host) && host.state === "failed" && host.errorCode === "host_key_changed";
   }
 
   function onReloadSessions(hostId: string): void {
@@ -2432,13 +2443,7 @@ export function main(): void {
     openDialog({ title: t("firstRun.heading") }, (container) =>
       // `compact` (UI v2 spec §9.6): no logo, name, tagline or requirements
       // line here; the dialog header already carries the title.
-      mountFirstRun(container, {
-        onHostReady: handleHostReady,
-        onHostSaved: handleHostSaved,
-        compact: true,
-        beforeConnect: () => connectionListenersReady,
-      onRuntimeOwnershipChange: trackRuntimeOwnership,
-      }),
+      mountFirstRun(container, { ...firstRunOptions, compact: true }),
     );
   }
 
@@ -2666,16 +2671,6 @@ export function main(): void {
     if (state.focusedTile !== null) gridHandle?.revealTile(state.focusedTile);
   }
 
-  /** The host of the session in this tile; `null` without a tile. Compared
-   * through `sessionKeyOf()` rather than by splitting the string: outside
-   * `app-state.ts` the key is an opaque value (the same pattern as
-   * `grid.ts`'s `resolveSession`). */
-  function hostIdOfTile(id: number | null): string | null {
-    const key = state.tileById(id)?.sessionKey;
-    if (!key) return null;
-    return state.hosts.find((h) => h.sessions.some((s) => sessionKeyOf(s) === key))?.id ?? null;
-  }
-
   /** The target host of Ctrl+Shift+N (UX spec §7.9), the first that applies:
    *  1. the host of the focused occupied tile,
    *  2. the host of the occupied tile focused last (recorded in `AppState`;
@@ -2685,7 +2680,7 @@ export function main(): void {
    * Otherwise `null`. A host from 1 or 2 need not be connected: then
    * `onNewSession` says what to do. */
   function newSessionTargetHostId(): string | null {
-    const fromTile = hostIdOfTile(state.focusedTile) ?? hostIdOfTile(state.lastFocusedOccupiedTile());
+    const fromTile = state.hostIdOfTile(state.focusedTile) ?? state.hostIdOfTile(state.lastFocusedOccupiedTile());
     if (fromTile !== null) return fromTile;
     // `sidebarHandle` is declared further down; this runs only after the
     // mount, from a key press or a click (the same pattern as
@@ -2721,16 +2716,17 @@ export function main(): void {
   let sidebarCollapsed = false;
 
   /** Shows the icon rail exactly when the sidebar is collapsed and the
-   * setting wants it (sidebar spec 2026-11-14 §2.2). The class on `#app`
-   * gives the rail the first column, and `hidden` takes it out of the box
-   * tree and the tab order; both are set only here. Returns whether the grid
-   * area changed. */
+   * setting wants it (sidebar spec 2026-11-14 §2.2), and never in the compact
+   * view, where the switch in the top bar opens the sidebar. The class on
+   * `#app` gives the rail the first column, and `hidden` takes it out of the
+   * box tree and the tab order; both are set only here. Returns whether the
+   * grid area changed. */
   function applySidebarRail(): boolean {
     // Without the rail only the keyboard leads back; styles.css then takes
     // the collapse button out of the footer, so that no click or tap removes
     // the sidebar in a way the same hand cannot undo.
     elements.app.classList.toggle("sidebar-no-rail", !sidebarRail);
-    const show = sidebarCollapsed && sidebarRail;
+    const show = sidebarCollapsed && sidebarRail && !compactShell?.isCompact();
     if (elements.app.classList.contains("sidebar-rail") === show) return false;
     elements.app.classList.toggle("sidebar-rail", show);
     sidebarRailHandle.setHidden(!show);
@@ -3156,8 +3152,12 @@ export function main(): void {
       state,
       waitingCount: () => waitingSessions(state.hosts, statusCurrent).length,
       focusedLabel: focusedSessionLabel,
+      onCompactChange: () => {
+        applySidebarRail();
+        gridHandle?.refit();
+      },
     });
-    touchKeys = mountTouchKeysBar(elements.app, (key) => gridHandle?.sendTouchKey(key));
+    touchKeys = mountTouchKeysBar(elements.app, state, (key) => gridHandle?.sendTouchKey(key));
   }
 
   // --- Errors nobody caught ---------------------------------------------

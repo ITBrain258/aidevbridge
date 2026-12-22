@@ -19,10 +19,11 @@
 // tests look for and which gives the text buttons their hover underline
 // (styles.css).
 
-import { AppState, isOpenable, sessionKeyOf, socketOf, type Host, type HostState, type NewSessionBlock, type Session, type SessionSocket } from "../state/app-state";
+import { AppState, isOpenable, sessionKeyOf, socketOf, type Host, type NewSessionBlock, type Session, type SessionSocket } from "../state/app-state";
 import { waitingSessions } from "../state/attention";
 import { computeMenuPosition } from "./menu-position";
 import { buildCredentialField, type CredentialField } from "./credential-field";
+import { hostIndicator } from "./host-indicator";
 import { mountHostForm, storedAuthChoice, type AuthChoice, type HostFormHandle } from "./host-form";
 import { hostInitials } from "./initials";
 import { appVersion, appVersionLine } from "../version";
@@ -221,24 +222,6 @@ function appendIconLabel(button: HTMLButtonElement, label: string, iconName: Ico
   text.className = "ab-visually-hidden";
   text.textContent = label;
   button.appendChild(text);
-}
-
-/** The pill says "Online" and "Offline", not "Connected" and "Disconnected":
- * next to the long words the host name would have too little room in a sidebar
- * of 240 px, and IP addresses would be cut off (implementation addendum of the
- * UI v2 spec). The keys `sidebar.pill.*` contain the pill words. "Connecting…"
- * and "Failed" are short already and keep their own keys. */
-function hostIndicator(state: HostState): { cls: string; label: string } {
-  switch (state) {
-    case "connected":
-      return { cls: "ind ind-on", label: t("sidebar.pill.connected") };
-    case "disconnected":
-      return { cls: "ind ind-off", label: t("sidebar.pill.disconnected") };
-    case "connecting":
-      return { cls: "ind ind-connecting", label: t("sidebar.state.connecting") };
-    case "failed":
-      return { cls: "ind ind-fail", label: t("sidebar.state.failed") };
-  }
 }
 
 /** A locked input is a state of its OWN with its own shape (a triangle, not
@@ -1883,14 +1866,11 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
       // channels (`appendIndicator` writes both) with a surface of their own
       // around them. The class names the state too, so that `styles.css`
       // can fill the pill differently per state without a second switch.
-      //
-      // UX spec §5.4: while reconnecting, the pill shows "Offline" between
-      // two attempts instead of the red "Failed"; the quiet line below says
-      // that the app tries again by itself.
-      const pillState: HostState = reconnecting && host.state === "failed" ? "disconnected" : host.state;
-      const { cls, label: stateLabel } = hostIndicator(pillState);
+      // While reconnecting, the quiet line below says that the app tries
+      // again by itself.
+      const { shown, cls, label: stateLabel } = hostIndicator(host.state, reconnecting);
       const pill = document.createElement("span");
-      pill.className = `state-pill state-pill--${pillState}`;
+      pill.className = `state-pill state-pill--${shown}`;
       appendIndicator(pill, cls, stateLabel);
       meta.appendChild(pill);
     }
@@ -2196,13 +2176,6 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     return row?.dataset.hostId ?? null;
   }
 
-  /** The host of the session in the focused tile, else null. */
-  function hostOfFocusedTile(): string | null {
-    const key = state.focusedSessionKey();
-    if (key === null) return null;
-    return state.hosts.find((h) => h.sessions.some((s) => sessionKeyOf(s) === key))?.id ?? null;
-  }
-
   /** The active host. With the focus in the open `⋯` menu it is the menu's
    * host; with the focus in the list, the host of the roving pointer; else
    * the host of the focused tile; else the host of the roving pointer (which
@@ -2215,7 +2188,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     // instead of the menu's host.
     if (menuEl !== null && active instanceof Node && menuEl.contains(active)) return openMenuHostId;
     const focusInList = active instanceof HTMLElement && list.contains(active);
-    return focusInList ? owningHostId() : (hostOfFocusedTile() ?? owningHostId());
+    return focusInList ? owningHostId() : (state.hostIdOfTile(state.focusedTile) ?? owningHostId());
   }
 
   // --- A press in the list --------------------------------------------------
