@@ -66,8 +66,8 @@
     "files": [
       {
         "path": ".github/workflows/android.yml",
-        "bytes": 28675,
-        "sha256": "ccdf288498ed3de6da5aa2d560d1d06c77d2165a55ff769c27fef7d5574b2343"
+        "bytes": 29423,
+        "sha256": "84a8237988668caaecde52db8335173c8613ee3b89a7d5acaed00d5662cc26ae"
       },
       {
         "path": "Cargo.lock",
