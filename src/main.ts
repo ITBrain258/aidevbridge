@@ -30,7 +30,6 @@ import {
   type NewSessionBlock,
   type OpenResult,
   type Session,
-  type SessionListError,
   type SessionSocket,
 } from "./state/app-state";
 import { MAX_TILES, MAX_TILES_PER_HOST } from "./state/tile-assignment";
@@ -38,7 +37,8 @@ import {
   nextWaitingSession,
   waitingSessions,
 } from "./state/attention";
-import { createSelfRepair, type RepairOutcome, type SessionConnection } from "./state/self-repair";
+import { createSelfRepair, type RepairOutcome } from "./state/self-repair";
+import { createSessionLists, sessionListError, type SessionConnection } from "./state/session-lists";
 import { createHostReconnector, isRetryableConnectError, type ReconnectAttemptResult } from "./state/reconnect";
 import { connectInOrder, createWorkspaceSync, withRecentDir } from "./state/workspace";
 import { installKeyboard } from "./keyboard";
@@ -63,12 +63,6 @@ import type {
   ControlStateEventDto,
   HostEntry,
   SessionListDto,
-  SessionListErrorDto,
-  SessionListItemDto,
-  SocketPollDto,
-  SocketSessionsDto,
-  StatusPollDto,
-  StatusPollsDto,
 } from "./views/types";
 import { applyTheme, currentTheme, onThemeApplied, readCachedTheme } from "./theme";
 import type { FontSizeChange } from "./keymap";
@@ -184,30 +178,13 @@ function settingsFromEntry(entry: HostEntry): HostSettings {
  * a word (`app-state.ts`). So no caller should ever be able to feed a
  * function the wrong ID space.
  *
- * Outside this file, `grid.ts::reconcile` passes the runtime ID to
+ * Outside this file, `state/session-lists.ts` and `state/self-repair.ts`
+ * translate the same way, and `grid.ts::reconcile` passes the runtime ID to
  * `mountTerminal`; below that boundary every call means a live connection
  * (see `ResolvedSession.runtimeHostId`). */
 
-/** The poll rhythm per host (UX spec §5.2): the next poll starts this long
- * after the start of the previous one ... */
-const SESSION_STATUS_POLL_MS = 2000;
-/** ... but at least this long after its end. */
-const SESSION_STATUS_POLL_GAP_MS = 500;
 /** Clears the background work of the running `main()`; set there. */
 let stopBackgroundWork: (() => void) | null = null;
-
-/** A `list_sessions` whose own socket failed (standard-socket spec 2026-10-25
- * §7): the backend's error and the default socket's list from the same
- * answer, which the error path of `refreshSessions` still writes (§6.2). */
-class SessionListFailure {
-  readonly dto: SessionListErrorDto;
-  readonly defaultPart: SocketSessionsDto | null;
-
-  constructor(dto: SessionListErrorDto, defaultPart: SocketSessionsDto | null) {
-    this.dto = dto;
-    this.defaultPart = defaultPart;
-  }
-}
 
 /** Stops the per-host status polls, the self-repair and reconnect timers with
  * their window listeners, disposes the grid (its quiet reattach timers), and
@@ -242,6 +219,10 @@ export function main(): void {
   // overlays lie OUTSIDE `elements.grid` (`openDialog` in `views/dialog.ts`)
   // and do not displace the grid.
   let gridHandle: GridHandle | null = null;
+
+  /** This run was torn down (`stopBackgroundWork`): what still arrives
+   * belongs to no view any more. */
+  let backgroundStopped = false;
 
   // Android spec 2026-10-27 §5.1 and §5.2: set only on Android, see
   // `mountCompactShell` further down.
@@ -360,6 +341,32 @@ export function main(): void {
   // Only explicitly owned, not-yet-handed-over runtimes can retain early events.
   // Ready host state owns them after handoff; release removes the entire record.
   const pendingRuntimeEvents = new Map<string, { lost: boolean; control: ControlStateEventDto | null }>();
+
+  const sessionLists = createSessionLists({
+    state,
+    connectGeneration: (hostId) => connectGenerationByHostId.get(hostId) ?? 0,
+    // Only now do the sessions exist: the saved tiles of this host take their
+    // places (UX spec §7.2), and a session asked for by a click opens (§7.3).
+    // The order is deliberate: saved tiles keep their place, and the user's
+    // choice then takes the next free one.
+    onListed: (hostId) => {
+      workspaceSync.hostListed(hostId);
+      openSessionAfterConnect(hostId);
+    },
+  });
+  const {
+    sessionConnection,
+    isCurrentConnection,
+    refreshSessions,
+    listedGeneration,
+    mutateSessions,
+    beginListRead,
+    listSessions,
+    recordSessionListSuccess,
+    writeSessionRecords,
+    scheduleStatusPoll,
+    stopStatusPoll,
+  } = sessionLists;
 
   function trackRuntimeOwnership(runtimeId: string, owned: boolean): void {
     if (owned) pendingRuntimeEvents.set(runtimeId, { lost: false, control: null });
@@ -654,415 +661,6 @@ export function main(): void {
     if (backgroundStopped) return;
     state.upsertHost(hostFromEntry(entry));
     ensureGridMounted();
-  }
-
-  /** List errors describe inventory freshness, never terminal transport health. */
-  type SessionRefresh = { ok: true } | { ok: false; error: string };
-
-  function sessionListError(error: unknown): SessionListError {
-    const raw = error instanceof SessionListFailure ? error.dto : error;
-    const dto = raw as Partial<SessionListErrorDto> | null;
-    return {
-      message: typeof dto?.message === "string" ? dto.message : String(raw),
-      ...(typeof dto?.code === "string" ? { code: dto.code } : {}),
-      ...(typeof dto?.control_generation === "number" && Number.isSafeInteger(dto.control_generation)
-        ? { controlGeneration: dto.control_generation } : {}),
-    };
-  }
-
-  /** A refresh must overwrite neither a newer list nor a create or kill
-   * sequence in flight. The revision goes up when a mutation starts and on
-   * every write of the session list. */
-  const sessionListVersionByHostId = new Map<string, number>();
-  // A successful snapshot is also a sign of life. A probe error from a probe
-  // started before it must not replace this newer sign of life.
-  const successfulSessionLists = new WeakMap<Host, number>();
-
-  function recordSessionListSuccess(host: Host): void {
-    successfulSessionLists.set(host, (successfulSessionLists.get(host) ?? 0) + 1);
-  }
-
-  function sessionConnection(hostId: string): SessionConnection | null {
-    const host = state.hosts.find((candidate) => candidate.id === hostId);
-    if (!host || host.state !== "connected" || !host.runtimeId) return null;
-    return { host, runtimeId: host.runtimeId, generation: connectGenerationByHostId.get(hostId) ?? 0 };
-  }
-
-  // Each answer belongs to the connection it was requested on. Errors for a
-  // host row that was removed or connected again are stale as well.
-  function isCurrentConnection(connection: SessionConnection): boolean {
-    const { host, runtimeId, generation } = connection;
-    return (
-      state.hosts.includes(host) &&
-      host.state === "connected" &&
-      host.runtimeId === runtimeId &&
-      (connectGenerationByHostId.get(host.id) ?? 0) === generation
-    );
-  }
-
-  /** The situation in which a read of the session list began. */
-  interface ListRead {
-    /** The connection is no longer the same, or the control generation has
-     * changed: the answer no longer belongs to the current state. */
-    superseded(): boolean;
-    /** Like `superseded()`, and also after a list that has succeeded since,
-     * or for an error of another control generation. Such a failure says
-     * nothing about the current list any more. */
-    failureSuperseded(failure: SessionListError): boolean;
-  }
-
-  /** Call right before `list_sessions` or `poll_status`: both checks
-   * compare with the state of that moment. */
-  function beginListRead(hostId: string, connection: SessionConnection): ListRead {
-    const controlGeneration = state.controlForHost(hostId).generation;
-    const lastSuccess = successfulSessionLists.get(connection.host) ?? 0;
-    const superseded = (): boolean =>
-      !isCurrentConnection(connection) || state.controlForHost(hostId).generation !== controlGeneration;
-    return {
-      superseded,
-      failureSuperseded: (failure) =>
-        superseded() ||
-        (successfulSessionLists.get(connection.host) ?? 0) !== lastSuccess ||
-        (failure.controlGeneration !== undefined && failure.controlGeneration !== controlGeneration),
-    };
-  }
-
-  const sessionMutations = new Map<string, { connection: SessionConnection; tail: Promise<void> }>();
-  const overlayStatusInFlight = new Set<string>();
-
-  /** Create and kill, each with the list read after it, form one sequence
-   * per connection. So the list of an earlier mutation cannot remove a tile
-   * created later. A new connection does not wait for the old sequence. */
-  function mutateSessions(connection: SessionConnection, operation: () => Promise<void>): Promise<void> {
-    const hostId = connection.host.id;
-    const controlGeneration = state.controlForHost(hostId).generation;
-    sessionListVersionByHostId.set(hostId, (sessionListVersionByHostId.get(hostId) ?? 0) + 1);
-    const previous = sessionMutations.get(hostId);
-    const ready = previous && isCurrentConnection(previous.connection) ? previous.tail : Promise.resolve();
-    const tail = ready.then(async () => {
-      if (isCurrentConnection(connection)) await operation();
-    }).finally(() => {
-      if (sessionMutations.get(hostId)?.tail !== tail) return;
-      sessionMutations.delete(hostId);
-      // A repaired control's ready refresh may have completed while this older
-      // mutation still owned the inventory. Reconcile once after releasing it.
-      const control = state.controlForHost(hostId);
-      if (isCurrentConnection(connection) && control.generation !== controlGeneration &&
-        control.state === "ready" && state.sessionListForHost(hostId).status !== "current") {
-        void refreshSessions(hostId);
-      }
-    });
-    sessionMutations.set(hostId, { connection, tail });
-    return tail;
-  }
-
-  /** The control generation under which the session list of the current
-   * connection was last written. A new connection starts at 0, like the
-   * backend. The list is loaded again only for another generation (UX spec
-   * §5.2). */
-  const listedGenerations = new Map<string, { runtimeId: string | null; generation: number }>();
-
-  function listedGeneration(host: Host): number {
-    const listed = listedGenerations.get(host.id);
-    return listed && listed.runtimeId === host.runtimeId ? listed.generation : 0;
-  }
-
-  /** Membership, numeric identity and status in ONE state write: attention
-   * and a tile that mounts on this notification must already see the ids and
-   * the status, not the name-only intermediate state. */
-  function writeSessionRecords(hostId: string, listed: SessionListDto): void {
-    const host = state.hosts.find((candidate) => candidate.id === hostId);
-    if (!host) return;
-    // Every caller writes only under the generation it asked under.
-    listedGenerations.set(hostId, { runtimeId: host.runtimeId, generation: state.controlForHost(hostId).generation });
-    sessionListVersionByHostId.set(hostId, (sessionListVersionByHostId.get(hostId) ?? 0) + 1);
-    state.setSessionRecords(hostId, sessionRecords(listed.own.sessions), Date.now());
-    writeDefaultSessions(hostId, listed.default);
-    // Every accepted list ends up here, whatever path it took. Only now do
-    // the sessions exist: the saved tiles of this host take their places (UX
-    // spec §7.2), and a session asked for by a click opens (§7.3). The order
-    // is deliberate: saved tiles keep their place, and the user's choice then
-    // takes the next free one.
-    workspaceSync.hostListed(hostId);
-    openSessionAfterConnect(hostId);
-  }
-
-  function sessionRecords(items: SessionListItemDto[]): Parameters<AppState["setSessionRecords"]>[1] {
-    return items.map((item) => ({
-      name: item.display_name,
-      sessionId: item.session_id,
-      serverPid: item.server_pid,
-      serverStartTime: item.server_start_time,
-      windowId: item.window_id,
-      paneId: item.pane_id,
-      panePid: item.pane_pid,
-      status: item.status,
-      statusReason: item.status_reason,
-      unverified: item.unverified,
-      attached: item.session_attached ?? null,
-    }));
-  }
-
-  /** The default socket's list (standard-socket spec 2026-10-25 §6.2, §7):
-   * its error applies only to it; with the switch off, the host has no
-   * sessions there. If the part is missing although the switch is on now,
-   * the request went out while the switch was still off (Rust leaves it out
-   * only then), and its state stays as it was. A server version that has not
-   * been measured gives an empty group. */
-  function writeDefaultSessions(hostId: string, listed: SocketSessionsDto | null): void {
-    if (listed === null) {
-      if (!showsDefaultSocket(hostId)) {
-        state.setUnsupportedDefaultVersion(hostId, null);
-        state.clearSocket(hostId, "default");
-      }
-      return;
-    }
-    if (listed.error) {
-      state.setSessionListError(hostId, sessionListError(listed.error), "default");
-      return;
-    }
-    state.setUnsupportedDefaultVersion(hostId, listed.unsupported_version);
-    // For the window size notice, `attached` counts only OTHER clients: when
-    // the app shows the session right now, one of them is its own.
-    const records = sessionRecords(listed.sessions).map((record) => {
-      const shown = state.tileForSession(sessionKey(hostId, record.name, "default")) !== null;
-      const attached = record.attached == null ? null : Math.max(0, record.attached - (shown ? 1 : 0));
-      return { ...record, attached };
-    });
-    state.setSessionRecords(hostId, records, Date.now(), "default");
-  }
-
-  /** The switch "Show tmux sessions" (standard-socket spec 2026-10-25 §10,
-   * item 1): when it is off, the app does not read this host's default socket
-   * at all. When it is missing, it counts as on. */
-  function showsDefaultSocket(hostId: string): boolean {
-    return state.hosts.find((host) => host.id === hostId)?.showDefaultSocket !== false;
-  }
-
-  function includeDefaultArg(hostId: string): { includeDefault?: true } {
-    return showsDefaultSocket(hostId) ? { includeDefault: true } : {};
-  }
-
-  /** Status overlay only, via the slim poll_status query; membership of the
-   * sidebar list stays with writeSessionRecords (connect/create/kill/reload).
-   * Per socket (standard-socket spec 2026-10-25 §6.3): a failure of the
-   * default socket makes only that socket's sessions stale. The answer is
-   * always Rust `commands::StatusPollsDto` with `own`, and with `default`
-   * only when the default socket was asked for. */
-  async function overlaySessionStatus(hostId: string): Promise<void> {
-    if (!document.getElementById("app")) return;
-    const connection = sessionConnection(hostId);
-    if (!connection) return;
-    if (overlayStatusInFlight.has(hostId)) return;
-    const mutation = sessionMutations.get(hostId);
-    if (mutation && isCurrentConnection(mutation.connection)) return;
-    overlayStatusInFlight.add(hostId);
-    const read = beginListRead(hostId, connection);
-    const version = sessionListVersionByHostId.get(hostId) ?? 0;
-    try {
-      const polls = await invoke<StatusPollsDto>("poll_status", { hostId: connection.runtimeId, ...includeDefaultArg(hostId) });
-      if (!document.getElementById("app")) return;
-      if (read.superseded()) return;
-      if ((sessionListVersionByHostId.get(hostId) ?? 0) !== version) return;
-      const mutationAfter = sessionMutations.get(hostId);
-      if (mutationAfter && isCurrentConnection(mutationAfter.connection)) return;
-      applyStatusPoll(hostId, polls.own, "app");
-      if (polls.default) {
-        applyStatusPoll(hostId, polls.default, "default");
-        const poll = polls.default.poll;
-        if (poll?.complete) reloadDefaultListOnNews(hostId, poll);
-      }
-    } catch {
-      // A failed poll must not rewrite the list or invent ended. It does make
-      // the shown values history until a later query succeeds (MVP spec
-      // §4.6).
-      if (isCurrentConnection(connection)) {
-        state.markStatusStale(hostId);
-        state.markStatusStale(hostId, "default");
-      }
-    } finally {
-      overlayStatusInFlight.delete(hostId);
-    }
-  }
-
-  function applyStatusPoll(hostId: string, result: SocketPollDto, socket: SessionSocket): void {
-    const poll = result.poll;
-    if (!poll?.complete) {
-      // A failed socket, or an unmeasured tmux version that answers without
-      // numeric rows: nothing is observed, so shown live values become
-      // history, not guesses.
-      state.markStatusStale(hostId, socket);
-      return;
-    }
-    state.patchSessionStatus(
-      hostId,
-      poll.sessions.map((row) => ({
-        // Numeric rows never bind by name (patchSessionStatus).
-        name: "",
-        sessionId: row.session_id,
-        serverPid: poll.server_pid,
-        serverStartTime: poll.server_start_time,
-        status: row.status,
-        statusReason: row.status_reason,
-      })),
-      Date.now(),
-      // UX spec §5.2: when a source failed, its "unknown" overwrites no live
-      // value; the old value stays, marked as stale.
-      { keepUnknown: !poll.agents_ok || !poll.titles_ok, ...(socket === "default" ? { socket } : {}) },
-    );
-  }
-
-  /** Standard-socket spec 2026-10-25 §6.3: sessions of the default socket
-   * are created outside the app. When its poll shows an unknown session ID
-   * or a new server, the app loads the list again, at most every 10 s per
-   * host. If a server runs there whose version the app does not support, its
-   * sessions are never in the list; then only a new server causes a reload,
-   * or the reloading would never end. */
-  const DEFAULT_LIST_RELOAD_MS = 10_000;
-  const defaultListReloads = new Map<string, number>();
-  /** The server of the last complete poll of the default socket. */
-  const defaultPollServers = new Map<string, string>();
-
-  function reloadDefaultListOnNews(hostId: string, poll: StatusPollDto): void {
-    const host = state.hosts.find((candidate) => candidate.id === hostId);
-    if (!host) return;
-    const polled = poll.server_pid === null ? null : `${poll.server_pid}:${poll.server_start_time}`;
-    const previous = defaultPollServers.get(hostId);
-    if (polled === null) defaultPollServers.delete(hostId);
-    else defaultPollServers.set(hostId, polled);
-    const known = host.sessions.filter((session) => socketOf(session) === "default");
-    const ids = new Set(known.map((session) => session.sessionId).filter((id) => id != null));
-    const server = known.find((session) => session.serverPid != null && session.serverStartTime != null);
-    const listedServer = server === undefined ? undefined : `${server.serverPid}:${server.serverStartTime}`;
-    const newServer =
-      polled !== null &&
-      ((listedServer !== undefined && listedServer !== polled) || (previous !== undefined && previous !== polled));
-    const unknownSession =
-      state.unsupportedDefaultVersion(hostId) === null && poll.sessions.some((row) => !ids.has(row.session_id));
-    if (!newServer && !unknownSession) return;
-    const now = Date.now();
-    const last = defaultListReloads.get(hostId);
-    if (last !== undefined && now - last < DEFAULT_LIST_RELOAD_MS) return;
-    defaultListReloads.set(hostId, now);
-    void refreshSessions(hostId);
-  }
-
-  // The poll rhythm per host (UX spec §5.2): the next poll starts 2 s after
-  // the start of the previous one, at the earliest 0.5 s after its end; two
-  // polls of one host never run at the same time. Measured from the end, the
-  // interval grew with every query's duration, to about 4.5 s under four
-  // flooding tiles (UX spec §5.2). While `list_sessions` runs for the host,
-  // the poll skips; the list never waits for the poll. Every connection
-  // starts the chain, and without a connection it ends by itself.
-  let backgroundStopped = false;
-  const pollTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  const pollStarts = new Map<string, number>();
-  const listsInFlight = new Map<string, number>();
-
-  function scheduleStatusPoll(hostId: string): void {
-    if (backgroundStopped || pollTimers.has(hostId)) return;
-    const started = pollStarts.get(hostId);
-    // The upper bound applies only when the clock was set back since
-    // `started`; otherwise the host's poll would pause by that amount.
-    const delay = started === undefined
-      ? SESSION_STATUS_POLL_MS
-      : Math.min(
-        SESSION_STATUS_POLL_MS,
-        Math.max(SESSION_STATUS_POLL_GAP_MS, started + SESSION_STATUS_POLL_MS - Date.now()),
-      );
-    pollTimers.set(hostId, setTimeout(() => {
-      pollTimers.delete(hostId);
-      void runStatusPoll(hostId);
-    }, delay));
-  }
-
-  async function runStatusPoll(hostId: string): Promise<void> {
-    if (!sessionConnection(hostId)) return;
-    // A skipped poll counts as a beat too: while a list runs, the poll looks
-    // again every 2 s.
-    pollStarts.set(hostId, Date.now());
-    try {
-      if (!listsInFlight.has(hostId)) await overlaySessionStatus(hostId);
-    } finally {
-      if (sessionConnection(hostId)) scheduleStatusPoll(hostId);
-    }
-  }
-
-  function stopStatusPoll(hostId: string): void {
-    const timer = pollTimers.get(hostId);
-    if (timer !== undefined) clearTimeout(timer);
-    pollTimers.delete(hostId);
-    pollStarts.delete(hostId);
-    // The server of an earlier connection is not a "new" one for the next.
-    defaultPollServers.delete(hostId);
-    defaultListReloads.delete(hostId);
-  }
-
-  /** `list_sessions` on the live connection; the poll pauses meanwhile. The
-   * answer is always Rust `commands::SessionListDto` (standard-socket spec
-   * 2026-10-25 §6.2), every row with all fields. */
-  async function listSessions(hostId: string, runtimeId: string): Promise<SessionListDto> {
-    listsInFlight.set(hostId, (listsInFlight.get(hostId) ?? 0) + 1);
-    try {
-      const listed = await invoke<SessionListDto>("list_sessions", { hostId: runtimeId, ...includeDefaultArg(hostId) });
-      // The own socket decides whether the list succeeded (standard-socket
-      // spec 2026-10-25 §7): its error takes the path of every failed call.
-      // The default socket's list goes along with the error, so that an error
-      // path can still write it, since an error of one socket leaves the
-      // other's list valid (§6.2). `refreshSessions` writes it; after a create
-      // or a kill it stays as it was.
-      if (listed.own.error) throw new SessionListFailure(listed.own.error, listed.default);
-      return listed;
-    } finally {
-      const left = (listsInFlight.get(hostId) ?? 1) - 1;
-      if (left > 0) listsInFlight.set(hostId, left);
-      else listsInFlight.delete(hostId);
-    }
-  }
-
-  /** `hostId` is the SETTINGS ID; the translation to the runtime ID happens
-   * in here and nowhere else. This function uses both spaces at once:
-   * `list_sessions` means the live connection, `writeSessionRecords` and
-   * `sessionListVersionByHostId` mean the saved host. One parameter for both
-   * would be the one place where a caller COULD pass the wrong space, so it
-   * takes the space the rest of the program thinks in.
-   *
-   * Without a live connection it does not ask at all: the backend would
-   * answer an unknown ID with "host not connected" anyway, and the result is
-   * the same. */
-  async function refreshSessions(hostId: string): Promise<SessionRefresh> {
-    const connection = sessionConnection(hostId);
-    if (!connection) return { ok: false, error: "host not connected" };
-    const { runtimeId } = connection;
-    const version = sessionListVersionByHostId.get(hostId) ?? 0;
-    const read = beginListRead(hostId, connection);
-    try {
-      const listed = await listSessions(hostId, runtimeId);
-      if (read.superseded()) return { ok: true };
-      // A current success confirms the connection even when a mutation in
-      // flight or a newer list blocks the write of the inventory.
-      recordSessionListSuccess(connection.host);
-      // The guard is ONLY about the write. A refresh that was overtaken
-      // stays a SUCCESSFUL refresh and returns `{ ok: true }`: the host has
-      // answered. No caller reads the result (`probeHost` and `connectHost`
-      // only await it); a caller that did must not take an overtaken refresh
-      // as a sign that a live host failed.
-      const mutation = sessionMutations.get(hostId);
-      if (
-        !(mutation && isCurrentConnection(mutation.connection)) &&
-        (sessionListVersionByHostId.get(hostId) ?? 0) === version
-      ) writeSessionRecords(hostId, listed);
-      return { ok: true };
-    } catch (error) {
-      const failure = sessionListError(error);
-      if (read.failureSuperseded(failure)) return { ok: true };
-      if ((sessionListVersionByHostId.get(hostId) ?? 0) !== version) return { ok: true };
-      const mutation = sessionMutations.get(hostId);
-      if (mutation && isCurrentConnection(mutation.connection)) return { ok: true };
-      if (error instanceof SessionListFailure) writeDefaultSessions(hostId, error.defaultPart);
-      state.setSessionListError(hostId, failure);
-      return { ok: false, error: failure.message };
-    }
   }
 
   // One probe per live connection. A hanging call of the old connection must
@@ -1564,8 +1162,7 @@ export function main(): void {
       connectGenerationByHostId.delete(hostId);
       hostsConnectedWithSecret.delete(hostId);
       hostProbesInFlight.delete(hostId);
-      sessionListVersionByHostId.delete(hostId);
-      listedGenerations.delete(hostId);
+      sessionLists.forget(hostId);
       state.removeHost(hostId);
       workspaceSync.hostRemoved(hostId);
     } catch (error) {
@@ -2626,7 +2223,7 @@ export function main(): void {
     window.removeEventListener("focus", onWindowFocus);
     window.removeEventListener("online", onOnline);
     unexpectedErrors.dispose();
-    for (const hostId of [...pollTimers.keys()]) stopStatusPoll(hostId);
+    sessionLists.dispose();
     selfRepair.dispose();
     hostReconnects.dispose();
     // This run's grid holds the timers of the quiet reattach (UX spec

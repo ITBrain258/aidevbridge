@@ -3712,7 +3712,7 @@ describe("main: probe after a lost terminal", () => {
 
     // "Disconnect" sets the state to `disconnected`, a state the user has just
     // chosen. Without a live connection there is nothing to ask
-    // (`sessionConnection` in main.ts).
+    // (`sessionConnection` in `state/session-lists.ts`).
     hostActionButton("h1", "Disconnect").click();
     await flush();
     invokeMock.mockClear();
@@ -3732,7 +3732,8 @@ describe("main: probe after a lost terminal", () => {
     // The probe fails only AFTER the user has reconnected: a slow rejection
     // must not write over the state of the new connection. `refreshSessions`
     // drops it, because the answer belongs to an older connection
-    // (`isCurrentConnection` in main.ts compares the connect generation).
+    // (`isCurrentConnection` in `state/session-lists.ts` compares the connect
+    // generation).
     //
     // ONLY the FIRST `list_sessions` call hangs, later ones answer normally,
     // so `rejectProbe` stays the rejection of EXACTLY this probe. After a
@@ -3799,8 +3800,8 @@ describe("main: probe after a lost terminal", () => {
     // reconnect. The connect generation cannot catch this: `onDisconnectHost`
     // raises it only in its `connecting` branch, and a connected host is
     // disconnected without a change. What drops the late rejection is the
-    // rest of `isCurrentConnection` (main.ts): the host is no longer
-    // "connected" and has no runtime ID.
+    // rest of `isCurrentConnection` (`state/session-lists.ts`): the host is no
+    // longer "connected" and has no runtime ID.
     //
     // The same mock as in the test above: ONLY the FIRST `list_sessions` call
     // hangs, so `rejectProbe` is the rejection of EXACTLY this probe (see the

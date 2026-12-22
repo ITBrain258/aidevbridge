@@ -13,6 +13,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { AuthChoice } from "../views/host-form";
 import type { AppState, Host } from "./app-state";
 import { retryDelay } from "./retry-schedule";
+import type { SessionConnection } from "./session-lists";
 
 /** What a repair call means for the self-repair: `started` when it reached
  * the backend (only then does it count as an attempt), and the error code
@@ -21,12 +22,6 @@ import { retryDelay } from "./retry-schedule";
 export interface RepairOutcome {
   started: boolean;
   failure: string | null;
-}
-
-export interface SessionConnection {
-  host: Host;
-  runtimeId: string;
-  generation: number;
 }
 
 export interface SelfRepairDeps {
