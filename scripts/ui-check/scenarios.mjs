@@ -266,18 +266,10 @@ const views = [
   },
 ];
 
-/** The dimmed sign of an out-of-date status. Its worst contrast today is
- * 2.0:1; anything lower is a new finding.
- * @param {{ name: string, ratio: number }} found */
-const isStaleSign = ({ name, ratio }) => name.includes("ag-stale") && ratio >= 1.9;
-
 /** @param {Page} page @returns {Promise<Result>} */
 async function contrastInEveryVariant(page) {
   const { low, variants } = await page.evaluate(`(() => { const variants = uiCheck.variants(); return { low: uiCheck.lowContrasts(variants), variants: variants.length }; })()`);
-  return {
-    problems: [...compare("themes x accents", 6 * 7, variants), ...low.filter((found) => !isStaleSign(found)).map(tooLow)],
-    known: low.some(isStaleSign) ? ["stale sign"] : [],
-  };
+  return { problems: [...compare("themes x accents", 6 * 7, variants), ...low.map(tooLow)] };
 }
 
 /** @param {{ kind: string, name: string, least: number, ratio: number, variant: string, count: number }} found @returns {Problem} */
@@ -327,12 +319,9 @@ async function contrastMode(page, chosen) {
   };
 }
 
-/** What the eye takes as one thing: within it, a name stands for one action.
- * By class, with the entry in `KNOWN` for a name that occurs on several. */
-const CARDS = { "sb-host-block": "cards without a name", tile: "cards without a name", "sb-session-row": "session rows without a name" };
-/** An empty host card offers the action twice: in its toolbar and as the next
- * step below "No sessions". */
-const SAME_ACTION = ["button New session"];
+/** Offered twice for one host or session: in the toolbar of a host and below
+ * its "No sessions", in the row of a session and on its tile. */
+const TWICE = ["button New session", "button Close terminal"];
 const CONTROLS = ["button", "link", "textbox", "searchbox", "combobox", "listbox", "option", "checkbox", "radio", "switch", "slider", "spinbutton", "tab", "menuitem"];
 
 /** @param {any} node */
@@ -340,66 +329,57 @@ const isControl = ({ ignored, role, properties }) =>
   !ignored && role.value !== "RootWebArea" &&
   (CONTROLS.includes(role.value) || properties?.some((/** @type {any} */ { name, value }) => name === "focusable" && value.value));
 
-/** The accessibility tree, and the tag of each element with the card around
- * it. The browser answers one after the other, and the app can draw a list
- * anew in between; then the two do not fit and it asks again.
+/** The accessibility tree, and the tag of each element. The browser answers
+ * one after the other, and the app can draw a list anew in between; then the
+ * two do not fit and it asks again.
  * @param {Page} page */
 async function readTree(page) {
   for (let i = 0; i < 10; i++) {
-    const elements = elementsIn((await page.send("DOM.getDocument", { depth: -1 })).root);
+    const tags = tagsIn((await page.send("DOM.getDocument", { depth: -1 })).root);
     const { nodes } = await page.send("Accessibility.getFullAXTree");
-    if (nodes.filter(isControl).every((/** @type {any} */ node) => elements.has(node.backendDOMNodeId))) return { elements, nodes };
+    if (nodes.filter(isControl).every((/** @type {any} */ node) => tags.has(node.backendDOMNodeId))) return { tags, nodes };
   }
   throw new Error("the page keeps changing: the accessibility tree does not fit the elements");
 }
 
-/** @typedef {{ id: number, known?: string }} Card */
-
-/** @param {any} root @returns {Map<number, { card: Card, tag: string }>} */
-function elementsIn(root) {
-  const elements = new Map();
-  const visit = (/** @type {any} */ node, /** @type {Card} */ card) => {
+/** @param {any} root @returns {Map<number, string>} */
+function tagsIn(root) {
+  const tags = new Map();
+  const visit = (/** @type {any} */ node) => {
     // The attributes come as one list: name, value, name, value ...
     const at = (node.attributes ?? []).findIndex((/** @type {string} */ value, /** @type {number} */ i) => i % 2 === 0 && value === "class");
-    const classes = at < 0 ? "" : node.attributes[at + 1];
-    const kind = Object.keys(CARDS).find((name) => classes.split(" ").includes(name));
-    const own = kind ? { id: node.backendNodeId, known: CARDS[kind] } : card;
-    elements.set(node.backendNodeId, { card: own, tag: `<${node.localName} class="${classes}">` });
-    for (const child of node.children ?? []) visit(child, own);
+    tags.set(node.backendNodeId, `<${node.localName} class="${at < 0 ? "" : node.attributes[at + 1]}">`);
+    (node.children ?? []).forEach(visit);
   };
-  visit(root, { id: 0 });
-  return elements;
+  visit(root);
+  return tags;
 }
 
-/** The names in the accessibility tree: what a screen reader gets.
+/** The names in the accessibility tree: what a screen reader gets. A name,
+ * together with the nearest named element around it, stands for one action.
  * @param {Page} page @returns {Promise<Result>} */
 async function accessibleNames(page) {
-  const { elements, nodes } = await readTree(page);
+  const { tags, nodes } = await readTree(page);
   const byId = new Map(nodes.map((/** @type {any} */ node) => [node.nodeId, node]));
   const nameOf = (/** @type {any} */ node) => (node.ignored ? "" : (node.name?.value ?? "").trim());
   /** @type {Problem[]} */
   const problems = [];
-  /** The cards in which a name occurs, by the nearest named ancestor. @type {Map<string, Card[]>} */
-  const cardsOf = new Map();
+  /** The tags of the controls with this name in this place. @type {Map<string, string[]>} */
+  const controls = new Map();
   for (const node of nodes.filter(isControl)) {
-    const { card, tag } = elements.get(node.backendDOMNodeId);
-    const name = `${node.role.value} ${nameOf(node)}`;
+    const tag = tags.get(node.backendDOMNodeId);
     if (nameOf(node) === "") problems.push({ what: "name of a control", expected: "a name", seen: `none on ${tag}` });
     let place = byId.get(node.parentId);
     while (place && nameOf(place) === "") place = byId.get(place.parentId);
-    const key = `${name}, in ${nameOf(place)}`;
-    cardsOf.set(key, [...(cardsOf.get(key) ?? []), card]);
+    const key = `${node.role.value} ${nameOf(node)}, in ${nameOf(place)}`;
+    controls.set(key, [...(controls.get(key) ?? []), tag]);
   }
-  const known = [];
-  for (const [key, cards] of cardsOf) {
-    if (new Set(cards).size > 1) known.push(...cards.flatMap((card) => card.known ?? []));
-    const twice = cards.find((card, i) => cards.indexOf(card) !== i);
-    if (twice === undefined || SAME_ACTION.some((action) => key.startsWith(`${action},`))) continue;
-    const count = cards.filter((card) => card === twice).length;
-    problems.push({ what: "controls with the same name in one place", expected: "one", seen: `${count} x ${key}${twice.id ? `, on ${elements.get(twice.id).tag}` : ""}` });
+  for (const [key, found] of controls) {
+    if (found.length <= (TWICE.some((name) => key.startsWith(`${name}, in `)) ? 2 : 1)) continue;
+    problems.push({ what: "controls with the same name in one place", expected: "one", seen: `${found.length} x ${key}, on ${[...new Set(found)].join(", ")}` });
   }
-  if (cardsOf.size === 0) problems.push({ what: "controls in the accessibility tree", expected: "some", seen: "none" });
-  return { problems, known };
+  if (controls.size === 0) problems.push({ what: "controls in the accessibility tree", expected: "some", seen: "none" });
+  return { problems };
 }
 
 /** @param {View} view @returns {Scenario} */
@@ -409,17 +389,14 @@ const viewIsReadable = ({ name, scene = everyState, open, chosen = {} }) => ({
   async run(page) {
     await open(page);
     const results = [await accessibleNames(page), await contrastInEveryVariant(page), await contrastMode(page, chosen)];
-    return { problems: results.flatMap(({ problems }) => problems), known: results.flatMap(({ known }) => known) };
+    return { problems: results.flatMap(({ problems }) => problems), known: results.flatMap(({ known = [] }) => known) };
   },
 });
 
 /** What the views show and the check lets pass, each with its reason. A full
  * run fails when one of them no longer occurs. @type {Record<string, string>} */
 export const KNOWN = {
-  "stale sign": "the sign of an out-of-date status is dimmed to below 3:1; the words next to it (\"As of ...\") are not",
   "filled signs": "contrast mode drops the signs drawn by a fill; the words next to them stay (docs/abnahme-handarbeit.md)",
-  "cards without a name": "the buttons of every host card and every tile have the same names, and no group in the accessibility tree names the host or the session",
-  "session rows without a name": "the buttons of every session row (\"End session...\", \"Close terminal\") have the same names, and no group in the accessibility tree names the session",
 };
 
 /** @type {Scenario[]} */

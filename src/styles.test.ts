@@ -175,6 +175,7 @@ const CONTRAST_PAIRS: ReadonlyArray<readonly [string, string, Tint, number]> = [
   ["--ab-warn", "--ab-bg-card", ["--ab-accent-soft", "--ab-warn-bg"], 3.0],
   ["--ab-danger", "--ab-bg-card", ["--ab-accent-soft", "--ab-danger-bg"], 3.0],
   // ... in quick open (panel) the whole pill with its word.
+  ["--ab-text-muted", "--ab-bg-panel", ["--ab-accent-soft", "--ab-chip-bg"], 3.0],
   ["--ab-text-secondary", "--ab-bg-panel", ["--ab-accent-soft", "--ab-chip-bg"], 4.5],
   ["--ab-warn", "--ab-bg-panel", ["--ab-accent-soft", "--ab-warn-bg"], 4.5],
   ["--ab-danger", "--ab-bg-panel", ["--ab-accent-soft", "--ab-danger-bg"], 4.5],
@@ -1498,6 +1499,19 @@ describe("status display (status display spec 2026-11-14)", () => {
     // that would not hold 4.5:1 on the veil.
     expect(code).toMatch(/\.st-idle\s*\{\s*font-weight:\s*var\(--ab-fw-regular\);\s*\}/);
     expect(ruleBody(".ag-idle")).toMatch(/border:\s*1\.5px solid var\(--ab-text-muted\);/);
+  });
+
+  it("an out-of-date sign is grey in every shape, never dimmed, and its pill has a dashed edge", () => {
+    const grey = tokenBlock(".ag-stale");
+    // The pairs above hold 3:1 for this grey on every surface of a pill.
+    for (const shape of [".ag-waiting", ".ag-busy", ".ag-idle"]) {
+      const colors = [...ruleBody(shape).matchAll(/var\((--ab-[a-z-]+)\)/g)].map((m) => grey[m[1]] ?? m[0]);
+      expect([...new Set(colors)], shape).toEqual(["var(--ab-text-muted)"]);
+    }
+    expect(ruleBody(".ag-stale")).not.toMatch(/opacity/);
+    // Without the edge an out-of-date "Idle" would look like a current one
+    // where the word is hidden.
+    expect(ruleBody(".st-stale")).toMatch(/outline:\s*1px dashed var\(--ab-text-muted\);/);
   });
 
   it("host pills: Online and Offline quiet, Connecting and Failed tinted", () => {

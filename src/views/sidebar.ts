@@ -1650,6 +1650,15 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     // `<span>` here and cost a special case in every lookup below.
     const acts = document.createElement("span");
     acts.className = "session-acts";
+    const endable = host.state === "connected" && !foreign;
+    // These buttons have the same names on every row, so the group around them
+    // says which session they act on. Not a group around the whole row: a
+    // screen reader would then say the session twice at every step through the
+    // list.
+    if (session.open || endable) {
+      acts.setAttribute("role", "group");
+      acts.setAttribute("aria-label", t("session.onHost", { session: session.name, host: host.label }));
+    }
     wrap.appendChild(acts);
 
     if (session.open) {
@@ -1690,7 +1699,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     // Standard-socket spec 2026-10-25 §3: the app never ends a session on
     // the default socket, so there is no button there (on a bound session
     // the row's tooltip says to end it in tmux).
-    if (host.state !== "connected" || foreign) return wrap;
+    if (!endable) return wrap;
 
     const killButton = buildActionButton(
       t("sidebar.action.killSession"),
@@ -1933,6 +1942,14 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
       for (const session of foreign) block.appendChild(buildSessionRow(host, session));
     }
 
+    // Every part of the card with buttons is a group with the host's name, for
+    // the same reasons as in `buildSessionRow`; the card itself is none. The
+    // question before Remove names the host in its own text.
+    for (const part of block.querySelectorAll(".host-actions, .host-notice, .session-list-empty")) {
+      part.setAttribute("role", "group");
+      part.setAttribute("aria-label", host.label);
+    }
+
     return block;
   }
 
@@ -2150,9 +2167,9 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
   // The same shape for the third time (menu, list, toolbar): an `apply…` as
   // the only writer of the `0`, a `move…To`, a keyboard listener.
   //
-  // NO `role="toolbar"`: the toolbar follows the tab stop model of one, not
-  // the ARIA role. A real role would need an accessible name, and with it
-  // another i18n key.
+  // NO `role="toolbar"`, only a named group (`buildHostBlock`): that role
+  // promises a tab stop in every toolbar, and here only the toolbar of the
+  // active host has one.
 
   /** Which host owns the toolbar's tab stop? DERIVED from the list's
    * pointer, never stored on its own: a second variable next to it would
