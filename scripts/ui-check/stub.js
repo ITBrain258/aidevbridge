@@ -81,7 +81,7 @@
     convertFileSrc: (path) => path,
     invoke: async (command, args = {}) => {
       const { hostId, id = hostId } = args;
-      calls.push({ command, host: hostOf(id)?.id ?? id, args });
+      calls.push({ command, host: hostOf(id)?.id ?? id });
       return commands[command] ? commands[command](args) : null;
     },
   };

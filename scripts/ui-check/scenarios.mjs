@@ -266,12 +266,17 @@ const views = [
   },
 ];
 
+/** The dimmed sign of an out-of-date status. Its worst contrast today is
+ * 2.0:1; anything lower is a new finding.
+ * @param {{ name: string, ratio: number }} found */
+const isStaleSign = ({ name, ratio }) => name.includes("ag-stale") && ratio >= 1.9;
+
 /** @param {Page} page @returns {Promise<Result>} */
 async function contrastInEveryVariant(page) {
   const { low, variants } = await page.evaluate(`(() => { const variants = uiCheck.variants(); return { low: uiCheck.lowContrasts(variants), variants: variants.length }; })()`);
   return {
-    problems: [...compare("themes x accents", 6 * 7, variants), ...low.filter(({ name }) => !name.includes("ag-stale")).map(tooLow)],
-    known: low.some(({ name }) => name.includes("ag-stale")) ? ["stale sign"] : [],
+    problems: [...compare("themes x accents", 6 * 7, variants), ...low.filter((found) => !isStaleSign(found)).map(tooLow)],
+    known: low.some(isStaleSign) ? ["stale sign"] : [],
   };
 }
 
@@ -322,8 +327,9 @@ async function contrastMode(page, chosen) {
   };
 }
 
-/** What the eye takes as one thing: within it, a name stands for one action. */
-const CARDS = ["sb-host-block", "sb-session-row", "tile"];
+/** What the eye takes as one thing: within it, a name stands for one action.
+ * By class, with the entry in `KNOWN` for a name that occurs on several. */
+const CARDS = { "sb-host-block": "cards without a name", tile: "cards without a name", "sb-session-row": "session rows without a name" };
 /** An empty host card offers the action twice: in its toolbar and as the next
  * step below "No sessions". */
 const SAME_ACTION = ["button New session"];
@@ -347,18 +353,21 @@ async function readTree(page) {
   throw new Error("the page keeps changing: the accessibility tree does not fit the elements");
 }
 
-/** @param {any} root @returns {Map<number, { card: number, tag: string }>} */
+/** @typedef {{ id: number, known?: string }} Card */
+
+/** @param {any} root @returns {Map<number, { card: Card, tag: string }>} */
 function elementsIn(root) {
   const elements = new Map();
-  const visit = (/** @type {any} */ node, /** @type {number} */ card) => {
+  const visit = (/** @type {any} */ node, /** @type {Card} */ card) => {
     // The attributes come as one list: name, value, name, value ...
     const at = (node.attributes ?? []).findIndex((/** @type {string} */ value, /** @type {number} */ i) => i % 2 === 0 && value === "class");
     const classes = at < 0 ? "" : node.attributes[at + 1];
-    const own = classes.split(" ").some((/** @type {string} */ name) => CARDS.includes(name)) ? node.backendNodeId : card;
+    const kind = Object.keys(CARDS).find((name) => classes.split(" ").includes(name));
+    const own = kind ? { id: node.backendNodeId, known: CARDS[kind] } : card;
     elements.set(node.backendNodeId, { card: own, tag: `<${node.localName} class="${classes}">` });
     for (const child of node.children ?? []) visit(child, own);
   };
-  visit(root, 0);
+  visit(root, { id: 0 });
   return elements;
 }
 
@@ -370,7 +379,7 @@ async function accessibleNames(page) {
   const nameOf = (/** @type {any} */ node) => (node.ignored ? "" : (node.name?.value ?? "").trim());
   /** @type {Problem[]} */
   const problems = [];
-  /** The cards in which a name occurs, by the nearest named ancestor. @type {Map<string, number[]>} */
+  /** The cards in which a name occurs, by the nearest named ancestor. @type {Map<string, Card[]>} */
   const cardsOf = new Map();
   for (const node of nodes.filter(isControl)) {
     const { card, tag } = elements.get(node.backendDOMNodeId);
@@ -381,16 +390,16 @@ async function accessibleNames(page) {
     const key = `${name}, in ${nameOf(place)}`;
     cardsOf.set(key, [...(cardsOf.get(key) ?? []), card]);
   }
-  let repeated = false;
+  const known = [];
   for (const [key, cards] of cardsOf) {
-    if (new Set(cards).size > 1) repeated = true;
+    if (new Set(cards).size > 1) known.push(...cards.flatMap((card) => card.known ?? []));
     const twice = cards.find((card, i) => cards.indexOf(card) !== i);
     if (twice === undefined || SAME_ACTION.some((action) => key.startsWith(`${action},`))) continue;
     const count = cards.filter((card) => card === twice).length;
-    problems.push({ what: "controls with the same name in one place", expected: "one", seen: `${count} x ${key}${twice ? `, on ${elements.get(twice).tag}` : ""}` });
+    problems.push({ what: "controls with the same name in one place", expected: "one", seen: `${count} x ${key}${twice.id ? `, on ${elements.get(twice.id).tag}` : ""}` });
   }
   if (cardsOf.size === 0) problems.push({ what: "controls in the accessibility tree", expected: "some", seen: "none" });
-  return { problems, known: repeated ? ["cards without a name"] : [] };
+  return { problems, known };
 }
 
 /** @param {View} view @returns {Scenario} */
@@ -410,6 +419,7 @@ export const KNOWN = {
   "stale sign": "the sign of an out-of-date status is dimmed to below 3:1; the words next to it (\"As of ...\") are not",
   "filled signs": "contrast mode drops the signs drawn by a fill; the words next to them stay (docs/abnahme-handarbeit.md)",
   "cards without a name": "the buttons of every host card and every tile have the same names, and no group in the accessibility tree names the host or the session",
+  "session rows without a name": "End session has the same name on every session row, and nothing in the accessibility tree names the session",
 };
 
 /** @type {Scenario[]} */

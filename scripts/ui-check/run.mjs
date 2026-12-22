@@ -21,6 +21,8 @@ const chosen = scenarios.filter(({ name }) => name.includes(wanted));
 if (chosen.length === 0) throw new Error(`no scenario has "${wanted}" in its name`);
 
 const outDir = mkdtempSync(join(tmpdir(), "aidevbridge-ui-check-"));
+// Also when the build or the browser fails.
+process.on("exit", () => rmSync(outDir, { recursive: true, force: true }));
 const config = { root, logLevel: /** @type {const} */ ("error"), build: { outDir, emptyOutDir: true } };
 await build(config);
 const server = await preview({ ...config, preview: { host: "127.0.0.1", port: 0 } });
@@ -63,4 +65,3 @@ process.exitCode = failed > 0 ? 1 : 0;
 
 await browser.close();
 await server.close();
-rmSync(outDir, { recursive: true, force: true });

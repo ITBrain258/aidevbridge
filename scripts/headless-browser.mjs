@@ -29,9 +29,10 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 /** @param {string[]} args more command line switches */
 export async function startBrowser(args = []) {
+  const program = findBrowser();
   const profile = mkdtempSync(join(tmpdir(), "aidevbridge-browser-"));
   const child = spawn(
-    findBrowser(),
+    program,
     ["--headless=new", ...args, "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"],
     { stdio: ["ignore", "ignore", "pipe"] },
   );
@@ -43,13 +44,23 @@ export async function startBrowser(args = []) {
   child.on("error", (error) => {
     startError = error.message;
   });
+  const stop = async () => {
+    child.kill();
+    await sleep(300);
+    try {
+      rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    } catch {
+      // Edge sometimes holds on to the profile folder for a moment; it is
+      // in the temp folder anyway.
+    }
+  };
   const portFile = join(profile, "DevToolsActivePort");
   // The file exists for a moment before its content does.
   const readPort = () => (existsSync(portFile) ? readFileSync(portFile, "utf8").split("\n")[0] : "");
   for (let i = 0; i < 300 && !readPort() && !startError && child.exitCode === null; i++) await sleep(100);
   const port = readPort();
   if (!port) {
-    child.kill();
+    await stop();
     throw new Error(`the browser did not start: ${startError || stderr || "no DevTools port after 30 s"}`);
   }
   /** @type {any} */
@@ -88,14 +99,7 @@ export async function startBrowser(args = []) {
     send,
     async close() {
       socket.close();
-      child.kill();
-      await sleep(300);
-      try {
-        rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-      } catch {
-        // Edge sometimes holds on to the profile folder for a moment; it is
-        // in the temp folder anyway.
-      }
+      await stop();
     },
   };
 }
