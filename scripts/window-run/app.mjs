@@ -10,6 +10,19 @@ import { attachPage, connectBrowser } from "../headless-browser.mjs";
 /** @param {number} ms @returns {Promise<void>} */
 export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
+/** Whether a Windows program is a debug build of the app. `main.rs` links only
+ * release builds for the "windows" subsystem (2); a debug build keeps the
+ * console (3). The variables that name the test folder and sockets are in both.
+ * @param {Buffer} program */
+export function isDebugBuild(program) {
+  if (program.length < 0x40 || program.toString("latin1", 0, 2) !== "MZ") return false;
+  const header = program.readUInt32LE(0x3c);
+  // Signature (4), file header (20), then the subsystem at 68.
+  const subsystem = header + 4 + 20 + 68;
+  if (program.length < subsystem + 2 || program.toString("latin1", header, header + 4) !== "PE\0\0") return false;
+  return program.readUInt16LE(subsystem) === 3;
+}
+
 /** Runs in the page: what the steps look for. Only what is on screen and not
  * behind an open dialog counts. */
 const IN_PAGE = `window.windowRun = (() => {
@@ -74,6 +87,9 @@ const IN_PAGE = `window.windowRun = (() => {
 /** Starts the app and waits for its page.
  * @param {{ exe: string, dir: string, sockets: { app: string, plain: string }, onProblem: (text: string) => void }} options */
 export async function startApp({ exe, dir, sockets, onProblem }) {
+  // A release build ignores the test folder and sockets: it would connect to
+  // the user's own hosts and open the user's own sessions.
+  if (!isDebugBuild(readFileSync(exe))) throw new Error(`${exe} is not a debug build; it would run with your own settings and sessions`);
   const profile = join(dir, "webview2");
   const portFile = join(profile, "EBWebView", "DevToolsActivePort");
   rmSync(portFile, { force: true });
@@ -97,7 +113,7 @@ export async function startApp({ exe, dir, sockets, onProblem }) {
   for (let i = 0; i < 200 && !readPort() && child.exitCode === null; i++) await sleep(100);
   if (!readPort()) {
     child.kill();
-    throw new Error("the app opened no DevTools port within 20 s; is it a debug build? (stderr.txt)");
+    throw new Error("the app opened no DevTools port within 20 s (stderr.txt)");
   }
   const browser = await connectBrowser(readPort(), (method, params) => {
     if (method === "Runtime.exceptionThrown") onProblem(params.exceptionDetails.exception?.description ?? params.exceptionDetails.text);

@@ -214,6 +214,8 @@ AIDEVBRIDGE_TEST_HOST=<test host> AIDEVBRIDGE_TEST_USER=<account> node scripts/w
   must be in `~/.ssh`, with its `.pub` file and without a passphrase. The
   password step needs `AIDEVBRIDGE_VM_PASSWORD_USER` and
   `AIDEVBRIDGE_VM_PASSWORD`; without them the run counts it as skipped.
+- Only a debug build runs: a release build ignores the test folder and would
+  open your own sessions, so the run refuses it.
 - The run has its own settings folder and its own tmux sockets, and removes
   them. The app always reads and writes the real `~/.ssh/known_hosts`; the run
   connects through its own ports on 127.0.0.1 and takes exactly those lines
