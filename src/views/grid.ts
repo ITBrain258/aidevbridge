@@ -177,6 +177,13 @@ export interface GridHandle {
 /** How long the chip "Copied" stays in the tile header (UX spec §6.1). */
 const COPIED_CHIP_MS = 1200;
 
+/** How long the sentence about a failed open waits. When a connection breaks,
+ * an open that is under way fails a few milliseconds before
+ * `terminal://transport-lost` arrives (5 to 9 ms on a real host). The host
+ * row and the lock strip then name the reason, and the tile opens again with
+ * the new connection; the sentence would guess at a wrong cause and stay. */
+export const OPEN_ERROR_DELAY_MS = 300;
+
 /** From this much movement in px on, a press on the tile header becomes a
  * drag; below it, it stays a click (grid spec 2026-10-19 §5.4). */
 const HEAD_DRAG_THRESHOLD = 4;
@@ -1429,8 +1436,20 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
               capacityDetail = error.detail;
               return;
             }
-            if (!quietErrors) opts.onTerminalError(terminalErrorText(error.kind, resolved.name, error.detail), error.detail);
-            else if (reattach) reattach.lastError = error.detail;
+            if (quietErrors) {
+              if (reattach) reattach.lastError = error.detail;
+              return;
+            }
+            const report = (): void =>
+              opts.onTerminalError(terminalErrorText(error.kind, resolved.name, error.detail), error.detail);
+            if (error.kind !== "open") {
+              report();
+              return;
+            }
+            window.setTimeout(() => {
+              const host = state.hosts.find((candidate) => candidate.id === resolved.hostId);
+              if (host?.state === "connected" && host.runtimeId === runtimeHostId) report();
+            }, OPEN_ERROR_DELAY_MS);
           },
           {
             searchTexts: terminalSearchTexts(),

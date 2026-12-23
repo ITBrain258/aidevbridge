@@ -38,7 +38,7 @@ The full German text of each point, as of 2026-12-08, is in the
 | 4 | M2 gate (reconnect) | done | Accepted on 2026-10-24; self-healing only for keys and ssh-agent. |
 | 5 | M3 and Windows polish | open | The log file (Z3.10, [spec](specs/2026-12-19-log-file-design.md)) shipped with 0.3.18; its mode 0600 and the file name of a crash were corrected on 2026-12-22 (PR #175). winget (Z3.11): the manifests for 0.3.19 are written and validated ([publishing](winget-publishing.md)); left are the install from the README alone and the submission to `winget-pkgs`, which runs under the maintainer's account. Accepted: two app instances that rotate the log at the same moment can lose the previous file, and their lines cannot be told apart. |
 | 6 | Delivery and licenses | waived | The check of the setup EXE built with NSIS 3.13 is waived (note 7). |
-| 7 | Real acceptance runs | waived | Closed by the maintainer on 2026-12-19 without a detailed run (note 7). The automated window run (P5) takes the appointment's place (D3 of the roadmap after 0.3.16). |
+| 7 | Real acceptance runs | waived | Closed by the maintainer on 2026-12-19 without a detailed run (note 7). The [window run](../CONTRIBUTING.md#the-window-run) takes the appointment's place (D3 of the roadmap after 0.3.16); it runs before every release. |
 | 8 | Grid | open | The motion step (step 2) is still open and needs its own plan. |
 | 9 | macOS | waived | The acceptance at the window of a Mac (macOS spec §9) is waived (note 7); the Mac parts of Z3.4 and Z3.7 would get the CI build and install test only, the window stays unverified. |
 | 10 | Review of 2026-10-26 | done | Hand acceptance §10 is waived (note 7); U1 and U2 stand. The `#` rule and U5 stay as built (D4 of the roadmap after 0.3.16, 2026-12-19). |
@@ -59,7 +59,7 @@ The full German text of each point, as of 2026-12-08, is in the
 | 25 | Appearance: six themes (spec 2026-12-14) | done | Shipped with 0.3.16 (PR #150). The decisions of [spec](specs/2026-12-14-appearance-themes-design.md) §2 are the author's; the maintainer let the work merge and ship without answering them one by one, and kept them as shipped on 2026-12-19 (D4). The hand check of the page and the five new terminal palettes (hand acceptance §1 and the Narrator step) is waived (note 7). |
 | 26 | Shift+Enter | done | Shift+Enter sends `ESC CR`, so Claude Code and Codex start a new line (PR #153, shipped with 0.3.17). Measured on all four test hosts; the maintainer chose `ESC CR` (see the note). |
 | 27 | Newest tmux versions (train B) | open | Every tmux release from 3.5a to 3.8a is measured and admitted, each for its exact `tmux -V` answer (PR #156, [report](messungen/messung-2026-12-19-tmux-newest.md)), shipped with 0.3.18; the live run of 2026-12-20 on all four test hosts passed ([report](messungen/messung-2026-12-20-live-run-main.md)). Open: OSC 8 links with these versions. The attach asks for links by the installed `tmux -V`, so an installed 3.6 also asks a default-socket server of another version for them. |
-| 28 | Safety net in place of the hand checks (train C) | open | Built on 2026-12-22: a weekly early warning that compares the measured agent signals with the newest releases (PR #171), and a check of the built interface in a headless browser in CI (P4, PR #173). Open: the new measurement of the signals on a host, and the automated window run (P5). |
+| 28 | Safety net in place of the hand checks (train C) | open | Built on 2026-12-22: a weekly early warning that compares the measured agent signals with the newest releases (PR #171), and a check of the built interface in a headless browser in CI (P4, PR #173). Since 2026-12-23 the [window run](../CONTRIBUTING.md#the-window-run) (P5) drives the real app against a real Linux host. Open: the new measurement of the signals on a host. |
 | 29 | CI without reruns by hand | open | Since 2026-12-22 a workflow reruns jobs that never got a runner, and the Android build caches its Gradle modules (PR #169). Both work: the rerun first helped PR #172, and `main` loads the cache. Left: after four attempts without a runner a hand is needed again (PR #176), and a cold cache still downloads, so issue #163 (HTTP 429 from Maven Central) is rarer but not gone. |
 | 30 | Hosts from `~/.ssh/config` (Z3.5) | done | The suggestions follow `Include`, `Host *`, the lines before the first `Host` and several `IdentityFile` lines (PR #174); `Match` stays unread ([limits](guide/limits.md)). |
 | 31 | Sessions of other devices (Z3.6) | done | A session started elsewhere on the own socket appears by itself, without opening or closing a tile (PR #181, addendum to UX spec §5.2). Shipped with 0.3.19, after a check in the app window against all four test hosts ([report](messungen/messung-2026-12-22-live-run-main.md)); small limits in the note. |
@@ -299,6 +299,12 @@ The full German text of each point, as of 2026-12-08, is in the
     not tried. Not covered: the phone layout, a tile
     with locked input, the host key question, the terminal search, the
     right-click menu, the error banner and sessions of the default socket.
+  - The window run found on its first day that a connection lost during an
+    open left a message with a wrong cause on screen (PR #188). Seen as well,
+    not changed: after a reconnect a notice of three lines stands above the
+    session rows until the new list is there, and the rows jump when it goes.
+    Not covered: a sign-in through the ssh-agent, macOS and Windows hosts, and
+    a network that goes away without a word (the run closes the connection).
 - **31.** Known limits of the list that loads by itself:
   - A Windows host with a psmux version that is not measured: the list is empty
     while the poll names sessions, so the app asks again every 80 s; without

@@ -17,6 +17,7 @@ privately, still under the name agentbridge.
 
 ### Fixed
 
+- Terminals: when the connection broke while a terminal was opening, the app said that tmux had not confirmed the terminal and pointed at `~/.bashrc`. The message stayed on screen after the app had reconnected. The host and the tile now show only that the connection was lost.
 - The taskbar flashes (on macOS the Dock icon bounces) also when the session in the focused tile starts to wait while the window is not in front. Until now exactly this one was left out.
 
 ## [0.3.19] - 2026-12-22

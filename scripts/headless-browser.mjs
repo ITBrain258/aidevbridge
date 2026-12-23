@@ -1,6 +1,8 @@
 // A headless Edge or Chrome, driven through the DevTools protocol with what
 // Node brings along, so that no script here needs a new dependency.
 // `readme-images/render.mjs` and `ui-check/run.mjs` use it.
+// `window-run/` uses the connection and the page of it for the app's own
+// window.
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -63,6 +65,22 @@ export async function startBrowser(args = []) {
     await stop();
     throw new Error(`the browser did not start: ${startError || stderr || "no DevTools port after 30 s"}`);
   }
+  const { version, send, disconnect } = await connectBrowser(port);
+  return {
+    version,
+    send,
+    async close() {
+      disconnect();
+      await stop();
+    },
+  };
+}
+
+/** The DevTools connection of a browser that runs already. `onEvent` gets
+ * every event of every attached page.
+ * @param {string | number} port
+ * @param {(method: string, params: any) => void} [onEvent] */
+export async function connectBrowser(port, onEvent = () => {}) {
   /** @type {any} */
   const info = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
   const socket = new WebSocket(info.webSocketDebuggerUrl);
@@ -75,6 +93,7 @@ export async function startBrowser(args = []) {
   const waiting = new Map();
   socket.addEventListener("message", ({ data }) => {
     const message = JSON.parse(String(data));
+    if (message.method) onEvent(message.method, message.params);
     const pending = waiting.get(message.id);
     if (!pending) return;
     waiting.delete(message.id);
@@ -94,14 +113,7 @@ export async function startBrowser(args = []) {
       waiting.set(id, { done, fail, method });
       socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
     });
-  return {
-    version: String(info.Browser),
-    send,
-    async close() {
-      socket.close();
-      await stop();
-    },
-  };
+  return { version: String(info.Browser), send, disconnect: () => socket.close() };
 }
 
 /** Opens a page. `init` runs in it before any script of its own.
@@ -109,9 +121,8 @@ export async function startBrowser(args = []) {
  * @param {{ width: number, height: number, userAgent?: string, touch?: boolean, init?: string }} options */
 export async function openPage(browser, { width, height, userAgent, touch = false, init = "" }) {
   const { targetId } = await browser.send("Target.createTarget", { url: "about:blank" });
-  const { sessionId } = await browser.send("Target.attachToTarget", { targetId, flatten: true });
-  /** @param {string} method @param {object} [params] */
-  const send = (method, params) => browser.send(method, params, sessionId);
+  const page = await attachPage(browser, targetId);
+  const { send } = page;
   await send("Page.enable");
   await send("Runtime.enable");
   await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 0, mobile: false });
@@ -119,6 +130,15 @@ export async function openPage(browser, { width, height, userAgent, touch = fals
   if (touch) await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
   await send("Emulation.setDefaultBackgroundColorOverride", { color: { r: 0, g: 0, b: 0, a: 0 } });
   if (init) await send("Page.addScriptToEvaluateOnNewDocument", { source: init });
+  return { ...page, close: () => browser.send("Target.closeTarget", { targetId }) };
+}
+
+/** A page that is open already.
+ * @param {Pick<Browser, "send">} browser @param {string} targetId */
+export async function attachPage(browser, targetId) {
+  const { sessionId } = await browser.send("Target.attachToTarget", { targetId, flatten: true });
+  /** @param {string} method @param {object} [params] */
+  const send = (method, params) => browser.send(method, params, sessionId);
   return {
     send,
     /** @param {string} url */
@@ -151,6 +171,5 @@ export async function openPage(browser, { width, height, userAgent, touch = fals
       await send("Input.dispatchMouseEvent", { type: "mousePressed", ...base });
       await send("Input.dispatchMouseEvent", { type: "mouseReleased", ...base });
     },
-    close: () => browser.send("Target.closeTarget", { targetId }),
   };
 }
