@@ -65,8 +65,19 @@ host, and in unit tests that run real shells on Linux and macOS in CI; the
 live suites against this host (`integration_commands` 26 of 26,
 `integration_preflight` 2 of 2, the acceptance suite 11 of 11).
 
-Not checked: the hosts with tmux 3.3a and macOS (both were off), a login
-shell other than bash on a real host. Windows hosts do not use this encoding.
+The same evening the live suites (60 tests a host) passed on all three hosts,
+with the change on top of russh 0.67.1. One command line with 22 arguments
+(`before-after.sh`, three rounds):
+
+| Host | Login shell | Before | After | `tmux -V` alone |
+| --- | --- | --- | --- | --- |
+| tmux 3.3a, Linux | bash | 90 to 100 ms | 11 to 12 ms | 6 to 7 ms |
+| tmux 3.6, Linux | bash | 186 to 201 ms | 21 to 31 ms | 15 to 16 ms |
+| tmux 3.8, macOS | zsh | 281 to 307 ms | 54 to 62 ms | 36 to 39 ms |
+
+Not checked: the time of a whole open on the hosts with tmux 3.3a and macOS,
+and a login shell other than bash and zsh on a real host. Windows hosts do not
+use this encoding.
 
 ## What is left
 

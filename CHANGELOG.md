@@ -12,7 +12,7 @@ privately, still under the name agentbridge.
 
 ### Changed
 
-- Linux and macOS hosts: a terminal opens faster, and the status poll keeps the host less busy. Every argument of a command used to be decoded by processes of its own on the host; now one decodes them all. Measured on one Linux host in the local network: 0.5 s instead of 2.1 s for an open, 0.5 s instead of 1.3 s of commands for a poll of eight sessions. Not tried on a macOS host.
+- Linux and macOS hosts: a terminal opens faster, and the status poll keeps the host less busy. Every argument of a command used to be decoded by processes of its own on the host; now one decodes them all. Measured on one Linux host in the local network: 0.5 s instead of 2.1 s for an open, 0.5 s instead of 1.3 s of commands for a poll of eight sessions. On a macOS host, one command with many arguments takes about 60 ms instead of 300 ms.
 - Accessibility: a row in the waiting lane names its host for a screen reader, and its tooltip shows the full name of the session and of the host.
 
 ### Fixed
