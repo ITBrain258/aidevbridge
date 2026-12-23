@@ -27,7 +27,10 @@ jobs:
         include:
           - { name: windows, os: windows-2025 }
           - { name: ubuntu, os: ubuntu-24.04 }
-          - { name: macos, os: macos-26 }
+          # macos-15 since 2026-12-23: on busy days about half of the macos-26 jobs
+          # got no runner. packages.yml still builds and starts the app on
+          # macos-26.
+          - { name: macos, os: macos-15 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
