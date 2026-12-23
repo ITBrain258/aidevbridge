@@ -353,9 +353,10 @@ this page.
 For 0.3.20 the live suites and the acceptance suite passed on 2026-12-23 on
 both Linux hosts and the Mac (60 tests each), and the host tests on the
 Windows host with both accounts, on the state with russh 0.67.1 and the faster
-open; after it, only the notification and its texts were added. The
-[window run](../CONTRIBUTING.md#the-window-run) runs on the release pull
-request.
+open; after it came only the notification with its texts, the taskbar signal
+for the focused tile and the guard of the window run. The
+[window run](../CONTRIBUTING.md#the-window-run) passed on the release state,
+13 of 13 steps.
 
 ## Standing rules
 
