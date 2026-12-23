@@ -1,6 +1,7 @@
 // The waiting lane (spec 2026-10-19 §7): at the very top of the sidebar's
-// list, the waiting sessions, oldest first. Derived from the state -- it
-// never opens a tile by itself; a click opens and a Ctrl+click replaces as
+// list, the waiting sessions, oldest first, and below them the finished ones,
+// newest first (spec 2026-12-22 §3). Derived from the state -- it never opens
+// a tile by itself; a click opens and a Ctrl+click replaces as
 // spec 2026-10-19 §5.1 and §5.2 describe. While the pointer or the focus is
 // in the lane, its order stays fixed (as in quick open: nothing reorders
 // under the pointer).
@@ -10,13 +11,16 @@
 // the minute tick of the waiting time.
 
 import { sessionKeyOf, socketOf, type AppState, type Session, type SessionSocket } from "../state/app-state";
-import { waitingByAge, waitingKey, type StatusCurrent } from "../state/attention";
+import { finishedSessions, waitingByAge, waitingKey, type StatusCurrent } from "../state/attention";
+import { icon } from "../icons";
 import { DEFAULT_KEYMAP } from "../keymap";
 import { hostInitials } from "./initials";
 import { buildTileNumber } from "./tile-number";
 import { t } from "../i18n/t";
 
-/** At most this many rows before "+n more" (spec 2026-10-19 §7). */
+/** At most this many rows before "+n more" (spec 2026-10-19 §7), for both
+ * groups together; the waiting sessions take theirs first (spec 2026-12-22
+ * §3). */
 export const LANE_VISIBLE_ROWS = 5;
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -29,12 +33,24 @@ export function formatWaitTime(ms: number): string {
   return t("lane.wait.hours", { count: String(Math.floor(ms / HOUR_MS)) });
 }
 
+/** The time of day, as on the pill "As of 14:02". */
+function clockTime(at: number): string {
+  return new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+type Group = "waiting" | "finished";
+
 export interface WaitingLaneOptions {
   state: AppState;
   isCurrent: StatusCurrent;
   /** The start of the waiting episode per `waitingKey`, `undefined` without
    * one. */
   waitingSince(key: string): number | undefined;
+  /** When a finished session was first seen Idle, per `waitingKey`;
+   * `undefined` when it is not finished. */
+  finishedSince(key: string): number | undefined;
+  /** "Clear": forgets the finished sessions. */
+  onClearFinished(): void;
   /** `socket` only for a session of the default socket (standard-socket spec
    * 2026-10-25 §7). */
   onOpenSession(hostId: string, name: string, options: { replace: boolean; socket?: SessionSocket }): void;
@@ -44,7 +60,7 @@ export interface WaitingLaneOptions {
 }
 
 export interface WaitingLane {
-  /** The lane for this render, `null` when nobody is waiting.
+  /** The lane for this render, `null` when nobody waits or has finished.
    * `focusInLane`: was the keyboard focus in the lane before the render? */
   build(focusInLane: boolean): HTMLElement | null;
   dispose(): void;
@@ -58,7 +74,7 @@ export function createWaitingLane(list: HTMLElement, opts: WaitingLaneOptions): 
   let lastOrder: string[] = [];
   /** The held order, while the pointer or the focus is in the lane. */
   let held: string[] | null = null;
-  let expanded = false;
+  const expanded = { waiting: false, finished: false };
   let tick: number | undefined;
   let disposed = false;
 
@@ -117,12 +133,14 @@ export function createWaitingLane(list: HTMLElement, opts: WaitingLaneOptions): 
     return sessionKeyOf(session);
   }
 
-  function buildRow(session: Session, now: number): HTMLElement {
+  /** A waiting session has two lines, the second one with the reason. A
+   * finished one has a single line: there is nothing to say but the time. */
+  function buildRow(kind: Group, session: Session, now: number): HTMLElement {
     const host = state.hosts.find((candidate) => candidate.id === session.hostId);
     const key = keyOf(session);
     const row = document.createElement("button");
     row.type = "button";
-    row.className = "ab-row row-lane";
+    row.className = kind === "finished" ? "ab-row row-lane row-lane--finished" : "ab-row row-lane";
     // ALWAYS `-1`: `applyListRoving` (sidebar.ts) hands out the `0`.
     row.tabIndex = -1;
     row.dataset.laneKey = key;
@@ -136,11 +154,18 @@ export function createWaitingLane(list: HTMLElement, opts: WaitingLaneOptions): 
     row.dataset.ownerHostId = session.hostId;
     const tile = state.tileForSession(key);
     const position = tile ? state.tilePosition(tile.id) : null;
-    row.title = t(tile ? "sidebar.session.hintOpen" : "sidebar.session.hintClosed");
+    const since = (kind === "finished" ? opts.finishedSince : opts.waitingSince)(waitingKey(session)) ?? now;
+    // The name in full, because a long one is cut off, and the host, which
+    // the row shows only by its initials.
+    const about = [
+      host ? t("session.onHost", { session: session.name, host: host.label }) : session.name,
+      t(tile ? "sidebar.session.hintOpen" : "sidebar.session.hintClosed"),
+    ];
+    if (kind === "finished") about.splice(1, 0, t("lane.finished.since", { time: clockTime(since) }));
+    row.title = about.join("\n");
 
-    // No diamond of its own: every row of the lane is waiting, and the
-    // diamond sits in the head of the card (status display spec 2026-11-14
-    // §4).
+    // No sign of its own: every row of a group has the same state, and the
+    // sign sits in the head of the group (status display spec 2026-11-14 §4).
     const main = document.createElement("span");
     main.className = "row-lane-main";
     const avatar = document.createElement("span");
@@ -155,14 +180,21 @@ export function createWaitingLane(list: HTMLElement, opts: WaitingLaneOptions): 
     label.className = "row-label";
     label.textContent = session.name;
     main.appendChild(label);
+    if (host) {
+      // The initials are hidden from a screen reader.
+      const onHost = document.createElement("span");
+      onHost.className = "ab-visually-hidden";
+      onHost.textContent = t("lane.onHost", { host: host.label });
+      main.appendChild(onHost);
+    }
     if (tile && position !== null) main.appendChild(buildTileNumber(position + 1, state.focusedTile === tile.id));
     const time = document.createElement("span");
     time.className = "row-lane-time";
-    time.textContent = formatWaitTime(now - (opts.waitingSince(waitingKey(session)) ?? now));
+    time.textContent = formatWaitTime(now - since);
     main.appendChild(time);
     row.appendChild(main);
 
-    if (session.statusReason) {
+    if (kind === "waiting" && session.statusReason) {
       const reason = document.createElement("span");
       reason.className = "row-lane-reason";
       reason.textContent = session.statusReason;
@@ -175,6 +207,83 @@ export function createWaitingLane(list: HTMLElement, opts: WaitingLaneOptions): 
     return row;
   }
 
+  function buildHead(kind: Group, sessions: Session[]): HTMLElement {
+    const head = document.createElement("div");
+    head.className = kind === "finished" ? "sb-lane-head sb-lane-head--finished" : "sb-lane-head";
+    const shape = document.createElement("span");
+    shape.className = "icon-box icon-box--sm";
+    shape.setAttribute("aria-hidden", "true");
+    const title = document.createElement("span");
+    title.className = "sb-lane-title";
+    // The count as a badge of its own (status display spec 2026-11-14 §4).
+    const count = document.createElement("span");
+    count.className = "sb-lane-count";
+    count.textContent = String(sessions.length);
+    head.append(shape, title, count);
+    if (kind === "waiting") {
+      const diamond = document.createElement("span");
+      diamond.className = "ag ag-waiting";
+      shape.appendChild(diamond);
+      title.textContent = t("lane.heading");
+      const shortcut = document.createElement("kbd");
+      shortcut.textContent = DEFAULT_KEYMAP["session.nextWaiting"];
+      shortcut.title = t("lane.shortcut");
+      head.appendChild(shortcut);
+      return head;
+    }
+    // No check mark: Idle after Busy also follows an error or an interrupt.
+    shape.appendChild(icon("inbox", 14));
+    title.textContent = t("lane.finished.heading");
+    title.title = t("lane.finished.title");
+    // Without it only opening a session would take it off the list, and
+    // opening adds a tile. An entry of the list like the rows, for the arrow
+    // keys.
+    const clear = document.createElement("button");
+    clear.type = "button";
+    clear.className = "ab-row sb-lane-clear";
+    clear.tabIndex = -1;
+    clear.dataset.focusKey = "lane:clear:finished";
+    clear.dataset.ownerHostId = sessions[0].hostId;
+    clear.title = t("lane.finished.clearTitle");
+    clear.textContent = t("lane.finished.clear");
+    clear.addEventListener("click", () => {
+      if (!disposed) opts.onClearFinished();
+    });
+    head.appendChild(clear);
+    return head;
+  }
+
+  /** One group: its head, at most `room` rows, and "+n more" for the rest.
+   * With no room left, the head and "+n more" still say that there is
+   * something. */
+  function buildGroup(kind: Group, sessions: Session[], room: number, now: number): HTMLElement {
+    const group = document.createElement("div");
+    group.className = "sb-lane-group";
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", t(kind === "finished" ? "lane.finished.label" : "lane.label"));
+    group.appendChild(buildHead(kind, sessions));
+    const shown = expanded[kind] ? sessions : sessions.slice(0, room);
+    for (const session of shown) group.appendChild(buildRow(kind, session, now));
+    if (sessions.length > room) {
+      const more = document.createElement("button");
+      more.type = "button";
+      more.className = "ab-row row-lane-more";
+      more.tabIndex = -1;
+      more.dataset.focusKey = kind === "finished" ? "lane:more:finished" : "lane:more:toggle";
+      // As for the rows: the host of the first row (`owningHostId`).
+      more.dataset.ownerHostId = sessions[0].hostId;
+      more.setAttribute("aria-expanded", String(expanded[kind]));
+      more.textContent = expanded[kind] ? t("lane.less") : t("lane.more", { count: String(sessions.length - room) });
+      more.addEventListener("click", () => {
+        if (disposed) return;
+        expanded[kind] = !expanded[kind];
+        opts.requestRender();
+      });
+      group.appendChild(more);
+    }
+    return group;
+  }
+
   return {
     build(focusInLane) {
       if (disposed) return null;
@@ -184,7 +293,7 @@ export function createWaitingLane(list: HTMLElement, opts: WaitingLaneOptions): 
       if (focusInLane) {
         focusInside = true;
         hold();
-        // If the session of the focused row is no longer waiting, the sidebar
+        // If the session of the focused row leaves the lane, the sidebar
         // finds no row. The focus then goes to the session's host row, whose
         // `focusin` ends the hold; if that row is gone too, the focus lands
         // outside the list or on <body>, with no `focusin` or `focusout` in
@@ -197,71 +306,29 @@ export function createWaitingLane(list: HTMLElement, opts: WaitingLaneOptions): 
         }, 0);
       }
       const now = Date.now();
-      let sessions = waitingByAge(state.hosts, opts.isCurrent, opts.waitingSince, now);
-      if (held !== null) {
-        // Held: known sessions in their order, newly waiting ones after them.
-        // A session that no longer waits drops out -- the lane shows waiting
-        // sessions only.
-        const rank = new Map(held.map((key, i) => [key, i]));
-        sessions = [...sessions].sort(
-          (a, b) => (rank.get(keyOf(a)) ?? Number.MAX_SAFE_INTEGER) - (rank.get(keyOf(b)) ?? Number.MAX_SAFE_INTEGER),
-        );
-      }
-      lastOrder = sessions.map(keyOf);
+      // Held: known sessions in their order, new ones after them. A session
+      // that no longer waits, or that someone looked at, drops out.
+      const rank = held === null ? null : new Map(held.map((key, i) => [key, i]));
+      const inOrder = (sessions: Session[]): Session[] =>
+        rank === null
+          ? sessions
+          : [...sessions].sort(
+              (a, b) => (rank.get(keyOf(a)) ?? Number.MAX_SAFE_INTEGER) - (rank.get(keyOf(b)) ?? Number.MAX_SAFE_INTEGER),
+            );
+      const waiting = inOrder(waitingByAge(state.hosts, opts.isCurrent, opts.waitingSince, now));
+      const finished = inOrder(finishedSessions(state.hosts, opts.isCurrent, opts.finishedSince));
+      lastOrder = [...waiting, ...finished].map(keyOf);
       if (held !== null) held = lastOrder;
-      setTick(sessions.length > 0);
-      if (sessions.length === 0) {
-        expanded = false;
-        return null;
-      }
+      setTick(lastOrder.length > 0);
+      if (waiting.length === 0) expanded.waiting = false;
+      if (finished.length === 0) expanded.finished = false;
+      if (lastOrder.length === 0) return null;
 
       const lane = document.createElement("div");
       lane.className = "sb-lane";
-      lane.setAttribute("role", "group");
-      lane.setAttribute("aria-label", t("lane.label"));
-
-      const head = document.createElement("div");
-      head.className = "sb-lane-head";
-      const headShape = document.createElement("span");
-      headShape.className = "icon-box icon-box--sm";
-      headShape.setAttribute("aria-hidden", "true");
-      const diamond = document.createElement("span");
-      diamond.className = "ag ag-waiting";
-      headShape.appendChild(diamond);
-      const title = document.createElement("span");
-      title.className = "sb-lane-title";
-      title.textContent = t("lane.heading");
-      // The count as a badge of its own (status display spec 2026-11-14 §4).
-      const count = document.createElement("span");
-      count.className = "sb-lane-count";
-      count.textContent = String(sessions.length);
-      const shortcut = document.createElement("kbd");
-      shortcut.textContent = DEFAULT_KEYMAP["session.nextWaiting"];
-      shortcut.title = t("lane.shortcut");
-      head.append(headShape, title, count, shortcut);
-      lane.appendChild(head);
-
-      const shown = expanded ? sessions : sessions.slice(0, LANE_VISIBLE_ROWS);
-      for (const session of shown) lane.appendChild(buildRow(session, now));
-
-      if (sessions.length > LANE_VISIBLE_ROWS) {
-        const more = document.createElement("button");
-        more.type = "button";
-        more.className = "ab-row row-lane-more";
-        more.tabIndex = -1;
-        more.dataset.focusKey = "lane:more:toggle";
-        // As for the rows: the host of the first row shown (`owningHostId`).
-        more.dataset.ownerHostId = shown[0].hostId;
-        more.setAttribute("aria-expanded", String(expanded));
-        more.textContent = expanded
-          ? t("lane.less")
-          : t("lane.more", { count: String(sessions.length - LANE_VISIBLE_ROWS) });
-        more.addEventListener("click", () => {
-          if (disposed) return;
-          expanded = !expanded;
-          opts.requestRender();
-        });
-        lane.appendChild(more);
+      if (waiting.length > 0) lane.appendChild(buildGroup("waiting", waiting, LANE_VISIBLE_ROWS, now));
+      if (finished.length > 0) {
+        lane.appendChild(buildGroup("finished", finished, Math.max(0, LANE_VISIBLE_ROWS - waiting.length), now));
       }
       return lane;
     },

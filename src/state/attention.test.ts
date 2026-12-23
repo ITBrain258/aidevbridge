@@ -1,13 +1,17 @@
 import { describe, expect, it } from "vitest";
 import type { Host, Session } from "./app-state";
 import {
+  GROK_IDLE_REASON,
+  finishedSessions,
   nextWaitingSession,
+  updateFinished,
   updateSeenWaiting,
   updateWaitingSince,
   waitingByAge,
   waitingKey,
   waitingSessions,
   windowTitle,
+  type FinishedWork,
 } from "./attention";
 
 function session(hostId: string, name: string, status: string | null, sessionId: number | null = 1): Session {
@@ -176,5 +180,68 @@ describe("waitingByAge (spec 2026-10-19 §7)", () => {
     const get = (key: string) => since.get(key);
     expect(nextWaitingSession([h1], null, connected, get, 300)?.name).toBe("b");
     expect(nextWaitingSession([h1], "h1/b", connected, get, 300)?.name).toBe("a");
+  });
+});
+
+// Spec 2026-12-22 §2.
+describe("updateFinished", () => {
+  const nobodyLooks = (): boolean => false;
+  const start: FinishedWork = { busy: new Set(), since: new Map() };
+
+  /** Feeds the statuses of one session one after the other, at 1000, 2000, …;
+   * "stale" is a value that is not current. Returns the names reported as new
+   * at each step, and since when the session is finished at the end. */
+  function course(statuses: Array<string | null>, isLookedAt: (step: number) => boolean = nobodyLooks) {
+    let state = start;
+    const news = statuses.map((status, step) => {
+      const row = session("h1", "a", status === "stale" ? "idle" : status);
+      const result = updateFinished(state, [host("h1", [row])], () => status !== "stale", () => isLookedAt(step), (step + 1) * 1000);
+      state = result.next;
+      return result.newcomers.length;
+    });
+    return { news, since: state.since.get(waitingKey(session("h1", "a", null))) };
+  }
+
+  it("Busy, then Idle: finished since that Idle, reported once", () => {
+    expect(course(["busy", "busy", "idle", "idle"])).toEqual({ news: [0, 0, 1, 0], since: 3000 });
+  });
+
+  it.each([
+    ["never seen Busy", ["idle", "idle"]],
+    ["Waiting to Idle: the user's own answer", ["busy", "waiting", "idle"]],
+    ["Busy to Unknown", ["busy", "unknown", "idle"]],
+    ["Busy to Ended", ["busy", "ended"]],
+    ["Busy again", ["busy", "idle", "busy"]],
+    ["Waiting after the end", ["busy", "idle", "waiting", "idle"]],
+    ["ended after the end", ["busy", "idle", "ended"]],
+  ])("not finished: %s", (_what, statuses) => {
+    expect(course(statuses).since).toBeUndefined();
+  });
+
+  it("a status that is not current is no observation: work that ends during an outage counts afterwards", () => {
+    expect(course(["busy", "stale", "stale", "idle"])).toEqual({ news: [0, 0, 0, 1], since: 4000 });
+    // The start stays the same through an outage.
+    expect(course(["busy", "idle", "stale", "idle"])).toEqual({ news: [0, 1, 0, 0], since: 2000 });
+  });
+
+  it("not while the user looks, and no longer once they looked, also during an outage", () => {
+    expect(course(["busy", "idle", "idle"], (step) => step === 1)).toEqual({ news: [0, 0, 0], since: undefined });
+    expect(course(["busy", "idle", "idle", "idle"], (step) => step === 2).since).toBeUndefined();
+    expect(course(["busy", "idle", "stale", "idle"], (step) => step === 2).since).toBeUndefined();
+  });
+
+  it("Grok's Idle does not count: it shows it while a command still runs", () => {
+    const row = (status: string, statusReason: string) => [host("h1", [{ ...session("h1", "a", status), statusReason }])];
+    const busy = updateFinished(start, row("busy", "working (Grok title)"), connected, nobodyLooks, 1000);
+    const idle = updateFinished(busy.next, row("idle", GROK_IDLE_REASON), connected, nobodyLooks, 2000);
+    expect([idle.newcomers, idle.next.since.size]).toEqual([[], 0]);
+  });
+
+  it("finishedSessions: the newest first, and only while the Idle is current", () => {
+    const rows = [session("h1", "a", "idle", 1), session("h1", "b", "idle", 2), session("h1", "c", "busy", 3)];
+    const since = new Map(rows.map((row, i) => [waitingKey(row), 1000 * (i + 1)]));
+    const names = (hosts: Host[]) => finishedSessions(hosts, connected, (key) => since.get(key)).map((row) => row.name);
+    expect(names([host("h1", rows)])).toEqual(["b", "a"]);
+    expect(names([{ ...host("h1", rows), state: "failed" }])).toEqual([]);
   });
 });

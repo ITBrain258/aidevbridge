@@ -123,6 +123,11 @@ export interface SidebarOptions {
    * `views/announcements.ts` keeps them). Without it every waiting session
    * counts as "now". */
   waitingSince?: (key: string) => number | undefined;
+  /** When each finished session was first seen Idle (spec 2026-12-22 §2), kept
+   * in the same place. Without it no session counts as finished. */
+  finishedSince?: (key: string) => number | undefined;
+  /** "Clear" in the head of the finished sessions. */
+  onClearFinished?: () => void;
 }
 
 export interface SidebarHandle {
@@ -319,6 +324,10 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     state,
     isCurrent: (h, s) => state.isSessionStatusCurrent(h.id, s.name, socketOf(s)),
     waitingSince: (key) => opts.waitingSince?.(key),
+    finishedSince: (key) => opts.finishedSince?.(key),
+    onClearFinished: () => {
+      if (!disposed) opts.onClearFinished?.();
+    },
     onOpenSession: (hostId, name, options) => {
       if (!disposed) opts.onOpenSession(hostId, name, options);
     },
@@ -1984,7 +1993,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
   }
 
   /** The navigable entries of the list in document order: the rows of the
-   * waiting lane with its "+n more", the host rows and, for an expanded host,
+   * waiting lane with "+n more" and "Clear", the host rows and, for an expanded host,
    * its session rows. Derived FROM THE DOM, not rebuilt from `state.hosts`:
    * `buildHostBlock` already decides which rows are drawn, and a second
    * definition of the same rule would have to be kept in sync. */

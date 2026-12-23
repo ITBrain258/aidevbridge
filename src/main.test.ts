@@ -7517,6 +7517,77 @@ describe("main: session status overlay poll", () => {
     expect(focusedTileTitle()).toBe("s3");
   });
 
+  // Spec 2026-12-22 §2 and §3.
+  describe("finished sessions", () => {
+    const rows = () => Array.from(document.querySelectorAll("#sidebar .row-lane--finished .row-label")).map((el) => el.textContent);
+    const announced = (text: string) =>
+      Array.from(document.querySelectorAll("body > [aria-live='polite']")).some((region) => region.textContent === text);
+
+    /** s1 is open in the focused tile, s3 is not open; both work, and then
+     * both are idle. */
+    async function bothFinish(windowInFront: boolean): Promise<void> {
+      const inFront = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+      await connectWithItems([
+        sessionItem({ display_name: "s1", session_id: 1, status: "busy", status_reason: "agent is busy" }),
+        sessionItem({ display_name: "s3", session_id: 3, status: "busy", status_reason: "agent is busy" }),
+      ]);
+      expandHost("h1");
+      openViaSidebar("h1", "s1");
+      await flush();
+      inFront.mockReturnValue(windowInFront);
+      invokeMock.mockImplementation((command: string) =>
+        Promise.resolve(
+          command === "poll_status"
+            ? statusPolls(statusPoll([
+                { session_id: 1, status: "idle", status_reason: "agent is idle" },
+                { session_id: 3, status: "idle", status_reason: "agent is idle" },
+              ]))
+            : undefined,
+        ),
+      );
+      await vi.advanceTimersByTimeAsync(2000);
+      await flush();
+    }
+
+    it("the lane names the one nobody looks at; opening it takes it off again", async () => {
+      await bothFinish(true);
+      expect(rows()).toEqual(["s3"]);
+      expect(announced("s3 finished")).toBe(true);
+      expect(document.title).toBe("aidevbridge");
+      expect(windowHoisted.requestUserAttention).not.toHaveBeenCalledWith(expect.any(Number));
+
+      document.querySelector<HTMLButtonElement>("#sidebar .row-lane--finished")!.click();
+      await flush();
+      expect(focusedTileTitle()).toBe("s3");
+      expect(document.querySelector("#sidebar .sb-lane")).toBeNull();
+    });
+
+    it("while the window is in the background the focused tile counts as well, until the window comes to the front", async () => {
+      await bothFinish(false);
+      expect(rows().sort()).toEqual(["s1", "s3"]);
+      expect(announced("2 finished")).toBe(true);
+      window.dispatchEvent(new Event("focus"));
+      expect(rows()).toEqual(["s3"]);
+    });
+
+    it("Clear empties the list, and the next poll does not bring it back", async () => {
+      await bothFinish(false);
+      document.querySelector<HTMLButtonElement>("#sidebar .sb-lane-clear")!.click();
+      expect(document.querySelector("#sidebar .sb-lane")).toBeNull();
+      await vi.advanceTimersByTimeAsync(4000);
+      await flush();
+      expect(document.querySelector("#sidebar .sb-lane")).toBeNull();
+    });
+
+    it("the count in the icon rail opens the sidebar and puts the focus on the first of them", async () => {
+      await bothFinish(false);
+      document.querySelector<HTMLButtonElement>("#sidebar .sb-collapse")!.click();
+      document.querySelector<HTMLButtonElement>(".sb-rail-finished")!.click();
+      expect(document.querySelector<HTMLElement>(".sb-rail")!.hidden).toBe(true);
+      expect(document.activeElement?.classList.contains("row-lane--finished")).toBe(true);
+    });
+  });
+
   // Ctrl+Shift+E means the host list: the waiting lane sits above the hosts
   // (grid spec 2026-10-19 §7), and the jump skips it. `focusSidebar` (main.ts)
   // focuses the first focusable element of the list outside the lane, which

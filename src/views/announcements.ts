@@ -1,17 +1,20 @@
 // What reaches a user who is not looking at the app: the polite live region
-// with the hosts' changes and the number of waiting sessions, that number in
-// the window title, and the flashing taskbar. The window focus ends the
+// with the hosts' changes, the number of waiting sessions and the finished
+// ones, the number of waiting sessions in the window title, and the flashing
+// taskbar. The window focus ends the
 // flashing (`onWindowFocus` in `main.ts`).
 
 import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
 import { t } from "../i18n/t";
 import { sessionKeyOf, type AppState, type Host, type HostState } from "../state/app-state";
 import {
+  updateFinished,
   updateSeenWaiting,
   updateWaitingSince,
   waitingKey,
   waitingSessions,
   windowTitle,
+  type FinishedWork,
   type StatusCurrent,
 } from "../state/attention";
 
@@ -25,6 +28,14 @@ export interface AnnouncementsHandle {
   announce(text: string): void;
   /** The start of a waiting episode (`waitingKey`). */
   waitingSince(key: string): number | undefined;
+  /** When a session was first seen Idle after its work (`waitingKey`);
+   * `undefined` when it is not finished, or was looked at since. */
+  finishedSince(key: string): number | undefined;
+  /** Forgets every finished session. */
+  clearFinished(): void;
+  /** The window came to the front: the user now looks at the session of the
+   * focused tile. */
+  windowFocused(): void;
 }
 
 /** The sentence for a failed connection. Like the three other
@@ -42,6 +53,7 @@ export function mountAnnouncements({ state, statusCurrent }: AnnouncementsOption
    * from its first observation in this run. The waiting lane shows the
    * waiting time from it and puts the oldest at the top. */
   let waitingSince = new Map<string, number>();
+  let finished: FinishedWork = { busy: new Set(), since: new Map() };
   const attentionLive = document.createElement("div");
   attentionLive.className = "ab-visually-hidden";
   attentionLive.setAttribute("aria-live", "polite");
@@ -138,7 +150,26 @@ export function mountAnnouncements({ state, statusCurrent }: AnnouncementsOption
    * per notification would almost always send the same title. */
   let nativeTitle: string | null = null;
 
+  /** Takes the current statuses into the finished sessions and returns the
+   * sentence for the new ones, or `null`. */
+  function applyFinished(windowInFront: boolean): string | null {
+    const focusedKey = windowInFront ? state.focusedSessionKey() : null;
+    const { next, newcomers } = updateFinished(
+      finished,
+      state.hosts,
+      statusCurrent,
+      (session) => sessionKeyOf(session) === focusedKey,
+      Date.now(),
+    );
+    finished = next;
+    if (newcomers.length === 0) return null;
+    return newcomers.length === 1
+      ? t("attention.finishedOne", { session: newcomers[0].name })
+      : t("attention.finished", { count: String(newcomers.length) });
+  }
+
   function applyWaitingAttention(): void {
+    const finishedText = applyFinished(document.hasFocus());
     const waiting = waitingSessions(state.hosts, statusCurrent);
     const title = windowTitle(t("app.title"), waiting.length);
     if (document.title !== title) document.title = title;
@@ -164,13 +195,16 @@ export function mountAnnouncements({ state, statusCurrent }: AnnouncementsOption
       return session !== undefined && sessionKeyOf(session) !== focusedKey;
     });
     if (newcomers.length > 0) {
-      attentionLive.textContent = t("attention.waiting", { count: String(waiting.length) });
+      const waitingText = t("attention.waiting", { count: String(waiting.length) });
+      attentionLive.textContent = finishedText === null ? waitingText : `${waitingText}. ${finishedText}`;
       liveShowsWaiting = true;
       if (!document.hasFocus()) {
         void getCurrentWindow()
           .requestUserAttention(UserAttentionType.Informational)
           .catch(() => {});
       }
+    } else if (finishedText !== null) {
+      announce(finishedText);
     } else if (waiting.length === 0 && liveShowsWaiting) {
       attentionLive.textContent = "";
       liveShowsWaiting = false;
@@ -179,5 +213,18 @@ export function mountAnnouncements({ state, statusCurrent }: AnnouncementsOption
 
   state.subscribe(applyWaitingAttention);
 
-  return { announce, waitingSince: (key) => waitingSince.get(key) };
+  return {
+    announce,
+    waitingSince: (key) => waitingSince.get(key),
+    finishedSince: (key) => finished.since.get(key),
+    clearFinished() {
+      finished = { ...finished, since: new Map() };
+      state.refresh();
+    },
+    windowFocused() {
+      const before = finished.since.size;
+      applyFinished(true);
+      if (finished.since.size !== before) state.refresh();
+    },
+  };
 }

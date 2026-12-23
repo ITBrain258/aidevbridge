@@ -466,6 +466,13 @@ export class AppState {
     return () => this.#subscribers.delete(fn);
   }
 
+  /** Tells the subscribers that something they show next to this state has
+   * changed: a finished session was looked at, or the list of the finished
+   * ones was emptied (`views/announcements.ts` keeps them). */
+  refresh(): void {
+    this.#notify();
+  }
+
   /** Each subscriber on its own: one that throws stops neither the others
    * nor the caller of the change, whose state has already changed. The loop
    * runs over the Set itself, with the Set's rules: a subscriber that

@@ -77,6 +77,74 @@ export function waitingByAge(
     .map((entry) => entry.session);
 }
 
+/** The backend's reason for Idle in Grok (`status/title.rs`). Grok shows Idle
+ * while a command of its own still runs in the background, so its Idle does
+ * not say that the work is done (spec 2026-12-22 §2).
+ * `attention.contract.test.ts` checks the text against the Rust sources. */
+export const GROK_IDLE_REASON = "ready (Grok title)";
+
+/** Which sessions finished their work and were not looked at since (spec
+ * 2026-12-22 §2). Both by `waitingKey`. */
+export interface FinishedWork {
+  /** Seen Busy, and no other current status since. */
+  busy: ReadonlySet<string>;
+  /** Idle after Busy, with the time of the first Idle. */
+  since: ReadonlyMap<string, number>;
+}
+
+/** Takes the current statuses into `previous`. A session is finished when its
+ * next current status after Busy is Idle. Waiting to Idle is the user's own
+ * answer, and Busy to Unknown or Ended may be a crash: neither counts. It
+ * stays finished only while it is Idle and nobody looks at it. A status that
+ * is not current is no observation and changes nothing. */
+export function updateFinished(
+  previous: FinishedWork,
+  hosts: Host[],
+  isCurrent: StatusCurrent,
+  isLookedAt: (session: Session) => boolean,
+  now: number,
+): { next: FinishedWork; newcomers: Session[] } {
+  const busy = new Set<string>();
+  const since = new Map<string, number>();
+  const newcomers: Session[] = [];
+  for (const host of hosts) {
+    for (const session of host.sessions) {
+      const key = waitingKey(session);
+      const start = isLookedAt(session) ? undefined : previous.since.get(key);
+      if (!isCurrent(host, session)) {
+        if (previous.busy.has(key)) busy.add(key);
+        if (start !== undefined) since.set(key, start);
+      } else if (session.status === "busy") {
+        busy.add(key);
+      } else if (session.status === "idle") {
+        if (start !== undefined) since.set(key, start);
+        else if (previous.busy.has(key) && !isLookedAt(session) && session.statusReason !== GROK_IDLE_REASON) {
+          since.set(key, now);
+          newcomers.push(session);
+        }
+      }
+    }
+  }
+  return { next: { busy, since }, newcomers };
+}
+
+/** The finished sessions whose Idle is current, the newest first: nobody is
+ * blocked by them, and the fresh result is the one looked for. */
+export function finishedSessions(
+  hosts: Host[],
+  isCurrent: StatusCurrent,
+  since: (key: string) => number | undefined,
+): Session[] {
+  const finished: Array<{ session: Session; start: number }> = [];
+  for (const host of hosts) {
+    for (const session of host.sessions) {
+      const start = since(waitingKey(session));
+      if (start !== undefined && session.status === "idle" && isCurrent(host, session)) finished.push({ session, start });
+    }
+  }
+  return finished.sort((a, b) => b.start - a.start).map((entry) => entry.session);
+}
+
 export function windowTitle(base: string, waitingCount: number): string {
   return waitingCount > 0 ? `(${waitingCount}) ${base}` : base;
 }

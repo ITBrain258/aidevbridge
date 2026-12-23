@@ -13,6 +13,11 @@
 | Unknown | No status source: no supported agent runs in the pane, the agent shows no status, its output has a form that was not measured, or the host's tmux version is not one of the measured ones. |
 | As of HH:MM | The status could not be read (failed query, interrupted connection, reconnect). The pill keeps the time of the last value, its tooltip names that value, and the host does not count as waiting until a query succeeds again. |
 
+When a session goes from Busy to Idle while you are not looking at it, the
+top of the sidebar lists it under "Finished", below the waiting sessions,
+until you open it, it gets new work, or you choose "Clear". "Finished" means
+that the agent stopped working, not that it succeeded.
+
 ## Agents
 
 | Agent | Where the status comes from | Measured with |
@@ -43,7 +48,10 @@
   reduced-motion setting are not read: they can still hide the spinner, so
   a working Codex may then show "Idle".
 - Grok: when Grok moves a long shell command to the background, its title
-  shows "Idle" for a while although the command still runs.
+  shows "Idle" for a while although the command still runs. Grok sessions
+  are therefore never listed under "Finished".
+- Codex shows its spinner for about a second right after its start, so one
+  that was only just started can appear under "Finished".
 - Newer agent versions may change these forms; a form the app does not know
   shows "Unknown", never a guess.
 - While a host is connected, the app polls about every 2 seconds. Each poll

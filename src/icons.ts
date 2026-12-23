@@ -2,13 +2,14 @@
 // Licence: THIRD_PARTY_LICENSES.md (Lucide, ISC; the icons taken over from
 // Feather, MIT). The set of UI v2 spec §13.1 plus `trash-2` (session row), the
 // search bar (`chevron-up`, `case-sensitive`), the compact view (`menu`), the
-// sidebar (`panel-left-close`, `panel-left-open`) and the tree in the "New
-// session" dialog (`folder`, `folder-plus`, `house`): 24 icons.
+// sidebar (`panel-left-close`, `panel-left-open`), the tree in the "New
+// session" dialog (`folder`, `folder-plus`, `house`) and the finished
+// sessions (`inbox`): 25 icons.
 // `icon(name, size)` returns a decorative SVG in currentColor with a stroke
 // width of 1.75; by UI v2 spec §13.2 each icon stands next to text, or the
 // button around it carries `title` and `aria-label`.
 
-export const ICON_NAMES = ["plus","settings","chevron-right","chevron-down","maximize-2","minimize-2","x","search","refresh-cw","copy","triangle-alert","check","terminal","key-round","lock","trash-2","chevron-up","case-sensitive","menu","panel-left-close","panel-left-open","folder","folder-plus","house"] as const;
+export const ICON_NAMES = ["plus","settings","chevron-right","chevron-down","maximize-2","minimize-2","x","search","refresh-cw","copy","triangle-alert","check","terminal","key-round","lock","trash-2","chevron-up","case-sensitive","menu","panel-left-close","panel-left-open","folder","folder-plus","house","inbox"] as const;
 export type IconName = (typeof ICON_NAMES)[number];
 
 const PATHS: Record<IconName, string> = {
@@ -36,6 +37,7 @@ const PATHS: Record<IconName, string> = {
   "folder": "<path d=\"M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z\" />",
   "folder-plus": "<path d=\"M12 10v6\" /><path d=\"M9 13h6\" /><path d=\"M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z\" />",
   "house": "<path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\" /><path d=\"M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\" />",
+  "inbox": "<polyline points=\"22 12 16 12 14 15 10 15 8 12 2 12\" /><path d=\"M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z\" />",
 };
 
 export function icon(name: IconName, size = 16): SVGSVGElement {

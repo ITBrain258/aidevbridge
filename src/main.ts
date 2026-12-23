@@ -532,6 +532,7 @@ export function main(): void {
     void getCurrentWindow()
       .requestUserAttention(null)
       .catch(() => {});
+    announcements.windowFocused();
     // UX spec §5.3: when the window gets the focus, a waiting attempt starts
     // at once.
     selfRepair.wake();
@@ -2150,6 +2151,8 @@ export function main(): void {
       if (!sidebarRailHandle.focusExpand()) gridHandle?.focusActiveTile();
     },
     waitingSince: announcements.waitingSince,
+    finishedSince: announcements.finishedSince,
+    onClearFinished: announcements.clearFinished,
   });
 
   // Sidebar spec 2026-11-14 §2.2: the icon rail of the collapsed sidebar, a
@@ -2169,6 +2172,11 @@ export function main(): void {
         ?.focus();
     },
     onNextWaiting: openNextWaitingSession,
+    finishedSince: announcements.finishedSince,
+    onShowFinished: () => {
+      setSidebarCollapsed(false);
+      elements.sidebar.querySelector<HTMLElement>(".row-lane--finished, [data-focus-key='lane:more:finished']")?.focus();
+    },
     onOpenSettings,
   });
 

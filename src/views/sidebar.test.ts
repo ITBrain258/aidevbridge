@@ -1373,11 +1373,116 @@ describe("mountSidebar: the waiting lane (grid spec 2026-10-19 §7)", () => {
 
   it("the lane is a named group; the row's tooltip says what click and Ctrl+click do (grid spec 2026-10-19 §5.2)", () => {
     const { s, el } = waiting({ a: 0, b: 0 });
-    const lane = el.querySelector(".sb-lane")!;
+    const lane = el.querySelector(".sb-lane > .sb-lane-group")!;
     expect([lane.getAttribute("role"), lane.getAttribute("aria-label")]).toEqual(["group", "Waiting sessions"]);
-    expect(rowOf(el, "a").title).toBe("Click: open as a new terminal · Ctrl+click: replace the focused terminal");
+    expect(rowOf(el, "a").title).toBe("a on h1\nClick: open as a new terminal · Ctrl+click: replace the focused terminal");
     s.openSession("h1", "b");
-    expect(rowOf(el, "b").title).toBe("Click: show its terminal");
+    expect(rowOf(el, "b").title).toBe("b on h1\nClick: show its terminal");
+  });
+
+  it("a row names its host for a screen reader; the initials are hidden from it", () => {
+    const { el } = waiting({ a: 0 });
+    expect(rowOf(el, "a").querySelector(".ab-visually-hidden")?.textContent).toBe("on h1");
+  });
+
+  // Spec 2026-12-22 §3.
+  describe("the finished sessions", () => {
+    /** One host; `waits` and `done` map names to the time since when. */
+    function both(waits: Record<string, number>, done: Record<string, number>) {
+      const s = new AppState();
+      const names = [...Object.keys(waits), ...Object.keys(done)];
+      s.upsertHost(host("h1", names));
+      s.setSessionRecords(
+        "h1",
+        names.map((name) => ({ name, status: name in waits ? "waiting" : "idle", statusReason: "some reason" })),
+        Date.now(),
+      );
+      const times = new Map(
+        s.hosts[0].sessions.map((row) => [waitingKey(row), NOW - (waits[row.name] ?? done[row.name])]),
+      );
+      const isDone = (key: string) => [...Object.keys(done)].some((name) => key.startsWith(`h1/${name}`));
+      const h = {
+        ...handlers(),
+        waitingSince: (key: string) => times.get(key),
+        finishedSince: (key: string) => (isDone(key) ? times.get(key) : undefined),
+        onClearFinished: vi.fn(() => {
+          times.clear();
+          s.refresh();
+        }),
+      };
+      const { el } = mount(s, h);
+      const groups = () =>
+        Array.from(el.querySelectorAll<HTMLElement>(".sb-lane > .sb-lane-group")).map((group) => ({
+          label: group.getAttribute("aria-label"),
+          title: group.querySelector(".sb-lane-title")?.textContent,
+          count: group.querySelector(".sb-lane-count")?.textContent,
+          rows: Array.from(group.querySelectorAll(".row-label")).map((label) => label.textContent),
+          more: group.querySelector(".row-lane-more")?.textContent ?? null,
+        }));
+      return { s, el, h, groups };
+    }
+
+    it("stand below the waiting ones, newest first, in rows without a reason", () => {
+      const { el, groups } = both({ w: 60_000 }, { a: 9 * 60_000, b: 2 * 60_000 });
+      expect(groups()).toEqual([
+        { label: "Waiting sessions", title: "Waiting for you", count: "1", rows: ["w"], more: null },
+        { label: "Finished sessions", title: "Finished", count: "2", rows: ["b", "a"], more: null },
+      ]);
+      expect(laneTimes(el)).toEqual(["1m", "2m", "9m"]);
+      const row = rowOf(el, "b");
+      expect(row.querySelector(".row-lane-reason")).toBeNull();
+      expect(row.title).toMatch(/^b on h1\nIdle, first seen \d{1,2}:\d\d.*\nClick: open/);
+    });
+
+    it("share the five rows, and the waiting ones take theirs first", () => {
+      const { el, groups } = both({ v: 1, w: 2, x: 3 }, { a: 1, b: 2, c: 3, d: 4 });
+      expect(groups()[1]).toMatchObject({ count: "4", rows: ["a", "b"], more: "+2 more" });
+      el.querySelector<HTMLButtonElement>("[data-focus-key='lane:more:finished']")!.click();
+      expect(groups()[0].rows).toHaveLength(3);
+      expect(groups()[1]).toMatchObject({ rows: ["a", "b", "c", "d"], more: "Show less" });
+    });
+
+    it("with five or more waiting sessions, the head and '+n more' stay", () => {
+      const { groups } = both({ u: 1, v: 2, w: 3, x: 4, y: 5, z: 6 }, { a: 1, b: 2 });
+      expect(groups()[0]).toMatchObject({ count: "6", more: "+1 more" });
+      expect(groups()[1]).toMatchObject({ count: "2", rows: [], more: "+2 more" });
+    });
+
+    it("alone, their head has no tint, no diamond and no shortcut", () => {
+      const { el, groups } = both({}, { a: 0 });
+      expect(groups().map(({ title }) => title)).toEqual(["Finished"]);
+      const head = el.querySelector<HTMLElement>(".sb-lane-head")!;
+      expect(head.classList.contains("sb-lane-head--finished")).toBe(true);
+      expect(head.querySelector(".ag, kbd")).toBeNull();
+    });
+
+    it("a click opens the session; the pill in the tree still says Idle", () => {
+      const { el, h } = both({}, { a: 0 });
+      rowOf(el, "a").click();
+      expect(h.onOpenSession).toHaveBeenCalledExactlyOnceWith("h1", "a", { replace: false });
+      expect(el.querySelector(".row-session .st-word")?.textContent).toBe("Idle");
+    });
+
+    it("Clear empties the group; it is reached with the arrow keys, and its host row then takes the focus", () => {
+      const { el, h } = both({ w: 0 }, { a: 0 });
+      rowOf(el, "w").focus();
+      press("ArrowDown");
+      expect(document.activeElement?.textContent).toBe("Clear");
+      (document.activeElement as HTMLElement).click();
+      expect(h.onClearFinished).toHaveBeenCalledOnce();
+      expect(el.querySelectorAll(".sb-lane-group")).toHaveLength(1);
+      expect((document.activeElement as HTMLElement).dataset.focusKey).toBe("host:h1:row");
+    });
+
+    it("run the minute timer as well", () => {
+      const { el, h } = both({}, { a: 30_000 });
+      expect(laneTimes(el)).toEqual(["now"]);
+      vi.advanceTimersByTime(60_000);
+      expect(laneTimes(el)).toEqual(["1m"]);
+      h.onClearFinished();
+      expect(el.querySelector(".sb-lane")).toBeNull();
+      expect(vi.getTimerCount()).toBe(0);
+    });
   });
 });
 
