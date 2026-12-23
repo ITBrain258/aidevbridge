@@ -21,8 +21,8 @@
   "base_selection": {
     "path": "docs/release/license-selection.windows-x64.json",
     "selection_id": "aidevbridge-windows-x64-2026-10-20",
-    "bytes": 1069083,
-    "sha256": "c2395b49c0a4deb6536f071b9249ba7ab04e2cdb23fd0b05ac5502aa5fcb5b33"
+    "bytes": 1074386,
+    "sha256": "1730aeadcdc4875175e13807c87e8e8ac0dc03b387feb7475cfeab59bf05046d"
   },
   "method": [
     "Start from the reviewed Windows x64 selection. Every cargo package of the Android graph that the Windows selection covers keeps its decision, selected license and texts; only role, features and platform-specific wording change.",
@@ -1317,9 +1317,9 @@
         "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 0.10.0-rc.18 to 0.10.0 on 2026-11-23; same declared license, role and byte-identical license files."
       },
       {
-        "id": "cargo:russh@0.66.0",
-        "windows": "Explicit Apache-2.0 selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 0.63.2 to 0.65.0 on 2026-10-30; same declared license, role and byte-identical license files. Updated from 0.65.0 to 0.65.1 on 2026-11-05; same declared license, role and byte-identical license files. Updated from 0.65.1 to 0.65.4 on 2026-11-23; same declared license, role and byte-identical license files. Updated from 0.65.4 to 0.66.0 on 2026-12-06; same declared license, role and byte-identical license files.",
-        "android": "Explicit Apache-2.0 selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 0.63.2 to 0.65.0 on 2026-10-30; same declared license, role and byte-identical license files. Updated from 0.65.0 to 0.65.1 on 2026-11-05; same declared license, role and byte-identical license files. Updated from 0.65.1 to 0.65.4 on 2026-11-23; same declared license, role and byte-identical license files. Updated from 0.65.4 to 0.66.0 on 2026-12-06; same declared license, role and byte-identical license files."
+        "id": "cargo:russh@0.67.1",
+        "windows": "Explicit Apache-2.0 selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 0.63.2 to 0.65.0 on 2026-10-30; same declared license, role and byte-identical license files. Updated from 0.65.0 to 0.65.1 on 2026-11-05; same declared license, role and byte-identical license files. Updated from 0.65.1 to 0.65.4 on 2026-11-23; same declared license, role and byte-identical license files. Updated from 0.65.4 to 0.66.0 on 2026-12-06; same declared license, role and byte-identical license files. Updated from 0.66.0 to 0.67.1 on 2026-12-23; same declared license, role and byte-identical license files.",
+        "android": "Explicit Apache-2.0 selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 0.63.2 to 0.65.0 on 2026-10-30; same declared license, role and byte-identical license files. Updated from 0.65.0 to 0.65.1 on 2026-11-05; same declared license, role and byte-identical license files. Updated from 0.65.1 to 0.65.4 on 2026-11-23; same declared license, role and byte-identical license files. Updated from 0.65.4 to 0.66.0 on 2026-12-06; same declared license, role and byte-identical license files. Updated from 0.66.0 to 0.67.1 on 2026-12-23; same declared license, role and byte-identical license files."
       },
       {
         "id": "cargo:rustc-hash@2.1.3",
@@ -1472,19 +1472,19 @@
         "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking."
       },
       {
-        "id": "cargo:ssh-cipher@0.4.0-rc.0",
-        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 0.3.0 to 0.4.0-rc.0 on 2026-12-06; same declared license, role and byte-identical license files.",
-        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 0.3.0 to 0.4.0-rc.0 on 2026-12-06; same declared license, role and byte-identical license files."
+        "id": "cargo:ssh-cipher@0.4.0",
+        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 0.3.0 to 0.4.0-rc.0 on 2026-12-06; same declared license, role and byte-identical license files. Updated from 0.4.0-rc.0 to 0.4.0 on 2026-12-23; same declared license, role and byte-identical license files.",
+        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 0.3.0 to 0.4.0-rc.0 on 2026-12-06; same declared license, role and byte-identical license files. Updated from 0.4.0-rc.0 to 0.4.0 on 2026-12-23; same declared license, role and byte-identical license files."
       },
       {
-        "id": "cargo:ssh-encoding@0.4.0-rc.2",
-        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 0.3.0 to 0.4.0-rc.2 on 2026-12-06; same declared license, role and byte-identical license files.",
-        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 0.3.0 to 0.4.0-rc.2 on 2026-12-06; same declared license, role and byte-identical license files."
+        "id": "cargo:ssh-encoding@0.4.3",
+        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 0.3.0 to 0.4.0-rc.2 on 2026-12-06; same declared license, role and byte-identical license files. Updated from 0.4.0-rc.2 to 0.4.3 on 2026-12-23; same declared license, role and byte-identical license files.",
+        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 0.3.0 to 0.4.0-rc.2 on 2026-12-06; same declared license, role and byte-identical license files. Updated from 0.4.0-rc.2 to 0.4.3 on 2026-12-23; same declared license, role and byte-identical license files."
       },
       {
-        "id": "cargo:ssh-key@0.7.0-rc.13",
-        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 0.7.0-rc.11 to 0.7.0-rc.12 on 2026-11-23; same declared license, role and byte-identical license files. Updated from 0.7.0-rc.12 to 0.7.0-rc.13 on 2026-12-06; same declared license, role and byte-identical license files.",
-        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 0.7.0-rc.11 to 0.7.0-rc.12 on 2026-11-23; same declared license, role and byte-identical license files. Updated from 0.7.0-rc.12 to 0.7.0-rc.13 on 2026-12-06; same declared license, role and byte-identical license files."
+        "id": "cargo:ssh-key@0.7.1",
+        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 0.7.0-rc.11 to 0.7.0-rc.12 on 2026-11-23; same declared license, role and byte-identical license files. Updated from 0.7.0-rc.12 to 0.7.0-rc.13 on 2026-12-06; same declared license, role and byte-identical license files. Updated from 0.7.0-rc.13 to 0.7.1 on 2026-12-23; same declared license, role and byte-identical license files.",
+        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 0.7.0-rc.11 to 0.7.0-rc.12 on 2026-11-23; same declared license, role and byte-identical license files. Updated from 0.7.0-rc.12 to 0.7.0-rc.13 on 2026-12-06; same declared license, role and byte-identical license files. Updated from 0.7.0-rc.13 to 0.7.1 on 2026-12-23; same declared license, role and byte-identical license files."
       },
       {
         "id": "cargo:stable_deref_trait@1.2.1",
