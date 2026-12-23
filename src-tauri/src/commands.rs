@@ -3663,7 +3663,7 @@ pub fn validate_link(url: &str) -> Result<(), &'static str> {
 /// cover (Trojan Source): zero-width characters, direction marks,
 /// embeddings, overrides and isolates, and U+FEFF. A link with them would
 /// look different in the terminal from the one that is opened.
-fn is_invisible_format(c: char) -> bool {
+pub(crate) fn is_invisible_format(c: char) -> bool {
     matches!(
         c,
         '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}'
@@ -3684,6 +3684,66 @@ pub async fn open_link(url: String) -> Result<(), String> {
     }
     .await;
     logged("open_link", None, result)
+}
+
+// ---------------------------------------------------------------------
+// The notification for waiting sessions (notification spec 2026-12-23).
+// ---------------------------------------------------------------------
+
+/// Title and text of the notification, put together by the frontend.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct WaitingNotificationDto {
+    pub title: String,
+    pub body: String,
+    /// Without a banner, and only in place of one that is still there.
+    pub quiet: bool,
+}
+
+/// Shows the notification for waiting sessions, replacing the one before, or
+/// takes it away (`None`). A click on it brings the window to the front. Does
+/// nothing on other systems than Windows; the frontend does not offer the
+/// setting there.
+#[tauri::command]
+pub async fn waiting_notification(
+    app: tauri::AppHandle,
+    notification: Option<WaitingNotificationDto>,
+) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use crate::notification::{displayed, toast};
+        let app_id = app.config().identifier.clone();
+        let result = match notification {
+            Some(text) => toast::show(
+                &app_id,
+                &displayed(&text.title),
+                &displayed(&text.body),
+                text.quiet,
+                move || bring_to_front(&app),
+            ),
+            None => toast::clear(&app_id),
+        };
+        logged(
+            "waiting_notification",
+            None,
+            result.map_err(|error| error.to_string()),
+        )
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, notification);
+        Ok(())
+    }
+}
+
+/// The window in front, also from the taskbar. Without an answer: if Windows
+/// refuses, the taskbar button flashes instead.
+#[cfg(windows)]
+fn bring_to_front(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
 }
 
 #[cfg(test)]

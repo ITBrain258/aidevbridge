@@ -1,7 +1,8 @@
 // Writes the [ui] fields of settings.toml (UX spec §6.7, §9.2): the terminal
 // settings (`terminal-prefs`), "Restore hosts and terminals", the sidebar
-// width (UX spec §7.8) and "Icon rail when collapsed" (sidebar spec 2026-11-14
-// §2.3). The theme has its own path (`persistTheme` in
+// width (UX spec §7.8), "Icon rail when collapsed" (sidebar spec 2026-11-14
+// §2.3) and "Notify when a session starts waiting" (notification spec
+// 2026-12-23). The theme has its own path (`persistTheme` in
 // `state/ui-settings.ts`), and the workspace has its own writer
 // (`state/workspace.ts`).
 //
@@ -29,7 +30,8 @@ export type UiField =
   | "restore_workspace"
   | "sidebar_width"
   | "screen_reader_mode"
-  | "sidebar_rail";
+  | "sidebar_rail"
+  | "notify_waiting";
 
 /** A part of the [ui] fields, as `ui_settings` accepts it as a patch. */
 export type UiFieldsPatch = { [F in UiField]?: UiSettingsDto[F] };
@@ -71,6 +73,7 @@ const FIELDS: { readonly [F in UiField]: FieldSpec<F> } = {
   },
   restore_workspace: { accept: acceptBoolean },
   sidebar_rail: { accept: acceptBoolean },
+  notify_waiting: { accept: acceptBoolean },
   screen_reader_mode: {
     accept: acceptBoolean,
     pref: { read: (prefs) => prefs.screenReaderMode, write: (value) => ({ screenReaderMode: value }) },

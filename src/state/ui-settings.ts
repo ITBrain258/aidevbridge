@@ -30,6 +30,8 @@ export interface UiSettings {
   onRestoreWorkspaceChange(value: boolean): void;
   sidebarRail(): boolean;
   onSidebarRailChange(value: boolean): void;
+  notifyWaiting(): boolean;
+  onNotifyWaitingChange(value: boolean): void;
   settingsPath(): string | null;
   /** The user has chosen a sidebar width. */
   onSidebarWidthChange(width: number): void;
@@ -49,6 +51,9 @@ export function createUiSettings(deps: UiSettingsDeps): UiSettings {
    * §2.3): the collapsed sidebar leaves a narrow icon rail. Off hides the
    * sidebar completely. The default until `ui_settings` answers. */
   let sidebarRail = true;
+  /** "Notify when a session starts waiting" (`ui.notify_waiting`,
+   * notification spec 2026-12-23). Off until `ui_settings` answers. */
+  let notifyWaiting = false;
   /** The path of settings.toml for About (UX spec §9.1), from the first
    * answer of `ui_settings`; `null` until it comes. */
   let settingsPath: string | null = null;
@@ -133,6 +138,7 @@ export function createUiSettings(deps: UiSettingsDeps): UiSettings {
     if (typeof dto.settings_path === "string") settingsPath = dto.settings_path;
     const stored = uiSettingsSync.applyStored(dto);
     if (stored.fields.restore_workspace !== undefined) restoreWorkspace = stored.fields.restore_workspace;
+    if (stored.fields.notify_waiting !== undefined) notifyWaiting = stored.fields.notify_waiting;
     if (stored.fields.sidebar_rail !== undefined && stored.fields.sidebar_rail !== sidebarRail) {
       sidebarRail = stored.fields.sidebar_rail;
       applySidebarRail();
@@ -160,6 +166,11 @@ export function createUiSettings(deps: UiSettingsDeps): UiSettings {
     applySidebarRail();
   }
 
+  function onNotifyWaitingChange(value: boolean): void {
+    notifyWaiting = value;
+    uiSettingsSync.schedule("notify_waiting", value);
+  }
+
   function persistTheme(theme: ThemeId): void {
     void writeUiSettings({ theme })
       .then(() => {
@@ -184,6 +195,8 @@ export function createUiSettings(deps: UiSettingsDeps): UiSettings {
     onRestoreWorkspaceChange,
     sidebarRail: () => sidebarRail,
     onSidebarRailChange,
+    notifyWaiting: () => notifyWaiting,
+    onNotifyWaitingChange,
     settingsPath: () => settingsPath,
     onSidebarWidthChange,
     dispose() {

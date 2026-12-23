@@ -55,6 +55,7 @@ fn main() {
             "create_directory",
             "ui_settings",
             "open_link",
+            "waiting_notification",
             "generate_ssh_key",
             "import_ssh_key",
         ]),

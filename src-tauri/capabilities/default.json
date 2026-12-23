@@ -40,6 +40,7 @@
     "allow-create-directory",
     "allow-ui-settings",
     "allow-open-link",
+    "allow-waiting-notification",
     "allow-generate-ssh-key",
     "allow-import-ssh-key"
   ]

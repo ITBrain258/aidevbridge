@@ -161,6 +161,11 @@ pub struct UiSettings {
     /// icons. On by default and when the field is missing. Older builds keep
     /// reading the file and leave the field out on their next save.
     pub sidebar_rail: bool,
+    /// "Notify when a session starts waiting": a notification of the system
+    /// while the window is not in front (Windows only). Off by default and
+    /// when the field is missing. Older builds keep reading the file and
+    /// leave the field out on their next save.
+    pub notify_waiting: bool,
 }
 
 fn default_theme() -> String {
@@ -179,6 +184,7 @@ impl Default for UiSettings {
             sidebar_width: DEFAULT_SIDEBAR_WIDTH,
             screen_reader_mode: false,
             sidebar_rail: true,
+            notify_waiting: false,
         }
     }
 }
@@ -1946,6 +1952,7 @@ user = "u"
                 sidebar_width: 300,
                 screen_reader_mode: true,
                 sidebar_rail: false,
+                notify_waiting: true,
             },
             workspace: Workspace {
                 layout: 4,
@@ -2115,6 +2122,10 @@ theme = "slate"
             s.ui.sidebar_rail,
             "ohne das Feld bleibt die Symbolleiste an"
         );
+        assert!(
+            !s.ui.notify_waiting,
+            "nobody gets notifications without having asked for them"
+        );
         assert_eq!(s.ui.right_click, "menu");
         assert!(s.ui.restore_workspace);
         assert_eq!(s.ui.sidebar_width, 240);
@@ -2194,6 +2205,7 @@ theme = "slate"
             "sidebar_width = 300",
             "screen_reader_mode = true",
             "sidebar_rail = false",
+            "notify_waiting = true",
             "[workspace]",
             "layout = 4",
             "tiles_version = 2",

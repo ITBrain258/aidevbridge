@@ -345,6 +345,7 @@ pub struct UiSettingsDto {
     pub sidebar_width: u16,
     pub screen_reader_mode: bool,
     pub sidebar_rail: bool,
+    pub notify_waiting: bool,
     pub workspace: WorkspaceDto,
     /// The path of `settings.toml`, shown under About.
     pub settings_path: String,
@@ -363,6 +364,7 @@ impl UiSettingsDto {
             sidebar_width: ui.sidebar_width,
             screen_reader_mode: ui.screen_reader_mode,
             sidebar_rail: ui.sidebar_rail,
+            notify_waiting: ui.notify_waiting,
             workspace: WorkspaceDto::from(&settings.workspace),
             settings_path: settings_path.display().to_string(),
         }
@@ -387,6 +389,7 @@ pub struct UiSettingsPatchDto {
     pub sidebar_width: Option<u16>,
     pub screen_reader_mode: Option<bool>,
     pub sidebar_rail: Option<bool>,
+    pub notify_waiting: Option<bool>,
     pub workspace: Option<WorkspaceDto>,
 }
 
@@ -421,6 +424,9 @@ impl UiSettingsPatchDto {
         }
         if let Some(sidebar_rail) = self.sidebar_rail {
             ui.sidebar_rail = sidebar_rail;
+        }
+        if let Some(notify_waiting) = self.notify_waiting {
+            ui.notify_waiting = notify_waiting;
         }
         if let Some(workspace) = self.workspace {
             settings.workspace = workspace.into();

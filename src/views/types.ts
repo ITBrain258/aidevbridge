@@ -104,6 +104,9 @@ export interface UiSettingsDto {
   /** "Icon rail when collapsed": the collapsed sidebar leaves an icon rail
    * (sidebar spec 2026-11-14 §2), on by default. */
   sidebar_rail: boolean;
+  /** "Notify when a session starts waiting" (notification spec 2026-12-23),
+   * off by default. */
+  notify_waiting: boolean;
   workspace: WorkspaceDto;
   settings_path: string;
 }
