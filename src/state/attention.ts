@@ -99,14 +99,16 @@ export type FinishedWork = ReadonlyMap<string, Work>;
 /** Takes the current statuses into `previous`. A session is finished when its
  * next current status after Busy is Idle. Waiting to Idle is the user's own
  * answer, and Busy to Unknown or Ended may be a crash: neither counts. It
- * stays finished only while it is Idle and nobody looks at it. A status that
- * is not current is no observation and changes nothing. */
+ * stays finished only while it is Idle and nobody looks at it; one that
+ * `isKept` names stays although somebody does. A status that is not current
+ * is no observation and changes nothing. */
 export function updateFinished(
   previous: FinishedWork,
   hosts: Host[],
   isCurrent: StatusCurrent,
   isLookedAt: (session: Session) => boolean,
   now: number,
+  isKept: (session: Session) => boolean = () => false,
 ): { next: FinishedWork; newcomers: Session[] } {
   const next = new Map<string, Work>();
   const newcomers: Session[] = [];
@@ -114,7 +116,8 @@ export function updateFinished(
     for (const session of host.sessions) {
       const key = waitingKey(session);
       let work = previous.get(key);
-      if (work && (replacedSince(work.of, session) || (work.finishedAt !== null && isLookedAt(session)))) work = undefined;
+      if (work && replacedSince(work.of, session)) work = undefined;
+      if (work && work.finishedAt !== null && isLookedAt(session) && !isKept(session)) work = undefined;
       const { sessionId, serverPid, serverStartTime } = session;
       const of = { sessionId, serverPid, serverStartTime };
       if (!isCurrent(host, session)) {

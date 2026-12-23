@@ -26,11 +26,12 @@ hint names the sessions that finished since they were last looked at.
 - Not in Grok, whose Idle can be false (§5).
 
 It ends when the session is opened or its tile gets the focus, when the
-window has been in front for a second with that tile focused, when the session
-turns Busy or Waiting again, when it ends, with "Clear", and with the app.
-Nothing is stored. The second is for the click that brings the window to the
-front: if the row left the list at once, that click would hit what moves up,
-such as "Disconnect".
+window comes to the front with that tile focused, when the session turns Busy
+or Waiting again, when it ends, with "Clear", and with the app. Nothing is
+stored. When the window comes to the front, the row stays for another second,
+and as long as the pointer or the focus is in the card: if it left at once,
+the click that brings the window to the front would hit what moves up, such as
+"Disconnect".
 
 The memory belongs to one session. After a restart of the tmux server another
 session can have the same name and ID; it inherits nothing. A session renamed
@@ -53,6 +54,8 @@ green.
 - Both groups share the five rows, and the waiting ones take theirs first.
   The head and "+n more" stay even when no row is left for the group. While
   the pointer or the focus is in the card, the group keeps the rows it has.
+  A new waiting session still appears at once above them and moves them down:
+  hiding it would be worse.
 - "Clear" empties the group; a finished session of a host that is away right
   now is not shown and stays. Without "Clear" only opening a session would
   take it off the list, and opening adds a tile.

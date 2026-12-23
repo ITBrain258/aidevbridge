@@ -35,15 +35,16 @@ export interface AnnouncementsHandle {
   /** Forgets the finished sessions that are shown. One whose host is away
    * right now is not among them. */
   clearFinished(): void;
-  /** The window came to the front: from `LOOKED_AT_MS` on, the user looks at
-   * the session of the focused tile. */
+  /** The window came to the front, and the user now looks at the session of
+   * the focused tile (`LOOKED_AT_MS`). */
   windowFocused(): void;
 }
 
-/** How long the window is in front before the session of the focused tile
- * counts as looked at. The click that brings the window to the front must
- * land on what was under it: if a finished session left the list at once, the
- * rows below would move up, and "Disconnect" of a host with them. */
+/** How long the window is in front before the finished session of the focused
+ * tile leaves the list, and longer while the pointer or the focus is in the
+ * list. The click that brings the window to the front must land on what was
+ * under it: if the row went at once, the rows below would move up, and
+ * "Disconnect" of a host with them. */
 export const LOOKED_AT_MS = 1000;
 
 /** The sentence for a failed connection. Like the three other
@@ -62,7 +63,9 @@ export function mountAnnouncements({ state, statusCurrent }: AnnouncementsOption
    * waiting time from it and puts the oldest at the top. */
   let waitingSince = new Map<string, number>();
   let finished: FinishedWork = new Map();
-  /** Runs from the window's focus to `LOOKED_AT_MS` later. */
+  /** The session of the focused tile when the window came to the front, until
+   * it may leave the list of the finished ones (`LOOKED_AT_MS`). */
+  let keptInList: string | null = null;
   let comingToFront: number | undefined;
   /** What the current task has announced about sessions. One poll brings the
    * statuses of both sockets one after the other, and the second sentence
@@ -169,14 +172,14 @@ export function mountAnnouncements({ state, statusCurrent }: AnnouncementsOption
   /** Takes the current statuses into the finished sessions and returns the
    * names of the new ones. */
   function applyFinished(): string[] {
-    const inFront = document.hasFocus() && comingToFront === undefined;
-    const lookedAt = inFront ? state.focusedSessionKey() : null;
+    const lookedAt = document.hasFocus() ? state.focusedSessionKey() : null;
     const { next, newcomers } = updateFinished(
       finished,
       state.hosts,
       statusCurrent,
       (session) => sessionKeyOf(session) === lookedAt,
       Date.now(),
+      (session) => sessionKeyOf(session) === keptInList,
     );
     finished = next;
     return newcomers.map((session) => session.name);
@@ -255,11 +258,19 @@ export function mountAnnouncements({ state, statusCurrent }: AnnouncementsOption
       state.refresh();
     },
     windowFocused() {
+      keptInList = state.focusedSessionKey();
       window.clearTimeout(comingToFront);
-      comingToFront = window.setTimeout(() => {
-        comingToFront = undefined;
-        state.refresh();
-      }, LOOKED_AT_MS);
+      const settle = (): void => {
+        if (document.querySelector(".sb-lane")?.matches(":hover, :focus-within")) {
+          comingToFront = window.setTimeout(settle, LOOKED_AT_MS);
+          return;
+        }
+        keptInList = null;
+        const before = finished.size;
+        applyFinished();
+        if (finished.size !== before) state.refresh();
+      };
+      comingToFront = window.setTimeout(settle, LOOKED_AT_MS);
     },
   };
 }

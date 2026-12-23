@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AppState, socketOf } from "../state/app-state";
 import { waitingKey } from "../state/attention";
-import { mountAnnouncements } from "./announcements";
+import { LOOKED_AT_MS, mountAnnouncements } from "./announcements";
 
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({ setTitle: () => Promise.resolve(), requestUserAttention: () => Promise.resolve() }),
@@ -72,4 +72,46 @@ it("Clear leaves a finished session alone that is not shown, because its host is
   state.markStatusStale("h2");
   handle.clearFinished();
   expect(finished()).toEqual(["h2/a"]);
+});
+
+it("a window that comes to the front redraws only when a finished session was looked at", () => {
+  vi.useFakeTimers();
+  try {
+    const { state, handle, set, finished } = setUp();
+    state.openSession("h1", "a");
+    const redraw = vi.fn();
+    state.subscribe(redraw);
+    handle.windowFocused();
+    vi.advanceTimersByTime(LOOKED_AT_MS);
+    expect(redraw).not.toHaveBeenCalled();
+
+    vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    set("h1", "idle", "idle");
+    expect(finished()).toEqual(["h1/a", "h1/b"]);
+    redraw.mockClear();
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    // The user is about to click in the list: the row stays there so long.
+    document.body.insertAdjacentHTML("beforeend", '<div class="sb-lane"><button></button></div>');
+    const row = document.querySelector<HTMLElement>(".sb-lane button")!;
+    row.focus();
+    handle.windowFocused();
+    vi.advanceTimersByTime(3 * LOOKED_AT_MS);
+    expect(finished()).toEqual(["h1/a", "h1/b"]);
+    expect(redraw).not.toHaveBeenCalled();
+    row.blur();
+    vi.advanceTimersByTime(LOOKED_AT_MS);
+    expect(finished()).toEqual(["h1/b"]);
+    expect(redraw).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("work that ends right after the window came to the front is not announced: the user is looking", async () => {
+  const { state, handle, set, finished } = setUp();
+  state.openSession("h1", "a");
+  await Promise.resolve();
+  handle.windowFocused();
+  set("h1", "idle", "busy");
+  expect([finished(), text()]).toEqual([[], ""]);
 });

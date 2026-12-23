@@ -74,10 +74,10 @@ export function createWaitingLane(list: HTMLElement, opts: WaitingLaneOptions): 
   let lastOrder: string[] = [];
   /** The held order, while the pointer or the focus is in the lane. */
   let held: string[] | null = null;
-  /** The rows the finished sessions have. While the order is held it does not
-   * get smaller: a new waiting session would otherwise take away the row
-   * under the pointer or the focus. */
-  let finishedRoom = 0;
+  /** The rows of finished sessions shown last, without "+n more". While the
+   * order is held they stay: a new waiting session would otherwise take away
+   * the row that has the focus. */
+  let finishedRows = 0;
   const expanded = { waiting: false, finished: false };
   let tick: number | undefined;
   let disposed = false;
@@ -327,13 +327,13 @@ export function createWaitingLane(list: HTMLElement, opts: WaitingLaneOptions): 
       if (waiting.length === 0) expanded.waiting = false;
       if (finished.length === 0) expanded.finished = false;
       if (lastOrder.length === 0) return null;
-      const room = Math.max(0, LANE_VISIBLE_ROWS - waiting.length);
-      finishedRoom = held === null ? room : Math.max(room, finishedRoom);
+      const room = Math.max(0, LANE_VISIBLE_ROWS - waiting.length, held === null ? 0 : finishedRows);
+      finishedRows = Math.min(room, finished.length);
 
       const lane = document.createElement("div");
       lane.className = "sb-lane";
       if (waiting.length > 0) lane.appendChild(buildGroup("waiting", waiting, LANE_VISIBLE_ROWS, now));
-      if (finished.length > 0) lane.appendChild(buildGroup("finished", finished, finishedRoom, now));
+      if (finished.length > 0) lane.appendChild(buildGroup("finished", finished, room, now));
       return lane;
     },
     dispose() {
