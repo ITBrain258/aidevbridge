@@ -14,6 +14,10 @@ privately, still under the name agentbridge.
 
 - Accessibility: a row in the waiting lane names its host for a screen reader, and its tooltip shows the full name of the session and of the host.
 
+### Fixed
+
+- Terminals: when the connection broke while a terminal was opening, the app said that tmux had not confirmed the terminal and pointed at `~/.bashrc`. The message stayed on screen after the app had reconnected. The host and the tile now show only that the connection was lost.
+
 ## [0.3.19] - 2026-12-22
 
 A session that another device starts appears in the list by itself, the suggestions from `~/.ssh/config` follow `Include` and `Host *`, and the Android app contains Jackson 2.18.13.

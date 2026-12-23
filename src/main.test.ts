@@ -2691,7 +2691,7 @@ describe("main: replacing, the limits and finding the tile again (grid spec 2026
     const banner = document.querySelector<HTMLElement>(".global-error-banner")!;
     expect(banner.classList.contains("global-error-banner--neutral")).toBe(true);
 
-    terminalHoisted.errorByKey.get(`r-h1/${h1Full[0]}`)!({ kind: "open", detail: "no terminal open for this session" });
+    terminalHoisted.errorByKey.get(`r-h1/${h1Full[0]}`)!({ kind: "input", detail: "no terminal open for this session" });
 
     expect(banner.hidden).toBe(false);
     expect(banner.classList.contains("global-error-banner--neutral")).toBe(false);
@@ -2734,7 +2734,7 @@ describe("main: replacing, the limits and finding the tile again (grid spec 2026
 
     it("an error after the notice stays", async () => {
       const banner = await atTheLimit();
-      terminalHoisted.errorByKey.get(`r-h1/${h1Full[0]}`)!({ kind: "open", detail: "no terminal open for this session" });
+      terminalHoisted.errorByKey.get(`r-h1/${h1Full[0]}`)!({ kind: "input", detail: "no terminal open for this session" });
       vi.advanceTimersByTime(NEUTRAL_NOTICE_MS);
       tilesInOrder()[0].querySelector<HTMLElement>(".tile-head")!.dispatchEvent(
         new PointerEvent("pointerdown", { bubbles: true, button: 0 }),
@@ -2763,7 +2763,7 @@ describe("main: replacing, the limits and finding the tile again (grid spec 2026
         await setupTwoHostsThreeSessions({}, [...h1Full, h1Over]);
         expandHost("h1");
         for (const name of h1Full) openViaSidebar("h1", name);
-        terminalHoisted.errorByKey.get(`r-h1/${h1Full[0]}`)!({ kind: "open", detail: errorDetail });
+        terminalHoisted.errorByKey.get(`r-h1/${h1Full[0]}`)!({ kind: "input", detail: errorDetail });
         const banner = document.querySelector<HTMLElement>(".global-error-banner")!;
         expect(banner.hidden).toBe(false);
         expect(banner.classList.contains("global-error-banner--neutral")).toBe(false);
@@ -2812,7 +2812,7 @@ describe("main: replacing, the limits and finding the tile again (grid spec 2026
 
       it("a new error replaces the covered one", async () => {
         const { banner, errorText } = await errorThenLimit();
-        terminalHoisted.errorByKey.get(`r-h1/${h1Full[1]}`)!({ kind: "open", detail: "second failure" });
+        terminalHoisted.errorByKey.get(`r-h1/${h1Full[1]}`)!({ kind: "input", detail: "second failure" });
         expect(banner.classList.contains("global-error-banner--neutral")).toBe(false);
         expect(bannerMessage()).toContain(`'${h1Full[1]}'`);
         expect(bannerMessage()).not.toBe(errorText);
@@ -3597,7 +3597,7 @@ describe("main: the global error banner is not visible at the start", () => {
     expandHost("h1");
     openViaSidebar("h1", "s1");
     await flush();
-    terminalHoisted.errorByKey.get("r1/s1")!({ kind: "open", detail: "no terminal open for this session" });
+    terminalHoisted.errorByKey.get("r1/s1")!({ kind: "input", detail: "no terminal open for this session" });
 
     expect(banner.hidden).toBe(false);
     expect(getComputedStyle(banner).display).toBe("flex");
@@ -4841,7 +4841,8 @@ describe("main: messages name an action and keep the raw text", () => {
     // rejected `open_terminal` through its `onError`, and the grid passes it
     // on to `onTerminalError`.
     terminalHoisted.errorByKey.get("r-h1/s1")!({ kind: "open", detail: "no terminal open for this session" });
-    await flush();
+    // After `OPEN_ERROR_DELAY_MS` (grid.ts).
+    await vi.waitFor(() => expect(bannerMessage()).not.toBe(""));
 
     expect(bannerMessage()).toBe("Couldn't open 's1'. It may have ended on the host — reload sessions and try again.");
     expect(await copyDetails()).toBe(`${appVersionLine()}\nno terminal open for this session`);
