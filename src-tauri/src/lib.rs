@@ -8,6 +8,7 @@ pub mod commands;
 pub mod connection;
 pub mod event_log;
 pub mod local_network;
+pub mod notification;
 pub mod paths;
 pub mod platform;
 pub mod preflight;
@@ -122,6 +123,14 @@ pub fn run() {
     // not call the commands of the Kotlin class.
     #[cfg(target_os = "android")]
     let builder = builder.plugin(local_network::init());
+    // The notification for waiting sessions goes with the window.
+    #[cfg(windows)]
+    let builder = builder.on_window_event(|window, event| {
+        use tauri::Manager;
+        if matches!(event, tauri::WindowEvent::Destroyed) {
+            notification::toast::clear_on_exit(&window.config().identifier);
+        }
+    });
     builder
         .manage(std::sync::Arc::new(commands::AppState::from_env()))
         .invoke_handler(tauri::generate_handler![
@@ -160,6 +169,7 @@ pub fn run() {
             commands::create_directory,
             commands::ui_settings,
             commands::open_link,
+            commands::waiting_notification,
             // Android: keys on the device (spec 2026-10-27 §5.3).
             commands::generate_ssh_key,
             commands::import_ssh_key,

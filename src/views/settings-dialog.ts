@@ -37,6 +37,10 @@ export interface SettingsDialogOptions {
   /** "Restore hosts and terminals" (General). */
   restoreWorkspace: () => boolean;
   onRestoreWorkspaceChange: (value: boolean) => void;
+  /** "Notify when a session starts waiting" (General). Only on Windows: left
+   * out, the section does not offer it. */
+  notifyWaiting?: () => boolean;
+  onNotifyWaitingChange?: (value: boolean) => void;
   /** "Icon rail when collapsed" (Appearance, sidebar spec 2026-11-14 §2.3). */
   sidebarRail: () => boolean;
   onSidebarRailChange: (value: boolean) => void;
@@ -71,6 +75,8 @@ const SETTINGS_SECTIONS: readonly SettingsSection[] = [
       mountGeneralSection(c, {
         restoreWorkspace: o.restoreWorkspace(),
         onRestoreWorkspaceChange: o.onRestoreWorkspaceChange,
+        notifyWaiting: o.notifyWaiting?.(),
+        onNotifyWaitingChange: o.onNotifyWaitingChange,
       }),
   },
   {

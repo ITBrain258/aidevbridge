@@ -1,7 +1,7 @@
 # Privacy policy
 
 This policy covers aidevbridge on Android, Windows and macOS, including the app
-distributed through Google Play. It was last changed on 19 December 2026.
+distributed through Google Play. It was last changed on 23 December 2026.
 
 ## Short version
 
@@ -48,6 +48,12 @@ profile:
   `~/Library/WebKit/io.github.itbrain258.aidevbridge/` and
   `~/Library/Caches/io.github.itbrain258.aidevbridge/` on macOS; its local
   storage holds only the color theme.
+
+On Windows you can turn on a notification for sessions that start to wait; it
+is off by default. Windows then receives the names of these sessions and of
+their host, shows them on your screen (depending on your Windows settings also
+on the lock screen) and keeps them in its notification center until the app
+removes them.
 
 Passwords and key passphrases are never written to storage. They stay in
 memory only while a connection is being made.

@@ -52,6 +52,11 @@ The short version is in the [privacy policy](../../PRIVACY.md): aidevbridge coll
     host keys in `~/.ssh/known_hosts` and the WebKit data under
     `~/Library/WebKit/io.github.itbrain258.aidevbridge/` and
     `~/Library/Caches/io.github.itbrain258.aidevbridge/`.
+- **Notifications (Windows).** With "Notify when a session starts waiting",
+  which is off by default, Windows gets the names of the waiting sessions and
+  of a host. It shows them on the screen, depending on your Windows settings
+  also on the lock screen, and keeps them in the notification center until the
+  window comes to the front, no session waits any more or the app ends.
 - **On Android** everything stays in the app's private storage, which other
   apps cannot read: `settings.toml`, the log file, `known_hosts` and the keys
   you generate or import in the app. The app excludes this storage from Google's cloud

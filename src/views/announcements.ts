@@ -1,9 +1,11 @@
 // What reaches a user who is not looking at the app: the polite live region
 // with the hosts' changes, the number of waiting sessions and the finished
 // ones, the number of waiting sessions in the window title, and the flashing
-// taskbar. The window focus ends the
-// flashing (`onWindowFocus` in `main.ts`).
+// taskbar; on Windows, if the user wants it, a notification of the system.
+// The window focus ends the flashing (`onWindowFocus` in `main.ts`) and takes
+// the notification away.
 
+import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
 import { t } from "../i18n/t";
 import { sessionKeyOf, type AppState, type Host, type HostState } from "../state/app-state";
@@ -22,6 +24,8 @@ import {
 export interface AnnouncementsOptions {
   state: AppState;
   statusCurrent: StatusCurrent;
+  /** "Notify when a session starts waiting" (`ui.notify_waiting`). */
+  notifyWaiting: () => boolean;
 }
 
 export interface AnnouncementsHandle {
@@ -56,7 +60,7 @@ export function hostFailedText(label: string, message: string): string {
   return t("host.announce.failed", { host: label, message }).trim();
 }
 
-export function mountAnnouncements({ state, statusCurrent }: AnnouncementsOptions): AnnouncementsHandle {
+export function mountAnnouncements({ state, statusCurrent, notifyWaiting }: AnnouncementsOptions): AnnouncementsHandle {
   let seenWaiting = new Set<string>();
   /** Spec 2026-10-19 §7: the start of each waiting episode (`waitingKey`),
    * from its first observation in this run. The waiting lane shows the
@@ -71,6 +75,13 @@ export function mountAnnouncements({ state, statusCurrent }: AnnouncementsOption
    * statuses of both sockets one after the other, and the second sentence
    * would replace the first before anyone has heard it. */
   let news: { waiting: number | null; finished: string[] } | null = null;
+  /** What the notification of the system names (`waitingKey`): the sessions
+   * that started to wait since the window was last in front, and still do. */
+  let notified = new Set<string>();
+  let notificationPending = false;
+  /** One call after the other: a notification that was on its way when the
+   * window came to the front must not appear after it was taken away. */
+  let notificationCalls: Promise<unknown> = Promise.resolve();
   const attentionLive = document.createElement("div");
   attentionLive.className = "ab-visually-hidden";
   attentionLive.setAttribute("aria-live", "polite");
@@ -205,6 +216,42 @@ export function mountAnnouncements({ state, statusCurrent }: AnnouncementsOption
     liveShowsWaiting = news.waiting !== null;
   }
 
+  /** The taskbar and the title say the same, so a refused call needs no
+   * message; the backend writes it to the log. */
+  function inOrder(call: () => Promise<unknown>): void {
+    notificationCalls = notificationCalls.then(call).catch(() => {});
+  }
+
+  /** Shows the notification with the `newcomers` and those it already named.
+   * In a microtask, for the same reason as `news`. */
+  function notify(newcomers: string[]): void {
+    for (const key of newcomers) notified.add(key);
+    if (notificationPending) return;
+    notificationPending = true;
+    queueMicrotask(() => {
+      notificationPending = false;
+      const sessions = waitingSessions(state.hosts, statusCurrent).filter((session) => notified.has(waitingKey(session)));
+      if (sessions.length === 0) return;
+      const [first] = sessions;
+      const alone = sessions.length === 1;
+      const title = alone
+        ? t("notification.waitingOne", { session: first.name })
+        : t("notification.waiting", { count: String(sessions.length) });
+      const body = alone
+        ? (state.hosts.find((host) => host.id === first.hostId)?.label ?? "")
+        : sessions.map((session) => session.name).join(", ");
+      inOrder(() => invoke("waiting_notification", { notification: { title, body } }));
+    });
+  }
+
+  /** Keeps only the sessions that still wait; without one left, the
+   * notification goes. */
+  function keepNotified(stillWaiting: ReadonlySet<string>): void {
+    if (notified.size === 0) return;
+    notified = new Set([...notified].filter((key) => stillWaiting.has(key)));
+    if (notified.size === 0) inOrder(() => invoke("waiting_notification", { notification: null }));
+  }
+
   function applyWaitingAttention(): void {
     const finishedNames = applyFinished();
     const waiting = waitingSessions(state.hosts, statusCurrent);
@@ -223,20 +270,23 @@ export function mountAnnouncements({ state, statusCurrent }: AnnouncementsOption
           if (nativeTitle === title) nativeTitle = null;
         });
     }
-    const focusedKey = state.focusedSessionKey();
+    // Behind another window, nobody sees the focused tile either.
+    const lookedAt = document.hasFocus() ? state.focusedSessionKey() : null;
     const episodes = updateSeenWaiting(seenWaiting, state.hosts, statusCurrent);
     seenWaiting = episodes.seen;
     waitingSince = updateWaitingSince(waitingSince, episodes.seen, Date.now());
     const newcomers = episodes.newcomers.filter((key) => {
       const session = waiting.find((row) => waitingKey(row) === key);
-      return session !== undefined && sessionKeyOf(session) !== focusedKey;
+      return session !== undefined && sessionKeyOf(session) !== lookedAt;
     });
+    keepNotified(episodes.seen);
     if (newcomers.length > 0) {
       announceSessions(waiting.length, finishedNames);
       if (!document.hasFocus()) {
         void getCurrentWindow()
           .requestUserAttention(UserAttentionType.Informational)
           .catch(() => {});
+        if (notifyWaiting()) notify(newcomers);
       }
     } else if (finishedNames.length > 0) {
       announceSessions(null, finishedNames);
@@ -258,6 +308,7 @@ export function mountAnnouncements({ state, statusCurrent }: AnnouncementsOption
       state.refresh();
     },
     windowFocused() {
+      keepNotified(new Set());
       keptInList = state.focusedSessionKey();
       window.clearTimeout(comingToFront);
       const settle = (): void => {

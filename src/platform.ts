@@ -11,6 +11,12 @@ export function isAndroid(userAgent: string = navigator.userAgent): boolean {
   return /\bAndroid\b/.test(userAgent);
 }
 
+// Does the UI run on Windows? WebView2 always carries "Windows" in its user
+// agent. Only there the app can show a notification of the system.
+export function isWindows(userAgent: string = navigator.userAgent): boolean {
+  return /\bWindows\b/.test(userAgent);
+}
+
 // Does the UI run on macOS? WKWebView always carries "Macintosh" in its user
 // agent, WebView2 and Android's WebView never. On macOS, Option instead of
 // Shift selects text while a program uses the mouse (xterm), Option+Arrow

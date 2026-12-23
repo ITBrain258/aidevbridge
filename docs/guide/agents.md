@@ -18,6 +18,13 @@ top of the sidebar lists it under "Finished", below the waiting sessions,
 until you open it, it gets new work, or you choose "Clear". "Finished" means
 that the agent stopped working, not that it succeeded.
 
+When a session starts to wait while the window is not in front, the taskbar
+flashes or the Dock icon bounces. On Windows the app can also show a silent
+notification with the name of the session and its host: Settings → General →
+"Notify when a session starts waiting", off by default. A click on it brings
+the window to the front. It needs the app's Start menu entry, which the setup
+EXE and the MSI create; with the ZIP nothing appears.
+
 ## Agents
 
 | Agent | Where the status comes from | Measured with |

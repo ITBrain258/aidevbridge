@@ -70,7 +70,7 @@ import { DEFAULT_TERMINAL_FONT_SIZE, setTerminalPrefs, terminalPrefs } from "./t
 import { createUiSettings } from "./state/ui-settings";
 import { mountSettingsDialog, type SettingsSectionId } from "./views/settings-dialog";
 import { openQuickOpen, quickOpenItems, quickOpenLabels, type QuickOpenItem } from "./views/quick-open";
-import { isAndroid } from "./platform";
+import { isAndroid, isWindows } from "./platform";
 import { knownHostsName } from "./views/known-hosts-name";
 import { mountCompactShell, type CompactShellHandle } from "./views/compact-shell";
 import { mountTouchKeysBar, type TouchKeysBarHandle } from "./views/touch-keys-bar";
@@ -206,7 +206,9 @@ export function main(): void {
   const state = new AppState();
   const statusCurrent = (host: Host, session: Session): boolean =>
     state.isSessionStatusCurrent(host.id, session.name, socketOf(session));
-  const announcements = mountAnnouncements({ state, statusCurrent });
+  // `uiSettings` is declared further down; the first notification comes long
+  // after it.
+  const announcements = mountAnnouncements({ state, statusCurrent, notifyWaiting: () => uiSettings.notifyWaiting() });
 
   // The grid's handle. It holds no APPLICATION STATE (`AppState` does), only
   // WHICH VIEW is mounted, so that it can be disposed cleanly. `gridHandle` is
@@ -297,6 +299,9 @@ export function main(): void {
           onPersist: uiSettings.persistTheme,
           restoreWorkspace: uiSettings.restoreWorkspace,
           onRestoreWorkspaceChange: uiSettings.onRestoreWorkspaceChange,
+          ...(isWindows()
+            ? { notifyWaiting: uiSettings.notifyWaiting, onNotifyWaitingChange: uiSettings.onNotifyWaitingChange }
+            : {}),
           sidebarRail: uiSettings.sidebarRail,
           onSidebarRailChange: uiSettings.onSidebarRailChange,
           settingsPath: uiSettings.settingsPath,
