@@ -9,6 +9,7 @@ privately, still under the name agentbridge.
 ### Added
 
 - Sidebar: sessions that finished while you looked elsewhere are listed under "Finished", below the waiting ones and the newest first, until you open them, they get new work, or you choose "Clear". The collapsed sidebar shows their count. "Finished" means that the agent went from Busy to Idle, not that it succeeded. Window title, taskbar and Ctrl+Shift+A stay with the waiting sessions. Grok takes no part ([why](docs/guide/agents.md)).
+- Windows: a silent notification with the name of the session and its host when a session starts to wait while the window is not in front. Off by default: Settings → General → "Notify when a session starts waiting". A click brings the window to the front. It needs the Start menu entry of the setup EXE or the MSI; with the ZIP nothing appears.
 
 ### Changed
 
@@ -18,6 +19,7 @@ privately, still under the name agentbridge.
 ### Fixed
 
 - Terminals: when the connection broke while a terminal was opening, the app said that tmux had not confirmed the terminal and pointed at `~/.bashrc`. The message stayed on screen after the app had reconnected. The host and the tile now show only that the connection was lost.
+- The taskbar flashes (on macOS the Dock icon bounces) also when the session in the focused tile starts to wait while the window is not in front. Until now exactly this one was left out.
 
 ### Security
 

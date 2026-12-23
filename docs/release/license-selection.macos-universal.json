@@ -62,8 +62,8 @@
     "files": [
       {
         "path": "Cargo.lock",
-        "bytes": 146875,
-        "sha256": "c353d812b9a5824f9c57a7df4765d8e98ca76cc47b16fe32cfdb4d713137e823"
+        "bytes": 146887,
+        "sha256": "665fe82a73fb670de95306704f99446e816ec45f7ef5653fa2665af81162ba06"
       },
       {
         "path": "Cargo.toml",

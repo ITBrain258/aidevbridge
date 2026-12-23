@@ -38,6 +38,7 @@ describe("ui-settings-sync: loading", () => {
       sidebar_width: 300,
       screen_reader_mode: true,
       sidebar_rail: false,
+      notify_waiting: true,
     });
 
     expect(stored.fields).toEqual({
@@ -49,6 +50,7 @@ describe("ui-settings-sync: loading", () => {
       sidebar_width: 300,
       screen_reader_mode: true,
       sidebar_rail: false,
+      notify_waiting: true,
     });
     expect(stored.prefs).toEqual({
       fontSize: 16,

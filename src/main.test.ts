@@ -6029,6 +6029,7 @@ function uiSettingsDto(overrides: Partial<UiSettingsDto> = {}): UiSettingsDto {
     right_click: "menu",
     restore_workspace: true,
     sidebar_rail: true,
+    notify_waiting: false,
     sidebar_width: 240,
     screen_reader_mode: false,
     workspace: { layout: 1, tiles_version: 2, sidebar_collapsed: false, expanded: [], connected: [], tiles: [], dirs: {} },
@@ -7517,6 +7518,69 @@ describe("main: session status overlay poll", () => {
     chord("a");
     await flush();
     expect(focusedTileTitle()).toBe("s3");
+  });
+
+  // Notification spec 2026-12-23.
+  describe("a session starts to wait while the window is in the background", () => {
+    const WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36 Edg/141.0.0.0";
+    const notifications = () => calls("waiting_notification").map(([, args]) => (args as { notification: unknown }).notification);
+
+    /** The switches of the settings' first section, General. */
+    function generalSwitches(): HTMLButtonElement[] {
+      pressKey(document.body, { key: ",", code: "Comma", ctrlKey: true });
+      return Array.from(document.querySelectorAll<HTMLButtonElement>('.dialog-panel [role="tabpanel"] button[role="switch"]'));
+    }
+
+    /** s1 is open in the focused tile and starts to wait. */
+    async function focusedTileWaits(): Promise<void> {
+      vi.spyOn(document, "hasFocus").mockReturnValue(false);
+      invokeMock.mockImplementation((command: string) =>
+        Promise.resolve(
+          command === "poll_status"
+            ? statusPolls(statusPoll([{ session_id: 1, status: "waiting", status_reason: "permission prompt" }]))
+            : undefined,
+        ),
+      );
+      await vi.advanceTimersByTimeAsync(2000);
+      await flush();
+    }
+
+    async function openS1(): Promise<void> {
+      await connectWithItems([sessionItem({ display_name: "s1", session_id: 1, status: "busy", status_reason: "agent is busy" })]);
+      expandHost("h1");
+      openViaSidebar("h1", "s1");
+      await flush();
+    }
+
+    it("the taskbar flashes for the session of the focused tile too, and nothing else happens by default", async () => {
+      vi.spyOn(navigator, "userAgent", "get").mockReturnValue(WINDOWS);
+      await openS1();
+      await focusedTileWaits();
+      expect(attentionRequests()).toBe(1);
+      expect(notifications()).toEqual([]);
+    });
+
+    it("turned on under General, Windows shows a notification until the window comes to the front", async () => {
+      vi.spyOn(navigator, "userAgent", "get").mockReturnValue(WINDOWS);
+      await openS1();
+      const [, notify] = generalSwitches();
+      expect(notify.getAttribute("aria-checked")).toBe("false");
+      notify.click();
+      pressKey(document.body, { key: "Escape", code: "Escape" });
+      await vi.advanceTimersByTimeAsync(500);
+      expect(calls("ui_settings").map(([, args]) => (args as { patch: unknown }).patch)).toContainEqual({ notify_waiting: true });
+
+      await focusedTileWaits();
+      expect(notifications()).toEqual([{ title: "s1 is waiting", body: "h1", quiet: false }]);
+      window.dispatchEvent(new Event("focus"));
+      await flush();
+      expect(notifications()).toEqual([{ title: "s1 is waiting", body: "h1", quiet: false }, null]);
+    });
+
+    it("other systems do not offer the switch", async () => {
+      await openS1();
+      expect(generalSwitches()).toHaveLength(1);
+    });
   });
 
   // Spec 2026-12-22 §2 and §3.

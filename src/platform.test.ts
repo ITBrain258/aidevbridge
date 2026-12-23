@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isAndroid, isMacOS } from "./platform";
+import { isAndroid, isMacOS, isWindows } from "./platform";
 
 describe("isAndroid (spec 2026-10-27 §5)", () => {
   it("recognizes Android's System WebView", () => {
@@ -18,6 +18,19 @@ describe("isAndroid (spec 2026-10-27 §5)", () => {
     ).toBe(false);
     expect(isAndroid("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)")).toBe(false);
     expect(isAndroid()).toBe(false);
+  });
+});
+
+describe("isWindows", () => {
+  it("recognizes WebView2, and nothing else", () => {
+    expect(
+      isWindows(
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36 Edg/141.0.0.0",
+      ),
+    ).toBe(true);
+    expect(isWindows("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)")).toBe(false);
+    expect(isWindows("Mozilla/5.0 (Linux; Android 15; Pixel 8 Build/AP4A; wv) AppleWebKit/537.36")).toBe(false);
+    expect(isWindows()).toBe(false);
   });
 });
 

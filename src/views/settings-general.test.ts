@@ -35,6 +35,20 @@ describe("settings-general (UX spec §9.1)", () => {
     expect(toggle.getAttribute("aria-checked")).toBe("true");
   });
 
+  it("offers the notification only where there is one, off or on as stored", () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const onNotifyWaitingChange = vi.fn();
+    mountGeneralSection(container, { restoreWorkspace: true, onRestoreWorkspaceChange: vi.fn(), notifyWaiting: false, onNotifyWaitingChange });
+
+    expect(Array.from(container.querySelectorAll("h3.settings-card-title"), (title) => title.textContent)).toEqual(["Startup", "Notifications"]);
+    const toggle = container.querySelectorAll<HTMLButtonElement>('button[role="switch"]')[1];
+    expect(referencedText(toggle, "aria-labelledby")).toBe("Notify when a session starts waiting");
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    toggle.click();
+    expect(onNotifyWaitingChange).toHaveBeenCalledWith(true);
+  });
+
   it("shows the stored value", () => {
     const { toggle } = mount(false);
 
