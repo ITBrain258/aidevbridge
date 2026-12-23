@@ -6,6 +6,10 @@ privately, still under the name agentbridge.
 
 ## [Unreleased]
 
+### Changed
+
+- Linux and macOS hosts: a terminal opens faster, and the status poll keeps the host less busy. Every argument of a command used to be decoded by processes of its own on the host; now one decodes them all. Measured on one Linux host in the local network: 0.5 s instead of 2.1 s for an open, 0.5 s instead of 1.3 s of commands for a poll of eight sessions. Not tried on a macOS host.
+
 ## [0.3.19] - 2026-12-22
 
 A session that another device starts appears in the list by itself, the suggestions from `~/.ssh/config` follow `Include` and `Host *`, and the Android app contains Jackson 2.18.13.

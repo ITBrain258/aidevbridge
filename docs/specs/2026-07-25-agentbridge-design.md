@@ -592,6 +592,21 @@ den JSON-Wert von `@ab` (§5.2). Der Anzeigename ist freier Nutzertext; ein `'` 
 naives Quoting aufbrechen. String-Formatierung für entfernte Kommandos ist außerhalb von
 `RemoteCommand` nicht erlaubt; ein Clippy-Lint bzw. ein Test prüft das (§13).
 
+**Nachtrag 2026-12-23.** Die Argumente reisen nicht mehr einzeln, sondern gemeinsam in einer
+Base64-Nutzlast, jedes mit dem Zeichen US (`\037`) abgeschlossen. Ein konstantes Skript packt
+sie aus und führt sie aus:
+
+```sh
+set -eu; exec sh -c 'set -efu; IFS=$(printf "\037"); a=$(printf %s "$1" | base64 -d);
+  set -- $a; unset IFS; exec "$@"' sh '<Base64>'
+```
+
+Die Regel bleibt: Kein Wert steht unkodiert in der Zeile. Grund ist der Preis: Je Argument
+starteten drei Prozesse auf dem Host, eine tmux-Abfrage mit 22 Argumenten dauerte dort 235 ms,
+davon 220 ms für das Auspacken
+([Messung](../messungen/messung-2026-12-23-open-and-poll.md)). Ein Argument, das selbst US
+enthält, nimmt die alte Form.
+
 Nötig ist das, weil `git check-ref-format` `;`, `&`, `|`, `$` und Backticks in Branchnamen
 **erlaubt** — `feat/x$(id)` ist ein gültiger Branchname. "Git hat es akzeptiert" ist kein
 Sicherheitsargument.
