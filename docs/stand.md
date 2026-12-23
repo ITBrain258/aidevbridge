@@ -1,6 +1,6 @@
 # aidevbridge: status and open points
 
-**Status:** Version `0.3.20` of 2026-12-23 (tag `v0.3.20` on the merge commit of the release pull request).
+**Status:** Version `0.3.20` of 2026-12-23 (tag `v0.3.20` on `a35c797`, PR #195).
 
 What each release brought is in the [CHANGELOG](../CHANGELOG.md). `main` is
 protected by a ruleset. Since 2026-11-15 pure prose may go straight to `main`;
@@ -36,7 +36,7 @@ The full German text of each point, as of 2026-12-08, is in the
 | 2 | First release and repository security | done | `v0.2.0` on 2026-10-22; nothing open. |
 | 3 | Status source | done | Grok is measured again only if it comes back. |
 | 4 | M2 gate (reconnect) | done | Accepted on 2026-10-24; self-healing only for keys and ssh-agent. |
-| 5 | M3 and Windows polish | open | The log file (Z3.10, [spec](specs/2026-12-19-log-file-design.md)) shipped with 0.3.18; its mode 0600 and the file name of a crash were corrected on 2026-12-22 (PR #175). winget (Z3.11): the manifests for 0.3.19 are written and validated ([publishing](winget-publishing.md)); left are the install from the README alone and the submission to `winget-pkgs`, which runs under the maintainer's account. Accepted: two app instances that rotate the log at the same moment can lose the previous file, and their lines cannot be told apart. |
+| 5 | M3 and Windows polish | open | The log file (Z3.10, [spec](specs/2026-12-19-log-file-design.md)) shipped with 0.3.18; its mode 0600 and the file name of a crash were corrected on 2026-12-22 (PR #175). winget (Z3.11): the manifests for 0.3.20 are written and validated ([publishing](winget-publishing.md)); left are the install from the README alone and the submission to `winget-pkgs`, which runs under the maintainer's account. Accepted: two app instances that rotate the log at the same moment can lose the previous file, and their lines cannot be told apart. |
 | 6 | Delivery and licenses | waived | The check of the setup EXE built with NSIS 3.13 is waived (note 7). |
 | 7 | Real acceptance runs | waived | Closed by the maintainer on 2026-12-19 without a detailed run (note 7). The [window run](../CONTRIBUTING.md#the-window-run) takes the appointment's place (D3 of the roadmap after 0.3.16); it runs before every release. |
 | 8 | Grid | open | The motion step (step 2) is still open and needs its own plan. |
@@ -340,23 +340,25 @@ The full German text of each point, as of 2026-12-08, is in the
 
 ## Last check
 
-At release 0.3.19 (2026-12-22, tag `v0.3.19` on `0069c54`, PR #184): the
+At release 0.3.20 (2026-12-23, tag `v0.3.20` on `a35c797`, PR #195): the
 local checks, the dry runs, the audit and both tag runs were green, and the six
-assets match their checksums, attestations and certificate. An independent
-reviewer compared the release texts with the code; four sentences were
-corrected before the tag. Not checked: the sign-in by password and agent in
-the live run, the app window on macOS and Android, the install from the
-README alone. The checks of earlier releases
-are in the [archive](plans/2026-12-08-stand-archiv.md) and the git history of
-this page.
+assets match their checksums, attestations and certificate.
 
-For 0.3.20 the live suites and the acceptance suite passed on 2026-12-23 on
-both Linux hosts and the Mac (60 tests each), and the host tests on the
-Windows host with both accounts, on the state with russh 0.67.1 and the faster
-open; after it came only the notification with its texts, the taskbar signal
-for the focused tile and the guard of the window run. The
-[window run](../CONTRIBUTING.md#the-window-run) passed on the release state,
-13 of 13 steps.
+- **Live:** the live suites and the acceptance suite passed on both Linux
+  hosts and the Mac (60 tests each), and the host tests on the Windows host
+  with both accounts, on the state with russh 0.67.1 and the faster open.
+  After it came only the notification with its texts, the taskbar signal for
+  the focused tile and the guard of the window run.
+- **Window:** the [window run](../CONTRIBUTING.md#the-window-run) passed on
+  the release state, 13 of 13 steps.
+- **Texts:** a reviewer compared the release texts with the code; several
+  sentences were corrected before the tag.
+- **Not checked:** the sign-in by password and agent in the live run, the
+  notification with an installed app and on Windows 10, the app window on
+  macOS and Android, the install from the README alone.
+
+The checks of earlier releases are in the
+[archive](plans/2026-12-08-stand-archiv.md) and the git history of this page.
 
 ## Standing rules
 
