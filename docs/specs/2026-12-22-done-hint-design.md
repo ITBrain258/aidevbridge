@@ -26,9 +26,15 @@ hint names the sessions that finished since they were last looked at.
 - Not in Grok, whose Idle can be false (§5).
 
 It ends when the session is opened or its tile gets the focus, when the
-window comes to the front with that tile focused, when the session turns Busy
-or Waiting again, when it ends, with "Clear", and with the app. Nothing is
-stored.
+window has been in front for a second with that tile focused, when the session
+turns Busy or Waiting again, when it ends, with "Clear", and with the app.
+Nothing is stored. The second is for the click that brings the window to the
+front: if the row left the list at once, that click would hit what moves up,
+such as "Disconnect".
+
+The memory belongs to one session. After a restart of the tmux server another
+session can have the same name and ID; it inherits nothing. A session renamed
+in tmux drops out, as its waiting time does.
 
 "Finished" says that the agent stopped working, not that it succeeded: Idle
 also follows an error and an interrupt. So there is no check mark and no
@@ -45,9 +51,11 @@ green.
 - The newest first: nobody is blocked by these sessions, and the fresh result
   is the one looked for. Waiting stays oldest first.
 - Both groups share the five rows, and the waiting ones take theirs first.
-  The head and "+n more" stay even when no row is left for the group.
-- "Clear" empties the group. Without it only opening a session would take it
-  off the list, and opening adds a tile.
+  The head and "+n more" stay even when no row is left for the group. While
+  the pointer or the focus is in the card, the group keeps the rows it has.
+- "Clear" empties the group; a finished session of a host that is away right
+  now is not shown and stays. Without "Clear" only opening a session would
+  take it off the list, and opening adds a tile.
 - The card also appears when only finished sessions are left, without the
   diamond, the tint and the shortcut.
 - Collapsed sidebar: a second, neutral count below the waiting one. It
@@ -83,7 +91,8 @@ counts with the first Idle, without a waiting time. Known limits:
 1. The word is "Finished".
 2. Grok takes no part.
 3. A screen reader hears it, politely and once: "docs-site finished", or
-   "3 finished" for several at once. The proposal said no. But the row
+   "3 finished" for several at once, in one sentence with a session that
+   starts waiting in the same poll. The proposal said no. But the row
    appears without any action of the user, and what appears on its own has to
    reach someone who cannot see it (WCAG 2.2, 4.1.3 Status Messages).
 
@@ -92,6 +101,8 @@ counts with the first Idle, without a waiting time. Known limits:
 - `src/state/attention.test.ts`: every transition of §2, the outage, the
   focused tile. `attention.contract.test.ts` checks the reason of Grok
   against the Rust source.
+- `src/views/announcements.test.ts`: the sentences, both sockets in one
+  poll, what "Clear" leaves alone.
 - `src/views/sidebar.test.ts`, `sidebar-rail.test.ts`: the order, the five
   rows, the head without waiting sessions, "Clear", the focus.
 - `src/main.test.ts`: from the poll to the lane, the window in front and in

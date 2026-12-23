@@ -1,4 +1,4 @@
-import { sessionKeyOf, type Host, type Session } from "./app-state";
+import { replacedSince, sessionKeyOf, type Host, type Session, type SessionIdentity } from "./app-state";
 
 /** Whether a session's agent status is a current observation. The rule lives
  * in `AppState.isSessionStatusCurrent`; callers pass it in. The last value of
@@ -83,14 +83,18 @@ export function waitingByAge(
  * `attention.contract.test.ts` checks the text against the Rust sources. */
 export const GROK_IDLE_REASON = "ready (Grok title)";
 
-/** Which sessions finished their work and were not looked at since (spec
- * 2026-12-22 §2). Both by `waitingKey`. */
-export interface FinishedWork {
-  /** Seen Busy, and no other current status since. */
-  busy: ReadonlySet<string>;
-  /** Idle after Busy, with the time of the first Idle. */
-  since: ReadonlyMap<string, number>;
+/** What is known of the work of one session (spec 2026-12-22 §2). */
+export interface Work {
+  /** The session it belongs to: after a restart of the tmux server another
+   * one can have the same name and the same ID. */
+  readonly of: SessionIdentity;
+  /** When it was first seen Idle after Busy; `null` while it is Busy. */
+  readonly finishedAt: number | null;
 }
+
+/** By `waitingKey`: the sessions that work, and those that finished and were
+ * not looked at since. */
+export type FinishedWork = ReadonlyMap<string, Work>;
 
 /** Takes the current statuses into `previous`. A session is finished when its
  * next current status after Busy is Idle. Waiting to Idle is the user's own
@@ -104,28 +108,30 @@ export function updateFinished(
   isLookedAt: (session: Session) => boolean,
   now: number,
 ): { next: FinishedWork; newcomers: Session[] } {
-  const busy = new Set<string>();
-  const since = new Map<string, number>();
+  const next = new Map<string, Work>();
   const newcomers: Session[] = [];
   for (const host of hosts) {
     for (const session of host.sessions) {
       const key = waitingKey(session);
-      const start = isLookedAt(session) ? undefined : previous.since.get(key);
+      let work = previous.get(key);
+      if (work && (replacedSince(work.of, session) || (work.finishedAt !== null && isLookedAt(session)))) work = undefined;
+      const { sessionId, serverPid, serverStartTime } = session;
+      const of = { sessionId, serverPid, serverStartTime };
       if (!isCurrent(host, session)) {
-        if (previous.busy.has(key)) busy.add(key);
-        if (start !== undefined) since.set(key, start);
+        if (work) next.set(key, work);
       } else if (session.status === "busy") {
-        busy.add(key);
-      } else if (session.status === "idle") {
-        if (start !== undefined) since.set(key, start);
-        else if (previous.busy.has(key) && !isLookedAt(session) && session.statusReason !== GROK_IDLE_REASON) {
-          since.set(key, now);
+        next.set(key, { of, finishedAt: null });
+      } else if (session.status === "idle" && work) {
+        if (work.finishedAt !== null) {
+          next.set(key, work);
+        } else if (!isLookedAt(session) && session.statusReason !== GROK_IDLE_REASON) {
+          next.set(key, { of, finishedAt: now });
           newcomers.push(session);
         }
       }
     }
   }
-  return { next: { busy, since }, newcomers };
+  return { next, newcomers };
 }
 
 /** The finished sessions whose Idle is current, the newest first: nobody is

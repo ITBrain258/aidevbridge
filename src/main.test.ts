@@ -206,6 +206,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { focusableElements, main, stopSessionStatusPoll } from "./main";
 import { MAX_TILES_PER_HOST } from "./state/tile-assignment";
+import { LOOKED_AT_MS } from "./views/announcements";
 import { NEUTRAL_NOTICE_MS } from "./views/error-banner";
 import { TRUST_DELAY_MS } from "./views/host-key-prompt";
 import { DEFAULT_TERMINAL_PREFS, setTerminalPrefs, terminalPrefs } from "./terminal-prefs";
@@ -7566,7 +7567,13 @@ describe("main: session status overlay poll", () => {
       await bothFinish(false);
       expect(rows().sort()).toEqual(["s1", "s3"]);
       expect(announced("2 finished")).toBe(true);
+      // Not at once: the click that brings the window to the front still has
+      // to land on what was under it.
+      vi.spyOn(document, "hasFocus").mockReturnValue(true);
       window.dispatchEvent(new Event("focus"));
+      await vi.advanceTimersByTimeAsync(LOOKED_AT_MS - 1);
+      expect(rows().sort()).toEqual(["s1", "s3"]);
+      await vi.advanceTimersByTimeAsync(1);
       expect(rows()).toEqual(["s3"]);
     });
 
@@ -7574,8 +7581,17 @@ describe("main: session status overlay poll", () => {
       await bothFinish(false);
       document.querySelector<HTMLButtonElement>("#sidebar .sb-lane-clear")!.click();
       expect(document.querySelector("#sidebar .sb-lane")).toBeNull();
+      // Another reason, so that the poll changes the state.
+      invokeMock.mockImplementation((command: string) =>
+        Promise.resolve(
+          command === "poll_status"
+            ? statusPolls(statusPoll([1, 3].map((session_id) => ({ session_id, status: "idle", status_reason: "still idle" }))))
+            : undefined,
+        ),
+      );
       await vi.advanceTimersByTimeAsync(4000);
       await flush();
+      expect(sessionButton("h1", "s3").querySelector<HTMLElement>(".st")?.title).toContain("still idle");
       expect(document.querySelector("#sidebar .sb-lane")).toBeNull();
     });
 

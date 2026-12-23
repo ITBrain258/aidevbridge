@@ -8,6 +8,7 @@ import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
 import { t } from "../i18n/t";
 import { sessionKeyOf, type AppState, type Host, type HostState } from "../state/app-state";
 import {
+  finishedSessions,
   updateFinished,
   updateSeenWaiting,
   updateWaitingSince,
@@ -31,12 +32,19 @@ export interface AnnouncementsHandle {
   /** When a session was first seen Idle after its work (`waitingKey`);
    * `undefined` when it is not finished, or was looked at since. */
   finishedSince(key: string): number | undefined;
-  /** Forgets every finished session. */
+  /** Forgets the finished sessions that are shown. One whose host is away
+   * right now is not among them. */
   clearFinished(): void;
-  /** The window came to the front: the user now looks at the session of the
-   * focused tile. */
+  /** The window came to the front: from `LOOKED_AT_MS` on, the user looks at
+   * the session of the focused tile. */
   windowFocused(): void;
 }
+
+/** How long the window is in front before the session of the focused tile
+ * counts as looked at. The click that brings the window to the front must
+ * land on what was under it: if a finished session left the list at once, the
+ * rows below would move up, and "Disconnect" of a host with them. */
+export const LOOKED_AT_MS = 1000;
 
 /** The sentence for a failed connection. Like the three other
  * announcements, it always names the host: the region is not tied to the
@@ -53,7 +61,13 @@ export function mountAnnouncements({ state, statusCurrent }: AnnouncementsOption
    * from its first observation in this run. The waiting lane shows the
    * waiting time from it and puts the oldest at the top. */
   let waitingSince = new Map<string, number>();
-  let finished: FinishedWork = { busy: new Set(), since: new Map() };
+  let finished: FinishedWork = new Map();
+  /** Runs from the window's focus to `LOOKED_AT_MS` later. */
+  let comingToFront: number | undefined;
+  /** What the current task has announced about sessions. One poll brings the
+   * statuses of both sockets one after the other, and the second sentence
+   * would replace the first before anyone has heard it. */
+  let news: { waiting: number | null; finished: string[] } | null = null;
   const attentionLive = document.createElement("div");
   attentionLive.className = "ab-visually-hidden";
   attentionLive.setAttribute("aria-live", "polite");
@@ -150,26 +164,46 @@ export function mountAnnouncements({ state, statusCurrent }: AnnouncementsOption
    * per notification would almost always send the same title. */
   let nativeTitle: string | null = null;
 
+  const finishedSince = (key: string): number | undefined => finished.get(key)?.finishedAt ?? undefined;
+
   /** Takes the current statuses into the finished sessions and returns the
-   * sentence for the new ones, or `null`. */
-  function applyFinished(windowInFront: boolean): string | null {
-    const focusedKey = windowInFront ? state.focusedSessionKey() : null;
+   * names of the new ones. */
+  function applyFinished(): string[] {
+    const inFront = document.hasFocus() && comingToFront === undefined;
+    const lookedAt = inFront ? state.focusedSessionKey() : null;
     const { next, newcomers } = updateFinished(
       finished,
       state.hosts,
       statusCurrent,
-      (session) => sessionKeyOf(session) === focusedKey,
+      (session) => sessionKeyOf(session) === lookedAt,
       Date.now(),
     );
     finished = next;
-    if (newcomers.length === 0) return null;
-    return newcomers.length === 1
-      ? t("attention.finishedOne", { session: newcomers[0].name })
-      : t("attention.finished", { count: String(newcomers.length) });
+    return newcomers.map((session) => session.name);
+  }
+
+  /** Announces new waiting sessions (`waiting`: how many wait now, `null`
+   * without a new one) and new finished ones, together with what the same
+   * task has already said about them. */
+  function announceSessions(waiting: number | null, finishedNames: string[]): void {
+    if (news === null) {
+      news = { waiting: null, finished: [] };
+      queueMicrotask(() => {
+        news = null;
+      });
+    }
+    news.waiting = waiting ?? news.waiting;
+    news.finished.push(...finishedNames);
+    const sentences: string[] = [];
+    if (news.waiting !== null) sentences.push(t("attention.waiting", { count: String(news.waiting) }));
+    if (news.finished.length === 1) sentences.push(t("attention.finishedOne", { session: news.finished[0] }));
+    if (news.finished.length > 1) sentences.push(t("attention.finished", { count: String(news.finished.length) }));
+    announce(sentences.join(". "));
+    liveShowsWaiting = news.waiting !== null;
   }
 
   function applyWaitingAttention(): void {
-    const finishedText = applyFinished(document.hasFocus());
+    const finishedNames = applyFinished();
     const waiting = waitingSessions(state.hosts, statusCurrent);
     const title = windowTitle(t("app.title"), waiting.length);
     if (document.title !== title) document.title = title;
@@ -195,16 +229,14 @@ export function mountAnnouncements({ state, statusCurrent }: AnnouncementsOption
       return session !== undefined && sessionKeyOf(session) !== focusedKey;
     });
     if (newcomers.length > 0) {
-      const waitingText = t("attention.waiting", { count: String(waiting.length) });
-      attentionLive.textContent = finishedText === null ? waitingText : `${waitingText}. ${finishedText}`;
-      liveShowsWaiting = true;
+      announceSessions(waiting.length, finishedNames);
       if (!document.hasFocus()) {
         void getCurrentWindow()
           .requestUserAttention(UserAttentionType.Informational)
           .catch(() => {});
       }
-    } else if (finishedText !== null) {
-      announce(finishedText);
+    } else if (finishedNames.length > 0) {
+      announceSessions(null, finishedNames);
     } else if (waiting.length === 0 && liveShowsWaiting) {
       attentionLive.textContent = "";
       liveShowsWaiting = false;
@@ -216,15 +248,18 @@ export function mountAnnouncements({ state, statusCurrent }: AnnouncementsOption
   return {
     announce,
     waitingSince: (key) => waitingSince.get(key),
-    finishedSince: (key) => finished.since.get(key),
+    finishedSince,
     clearFinished() {
-      finished = { ...finished, since: new Map() };
+      const shown = new Set(finishedSessions(state.hosts, statusCurrent, finishedSince).map(waitingKey));
+      finished = new Map([...finished].filter(([key]) => !shown.has(key)));
       state.refresh();
     },
     windowFocused() {
-      const before = finished.since.size;
-      applyFinished(true);
-      if (finished.since.size !== before) state.refresh();
+      window.clearTimeout(comingToFront);
+      comingToFront = window.setTimeout(() => {
+        comingToFront = undefined;
+        state.refresh();
+      }, LOOKED_AT_MS);
     },
   };
 }

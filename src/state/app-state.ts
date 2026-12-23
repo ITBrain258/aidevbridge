@@ -199,7 +199,7 @@ export function replacedSince(before: SessionIdentity | null, now: SessionIdenti
   );
 }
 
-type SessionIdentity = Pick<Session, "sessionId" | "serverPid" | "serverStartTime">;
+export type SessionIdentity = Pick<Session, "sessionId" | "serverPid" | "serverStartTime">;
 
 /** What choosing a session did (spec 2026-10-19 §5.1, §5.2, §5.3). */
 export type OpenResult =

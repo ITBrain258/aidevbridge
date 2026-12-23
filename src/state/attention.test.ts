@@ -186,7 +186,7 @@ describe("waitingByAge (spec 2026-10-19 §7)", () => {
 // Spec 2026-12-22 §2.
 describe("updateFinished", () => {
   const nobodyLooks = (): boolean => false;
-  const start: FinishedWork = { busy: new Set(), since: new Map() };
+  const start: FinishedWork = new Map();
 
   /** Feeds the statuses of one session one after the other, at 1000, 2000, …;
    * "stale" is a value that is not current. Returns the names reported as new
@@ -199,7 +199,7 @@ describe("updateFinished", () => {
       state = result.next;
       return result.newcomers.length;
     });
-    return { news, since: state.since.get(waitingKey(session("h1", "a", null))) };
+    return { news, since: state.get(waitingKey(session("h1", "a", null)))?.finishedAt ?? undefined };
   }
 
   it("Busy, then Idle: finished since that Idle, reported once", () => {
@@ -234,7 +234,22 @@ describe("updateFinished", () => {
     const row = (status: string, statusReason: string) => [host("h1", [{ ...session("h1", "a", status), statusReason }])];
     const busy = updateFinished(start, row("busy", "working (Grok title)"), connected, nobodyLooks, 1000);
     const idle = updateFinished(busy.next, row("idle", GROK_IDLE_REASON), connected, nobodyLooks, 2000);
-    expect([idle.newcomers, idle.next.since.size]).toEqual([[], 0]);
+    expect([idle.newcomers, idle.next.size]).toEqual([[], 0]);
+  });
+
+  it("another session of the same name and ID, on a restarted server, inherits nothing", () => {
+    const row = (status: string, serverPid: number, state: Host["state"] = "connected") => [
+      { ...host("h1", [{ ...session("h1", "a", status), serverPid, serverStartTime: 1 }]), state },
+    ];
+    const step = (previous: FinishedWork, hosts: Host[]) => updateFinished(previous, hosts, connected, nobodyLooks, 1000);
+    const busy = step(start, row("busy", 50)).next;
+    // The same server after an outage: finished.
+    const outage = step(busy, row("busy", 50, "failed")).next;
+    expect(step(outage, row("idle", 50)).newcomers).toHaveLength(1);
+    // Another server: not, and a finished session does not pass it on either.
+    expect(step(outage, row("idle", 51)).newcomers).toEqual([]);
+    const done = step(busy, row("idle", 50)).next;
+    expect([done.size, step(done, row("idle", 51)).next.size]).toEqual([1, 0]);
   });
 
   it("finishedSessions: the newest first, and only while the Idle is current", () => {

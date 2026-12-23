@@ -1388,15 +1388,21 @@ describe("mountSidebar: the waiting lane (grid spec 2026-10-19 §7)", () => {
   // Spec 2026-12-22 §3.
   describe("the finished sessions", () => {
     /** One host; `waits` and `done` map names to the time since when. */
-    function both(waits: Record<string, number>, done: Record<string, number>) {
+    function both(waits: Record<string, number>, done: Record<string, number>, working: string[] = []) {
       const s = new AppState();
-      const names = [...Object.keys(waits), ...Object.keys(done)];
+      const names = [...Object.keys(waits), ...Object.keys(done), ...working];
       s.upsertHost(host("h1", names));
-      s.setSessionRecords(
-        "h1",
-        names.map((name) => ({ name, status: name in waits ? "waiting" : "idle", statusReason: "some reason" })),
-        Date.now(),
-      );
+      const show = (waitingNow: string[]) =>
+        s.setSessionRecords(
+          "h1",
+          names.map((name) => ({
+            name,
+            status: waitingNow.includes(name) ? "waiting" : name in done ? "idle" : "busy",
+            statusReason: "some reason",
+          })),
+          Date.now(),
+        );
+      show(Object.keys(waits));
       const times = new Map(
         s.hosts[0].sessions.map((row) => [waitingKey(row), NOW - (waits[row.name] ?? done[row.name])]),
       );
@@ -1419,7 +1425,7 @@ describe("mountSidebar: the waiting lane (grid spec 2026-10-19 §7)", () => {
           rows: Array.from(group.querySelectorAll(".row-label")).map((label) => label.textContent),
           more: group.querySelector(".row-lane-more")?.textContent ?? null,
         }));
-      return { s, el, h, groups };
+      return { s, el, h, groups, show };
     }
 
     it("stand below the waiting ones, newest first, in rows without a reason", () => {
@@ -1472,6 +1478,18 @@ describe("mountSidebar: the waiting lane (grid spec 2026-10-19 §7)", () => {
       expect(h.onClearFinished).toHaveBeenCalledOnce();
       expect(el.querySelectorAll(".sb-lane-group")).toHaveLength(1);
       expect((document.activeElement as HTMLElement).dataset.focusKey).toBe("host:h1:row");
+    });
+
+    it("a new waiting session does not take the focused row away; the five rows count again once the focus has left", () => {
+      const { el, groups, show } = both({ u: 3, v: 2, w: 1 }, { a: 1, b: 2 }, ["x"]);
+      rowOf(el, "b").focus();
+      show(["u", "v", "w", "x"]);
+      expect(groups()[0]).toMatchObject({ count: "4", rows: ["u", "v", "w", "x"] });
+      expect(groups()[1]).toMatchObject({ rows: ["a", "b"], more: null });
+      expect(document.activeElement).toBe(rowOf(el, "b"));
+
+      el.querySelector<HTMLElement>("[data-focus-key='host:h1:row']")!.focus();
+      expect(groups()[1]).toMatchObject({ rows: ["a"], more: "+1 more" });
     });
 
     it("run the minute timer as well", () => {
