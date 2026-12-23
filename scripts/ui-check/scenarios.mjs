@@ -1,7 +1,7 @@
 // The scenarios of `run.mjs`. Each one opens the app with its scene, brings it
 // into a state and returns what differs from what it expects. They wait for
 // states and never for a time.
-import { everyState, noHosts, sevenWaiting, twoHosts } from "./scenes.mjs";
+import { everyState, noHosts, sevenWaiting, twoHosts, twoWaitingFourFinished } from "./scenes.mjs";
 
 /** @typedef {import("../headless-browser.mjs").Page} Page */
 /** @typedef {{ what: string, expected: string, seen: string }} Problem */
@@ -158,6 +158,40 @@ const laneAt = (width) => ({
   },
 });
 
+/** @param {number} width @returns {Scenario} */
+const finishedAt = (width) => ({
+  name: `finished sessions at ${width} px`,
+  scene: twoWaitingFourFinished(width),
+  async run(page) {
+    await page.waitFor(`!!${one(".sb-lane-clear")}`);
+    const seen = await page.evaluate(`(() => {
+      const [waiting, finished] = document.querySelectorAll(".sb-lane-group");
+      const head = finished.querySelector(".sb-lane-head");
+      const readable = (selector) => uiCheck.readable(finished.querySelector(selector), head);
+      return {
+        "waiting rows": waiting.querySelectorAll(".row-lane").length,
+        "title readable": readable(".sb-lane-title"), "count readable": readable(".sb-lane-count"), "Clear readable": readable(".sb-lane-clear"),
+        "finished rows": finished.querySelectorAll(".row-lane").length,
+        count: finished.querySelector(".sb-lane-count").textContent,
+        "last row": finished.querySelector(".row-lane-more").textContent,
+      };
+    })()`);
+    const problems = compareFields(
+      {
+        "waiting rows": 2,
+        "title readable": true, "count readable": true, "Clear readable": true,
+        "finished rows": 3,
+        count: "4",
+        "last row": "+1 more",
+      },
+      seen,
+    );
+    await click(page, one(".sb-lane-clear"));
+    await page.waitFor(`document.querySelectorAll(".sb-lane-group").length === 1`, "only the waiting sessions");
+    return { problems };
+  },
+});
+
 // ---- The views -------------------------------------------------------------
 
 /** Every pill there is and a New session that is blocked; the scene shows
@@ -217,6 +251,20 @@ const views = [
       await page.waitFor(`!!${named("Expand sidebar")}`);
     },
     chosen: { ".sb-rail-host": '[aria-current="true"]' },
+  },
+  {
+    name: "the finished sessions",
+    scene: twoWaitingFourFinished(240),
+    open: (page) => page.waitFor(`!!${one(".sb-lane-clear")}`),
+  },
+  {
+    name: "the finished sessions in the icon rail",
+    scene: twoWaitingFourFinished(240),
+    async open(page) {
+      await page.waitFor(`!!${one(".sb-lane-clear")}`);
+      await click(page, named("Collapse sidebar"));
+      await page.waitFor(`!!${one(".sb-rail-finished")}`);
+    },
   },
   {
     name: "quick open",
@@ -415,6 +463,6 @@ export const KNOWN = {
 /** @type {Scenario[]} */
 export const scenarios = [
   ...hostActions.flatMap((action) => [hitsItsHost(action, "alpha", "beta"), hitsItsHost(action, "beta", "alpha")]),
-  ...[208, 240, 320].map(laneAt),
+  ...[208, 240, 320].flatMap((width) => [laneAt(width), finishedAt(width)]),
   ...views.map(viewIsReadable),
 ];

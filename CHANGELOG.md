@@ -6,6 +6,14 @@ privately, still under the name agentbridge.
 
 ## [Unreleased]
 
+### Added
+
+- Sidebar: sessions that finished while you looked elsewhere are listed under "Finished", below the waiting ones and the newest first, until you open them, they get new work, or you choose "Clear". The collapsed sidebar shows their count. "Finished" means that the agent went from Busy to Idle, not that it succeeded. Window title, taskbar and Ctrl+Shift+A stay with the waiting sessions. Grok takes no part ([why](docs/guide/agents.md)).
+
+### Changed
+
+- Accessibility: a row in the waiting lane names its host for a screen reader, and its tooltip shows the full name of the session and of the host.
+
 ### Fixed
 
 - Terminals: when the connection broke while a terminal was opening, the app said that tmux had not confirmed the terminal and pointed at `~/.bashrc`. The message stayed on screen after the app had reconnected. The host and the tile now show only that the connection was lost.

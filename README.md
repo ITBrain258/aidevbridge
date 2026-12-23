@@ -48,7 +48,8 @@ answer. **Nothing is installed on the hosts.**
       Waiting sessions collect at the top of the sidebar, oldest first, with their
       wait time. The window title counts them, the taskbar flashes or the Dock icon
       bounces when one starts waiting while the window is not focused, and
-      <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> jumps to the next one.
+      <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> jumps to the next one. Below
+      them stand the sessions that finished while you looked elsewhere.
     </td>
     <td width="58%" align="center"><img src="docs/images/waiting-lane.png" width="300" alt="Sidebar with a waiting lane on top: train-eval waits for 14 minutes, api-refactor for 3 minutes; below them the hosts with their sessions"></td>
   </tr>

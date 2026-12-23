@@ -4,7 +4,8 @@
 // that never answers; `list` and `poll` are the error codes of the session list
 // and of the status poll.
 
-/** @typedef {{ id: number, name: string, status: string }} Session */
+/** `then` is the status from the first poll on, when it is another than the one
+ * in the list. @typedef {{ id: number, name: string, status: string, then?: string }} Session */
 /** @typedef {{ id: string, sessions: Session[], connect?: string, list?: string, poll?: string }} SampleHost */
 
 /** @param {SampleHost[]} hosts @param {{ tiles?: Array<[string, string]>, collapsed?: string[], offline?: string[], sidebarWidth?: number }} [options] */
@@ -64,6 +65,23 @@ export const twoHosts = (openOn) =>
 export const sevenWaiting = (sidebarWidth) =>
   scene(
     [{ id: "alpha", sessions: Array.from({ length: 7 }, (_, i) => ({ id: i + 1, name: `session-${i + 1}`, status: "waiting" })) }],
+    { sidebarWidth },
+  );
+
+/** Two waiting sessions and four that finished, one more than the lane shows
+ * next to them.
+ * @param {number} sidebarWidth */
+export const twoWaitingFourFinished = (sidebarWidth) =>
+  scene(
+    [
+      {
+        id: "alpha",
+        sessions: [
+          ...["api-refactor", "train-eval"].map((name, i) => ({ id: i + 1, name, status: "waiting" })),
+          ...["docs-site", "data-import", "release-notes", "a-session-with-a-long-name"].map((name, i) => ({ id: i + 11, name, status: "busy", then: "idle" })),
+        ],
+      },
+    ],
     { sidebarWidth },
   );
 
