@@ -157,18 +157,18 @@ async fn rsa_signing_product_connect_prepares_once_and_preserves_real_host_polic
         let offered = Arc::new(AtomicUsize::new(0));
         let verified = Arc::new(AtomicUsize::new(0));
         let host_calls = Arc::new(AtomicUsize::new(0));
-        let server_config = Arc::new(russh::server::Config {
-            keys: vec![russh::keys::load_secret_key(fixture("rsa2048-pkcs1.pem"), None).unwrap()],
-            preferred: russh::Preferred {
-                key: std::borrow::Cow::Owned(vec![ssh_key::Algorithm::Rsa {
-                    hash: Some(russh::keys::HashAlg::Sha256),
-                }]),
-                ..Default::default()
-            },
-            auth_rejection_time: Duration::ZERO,
-            inactivity_timeout: None,
+        let mut server_config = russh::server::Config::default();
+        server_config.keys =
+            vec![russh::keys::load_secret_key(fixture("rsa2048-pkcs1.pem"), None).unwrap()];
+        server_config.preferred = russh::Preferred {
+            key: std::borrow::Cow::Owned(vec![ssh_key::Algorithm::Rsa {
+                hash: Some(russh::keys::HashAlg::Sha256),
+            }]),
             ..Default::default()
-        });
+        };
+        server_config.auth_rejection_time = Duration::ZERO;
+        server_config.inactivity_timeout = None;
+        let server_config = Arc::new(server_config);
         let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
             .await
             .unwrap();

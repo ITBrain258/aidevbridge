@@ -3,6 +3,7 @@
 //! connection and talks to it in lines over such a channel (host platforms
 //! spec 2026-12-12 §3.1).
 use super::{close_channel, signalled, step, Core, Operations, StepError, CLEANUP};
+use crate::transport::russh_transport::pty_output::MAX_PACKET;
 use crate::transport::{ExecError, ExecPhase, ExecReason, OperationControl, Submission};
 use russh::ChannelMsg;
 use std::sync::{Arc, Mutex};
@@ -54,6 +55,17 @@ impl StreamHandle {
     pub fn stderr(&self) -> Vec<u8> {
         self.stderr.lock().unwrap().clone()
     }
+}
+
+/// russh joins data that waits for the owner into one message (since 0.67).
+/// Split into packets again, `QUEUED_CHUNKS` keeps bounding the bytes that
+/// wait for the reader, not only the number of messages.
+fn queue_output(
+    output: &mpsc::Sender<Vec<u8>>,
+    data: &[u8],
+) -> Result<(), mpsc::error::TrySendError<Vec<u8>>> {
+    data.chunks(MAX_PACKET)
+        .try_for_each(|piece| output.try_send(piece.to_vec()))
 }
 
 fn keep_stderr(stderr: &Mutex<Vec<u8>>, data: &[u8]) {
@@ -207,9 +219,7 @@ async fn stream_actor(
                     Some(ChannelMsg::Success) => return Ok(()),
                     Some(ChannelMsg::Failure) => return Err(ExecReason::Rejected),
                     Some(ChannelMsg::Data { data }) => {
-                        out_tx
-                            .try_send(data.to_vec())
-                            .map_err(|_| ExecReason::OutputLimit)?;
+                        queue_output(&out_tx, &data).map_err(|_| ExecReason::OutputLimit)?;
                     }
                     Some(ChannelMsg::ExtendedData { data, .. }) => keep_stderr(&stderr, &data),
                     Some(ChannelMsg::Close) | None => return Err(ExecReason::Transport),
@@ -250,7 +260,7 @@ async fn stream_actor(
                 _ = core.stopped() => { remote_closed = true; break; }
                 message = read.wait() => match message {
                     Some(ChannelMsg::Data { data }) => {
-                        if out_tx.try_send(data.to_vec()).is_err() {
+                        if queue_output(&out_tx, &data).is_err() {
                             break;
                         }
                     }
@@ -287,5 +297,25 @@ async fn stream_actor(
     .await;
     if !end_core.usable() {
         signalled(end_core.ended.clone()).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_joined_message_takes_one_slot_per_packet() {
+        let (sender, mut receiver) = mpsc::channel(3);
+        let data: Vec<u8> = (0..2 * MAX_PACKET + 7).map(|i| (i % 251) as u8).collect();
+        queue_output(&sender, &data).unwrap();
+        assert!(queue_output(&sender, &[1]).is_err(), "all slots are taken");
+        drop(sender);
+        let mut seen = Vec::new();
+        while let Some(chunk) = receiver.recv().await {
+            assert!(chunk.len() <= MAX_PACKET);
+            seen.extend_from_slice(&chunk);
+        }
+        assert_eq!(seen, data);
     }
 }

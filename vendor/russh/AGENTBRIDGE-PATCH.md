@@ -1,6 +1,6 @@
-# AgentBridge local patch to russh 0.66.0
+# AgentBridge local patch to russh 0.67.1
 
-This directory preserves the published russh 0.66.0 source, with local
+This directory preserves the published russh 0.67.1 source, with local
 channel-close, channel-end observation, manual receive window and
 authentication reply changes. It
 is not a new upstream release. Original copyright notices and the Apache-2.0
@@ -14,14 +14,15 @@ license text, which the published crate does not include as a separate file.
 Upstream repository: <https://github.com/Eugeny/russh> (formerly
 warp-tech/russh, which redirects there).
 The published `.cargo_vcs_info.json` records commit
-`407355ec6e961934e35c0da37ba3a14cf3a40068`, subdirectory `russh`.
-The published `.crate` archive (`https://static.crates.io/crates/russh/russh-0.66.0.crate`)
-has SHA-256 `daed56b842057c1756c96e7149c7bdf2088aea1a6455ea08b68d4e4a4a24be37`,
-the checksum of the crates.io index. It holds 95 files, 1,443,722 bytes;
+`44cdd087752f990b02e32ed6558c39050d3bc715`, subdirectory `russh`, the commit
+of the tag `v0.67.1`.
+The published `.crate` archive (`https://static.crates.io/crates/russh/russh-0.67.1.crate`)
+has SHA-256 `40833aaf5f9a97e05238fc541e7439389c61588b5b9249bc74bf93e13821b50f`,
+the checksum of the crates.io index. It holds 99 files, 1,538,670 bytes;
 all of them are in this directory, unchanged except the documented source
 modifications. `UPSTREAM-SHA256SUMS` records the unmodified archive files.
 The manifest itself has SHA-256
-`9a38d5dddb76d594ad15a542cd734572b9524aeb4b826a15e4bbb65c2062eb84`.
+`238bf1ed61d1cf9e1cd020540c5884291df7e3e545c9c1d14765fc1ac09e7249`.
 The copied upstream `Cargo.lock` remains an upstream artifact; the workspace's
 root `Cargo.lock` controls AgentBridge builds.
 
@@ -144,6 +145,47 @@ leaves off), lists `ssh-dss` only with the DSA feature, and takes `ssh-key`
 `rt-multi-thread`; the app enables it in its own `tokio` dependency. None of
 these changes makes a local change unnecessary.
 
+On 2026-12-23 the patch moved from 0.66.0 to 0.67.1 the same way (this
+directory at 0.66.0, the published 0.66.0, verified against the earlier
+`UPSTREAM-SHA256SUMS`, and the published 0.67.1; 0.67.0 was yanked). Upstream
+changed 36 files and added 4; all nine locally changed files are among them,
+and 16 blocks in six files conflicted. Most of them keep both sides. Three
+upstream changes needed a decision:
+
+- **Read-paced receive window.** russh no longer refills a channel's window
+  when data arrives but when the application takes the data out of the
+  `Channel`. That does not replace the local manual window: the app takes
+  terminal data out at once and queues it, and only what its own reader
+  consumed may open the window again. So a manual channel is exempt:
+  `Session::return_read_window` ignores read events for it (also the one a
+  dropped read half sends), and arriving data goes through `consume_window`
+  instead of upstream's `data_received`.
+- **A channel queue of its own.** Upstream replaces the Tokio channel by a
+  queue that joins consecutive data in one slot. The number of packets
+  therefore no longer bounds what a peer can queue, only the window does.
+  `consume_window` used to let the window saturate at zero and pass the data
+  on; now it refuses data beyond the window, as `data_queued` does for every
+  other channel.
+  A message can also be larger than a packet now; the app splits it again
+  where it relied on that (`pty_output.rs`, `owned_operations/stream.rs`).
+- **One sender.** The new queue's sender cannot be cloned. Where the local
+  change cloned it to end a route before its last message
+  (CHANNEL_OPEN_FAILURE), `ChannelRef::into_sender` now takes it out, which
+  drops the end writer at the same moment. The two test cases about raw
+  sender clones lost that part, because no such clone can exist.
+
+0.67.1 fixes eight advisories in `russh` (see SECURITY.md). Two reach the app:
+GHSA-m769-ww2m-fh88 (medium; the default handler accepted every channel a
+server opened and never freed it; it now rejects them, and the number of
+channels is limited) and GHSA-2g9f-8rqf-xc75 (low; on a rekey the client now
+compares the host key with the accepted one, and the app keeps that default).
+Upstream also no longer offers the Diffie-Hellman groups 15 to 18 by default,
+because of the cost for a server; the app names them itself (`kex_order` in
+`src-tauri/src/transport/russh_transport.rs`). It asks for the releases
+`ssh-key` 0.7 and `ssh-encoding` 0.4.1 instead of pre-releases; the app's
+`Cargo.lock` has 0.7.1 and 0.4.3.
+None of upstream's changes makes a local change unnecessary.
+
 Validation on 2026-11-05 (Rust 1.97.1, Windows): a byte-identical copy of
 this directory in a temporary workspace, with the production features
 (`cargo test -p russh --lib --tests --no-default-features --features
@@ -178,6 +220,14 @@ among them upstream's new `tests/test_cert_role.rs` for GHSA-x27v. The app's
 799 tests passed against the patched 0.66.0 (`--test-threads=4`), including
 the loopback tests named below.
 
+Validation on 2026-12-23 (Rust 1.97.1, Windows), the same way: 273 library
+tests passed, among them the Close and end-observer cases of this patch and
+two new ones for the manual window, and all 46 integration tests. Without
+the exemption and the refusal described above, the two new cases fail. The
+app's 874 library tests passed against the patched 0.67.1 (`--test-threads=4`),
+including the loopback tests named below, and the live tests and the
+acceptance suite against hosts with tmux 3.3a and 3.6 (Linux) and 3.8 (macOS).
+
 The local change retains a one-bit expected-Close state in an existing
 `ChannelRef` after local Close. Only Close may use this state; ordinary channel
 messages still require an established encrypted channel. A received Close
@@ -200,14 +250,13 @@ opened client channels. Validated EOF, exit status (including zero), exit signal
 and accepted Close become sticky before bounded message delivery; Close is also
 recorded before reply bookkeeping. Session termination is recorded before
 shutdown/termination callbacks, on local or received disconnect, and on Session
-drop. Dropping the unique dispatcher route is independently visible even while
-raw sender clones survive. A short synchronous admission gate shares the same
+drop. Dropping the unique dispatcher route is visible on its own. A short synchronous admission gate shares the same
 mutex; observers retain neither a channel sender nor a Session. Common inbound
 and server constructors explicitly provide `None`, not a liveness assertion.
 Existing channel messages, handlers and Close acknowledgements are preserved.
-After an accepted OpenFailure removes a route, only a raw sender clone is kept
-for final message delivery; the unique ChannelRef is dropped before that send
-can wait on a full queue. The gate in front of it is upstream's: since 0.65.4
+After an accepted OpenFailure removes a route, only its queue sender is kept
+for final message delivery; the rest of the unique ChannelRef is dropped before
+that send can wait on a full queue. The gate in front of it is upstream's: since 0.65.4
 it accepts OpenFailure only for an open that is still pending
 (`is_pending_channel_open`).
 
@@ -220,14 +269,15 @@ that owner. Current status is tracked in [`docs/stand.md`](../../docs/stand.md).
 
 The 2026-10-21 addition gives locally opened client session channels an
 optional manual receive window, so that a terminal's output reaches the peer's
-window only as fast as the application consumes it. Upstream enlarges every
-channel's window when data arrives; under unbounded output (`yes`, a large
+window only as fast as the application consumes it. Upstream enlarged every
+channel's window when data arrived (since 0.67 when the application takes the
+data out, see above); under unbounded output (`yes`, a large
 `cat`) the application's bounded output queue then overflowed and the terminal
 channel ended. `Handle::channel_open_session_manual_window(window)` opens a
 session channel that advertises `window` instead of `Config::window_size` and
 returns a `WindowCredit` with it. For such a channel, received `CHANNEL_DATA`
-and `CHANNEL_EXTENDED_DATA` only reduce the receive window; the automatic
-`WINDOW_ADJUST` on arrival is skipped. The application returns consumed bytes
+and `CHANNEL_EXTENDED_DATA` only reduce the receive window; upstream's
+`WINDOW_ADJUST` is skipped, and data beyond the window is dropped. The application returns consumed bytes
 with `WindowCredit::credit`, which never blocks or awaits: credit accumulates
 in a shared counter until at least a quarter of the window or 32 KiB is
 pending, whichever is less. Only then does one `Msg::ChannelWindowCredit` go
@@ -237,17 +287,17 @@ session sends one `WINDOW_ADJUST` for the whole pending amount, capped so that
 the window never exceeds its advertised size, and nothing for a channel that
 has already closed. Every other channel keeps the automatic window byte for
 byte: `channel_open_session` and the other channel types still advertise
-`Config::window_size`, channels the peer opens and the whole server side are
-unchanged, and their arrival path still calls `adjust_window_size`.
+`Config::window_size`, and channels the peer opens and the whole server side
+are unchanged.
 
 Changed for it: `src/channels/{mod.rs,channel_ref.rs}`,
 `src/client/{mod.rs,session.rs,encrypted.rs}`, `src/session.rs` and the
-re-export in `src/lib_inner.rs`; new: `src/channels/window_credit.rs`. No
-vendored test covers it. AgentBridge's loopback tests against a real russh
-server do, in `src-tauri/src/transport/russh_transport/operation_tests.rs`
+re-export in `src/lib_inner.rs`; new: `src/channels/window_credit.rs`. Since
+0.67.1 `src/tests/manual_window.rs` covers the accounting. AgentBridge's
+loopback tests against a real russh server cover the rest, in `src-tauri/src/transport/russh_transport/operation_tests.rs`
 (`operation_flooded_pty_*`, `operation_unread_flood_*`,
 `operation_finite_flood_*`, `operation_second_pty_*`,
-`operation_eight_flooding_ptys_*`, `operation_exec_keeps_the_automatic_window`).
+`operation_eight_flooding_ptys_*`, `operation_exec_keeps_russhs_own_window`).
 The PTY owner opens its channels with it in
 `src-tauri/src/transport/russh_transport/owned_operations.rs` and returns
 credit when the terminal's output queue (`pty_output.rs`) hands a chunk to its
@@ -272,7 +322,7 @@ AgentBridge's loopback test against a real russh server does, in
 
 ## Changed files
 
-Compared with the published 0.66.0 archive, these upstream files are modified;
+Compared with the published 0.67.1 archive, these upstream files are modified;
 each starts with the two-line notice:
 
 - `src/channels/channel_ref.rs`
@@ -292,6 +342,7 @@ These files are added:
 - `src/channels/window_credit.rs`
 - `src/tests/channel_close_patch.rs`
 - `src/tests/channel_end_observer.rs`
+- `src/tests/manual_window.rs`
 - `AGENTBRIDGE-PATCH.md`, `LICENSE-APACHE` and `UPSTREAM-SHA256SUMS`
 
 All other files are byte-identical with the published archive.

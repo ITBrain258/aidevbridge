@@ -1,10 +1,10 @@
-// AgentBridge local modifications to russh 0.66.0, 2026-10-21.
+// AgentBridge local modifications to russh 0.67.1, 2026-10-21.
 // Apache-2.0, the same license as russh.
 
 //! Manual receive window for locally opened client session channels.
 //!
-//! Such a channel advertises a fixed window and, unlike every other channel,
-//! does not enlarge it when data arrives. The application returns the bytes
+//! Such a channel advertises a fixed window. Unlike with every other channel,
+//! taking its data out does not refill it. The application returns the bytes
 //! it has consumed through [`WindowCredit`]; the session sends them to the
 //! peer as `SSH_MSG_CHANNEL_WINDOW_ADJUST`, never beyond the advertised size.
 //! A peer therefore never has more than one window of data outstanding.

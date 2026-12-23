@@ -13,12 +13,17 @@ privately, still under the name agentbridge.
 
 ### Changed
 
+- Linux and macOS hosts: a terminal opens faster, and the status poll keeps the host less busy. Every argument of a command used to be decoded by processes of its own on the host; now one decodes them all. Measured on one Linux host in the local network: 0.5 s instead of 2.1 s for an open, 0.5 s instead of 1.3 s of commands for a poll of eight sessions. On a macOS host, one command with many arguments takes about 60 ms instead of 300 ms.
 - Accessibility: a row in the waiting lane names its host for a screen reader, and its tooltip shows the full name of the session and of the host.
 
 ### Fixed
 
 - Terminals: when the connection broke while a terminal was opening, the app said that tmux had not confirmed the terminal and pointed at `~/.bashrc`. The message stayed on screen after the app had reconnected. The host and the tile now show only that the connection was lost.
 - The taskbar flashes (on macOS the Dock icon bounces) also when the session in the focused tile starts to wait while the window is not in front. Until now exactly this one was left out.
+
+### Security
+
+- russh 0.67.1 instead of 0.66.0. It fixes eight advisories; two of them reach the app: a malicious host could fill the app's memory with channels it opened itself after sign-in (GHSA-m769-ww2m-fh88), and a host key that changes while a connection renews its keys went unnoticed (GHSA-2g9f-8rqf-xc75); it now ends the connection ([SECURITY.md](SECURITY.md)).
 
 ## [0.3.19] - 2026-12-22
 

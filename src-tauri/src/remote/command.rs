@@ -24,19 +24,23 @@ fn assert_argv_not_empty(argv: &[&str]) {
     );
 }
 
+#[track_caller]
+fn assert_no_nul(arg: &str) {
+    assert!(
+        !arg.contains('\0'),
+        "Argument enthaelt ein eingebettetes NUL-Byte: Shell-Variablenwerte \
+         sind intern NUL-terminierte C-Strings, der Wert wuerde beim \
+         Dekodieren still an der NUL-Stelle abgeschnitten (Spec §8.2)"
+    );
+}
+
 /// Builds the prelude: assignments `A<n>=...` that write each argument,
 /// base64-decoded, into a shell variable. `offset` shifts the numbering, so
 /// that `build_in_dir` can use `A0` for the directory.
 fn encode_prelude(argv: &[&str], offset: usize) -> String {
     let mut prelude = String::new();
     for (i, arg) in argv.iter().enumerate() {
-        assert!(
-            !arg.contains('\0'),
-            "Argument enthaelt ein eingebettetes NUL-Byte: Shell-Variablenwerte \
-             sind intern NUL-terminierte C-Strings, der Wert wuerde bei \
-             `A<n>=$(... | base64 -d)` still an der NUL-Stelle abgeschnitten \
-             (Spec §8.2)"
-        );
+        assert_no_nul(arg);
         let var = format!("A{}", i + offset);
         prelude.push_str(&format!(
             " {var}=$(printf %s '{}' | base64 -d);",
@@ -56,13 +60,43 @@ fn call_args(count: usize, offset: usize) -> String {
     call
 }
 
+/// Ends every argument inside the payload of [`build`] (US, "unit
+/// separator").
+const SEPARATOR: char = '\u{1f}';
+
+/// The constant script of a [`build`] line: unpacks the payload `$1` and
+/// runs it. `-f`: the unquoted `$a` is split at the separator and must not
+/// expand file names as well. The assignment is a command of its own because
+/// only so `-e` ends the script when `base64` is missing; inside `set --` the
+/// failure would be lost, and `exec` without arguments would report success.
+const UNPACK: &str = "set -efu; IFS=$(printf \"\\037\"); a=$(printf %s \"$1\" | base64 -d); \
+                      set -- $a; unset IFS; exec \"$@\"";
+
 /// Builds a shell line in which every argument travels base64-encoded.
 ///
 /// The base64 alphabet (A–Z a–z 0–9 + / =) holds no shell metacharacter, so
 /// by construction an encoded value cannot leave the single quotes it stands
 /// in (spec 2026-07-25 §8.2).
+///
+/// All arguments share one payload. Decoding each on its own starts three
+/// processes per argument on the host: measured there, a tmux query with 22
+/// arguments took 235 ms, 220 of them for the decoding
+/// (`docs/messungen/messung-2026-12-23-open-and-poll.md`). Only an argument
+/// that contains the separator itself needs the old form.
 pub fn build(argv: &[&str]) -> String {
     assert_argv_not_empty(argv);
+    if !argv.iter().any(|arg| arg.contains(SEPARATOR)) {
+        let mut payload = String::new();
+        for arg in argv {
+            assert_no_nul(arg);
+            payload.push_str(arg);
+            payload.push(SEPARATOR);
+        }
+        return format!(
+            "set -eu; exec sh -c '{UNPACK}' sh '{}'",
+            STANDARD.encode(payload)
+        );
+    }
     let prelude = encode_prelude(argv, 0);
     let call = call_args(argv.len(), 0);
     format!("set -eu;{prelude} exec{call}")
@@ -99,6 +133,15 @@ pub fn build_in_dir(cwd: &str, argv: &[&str]) -> String {
 /// For [`build_in_dir`] the directory is included as the first element.
 #[cfg(test)]
 pub fn decoded_argv(line: &str) -> Vec<String> {
+    let packed = format!("set -eu; exec sh -c '{UNPACK}' sh '");
+    if let Some(at) = line.find(&packed) {
+        let payload = line[at + packed.len()..].split('\'').next().unwrap();
+        let payload = String::from_utf8(STANDARD.decode(payload).unwrap()).unwrap();
+        let mut argv: Vec<String> = payload.split(SEPARATOR).map(str::to_owned).collect();
+        // What follows the last separator is no argument.
+        assert_eq!(argv.pop().as_deref(), Some(""));
+        return argv;
+    }
     line.split("printf %s '")
         .skip(1)
         .map(|s| s.split('\'').next().unwrap())
@@ -146,22 +189,31 @@ mod tests {
         );
 
         // 2. Decoding still gives it back unchanged.
-        let p = payloads(&line);
-        assert_eq!(p.len(), 3, "drei Argumente, drei Nutzlasten");
-        let decoded = String::from_utf8(STANDARD.decode(&p[2]).unwrap()).unwrap();
-        assert_eq!(decoded, evil, "Wert muss verlustfrei ankommen");
+        assert_eq!(decoded_argv(&line), ["git", "checkout", evil]);
     }
 
     #[test]
     fn base64_alphabet_only_for_payloads() {
-        let line = build(&["tmux", "new-session", "-s", "feat|x$(id)"]);
-        for b64 in payloads(&line) {
-            assert!(
-                b64.chars()
-                    .all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '/' || c == '='),
-                "Payload enthaelt Nicht-Base64-Zeichen: {b64}"
-            );
-        }
+        let base64_only = |text: &str| {
+            !text.is_empty()
+                && text
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '='))
+        };
+        // Whatever the arguments are, the line is the constant script and one
+        // quoted payload.
+        let line = build(&["tmux", "new-session", "-s", "feat|x$(id)'\n;"]);
+        let payload = line
+            .strip_prefix(&format!("set -eu; exec sh -c '{UNPACK}' sh '"))
+            .and_then(|rest| rest.strip_suffix('\''))
+            .unwrap();
+        assert!(base64_only(payload), "{payload}");
+        // The script itself must not end its quotes either.
+        assert!(!UNPACK.contains('\''));
+        // The old form, for an argument with the separator in it.
+        let old = payloads(&build(&["printf", "a\u{1f}b';x"]));
+        assert_eq!(old.len(), 2);
+        assert!(old.iter().all(|payload| base64_only(payload)), "{old:?}");
     }
 
     #[test]
@@ -207,5 +259,90 @@ mod tests {
     #[should_panic(expected = "NUL-Byte")]
     fn cwd_with_embedded_nul_is_rejected_in_build_in_dir() {
         let _ = build_in_dir("/ho\0me", &["ls"]);
+    }
+
+    /// Runs a line as sshd does: `<shell> -c <line>`.
+    #[cfg(unix)]
+    fn run(shell: &str, line: &str, path: Option<&std::path::Path>) -> std::process::Output {
+        let mut command = std::process::Command::new(shell);
+        command.args(["-c", line]);
+        if let Some(path) = path {
+            command.env("PATH", path);
+        }
+        command.output().unwrap()
+    }
+
+    /// The login shells the app meets: `sh` (dash on Debian, bash 3.2 on
+    /// macOS), bash, and zsh, which splits no unquoted variable by itself.
+    #[cfg(unix)]
+    fn shells() -> Vec<&'static str> {
+        ["/bin/sh", "/bin/bash", "/bin/zsh"]
+            .into_iter()
+            .filter(|shell| std::path::Path::new(shell).exists())
+            .collect()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn every_argument_arrives_unchanged_in_a_real_shell() {
+        let arguments = [
+            "x$(id)",
+            "it's; a * \\ \"b\" `c`",
+            "",
+            "  spaces  and\ttabs ",
+            "two\nlines\n",
+            "ü ~ {a,b} #{pid}|%1",
+            "-n",
+            "/*",
+            "\u{1}\u{7f}",
+            "",
+        ];
+        let mut argv = vec!["printf", "<%s>"];
+        argv.extend(arguments);
+        let expected: String = arguments.iter().map(|arg| format!("<{arg}>")).collect();
+        for shell in shells() {
+            let output = run(shell, &build(&argv), None);
+            assert_eq!(
+                String::from_utf8(output.stdout).unwrap(),
+                expected,
+                "{shell}"
+            );
+            assert!(output.status.success(), "{shell}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_separator_inside_an_argument_arrives_too() {
+        for shell in shells() {
+            let output = run(shell, &build(&["printf", "<%s>", "a\u{1f}b", "c"]), None);
+            assert_eq!(output.stdout, b"<a\x1fb><c>", "{shell}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_exit_code_is_the_one_of_the_command() {
+        for shell in shells() {
+            let code = |argv: &[&str]| run(shell, &build(argv), None).status.code();
+            assert_eq!(code(&["sh", "-c", "exit 7"]), Some(7), "{shell}");
+            assert_eq!(code(&["aidevbridge-no-such-command"]), Some(127), "{shell}");
+        }
+    }
+
+    /// The host check relies on it: without `base64` nothing runs, and the
+    /// line must not report success.
+    #[cfg(unix)]
+    #[test]
+    fn without_base64_the_line_fails_and_runs_nothing() {
+        let dir = std::env::temp_dir().join(format!("aidevbridge-path-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let _ = std::os::unix::fs::symlink("/bin/sh", dir.join("sh"));
+        for shell in shells() {
+            let output = run(shell, &build(&["printf", "ran"]), Some(&dir));
+            assert!(!output.status.success(), "{shell}");
+            assert_eq!(output.stdout, b"", "{shell}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
