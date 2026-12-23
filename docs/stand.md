@@ -1,6 +1,6 @@
 # aidevbridge: status and open points
 
-**Status:** Version `0.3.19` of 2026-12-22 (tag `v0.3.19` on `0069c54`, PR #184).
+**Status:** Version `0.3.20` of 2026-12-23 (tag `v0.3.20` on the merge commit of the release pull request).
 
 What each release brought is in the [CHANGELOG](../CHANGELOG.md). `main` is
 protected by a ruleset. Since 2026-11-15 pure prose may go straight to `main`;
@@ -43,7 +43,7 @@ The full German text of each point, as of 2026-12-08, is in the
 | 9 | macOS | waived | The acceptance at the window of a Mac (macOS spec §9) is waived (note 7); the Mac parts of Z3.4 and Z3.7 would get the CI build and install test only, the window stays unverified. |
 | 10 | Review of 2026-10-26 | done | Hand acceptance §10 is waived (note 7); U1 and U2 stand. The `#` rule and U5 stay as built (D4 of the roadmap after 0.3.16, 2026-12-19). |
 | 11 | Android | deferred | The device test of `STALL_TIMEOUT` is waived (note 7); the Play Console steps wait for testers. |
-| 12 | Dependencies | open | Jackson on Android is at 2.18.13 since 0.3.19 (PR #176, Z1.5, without a device test, D5), and `audit.yml` checks the Android libraries against OSV. parse5 8.1.1 for GHSA-wp8c-jm64-5g84 (PR #177) is only in the test environment. russh 0.67.1 fixes the eight advisories of 2026-12-22 (PR #193, not released). Open: whether to leave the 2.18 line, see the note. |
+| 12 | Dependencies | open | Jackson on Android is at 2.18.13 since 0.3.19 (PR #176, Z1.5, without a device test, D5), and `audit.yml` checks the Android libraries against OSV. parse5 8.1.1 for GHSA-wp8c-jm64-5g84 (PR #177) is only in the test environment. russh 0.67.1 fixes the eight advisories of 2026-12-22 (PR #193), shipped with 0.3.20. Open: whether to leave the 2.18 line, see the note. |
 | 13 | Review of 2026-11-03, deferred | deferred | None until `IdentityAgent` (Z3.4) or Linux packages (Z4.8) bring it back; the macOS part is hand acceptance §11 step 5. |
 | 14 | Review of 2026-11-07 | open | Removing an old host key in the desktop app ("Remove old key", Z3.8, [spec](specs/2026-12-19-remove-old-host-key-design.md)) shipped with 0.3.18; the wildcards come next, and the removal keeps pattern lines until then. PR #175 and #172 settled most notes of the release review of 2026-12-21. Left for the maintainer: a host known only by a `@revoked` line of the presented type for another key is refused, where OpenSSH asks; with it hangs that the refusal reason looks only at the key type presented, so the button can be missing where a removal would help. Also left: the symbolic-link test runs only on Unix, and a removal in the "Add host" dialog does not settle a saved host with the same address. |
 | 15 | Review of 2026-11-10 | open | A host key of another type is refused as by OpenSSH, "Trust and continue" is locked for 0.7 s, and `known_hosts` is read again before the append (Z3.12, train D, [measurement](messungen/messung-2026-12-19-openssh-other-key-type.md)); shipped with 0.3.18. The GitHub setting "Keep my email addresses private" is on since 2026-12-08. Note of the release review of 2026-12-21: the `sk-*` key types count as known for the refusal but are never negotiated, so a host known only by such a line is refused instead of asked. |
@@ -63,9 +63,9 @@ The full German text of each point, as of 2026-12-08, is in the
 | 29 | CI without reruns by hand | open | Since 2026-12-22 a workflow reruns jobs that never got a runner, and the Android build caches its Gradle modules (PR #169). Both work: the rerun first helped PR #172, and `main` loads the cache. Left: after four attempts without a runner a hand is needed again (PR #176), and a cold cache still downloads, so issue #163 (HTTP 429 from Maven Central) is rarer but not gone. |
 | 30 | Hosts from `~/.ssh/config` (Z3.5) | done | The suggestions follow `Include`, `Host *`, the lines before the first `Host` and several `IdentityFile` lines (PR #174); `Match` stays unread ([limits](guide/limits.md)). |
 | 31 | Sessions of other devices (Z3.6) | done | A session started elsewhere on the own socket appears by itself, without opening or closing a tile (PR #181, addendum to UX spec §5.2). Shipped with 0.3.19, after a check in the app window against all four test hosts ([report](messungen/messung-2026-12-22-live-run-main.md)); small limits in the note. |
-| 32 | Finished sessions in the waiting lane (Z4.2) | done | Built on 2026-12-23 ([spec](specs/2026-12-22-done-hint-design.md)), after a measurement on a host: Claude Code and Codex show no "Idle" in the middle of a task ([report](messungen/messung-2026-12-23-finished-hint.md)). Not released. |
-| 33 | Notification for a waiting session | done | Windows only, off by default ([spec](specs/2026-12-23-waiting-notification-design.md)). Checked with a real agent in a debug build. Open: a look with the installed setup EXE and the MSI at the next release, because Windows takes the app's name from their Start menu entry. Not released. |
-| 34 | Faster open on Linux and macOS hosts | done | Since 2026-12-23 one payload carries all arguments of a command (PR #191): an open takes 0.5 s instead of 2.1 s in the local network ([report](messungen/messung-2026-12-23-open-and-poll.md)). Not released. Left: the commands still run one after the other, which counts on a slow connection. |
+| 32 | Finished sessions in the waiting lane (Z4.2) | done | Built on 2026-12-23 ([spec](specs/2026-12-22-done-hint-design.md)), after a measurement on a host: Claude Code and Codex show no "Idle" in the middle of a task ([report](messungen/messung-2026-12-23-finished-hint.md)). Shipped with 0.3.20. |
+| 33 | Notification for a waiting session | done | Windows only, off by default ([spec](specs/2026-12-23-waiting-notification-design.md)). Checked with a real agent in a debug build. Shipped with 0.3.20. Open: a look with the installed setup EXE and the MSI, because Windows takes the app's name from their Start menu entry. |
+| 34 | Faster open on Linux and macOS hosts | done | Since 2026-12-23 one payload carries all arguments of a command (PR #191): an open takes 0.5 s instead of 2.1 s in the local network ([report](messungen/messung-2026-12-23-open-and-poll.md)). Shipped with 0.3.20. Left: the commands still run one after the other, which counts on a slow connection. |
 | 35 | Input beside endless output | open | In debug builds with the devtools open, input in one tile waits for seconds while another tile floods (measured on 2026-12-23, see the note). Not confirmed for a released build. Next: note the times around the lock and the write in `send_input_tagged_impl` to find where it waits. |
 
 ## Notes
@@ -350,9 +350,12 @@ README alone. The checks of earlier releases
 are in the [archive](plans/2026-12-08-stand-archiv.md) and the git history of
 this page.
 
-The live run of `main` for 0.3.19 passed on all four test hosts on 2026-12-22,
-with the sessions of other devices checked in the app window against each
-([report](messungen/messung-2026-12-22-live-run-main.md)).
+For 0.3.20 the live suites and the acceptance suite passed on 2026-12-23 on
+both Linux hosts and the Mac (60 tests each), and the host tests on the
+Windows host with both accounts, on the state with russh 0.67.1 and the faster
+open; after it, only the notification and its texts were added. The
+[window run](../CONTRIBUTING.md#the-window-run) runs on the release pull
+request.
 
 ## Standing rules
 

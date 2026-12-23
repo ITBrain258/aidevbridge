@@ -6,6 +6,10 @@ privately, still under the name agentbridge.
 
 ## [Unreleased]
 
+## [0.3.20] - 2026-12-23
+
+russh 0.67.1 closes two security gaps in the connection to a host. Sessions that finished are listed in the sidebar, Windows can notify when a session starts to wait, and a terminal on a Linux or macOS host opens faster.
+
 ### Added
 
 - Sidebar: sessions that finished while you looked elsewhere are listed under "Finished", below the waiting ones and the newest first, until you open them, they get new work, or you choose "Clear". The collapsed sidebar shows their count. "Finished" means that the agent went from Busy to Idle, not that it succeeded. Window title, taskbar and Ctrl+Shift+A stay with the waiting sessions. Grok takes no part ([why](docs/guide/agents.md)).
