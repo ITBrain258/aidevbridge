@@ -45,9 +45,9 @@ base64 = "0.22"
 # without the post-quantum NIST hybrid key exchange ("kex-mlkem-nistp") and
 # ML-DSA keys ("key-mldsa"); the insecure or pre-release ones (3DES, DSA,
 # sntrup) are not among the defaults.
-# `transport::russh_transport` tests that russh's default lists stay that
-# set. One line: scripts/vendored-workflow.test.mjs reads it.
-russh = { version = "=0.66.0", default-features = false, features = ["ring", "flate2", "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "kex-mlkem", "key-ecdsa", "key-rsa", "key-encryption", "hash-sha1"] }
+# `transport::russh_transport` tests that the app offers that set and adds
+# the Diffie-Hellman groups russh 0.67 left out of its defaults. One line: scripts/vendored-workflow.test.mjs reads it.
+russh = { version = "=0.67.1", default-features = false, features = ["ring", "flate2", "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "kex-mlkem", "key-ecdsa", "key-rsa", "key-encryption", "hash-sha1"] }
 # Use the already locked RSA implementation directly for blinded SSH signatures
 # ("pkcs1v15") and for reading encrypted PKCS#8 keys ("encoding"). Its SHA-2
 # reexport, which `ssh::rsa_signer` uses, is the same sha2 0.11 as the

@@ -1,10 +1,10 @@
-// AgentBridge local modifications to russh 0.66.0, 2026-09-12.
+// AgentBridge local modifications to russh 0.67.1, 2026-09-12.
 // Apache-2.0, the same license as russh. Included inside client::tests.
 
 fn end_patch_insert(
     session: &mut Session,
     confirmed: bool,
-) -> (ChannelId, Receiver<ChannelMsg>, crate::ChannelEndObserver) {
+) -> (ChannelId, crate::channels::QueueReceiver, crate::ChannelEndObserver) {
     let enc = session.common.encrypted.as_mut().unwrap();
     let id = enc.new_channel(1024, 1024);
     let params = enc.channels.get_mut(&id).unwrap();
@@ -12,7 +12,7 @@ fn end_patch_insert(
     params.recipient_channel = 77;
     params.recipient_maximum_packet_size = 1024;
     params.recipient_window_size = 1024;
-    let (sender, receiver) = channel(1);
+    let (sender, receiver) = crate::channels::queue(1);
     let channel_ref = crate::channels::ChannelRef::new_observed(sender);
     let observer = channel_ref.end_observer().unwrap();
     session.channels.insert(id, channel_ref);
@@ -223,6 +223,7 @@ async fn end_patch_open_confirmation_and_split_preserve_observer() {
         channel_buffer_size: 1,
         join: russh_util::runtime::spawn(async { Ok(()) }),
         priority_sender,
+        reads: unbounded_channel().0,
         agent_session_binding: None,
     };
     let opened;
@@ -259,13 +260,12 @@ async fn end_patch_open_confirmation_and_split_preserve_observer() {
 }
 
 #[tokio::test]
-async fn end_patch_writer_and_session_drop_ignore_observer_and_raw_sender_clones() {
+async fn end_patch_writer_and_session_drop_ignore_observer_clones() {
     for drop_session in [false, true] {
         let mut session = close_patch_session();
         let (id, mut receiver, observer) = end_patch_insert(&mut session, true);
         let observer_clone = observer.clone();
-        let raw_sender = (*session.channels[&id]).clone();
-        raw_sender.try_send(ChannelMsg::Success).unwrap();
+        session.channels[&id].try_send(ChannelMsg::Success).unwrap();
         if drop_session {
             drop(session);
         } else {
@@ -279,11 +279,6 @@ async fn end_patch_writer_and_session_drop_ignore_observer_and_raw_sender_clones
         assert!(matches!(receiver.try_recv(), Ok(ChannelMsg::Success)));
         assert!(matches!(
             receiver.try_recv(),
-            Err(tokio::sync::mpsc::error::TryRecvError::Empty)
-        ));
-        drop(raw_sender);
-        assert!(matches!(
-            receiver.try_recv(),
             Err(tokio::sync::mpsc::error::TryRecvError::Disconnected)
         ));
         assert!(observer.snapshot().dispatch_route_gone);
@@ -292,7 +287,7 @@ async fn end_patch_writer_and_session_drop_ignore_observer_and_raw_sender_clones
 
 #[tokio::test]
 async fn end_patch_observations_stick_and_notify_all_waiters() {
-    let (sender, _receiver) = channel(1);
+    let (sender, _receiver) = crate::channels::queue(1);
     let channel_ref = crate::channels::ChannelRef::new_observed(sender);
     let observer = channel_ref.end_observer().unwrap();
     let first = observer.wait_ended();
@@ -313,7 +308,7 @@ async fn end_patch_observations_stick_and_notify_all_waiters() {
 
 #[test]
 fn end_patch_admission_and_end_share_a_synchronous_gate() {
-    let (sender, _receiver) = channel(1);
+    let (sender, _receiver) = crate::channels::queue(1);
     let channel_ref = crate::channels::ChannelRef::new_observed(sender);
     let observer = channel_ref.end_observer().unwrap();
     let other_observer = observer.clone();
@@ -356,7 +351,14 @@ fn end_patch_admission_and_end_share_a_synchronous_gate() {
 #[test]
 fn end_patch_common_unobserved_constructor_reports_none() {
     let (sender, _receiver) = channel::<Msg>(1);
-    let (channel, channel_ref) = Channel::new(ChannelId(1), sender, 1024, 1024, 1);
+    let (channel, channel_ref) = Channel::new(
+        ChannelId(1),
+        sender,
+        1024,
+        1024,
+        1,
+        unbounded_channel().0,
+    );
     assert!(channel_ref.end_observer().is_none());
     let (read, _write) = channel.split();
     assert!(read.end_observer().is_none());
@@ -364,7 +366,7 @@ fn end_patch_common_unobserved_constructor_reports_none() {
 
 #[test]
 fn end_patch_panicking_admission_does_not_hide_or_panic_during_route_drop() {
-    let (sender, _receiver) = channel(1);
+    let (sender, _receiver) = crate::channels::queue(1);
     let channel_ref = crate::channels::ChannelRef::new_observed(sender);
     let observer = channel_ref.end_observer().unwrap();
     let failed_admission = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -415,8 +417,7 @@ impl tokio::io::AsyncWrite for EndPatchBlockedShutdown {
 #[tokio::test]
 async fn end_patch_transport_end_precedes_blocked_shutdown_and_drop() {
     let mut session = close_patch_session();
-    let (id, _receiver, observer) = end_patch_insert(&mut session, true);
-    let _raw_sender = (*session.channels[&id]).clone();
+    let (_, _receiver, observer) = end_patch_insert(&mut session, true);
     session.common.disconnected = true;
     let shutdown = Arc::new(std::sync::atomic::AtomicBool::new(false));
     {

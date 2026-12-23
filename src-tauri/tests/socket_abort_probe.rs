@@ -312,11 +312,10 @@ async fn probe_russh(stage: PeerStage, trigger: Trigger) {
     let end = Instant::now() + CASE_BUDGET;
     let (stream, owner, mut peer, mut dropped) = timeout_at(end, pair()).await.unwrap();
     let probe = stream.probe.clone();
-    let config = Arc::new(russh::client::Config {
-        inactivity_timeout: None,
-        keepalive_interval: None,
-        ..Default::default()
-    });
+    let mut config = russh::client::Config::default();
+    config.inactivity_timeout = None;
+    config.keepalive_interval = None;
+    let config = Arc::new(config);
     let mut task = tokio::spawn(russh::client::connect_stream(config, stream, RejectKeys));
     let reached = timeout_at(end, reach_stage(&mut peer, stage)).await;
     let pending = pending_read(&probe, end).await;

@@ -1,0 +1,221 @@
+{
+  "schema_version": 1,
+  "observed_utc": "2026-12-23T17:43:37.822Z",
+  "scope": "Cargo.lock update carried over to the Windows x64 license selection by scripts/release-license-update-cargo.mjs; target x86_64-pc-windows-msvc, Rust 1.97.1, features tauri/custom-protocol. Not final application compliance or installer delivery.",
+  "basis": [
+    "docs/release/license-selection.windows-x64.json"
+  ],
+  "lockfile": {
+    "path": "Cargo.lock",
+    "before": {
+      "bytes": 146593,
+      "sha256": "f015f400b37e2943a83bd0c8df2e83f7f66247b084b40dec574f96e7ebda3b9f"
+    },
+    "after": {
+      "bytes": 146875,
+      "sha256": "c353d812b9a5824f9c57a7df4765d8e98ca76cc47b16fe32cfdb4d713137e823"
+    }
+  },
+  "rule": "A decision moves to a new version without review only when the declared license, the role in the release graph, the set of license-named files and the bytes of every bound file are unchanged and every selected text is one of the package's own bound files; the old and new sources are compared from the registry cache. Every other change is listed under reviewed with the reason of its decision.",
+  "moved": [
+    {
+      "package": "russh",
+      "before": "0.66.0",
+      "after": "0.67.1",
+      "role": "normal-runtime-candidate",
+      "declared_license": "Apache-2.0",
+      "source": "path package, no registry archive",
+      "manifest": {
+        "before": {
+          "bytes": 10365,
+          "sha256": "9a38d5dddb76d594ad15a542cd734572b9524aeb4b826a15e4bbb65c2062eb84"
+        },
+        "after": {
+          "bytes": 10669,
+          "sha256": "238bf1ed61d1cf9e1cd020540c5884291df7e3e545c9c1d14765fc1ac09e7249"
+        }
+      },
+      "bound_files": [
+        {
+          "before": "LICENSE-APACHE",
+          "after": "LICENSE-APACHE",
+          "bytes": 10849,
+          "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5",
+          "unchanged": true
+        }
+      ],
+      "added_files": []
+    },
+    {
+      "package": "russh-cryptovec",
+      "before": "0.66.0",
+      "after": "0.66.2",
+      "role": "normal-runtime-candidate",
+      "declared_license": "Apache-2.0",
+      "archive": {
+        "url": "https://static.crates.io/crates/russh-cryptovec/russh-cryptovec-0.66.2.crate",
+        "sha256": "d5f36f9894959e0e6a49b09c20acbb77edcf651d34640925c934bd21ff1b13d6"
+      },
+      "manifest": {
+        "before": {
+          "bytes": 1668,
+          "sha256": "7776df86a9294a1c6b2d5038d9068c25179b1fe6971d345cce5f3a887f35ca1e"
+        },
+        "after": {
+          "bytes": 1662,
+          "sha256": "1c488a9fec62b8b71aa8ebff1f72ec8e672ef60bc8256fe9b8a6c750b90a8626"
+        }
+      },
+      "bound_files": [
+        {
+          "before": "src/lib.rs",
+          "after": "src/lib.rs",
+          "bytes": 892,
+          "sha256": "f5f3152a1eee746c6108f8b5482ced753c046f0144f49e1c6bd468d1b88c8abe",
+          "unchanged": true
+        }
+      ],
+      "added_files": [],
+      "reviewed": "russh-cryptovec 0.66.2 has no license file of its own and still declares Apache-2.0. Its .cargo_vcs_info.json names commit 783e717f416b0d57b4d85ffb64de6853fb519634, the commit of the release tag v0.66.2; LICENSE.txt there is byte for byte russh-cryptovec-0.62.0-util-0.52.0-LICENSE-APACHE.txt (11358 bytes, SHA-256 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30), as at 0.66.0. The sources under src/ are the same as in 0.66.0. The text keeps its file name."
+    },
+    {
+      "package": "ssh-cipher",
+      "before": "0.4.0-rc.0",
+      "after": "0.4.0",
+      "role": "normal-runtime-candidate",
+      "declared_license": "Apache-2.0 OR MIT",
+      "archive": {
+        "url": "https://static.crates.io/crates/ssh-cipher/ssh-cipher-0.4.0.crate",
+        "sha256": "42f7ada35b05fb4161cf275217828f28a54a3969e6b9abcac53a7d2c3c2a3e19"
+      },
+      "manifest": {
+        "before": {
+          "bytes": 3980,
+          "sha256": "eb1b52830d4438ba62de7456689df94aa994b4e0f4f0f463e348df00362331f9"
+        },
+        "after": {
+          "bytes": 3968,
+          "sha256": "3c3fdee1bdf188efee781c5b6357071972aa167cdafe59394713319009dd8caf"
+        }
+      },
+      "bound_files": [
+        {
+          "before": "LICENSE-APACHE",
+          "after": "LICENSE-APACHE",
+          "bytes": 10849,
+          "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5",
+          "unchanged": true
+        },
+        {
+          "before": "LICENSE-MIT",
+          "after": "LICENSE-MIT",
+          "bytes": 1082,
+          "sha256": "003736bc98408b53511b9cc8ff5d1af3bf0a8f17d53841cc39d8ab1b96a195b0",
+          "unchanged": true
+        }
+      ],
+      "added_files": []
+    },
+    {
+      "package": "ssh-encoding",
+      "before": "0.4.0-rc.2",
+      "after": "0.4.3",
+      "role": "normal-runtime-candidate",
+      "declared_license": "Apache-2.0 OR MIT",
+      "archive": {
+        "url": "https://static.crates.io/crates/ssh-encoding/ssh-encoding-0.4.3.crate",
+        "sha256": "fb8f66132fd504638c9d9ac637c076e8bf1f2a7f08b5a4391e420cf032f607b0"
+      },
+      "manifest": {
+        "before": {
+          "bytes": 3576,
+          "sha256": "0cbc6e16fcb0c48b866de2a170a5928c34fb36569af6188aab7eecd98a66ad37"
+        },
+        "after": {
+          "bytes": 3625,
+          "sha256": "77203652ceb335121a1eabf8d20780a553986ab8a4668aee114a74414f66ec46"
+        }
+      },
+      "bound_files": [
+        {
+          "before": "LICENSE-APACHE",
+          "after": "LICENSE-APACHE",
+          "bytes": 10849,
+          "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5",
+          "unchanged": true
+        },
+        {
+          "before": "LICENSE-MIT",
+          "after": "LICENSE-MIT",
+          "bytes": 1082,
+          "sha256": "57a4d75c1d095bb94754a478f3cd15e60ac66a5c5627d844be01a918eea5fe88",
+          "unchanged": true
+        }
+      ],
+      "added_files": []
+    },
+    {
+      "package": "ssh-key",
+      "before": "0.7.0-rc.13",
+      "after": "0.7.1",
+      "role": "normal-runtime-candidate",
+      "declared_license": "Apache-2.0 OR MIT",
+      "archive": {
+        "url": "https://static.crates.io/crates/ssh-key/ssh-key-0.7.1.crate",
+        "sha256": "4d3568b7d177c15e3bfe93292648d8178e02069367a4a59721a921e98b993260"
+      },
+      "manifest": {
+        "before": {
+          "bytes": 6946,
+          "sha256": "27142aa5ab645b3b7a699ef20f5d93cdac6875bacd171a8bb7ebca69656c20d4"
+        },
+        "after": {
+          "bytes": 7240,
+          "sha256": "c0d79b1c7349c33a1eb6129a4b6ec2fd81c3cc07061bc0ec7948ca0992f7c628"
+        }
+      },
+      "bound_files": [
+        {
+          "before": "LICENSE-APACHE",
+          "after": "LICENSE-APACHE",
+          "bytes": 10849,
+          "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5",
+          "unchanged": true
+        },
+        {
+          "before": "LICENSE-MIT",
+          "after": "LICENSE-MIT",
+          "bytes": 1082,
+          "sha256": "57a4d75c1d095bb94754a478f3cd15e60ac66a5c5627d844be01a918eea5fe88",
+          "unchanged": true
+        }
+      ],
+      "added_files": []
+    }
+  ],
+  "role_changes": [],
+  "new_packages": [
+    {
+      "package": "ssh-derive@0.4.2",
+      "role": "build-or-proc-macro-only-in-this-tree",
+      "declared_license": "Apache-2.0 OR MIT",
+      "selected_license": "MIT",
+      "texts": [
+        "LICENSE-MIT"
+      ],
+      "reviewed": "Apache-2.0 OR MIT (RustCrypto), a derive macro of ssh-encoding, build-only; MIT with the original text, as for ssh-encoding."
+    }
+  ],
+  "new_outside_tree": [],
+  "removed": [],
+  "dropped_documents": [],
+  "unchanged_packages": 348,
+  "decision": "The reviewed decisions stand for the moved packages; reviewed changes and new packages are decided as recorded here. Removed packages and documents that no component uses any more leave the selection.",
+  "candidate_texts_by_sha256": {
+    "6c6f77d56753333c48cbbb59da063f43d18a4baed75a2a931974d2b5bcfc83be": {
+      "encoding": "utf8",
+      "bytes": 1082,
+      "content": "Copyright (c) 2024-2026 The RustCrypto Project Developers\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.\n"
+    }
+  }
+}

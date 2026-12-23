@@ -15,8 +15,9 @@ use tokio::sync::Notify;
 /// The receive window of every terminal channel (the manual window of the
 /// local russh patch, `vendor/russh/AGENTBRIDGE-PATCH.md`). Upper bound: eight
 /// terminals of one connection times the window stay below the data russh
-/// tolerates in flight during a key exchange it started itself
-/// (`2 * client::Config::window_size` = 4 MiB; beyond it `Error::Pending`
+/// tolerates in flight during a key exchange it started itself (at least
+/// `2 * client::Config::window_size` = 4 MiB, since 0.67 more if the windows
+/// of all channels add up to more; beyond it `Error::Pending`
 /// ends the whole connection). Lower bound: the frontend acknowledged a
 /// flooded tile at about 0.8 MB/s (derived from the raw data of the load
 /// measurement: 912393 bytes acknowledged in about 1.1 s,
@@ -28,11 +29,14 @@ pub(super) const WINDOW: u32 = 384 * 1024;
 /// announces (russh's default).
 pub(super) const MAX_PACKET: usize = 32 * 1024;
 /// Room per channel: the whole window and one packet. A peer that keeps to
-/// its window never fills it; only one that breaks it ends the channel with
+/// its window never fills it. russh drops what a peer sends beyond the
+/// window; should more arrive here all the same, the channel ends with
 /// `OutputLimit`.
 pub(super) const OUTPUT_LIMIT: usize = WINDOW as usize + MAX_PACKET;
-/// Small packets grow into the last waiting chunk until it is this big; so
-/// no event to the frontend gets bigger than one packet.
+/// Small packets grow into the last waiting chunk until it is this big, and
+/// what russh joined into a larger message (since 0.67 it does so with data
+/// that waits for the owner) is split again; so no event to the frontend gets
+/// bigger than one packet.
 const CHUNK: usize = MAX_PACKET;
 /// Two neighbouring chunks together hold more than `CHUNK` bytes, so
 /// `OUTPUT_LIMIT` bytes always fit into this many chunks.
@@ -139,16 +143,18 @@ impl Output {
         if queue.bytes + data.len() > OUTPUT_LIMIT {
             return Err(PushError::Limit);
         }
-        match queue.chunks.back_mut() {
-            Some(last) if last.len() + data.len() <= CHUNK => last.extend_from_slice(data),
-            _ => {
-                if queue.chunks.len() >= FORWARD_CAPACITY {
-                    return Err(PushError::Limit);
+        for piece in data.chunks(CHUNK) {
+            match queue.chunks.back_mut() {
+                Some(last) if last.len() + piece.len() <= CHUNK => last.extend_from_slice(piece),
+                _ => {
+                    if queue.chunks.len() >= FORWARD_CAPACITY {
+                        return Err(PushError::Limit);
+                    }
+                    queue.chunks.push_back(piece.to_vec());
                 }
-                queue.chunks.push_back(data.to_vec());
             }
+            queue.bytes += piece.len();
         }
-        queue.bytes += data.len();
         drop(queue);
         self.0.ready.notify_one();
         Ok(())
@@ -211,9 +217,20 @@ mod tests {
     async fn chunks_stay_within_one_packet_and_keep_byte_order() {
         let (output, mut receiver, _) = recorded();
         let mut sent = Vec::new();
-        for (index, len) in [7_000, 20_000, 9_000, MAX_PACKET, 1, 31_000, 3]
-            .iter()
-            .enumerate()
+        // The last two are messages that russh joined from several packets.
+        for (index, len) in [
+            7_000,
+            20_000,
+            9_000,
+            MAX_PACKET,
+            1,
+            31_000,
+            3,
+            MAX_PACKET + 1,
+            3 * MAX_PACKET - 5,
+        ]
+        .iter()
+        .enumerate()
         {
             let packet = vec![index as u8; *len];
             output.push(&packet).unwrap();
@@ -243,8 +260,12 @@ mod tests {
         for _ in 0..FORWARD_CAPACITY * 2 {
             assert_eq!(output.push(&[1]), Err(PushError::Limit));
         }
-        assert_eq!((receiver.len(), receiver.queued_bytes()), (1, OUTPUT_LIMIT));
-        assert_eq!(receiver.recv().await.unwrap(), vec![0xff; OUTPUT_LIMIT]);
+        assert_eq!(receiver.queued_bytes(), OUTPUT_LIMIT);
+        let mut seen = Vec::new();
+        while seen.len() < OUTPUT_LIMIT {
+            seen.extend_from_slice(&receiver.recv().await.unwrap());
+        }
+        assert_eq!(seen, vec![0xff; OUTPUT_LIMIT]);
         assert_eq!(credited.load(Ordering::SeqCst), OUTPUT_LIMIT);
         assert_eq!(receiver.queued_bytes(), 0);
         output.push(&[1]).unwrap();
@@ -263,6 +284,8 @@ mod tests {
             vec![CHUNK - 1, 2],
             vec![MAX_PACKET],
             vec![half, 1, MAX_PACKET],
+            vec![MAX_PACKET + 1],
+            vec![1, 2 * MAX_PACKET, half],
         ] {
             let (output, receiver, _) = recorded();
             for len in pattern.iter().cycle() {

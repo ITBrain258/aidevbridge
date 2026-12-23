@@ -301,12 +301,11 @@ async fn publication_and_disconnect(case: PublicationCase) {
         key.algorithm().as_ref(),
         &key.public_key().public_key_base64(),
     );
-    let config = Arc::new(russh::server::Config {
-        keys: vec![key],
-        auth_rejection_time: Duration::ZERO,
-        inactivity_timeout: None,
-        ..Default::default()
-    });
+    let mut config = russh::server::Config::default();
+    config.keys = vec![key];
+    config.auth_rejection_time = Duration::ZERO;
+    config.inactivity_timeout = None;
+    let config = Arc::new(config);
     let entered = Arc::new(Notify::new());
     let server_entered = entered.clone();
     let (release, wait) = oneshot::channel();
@@ -484,12 +483,11 @@ async fn host_key_server() -> HostKeyServer {
         .await
         .unwrap();
     let port = listener.local_addr().unwrap().port();
-    let config = Arc::new(russh::server::Config {
-        keys: vec![key],
-        auth_rejection_time: Duration::ZERO,
-        inactivity_timeout: None,
-        ..Default::default()
-    });
+    let mut config = russh::server::Config::default();
+    config.keys = vec![key];
+    config.auth_rejection_time = Duration::ZERO;
+    config.inactivity_timeout = None;
+    let config = Arc::new(config);
     let task = tokio::spawn(async move {
         let (peer, _) = listener.accept().await.unwrap();
         if let Ok(running) = russh::server::run_stream(config, peer, KeyExchangeOnly).await {

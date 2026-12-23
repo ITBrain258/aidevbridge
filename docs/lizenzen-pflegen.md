@@ -138,8 +138,8 @@ everywhere.
 `vendor/russh` is russh with our own changes. Cargo sees it as a path
 package; `cargo audit` and Dependabot do not see it (the job `vendored` in
 `audit.yml` covers it instead). An upstream change, such as the ones to 0.65.0
-on 2026-10-30, to 0.65.1 on 2026-11-05, to 0.65.4 on 2026-11-23 and to 0.66.0
-on 2026-12-06:
+on 2026-10-30, to 0.65.1 on 2026-11-05, to 0.65.4 on 2026-11-23, to 0.66.0
+on 2026-12-06 and to 0.67.1 on 2026-12-23:
 
 1. Download the old and the new package from crates.io and check them against
    the checksum in the index, the old one also against `UPSTREAM-SHA256SUMS`.
@@ -154,7 +154,7 @@ on 2026-12-06:
    features to the russh line of `src-tauri/Cargo.toml` and to
    `.github/workflows/vendored.yml`
    (`scripts/vendored-workflow.test.mjs` compares the two). The test
-   `russh_default_algorithms_stay_those_the_app_negotiated_before` pins the
+   `the_app_offers_the_algorithms_it_negotiated_before` pins the
    negotiated algorithms; if it changes, that is a decision.
 3. Test the app (`--test-threads=4`), and run the tests of the crate in a
    temporary workspace with a copy and the production features, as described
