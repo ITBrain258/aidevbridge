@@ -232,6 +232,10 @@ AIDEVBRIDGE_TEST_HOST=<test host> AIDEVBRIDGE_TEST_USER=<account> node scripts/w
   `fix(sidebar): keep focus on the host bar after a reload`.
 - Say in the description what you changed, why, and how you tested it. Review
   aims for one round.
+- A change that someone using the app notices comes with its line under
+  `[Unreleased]` in [CHANGELOG.md](CHANGELOG.md), written in the same pull
+  request while the code is at hand. Say only what the code guarantees, and
+  name what was not tried. Tests, CI and documents need no line.
 - All text of the frontend lives in `src/i18n/en.json`. Messages that come
   from the backend are English literals in the Rust sources.
 - The three release license selections
@@ -260,7 +264,8 @@ AIDEVBRIDGE_TEST_HOST=<test host> AIDEVBRIDGE_TEST_USER=<account> node scripts/w
 
 ## Releases
 
-1. `npm run bump <version>`, a CHANGELOG entry, the store text
+1. `npm run bump <version>`, the date over the CHANGELOG lines that the pull
+   requests left under `[Unreleased]`, the store text
    `fastlane/metadata/android/{de-DE,en-US}/changelogs/<versionCode>.txt`
    (without it Google Play shows `default.txt`, "First Android release", and
    `scripts/store-changelog.test.mjs` fails), the English summary of the

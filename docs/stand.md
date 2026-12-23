@@ -175,7 +175,7 @@ The full German text of each point, as of 2026-12-08, is in the
   desktop app can remove a host's old key entry (Android can since
   2026-11-13). Also open: build target `safari15.5`/`chrome105` with a new
   license record; the full license check also when own sources change;
-  CHANGELOG entries per pull request; the approval for `android-release`;
+  the approval for `android-release`;
   split the rest of `main()` (five pieces are out since PR #180; connecting,
   creating and ending sessions, the dialogs, the keyboard actions and the
   sidebar are left); one error type for the
@@ -228,10 +228,10 @@ The full German text of each point, as of 2026-12-08, is in the
 - **20.** `.github/workflows/codeql.yml` analyses actions,
   JavaScript/TypeScript and Rust without a build (PR #130, 2026-12-10); the
   default setup cannot take Rust and is off. The Rust extractor reads
-  `vendor/russh` without semantic analysis. Open since 2026-12-22: #55 to #57
+  `vendor/russh` without semantic analysis. Alerts #55 to #57
   (`js/bad-code-sanitization`) in `scripts/ui-check` and
   `scripts/readme-images`, which put their own constants into code for their
-  own headless page; to close as "used in tests" once the maintainer agrees.
+  own headless page, are closed as "used in tests" since 2026-12-22.
   - Rule for new Rust findings: fix in `src-tauri/src`; in tests close as
     "used in tests"; in `vendor/russh` fix only our patch lines, else report
     upstream or close as a false positive.
@@ -290,7 +290,10 @@ The full German text of each point, as of 2026-12-08, is in the
   - The buttons of every card, row and tile had the same names without their
     host or session; groups name them since PR #178.
   - The sign of an out-of-date status has a contrast of about 2:1 (the goal is
-    3:1). Draft PR #179 changes its look and waits for the maintainer.
+    3:1). It stays: the words "As of 14:02" next to it are readable, and the
+    dashed edge of PR #179 stood out more than an out-of-date value should.
+    The pull request is closed (the maintainer's decision of 2026-12-23), and
+    the sign stays in `KNOWN` of the interface check.
   - Contrast mode is emulated; a real contrast theme and a screen reader were
     not tried. Not covered: the phone layout, a tile
     with locked input, the host key question, the terminal search, the

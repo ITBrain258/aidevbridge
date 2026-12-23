@@ -8,7 +8,9 @@ the maintainer's GitHub account and token; this page has what it needs.
 
 [`release/winget/0.3.19/`](release/winget/0.3.19/) holds the three manifests
 (version, installer, default locale) for the release 0.3.19. Their schema is
-1.10.0. They replace those of 0.3.18, which the git history keeps.
+1.28.0, which the pull request template of `winget-pkgs` asks for (read on
+2026-12-23; until then these files said 1.10.0, which is still accepted).
+They replace those of 0.3.18, which the git history keeps.
 
 - **Installer:** the MSI of the release (`InstallerType: wix`,
   `Scope: machine`). The setup EXE and the ZIP are not listed.
@@ -26,7 +28,8 @@ the maintainer's GitHub account and token; this page has what it needs.
 ## Checked on 2026-12-22, for 0.3.19
 
 - `winget validate --manifest docs/release/winget/0.3.19` (winget 1.30.320
-  on this PC): "Manifest validation succeeded".
+  on this PC): "Manifest validation succeeded"; again on 2026-12-23 with
+  schema 1.28.0.
 - The hash is the SHA-256 of the MSI downloaded from the release, and it
   equals the digest GitHub lists for the asset.
 - `ProductCode` `{6337ADF9-93B7-4EFE-8851-6FAA66E426B2}`, `UpgradeCode`,
@@ -68,8 +71,7 @@ the maintainer's GitHub account and token; this page has what it needs.
 
 ## Submitting
 
-Steps for the maintainer, with a GitHub token that may fork and open pull
-requests:
+Steps for the maintainer:
 
 1. Submit after a release, for that release. For a release after 0.3.19,
    let `wingetcreate` write the new manifests from the MSI's URL. It reads
@@ -80,8 +82,9 @@ requests:
    <MSI>` gives the hash), or answer `wingetcreate new <MSI URL>` with the
    values above.
 2. `winget validate --manifest <folder>`.
-3. `wingetcreate submit --token <token> <folder>`, or a pull request to
-   `winget-pkgs` under `manifests/i/ITBrain258/aidevbridge/<version>/`.
+3. `wingetcreate submit <folder>`, which signs in through the browser (its
+   documentation warns that `--token` may end up in a log), or a pull request
+   to `winget-pkgs` under `manifests/i/ITBrain258/aidevbridge/<version>/`.
 4. The bot of `winget-pkgs` installs the package in a sandbox and checks
    it. Unsigned installers are common there; whether the checks flag this
    one shows only on the first submission.
