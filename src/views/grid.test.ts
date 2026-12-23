@@ -136,7 +136,7 @@ import { MAX_TILES_PER_HOST } from "../state/tile-assignment";
 import { createWorkspaceSync, type WorkspaceSync } from "../state/workspace";
 import { DEFAULT_KEYMAP } from "../keymap";
 import { DEFAULT_TERMINAL_PREFS, setTerminalPrefs, terminalPrefs } from "../terminal-prefs";
-import { NARROW_TILE_WIDTH, isCapacityError, mountGrid, type GridHandle, type GridOptions } from "./grid";
+import { NARROW_TILE_WIDTH, OPEN_ERROR_DELAY_MS, isCapacityError, mountGrid, type GridHandle, type GridOptions } from "./grid";
 import type { TerminalError } from "../terminal";
 import type { OpenQueue } from "../terminal-open-queue";
 
@@ -3674,8 +3674,11 @@ describe("mountGrid: the terminal's error texts per kind (UX spec §6.9, §10)",
     const onTerminalError = vi.fn();
     mount(document.createElement("div"), state, { onTerminalError });
     const calls = hoisted.mountTerminalSpy.mock.calls;
-    return { onTerminalError, onError: calls[calls.length - 1][3] as (error: TerminalError) => void };
+    return { state, onTerminalError, onError: calls[calls.length - 1][3] as (error: TerminalError) => void };
   }
+
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
 
   it.each([
     ["open", "Couldn't open 'build'. It may have ended on the host — reload sessions and try again."],
@@ -3686,6 +3689,7 @@ describe("mountGrid: the terminal's error texts per kind (UX spec §6.9, §10)",
   ] as const)("kind %s: a text of its own, the raw text only as the detail", (kind, text) => {
     const { onTerminalError, onError } = mountWithError();
     onError({ kind, detail: "raw backend text" });
+    vi.advanceTimersByTime(OPEN_ERROR_DELAY_MS);
     expect(onTerminalError).toHaveBeenCalledExactlyOnceWith(text, "raw backend text");
   });
 
@@ -3696,6 +3700,7 @@ describe("mountGrid: the terminal's error texts per kind (UX spec §6.9, §10)",
   it("an attach that was not confirmed names the shell as a possible cause", () => {
     const { onTerminalError, onError } = mountWithError();
     onError({ kind: "open", detail: "attach wrapper was not confirmed" });
+    vi.advanceTimersByTime(OPEN_ERROR_DELAY_MS);
     expect(onTerminalError).toHaveBeenCalledExactlyOnceWith(
       "Couldn't open 'build': tmux didn't confirm the terminal. A common cause is a shell that prints text " +
         "when it gets a terminal, for example in ~/.bashrc. Print such text only in interactive shells, then try again.",
@@ -3706,8 +3711,22 @@ describe("mountGrid: the terminal's error texts per kind (UX spec §6.9, §10)",
   it("when the time limit ran out, the general sentence stays", () => {
     const { onTerminalError, onError } = mountWithError();
     onError({ kind: "open", detail: "the terminal setup ended before tmux confirmed the attach" });
+    vi.advanceTimersByTime(OPEN_ERROR_DELAY_MS);
     const [text] = onTerminalError.mock.calls[0] as [string, string];
     expect(text).toBe("Couldn't open 'build'. It may have ended on the host — reload sessions and try again.");
+  });
+
+  // Seen in the window run: the connection broke while a terminal opened, and
+  // the sentence about ~/.bashrc stayed on screen after the reconnect.
+  it.each([
+    ["is lost", (state: AppState) => state.setHostState("h1", "failed", "Connection lost.")],
+    ["was replaced by a new one", (state: AppState) => state.setRuntimeId("h1", "r-new")],
+  ])("an open that failed because the connection %s shows no sentence of its own", (_what, change) => {
+    const { state, onTerminalError, onError } = mountWithError();
+    onError({ kind: "open", detail: "attach wrapper was not confirmed" });
+    change(state);
+    vi.advanceTimersByTime(OPEN_ERROR_DELAY_MS);
+    expect(onTerminalError).not.toHaveBeenCalled();
   });
 
   it("a copy error does not show the text for opening", () => {
@@ -3772,7 +3791,7 @@ describe("mountGrid: a channel limit on opening (grid spec 2026-10-19 §8.3)", (
     expect(onTerminalOpenFailed).not.toHaveBeenCalled();
   });
 
-  it("another error on opening keeps the usual path", () => {
+  it("another error on opening keeps the usual path", async () => {
     const onTerminalError = vi.fn();
     const onTerminalOpenFailed = vi.fn();
     const onTerminalCapacity = vi.fn();
@@ -3787,7 +3806,7 @@ describe("mountGrid: a channel limit on opening (grid spec 2026-10-19 §8.3)", (
     onError({ kind: "open", detail: "invalid session name" });
     options.onOpenFailed();
     expect(onTerminalCapacity).not.toHaveBeenCalled();
-    expect(onTerminalError).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(onTerminalError).toHaveBeenCalledTimes(1));
     expect(onTerminalOpenFailed).toHaveBeenCalledExactlyOnceWith("h1", "s1", "app");
   });
 
@@ -3921,6 +3940,9 @@ describe("mountGrid: a channel limit on opening (grid spec 2026-10-19 §8.3)", (
     const detail = "Terminal operation failed during Admission: Capacity";
     const sentence = "vm-1 has no free terminal channel right now. Close a terminal and try again.";
 
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
     /** A tile whose first open failed NOT at a channel limit: it never had a
      * channel, and it shows the lock strip with "Reconnect". */
     function lockedWithoutChannel() {
@@ -3935,7 +3957,9 @@ describe("mountGrid: a channel limit on opening (grid spec 2026-10-19 §8.3)", (
       const first = openCall(0);
       first.onError({ kind: "open", detail: "invalid session name" });
       first.options.onOpenFailed();
+      vi.advanceTimersByTime(OPEN_ERROR_DELAY_MS);
       expect(el.querySelector<HTMLElement>(".tile-lock")!.hidden).toBe(false);
+      expect(onTerminalError).toHaveBeenCalledTimes(1);
       onTerminalError.mockClear();
       onTerminalOpenFailed.mockClear();
       return { state, el, onTerminalError, onTerminalCapacity, onTerminalOpenFailed, onReconnectHost };
