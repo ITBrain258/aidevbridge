@@ -64,8 +64,8 @@ The full German text of each point, as of 2026-12-08, is in the
 | 30 | Hosts from `~/.ssh/config` (Z3.5) | done | The suggestions follow `Include`, `Host *`, the lines before the first `Host` and several `IdentityFile` lines (PR #174); `Match` stays unread ([limits](guide/limits.md)). |
 | 31 | Sessions of other devices (Z3.6) | done | A session started elsewhere on the own socket appears by itself, without opening or closing a tile (PR #181, addendum to UX spec §5.2). Shipped with 0.3.19, after a check in the app window against all four test hosts ([report](messungen/messung-2026-12-22-live-run-main.md)); small limits in the note. |
 | 32 | Finished sessions in the waiting lane (Z4.2) | done | Built on 2026-12-23 ([spec](specs/2026-12-22-done-hint-design.md)), after a measurement on a host: Claude Code and Codex show no "Idle" in the middle of a task ([report](messungen/messung-2026-12-23-finished-hint.md)). Not released. |
-| 33 | Faster open on Linux and macOS hosts | done | Since 2026-12-23 one payload carries all arguments of a command (PR #191): an open takes 0.5 s instead of 2.1 s in the local network ([report](messungen/messung-2026-12-23-open-and-poll.md)). Not released. Left: the commands still run one after the other, which counts on a slow connection. |
-| 34 | Input beside endless output | open | While one tile floods (`yes`), input in another tile of the same host arrives after seconds, or not within 20 s (measured on 2026-12-23, see the note). Next: send the output without holding the locks that input needs. |
+| 34 | Faster open on Linux and macOS hosts | done | Since 2026-12-23 one payload carries all arguments of a command (PR #191): an open takes 0.5 s instead of 2.1 s in the local network ([report](messungen/messung-2026-12-23-open-and-poll.md)). Not released. Left: the commands still run one after the other, which counts on a slow connection. |
+| 35 | Input beside endless output | open | In debug builds with the devtools open, input in one tile waits for seconds while another tile floods (measured on 2026-12-23, see the note). Not confirmed for a released build. Next: note the times around the lock and the write in `send_input_tagged_impl` to find where it waits. |
 
 ## Notes
 
@@ -318,19 +318,24 @@ The full German text of each point, as of 2026-12-08, is in the
     list.
   - The reloads after a lost terminal connection and after a repair of the
     control connection still close the tile of a renamed session, as before.
-- **34.** Measured on 2026-12-23 on a Linux host in the local network, with
-  `yes` and lines of 140 characters in one tile and a short command typed into
-  another, in the window of debug builds, one of them optimized:
+- **35.** Measured on 2026-12-23 with `yes` and lines of 140 characters in one
+  tile and a short command typed into another. Only debug builds were
+  measured, with the devtools open and driven through them, one of the builds
+  optimized; the host had a load of 18 on 16 cores from other work. So the
+  numbers don't say how a released build behaves.
   - Of 30 commands typed during a flood, 18 did not run within 20 s. russh
-    0.66.0 and 0.67.1 behave alike. After the flood the terminals work again.
+    0.66.0 and 0.67.1 behave alike. In the optimized run, where the picture
+    was looked at, all six arrived in the end, in order; the flooding tile
+    was not ready during the flood and worked again after it.
   - Through plain ssh, one connection for each session, the same command took
     0.5 s on the same host.
-  - The page hands the input over after about 25 ms. `send_input` then takes
-    seconds.
-  - Likely cause, read in the code and not proven: `forward` in `commands.rs`
-    keeps the locks on terminals and hosts while it sends output to the page,
-    and `send_input` needs the lock on terminals. The lock also keeps output
-    of a closed terminal from the page; a change has to keep that.
+  - The page hands the input over after about 25 ms. The call `send_input`
+    then takes seconds; whether it waits for a lock, for the write or for the
+    page is open.
+  - A candidate from reading the code: `forward` in `commands.rs` keeps the
+    locks on terminals and hosts while it sends output to the page, and
+    `send_input` needs the lock on terminals. The lock also keeps output of a
+    closed terminal from the page; a change has to keep that.
 
 ## Last check
 
