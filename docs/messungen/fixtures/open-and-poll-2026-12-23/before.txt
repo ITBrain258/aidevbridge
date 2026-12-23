@@ -1,0 +1,20 @@
+one open, all commands that are not also in a quiet poll (open 4 of 8, 3388 ms):
+  +  141 ms   156 ms  12 args  env LC_ALL=C tmux -u -L SOCK_app display-message -p -t $N -F S|#{pid}|#{start_time}|#{session_i
+  +  354 ms   153 ms  12 args  env LC_ALL=C tmux -u -S /tmp/tmux-#/SOCK_app display-message -p -t $N -F S|#{pid}|#{start_time}
+  +  980 ms   138 ms   5 args  sh -c set -efu pid=$N IFS= read -r stamp < "/proc/$pid/stat" stamp=${stamp##*) } set -- $stamp
+  + 1167 ms   167 ms   9 args  env LC_ALL=C tmux -u -S /tmp/tmux-#/SOCK_app list-clients -F J|#{pid}|#{start_time}|#{client_pi
+  + 1404 ms   145 ms   9 args  env LC_ALL=C tmux -u -S /tmp/tmux-#/SOCK_app list-sessions -F L|#{pid}|#{start_time}|#{session_
+  + 1588 ms   223 ms  11 args  env LC_ALL=C tmux -u -S /tmp/tmux-#/SOCK_app list-windows -t $N -F R|#{pid}|#{start_time}|#{ses
+  + 1871 ms   326 ms  24 args  env LC_ALL=C tmux -u -S /tmp/tmux-#/SOCK_app if-shell -F 1 list-commands -F '#{?#{==:#{command_
+  + 2247 ms   185 ms  11 args  env LC_ALL=C tmux -u -S /tmp/tmux-#/SOCK_app list-windows -t $N -F R|#{pid}|#{start_time}|#{ses
+  + 2478 ms   135 ms   9 args  env LC_ALL=C tmux -u -S /tmp/tmux-#/SOCK_app list-sessions -F L|#{pid}|#{start_time}|#{session_
+  + 2656 ms   308 ms  22 args  env LC_ALL=C tmux -u -L SOCK_app display-message -p -t $N #{?history_size,#{alternate_on},1} ;
+  sum 1936 ms
+quiet, 7.6 s:
+  4 x 54 ms 3 args  sh -c PATH… E_AUTOUPDATER=1 claude agents --json
+  4 x 121 ms 7 args  env LC_ALL=C tmux -u -L SOCK_app -V
+  4 x 309 ms 22 args  env LC_ALL=C tmux -u -L SOCK_app display-message -p B|#{pid}|#{start_time} ; list-sessions -F Q
+  4 x 297 ms 22 args  env LC_ALL=C tmux -u -L SOCK_plain display-message -p B|#{pid}|#{start_time} ; list-sessions -F
+  4 x 89 ms 5 args  sh -c d=${TMUX_TMPDIR:-/tmp} r=$(cd -- "$d/tmux-$(id -u)" 2>/dev/null && pwd -P) || exit 1 prin
+  4 x 465 ms 21 args  sh -c sock=$N shift codex= hex() { head -c "$N" | od -An -v -tx1 | tr -d ' \n'; } prog() { exe=
+slowest sh -c: 390 ms 21 args 1198 chars: sh -c sock=$1 shift codex= hex() { head -c "$1" | od -An -v -tx1 | tr -d ' \n'; } prog() { exe=$(readlink /proc/"$2"/exe 2>/dev/null) || return 0 case $exe in */codex | */codex' (deleted)') codex=1 ;; esac printf '%s %s %s\n' "$1" "$pane" "$(printf '%s\n' "$exe" | hex 4097)" } while [ "$#" -ge 2 ]; do pane=$1 pid=$2 shift 2 printf 'T %s %s\n' "$pane" "$(tmux -u -L "$sock" display-message -p -t "$pane" '#{pane_title}' 2>/dev/null | hex 1025)" for child in $(cat /proc/"$pid"/task/*/children 2>/dev
