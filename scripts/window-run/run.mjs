@@ -17,10 +17,10 @@
 // .pub file. Use an account that is there for tests only.
 //
 // The run makes its own tmux sockets and removes them, and it takes its
-// entries out of ~/.ssh/known_hosts again. Pictures of a failed step and the
-// app's log stay in the folder it prints.
+// entries out of ~/.ssh/known_hosts again. After a failed step a picture of
+// the window and the app's log stay in the folder it prints.
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startApp } from "./app.mjs";
@@ -73,6 +73,7 @@ let app = await start().catch((error) => {
 /** Everything that must happen however the run ends. */
 async function cleanUp() {
   await app?.close();
+  app = null;
   const known = knownHosts.restore();
   proxies.first.close();
   proxies.second.close();
@@ -87,6 +88,8 @@ async function cleanUp() {
   );
 }
 
+process.once("SIGINT", () => void cleanUp().finally(() => process.exit(130)));
+
 try {
   if (app) {
     const run = {
@@ -100,7 +103,9 @@ try {
       dir,
       problems,
       async restart() {
-        await run.app.close();
+        const clean = await run.app.close();
+        app = null;
+        if (!clean) throw new Error("the app did not end by itself after its window was closed");
         app = run.app = await start();
       },
     };
@@ -128,5 +133,10 @@ try {
 } finally {
   await cleanUp();
 }
-console.log(failed > 0 ? `FAILED; pictures and logs in ${dir}` : `passed${skipped > 0 ? `, ${skipped} skipped` : ""}; ${dir}`);
+if (failed > 0) console.log(`FAILED; picture and log in ${dir}`);
+else {
+  console.log(`passed${skipped > 0 ? `, ${skipped} skipped` : ""}`);
+  // The processes of WebView2 end a moment after the app.
+  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+}
 process.exit(failed > 0 ? 1 : 0);

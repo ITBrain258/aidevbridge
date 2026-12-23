@@ -1,9 +1,10 @@
 // The app under test: a debug build with its own settings folder, its own
 // sockets and its own WebView2 profile, driven through DevTools with real
 // mouse and key events.
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { existsSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { attachPage, connectBrowser } from "../headless-browser.mjs";
 
 /** @param {number} ms @returns {Promise<void>} */
@@ -192,8 +193,10 @@ export async function startApp({ exe, dir, sockets, onProblem }) {
       writeFileSync(file, Buffer.from(data, "base64"));
     },
     /** Closes the window as a user does, so that the app saves its state. */
+    /** Closes the window as its close button does; `true` when the app then
+     * ended by itself and without an error. */
     async close() {
-      await page.send("Page.close").catch(() => {});
+      await promisify(execFile)("powershell.exe", ["-NoProfile", "-Command", `(Get-Process -Id ${child.pid}).CloseMainWindow()`]).catch(() => {});
       for (let i = 0; i < 50 && child.exitCode === null; i++) await sleep(100);
       const clean = child.exitCode === 0;
       if (child.exitCode === null) child.kill();
