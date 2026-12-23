@@ -43,7 +43,7 @@ The full German text of each point, as of 2026-12-08, is in the
 | 9 | macOS | waived | The acceptance at the window of a Mac (macOS spec §9) is waived (note 7); the Mac parts of Z3.4 and Z3.7 would get the CI build and install test only, the window stays unverified. |
 | 10 | Review of 2026-10-26 | done | Hand acceptance §10 is waived (note 7); U1 and U2 stand. The `#` rule and U5 stay as built (D4 of the roadmap after 0.3.16, 2026-12-19). |
 | 11 | Android | deferred | The device test of `STALL_TIMEOUT` is waived (note 7); the Play Console steps wait for testers. |
-| 12 | Dependencies | open | Jackson on Android is at 2.18.13 since 0.3.19 (PR #176, Z1.5, without a device test, D5), and `audit.yml` checks the Android libraries against OSV. parse5 8.1.1 for GHSA-wp8c-jm64-5g84 (PR #177) is only in the test environment. Open: whether to leave the 2.18 line, see the note. |
+| 12 | Dependencies | open | Jackson on Android is at 2.18.13 since 0.3.19 (PR #176, Z1.5, without a device test, D5), and `audit.yml` checks the Android libraries against OSV. parse5 8.1.1 for GHSA-wp8c-jm64-5g84 (PR #177) is only in the test environment. russh 0.67.1 fixes the eight advisories of 2026-12-22 (PR #193, not released). Open: whether to leave the 2.18 line, see the note. |
 | 13 | Review of 2026-11-03, deferred | deferred | None until `IdentityAgent` (Z3.4) or Linux packages (Z4.8) bring it back; the macOS part is hand acceptance §11 step 5. |
 | 14 | Review of 2026-11-07 | open | Removing an old host key in the desktop app ("Remove old key", Z3.8, [spec](specs/2026-12-19-remove-old-host-key-design.md)) shipped with 0.3.18; the wildcards come next, and the removal keeps pattern lines until then. PR #175 and #172 settled most notes of the release review of 2026-12-21. Left for the maintainer: a host known only by a `@revoked` line of the presented type for another key is refused, where OpenSSH asks; with it hangs that the refusal reason looks only at the key type presented, so the button can be missing where a removal would help. Also left: the symbolic-link test runs only on Unix, and a removal in the "Add host" dialog does not settle a saved host with the same address. |
 | 15 | Review of 2026-11-10 | open | A host key of another type is refused as by OpenSSH, "Trust and continue" is locked for 0.7 s, and `known_hosts` is read again before the append (Z3.12, train D, [measurement](messungen/messung-2026-12-19-openssh-other-key-type.md)); shipped with 0.3.18. The GitHub setting "Keep my email addresses private" is on since 2026-12-08. Note of the release review of 2026-12-21: the `sk-*` key types count as known for the refusal but are never negotiated, so a host known only by such a line is refused instead of asked. |
@@ -65,6 +65,8 @@ The full German text of each point, as of 2026-12-08, is in the
 | 31 | Sessions of other devices (Z3.6) | done | A session started elsewhere on the own socket appears by itself, without opening or closing a tile (PR #181, addendum to UX spec §5.2). Shipped with 0.3.19, after a check in the app window against all four test hosts ([report](messungen/messung-2026-12-22-live-run-main.md)); small limits in the note. |
 | 32 | Finished sessions in the waiting lane (Z4.2) | done | Built on 2026-12-23 ([spec](specs/2026-12-22-done-hint-design.md)), after a measurement on a host: Claude Code and Codex show no "Idle" in the middle of a task ([report](messungen/messung-2026-12-23-finished-hint.md)). Not released. |
 | 33 | Notification for a waiting session | done | Windows only, off by default ([spec](specs/2026-12-23-waiting-notification-design.md)). Checked with a real agent in a debug build. Open: a look with the installed setup EXE and the MSI at the next release, because Windows takes the app's name from their Start menu entry. Not released. |
+| 34 | Faster open on Linux and macOS hosts | done | Since 2026-12-23 one payload carries all arguments of a command (PR #191): an open takes 0.5 s instead of 2.1 s in the local network ([report](messungen/messung-2026-12-23-open-and-poll.md)). Not released. Left: the commands still run one after the other, which counts on a slow connection. |
+| 35 | Input beside endless output | open | In debug builds with the devtools open, input in one tile waits for seconds while another tile floods (measured on 2026-12-23, see the note). Not confirmed for a released build. Next: note the times around the lock and the write in `send_input_tagged_impl` to find where it waits. |
 
 ## Notes
 
@@ -305,6 +307,9 @@ The full German text of each point, as of 2026-12-08, is in the
     session rows until the new list is there, and the rows jump when it goes.
     Not covered: a sign-in through the ssh-agent, macOS and Windows hosts, and
     a network that goes away without a word (the run closes the connection).
+  - The run refuses a release build since 2026-12-23. Such a build ignores
+    the test folder; started by mistake, it connected to a saved host and
+    attached to a session there for a few seconds, without any input.
 - **31.** Known limits of the list that loads by itself:
   - A Windows host with a psmux version that is not measured: the list is empty
     while the poll names sessions, so the app asks again every 80 s; without
@@ -314,6 +319,24 @@ The full German text of each point, as of 2026-12-08, is in the
     list.
   - The reloads after a lost terminal connection and after a repair of the
     control connection still close the tile of a renamed session, as before.
+- **35.** Measured on 2026-12-23 with `yes` and lines of 140 characters in one
+  tile and a short command typed into another. Only debug builds were
+  measured, with the devtools open and driven through them, one of the builds
+  optimized; the host had a load of 18 on 16 cores from other work. So the
+  numbers don't say how a released build behaves.
+  - Of 30 commands typed during a flood, 18 did not run within 20 s. russh
+    0.66.0 and 0.67.1 behave alike. In the optimized run, where the picture
+    was looked at, all six arrived in the end, in order; the flooding tile
+    was not ready during the flood and worked again after it.
+  - Through plain ssh, one connection for each session, the same command took
+    0.5 s on the same host.
+  - The page hands the input over after about 25 ms. The call `send_input`
+    then takes seconds; whether it waits for a lock, for the write or for the
+    page is open.
+  - A candidate from reading the code: `forward` in `commands.rs` keeps the
+    locks on terminals and hosts while it sends output to the page, and
+    `send_input` needs the lock on terminals. The lock also keeps output of a
+    closed terminal from the page; a change has to keep that.
 
 ## Last check
 
