@@ -9,19 +9,18 @@ use super::*;
 // Host management and the TOFU question.
 // ---------------------------------------------------------------------
 
-/// Reads `~/.ssh/config` and suggests concrete hosts from it for the first
-/// run (`src/views/first-run.ts`). A missing or unreadable file is NOT an
-/// error: an empty list of suggestions is a valid state (the user then fills
-/// in the form by hand).
+/// Suggests the hosts of `~/.ssh/config` for the first run
+/// (`src/views/first-run.ts`). A missing or unreadable file is NOT an error:
+/// an empty list of suggestions is a valid state (the user then fills in the
+/// form by hand).
 pub fn suggest_hosts_impl() -> Result<Vec<crate::ssh::SshConfigHost>, String> {
-    let path = crate::paths::ssh_dir()
-        .ok_or_else(|| "could not determine home directory".to_string())?
-        .join("config");
-    let text = std::fs::read_to_string(&path).unwrap_or_default();
-    Ok(crate::ssh::config_parser::parse(&text))
+    let home =
+        crate::paths::home_dir().ok_or_else(|| "could not determine home directory".to_string())?;
+    Ok(crate::ssh::config_parser::suggest_hosts(&home))
 }
 
-#[tauri::command]
+// `async` keeps the file reads off the main thread, which draws the window.
+#[tauri::command(async)]
 pub fn suggest_hosts() -> Result<Vec<crate::ssh::SshConfigHost>, String> {
     let result = suggest_hosts_impl();
     logged("suggest_hosts", None, result)
@@ -475,8 +474,8 @@ pub fn ui_settings_impl(
 /// `settings::update_at` runs concurrent saves one at a time, but does not
 /// keep their order: whoever gets the lock first writes first. So the
 /// frontend sends `ui_settings` only after the answer to the previous call
-/// (`writeUiSettings` in `main.ts`); the host commands come from dialogs
-/// that wait for their answer.
+/// (`writeUiSettings` in `state/ui-settings.ts`); the host commands come from
+/// dialogs that wait for their answer.
 async fn off_main_thread<T: Send + 'static>(
     work: impl FnOnce(&Path) -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {

@@ -42,15 +42,17 @@ function setup(options: { compact?: boolean; sessions?: string[]; noHost?: boole
     backHandler = handler;
     return Promise.resolve({ unregister } as never);
   });
+  const onCompactChange = vi.fn();
   const shell = mountCompactShell({
     app,
     state,
     waitingCount: () => 0,
     focusedLabel: () => state.focusedSessionKey(),
+    onCompactChange,
     matchMedia: () => media.query,
     onBackButton: onBackButton as never,
   });
-  return { app, state, media, shell, onBackButton, unregister, back: () => backHandler?.() };
+  return { app, state, media, shell, onCompactChange, onBackButton, unregister, back: () => backHandler?.() };
 }
 
 afterEach(() => {
@@ -113,6 +115,14 @@ describe("compact view (Android spec 2026-10-27 §5.1)", () => {
     expect(state.maximizedTile).toBeNull();
     media.set(true);
     expect(state.maximizedTile).toBe(state.focusedTile);
+  });
+
+  it("reports a change of the view once its class is set", () => {
+    const { app, media, onCompactChange } = setup();
+    expect(onCompactChange).not.toHaveBeenCalled();
+    onCompactChange.mockImplementation(() => expect(app.classList.contains("compact")).toBe(false));
+    media.set(false);
+    expect(onCompactChange).toHaveBeenCalledTimes(1);
   });
 
   it("changes nothing in the wide view", () => {

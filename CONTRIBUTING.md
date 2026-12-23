@@ -5,6 +5,9 @@ issues and pull requests as time allows; there is no response deadline.
 
 ## Before you start
 
+- **Questions:** ask in the
+  [Discussions](https://github.com/ITBrain258/aidevbridge/discussions), so
+  that the answer stays findable for the next person.
 - **Bugs:** open an issue with the bug report template. It asks for the line
   from Settings → About → **Copy version info**.
 - **Larger changes:** open an issue first and describe the idea, so that we
@@ -74,6 +77,18 @@ These checks need no SSH host. Tests that would need one return early, print
 a line starting with `SKIP` (visible with `-- --nocapture`) and still count
 as passed, so a green run does not prove a real SSH connection.
 
+If you change the interface, also run
+
+```sh
+node scripts/ui-check/run.mjs
+```
+
+It builds the frontend and checks it in a headless Microsoft Edge or Google
+Chrome (or the browser in `AIDEVBRIDGE_BROWSER`), with sample data and without
+a host: which host an action hits, the waiting lane at narrow widths, the
+contrast in every theme and accent, Windows contrast mode and the names in the
+accessibility tree. The CI job `ui` runs it on Linux.
+
 There are no packages for Linux desktops, but the Rust checks, the frontend
 tests and the build from these checks also run on Linux, as in the CI. The
 Rust checks need the packages that the step "Install Linux dependencies for
@@ -84,12 +99,13 @@ some of these tests check Windows behaviour and are skipped elsewhere.
 `.github/workflows/audit.yml` checks `Cargo.lock` with `cargo audit` and
 `package-lock.json` with `npm audit` against known security advisories (the
 runtime packages at every severity, all packages, also the build tools, from
-`high` on): weekly, on every change of either lockfile or of
-`vendor/`, and when started by hand. It is not part of the checks above, which `ci.yml` runs
+`high` on), and the libraries of the Android app in `gradle.lockfile` with
+`scripts/check-android-advisories.mjs` against OSV: weekly, on every change of
+one of the lockfiles or of `vendor/`, and when started by hand. It is not part of the checks above, which `ci.yml` runs
 (see [Tests](docs/guide/building.md#tests)), and a new advisory can turn it red without
 any change here. `cargo audit` checks only packages that `Cargo.lock`
 records with a registry source and never matches advisories against a path
-dependency such as the vendored russh in `vendor/russh`; a third job runs
+dependency such as the vendored russh in `vendor/russh`; another job runs
 `scripts/check-vendored-advisories.mjs` for those, against GitHub's advisory
 database and the upstream repository's own advisories
 ([SECURITY.md](SECURITY.md)). The `cargo audit` job fails on vulnerabilities
@@ -109,6 +125,15 @@ workspace and runs its library and integration tests
 `src-tauri/Cargo.toml`; `scripts/vendored-workflow.test.mjs` checks that the
 list in the workflow still matches. Like `audit.yml`, the workflow is not
 part of the checks above.
+
+`.github/workflows/agent-signals.yml` runs `scripts/check-agent-signals.mjs`
+weekly, on a change to either of them and when started by hand. It compares
+what the app reads of Claude Code and Codex (`src-tauri/src/status.rs` and
+`status/title.rs`) with their newest releases. `SIGNAL CHANGED` (exit code 1)
+means that a value differs: measure it on a host before you change the app.
+`SOURCE NOT READABLE` (exit code 2) means that the script could not compare.
+Green means that the words are the same, not that the agents still show them
+at the same moment. The workflow is not part of the checks above either.
 
 ## Live tests against a test host
 

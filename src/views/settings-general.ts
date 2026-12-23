@@ -1,8 +1,7 @@
 // Settings, section "General" (UX spec §9.1): a "Startup" card with the switch
 // "Restore hosts and terminals" (`ui.restore_workspace`, on by default). UX
 // spec §7.2 says what the switch does at start; this section only shows and
-// reports it. main.ts writes it debounced (`state/ui-settings-sync.ts`, UX
-// spec §9.2).
+// reports it. `state/ui-settings.ts` writes it debounced (UX spec §9.2).
 import { t } from "../i18n/t";
 import { settingsCard, switchRow } from "./settings-rows";
 

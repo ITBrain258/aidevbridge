@@ -41,7 +41,7 @@ use crate::transport::operation_control::{ExecError, ExecReason, OperationContro
 use crate::transport::{HostKeyPolicy, HostSpec, PtyHandle, Transport};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, State};
@@ -890,25 +890,37 @@ fn changed_host_key_message(host: &str, android: bool) -> String {
     }
 }
 
-/// `classify_connect_error` for an attempt of `policy`, with one case it
-/// cannot see in the decision alone: a key a `@revoked` line covers
-/// (`known_hosts::revokes`) is refused as `Mismatch` too, but it is no
+/// `classify_connect_error` for an attempt of `policy`, with the cases it
+/// cannot see in the decision alone: a key refused because of a `@revoked`
+/// line (`known_hosts::Refusal`) is refused as `Mismatch` too, but it is no
 /// changed key. It keeps `host_key_rejected`, so that the notice offers no
 /// "Remove old key", which would remove valid lines and still refuse the key
 /// (design 2026-12-19 §6), and a message of its own. The reasons of the
 /// attempt itself (cancel, deadlines) still come first.
 fn classify_refusal(e: &anyhow::Error, policy: &TofuPolicy, host: &str) -> ConnectError {
-    if policy.revoked.load(Ordering::Acquire) && e.downcast_ref::<ConnectFailure>().is_none() {
-        return ConnectError {
+    let refusal = *policy.refusal.lock().unwrap();
+    let message = match refusal {
+        _ if e.downcast_ref::<ConnectFailure>().is_some() => None,
+        Some(known_hosts::Refusal::RevokedKey) => Some(format!(
+            "The host key of {host} is marked as revoked in known_hosts (a @revoked line), so \
+             aidevbridge refuses it. Someone may be intercepting the connection. If the server \
+             really uses this key again, remove that line by hand."
+        )),
+        Some(known_hosts::Refusal::RevocationLine) => Some(format!(
+            "known_hosts holds a @revoked line for {host} with another key of this type. \
+             aidevbridge reads it as an entry for the host, so it refuses this key, and \
+             removing the host's entries would not change that. If you're sure the server's key \
+             is right, edit known_hosts by hand."
+        )),
+        Some(known_hosts::Refusal::Changed) | None => None,
+    };
+    match message {
+        Some(message) => ConnectError {
             code: "host_key_rejected",
-            message: format!(
-                "The host key of {host} is marked as revoked in known_hosts (a @revoked line), \
-                 so aidevbridge refuses it. Someone may be intercepting the connection. If the \
-                 server really uses this key again, remove that line by hand."
-            ),
-        };
+            message,
+        },
+        None => classify_connect_error(e, policy.last_decision(), host),
     }
-    classify_connect_error(e, policy.last_decision(), host)
 }
 
 /// Classifies a failed connect attempt as a `ConnectError` (MVP spec §4.8):
@@ -964,6 +976,7 @@ fn classify_connect_error(
                 Some(AuthError::MethodNotOffered(_))
                 | Some(AuthError::MultiFactorRequired(_))
                 | Some(AuthError::KeyUnreadable(_))
+                | Some(AuthError::LegacyPemUnreadable)
                 | Some(AuthError::SigningFailed)
                 | Some(AuthError::AgentUnavailable(_))
                 | Some(AuthError::AgentNoIdentities(_)) => "auth_rejected",
@@ -1371,10 +1384,9 @@ struct TofuPolicy {
     prompt_timeout: Duration,
     control: ConnectControl,
     last_decision: std::sync::Mutex<Option<HostKeyDecision>>,
-    /// The `Mismatch` came from a `@revoked` line for exactly the presented
-    /// key (`known_hosts::revokes`): not a changed key, see
-    /// `classify_refusal`.
-    revoked: AtomicBool,
+    /// Why the key was refused, for a `Mismatch` (`known_hosts::refusal`):
+    /// only `Changed` is a changed key, see `classify_refusal`.
+    refusal: std::sync::Mutex<Option<known_hosts::Refusal>>,
 }
 
 impl TofuPolicy {
@@ -1415,7 +1427,7 @@ impl TofuPolicy {
             prompt_timeout,
             control,
             last_decision: std::sync::Mutex::new(None),
-            revoked: AtomicBool::new(false),
+            refusal: std::sync::Mutex::new(None),
         }
     }
 
@@ -1423,6 +1435,19 @@ impl TofuPolicy {
     /// Unknown must not hide a later password/signature/deadline error.
     fn last_decision(&self) -> Option<HostKeyDecision> {
         *self.last_decision.lock().unwrap()
+    }
+
+    /// Notes why the key was refused. Only a changed key marks the host for
+    /// "Remove old key" (`AppState::changed_host_keys`); for the other
+    /// reasons removing entries cannot let the key in, the notice offers no
+    /// button, and an older mark goes.
+    fn refused(&self, host: &str, port: u16, refusal: known_hosts::Refusal) {
+        *self.refusal.lock().unwrap() = Some(refusal);
+        if refusal == known_hosts::Refusal::Changed {
+            self.state.note_host_key_changed(host, port);
+        } else {
+            self.state.take_host_key_changed(host, port);
+        }
     }
 }
 
@@ -1436,16 +1461,11 @@ impl HostKeyPolicy for TofuPolicy {
         let decision = known_hosts::lookup(&self.known_hosts_text, host, port, key_type, key_b64);
         *self.last_decision.lock().unwrap() = Some(decision);
         match decision {
-            // A revoked key is no changed key: "Remove old key" would remove
-            // valid lines and still refuse it, so it gets no mark, and an
-            // older one goes, as the notice offers no button now.
-            HostKeyDecision::Mismatch
-                if known_hosts::revokes(&self.known_hosts_text, host, port, key_type, key_b64) =>
-            {
-                self.revoked.store(true, Ordering::Release);
-                self.state.take_host_key_changed(host, port);
-            }
-            HostKeyDecision::Mismatch => self.state.note_host_key_changed(host, port),
+            HostKeyDecision::Mismatch => self.refused(
+                host,
+                port,
+                known_hosts::refusal(&self.known_hosts_text, host, port, key_type, key_b64),
+            ),
             HostKeyDecision::Known => {
                 self.state.take_host_key_changed(host, port);
             }
@@ -1565,9 +1585,9 @@ impl HostKeyPolicy for TofuPolicy {
             Err(_) => return false,
         };
         match persisted {
-            Ok(known_hosts::Confirmation::Changed) => {
+            Ok(known_hosts::Confirmation::Changed(refusal)) => {
                 *self.last_decision.lock().unwrap() = Some(HostKeyDecision::Mismatch);
-                self.state.note_host_key_changed(host, port);
+                self.refused(host, port, refusal);
                 return false;
             }
             Ok(known_hosts::Confirmation::Appended | known_hosts::Confirmation::AlreadyKnown) => {

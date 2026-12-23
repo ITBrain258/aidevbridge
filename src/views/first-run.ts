@@ -115,7 +115,7 @@ export interface FirstRunOptions {
    * `hostId` and shows the host. `entry` is the full `HostEntry` the backend
    * returned. Its `id` is the settings ID, which differs from `hostId`, the
    * runtime ID that `begin_connect` reserved (see the comment on the two ID
-   * spaces before `SESSION_STATUS_POLL_MS` in main.ts): editing and removing
+   * spaces before `stopBackgroundWork` in main.ts): editing and removing
    * the host use the settings ID, every call on the live connection the
    * runtime ID.
    *
@@ -141,6 +141,9 @@ export interface FirstRunOptions {
    * for the runtime ID, so that the caller can hold them; `false` when the
    * view releases the ID. A handover goes through `onHostReady` instead. */
   onRuntimeOwnershipChange?: (runtimeId: string, owned: boolean) => void;
+  /** Has the connection behind this runtime ID been lost? Asked when a check
+   * fails: the check's own error does not tell. */
+  isConnectionLost?: (runtimeId: string) => boolean;
 }
 
 // `label` names a NEUTRAL subject of the check ("tmux 3.0 or newer"), not a
@@ -445,6 +448,9 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
    * the fresh form starts with its submit button DISABLED. A mount is no
    * boundary of an attempt; this flag is, because it outlives the mount. */
   let connectInFlight = false;
+  /** Is "Remove old key" rewriting `known_hosts`? An attempt started
+   * meanwhile would still read the old key; the removal connects itself. */
+  let keyRemovalInFlight = false;
   /** The suggestions last rendered and the source of the running or last
    * attempt. `goBack()` uses them to restore what the success path hid (list,
    * heading, toggle, form). Without both, "Back" would have to guess whether
@@ -686,7 +692,7 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
   }
 
   async function connect(value: HostFormValue, source: ConnectSource): Promise<void> {
-    if (disposed || connectInFlight || saveInFlight || connectedHostId !== null) return;
+    if (disposed || connectInFlight || saveInFlight || keyRemovalInFlight || connectedHostId !== null) return;
     // "Password" with an empty field starts no attempt, as for a saved host
     // (`connectHost` in main.ts): `resolve_auth_method` would read the missing
     // password as ssh-agent, and a host that signed in that way would be
@@ -888,13 +894,16 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
       // above the buttons, where the reason of a blocked check appears too
       // (first-run spec 2026-11-15 §4.3). In the error line of the card it
       // would appear ABOVE a heading with nothing under it.
-      preflightBlocked.textContent = t("firstRun.preflight.failed", { message: withoutFinalPeriod(String(error)) });
+      // "Check again" asks on the same connection, so only "Back" helps once
+      // that is gone. "Save host" is not visible here.
+      const lost = options.isConnectionLost?.(hostId) === true;
+      preflightBlocked.textContent = lost
+        ? t("firstRun.preflight.lost", { alias })
+        : t("firstRun.preflight.failed", { message: withoutFinalPeriod(String(error)) });
       preflightBlocked.hidden = false;
       statusEl.textContent = "";
-      // The connection is still up: "Check again" asks on it once more, "Back"
-      // releases it. "Save host" is not visible here.
-      recheckButton.hidden = false;
-      recheckButton.focus();
+      recheckButton.hidden = lost;
+      (lost ? backButton : recheckButton).focus();
     } finally {
       // Only the run that set the mark clears it: after "Back" and a new
       // connect it already belongs to the next host.
@@ -1070,9 +1079,9 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
 
   /** "Remove old key…" for a changed host key (design 2026-12-19 §6): the
    * button goes into `acts`, which hides while its question (in `container`)
-   * is open. Once the removal has done its work, or found nothing to remove,
-   * the button goes and `fallbackFocus` takes the focus; after Cancel or an
-   * error it stays, to try again. */
+   * is open. Once there is nothing to remove, the button goes and
+   * `fallbackFocus` takes the focus; after Cancel or an error it stays, to
+   * try again. */
   function addKeyRemoval(
     acts: HTMLElement,
     container: HTMLElement,
@@ -1090,7 +1099,7 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
       acts.hidden = true;
       container.appendChild(forgetKeyConfirm(source, value, note, (outcome) => {
         acts.hidden = false;
-        if (outcome === "cancel" || outcome === "error") {
+        if (outcome !== "nothing") {
           removeKey.focus();
           return;
         }
@@ -1105,13 +1114,12 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
    * sidebar. "Remove key" removes the host's entries; with a line removed the
    * attempt runs again and the host key question follows. While the call
    * runs, a flag and `aria-disabled` hold the bar, not `disabled`: the focus
-   * must stay on the button, and the end of another row's attempt enables
-   * every button in the list (which its start disables, these too). */
+   * must stay on the button. */
   function forgetKeyConfirm(
     source: ConnectSource,
     value: HostFormValue,
     note: HTMLElement,
-    done: (outcome: "cancel" | "error" | "nothing" | "removed") => void,
+    done: (outcome: "cancel" | "error" | "nothing") => void,
   ): HTMLElement {
     const bar = document.createElement("div");
     bar.className = "first-run-forget-key";
@@ -1137,16 +1145,15 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
     confirm.className = "btn btn--danger btn--row";
     confirm.textContent = t("hostKeyRemove.confirm");
     confirm.setAttribute("aria-describedby", describedBy);
-    let pending = false;
-    const finish = (outcome: "cancel" | "error" | "nothing" | "removed") => {
+    const finish = (outcome: "cancel" | "error" | "nothing") => {
       bar.remove();
       done(outcome);
     };
     cancel.addEventListener("click", () => {
-      if (!pending) finish("cancel");
+      if (!keyRemovalInFlight) finish("cancel");
     });
     bar.addEventListener("keydown", (event) => {
-      if (pending) return;
+      if (keyRemovalInFlight) return;
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
@@ -1158,26 +1165,24 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
       }
     });
     confirm.addEventListener("click", () => {
-      if (disposed || pending || connectInFlight) return;
-      pending = true;
+      if (disposed || keyRemovalInFlight || connectInFlight) return;
+      keyRemovalInFlight = true;
       confirm.setAttribute("aria-disabled", "true");
       cancel.setAttribute("aria-disabled", "true");
       void invoke<{ removed: number }>("forget_host_key", { hostname: value.hostname, port: value.port }).then(
         ({ removed }) => {
+          keyRemovalInFlight = false;
           if (disposed) return;
-          if (removed > 0 && !connectInFlight && !saveInFlight && connectedHostId === null) {
+          if (removed > 0) {
             bar.remove();
             void connect(value, source);
             return;
           }
-          // Another attempt runs or another host is connected meanwhile: this
-          // one waits for Retry.
-          note.textContent = removed > 0
-            ? t("hostKeyRemove.removedRetry", { host: knownHostsName(value.hostname, value.port) })
-            : t("hostKeyRemove.nothing", { host: knownHostsName(value.hostname, value.port) });
-          finish(removed > 0 ? "removed" : "nothing");
+          note.textContent = t("hostKeyRemove.nothing", { host: knownHostsName(value.hostname, value.port) });
+          finish("nothing");
         },
         (error: unknown) => {
+          keyRemovalInFlight = false;
           if (disposed) return;
           note.textContent = String(error);
           finish("error");

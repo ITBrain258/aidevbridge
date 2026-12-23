@@ -54,9 +54,18 @@
   host again until it restarts. Whether Android blocks loopback is untested.
 - **Authentication:** a key file, the Windows OpenSSH agent (the `ssh-agent`
   service; on macOS the agent of `SSH_AUTH_SOCK`) or a password. No keyboard-interactive or two-factor prompts, no
-  Pageant, no jump hosts or proxies. The import from `~/.ssh/config` reads
-  `Host`, `HostName`, `User`, `Port` and `IdentityFile`; other keywords such
-  as `ProxyJump`, `Include` and `Match`, and wildcard defaults, are ignored.
+  Pageant, no jump hosts or proxies. The suggestions from `~/.ssh/config`
+  read `Host`, `HostName`, `User`, `Port`, `IdentityFile` and `Include`; other
+  keywords such as `ProxyJump` are ignored. So are all `Match` blocks, and an
+  `Include` the app cannot resolve, such as one on a network share or with
+  `[...]`, `~user/`, a `%` token or an environment variable: a value that only
+  they set is missing, or a later default such as that of `Host *` takes its
+  place. Of several `IdentityFile` lines the app
+  takes the first file that exists and leaves out one with an environment
+  variable or a token it does not know. Such a `User` stays empty, and the app
+  asks for it. A
+  configuration of more than 1 MiB, about 1000 files or several thousand hosts
+  gives no suggestions.
 - **Two connections per host:** each host opens two SSH connections
   (control and terminals) bound to the same host key. An SSH agent that asks
   for approval may therefore ask twice, and again on every automatic
@@ -130,9 +139,14 @@
   older one), and connects again, and you compare the new key's
   fingerprint ([measurement of `ssh-keygen -R`](../messungen/messung-2026-12-19-ssh-keygen-remove.md)).
   An `@revoked` line for the host stays, as with `ssh-keygen -R`. If it
-  names the key the server presents, the notice says so and offers no
-  removal; one of the same key type still refuses a new key of that type.
-  Only an edit by hand removes such a line. Unlike `ssh-keygen -R`, the
+  names the key the server presents, or if it is of the same key type and
+  so still refuses a new key of that type (stricter than OpenSSH, which
+  asks), the notice says so and offers no removal. Only an edit by hand
+  removes such a line. A line whose first field starts with an `@` that is
+  not `@revoked` or `@cert-authority` (`@revoked,host`) is skipped, as
+  OpenSSH skips it, and the removal keeps it, where `ssh-keygen -R` refuses
+  to rewrite such a file
+  ([measurement](../messungen/messung-2026-12-20-openssh-invalid-marker.md)). Unlike `ssh-keygen -R`, the
   app also keeps lines that name the host only by a pattern; they never make
   it refuse a key, because it does not evaluate patterns. On Android,
   where nobody can reach the file, remove the host in the app and add it

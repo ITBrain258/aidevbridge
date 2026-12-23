@@ -27,6 +27,7 @@
 
 import {
   AppState,
+  replacedSince,
   sessionKey,
   sessionKeyOf,
   socketOf,
@@ -348,22 +349,6 @@ function boundIdentity(session: ResolvedSession): BoundIdentity | null {
   return session.sessionId === null
     ? null
     : { sessionId: session.sessionId, serverPid: session.serverPid, serverStartTime: session.serverStartTime };
-}
-
-/** Does the name stand for another session by now: another session ID, or
- * another tmux server (compared only when both sides know its PID and start
- * time)? The name is never the identity (MVP spec §4.2 and its addendum of
- * 2026-09-13): a new session of the same name is a new session, and the old
- * one has ended. Unless both sides carry a numeric binding, there is no
- * telling. */
-function replacedSince(identity: BoundIdentity | null, now: ResolvedSession): boolean {
-  if (identity === null || now.sessionId === null) return false;
-  if (now.sessionId !== identity.sessionId) return true;
-  const servers = [identity.serverPid, identity.serverStartTime, now.serverPid, now.serverStartTime];
-  return (
-    servers.every((value) => value !== null) &&
-    (now.serverPid !== identity.serverPid || now.serverStartTime !== identity.serverStartTime)
-  );
 }
 
 /** Compared through `sessionKeyOf()`, not by taking the key apart: outside
@@ -701,6 +686,9 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     const tileRoot = document.createElement("div");
     tileRoot.className = "tile";
     tileRoot.dataset.tileId = String(id);
+    // The buttons and the terminal have the same names in every tile; the
+    // group says whose they are (its name: `updateTileHead`).
+    tileRoot.setAttribute("role", "group");
     // `focusin` bubbles both on a click (xterm focuses its inner `<textarea>`
     // from code, which fires `focusin`) and on Tab to a button of the tile:
     // ONE mechanism for mouse AND keyboard instead of separate click and
@@ -1894,6 +1882,7 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
     const resolved = key === null ? null : resolveSession(state, key);
     refs.title.textContent = resolved?.name ?? "";
     refs.host.textContent = resolved?.hostLabel ?? "";
+    refs.root.setAttribute("aria-label", resolved ? t("session.onHost", { session: resolved.name, host: resolved.hostLabel }) : "");
     refs.tmuxMark.hidden = resolved?.socket !== "default";
 
     // The three focus signals (UI v2 spec §8.4): the inner accent outline and
@@ -2219,8 +2208,9 @@ export function mountGrid(el: HTMLElement, state: AppState, opts: GridOptions): 
 
   return {
     // The sidebar has been released after a drag, collapsed or expanded, the
-    // icon rail came or went, or the stored width arrived (`main.ts`): a new
-    // area, a new layout, and every visible tile through the debounced path.
+    // icon rail or the compact view came or went, or the stored width arrived
+    // (`main.ts`): a new area, a new layout, and every visible tile through
+    // the debounced path.
     refit() {
       if (disposed) return;
       updateLayout();

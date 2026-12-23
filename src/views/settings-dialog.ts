@@ -87,9 +87,9 @@ const SETTINGS_SECTIONS: readonly SettingsSection[] = [
         keymap: o.keymap ?? DEFAULT_KEYMAP,
       }),
   },
-  // The Terminal section reads and writes `terminal-prefs` itself. main.ts
-  // has every change written to settings.toml and passes a new font size to
-  // the tiles.
+  // The Terminal section reads and writes `terminal-prefs` itself.
+  // `state/ui-settings.ts` has every change written to settings.toml and a new
+  // font size applied to the tiles.
   { id: "terminal", labelKey: "settings.terminal", mount: (c) => mountTerminalSection(c) },
   { id: "shortcuts", labelKey: "settings.shortcuts", mount: (c, o) => mountShortcutsSection(c, o.keymap ?? DEFAULT_KEYMAP) },
   { id: "about", labelKey: "settings.about", mount: (c, o) => mountAboutSection(c, { settingsPath: o.settingsPath() }) },

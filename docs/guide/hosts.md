@@ -112,7 +112,10 @@ What differs from a Linux host:
 ## The first connection
 
 The welcome page suggests the hosts from your `~/.ssh/config`
-(`%USERPROFILE%\.ssh\config` on Windows). On the first connection the app shows
+(`%USERPROFILE%\.ssh\config` on Windows), with the host name, user, port and
+key file OpenSSH would use for them. Files named by `Include` and defaults for
+several hosts, such as those under `Host *`, count too; the exceptions are in
+[Limits](limits.md). On the first connection the app shows
 the fingerprint of the host key. Compare it with the host, for example with
 `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`, and choose **Trust and
 continue**; it can be chosen a moment after the question appears, so that a
@@ -123,8 +126,9 @@ before you connect.
 If the host was set up again and the app refuses its new key as a changed
 key, choose **Remove old key…** in the notice (on Windows and macOS). After
 you confirm, the app removes the host's old entries from `known_hosts`,
-keeps the file as it was as `known_hosts.old`, and connects again; the
-question then shows the new fingerprint, which you compare as above. Choose
+keeps the file as it was as `known_hosts.old`, and connects again (a saved
+host that signs in with a password asks for the password first); the question then shows
+the new fingerprint, which you compare as above. Choose
 it only if you know the server changed: a changed key can also mean that
 someone intercepts the connection.
 

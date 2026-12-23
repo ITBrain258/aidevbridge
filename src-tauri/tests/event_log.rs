@@ -41,7 +41,7 @@ fn the_started_log_writes_its_start_line_events_and_panics() {
     );
     assert_eq!(bodies[2], "connected host=?");
     assert!(
-        bodies[3].starts_with("panic at=event_log.rs:"),
+        bodies[3].starts_with("panic at=src-tauri/tests/event_log.rs:"),
         "{}",
         bodies[3]
     );

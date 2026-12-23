@@ -81,7 +81,7 @@
     },
     {
       "name": "aidevbridge",
-      "version": "0.3.17",
+      "version": "0.3.19",
       "source": null,
       "declared_spdx": "MIT OR Apache-2.0",
       "technical_role": "workspace-product",
@@ -5996,16 +5996,16 @@
       "pom_parent": null
     },
     {
-      "coordinate": "com.fasterxml.jackson.core:jackson-annotations:2.15.3",
+      "coordinate": "com.fasterxml.jackson.core:jackson-annotations:2.18.13",
       "pom": {
-        "file": "jackson-annotations-2.15.3.pom",
-        "bytes": 7058,
-        "sha256": "ffa67166fbe4cff3497d0cc629c2019cd0e7cd5ed01bec683a7cbf213d030ec8"
+        "file": "jackson-annotations-2.18.13.pom",
+        "bytes": 6806,
+        "sha256": "255bd3153e1f6f219b1fa6c74e53143ac79c813bef0d2d29484102ea81e97a31"
       },
       "archive": {
-        "file": "jackson-annotations-2.15.3.jar",
-        "bytes": 75565,
-        "sha256": "aae865c3d88256d61b11523cb1e88bd48d5b9ad5855fa1fc859504fd2204708a"
+        "file": "jackson-annotations-2.18.13.jar",
+        "bytes": 78413,
+        "sha256": "1b074c3c1fce65e33fe9adad65a26eb7f81ecdf6b1460c83575ef45b70a11f6f"
       },
       "redirect": null,
       "declared_licenses": [
@@ -6017,16 +6017,16 @@
       "pom_parent": "jackson-parent"
     },
     {
-      "coordinate": "com.fasterxml.jackson.core:jackson-core:2.15.3",
+      "coordinate": "com.fasterxml.jackson.core:jackson-core:2.18.13",
       "pom": {
-        "file": "jackson-core-2.15.3.pom",
-        "bytes": 9771,
-        "sha256": "ccd500917483b21ae1835df9845b91ab11ac9aba08b793d2ecf82d28c069ece2"
+        "file": "jackson-core-2.18.13.pom",
+        "bytes": 9577,
+        "sha256": "9624041e2ab5bab42810c47c6b0e233526e4ba95669a0ea74108882afcb3015d"
       },
       "archive": {
-        "file": "jackson-core-2.15.3.jar",
-        "bytes": 549233,
-        "sha256": "51fab7aad51ed588482edc507fd542747936c5094d1ab76ed21ddb63b96b610d"
+        "file": "jackson-core-2.18.13.jar",
+        "bytes": 590011,
+        "sha256": "7bc8383608fcda9869e139d920470dd7cbf486dfb76221f7421a409e2e30d2ec"
       },
       "redirect": null,
       "declared_licenses": [
@@ -6038,16 +6038,16 @@
       "pom_parent": "jackson-base"
     },
     {
-      "coordinate": "com.fasterxml.jackson.core:jackson-databind:2.15.3",
+      "coordinate": "com.fasterxml.jackson.core:jackson-databind:2.18.13",
       "pom": {
-        "file": "jackson-databind-2.15.3.pom",
-        "bytes": 19311,
-        "sha256": "b6e3cd4ae77d0ff9507eab1ce794b3aa9ee278241c6544333bdb7efbc5a2e4f9"
+        "file": "jackson-databind-2.18.13.pom",
+        "bytes": 21455,
+        "sha256": "78ca32c07640af1580d3aac692bca341a978a8c3076209b3e61f1ab1c63933a2"
       },
       "archive": {
-        "file": "jackson-databind-2.15.3.jar",
-        "bytes": 1620120,
-        "sha256": "c3c53333a2172a80678bda1803e39cff45bec6ae3e9c7d4f44a81ec4e2ab18dc"
+        "file": "jackson-databind-2.18.13.jar",
+        "bytes": 1672922,
+        "sha256": "86711e5ca22a07118ef281b0766232017965a6588b0eec1280fbcab9e9401219"
       },
       "redirect": null,
       "declared_licenses": [
@@ -6059,16 +6059,16 @@
       "pom_parent": "jackson-base"
     },
     {
-      "coordinate": "com.fasterxml.jackson.datatype:jackson-datatype-json-org:2.15.3",
+      "coordinate": "com.fasterxml.jackson.datatype:jackson-datatype-json-org:2.18.13",
       "pom": {
-        "file": "jackson-datatype-json-org-2.15.3.pom",
-        "bytes": 2401,
-        "sha256": "b8de601828358313189e10f45962cd4127fccc62aa7c87507e96eb23ad13214c"
+        "file": "jackson-datatype-json-org-2.18.13.pom",
+        "bytes": 2403,
+        "sha256": "d7ea2a962e8427a7c137d932303968653329e7c4ee13fb627f23ae0253cfd980"
       },
       "archive": {
-        "file": "jackson-datatype-json-org-2.15.3.jar",
-        "bytes": 18224,
-        "sha256": "98069467c4ff9354311c52f0998fad340f29f51446e284e5dab1523a92dcbdac"
+        "file": "jackson-datatype-json-org-2.18.13.jar",
+        "bytes": 18234,
+        "sha256": "e106e4bd0e6dd7e1fcd2cdab8d212b7c9429a796d5e3d133f2fac72ddad5715e"
       },
       "redirect": null,
       "declared_licenses": [
@@ -6080,11 +6080,11 @@
       "pom_parent": "jackson-datatypes-misc-parent"
     },
     {
-      "coordinate": "com.fasterxml.jackson:jackson-bom:2.15.3",
+      "coordinate": "com.fasterxml.jackson:jackson-bom:2.18.13",
       "pom": {
-        "file": "jackson-bom-2.15.3.pom",
-        "bytes": 17995,
-        "sha256": "66fc9945c16716bc202f4b9d7e6d969df3f509feffbe1acf1a31511b753d5c9d"
+        "file": "jackson-bom-2.18.13.pom",
+        "bytes": 19148,
+        "sha256": "a0ae92076d46554b28f0ddc5d78ded516a022227f7a0242e62b23dbea92c7dce"
       },
       "archive": null,
       "redirect": null,
@@ -6367,10 +6367,10 @@
     }
   ],
   "candidate_texts_by_sha256": {
-    "0a0042db627fe915c6a1d9ef74927af5081446063e8888494be6718d692dd2b8": {
-      "bytes": 1227,
+    "12d39a6615219d73202300715e365bec2b958f858d1e837c8f2dace57f905969": {
+      "bytes": 1064,
       "encoding": "utf8",
-      "content": "# Jackson JSON processor\n\nJackson is a high-performance, Free/Open Source JSON processing library.\nIt was originally written by Tatu Saloranta (tatu.saloranta@iki.fi), and has\nbeen in development since 2007.\nIt is currently developed by a community of developers.\n\n## Copyright\n\nCopyright 2007-, Tatu Saloranta (tatu.saloranta@iki.fi)\n\n## Licensing\n\nJackson 2.x core and extension components are licensed under Apache License 2.0\nTo find the details that apply to this artifact see the accompanying LICENSE file.\n\n## Credits\n\nA list of contributors may be found from CREDITS(-2.x) file, which is included\nin some artifacts (usually source distributions); but is always available\nfrom the source code management (SCM) system project uses.\n\n## FastDoubleParser\n\njackson-core bundles a shaded copy of FastDoubleParser <https://github.com/wrandelshofer/FastDoubleParser>.\nThat code is available under an MIT license <https://github.com/wrandelshofer/FastDoubleParser/blob/main/LICENSE>\nunder the following copyright.\n\nCopyright © 2023 Werner Randelshofer, Switzerland. MIT License.\n\nSee FastDoubleParser-NOTICE for details of other source code included in FastDoubleParser\nand the licenses and copyrights that apply to that code.\n"
+      "content": "Copyright 2018-2020 Raffaello Giulietti\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in\nall copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN\nTHE SOFTWARE.\n"
     },
     "1e2b7ade3fb228130408b9990cae6a7618eb314c75aa0b164bfe485d9d9756ee": {
       "bytes": 1472,
@@ -6411,6 +6411,11 @@
       "bytes": 1067,
       "encoding": "utf8",
       "content": "Copyright (c) 2019-2021 Tower Contributors\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.\n"
+    },
+    "59067508e44346bf93dc9c5e4d673a67ecd77988c2020bb5e0f8667eb199f396": {
+      "bytes": 3228,
+      "encoding": "utf8",
+      "content": "MIT License\n\nCopyright (c) 2024 Werner Randelshofer, Switzerland.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n\n------\nThis is a Java port of Daniel Lemire's fast_float project.\nThis project provides parsers for double, float, BigDecimal and BigInteger values.\n\n## Copyright\n\nCopyright © 2024 Werner Randelshofer, Switzerland.\n\n## Licensing\n\nThis code is licensed under MIT License.\nhttps://github.com/wrandelshofer/FastDoubleParser/blob/522be16e145f43308c43b23094e31d5efcaa580e/LICENSE\n(The file 'LICENSE' is included in the sources and classes Jar files that are released by this project\n- as is required by that license - see FastDoubleParser-LICENSE.)\n\nSome portions of the code have been derived from other projects.\nAll these projects require that we include a copyright notice, and some require that we also include some text of their\nlicense file.\n\nfast_double_parser, Copyright (c) 2022 Daniel Lemire. Boost Software License.\nhttps://github.com/lemire/fast_double_parser\nhttps://github.com/lemire/fast_double_parser/blob/07d9189a8fb815fe800cb15ca022e7a07093236e/LICENSE.BSL\n(The file 'LICENSE.BSL' is included in the sources and classes Jar files that are released by this project\n- as is required by that license - see FastDoubleParser-ThirdParty-LICENSE.)\n\nfast_float, Copyright (c) 2021 The fast_float authors. MIT License.\nhttps://github.com/fastfloat/fast_float\nhttps://github.com/fastfloat/fast_float/blob/cc1e01e9eee74128e48d51488a6b1df4a767a810/LICENSE-MIT\n(The file 'LICENSE-MIT' is included in the sources and classes Jar files that are released by this project\n- as is required by that license - see FastDoubleParser-ThirdParty-LICENSE.)\n\nbigint, Copyright 2020 Tim Buktu. 2-clause BSD License.\nhttps://github.com/tbuktu/bigint/tree/floatfft\nhttps://github.com/tbuktu/bigint/blob/617c8cd8a7c5e4fb4d919c6a4d11e2586107f029/LICENSE\nhttps://github.com/wrandelshofer/FastDoubleParser/blob/39e123b15b71f29a38a087d16a0bc620fc879aa6/bigint-LICENSE\n(We only use those portions of the bigint project that can be licensed under 2-clause BSD License.)\n(The file 'bigint-LICENSE' is included in the sources and classes Jar files that are released by this project\n- as is required by that license - see FastDoubleParser-ThirdParty-LICENSE.)\n\n"
     },
     "5ca77347e58205d3b543c04a9c5bdd11d20a9f3108a7b246640edffa999b5f35": {
       "bytes": 17426,
@@ -6477,10 +6482,20 @@
       "encoding": "utf8",
       "content": "MIT License\n\nCopyright (c) 2022 - Present Tauri Apps Contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n"
     },
+    "dbc36f9422a40d58d1a214080583667cfd37d61c2fae1657d981edda2a60727f": {
+      "bytes": 4578,
+      "encoding": "utf8",
+      "content": "# FastDoubleParser\n\nThis is a Java port of Daniel Lemire's fast_float project.\nThis project provides parsers for double, float, BigDecimal and BigInteger values.\n\nCopyright (c) Daniel Lemire\n\nBoost Software License - Version 1.0 - August 17th, 2003\n\nPermission is hereby granted, free of charge, to any person or organization\nobtaining a copy of the software and accompanying documentation covered by\nthis license (the \"Software\") to use, reproduce, display, distribute,\nexecute, and transmit the Software, and to prepare derivative works of the\nSoftware, and to permit third-parties to whom the Software is furnished to\ndo so, all subject to the following:\n\nThe copyright notices in the Software and this entire statement, including\nthe above license grant, this restriction and the following disclaimer,\nmust be included in all copies of the Software, in whole or in part, and\nall derivative works of the Software, unless such copies or derivative\nworks are solely in the form of machine-executable object code generated by\na source language processor.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT. IN NO EVENT\nSHALL THE COPYRIGHT HOLDERS OR ANYONE DISTRIBUTING THE SOFTWARE BE LIABLE\nFOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,\nARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.\n\n------\nThird-party license for\nfast_float, Copyright (c) 2021 The fast_float authors. MIT License.\nhttps://github.com/fastfloat/fast_float\nhttps://github.com/fastfloat/fast_float/blob/35d523195bf7d57aba0e735ad6eba1e6f71ba8d6/LICENSE-MIT\n\nMIT License\n\nCopyright (c) 2021 The fast_float authors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n------\nThird-party license for\nbigint, Copyright 2020 Tim Buktu. 2-clause BSD License.\nhttps://github.com/tbuktu/bigint/tree/floatfft\nhttps://github.com/tbuktu/bigint/blob/617c8cd8a7c5e4fb4d919c6a4d11e2586107f029/LICENSE\nhttps://github.com/wrandelshofer/FastDoubleParser/blob/39e123b15b71f29a38a087d16a0bc620fc879aa6/bigint-LICENSE\n(We only use those portions of the bigint project that can be licensed under 2-clause BSD License.)\n\n2-clause BSD License\n\nCopyright 2022 Tim Buktu\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions\nare met:\n\n1. Redistributions of source code must retain the above copyright notice, this\n   list of conditions and the following disclaimer.\n\n2. Redistributions in binary form must reproduce the above copyright notice,\n   this list of conditions and the following disclaimer in the documentation\n   and/or other materials provided with the distribution.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS “AS IS” AND\nANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED\nWARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE\nDISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE\nFOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL\nDAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR\nSERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER\nCAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,\nOR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE\nOF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.\n"
+    },
     "dd87e27dfbaa888cb77ea34592648a7743636b8dce07e49543bddda0fcfc73bc": {
       "bytes": 1063,
       "encoding": "utf8",
       "content": "Copyright (c) 2016-2026 Sean McArthur\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in\nall copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN\nTHE SOFTWARE.\n\n"
+    },
+    "e6aef1c0f4cf5b0f802c16b31fce309b3c3737450b93c40d6291bf6540aae3d1": {
+      "bytes": 1616,
+      "encoding": "utf8",
+      "content": "# Jackson JSON processor\n\nJackson is a high-performance, Free/Open Source JSON processing library.\nIt was originally written by Tatu Saloranta (tatu.saloranta@iki.fi), and has\nbeen in development since 2007.\nIt is currently developed by a community of developers.\n\n## Copyright\n\nCopyright 2007-, Tatu Saloranta (tatu.saloranta@iki.fi)\n\n## Licensing\n\nJackson 2.x core and extension components are licensed under Apache License 2.0\nTo find the details that apply to this artifact see the accompanying LICENSE file.\n\n## Credits\n\nA list of contributors may be found from CREDITS(-2.x) file, which is included\nin some artifacts (usually source distributions); but is always available\nfrom the source code management (SCM) system project uses.\n\n## FastDoubleParser\n\njackson-core bundles a shaded copy of FastDoubleParser <https://github.com/wrandelshofer/FastDoubleParser>.\nThat code is available under an MIT license <https://github.com/wrandelshofer/FastDoubleParser/blob/main/LICENSE>\nunder the following copyright.\n\nCopyright © 2023 Werner Randelshofer, Switzerland. MIT License.\n\nSee FastDoubleParser-LICENSE and also FastDoubleParser-ThirdParty-LICENSE for details of other source code\nincluded in FastDoubleParser and the licenses and copyrights that apply to that code.\n\n## Schubfach\n\njackson-core bundles a copy of the Schubfach number writing code <https://github.com/c4f7fcce9cb06515/Schubfach>.\nThat code is available under an MIT license <https://github.com/c4f7fcce9cb06515/Schubfach/blob/master/todec/LICENSE>\nunder the following copyright.\n\nCopyright 2018-2020 Raffaello Giulietti\n\nSee Schubfach-LICENSE.\n"
     },
     "fea1d5bf3dd71605ce5d7d2ff695c1837e914c77195e523a86b5391716477960": {
       "bytes": 1104,

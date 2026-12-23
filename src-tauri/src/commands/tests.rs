@@ -1199,6 +1199,7 @@ fn classify_connect_error_maps_method_not_offered_key_unreadable_and_agent_unava
         AuthError::MethodNotOffered("publickey".into()),
         AuthError::MultiFactorRequired("publickey".into()),
         AuthError::KeyUnreadable("x".into()),
+        AuthError::LegacyPemUnreadable,
         AuthError::AgentUnavailable("x".into()),
         AuthError::AgentNoIdentities("x".into()),
     ] {
@@ -2257,8 +2258,8 @@ fn ui_settings_dto_serializes_with_the_snake_case_keys_the_frontend_mirrors() {
     );
 }
 
-/// Two shapes that `main.ts` sends are accepted as they are: reading with
-/// `{ patch: null }`, a theme change with `{ patch: { theme } }`.
+/// Two shapes that `state/ui-settings.ts` sends are accepted as they are:
+/// reading with `{ patch: null }`, a theme change with `{ patch: { theme } }`.
 #[test]
 fn ui_settings_patch_accepts_what_the_current_frontend_sends() {
     let read: Option<UiSettingsPatchDto> = serde_json::from_value(serde_json::json!(null)).unwrap();

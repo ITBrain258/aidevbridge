@@ -17,19 +17,20 @@ name: Android
 # signing on macOS).
 #
 # A push or pull request that changes only prose does not build, with the
-# same paths as packages.yml: the docs outside docs/release/ and the Markdown
-# files at the root, except THIRD_PARTY_LICENSES.md, which the license
-# selections bind. The store texts in fastlane/ still build. GitHub does not
-# apply path filters to tag pushes: a tag v* always builds. No required check
-# comes from this workflow, so a skipped run blocks no pull request.
-# scripts/release-workflows.test.mjs keeps the lists of both workflows equal.
+# same paths as packages.yml: the docs outside docs/release/, the winget
+# manifests in it and the Markdown files at the root, except
+# THIRD_PARTY_LICENSES.md, which the license selections bind. The store texts
+# in fastlane/ still build. GitHub does not apply path filters to tag pushes:
+# a tag v* always builds. No required check comes from this workflow, so a
+# skipped run blocks no pull request. scripts/release-workflows.test.mjs keeps
+# the lists of both workflows equal.
 on:
   push:
     branches: [main]
     tags: ['v*']
-    paths: ['**', '!docs/**', 'docs/release/**', '!*.md', 'THIRD_PARTY_LICENSES.md']
+    paths: ['**', '!docs/**', 'docs/release/**', '!docs/release/winget/**', '!*.md', 'THIRD_PARTY_LICENSES.md']
   pull_request:
-    paths: ['**', '!docs/**', 'docs/release/**', '!*.md', 'THIRD_PARTY_LICENSES.md']
+    paths: ['**', '!docs/**', 'docs/release/**', '!docs/release/winget/**', '!*.md', 'THIRD_PARTY_LICENSES.md']
   workflow_dispatch:
     inputs:
       release:
@@ -79,7 +80,7 @@ jobs:
       # the rest: it must be one that Gradle published. The distribution it
       # downloads is pinned by distributionSha256Sum in
       # gradle-wrapper.properties.
-      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       - uses: dtolnay/rust-toolchain@59a558e8c538bf4a23bbffa19e5a278b703f2920 # 1.97.1
         with:
           targets: aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android
@@ -141,6 +142,17 @@ jobs:
           else
             printf 'aidevbridge preview build of commit %s.\n\nThis build is for testing and not for distribution. It does not carry the\nthird-party license texts; release builds do, in this folder.\n' "$GITHUB_SHA" > "$assets/README.txt"
           fi
+      # Maven Central answers 429 (too many requests) to some runners, and
+      # Gradle's retries (gradle.properties) run out. With the modules of an
+      # earlier run in place, the build does not ask Maven Central for them. A
+      # release takes them too: Gradle checks each file against
+      # verification-metadata.xml, wherever it comes from.
+      - name: Keep the modules that Gradle downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: gradle-modules-${{ hashFiles('src-tauri/gen/android/gradle/**') }}
+          restore-keys: gradle-modules-
       - name: Build
         run: |
           set -euo pipefail

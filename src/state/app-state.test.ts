@@ -820,6 +820,27 @@ describe("AppState: updateHostSettings (UX spec §7.7)", () => {
 // the occupied tile focused last". A memory, not a search over all tiles: when
 // this tile closes, the chain falls through to the next step, not to some
 // other occupied tile.
+describe("AppState.hostIdOfTile", () => {
+  it("names the host of the tile's session, also when another host's ID starts the same", () => {
+    const s = new AppState();
+    s.upsertHost(host("h1", ["a"]));
+    s.upsertHost(host("h10", ["a"]));
+    s.openSession("h10", "a");
+    s.openSession("h1", "a");
+    expect(s.tiles.map((tile) => s.hostIdOfTile(tile.id))).toEqual(["h10", "h1"]);
+  });
+
+  it("is null without a tile and for a closed one", () => {
+    const s = new AppState();
+    s.upsertHost(host("h1", ["a"]));
+    s.openSession("h1", "a");
+    const id = s.tiles[0].id;
+    s.closeTile(id);
+    expect(s.hostIdOfTile(id)).toBeNull();
+    expect(s.hostIdOfTile(null)).toBeNull();
+  });
+});
+
 describe("AppState: the occupied tile focused last (UX spec §7.9)", () => {
   it("remembers the tile focused last", () => {
     const s = new AppState();

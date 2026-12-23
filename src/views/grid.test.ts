@@ -2767,7 +2767,7 @@ describe("mountGrid: silent reattach (UX spec §5.5)", () => {
   // `kill-session` and a `new-session` of the same name: the probe after the
   // loss reads the list again, and a new session now has that name. A
   // reattach by name would attach the tile to it. The name is never the
-  // identity (`replacedSince` in `grid.ts`): the old session has ended.
+  // identity (`replacedSince` in `app-state.ts`): the old session has ended.
   describe("a new session of the same name", () => {
     const bound = { name: "s1", sessionId: 1, serverPid: 50, serverStartTime: 1000 };
     const bindOld = (state: AppState): void => state.setSessionRecords("h1", [bound]);
@@ -4347,6 +4347,17 @@ describe("UI v2: tiles and the empty state (UI v2 spec §8, §10)", () => {
     state.openSession("h1", "b");
     expect(el.querySelectorAll(".tile.focused")).toHaveLength(1);
     expect(el.querySelectorAll('.tile[aria-current="true"]')).toHaveLength(1);
+  });
+
+  it("a tile is a group named after its session and host, and follows a new name of the host", () => {
+    const state = stateWithTiles(["a", "b"]);
+    const el = document.createElement("div");
+    mount(el, state);
+    const groups = () => tilesByPosition(el).map((tile) => [tile.getAttribute("role"), tile.getAttribute("aria-label")]);
+    expect(groups()).toEqual([["group", "a on vm-1"], ["group", "b on vm-1"]]);
+    const { hostname, port, user, keyPath, authKind } = state.hosts[0];
+    state.updateHostSettings("h1", { label: "renamed", hostname, port, user, keyPath, authKind });
+    expect(groups()).toEqual([["group", "a on renamed"], ["group", "b on renamed"]]);
   });
 
   it("shows the agent status pill between title and host and hides it while input is locked", () => {

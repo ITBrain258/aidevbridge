@@ -8,11 +8,11 @@ export interface SshConfigHost {
   hostname: string | null;
   user: string | null;
   port: number | null;
-  /** From the `IdentityFile` directive, with a leading `~/` already
-   * resolved. `null` when the directive is missing (or its `~/` cannot be
-   * resolved). Without this field every chosen suggestion would lose its key
-   * and silently fall back to ssh-agent -- a service that is DISABLED by
-   * default on Windows 11 (spec 2026-07-25 §8.4). */
+  /** The first `IdentityFile` that exists, else the first, with a leading
+   * `~/` already resolved. `null` without a usable one. Without this field
+   * every chosen suggestion would lose its key and silently fall back to
+   * ssh-agent -- a service that is DISABLED by default on Windows 11
+   * (spec 2026-07-25 §8.4). */
   identity_file: string | null;
 }
 

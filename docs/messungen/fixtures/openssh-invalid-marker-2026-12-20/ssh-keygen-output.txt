@@ -1,0 +1,32 @@
+### /usr/bin/ssh-keygen
+## -F 192.0.2.20
+# Host 192.0.2.20 found: line 3 
+192.0.2.20 ssh-ed25519 <key>
+## -R 192.0.2.20
+<file>:1: invalid line
+<file>:2: invalid line
+<file> is not a valid known_hosts file.
+Not replacing existing known_hosts file because of errors
+# Host 192.0.2.20 found: line 3
+exit=0
+## after:
+@x,192.0.2.20 ssh-ed25519 <key>
+@revoked,192.0.2.20 ssh-ed25519 <key>
+192.0.2.20 ssh-ed25519 <key>
+198.51.100.1 ssh-ed25519 <key>
+### /c/Windows/System32/OpenSSH/ssh-keygen.exe
+## -F 192.0.2.20
+# Host 192.0.2.20 found: line 3 
+192.0.2.20 ssh-ed25519 <key>
+## -R 192.0.2.20
+<file>:1: invalid line
+<file>:2: invalid line
+<file> is not a valid known_hosts file.
+Not replacing existing known_hosts file because of errors
+# Host 192.0.2.20 found: line 3
+exit=0
+## after:
+@x,192.0.2.20 ssh-ed25519 <key>
+@revoked,192.0.2.20 ssh-ed25519 <key>
+192.0.2.20 ssh-ed25519 <key>
+198.51.100.1 ssh-ed25519 <key>

@@ -614,11 +614,10 @@ textarea,
   display: none;
 }
 
-/* The switch in the top bar opens and closes the drawer: neither the
-   collapse button in the foot nor the icon rail has a job here. With the
-   rail out of the box tree, `#app.compact` keeps its single column. */
-#app.compact .sb-collapse,
-#app.compact .sb-rail {
+/* The switch in the top bar opens and closes the drawer: the collapse
+   button in the foot has no job here. The icon rail has none either;
+   `main.ts` does not show it in this view. */
+#app.compact .sb-collapse {
   display: none;
 }
 
@@ -628,10 +627,6 @@ textarea,
    no way to get it back. Ctrl+Shift+B still collapses and expands. */
 #app.sidebar-no-rail .sb-collapse {
   display: none;
-}
-
-#app.compact.sidebar-rail {
-  grid-template-columns: 1fr;
 }
 
 /* On the phone every tile is narrow, and it cannot get wider: the "narrow"
@@ -3793,7 +3788,7 @@ input.terminal-search-input:not([type="checkbox"]):not([type="radio"]) {
   margin-top: var(--ab-space-6);
 }
 
-/* Global error notice (`mountGlobalErrorBanner` in main.ts) for messages
+/* Global error notice (`views/error-banner.ts`) for messages
    that no tile and no host notice can show: terminal errors from the grid
    (`GridOptions.onTerminalError`), failed session actions such as
    `create_session`, and others (`showGlobalError`). */
@@ -5292,6 +5287,21 @@ input.terminal-search-input:not([type="checkbox"]):not([type="radio"]) {
   .tile-split:hover::after,
   .tile-split--dragging::after {
     background-color: Highlight;
+  }
+
+  /* The outline of a tile is transparent at rest, and here the browser
+     draws it all the same: without a rule of its own the focused tile looks
+     like the others. */
+  .tile.focused {
+    outline-color: Highlight;
+    outline-style: dashed;
+  }
+
+  /* Here the browser puts every text on an opaque plate as high as its font.
+     The plate of the reason would cut into the letters of the name above it;
+     a positioned name is painted after it. */
+  .row-lane-main {
+    position: relative;
   }
 
   /* The browser gives GrayText only to a native `disabled` button; the

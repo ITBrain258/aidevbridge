@@ -242,6 +242,25 @@ Die Sessionliste lädt nur bei einer neuen Kontrollgeneration neu (nach einer
 Reparatur), nicht bei jedem Zustandswechsel. Veraltet ist sie nur bei
 `degraded`, `reconnecting` und `authentication_required`.
 
+**Addendum of 2026-12-22 (sessions of other devices, E9a and Z3.6 of the
+roadmap):** The list of the app's own socket is also loaded again when a
+complete poll shows an unknown session ID or a new tmux server, as on the
+default socket (default socket spec §6.3). The poll still adds no row by
+itself, and no tile opens for the new session. For a
+list loaded this way, on either socket:
+
+- **It closes no tile.** It is not written for a socket when a session in a
+  tile is missing from it or is another one now. Tiles go by the session's
+  name, so this also holds for a session that was renamed. Every other list
+  is written as before: after "Reload sessions", a new connection, a create or
+  kill, a lost terminal connection, a repaired control connection and the
+  switch "Show tmux sessions".
+- **It shows no error.** When it fails, the app tries again.
+- **Rhythm:** at most every 10 s per host, counted from the end of the last
+  one. The wait doubles while the same news stay, up to 80 s.
+
+A session that only ended keeps its row, "Ended", until the next list.
+
 ### 5.3 Selbstreparatur der Steuerung (V-04)
 
 - **Auslöser:** Ereignis `degraded` für einen Host, dessen Terminalverbindung

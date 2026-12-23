@@ -16,13 +16,13 @@
     "features": [
       "tauri/custom-protocol"
     ],
-    "product_version": "0.3.17"
+    "product_version": "0.3.19"
   },
   "base_selection": {
     "path": "docs/release/license-selection.windows-x64.json",
     "selection_id": "aidevbridge-windows-x64-2026-10-20",
-    "bytes": 1067135,
-    "sha256": "160075e6a665e8666dbe8f28f8811f95b61da7234539e917bf13dda4bc594162"
+    "bytes": 1069083,
+    "sha256": "c2395b49c0a4deb6536f071b9249ba7ab04e2cdb23fd0b05ac5502aa5fcb5b33"
   },
   "method": [
     "Start from the reviewed Windows x64 selection. Every cargo package of the Android graph that the Windows selection covers keeps its decision, selected license and texts; only role, features and platform-specific wording change.",
@@ -391,8 +391,8 @@
     },
     "gradle_lockfile": {
       "path": "src-tauri/gen/android/app/gradle.lockfile",
-      "bytes": 276205,
-      "sha256": "76e93c3f44fa26a64d0e08fe14afaaa0ecfa1f15344068cb2623fec209f99ccd",
+      "bytes": 275280,
+      "sha256": "7c6a34e427b6d7f6b519a17dbd4bd267974f1374ccd8cafe58c454d517f23731",
       "runtime_classpath": "universalReleaseRuntimeClasspath",
       "libraries": 84
     }
@@ -1890,11 +1890,11 @@
       "maven:androidx.viewpager2:viewpager2:1.0.0",
       "maven:androidx.viewpager:viewpager:1.0.0",
       "maven:androidx.webkit:webkit:1.18.0",
-      "maven:com.fasterxml.jackson.core:jackson-annotations:2.15.3",
-      "maven:com.fasterxml.jackson.core:jackson-core:2.15.3",
-      "maven:com.fasterxml.jackson.core:jackson-databind:2.15.3",
-      "maven:com.fasterxml.jackson.datatype:jackson-datatype-json-org:2.15.3",
-      "maven:com.fasterxml.jackson:jackson-bom:2.15.3",
+      "maven:com.fasterxml.jackson.core:jackson-annotations:2.18.13",
+      "maven:com.fasterxml.jackson.core:jackson-core:2.18.13",
+      "maven:com.fasterxml.jackson.core:jackson-databind:2.18.13",
+      "maven:com.fasterxml.jackson.datatype:jackson-datatype-json-org:2.18.13",
+      "maven:com.fasterxml.jackson:jackson-bom:2.18.13",
       "maven:com.google.android.material:material:1.14.0",
       "maven:com.google.errorprone:error_prone_annotations:2.15.0",
       "maven:com.google.guava:listenablefuture:1.0",

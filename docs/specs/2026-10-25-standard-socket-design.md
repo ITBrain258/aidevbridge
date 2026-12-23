@@ -202,7 +202,9 @@ vom 13.09.).
 - **Neue Sessions:** Zeigt das Inventar des Standard-Sockets eine
   unbekannte Session-ID oder einen neuen Server, lädt die App die Liste dieses
   Sockets neu, höchstens alle 10 s je Host. Das löst für den Standard-Socket
-  UX-Spec §5.2 ab; der eigene Socket bleibt bei §5.2.
+  UX-Spec §5.2 ab; der eigene Socket bleibt bei §5.2. (Since 2026-12-22 the
+  own socket does the same, and a list loaded for this closes no tile and shows no error:
+  addendum to UX spec §5.2.)
 - Die Frist von 5 s gilt für alles zusammen, der eigene Socket zuerst. Ein
   zweites Inventar samt Titeln kostet unter vier flutenden Kacheln 0,17 s im
   Median und 0,04 s im p95 je Abfrage

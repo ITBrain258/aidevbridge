@@ -1,6 +1,6 @@
 # aidevbridge: status and open points
 
-**Status:** Version `0.3.17` of 2026-12-19 (tag `v0.3.17` on `fb84233`, PR #154).
+**Status:** Version `0.3.19` of 2026-12-22 (tag `v0.3.19` on `0069c54`, PR #184).
 
 What each release brought is in the [CHANGELOG](../CHANGELOG.md). `main` is
 protected by a ruleset. Since 2026-11-15 pure prose may go straight to `main`;
@@ -36,29 +36,34 @@ The full German text of each point, as of 2026-12-08, is in the
 | 2 | First release and repository security | done | `v0.2.0` on 2026-10-22; nothing open. |
 | 3 | Status source | done | Grok is measured again only if it comes back. |
 | 4 | M2 gate (reconnect) | done | Accepted on 2026-10-24; self-healing only for keys and ssh-agent. |
-| 5 | M3 and Windows polish | open | Log file (Z3.10) built in train D ([spec](specs/2026-12-19-log-file-design.md)), not yet released; winget (Z3.11) open. |
+| 5 | M3 and Windows polish | open | The log file (Z3.10, [spec](specs/2026-12-19-log-file-design.md)) shipped with 0.3.18; its mode 0600 and the file name of a crash were corrected on 2026-12-22 (PR #175). winget (Z3.11): the manifests for 0.3.19 are written and validated ([publishing](winget-publishing.md)); left are the install from the README alone and the submission to `winget-pkgs`, which runs under the maintainer's account. Accepted: two app instances that rotate the log at the same moment can lose the previous file, and their lines cannot be told apart. |
 | 6 | Delivery and licenses | waived | The check of the setup EXE built with NSIS 3.13 is waived (note 7). |
 | 7 | Real acceptance runs | waived | Closed by the maintainer on 2026-12-19 without a detailed run (note 7). The automated window run (P5) takes the appointment's place (D3 of the roadmap after 0.3.16). |
 | 8 | Grid | open | The motion step (step 2) is still open and needs its own plan. |
 | 9 | macOS | waived | The acceptance at the window of a Mac (macOS spec §9) is waived (note 7); the Mac parts of Z3.4 and Z3.7 would get the CI build and install test only, the window stays unverified. |
 | 10 | Review of 2026-10-26 | done | Hand acceptance §10 is waived (note 7); U1 and U2 stand. The `#` rule and U5 stay as built (D4 of the roadmap after 0.3.16, 2026-12-19). |
 | 11 | Android | deferred | The device test of `STALL_TIMEOUT` is waived (note 7); the Play Console steps wait for testers. |
-| 12 | Dependencies | open | Vite 8.3.8 for GHSA-p4f5-76q4-ffq7 shipped with 0.3.17 (PR #152, train A1); Dependabot #23 is fixed. Jackson 2.18.11 (Z1.5) comes without a device test (D5). |
+| 12 | Dependencies | open | Jackson on Android is at 2.18.13 since 0.3.19 (PR #176, Z1.5, without a device test, D5), and `audit.yml` checks the Android libraries against OSV. parse5 8.1.1 for GHSA-wp8c-jm64-5g84 (PR #177) is only in the test environment. Open: whether to leave the 2.18 line, see the note. |
 | 13 | Review of 2026-11-03, deferred | deferred | None until `IdentityAgent` (Z3.4) or Linux packages (Z4.8) bring it back; the macOS part is hand acceptance §11 step 5. |
-| 14 | Review of 2026-11-07 | open | Removing an old host key in the desktop app is built ("Remove old key", Z3.8, train D, PR #159, [spec](specs/2026-12-19-remove-old-host-key-design.md)); not yet released. The wildcards come next; the removal keeps pattern lines until then. Open, older than Z3.8: `lookup` reads a line whose first field starts with an unknown `@` word (`@revoked,host`) as a plain entry, while OpenSSH, by its source, skips it as an invalid marker; to be measured before it changes. After a removal, a `@revoked` line of the presented type still refuses a new key, and the notice then offers the button once more (a second click says there is nothing to remove); and a `@revoked` line added while the host key question is open gives the changed-key text instead of the revocation text. |
-| 15 | Review of 2026-11-10 | open | A host key of another type is refused as by OpenSSH, "Trust and continue" is locked for 0.7 s, and `known_hosts` is read again before the append (Z3.12, train D, [measurement](messungen/messung-2026-12-19-openssh-other-key-type.md)); not yet released. The GitHub setting "Keep my email addresses private" is on since 2026-12-08. |
+| 14 | Review of 2026-11-07 | open | Removing an old host key in the desktop app ("Remove old key", Z3.8, [spec](specs/2026-12-19-remove-old-host-key-design.md)) shipped with 0.3.18; the wildcards come next, and the removal keeps pattern lines until then. PR #175 and #172 settled most notes of the release review of 2026-12-21. Left for the maintainer: a host known only by a `@revoked` line of the presented type for another key is refused, where OpenSSH asks; with it hangs that the refusal reason looks only at the key type presented, so the button can be missing where a removal would help. Also left: the symbolic-link test runs only on Unix, and a removal in the "Add host" dialog does not settle a saved host with the same address. |
+| 15 | Review of 2026-11-10 | open | A host key of another type is refused as by OpenSSH, "Trust and continue" is locked for 0.7 s, and `known_hosts` is read again before the append (Z3.12, train D, [measurement](messungen/messung-2026-12-19-openssh-other-key-type.md)); shipped with 0.3.18. The GitHub setting "Keep my email addresses private" is on since 2026-12-08. Note of the release review of 2026-12-21: the `sk-*` key types count as known for the refusal but are never negotiated, so a host known only by such a line is refused instead of asked. |
 | 16 | Review of 2026-11-13 | open | Shift+F10 with "Screen reader support" stays as it behaves today (D4); the screen reader test is waived (note 7). Left: the low-priority items of the note. |
 | 17 | Sidebar and backgrounds (spec 2026-11-14) | waived | The six window checks of spec §7 (hand acceptance §12) are waived (note 7). |
 | 18 | Status display and host toolbar (spec 2026-11-14) | waived | The window checks of spec §8 are waived (note 7). |
 | 19 | First run (spec 2026-11-15) | waived | The five window checks of spec §10 (hand acceptance §12) are waived (note 7). |
 | 20 | CodeQL for Rust | done | Own workflow since PR #130 (2026-12-10); of the first 19 Rust alerts, PR #132 fixed the one in shipped code and the other 18 are closed with a reason (see the note). |
-| 21 | Review of 2026-11-28 | open | Two test gaps and a latent Windows case are left; option C needs its own spec. |
+| 21 | Review of 2026-11-28 | open | One test gap and a latent Windows case are left; option C needs its own spec. |
 | 22 | "New session" dialog (spec 2026-12-06) | open | The checks at the real window, on an Android device and with a screen reader are waived (note 7); the dot-name rule (spec §9 item 5) stays as built (D4). Left: the test gaps of the note. |
 | 23 | Hosts on macOS and Windows (spec 2026-12-12) | open | Shipped with 0.3.14. Windows hosts work through psmux 3.4.0 and one PowerShell worker per connection (PR #139, spec §10): the session list with Claude's status, folders, a new folder, a new session, a terminal by name, ending a session, and the host check. Since PR #146 the host check warns about an SSH account with administrator rights instead of blocking it, and no command refuses such an account (spec §5, §10.5; the maintainer's decision of 2026-12-14). macOS hosts work as Linux hosts do, with the process facts from `ps` and `lsof` (PR #140 and #145, spec §11 and §12); the start time to the second was accepted on 2026-12-14. tmux 3.8 and 3.8a are measured versions (PR #144). The texts, the README and the host guide name all three systems (PR #146). A final check on 2026-12-14 (PR #148, spec §13, [report](messungen/messung-2026-12-14-host-platforms-final-check.md)) ran everything again on all four test hosts, also on the tmux 3.3a VM that was missing for phases 3b and 4, and fixed six findings, five in the app and one in a test, shipped with 0.3.15: on Windows a program installed after the connection began was not found (psmux after "Check again"), and an ended program whose child kept its output open could cost the worker; on macOS the scripts found `ps`, `date` and `lsof` through the account's `PATH`, the pane details took longer than their second from about eight panes on, and the host check tested `TMPDIR` for the socket folder; the stall test now fills the ack window on a Mac, where the guard works. The hand acceptance with keyboard and screen reader on both systems is waived (note 7). Open: the attach confirmation and the history when a Windows terminal opens; Codex and Grok on Windows; Apple silicon and Homebrew's tmux; a password or ssh-agent sign-in on a Mac or a Windows host; the review notes at the report's end (the worker's own operations without a time limit on the host, the worker's slot, its start line, session options set once). Since 2026-12-19 the social preview, the Play feature graphic, the store descriptions and the repository description name all three systems as well; the social preview is uploaded by hand in the repository settings. See the [plan](plans/2026-12-12-host-platforms.md). |
 | 24 | Links over several rows | waived | OSC 8 links on tmux 3.6, shipped with 0.3.13; the Ctrl+click on a wrapped link in the app window by hand is waived (note 7). |
 | 25 | Appearance: six themes (spec 2026-12-14) | done | Shipped with 0.3.16 (PR #150). The decisions of [spec](specs/2026-12-14-appearance-themes-design.md) §2 are the author's; the maintainer let the work merge and ship without answering them one by one, and kept them as shipped on 2026-12-19 (D4). The hand check of the page and the five new terminal palettes (hand acceptance §1 and the Narrator step) is waived (note 7). |
 | 26 | Shift+Enter | done | Shift+Enter sends `ESC CR`, so Claude Code and Codex start a new line (PR #153, shipped with 0.3.17). Measured on all four test hosts; the maintainer chose `ESC CR` (see the note). |
-| 27 | Newest tmux versions (train B) | open | tmux 3.5a, 3.6a, 3.6b and 3.7 to 3.7c are measured on a fresh CI runner and admitted, each for its exact `tmux -V` answer (PR #156, [report](messungen/messung-2026-12-19-tmux-newest.md)); with them every release from 3.5a on counts. The tmux packages of Debian 13, Ubuntu 24.04 and 26.04, Fedora 44, Alpine and Arch answer with a measured version. Not yet released. Open: OSC 8 links with these versions, and the live run on the test VMs before the release. |
+| 27 | Newest tmux versions (train B) | open | Every tmux release from 3.5a to 3.8a is measured and admitted, each for its exact `tmux -V` answer (PR #156, [report](messungen/messung-2026-12-19-tmux-newest.md)), shipped with 0.3.18; the live run of 2026-12-20 on all four test hosts passed ([report](messungen/messung-2026-12-20-live-run-main.md)). Open: OSC 8 links with these versions. The attach asks for links by the installed `tmux -V`, so an installed 3.6 also asks a default-socket server of another version for them. |
+| 28 | Safety net in place of the hand checks (train C) | open | Built on 2026-12-22: a weekly early warning that compares the measured agent signals with the newest releases (PR #171), and a check of the built interface in a headless browser in CI (P4, PR #173). Open: the new measurement of the signals on a host, and the automated window run (P5). |
+| 29 | CI without reruns by hand | open | Since 2026-12-22 a workflow reruns jobs that never got a runner, and the Android build caches its Gradle modules (PR #169). Both work: the rerun first helped PR #172, and `main` loads the cache. Left: after four attempts without a runner a hand is needed again (PR #176), and a cold cache still downloads, so issue #163 (HTTP 429 from Maven Central) is rarer but not gone. |
+| 30 | Hosts from `~/.ssh/config` (Z3.5) | done | The suggestions follow `Include`, `Host *`, the lines before the first `Host` and several `IdentityFile` lines (PR #174); `Match` stays unread ([limits](guide/limits.md)). |
+| 31 | Sessions of other devices (Z3.6) | done | A session started elsewhere on the own socket appears by itself, without opening or closing a tile (PR #181, addendum to UX spec §5.2). Shipped with 0.3.19, after a check in the app window against all four test hosts ([report](messungen/messung-2026-12-22-live-run-main.md)); small limits in the note. |
+| 32 | "Done" hint (Z4.2) | decision | [Proposal](specs/2026-12-22-done-hint-design.md), not built. Missing: how often an agent shows Idle in the middle of its work, measured on a host, and three answers (§6). |
 
 ## Notes
 
@@ -73,8 +78,7 @@ The full German text of each point, as of 2026-12-08, is in the
   [accepted](messungen/messung-2026-10-25-m31-abnahme.md); the status query
   reads the default socket in the form of the tmux in `PATH`
   ([limits](guide/limits.md)). The log file (E12: settings folder,
-  2 × 1 MB, host IDs and error codes only) is built
-  ([spec](specs/2026-12-19-log-file-design.md)): it logs codes, connects and
+  2 × 1 MB, host IDs and error codes only) logs codes, connects and
   disconnects, not russh's own output, and the commands that answer with
   plain text log `code=text`. Open: a global diagnostic text, winget,
   signing once there are users (E11, Z4.9). A new logo waits on `feat/new-logo`.
@@ -128,8 +132,8 @@ The full German text of each point, as of 2026-12-08, is in the
   also settles U5. U1 (the ZIP keeps the WiX and NSIS sources) and U2 (Apple
   signing in a job of its own) stand unless the maintainer objects. The `#`
   rule for the working directory
-  ([measurement](messungen/messung-2026-10-26-tmux-cwd-format.md)) awaits his
-  confirmation; tmux 3.1 to 3.3 are unmeasured (Z3.1), and the hand acceptance
+  ([measurement](messungen/messung-2026-10-26-tmux-cwd-format.md)) stays as
+  built (D4); tmux 3.1 to 3.3 are unmeasured (Z3.1), and the hand acceptance
   has no case with `[`. `integration_default_socket.rs` needs tmux 3.3a or 3.6
   (CI has 3.4).
 - **11.** Play Console: the closed test with 12 testers over 14 days
@@ -148,15 +152,12 @@ The full German text of each point, as of 2026-12-08, is in the
   and ecdsa 0.17.1 for RUSTSEC-2026-0662 shipped with 0.3.12 inside the
   release pull request #133, an exception to this rule: the audit found the
   advisory during the release. `vendor/russh/Cargo.lock` (upstream's file,
-  not used by this workspace) still names the old versions. Dependabot #23
-  of 2026-12-17: Vite 8.3.6, GHSA-p4f5-76q4-ffq7, critical. It hit only a
-  Vite dev server that the network can reach, here only while
-  `TAURI_DEV_HOST` is set (`tauri android dev`). PR #152 (2026-12-19)
-  updated Vite to 8.3.8 and rolldown to 1.2.19, with the license records
-  rebound; the built frontend stayed byte for byte the same, and Dependabot
-  marked #23 fixed. Open:
-  Jackson 2.15.3 on Android (not reachable,
-  [`SECURITY.md`](../SECURITY.md)); Tauri v3 and
+  not used by this workspace) still names the old versions. Jackson
+  2.18.13 instead of the 2.18.11 of D5, because 2.18.12 and 2.18.13 fix
+  advisories. Two medium ones, GHSA-wvjw-39xc-4jxc and GHSA-qfgh-52x5-cx93,
+  are fixed in 2.21.10 and 2.23.1 but not in the 2.18 line; the new audit
+  job turns red once OSV lists them for 2.18.13. Open: that decision;
+  Tauri v3 and
   TypeScript 7 (upstream); Rust 1.99 when a crate needs it; 22 scripts with
   `// @ts-nocheck`. A comment on Eugeny/russh#806 (the second close case of
   our [patch](../vendor/russh/AGENTBRIDGE-PATCH.md)) is held back since 2026-11-15.
@@ -175,9 +176,13 @@ The full German text of each point, as of 2026-12-08, is in the
   2026-11-13). Also open: build target `safari15.5`/`chrome105` with a new
   license record; the full license check also when own sources change;
   CHANGELOG entries per pull request; the approval for `android-release`;
-  split `main.ts` into controllers with teardown; one error type for the
+  split the rest of `main()` (five pieces are out since PR #180; connecting,
+  creating and ending sessions, the dialogs, the keyboard actions and the
+  sidebar are left); one error type for the
   commands; `IdentityAgent` (Z3.4); Linux packages (Z4.8); test hosts with
-  more tmux versions and shells (Z3.1).
+  more tmux versions and shells (Z3.1). Low priority: while "Remove old key"
+  rewrites the file, only that saved host is locked, not another one with the
+  same address; its "Retry" can be refused once more for the old key.
 - **15.** Since train D the app refuses a host key of another type as a
   changed key, as OpenSSH does (`check_hostkeys_by_key_or_type`, measured
   with OpenSSH 10.6p2 and 9.5p2); the limit is gone from
@@ -186,7 +191,7 @@ The full German text of each point, as of 2026-12-08, is in the
   ([measurement](messungen/messung-2026-11-16-shell-ausgabe-und-listenfrist.md));
   the concurrent call (Z3.2) needs a measurement on tmux 3.0, 3.3a, 3.4 and
   3.6. "Screen reader support" and the phone view are not checked on real
-  hardware. Merge commits carry the maintainer's own address. Parked:
+  hardware. Parked:
   - Second connection and repair resolve the host name again (round-robin DNS).
   - `close_terminal` may overtake its `open_terminal` (suspected, narrow window).
   - No `[profile.release]`; a change would touch every release EXE.
@@ -204,11 +209,9 @@ The full German text of each point, as of 2026-12-08, is in the
   before the release seen only in a headless browser. Deferred (spec §6): a
   light theme, actions in the icon rail, more display options.
 - **18.** Shipped with 0.3.5 ([spec](specs/2026-11-14-statusanzeige-design.md)).
-  The three unstyled classes went with PR #129; `frozenHostId` stays as the
-  flag "a press is running" for the held-back redraw. Also open:
-  - `sidebar-rail.ts` repeats the host state mapping of `hostIndicator` and,
-    a third time, the focused tile's host lookup; and it still renders in the
-    compact view, where the stylesheet hides it.
+  The rail and the sidebar share one source for a host's state since PR
+  #172; `frozenHostId` stays as the flag "a press is running" for the
+  held-back redraw. Also open:
   - Given up: the UI v2 density gate (four hosts, twenty sessions under
     760 px); with a toolbar per host it takes about 850 px (spec §5).
   - Contrast theme: the word carries the state; the focused tile's row shows
@@ -216,43 +219,19 @@ The full German text of each point, as of 2026-12-08, is in the
   - Not built (spec §7): other words ("Needs input", "Working"), motion on
     "Busy", a stripe on waiting tiles, an overview row, a status filter.
 - **19.** Shipped with 0.3.6 ([spec](specs/2026-11-15-erststart-design.md)).
-  The phone key bar without an open terminal is Z3.9. The tmux line of the
-  host check follows the backend's rule since PR #131 (`tmux_ok`). Small
-  items: "Check again" on a dead connection should offer only
-  "Back"; `MethodNotOffered` compares strings; the password field shows after
-  any agent `auth_rejected`.
-- **20.** The default setup cannot take Rust (the API allows only actions,
-  c-cpp, csharp, go, java-kotlin, javascript-typescript, python, ruby and
-  swift). On 2026-12-10, on the maintainer's yes ("test and validate, take it
-  back if it was not sensible"), the default setup was switched off and PR
-  #130 merged (d165e6b): `.github/workflows/codeql.yml` analyses actions,
-  JavaScript/TypeScript and Rust without a build, with the default setup's
-  categories and query suite. Checked on the first run on `main`: all three
-  analyses uploaded without error; JavaScript/TypeScript kept its 27 results,
-  and the 27 dismissed alerts stayed dismissed; Rust took 9 minutes. The Rust
-  extractor reads 63 of the 65 files under `src-tauri` without error (2 with
-  one unexpanded `println!` each); the 94 files of `vendor/russh` only
-  without semantic analysis, because their `Cargo.toml` is not a workspace
-  member.
-  - The first Rust run opened 19 alerts (#34–#52), 18 of them in tests or
-    in code our build does not compile:
-    12 in our tests (cleartext logging of test passwords and panic
-    messages, test nonces, the deliberately wrong VM password); 6 in
-    `vendor/russh`: 2 register 3DES behind the feature `cipher-3des`, which
-    our build does not enable (`cargo tree -i des --target all` finds no
-    `des`), 4 are in its tests (3DES, fixed keys and IVs). The one in shipped
-    code is #34, `fresh_attach_nonce` in `commands.rs`, on the path that
-    opens a terminal: the value is a correlation tag for the attach
-    wrapper's `W` line, not a secret (the app passes it to the host as an
-    argument of the wrapper), and the flagged hard-coded value is the `0`
-    fallback for a clock before 1970. On 2026-12-12, on the maintainer's
-    yes: PR #132 takes the tag from 128 random bits, and CodeQL closed #34
-    as fixed; the 16 test alerts are closed as "used in tests", the two
-    3DES ones as "won't fix", each with a comment that points here. The
-    two that PR #145 brought on 2026-12-14 (#53 and #54, fixed nonces in
-    `russh_transport/operation_tests.rs`, a `#[cfg(test)]` module) were
-    closed as "used in tests" on 2026-12-15 by the rule below. No alert is
-    open.
+  The tmux line of the host check follows the backend's rule since PR #131
+  (`tmux_ok`). "Check again" on a lost connection offers only "Back", and
+  the phone key bar hides without an open terminal (Z3.9), both since PR
+  #172. Left: `MethodNotOffered` compares strings; the password field
+  shows after any agent `auth_rejected`, also where a password cannot help,
+  because the backend has one code for both.
+- **20.** `.github/workflows/codeql.yml` analyses actions,
+  JavaScript/TypeScript and Rust without a build (PR #130, 2026-12-10); the
+  default setup cannot take Rust and is off. The Rust extractor reads
+  `vendor/russh` without semantic analysis. Open since 2026-12-22: #55 to #57
+  (`js/bad-code-sanitization`) in `scripts/ui-check` and
+  `scripts/readme-images`, which put their own constants into code for their
+  own headless page; to close as "used in tests" once the maintainer agrees.
   - Rule for new Rust findings: fix in `src-tauri/src`; in tests close as
     "used in tests"; in `vendor/russh` fix only our patch lines, else report
     upstream or close as a false positive.
@@ -272,12 +251,9 @@ The full German text of each point, as of 2026-12-08, is in the
   maintainer's choice of 2026-12-09). Still open:
   - Latent: the `rename` retry on Windows does not help when another process
     also locks the file for reading (no regression).
-  - Test gaps: object fields in the IPC contract test,
-    `a_stalled_session_does_not_take_the_whole_connection_down`.
-  - Found in the review of PR #128 (older): russh reads only AES-128-CBC in a
-    legacy encrypted PEM key; a key with DES-EDE3-CBC or AES-256-CBC (for
-    example PuTTYgen's plain RSA export) is parsed as plain PKCS#1 and gets a
-    misleading message.
+  - Test gap: `a_stalled_session_does_not_take_the_whole_connection_down`.
+    The IPC contract test checks the fields of object arguments since PR
+    #170, except for the patch of `ui_settings`.
 - **22.** Variant A and "New folder"
   ([spec](specs/2026-12-06-sitzungsdialog-design.md) §10) shipped with 0.3.10;
   the maintainer accepted it in a browser preview, and it was checked at a
@@ -287,207 +263,63 @@ The full German text of each point, as of 2026-12-08, is in the
   after "denied" that nothing was created. Spec §9 item 5, a leading dot
   that switches on "Show hidden entries" by itself, stays as built (D4 of
   the roadmap after 0.3.16, 2026-12-19).
-- **24.** Reported by the maintainer on 2026-12-12 and
-  [measured](messungen/messung-2026-12-12-umbrochene-links.md) the same day.
-  - **Cause:** Claude Code breaks a long URL into rows itself, so xterm sees
-    separate rows, and the WebLinks addon finds only the piece in the row
-    under the pointer. A soft wrap is not affected.
-  - **What Claude Code already sends:** an OSC 8 link with the full URL. tmux
-    3.6 forwards it only to a client with the terminal feature `hyperlinks`,
-    which the app does not request yet.
-  - **The ways to choose from:**
-    - OSC 8: the client asks tmux for `hyperlinks`, and `linkShowsTarget`
-      joins the pieces of a link over several rows. This works only on tmux
-      3.4 or later.
-    - Also a guess from the text for tmux 3.3a and programs without OSC 8.
-      It can join a URL with the next row's first word.
-  - **Chosen:** the OSC 8 way, the same day, measured on both hosts with
-    the change (addendum of the note). The text guess is not built: the
-    maintainer decided on 2026-12-12 that tmux 3.3a needs no way of its own
-    and that the app aims at the newest tmux versions.
-  - **Limits of the change:**
-    - Only a host whose `tmux -V` says 3.6 gets `-T hyperlinks`. 3.4 also
-      forwards OSC 8, but is not measured with it. Versions the app has not
-      measured (`docs/guide/hosts.md`) list their sessions by name only and
-      so never use the bound attach.
-    - The attach by name, used only when the list could not bind a session,
-      stays without `-T`.
-    - xterm still underlines only the row under the pointer; its tooltip
-      names the full target.
-    - A break inside the host name asks first.
-    - A later row that reads like a host name without a scheme still
-      counts; the first row shows the real host.
-  - **Still to check:** a Ctrl+click in the app window, by hand (waived on
-    2026-12-19, note 7).
-- **26.** Reported by the maintainer on 2026-12-19: in a session, Shift+Enter
-  sends the message, where a native terminal starts a new line.
-  - **Cause:** xterm.js 6.0.0 encodes Enter as CR whether Shift is held or
-    not; only Alt gives `ESC CR`. The key handler in `src/terminal.ts`
-    (`attachCustomKeyEventHandler`) passed Shift+Enter on unchanged, so the
-    agent saw a plain Enter.
-  - **Measured** on the Linux VMs (tmux 3.3a, 3.6), the test Mac (tmux 3.8)
-    and the Windows test host (psmux 3.4.0), see
-    `docs/messungen/messung-2026-12-19-shift-enter.md`. `ESC CR` and a line
-    feed both start a new line in Claude Code and Codex; elsewhere neither
-    is harmless everywhere (vi leaves insert mode on `ESC CR`, nano runs
-    Justify on a line feed, bash runs the line on a line feed).
-  - **Decided:** the maintainer chose `ESC CR` everywhere on 2026-12-19, the
-    sequence Claude Code's `/terminal-setup` binds.
-  - **psmux:** 3.4.0 drops the ESC of an `ESC CR` that follows other bytes
-    of the same write, so the app sends `ESC CR` as an input of its own.
-  - **App window:** a debug build against the Windows host, with CDP key
-    events: seven Shift+Enter presses right after typed letters all arrived
-    as Alt+Enter, and Claude Code kept two lines unsent.
-  - **Still to check:** a physical keyboard, WKWebView and Android; Codex on
-    the Mac and on Windows.
+- **24.** Claude Code breaks a long URL into rows itself, and sends an OSC 8
+  link with the full URL; tmux 3.6 forwards it to a client with the feature
+  `hyperlinks`, which the app asks for
+  ([measurement](messungen/messung-2026-12-12-umbrochene-links.md)). A guess
+  from the text is not built (the maintainer's decision of 2026-12-12).
+  Limits:
+  - Only a host whose `tmux -V` says 3.6 gets `-T hyperlinks`; the attach by
+    name, used when the list could not bind a session, stays without it.
+  - xterm underlines only the row under the pointer; its tooltip names the
+    full target. A break inside the host name asks first.
+  - A later row that reads like a host name without a scheme still counts;
+    the first row shows the real host.
+- **26.** Shift+Enter sends `ESC CR` everywhere, the maintainer's choice of
+  2026-12-19 after a measurement on all four test hosts
+  ([report](messungen/messung-2026-12-19-shift-enter.md)). psmux 3.4.0 drops
+  the ESC of an `ESC CR` that follows other bytes of the same write, so the
+  app sends it as an input of its own. Not checked: a physical keyboard,
+  WKWebView and Android; Codex on the Mac and on Windows.
+- **28.** What the two checks found, on 2026-12-22:
+  - No drift: Claude Code 2.1.354 and Codex 0.179.0 still have every word the
+    app compares. That proves the words, not when an agent shows them. To
+    look at in the next measurement: Codex 0.177.0 and later skip the title
+    refresh in some views, and with `STY` set (GNU screen) Codex draws its
+    spinner in ASCII, which the app may read as "Idle".
+  - The buttons of every card, row and tile had the same names without their
+    host or session; groups name them since PR #178.
+  - The sign of an out-of-date status has a contrast of about 2:1 (the goal is
+    3:1). Draft PR #179 changes its look and waits for the maintainer.
+  - Contrast mode is emulated; a real contrast theme and a screen reader were
+    not tried. Not covered: the phone layout, a tile
+    with locked input, the host key question, the terminal search, the
+    right-click menu, the error banner and sessions of the default socket.
+- **31.** Known limits of the list that loads by itself:
+  - A Windows host with a psmux version that is not measured: the list is empty
+    while the poll names sessions, so the app asks again every 80 s; without
+    an open tile the rows vanish.
+  - When only the default socket's part is written, because a tile holds back
+    the other one, saved tiles of the default socket wait for the next full
+    list.
+  - The reloads after a lost terminal connection and after a repair of the
+    control connection still close the tile of a renamed session, as before.
 
 ## Last check
 
-At release 0.3.17 (2026-12-19, tag `v0.3.17` on `fb84233`, PR #154):
-- The content is #152, Vite 8.3.8 for GHSA-p4f5-76q4-ffq7 (point 12), and
-  #153, Shift+Enter as `ESC CR` (point 26). The maintainer gave the go for
-  the release and the tag on 2026-12-19.
-- On the release branch the typecheck, 5441 unit tests, 290 script tests and
-  the build were green. #153 was measured on four test hosts and in the app
-  window on Windows (`docs/messungen/messung-2026-12-19-shift-enter.md`).
-- The audit and the dry runs with **release** on the head `9c3ed0c`
-  (Packages 50495111917, Android 50495114207, Audit 50495116845) were
-  green. The merge commit has the same tree as that head. The tag runs
-  (Packages 50497513676, Android 50497513674) and every run on `main` at
-  `fb84233` were green. Both Android dry runs and the Android tag run first
-  failed because Maven Central answered 429 (too many requests) while Gradle
-  resolved the Kotlin plugin; each passed at its second attempt unchanged.
-- The six release assets are consistent: checksums in the text, the API and
-  the `.sha256` file match the downloaded files, five attestations for the
-  tag and `fb84233`, APK versionCode 3017 with the known certificate. The
-  Play upload was skipped (no service account).
-- Two neutral fact checks of the release texts, one against the code, the
-  tests and the fixtures and one as a reader, found one false sentence:
-  that Shift+Enter with Ctrl went to the terminal as before. Ctrl+Shift+Enter
-  is an app chord and never reached it; the changelog, the spec addendum and
-  the report were corrected. Sentences that said more than the evidence now
-  name which Claude Code version ran on which host, that the hosts were
-  measured outside the app, the gap left on Windows hosts and what vi does
-  next; the store texts no longer claim a native terminal or a tried Android
-  device.
-- Not checked: a physical keyboard, the window of the 0.3.17 packages on
-  macOS and Android, Codex on macOS and Windows hosts.
+At release 0.3.19 (2026-12-22, tag `v0.3.19` on `0069c54`, PR #184): the
+local checks, the dry runs, the audit and both tag runs were green, and the six
+assets match their checksums, attestations and certificate. An independent
+reviewer compared the release texts with the code; four sentences were
+corrected before the tag. Not checked: the sign-in by password and agent in
+the live run, the app window on macOS and Android, the install from the
+README alone. The checks of earlier releases
+are in the [archive](plans/2026-12-08-stand-archiv.md) and the git history of
+this page.
 
-At release 0.3.16 (2026-12-15, tag `v0.3.16` on `cf55434`, PR #151):
-- The content is #150, the six appearance themes (point 25). The
-  maintainer asked on 2026-12-14 to plan a new release with it and gave the
-  go for the tag on 2026-12-15.
-- Before the release pull request was merged, on `main` after #150
-  (`f599c62`): the typecheck, 5423 unit tests, 290 script tests and the
-  build were green.
-  No Rust file changed, so there was no live run against a host; CI ran the
-  cargo checks.
-- The audit and the dry runs with **release** on the head `9091cfe`
-  (Packages 49398258480, Android 49398265353, Audit 49398272081) were
-  green. The merge commit has the same tree as that head, so the dry runs
-  cover the tagged content. The tag runs (Packages 49475979240, Android
-  49475979334) and every run on `main` at `cf55434` were green at the first
-  attempt.
-- The six release assets are consistent: checksums in the text, the API and
-  the `.sha256` file match the downloaded files, five attestations for the
-  tag and `cf55434`, APK versionCode 3016 with the known certificate. The
-  Play upload was skipped (no service account).
-- Two neutral fact checks of the release texts, one against the code and
-  the tests and one as a user, found nothing false about what ships, but
-  sentences that said more than the evidence: the texts now say that a
-  change of theme also changes the accent, that the contrast figures are
-  calculated, that the screen reader line was not run with a screen reader,
-  that the page fits without scrolling only at the default window size,
-  and which part of Claude Code's colours a theme does not reach.
-- Not checked: the real window with the 0.3.16 packages (WebView2,
-  WKWebView, Android), the maintainer's look at the Appearance page, a
-  screen reader, a Windows contrast theme, real agents in the new palettes.
-
-At release 0.3.15 (2026-12-14, tag `v0.3.15` on `d737a0c`, PR #149):
-- The content is #148, the final check of macOS and Windows hosts described
-  below, with its five fixes in the app. The maintainer asked for this
-  release on 2026-12-14.
-- The audit and the dry runs with **release** on the head `29f666c`
-  (Packages 49361736143, Android 49361742608) were green, and so were the
-  tag runs (Android 49371226878 at the first attempt, Packages 49371226899
-  at the fourth). GitHub had no macOS runner for a job several times that
-  evening and cancelled it after a quarter of an hour: the macOS build of
-  the dry run once, the macOS build of the tag run twice and its install
-  test on Apple silicon once, and `rust (macos)` on `main`. Each time
-  only the jobs that had not run were repeated, so every package was built
-  once. The Android build stopped three times earlier that day on "429 Too
-  Many Requests" from Maven Central and passed when repeated.
-- The six release assets are consistent: checksums in the text, the API and
-  the `.sha256` file, five attestations for the tag and `d737a0c`, APK
-  versionCode 3015 with the known certificate. The Play upload was skipped
-  (no service account).
-- Two neutral fact checks of the release texts, one against the code and
-  the measurements and one as a reader, found claims that said more than
-  was measured or read, fixed before the dry runs: the read of titles and
-  programs covers each session's active pane, not all panes; only the
-  status of a running Claude is independent of it; the Windows worker
-  searches again after a miss, not on every request; what was shown with a
-  stand-in or on the development PC is named as such; the store texts leave
-  out Claude Code, which was not measured.
-- No new live run for the release head: it differs from the code validated
-  in #148 only in the version places, the texts, the license selections,
-  the pictures and one comment.
-- Not checked: the real window with the 0.3.15 packages, an Android device,
-  a screen reader.
-
-After release 0.3.14, a final check of the macOS and Windows hosts
-(2026-12-14, PR #148, on `c8c5854` and then on the PR's code):
-- Before any change: the seven live suites and the acceptance suite on the
-  Linux VMs with tmux 3.3a and 3.6, 49 of 49 and 11 of 11 each; on the test
-  Mac 48 of 49 (the stall test) and 11 of 11, and Claude's status; on the
-  Windows test host the live suite as the standard account, with Claude's
-  status "idle" for the first time, and as the administrator account.
-- Two neutral reviews, one per system, read the code. Each finding was
-  measured before it was acted on; six led to a change (point 23), the rest
-  are in the [report](messungen/messung-2026-12-14-host-platforms-final-check.md).
-- After the changes: 49 of 49 and 11 of 11 on each of the three Unix hosts,
-  Claude's status on the Mac, 2 of 2 for each Windows account; `cargo fmt`,
-  clippy and the whole hermetic suite on the development PC.
-- The app itself ran in its real window against the Windows test host:
-  first run with psmux off the account's `PATH`, "Check again" after it
-  was back, Save host, folder tree, new folder, new session, Claude's
-  status "Idle", close and reopen, End session, and the administrator
-  account's warning with "Save host" still offered.
-- Not checked: a password or ssh-agent sign-in, Apple silicon and
-  Homebrew's tmux as hosts, "Busy" on Windows in the app, a screen reader,
-  an Android device.
-
-At release 0.3.14 (2026-12-14, tag `v0.3.14` on `a30914b`, PR #147):
-- The content is #144 (tmux 3.8 and 3.8a), #145 (macOS phase 3b) and #146
-  (texts, and a warning instead of a block for Windows administrator
-  accounts). The maintainer decided the four open points of point 23 on
-  2026-12-14: the start-second check on macOS, the texts, warn only, and
-  this release.
-- The audit on the release head, the dry runs with **release** on the head
-  `87b16c0` (Packages 49287251361, Android 49287258196) and the tag runs
-  (Packages 49290569309, Android 49290569180) were green at the first
-  attempt. The six release assets are consistent: checksums in the text,
-  the API and the `.sha256` file, five attestations for the tag and
-  `a30914b`, APK versionCode 3014 with the known certificate. The Play
-  upload was skipped (no service account).
-- Two neutral fact checks of the release texts, one against the code and
-  one against the measurement reports, found real gaps, fixed before the
-  dry runs: Homebrew's tmux, Apple silicon, other logins and the stall guard
-  on a Mac were not named as unmeasured; the winget line did not pin psmux
-  3.4.0; the texts did not say that a Windows host shows only Claude's
-  status and no plain psmux sessions.
-- Live runs: on the test Mac (tmux 3.8) every live suite but the stall test,
-  the acceptance 11 of 11 and the new Claude status test; on the tmux 3.6
-  VM all live suites and the acceptance 11 of 11; on the Windows test host
-  the live suite as the standard and the admin account. The tmux 3.3a VM
-  could not be reached, so nothing ran there.
-- The app itself ran against the test Mac (spec §12.7): first run, host
-  check, Save host, folder tree, new session, Claude's status, close and
-  reopen with the history above the screen, End session.
-- Not checked: the real window with 0.3.14, an Android device, a screen
-  reader, Apple silicon and Homebrew's tmux. `docs/images/social-preview.png`
-  still says "Linux hosts". Earlier checks are in the
-  [archive](plans/2026-12-08-stand-archiv.md) and the history of this page.
+The live run of `main` for 0.3.19 passed on all four test hosts on 2026-12-22,
+with the sessions of other devices checked in the app window against each
+([report](messungen/messung-2026-12-22-live-run-main.md)).
 
 ## Standing rules
 

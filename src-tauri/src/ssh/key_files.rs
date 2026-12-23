@@ -127,7 +127,7 @@ fn public_key_of(text: &str) -> Result<russh::keys::PublicKey, String> {
                     .to_string(),
             )
         }
-        Err(AuthError::PassphraseRequired) => Err(
+        Err(AuthError::PassphraseRequired | AuthError::LegacyPemUnreadable) => Err(
             "This key is encrypted in a PEM format; convert it with `ssh-keygen -p -f <file>` first"
                 .to_string(),
         ),
@@ -289,6 +289,9 @@ mod tests {
     /// for its format, as at sign-in, and not called "not a private key".
     #[test]
     fn an_encrypted_pem_or_putty_key_is_refused_with_the_hint_for_its_format() {
+        let legacy_pem = include_str!(
+            "../../tests/fixtures/rsa-signing/test-only-rsa2048-legacy-pem-aes128cbc.pem"
+        );
         let pem_hint =
             "This key is encrypted in a PEM format; convert it with `ssh-keygen -p -f <file>` first";
         let putty_hint =
@@ -301,11 +304,10 @@ mod tests {
                 include_str!("../../tests/fixtures/rsa-signing/russh-rsa-pkcs8-encrypted.pem"),
                 pem_hint,
             ),
+            ("legacy pem", legacy_pem, pem_hint),
             (
-                "legacy pem",
-                include_str!(
-                    "../../tests/fixtures/rsa-signing/test-only-rsa2048-legacy-pem-aes128cbc.pem"
-                ),
+                "legacy pem with a cipher russh cannot read",
+                &legacy_pem.replace("AES-128-CBC", "DES-EDE3-CBC"),
                 pem_hint,
             ),
             (

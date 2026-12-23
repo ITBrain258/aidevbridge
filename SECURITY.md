@@ -52,7 +52,8 @@ In scope:
 - SSH: host key checks against `~/.ssh/known_hosts` (a key that differs from
   the host's lines, also one of another type, is refused as a changed key,
   as OpenSSH does; a line of another type whose key OpenSSH 10 cannot read,
-  such as an old DSA key, does not count), confirming a new host key, and signing in with a key file, a password or an SSH agent: the
+  such as an old DSA key, does not count, nor does a line with an invalid
+  marker such as `@revoked,host`, which OpenSSH skips too), confirming a new host key, and signing in with a key file, a password or an SSH agent: the
   Windows OpenSSH agent, or on macOS the agent of `SSH_AUTH_SOCK`; on Android
   the keys generated in or imported into the app;
 - remote output: everything a host sends to a terminal is untrusted,
@@ -135,10 +136,10 @@ from the transfer to a new device.
 The app keeps a log file, `aidevbridge.log`, next to `settings.toml` (at
 most two files of 1 MB). It holds the time, the app's version and system,
 connects, disconnects and the connection's state, the codes of errors, the
-kind of system of a host whose check is blocked, and the source line of a
-crash; hosts appear in it only by the app's internal ID for them, never by
-name, address or user name, and it holds no messages, paths or terminal
-contents ([spec](docs/specs/2026-12-19-log-file-design.md)). The app talks
+kind of system of a host whose check is blocked, and the source file and
+line of a crash; hosts appear in it only by the app's internal ID for them,
+never by name, address or user name, and it holds no messages, no paths on
+the device or a host and no terminal contents ([spec](docs/specs/2026-12-19-log-file-design.md)). The app talks
 only SSH, to the hosts you add;
 Ctrl+click on a link opens your default browser. If WebView2 is missing, the
 setup EXE and the MSI download Microsoft's WebView2 bootstrapper and run it,
@@ -429,28 +430,40 @@ GTK and D-Bus crates.
 
 ### Known advisories for Jackson in the Android app
 
-The Android app contains `jackson-core` and `jackson-databind` 2.15.3, with
+The Android app contains `jackson-core` and `jackson-databind` 2.18.13, with
 `jackson-annotations` and `jackson-datatype-json-org`. They come with
-Tauri's Android library (`tauri` 2.12.5), which pins that version; the
-desktop packages contain no Java code. GitHub's advisory database lists 15
-advisories for 2.15.3, seven of them rated high, published between February
-and October 2026 and fixed in 2.18.11: denial of service through very long
-numbers or tokens and through forward references, bypasses of the validators
-for polymorphic types, and name lookups while reading `InetAddress`,
-`InetSocketAddress` or `Path` values.
+Tauri's Android library (`tauri` 2.12.7), which asks for 2.15.3; a constraint
+in `src-tauri/gen/android/app/build.gradle.kts` raises them. The desktop
+packages contain no Java code.
 
-The app doesn't use Jackson in a way these need. Tauri reads with it only the
-calls to the app's Android plugins and their configuration: JSON that Tauri's
-Rust side writes, read with `ObjectMapper.readValue` into fixed classes,
-without default typing or `@JsonTypeInfo` (`mobile/android` in the `tauri`
-crate, `Invoke.kt` and `PluginManager.kt`). Text from a host, such as a link
-you open, can reach it only as a string inside well-formed JSON.
+Up to 0.3.18 the app contained 2.15.3. GitHub's advisory database lists 15
+advisories for it, all fixed in 2.18.11. Jackson's own repositories list
+more; the newest version of the 2.18 line fixes those too, among them
+[GHSA-m8xf-2cr7-77ph](https://github.com/FasterXML/jackson-databind/security/advisories/GHSA-m8xf-2cr7-77ph)
+(critical, fixed in 2.18.12), except for two denial-of-service advisories
+rated medium. Those are fixed in 2.21.10 and in 2.23.1, but not in 2.22.0 to
+2.23.0:
 
-To resolve: the advisories go away when Tauri moves to a fixed Jackson
-version, or with a Gradle constraint on 2.18.11 in the app. That needs its own
-pull request: lockfile, `verification-metadata.xml`, the license check and a
-test on Android 7.0. Dependabot and the audit workflow don't check the
-Android libraries.
+- [GHSA-wvjw-39xc-4jxc](https://github.com/FasterXML/jackson-databind/security/advisories/GHSA-wvjw-39xc-4jxc):
+  nested polymorphic values are buffered again at every level;
+- [GHSA-qfgh-52x5-cx93](https://github.com/FasterXML/jackson-core/security/advisories/GHSA-qfgh-52x5-cx93):
+  colliding property names slow down the parsing of byte input.
+
+The app doesn't use Jackson in a way any of these need. Tauri reads with it
+only the calls to the app's Android plugins and their configuration: JSON
+that Tauri's Rust side writes, read as a string with `ObjectMapper.readValue`
+into fixed classes, without default typing or `@JsonTypeInfo`
+(`mobile/android` in the `tauri` crate, `Invoke.kt`, `Plugin.kt` and
+`PluginManager.kt`). Text from a host, such as a link you open, can reach it
+only as a string inside well-formed JSON.
+
+The audit workflow checks the Java and Kotlin libraries of the app against
+[OSV](https://osv.dev), which carries GitHub's advisory database
+(`scripts/check-android-advisories.mjs`). An advisory that only Jackson's own
+repositories list, as the ones above on 2026-12-22, doesn't show up there.
+
+To resolve: raise the constraint to 2.21.10, or to 2.23.1 or newer; it goes
+once Tauri asks for a fixed version itself.
 
 ### Unsigned binaries and checking a download
 

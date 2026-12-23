@@ -442,9 +442,10 @@ test('the check reports a second writer of the result of the check for a complet
 
 // packages.yml and android.yml do not build when a push or pull request
 // changes only prose. The exceptions are the inputs the license selections
-// bind (docs/release/ and THIRD_PARTY_LICENSES.md). Push and pull request
-// filter the same paths, and so do both workflows; a tag always builds,
-// because GitHub does not apply path filters to tags.
+// bind: docs/release/, without the winget manifests in it, and
+// THIRD_PARTY_LICENSES.md. Push and pull request filter the same paths, and so
+// do both workflows; a tag always builds, because GitHub does not apply path
+// filters to tags.
 /** @param {string} text @param {string} event */
 const pathsOf = (text, event) => {
   const block = new RegExp(`^  ${event}:\n((?: {4}.*\n)*)`, 'm').exec(lines(text).join('\n') + '\n')?.[1] ?? '';
@@ -463,6 +464,16 @@ for (const name of ['packages.yml', 'android.yml']) test(`${name} skips prose-on
   // exclusion that would otherwise hide it.
   assert.ok(push.indexOf('docs/release/**') > push.indexOf('!docs/**'), 'docs/release/** comes back after !docs/**');
   assert.ok(push.indexOf('THIRD_PARTY_LICENSES.md') > push.indexOf('!*.md'), 'THIRD_PARTY_LICENSES.md comes back after !*.md');
-  assert.deepEqual(push.filter(entry => entry.startsWith('!')).sort(), ['!*.md', '!docs/**'], 'only prose is excluded');
+  assert.ok(push.indexOf('!docs/release/winget/**') > push.indexOf('docs/release/**'), 'the winget manifests go again after docs/release/** came back');
+  assert.deepEqual(push.filter(entry => entry.startsWith('!')).sort(), ['!*.md', '!docs/**', '!docs/release/winget/**'], 'only prose and the winget manifests are excluded');
   assert.match(text, /^ {4}tags: \['v\*'\]$/m, 'a tag v* still triggers the workflow');
+});
+
+// workflow_run names the workflows it follows by their `name:`. After a rename
+// it would simply never fire again.
+test('rerun-unstarted.yml follows workflows that exist', () => {
+  const names = fs.readdirSync(path.join(ROOT, ...WORKFLOWS.split('/'))).map(file => /^name: (.+)$/m.exec(read(`${WORKFLOWS}/${file}`))?.[1].trim());
+  const followed = /^ {4}workflows: \[(.+)\]$/m.exec(lines(read(`${WORKFLOWS}/rerun-unstarted.yml`)).join('\n'))?.[1].split(', ') ?? [];
+  assert.ok(followed.length > 0, 'the list of followed workflows was not found');
+  assert.deepEqual(followed.filter(name => !names.includes(name)), []);
 });

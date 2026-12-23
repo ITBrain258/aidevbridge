@@ -183,6 +183,24 @@ export function sessionKeyOf(session: Pick<Session, "hostId" | "name" | "socket"
   return sessionKey(session.hostId, session.name, socketOf(session));
 }
 
+/** Does the name stand for another session by now: another session ID, or
+ * another tmux server (compared only when both sides know its PID and start
+ * time)? The name is never the identity (MVP spec §4.2 and its addendum of
+ * 2026-09-13): a new session of the same name is a new session, and the old
+ * one has ended. Unless both sides carry a numeric binding, there is no
+ * telling. */
+export function replacedSince(before: SessionIdentity | null, now: SessionIdentity): boolean {
+  if (before?.sessionId == null || now.sessionId == null) return false;
+  if (now.sessionId !== before.sessionId) return true;
+  const servers = [before.serverPid, before.serverStartTime, now.serverPid, now.serverStartTime];
+  return (
+    servers.every((value) => value != null) &&
+    (now.serverPid !== before.serverPid || now.serverStartTime !== before.serverStartTime)
+  );
+}
+
+type SessionIdentity = Pick<Session, "sessionId" | "serverPid" | "serverStartTime">;
+
 /** What choosing a session did (spec 2026-10-19 §5.1, §5.2, §5.3). */
 export type OpenResult =
   | { kind: "focused"; tileId: number }
@@ -262,8 +280,8 @@ export class AppState {
 
   /** Is this host in its self-repair series for the control connection (UX
    * spec §5.3)? The sidebar then shows the quiet line instead of the box.
-   * `main.ts` runs the series; this only holds what the display needs to
-   * know. */
+   * `state/self-repair.ts` runs the series; this only holds what the display
+   * needs to know. */
   isControlSelfRepairing(hostId: string): boolean {
     return this.#controlSelfRepairs.has(hostId);
   }
@@ -492,6 +510,12 @@ export class AppState {
     return this.tiles.find((tile) => tile.sessionKey === key) ?? null;
   }
 
+  /** The host whose session this tile shows, `null` without a tile. */
+  hostIdOfTile(id: number | null): string | null {
+    const tile = this.tileById(id);
+    return tile && this.#hostOfKey(tile.sessionKey);
+  }
+
   /** Session of the focused tile, `null` without focus. */
   focusedSessionKey(): string | null {
     return this.tileById(this.focusedTile)?.sessionKey ?? null;
@@ -523,10 +547,11 @@ export class AppState {
 
   /** Takes over the saved fields of an edited host in place (UX spec §7.7):
    * the same object; connection, sessions, tiles and the expanded state stay.
-   * Not `upsertHost`: that replaces the whole host, and in `main.ts` the host
-   * object is also the identity of running connection and list requests,
-   * which a mere rename would then throw away. Assigned field by field, so
-   * that a wider object never overwrites the ID or the state. */
+   * Not `upsertHost`: that replaces the whole host, and in `main.ts` and
+   * `state/session-lists.ts` the host object is also the identity of running
+   * connection and list requests, which a mere rename would then throw away.
+   * Assigned field by field, so that a wider object never overwrites the ID
+   * or the state. */
   updateHostSettings(hostId: string, settings: HostSettings): void {
     const host = this.hosts.find((h) => h.id === hostId);
     if (!host) return;
