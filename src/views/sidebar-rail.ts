@@ -1,6 +1,6 @@
 // The icon rail of the collapsed sidebar (sidebar spec 2026-11-14 §2.2): a
-// narrow strip in its place. At the top the count of waiting sessions, below
-// it each host's initials square with its state, at the bottom settings, the
+// narrow strip in its place. At the top the count of waiting sessions and the
+// count of finished ones, below them each host's initials square with its state, at the bottom settings, the
 // brand and the expand button. It only shows and leads back: a click on a
 // host expands the sidebar and puts the focus on that host's row. Connecting,
 // sessions and notices stay in the sidebar.
@@ -15,7 +15,7 @@
 // (measured, see sidebar spec 2026-11-14 §2.2 and `requestRender` in
 // sidebar.ts); here none leaves as long as its host exists.
 import { socketOf, type AppState, type Host } from "../state/app-state";
-import { waitingSessions } from "../state/attention";
+import { finishedSessions, waitingSessions } from "../state/attention";
 import { icon, type IconName } from "../icons";
 import { t } from "../i18n/t";
 import type { KeymapAction } from "../keymap";
@@ -32,6 +32,11 @@ export interface SidebarRailOptions {
   onShowHost: (hostId: string) => void;
   /** Jumps to the next waiting session (Ctrl+Shift+A). */
   onNextWaiting: () => void;
+  /** When each finished session was first seen Idle, as for the sidebar.
+   * Without it no session counts as finished. */
+  finishedSince?: (key: string) => number | undefined;
+  /** Expands the sidebar and shows the finished sessions there. */
+  onShowFinished?: () => void;
   onOpenSettings: (section?: SettingsSectionId) => void;
 }
 
@@ -129,6 +134,22 @@ export function mountSidebarRail(after: HTMLElement, state: AppState, opts: Side
     if (!disposed) opts.onNextWaiting();
   });
 
+  // The count of finished sessions, built the same way. It does not open one:
+  // nothing waits for an answer there, and the list says which they are.
+  const finishedButton = document.createElement("button");
+  finishedButton.type = "button";
+  finishedButton.className = "sb-rail-finished";
+  finishedButton.hidden = true;
+  const finishedCount = document.createElement("span");
+  finishedCount.className = "sb-rail-count";
+  finishedCount.setAttribute("aria-hidden", "true");
+  const finishedText = document.createElement("span");
+  finishedText.className = "ab-visually-hidden";
+  finishedButton.append(icon("inbox", 14), finishedCount, finishedText);
+  finishedButton.addEventListener("click", () => {
+    if (!disposed) opts.onShowFinished?.();
+  });
+
   const hostsEl = document.createElement("div");
   hostsEl.className = "sb-rail-hosts";
 
@@ -154,7 +175,7 @@ export function mountSidebarRail(after: HTMLElement, state: AppState, opts: Side
   expandButton.classList.add("sb-rail-expand");
   bottom.append(settingsButton, brandButton, expandButton);
 
-  root.append(waitingButton, hostsEl, bottom);
+  root.append(waitingButton, finishedButton, hostsEl, bottom);
   after.insertAdjacentElement("afterend", root);
 
   const entries = new Map<string, HostEntry>();
@@ -269,6 +290,20 @@ export function mountSidebarRail(after: HTMLElement, state: AppState, opts: Side
       setText(waitingCount, String(waiting));
       setText(waitingText, label);
       setAttr(waitingButton, "title", titleWithShortcut(label, "session.nextWaiting"));
+    }
+
+    const finished = finishedSessions(
+      state.hosts,
+      (h, s) => state.isSessionStatusCurrent(h.id, s.name, socketOf(s)),
+      (key) => opts.finishedSince?.(key),
+    ).length;
+    if (finished === 0 && document.activeElement === finishedButton) expandButton.focus();
+    finishedButton.hidden = finished === 0;
+    if (finished > 0) {
+      const label = t("attention.finished", { count: String(finished) });
+      setText(finishedCount, String(finished));
+      setText(finishedText, label);
+      setAttr(finishedButton, "title", label);
     }
   }
 

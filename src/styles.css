@@ -1561,7 +1561,10 @@ html.compact .global-error-banner .btn--row {
    above the hosts. A card like the host cards (status display spec
    2026-11-14 §4), with the same space below it; its header is tinted in
    the colour of "Waiting" and says who is being waited for. Folded, it
-   shows at most the header, five rows and "+n more", about 255 px. */
+   shows at most the header, five rows and "+n more", about 255 px. The
+   finished sessions (spec 2026-12-22 §3) are a second group below, without
+   a tint, and share the five rows: at most one more header and one more
+   "+n more". */
 .sb-lane {
   display: flex;
   flex-direction: column;
@@ -1572,13 +1575,24 @@ html.compact .global-error-banner .btn--row {
   border-radius: var(--ab-radius-md);
 }
 
+.sb-lane-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.sb-lane-group + .sb-lane-group {
+  margin-top: var(--ab-space-2);
+  border-top: var(--ab-border-w) solid var(--ab-line);
+}
+
 /* The top corners follow the card (the card's radius minus its border); an
    `overflow: hidden` on the card would cut off the focus ring of its rows.
 
    Title and count come before the shortcut: at the default width of the
    sidebar all three fit in the line; below that the shortcut wraps into a
-   second line, which the header cuts off with its fixed height. The header
-   holds nothing focusable that would be lost that way. The `::before` strut
+   second line, which the header cuts off with its fixed height. "Clear" in
+   the header of the finished sessions is short enough to stay in the line at
+   every width (scripts/ui-check). The `::before` strut
    gives the first line the full height, so that its content is centred. A
    container query is not an option: WKWebView knows it only from Safari
    16, and the app runs from macOS 12.4 on. */
@@ -1636,6 +1650,31 @@ html.compact .global-error-banner .btn--row {
   margin-left: auto;
 }
 
+/* The finished sessions call for nothing: no tint, neutral text. */
+.sb-lane-head--finished {
+  background-color: transparent;
+  color: var(--ab-text-secondary);
+}
+
+.sb-lane-head--finished .sb-lane-count {
+  background-color: var(--ab-bg-active);
+  color: var(--ab-text-primary);
+}
+
+.sb-lane-clear {
+  flex: none;
+  width: auto;
+  height: var(--ab-row-h-session);
+  margin-left: auto;
+  padding: 0 var(--ab-space-2);
+  color: var(--ab-text-secondary);
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+}
+.sb-lane-clear:hover {
+  color: var(--ab-text-primary);
+}
+
 /* Two lines: initials, name, tile number and waiting time on top, the
    reason below. The diamond stands once in the header of the card, not in
    every row. */
@@ -1646,6 +1685,11 @@ html.compact .global-error-banner .btn--row {
   justify-content: center;
   gap: 0;
   padding: 0 var(--ab-space-4);
+}
+
+/* A finished session has no reason, so one line is enough. */
+.row-lane--finished {
+  height: var(--ab-row-h-session);
 }
 
 .row-lane-main {
@@ -1695,7 +1739,8 @@ html.compact .global-error-banner .btn--row {
 /* Focus ring INSIDE as on host and session rows: a ring offset to the
    outside would be clipped by the scroll container `.sb-list`. */
 .row-lane:focus-visible,
-.row-lane-more:focus-visible {
+.row-lane-more:focus-visible,
+.sb-lane-clear:focus-visible {
   outline-offset: -2px;
 }
 
@@ -5037,7 +5082,8 @@ input.terminal-search-input:not([type="checkbox"]):not([type="radio"]) {
    `.sb-head-btn` (height and border of the button base do not apply). */
 .sb-rail-btn,
 .sb-rail-host,
-.sb-rail-waiting {
+.sb-rail-waiting,
+.sb-rail-finished {
   position: relative;
   display: inline-flex;
   flex: none;
@@ -5063,7 +5109,8 @@ input.terminal-search-input:not([type="checkbox"]):not([type="radio"]) {
    would clip an outline outside the button edge. */
 .sb-rail-btn:focus-visible,
 .sb-rail-host:focus-visible,
-.sb-rail-waiting:focus-visible {
+.sb-rail-waiting:focus-visible,
+.sb-rail-finished:focus-visible {
   outline-offset: -2px;
 }
 
@@ -5111,12 +5158,17 @@ input.terminal-search-input:not([type="checkbox"]):not([type="radio"]) {
 }
 
 /* The count of waiting sessions in the colours of the Waiting pill:
-   diamond and number. */
+   diamond and number; below it the count of finished ones, neutral, with
+   the sign of their group in the list. */
 .sb-rail-waiting {
-  gap: var(--ab-space-1);
-  border-radius: var(--ab-radius-pill);
   background-color: var(--ab-warn-bg);
   color: var(--ab-warn);
+}
+
+.sb-rail-waiting,
+.sb-rail-finished {
+  gap: var(--ab-space-1);
+  border-radius: var(--ab-radius-pill);
   font-family: var(--ab-font-ui-small);
   font-size: var(--ab-fs-xs);
   line-height: var(--ab-lh-xs);
@@ -5124,7 +5176,8 @@ input.terminal-search-input:not([type="checkbox"]):not([type="radio"]) {
   font-variant-numeric: tabular-nums;
 }
 
-.sb-rail-waiting:hover {
+.sb-rail-waiting:hover,
+.sb-rail-finished:hover {
   background-color: var(--ab-bg-hover);
 }
 
@@ -5174,7 +5227,7 @@ input.terminal-search-input:not([type="checkbox"]):not([type="radio"]) {
    clip` with `overflow-y: visible`. */
 @supports (text-box: trim-both cap alphabetic) {
   .row-label, .row-meta, .row-state-word, .row-session-count, .state-pill, .st, .sb-avatar, .badge, .tile-number,
-  .sb-lane-title, .sb-lane-count, .row-lane-time, .row-lane-reason, .row-lane-more,
+  .sb-lane-title, .sb-lane-count, .sb-lane-clear, .row-lane-time, .row-lane-reason, .row-lane-more,
   .tile-title, .tile-host, .tile-lock-chip, .tile-quiet, .tile-copied, .tile-narrow, .key-hint, kbd, .btn, .sb-btn, .host-action-btn,
   .first-run-suggestion-alias, .first-run-suggestion-detail, .preflight-check, .theme-card-name,
   .settings-tab, .settings-row > dt, .settings-value, .terminal-search-count,
@@ -5213,7 +5266,7 @@ input.terminal-search-input:not([type="checkbox"]):not([type="radio"]) {
 /* Small type (UI v2 spec §6, rule 1): for 10 and 11 px "Segoe UI Variable
    Small" first. */
 .row-meta, .row-state-word, .row-session-count, .state-pill, .st, .tile-host, .tile-tmux, .tmux-mark, .tile-lock-chip, .tile-quiet, .tile-copied, .tile-narrow,
-.sb-lane-title, .sb-lane-count, .row-lane-time, .row-lane-reason, .row-lane-more,
+.sb-lane-title, .sb-lane-count, .sb-lane-clear, .row-lane-time, .row-lane-reason, .row-lane-more,
 .key-hint, kbd, .first-run-suggestion-detail, .first-run-footer,
 .first-run-section-label, .sb-version, .sb-empty-hint, .sb-group-label, .control-quiet, .host-quiet,
 .terminal-menu-shortcut, .terminal-menu-hint, .terminal-search-count,

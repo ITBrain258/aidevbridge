@@ -640,7 +640,8 @@ describe("sidebar v2 (UI v2 spec §7)", () => {
     expect(ruleBody(".row-lane")).toMatch(/height:\s*var\(--ab-row-h-lane\)/);
     expect(ruleBody(".sb-lane-head")).toMatch(/height:\s*var\(--ab-row-h-session\)/);
     expect(ruleBody(".row-lane-more")).toMatch(/height:\s*var\(--ab-row-h-session\)/);
-    expect(ruleBody(".row-lane:focus-visible,\n.row-lane-more:focus-visible")).toMatch(/outline-offset:\s*-2px/);
+    expect(ruleBody(".row-lane--finished")).toMatch(/height:\s*var\(--ab-row-h-session\)/);
+    expect(ruleBody(".row-lane:focus-visible,\n.row-lane-more:focus-visible,\n.sb-lane-clear:focus-visible")).toMatch(/outline-offset:\s*-2px/);
   });
   it("waiting lane: its divider lies one host card gap above the first card, not on its edge", () => {
     const cardGap = ruleBody(".sb-host-block").match(/margin:\s*0 0 (var\(--ab-space-\d+\));/)?.[1];
@@ -750,7 +751,7 @@ describe("resize handle and width of the sidebar (UX spec §7.8)", () => {
     expect(ruleBody(".sb-rail-hosts::-webkit-scrollbar")).toMatch(/display:\s*none;/);
   });
   it("the icon rail buttons are 32 px squares without a border; the outline lies inside", () => {
-    const button = ruleBody(".sb-rail-btn,\n.sb-rail-host,\n.sb-rail-waiting");
+    const button = ruleBody(".sb-rail-btn,\n.sb-rail-host,\n.sb-rail-waiting,\n.sb-rail-finished");
     expect(button).toMatch(/width:\s*32px;/);
     expect(button).toMatch(/height:\s*32px;/);
     expect(button).toMatch(/border:\s*0;/);
@@ -760,7 +761,7 @@ describe("resize handle and width of the sidebar (UX spec §7.8)", () => {
     expect(ruleBody(".sb-rail")).toMatch(/padding:\s*var\(--ab-space-3\);/);
     expect(tokenBlock(":root")["--ab-space-3"]).toBe("6px");
     expect(
-      ruleBody(".sb-rail-btn:focus-visible,\n.sb-rail-host:focus-visible,\n.sb-rail-waiting:focus-visible"),
+      ruleBody(".sb-rail-btn:focus-visible,\n.sb-rail-host:focus-visible,\n.sb-rail-waiting:focus-visible,\n.sb-rail-finished:focus-visible"),
     ).toMatch(/outline-offset:\s*-2px;/);
   });
   it("the state and the waiting flag sit on the right corners of the host button", () => {

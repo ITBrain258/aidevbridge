@@ -1,0 +1,7 @@
+37 none
+383 
+2523 "status": "idle" 
+4486 -- prompt 1
+5267 "status": "busy" 
+11393 "status": "waiting" "waitingFor": "permission prompt" 
+100152 -- end

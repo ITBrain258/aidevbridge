@@ -63,7 +63,7 @@ The full German text of each point, as of 2026-12-08, is in the
 | 29 | CI without reruns by hand | open | Since 2026-12-22 a workflow reruns jobs that never got a runner, and the Android build caches its Gradle modules (PR #169). Both work: the rerun first helped PR #172, and `main` loads the cache. Left: after four attempts without a runner a hand is needed again (PR #176), and a cold cache still downloads, so issue #163 (HTTP 429 from Maven Central) is rarer but not gone. |
 | 30 | Hosts from `~/.ssh/config` (Z3.5) | done | The suggestions follow `Include`, `Host *`, the lines before the first `Host` and several `IdentityFile` lines (PR #174); `Match` stays unread ([limits](guide/limits.md)). |
 | 31 | Sessions of other devices (Z3.6) | done | A session started elsewhere on the own socket appears by itself, without opening or closing a tile (PR #181, addendum to UX spec §5.2). Shipped with 0.3.19, after a check in the app window against all four test hosts ([report](messungen/messung-2026-12-22-live-run-main.md)); small limits in the note. |
-| 32 | "Done" hint (Z4.2) | decision | [Proposal](specs/2026-12-22-done-hint-design.md), not built. Missing: how often an agent shows Idle in the middle of its work, measured on a host, and three answers (§6). |
+| 32 | Finished sessions in the waiting lane (Z4.2) | done | Built on 2026-12-23 ([spec](specs/2026-12-22-done-hint-design.md)), after a measurement on a host: Claude Code and Codex show no "Idle" in the middle of a task ([report](messungen/messung-2026-12-23-finished-hint.md)). Not released. |
 
 ## Notes
 
