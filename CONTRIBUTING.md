@@ -194,6 +194,36 @@ AIDEVBRIDGE_TEST_HOST_KEY=<base64 key> AIDEVBRIDGE_TEST_SOCKET=abtest_20261020_r
   `cargo test --locked --test test_environment` checks these rules without
   connecting anywhere.
 
+## The window run
+
+`scripts/window-run/run.mjs` drives the real app window on Windows against a
+real Linux host, with real mouse and key events and without a person: a host
+added by hand with the comparison of its key, a new session, typed text and
+the search, sessions started elsewhere, the agent status with the waiting
+lane, moving and maximizing tiles, a lost connection, a password host, a
+changed host key, a restart and "End session". It takes about a minute. Run it
+before a release and after a change to connections, terminals or tiles:
+
+```sh
+npm run build
+cargo build --locked --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol
+AIDEVBRIDGE_TEST_HOST=<test host> AIDEVBRIDGE_TEST_USER=<account> node scripts/window-run/run.mjs
+```
+
+- The key is `~/.ssh/id_ed25519` or the file in `AIDEVBRIDGE_TEST_KEY`; it
+  must be in `~/.ssh`, with its `.pub` file and without a passphrase. The
+  password step needs `AIDEVBRIDGE_VM_PASSWORD_USER` and
+  `AIDEVBRIDGE_VM_PASSWORD`; without them the run counts it as skipped.
+- The run has its own settings folder and its own tmux sockets, and removes
+  them. The app always reads and writes the real `~/.ssh/known_hosts`; the run
+  connects through its own ports on 127.0.0.1 and takes exactly those lines
+  out again.
+- The steps build on each other, so the run stops at the first one that fails
+  and names the folder with a picture of the window and the app's log.
+- Signing in through the ssh-agent, a host on macOS or Windows, and what needs
+  a person's eyes are not part of it
+  ([hand acceptance](docs/abnahme-handarbeit.md)).
+
 ## Pull requests
 
 - One topic per pull request. Changed behaviour comes with a test that fails

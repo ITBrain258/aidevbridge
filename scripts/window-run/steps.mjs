@@ -54,13 +54,13 @@ async function trustHostKey({ app, ssh }) {
 /** Types a sum into a terminal and reads the answer on the host. A character
  * that arrives twice or not at all changes the answer.
  * @param {Run} run @param {string} session @param {number} number */
-async function typeAndRead(run, session, number) {
+async function typeAndRead(run, session, number, socket = run.sockets.app) {
   await run.app.clickTerminal(session);
   await run.app.type(`echo "answer-$((${number} * 2))-end"`);
   await run.app.press("Enter");
   const answer = `answer-${number * 2}-end`;
   await run.app.until(`${answer} in ${session} on the host`, async () => {
-    const screen = await tmux(run)(`capture-pane -p -t =${session}:`);
+    const screen = await tmux(run)(`capture-pane -p -t =${session}:`, socket);
     return screen.split("\n").filter((line) => line.trim() === answer).length === 1;
   });
   return answer;
@@ -76,6 +76,12 @@ const tilesReady = (run, names, ms = 20000) =>
     },
     ms,
   );
+
+/** Waits for the first host, and until its session list is the one of this
+ * connection: the notice above an older list moves the rows when it goes.
+ * @param {Run} run */
+const connected = ({ app }, ms = 40000) =>
+  app.until("the host as connected, with a fresh list", async () => (await app.ask("hostState", HOST)) === "connected" && !(await app.ask("hostText", HOST)).includes("last session list"), ms);
 
 /** The arrangement the user made; the later steps must find it again.
  * @type {{ name: string, box: number[] }[]} */
@@ -204,10 +210,26 @@ export const steps = [
       await app.until("the host as not connected", async () => (await app.ask("hostState", HOST)) !== "connected");
       await app.until("tiles that are not ready", async () => (await app.ask("tiles")).every((/** @type {any} */ { ready }) => !ready));
       proxies.first.restore();
-      await app.until("the host as connected again", async () => (await app.ask("hostState", HOST)) === "connected", 40000);
+      await connected(run);
       await sameArrangement(run, "after the reconnect");
       await typeAndRead(run, "one", 1023);
       await typeAndRead(run, "two", 1024);
+    },
+  },
+  {
+    name: "a connection lost while a terminal opens: no error stays, and the terminal opens with the new connection",
+    async run(run) {
+      const { app, proxies } = run;
+      await app.clickRow("byhand");
+      await app.until("the tile of byhand", async () => (await app.ask("tiles")).length === arrangement.length + 1);
+      proxies.first.cut();
+      await app.until("the host as not connected", async () => (await app.ask("hostState", HOST)) !== "connected");
+      proxies.first.restore();
+      await connected(run);
+      await tilesReady(run, [...arrangement.map(({ name }) => name), "byhand"], 40000);
+      await typeAndRead(run, "byhand", 1027, run.sockets.plain);
+      await app.clickButton("Close terminal", ".tile.focused");
+      await sameArrangement(run, "after closing the fourth tile");
     },
   },
   {
@@ -247,7 +269,7 @@ export const steps = [
       await app.clickHostButton(HOST, "Remove key");
       // The app connects again by itself and asks about the new key.
       await trustHostKey(run);
-      await app.until("the host as connected", async () => (await app.ask("hostState", HOST)) === "connected");
+      await connected(run);
       const names = arrangement.map(({ name }) => name);
       for (const [i, name] of names.entries()) {
         await app.clickRow(name);
@@ -263,7 +285,7 @@ export const steps = [
       const pids = () => tmux(run)("list-panes -a -F '#{session_name} #{pane_pid}'");
       const before = await pids();
       await run.restart();
-      await run.app.until("the host as connected", async () => (await run.app.ask("hostState", HOST)) === "connected", 30000);
+      await connected(run);
       await sameArrangement(run, "after the restart");
       assert.equal(await pids(), before);
       await typeAndRead(run, "one", 1026);
