@@ -5,6 +5,7 @@
   "attention.finished": "{count} finished",
   "notification.waitingOne": "{session} is waiting",
   "notification.waiting": "{count} sessions are waiting",
+  "notification.session": "{session} · {host}",
   "host.announce.connected": "Connected to {host}.",
   "host.announce.reconnecting": "Connection to {host} lost. Reconnecting…",
   "host.announce.lost": "Connection to {host} lost. Reconnect to continue.",

@@ -51,7 +51,7 @@ profile:
 
 On Windows you can turn on a notification for sessions that start to wait; it
 is off by default. Windows then receives the names of these sessions and of
-their host, shows them on your screen (depending on your Windows settings also
+their hosts, shows them on your screen (depending on your Windows settings also
 on the lock screen) and keeps them in its notification center until the app
 removes them.
 

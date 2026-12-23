@@ -78,7 +78,8 @@ export function mountAnnouncements({ state, statusCurrent, notifyWaiting }: Anno
   /** What the notification of the system names (`waitingKey`): the sessions
    * that started to wait since the window was last in front, and still do. */
   let notified = new Set<string>();
-  let notificationPending = false;
+  /** While a change of it is about to go out: whether a banner comes up. */
+  let banner: boolean | null = null;
   /** One call after the other: a notification that was on its way when the
    * window came to the front must not appear after it was taken away. */
   let notificationCalls: Promise<unknown> = Promise.resolve();
@@ -222,34 +223,37 @@ export function mountAnnouncements({ state, statusCurrent, notifyWaiting }: Anno
     notificationCalls = notificationCalls.then(call).catch(() => {});
   }
 
-  /** Shows the notification with the `newcomers` and those it already named.
-   * In a microtask, for the same reason as `news`. */
-  function notify(newcomers: string[]): void {
-    for (const key of newcomers) notified.add(key);
-    if (notificationPending) return;
-    notificationPending = true;
+  /** Lets the notification name exactly `next`; without a session it goes.
+   * `appears` when one started to wait: only then a banner comes up. In a
+   * microtask, for the same reason as `news`. */
+  function setNotified(next: Set<string>, appears: boolean): void {
+    // Without a newcomer sessions only leave.
+    if (!appears && next.size === notified.size) return;
+    notified = next;
+    if (banner !== null) {
+      banner ||= appears;
+      return;
+    }
+    banner = appears;
     queueMicrotask(() => {
-      notificationPending = false;
-      const sessions = waitingSessions(state.hosts, statusCurrent).filter((session) => notified.has(waitingKey(session)));
-      if (sessions.length === 0) return;
+      const quiet = !banner;
+      banner = null;
+      // One with a stale status is still named: nothing says that it went on.
+      const sessions = state.hosts.flatMap((host) =>
+        host.sessions.filter((session) => notified.has(waitingKey(session))).map(({ name }) => ({ session: name, host: host.label })),
+      );
+      if (sessions.length === 0) {
+        inOrder(() => invoke("waiting_notification", { notification: null }));
+        return;
+      }
       const [first] = sessions;
       const alone = sessions.length === 1;
       const title = alone
-        ? t("notification.waitingOne", { session: first.name })
+        ? t("notification.waitingOne", { session: first.session })
         : t("notification.waiting", { count: String(sessions.length) });
-      const body = alone
-        ? (state.hosts.find((host) => host.id === first.hostId)?.label ?? "")
-        : sessions.map((session) => session.name).join(", ");
-      inOrder(() => invoke("waiting_notification", { notification: { title, body } }));
+      const body = alone ? first.host : sessions.map((session) => t("notification.session", session)).join(", ");
+      inOrder(() => invoke("waiting_notification", { notification: { title, body, quiet } }));
     });
-  }
-
-  /** Keeps only the sessions that still wait; without one left, the
-   * notification goes. */
-  function keepNotified(stillWaiting: ReadonlySet<string>): void {
-    if (notified.size === 0) return;
-    notified = new Set([...notified].filter((key) => stillWaiting.has(key)));
-    if (notified.size === 0) inOrder(() => invoke("waiting_notification", { notification: null }));
   }
 
   function applyWaitingAttention(): void {
@@ -279,14 +283,15 @@ export function mountAnnouncements({ state, statusCurrent, notifyWaiting }: Anno
       const session = waiting.find((row) => waitingKey(row) === key);
       return session !== undefined && sessionKeyOf(session) !== lookedAt;
     });
-    keepNotified(episodes.seen);
+    const appears = newcomers.length > 0 && !document.hasFocus() && notifyWaiting();
+    const named = [...notified].filter((key) => episodes.seen.has(key));
+    setNotified(new Set(appears ? [...named, ...newcomers] : named), appears);
     if (newcomers.length > 0) {
       announceSessions(waiting.length, finishedNames);
       if (!document.hasFocus()) {
         void getCurrentWindow()
           .requestUserAttention(UserAttentionType.Informational)
           .catch(() => {});
-        if (notifyWaiting()) notify(newcomers);
       }
     } else if (finishedNames.length > 0) {
       announceSessions(null, finishedNames);
@@ -308,7 +313,7 @@ export function mountAnnouncements({ state, statusCurrent, notifyWaiting }: Anno
       state.refresh();
     },
     windowFocused() {
-      keepNotified(new Set());
+      setNotified(new Set(), false);
       keptInList = state.focusedSessionKey();
       window.clearTimeout(comingToFront);
       const settle = (): void => {

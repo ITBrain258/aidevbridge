@@ -122,11 +122,12 @@ it("work that ends right after the window came to the front is not announced: th
 });
 
 describe("the notification of the system", () => {
-  /** What was sent to the backend: a title with its text, or null when it was
-   * taken away. */
+  /** What was sent to the backend: a title with its text, "quiet" without a
+   * banner, or null when it was taken away. */
   const sent = () => invokeMock.mock.calls.map(([command, args]) => {
     expect(command).toBe("waiting_notification");
-    return args.notification && [args.notification.title, args.notification.body];
+    const { title, body, quiet } = args.notification ?? {};
+    return args.notification && [title, body, ...(quiet ? ["quiet"] : [])];
   });
   const settle = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
   const background = () => vi.spyOn(document, "hasFocus").mockReturnValue(false);
@@ -161,10 +162,39 @@ describe("the notification of the system", () => {
     set("h1", "waiting", "busy");
     set("h2", "busy", "waiting");
     await settle();
-    expect(sent()).toEqual([["2 sessions are waiting", "a, b"]]);
+    expect(sent()).toEqual([["2 sessions are waiting", "a · h1, b · h2"]]);
     set("h1", "waiting", "waiting");
     await settle();
-    expect(sent()[1]).toEqual(["3 sessions are waiting", "a, b, b"]);
+    expect(sent()[1]).toEqual(["3 sessions are waiting", "a · h1, b · h1, b · h2"]);
+  });
+
+  it("names only those that still wait, without a new banner", async () => {
+    const { set } = setUp({ notifyWaiting: true });
+    background();
+    set("h1", "waiting", "waiting");
+    await settle();
+    set("h1", "busy", "waiting");
+    await settle();
+    expect(sent()).toEqual([["2 sessions are waiting", "a · h1, b · h1"], ["b is waiting", "h1", "quiet"]]);
+    // One task answers one and brings another: that is a banner.
+    set("h1", "waiting", "idle");
+    await settle();
+    expect(sent()[2]).toEqual(["a is waiting", "h1"]);
+  });
+
+  it("keeps naming a session whose status is stale", async () => {
+    const { state, set } = setUp({ notifyWaiting: true });
+    background();
+    set("h1", "waiting", "busy");
+    await settle();
+    state.markStatusStale("h1");
+    set("h2", "waiting", "busy");
+    await settle();
+    expect(sent()[1]).toEqual(["2 sessions are waiting", "a · h1, a · h2"]);
+    set("h1", "waiting", "busy");
+    set("h2", "busy", "busy");
+    await settle();
+    expect(sent()[2]).toEqual(["a is waiting", "h1", "quiet"]);
   });
 
   it("goes when none of its sessions waits any more, not while a status is stale", async () => {
@@ -176,13 +206,13 @@ describe("the notification of the system", () => {
     set("h1", "busy", "busy");
     state.markStatusStale("h2");
     await settle();
-    expect(sent()).toHaveLength(1);
+    expect(sent()[1]).toEqual(["a is waiting", "h2", "quiet"]);
     set("h2", "idle", "busy");
     await settle();
-    expect(sent()[1]).toBeNull();
+    expect(sent()[2]).toBeNull();
     set("h2", "idle", "idle");
     await settle();
-    expect(sent()).toHaveLength(2);
+    expect(sent()).toHaveLength(3);
   });
 
   it("goes when the window comes to the front, in this order even if the backend is slow", async () => {

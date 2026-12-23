@@ -19,7 +19,12 @@ session waits. The notification says which one, and on which host.
   that is stale for a while, an outage or a reconnect does not repeat it.
 - One notification at a time. It names every session that started to wait
   since the window was last in front and still waits: "train-eval is waiting"
-  with the host below, or "3 sessions are waiting" with their names.
+  with the host below, or "3 sessions are waiting" with their names and hosts.
+  When one of them goes on, the text changes without a new banner. A
+  notification that the user has dismissed comes back only with a new session.
+- A prompt that follows within one status query (about 2 s) of an answer counts
+  as the same waiting, as for the taskbar.
+- Several running windows of the app each have their own.
 - Silent. Do not disturb and the other notification settings of Windows
   apply as for any app.
 - It goes when the window comes to the front, when none of its sessions waits
@@ -45,10 +50,10 @@ nobody looks at a tile whose window is not in front.
   `tauri-plugin-notification` would bring further crates and a permission for
   the WebView.
 - Names come from the host. They are set as text nodes in a fixed XML
-  document, without control, invisible and bidi characters and cut at 120
-  characters. In this XML an attribute can carry a link that a click opens,
+  document, without control, invisible and bidi characters; a longer text is
+  cut at 120 characters and ends in "…". In this XML an attribute can carry a link that a click opens,
   past `commands::validate_link`.
-- An error is written to the log file as a code, without the text.
+- An error leaves a `command_failed` line in the log file, without the text.
 
 ## 4. Measured (Windows 11, 2026-12-23, debug build)
 
@@ -64,7 +69,13 @@ the MSI set it (read in the source of `tauri-cli` 2.12.4).
 | Mouse click in the notification center 9 s later | window restored, but behind the open notification center |
 | Click in the notification center after the app was killed | nothing happens |
 
-The last line is why the app removes its notification when it ends. After a
+With a real Claude Code session (tmux 3.6 on Linux) that asks for a
+permission, window minimized: the notification came with the status, also for
+the session of the focused tile. It left after the click, after the answer on
+the host and with the app's end. With the window in front none came. While the
+status is stale ("As of"), it stays until the next current one.
+
+The last line of the table is why the app removes its notification when it ends. After a
 crash one can stay until it is dismissed or Windows restarts.
 
 Not tested: the installed setup EXE and MSI, Windows 10, and an app started

@@ -11,13 +11,22 @@ const MAX_TEXT_CHARS: usize = 120;
 /// control characters, and no invisible or bidi characters, which would make
 /// a name look like another one.
 pub(crate) fn displayed(text: &str) -> String {
-    text.chars()
-        .filter(|c| !c.is_control() && !crate::commands::is_invisible_format(*c))
-        .take(MAX_TEXT_CHARS)
-        .collect()
+    let mut shown = text.chars().filter(|&c| !is_invisible(c));
+    let mut result: String = shown.by_ref().take(MAX_TEXT_CHARS).collect();
+    if shown.next().is_some() {
+        result.push('…');
+    }
+    result
 }
 
-#[cfg(windows)]
+/// More than `is_invisible_format`, the rule for links: also the soft hyphen,
+/// the Arabic letter mark, the word joiner and the invisible operators.
+fn is_invisible(c: char) -> bool {
+    c.is_control()
+        || crate::commands::is_invisible_format(c)
+        || matches!(c, '\u{AD}' | '\u{61C}' | '\u{2060}'..='\u{2064}')
+}
+
 pub(crate) mod toast {
     use std::sync::atomic::{AtomicBool, Ordering};
     use windows::core::{Result, HSTRING};
@@ -31,8 +40,14 @@ pub(crate) mod toast {
     /// corner of the eye.
     const TEMPLATE: &str = r#"<toast><visual><binding template="ToastGeneric"><text/><text/></binding></visual><audio silent="true"/></toast>"#;
 
-    /// One notification at a time: the same tag replaces the one before.
-    const TAG: &str = "waiting";
+    const GROUP: &str = "waiting";
+
+    /// One notification at a time for each running app: the same tag replaces
+    /// the one before. A second window is a process of its own, and its
+    /// notification is not ours.
+    fn tag() -> HSTRING {
+        HSTRING::from(std::process::id().to_string())
+    }
 
     /// Whether this run of the app has shown one.
     static SHOWN: AtomicBool = AtomicBool::new(false);
@@ -49,15 +64,22 @@ pub(crate) mod toast {
     /// Shows the notification. `app_id` is the identifier from
     /// `tauri.conf.json`: the installers write it to the Start menu entry,
     /// from which Windows takes the name and the icon. Without that entry
-    /// Windows shows nothing, and reports no error either.
+    /// Windows shows nothing, and reports no error either. A `quiet` one only
+    /// replaces: what the user has dismissed does not come back for it.
     pub(crate) fn show(
         app_id: &str,
         title: &str,
         body: &str,
+        quiet: bool,
         on_click: impl Fn() + Send + 'static,
     ) -> Result<()> {
+        if quiet && !is_listed(app_id)? {
+            return Ok(());
+        }
         let toast = ToastNotification::CreateToastNotification(&document(title, body)?)?;
-        toast.SetTag(&HSTRING::from(TAG))?;
+        toast.SetTag(&tag())?;
+        toast.SetGroup(&HSTRING::from(GROUP))?;
+        toast.SetSuppressPopup(quiet)?;
         toast.SetExpiresOnReboot(true)?;
         toast.Activated(&TypedEventHandler::new(move |_, _| {
             on_click();
@@ -67,9 +89,22 @@ pub(crate) mod toast {
         ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(app_id))?.Show(&toast)
     }
 
+    fn is_listed(app_id: &str) -> Result<bool> {
+        let own = tag();
+        let listed =
+            ToastNotificationManager::History()?.GetHistoryWithId(&HSTRING::from(app_id))?;
+        Ok(listed
+            .into_iter()
+            .any(|toast| toast.Tag().is_ok_and(|tag| tag == own)))
+    }
+
     /// Takes the notification away, from the notification center too.
     pub(crate) fn clear(app_id: &str) -> Result<()> {
-        ToastNotificationManager::History()?.ClearWithId(&HSTRING::from(app_id))
+        ToastNotificationManager::History()?.RemoveGroupedTagWithId(
+            &tag(),
+            &HSTRING::from(GROUP),
+            &HSTRING::from(app_id),
+        )
     }
 
     /// When the app ends: a notification that stays in the notification
@@ -107,14 +142,15 @@ mod tests {
     #[test]
     fn a_displayed_text_has_no_control_or_invisible_characters() {
         assert_eq!(
-            displayed("train\u{1b}[31m-\u{202E}eval\n\u{200B}2"),
-            "train[31m-eval2"
+            displayed("train\u{1b}[31m-\u{202E}eval\n\u{200B}2\u{AD}\u{61C}\u{2060}3"),
+            "train[31m-eval23"
         );
     }
 
     #[test]
     fn a_displayed_text_is_cut_by_characters_not_bytes() {
-        let text = displayed(&"ü".repeat(500));
-        assert_eq!(text.chars().count(), MAX_TEXT_CHARS);
+        let whole = "ü".repeat(MAX_TEXT_CHARS);
+        assert_eq!(displayed(&whole), whole);
+        assert_eq!(displayed(&format!("{whole}ü")), format!("{whole}…"));
     }
 }

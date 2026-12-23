@@ -3695,6 +3695,8 @@ pub async fn open_link(url: String) -> Result<(), String> {
 pub struct WaitingNotificationDto {
     pub title: String,
     pub body: String,
+    /// Without a banner, and only in place of one that is still there.
+    pub quiet: bool,
 }
 
 /// Shows the notification for waiting sessions, replacing the one before, or
@@ -3715,6 +3717,7 @@ pub async fn waiting_notification(
                 &app_id,
                 &displayed(&text.title),
                 &displayed(&text.body),
+                text.quiet,
                 move || bring_to_front(&app),
             ),
             None => toast::clear(&app_id),

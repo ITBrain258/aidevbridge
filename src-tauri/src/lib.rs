@@ -8,6 +8,7 @@ pub mod commands;
 pub mod connection;
 pub mod event_log;
 pub mod local_network;
+#[cfg(windows)]
 pub mod notification;
 pub mod paths;
 pub mod platform;

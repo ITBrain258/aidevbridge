@@ -7570,10 +7570,10 @@ describe("main: session status overlay poll", () => {
       expect(calls("ui_settings").map(([, args]) => (args as { patch: unknown }).patch)).toContainEqual({ notify_waiting: true });
 
       await focusedTileWaits();
-      expect(notifications()).toEqual([{ title: "s1 is waiting", body: "h1" }]);
+      expect(notifications()).toEqual([{ title: "s1 is waiting", body: "h1", quiet: false }]);
       window.dispatchEvent(new Event("focus"));
       await flush();
-      expect(notifications()).toEqual([{ title: "s1 is waiting", body: "h1" }, null]);
+      expect(notifications()).toEqual([{ title: "s1 is waiting", body: "h1", quiet: false }, null]);
     });
 
     it("other systems do not offer the switch", async () => {
