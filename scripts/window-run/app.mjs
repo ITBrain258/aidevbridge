@@ -69,6 +69,8 @@ const IN_PAGE = `window.windowRun = (() => {
   };
 })(); 0`;
 
+/** @typedef {Awaited<ReturnType<typeof startApp>>} App */
+
 /** Starts the app and waits for its page.
  * @param {{ exe: string, dir: string, sockets: { app: string, plain: string }, onProblem: (text: string) => void }} options */
 export async function startApp({ exe, dir, sockets, onProblem }) {
@@ -107,7 +109,7 @@ export async function startApp({ exe, dir, sockets, onProblem }) {
   let target;
   for (let i = 0; i < 100 && !target; i++) {
     const { targetInfos } = await browser.send("Target.getTargets");
-    target = targetInfos.find((/** @type {any} */ info) => info.type === "page" && info.url.startsWith("http://tauri.localhost"));
+    target = targetInfos.find((/** @type {any} */ info) => info.type === "page" && info.url.startsWith("http://tauri.localhost/"));
     if (!target) await sleep(100);
   }
   if (!target) throw new Error("the app's page did not open within 10 s");
@@ -207,5 +209,3 @@ export async function startApp({ exe, dir, sockets, onProblem }) {
     },
   };
 }
-
-/** @typedef {Awaited<ReturnType<typeof startApp>>} App */
