@@ -1,4 +1,4 @@
-// Changed by AgentBridge (now aidevbridge): local modifications to russh 0.66.0,
+// Changed by AgentBridge (now aidevbridge): local modifications to russh 0.67.1,
 // Apache-2.0 like russh. AGENTBRIDGE-PATCH.md in the crate root lists every changed file.
 // Copyright 2016 Pierre-Étienne Meunier
 //
@@ -29,7 +29,7 @@ use crate::client::{ChannelOpenHandle, Handler, Msg, Prompt, Reply, Session};
 use crate::helpers::{AlgorithmExt, NameList, sign_with_hash_alg};
 use crate::keys::key::parse_public_key;
 use crate::parsing::{ChannelOpenConfirmation, ChannelType, OpenChannelMessage, ensure_end};
-use crate::session::{Encrypted, EncryptedState, GlobalRequestResponse};
+use crate::session::{DataReceived, Encrypted, EncryptedState, GlobalRequestResponse};
 use crate::{
     Channel, ChannelId, ChannelMsg, ChannelOpenFailure, ChannelParams, CryptoVec, Error, MethodSet,
     Sig, auth, map_err, msg,
@@ -194,8 +194,13 @@ impl Session {
                         }
                         Some((&msg::USERAUTH_INFO_REQUEST_OR_USERAUTH_PK_OK, r)) => {
                             let mut r = map_err!(Decoder::new(r))?;
-                            if let Some(auth::CurrentRequest::GssapiWithMic) = auth_request.current
-                            {
+                            if let Some(expect) = auth_request.gssapi_expect() {
+                                // Nothing reads an unrequested reply, and the reply
+                                // queue is unbounded
+                                if *expect != auth::GssapiExpect::Response {
+                                    return Err(crate::Error::Inconsistent.into());
+                                }
+                                *expect = auth::GssapiExpect::Nothing;
                                 debug!("userauth_gssapi_response");
                                 let selected_mechanism = map_err!(Bytes::decode(&mut r))?.to_vec();
                                 map_err!(ensure_end(&r))?;
@@ -385,8 +390,8 @@ impl Session {
                         }
                         Some((&msg::USERAUTH_GSSAPI_TOKEN, r)) => {
                             let mut r = map_err!(Decoder::new(r))?;
-                            if let Some(auth::CurrentRequest::GssapiWithMic) = auth_request.current
-                            {
+                            if let Some(expect @ auth::GssapiExpect::Token) = auth_request.gssapi_expect() {
+                                *expect = auth::GssapiExpect::Nothing;
                                 debug!("userauth_gssapi_token");
                                 let token = map_err!(Bytes::decode(&mut r))?.to_vec();
                                 map_err!(ensure_end(&r))?;
@@ -403,8 +408,8 @@ impl Session {
                         }
                         Some((&msg::USERAUTH_GSSAPI_ERROR, r)) => {
                             let mut r = map_err!(Decoder::new(r))?;
-                            if let Some(auth::CurrentRequest::GssapiWithMic) = auth_request.current
-                            {
+                            if let Some(expect @ auth::GssapiExpect::Token) = auth_request.gssapi_expect() {
+                                *expect = auth::GssapiExpect::ErrTok;
                                 let major_status = map_err!(u32::decode(&mut r))?;
                                 let minor_status = map_err!(u32::decode(&mut r))?;
                                 let message = map_err!(String::decode(&mut r))?;
@@ -428,8 +433,8 @@ impl Session {
                         }
                         Some((&msg::USERAUTH_GSSAPI_ERRTOK, r)) => {
                             let mut r = map_err!(Decoder::new(r))?;
-                            if let Some(auth::CurrentRequest::GssapiWithMic) = auth_request.current
-                            {
+                            if let Some(expect @ (auth::GssapiExpect::Token | auth::GssapiExpect::ErrTok)) = auth_request.gssapi_expect() {
+                                *expect = auth::GssapiExpect::Nothing;
                                 let token = map_err!(Bytes::decode(&mut r))?.to_vec();
                                 map_err!(ensure_end(&r))?;
                                 warn!("userauth_gssapi_errtok ({} bytes)", token.len());
@@ -627,8 +632,7 @@ impl Session {
                 if let Some(channel_ref) = self.channels.remove(&channel_num) {
                     // AgentBridge local patch: the removed route must end
                     // before its final message can block on receiver capacity.
-                    let sender = (*channel_ref).clone();
-                    drop(channel_ref);
+                    let sender = channel_ref.into_sender();
                     let _ = sender
                         .send(ChannelMsg::OpenFailure(reason_code.clone()))
                         .await;
@@ -653,15 +657,25 @@ impl Session {
                     .channels
                     .get(&channel_num)
                     .is_some_and(|chan| chan.manual_window().is_some());
-                #[allow(clippy::collapsible_if)]
+                let read = self
+                    .channels
+                    .get(&channel_num)
+                    .is_some_and(|chan| !chan.is_closed());
                 if let Some(ref mut enc) = self.common.encrypted {
-                    if manual {
-                        enc.consume_window(channel_num, data.len());
-                    } else if enc.adjust_window_size(channel_num, &data, target)? {
-                        let next_window =
-                            client.adjust_window(channel_num, self.target_window_size);
-                        if next_window > 0 {
-                            self.target_window_size = next_window
+                    let received = if manual {
+                        enc.consume_window(channel_num, data.len())
+                    } else {
+                        enc.data_received(channel_num, &data, target, read)?
+                    };
+                    match received {
+                        DataReceived::Dropped => return Ok(()),
+                        DataReceived::Accepted => {}
+                        DataReceived::WindowAdjusted => {
+                            let next_window =
+                                client.adjust_window(channel_num, self.target_window_size);
+                            if next_window > 0 {
+                                self.target_window_size = next_window
+                            }
                         }
                     }
                 }
@@ -688,15 +702,25 @@ impl Session {
                     .channels
                     .get(&channel_num)
                     .is_some_and(|chan| chan.manual_window().is_some());
-                #[allow(clippy::collapsible_if)]
+                let read = self
+                    .channels
+                    .get(&channel_num)
+                    .is_some_and(|chan| !chan.is_closed());
                 if let Some(ref mut enc) = self.common.encrypted {
-                    if manual {
-                        enc.consume_window(channel_num, data.len());
-                    } else if enc.adjust_window_size(channel_num, &data, target)? {
-                        let next_window =
-                            client.adjust_window(channel_num, self.target_window_size);
-                        if next_window > 0 {
-                            self.target_window_size = next_window
+                    let received = if manual {
+                        enc.consume_window(channel_num, data.len())
+                    } else {
+                        enc.data_received(channel_num, &data, target, read)?
+                    };
+                    match received {
+                        DataReceived::Dropped => return Ok(()),
+                        DataReceived::Accepted => {}
+                        DataReceived::WindowAdjusted => {
+                            let next_window =
+                                client.adjust_window(channel_num, self.target_window_size);
+                            if next_window > 0 {
+                                self.target_window_size = next_window
+                            }
                         }
                     }
                 }
@@ -919,20 +943,38 @@ impl Session {
                 let msg = OpenChannelMessage::parse(&mut r)?;
 
                 let id = if let Some(ref mut enc) = self.common.encrypted {
+                    // Nothing is allocated or queued for a refused open
+                    if enc.channels.len() + self.pending_channel_opens
+                        >= self.common.config.max_channels
+                    {
+                        debug!("channel limit reached, refusing channel open");
+                        let reason = ChannelOpenFailure::ResourceShortage;
+                        push_packet!(enc.write, {
+                            map_err!(msg::CHANNEL_OPEN_FAILURE.encode(&mut enc.write))?;
+                            map_err!(msg.recipient_channel.encode(&mut enc.write))?;
+                            map_err!(reason.code().encode(&mut enc.write))?;
+                            map_err!(reason.description().encode(&mut enc.write))?;
+                            map_err!("en".encode(&mut enc.write))?;
+                        });
+                        return Ok(());
+                    }
                     enc.new_channel_id()
                 } else {
                     return Err(crate::Error::Inconsistent.into());
                 };
+                self.pending_channel_opens += 1;
 
                 let channel_params = ChannelParams {
                     recipient_channel: msg.recipient_channel,
                     sender_channel: id,
                     recipient_window_size: msg.recipient_window_size,
                     sender_window_size: self.common.config.window_size,
+                    unread: 0,
                     recipient_maximum_packet_size: msg.recipient_maximum_packet_size,
                     sender_maximum_packet_size: self.common.config.maximum_packet_size,
                     confirmed: true,
                     wants_reply: false,
+                    session: false,
                     pending_data: std::collections::VecDeque::new(),
                     pending_eof: false,
                     pending_close: false,
@@ -944,6 +986,7 @@ impl Session {
                     channel_params.recipient_maximum_packet_size,
                     channel_params.recipient_window_size,
                     self.common.config.channel_buffer_size,
+                    self.reads_sender.clone(),
                 );
 
                 let pending = crate::PendingChannelOpen {
@@ -1679,6 +1722,13 @@ impl Encrypted {
     }
 
     pub(crate) fn client_send_gssapi_token(&mut self, token: &[u8]) -> Result<(), crate::Error> {
+        // The server owes a reply to this token
+        #[allow(clippy::collapsible_if)]
+        if let EncryptedState::WaitingAuthRequest(ref mut auth_request) = self.state {
+            if let Some(expect) = auth_request.gssapi_expect() {
+                *expect = auth::GssapiExpect::Token;
+            }
+        }
         push_packet!(self.write, {
             msg::USERAUTH_GSSAPI_TOKEN.encode(&mut self.write)?;
             token.encode(&mut self.write)?;

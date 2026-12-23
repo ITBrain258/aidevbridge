@@ -6,9 +6,22 @@ privately, still under the name agentbridge.
 
 ## [Unreleased]
 
+### Added
+
+- Sidebar: sessions that finished while you looked elsewhere are listed under "Finished", below the waiting ones and the newest first, until you open them, they get new work, or you choose "Clear". The collapsed sidebar shows their count. "Finished" means that the agent went from Busy to Idle, not that it succeeded. Window title, taskbar and Ctrl+Shift+A stay with the waiting sessions. Grok takes no part ([why](docs/guide/agents.md)).
+
 ### Changed
 
 - Linux and macOS hosts: a terminal opens faster, and the status poll keeps the host less busy. Every argument of a command used to be decoded by processes of its own on the host; now one decodes them all. Measured on one Linux host in the local network: 0.5 s instead of 2.1 s for an open, 0.5 s instead of 1.3 s of commands for a poll of eight sessions. Not tried on a macOS host.
+- Accessibility: a row in the waiting lane names its host for a screen reader, and its tooltip shows the full name of the session and of the host.
+
+### Fixed
+
+- Terminals: when the connection broke while a terminal was opening, the app said that tmux had not confirmed the terminal and pointed at `~/.bashrc`. The message stayed on screen after the app had reconnected. The host and the tile now show only that the connection was lost.
+
+### Security
+
+- russh 0.67.1 instead of 0.66.0. It fixes eight advisories; two of them reach the app: a malicious host could fill the app's memory with channels it opened itself after sign-in (GHSA-m769-ww2m-fh88), and a host key that changes while a connection renews its keys went unnoticed (GHSA-2g9f-8rqf-xc75); it now ends the connection ([SECURITY.md](SECURITY.md)).
 
 ## [0.3.19] - 2026-12-22
 

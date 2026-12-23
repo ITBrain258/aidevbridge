@@ -1,18 +1,16 @@
-// Changed by AgentBridge (now aidevbridge): local modifications to russh 0.66.0,
+// Changed by AgentBridge (now aidevbridge): local modifications to russh 0.67.1,
 // Apache-2.0 like russh. AGENTBRIDGE-PATCH.md in the crate root lists every changed file.
-use tokio::sync::mpsc::Sender;
-
 use super::WindowSizeRef;
 use super::end_observer::{ChannelEndEvent, ChannelEndObserver, ChannelEndWriter};
+use super::queue::QueueSender;
 // AgentBridge local patch: state of a manual receive window.
 use super::window_credit::ManualWindow;
-use crate::ChannelMsg;
 
 /// A handle to the [`super::Channel`]'s to be able to transmit messages
 /// to it and update it's `window_size`.
 #[derive(Debug)]
 pub struct ChannelRef {
-    pub(super) sender: Sender<ChannelMsg>,
+    pub(super) sender: QueueSender,
     pub(super) window_size: WindowSizeRef,
     // AgentBridge local patch: retain only the expected peer Close after a
     // confirmed channel's local Close removes its encrypted channel state.
@@ -25,7 +23,7 @@ pub struct ChannelRef {
 }
 
 impl ChannelRef {
-    pub fn new(sender: Sender<ChannelMsg>) -> Self {
+    pub fn new(sender: QueueSender) -> Self {
         Self {
             sender,
             window_size: WindowSizeRef::new(0),
@@ -40,7 +38,7 @@ impl ChannelRef {
         &self.window_size
     }
 
-    pub(crate) fn new_observed(sender: Sender<ChannelMsg>) -> Self {
+    pub(crate) fn new_observed(sender: QueueSender) -> Self {
         Self {
             end: Some(ChannelEndWriter::new()),
             ..Self::new(sender)
@@ -55,6 +53,13 @@ impl ChannelRef {
         if let Some(writer) = &self.end {
             writer.record(event);
         }
+    }
+
+    // AgentBridge local patch: ends the route (the end writer goes here) and
+    // keeps only the queue for one last message. The queue has a single
+    // sender, so it cannot be cloned out of the route.
+    pub(crate) fn into_sender(self) -> QueueSender {
+        self.sender
     }
 
     // AgentBridge local patch: requested by the opening handle, read by the
@@ -72,7 +77,7 @@ impl ChannelRef {
 }
 
 impl std::ops::Deref for ChannelRef {
-    type Target = Sender<ChannelMsg>;
+    type Target = QueueSender;
 
     fn deref(&self) -> &Self::Target {
         &self.sender

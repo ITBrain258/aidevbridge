@@ -263,14 +263,13 @@ impl client::Handler for Handler {
     /// (V20). The `..` skips `hash_alg`, the RSA hash negotiated for the
     /// signature check; it does not matter for the host key decision.
     ///
-    /// russh 0.66.0 calls this method only at the first key exchange of a
-    /// connection. On a rekey it does not check the host key again; that is a
-    /// limit accepted on purpose (see SECURITY.md). Should a future russh
-    /// call it on a rekey too, the policy and the time budget of `wait_total`
-    /// have to be redesigned: both belong to the connection attempt, whose
-    /// deadline has long passed by then, and every long session would end at
-    /// its first rekey. The rekey test in `russh_transport/connect_tests.rs`
-    /// catches that case.
+    /// russh calls this method only at the first key exchange of a
+    /// connection. On a rekey it asks `check_server_key_rekey` (since 0.67),
+    /// which the app leaves at russh's default: only the key accepted here
+    /// passes, another one ends the connection. That needs neither the policy
+    /// nor the time budget of `wait_total`; both belong to the connection
+    /// attempt, whose deadline has long passed by then. The rekey test in
+    /// `russh_transport/connect_tests.rs` holds this.
     async fn check_server_key(
         &mut self,
         server_public_key: &russh::keys::PublicKeyOrCertificate,
@@ -292,6 +291,31 @@ impl client::Handler for Handler {
 
 pub struct RusshTransport {
     operations: Operations,
+}
+
+/// The key exchange algorithms for the negotiation: russh's order, with the
+/// Diffie-Hellman groups 15 to 18 before group 14. russh 0.67 no longer
+/// offers them by default, because their cost lets clients load a server. A
+/// client pays only for its own connections, and without them a host that
+/// offers neither an elliptic curve nor the group exchange would get the
+/// smaller group 14 or no connection.
+fn kex_order() -> Vec<russh::kex::Name> {
+    use russh::kex;
+    let mut order = russh::Preferred::DEFAULT.kex.to_vec();
+    let group14 = order
+        .iter()
+        .position(|name| *name == kex::DH_G14_SHA256)
+        .unwrap_or(order.len());
+    order.splice(
+        group14..group14,
+        [
+            kex::DH_G18_SHA512,
+            kex::DH_G17_SHA512,
+            kex::DH_G16_SHA512,
+            kex::DH_G15_SHA512,
+        ],
+    );
+    order
 }
 
 /// The host key algorithms for the negotiation: russh's order, with the
@@ -430,15 +454,15 @@ impl RusshTransport {
         let mut attempt = AttemptGuard(Some(control.clone()));
         let result = async {
             let known_key_types = policy.known_key_types(&spec.hostname, spec.port);
-            let config = Arc::new(client::Config {
-                keepalive_interval: Some(std::time::Duration::from_secs(15)),
-                inactivity_timeout: None,
-                preferred: russh::Preferred {
-                    key: std::borrow::Cow::Owned(host_key_order(&known_key_types)),
-                    ..Default::default()
-                },
+            let mut config = client::Config::default();
+            config.keepalive_interval = Some(std::time::Duration::from_secs(15));
+            config.inactivity_timeout = None;
+            config.preferred = russh::Preferred {
+                kex: std::borrow::Cow::Owned(kex_order()),
+                key: std::borrow::Cow::Owned(host_key_order(&known_key_types)),
                 ..Default::default()
-            });
+            };
+            let config = Arc::new(config);
             let (ended, end_receiver) = watch::channel(false);
             let handler = Handler {
                 host: spec.hostname.clone(),
@@ -976,20 +1000,21 @@ mod tests {
         );
     }
 
-    /// russh 0.66.0 builds an algorithm only if its feature is on, and the
+    /// russh builds an algorithm only if its feature is on, and the
     /// app turns the defaults off (`src-tauri/Cargo.toml`). A feature missing
     /// from the list would drop the algorithm without a compile error, and a
     /// host that offers only it could not connect. The lists are those of
-    /// russh 0.65.4 with the app's features; the host key
+    /// russh 0.65.4 with the app's features; `kex_order` puts back what
+    /// russh's own default has dropped since. The host key
     /// list is pinned by `host_key_order_puts_known_types_first_and_keeps_sha1_last`.
     #[test]
-    fn russh_default_algorithms_stay_those_the_app_negotiated_before() {
+    fn the_app_offers_the_algorithms_it_negotiated_before() {
         fn strings<T: AsRef<str>>(names: &[T]) -> Vec<&str> {
             names.iter().map(AsRef::as_ref).collect()
         }
         let preferred = russh::Preferred::DEFAULT;
         assert_eq!(
-            strings(&preferred.kex),
+            strings(&kex_order()),
             [
                 "mlkem768x25519-sha256",
                 "curve25519-sha256",

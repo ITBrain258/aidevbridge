@@ -199,7 +199,7 @@ export function replacedSince(before: SessionIdentity | null, now: SessionIdenti
   );
 }
 
-type SessionIdentity = Pick<Session, "sessionId" | "serverPid" | "serverStartTime">;
+export type SessionIdentity = Pick<Session, "sessionId" | "serverPid" | "serverStartTime">;
 
 /** What choosing a session did (spec 2026-10-19 §5.1, §5.2, §5.3). */
 export type OpenResult =
@@ -464,6 +464,13 @@ export class AppState {
   subscribe(fn: () => void): () => void {
     this.#subscribers.add(fn);
     return () => this.#subscribers.delete(fn);
+  }
+
+  /** Tells the subscribers that something they show next to this state has
+   * changed: a finished session was looked at, or the list of the finished
+   * ones was emptied (`views/announcements.ts` keeps them). */
+  refresh(): void {
+    this.#notify();
   }
 
   /** Each subscriber on its own: one that throws stops neither the others

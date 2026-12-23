@@ -420,13 +420,15 @@ impl russh::server::Handler for FixtureServer {
         self.seen.execs.fetch_add(1, Ordering::SeqCst);
         if self.scenario == Scenario::BlockDispatcher && command == b"fixture-fill-output" {
             session.channel_success(channel)?;
-            // Success + 99 Data fill the client's configured 100-message
-            // channel queue. The next status is marked before its blocked send.
-            for index in 0..99 {
-                session.data(channel, vec![index])?;
+            // Success + 99 xon-xoff requests fill the client's configured
+            // 100-message channel queue; data would not, because russh joins
+            // it in one slot. The next status is marked before its blocked
+            // send.
+            for _ in 0..99 {
+                session.xon_xoff_request(channel, true)?;
             }
             session.exit_status_request(channel, 0)?;
-            for index in 99..=255 {
+            for index in 0..=255 {
                 session.data(channel, vec![index])?;
             }
             return Ok(());
@@ -634,30 +636,29 @@ impl Peer {
         )
         .unwrap();
         let policy = Arc::new(FixturePolicy(key.public_key().public_key_base64()));
-        let config = Arc::new(russh::server::Config {
-            keys: vec![key],
-            auth_rejection_time: Duration::ZERO,
-            auth_rejection_time_initial: Some(Duration::ZERO),
-            inactivity_timeout: None,
-            // The russh server starts its keepalive timer before
-            // authentication, and the russh client ends the session on a
-            // GLOBAL_REQUEST it receives during authentication. Under load a
-            // 30ms timer fires mid-handshake and the connect fails as "method
-            // not offered: password". Only the deadline case asserts on live
-            // keepalives, so only it enables them; it stays alive well beyond
-            // three missed replies. That case keeps the race: under four
-            // parallel test processes it failed its connect once in 50 runs.
-            keepalive_interval: (scenario == Scenario::DelayedEndlessExec)
-                .then_some(Duration::from_millis(30)),
-            keepalive_max: 3,
-            nodelay: true,
-            window_size: match scenario {
-                Scenario::ZeroWindow => 0,
-                Scenario::BlockDispatcher => 16 * 1024,
-                _ => 2 * 1024 * 1024,
-            },
-            ..Default::default()
-        });
+        let mut config = russh::server::Config::default();
+        config.keys = vec![key];
+        config.auth_rejection_time = Duration::ZERO;
+        config.auth_rejection_time_initial = Some(Duration::ZERO);
+        config.inactivity_timeout = None;
+        // The russh server starts its keepalive timer before
+        // authentication, and the russh client ends the session on a
+        // GLOBAL_REQUEST it receives during authentication. Under load a
+        // 30ms timer fires mid-handshake and the connect fails as "method
+        // not offered: password". Only the deadline case asserts on live
+        // keepalives, so only it enables them; it stays alive well beyond
+        // three missed replies. That case keeps the race: under four
+        // parallel test processes it failed its connect once in 50 runs.
+        config.keepalive_interval =
+            (scenario == Scenario::DelayedEndlessExec).then_some(Duration::from_millis(30));
+        config.keepalive_max = 3;
+        config.nodelay = true;
+        config.window_size = match scenario {
+            Scenario::ZeroWindow => 0,
+            Scenario::BlockDispatcher => 16 * 1024,
+            _ => 2 * 1024 * 1024,
+        };
+        let config = Arc::new(config);
         let seen = Observations::new();
         let server_seen = seen.clone();
         let (tx, delayed) = mpsc::unbounded_channel();
@@ -1550,11 +1551,12 @@ async fn operation_eight_flooding_ptys_on_one_connection_never_hit_the_output_li
         .await;
 }
 
-/// Exec channels keep russh's automatic window: 3 MiB do not fit into the
-/// initial window but arrive without any credit from the reader, and the peer
-/// gets more than one terminal window.
+/// Exec channels keep russh's own window: 3 MiB do not fit into the initial
+/// window but arrive without any credit from the app, because russh refills
+/// it as the app reads (since 0.67; before, as the data arrived), and the
+/// peer gets more than one terminal window.
 #[tokio::test]
-async fn operation_exec_keeps_the_automatic_window() {
+async fn operation_exec_keeps_russhs_own_window() {
     Peer::new(Scenario::LargeExec)
         .await
         .check(|transport, seen, _| async move {
@@ -2386,7 +2388,7 @@ async fn operation_real_full_outbound_queue_drops_reserved_write_without_late_se
                 assert_eq!(blocked.exit_status, Some(0));
                 assert!(!blocked.remote_eof && !blocked.remote_close);
                 // The marker is decoded while its actual delivery is blocked
-                // behind Success + 99 Data. No sleep or callback-count gate.
+                // behind Success + 99 requests. No sleep or callback-count gate.
                 let write = pty.test_write_half();
                 for _ in 0..10 {
                     timeout(END, write.window_change(80, 24, 0, 0))
@@ -2423,18 +2425,20 @@ async fn operation_real_full_outbound_queue_drops_reserved_write_without_late_se
                 }
                 // Let the genuine dispatcher and outbound queue proceed only
                 // after invalidation destroyed the persistent pending writer.
-                let mut count = 0;
+                let mut requests = 0;
+                let mut drained = Vec::new();
                 let mut status = false;
                 timeout(END, async {
-                    while count < 256 {
+                    while drained.len() < 256 {
                         match raw.wait().await {
                             Some(russh::ChannelMsg::Data { data }) => {
-                                assert_eq!(data.as_ref(), &[count as u8]);
-                                count += 1;
+                                assert!(status);
+                                drained.extend_from_slice(&data);
                             }
+                            Some(russh::ChannelMsg::XonXoff { .. }) => requests += 1,
                             Some(russh::ChannelMsg::Success) => {}
                             Some(russh::ChannelMsg::ExitStatus { exit_status: 0 }) => {
-                                assert_eq!(count, 99);
+                                assert_eq!(requests, 99);
                                 assert!(!status);
                                 status = true;
                             }
@@ -2444,7 +2448,7 @@ async fn operation_real_full_outbound_queue_drops_reserved_write_without_late_se
                 })
                 .await
                 .unwrap();
-                assert!(status);
+                assert_eq!(drained, (0..=255).collect::<Vec<u8>>());
                 observed(&seen.resizes, 10).await;
                 observed(&seen.closes, 1).await;
                 timeout(END, pty.closed()).await.unwrap();

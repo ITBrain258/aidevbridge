@@ -10,7 +10,13 @@ the real window once.
 
 The list stays short: only what `src-tauri/tests/acceptance_vm.rs` and the
 frontend tests structurally cannot reach. Commands, sign-in branches, TOFU and
-the session flow are covered by `acceptance_vm.rs`.
+the session flow are covered by `acceptance_vm.rs`. The
+[window run](../CONTRIBUTING.md#the-window-run) drives the app window by
+itself: the lost connection and the reconnect of section 5 when the host
+closes it, the status and the waiting lane, the moving and maximizing of tiles,
+a changed host key and a restart. It does not judge how something looks, and
+it does not cover the real clipboard, standby, the mouse with other programs,
+or a network that goes away without a word.
 
 ## Prerequisites
 

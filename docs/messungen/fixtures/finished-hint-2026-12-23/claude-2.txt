@@ -1,0 +1,12 @@
+47 none
+403 
+558 none
+906 
+3453 "status": "idle" 
+4095 -- prompt 1
+4876 "status": "busy" 
+30174 "status": "idle" 
+31635 -- prompt 2
+31908 "status": "busy" 
+50280 "status": "idle" 
+100340 -- end

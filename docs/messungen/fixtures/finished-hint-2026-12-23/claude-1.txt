@@ -1,0 +1,10 @@
+40 none
+373 
+2863 "status": "idle" 
+4157 -- prompt 1
+4935 "status": "busy" 
+28215 "status": "idle" 
+29740 -- prompt 2
+30186 "status": "busy" 
+44403 "status": "idle" 
+90381 -- end

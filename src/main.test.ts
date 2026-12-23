@@ -206,6 +206,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { focusableElements, main, stopSessionStatusPoll } from "./main";
 import { MAX_TILES_PER_HOST } from "./state/tile-assignment";
+import { LOOKED_AT_MS } from "./views/announcements";
 import { NEUTRAL_NOTICE_MS } from "./views/error-banner";
 import { TRUST_DELAY_MS } from "./views/host-key-prompt";
 import { DEFAULT_TERMINAL_PREFS, setTerminalPrefs, terminalPrefs } from "./terminal-prefs";
@@ -2690,7 +2691,7 @@ describe("main: replacing, the limits and finding the tile again (grid spec 2026
     const banner = document.querySelector<HTMLElement>(".global-error-banner")!;
     expect(banner.classList.contains("global-error-banner--neutral")).toBe(true);
 
-    terminalHoisted.errorByKey.get(`r-h1/${h1Full[0]}`)!({ kind: "open", detail: "no terminal open for this session" });
+    terminalHoisted.errorByKey.get(`r-h1/${h1Full[0]}`)!({ kind: "input", detail: "no terminal open for this session" });
 
     expect(banner.hidden).toBe(false);
     expect(banner.classList.contains("global-error-banner--neutral")).toBe(false);
@@ -2733,7 +2734,7 @@ describe("main: replacing, the limits and finding the tile again (grid spec 2026
 
     it("an error after the notice stays", async () => {
       const banner = await atTheLimit();
-      terminalHoisted.errorByKey.get(`r-h1/${h1Full[0]}`)!({ kind: "open", detail: "no terminal open for this session" });
+      terminalHoisted.errorByKey.get(`r-h1/${h1Full[0]}`)!({ kind: "input", detail: "no terminal open for this session" });
       vi.advanceTimersByTime(NEUTRAL_NOTICE_MS);
       tilesInOrder()[0].querySelector<HTMLElement>(".tile-head")!.dispatchEvent(
         new PointerEvent("pointerdown", { bubbles: true, button: 0 }),
@@ -2762,7 +2763,7 @@ describe("main: replacing, the limits and finding the tile again (grid spec 2026
         await setupTwoHostsThreeSessions({}, [...h1Full, h1Over]);
         expandHost("h1");
         for (const name of h1Full) openViaSidebar("h1", name);
-        terminalHoisted.errorByKey.get(`r-h1/${h1Full[0]}`)!({ kind: "open", detail: errorDetail });
+        terminalHoisted.errorByKey.get(`r-h1/${h1Full[0]}`)!({ kind: "input", detail: errorDetail });
         const banner = document.querySelector<HTMLElement>(".global-error-banner")!;
         expect(banner.hidden).toBe(false);
         expect(banner.classList.contains("global-error-banner--neutral")).toBe(false);
@@ -2811,7 +2812,7 @@ describe("main: replacing, the limits and finding the tile again (grid spec 2026
 
       it("a new error replaces the covered one", async () => {
         const { banner, errorText } = await errorThenLimit();
-        terminalHoisted.errorByKey.get(`r-h1/${h1Full[1]}`)!({ kind: "open", detail: "second failure" });
+        terminalHoisted.errorByKey.get(`r-h1/${h1Full[1]}`)!({ kind: "input", detail: "second failure" });
         expect(banner.classList.contains("global-error-banner--neutral")).toBe(false);
         expect(bannerMessage()).toContain(`'${h1Full[1]}'`);
         expect(bannerMessage()).not.toBe(errorText);
@@ -3596,7 +3597,7 @@ describe("main: the global error banner is not visible at the start", () => {
     expandHost("h1");
     openViaSidebar("h1", "s1");
     await flush();
-    terminalHoisted.errorByKey.get("r1/s1")!({ kind: "open", detail: "no terminal open for this session" });
+    terminalHoisted.errorByKey.get("r1/s1")!({ kind: "input", detail: "no terminal open for this session" });
 
     expect(banner.hidden).toBe(false);
     expect(getComputedStyle(banner).display).toBe("flex");
@@ -4840,7 +4841,8 @@ describe("main: messages name an action and keep the raw text", () => {
     // rejected `open_terminal` through its `onError`, and the grid passes it
     // on to `onTerminalError`.
     terminalHoisted.errorByKey.get("r-h1/s1")!({ kind: "open", detail: "no terminal open for this session" });
-    await flush();
+    // After `OPEN_ERROR_DELAY_MS` (grid.ts).
+    await vi.waitFor(() => expect(bannerMessage()).not.toBe(""));
 
     expect(bannerMessage()).toBe("Couldn't open 's1'. It may have ended on the host — reload sessions and try again.");
     expect(await copyDetails()).toBe(`${appVersionLine()}\nno terminal open for this session`);
@@ -7515,6 +7517,92 @@ describe("main: session status overlay poll", () => {
     chord("a");
     await flush();
     expect(focusedTileTitle()).toBe("s3");
+  });
+
+  // Spec 2026-12-22 §2 and §3.
+  describe("finished sessions", () => {
+    const rows = () => Array.from(document.querySelectorAll("#sidebar .row-lane--finished .row-label")).map((el) => el.textContent);
+    const announced = (text: string) =>
+      Array.from(document.querySelectorAll("body > [aria-live='polite']")).some((region) => region.textContent === text);
+
+    /** s1 is open in the focused tile, s3 is not open; both work, and then
+     * both are idle. */
+    async function bothFinish(windowInFront: boolean): Promise<void> {
+      const inFront = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+      await connectWithItems([
+        sessionItem({ display_name: "s1", session_id: 1, status: "busy", status_reason: "agent is busy" }),
+        sessionItem({ display_name: "s3", session_id: 3, status: "busy", status_reason: "agent is busy" }),
+      ]);
+      expandHost("h1");
+      openViaSidebar("h1", "s1");
+      await flush();
+      inFront.mockReturnValue(windowInFront);
+      invokeMock.mockImplementation((command: string) =>
+        Promise.resolve(
+          command === "poll_status"
+            ? statusPolls(statusPoll([
+                { session_id: 1, status: "idle", status_reason: "agent is idle" },
+                { session_id: 3, status: "idle", status_reason: "agent is idle" },
+              ]))
+            : undefined,
+        ),
+      );
+      await vi.advanceTimersByTimeAsync(2000);
+      await flush();
+    }
+
+    it("the lane names the one nobody looks at; opening it takes it off again", async () => {
+      await bothFinish(true);
+      expect(rows()).toEqual(["s3"]);
+      expect(announced("s3 finished")).toBe(true);
+      expect(document.title).toBe("aidevbridge");
+      expect(windowHoisted.requestUserAttention).not.toHaveBeenCalledWith(expect.any(Number));
+
+      document.querySelector<HTMLButtonElement>("#sidebar .row-lane--finished")!.click();
+      await flush();
+      expect(focusedTileTitle()).toBe("s3");
+      expect(document.querySelector("#sidebar .sb-lane")).toBeNull();
+    });
+
+    it("while the window is in the background the focused tile counts as well, until the window comes to the front", async () => {
+      await bothFinish(false);
+      expect(rows().sort()).toEqual(["s1", "s3"]);
+      expect(announced("2 finished")).toBe(true);
+      // Not at once: the click that brings the window to the front still has
+      // to land on what was under it.
+      vi.spyOn(document, "hasFocus").mockReturnValue(true);
+      window.dispatchEvent(new Event("focus"));
+      await vi.advanceTimersByTimeAsync(LOOKED_AT_MS - 1);
+      expect(rows().sort()).toEqual(["s1", "s3"]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(rows()).toEqual(["s3"]);
+    });
+
+    it("Clear empties the list, and the next poll does not bring it back", async () => {
+      await bothFinish(false);
+      document.querySelector<HTMLButtonElement>("#sidebar .sb-lane-clear")!.click();
+      expect(document.querySelector("#sidebar .sb-lane")).toBeNull();
+      // Another reason, so that the poll changes the state.
+      invokeMock.mockImplementation((command: string) =>
+        Promise.resolve(
+          command === "poll_status"
+            ? statusPolls(statusPoll([1, 3].map((session_id) => ({ session_id, status: "idle", status_reason: "still idle" }))))
+            : undefined,
+        ),
+      );
+      await vi.advanceTimersByTimeAsync(4000);
+      await flush();
+      expect(sessionButton("h1", "s3").querySelector<HTMLElement>(".st")?.title).toContain("still idle");
+      expect(document.querySelector("#sidebar .sb-lane")).toBeNull();
+    });
+
+    it("the count in the icon rail opens the sidebar and puts the focus on the first of them", async () => {
+      await bothFinish(false);
+      document.querySelector<HTMLButtonElement>("#sidebar .sb-collapse")!.click();
+      document.querySelector<HTMLButtonElement>(".sb-rail-finished")!.click();
+      expect(document.querySelector<HTMLElement>(".sb-rail")!.hidden).toBe(true);
+      expect(document.activeElement?.classList.contains("row-lane--finished")).toBe(true);
+    });
   });
 
   // Ctrl+Shift+E means the host list: the waiting lane sits above the hosts

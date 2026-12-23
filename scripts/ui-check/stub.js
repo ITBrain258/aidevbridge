@@ -52,7 +52,7 @@
               complete: true,
               server_pid: 4000,
               server_start_time: 1700000000,
-              sessions: hostOf(hostId).sessions.map(({ id, status }) => ({ session_id: id, status, status_reason: status })),
+              sessions: hostOf(hostId).sessions.map(({ id, status, then = status }) => ({ session_id: id, status: then, status_reason: then })),
               agents_ok: true,
               titles_ok: true,
             },

@@ -67,7 +67,9 @@ describe("sidebar-rail: structure", () => {
 
   it("from the top: count, hosts, and at the bottom settings, brand and expand", () => {
     const { rail } = mount(new AppState());
-    expect(Array.from(rail.children).map((c) => c.className)).toEqual(["sb-rail-waiting", "sb-rail-hosts", "sb-rail-bottom"]);
+    expect(Array.from(rail.children).map((c) => c.className)).toEqual([
+      "sb-rail-waiting", "sb-rail-finished", "sb-rail-hosts", "sb-rail-bottom",
+    ]);
     const bottom = Array.from(rail.querySelectorAll<HTMLButtonElement>(".sb-rail-bottom > button"));
     expect(bottom.map((b) => b.title)).toEqual(["Settings (Ctrl+,)", "About aidevbridge", "Expand sidebar (Ctrl+Shift+B)"]);
     // The accessible name is the plain label, without the shortcut.
@@ -351,5 +353,32 @@ describe("sidebar-rail: showing and hiding", () => {
     rail.querySelector<HTMLButtonElement>(".sb-rail-expand")!.click();
     expect(h.onExpand).not.toHaveBeenCalled();
     expect(handle.focusExpand()).toBe(false);
+  });
+});
+
+// Spec 2026-12-22 §3.
+describe("sidebar-rail: the finished sessions", () => {
+  it("counts them below the waiting ones and leads to the list; without one the button is hidden and gives the focus on", () => {
+    const s = new AppState();
+    s.upsertHost(host("h1", ["a", "b"]));
+    s.setSessionRecords("h1", [{ name: "a", status: "idle" }, { name: "b", status: "idle" }], Date.now());
+    const done = new Set(["a", "b"]);
+    const h = {
+      ...handlers(),
+      finishedSince: (key: string) => ([...done].some((name) => key.startsWith(`h1/${name}`)) ? 1 : undefined),
+      onShowFinished: vi.fn(),
+    };
+    const { rail } = mount(s, true, h);
+    const button = rail.querySelector<HTMLButtonElement>(".sb-rail-finished")!;
+    expect([button.hidden, button.title, button.querySelector(".sb-rail-count")?.textContent]).toEqual([false, "2 finished", "2"]);
+    expect(button.querySelector(".ab-visually-hidden")?.textContent).toBe("2 finished");
+    expect(waitingButton(rail).hidden).toBe(true);
+    button.focus();
+    button.click();
+    expect(h.onShowFinished).toHaveBeenCalledOnce();
+    done.clear();
+    s.refresh();
+    expect(button.hidden).toBe(true);
+    expect(document.activeElement?.classList.contains("sb-rail-expand")).toBe(true);
   });
 });

@@ -496,17 +496,16 @@ async fn session(
     let actual_host = host_key.public_key().clone();
     let expected_client = prepared(&method("rsa3072-openssh.key", None)).public;
     let accepted = Arc::new(AtomicUsize::new(0));
-    let server_config = Arc::new(russh::server::Config {
-        keys: vec![host_key],
-        preferred: russh::Preferred {
-            key: std::borrow::Cow::Owned(vec![ssh_key::Algorithm::Rsa { hash }]),
-            ..Default::default()
-        },
-        auth_rejection_time: Duration::ZERO,
-        auth_rejection_time_initial: Some(Duration::ZERO),
-        inactivity_timeout: None, // EOF must come from cleanup, never this timeout.
+    let mut server_config = russh::server::Config::default();
+    server_config.keys = vec![host_key];
+    server_config.preferred = russh::Preferred {
+        key: std::borrow::Cow::Owned(vec![ssh_key::Algorithm::Rsa { hash }]),
         ..Default::default()
-    });
+    };
+    server_config.auth_rejection_time = Duration::ZERO;
+    server_config.auth_rejection_time_initial = Some(Duration::ZERO);
+    server_config.inactivity_timeout = None; // EOF must come from cleanup, never this timeout.
+    let server_config = Arc::new(server_config);
     let (client_io, server_io) = tokio::io::duplex(128 * 1024);
     let handler = ServerHandler {
         expected_client,
@@ -517,13 +516,12 @@ async fn session(
             .await?
             .await
     });
-    let client_config = Arc::new(russh::client::Config {
-        preferred: russh::Preferred {
-            key: std::borrow::Cow::Owned(vec![ssh_key::Algorithm::Rsa { hash }]),
-            ..Default::default()
-        },
+    let mut client_config = russh::client::Config::default();
+    client_config.preferred = russh::Preferred {
+        key: std::borrow::Cow::Owned(vec![ssh_key::Algorithm::Rsa { hash }]),
         ..Default::default()
-    });
+    };
+    let client_config = Arc::new(client_config);
     let result = tokio::time::timeout(
         Duration::from_secs(10),
         russh::client::connect_stream(
