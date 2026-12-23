@@ -72,7 +72,7 @@ Out of scope:
 - attacks that already need your user account or administrator rights on
   your machine;
 - vulnerabilities in dependencies that don't affect aidevbridge; please
-  report them upstream. `vendor/russh` is russh 0.66.0 with four local
+  report them upstream. `vendor/russh` is russh 0.67.1 with four local
   changes, described in `vendor/russh/AGENTBRIDGE-PATCH.md`: a channel
   Close that answers the app's own Close is accepted even after the
   channel's entry is gone (acknowledging a received Close at once is
@@ -199,27 +199,6 @@ To avoid it, log in with an ed25519 key, and use servers that offer
 does so since version 7.2.
 
 To resolve: drop the fallback once no supported host needs it.
-
-### No host key check on rekey
-
-During a long session, SSH renews its keys (rekey), and the server presents
-its host key again. russh 0.66.0, which aidevbridge uses, asks the app's
-handler to check the host key only in the first key exchange of a
-connection, and the app checks it there against `known_hosts`. On a rekey
-russh doesn't ask again and doesn't compare the presented key with the
-first one itself. Upstream russh's main branch behaves the same way.
-OpenSSH does check the host key again on a rekey.
-
-Why it is accepted: the rekey messages travel inside the existing
-connection, encrypted and authenticated with its current session keys. Only
-the server that already proved its host key at the start, or someone who
-already holds those session keys, can present another key there, and such
-a party can read and change the session anyway. A test runs a session
-across a rekey; it fails as soon as a future russh asks the app's host key
-check again on a rekey, so the app can be adapted to it.
-
-To resolve: a change in russh that compares the host key on a rekey,
-upstream or as a local patch of `vendor/russh`.
 
 ### Clipboard writes from programs when tmux passes them on
 
@@ -374,6 +353,27 @@ so every aidevbridge release up to 0.3.8; 0.66.0 fixes both, and since
 
 The audit workflow accepted neither; the update came first.
 
+Eight advisories published on 22 December 2026 cover russh 0.66.0, and so
+every aidevbridge release up to 0.3.19; 0.67.1 fixes them, and since
+23 December 2026 the vendored russh is 0.67.1. Two reach aidevbridge:
+
+- [GHSA-m769-ww2m-fh88](https://github.com/Eugeny/russh/security/advisories/GHSA-m769-ww2m-fh88)
+  (medium): the client accepted every channel a server opened and kept it,
+  so a malicious host could fill the app's memory after sign-in. russh now
+  rejects such channels and limits their number.
+- [GHSA-2g9f-8rqf-xc75](https://github.com/Eugeny/russh/security/advisories/GHSA-2g9f-8rqf-xc75)
+  (low): during a long session SSH renews its keys (rekey), and the client
+  did not compare the host key presented then with the one accepted at the
+  start. Only a party that already holds the session keys could present
+  another one. This document listed it as an accepted limit; a changed key
+  now ends the connection.
+
+[GHSA-m368-c43x-645j](https://github.com/Eugeny/russh/security/advisories/GHSA-m368-c43x-645j)
+(medium) concerns the sign-in with GSSAPI, which aidevbridge doesn't use. The
+other five (GHSA-c6fw-gjqj-hgrh, high; GHSA-p6g7-g6hw-gpm6,
+GHSA-h769-3ghw-f874 and GHSA-hh72-x7wx-rm77, medium; GHSA-3fp6-2rcf-ph5j, low)
+concern russh's server. The audit workflow accepted none of them.
+
 Neither `cargo audit` nor Dependabot sees the vendored copy: both match only
 packages that `Cargo.lock` records with a registry source, and the vendored
 russh has none. That is how the three client advisories for russh 0.63.2
@@ -389,12 +389,10 @@ is the lockfile of the published russh source, kept unchanged with it; no
 build reads it. aidevbridge builds with the `Cargo.lock` at the repository
 root. Up to russh 0.65.1 the vendored lockfile held older versions of
 `pageant`, `crypto-bigint`, `ctutils`, `tokio` and `crossbeam-epoch` than
-the app uses. The lockfile of 0.66.0 has the same pageant 0.2.5,
-crypto-bigint 0.7.11, ctutils 0.4.8 and tokio 1.54.1 as the root
-`Cargo.lock`, and `crossbeam-epoch` 0.9.21, which the root `Cargo.lock`
-doesn't contain. It still holds `curve25519-dalek` 5.0.0, which
-RUSTSEC-2026-0620 covers; the root `Cargo.lock` has 5.1.0, so an alert on the
-vendored lockfile for that advisory doesn't concern the app.
+the app uses. The lockfile of 0.67.1 holds `ecdsa` 0.17.0 and `p521` 0.14.0,
+which RUSTSEC-2026-0662 covers; the root `Cargo.lock` has 0.17.1 and 0.14.1,
+so an alert on the vendored lockfile for that advisory doesn't concern the
+app.
 
 `cargo audit` on the root `Cargo.lock` also reports these notices. The audit
 workflow fails on any `unsound` notice and ignores the one for `glib` by

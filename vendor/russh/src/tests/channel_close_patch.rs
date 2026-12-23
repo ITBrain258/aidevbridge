@@ -1,6 +1,22 @@
-// AgentBridge local modifications to russh 0.66.0, 2026-09-11.
+// AgentBridge local modifications to russh 0.67.1, 2026-09-11.
 // Apache-2.0, the same license as russh. Included inside each side's existing
 // test module; close_patch_session() supplies that side's authenticated fixture.
+
+/// russh's channel queue has no `try_recv` of its own.
+trait ClosePatchTryRecv {
+    fn try_recv(&mut self) -> Result<crate::ChannelMsg, tokio::sync::mpsc::error::TryRecvError>;
+}
+
+impl ClosePatchTryRecv for crate::channels::QueueReceiver {
+    fn try_recv(&mut self) -> Result<crate::ChannelMsg, tokio::sync::mpsc::error::TryRecvError> {
+        use tokio::sync::mpsc::error::TryRecvError;
+        match futures::FutureExt::now_or_never(self.recv()) {
+            Some(Some(msg)) => Ok(msg),
+            Some(None) => Err(TryRecvError::Disconnected),
+            None => Err(TryRecvError::Empty),
+        }
+    }
+}
 
 #[derive(Default)]
 struct ClosePatchProbe {
@@ -34,7 +50,7 @@ impl Handler for ClosePatchProbe {
 fn close_patch_insert(
     session: &mut Session,
     confirmed: bool,
-) -> (ChannelId, tokio::sync::mpsc::Receiver<crate::ChannelMsg>) {
+) -> (ChannelId, crate::channels::QueueReceiver) {
     let enc = session.common.encrypted.as_mut().unwrap();
     let id = enc.new_channel(1024, 1024);
     let params = enc.channels.get_mut(&id).unwrap();
@@ -42,7 +58,7 @@ fn close_patch_insert(
     params.recipient_channel = 77;
     params.recipient_maximum_packet_size = 1024;
     params.recipient_window_size = 1024;
-    let (sender, receiver) = tokio::sync::mpsc::channel(4);
+    let (sender, receiver) = crate::channels::queue(4);
     let channel_ref = crate::channels::ChannelRef::new(sender);
     assert!(!channel_ref.awaiting_close);
     session.channels.insert(id, channel_ref);

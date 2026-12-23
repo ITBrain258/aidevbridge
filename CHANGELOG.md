@@ -18,6 +18,10 @@ privately, still under the name agentbridge.
 
 - Terminals: when the connection broke while a terminal was opening, the app said that tmux had not confirmed the terminal and pointed at `~/.bashrc`. The message stayed on screen after the app had reconnected. The host and the tile now show only that the connection was lost.
 
+### Security
+
+- russh 0.67.1 instead of 0.66.0. It fixes eight advisories; two of them reach the app: a malicious host could fill the app's memory with channels it opened itself after sign-in (GHSA-m769-ww2m-fh88), and a host key that changes while a connection renews its keys went unnoticed (GHSA-2g9f-8rqf-xc75); it now ends the connection ([SECURITY.md](SECURITY.md)).
+
 ## [0.3.19] - 2026-12-22
 
 A session that another device starts appears in the list by itself, the suggestions from `~/.ssh/config` follow `Include` and `Host *`, and the Android app contains Jackson 2.18.13.

@@ -353,14 +353,13 @@ impl Fixture {
                     .await
                     .expect("fixture accept deadline")
                     .unwrap();
-                let config = Arc::new(russh::server::Config {
-                    keys: vec![if leg == 1 { key2.clone() } else { key.clone() }],
-                    auth_rejection_time: Duration::ZERO,
-                    auth_rejection_time_initial: Some(Duration::ZERO),
-                    inactivity_timeout: None,
-                    nodelay: true,
-                    ..Default::default()
-                });
+                let mut config = russh::server::Config::default();
+                config.keys = vec![if leg == 1 { key2.clone() } else { key.clone() }];
+                config.auth_rejection_time = Duration::ZERO;
+                config.auth_rejection_time_initial = Some(Duration::ZERO);
+                config.inactivity_timeout = None;
+                config.nodelay = true;
+                let config = Arc::new(config);
                 let handler = PeerHandler {
                     leg,
                     seen: peer_seen.clone(),

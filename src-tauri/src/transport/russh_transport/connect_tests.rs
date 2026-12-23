@@ -174,17 +174,16 @@ impl russh::server::Handler for PasswordServer {
 }
 
 fn server_settings() -> russh::server::Config {
-    russh::server::Config {
-        keys: vec![russh::keys::load_secret_key(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("tests/fixtures/rsa-signing/rsa2048-pkcs1.pem"),
-            None,
-        )
-        .unwrap()],
-        auth_rejection_time: Duration::ZERO,
-        inactivity_timeout: None,
-        ..Default::default()
-    }
+    let mut settings = russh::server::Config::default();
+    settings.keys = vec![russh::keys::load_secret_key(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/rsa-signing/rsa2048-pkcs1.pem"),
+        None,
+    )
+    .unwrap()];
+    settings.auth_rejection_time = Duration::ZERO;
+    settings.inactivity_timeout = None;
+    settings
 }
 
 fn server_config() -> Arc<russh::server::Config> {
@@ -813,27 +812,27 @@ impl russh::server::Handler for RekeyServer {
     }
 }
 
-/// russh 0.66.0 calls `check_server_key` only at the first key exchange. A
-/// rekey with the same host key leaves the session usable and does not ask
-/// the policy again. If a future russh calls it at a rekey too, this test
-/// fails; then the policy and the time budget need a new design (see
-/// `Handler::check_server_key`).
+/// russh calls `check_server_key` only at the first key exchange and compares
+/// the key itself on a rekey. A rekey with the same host key leaves the
+/// session usable and does not ask the policy again. If a future russh calls
+/// it at a rekey too, this test fails; then the policy and the time budget
+/// need a new design (see `Handler::check_server_key`). That a changed key
+/// ends the session is tested in russh (`src/client/mod.rs`).
 #[tokio::test]
 async fn a_same_key_rekey_keeps_the_session_usable_and_asks_the_policy_once() {
     let (listener, spec) = listener().await;
     let exchanges = Arc::new(AtomicUsize::new(0));
-    let config = Arc::new(russh::server::Config {
-        limits: russh::Limits::new(REKEY_WRITE_LIMIT, 1 << 30, Duration::from_secs(3600)),
-        preferred: russh::Preferred {
-            kex: std::borrow::Cow::Borrowed(&[
-                russh::kex::DH_GEX_SHA256,
-                russh::kex::EXTENSION_SUPPORT_AS_SERVER,
-                russh::kex::EXTENSION_OPENSSH_STRICT_KEX_AS_SERVER,
-            ]),
-            ..Default::default()
-        },
-        ..server_settings()
-    });
+    let mut config = server_settings();
+    config.limits = russh::Limits::new(REKEY_WRITE_LIMIT, 1 << 30, Duration::from_secs(3600));
+    config.preferred = russh::Preferred {
+        kex: std::borrow::Cow::Borrowed(&[
+            russh::kex::DH_GEX_SHA256,
+            russh::kex::EXTENSION_SUPPORT_AS_SERVER,
+            russh::kex::EXTENSION_OPENSSH_STRICT_KEX_AS_SERVER,
+        ]),
+        ..Default::default()
+    };
+    let config = Arc::new(config);
     let handler = RekeyServer {
         exchanges: exchanges.clone(),
     };

@@ -487,7 +487,7 @@ pub(crate) enum PreparedAuth {
     Agent,
 }
 
-/// Without a password, russh (0.66.0) parses an encrypted PKCS#8 envelope as
+/// Without a password, russh (0.67.1) parses an encrypted PKCS#8 envelope as
 /// plaintext. So only a structurally valid envelope is recognized here, at
 /// the decoder boundary, and the UI can ask for the missing passphrase.
 ///
@@ -1818,13 +1818,12 @@ sJWR7W+cGvJ/vLsw==
         let host_key = russh::keys::decode_secret_key(PLAIN_PKCS8, None).unwrap();
         let offered = Arc::new(AtomicUsize::new(0));
         let sign_requests = Arc::new(AtomicUsize::new(0));
-        let server_config = Arc::new(russh::server::Config {
-            keys: vec![host_key],
-            auth_rejection_time: Duration::ZERO,
-            auth_rejection_time_initial: Some(Duration::ZERO),
-            inactivity_timeout: None,
-            ..Default::default()
-        });
+        let mut server_config = russh::server::Config::default();
+        server_config.keys = vec![host_key];
+        server_config.auth_rejection_time = Duration::ZERO;
+        server_config.auth_rejection_time_initial = Some(Duration::ZERO);
+        server_config.inactivity_timeout = None;
+        let server_config = Arc::new(server_config);
         let (client_io, server_io) = tokio::io::duplex(64 * 1024);
         let handler = OfferingServer {
             offered: offered.clone(),

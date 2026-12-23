@@ -12,7 +12,7 @@
     "installer_webview2_mode": "downloadBootstrapper",
     "installer_webview2_silent": true,
     "meaning": "License text selection for the application plus explicitly disclosed source/build families; not binary or installer acceptance.",
-    "historical_evidence": "Native family decisions are those of the 2026-09-12 review; frontend decisions those of the 2026-09-12 frontend report (docs/release/license-frontend-output-2026-09-12.json). Rebound on 2026-10-20 for aidevbridge 0.2.0: changed own sources, generated permissions and the vendored russh change notices were re-hashed; @xterm/addon-web-links, the Tauri window/dpi/image modules and the vendored tslib helpers were added after a fresh frontend inventory; pageant 0.2.1 -> 0.2.4. No historical EXE, PDB or dist directory is required as a notice preparation input. Final rebuilt artifacts remain separate acceptance inputs. Rebound on 2026-10-27 for the security updates of 2026-10-26 to crypto-bigint 0.7.5 -> 0.7.10, ctutils 0.4.2 -> 0.4.6 and tokio 1.53.1 -> 1.53.3 (docs/release/license-rust-crypto-tokio-2026-10-26.json): same declared licenses and byte-identical license files, so the decisions stand. Updated on 2026-10-29 for a Cargo.lock update (docs/release/license-rust-update-2026-10-29.json): 144 packages moved to new versions (29 of them reviewed by hand), 6 new packages decided, 2 role changes, 30 packages left the graph, 8 new packages outside the Windows tree are excluded. Updated on 2026-10-30 for a Cargo.lock update (docs/release/license-rust-update-2026-10-30.json): 1 package moved to a new version (0 reviewed by hand), 0 new packages decided, 0 role changes, 0 packages left the graph, 0 new packages outside the Windows tree excluded. Updated on 2026-11-05 for a Cargo.lock update (docs/release/license-rust-update-2026-11-05.json): 1 package moved to a new version (0 reviewed by hand), 0 new packages decided, 0 role changes, 0 packages left the graph, 0 new packages outside the Windows tree excluded. Updated on 2026-11-05 for a Cargo.lock update (docs/release/license-rust-update-2026-11-05-dup-crates.json): 0 packages moved to new versions (0 reviewed by hand), 0 new packages decided, 6 role changes, 10 packages left the graph, 0 new packages outside the Windows tree excluded. Updated on 2026-11-05 for the Visual Studio 2026 release build (docs/release/license-windows-runtime-2026-11-05.json): the 0.2.7 EXE built on the GitHub runner image windows-2025-vs2026 with MSVC 14.51 links the same Microsoft runtime families as the 2026-09-12 review; the Windows runtime notice no longer names a toolset version. In-source notices of crypto-bigint 0.7.10 added (docs/release/license-crypto-bigint-notices-2026-11-05.json). In-source notices of futures-channel 0.3.34 and crypto-primes 0.7.2 added on 2026-11-06 (docs/release/license-source-notices-2026-11-06.json). Updated on 2026-11-06 after a complete scan of in-source copyright lines (docs/release/license-source-notices-2026-11-06-scan.json): source notices of tao, curve25519-dalek, tauri, tauri-plugin-fs, polyval, der, toml, cookie and dtoa added; is-wsl and cesu8 are decided in the Android derive. Updated on 2026-11-23 for a Cargo.lock update (docs/release/license-rust-update-2026-11-23.json): 6 packages moved to new versions (2 reviewed by hand), 0 new packages decided, 0 role changes, 2 packages left the graph, 0 new packages outside the Windows tree excluded. Updated on 2026-11-23 for a Cargo.lock update (docs/release/license-rust-update-2026-11-23-cookie-url.json): 3 packages moved to new versions (1 reviewed by hand), 0 new packages decided, 0 role changes, 0 packages left the graph, 0 new packages outside the Windows tree excluded. Updated on 2026-12-06 for a Cargo.lock update (docs/release/license-rust-update-2026-12-06.json): 15 packages moved to new versions (8 reviewed by hand), 0 new packages decided, 1 role change, 6 packages left the graph, 1 new package outside the Windows tree excluded. Updated on 2026-12-08 for a Cargo.lock update (docs/release/license-rust-update-2026-12-08.json): 1 package moved to a new version (0 reviewed by hand), 0 new packages decided, 0 role changes, 0 packages left the graph, 0 new packages outside the Windows tree excluded. Updated on 2026-12-12 for a Cargo.lock update (docs/release/license-rust-update-2026-12-12.json): 2 packages moved to new versions (0 reviewed by hand), 0 new packages decided, 0 role changes, 0 packages left the graph, 0 new packages outside the Windows tree excluded."
+    "historical_evidence": "Native family decisions are those of the 2026-09-12 review; frontend decisions those of the 2026-09-12 frontend report (docs/release/license-frontend-output-2026-09-12.json). Rebound on 2026-10-20 for aidevbridge 0.2.0: changed own sources, generated permissions and the vendored russh change notices were re-hashed; @xterm/addon-web-links, the Tauri window/dpi/image modules and the vendored tslib helpers were added after a fresh frontend inventory; pageant 0.2.1 -> 0.2.4. No historical EXE, PDB or dist directory is required as a notice preparation input. Final rebuilt artifacts remain separate acceptance inputs. Rebound on 2026-10-27 for the security updates of 2026-10-26 to crypto-bigint 0.7.5 -> 0.7.10, ctutils 0.4.2 -> 0.4.6 and tokio 1.53.1 -> 1.53.3 (docs/release/license-rust-crypto-tokio-2026-10-26.json): same declared licenses and byte-identical license files, so the decisions stand. Updated on 2026-10-29 for a Cargo.lock update (docs/release/license-rust-update-2026-10-29.json): 144 packages moved to new versions (29 of them reviewed by hand), 6 new packages decided, 2 role changes, 30 packages left the graph, 8 new packages outside the Windows tree are excluded. Updated on 2026-10-30 for a Cargo.lock update (docs/release/license-rust-update-2026-10-30.json): 1 package moved to a new version (0 reviewed by hand), 0 new packages decided, 0 role changes, 0 packages left the graph, 0 new packages outside the Windows tree excluded. Updated on 2026-11-05 for a Cargo.lock update (docs/release/license-rust-update-2026-11-05.json): 1 package moved to a new version (0 reviewed by hand), 0 new packages decided, 0 role changes, 0 packages left the graph, 0 new packages outside the Windows tree excluded. Updated on 2026-11-05 for a Cargo.lock update (docs/release/license-rust-update-2026-11-05-dup-crates.json): 0 packages moved to new versions (0 reviewed by hand), 0 new packages decided, 6 role changes, 10 packages left the graph, 0 new packages outside the Windows tree excluded. Updated on 2026-11-05 for the Visual Studio 2026 release build (docs/release/license-windows-runtime-2026-11-05.json): the 0.2.7 EXE built on the GitHub runner image windows-2025-vs2026 with MSVC 14.51 links the same Microsoft runtime families as the 2026-09-12 review; the Windows runtime notice no longer names a toolset version. In-source notices of crypto-bigint 0.7.10 added (docs/release/license-crypto-bigint-notices-2026-11-05.json). In-source notices of futures-channel 0.3.34 and crypto-primes 0.7.2 added on 2026-11-06 (docs/release/license-source-notices-2026-11-06.json). Updated on 2026-11-06 after a complete scan of in-source copyright lines (docs/release/license-source-notices-2026-11-06-scan.json): source notices of tao, curve25519-dalek, tauri, tauri-plugin-fs, polyval, der, toml, cookie and dtoa added; is-wsl and cesu8 are decided in the Android derive. Updated on 2026-11-23 for a Cargo.lock update (docs/release/license-rust-update-2026-11-23.json): 6 packages moved to new versions (2 reviewed by hand), 0 new packages decided, 0 role changes, 2 packages left the graph, 0 new packages outside the Windows tree excluded. Updated on 2026-11-23 for a Cargo.lock update (docs/release/license-rust-update-2026-11-23-cookie-url.json): 3 packages moved to new versions (1 reviewed by hand), 0 new packages decided, 0 role changes, 0 packages left the graph, 0 new packages outside the Windows tree excluded. Updated on 2026-12-06 for a Cargo.lock update (docs/release/license-rust-update-2026-12-06.json): 15 packages moved to new versions (8 reviewed by hand), 0 new packages decided, 1 role change, 6 packages left the graph, 1 new package outside the Windows tree excluded. Updated on 2026-12-08 for a Cargo.lock update (docs/release/license-rust-update-2026-12-08.json): 1 package moved to a new version (0 reviewed by hand), 0 new packages decided, 0 role changes, 0 packages left the graph, 0 new packages outside the Windows tree excluded. Updated on 2026-12-12 for a Cargo.lock update (docs/release/license-rust-update-2026-12-12.json): 2 packages moved to new versions (0 reviewed by hand), 0 new packages decided, 0 role changes, 0 packages left the graph, 0 new packages outside the Windows tree excluded. Updated on 2026-12-23 for a Cargo.lock update (docs/release/license-rust-update-2026-12-23.json): 5 packages moved to new versions (1 reviewed by hand), 1 new package decided, 0 role changes, 0 packages left the graph, 0 new packages outside the Windows tree excluded."
   },
   "selection_policy": [
     "Each component below has an explicit decision. The helper does not derive permission from historical inventory status fields or parse SPDX expressions to choose licenses.",
@@ -55,7 +55,8 @@
     "docs/release/license-rust-update-2026-11-23-cookie-url.json",
     "docs/release/license-rust-update-2026-12-06.json",
     "docs/release/license-rust-update-2026-12-08.json",
-    "docs/release/license-rust-update-2026-12-12.json"
+    "docs/release/license-rust-update-2026-12-12.json",
+    "docs/release/license-rust-update-2026-12-23.json"
   ],
   "inputs": {
     "files": [
@@ -4307,11 +4308,11 @@
         "declared_license": "MIT OR Apache-2.0"
       },
       {
-        "package": "russh-cryptovec@0.66.0",
+        "package": "russh-cryptovec@0.66.2",
         "source": "registry+https://github.com/rust-lang/crates.io-index",
         "manifest": {
-          "bytes": 1668,
-          "sha256": "7776df86a9294a1c6b2d5038d9068c25179b1fe6971d345cce5f3a887f35ca1e"
+          "bytes": 1662,
+          "sha256": "1c488a9fec62b8b71aa8ebff1f72ec8e672ef60bc8256fe9b8a6c750b90a8626"
         },
         "declared_license": "Apache-2.0"
       },
@@ -4325,11 +4326,11 @@
         "declared_license": "Apache-2.0"
       },
       {
-        "package": "russh@0.66.0",
+        "package": "russh@0.67.1",
         "source": null,
         "manifest": {
-          "bytes": 10365,
-          "sha256": "9a38d5dddb76d594ad15a542cd734572b9524aeb4b826a15e4bbb65c2062eb84"
+          "bytes": 10669,
+          "sha256": "238bf1ed61d1cf9e1cd020540c5884291df7e3e545c9c1d14765fc1ac09e7249"
         },
         "declared_license": "Apache-2.0"
       },
@@ -4703,29 +4704,38 @@
         "declared_license": "MIT OR Apache-2.0"
       },
       {
-        "package": "ssh-cipher@0.4.0-rc.0",
+        "package": "ssh-cipher@0.4.0",
         "source": "registry+https://github.com/rust-lang/crates.io-index",
         "manifest": {
-          "bytes": 3980,
-          "sha256": "eb1b52830d4438ba62de7456689df94aa994b4e0f4f0f463e348df00362331f9"
+          "bytes": 3968,
+          "sha256": "3c3fdee1bdf188efee781c5b6357071972aa167cdafe59394713319009dd8caf"
         },
         "declared_license": "Apache-2.0 OR MIT"
       },
       {
-        "package": "ssh-encoding@0.4.0-rc.2",
+        "package": "ssh-derive@0.4.2",
         "source": "registry+https://github.com/rust-lang/crates.io-index",
         "manifest": {
-          "bytes": 3576,
-          "sha256": "0cbc6e16fcb0c48b866de2a170a5928c34fb36569af6188aab7eecd98a66ad37"
+          "bytes": 2464,
+          "sha256": "fc02f550845908dabecd60fa8ed28203d2ecde544bf2950751b5c4a124c92017"
         },
         "declared_license": "Apache-2.0 OR MIT"
       },
       {
-        "package": "ssh-key@0.7.0-rc.13",
+        "package": "ssh-encoding@0.4.3",
         "source": "registry+https://github.com/rust-lang/crates.io-index",
         "manifest": {
-          "bytes": 6946,
-          "sha256": "27142aa5ab645b3b7a699ef20f5d93cdac6875bacd171a8bb7ebca69656c20d4"
+          "bytes": 3625,
+          "sha256": "77203652ceb335121a1eabf8d20780a553986ab8a4668aee114a74414f66ec46"
+        },
+        "declared_license": "Apache-2.0 OR MIT"
+      },
+      {
+        "package": "ssh-key@0.7.1",
+        "source": "registry+https://github.com/rust-lang/crates.io-index",
+        "manifest": {
+          "bytes": 7240,
+          "sha256": "c0d79b1c7349c33a1eb6129a4b6ec2fd81c3cc07061bc0ec7948ca0992f7c628"
         },
         "declared_license": "Apache-2.0 OR MIT"
       },
@@ -7885,13 +7895,13 @@
         "sha256": "30fefc3a7d6a0041541858293bcbea2dde4caa4c0a5802f996a7f7e8c0085652"
       },
       {
-        "package": "russh-cryptovec@0.66.0",
+        "package": "russh-cryptovec@0.66.2",
         "path": "src/lib.rs",
         "bytes": 892,
         "sha256": "f5f3152a1eee746c6108f8b5482ced753c046f0144f49e1c6bd468d1b88c8abe"
       },
       {
-        "package": "russh@0.66.0",
+        "package": "russh@0.67.1",
         "path": "LICENSE-APACHE",
         "bytes": 10849,
         "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
@@ -8377,37 +8387,49 @@
         "sha256": "083cb05a34eb9c78faf69aa49674ec30d1eadbdc2042473644992786e6c8249b"
       },
       {
-        "package": "ssh-cipher@0.4.0-rc.0",
+        "package": "ssh-cipher@0.4.0",
         "path": "LICENSE-APACHE",
         "bytes": 10849,
         "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
       },
       {
-        "package": "ssh-cipher@0.4.0-rc.0",
+        "package": "ssh-cipher@0.4.0",
         "path": "LICENSE-MIT",
         "bytes": 1082,
         "sha256": "003736bc98408b53511b9cc8ff5d1af3bf0a8f17d53841cc39d8ab1b96a195b0"
       },
       {
-        "package": "ssh-encoding@0.4.0-rc.2",
+        "package": "ssh-derive@0.4.2",
         "path": "LICENSE-APACHE",
         "bytes": 10849,
         "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
       },
       {
-        "package": "ssh-encoding@0.4.0-rc.2",
+        "package": "ssh-derive@0.4.2",
+        "path": "LICENSE-MIT",
+        "bytes": 1082,
+        "sha256": "6c6f77d56753333c48cbbb59da063f43d18a4baed75a2a931974d2b5bcfc83be"
+      },
+      {
+        "package": "ssh-encoding@0.4.3",
+        "path": "LICENSE-APACHE",
+        "bytes": 10849,
+        "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
+      },
+      {
+        "package": "ssh-encoding@0.4.3",
         "path": "LICENSE-MIT",
         "bytes": 1082,
         "sha256": "57a4d75c1d095bb94754a478f3cd15e60ac66a5c5627d844be01a918eea5fe88"
       },
       {
-        "package": "ssh-key@0.7.0-rc.13",
+        "package": "ssh-key@0.7.1",
         "path": "LICENSE-APACHE",
         "bytes": 10849,
         "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
       },
       {
-        "package": "ssh-key@0.7.0-rc.13",
+        "package": "ssh-key@0.7.1",
         "path": "LICENSE-MIT",
         "bytes": 1082,
         "sha256": "57a4d75c1d095bb94754a478f3cd15e60ac66a5c5627d844be01a918eea5fe88"
@@ -17699,9 +17721,9 @@
       }
     },
     {
-      "id": "cargo:russh-cryptovec@0.66.0",
+      "id": "cargo:russh-cryptovec@0.66.2",
       "name": "russh-cryptovec",
-      "version": "0.66.0",
+      "version": "0.66.2",
       "declared_license": "Apache-2.0",
       "selected_license": "Apache-2.0",
       "disposition": "include",
@@ -17712,15 +17734,16 @@
       "documents": [
         "sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
       ],
-      "reason": "Use the exact upstream full text and associated notices selected in the completed family report. Updated from 0.62.0 to 0.66.0 on 2026-12-06; russh-cryptovec 0.66.0 has no license file of its own and still declares Apache-2.0. Its .cargo_vcs_info.json names commit 5bcf538470eae5b0abfc825595b13b496c97b8a7 (dirty), which the public repository does not have; LICENSE.txt at the release tag v0.66.0 (commit 407355ec6e961934e35c0da37ba3a14cf3a40068, the commit of russh and russh-util 0.66.0) is byte for byte russh-cryptovec-0.62.0-util-0.52.0-LICENSE-APACHE.txt (11358 bytes, SHA-256 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30), as at 0.62.0 commit 907c732562c5732aad6c140dba958eafddc41ba0. The text keeps its file name.",
+      "reason": "Use the exact upstream full text and associated notices selected in the completed family report. Updated from 0.62.0 to 0.66.0 on 2026-12-06; russh-cryptovec 0.66.0 has no license file of its own and still declares Apache-2.0. Its .cargo_vcs_info.json names commit 5bcf538470eae5b0abfc825595b13b496c97b8a7 (dirty), which the public repository does not have; LICENSE.txt at the release tag v0.66.0 (commit 407355ec6e961934e35c0da37ba3a14cf3a40068, the commit of russh and russh-util 0.66.0) is byte for byte russh-cryptovec-0.62.0-util-0.52.0-LICENSE-APACHE.txt (11358 bytes, SHA-256 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30), as at 0.62.0 commit 907c732562c5732aad6c140dba958eafddc41ba0. The text keeps its file name. Updated from 0.66.0 to 0.66.2 on 2026-12-23; russh-cryptovec 0.66.2 has no license file of its own and still declares Apache-2.0. Its .cargo_vcs_info.json names commit 783e717f416b0d57b4d85ffb64de6853fb519634, the commit of the release tag v0.66.2; LICENSE.txt there is byte for byte russh-cryptovec-0.62.0-util-0.52.0-LICENSE-APACHE.txt (11358 bytes, SHA-256 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30), as at 0.66.0. The sources under src/ are the same as in 0.66.0. The text keeps its file name.",
       "source_urls": [
-        "https://static.crates.io/crates/russh-cryptovec/russh-cryptovec-0.66.0.crate",
-        "https://crates.io/crates/russh-cryptovec/0.66.0",
+        "https://static.crates.io/crates/russh-cryptovec/russh-cryptovec-0.66.2.crate",
+        "https://crates.io/crates/russh-cryptovec/0.66.2",
         "https://github.com/warp-tech/russh"
       ],
       "decision_basis": [
         "docs/release/license-russh-support-2026-09-12.json",
-        "docs/release/license-rust-update-2026-12-06.json"
+        "docs/release/license-rust-update-2026-12-06.json",
+        "docs/release/license-rust-update-2026-12-23.json"
       ],
       "copyright_notices": [
         {
@@ -17730,8 +17753,8 @@
         }
       ],
       "source_archive": {
-        "url": "https://static.crates.io/crates/russh-cryptovec/russh-cryptovec-0.66.0.crate",
-        "sha256": "2268368917138c15d6f4105abe15662d9cf4faf02cafa72c0690ddea7e9f0351"
+        "url": "https://static.crates.io/crates/russh-cryptovec/russh-cryptovec-0.66.2.crate",
+        "sha256": "d5f36f9894959e0e6a49b09c20acbb77edcf651d34640925c934bd21ff1b13d6"
       }
     },
     {
@@ -17762,9 +17785,9 @@
       }
     },
     {
-      "id": "cargo:russh@0.66.0",
+      "id": "cargo:russh@0.67.1",
       "name": "russh",
-      "version": "0.66.0",
+      "version": "0.67.1",
       "declared_license": "Apache-2.0",
       "selected_license": "Apache-2.0",
       "disposition": "include",
@@ -17786,14 +17809,15 @@
       "documents": [
         "sha256:a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
       ],
-      "reason": "Explicit Apache-2.0 selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 0.63.2 to 0.65.0 on 2026-10-30; same declared license, role and byte-identical license files. Updated from 0.65.0 to 0.65.1 on 2026-11-05; same declared license, role and byte-identical license files. Updated from 0.65.1 to 0.65.4 on 2026-11-23; same declared license, role and byte-identical license files. Updated from 0.65.4 to 0.66.0 on 2026-12-06; same declared license, role and byte-identical license files.",
+      "reason": "Explicit Apache-2.0 selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 0.63.2 to 0.65.0 on 2026-10-30; same declared license, role and byte-identical license files. Updated from 0.65.0 to 0.65.1 on 2026-11-05; same declared license, role and byte-identical license files. Updated from 0.65.1 to 0.65.4 on 2026-11-23; same declared license, role and byte-identical license files. Updated from 0.65.4 to 0.66.0 on 2026-12-06; same declared license, role and byte-identical license files. Updated from 0.66.0 to 0.67.1 on 2026-12-23; same declared license, role and byte-identical license files.",
       "source_urls": [],
       "decision_basis": [
         "docs/release/license-inventory-2026-09-12-rust.json#packages/russh@0.63.2",
         "docs/release/license-rust-update-2026-10-30.json",
         "docs/release/license-rust-update-2026-11-05.json",
         "docs/release/license-rust-update-2026-11-23.json",
-        "docs/release/license-rust-update-2026-12-06.json"
+        "docs/release/license-rust-update-2026-12-06.json",
+        "docs/release/license-rust-update-2026-12-23.json"
       ]
     },
     {
@@ -18963,9 +18987,9 @@
       }
     },
     {
-      "id": "cargo:ssh-cipher@0.4.0-rc.0",
+      "id": "cargo:ssh-cipher@0.4.0",
       "name": "ssh-cipher",
-      "version": "0.4.0-rc.0",
+      "version": "0.4.0",
       "declared_license": "Apache-2.0 OR MIT",
       "selected_license": "MIT",
       "disposition": "include",
@@ -18980,25 +19004,52 @@
       "documents": [
         "sha256:003736bc98408b53511b9cc8ff5d1af3bf0a8f17d53841cc39d8ab1b96a195b0"
       ],
-      "reason": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 0.3.0 to 0.4.0-rc.0 on 2026-12-06; same declared license, role and byte-identical license files.",
+      "reason": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 0.3.0 to 0.4.0-rc.0 on 2026-12-06; same declared license, role and byte-identical license files. Updated from 0.4.0-rc.0 to 0.4.0 on 2026-12-23; same declared license, role and byte-identical license files.",
       "source_urls": [
-        "https://static.crates.io/crates/ssh-cipher/ssh-cipher-0.4.0-rc.0.crate",
-        "https://crates.io/crates/ssh-cipher/0.4.0-rc.0",
+        "https://static.crates.io/crates/ssh-cipher/ssh-cipher-0.4.0.crate",
+        "https://crates.io/crates/ssh-cipher/0.4.0",
         "https://github.com/RustCrypto/SSH"
       ],
       "decision_basis": [
         "docs/release/license-inventory-2026-09-12-rust.json#packages/ssh-cipher@0.3.0",
-        "docs/release/license-rust-update-2026-12-06.json"
+        "docs/release/license-rust-update-2026-12-06.json",
+        "docs/release/license-rust-update-2026-12-23.json"
       ],
       "source_archive": {
-        "url": "https://static.crates.io/crates/ssh-cipher/ssh-cipher-0.4.0-rc.0.crate",
-        "sha256": "10ea83b52338eaa0a55ee94b6bbb09d37c578f2d81879b4e9a80f759e11d415e"
+        "url": "https://static.crates.io/crates/ssh-cipher/ssh-cipher-0.4.0.crate",
+        "sha256": "42f7ada35b05fb4161cf275217828f28a54a3969e6b9abcac53a7d2c3c2a3e19"
       }
     },
     {
-      "id": "cargo:ssh-encoding@0.4.0-rc.2",
+      "id": "cargo:ssh-derive@0.4.2",
+      "name": "ssh-derive",
+      "version": "0.4.2",
+      "declared_license": "Apache-2.0 OR MIT",
+      "selected_license": "MIT",
+      "disposition": "include",
+      "technical_role": "build-or-proc-macro-only-in-this-tree",
+      "release_tree_features": [],
+      "documents": [
+        "sha256:6c6f77d56753333c48cbbb59da063f43d18a4baed75a2a931974d2b5bcfc83be"
+      ],
+      "reason": "Explicit MIT selection using the complete original text. Conservative permissive build/source family disclosure; no claim that the tool program is delivered. Apache-2.0 OR MIT (RustCrypto), a derive macro of ssh-encoding, build-only; MIT with the original text, as for ssh-encoding.",
+      "source_urls": [
+        "https://static.crates.io/crates/ssh-derive/ssh-derive-0.4.2.crate",
+        "https://crates.io/crates/ssh-derive/0.4.2",
+        "https://github.com/RustCrypto/SSH"
+      ],
+      "decision_basis": [
+        "docs/release/license-rust-update-2026-12-23.json"
+      ],
+      "source_archive": {
+        "url": "https://static.crates.io/crates/ssh-derive/ssh-derive-0.4.2.crate",
+        "sha256": "1f3ee6c86c2c0ca12fb0d6e0ab534b17fb477ea4a9c80444b5c029f801b925fe"
+      }
+    },
+    {
+      "id": "cargo:ssh-encoding@0.4.3",
       "name": "ssh-encoding",
-      "version": "0.4.0-rc.2",
+      "version": "0.4.3",
       "declared_license": "Apache-2.0 OR MIT",
       "selected_license": "MIT",
       "disposition": "include",
@@ -19009,32 +19060,35 @@
         "bigint",
         "bytes",
         "ctutils",
+        "derive",
         "digest",
         "pem",
+        "ssh-derive",
         "zeroize"
       ],
       "documents": [
         "sha256:57a4d75c1d095bb94754a478f3cd15e60ac66a5c5627d844be01a918eea5fe88"
       ],
-      "reason": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 0.3.0 to 0.4.0-rc.2 on 2026-12-06; same declared license, role and byte-identical license files.",
+      "reason": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 0.3.0 to 0.4.0-rc.2 on 2026-12-06; same declared license, role and byte-identical license files. Updated from 0.4.0-rc.2 to 0.4.3 on 2026-12-23; same declared license, role and byte-identical license files.",
       "source_urls": [
-        "https://static.crates.io/crates/ssh-encoding/ssh-encoding-0.4.0-rc.2.crate",
-        "https://crates.io/crates/ssh-encoding/0.4.0-rc.2",
+        "https://static.crates.io/crates/ssh-encoding/ssh-encoding-0.4.3.crate",
+        "https://crates.io/crates/ssh-encoding/0.4.3",
         "https://github.com/RustCrypto/SSH"
       ],
       "decision_basis": [
         "docs/release/license-inventory-2026-09-12-rust.json#packages/ssh-encoding@0.3.0",
-        "docs/release/license-rust-update-2026-12-06.json"
+        "docs/release/license-rust-update-2026-12-06.json",
+        "docs/release/license-rust-update-2026-12-23.json"
       ],
       "source_archive": {
-        "url": "https://static.crates.io/crates/ssh-encoding/ssh-encoding-0.4.0-rc.2.crate",
-        "sha256": "eba1ca56f98e11d505435cff13941addebb68aa2a324e74cb17101897bc4db6e"
+        "url": "https://static.crates.io/crates/ssh-encoding/ssh-encoding-0.4.3.crate",
+        "sha256": "fb8f66132fd504638c9d9ac637c076e8bf1f2a7f08b5a4391e420cf032f607b0"
       }
     },
     {
-      "id": "cargo:ssh-key@0.7.0-rc.13",
+      "id": "cargo:ssh-key@0.7.1",
       "name": "ssh-key",
-      "version": "0.7.0-rc.13",
+      "version": "0.7.1",
       "declared_license": "Apache-2.0 OR MIT",
       "selected_license": "MIT",
       "disposition": "include",
@@ -19058,20 +19112,21 @@
       "documents": [
         "sha256:57a4d75c1d095bb94754a478f3cd15e60ac66a5c5627d844be01a918eea5fe88"
       ],
-      "reason": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 0.7.0-rc.11 to 0.7.0-rc.12 on 2026-11-23; same declared license, role and byte-identical license files. Updated from 0.7.0-rc.12 to 0.7.0-rc.13 on 2026-12-06; same declared license, role and byte-identical license files.",
+      "reason": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 0.7.0-rc.11 to 0.7.0-rc.12 on 2026-11-23; same declared license, role and byte-identical license files. Updated from 0.7.0-rc.12 to 0.7.0-rc.13 on 2026-12-06; same declared license, role and byte-identical license files. Updated from 0.7.0-rc.13 to 0.7.1 on 2026-12-23; same declared license, role and byte-identical license files.",
       "source_urls": [
-        "https://static.crates.io/crates/ssh-key/ssh-key-0.7.0-rc.13.crate",
-        "https://crates.io/crates/ssh-key/0.7.0-rc.13",
+        "https://static.crates.io/crates/ssh-key/ssh-key-0.7.1.crate",
+        "https://crates.io/crates/ssh-key/0.7.1",
         "https://github.com/RustCrypto/SSH"
       ],
       "decision_basis": [
         "docs/release/license-inventory-2026-09-12-rust.json#packages/ssh-key@0.7.0-rc.11",
         "docs/release/license-rust-update-2026-11-23.json",
-        "docs/release/license-rust-update-2026-12-06.json"
+        "docs/release/license-rust-update-2026-12-06.json",
+        "docs/release/license-rust-update-2026-12-23.json"
       ],
       "source_archive": {
-        "url": "https://static.crates.io/crates/ssh-key/ssh-key-0.7.0-rc.13.crate",
-        "sha256": "2ab2552014ed24ac5428e40ff546eb8eab78bd5107899295de1811fde40823da"
+        "url": "https://static.crates.io/crates/ssh-key/ssh-key-0.7.1.crate",
+        "sha256": "4d3568b7d177c15e3bfe93292648d8178e02069367a4a59721a921e98b993260"
       }
     },
     {
@@ -22486,12 +22541,12 @@
       ],
       "source_names": [
         "cpubits@0.1.1/LICENSE-MIT",
-        "ssh-cipher@0.4.0-rc.0/LICENSE-MIT"
+        "ssh-cipher@0.4.0/LICENSE-MIT"
       ],
       "source_urls": [
         "https://crates.io/crates/cpubits/0.1.1",
         "https://github.com/RustCrypto/utils",
-        "https://crates.io/crates/ssh-cipher/0.4.0-rc.0",
+        "https://crates.io/crates/ssh-cipher/0.4.0",
         "https://github.com/RustCrypto/SSH"
       ]
     },
@@ -24050,6 +24105,22 @@
       ]
     },
     {
+      "id": "sha256:49d29785743ca9df5faefa5f556904e55134ba19574486f5a5f54779f5bb0071",
+      "file_name": "THIRD_PARTY_LICENSES.md",
+      "bytes": 18588,
+      "sha256": "49d29785743ca9df5faefa5f556904e55134ba19574486f5a5f54779f5bb0071",
+      "sources": [
+        {
+          "kind": "file",
+          "path": "THIRD_PARTY_LICENSES.md"
+        }
+      ],
+      "source_names": [
+        "THIRD_PARTY_LICENSES.md"
+      ],
+      "source_urls": []
+    },
+    {
       "id": "sha256:4ff7fc936cdf875209dace77be5f98df16df51d82df7a2069f4d264d1d61c259",
       "file_name": "blowfish-0.10.0-LICENSE-MIT.txt",
       "bytes": 1082,
@@ -24169,8 +24240,8 @@
         "scrypt@0.12.0/LICENSE-MIT",
         "sec1@0.8.1/LICENSE-MIT",
         "spki@0.8.1/LICENSE-MIT",
-        "ssh-encoding@0.4.0-rc.2/LICENSE-MIT",
-        "ssh-key@0.7.0-rc.13/LICENSE-MIT",
+        "ssh-encoding@0.4.3/LICENSE-MIT",
+        "ssh-key@0.7.1/LICENSE-MIT",
         "argon2@0.6.0/LICENSE-MIT",
         "pkcs1@0.8.0/LICENSE-MIT"
       ],
@@ -24183,9 +24254,9 @@
         "https://github.com/RustCrypto/password-hashes",
         "https://crates.io/crates/sec1/0.8.1",
         "https://crates.io/crates/spki/0.8.1",
-        "https://crates.io/crates/ssh-encoding/0.4.0-rc.2",
+        "https://crates.io/crates/ssh-encoding/0.4.3",
         "https://github.com/RustCrypto/SSH",
-        "https://crates.io/crates/ssh-key/0.7.0-rc.13"
+        "https://crates.io/crates/ssh-key/0.7.1"
       ]
     },
     {
@@ -24552,6 +24623,25 @@
       "source_urls": [
         "https://crates.io/crates/salsa20/0.11.0",
         "https://github.com/RustCrypto/stream-ciphers"
+      ]
+    },
+    {
+      "id": "sha256:6c6f77d56753333c48cbbb59da063f43d18a4baed75a2a931974d2b5bcfc83be",
+      "file_name": "ssh-derive-0.4.2-LICENSE-MIT.txt",
+      "bytes": 1082,
+      "sha256": "6c6f77d56753333c48cbbb59da063f43d18a4baed75a2a931974d2b5bcfc83be",
+      "sources": [
+        {
+          "kind": "inventory_blob",
+          "path": "docs/release/license-rust-update-2026-12-23.json",
+          "sha256": "6c6f77d56753333c48cbbb59da063f43d18a4baed75a2a931974d2b5bcfc83be"
+        }
+      ],
+      "source_names": [
+        "ssh-derive@0.4.2/LICENSE-MIT"
+      ],
+      "source_urls": [
+        "https://crates.io/crates/ssh-derive/0.4.2"
       ]
     },
     {
@@ -25659,7 +25749,7 @@
     },
     {
       "id": "sha256:a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5",
-      "file_name": "russh-0.66.0-LICENSE-APACHE.txt",
+      "file_name": "russh-0.67.1-LICENSE-APACHE.txt",
       "bytes": 10849,
       "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5",
       "sources": [
@@ -25670,10 +25760,10 @@
         }
       ],
       "source_names": [
-        "russh@0.66.0/LICENSE-APACHE"
+        "russh@0.67.1/LICENSE-APACHE"
       ],
       "source_urls": [
-        "https://crates.io/crates/russh/0.66.0",
+        "https://crates.io/crates/russh/0.67.1",
         "https://github.com/warp-tech/russh"
       ]
     },
@@ -26316,7 +26406,7 @@
     },
     {
       "id": "sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-      "file_name": "russh-cryptovec-0.66.0-util-0.52.0-LICENSE-APACHE.txt",
+      "file_name": "russh-cryptovec-0.66.2-util-0.52.0-LICENSE-APACHE.txt",
       "bytes": 11358,
       "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
       "sources": [
@@ -26721,22 +26811,6 @@
         "https://crates.io/crates/cargo_toml/1.0.1",
         "https://gitlab.com/lib.rs/cargo_toml"
       ]
-    },
-    {
-      "id": "sha256:49d29785743ca9df5faefa5f556904e55134ba19574486f5a5f54779f5bb0071",
-      "file_name": "THIRD_PARTY_LICENSES.md",
-      "bytes": 18588,
-      "sha256": "49d29785743ca9df5faefa5f556904e55134ba19574486f5a5f54779f5bb0071",
-      "sources": [
-        {
-          "kind": "file",
-          "path": "THIRD_PARTY_LICENSES.md"
-        }
-      ],
-      "source_names": [
-        "THIRD_PARTY_LICENSES.md"
-      ],
-      "source_urls": []
     },
     {
       "id": "sha256:ef88893533af22ffbb68ceef0724ba1389518df26165a34f3c99ad30b884df4f",
