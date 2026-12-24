@@ -6,7 +6,8 @@ On 2026-12-24, to find out where a key waits while another tile floods
 builds in the real window, driven through the DevTools protocol, with
 timestamps added in the backend and in the page. "Before" is `d4c5a5e` in half
 of the runs and the changed build with the new rule switched off in the other
-half and in all runs with three flooding tiles; "after" is the changed build.
+half, in all runs with three flooding tiles and in those of output that comes
+in one go; "after" is the changed build.
 
 One tile runs `yes` with lines of 140 characters. 30 single keys go into
 another tile, one every 200 ms. "Shown" is the moment xterm.js has worked off
@@ -65,7 +66,8 @@ second instead of about 200, at the same number of bytes.
 
 ## Output that comes in one go
 
-A terminal on its own, from the key to the last byte written (median of each run):
+A terminal on its own, from the key to the last byte written (median of each
+run):
 
 | Output | Before (2 runs) | After (2 runs) |
 | --- | --- | --- |
@@ -79,11 +81,13 @@ shows.
 ## Replaced runs
 
 The first run with three flooding tiles and the new rule, and the one with
-four events, are not in the table: answers of the other tiles were counted as
-keys, so every key was compared with the next one's echo (up to 3.5 s in the
-flood, up to 9.1 s without one). The raw data was not kept. After the
-correction the three runs in the table were made. Runs of the first version of
-the script were dropped for the same kind of mistake.
+four events, are not in the table. They showed medians of 482 and 622 ms and
+single keys of up to 3.5 s in the flood, and without a flood 146 and 158 ms
+and up to 9.1 s. The likely reason is the script: it also counted what the
+flooding tiles sent, so a key could be matched with the call of the next one.
+The raw data was not kept, so this is not proven. The three runs in the table
+were made after the correction. Other runs whose keys and events did not pair
+were dropped and repeated.
 
 ## Not measured
 
