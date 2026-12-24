@@ -64,6 +64,34 @@ second instead of about 200, at the same number of bytes.
 - **Compared:** with four events instead of two a key took 62 to 64 ms (2
   runs). A pause of 16 ms between events on top brought nothing (1 run).
 
+## A Mac as the host
+
+The same measurement on the same day against the Mac (Intel, macOS 26.7.4,
+tmux 3.8), old and new rule in turn, both in the changed build. A Mac's tmux
+sends larger pieces, up to 32 KB, and three to four times as many bytes.
+
+| Key to shown: median, p90, maximum | Before | After |
+| --- | --- | --- |
+| nothing else going on | 15, 24, 37 ms (6 runs) | 14, 23, 65 ms (7 runs) |
+| one tile floods | 332, 1006, 2385 ms (6 runs) | 190, 548, 2028 ms (7 runs) |
+| three tiles flood | 9.6, 13.8, 14.9 s (2 runs) | 305, 671, 1371 ms (3 runs) |
+
+- **The gain with one flooding tile is smaller than on Linux.** A large part
+  of the rest is the time until the host sends the echo.
+- **Pauses are left, and they are not explained.** In some runs the page got
+  no output for a while, although it still took keys. The longest pause of
+  each of 8 runs was 126 to 695 ms before and 108 to 1365 ms after; four of
+  the runs after had one of about 0.9 s or more, none of the runs before. That is
+  too few runs to tell whether the new rule makes them longer. Two variants,
+  four events or 30 ms instead of 100 ms, had pauses of up to 0.65 s (2 runs
+  each).
+- **Left out:** the key times of three runs, because the script counted an
+  answer of the terminal as keys, and of a third run before with three
+  flooding tiles, because its events did not pair.
+- The 61 live tests passed on the Mac, among them the one that fills the byte
+  window with a page that never acknowledges. The sign-ins by password, agent
+  and RSA key were skipped.
+
 ## Output that comes in one go
 
 A terminal on its own, from the key to the last byte written (median of each
@@ -93,8 +121,9 @@ were dropped and repeated.
 
 - A released build. All builds were debug builds with the DevTools protocol
   attached, which costs time as well.
-- macOS and Android as the device the app runs on, macOS and Windows hosts,
-  and a slow connection.
+- macOS and Android as the device the app runs on, and a slow connection.
+- A Windows host. The one at hand refused to start the host shell that day,
+  with the old version as well.
 - The output of a real agent.
 - Yesterday's worst case, 18 of 30 commands not within 20 s, did not come
   back with one flooding tile. The host had a load of 18 then.
