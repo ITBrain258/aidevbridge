@@ -1301,8 +1301,8 @@
           },
           {
             "path": "src-tauri/src/commands/tests.rs",
-            "bytes": 199305,
-            "sha256": "e5c4befd15ffcce0cbd3bcd5d1ee71d479a035cc3009c94a52d7af8f0950995a"
+            "bytes": 200661,
+            "sha256": "6865a5dc1e1d578f110a5f6a7b9eed5c257afb00aeff7d13a4b4d7c807b49fd6"
           },
           {
             "path": "src-tauri/src/commands/tofu_tests.rs",
@@ -1311,8 +1311,8 @@
           },
           {
             "path": "src-tauri/src/commands/windows.rs",
-            "bytes": 20645,
-            "sha256": "9e928f805413af8075e18c418cccfd68c609e20453847f99bd5e6f53402427b6"
+            "bytes": 21065,
+            "sha256": "7b193ac9a7b44a5653094752e6277ac70acc8ef4eb0b1e251153ff8b1e6a1a02"
           },
           {
             "path": "src-tauri/src/connection.rs",
@@ -1326,8 +1326,8 @@
           },
           {
             "path": "src-tauri/src/connection/tests.rs",
-            "bytes": 39278,
-            "sha256": "ac8a3c5d9921b8cb268b51b83588b3d398a2803da57926ac3ec4dabc95241784"
+            "bytes": 40223,
+            "sha256": "70b99802a2de5d2c49e769fb1b4a93bd28ba9d2a8ad191f948fee24df7efdd7e"
           },
           {
             "path": "src-tauri/src/event_log.rs",

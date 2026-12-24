@@ -22,7 +22,7 @@
     "path": "docs/release/license-selection.windows-x64.json",
     "selection_id": "aidevbridge-windows-x64-2026-10-20",
     "bytes": 1074808,
-    "sha256": "8a4b00ce4726b9447c87b0d7bbcd44ff7e11c88ee7ec0570b61e84f7d920e546"
+    "sha256": "a90360ebde754f97b0681d4e34e74f602bbda12a73fee71e977be120d8ce02aa"
   },
   "method": [
     "Start from the reviewed Windows x64 selection. Every cargo package of the Android graph that the Windows selection covers keeps its decision, selected license and texts; only role, features and platform-specific wording change.",
