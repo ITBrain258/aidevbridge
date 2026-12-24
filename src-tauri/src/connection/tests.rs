@@ -69,13 +69,19 @@ struct Seen {
     /// While set, the boot line of `winhost::worker` on the control
     /// connection starts a scripted host shell instead of taking a reply:
     /// it answers the script with `READY` and each request with the
-    /// program's (exit code, standard output) from this map. A program not
-    /// in the map is missing on the host.
+    /// program's (exit code, standard output) from this map. A key is a
+    /// program, a program and a word its arguments contain ("psmux -V"), or
+    /// one of the shell's own operations ("op:folders"); the longest one that
+    /// fits counts. A program not in the map is missing on the host, and one
+    /// with the exit code `NO_ANSWER` is never answered.
     worker_programs: Mutex<Option<std::collections::HashMap<String, (i64, String)>>>,
     /// What the scripted host shell was asked to start, as (program, its
     /// quoted arguments), in order.
     worker_requests: Mutex<Vec<(String, String)>>,
 }
+
+/// For `Fixture::script_worker`: the host shell says nothing to this request.
+pub(crate) const NO_ANSWER: i64 = i64::MIN;
 
 struct PeerHandler {
     leg: usize,
@@ -111,21 +117,34 @@ impl PeerHandler {
             .expect("a request line");
         let request: serde_json::Value =
             serde_json::from_slice(&STANDARD.decode(value).unwrap()).unwrap();
-        let file = request["file"].as_str().unwrap_or("").to_owned();
+        let file = match request["op"].as_str() {
+            Some(op) => format!("op:{op}"),
+            None => request["file"].as_str().unwrap_or("").to_owned(),
+        };
         let args = request["args"].as_str().unwrap_or("").to_owned();
         self.seen
             .worker_requests
             .lock()
             .unwrap()
-            .push((file.clone(), args));
+            .push((file.clone(), args.clone()));
         let program = self
             .seen
             .worker_programs
             .lock()
             .unwrap()
             .as_ref()
-            .and_then(|programs| programs.get(&file).cloned());
+            .and_then(|programs| {
+                let fits = |key: &str| match key.split_once(' ') {
+                    Some((program, word)) => program == file && args.contains(word),
+                    None => key == file,
+                };
+                let found = programs.iter().filter(|(key, _)| fits(key));
+                found
+                    .max_by_key(|(key, _)| key.len())
+                    .map(|(_, v)| v.clone())
+            });
         let answer = match program {
+            Some((NO_ANSWER, _)) => return Ok(()),
             Some((code, out)) => serde_json::json!({
                 "id": request["id"], "code": code, "out": STANDARD.encode(out),
                 "err": "", "fault": null,
@@ -512,8 +531,8 @@ impl Fixture {
         );
     }
 
-    /// What the scripted host shell was asked to start: (program, its
-    /// quoted arguments), in order.
+    /// What the scripted host shell was asked to do: (program, its quoted
+    /// arguments) or (operation, ""), in order.
     pub(crate) fn worker_requests(&self) -> Vec<(String, String)> {
         self.seen.worker_requests.lock().unwrap().clone()
     }

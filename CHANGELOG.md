@@ -6,14 +6,15 @@ privately, still under the name agentbridge.
 
 ## [Unreleased]
 
-### Changed
+## [0.3.21] - 2026-12-24
 
-- Windows hosts: the app hands the host its helper script as plain text instead of an encoded command line, so the host's virus protection can read what runs.
+Microsoft Defender on a Windows host could block the app's helper there; the app now hands the helper over in a readable form. Ctrl+C ends a program in a new session on a Windows host, and a key no longer waits as long beside a terminal that prints without end.
 
 ### Fixed
 
-- Windows hosts: Ctrl+C did not end a program such as `ping -t` in a session the app had created. psmux 3.4.0 takes over from the SSH server that Ctrl+C is ignored, and hands it on to every program. New sessions no longer have this; one from before keeps it until it is ended.
-- Terminals: while one terminal printed without end, a key in another one took a moment to appear, and with three such terminals the window froze for seconds at a time. The flooding terminal itself lagged seconds behind. The app now joins small pieces of output while the window is behind. Measured with debug builds beside one flooding terminal: 40 ms instead of 190 ms from the key to the screen.
+- Windows hosts: Microsoft Defender on the host could block the app's helper there. The app still connected, but the host check failed with "The SSH command failed (send, rejected).", the session list did not load (the same text is behind "Details"), and new sessions, "End session" and the folder tree failed too. Defender took the encoded command line with which 0.3.14 to 0.3.20 start the helper for malware (`Trojan:Win32/Commando.B!ml`). Seen on one test host on 2026-12-24; the day before, the same line had still run there. The app now hands over the helper as plain text, so the host's virus protection can read its code. In this form the helper ran on the same host with Defender's protection on, from an administrator and from a standard account. What Defender or another virus protection says on other hosts is not measured.
+- Windows hosts: Ctrl+C did not end a program such as `ping -t` in a session the app had created. psmux 3.4.0 takes over from the SSH server that Ctrl+C is ignored, and hands it on to every program. The app now clears this before it creates a session. If the host refuses that, the session is created all the same and keeps the problem. A session from before keeps it until it is ended.
+- Terminals: while one terminal printed without end, a key in another one took a moment to appear, and with three such terminals the window froze for seconds at a time. The flooding terminal itself lagged seconds behind. The app now joins small pieces of output while the window is behind. Measured with debug builds beside one flooding terminal, from the key to the screen (median): 40 ms instead of 190 ms with a Linux host, 190 ms instead of 360 ms with a Mac as the host. With a Windows host it was 35 ms before and stays there.
 
 ## [0.3.20] - 2026-12-23
 

@@ -5055,6 +5055,43 @@ async fn a_saved_host_with_an_administrator_login_works_without_a_host_check() {
     hermetic_finish(fixture, &state).await;
 }
 
+/// A host that takes long to let the session's programs hear Ctrl+C, for
+/// example because its virus protection holds the compiler up, still gets
+/// the session: the host shell stays in use.
+#[tokio::test]
+async fn a_windows_session_is_created_when_the_ctrl_c_request_gets_no_answer() {
+    let (fixture, state) = hermetic_list_host(windows_probe_replies()).await;
+    fixture.script_worker(&[
+        ("op:folders", 0, "OK C:/work\n"),
+        ("op:interrupts", crate::connection::tests::NO_ANSWER, ""),
+        ("psmux", 0, ""),
+        ("psmux -V", 0, PSMUX_VERSION),
+        ("psmux has-session", 1, ""),
+        ("psmux new-session", 0, "$1\n"),
+    ]);
+    let created = tokio::time::timeout(
+        Duration::from_secs(20),
+        create_session_impl(
+            &state,
+            "hermetic-h0".into(),
+            "C:\\work".into(),
+            Some("work".into()),
+        ),
+    )
+    .await
+    .unwrap();
+    assert_eq!(created.expect("the session"), "work");
+    let requests = fixture.worker_requests();
+    let at = |what: &str| {
+        requests
+            .iter()
+            .position(|(program, args)| program == what || args.contains(what))
+    };
+    assert!(at("op:interrupts") < at("new-session"), "{requests:?}");
+    assert!(at("op:interrupts").is_some(), "{requests:?}");
+    hermetic_finish(fixture, &state).await;
+}
+
 /// When `whoami` gives no answer the app can read, the host check warns
 /// that it could not read the rights, and does not block.
 #[tokio::test]

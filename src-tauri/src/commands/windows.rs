@@ -32,6 +32,9 @@ const AGENTS: Duration = Duration::from_secs(4);
 const AGENTS_MIN_REMAINING: Duration = Duration::from_millis(1500);
 const AGENTS_RESERVE: Duration = Duration::from_millis(700);
 const PROCESSES: Duration = Duration::from_secs(2);
+/// `Worker::hear_interrupts` at most. The first call compiles a type, which
+/// took 0.4 s, and a later one 20 ms.
+const INTERRUPTS: Duration = Duration::from_secs(3);
 const WINDOWS_PATH_RULE: &str =
     "path must be an absolute Windows path without control characters, such as C:\\Users\\name";
 
@@ -385,8 +388,11 @@ pub(super) async fn create_session(
         )));
     }
     // A host that refuses this still gets its session, in which Ctrl+C then
-    // ends no program (psmux 3.4.0 over SSH).
-    let _ = worker.hear_interrupts(deadline).await;
+    // ends no program (psmux 3.4.0 over SSH). So does one that takes longer:
+    // giving up here leaves the worker usable, while its own time limit
+    // would not. It does one request after the other, so what it still
+    // finishes counts for this session.
+    let _ = tokio::time::timeout(INTERRUPTS, worker.hear_interrupts(deadline)).await;
     let created = run(
         &worker,
         "psmux",

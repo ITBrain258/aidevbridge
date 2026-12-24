@@ -13,6 +13,8 @@
   the next letters run as vi commands. On Windows hosts (psmux 3.4.0) it can
   still arrive as a plain Enter, and send the message, if the network
   delivers it together with the input before it.
+- **Windows hosts:** what you type in the first tenths of a second after a
+  terminal opens can get lost. psmux 3.4.0 drops it, also without the app.
 - **Themes and a program's own colours:** a theme sets the terminal's default
   text, its background and the 16 ANSI colours. A colour that a program takes
   from the indices 16 to 255 of the 256-colour table or as RGB stays the same

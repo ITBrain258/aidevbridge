@@ -1,6 +1,6 @@
 # aidevbridge: status and open points
 
-**Status:** Version `0.3.20` of 2026-12-23 (tag `v0.3.20` on `a35c797`, PR #195).
+**Status:** Version `0.3.21` of 2026-12-24 (tag `v0.3.21` on the merge commit of the release pull request).
 
 What each release brought is in the [CHANGELOG](../CHANGELOG.md). `main` is
 protected by a ruleset. Since 2026-11-15 pure prose may go straight to `main`;
@@ -66,9 +66,11 @@ The full German text of each point, as of 2026-12-08, is in the
 | 32 | Finished sessions in the waiting lane (Z4.2) | done | Built on 2026-12-23 ([spec](specs/2026-12-22-done-hint-design.md)), after a measurement on a host: Claude Code and Codex show no "Idle" in the middle of a task ([report](messungen/messung-2026-12-23-finished-hint.md)). Shipped with 0.3.20. |
 | 33 | Notification for a waiting session | done | Windows only, off by default ([spec](specs/2026-12-23-waiting-notification-design.md)). Checked with a real agent in a debug build. Shipped with 0.3.20. Open: a look with the installed setup EXE and the MSI, because Windows takes the app's name from their Start menu entry. |
 | 34 | Faster open on Linux and macOS hosts | done | Since 2026-12-23 one payload carries all arguments of a command (PR #191): an open takes 0.5 s instead of 2.1 s in the local network ([report](messungen/messung-2026-12-23-open-and-poll.md)). Shipped with 0.3.20. Left: the commands still run one after the other, which counts on a slow connection. |
-| 35 | Input beside endless output | done | Output went to the page in hundreds of tiny events, and input waited behind them: a key beside a flooding tile took 0.2 s, with the devtools open 2 s, and three flooding tiles froze the window for up to 20 s at a time. Since 2026-12-24 the pump joins small output while the page is behind; a key takes 0.04 s, on a Mac as the host 0.2 s ([report](messungen/messung-2026-12-24-input-beside-flood.md)). Not yet released, and not measured with a released build. |
-| 36 | Windows hosts: readable helper, tests at GitHub | done | Since 2026-12-24 the helper's script goes to the host as plain text instead of an encoded command line ([spec](specs/2026-12-12-host-platforms-design.md) §3.1). The workflow "Windows hosts" runs the live tests on a Windows runner, as an admin, as a standard account and with PowerShell as sshd's default shell. Not yet released. |
-| 37 | Ctrl+C on Windows hosts | done | psmux 3.4.0 hands on that sshd ignores Ctrl+C, so it ended no program. The app clears that before it creates a session. Sessions from before keep it until they are ended, and so do those created by hand over SSH. Not yet released. Open: psmux has its own fix after 3.4.0; measure the next version. |
+| 35 | Input beside endless output | done | Output went to the page in hundreds of tiny events, and input waited behind them: a key beside a flooding tile took 0.2 s, with the devtools open 2 s, and three flooding tiles froze the window for up to 20 s at a time. Since 2026-12-24 the pump joins small output while the page is behind; a key takes 0.04 s, on a Mac as the host 0.2 s ([report](messungen/messung-2026-12-24-input-beside-flood.md)). Shipped with 0.3.21; not measured with a released build. |
+| 36 | Windows hosts: readable helper, tests at GitHub | done | Since 2026-12-24 the helper's start line carries no encoded command, and its script goes to the host as plain text instead of base64 ([spec](specs/2026-12-12-host-platforms-design.md) §3.1). The workflow "Windows hosts" runs the live tests on a Windows runner, as an admin, as a standard account and with PowerShell as sshd's default shell. Shipped with 0.3.21. The reason: Microsoft Defender on the Windows test host blocked the encoded line on 2026-12-24 (`Trojan:Win32/Commando.B!ml`), after it had let it run the day before. The new helper ran there with the protection on. A verdict on other hosts is not known, and the runner at GitHub has the protection off. |
+| 37 | Ctrl+C on Windows hosts | done | psmux 3.4.0 hands on that sshd ignores Ctrl+C, so it ended no program. The app clears that before it creates a session. If the host refuses that, the session is created all the same and keeps the problem. Sessions from before keep it until they are ended, and so can one created with an SSH command in the app's psmux namespace. Shipped with 0.3.21. Open: psmux has its own fix after 3.4.0; measure the next version. |
+| 38 | Input right after a terminal opens on a Windows host | open | Measured on 2026-12-24: psmux 3.4.0 drops what reaches it within about 0.1 s after an attach, also over plain SSH without the app (at 0 and 50 ms lost, at 150 ms and later arrived, two tries each). So text typed while a terminal still opens, which the app keeps and sends at once, can get lost there. Not new in 0.3.21. Idea: on a Windows host, hold that input back for a moment. |
+| 39 | A Windows host that refuses the helper's script | open | From the review of 0.3.21: where PowerShell or the virus protection refuses the script itself (tried with Constrained Language Mode on a PC), the helper waits for input instead of ending, so every action on that host fails only after 15 s. The message names the reason. Idea: a last line of the script block that ends the shell when it is not ready. |
 
 ## Notes
 
@@ -349,6 +351,22 @@ assets match their checksums, attestations and certificate.
 
 The checks of earlier releases are in the
 [archive](plans/2026-12-08-stand-archiv.md) and the git history of this page.
+
+For 0.3.21 the live suites and the acceptance suite passed on 2026-12-24 on
+the release state on both Linux hosts and the Mac (61 tests each), and the
+host tests on the Windows host with both accounts (4 tests each), with
+Defender's protection on, no exclusion and no new detection. The sign-ins by
+password, agent and RSA key were skipped there. The
+[window run](../CONTRIBUTING.md#the-window-run) passed on the release state,
+13 of 13 steps. The app window was also driven against the Windows host with
+both accounts, 10 of 10 steps each: the host check, new sessions, typing,
+Ctrl+C on `ping -t` and on endless output, a lost connection, a restart and
+"End session". One live test failed once on a Linux host under heavy load
+("The SSH command failed (admission, unavailable)."); the cause is not proven.
+Six repeats and a second complete run there passed. Two reviewers compared the
+texts and the code. Several sentences were corrected before the tag, and a
+new session on a Windows host no longer fails when the Ctrl+C request takes
+long there.
 
 ## Standing rules
 
