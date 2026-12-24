@@ -72,19 +72,23 @@ sends larger pieces, up to 32 KB, and three to four times as many bytes.
 
 | Key to shown: median, p90, maximum | Before | After |
 | --- | --- | --- |
-| nothing else going on | 15, 24, 37 ms (6 runs) | 14, 23, 65 ms (7 runs) |
-| one tile floods | 332, 1006, 2385 ms (6 runs) | 190, 548, 2028 ms (7 runs) |
+| nothing else going on | 14, 24, 37 ms (7 runs) | 14, 24, 65 ms (8 runs) |
+| one tile floods | 360, 1060, 2385 ms (7 runs) | 187, 500, 2028 ms (8 runs) |
 | three tiles flood | 9.6, 13.8, 14.9 s (2 runs) | 305, 671, 1371 ms (3 runs) |
 
 - **The gain with one flooding tile is smaller than on Linux.** A large part
   of the rest is the time until the host sends the echo.
 - **Pauses are left, and they are not explained.** In some runs the page got
-  no output for a while, although it still took keys. The longest pause of
-  each of 8 runs was 126 to 695 ms before and 108 to 1365 ms after; four of
-  the runs after had one of about 0.9 s or more, none of the runs before. That is
-  too few runs to tell whether the new rule makes them longer. Two variants,
-  four events or 30 ms instead of 100 ms, had pauses of up to 0.65 s (2 runs
-  each).
+  no output for a while, although the app went on sending. The longest pause
+  of each of 9 runs was 126 to 846 ms before and 108 to 1365 ms after. The four
+  longest ones after the change (0.9 to 1.4 s) all came in the first series of
+  runs; later the longest one was 512 ms after and 846 ms before. Two
+  variants, four events or 30 ms instead of 100 ms, had pauses of up to
+  0.65 s (2 runs each).
+- **Typed text:** in the last pair of runs with one flooding tile and in two
+  runs with three after the change, the host's screen was compared in full,
+  and every key had arrived once and in order. In the other runs only what the
+  page sent was compared.
 - **Left out:** the key times of three runs, because the script counted an
   answer of the terminal as keys, and of a third run before with three
   flooding tiles, because its events did not pair.

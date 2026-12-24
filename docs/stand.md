@@ -324,7 +324,7 @@ The full German text of each point, as of 2026-12-08, is in the
   every event about ten times as expensive. The brake of 1 MiB
   (`ACK_WINDOW_BYTES`) stays as it is; it counts bytes and could not see many
   small events. Open: with a Mac as the host, output sometimes pauses, for up
-  to 0.7 s before the change and 1.4 s after it; the reason is not known.
+  to 0.8 s before the change and 1.4 s after it; the reason is not known.
 
 ## Last check
 
