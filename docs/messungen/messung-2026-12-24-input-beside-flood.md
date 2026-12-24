@@ -110,7 +110,11 @@ host and after 1,038,152 on a GitHub runner, went on with the
 acknowledgement, and on the runner the terminal then took input.
 
 Ctrl+C ended neither the loop nor `ping -t` in such a session, with psmux
-alone as well. That has nothing to do with this change.
+alone as well. That has nothing to do with this change: sshd starts a command
+with Ctrl+C ignored, every child inherits it, and psmux 3.4.0 hands it on to
+the programs of a session. psmux fixed it after 3.4.0 (its issue 812). With
+the inherited state cleared before `new-session`, Ctrl+C ended `ping -t` at
+once; the app does that for the sessions it creates.
 
 ## Output that comes in one go
 

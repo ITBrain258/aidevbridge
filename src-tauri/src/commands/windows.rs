@@ -384,6 +384,9 @@ pub(super) async fn create_session(
             "a session named {name:?} exists already"
         )));
     }
+    // A host that refuses this still gets its session, in which Ctrl+C then
+    // ends no program (psmux 3.4.0 over SSH).
+    let _ = worker.hear_interrupts(deadline).await;
     let created = run(
         &worker,
         "psmux",

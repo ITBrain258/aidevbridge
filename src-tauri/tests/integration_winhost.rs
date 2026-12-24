@@ -576,25 +576,18 @@ async fn a_session_is_created_listed_opened_and_ended_on_windows() {
         .expect("disconnect");
 }
 
-/// Endless output on a Windows host: while nobody acknowledges, it stops at
-/// the ack window; with the acknowledgements it goes on, and once the program
-/// has ended the terminal takes input again. psmux sends the changes of the
-/// screen and not the raw output, so the lines differ in every column.
-///
-/// A folder made through the app ends the program, not Ctrl+C: in a session
-/// that psmux 3.4.0 started over SSH, Ctrl+C ends neither a `for` loop of cmd
-/// nor `ping -t` (measured on 2026-12-24, with psmux alone as well).
-#[tokio::test]
-async fn endless_output_waits_for_acknowledgements_on_windows() {
+/// The app's state on the test host, in the namespace `<socket>_<suffix>`,
+/// with the host's id and the folder for sessions. `None` without a host.
+async fn app_on_the_host(suffix: &str) -> Option<(Arc<AppState>, String, String)> {
     let Some(hostname) = env("AIDEVBRIDGE_TEST_WINDOWS_HOST") else {
         eprintln!("SKIP: AIDEVBRIDGE_TEST_WINDOWS_HOST not set; no SSH check run");
-        return;
+        return None;
     };
     let host_key =
         env("AIDEVBRIDGE_TEST_WINDOWS_HOST_KEY").expect("AIDEVBRIDGE_TEST_WINDOWS_HOST_KEY");
     let socket = env("AIDEVBRIDGE_TEST_WINDOWS_SOCKET").unwrap_or_else(|| "abtest_wcl".into());
     let cwd = env("AIDEVBRIDGE_TEST_WINDOWS_CWD").unwrap_or_else(|| "C:\\Users\\Public".into());
-    let state = Arc::new(AppState::with_own_socket(format!("{socket}_flood")));
+    let state = Arc::new(AppState::with_own_socket(format!("{socket}_{suffix}")));
     let host_id = connect_host_with_known_hosts(
         &state,
         HostSpecDto {
@@ -612,6 +605,21 @@ async fn endless_output_waits_for_acknowledgements_on_windows() {
     )
     .await
     .expect("connect");
+    Some((state, host_id, cwd))
+}
+
+/// Endless output on a Windows host: while nobody acknowledges, it stops at
+/// the ack window; with the acknowledgements it goes on, and once the program
+/// has ended the terminal takes input again. psmux sends the changes of the
+/// screen and not the raw output, so the lines differ in every column.
+///
+/// A folder made through the app ends the program, so that this test does not
+/// depend on Ctrl+C, which has a test of its own.
+#[tokio::test]
+async fn endless_output_waits_for_acknowledgements_on_windows() {
+    let Some((state, host_id, cwd)) = app_on_the_host("flood").await else {
+        return;
+    };
     let name = format!("abflood_{}", std::process::id());
     create_session_impl(&state, host_id.clone(), cwd.clone(), Some(name.clone()))
         .await
@@ -718,6 +726,65 @@ async fn endless_output_waits_for_acknowledgements_on_windows() {
     assert_eq!(removed.code, 0, "{removed:?}");
     drop(own);
     transport.dispose().await;
+    disconnect_host_impl(&state, host_id)
+        .await
+        .expect("disconnect");
+}
+
+/// Ctrl+C ends a program in a session the app created: in the first session
+/// of a namespace and in one beside it, each with a psmux server of its own.
+#[tokio::test]
+async fn ctrl_c_ends_a_program_on_windows() {
+    let Some((state, host_id, cwd)) = app_on_the_host("ctrlc").await else {
+        return;
+    };
+    for number in 1..=2 {
+        let name = format!("abctrlc_{}_{number}", std::process::id());
+        create_session_impl(&state, host_id.clone(), cwd.clone(), Some(name.clone()))
+            .await
+            .expect("create");
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        open_terminal_impl(
+            &state,
+            ChannelSink(tx),
+            host_id.clone(),
+            name.clone(),
+            100,
+            30,
+        )
+        .await
+        .expect("open");
+        output_until(&state, &host_id, &name, &mut rx, &format!("{cwd}>")).await;
+        let type_in = |text: String| {
+            send_input_impl(&state, host_id.clone(), name.clone(), text.into_bytes())
+        };
+        type_in("ping -t 127.0.0.1\r".into()).await.expect("ping");
+        output_until(&state, &host_id, &name, &mut rx, "TTL=").await;
+        type_in("\x03".into()).await.expect("Ctrl+C");
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        // The inner cmd drops the caret, so only its answer has the marker,
+        // whatever the session's shell is. It answers only after ping's end.
+        let marker = format!("ab-prompt-{number}");
+        let typed = marker.replace("-prompt", "-^prompt");
+        type_in(format!("cmd /d /c \"echo {typed}\"\r"))
+            .await
+            .expect("type");
+        output_until(&state, &host_id, &name, &mut rx, &marker).await;
+    }
+    for number in 1..=2 {
+        let name = format!("abctrlc_{}_{number}", std::process::id());
+        kill_session_impl(
+            &state,
+            host_id.clone(),
+            SocketKind::App,
+            name,
+            None,
+            None,
+            None,
+        )
+        .await
+        .expect("kill");
+    }
     disconnect_host_impl(&state, host_id)
         .await
         .expect("disconnect");
