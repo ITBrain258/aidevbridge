@@ -163,6 +163,10 @@ a disposable test host, never a machine with sessions you care about.
 - The CI runs these tests on Ubuntu against an SSH server on the runner
   itself (`.github/workflows/ci.yml`, step "Local SSH test host for the live
   tests"), with an ed25519 and an RSA key; the acceptance suite stays manual.
+- The tests against a Windows host (`src-tauri/tests/integration_winhost.rs`,
+  its variables are named there) run in the workflow "Windows hosts" on a
+  Windows runner that is its own SSH host. Microsoft Defender's real-time
+  protection is off there, so a green run says nothing about it.
 - Run with `--no-fail-fast` and `--nocapture` and keep the output: skipped
   branches (RSA key, password, SSH agent) are only visible there.
 - Run with `--test-threads=4`: OpenSSH accepts ten connections at once that

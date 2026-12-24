@@ -8,7 +8,7 @@ use aidevbridge_lib::commands::{
     ack_output_impl, close_terminal_impl, connect_host_with_known_hosts, create_directory_impl,
     create_session_impl, disconnect_host_impl, kill_session_impl, list_directories_impl,
     list_sessions_impl, open_terminal_impl, poll_sockets_impl, resize_terminal_tagged_impl,
-    run_preflight_impl, send_input_impl, AppState, HostSpecDto, OutputSink,
+    run_preflight_impl, send_input_impl, AppState, HostSpecDto, OutputSink, ACK_WINDOW_BYTES,
 };
 use aidevbridge_lib::ssh::auth::AuthMethod;
 use aidevbridge_lib::tmux::SocketKind;
@@ -571,6 +571,153 @@ async fn a_session_is_created_listed_opened_and_ended_on_windows() {
         "{:?}",
         parent.entries
     );
+    disconnect_host_impl(&state, host_id)
+        .await
+        .expect("disconnect");
+}
+
+/// Endless output on a Windows host: while nobody acknowledges, it stops at
+/// the ack window; with the acknowledgements it goes on, and once the program
+/// has ended the terminal takes input again. psmux sends the changes of the
+/// screen and not the raw output, so the lines differ in every column.
+///
+/// A folder made through the app ends the program, not Ctrl+C: in a session
+/// that psmux 3.4.0 started over SSH, Ctrl+C ends neither a `for` loop of cmd
+/// nor `ping -t` (measured on 2026-12-24, with psmux alone as well).
+#[tokio::test]
+async fn endless_output_waits_for_acknowledgements_on_windows() {
+    let Some(hostname) = env("AIDEVBRIDGE_TEST_WINDOWS_HOST") else {
+        eprintln!("SKIP: AIDEVBRIDGE_TEST_WINDOWS_HOST not set; no SSH check run");
+        return;
+    };
+    let host_key =
+        env("AIDEVBRIDGE_TEST_WINDOWS_HOST_KEY").expect("AIDEVBRIDGE_TEST_WINDOWS_HOST_KEY");
+    let socket = env("AIDEVBRIDGE_TEST_WINDOWS_SOCKET").unwrap_or_else(|| "abtest_wcl".into());
+    let cwd = env("AIDEVBRIDGE_TEST_WINDOWS_CWD").unwrap_or_else(|| "C:\\Users\\Public".into());
+    let state = Arc::new(AppState::with_own_socket(format!("{socket}_flood")));
+    let host_id = connect_host_with_known_hosts(
+        &state,
+        HostSpecDto {
+            hostname: hostname.clone(),
+            port: 22,
+            user: env("AIDEVBRIDGE_TEST_WINDOWS_USER").expect("AIDEVBRIDGE_TEST_WINDOWS_USER"),
+            key_path: env("AIDEVBRIDGE_TEST_WINDOWS_KEY"),
+            passphrase: None,
+            password: None,
+        },
+        format!("{hostname} ssh-ed25519 {host_key}\n"),
+        std::env::temp_dir().join("aidevbridge_winhost_unused_known_hosts"),
+        Arc::new(common::PanicIfAskedSink),
+        Duration::from_millis(300),
+    )
+    .await
+    .expect("connect");
+    let name = format!("abflood_{}", std::process::id());
+    create_session_impl(&state, host_id.clone(), cwd.clone(), Some(name.clone()))
+        .await
+        .expect("create");
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    open_terminal_impl(
+        &state,
+        ChannelSink(tx),
+        host_id.clone(),
+        name.clone(),
+        240,
+        60,
+    )
+    .await
+    .expect("open");
+    output_until(&state, &host_id, &name, &mut rx, &format!("{cwd}>")).await;
+
+    let stop = format!("abflood-{}.stop", std::process::id());
+    let line = "%i ".repeat(28);
+    let flood = format!(
+        "cmd /d /c \"for /L %i in (1,1,100000000) do @if exist {stop} (exit) else echo {line}\"\r"
+    );
+    send_input_impl(&state, host_id.clone(), name.clone(), flood.into_bytes())
+        .await
+        .expect("start the flood");
+    let started = Instant::now();
+    let (mut total, mut events) = (0u64, 0u32);
+    while let Ok(Some(chunk)) = tokio::time::timeout(Duration::from_secs(3), rx.recv()).await {
+        total += chunk.len() as u64;
+        events += 1;
+        assert!(
+            started.elapsed() < Duration::from_secs(180),
+            "still sending after 180 s: {total} bytes"
+        );
+    }
+    eprintln!(
+        "[diag] without acknowledgements: {total} bytes in {events} events, silent after {:?}",
+        started.elapsed()
+    );
+    assert!(
+        total > ACK_WINDOW_BYTES * 3 / 4 && total <= ACK_WINDOW_BYTES + ACK_WINDOW_BYTES / 2,
+        "the silence must come from the closed ack window ({ACK_WINDOW_BYTES}): {total}"
+    );
+
+    ack_output_impl(&state, host_id.clone(), name.clone(), total as u32)
+        .await
+        .expect("acknowledge");
+    let resumed = Instant::now();
+    let mut more = 0;
+    while more < 64 * 1024 {
+        let chunk = tokio::time::timeout(Duration::from_secs(15), rx.recv())
+            .await
+            .unwrap_or_else(|_| panic!("only {more} bytes after the acknowledgement"))
+            .expect("terminal output");
+        more += chunk.len();
+        let _ = ack_output_impl(&state, host_id.clone(), name.clone(), chunk.len() as u32).await;
+    }
+    eprintln!("[diag] {more} bytes more in {:?}", resumed.elapsed());
+
+    let stop = create_directory_impl(&state, host_id.clone(), cwd.clone(), stop)
+        .await
+        .expect("the folder that ends the flood");
+    output_until(&state, &host_id, &name, &mut rx, &format!("{cwd}>")).await;
+    let marker = format!("ab-after-flood-{}", std::process::id());
+    let typed = Instant::now();
+    send_input_impl(
+        &state,
+        host_id.clone(),
+        name.clone(),
+        format!("echo {marker}\r").into_bytes(),
+    )
+    .await
+    .expect("input after the flood");
+    output_until(&state, &host_id, &name, &mut rx, &marker).await;
+    eprintln!(
+        "[diag] input after the flood shown in {:?}",
+        typed.elapsed()
+    );
+
+    kill_session_impl(
+        &state,
+        host_id.clone(),
+        SocketKind::App,
+        name.clone(),
+        None,
+        None,
+        None,
+    )
+    .await
+    .expect("kill");
+    let transport = connect().await.expect("a second connection");
+    let own = Worker::start(&transport, within(15))
+        .await
+        .expect("the test's own host shell");
+    let removed = own
+        .run(
+            "cmd",
+            &["/d", "/c", "rmdir", &stop],
+            within(6),
+            Duration::from_secs(5),
+        )
+        .await
+        .expect("rmdir");
+    assert_eq!(removed.code, 0, "{removed:?}");
+    drop(own);
+    transport.dispose().await;
     disconnect_host_impl(&state, host_id)
         .await
         .expect("disconnect");
