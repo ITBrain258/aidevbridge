@@ -96,6 +96,22 @@ sends larger pieces, up to 32 KB, and three to four times as many bytes.
   window with a page that never acknowledges. The sign-ins by password, agent
   and RSA key were skipped.
 
+## A Windows host
+
+Windows 11 with psmux 3.4.0, one run each, one tile with an endless `for` loop
+of cmd: a key took 35, 41, 49 ms before and 35, 45, 61 ms after (median, p90,
+maximum), and 18 and 19 ms (median) with nothing else going on. psmux sends
+the changes of the screen, not the raw output: 0.04 MB/s in about 60 events a
+second. The page keeps up with that, so the new rule changes nothing there.
+
+The byte window holds as well (`integration_winhost`): with a page that never
+acknowledges, the output stopped after 1,048,540 of 1,048,576 bytes on this
+host and after 1,038,152 on a GitHub runner, went on with the
+acknowledgement, and on the runner the terminal then took input.
+
+Ctrl+C ended neither the loop nor `ping -t` in such a session, with psmux
+alone as well. That has nothing to do with this change.
+
 ## Output that comes in one go
 
 A terminal on its own, from the key to the last byte written (median of each
@@ -126,8 +142,6 @@ were dropped and repeated.
 - A released build. All builds were debug builds with the DevTools protocol
   attached, which costs time as well.
 - macOS and Android as the device the app runs on, and a slow connection.
-- A Windows host. The one at hand refused to start the host shell that day,
-  with the old version as well.
 - The output of a real agent.
 - Yesterday's worst case, 18 of 30 commands not within 20 s, did not come
   back with one flooding tile. The host had a load of 18 then.

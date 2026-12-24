@@ -1,0 +1,120 @@
+name: Windows hosts
+# The live tests against a Windows host with psmux
+# (src-tauri/tests/integration_winhost.rs). The runner is the host: OpenSSH's
+# server with the default settings of Windows 11, psmux from its pinned
+# release, and two accounts, one with admin rights and one without. The runner
+# is a throwaway machine. Its virus protection differs from a user's Windows,
+# so a green run says nothing about what Microsoft Defender does there; the
+# log names the state. Runs by hand, and on a pull request that changes the
+# app's Rust code, the tests or this file.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/windows-hosts.yml
+      - src-tauri/**
+permissions:
+  contents: read
+concurrency:
+  group: windows-hosts-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  psmux:
+    name: psmux ${{ matrix.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The SHA-256 digest GitHub lists for the release asset.
+          - { version: "3.4.0", sha256: a66b6be7c13c6fa0dc3660a267b9e34eaa91a4eb7f07fbd55a0468018bd0f721 }
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ matrix.version }}
+      ARCHIVE_SHA256: ${{ matrix.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: dtolnay/rust-toolchain@59a558e8c538bf4a23bbffa19e5a278b703f2920 # 1.97.1
+      - name: psmux from the release archive
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $zip = Join-Path $env:RUNNER_TEMP 'psmux.zip'
+          curl.exe -fsSL --retry 3 -o $zip "https://github.com/psmux/psmux/releases/download/v$env:VERSION/psmux-v$env:VERSION-windows-x64.zip"
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
+          if ($hash -ne $env:ARCHIVE_SHA256) { throw "psmux archive: $hash" }
+          Expand-Archive $zip 'C:\psmux'
+          $exe = Get-ChildItem 'C:\psmux' -Recurse -Filter psmux.exe | Select-Object -First 1
+          # sshd gives a login the PATH from the registry.
+          $path = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+          [Environment]::SetEnvironmentVariable('Path', "$path;$($exe.DirectoryName)", 'Machine')
+          & $exe.FullName -V
+      - name: SSH server with an admin and a standard account
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) {
+            Add-WindowsCapability -Online -Name 'OpenSSH.Server~~~~0.0.1.0' | Out-Null
+          }
+          # The first start makes the folder and the host keys.
+          Start-Service sshd
+          Stop-Service sshd
+          $ssh = "$env:SystemRoot\System32\OpenSSH"
+          $key = "$HOME\.ssh\id_ed25519"
+          New-Item -ItemType Directory -Force "$HOME\.ssh" | Out-Null
+          & "$ssh\ssh-keygen.exe" -q -t ed25519 -N '' -f $key
+          # A standard account without a known password; it signs in by key only.
+          $bytes = [byte[]]::new(24)
+          [Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
+          $password = ConvertTo-SecureString ('aA1!' + [Convert]::ToBase64String($bytes)) -AsPlainText -Force
+          New-LocalUser -Name abstandard -Password $password | Out-Null
+          Add-LocalGroupMember -SID 'S-1-5-32-545' -Member abstandard
+          foreach ($name in 'administrators_authorized_keys', 'abstandard_authorized_keys') {
+            $file = "$env:ProgramData\ssh\$name"
+            Copy-Item "$key.pub" $file
+            icacls.exe $file /inheritance:r /grant '*S-1-5-18:F' /grant '*S-1-5-32-544:F' | Out-Null
+          }
+          @(
+            'AuthorizedKeysFile .ssh/authorized_keys'
+            'Subsystem sftp sftp-server.exe'
+            'Match User abstandard'
+            '  AuthorizedKeysFile __PROGRAMDATA__/ssh/abstandard_authorized_keys'
+            'Match Group administrators'
+            '  AuthorizedKeysFile __PROGRAMDATA__/ssh/administrators_authorized_keys'
+          ) | Set-Content -Encoding ascii "$env:ProgramData\ssh\sshd_config"
+          Start-Service sshd
+          Get-MpComputerStatus -ErrorAction SilentlyContinue |
+            Format-List AMRunningMode, RealTimeProtectionEnabled, BehaviorMonitorEnabled, AntivirusSignatureVersion
+          foreach ($user in $env:USERNAME, 'abstandard') {
+            & "$ssh\ssh.exe" -o BatchMode=yes -o StrictHostKeyChecking=accept-new "$user@127.0.0.1" 'whoami & ver & where psmux & psmux -V'
+          }
+          $hostKey = (Get-Content "$env:ProgramData\ssh\ssh_host_ed25519_key.pub").Split(' ')[1]
+          @(
+            'AIDEVBRIDGE_TEST_WINDOWS_HOST=127.0.0.1'
+            "AIDEVBRIDGE_TEST_WINDOWS_KEY=$key"
+            "AIDEVBRIDGE_TEST_WINDOWS_HOST_KEY=$hostKey"
+          ) | Add-Content $env:GITHUB_ENV
+      - name: Build the tests
+        working-directory: src-tauri
+        run: cargo test --locked --test integration_winhost --no-run
+      - name: As a standard account
+        working-directory: src-tauri
+        env:
+          AIDEVBRIDGE_TEST_WINDOWS_USER: abstandard
+          AIDEVBRIDGE_TEST_WINDOWS_SOCKET: abtest_ci_standard
+          AIDEVBRIDGE_TEST_WINDOWS_CWD: C:\Users\abstandard
+        run: cargo test --locked --test integration_winhost -- --test-threads=1 --nocapture
+      - name: As an administrator
+        if: success() || failure()
+        working-directory: src-tauri
+        shell: pwsh
+        env:
+          AIDEVBRIDGE_TEST_WINDOWS_ADMIN: "1"
+          AIDEVBRIDGE_TEST_WINDOWS_SOCKET: abtest_ci_admin
+        run: |
+          $env:AIDEVBRIDGE_TEST_WINDOWS_USER = $env:USERNAME
+          cargo test --locked --test integration_winhost -- --test-threads=1 --nocapture
+          exit $LASTEXITCODE
