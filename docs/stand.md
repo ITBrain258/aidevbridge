@@ -320,8 +320,8 @@ The full German text of each point, as of 2026-12-08, is in the
   - The reloads after a lost terminal connection and after a repair of the
     control connection still close the tile of a renamed session, as before.
 - **35.** The suspicion of 2026-12-23, the locks in `forward`, was wrong:
-  they take a few milliseconds. The first numbers were that high because debug
-  builds open the devtools, which make every event several times as expensive.
+  they take a few milliseconds. Debug builds open the devtools, which make every
+  event about ten times as expensive.
   The brake of 1 MiB (`ACK_WINDOW_BYTES`) stays as it is; it counts bytes and
   could not see many small events.
 

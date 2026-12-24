@@ -3,9 +3,10 @@
 On 2026-12-24, to find out where a key waits while another tile floods
 (point 35 of the [status page](../stand.md)). Host: the tmux 3.6 VM
 (192.0.2.20) in the local network, load about 1 on 16 cores. App: debug
-builds of `d4c5a5e` (before) and of the change to the output pump (after) in
-the real window, driven through the DevTools protocol, with timestamps added
-in the backend and in the page.
+builds in the real window, driven through the DevTools protocol, with
+timestamps added in the backend and in the page. "Before" is `d4c5a5e` in half
+of the runs and the changed build with the new rule switched off in the other
+half and in all runs with three flooding tiles; "after" is the changed build.
 
 One tile runs `yes` with lines of 140 characters. 30 single keys go into
 another tile, one every 200 ms. "Shown" is the moment xterm.js has worked off
@@ -45,8 +46,8 @@ not sent 55 s after they were typed. After the change the page answered in
 - **The page fell behind.** Beside one flooding tile 500 to 1230 events waited
   in xterm.js, together at most 473 KB. The brake counts bytes and starts at 1 MiB, so it never
   took hold.
-- **The devtools window makes it ten times worse.** That is why the numbers
-  of 2026-12-23 were so high. A released build has no devtools.
+- **The devtools window makes it ten times worse.** Debug builds open it, a
+  released build has none. The runs of 2026-12-23 had it open.
 
 ## The change
 
@@ -62,11 +63,34 @@ second instead of about 200, at the same number of bytes.
 - **Compared:** with four events instead of two a key took 62 to 64 ms (2
   runs). A pause of 16 ms between events on top brought nothing (1 run).
 
+## Output that comes in one go
+
+A terminal on its own, from the key to the last byte written (median of each run):
+
+| Output | Before (2 runs) | After (2 runs) |
+| --- | --- | --- |
+| `seq 1 2000` | 59, 44 ms | 59, 53 ms |
+| a colored listing, 30 KB | 108, 78 ms | 98, 74 ms |
+| a page in `less` | 18, 13 ms | 18, 14 ms |
+
+The runs differ more from each other than the two rules do, so no slowdown
+shows.
+
+## Replaced runs
+
+The first run with three flooding tiles and the new rule, and the one with
+four events, are not in the table: answers of the other tiles were counted as
+keys, so every key was compared with the next one's echo (up to 3.5 s in the
+flood, up to 9.1 s without one). The raw data was not kept. After the
+correction the three runs in the table were made. Runs of the first version of
+the script were dropped for the same kind of mistake.
+
 ## Not measured
 
 - A released build. All builds were debug builds with the DevTools protocol
   attached, which costs time as well.
-- macOS, Windows and Android as the computer the app runs on, and a slow
-  connection.
+- macOS and Android as the device the app runs on, macOS and Windows hosts,
+  and a slow connection.
+- The output of a real agent.
 - Yesterday's worst case, 18 of 30 commands not within 20 s, did not come
   back with one flooding tile. The host had a load of 18 then.
