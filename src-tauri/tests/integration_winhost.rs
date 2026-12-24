@@ -762,10 +762,11 @@ async fn ctrl_c_ends_a_program_on_windows() {
         output_until(&state, &host_id, &name, &mut rx, "TTL=").await;
         type_in("\x03".into()).await.expect("Ctrl+C");
         tokio::time::sleep(Duration::from_secs(1)).await;
-        // cmd drops the caret, so only its answer has the marker, and it
-        // answers only when ping has ended.
+        // The inner cmd drops the caret, so only its answer has the marker,
+        // whatever the session's shell is. It answers only after ping's end.
         let marker = format!("ab-prompt-{number}");
-        type_in(format!("echo {}\r", marker.replace("-prompt", "-^prompt")))
+        let typed = marker.replace("-prompt", "-^prompt");
+        type_in(format!("cmd /d /c \"echo {typed}\"\r"))
             .await
             .expect("type");
         output_until(&state, &host_id, &name, &mut rx, &marker).await;
