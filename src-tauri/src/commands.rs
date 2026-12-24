@@ -39,7 +39,7 @@ use crate::transport::connect_control::{
 };
 use crate::transport::operation_control::{ExecError, ExecReason, OperationControl};
 use crate::transport::{HostKeyPolicy, HostSpec, PtyHandle, Transport};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -113,6 +113,20 @@ struct PendingHostKey {
 /// changes, the test follows it instead of checking something other than
 /// intended.
 pub const ACK_WINDOW_BYTES: u64 = 1 << 20;
+
+/// From this many unacknowledged events on, the pump lets output gather before
+/// it sends the next one (`AckGate::pace`). An event costs the page several
+/// milliseconds however small it is, and tmux sends a flood in pieces of about
+/// 100 bytes, faster than the page works them off: hundreds of events, with
+/// three flooding tiles tens of thousands, piled up in the page below
+/// `ACK_WINDOW_BYTES`, and input in every other tile waited behind them
+/// (`docs/messungen/messung-2026-12-24-input-beside-flood.md`).
+const PACED_EVENTS: usize = 2;
+
+/// At most this long the pump lets output gather. After that it goes on
+/// without an ack, so a page that rests for a while (an app in the background)
+/// is still held only by `ACK_WINDOW_BYTES` and `STALL_TIMEOUT`.
+const PACE_LIMIT: Duration = Duration::from_millis(100);
 
 /// How long the pump waits for credit before it closes the terminal as
 /// stalled.
@@ -1155,6 +1169,8 @@ pub struct ConnectionLostEvent {
 struct AckWindow {
     capacity: u64,
     in_flight: u64,
+    /// The unacknowledged bytes of each event, the oldest first.
+    events: VecDeque<u64>,
 }
 
 impl AckWindow {
@@ -1162,6 +1178,7 @@ impl AckWindow {
         Self {
             capacity,
             in_flight: 0,
+            events: VecDeque::new(),
         }
     }
 
@@ -1175,14 +1192,23 @@ impl AckWindow {
 
     fn reserve(&mut self, len: u64) {
         self.in_flight += len;
+        self.events.push_back(len);
     }
 
     /// Saturating: an oversized or repeated ack from the renderer must never
     /// let `in_flight` underflow. That would wreck the bookkeeping for the
     /// rest of the session (a panic in a debug build, a wrapped count in a
     /// release build).
-    fn release(&mut self, len: u64) {
+    fn release(&mut self, mut len: u64) {
         self.in_flight = self.in_flight.saturating_sub(len);
+        while let Some(oldest) = self.events.front_mut() {
+            if *oldest > len {
+                *oldest -= len;
+                break;
+            }
+            len -= *oldest;
+            self.events.pop_front();
+        }
     }
 
     #[cfg(test)]
@@ -1233,6 +1259,20 @@ impl AckGate {
             }
             self.notify.notified().await;
         }
+    }
+
+    /// Waits until fewer than `PACED_EVENTS` events are unacknowledged, at most
+    /// `PACE_LIMIT`. The pump calls it BEFORE it takes the next chunk: until
+    /// then the output stays in the channel's queue (`pty_output`), which joins
+    /// small packets to one chunk. A wake-up used up here is not missing in
+    /// `wait_for_room`, which looks at the window before it waits.
+    async fn pace(&self) {
+        let fewer_events = async {
+            while self.window.lock().unwrap().events.len() >= PACED_EVENTS {
+                self.notify.notified().await;
+            }
+        };
+        let _ = tokio::time::timeout(PACE_LIMIT, fewer_events).await;
     }
 
     /// Called by `ack_output`: frees `len` bytes and wakes a waiting pump.
@@ -2760,7 +2800,10 @@ impl<S: OutputSink> TerminalPump<S> {
             let bytes = tokio::select! {
                 biased;
                 _ = self.cancel.notified() => break,
-                bytes = self.rx.recv() => match bytes { Some(bytes) => bytes, None => break },
+                bytes = async {
+                    self.ack.pace().await;
+                    self.rx.recv().await
+                } => match bytes { Some(bytes) => bytes, None => break },
             };
             open = self.forward(bytes).await;
         }

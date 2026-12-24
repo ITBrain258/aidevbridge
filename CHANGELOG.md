@@ -6,6 +6,10 @@ privately, still under the name agentbridge.
 
 ## [Unreleased]
 
+### Fixed
+
+- Terminals: while one terminal printed without end, a key in another one took a moment to appear, and with three such terminals the window froze for seconds at a time. The flooding terminal itself lagged seconds behind. The app now joins small pieces of output while the window is behind. Measured with debug builds beside one flooding terminal: 40 ms instead of 190 ms from the key to the screen.
+
 ## [0.3.20] - 2026-12-23
 
 russh 0.67.1 closes two security gaps in the connection to a host. Sessions that finished are listed in the sidebar, Windows can notify when a session starts to wait, and a terminal on a Linux or macOS host opens faster.

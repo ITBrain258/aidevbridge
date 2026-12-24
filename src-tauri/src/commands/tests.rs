@@ -1336,7 +1336,77 @@ fn ack_window_release_saturates_instead_of_underflowing() {
     assert!(w.has_room(100));
 }
 
+/// An event counts until its last byte is acknowledged; one ack may cover
+/// several events (the tile's last ack does) or only a part of one.
+#[test]
+fn ack_window_counts_the_events_that_are_not_fully_acknowledged() {
+    let mut w = AckWindow::new(100);
+    for len in [10, 20, 30] {
+        w.reserve(len);
+    }
+    assert_eq!(w.events, [10, 20, 30]);
+    w.release(15);
+    assert_eq!(w.events, [15, 30]);
+    w.release(45);
+    assert!(w.events.is_empty());
+    assert_eq!(w.in_flight(), 0);
+    w.release(999); // an oversized or repeated ack
+    w.reserve(5);
+    assert_eq!(w.events, [5]);
+}
+
 // --- AckGate (the actual brake, async) ---
+
+/// Fewer than `PACED_EVENTS` on their way: a key's echo must not wait.
+#[tokio::test(start_paused = true)]
+async fn ack_gate_does_not_pace_a_page_that_keeps_up() {
+    let gate = AckGate::new(1000);
+    for _ in 1..PACED_EVENTS {
+        gate.wait_for_room(1).await;
+    }
+    let started = tokio::time::Instant::now();
+    gate.pace().await;
+    assert_eq!(started.elapsed(), Duration::ZERO);
+}
+
+#[tokio::test(start_paused = true)]
+async fn ack_gate_paces_until_an_event_is_acknowledged() {
+    let gate = Arc::new(AckGate::new(1000));
+    for _ in 0..PACED_EVENTS {
+        gate.wait_for_room(10).await;
+    }
+    let started = tokio::time::Instant::now();
+    let g = gate.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(PACE_LIMIT / 4).await;
+        g.ack(9); // not the whole event yet
+        tokio::time::sleep(PACE_LIMIT / 4).await;
+        g.ack(1);
+    });
+    gate.pace().await;
+    let waited = started.elapsed();
+    assert!(
+        waited >= PACE_LIMIT / 2 && waited < PACE_LIMIT,
+        "{waited:?}"
+    );
+}
+
+/// Without any ack the pump goes on after `PACE_LIMIT`: only the bytes and
+/// the stall guard may hold a page that rests.
+#[tokio::test(start_paused = true)]
+async fn ack_gate_stops_pacing_a_page_that_rests() {
+    let gate = AckGate::new(1000);
+    for _ in 0..PACED_EVENTS {
+        gate.wait_for_room(1).await;
+    }
+    let started = tokio::time::Instant::now();
+    gate.pace().await;
+    let waited = started.elapsed();
+    assert!(
+        waited >= PACE_LIMIT && waited < PACE_LIMIT * 2,
+        "{waited:?}"
+    );
+}
 
 /// The most important test of the brake: shows that `wait_for_room` REALLY
 /// blocks, not only counts bytes, and that an `ack()` really releases it.

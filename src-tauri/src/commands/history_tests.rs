@@ -633,3 +633,70 @@ async fn a_bound_attach_asks_for_hyperlinks_only_on_a_measured_36() {
         finish(fixture, state).await;
     }
 }
+
+/// The test server echoes the input of a terminal, each write as a packet of
+/// its own.
+async fn echo(state: &Arc<AppState>, text: &str) {
+    timeout(
+        END,
+        send_input_impl(state, HOST.into(), SESSION.into(), text.into()),
+    )
+    .await
+    .expect("input deadline")
+    .unwrap();
+}
+
+/// Many small packets and a page that is behind: the output gathers in fewer
+/// events, and no byte is lost or out of order.
+#[tokio::test]
+async fn small_packets_gather_while_the_page_is_behind() {
+    const PACKETS: usize = 400;
+    let (fixture, state) = connected().await;
+    let sink = Recorded::default();
+    open(&state, &sink, 24, None).await.unwrap();
+    sink.wait_events(1).await;
+    let started = std::time::Instant::now();
+    let mut expected = CHANNEL.to_vec();
+    for n in 0..PACKETS {
+        let line = format!("{n:03}\n");
+        echo(&state, &line).await;
+        expected.extend_from_slice(line.as_bytes());
+    }
+    // Nobody acknowledges.
+    let events = timeout(END, async {
+        loop {
+            let events = sink.events();
+            if events.concat().len() >= expected.len() {
+                return events;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("all output without an ack");
+    assert_eq!(events.concat(), expected);
+    let paced = started.elapsed().as_millis() / PACE_LIMIT.as_millis();
+    let most = PACED_EVENTS + usize::try_from(paced).unwrap() + 2;
+    assert!(most < PACKETS / 4, "too slow a machine to tell: {most}");
+    assert!(events.len() <= most, "{} events, not {most}", events.len());
+    finish(fixture, state).await;
+}
+
+/// A page that acknowledges gets every echo at once.
+#[tokio::test]
+async fn an_echo_does_not_wait_when_the_page_keeps_up() {
+    const KEYS: u32 = 40;
+    let (fixture, state) = connected().await;
+    let sink = Recorded::default();
+    open(&state, &sink, 24, None).await.unwrap();
+    ack(&state, sink.wait_events(1).await[0].len());
+    let started = std::time::Instant::now();
+    for key in 0..KEYS {
+        echo(&state, "k").await;
+        let events = sink.wait_events(key as usize + 2).await;
+        ack(&state, events.last().unwrap().len());
+    }
+    let waited = started.elapsed();
+    assert!(waited < PACE_LIMIT * KEYS / 2, "{waited:?}");
+    finish(fixture, state).await;
+}

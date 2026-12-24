@@ -66,7 +66,7 @@ The full German text of each point, as of 2026-12-08, is in the
 | 32 | Finished sessions in the waiting lane (Z4.2) | done | Built on 2026-12-23 ([spec](specs/2026-12-22-done-hint-design.md)), after a measurement on a host: Claude Code and Codex show no "Idle" in the middle of a task ([report](messungen/messung-2026-12-23-finished-hint.md)). Shipped with 0.3.20. |
 | 33 | Notification for a waiting session | done | Windows only, off by default ([spec](specs/2026-12-23-waiting-notification-design.md)). Checked with a real agent in a debug build. Shipped with 0.3.20. Open: a look with the installed setup EXE and the MSI, because Windows takes the app's name from their Start menu entry. |
 | 34 | Faster open on Linux and macOS hosts | done | Since 2026-12-23 one payload carries all arguments of a command (PR #191): an open takes 0.5 s instead of 2.1 s in the local network ([report](messungen/messung-2026-12-23-open-and-poll.md)). Shipped with 0.3.20. Left: the commands still run one after the other, which counts on a slow connection. |
-| 35 | Input beside endless output | open | In debug builds with the devtools open, input in one tile waits for seconds while another tile floods (measured on 2026-12-23, see the note). Not confirmed for a released build. Next: note the times around the lock and the write in `send_input_tagged_impl` to find where it waits. |
+| 35 | Input beside endless output | done | Output went to the page in hundreds of tiny events, and input waited behind them: a key beside a flooding tile took 0.2 s, with the devtools open 2 s, and three flooding tiles froze the window for up to 20 s at a time. Since 2026-12-24 the pump joins small output while the page is behind; a key takes 0.04 s ([report](messungen/messung-2026-12-24-input-beside-flood.md)). Not yet released, and not measured with a released build. |
 
 ## Notes
 
@@ -319,24 +319,11 @@ The full German text of each point, as of 2026-12-08, is in the
     list.
   - The reloads after a lost terminal connection and after a repair of the
     control connection still close the tile of a renamed session, as before.
-- **35.** Measured on 2026-12-23 with `yes` and lines of 140 characters in one
-  tile and a short command typed into another. Only debug builds were
-  measured, with the devtools open and driven through them, one of the builds
-  optimized; the host had a load of 18 on 16 cores from other work. So the
-  numbers don't say how a released build behaves.
-  - Of 30 commands typed during a flood, 18 did not run within 20 s. russh
-    0.66.0 and 0.67.1 behave alike. In the optimized run, where the picture
-    was looked at, all six arrived in the end, in order; the flooding tile
-    was not ready during the flood and worked again after it.
-  - Through plain ssh, one connection for each session, the same command took
-    0.5 s on the same host.
-  - The page hands the input over after about 25 ms. The call `send_input`
-    then takes seconds; whether it waits for a lock, for the write or for the
-    page is open.
-  - A candidate from reading the code: `forward` in `commands.rs` keeps the
-    locks on terminals and hosts while it sends output to the page, and
-    `send_input` needs the lock on terminals. The lock also keeps output of a
-    closed terminal from the page; a change has to keep that.
+- **35.** The suspicion of 2026-12-23, the locks in `forward`, was wrong:
+  they take a few milliseconds. The first numbers were that high because debug
+  builds open the devtools, which make every event several times as expensive.
+  The brake of 1 MiB (`ACK_WINDOW_BYTES`) stays as it is; it counts bytes and
+  could not see many small events.
 
 ## Last check
 
