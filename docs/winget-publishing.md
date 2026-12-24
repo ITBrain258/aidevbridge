@@ -6,11 +6,11 @@ the maintainer's GitHub account and token; this page has what it needs.
 
 ## The manifests
 
-[`release/winget/0.3.20/`](release/winget/0.3.20/) holds the three manifests
-(version, installer, default locale) for the release 0.3.20. Their schema is
+[`release/winget/0.3.21/`](release/winget/0.3.21/) holds the three manifests
+(version, installer, default locale) for the release 0.3.21. Their schema is
 1.28.0, which the pull request template of `winget-pkgs` asks for (read on
 2026-12-23; until then these files said 1.10.0, which is still accepted).
-They replace those of 0.3.19, which the git history keeps.
+They replace those of 0.3.20, which the git history keeps.
 
 - **Installer:** the MSI of the release (`InstallerType: wix`,
   `Scope: machine`). The setup EXE and the ZIP are not listed.
@@ -25,14 +25,14 @@ They replace those of 0.3.19, which the git history keeps.
   nothing.
 - **License:** `MIT OR Apache-2.0`, as in `package.json`.
 
-## Checked on 2026-12-23, for 0.3.20
+## Checked on 2026-12-24, for 0.3.21
 
-- `winget validate --manifest docs/release/winget/0.3.20` (winget 1.30.320
+- `winget validate --manifest docs/release/winget/0.3.21` (winget 1.30.320
   on this PC): "Manifest validation succeeded".
 - The hash is the SHA-256 of the MSI downloaded from the release, and it
   equals the digest GitHub lists for the asset.
-- `ProductCode` `{FA613717-683D-4B85-92E6-3F63A1CABFEB}`, `UpgradeCode`,
-  `Manufacturer` (`Lukas Hellbach`), `ProductVersion` (`0.3.20`) and
+- `ProductCode` `{9A2C3D65-973E-4347-A0C6-5855560F066B}`, `UpgradeCode`,
+  `Manufacturer` (`Lukas Hellbach`), `ProductVersion` (`0.3.21`) and
   `ALLUSERS` (`1`, a machine install) were read from the MSI's own
   property table.
 - No install on the Windows test host this time. Against 0.3.17, whose
@@ -65,7 +65,7 @@ They replace those of 0.3.19, which the git history keeps.
   folder was removed.
 - The app was installed silently and not started; an install by hand from
   the README alone, the precondition of Z3.11, is still open.
-- `ProductCode` changes with every release (0.3.16 to 0.3.20 all
+- `ProductCode` changes with every release (0.3.16 to 0.3.21 all
   differ);
   `UpgradeCode` stays `{94AF4537-041D-51F3-B648-546EBF8B45BD}`.
 
@@ -73,7 +73,7 @@ They replace those of 0.3.19, which the git history keeps.
 
 Steps for the maintainer:
 
-1. Submit after a release, for that release. For a release after 0.3.20,
+1. Submit after a release, for that release. For a release after 0.3.21,
    let `wingetcreate` write the new manifests from the MSI's URL. It reads
    the hash and the new `ProductCode` itself:
    `wingetcreate update ITBrain258.aidevbridge --version <version> --urls <MSI URL>`.
