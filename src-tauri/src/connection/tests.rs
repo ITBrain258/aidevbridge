@@ -68,7 +68,7 @@ struct Seen {
     closes_released: tokio::sync::Notify,
     /// While set, the boot line of `winhost::worker` on the control
     /// connection starts a scripted host shell instead of taking a reply:
-    /// it answers the script line with `READY` and each request with the
+    /// it answers the script with `READY` and each request with the
     /// program's (exit code, standard output) from this map. A program not
     /// in the map is missing on the host.
     worker_programs: Mutex<Option<std::collections::HashMap<String, (i64, String)>>>,
@@ -84,13 +84,13 @@ struct PeerHandler {
     incomplete: bool,
     /// The channel of the scripted host shell (`Seen::worker_programs`),
     /// the part of a line it has not read yet, and whether it has read its
-    /// script line.
+    /// script.
     worker: Option<(ChannelId, Vec<u8>, bool)>,
 }
 
 impl PeerHandler {
-    /// One line written to the scripted host shell: the script line first,
-    /// then a request as `Worker::call` writes it.
+    /// One line written to the scripted host shell: the script first, up to
+    /// the empty line that runs it, then a request as `Worker::call` writes it.
     fn worker_line(&mut self, line: &[u8], session: &mut Session) -> Result<(), russh::Error> {
         use base64::engine::general_purpose::STANDARD;
         use base64::Engine;
@@ -99,12 +99,18 @@ impl PeerHandler {
         };
         let channel = *channel;
         if !*ready {
-            *ready = true;
-            session.data(channel, b"READY\n".to_vec())?;
+            if line.is_empty() {
+                *ready = true;
+                session.data(channel, b"READY\n".to_vec())?;
+            }
             return Ok(());
         }
+        let value = line
+            .strip_prefix(b"Invoke-Request '")
+            .and_then(|rest| rest.strip_suffix(b"'"))
+            .expect("a request line");
         let request: serde_json::Value =
-            serde_json::from_slice(&STANDARD.decode(line).unwrap()).unwrap();
+            serde_json::from_slice(&STANDARD.decode(value).unwrap()).unwrap();
         let file = request["file"].as_str().unwrap_or("").to_owned();
         let args = request["args"].as_str().unwrap_or("").to_owned();
         self.seen
