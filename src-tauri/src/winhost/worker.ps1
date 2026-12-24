@@ -8,6 +8,7 @@
 #
 # Request: {"id":n,"file":"<program>","args":"<command line>","ms":<deadline>}
 #      or: {"id":n,"op":"processes"}
+#      or: {"id":n,"op":"interrupts"}
 #      or: {"id":n,"op":"folders","path":"<folder or empty>","hidden":<bool>}
 #      or: {"id":n,"op":"drives"}
 #      or: {"id":n,"op":"mkdir","parent":"<folder>","name":"<name>"}
@@ -19,6 +20,10 @@
 # "processes" lists every process as "pid|parent pid|program" lines from a
 # Toolhelp snapshot. WMI refuses an account without admin rights over SSH;
 # Toolhelp does not. Add-Type compiles the type once, on the first request.
+#
+# "interrupts" lets the programs this shell starts from then on hear Ctrl+C.
+# sshd starts a command with Ctrl+C ignored, every child inherits that, and
+# psmux 3.4.0 hands it on to each program of a session.
 #
 # "folders", "drives" and "mkdir" answer in the line protocol of the folder
 # scripts for POSIX hosts (`remote::dirs`), so the app reads both alike:
@@ -58,6 +63,8 @@ public static class AidevbridgeToolhelp {
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32FirstW(IntPtr h, ref Entry e);
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32NextW(IntPtr h, ref Entry e);
   [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  [DllImport("kernel32.dll")] static extern bool SetConsoleCtrlHandler(IntPtr handler, bool add);
+  public static bool HearCtrlC() { return SetConsoleCtrlHandler(IntPtr.Zero, false); }
   public static string All() {
     var rows = new List<string>();
     IntPtr h = CreateToolhelp32Snapshot(2, 0);
@@ -73,6 +80,12 @@ public static class AidevbridgeToolhelp {
   }
 }
 '@
+
+function Import-Toolhelp {
+  if ($toolhelp.loaded) { return }
+  Add-Type -TypeDefinition $toolhelpSource
+  $toolhelp.loaded = $true
+}
 
 function Search-Path([string]$file) {
   foreach ($folder in $env:PATH.Split(';')) {
@@ -190,8 +203,13 @@ function Invoke-Request([string]$request) {
     $req = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($request)) | ConvertFrom-Json
     $id = $req.id
     if ($req.op -eq 'processes') {
-      if (-not $toolhelp.loaded) { Add-Type -TypeDefinition $toolhelpSource; $toolhelp.loaded = $true }
+      Import-Toolhelp
       Send-Text $id ([AidevbridgeToolhelp]::All())
+      return
+    }
+    if ($req.op -eq 'interrupts') {
+      Import-Toolhelp
+      Send-Text $id "$([AidevbridgeToolhelp]::HearCtrlC())"
       return
     }
     if ($req.op -eq 'folders') { Send-Text $id (Get-Folders $req.path ([bool]$req.hidden)); return }

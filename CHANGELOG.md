@@ -12,6 +12,7 @@ privately, still under the name agentbridge.
 
 ### Fixed
 
+- Windows hosts: Ctrl+C did not end a program such as `ping -t` in a session the app had created. psmux 3.4.0 takes over from the SSH server that Ctrl+C is ignored, and hands it on to every program. New sessions no longer have this; one from before keeps it until it is ended.
 - Terminals: while one terminal printed without end, a key in another one took a moment to appear, and with three such terminals the window froze for seconds at a time. The flooding terminal itself lagged seconds behind. The app now joins small pieces of output while the window is behind. Measured with debug builds beside one flooding terminal: 40 ms instead of 190 ms from the key to the screen.
 
 ## [0.3.20] - 2026-12-23

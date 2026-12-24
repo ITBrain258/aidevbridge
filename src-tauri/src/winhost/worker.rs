@@ -325,6 +325,20 @@ impl Worker {
         Ok(parse_processes(&String::from_utf8_lossy(&stdout)))
     }
 
+    /// Lets the programs the worker starts from now on hear Ctrl+C. sshd
+    /// starts it with Ctrl+C ignored, and psmux 3.4.0 hands that on to every
+    /// program of a session it creates. The first call of this or of
+    /// `processes` compiles the type.
+    pub async fn hear_interrupts(&self, deadline: Instant) -> anyhow::Result<()> {
+        let done = self
+            .text(serde_json::json!({ "op": "interrupts" }), deadline)
+            .await?;
+        if done != "True" {
+            bail!("the host shell still ignores Ctrl+C");
+        }
+        Ok(())
+    }
+
     /// The text answer of one of the worker's own operations, in the line
     /// protocol of `remote::dirs`.
     async fn text(&self, request: serde_json::Value, deadline: Instant) -> anyhow::Result<String> {
@@ -705,7 +719,7 @@ mod tests {
         }
 
         #[test]
-        fn folders_drives_and_processes_answer_in_their_line_formats() {
+        fn the_own_operations_answer_in_their_line_formats() {
             let mut worker = Local::start();
             let folder = worker.folder.to_str().expect("a UTF-8 path").to_owned();
             let made = worker.call(json!({ "op": "mkdir", "parent": folder, "name": "new one" }));
@@ -726,6 +740,7 @@ mod tests {
                 .iter()
                 .all(|d| d.len() == 3 && d.ends_with(":/")));
             assert!(!drives.entries.is_empty());
+            assert_eq!(worker.call(json!({ "op": "interrupts" })).out, "True");
             let table = worker.call(json!({ "op": "processes" }));
             assert_eq!(table.fault, None);
             let own = worker.child.id();
