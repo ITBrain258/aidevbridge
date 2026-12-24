@@ -2,9 +2,10 @@
 //! connection that starts programs for the app (host platforms spec
 //! 2026-12-12 §3.1). A cmd line cannot carry host data safely, and starting
 //! a PowerShell per command costs about half a second. The worker starts
-//! once, reads requests as base64 lines from its standard input and starts
-//! each program with a command line quoted for `CommandLineToArgvW`, so no
-//! shell ever parses a value.
+//! once, gets its script as plain text on its standard input and then one
+//! line per request, whose values are base64. It starts each program with a
+//! command line quoted for `CommandLineToArgvW`, so no shell ever parses a
+//! value.
 use super::argv;
 use crate::transport::russh_transport::{RusshTransport, StreamHandle};
 use crate::transport::{ExecResult, OperationControl};
@@ -15,11 +16,11 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 use tokio::time::Instant;
 
-/// Reads the script from the first stdin line and runs it with the rest of
-/// standard input. Short enough for any `DefaultShell`'s line.
-const BOOT: &str = "$e=$input;[void]$e.MoveNext();\
-    & ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString(\
-    [Convert]::FromBase64String($e.Current)))) $e";
+/// The line that starts the worker. It works under cmd and under Windows
+/// PowerShell as sshd's `DefaultShell`, and carries no code: PowerShell runs
+/// what it reads from standard input, which the host's virus protection can
+/// read as well.
+const BOOT_LINE: &str = "powershell -NoProfile -NonInteractive -Command -";
 
 const SCRIPT: &str = include_str!("worker.ps1");
 
@@ -34,13 +35,28 @@ const MIN_LIMIT: Duration = Duration::from_millis(200);
 /// The worker's own operations: a folder list or a new folder.
 const OWN_OPERATION: Duration = Duration::from_secs(10);
 
-/// The line that starts the worker. It works under cmd and under Windows
-/// PowerShell as sshd's `DefaultShell`.
 pub fn boot_line() -> String {
-    let utf16: Vec<u8> = BOOT.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    BOOT_LINE.to_owned()
+}
+
+/// The script as one block for `powershell -Command -`. An empty line ends a
+/// block there, so the script's own are left out; the one at the end runs it.
+fn script_block() -> String {
+    let mut block = String::from(". {\n");
+    for line in SCRIPT.lines().filter(|line| !line.trim().is_empty()) {
+        block.push_str(line);
+        block.push('\n');
+    }
+    block.push_str("}\n\n");
+    block
+}
+
+/// The line that hands the worker one request. Base64 has no character that
+/// means anything inside PowerShell's single quotes.
+fn request_line(request: &serde_json::Value) -> String {
     format!(
-        "powershell -NoProfile -NonInteractive -EncodedCommand {}",
-        STANDARD.encode(utf16)
+        "Invoke-Request '{}'\n",
+        STANDARD.encode(request.to_string())
     )
 }
 
@@ -79,7 +95,12 @@ impl Io {
                     let stderr = String::from_utf8_lossy(&self.stream.stderr()).into_owned();
                     bail!("the host shell ended{}", describe(&stderr));
                 }
-                Err(_) => bail!("the host shell did not answer in time"),
+                Err(_) => {
+                    // A script PowerShell refuses leaves it waiting for more
+                    // input, with the reason on standard error.
+                    let stderr = String::from_utf8_lossy(&self.stream.stderr()).into_owned();
+                    bail!("the host shell did not answer in time{}", describe(&stderr));
+                }
             }
         }
     }
@@ -164,12 +185,7 @@ impl Worker {
             pending: Vec::new(),
         };
         // A shell that ended at once has its reason on standard error.
-        if io
-            .stream
-            .write(format!("{}\n", STANDARD.encode(SCRIPT)).into_bytes())
-            .await
-            .is_err()
-        {
+        if io.stream.write(script_block().into_bytes()).await.is_err() {
             let stderr = String::from_utf8_lossy(&io.stream.stderr()).into_owned();
             bail!("the host shell ended{}", describe(&stderr));
         }
@@ -216,11 +232,7 @@ impl Worker {
         request["id"] = id.into();
         request["ms"] = u64::try_from(limit.as_millis()).unwrap_or(u64::MAX).into();
         let answer_deadline = Instant::now() + limit + ANSWER_GRACE;
-        if let Err(error) = io
-            .stream
-            .write(format!("{}\n", STANDARD.encode(request.to_string())).into_bytes())
-            .await
-        {
+        if let Err(error) = io.stream.write(request_line(&request).into_bytes()).await {
             self.broken.store(true, Ordering::SeqCst);
             return Err(error);
         }
@@ -395,23 +407,43 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_boot_line_is_short_and_carries_the_boot_script() {
-        let line = boot_line();
-        assert!(line.starts_with("powershell -NoProfile -NonInteractive -EncodedCommand "));
-        // cmd's limit is 8191 characters; the script itself goes over stdin.
-        assert!(line.len() < 1024, "{}", line.len());
-        let encoded = line.rsplit(' ').next().unwrap();
-        let bytes = STANDARD.decode(encoded).unwrap();
-        let units: Vec<u16> = bytes
-            .chunks(2)
-            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
-            .collect();
-        assert_eq!(String::from_utf16(&units).unwrap(), BOOT);
+    fn the_script_goes_out_as_one_readable_block() {
+        assert!(!boot_line().contains("Encoded"));
+        // The console's code page reads standard input.
+        assert!(SCRIPT.is_ascii());
+        let block = script_block();
+        let body = block
+            .strip_prefix(". {\n")
+            .and_then(|rest| rest.strip_suffix("}\n\n"))
+            .expect("one block and the empty line that runs it");
+        assert!(body.lines().all(|line| !line.trim().is_empty()));
+        assert!(!body.contains('\r'));
+        let kept = SCRIPT.lines().filter(|line| !line.trim().is_empty());
+        assert!(body.lines().eq(kept));
+        assert!(body.ends_with("$writer.WriteLine('READY')\n"));
+    }
+
+    #[test]
+    fn a_request_is_one_line_whose_value_stays_inside_the_quotes() {
+        let request = serde_json::json!({ "file": "psmux", "args": "'; exit \u{2019} $(x)\r\n" });
+        let line = request_line(&request);
+        let value = line
+            .strip_prefix("Invoke-Request '")
+            .and_then(|rest| rest.strip_suffix("'\n"))
+            .expect("the request's form");
+        assert!(value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(&b)));
+        let json = STANDARD.decode(value).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&json).unwrap(),
+            request
+        );
     }
 
     #[test]
     fn the_script_reads_input_and_starts_only_exe_files() {
-        assert!(SCRIPT.contains("$reader.MoveNext()"));
+        assert!(SCRIPT.contains("function Invoke-Request([string]$request)"));
         assert!(SCRIPT.contains("\"$name.exe\""));
         assert!(!SCRIPT.contains("Get-Command"));
         assert!(SCRIPT.contains("UseShellExecute = $false"));
@@ -473,7 +505,7 @@ mod tests {
     }
 
     /// The script itself, run by this machine's Windows PowerShell through
-    /// the boot line, as sshd starts it on a host. Only on Windows, where a
+    /// the boot line and standard input, as sshd starts it on a host. Only on Windows, where a
     /// developer's PC and the CI runner have Windows PowerShell.
     #[cfg(windows)]
     mod on_this_machine {
@@ -550,14 +582,14 @@ mod tests {
                     folder,
                     system32,
                 };
-                worker.write(&STANDARD.encode(SCRIPT));
+                worker.write(&script_block());
                 assert_eq!(worker.line(), "READY");
                 worker
             }
 
-            fn write(&mut self, line: &str) {
+            fn write(&mut self, text: &str) {
                 let stdin = self.stdin.as_mut().expect("stdin");
-                writeln!(stdin, "{line}").expect("the worker reads");
+                stdin.write_all(text.as_bytes()).expect("the worker reads");
                 stdin.flush().expect("the worker reads");
             }
 
@@ -568,7 +600,7 @@ mod tests {
             fn call(&mut self, mut request: Value) -> Reply {
                 self.next_id += 1;
                 request["id"] = self.next_id.into();
-                self.write(&STANDARD.encode(request.to_string()));
+                self.write(&request_line(&request));
                 let line = self.line();
                 let answer: Answer =
                     serde_json::from_slice(&STANDARD.decode(line.trim()).expect("base64"))

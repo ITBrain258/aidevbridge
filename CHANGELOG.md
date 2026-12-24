@@ -6,6 +6,10 @@ privately, still under the name agentbridge.
 
 ## [Unreleased]
 
+### Changed
+
+- Windows hosts: the app hands the host its helper script as plain text instead of an encoded command line, so the host's virus protection can read what runs.
+
 ### Fixed
 
 - Terminals: while one terminal printed without end, a key in another one took a moment to appear, and with three such terminals the window froze for seconds at a time. The flooding terminal itself lagged seconds behind. The app now joins small pieces of output while the window is behind. Measured with debug builds beside one flooding terminal: 40 ms instead of 190 ms from the key to the screen.

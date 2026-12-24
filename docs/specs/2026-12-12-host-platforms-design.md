@@ -141,6 +141,14 @@ login, cmd as the default shell):
   - The worker ran unchanged inside it, with the same deadlines, bytes and
     psmux values as under cmd.
 
+**Changed on 2026-12-24:** the worker's line is
+`powershell -NoProfile -NonInteractive -Command -`. PowerShell then runs
+standard input statement by statement: first the script as plain text, in one
+block, then one `Invoke-Request '<base64>'` per request. Nothing on the line
+or in the script is encoded, so the host's virus protection can read what
+runs. Only the values of a request are base64, for the reason above. The
+worker still ends with its connection, or once the program it runs has ended.
+
 **Recommendation: candidate 1, the worker.** psmux runs one server per
 session, so the poll calls psmux N+1 times. Only the worker handles that
 safely and in time.

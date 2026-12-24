@@ -1,9 +1,10 @@
-param($reader)
 # The host shell of a Windows host: it starts programs for the app and nothing
-# else. `$reader` is the host's `$input` enumerator: under Windows PowerShell
-# 5.1 over Win32-OpenSSH, [Console]::OpenStandardInput() sees only the first
-# line. One request per line on stdin and one answer per line on stdout, both
-# base64 of UTF-8 JSON, so no code page, BOM or line ending can change them.
+# else. The app sends this text as it is to `powershell -Command -`, which
+# runs standard input statement by statement: first this script as one block,
+# then one line `Invoke-Request '<request>'` per request. An empty line would
+# end the block early, so the app leaves empty lines out. One answer per line
+# on stdout. Requests and answers are base64 of UTF-8 JSON: no code page, BOM
+# or line ending can change them, and no value is ever parsed as code.
 #
 # Request: {"id":n,"file":"<program>","args":"<command line>","ms":<deadline>}
 #      or: {"id":n,"op":"processes"}
@@ -39,8 +40,8 @@ $writer = New-Object IO.StreamWriter([Console]::OpenStandardOutput(), [Text.Enco
 $writer.AutoFlush = $true
 $programs = @{}
 $registry = @{ path = $null }
+$toolhelp = @{ loaded = $false }
 $none = New-Object byte[] 0
-$toolhelp = $null
 $toolhelpSource = @'
 using System;
 using System.Collections.Generic;
@@ -183,22 +184,21 @@ function Send-Answer($id, [int]$code, [byte[]]$out, [byte[]]$err, $fault) {
   $writer.WriteLine([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($answer)))
 }
 
-$writer.WriteLine('READY')
-while ($reader.MoveNext()) {
+function Invoke-Request([string]$request) {
   $id = $null
   try {
-    $req = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($reader.Current)) | ConvertFrom-Json
+    $req = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($request)) | ConvertFrom-Json
     $id = $req.id
     if ($req.op -eq 'processes') {
-      if (-not $toolhelp) { Add-Type -TypeDefinition $toolhelpSource; $toolhelp = $true }
+      if (-not $toolhelp.loaded) { Add-Type -TypeDefinition $toolhelpSource; $toolhelp.loaded = $true }
       Send-Text $id ([AidevbridgeToolhelp]::All())
-      continue
+      return
     }
-    if ($req.op -eq 'folders') { Send-Text $id (Get-Folders $req.path ([bool]$req.hidden)); continue }
-    if ($req.op -eq 'drives') { Send-Text $id (Get-Drives); continue }
-    if ($req.op -eq 'mkdir') { Send-Text $id (New-Folder $req.parent $req.name); continue }
+    if ($req.op -eq 'folders') { Send-Text $id (Get-Folders $req.path ([bool]$req.hidden)); return }
+    if ($req.op -eq 'drives') { Send-Text $id (Get-Drives); return }
+    if ($req.op -eq 'mkdir') { Send-Text $id (New-Folder $req.parent $req.name); return }
     $path = Find-Program $req.file
-    if (-not $path) { Send-Answer $id 0 $none $none 'missing'; continue }
+    if (-not $path) { Send-Answer $id 0 $none $none 'missing'; return }
     $psi = New-Object Diagnostics.ProcessStartInfo
     $psi.FileName = $path
     $psi.Arguments = $req.args
@@ -210,7 +210,7 @@ while ($reader.MoveNext()) {
     try { $p = [Diagnostics.Process]::Start($psi) }
     catch {
       Send-Answer $id 0 $none ([Text.Encoding]::UTF8.GetBytes($_.Exception.Message)) 'start'
-      continue
+      return
     }
     $p.StandardInput.Close()
     $ob = New-Object IO.MemoryStream
@@ -228,3 +228,5 @@ while ($reader.MoveNext()) {
     Send-Answer $id 0 $none ([Text.Encoding]::UTF8.GetBytes($_.Exception.Message)) 'start'
   }
 }
+
+$writer.WriteLine('READY')

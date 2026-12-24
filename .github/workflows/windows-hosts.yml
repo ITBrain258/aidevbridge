@@ -2,7 +2,8 @@ name: Windows hosts
 # The live tests against a Windows host with psmux
 # (src-tauri/tests/integration_winhost.rs). The runner is the host: OpenSSH's
 # server with the default settings of Windows 11, psmux from its pinned
-# release, and two accounts, one with admin rights and one without. The runner
+# release, and two accounts, one with admin rights and one without. A last run
+# has Windows PowerShell instead of cmd as sshd's default shell. The runner
 # is a throwaway machine. Its virus protection differs from a user's Windows,
 # so a green run says nothing about what Microsoft Defender does there; the
 # log names the state. Runs by hand, and on a pull request that changes the
@@ -116,5 +117,22 @@ jobs:
           AIDEVBRIDGE_TEST_WINDOWS_SOCKET: abtest_ci_admin
         run: |
           $env:AIDEVBRIDGE_TEST_WINDOWS_USER = $env:USERNAME
+          cargo test --locked --test integration_winhost -- --test-threads=1 --nocapture
+          exit $LASTEXITCODE
+      - name: With Windows PowerShell as sshd's default shell
+        if: success() || failure()
+        working-directory: src-tauri
+        shell: pwsh
+        env:
+          AIDEVBRIDGE_TEST_WINDOWS_USER: abstandard
+          AIDEVBRIDGE_TEST_WINDOWS_SOCKET: abtest_ci_powershell
+          AIDEVBRIDGE_TEST_WINDOWS_CWD: C:\Users\abstandard
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $key = 'HKLM:\SOFTWARE\OpenSSH'
+          if (-not (Test-Path $key)) { New-Item $key | Out-Null }
+          Set-ItemProperty $key DefaultShell "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+          Restart-Service sshd
+          & "$env:SystemRoot\System32\OpenSSH\ssh.exe" -o BatchMode=yes "$env:AIDEVBRIDGE_TEST_WINDOWS_USER@127.0.0.1" '$PSVersionTable.PSVersion.ToString()'
           cargo test --locked --test integration_winhost -- --test-threads=1 --nocapture
           exit $LASTEXITCODE
