@@ -59,7 +59,7 @@ The full German text of each point, as of 2026-12-08, is in the
 | 25 | Appearance: six themes (spec 2026-12-14) | done | Shipped with 0.3.16 (PR #150). The decisions of [spec](specs/2026-12-14-appearance-themes-design.md) §2 are the author's; the maintainer let the work merge and ship without answering them one by one, and kept them as shipped on 2026-12-19 (D4). The hand check of the page and the five new terminal palettes (hand acceptance §1 and the Narrator step) is waived (note 7). |
 | 26 | Shift+Enter | done | Shift+Enter sends `ESC CR`, so Claude Code and Codex start a new line (PR #153, shipped with 0.3.17). Measured on all four test hosts; the maintainer chose `ESC CR` (see the note). |
 | 27 | Newest tmux versions (train B) | open | Every tmux release from 3.5a to 3.8a is measured and admitted, each for its exact `tmux -V` answer (PR #156, [report](messungen/messung-2026-12-19-tmux-newest.md)), shipped with 0.3.18; the live run of 2026-12-20 on all four test hosts passed ([report](messungen/messung-2026-12-20-live-run-main.md)). Open: OSC 8 links with these versions. The attach asks for links by the installed `tmux -V`, so an installed 3.6 also asks a default-socket server of another version for them. |
-| 28 | Safety net in place of the hand checks (train C) | open | Built on 2026-12-22: a weekly early warning that compares the measured agent signals with the newest releases (PR #171), and a check of the built interface in a headless browser in CI (P4, PR #173). Since 2026-12-23 the [window run](../CONTRIBUTING.md#the-window-run) (P5) drives the real app against a real Linux host. Open: the new measurement of the signals on a host. |
+| 28 | Safety net in place of the hand checks (train C) | open | Built on 2026-12-22: a weekly early warning that compares the measured agent signals with the newest releases (PR #171), and a check of the built interface in a headless browser in CI (P4, PR #173). Since 2026-12-23 the [window run](../CONTRIBUTING.md#the-window-run) (P5) drives the real app against a real Linux host, and since 2026-12-25 with `--windows-host` against a Windows host (PR #205). Open: the new measurement of the signals on a host. |
 | 29 | CI without reruns by hand | open | Since 2026-12-22 a workflow reruns jobs that never got a runner, and the Android build caches its Gradle modules (PR #169). Both work: the rerun first helped PR #172, and `main` loads the cache. Left: after four attempts without a runner a hand is needed again (PR #176), and a cold cache still downloads, so issue #163 (HTTP 429 from Maven Central) is rarer but not gone. |
 | 30 | Hosts from `~/.ssh/config` (Z3.5) | done | The suggestions follow `Include`, `Host *`, the lines before the first `Host` and several `IdentityFile` lines (PR #174); `Match` stays unread ([limits](guide/limits.md)). |
 | 31 | Sessions of other devices (Z3.6) | done | A session started elsewhere on the own socket appears by itself, without opening or closing a tile (PR #181, addendum to UX spec §5.2). Shipped with 0.3.19, after a check in the app window against all four test hosts ([report](messungen/messung-2026-12-22-live-run-main.md)); small limits in the note. |
@@ -347,8 +347,8 @@ assets match their checksums, attestations and certificate.
   the release state, 13 of 13 steps. The app window was also driven against
   the Windows host with both accounts, 10 of 10 steps each: the host check, new
   sessions, typing, Ctrl+C on `ping -t` and on endless output, a lost
-  connection, a restart and "End session". That script is not in the
-  repository yet.
+  connection, a restart and "End session". That script is part of the window
+  run since PR #205.
 - **Review:** two reviewers compared the texts and the code. Several sentences
   were corrected before the tag, and a new session on a Windows host no longer
   fails when the Ctrl+C request takes long there. Points 38 and 39 are left.

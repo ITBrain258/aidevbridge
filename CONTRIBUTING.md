@@ -226,8 +226,14 @@ AIDEVBRIDGE_TEST_HOST=<test host> AIDEVBRIDGE_TEST_USER=<account> node scripts/w
   out again.
 - The steps build on each other, so the run stops at the first one that fails
   and names the folder with a picture of the window and the app's log.
-- Signing in through the ssh-agent, a host on macOS or Windows, and what needs
-  a person's eyes are not part of it
+- With `--windows-host` the run drives a Windows host with psmux: a host added
+  by hand, new sessions, text typed while a terminal opens, Ctrl+C, a session
+  that prints without end, a lost connection, a restart and "End session". It
+  takes the variables of the Windows live tests: `AIDEVBRIDGE_TEST_WINDOWS_HOST`,
+  `_USER`, `_KEY` (a file in `~/.ssh`) and `_HOST_KEY`. Run it as well after a
+  change to what only Windows hosts use.
+- Signing in through the ssh-agent, a host on macOS, and what needs a person's
+  eyes are not part of it
   ([hand acceptance](docs/abnahme-handarbeit.md)).
 
 ## Pull requests
