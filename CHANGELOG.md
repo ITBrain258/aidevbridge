@@ -6,6 +6,10 @@ privately, still under the name agentbridge.
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows hosts: where PowerShell on the host refuses the app's helper, for example in Constrained Language Mode, an action fails as soon as PowerShell has answered, with its reason. Until now each one waited 15 seconds first. A block by a virus protection should end the same way; that was not tried.
+
 ## [0.3.21] - 2026-12-24
 
 Microsoft Defender on a Windows host could block the app's helper there; the app now hands the helper over in a readable form. Ctrl+C ends a program in a new session on a Windows host, and a key no longer waits as long beside a terminal that prints without end.
