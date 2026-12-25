@@ -2250,6 +2250,17 @@ pub async fn create_session_impl(
     outcome
 }
 
+/// What the page has to know about a terminal that has opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct OpenedTerminal {
+    /// Keys count only once the terminal's output has turned bracketed paste
+    /// on. psmux's client asks the terminal for its colours when it starts
+    /// and throws away everything else it reads until it has the answers, for
+    /// up to 500 ms; right after that it turns bracketed paste on (psmux
+    /// 3.4.0, `query_host_terminal_colors`).
+    pub input_waits_for_bracketed_paste: bool,
+}
+
 /// Opens by name, without a binding and so without history (UX spec §5.6);
 /// the command itself goes through `open_terminal_tagged_impl`.
 pub async fn open_terminal_impl<S: OutputSink>(
@@ -2259,7 +2270,7 @@ pub async fn open_terminal_impl<S: OutputSink>(
     session: String,
     cols: u16,
     rows: u16,
-) -> Result<(), String> {
+) -> Result<OpenedTerminal, String> {
     let open_id = format!(
         "internal-{}",
         state.next_generation.fetch_add(1, Ordering::Relaxed)
@@ -2528,7 +2539,7 @@ pub async fn open_terminal_tagged_impl<S: OutputSink>(
     rows: u16,
     open_id: String,
     selected: Option<PaneIdentity>,
-) -> Result<(), String> {
+) -> Result<OpenedTerminal, String> {
     let history = history_request_for(selected);
     open_terminal_with_history(
         state, sink, host_id, socket, session, cols, rows, open_id, selected, history,
@@ -2583,7 +2594,7 @@ async fn open_terminal_with_history<S: OutputSink>(
     open_id: String,
     selected: Option<PaneIdentity>,
     history: Option<HistoryRequest>,
-) -> Result<(), String> {
+) -> Result<OpenedTerminal, String> {
     // On purpose not the allowlist of `create_session_impl`
     // (`tmux::session_name_is_acceptable`); that one checks only names typed
     // for `create_session`. Sessions created outside the app may carry
@@ -2623,6 +2634,9 @@ async fn open_terminal_with_history<S: OutputSink>(
         Some(windows::attach_line(state, &session)?)
     } else {
         None
+    };
+    let opened = OpenedTerminal {
+        input_waits_for_bracketed_paste: windows_line.is_some(),
     };
     // A Windows session has no pane ID the history could come from; the
     // capture line is a tmux line besides. A Linux session opened by name
@@ -2761,7 +2775,7 @@ async fn open_terminal_with_history<S: OutputSink>(
     if publication.is_err() {
         pty.request_close();
     }
-    publication
+    publication.map(|()| opened)
 }
 
 struct TerminalPump<S> {
@@ -3486,7 +3500,7 @@ pub async fn open_terminal(
     pane_id: Option<u32>,
     pane_pid: Option<u32>,
     socket: Option<SocketKind>,
-) -> Result<(), String> {
+) -> Result<OpenedTerminal, String> {
     let log_host = host_id.clone();
     let result = async move {
         let selected = match (

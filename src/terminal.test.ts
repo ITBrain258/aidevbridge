@@ -98,6 +98,8 @@ const hoisted = vi.hoisted(() => {
     /** What `term.modes.mouseTrackingMode` reports: "none" as long as no
      * program asks for the mouse. */
     mouseTrackingMode: "none" as "none" | "x10" | "vt200" | "drag" | "any",
+    /** What `term.modes.bracketedPasteMode` reports. */
+    bracketedPasteMode: false,
     /** The `term.onSelectionChange` callbacks. The app does not listen to
      * this event on purpose (copy on select, UX spec §6.4); the mock keeps
      * them only so that a test catches an implementation through it. */
@@ -245,8 +247,8 @@ vi.mock("@xterm/xterm", () => {
     scrollLines(amount: number): void {
       hoisted.scrollLinesCalls.push(amount);
     }
-    get modes(): { mouseTrackingMode: typeof hoisted.mouseTrackingMode } {
-      return { mouseTrackingMode: hoisted.mouseTrackingMode };
+    get modes(): { mouseTrackingMode: typeof hoisted.mouseTrackingMode; bracketedPasteMode: boolean } {
+      return { mouseTrackingMode: hoisted.mouseTrackingMode, bracketedPasteMode: hoisted.bracketedPasteMode };
     }
     onSelectionChange(callback: () => void): { dispose(): void } {
       hoisted.selectionListeners.add(callback);
@@ -363,6 +365,7 @@ import en from "./i18n/en.json";
 import { installKeyboard } from "./keyboard";
 import {
   INPUT_CHUNK_BYTES,
+  INPUT_SIGN_TIMEOUT_MS,
   mountTerminal,
   searchDecorations,
   terminalTheme,
@@ -456,6 +459,7 @@ beforeEach(() => {
   vi.spyOn(crypto, "randomUUID").mockReturnValue(FIXED_OPEN_ID);
   hoisted.writeCalls.length = 0;
   hoisted.webglShouldThrow = false;
+  hoisted.bracketedPasteMode = false;
   hoisted.webgl.lossListeners.length = 0;
   hoisted.webgl.disposeCalls = 0;
   hoisted.webgl.created = 0;
@@ -1123,8 +1127,8 @@ describe("mountTerminal: input before attaching is not lost", () => {
   /** `open_terminal` and every `send_input` wait until the test answers
    * them. */
   function holdOpenAndInput() {
-    let answerOpen!: { resolve: () => void; reject: (error: unknown) => void };
-    const opening = new Promise<void>((resolve, reject) => {
+    let answerOpen!: { resolve: (opened?: unknown) => void; reject: (error: unknown) => void };
+    const opening = new Promise<unknown>((resolve, reject) => {
       answerOpen = { resolve, reject };
     });
     const pendingSends: Array<() => void> = [];
@@ -1315,6 +1319,127 @@ describe("mountTerminal: input before attaching is not lost", () => {
 
     await io.answerSend();
     expect(io.sent()).toEqual([bytesOf(reply), [120]]);
+  });
+
+  // psmux 3.4.0 drops the ESC of an ESC CR that follows other bytes of the
+  // same write, and Shift+Enter would send the message.
+  it("sends a buffered Shift+Enter apart from what was typed around it", async () => {
+    const io = holdOpenAndInput();
+    mount(document.createElement("div"), "host-1", "sess-1");
+    await flush();
+    for (const data of ["a", "b", "\x1b\r", "c"]) hoisted.dataListener?.(data);
+    io.open.resolve();
+    await flush();
+    await io.answerSend();
+    await io.answerSend();
+    expect(io.sent()).toEqual([bytesOf("ab"), bytesOf("\x1b\r"), bytesOf("c")]);
+  });
+
+  // A Windows host: psmux's client throws away what is typed until it has
+  // turned bracketed paste on (`OpenedTerminal` in `commands.rs`).
+  describe("on a host whose terminal reads keys only after bracketed paste is on", () => {
+    const opened = { input_waits_for_bracketed_paste: true };
+    /** Mounts, attaches, and gives the answers and a way to report output. */
+    async function attach(before?: () => void) {
+      const outputs: Listener[] = [];
+      listenMock.mockImplementation((event, handler) => {
+        if (event === "terminal://output") outputs.push(handler as Listener);
+        return Promise.resolve(vi.fn());
+      });
+      const io = holdOpenAndInput();
+      const container = document.createElement("div");
+      const handle = mount(container, "host-1", "sess-1");
+      await flush();
+      before?.();
+      io.open.resolve(opened);
+      await flush();
+      return {
+        ...io,
+        handle,
+        /** One chunk of output that xterm has read. */
+        async output(bracketedPaste: boolean) {
+          outputs[0]({ payload: { host_id: "host-1", session: "sess-1", open_id: FIXED_OPEN_ID, bytes: [120] } });
+          hoisted.bracketedPasteMode = bracketedPaste;
+          hoisted.writeCalls[hoisted.writeCalls.length - 1].callback!();
+          await flush();
+        },
+      };
+    }
+
+    afterEach(() => vi.useRealTimers());
+
+    it("holds typed input until then, and sends it once and before later keys", async () => {
+      const io = await attach(() => hoisted.dataListener?.("a"));
+      hoisted.dataListener?.("b");
+      await io.output(false);
+      expect(io.sent()).toEqual([]);
+
+      await io.output(true);
+      hoisted.dataListener?.("c");
+      await flush();
+      expect(io.sent()).toEqual([bytesOf("ab")]);
+      await io.answerSend();
+      expect(io.sent()).toEqual([bytesOf("ab"), bytesOf("c")]);
+    });
+
+    it("sends xterm's answers at once, for psmux waits for them", async () => {
+      const early = "\x1b]4;0;rgb:0000/0000/0000\x1b\\";
+      const later = "\x1b]4;1;rgb:ffff/0000/0000\x1b\\";
+      const io = await attach(() => {
+        hoisted.dataListener?.("a");
+        hoisted.dataListener?.(early);
+      });
+      hoisted.dataListener?.(later);
+      await io.answerSend();
+      expect(io.sent()).toEqual([bytesOf(early), bytesOf(later)]);
+      await io.answerSend();
+      await io.output(true);
+      expect(io.sent().slice(2)).toEqual([bytesOf("a")]);
+    });
+
+    it("holds typed text that only looks like an answer with the touch bar's Alt", async () => {
+      const io = await attach();
+      io.handle.sendTouchKey("alt");
+      hoisted.dataListener?.("]1");
+      await flush();
+      expect(io.sent()).toEqual([]);
+      await io.output(true);
+      expect(io.sent()).toEqual([bytesOf("\x1b]1")]);
+    });
+
+    it("sends at once when bracketed paste is on before the answer", async () => {
+      const io = await attach(() => {
+        hoisted.dataListener?.("a");
+        hoisted.bracketedPasteMode = true;
+      });
+      expect(io.sent()).toEqual([bytesOf("a")]);
+    });
+
+    it("without the sign, sends some time after the first output", async () => {
+      const io = await attach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }));
+      hoisted.dataListener?.("a");
+      vi.advanceTimersByTime(INPUT_SIGN_TIMEOUT_MS * 5);
+      expect(io.sent()).toEqual([]);
+      await io.output(false);
+      vi.advanceTimersByTime(INPUT_SIGN_TIMEOUT_MS - 1);
+      expect(io.sent()).toEqual([]);
+      vi.advanceTimersByTime(1);
+      expect(io.sent()).toEqual([bytesOf("a")]);
+    });
+
+    it("drops a paste until then, and what was typed before a lock", async () => {
+      const io = await attach();
+      const textarea = hoisted.terminals[0].textarea!;
+      hoisted.dataListener?.("a");
+      nativePaste(textarea, "ls\n");
+      io.handle.setInputLocked(true);
+      io.handle.setInputLocked(false);
+      await io.output(true);
+      expect(hoisted.pasteCalls).toEqual([]);
+      expect(io.sent()).toEqual([]);
+      nativePaste(textarea, "ls\n");
+      expect(hoisted.pasteCalls).toEqual(["ls\n"]);
+    });
   });
 
   // xterm brackets a paste only once bracketed paste is on, and tmux turns it

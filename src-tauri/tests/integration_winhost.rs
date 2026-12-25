@@ -373,8 +373,7 @@ async fn a_session_is_created_listed_opened_and_ended_on_windows() {
     .await
     .expect("open");
     eprintln!("[diag] open in {:?}", t.elapsed());
-    // psmux draws the pane first; input sent before that is lost. The
-    // prompt names the folder the session started in.
+    // The prompt names the folder the session started in.
     output_until(&state, &host_id, &name, &mut rx, &format!("{folder}>")).await;
     let marker = format!("ab-marker-{}", std::process::id());
     send_input_impl(
@@ -726,6 +725,67 @@ async fn endless_output_waits_for_acknowledgements_on_windows() {
     assert_eq!(removed.code, 0, "{removed:?}");
     drop(own);
     transport.dispose().await;
+    disconnect_host_impl(&state, host_id)
+        .await
+        .expect("disconnect");
+}
+
+/// Input sent the moment psmux's client turns bracketed paste on arrives
+/// whole. What comes before that is thrown away by the client, so the app
+/// holds typed input back until then (`OpenedTerminal`). The colours it asks
+/// for are not answered here; it goes on without them.
+#[tokio::test]
+async fn input_from_the_bracketed_paste_sign_on_arrives_on_windows() {
+    let Some((state, host_id, cwd)) = app_on_the_host("early").await else {
+        return;
+    };
+    let name = format!("abearly_{}", std::process::id());
+    create_session_impl(&state, host_id.clone(), cwd.clone(), Some(name.clone()))
+        .await
+        .expect("create");
+    for number in 1..=8 {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let started = Instant::now();
+        let opened = open_terminal_impl(
+            &state,
+            ChannelSink(tx),
+            host_id.clone(),
+            name.clone(),
+            100,
+            30,
+        )
+        .await
+        .expect("open");
+        assert!(opened.input_waits_for_bracketed_paste);
+        output_until(&state, &host_id, &name, &mut rx, "\x1b[?2004h").await;
+        eprintln!("[diag] open {number}: sign after {:?}", started.elapsed());
+        // The inner cmd drops the caret, so only its answer has the marker.
+        let marker = format!("ab-early-{number}-end");
+        let typed = marker.replace("-early", "-^early");
+        send_input_impl(
+            &state,
+            host_id.clone(),
+            name.clone(),
+            format!("cmd /d /c \"echo {typed}\"\r").into_bytes(),
+        )
+        .await
+        .expect("type");
+        output_until(&state, &host_id, &name, &mut rx, &marker).await;
+        close_terminal_impl(&state, host_id.clone(), name.clone())
+            .await
+            .expect("close");
+    }
+    kill_session_impl(
+        &state,
+        host_id.clone(),
+        SocketKind::App,
+        name,
+        None,
+        None,
+        None,
+    )
+    .await
+    .expect("kill");
     disconnect_host_impl(&state, host_id)
         .await
         .expect("disconnect");
