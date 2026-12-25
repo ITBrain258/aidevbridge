@@ -42,7 +42,7 @@ pub fn boot_line() -> String {
 /// Follows the script as a statement of its own, so it runs even when
 /// PowerShell or the virus protection refused the script as a whole. Without
 /// it such a shell waits for more input, and the app until its deadline.
-const END_UNLESS_READY: &str = "if (-not $ready) { exit 1 }\n";
+pub(crate) const END_UNLESS_READY: &str = "if (-not $ready) { exit 1 }\n";
 
 /// The script as one block for `powershell -Command -`. An empty line ends a
 /// block there, so the script's own are left out; the one at the end runs it.
@@ -97,10 +97,7 @@ impl Io {
             }
             match tokio::time::timeout_at(deadline, self.stream.read()).await {
                 Ok(Some(chunk)) => self.pending.extend_from_slice(&chunk),
-                Ok(None) => {
-                    let stderr = String::from_utf8_lossy(&self.stream.stderr()).into_owned();
-                    bail!("the host shell ended{}", describe(&stderr));
-                }
+                Ok(None) => return Err(ShellEnded::of(&self.stream).into()),
                 Err(_) => {
                     let stderr = String::from_utf8_lossy(&self.stream.stderr()).into_owned();
                     bail!("the host shell did not answer in time{}", describe(&stderr));
@@ -108,6 +105,29 @@ impl Io {
             }
         }
     }
+}
+
+/// The shell ended, with the reason it gave. Before `READY` it means that the
+/// host refused the script, or that the connection was lost.
+#[derive(Debug)]
+pub struct ShellEnded(String);
+
+impl ShellEnded {
+    fn of(stream: &StreamHandle) -> Self {
+        Self(describe(&String::from_utf8_lossy(&stream.stderr())))
+    }
+}
+
+impl std::fmt::Display for ShellEnded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the host shell ended{}", self.0)
+    }
+}
+
+impl std::error::Error for ShellEnded {}
+
+pub fn is_shell_ended(error: &anyhow::Error) -> bool {
+    error.downcast_ref::<ShellEnded>().is_some()
 }
 
 /// The program is not on the host's PATH.
@@ -196,8 +216,7 @@ impl Worker {
         };
         // A shell that ended at once has its reason on standard error.
         if io.stream.write(script_block().into_bytes()).await.is_err() {
-            let stderr = String::from_utf8_lossy(&io.stream.stderr()).into_owned();
-            bail!("the host shell ended{}", describe(&stderr));
+            return Err(ShellEnded::of(&io.stream).into());
         }
         let ready = io.line(deadline).await?;
         if ready != "READY" {

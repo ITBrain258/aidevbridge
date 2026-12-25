@@ -416,6 +416,9 @@ and is replaced when it ended or the control connection changed.
 - **Refused script (2026-12-25):** a line of its own after the script ends
   the shell unless the script has run to its end. Otherwise a shell whose
   script the host refused waits for input, and the app for its deadline.
+  The reason then stands for 15 s on that control connection, and no command
+  starts a shell meanwhile: the status poll would hand the refused script to
+  the host's virus protection every 2 s.
 - **Outcome:** a request whose answer is lost leaves the worker unusable
   and is `outcome_unknown` for a new session and a new folder, as on Linux.
   A program missing from the `PATH` is its own error.
