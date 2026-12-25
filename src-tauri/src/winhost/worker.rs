@@ -39,6 +39,11 @@ pub fn boot_line() -> String {
     BOOT_LINE.to_owned()
 }
 
+/// Follows the script as a statement of its own, so it runs even when
+/// PowerShell or the virus protection refused the script as a whole. Without
+/// it such a shell waits for more input, and the app until its deadline.
+pub(crate) const END_UNLESS_READY: &str = "if (-not $ready) { exit 1 }\n";
+
 /// The script as one block for `powershell -Command -`. An empty line ends a
 /// block there, so the script's own are left out; the one at the end runs it.
 fn script_block() -> String {
@@ -48,6 +53,7 @@ fn script_block() -> String {
         block.push('\n');
     }
     block.push_str("}\n\n");
+    block.push_str(END_UNLESS_READY);
     block
 }
 
@@ -91,19 +97,37 @@ impl Io {
             }
             match tokio::time::timeout_at(deadline, self.stream.read()).await {
                 Ok(Some(chunk)) => self.pending.extend_from_slice(&chunk),
-                Ok(None) => {
-                    let stderr = String::from_utf8_lossy(&self.stream.stderr()).into_owned();
-                    bail!("the host shell ended{}", describe(&stderr));
-                }
+                Ok(None) => return Err(ShellEnded::of(&self.stream).into()),
                 Err(_) => {
-                    // A script PowerShell refuses leaves it waiting for more
-                    // input, with the reason on standard error.
                     let stderr = String::from_utf8_lossy(&self.stream.stderr()).into_owned();
                     bail!("the host shell did not answer in time{}", describe(&stderr));
                 }
             }
         }
     }
+}
+
+/// The shell ended, with the reason it gave. Before `READY` it means that the
+/// host refused the script, or that the connection was lost.
+#[derive(Debug)]
+pub struct ShellEnded(String);
+
+impl ShellEnded {
+    fn of(stream: &StreamHandle) -> Self {
+        Self(describe(&String::from_utf8_lossy(&stream.stderr())))
+    }
+}
+
+impl std::fmt::Display for ShellEnded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the host shell ended{}", self.0)
+    }
+}
+
+impl std::error::Error for ShellEnded {}
+
+pub fn is_shell_ended(error: &anyhow::Error) -> bool {
+    error.downcast_ref::<ShellEnded>().is_some()
 }
 
 /// The program is not on the host's PATH.
@@ -148,10 +172,16 @@ fn limit(deadline: Instant, max: Duration) -> Option<Duration> {
     (left >= MIN_LIMIT).then(|| left.min(max))
 }
 
+/// The first line of `stderr` that says something. For a script it cannot
+/// read, PowerShell puts the place before the message: a line with the
+/// position, in the language of the host, then lines that begin with `+`. The
+/// details after a message are indented.
 fn describe(stderr: &str) -> String {
-    let first = stderr.lines().map(str::trim).find(|l| !l.is_empty());
-    match first {
-        Some(line) => format!(": {line}"),
+    let lines: Vec<&str> = stderr.lines().filter(|l| !l.trim().is_empty()).collect();
+    let is_place = |at: usize| lines.get(at).is_some_and(|l| l.starts_with('+'));
+    let message = (0..lines.len()).find(|&at| !is_place(at) && !is_place(at + 1));
+    match message.map(|at| lines[at]).or(lines.first().copied()) {
+        Some(line) => format!(": {}", line.trim()),
         None => String::new(),
     }
 }
@@ -186,8 +216,7 @@ impl Worker {
         };
         // A shell that ended at once has its reason on standard error.
         if io.stream.write(script_block().into_bytes()).await.is_err() {
-            let stderr = String::from_utf8_lossy(&io.stream.stderr()).into_owned();
-            bail!("the host shell ended{}", describe(&stderr));
+            return Err(ShellEnded::of(&io.stream).into());
         }
         let ready = io.line(deadline).await?;
         if ready != "READY" {
@@ -428,13 +457,28 @@ mod tests {
         let block = script_block();
         let body = block
             .strip_prefix(". {\n")
+            .and_then(|rest| rest.strip_suffix(END_UNLESS_READY))
             .and_then(|rest| rest.strip_suffix("}\n\n"))
-            .expect("one block and the empty line that runs it");
+            .expect("one block, the empty line that runs it and the check");
         assert!(body.lines().all(|line| !line.trim().is_empty()));
         assert!(!body.contains('\r'));
         let kept = SCRIPT.lines().filter(|line| !line.trim().is_empty());
         assert!(body.lines().eq(kept));
-        assert!(body.ends_with("$writer.WriteLine('READY')\n"));
+        assert!(body.ends_with("$writer.WriteLine('READY')\n$ready = $?\n"));
+    }
+
+    #[test]
+    fn the_reason_is_the_message_and_not_the_place_of_the_error() {
+        let refused = "In Zeile:1 Zeichen:1\r\n+ . {\r\n+ ~~~\r\nThis script contains malicious content.\r\n    + CategoryInfo          : ParserError: (:) []\r\n";
+        assert_eq!(
+            describe(refused),
+            ": This script contains malicious content."
+        );
+        let failed = "\r\nCannot invoke method.\r\nAt line:36 char:1\r\n+ $writer.AutoFlush = $true\r\n+ ~~~~\r\n";
+        assert_eq!(describe(failed), ": Cannot invoke method.");
+        assert_eq!(describe("\nAccess is denied.\n"), ": Access is denied.");
+        assert_eq!(describe("+ odd"), ": + odd");
+        assert_eq!(describe(" \n"), "");
     }
 
     #[test]
@@ -640,6 +684,52 @@ mod tests {
                 drop(self.stdin.take());
                 let _ = self.child.wait();
                 let _ = std::fs::remove_dir_all(&self.folder);
+            }
+        }
+
+        /// Constrained Language Mode, as a policy of the host sets it, and a
+        /// script that is refused as a whole, as by the virus protection; here
+        /// it does not parse. The input stays open, as the app's does.
+        #[test]
+        fn a_shell_that_refuses_the_script_ends_at_once_with_the_reason() {
+            let root = PathBuf::from(std::env::var_os("SystemRoot").expect("SystemRoot"));
+            let shell = root.join("System32\\WindowsPowerShell\\v1.0\\powershell.exe");
+            let constrained = format!(
+                "$ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'\n{}",
+                script_block()
+            );
+            let unreadable = script_block().replacen("}\n\n", ")\n}\n\n", 1);
+            assert_ne!(unreadable, script_block());
+            for script in [constrained, unreadable] {
+                let mut child = Command::new(&shell)
+                    .args(boot_line().split(' ').skip(1))
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped())
+                    .spawn()
+                    .expect("Windows PowerShell starts");
+                let mut stdin = child.stdin.take().expect("stdin");
+                stdin.write_all(script.as_bytes()).expect("the shell reads");
+                stdin.flush().expect("the shell reads");
+                let started = std::time::Instant::now();
+                let status = loop {
+                    if let Some(status) = child.try_wait().expect("the shell's state") {
+                        break status;
+                    }
+                    if started.elapsed() > ANSWER {
+                        let _ = child.kill();
+                        panic!("the shell waits for more input");
+                    }
+                    std::thread::sleep(Duration::from_millis(50));
+                };
+                drop(stdin);
+                let rest = child.wait_with_output().expect("the shell's output");
+                assert_eq!(status.code(), Some(1));
+                assert_eq!(String::from_utf8_lossy(&rest.stdout).trim(), "");
+                let stderr = String::from_utf8_lossy(&rest.stderr);
+                let reason = describe(&stderr);
+                assert!(reason.len() > 2, "{stderr}");
+                assert!(!reason.contains(":1 "), "a place, not a reason: {stderr}");
             }
         }
 

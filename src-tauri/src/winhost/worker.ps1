@@ -2,9 +2,12 @@
 # else. The app sends this text as it is to `powershell -Command -`, which
 # runs standard input statement by statement: first this script as one block,
 # then one line `Invoke-Request '<request>'` per request. An empty line would
-# end the block early, so the app leaves empty lines out. One answer per line
-# on stdout. Requests and answers are base64 of UTF-8 JSON: no code page, BOM
-# or line ending can change them, and no value is ever parsed as code.
+# end the block early, so the app leaves empty lines out. After the block the
+# app sends a line that ends the shell when `$ready` is not true: PowerShell or
+# the virus protection refused this script, or its last statement failed. The
+# shell would otherwise wait for more input. One answer per line on stdout.
+# Requests and answers are base64 of UTF-8 JSON: no code page, BOM or line
+# ending can change them, and no value is ever parsed as code.
 #
 # Request: {"id":n,"file":"<program>","args":"<command line>","ms":<deadline>}
 #      or: {"id":n,"op":"processes"}
@@ -248,3 +251,4 @@ function Invoke-Request([string]$request) {
 }
 
 $writer.WriteLine('READY')
+$ready = $?

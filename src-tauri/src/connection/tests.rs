@@ -73,7 +73,8 @@ struct Seen {
     /// program, a program and a word its arguments contain ("psmux -V"), or
     /// one of the shell's own operations ("op:folders"); the longest one that
     /// fits counts. A program not in the map is missing on the host, and one
-    /// with the exit code `NO_ANSWER` is never answered.
+    /// with the exit code `NO_ANSWER` is never answered. The key `REFUSES`
+    /// makes the shell end at its script, with that text on standard error.
     worker_programs: Mutex<Option<std::collections::HashMap<String, (i64, String)>>>,
     /// What the scripted host shell was asked to start, as (program, its
     /// quoted arguments), in order.
@@ -82,6 +83,9 @@ struct Seen {
 
 /// For `Fixture::script_worker`: the host shell says nothing to this request.
 pub(crate) const NO_ANSWER: i64 = i64::MIN;
+
+/// For `Fixture::script_worker`: the host refuses the shell's script.
+pub(crate) const REFUSES: &str = "refuses";
 
 struct PeerHandler {
     leg: usize,
@@ -105,10 +109,31 @@ impl PeerHandler {
         };
         let channel = *channel;
         if !*ready {
-            if line.is_empty() {
+            let refusal = self
+                .seen
+                .worker_programs
+                .lock()
+                .unwrap()
+                .as_ref()
+                .and_then(|programs| programs.get(REFUSES).cloned());
+            if let (true, Some((_, reason))) = (line.is_empty(), refusal) {
+                self.worker = None;
+                session.extended_data(channel, 1, reason.into_bytes())?;
+                session.exit_status_request(channel, 1)?;
+                session.eof(channel)?;
+                session.close(channel)?;
+            } else if line.is_empty() {
                 *ready = true;
                 session.data(channel, b"READY\n".to_vec())?;
             }
+            return Ok(());
+        }
+        // Ends a shell whose script did not run; this one has.
+        if line
+            == crate::winhost::worker::END_UNLESS_READY
+                .trim_end()
+                .as_bytes()
+        {
             return Ok(());
         }
         let value = line

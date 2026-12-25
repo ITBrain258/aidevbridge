@@ -46,6 +46,12 @@ const MAX_PUMPS: usize = 16;
 /// 7.7 s, the compile of the script included (`winhost::worker`).
 const WORKER_START: Duration = Duration::from_secs(15);
 
+/// For this long after a host refused the shell's script, its reason stands
+/// for the next start on the same control connection. The status poll comes
+/// every two seconds: without this it would hand the host's virus protection
+/// the refused script again each time.
+const REFUSAL_STANDS: Duration = Duration::from_secs(15);
+
 /// For this long after a deadline in a channel open, an end of the control
 /// connection counts as its consequence. After such a deadline the transport
 /// first keeps the connection, waits 2 s for the late answer and as long
@@ -140,6 +146,15 @@ impl State {
     }
 }
 
+/// The host shell of a Windows host (`winhost::worker`), with the control
+/// generation it belongs to.
+enum WorkerSlot {
+    Empty,
+    Running(u64, Arc<crate::winhost::worker::Worker>),
+    /// The host refused the script: when, and the message with its reason.
+    Refused(u64, tokio::time::Instant, String),
+}
+
 pub(crate) struct HostConnection {
     id: String,
     spec: HostSpec,
@@ -151,9 +166,8 @@ pub(crate) struct HostConnection {
     /// The host's system, found by the first command that needs it (host
     /// platforms spec 2026-12-12 §4.3).
     platform: tokio::sync::OnceCell<crate::platform::HostPlatform>,
-    /// The host shell of a Windows host (`winhost::worker`), started by the
-    /// first command that needs it, with the control generation it runs on.
-    worker: tokio::sync::Mutex<Option<(u64, Arc<crate::winhost::worker::Worker>)>>,
+    /// Started by the first command that needs it.
+    worker: tokio::sync::Mutex<WorkerSlot>,
 }
 
 impl HostConnection {
@@ -172,19 +186,28 @@ impl HostConnection {
     /// The host shell of a Windows host on the control connection of
     /// `commands`. A worker that ended, or that runs on an older control
     /// connection, is replaced; starting one takes a few seconds, and
-    /// callers that come meanwhile wait for the same start.
+    /// callers that come meanwhile wait for the same start. After a refused
+    /// start they get its reason for a while (`REFUSAL_STANDS`).
     pub(crate) async fn worker(
         &self,
         commands: &CommandTransport,
         deadline: tokio::time::Instant,
     ) -> anyhow::Result<Arc<crate::winhost::worker::Worker>> {
         let mut slot = self.worker.lock().await;
-        if let Some((generation, worker)) = slot.as_ref() {
-            if *generation == commands.generation && worker.is_usable() {
+        match &*slot {
+            WorkerSlot::Running(generation, worker)
+                if *generation == commands.generation && worker.is_usable() =>
+            {
                 return Ok(worker.clone());
             }
+            WorkerSlot::Refused(generation, at, reason)
+                if *generation == commands.generation && at.elapsed() < REFUSAL_STANDS =>
+            {
+                anyhow::bail!("{reason}");
+            }
+            _ => {}
         }
-        *slot = None;
+        *slot = WorkerSlot::Empty;
         let transport = commands
             .transport
             .as_ref()
@@ -194,9 +217,20 @@ impl HostConnection {
         // would otherwise give up in the middle of every start and never
         // get a worker. That one poll takes longer instead.
         let deadline = deadline.max(tokio::time::Instant::now() + WORKER_START);
-        let worker = Arc::new(crate::winhost::worker::Worker::start(transport, deadline).await?);
-        *slot = Some((commands.generation, worker.clone()));
-        Ok(worker)
+        match crate::winhost::worker::Worker::start(transport, deadline).await {
+            Ok(worker) => {
+                let worker = Arc::new(worker);
+                *slot = WorkerSlot::Running(commands.generation, worker.clone());
+                Ok(worker)
+            }
+            Err(error) => {
+                if crate::winhost::worker::is_shell_ended(&error) {
+                    let now = tokio::time::Instant::now();
+                    *slot = WorkerSlot::Refused(commands.generation, now, error.to_string());
+                }
+                Err(error)
+            }
+        }
     }
 
     /// What goes in front of each command line to this host
@@ -266,7 +300,7 @@ impl HostConnection {
                 events,
                 changed,
                 platform: tokio::sync::OnceCell::new(),
-                worker: tokio::sync::Mutex::new(None),
+                worker: tokio::sync::Mutex::new(WorkerSlot::Empty),
                 state: Mutex::new(State {
                     closing: false,
                     terminal_lost: false,
