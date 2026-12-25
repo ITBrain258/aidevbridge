@@ -4923,7 +4923,7 @@ async fn open_and_kill_send_no_tmux_line_on_windows() {
         pane_id: PaneId(0),
         pane_pid: 10,
     };
-    tokio::time::timeout(
+    let opened = tokio::time::timeout(
         Duration::from_secs(8),
         open_terminal_tagged_impl(
             &state,
@@ -4940,6 +4940,10 @@ async fn open_and_kill_send_no_tmux_line_on_windows() {
     .await
     .unwrap()
     .expect("attach by name");
+    assert_eq!(
+        serde_json::json!(opened),
+        serde_json::json!({ "input_waits_for_bracketed_paste": true })
+    );
     let terminal_lines: Vec<String> = fixture
         .commands()
         .into_iter()

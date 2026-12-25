@@ -63,7 +63,7 @@ fn open(
     state: &Arc<AppState>,
     sink: &Recorded,
     id: &str,
-) -> tokio::task::JoinHandle<Result<(), String>> {
+) -> tokio::task::JoinHandle<Result<OpenedTerminal, String>> {
     open_session(state, sink, "same-session", id)
 }
 
@@ -74,7 +74,7 @@ fn open_session(
     sink: &Recorded,
     session: &str,
     id: &str,
-) -> tokio::task::JoinHandle<Result<(), String>> {
+) -> tokio::task::JoinHandle<Result<OpenedTerminal, String>> {
     let state = state.clone();
     let sink = sink.clone();
     let session = session.to_string();
@@ -116,7 +116,7 @@ async fn open_eight(state: &Arc<AppState>, sink: &Recorded) {
 /// test fails with its result.
 async fn wait_until_pending(
     state: &Arc<AppState>,
-    opening: &mut tokio::task::JoinHandle<Result<(), String>>,
+    opening: &mut tokio::task::JoinHandle<Result<OpenedTerminal, String>>,
     session: &str,
 ) {
     let key = session_key("hermetic-h0", SocketKind::App, session);

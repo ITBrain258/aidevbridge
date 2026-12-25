@@ -95,7 +95,7 @@ async fn open(
     sink: &Recorded,
     rows: u16,
     history: Option<HistoryRequest>,
-) -> Result<(), String> {
+) -> Result<OpenedTerminal, String> {
     timeout(
         END,
         open_terminal_with_history(

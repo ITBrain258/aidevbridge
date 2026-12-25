@@ -6,6 +6,11 @@ privately, still under the name agentbridge.
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows hosts: what you typed right after a terminal opened could get lost. psmux 3.4.0 throws input away while it asks the terminal for its colours, for the first tenths of a second. The app now keeps typed text until psmux reads it. A paste in that moment is still dropped.
+- Terminals: Shift+Enter typed while a terminal still opens goes to the host apart from the text before it. On a Windows host it could arrive there as a plain Enter and send the message.
+
 ## [0.3.21] - 2026-12-24
 
 Microsoft Defender on a Windows host could block the app's helper there; the app now hands the helper over in a readable form. Ctrl+C ends a program in a new session on a Windows host, and a key no longer waits as long beside a terminal that prints without end.
