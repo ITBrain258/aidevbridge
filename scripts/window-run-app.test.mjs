@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { isDebugBuild } from "./window-run/app.mjs";
+import { fingerprint } from "./window-run/host.mjs";
 
 /** The smallest head of a Windows program with this subsystem.
  * @param {number} subsystem */
@@ -26,6 +27,14 @@ test("the window run refuses what is no Windows program", () => {
   assert.equal(isDebugBuild(Buffer.alloc(0x200)), false);
   const cut = program(3).subarray(0, 0x90);
   assert.equal(isDebugBuild(cut), false);
+});
+
+test("the window run names a host key as ssh-keygen does", () => {
+  // A key pair made for this test and thrown away; the answer of `ssh-keygen -l`.
+  assert.equal(
+    fingerprint("AAAAC3NzaC1lZDI1NTE5AAAAIBo0Xr5lo0masuRooP/OMTnMVRZciWxRnkW1kPwiMeF5"),
+    "SHA256:eHAfBiw5sN9kegIDht22QgVLyfUoE1sHmi6cAttptCo",
+  );
 });
 
 test("only release builds of the app leave out the console", () => {

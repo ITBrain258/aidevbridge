@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { sleep } from "./app.mjs";
 
-const HOST = "window-host";
+export const HOST = "window-host";
 const PASSWORD_HOST = "password-host";
 const FORM = ".host-form-view";
 
@@ -17,6 +17,7 @@ const FORM = ".host-form-view";
  * @property {import("./app.mjs").App} app
  * @property {() => Promise<void>} restart closes the app and starts it again
  * @property {(line: string) => Promise<string>} ssh
+ * @property {() => Promise<string>} hostKeys fingerprints of the host's keys
  * @property {{ host: string, user: string, key: string, password?: string, passwordUser?: string }} account
  * @property {{ app: string, plain: string }} sockets
  * @property {string} remoteDir a folder of the run on the host
@@ -44,9 +45,9 @@ async function submitHost({ app }, { name, port, user, auth, password }) {
 
 /** Answers the host key question after comparing the fingerprint with the
  * host's own keys. @param {Run} run */
-async function trustHostKey({ app, ssh }) {
+async function trustHostKey({ app, hostKeys }) {
   const seen = await app.until("the host key question", () => app.ask("words", ".host-key-prompt-fingerprint-value"));
-  const keys = await ssh("for key in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf $key; done");
+  const keys = await hostKeys();
   assert.ok(keys.includes(seen), `the app shows ${seen}, the host has\n${keys}`);
   await app.clickButton("Trust and continue", ".host-key-prompt");
 }
@@ -67,7 +68,7 @@ async function typeAndRead(run, session, number, socket = run.sockets.app) {
 }
 
 /** @param {Run} run @param {string[]} names */
-const tilesReady = (run, names, ms = 20000) =>
+export const tilesReady = (run, names, ms = 20000) =>
   run.app.until(
     `ready terminals of ${names.join(", ")}`,
     async () => {
@@ -80,7 +81,7 @@ const tilesReady = (run, names, ms = 20000) =>
 /** Waits for the first host, and until its session list is the one of this
  * connection: the notice above an older list moves the rows when it goes.
  * @param {Run} run */
-const connected = ({ app }, ms = 40000) =>
+export const connected = ({ app }, ms = 40000) =>
   app.until("the host as connected, with a fresh list", async () => (await app.ask("hostState", HOST)) === "connected" && !(await app.ask("hostText", HOST)).includes("last session list"), ms);
 
 /** The arrangement the user made; the later steps must find it again.
@@ -95,27 +96,45 @@ async function sameArrangement(run, when) {
   }
 }
 
-/** @type {{ name: string, run: (run: Run) => Promise<string | void> }[]} */
-export const steps = [
-  {
-    name: "first start: a host added by hand, its key compared and trusted, the host check, saved",
-    async run(run) {
-      const { app, proxies, account, knownHosts } = run;
-      await app.until("the welcome page", () => app.ask("has", ".first-run-card"));
-      // With hosts in ~/.ssh/config the page offers these first.
-      await app.until("the form for a host", async () => {
-        const button = await app.ask("button", "Add a host manually");
-        if (button) await app.clickButton("Add a host manually");
-        return app.ask("has", `${FORM} [name=hostname]`);
-      });
-      await submitHost(run, { name: HOST, port: proxies.first.port, user: account.user, auth: account.key.split("/").at(-1) ?? "" });
-      await trustHostKey(run);
-      await app.until("the result of the host check", async () => (await app.ask("words", ".first-run-preflight")).includes("is ready"));
-      assert.equal(knownHosts.entries().length, 1, "one line for the host in known_hosts");
-      await app.clickButton("Save host");
-      await app.until("the host as connected", async () => (await app.ask("hostState", HOST)) === "connected");
-    },
+/** @typedef {{ name: string, run: (run: Run) => Promise<string | void> }} Step */
+/** The first step of every run.
+ * @type {Step} */
+export const addHost = {
+  name: "first start: a host added by hand, its key compared and trusted, the host check, saved",
+  async run(run) {
+    const { app, proxies, account, knownHosts } = run;
+    await app.until("the welcome page", () => app.ask("has", ".first-run-card"));
+    // With hosts in ~/.ssh/config the page offers these first.
+    await app.until("the form for a host", async () => {
+      const button = await app.ask("button", "Add a host manually");
+      if (button) await app.clickButton("Add a host manually");
+      return app.ask("has", `${FORM} [name=hostname]`);
+    });
+    await submitHost(run, { name: HOST, port: proxies.first.port, user: account.user, auth: account.key.split("/").at(-1) ?? "" });
+    await trustHostKey(run);
+    await app.until("the result of the host check", async () => (await app.ask("words", ".first-run-preflight")).includes("is ready"));
+    assert.equal(knownHosts.entries().length, 1, "one line for the host in known_hosts");
+    await app.clickButton("Save host");
+    await app.until("the host as connected", async () => (await app.ask("hostState", HOST)) === "connected");
   },
+};
+
+/** The last step of every run.
+ * @type {Step} */
+export const checkLog = {
+  name: "the log file names no host, account or session; the page reported no error",
+  async run({ dir, account, problems }) {
+    const file = join(dir, "settings", "aidevbridge.log");
+    assert.ok(existsSync(file), `${file} is missing`);
+    const log = readFileSync(file, "utf8");
+    for (const word of [account.host, account.user, HOST, PASSWORD_HOST, "127.0.0.1", "byhand"]) assert.ok(!log.includes(word), `the log file holds "${word}"`);
+    assert.deepEqual(problems, []);
+  },
+};
+
+/** @type {Step[]} */
+export const steps = [
+  addHost,
   {
     name: "New session: created on the host, opened as a terminal",
     async run(run) {
@@ -304,14 +323,5 @@ export const steps = [
       assert.equal(await tmux(run)("list-sessions -F '#{session_name}'", run.sockets.plain), "byhand");
     },
   },
-  {
-    name: "the log file names no host, account or session; the page reported no error",
-    async run({ dir, account, problems }) {
-      const file = join(dir, "settings", "aidevbridge.log");
-      assert.ok(existsSync(file), `${file} is missing`);
-      const log = readFileSync(file, "utf8");
-      for (const word of [account.host, account.user, HOST, PASSWORD_HOST, "127.0.0.1", "byhand"]) assert.ok(!log.includes(word), `the log file holds "${word}"`);
-      assert.deepEqual(problems, []);
-    },
-  },
+  checkLog,
 ];

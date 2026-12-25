@@ -2,16 +2,19 @@
 // proxy that can lose the connection, and the entries the app writes into
 // this computer's `known_hosts`.
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-/** Runs one line on the host and gives its output.
- * @param {{ host: string, user: string, key: string }} account
+/** Runs one line on the host and gives its output. Without `knownHosts`, a
+ * file of the run's own, the user's `known_hosts` must hold the host.
+ * @param {{ host: string, user: string, key: string }} account @param {string} [knownHosts]
  * @returns {(line: string) => Promise<string>} */
-export function sshTo({ host, user, key }) {
+export function sshTo({ host, user, key }, knownHosts) {
   const options = ["BatchMode=yes", "ConnectTimeout=8", "IdentitiesOnly=yes", "StrictHostKeyChecking=yes", "UpdateHostKeys=no"];
+  if (knownHosts) options.push(`UserKnownHostsFile=${knownHosts}`);
   const args = ["-i", key, ...options.flatMap((option) => ["-o", option]), `${user}@${host}`];
   return (line) =>
     new Promise((done, fail) =>
@@ -20,6 +23,39 @@ export function sshTo({ host, user, key }) {
       ),
     );
 }
+
+/** The fingerprint of a public host key, as `ssh-keygen -l` and the app
+ * show it. @param {string} base64 the key as a `.pub` file holds it */
+export function fingerprint(base64) {
+  const hash = createHash("sha256").update(Buffer.from(base64, "base64")).digest("base64");
+  return `SHA256:${hash.replace(/=+$/, "")}`;
+}
+
+/** What the run does itself on a Linux host.
+ * @param {(line: string) => Promise<string>} ssh @param {{ app: string, plain: string }} sockets @param {string} remoteDir */
+export const linuxHost = (ssh, sockets, remoteDir) => ({
+  prepare: () => ssh(`mkdir -m 700 ${remoteDir}`),
+  /** Fingerprints of the host's keys. */
+  keys: () => ssh("for key in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf $key; done"),
+  // The run's own names only.
+  cleanUp: () =>
+    ssh(
+      [
+        ...Object.values(sockets).flatMap((name) => [`tmux -L ${name} kill-server 2>/dev/null`, `rm -f /tmp/tmux-$(id -u)/${name}`]),
+        `rm -rf ${remoteDir}`,
+        "true",
+      ].join("; "),
+    ),
+});
+
+/** The same on a Windows host with psmux; its lines work with cmd and with
+ * PowerShell as sshd's default shell.
+ * @param {(line: string) => Promise<string>} ssh @param {{ app: string, plain: string }} sockets @param {string} hostKey */
+export const windowsHost = (ssh, sockets, hostKey) => ({
+  prepare: () => ssh("psmux -V"),
+  keys: async () => fingerprint(hostKey),
+  cleanUp: () => ssh(`cmd /d /c "${Object.values(sockets).map((name) => `psmux -L ${name} kill-server`).join(" & ")} & exit 0"`),
+});
 
 /** Port 22 of the host behind a port of this computer. The app then knows
  * the host under a name of its own, `[127.0.0.1]:<port>`. `cut` ends every
