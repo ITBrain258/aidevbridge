@@ -9,6 +9,7 @@ privately, still under the name agentbridge.
 ### Fixed
 
 - Windows hosts: what you typed right after a terminal opened could get lost. psmux 3.4.0 throws input away while it asks the terminal for its colours, for the first tenths of a second. The app now keeps typed text until psmux reads it, for up to ten seconds. A paste in that moment is still dropped.
+- Windows hosts: where PowerShell on the host refuses the app's helper, for example in Constrained Language Mode, an action fails as soon as PowerShell has answered, with its reason. Until now each one waited 15 seconds or longer first. After a refusal the app tries again after 15 seconds at the earliest. A block by a virus protection should end the same way; that was not tried.
 
 ## [0.3.21] - 2026-12-24
 

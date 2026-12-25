@@ -4099,8 +4099,9 @@ async fn hermetic_finish(fixture: crate::connection::tests::Fixture, state: &Arc
 /// boot line, never a tmux or POSIX line, each of which would fail on the
 /// missing `base64`. Without a host shell the list fails with its reason.
 /// The probe answers are those of Win32-OpenSSH with cmd as the default
-/// shell, measured on 2026-12-12. A second list probes no more: the
-/// connection keeps the system.
+/// shell, measured on 2026-12-12. A second list probes no more, for the
+/// connection keeps the system, and gets the same reason without a new start
+/// (`connection::REFUSAL_STANDS`).
 #[tokio::test]
 async fn a_windows_host_lists_through_the_host_shell_only() {
     let (fixture, state) = hermetic_list_host(vec![
@@ -4114,7 +4115,6 @@ async fn a_windows_host_lists_through_the_host_shell_only() {
             "\r\nMicrosoft Windows [Version 10.0.26300.10251]\r\n",
             "",
         ),
-        (Some(1), "", "no host shell\r\n"),
         (Some(1), "", "no host shell\r\n"),
     ])
     .await;
@@ -4135,7 +4135,6 @@ async fn a_windows_host_lists_through_the_host_shell_only() {
         [
             crate::platform::UNIX_PROBE.to_string(),
             crate::platform::WINDOWS_PROBE.to_string(),
-            boot.clone(),
             boot
         ]
     );
@@ -4704,7 +4703,8 @@ async fn create_session_on_a_macos_host_sends_the_linux_lines_behind_its_path() 
 
 /// The status poll and the folder commands go through the host shell of a
 /// Windows host too, never a POSIX line; the connection keeps the system,
-/// so only the first of them probes. A POSIX path is refused before the
+/// so only the first of them probes, and the refused start counts for both.
+/// A POSIX path is refused before the
 /// host shell is asked, and a Windows path on a host that is not Windows
 /// later, after the probe.
 #[tokio::test]
@@ -4720,7 +4720,6 @@ async fn poll_and_folders_send_no_posix_line_after_the_probe_on_windows() {
             "\r\nMicrosoft Windows [Version 10.0.26300.10251]\r\n",
             "",
         ),
-        (Some(1), "", "no host shell\r\n"),
         (Some(1), "", "no host shell\r\n"),
     ])
     .await;
@@ -4767,7 +4766,6 @@ async fn poll_and_folders_send_no_posix_line_after_the_probe_on_windows() {
         [
             crate::platform::UNIX_PROBE.to_string(),
             crate::platform::WINDOWS_PROBE.to_string(),
-            boot.clone(),
             boot
         ]
     );
@@ -5093,6 +5091,64 @@ async fn a_windows_session_is_created_when_the_ctrl_c_request_gets_no_answer() {
     };
     assert!(at("op:interrupts") < at("new-session"), "{requests:?}");
     assert!(at("op:interrupts").is_some(), "{requests:?}");
+    hermetic_finish(fixture, &state).await;
+}
+
+/// The status poll comes every two seconds. A host that refuses the shell's
+/// script must not get it again each time: its reason stands for a while, and
+/// then the next command tries again.
+#[tokio::test]
+async fn a_refused_host_shell_is_not_started_again_at_once() {
+    let (fixture, state) = hermetic_list_host(windows_probe_replies()).await;
+    fixture.script_worker(&[(crate::connection::tests::REFUSES, 1, "Not allowed here.\n")]);
+    let starts = || {
+        let boot_line = crate::winhost::worker::boot_line();
+        let lines = fixture.control_commands();
+        lines.iter().filter(|line| **line == boot_line).count()
+    };
+    let kill = || async {
+        tokio::time::timeout(
+            Duration::from_secs(8),
+            kill_session_impl(
+                &state,
+                "hermetic-h0".into(),
+                SocketKind::App,
+                "work".into(),
+                None,
+                None,
+                None,
+            ),
+        )
+        .await
+        .unwrap()
+        .expect_err("no host shell")
+    };
+    let first = kill().await;
+    assert!(
+        first.contains("the host shell ended: Not allowed here."),
+        "{first}"
+    );
+    assert_eq!(kill().await, first);
+    assert_eq!(starts(), 1);
+
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(15)).await;
+    tokio::time::resume();
+    fixture.script_worker(&[("psmux", 0, "")]);
+    let killed = kill_session_impl(
+        &state,
+        "hermetic-h0".into(),
+        SocketKind::App,
+        "work".into(),
+        None,
+        None,
+        None,
+    );
+    tokio::time::timeout(Duration::from_secs(8), killed)
+        .await
+        .unwrap()
+        .expect("kill through the host shell");
+    assert_eq!(starts(), 2);
     hermetic_finish(fixture, &state).await;
 }
 
