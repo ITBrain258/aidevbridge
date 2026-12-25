@@ -59,14 +59,17 @@ const WHEEL_UNITS_PER_STEP = 100;
  * (`enqueueInput` below). */
 export const INPUT_CHUNK_BYTES = 64 * 1024;
 
-/** How long typed input waits at most, from the first output on, for the sign
- * that psmux reads it (`OpenedTerminal` in `commands.rs`). psmux ends its
- * own wait after 500 ms; without the sign the input goes out all the same. */
-export const INPUT_SIGN_TIMEOUT_MS = 2000;
+/** How long typed input waits at most for the sign that psmux reads it
+ * (`OpenedTerminal` in `commands.rs`), once the channel is attached and has
+ * sent output. The first output is the Windows console's own, before psmux
+ * runs, so the limit leaves time for a slow start of psmux. Without the sign
+ * the input goes out all the same. */
+export const INPUT_SIGN_TIMEOUT_MS = 10_000;
 
-/** What xterm answers to a query of the program: an OSC with a number, a DCS
- * or a `CSI ?`. No key sends any of these. */
-const TERMINAL_REPLY = /^\x1b(?:\]\d|P[\d>]|\[\?)/;
+/** xterm's answers to a program's questions, as far as no key sends the same:
+ * an OSC with a number, a DCS, a `CSI ?` or `CSI >`. A cursor position is
+ * not among them, since `CSI 1;2R` is also Shift+F3. */
+const TERMINAL_REPLY = /^\x1b(?:\]\d|P[\d>]|\[[?>])/;
 
 /** Input from before the program reads it (`pendingInput` below). */
 interface EarlyInput {
@@ -1267,7 +1270,8 @@ export function mountTerminal(
     const text = pasting ? data : consumeModifiers(data);
     const encoded = new TextEncoder().encode(text);
     const alone = text === SHIFT_ENTER_SEQUENCE;
-    const reply = TERMINAL_REPLY.test(text);
+    // Reads `data`: with the touch bar's Alt, typed text can begin the same.
+    const reply = TERMINAL_REPLY.test(data);
     if (!attached || (pendingInput !== null && !reply)) {
       pendingInput?.push({ bytes: encoded, reply, alone });
       return;
@@ -1385,8 +1389,7 @@ export function mountTerminal(
       if (event.payload.host_id !== hostId) return;
       if (event.payload.session !== session || event.payload.open_id !== openId) return;
       channelClosed = true;
-      // Before the answer to `open_terminal`: the channel will never attach,
-      // and the buffer has no target any more.
+      // The buffer has no target any more.
       pendingInput = null;
       // Locking the input belongs HERE (not in `options.onConnectionLost`):
       // only `mountTerminal` holds `term`. The callback only gives the caller
@@ -1646,8 +1649,8 @@ export function mountTerminal(
       // Guard as in `setTheme`.
       if (disposed) return;
       inputLockedByCaller = locked;
-      // A lock before attaching drops what is buffered so far; unlocking only
-      // lets new input through.
+      // A lock drops what is buffered so far; unlocking only lets new input
+      // through.
       if (locked) pendingInput?.splice(0);
       applyInputLock();
     },

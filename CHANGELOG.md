@@ -8,8 +8,7 @@ privately, still under the name agentbridge.
 
 ### Fixed
 
-- Windows hosts: what you typed right after a terminal opened could get lost. psmux 3.4.0 throws input away while it asks the terminal for its colours, for the first tenths of a second. The app now keeps typed text until psmux reads it. A paste in that moment is still dropped.
-- Terminals: Shift+Enter typed while a terminal still opens goes to the host apart from the text before it. On a Windows host it could arrive there as a plain Enter and send the message.
+- Windows hosts: what you typed right after a terminal opened could get lost. psmux 3.4.0 throws input away while it asks the terminal for its colours, for the first tenths of a second. The app now keeps typed text until psmux reads it, for up to ten seconds. A paste in that moment is still dropped.
 
 ## [0.3.21] - 2026-12-24
 

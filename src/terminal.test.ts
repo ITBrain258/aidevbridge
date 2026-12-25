@@ -1397,6 +1397,16 @@ describe("mountTerminal: input before attaching is not lost", () => {
       expect(io.sent().slice(2)).toEqual([bytesOf("a")]);
     });
 
+    it("holds typed text that only looks like an answer with the touch bar's Alt", async () => {
+      const io = await attach();
+      io.handle.sendTouchKey("alt");
+      hoisted.dataListener?.("]1");
+      await flush();
+      expect(io.sent()).toEqual([]);
+      await io.output(true);
+      expect(io.sent()).toEqual([bytesOf("\x1b]1")]);
+    });
+
     it("sends at once when bracketed paste is on before the answer", async () => {
       const io = await attach(() => {
         hoisted.dataListener?.("a");

@@ -875,6 +875,7 @@ psmux's client throws away what is typed until it has the terminal's colours
 `open_terminal` therefore answers with `input_waits_for_bracketed_paste`,
 which is true for a Windows host. The page keeps typed input in the buffer it
 already has for the time before the attach, until the output has turned
-bracketed paste on, or for two seconds after the first output without that
-sign. xterm.js's answers to the program's questions do not wait, for psmux
+bracketed paste on, or for ten seconds after the first output without that
+sign: the first output is the Windows console's own, and psmux may still be
+starting then. xterm.js's answers to the program's questions do not wait, for psmux
 waits for them. A paste in that time is dropped, as before the attach.

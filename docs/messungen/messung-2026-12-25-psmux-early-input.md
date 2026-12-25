@@ -51,6 +51,7 @@ during the wait makes it longer.
   sign, and xterm.js knows it as a mode.
 - The app holds typed input until then. xterm.js's answers go out at once,
   for psmux waits for them.
-- Without the sign, the input goes out two seconds after the first output.
+- Without the sign, the input goes out ten seconds after the first output.
+  That output is the Windows console's own, and psmux may still be starting.
 
 Not measured: other versions of psmux and of Windows, and a slow connection.
