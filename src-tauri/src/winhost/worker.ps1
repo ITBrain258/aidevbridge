@@ -18,7 +18,8 @@
 # Answer:  {"id":n,"code":<exit code>,"out":"<b64>","err":"<b64>","fault":<f>}
 # `fault` is null, or the worker's own reason: "missing" (no such program as
 # an .exe on the PATH), "start" (it could not be started or the request
-# failed) or "deadline" (the deadline ended it).
+# failed), "deadline" (the deadline ended it) or "output" (it started but
+# the worker could not collect the result).
 #
 # "processes" lists every process as "pid|parent pid|program" lines from a
 # Toolhelp snapshot. WMI refuses an account without admin rights over SSH;
@@ -202,6 +203,7 @@ function Send-Answer($id, [int]$code, [byte[]]$out, [byte[]]$err, $fault) {
 
 function Invoke-Request([string]$request) {
   $id = $null
+  $failure = 'start'
   try {
     $req = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($request)) | ConvertFrom-Json
     $id = $req.id
@@ -228,11 +230,9 @@ function Invoke-Request([string]$request) {
     $psi.RedirectStandardInput = $true
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
-    try { $p = [Diagnostics.Process]::Start($psi) }
-    catch {
-      Send-Answer $id 0 $none ([Text.Encoding]::UTF8.GetBytes($_.Exception.Message)) 'start'
-      return
-    }
+    $p = [Diagnostics.Process]::Start($psi)
+    # From here on even a failed request may already have changed a session.
+    $failure = 'output'
     $p.StandardInput.Close()
     $ob = New-Object IO.MemoryStream
     $eb = New-Object IO.MemoryStream
@@ -246,7 +246,7 @@ function Invoke-Request([string]$request) {
     [void][Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($ot, $et), 2000)
     Send-Answer $id $code $ob.ToArray() $eb.ToArray() $fault
   } catch {
-    Send-Answer $id 0 $none ([Text.Encoding]::UTF8.GetBytes($_.Exception.Message)) 'start'
+    Send-Answer $id 0 $none ([Text.Encoding]::UTF8.GetBytes($_.Exception.Message)) $failure
   }
 }
 

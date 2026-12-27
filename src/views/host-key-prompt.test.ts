@@ -6,14 +6,7 @@
 // close events from the backend, which response owns which request, the
 // persist failure banner and the listener registrations.
 
-// `node:fs` and `node:path` are Node built-in modules and `process` is a Node
-// global; `tsc` does not know them here: `tsconfig.json` loads no Node types
-// (only `tsconfig.node.json` does, for the scripts). Vitest runs the tests
-// under Node, where they exist. The same pattern as in `src/terminal.test.ts`.
-// @ts-expect-error 'node:fs' is a Node built-in module, see the comment above
-import { readFileSync } from "node:fs";
-// @ts-expect-error 'node:path' is a Node built-in module, see the comment above
-import path from "node:path";
+import { appCss } from "../test-support/app-css";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -555,8 +548,7 @@ describe("mountHostKeyPrompt: the persist failure banner is not visible at the s
   beforeAll(() => {
     // The path is relative to `cwd`, not to `import.meta.url`, as in
     // `src/terminal.test.ts` (see the reason there).
-    // @ts-expect-error 'process' is a Node global, see the comment at the imports
-    const cssText = readFileSync(path.resolve(process.cwd(), "src/styles.css"), "utf-8");
+    const cssText = appCss;
     const styleEl = document.createElement("style");
     styleEl.textContent = cssText;
     document.head.appendChild(styleEl);

@@ -348,6 +348,16 @@ impl Workspace {
         }
     }
 
+    /// Does replacing this snapshot affect this host?
+    pub(crate) fn references_host(&self, id: &str) -> bool {
+        self.expanded
+            .iter()
+            .chain(&self.connected)
+            .any(|host| host == id)
+            || self.tiles.iter().any(|tile| tile.host_id == id)
+            || self.dirs.contains_key(id)
+    }
+
     /// Keeps only the entries of hosts for which `keep` is true.
     pub fn retain_hosts(&mut self, keep: impl Fn(&str) -> bool) {
         self.expanded.retain(|id| keep(id));
@@ -939,13 +949,13 @@ static UPDATE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// at once, without writing.
 ///
 /// What follows for several windows: a host that another instance added is
-/// never lost, and a host removed there does not come back. When two
-/// instances edit the same host, the later save sets every field its form
-/// sends (`update_host_impl`). Each field of `[ui]` carries the value of the
-/// instance that last saved it, and a workspace patch replaces the whole
-/// workspace. Between the last check and the `rename` a very short window
-/// stays unprotected: without a lock there is no atomic compare-and-replace
-/// at the file level.
+/// never lost, and a host removed there does not come back. Changes to a
+/// host or its workspace must still match the target the caller saw. For
+/// the same target the later save sets every field its form sends
+/// (`update_host_impl`). Each field of `[ui]` carries the value of the last
+/// instance to save it. A workspace patch replaces the whole workspace.
+/// A very short window between the last check and the `rename` remains
+/// unprotected without an atomic file-level compare-and-replace.
 ///
 /// Within one process all calls run one after another (`UPDATE_LOCK`): the
 /// commands that write the settings run on the blocking thread pool

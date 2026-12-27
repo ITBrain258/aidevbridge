@@ -1,3 +1,4 @@
+// @vitest-environment node
 // The writer of the [ui] fields (UX spec §6.7, §9.2): one field table for
 // checking, loading and comparing, and one write 500 ms after the last change
 // with only the fields that settings.toml does not hold yet.

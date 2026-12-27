@@ -1,4 +1,3 @@
-// @ts-nocheck -- not yet checked through checkJs (tsconfig.node.json)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -9,9 +8,12 @@ import { rebind, rebindTree } from './release-license-rebind.mjs';
 import { releaseLicenses } from './release-licenses.mjs';
 
 const selectionPath = 'docs/release/license-selection.windows-x64.json';
+/** @param {Buffer} b */
 const digest = b => crypto.createHash('sha256').update(b).digest('hex');
+/** @param {Buffer} b */
 const record = b => ({ bytes: b.length, sha256: digest(b) });
 
+/** @param {import('node:test').TestContext} t */
 function fixture(t) {
   const parent = fs.realpathSync(os.tmpdir());
   const root = fs.mkdtempSync(path.join(parent, 'aidevbridge-rebind-test-'));
@@ -23,7 +25,9 @@ function fixture(t) {
     assert.ok(path.basename(originalRoot).startsWith('aidevbridge-rebind-test-'));
     fs.rmSync(originalRoot, { recursive: true });
   });
+  /** @param {string} p @param {Buffer | string} bytes */
   const write = (p, bytes) => { fs.mkdirSync(path.dirname(path.join(root, p)), { recursive: true }); fs.writeFileSync(path.join(root, p), bytes); };
+  /** @param {string} p */
   const read = p => fs.readFileSync(path.join(root, p));
   const notices = Buffer.from('Third-party notices, package 1.0\n');
   const lock = Buffer.from('locked dependency 1\n');
@@ -31,6 +35,7 @@ function fixture(t) {
   const dependency = Buffer.from('{"version":"1.0.0"}\n');
   write('NOTICES.md', notices); write('lock.json', lock); write('src/main.rs', source); write('node_modules/dep/package.json', dependency);
   const noticeId = `sha256:${digest(notices)}`;
+  /** @type {import('./release-licenses.mjs').LicenseSelection} */
   const selection = {
     schema_version: 1, selection_id: 'fixture',
     scope: { target: 'x86_64-pc-windows-msvc', default_features: true, cargo_features: ['tauri/custom-protocol'], rust_toolchain: '1.97.1' },
@@ -44,7 +49,9 @@ function fixture(t) {
   };
   const selectionBytes = Buffer.from(`${JSON.stringify(selection, null, 2)}\n`);
   write(selectionPath, selectionBytes);
-  return { root, write, read, selectionBytes, noticeId, selection: () => JSON.parse(read(selectionPath)) };
+  /** @param {string} file @returns {import('./release-licenses.mjs').LicenseSelection} */
+  const readSelection = file => JSON.parse(read(file).toString('utf8'));
+  return { root, write, read, selectionBytes, noticeId, readSelection, selection: () => readSelection(selectionPath) };
 }
 
 test('a dry run lists every changed record and leaves the selection untouched', t => {
@@ -95,11 +102,15 @@ test('--add binds a new input file in path order', t => {
 });
 
 const macSelectionPath = 'docs/release/license-selection.macos-universal.json';
+/**
+ * @param {ReturnType<typeof fixture>} f
+ * @param {(selection: import('./release-licenses.mjs').LicenseSelection) => import('./release-licenses.mjs').LicenseSelection} [edit]
+ */
 function withMacSelection(f, edit = selection => selection) {
   const selection = f.selection();
   selection.scope = { ...selection.scope, target: 'universal-apple-darwin', cargo_targets: ['aarch64-apple-darwin', 'x86_64-apple-darwin'] };
   f.write(macSelectionPath, `${JSON.stringify(edit(selection), null, 2)}\n`);
-  return () => JSON.parse(f.read(macSelectionPath));
+  return () => f.readSelection(macSelectionPath);
 }
 
 test('every selection that binds a path is rebound, and a path bound by one selection only is enough', t => {

@@ -3,7 +3,7 @@
 // size 0, see `menu-position.ts`), so the position is checked through the pure
 // function and a stubbed measurement of the menu.
 
-import css from "../styles.css?raw";
+import { appCss as css } from "../test-support/app-css";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   openTerminalMenu,

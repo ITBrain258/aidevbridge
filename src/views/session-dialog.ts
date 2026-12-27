@@ -42,7 +42,7 @@ import type { Host } from "../state/app-state";
 import { RECENT_DIRS_LIMIT } from "../state/workspace";
 import type { HostEntry } from "./types";
 import { t } from "../i18n/t";
-import { isAbsoluteRemotePath, segmentsOf } from "../state/remote-path";
+import { isAbsoluteRemotePath, isWindowsPath, segmentsOf } from "../state/remote-path";
 
 export interface SessionDialogOptions {
   /** The host's RUNTIME ID (`Host.runtimeId`), NOT the ID stored in
@@ -392,6 +392,10 @@ export function mountSessionDialog(el: HTMLElement, opts: SessionDialogOptions):
       showFieldError(nameInput, t("sessionDialog.error.nameChars"));
       return;
     }
+    if (typedName.startsWith("-") && isWindowsPath(cwdInput.value.trim())) {
+      showFieldError(nameInput, t("sessionDialog.error.windowsName"));
+      return;
+    }
     if (typedName !== "" && opts.existingSessions.includes(typedName)) {
       showFieldError(nameInput, t("sessionDialog.error.nameTaken", { name: typedName }));
       return;
@@ -481,6 +485,7 @@ export function reconnectSecret(values: HostFormValue): { password?: string; pas
 export async function editHost(host: Host, newValues: HostFormValue): Promise<HostEntry> {
   return invoke<HostEntry>("update_host", {
     id: host.id,
+    expected: { hostname: host.hostname, port: host.port, user: host.user },
     entry: {
       label: newValues.label,
       hostname: newValues.hostname,

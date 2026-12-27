@@ -82,6 +82,10 @@ export interface WorkspaceDto {
   dirs: Record<string, HostDirsDto>;
 }
 
+/** Addresses and accounts behind the host IDs in a workspace snapshot.
+ * This travels over IPC alongside the snapshot and is never stored in TOML. */
+export type WorkspaceTargets = Record<string, Pick<HostEntry, "hostname" | "port" | "user">>;
+
 /** The answer of `ui_settings` (UX spec §9.2): all fields of `[ui]`, plus the
  * workspace and the path of the file. Rust resets an invalid value to its
  * default when it loads or saves, so no value in the answer is out of range.
@@ -108,6 +112,7 @@ export interface UiSettingsDto {
    * off by default. */
   notify_waiting: boolean;
   workspace: WorkspaceDto;
+  workspace_targets?: WorkspaceTargets;
   settings_path: string;
 }
 

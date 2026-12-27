@@ -35,7 +35,7 @@ release; older versions are not patched.
 
 | Version | Supported |
 | --- | --- |
-| Latest release (0.3.x) | Yes |
+| Latest release (0.4.x) | Yes |
 | Older releases | No |
 
 The app doesn't update itself. To hear about fixes, watch the repository's
@@ -125,7 +125,9 @@ On Android (from 0.2.4, see `docs/specs/2026-10-27-android-design.md`, in German
 of this lives in the app's private storage, which other apps cannot
 read: `settings.toml` under `io.github.itbrain258.aidevbridge/` and
 `known_hosts` under `.ssh/`. On Android only, removing a host also removes
-the host key lines the app wrote for its name and port; other saved hosts
+the host key lines the app wrote for its name and port. During setup, a
+confirmed "Remove old key" after a mismatch can also remove those lines
+if you left an earlier setup before saving the host. Other saved hosts
 with the same address then ask to confirm the key again. The file is replaced
 atomically, and comments, `@revoked` lines, alias lists, hashed names and
 patterns stay untouched. Keys you generate or import in the app are stored

@@ -5,7 +5,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { onTerminalPrefsChanged, setTerminalPrefs, terminalPrefs } from "../terminal-prefs";
 import { applyTheme, currentTheme, isThemeId, normalizeTheme, type ThemeId } from "../theme";
-import type { UiSettingsDto } from "../views/types";
+import type { UiSettingsDto, WorkspaceTargets } from "../views/types";
 import { createUiSettingsSync } from "./ui-settings-sync";
 
 /** What the values act on in the interface. */
@@ -18,11 +18,17 @@ export interface UiSettingsDeps {
   applySidebarWidth: (width: number) => void;
 }
 
+interface StoredWorkspace {
+  restore: boolean;
+  workspace: unknown;
+  targets?: WorkspaceTargets;
+}
+
 export interface UiSettings {
   /** Sends a patch once the previous one has been answered. */
   write(patch: Record<string, unknown>): Promise<UiSettingsDto>;
-  /** Reads and applies the stored settings, once at startup. */
-  load(): Promise<{ restore: boolean; workspace: unknown } | null>;
+  /** Reads the startup settings, retried once if the host targets changed. */
+  load(): Promise<StoredWorkspace | null>;
   /** For the settings dialog (`SettingsDialogOptions`). */
   unknownStoredTheme(): string | null;
   persistTheme(theme: ThemeId): void;
@@ -57,10 +63,8 @@ export function createUiSettings(deps: UiSettingsDeps): UiSettings {
   /** The path of settings.toml for About (UX spec §9.1), from the first
    * answer of `ui_settings`; `null` until it comes. */
   let settingsPath: string | null = null;
-  /** Has the user chosen the sidebar width in this run already (UX spec
-   * §7.8)? Then a stored width that arrives later no longer replaces it; the
-   * user's width is the one saved anyway. */
-  let sidebarWidthChosen = false;
+  // The theme has its own writer. Other fields use the same rule in applyStored.
+  let themeChosen = false;
 
   // Each write of `ui_settings` from this window goes out only once the
   // previous one has been answered. The backend writes on the blocking pool
@@ -99,7 +103,7 @@ export function createUiSettings(deps: UiSettingsDeps): UiSettings {
    * the result is `null`: then the startup restores nothing and never writes
    * the workspace. Otherwise it returns, from the SAME answer, what the
    * startup needs for that (UX spec §7.2). */
-  async function loadStoredSettings(): Promise<{ restore: boolean; workspace: unknown } | null> {
+  async function loadStoredSettings(): Promise<StoredWorkspace | null> {
     let dto: Partial<UiSettingsDto> | null | undefined;
     try {
       dto = await invoke<UiSettingsDto | null | undefined>("ui_settings", { patch: null });
@@ -111,9 +115,9 @@ export function createUiSettings(deps: UiSettingsDeps): UiSettings {
       console.warn("[settings] ui_settings returned nothing, keeping the local values");
       return null;
     }
-    applyStoredTheme(dto.theme);
+    if (!themeChosen) applyStoredTheme(dto.theme);
     applyStoredUi(dto);
-    return { restore: restoreWorkspace, workspace: dto.workspace };
+    return { restore: restoreWorkspace, workspace: dto.workspace, targets: dto.workspace_targets };
   }
 
   function applyStoredTheme(raw: unknown): void {
@@ -150,7 +154,7 @@ export function createUiSettings(deps: UiSettingsDeps): UiSettings {
     // grid, the terminals measure right when they mount; if the grid is there
     // already, it adapts once.
     const width = stored.fields.sidebar_width;
-    if (width !== undefined && !sidebarWidthChosen) applySidebarWidth(width);
+    if (width !== undefined) applySidebarWidth(width);
   }
 
   function onRestoreWorkspaceChange(value: boolean): void {
@@ -172,6 +176,7 @@ export function createUiSettings(deps: UiSettingsDeps): UiSettings {
   }
 
   function persistTheme(theme: ThemeId): void {
+    themeChosen = true;
     void writeUiSettings({ theme })
       .then(() => {
         unknownStoredTheme = null;
@@ -182,7 +187,6 @@ export function createUiSettings(deps: UiSettingsDeps): UiSettings {
   }
 
   function onSidebarWidthChange(width: number): void {
-    sidebarWidthChosen = true;
     uiSettingsSync.schedule("sidebar_width", width);
   }
 

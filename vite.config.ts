@@ -59,7 +59,16 @@ export default defineConfig(async () => ({
   plugins: [keepCssLicenseComments()],
   build: {
     target: TARGET,
-    rolldownOptions: { output: { comments: { legal: true } } },
+    rolldownOptions: {
+      output: {
+        comments: { legal: true },
+        // Keep the terminal engine independent of app changes. Leave its
+        // stylesheet in the main CSS file to preserve the cascade.
+        codeSplitting: {
+          groups: [{ name: "xterm", test: /[\\/]node_modules[\\/]@xterm[\\/]xterm[\\/]lib[\\/]/ }],
+        },
+      },
+    },
   },
   // `__APP_VERSION__` and `__APP_COMMIT__`: global constants for
   // `src/version.ts` (declared in `src/globals.d.ts`). `vitest.config.ts`

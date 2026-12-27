@@ -132,6 +132,13 @@ the new fingerprint, which you compare as above. Choose
 it only if you know the server changed: a changed key can also mean that
 someone intercepts the connection.
 
+On **Android**, remove a saved host and add it again after verifying the
+change. If you accepted a key but left setup before saving the host, use
+**Remove old key…** when adding it again after a key change. This removes
+the old entry for that address and port in the private file. The next
+connection asks for confirmation again. Compare the new fingerprint with
+the server owner before you accept it.
+
 The app then checks tmux, `base64`
 and the tmux socket directory on the host; on a Windows host, psmux and the
 account's rights instead.
@@ -146,6 +153,13 @@ If the app answers "The server didn't accept this key for this user", check the
 user name first, then that the public half of the key is a line in
 `~/.ssh/authorized_keys` of that user on the host. **Edit details** under a
 suggested host opens the form with its values, to correct the user or the port.
+
+## Editing a saved host
+
+Changing the address, SSH port or user closes the local tiles for that
+host and clears the folders saved for it. Sessions keep running on the
+old host. Add another host instead if you need both workspaces. Editing
+just the label or sign-in method keeps the tiles.
 
 ## Which sessions the app shows
 

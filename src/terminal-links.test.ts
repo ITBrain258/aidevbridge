@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Whether an OSC 8 link shows its target, also over several rows. The rows
 // follow the shapes measured with Claude Code at 80 columns
 // (`messung-2026-12-12-umbrochene-links.md`): the break at the right edge, the

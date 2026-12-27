@@ -5,13 +5,15 @@ name: tmux versions
 # scripts and the live suites against that tmux over the runner's own SSH
 # server, and keeps the raw data as an artifact. The runner is a throwaway
 # machine, so the built tmux is the only tmux on it. Runs by hand, and on a
-# pull request that changes this file or the helper.
+# pull request that changes this file, the helper or the folder checks.
 on:
   workflow_dispatch:
   pull_request:
     paths:
       - .github/workflows/tmux-versions.yml
       - scripts/m1-tmux-inventory.py
+      - docs/messungen/fixtures/tmux-cwd-format-2026-10-26/cwd-format-measure.sh
+      - docs/messungen/fixtures/tmux-cwd-semikolon-2026-11-16/cwd-semicolon-measure.sh
 permissions:
   contents: read
 concurrency:

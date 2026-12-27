@@ -121,6 +121,19 @@ async function mountDialog(args: DialogArgs = {}): Promise<Parts> {
   return parts;
 }
 
+it("rejects a leading hyphen in a session name on Windows paths only", async () => {
+  const { el, onSubmit } = await mountDialog();
+  const name = el.querySelector<HTMLInputElement>("input[name=sessionName]")!;
+  name.value = "-work";
+  cwdInput(el).value = "C:/work";
+  submit(el);
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(name.getAttribute("aria-invalid")).toBe("true");
+  cwdInput(el).value = "/work";
+  submit(el);
+  expect(onSubmit).toHaveBeenCalledOnce();
+});
+
 function cwdInput(el: HTMLElement): HTMLInputElement {
   // By name, not by position: the name field comes first, and the tree
   // brings inputs of its own (the hidden toggle, the "New folder" field).
@@ -485,6 +498,7 @@ describe("editHost", () => {
     expect(invokeMock).toHaveBeenCalledTimes(1);
     expect(invokeMock).toHaveBeenCalledWith("update_host", {
       id: "h1",
+      expected: { hostname: "10.0.0.1", port: 22, user: "u" },
       entry: {
         label: "neu",
         hostname: "10.0.0.2",
@@ -514,6 +528,7 @@ describe("editHost", () => {
     );
     expect(invokeMock).toHaveBeenCalledWith("update_host", {
       id: "h1",
+      expected: { hostname: "10.0.0.1", port: 22, user: "u" },
       entry: {
         label: "neu",
         hostname: "10.0.0.2",

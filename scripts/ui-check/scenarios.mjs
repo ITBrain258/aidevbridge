@@ -5,7 +5,7 @@ import { everyState, noHosts, sevenWaiting, twoHosts, twoWaitingFourFinished } f
 
 /** @typedef {import("../headless-browser.mjs").Page} Page */
 /** @typedef {{ what: string, expected: string, seen: string }} Problem */
-/** @typedef {{ problems: Problem[], known?: string[] }} Result */
+/** @typedef {{ problems: Problem[] }} Result */
 /** @typedef {{ name: string, scene: object, run: (page: Page) => Promise<Result> }} Scenario */
 
 const quote = JSON.stringify;
@@ -315,17 +315,11 @@ const views = [
   },
 ];
 
-/** The dimmed sign of an out-of-date status. Its worst contrast today is
- * 2.0:1; anything lower is a new finding.
- * @param {{ name: string, ratio: number }} found */
-const isStaleSign = ({ name, ratio }) => name.includes("ag-stale") && ratio >= 1.9;
-
 /** @param {Page} page @returns {Promise<Result>} */
 async function contrastInEveryVariant(page) {
   const { low, variants } = await page.evaluate(`(() => { const variants = uiCheck.variants(); return { low: uiCheck.lowContrasts(variants), variants: variants.length }; })()`);
   return {
-    problems: [...compare("themes x accents", 6 * 7, variants), ...low.filter((found) => !isStaleSign(found)).map(tooLow)],
-    known: low.some(isStaleSign) ? ["stale sign"] : [],
+    problems: [...compare("themes x accents", 6 * 7, variants), ...low.map(tooLow)],
   };
 }
 
@@ -335,9 +329,6 @@ const tooLow = ({ kind, name, least, ratio, variant, count }) => ({
   expected: `at least ${least}:1`,
   seen: `${ratio.toFixed(2)}:1 in ${variant}, too low ${count} times in all`,
 });
-
-/** The signs drawn by a fill alone. */
-const FILLED_SIGNS = /ag-waiting|ag-busy|ag-ended|ind-on/;
 
 /** @param {Page} page @param {Record<string, string>} chosen @returns {Promise<Result>} */
 async function contrastMode(page, chosen) {
@@ -363,16 +354,14 @@ async function contrastMode(page, chosen) {
       }),
     };
   })()`);
-  const signs = low.filter(({ name }) => FILLED_SIGNS.test(name));
   return {
     problems: [
-      ...low.filter((found) => !signs.includes(found)).map(tooLow),
+      ...low.map(tooLow),
       ...compare("covered texts", [], covered),
       ...compare("disabled buttons that look usable", [], usable),
       ...swatches.flatMap(({ what, expected, seen }) => compare(`colours of ${what}`, expected, seen)),
       ...marks.flatMap(({ what, expected, seen }) => [...compare(`${what} marked as chosen, by position`, expected, seen), ...(expected.length === 1 ? [] : compare(`chosen ${what}`, 1, expected.length))]),
     ].map((problem) => ({ ...problem, what: `contrast mode: ${problem.what}` })),
-    known: signs.length > 0 ? ["filled signs"] : [],
   };
 }
 
@@ -449,16 +438,9 @@ const viewIsReadable = ({ name, scene = everyState, open, chosen = {} }) => ({
   async run(page) {
     await open(page);
     const results = [await accessibleNames(page), await contrastInEveryVariant(page), await contrastMode(page, chosen)];
-    return { problems: results.flatMap(({ problems }) => problems), known: results.flatMap(({ known = [] }) => known) };
+    return { problems: results.flatMap(({ problems }) => problems) };
   },
 });
-
-/** What the views show and the check lets pass, each with its reason. A full
- * run fails when one of them no longer occurs. @type {Record<string, string>} */
-export const KNOWN = {
-  "stale sign": "the sign of an out-of-date status is dimmed to below 3:1; the words next to it (\"As of ...\") are not",
-  "filled signs": "contrast mode drops the signs drawn by a fill; the words next to them stay (docs/abnahme-handarbeit.md)",
-};
 
 /** @type {Scenario[]} */
 export const scenarios = [

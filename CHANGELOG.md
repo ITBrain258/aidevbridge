@@ -6,7 +6,23 @@ privately, still under the name agentbridge.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-27
+
+### Changed
+
+- Changing the address, port or user of a saved host closes its local tiles and clears its remembered folders. Sessions keep running on the previous host. Renaming a host or changing how you sign in preserves the workspace.
+- Android can forget an old key after a mismatch while adding a host, even if the previous setup ended before you saved the host. Verify the replacement fingerprint before accepting it.
+- The developer window test uses its own host key file. For a Linux test host, supply the independently checked host key as described in CONTRIBUTING.md.
+
 ### Fixed
+
+- Closing or replacing a terminal while the app detects the host platform no longer leaves a hidden connection behind. A refused selection leaves the existing terminal open.
+- Quick Open and New session check the latest session list before replacing a tile. Turning off the default tmux socket hides its rows and tiles even if the next reload fails.
+- A late status failure can no longer mark a newer list as stale. Preferences you change during startup survive the initial settings read.
+- Windows hosts keep the previous list when the app cannot read the installed psmux version reliably. If session creation might have succeeded, check the list before trying again. Session names that start with a dash are rejected in the dialog.
+- Stale status symbols use a neutral fill. Windows contrast mode keeps the filled shapes and all three dots of the busy indicator visible.
+- Two open windows can detect that a saved host now points to a different target. A stale window asks you to restart before it can replace that workspace.
+- The release workflow reports unfinished asset uploads so a retry cannot silently skip a broken package.
 
 - Windows hosts: what you typed right after a terminal opened could get lost. psmux 3.4.0 throws input away while it asks the terminal for its colours, for the first tenths of a second. The app now keeps typed text until psmux reads it, for up to ten seconds. A paste in that moment is still dropped.
 - Windows hosts: where PowerShell on the host refuses the app's helper, for example in Constrained Language Mode, an action fails as soon as PowerShell has answered, with its reason. Until now each one waited 15 seconds or longer first. After a refusal the app tries again after 15 seconds at the earliest. A block by a virus protection should end the same way; that was not tried.

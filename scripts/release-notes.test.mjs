@@ -1,4 +1,3 @@
-// @ts-nocheck -- not yet checked through checkJs (tsconfig.node.json)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -11,6 +10,7 @@ import { markers, windowsSection, macosSection, androidSection, mergeSection, se
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = fileURLToPath(new URL('./release-notes.mjs', import.meta.url));
 
+/** @param {string} c */
 const sha = c => c.repeat(64);
 const winFiles = { setup: { path: 'aidevbridge-0.3.0-windows-x64-setup.exe', sha256: sha('a') }, msi: { path: 'aidevbridge-0.3.0-windows-x64.msi', sha256: sha('b') }, zip: { path: 'aidevbridge-0.3.0-windows-x64.zip', sha256: sha('c') } };
 const win = () => windowsSection({ version: '0.3.0', ...winFiles });
@@ -57,6 +57,7 @@ test('a damaged marker pair is not guessed at', () => {
   assert.throws(() => mergeSection(`Intro\n${start}\nhalf`, 'macos', mac()), /damaged macos/);
   assert.throws(() => mergeSection(`${end}\n${start}`, 'macos', mac()), /damaged/);
   assert.throws(() => mergeSection(`${start}${end}\n${start}${end}`, 'macos', mac()), /damaged/);
+  assert.throws(() => mergeSection(`${start}${end}\n${end}`, 'macos', mac()), /damaged/);
   assert.throws(() => mergeSection('Intro', 'windows', mac()), /Not a marked windows section/);
 });
 
@@ -65,6 +66,7 @@ test('the parts come from the build manifests of the same version', () => {
   assert.deepEqual(sections({ version: '0.3.0', macos: macosManifest }), [['macos', mac()]]);
   assert.throws(() => sections({ version: '0.3.1', windows: windowsManifest }), /not a release build of this version/);
   assert.throws(() => sections({ version: '0.3.0', macos: { ...macosManifest, status: 'preview_built_and_verified_not_for_distribution' } }), /not a release build/);
+  assert.throws(() => sections({ version: '0.3.0', macos: { ...macosManifest, artifacts: [] } }), /Unexpected file name/);
   assert.throws(() => sections({ version: '0.3.0' }), /No platform/);
 });
 

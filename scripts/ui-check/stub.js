@@ -7,7 +7,10 @@
   const scene = window.__SCENE__;
   /** The saved host behind each runtime ID. */
   const connected = new Map();
-  let settings = scene.settings;
+  let settings = {
+    ...scene.settings,
+    workspace_targets: Object.fromEntries(scene.hosts.map(({ id, hostname, port, user }) => [id, { hostname, port, user }])),
+  };
   let nextId = 1;
 
   const hostOf = (runtimeId) => connected.get(runtimeId);

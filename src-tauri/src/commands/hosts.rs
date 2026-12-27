@@ -60,11 +60,8 @@ pub fn list_hosts_impl(settings_path: &Path) -> Result<Vec<HostEntry>, String> {
 }
 
 #[tauri::command]
-pub fn list_hosts() -> Result<Vec<HostEntry>, String> {
-    let result = (move || {
-        let path = settings::settings_path().map_err(settings_error)?;
-        list_hosts_impl(&path)
-    })();
+pub async fn list_hosts() -> Result<Vec<HostEntry>, String> {
+    let result = off_main_thread(list_hosts_impl).await;
     logged("list_hosts", None, result)
 }
 
@@ -166,6 +163,40 @@ pub async fn add_host(entry: NewHostEntryDto) -> Result<HostEntry, String> {
     logged("add_host", None, result)
 }
 
+/// A settings ID survives an edit. Before writing, also compare the address
+/// and account the window actually saw. Neither credentials nor labels belong
+/// to the identity of a workspace. This metadata never enters settings.toml.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct HostTargetDto {
+    pub hostname: String,
+    pub port: u16,
+    pub user: String,
+}
+
+impl From<&HostEntry> for HostTargetDto {
+    fn from(host: &HostEntry) -> Self {
+        Self {
+            hostname: host.hostname.clone(),
+            port: host.port,
+            user: host.user.clone(),
+        }
+    }
+}
+
+impl HostTargetDto {
+    fn matches(&self, host: &HostEntry) -> bool {
+        self.hostname == host.hostname && self.port == host.port && self.user == host.user
+    }
+
+    fn check(&self, host: &HostEntry) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.matches(host),
+            "This host changed in another window. Restart aidevbridge to reload the saved hosts"
+        );
+        Ok(())
+    }
+}
+
 /// Changes a saved host in place, read-modify-write through
 /// `settings::update_at`. The id, the place in the list and the socket,
 /// history and default socket values the DTO leaves out stay; hosts of a
@@ -174,6 +205,7 @@ pub async fn add_host(entry: NewHostEntryDto) -> Result<HostEntry, String> {
 pub fn update_host_impl(
     settings_path: &Path,
     id: &str,
+    expected: &HostTargetDto,
     entry: NewHostEntryDto,
 ) -> Result<HostEntry, String> {
     // This holds for an unchanged name too: the host could never connect
@@ -184,7 +216,18 @@ pub fn update_host_impl(
             .hosts
             .iter_mut()
             .find(|host| host.id == id)
-            .ok_or_else(|| anyhow::anyhow!("saved host not found: {id}"))?;
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "Saved host not found: {id}. Restart aidevbridge to reload the saved hosts"
+                )
+            })?;
+        expected.check(host)?;
+        // A saved tile or working directory belongs to a particular account on
+        // a particular server. Drop these in the same transaction as the edit.
+        if host.hostname != entry.hostname || host.user != entry.user || host.port != entry.port {
+            current.workspace.tiles.retain(|tile| tile.host_id != id);
+            current.workspace.dirs.remove(id);
+        }
         host.label.clone_from(&entry.label);
         host.hostname.clone_from(&entry.hostname);
         host.user.clone_from(&entry.user);
@@ -210,9 +253,13 @@ pub fn update_host_impl(
 }
 
 #[tauri::command]
-pub async fn update_host(id: String, entry: NewHostEntryDto) -> Result<HostEntry, String> {
+pub async fn update_host(
+    id: String,
+    expected: HostTargetDto,
+    entry: NewHostEntryDto,
+) -> Result<HostEntry, String> {
     let log_host = id.clone();
-    let result = off_main_thread(move |path| update_host_impl(path, &id, entry)).await;
+    let result = off_main_thread(move |path| update_host_impl(path, &id, &expected, entry)).await;
     logged("update_host", Some(&log_host), result)
 }
 
@@ -347,6 +394,8 @@ pub struct UiSettingsDto {
     pub sidebar_rail: bool,
     pub notify_waiting: bool,
     pub workspace: WorkspaceDto,
+    /// Read together with the workspace, independently of list_hosts.
+    pub workspace_targets: BTreeMap<String, HostTargetDto>,
     /// The path of `settings.toml`, shown under About.
     pub settings_path: String,
 }
@@ -366,6 +415,11 @@ impl UiSettingsDto {
             sidebar_rail: ui.sidebar_rail,
             notify_waiting: ui.notify_waiting,
             workspace: WorkspaceDto::from(&settings.workspace),
+            workspace_targets: settings
+                .hosts
+                .iter()
+                .map(|host| (host.id.clone(), HostTargetDto::from(host)))
+                .collect(),
             settings_path: settings_path.display().to_string(),
         }
     }
@@ -391,12 +445,18 @@ pub struct UiSettingsPatchDto {
     pub sidebar_rail: Option<bool>,
     pub notify_waiting: Option<bool>,
     pub workspace: Option<WorkspaceDto>,
+    /// Required for a workspace replacement. UI-only patches need no hosts.
+    pub workspace_targets: Option<BTreeMap<String, HostTargetDto>>,
 }
+
+/// The renderer stops writing the workspace and asks for a restart on this
+/// code. An ordinary I/O error can still be retried after a real change.
+pub const WORKSPACE_TARGETS_CHANGED: &str = "workspace_targets_changed";
 
 impl UiSettingsPatchDto {
     /// Applies every field that is set. Clamping and dropping are left to
     /// `Settings::normalize_for_save` afterwards.
-    fn apply(self, settings: &mut settings::Settings) {
+    fn apply(self, settings: &mut settings::Settings) -> anyhow::Result<()> {
         let ui = &mut settings.ui;
         if let Some(theme) = self.theme {
             ui.theme = theme;
@@ -429,8 +489,26 @@ impl UiSettingsPatchDto {
             ui.notify_waiting = notify_waiting;
         }
         if let Some(workspace) = self.workspace {
-            settings.workspace = workspace.into();
+            let workspace: settings::Workspace = workspace.into();
+            let targets = self
+                .workspace_targets
+                .ok_or_else(|| anyhow::anyhow!(WORKSPACE_TARGETS_CHANGED))?;
+            // Repeat this check on every update_at retry. A newly added host
+            // can be absent while the add command is still returning. That is
+            // safe only if neither snapshot has any data for that host.
+            for host in &settings.hosts {
+                let matches = match targets.get(&host.id) {
+                    Some(target) => target.matches(host),
+                    None => {
+                        !settings.workspace.references_host(&host.id)
+                            && !workspace.references_host(&host.id)
+                    }
+                };
+                anyhow::ensure!(matches, WORKSPACE_TARGETS_CHANGED);
+            }
+            settings.workspace = workspace;
         }
+        Ok(())
     }
 }
 
@@ -448,8 +526,8 @@ fn settings_error(error: anyhow::Error) -> String {
 /// `settings::update_at` (like `add_host_impl`). It always returns the new
 /// state. A missing file is a first run (`load_from` returns
 /// `Settings::default()`), and reading does NOT create it. If a second
-/// instance saved in the meantime, the patch lands on that state: its hosts
-/// stay, and `[ui]` and `[workspace]` then carry the patch's values.
+/// instance saved in the meantime, the patch applies to that state. It
+/// keeps all hosts and rejects a workspace for a different target.
 ///
 /// `settings_path` is a parameter for the reason given at `list_hosts_impl`:
 /// testable without the config folder.
@@ -462,7 +540,7 @@ pub fn ui_settings_impl(
         return Ok(UiSettingsDto::from_settings(&current, settings_path));
     };
     settings::update_at(settings_path, |current| {
-        patch.clone().apply(current);
+        patch.clone().apply(current)?;
         // The answer shows the state that goes into the file.
         current.normalize_for_save();
         Ok(UiSettingsDto::from_settings(current, settings_path))
@@ -514,8 +592,17 @@ pub async fn ui_settings(patch: Option<UiSettingsPatchDto>) -> Result<UiSettings
 ///
 /// On Android the app also forgets the host key (`forget_host_key_path`;
 /// Android spec 2026-10-27, addendum of 2026-11-13).
-pub fn remove_host_impl(settings_path: &Path, id: &str) -> Result<(), String> {
-    remove_host_forgetting_key(settings_path, id, forget_host_key_path().as_deref())
+pub fn remove_host_impl(
+    settings_path: &Path,
+    id: &str,
+    expected: &HostTargetDto,
+) -> Result<(), String> {
+    remove_host_forgetting_key(
+        settings_path,
+        id,
+        expected,
+        forget_host_key_path().as_deref(),
+    )
 }
 
 /// The `known_hosts` in which the app forgets the entry of a removed host:
@@ -546,22 +633,25 @@ pub(super) fn forget_host_key_path() -> Option<PathBuf> {
 pub(super) fn remove_host_forgetting_key(
     settings_path: &Path,
     id: &str,
-    known_hosts: Option<&Path>,
+    expected: &HostTargetDto,
+    mut known_hosts: Option<&Path>,
 ) -> Result<(), String> {
-    if let Some(known_hosts) = known_hosts {
-        let current = settings::load_from(settings_path).map_err(settings_error)?;
-        if let Some(removed) = current.hosts.iter().find(|h| h.id == id) {
-            known_hosts::forget_host(known_hosts, &removed.hostname, removed.port).map_err(
-                |error| {
-                    format!(
-                        "Couldn't forget the saved host key of {}: {error:#}",
-                        removed.hostname
-                    )
-                },
-            )?;
-        }
-    }
     settings::update_at(settings_path, |current| {
+        if let Some(removed) = current.hosts.iter().find(|host| host.id == id) {
+            // Validate before touching even the private Android key file.
+            // A retry after a concurrent settings edit forgets the key once.
+            expected.check(removed)?;
+            if let Some(path) = known_hosts.take() {
+                known_hosts::forget_host(path, &removed.hostname, removed.port).map_err(
+                    |error| {
+                        anyhow::anyhow!(
+                            "Couldn't forget the saved host key of {}: {error:#}",
+                            removed.hostname
+                        )
+                    },
+                )?;
+            }
+        }
         current.hosts.retain(|h| h.id != id);
         // Defence in depth: `update_at` drops the entries of unknown hosts
         // anyway, so also those of the host just removed.
@@ -577,17 +667,6 @@ pub struct ForgetHostKeyResult {
     pub removed: usize,
 }
 
-/// The `known_hosts` that "Remove old key" works on: the one shared with
-/// OpenSSH, on the desktop only. On Android removing and adding the host
-/// forgets the key (`forget_host_key_path`).
-fn desktop_known_hosts_path() -> Option<PathBuf> {
-    if cfg!(target_os = "android") {
-        None
-    } else {
-        crate::paths::ssh_dir().map(|dir| dir.join("known_hosts"))
-    }
-}
-
 /// "Remove old key" after a changed host key (design 2026-12-19 §5):
 /// removes the host's entries from `known_hosts`, keeping the file as it was
 /// in `known_hosts.old` (`known_hosts::remove_host_keys`), and notes the host,
@@ -596,20 +675,14 @@ fn desktop_known_hosts_path() -> Option<PathBuf> {
 /// Returns the number of removed lines; 0 changes nothing.
 ///
 /// It takes host name and port rather than a saved host's ID: the first
-/// start connects hosts that are not saved yet. `known_hosts` is `None` where
-/// the way does not exist (Android).
+/// start connects hosts that are not saved yet. Android only edits its private file.
 pub(super) fn forget_host_key_impl(
     state: &AppState,
-    known_hosts: Option<&Path>,
+    known_hosts: &Path,
     hostname: &str,
     port: u16,
+    private: bool,
 ) -> Result<usize, String> {
-    let Some(known_hosts) = known_hosts else {
-        return Err(
-            "Removing a host key isn't available here: remove the host and add it again."
-                .to_string(),
-        );
-    };
     if !known_hosts::is_acceptable_hostname(hostname) || port == 0 {
         return Err(format!(
             "{hostname:?} on port {port} isn't a host aidevbridge can look up in known_hosts."
@@ -622,7 +695,19 @@ pub(super) fn forget_host_key_impl(
              connect first."
         ));
     }
-    let removed = match known_hosts::remove_host_keys(known_hosts, hostname, port) {
+    let result = if private {
+        known_hosts::forget_host(known_hosts, hostname, port).map(|lines| known_hosts::Removed {
+            lines,
+            names: if lines > 0 {
+                vec![token.to_ascii_lowercase()]
+            } else {
+                Vec::new()
+            },
+        })
+    } else {
+        known_hosts::remove_host_keys(known_hosts, hostname, port)
+    };
+    let removed = match result {
         Ok(removed) => removed,
         Err(error) => {
             state.note_host_key_changed(hostname, port);
@@ -648,9 +733,10 @@ pub async fn forget_host_key(
     let result = tauri::async_runtime::spawn_blocking(move || {
         forget_host_key_impl(
             &state,
-            desktop_known_hosts_path().as_deref(),
+            &crate::paths::known_hosts_path()?,
             &hostname,
             port,
+            cfg!(target_os = "android"),
         )
     })
     .await
@@ -662,9 +748,9 @@ pub async fn forget_host_key(
 }
 
 #[tauri::command]
-pub async fn remove_host(id: String) -> Result<(), String> {
+pub async fn remove_host(id: String, expected: HostTargetDto) -> Result<(), String> {
     let log_host = id.clone();
-    let result = off_main_thread(move |path| remove_host_impl(path, &id)).await;
+    let result = off_main_thread(move |path| remove_host_impl(path, &id, &expected)).await;
     logged("remove_host", Some(&log_host), result)
 }
 

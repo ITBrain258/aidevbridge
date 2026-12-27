@@ -1,3 +1,4 @@
+// @vitest-environment node
 // The workspace (UX spec §7.1, §7.2): checking the read state, deriving it
 // from AppState, comparing, writing debounced; saved tiles wait for their
 // host, `connected` follows the events.
@@ -755,6 +756,50 @@ describe("createWorkspaceSync: the saved workspace while the app runs", () => {
       { slot: 2, host_id: "a", session: "s2" },
     ],
     dirs: { a: { last: "/srv", recent: ["/srv"] } },
+  });
+
+  it("discards old folders and pending tiles even if the workspace arrives after a target change", async () => {
+    await sync.changeTarget("a", async () => {});
+    sync.start(SAVED, true);
+    state.setSessions("a", ["s1", "s2"]);
+    sync.hostListed("a");
+    expect(state.tiles).toEqual([]);
+    expect(sync.dirs("a")).toBeNull();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(written()[0].tiles).toEqual([{ slot: 0, host_id: "b", session: "x" }]);
+  });
+
+  it("orders the old snapshot before a target change and resumes with the new one", async () => {
+    sync.start(SAVED, true);
+    let finish!: () => void;
+    write.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+    sync.setDirs("a", { last: "/other", recent: ["/other"] });
+    const save = vi.fn(async () => {});
+    const changing = sync.changeTarget("a", save);
+    await settle();
+    expect(written()[0].dirs.a.last).toBe("/other");
+    expect(save).not.toHaveBeenCalled();
+    sync.setDirs("a", { last: "/late", recent: ["/late"] });
+    sync.setDirs("c", { last: "/keep", recent: ["/keep"] });
+    await vi.advanceTimersByTimeAsync(600);
+    expect(write).toHaveBeenCalledTimes(1);
+    finish();
+    await changing;
+    await vi.advanceTimersByTimeAsync(500);
+    expect(written()[1].dirs).toEqual({ c: { last: "/keep", recent: ["/keep"] } });
+    expect(written()[1].tiles).toEqual([{ slot: 0, host_id: "b", session: "x" }]);
+  });
+
+  it("resumes workspace writes on a refused target change and preserves the old target", async () => {
+    sync.start(SAVED, true);
+    await expect(sync.changeTarget("a", async () => {
+      sync.setDirs("c", { last: "/keep", recent: ["/keep"] });
+      throw new Error("locked");
+    })).rejects.toThrow("locked");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(written()[0].dirs.a).toEqual(SAVED.dirs.a);
+    expect(written()[0].dirs.c.last).toBe("/keep");
+    expect(written()[0].tiles).toEqual(SAVED.tiles);
   });
 
   it("applies the sidebar and the expanded hosts at startup and names the hosts to connect", () => {

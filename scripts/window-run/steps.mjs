@@ -22,7 +22,7 @@ const FORM = ".host-form-view";
  * @property {{ app: string, plain: string }} sockets
  * @property {string} remoteDir a folder of the run on the host
  * @property {{ first: Proxy, second: Proxy }} proxies
- * @property {ReturnType<typeof import("./host.mjs").guardKnownHosts>} knownHosts
+ * @property {ReturnType<typeof import("./host.mjs").runKnownHosts>} knownHosts
  * @property {string} dir the run's folder on this computer
  * @property {string[]} problems errors the page reported
  */

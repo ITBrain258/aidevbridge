@@ -21,6 +21,7 @@ import {
 } from "./keymap";
 import { clipboardKeyAction, decodeOsc52, sanitizePaste } from "./terminal-clipboard";
 import { FitWithoutScrollbar } from "./terminal-fit";
+import { createTerminalInput } from "./terminal-input";
 import { linkShowsTarget, rangeShowsTarget } from "./terminal-links";
 import type { OpenQueue } from "./terminal-open-queue";
 import { TERMINAL_PALETTES } from "./terminal-palette";
@@ -40,6 +41,8 @@ import {
 } from "./views/terminal-search";
 import "@xterm/xterm/css/xterm.css";
 
+export { INPUT_CHUNK_BYTES, INPUT_SIGN_TIMEOUT_MS } from "./terminal-input";
+
 /** The debounce for resizing (spec 2026-07-25 §6.4, V12): an agent that
  * renders inline (Codex) sends `ESC[3J` on every resize and so deletes the
  * SERVER-SIDE tmux scrollback for good. So the size changes only when the
@@ -54,51 +57,6 @@ const RESIZE_DEBOUNCE_MS = 300;
  * delta. A wheel notch reports 100 in WebView2; a touchpad pinch reports
  * small deltas that add up. */
 const WHEEL_UNITS_PER_STEP = 100;
-
-/** Larger input goes out in parts of this size, one after the other
- * (`enqueueInput` below). */
-export const INPUT_CHUNK_BYTES = 64 * 1024;
-
-/** How long typed input waits at most for the sign that psmux reads it
- * (`OpenedTerminal` in `commands.rs`), once the channel is attached and has
- * sent output. The first output is the Windows console's own, before psmux
- * runs, so the limit leaves time for a slow start of psmux. Without the sign
- * the input goes out all the same. */
-export const INPUT_SIGN_TIMEOUT_MS = 10_000;
-
-/** xterm's answers to a program's questions, as far as no key sends the same:
- * an OSC with a number, a DCS, a `CSI ?` or `CSI >`. A cursor position is
- * not among them, since `CSI 1;2R` is also Shift+F3. */
-const TERMINAL_REPLY = /^\x1b(?:\]\d|P[\d>]|\[[?>])/;
-
-/** Input from before the program reads it (`pendingInput` below). */
-interface EarlyInput {
-  bytes: Uint8Array;
-  reply: boolean;
-  /** Goes out as a send of its own (ESC CR, see `term.onData`). */
-  alone: boolean;
-}
-
-/** A `send_input` call that has not gone out yet. All parts of one large
- * input share `burst`: if one fails, the rest are dropped. */
-interface InputJob {
-  parts: Uint8Array[];
-  size: number;
-  burst: { failed: boolean };
-  mergeable: boolean;
-}
-
-/** The parts joined into one array of length `size`. */
-function joinBytes(parts: readonly Uint8Array[], size: number): Uint8Array {
-  if (parts.length === 1) return parts[0];
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const part of parts) {
-    bytes.set(part, offset);
-    offset += part.length;
-  }
-  return bytes;
-}
 
 export interface TerminalHandle {
   dispose(): void;
@@ -220,7 +178,8 @@ export interface MountOptions {
   onSize?: (cols: number, rows: number) => void;
   /** At most four `open_terminal` calls per host at once (spec 2026-10-19
    * §8.1). Without a queue the view opens at once. The key is this call's
-   * `hostId` (the runtime ID). The view joins the queue when it mounts and
+   * `hostId` (the runtime ID). A given socket and session can only have
+   * one opening pending. The view joins the queue when it mounts and
    * sends once it has a slot and both listeners are registered; the answer to
    * `open_terminal` frees the slot, also after `dispose()`. A view disposed
    * before it sends leaves the queue or passes its slot on at once. */
@@ -671,7 +630,7 @@ export function mountTerminal(
    * still send the brackets to the program. Nor while input is still buffered,
    * for the reason given at the `paste` listener below `term.onData`. */
   function pasteText(text: string): void {
-    if (disposed || !attached || pendingInput !== null) return;
+    if (disposed || !attached || input.buffering()) return;
     const clean = sanitizePaste(text);
     if (clean === "") return;
     // `term.paste` reports the paste synchronously through `term.onData`.
@@ -1122,137 +1081,11 @@ export function mountTerminal(
   /** While `pasteText` hands its text to `term.paste` (see there). */
   let pasting = false;
 
-  // One `send_input` for a large paste would carry its bytes as a JSON array
-  // of numbers, several times their size (8 MB of input became about 33 MB
-  // of JSON). Converting it and the IPC call held the page for seconds
-  // (measured: about 0.8 s per MB), and with it the input, resizing and
-  // closing of every other terminal, although the backend keeps serving the
-  // other channels. So input larger than `INPUT_CHUNK_BYTES` goes out in parts,
-  // one after the other per terminal: the next part only once the previous
-  // one has arrived, and the page gets its turn in between. If a part fails,
-  // for example at the backend's deadline because the program does not read
-  // its input, the rest of that input is dropped, with one message instead of
-  // one per part.
-  //
-  // Every small input waits for the previous one to arrive, too: Tauri runs
-  // each `send_input` as a task of its own, and two in flight at once could
-  // overtake each other before they reach the PTY. An Enter before the last
-  // characters would run a different command. With nothing in flight, a key
-  // goes out at once. What is typed meanwhile is collected by the last
-  // waiting job and sent as one call, up to `INPUT_CHUNK_BYTES`.
-  const inputQueue: InputJob[] = [];
-  let inputRunning = false;
-
-  /** Input that arrives before attaching: keys, and the answers xterm itself
-   * gives (to the DA or OSC 10/11 queries that tmux sends when it attaches;
-   * xterm 6 does not answer XTVERSION). Pastes never come here (see the
-   * `paste` listener below `term.onData`). The backend knows this channel
-   * only after its answer to `open_terminal`; a `send_input` before that
-   * would fail, and the input would be lost silently. After attaching, the
-   * buffer goes out once, in typing order and before anything later
-   * (`flushPendingInput`).
-   *
-   * On a Windows host the keys wait a little longer. psmux's client asks the
-   * terminal for its colours when it starts and throws away everything else
-   * that arrives until it has the answers; then it turns bracketed paste on.
-   * That is the sign (`awaitInputSign`). xterm's answers must not wait for
-   * it: psmux waits for them.
-   *
-   * The buffer has no limit on purpose, since a limit would only add a way to
-   * lose part of it. It is dropped, unsent and without a message, when
-   * opening fails, on `dispose()`, when the caller locks the input while it
-   * is buffered (xterm's answers included) and when the channel is lost.
-   * `null` once nothing is buffered any more: input then goes out directly;
-   * after a failed opening, nowhere. */
-  let pendingInput: EarlyInput[] | null = [];
-  let outputSeen = false;
-  let inputSignTimer: number | undefined;
-
-  /** Runs only after attaching (`term.onData` buffers before): the backend
-   * knows the channel then, so every failure is a real one. */
-  function sendInput(bytes: Uint8Array, burst: { failed: boolean }): Promise<void> {
-    if (burst.failed || disposed || channelClosed) return Promise.resolve();
-    return invoke("send_input", { hostId, session, openId, bytes: Array.from(bytes), ...socketArg }).then(
-      () => {},
-      (error: unknown) => {
-        burst.failed = true;
-        // Without this, a failed key would be dropped unseen: no error, but
-        // no effect either.
-        onError?.({ kind: "input", detail: String(error) });
-      },
-    );
-  }
-
-  /** Queues input for an attached channel. A small input joins the last
-   * waiting job as long as both may be merged and fit together. Input larger
-   * than `INPUT_CHUNK_BYTES` and input marked `whole` never join an earlier
-   * job or absorb later input. The buffer from before attaching is `whole`,
-   * so that its failure does not also drop what is typed after it; so is ESC
-   * CR (see `term.onData`). */
-  function enqueueInput(encoded: Uint8Array, whole: boolean): void {
-    if (encoded.length === 0) return;
-    const mergeable = !whole && encoded.length <= INPUT_CHUNK_BYTES;
-    const last = inputQueue[inputQueue.length - 1];
-    if (mergeable && last?.mergeable && last.size + encoded.length <= INPUT_CHUNK_BYTES) {
-      last.parts.push(encoded);
-      last.size += encoded.length;
-    } else {
-      const burst = { failed: false };
-      for (let offset = 0; offset < encoded.length; offset += INPUT_CHUNK_BYTES) {
-        const part = encoded.subarray(offset, offset + INPUT_CHUNK_BYTES);
-        inputQueue.push({ parts: [part], size: part.length, burst, mergeable });
-      }
-    }
-    if (!inputRunning) void drainInput();
-  }
-
-  /** Sends the jobs in order, each only after the answer to the previous one.
-   * The first goes out still within the call of `enqueueInput`. */
-  async function drainInput(): Promise<void> {
-    inputRunning = true;
-    try {
-      for (let job = inputQueue.shift(); job !== undefined; job = inputQueue.shift()) {
-        await sendInput(joinBytes(job.parts, job.size), job.burst);
-      }
-    } finally {
-      inputRunning = false;
-    }
-  }
-
-  /** Buffered input goes out joined, except what has to be a send of its own. */
-  function sendEarlyInput(inputs: readonly EarlyInput[]): void {
-    let joined: Uint8Array[] = [];
-    const send = (): void => {
-      enqueueInput(joinBytes(joined, joined.reduce((sum, part) => sum + part.length, 0)), true);
-      joined = [];
-    };
-    for (const { bytes, alone } of inputs) {
-      if (alone) send();
-      joined.push(bytes);
-      if (alone) send();
-    }
-    send();
-  }
-
-  /** The buffer goes out through the queue, so that later keys line up behind
-   * it. Nothing is buffered after that. If the input is locked or the channel
-   * already closed, the buffer is dropped. */
-  function flushPendingInput(): void {
-    window.clearTimeout(inputSignTimer);
-    const inputs = pendingInput ?? [];
-    pendingInput = null;
-    if (inputLockedByCaller || channelClosed) return;
-    sendEarlyInput(inputs);
-  }
-
-  /** Sends the buffer once the program on the attached channel reads input
-   * (see `pendingInput`). Runs after attaching and after each output, and
-   * does nothing once the buffer is gone. */
-  function awaitInputSign(): void {
-    if (!attached || pendingInput === null) return;
-    if (term.modes.bracketedPasteMode) flushPendingInput();
-    else if (outputSeen) inputSignTimer ??= window.setTimeout(flushPendingInput, INPUT_SIGN_TIMEOUT_MS);
-  }
+  const input = createTerminalInput(
+    (bytes) => invoke<void>("send_input", { hostId, session, openId, bytes: Array.from(bytes), ...socketArg }),
+    (error) => onError?.({ kind: "input", detail: String(error) }),
+    () => term.modes.bracketedPasteMode,
+  );
 
   // All input arrives here, also `term.paste` and xterm's own answers to the
   // program's queries. A pending Ctrl or Alt of the touch bar (Android spec
@@ -1266,17 +1099,9 @@ export function mountTerminal(
   // an ESC CR that follows other bytes of the same write, and the program
   // then gets a plain Enter (`docs/messungen/messung-2026-12-19-shift-enter.md`).
   term.onData((data) => {
-    if (disposed || channelClosed) return;
+    if (disposed || channelClosed || inputLockedByCaller) return;
     const text = pasting ? data : consumeModifiers(data);
-    const encoded = new TextEncoder().encode(text);
-    const alone = text === SHIFT_ENTER_SEQUENCE;
-    // Reads `data`: with the touch bar's Alt, typed text can begin the same.
-    const reply = TERMINAL_REPLY.test(data);
-    if (!attached || (pendingInput !== null && !reply)) {
-      pendingInput?.push({ bytes: encoded, reply, alone });
-      return;
-    }
-    enqueueInput(encoded, alone);
+    input.write(data, text);
   });
 
   // The native paste of the keys: this listener catches it in the capture
@@ -1348,8 +1173,7 @@ export function mountTerminal(
         // comment there). If this callback fires after all, it must NOT
         // acknowledge the same bytes a second time.
         if (disposed) return;
-        outputSeen = true;
-        awaitInputSign();
+        input.output();
         pendingAckBytes -= chunk.length;
         // After connection-lost the backend's pump has removed the terminal
         // entry (see `channelClosed`). An ack would be no error there but
@@ -1390,7 +1214,7 @@ export function mountTerminal(
       if (event.payload.session !== session || event.payload.open_id !== openId) return;
       channelClosed = true;
       // The buffer has no target any more.
-      pendingInput = null;
+      input.close();
       // Locking the input belongs HERE (not in `options.onConnectionLost`):
       // only `mountTerminal` holds `term`. The callback only gives the caller
       // the chance to change the visible state (the same delegation as
@@ -1408,6 +1232,9 @@ export function mountTerminal(
   // goes out as soon as both listeners are registered.
   let listenersReady = false;
   let openSent = false;
+  // IPC calls may reach Rust out of order. An earlier open that arrived
+  // after its replacement would cancel that replacement despite its new ID.
+  const target = `${options?.socket ?? "app"}/${session}`;
   const ticket =
     options?.openQueue?.enter(hostId, () => {
       // Runs synchronously in the `release()` of another view of this host;
@@ -1426,7 +1253,7 @@ export function mountTerminal(
       } finally {
         startOpen();
       }
-    }) ?? null;
+    }, target) ?? null;
   if (ticket !== null && !ticket.granted) {
     // If the caller throws already here, the error stays here too: logged,
     // not passed on. Otherwise `mountTerminal` would stop halfway and return
@@ -1439,6 +1266,10 @@ export function mountTerminal(
     } catch (error: unknown) {
       console.error("[terminal] onQueued(true) threw:", error);
     }
+  }
+
+  function closeChannel(): void {
+    void invoke("close_terminal", { hostId, session, openId, ...socketArg }).catch(() => {});
   }
 
   /** Sends `open_terminal` exactly once, as soon as slot, listeners and view
@@ -1470,10 +1301,15 @@ export function mountTerminal(
       (opened) => {
         // The answer frees the slot (spec 2026-10-19 §8.1), also for a view
         // disposed meanwhile. The backend drops its pending setup before it
-        // answers (`TerminalAttempt` in `commands.rs`); that is why the slots
+        // answers (`TerminalAttempt` in `commands/terminal.rs`); that is why the slots
         // here also limit the number of setups in the backend.
         ticket?.release();
-        if (disposed) return;
+        // IPC tasks can start out of order. Close this ID again if the
+        // earlier close ran before the backend learned of the opening.
+        if (disposed) {
+          closeChannel();
+          return;
+        }
         attached = true;
         // A refit during the opening has only fitted and reported. If it
         // changed the size, the size goes out now, exactly once. If a refit is
@@ -1481,14 +1317,7 @@ export function mountTerminal(
         // and then makes the comparison itself, and sending here as well
         // would make two calls as soon as its fit changes the size further.
         if (resizeTimer === undefined) sendSizeIfChanged();
-        if (opened?.input_waits_for_bracketed_paste && pendingInput !== null) {
-          const early = pendingInput;
-          pendingInput = early.filter(({ reply }) => !reply);
-          sendEarlyInput(early.filter(({ reply }) => reply));
-          awaitInputSign();
-        } else {
-          flushPendingInput();
-        }
+        input.attach(opened?.input_waits_for_bracketed_paste === true);
         options?.onOpened?.();
       },
       (error: unknown) => {
@@ -1496,7 +1325,7 @@ export function mountTerminal(
         ticket?.release();
         // The channel never comes into being; what was typed before has no
         // target. The message below names the opening, not the input.
-        pendingInput = null;
+        input.close();
         // Without the message the user would see an empty terminal and no
         // reason: a channel limit or an ended session would stay invisible
         // (see `onError` above). A view disposed meanwhile gets neither the
@@ -1525,7 +1354,7 @@ export function mountTerminal(
       // the tile would wait silently for ever, and its slot in the host's
       // queue would stay taken. The same case as a failed opening.
       if (!openSent) ticket?.release();
-      pendingInput = null;
+      input.close();
       if (disposed) return;
       onError?.({ kind: "open", detail: String(error) });
       options?.onOpenFailed?.();
@@ -1651,7 +1480,7 @@ export function mountTerminal(
       inputLockedByCaller = locked;
       // A lock drops what is buffered so far; unlocking only lets new input
       // through.
-      if (locked) pendingInput?.splice(0);
+      if (locked) input.discardPending();
       applyInputLock();
     },
     setHidden(value) {
@@ -1671,8 +1500,7 @@ export function mountTerminal(
     dispose() {
       disposed = true;
       offScreenReaderPref();
-      pendingInput = null;
-      window.clearTimeout(inputSignTimer);
+      input.close();
       // A view that has not sent `open_terminal` yet leaves the queue or
       // passes its granted slot on at once; after sending, only the answer
       // frees the slot (`startOpen`, spec 2026-10-19 §8.1). This comes first:
@@ -1731,7 +1559,7 @@ export function mountTerminal(
       // A view that never sent, such as a waiting one disposed before its
       // grant, has nothing to close there. Every view that has sent closes,
       // also while the answer is still pending.
-      if (openSent) void invoke("close_terminal", { hostId, session, openId, ...socketArg }).catch(() => {});
+      if (openSent) closeChannel();
       // Before `term.dispose()`: the renderer takes the canvas out of the DOM
       // then.
       releaseWebglContext(el);

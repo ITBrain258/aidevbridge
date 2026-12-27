@@ -3,7 +3,7 @@ import { AppState, type Host } from "../state/app-state";
 import { waitingKey } from "../state/attention";
 import { mountSidebar, type SidebarHandle } from "./sidebar";
 import { appVersionLine } from "../version";
-import css from "../styles.css?raw";
+import { appCss as css } from "../test-support/app-css";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn().mockResolvedValue([]) }));
 
 function host(id: string, sessions: string[] = []): Host {
@@ -284,6 +284,18 @@ describe("mountSidebar: the passphrase on a retry", () => {
       authKind: "key" as const,
     };
   }
+
+  it("drops a focused credential draft when the account changes", () => {
+    const s = new AppState();
+    s.upsertHost(failedHostWithKey("h1"));
+    const { el } = mount(s);
+    const input = el.querySelector<HTMLInputElement>("input[name=passphrase]")!;
+    input.focus();
+    input.value = "previous account";
+    input.dispatchEvent(new Event("input"));
+    s.upsertHost({ ...failedHostWithKey("h1"), user: "another-user" });
+    expect(el.querySelector<HTMLInputElement>("input[name=passphrase]")!.value).toBe("");
+  });
 
   it("offers a passphrase field for a failed host with a stored key and passes it on with Retry", () => {
     const el = document.createElement("div");
@@ -3723,6 +3735,21 @@ describe("mountSidebar: a press in the list does not move the rows", () => {
     pointer("pointercancel", window);
     vi.advanceTimersByTime(0);
     expect(shows(el, "h2/c")).toBe(true);
+  });
+
+  it("drops a pressed kill confirmation if the same host ID now targets another server", () => {
+    const s = new AppState();
+    s.upsertHost(host("h1", ["same"]));
+    const { el, h } = mount(s);
+    el.querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
+    const confirm = el.querySelector<HTMLButtonElement>(".session-confirm-kill .host-confirm-btn-danger")!;
+    pointer("pointerdown", confirm);
+    s.upsertHost({ ...host("h1", ["same"]), hostname: "new.example" });
+    expect(el.querySelector(".session-confirm-kill")).toBeNull();
+    pointer("pointerup", window);
+    confirm.click();
+    vi.advanceTimersByTime(0);
+    expect(h.onKillSession).not.toHaveBeenCalled();
   });
 
   it("only the primary button starts a press; after another one a notification redraws at once", () => {

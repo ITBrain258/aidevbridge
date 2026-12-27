@@ -4,11 +4,11 @@ import { ICON_NAMES, icon } from "./icons";
 describe("icons (UI v2 spec §13.1)", () => {
   // The set of UI v2 spec §13.1 and the icons later screens added; the header
   // of `icons.ts` names where each of those is used.
-  it("knows exactly the 25 names", () => {
+  it("includes the icons used in the interface", () => {
     expect([...ICON_NAMES].sort()).toEqual([
       "case-sensitive", "check", "chevron-down", "chevron-right", "chevron-up", "copy",
       "folder", "folder-plus", "house", "inbox",
-      "key-round", "lock", "maximize-2", "menu", "minimize-2", "panel-left-close", "panel-left-open",
+      "maximize-2", "menu", "minimize-2", "panel-left-close", "panel-left-open",
       "plus", "refresh-cw", "search", "settings", "terminal", "trash-2", "triangle-alert", "x",
     ]);
   });

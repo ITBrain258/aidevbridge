@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// @ts-nocheck -- not yet checked through checkJs (tsconfig.node.json)
 // Offline inventory only: no build, install, package modification or license election.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -32,6 +31,7 @@ function neutralPath(p) {
   }
   return relative(p);
 }
+/** @type {Array<[RegExp, string]>} */
 const homePatterns = [...homes, [root, '.']].map(([base, name]) =>
   [new RegExp(slash(base).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replaceAll('/', '[\\\\/]+'), 'gi'), name]);
 const neutral = value => typeof value === 'string' ? homePatterns.reduce((text, [pattern, name]) => text.replace(pattern, () => name), value)

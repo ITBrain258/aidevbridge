@@ -152,7 +152,9 @@
   where nobody can reach the file, remove the host in the app and add it
   again: removing it forgets the key, also for other saved hosts with the
   same address, and the next connection shows the first-contact prompt with
-  the new fingerprint.
+  the new fingerprint. If you left setup before saving the host, you can
+  choose "Remove old key" during setup after a mismatch. Verify the new
+  fingerprint before you accept it.
   Wildcard and negated host patterns are not evaluated, and CA trust
   (`@cert-authority`) is not supported. A `@revoked` line with a wildcard,
   negated or hashed host field makes the app reject that key for every host

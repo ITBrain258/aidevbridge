@@ -1,4 +1,3 @@
-// @ts-nocheck -- not yet checked through checkJs (tsconfig.node.json)
 // Renders the images for the README, GitHub and the store listing from the
 // real UI with sample data (`scenes.mjs`), without a host and without the
 // backend (`tauri-stub.js`):
@@ -28,7 +27,7 @@ const version = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).ver
 
 function tagCommit() {
   try {
-    return execFileSync("git", ["rev-parse", "--short", `v${version}^{commit}`], { cwd: root, encoding: "utf8" }).trim();
+    return execFileSync("git", ["rev-parse", "--verify", "--quiet", "--short", `v${version}^{commit}`], { cwd: root, encoding: "utf8" }).trim();
   } catch {
     return execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
   }

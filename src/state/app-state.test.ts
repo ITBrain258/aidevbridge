@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
 import { AppState, sessionKey, type Host } from "./app-state";
 import { MAX_TILES, MAX_TILES_PER_HOST } from "./tile-assignment";
@@ -217,6 +218,20 @@ describe("AppState", () => {
     s.closeTile(opened.tileId);
     expect(s.tiles).toEqual([]);
     expect(s.hosts[0].sessions[0].open).toBe(false);
+  });
+
+  it("refuses a missing session before allocating or replacing a tile", () => {
+    const state = new AppState();
+    state.upsertHost(host("h", ["working", "gone"]));
+    state.openSession("h", "working");
+    const focused = state.focusedTile;
+    state.setSessions("h", ["working"]);
+    expect(state.openSession("h", "gone")).toEqual({ kind: "missing" });
+    expect(state.replaceFocusedTile("h", "gone")).toEqual({ kind: "missing" });
+    expect(state.replaceFocusedTile("h", "working", "default")).toEqual({ kind: "missing" });
+    expect(state.tiles.map((tile) => tile.sessionKey)).toEqual(["h/working"]);
+    expect(state.focusedTile).toBe(focused);
+    expect(state.hosts[0].sessions[0].open).toBe(true);
   });
 
   // `closeTile` has to clear `inputLocked` as well: a new session list keeps
@@ -1547,6 +1562,17 @@ describe("AppState: unbound sessions and the switch", () => {
     s.setSessionRecords("h1", [{ name: "grouped", sessionId: 3 }], 1, "default");
     s.restoreTiles([{ hostId: "h1", name: "grouped", socket: "default" as const }], () => 0);
     expect(s.tiles).toEqual([]);
+  });
+
+  it("dismisses a default socket error when hidden even when the list never loaded", () => {
+    const s = new AppState();
+    s.upsertHost(host("h1"));
+    s.setSessionListError("h1", { message: "failed" }, "default");
+    const notified = vi.fn();
+    s.subscribe(notified);
+    s.clearSocket("h1", "default");
+    expect(s.sessionListForHost("h1", "default").error).toBeNull();
+    expect(notified).toHaveBeenCalledOnce();
   });
 
   it("with the switch off, removes the sessions of the default socket without counting its list as loaded", () => {

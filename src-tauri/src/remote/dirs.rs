@@ -396,27 +396,42 @@ mod tests {
     // invisible while all the other tests are green.
     // -----------------------------------------------------------------
 
-    fn tmpdir(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("ab_dirs_{name}"));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
+    /// Each run owns a newly created folder. A collision fails creation and
+    /// leaves the other folder alone, including concurrent test processes.
+    struct TempDir(std::path::PathBuf);
+
+    impl std::ops::Deref for TempDir {
+        type Target = std::path::Path;
+
+        fn deref(&self) -> &Self::Target {
+            &self.0
+        }
     }
 
-    /// Where a POSIX `sh` is looked for, in this order.
-    ///
-    /// The two fixed paths are no luxury: Git for Windows puts `sh.exe` in
-    /// `Git\usr\bin` and `Git\bin`, but its installer adds only `Git\cmd` to
-    /// the PATH, and there is no `sh` there. Started from a PowerShell,
-    /// `Command::new("sh")` finds nothing; from a Git Bash it does. Without
-    /// this fallback, whether this block runs at all would depend on the shell
-    /// `cargo test` was started from, and a skipped test looks like a passed
-    /// one in the report.
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn tmpdir(name: &str) -> TempDir {
+        let path = std::env::temp_dir().join(format!(
+            "aidevbridge_dirs_{name}_{:032x}",
+            rand::random::<u128>()
+        ));
+        std::fs::create_dir(&path).unwrap();
+        TempDir(path)
+    }
+
+    #[cfg(windows)]
     const SH_CANDIDATES: &[&str] = &[
-        "sh",
         r"C:\Program Files\Git\usr\bin\sh.exe",
         r"C:\Program Files\Git\bin\sh.exe",
+        "sh",
     ];
+
+    #[cfg(not(windows))]
+    const SH_CANDIDATES: &[&str] = &["sh"];
 
     /// Runs `script()` through a real `sh` against `path`: the same call form
     /// as on the VM (`sh -c <script> sh <path>`), only without SSH in
@@ -433,8 +448,18 @@ mod tests {
 
     /// The same for any script of this module and its positional arguments.
     fn run_sh_with(script: &str, args: &[&str]) -> Option<String> {
+        let home = tmpdir("home");
+        std::fs::create_dir(home.join("home-marker")).unwrap();
         for prog in SH_CANDIDATES {
-            match std::process::Command::new(prog)
+            let mut command = std::process::Command::new(prog);
+            // PowerShell typically has Git\cmd on PATH. The external mkdir
+            // used by this script lives beside Git's POSIX utilities.
+            #[cfg(windows)]
+            if std::path::Path::new(prog).is_absolute() {
+                command.env("PATH", r"C:\Program Files\Git\usr\bin");
+            }
+            match command
+                .env("HOME", &*home)
                 .arg("-c")
                 .arg(script)
                 .arg("sh")
@@ -473,7 +498,8 @@ mod tests {
 
     #[test]
     fn the_script_reports_a_missing_directory_as_notfound() {
-        let d = tmpdir("fehlt").join("gibtesnicht");
+        let parent = tmpdir("fehlt");
+        let d = parent.join("gibtesnicht");
         let Some(out) = run_script(&d) else { return };
         assert!(matches!(parse(&out), Err(ListError::NotFound)));
     }
@@ -496,7 +522,7 @@ mod tests {
             "aufgeloester Pfad muss absolut sein: {}",
             l.path
         );
-        assert!(!l.path.is_empty());
+        assert_eq!(l.entries, ["home-marker"]);
     }
 
     // -----------------------------------------------------------------
@@ -629,7 +655,7 @@ mod tests {
         assert_eq!(parse_create(&out), Ok(()), "Antwort: {out:?}");
         assert!(d.join("neu").is_dir());
         assert_eq!(
-            std::fs::read_dir(&d).unwrap().count(),
+            std::fs::read_dir(&*d).unwrap().count(),
             1,
             "es darf nichts ausser dem einen Ordner entstehen"
         );
@@ -670,7 +696,7 @@ mod tests {
             assert!(d.join(name).is_dir(), "{name:?} fehlt");
         }
         assert_eq!(
-            std::fs::read_dir(&d).unwrap().count(),
+            std::fs::read_dir(&*d).unwrap().count(),
             names.len(),
             "kein Name darf etwas Zweites angelegt haben"
         );
@@ -748,8 +774,7 @@ mod tests {
             let out = run_create(&locked, "neu").expect("sh war eben noch da");
             let existing = run_create(&locked, "vorhanden").expect("sh war eben noch da");
 
-            // Restored before the assertions, so that `tmpdir` can delete the
-            // folder again on the next run.
+            // Restore permissions so the temporary folder can be cleaned up.
             std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
 
             assert_eq!(parse_create(&out), Err(CreateError::PermissionDenied));

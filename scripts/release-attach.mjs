@@ -6,13 +6,14 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { isUploadedAsset } from './release-latest.mjs';
 
 const ensure = (condition, message) => { if (!condition) throw new Error(message); };
 const SHA256 = /^[a-f0-9]{64}$/;
 const sha256Of = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 
 // groups: for each platform the files of the new build, { name, sha256, path }.
-// assets: the files on the release, { name, digest }, with digest
+// assets: the files on the release, { name, state, digest }, with digest
 // "sha256:<hex>" or null (GitHub does not keep a digest for every asset).
 //
 // The decision is made per group, because the release text names the hashes
@@ -45,7 +46,14 @@ export function attachPlan({ groups, assets }) {
       seen.add(file.name);
     }
   }
-  const published = new Map(assets.map(item => [item.name, typeof item.digest === 'string' ? item.digest : null]));
+  const published = new Map();
+  for (const item of assets) {
+    if (!seen.has(item.name)) continue;
+    // An unfinished asset occupies the name but cannot complete the release.
+    // Do not skip its whole platform or try to overwrite the file.
+    ensure(isUploadedAsset(item), `${item.name} upload is incomplete. Check the release, remove the unfinished upload if it has stopped and rerun the publish job.`);
+    published.set(item.name, typeof item.digest === 'string' ? item.digest : null);
+  }
   const upload = [], notes = [], skipped = [], conflicts = [];
   const sameBytes = file => published.get(file.name)?.toLowerCase() === `sha256:${file.sha256}`;
   for (const { name: group, files } of groups) {

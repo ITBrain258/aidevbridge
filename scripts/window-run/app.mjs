@@ -2,10 +2,12 @@
 // sockets and its own WebView2 profile, driven through DevTools with real
 // mouse and key events.
 import { execFile, spawn } from "node:child_process";
-import { existsSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
+import { closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { attachPage, connectBrowser } from "../headless-browser.mjs";
+import { runKnownHosts } from "./host.mjs";
 
 /** @param {number} ms @returns {Promise<void>} */
 export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -21,6 +23,32 @@ export function isDebugBuild(program) {
   const subsystem = header + 4 + 20 + 68;
   if (program.length < subsystem + 2 || program.toString("latin1", header, header + 4) !== "PE\0\0") return false;
   return program.readUInt16LE(subsystem) === 3;
+}
+
+/** Older debug builds ignored the host file override and wrote to the
+ * user's SSH folder. Check before host setup and again before each start.
+ * @param {Buffer} program */
+export function assertWindowBuild(program) {
+  if (!isDebugBuild(program)) throw new Error("the window run needs a debug build with isolated settings and sessions");
+  if (!program.includes("AIDEVBRIDGE_KNOWN_HOSTS")) throw new Error("rebuild the debug app with AIDEVBRIDGE_KNOWN_HOSTS support");
+}
+
+/** Strip inherited test settings (including the old migration path and
+ * passwords). Windows treats environment names as case insensitive.
+ * @param {string} dir @param {{app:string, plain:string}} sockets
+ * @param {NodeJS.ProcessEnv} inherited @returns {NodeJS.ProcessEnv} */
+export function windowRunEnvironment(dir, sockets, inherited) {
+  const clean = Object.fromEntries(Object.entries(inherited).filter(([name]) =>
+    !/^(?:AIDEVBRIDGE_|WEBVIEW2_USER_DATA_FOLDER$|WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS$)/i.test(name)));
+  return {
+    ...clean,
+    AIDEVBRIDGE_SETTINGS_DIR: join(dir, "settings"),
+    AIDEVBRIDGE_KNOWN_HOSTS: runKnownHosts(dir).file,
+    AIDEVBRIDGE_TMUX_SOCKET: sockets.app,
+    AIDEVBRIDGE_TMUX_DEFAULT_SOCKET: sockets.plain,
+    WEBVIEW2_USER_DATA_FOLDER: join(dir, "webview2"),
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=0",
+  };
 }
 
 /** Runs in the page: what the steps look for. Only what is on screen and not
@@ -84,44 +112,53 @@ const IN_PAGE = `window.windowRun = (() => {
 
 /** @typedef {Awaited<ReturnType<typeof startApp>>} App */
 
+/** Close the parent's copies of the log handles as soon as the child owns
+ * them, so the folder is removable even after a restart.
+ * @param {string} exe @param {string} dir @param {NodeJS.ProcessEnv} env */
+function launch(exe, dir, env) {
+  const logs = [];
+  try {
+    for (const name of ["stdout.txt", "stderr.txt"]) logs.push(openSync(join(dir, name), "a"));
+    return spawn(exe, [], { cwd: dir, env, stdio: ["ignore", ...logs] });
+  } finally {
+    for (const fd of logs) closeSync(fd);
+  }
+}
+
 /** Starts the app and waits for its page.
  * @param {{ exe: string, dir: string, sockets: { app: string, plain: string }, onProblem: (text: string) => void }} options */
 export async function startApp({ exe, dir, sockets, onProblem }) {
-  // A release build ignores the test folder and sockets: it would connect to
-  // the user's own hosts and open the user's own sessions.
-  if (!isDebugBuild(readFileSync(exe))) throw new Error(`${exe} is not a debug build; it would run with your own settings and sessions`);
-  const profile = join(dir, "webview2");
-  const portFile = join(profile, "EBWebView", "DevToolsActivePort");
+  assertWindowBuild(readFileSync(exe));
+  const env = windowRunEnvironment(dir, sockets, process.env);
+  const portFile = join(env.WEBVIEW2_USER_DATA_FOLDER, "EBWebView", "DevToolsActivePort");
   rmSync(portFile, { force: true });
-  // The window-state plugin writes the size of the window into the folder of
-  // the installed app, whatever AIDEVBRIDGE_SETTINGS_DIR says.
-  const windowState = join(process.env.APPDATA ?? "", "io.github.itbrain258.aidevbridge", ".window-state.json");
-  const windowBefore = existsSync(windowState) ? readFileSync(windowState) : null;
-  const child = spawn(exe, [], {
-    cwd: dir,
-    env: {
-      ...process.env,
-      AIDEVBRIDGE_SETTINGS_DIR: join(dir, "settings"),
-      AIDEVBRIDGE_TMUX_SOCKET: sockets.app,
-      AIDEVBRIDGE_TMUX_DEFAULT_SOCKET: sockets.plain,
-      WEBVIEW2_USER_DATA_FOLDER: profile,
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=0",
-    },
-    stdio: ["ignore", openSync(join(dir, "stdout.txt"), "a"), openSync(join(dir, "stderr.txt"), "a")],
-  });
-  const readPort = () => (existsSync(portFile) ? readFileSync(portFile, "utf8").split("\n")[0].trim() : "");
-  for (let i = 0; i < 200 && !readPort() && child.exitCode === null; i++) await sleep(100);
-  if (!readPort()) {
-    child.kill();
-    throw new Error("the app opened no DevTools port within 20 s (stderr.txt)");
+  const child = launch(exe, dir, env);
+  await once(child, "spawn");
+  let browser;
+  try {
+    const readPort = () => (existsSync(portFile) ? readFileSync(portFile, "utf8").split("\n")[0].trim() : "");
+    for (let i = 0; i < 200 && !readPort() && child.exitCode === null; i++) await sleep(100);
+    const port = readPort();
+    if (!port) throw new Error("the app opened no DevTools port within 20 s (stderr.txt)");
+    browser = await connectBrowser(port, (method, params) => {
+      if (method === "Runtime.exceptionThrown") onProblem(params.exceptionDetails.exception?.description ?? params.exceptionDetails.text);
+      if (method === "Runtime.consoleAPICalled" && params.type === "error") onProblem(params.args.map((/** @type {any} */ arg) => arg.value ?? arg.description).join(" "));
+      // A debug build opens the devtools, and these ask the page for a file of
+      // their own.
+      if (method === "Log.entryAdded" && params.entry.level === "error" && !params.entry.text.includes("/com.chrome.devtools.json")) onProblem(`${params.entry.source}: ${params.entry.text}`);
+    });
+    return await attachWindow(child, browser);
+  } catch (error) {
+    // The caller has no app handle until attachWindow succeeds.
+    if (child.exitCode === null) child.kill();
+    browser?.disconnect();
+    throw error;
   }
-  const browser = await connectBrowser(readPort(), (method, params) => {
-    if (method === "Runtime.exceptionThrown") onProblem(params.exceptionDetails.exception?.description ?? params.exceptionDetails.text);
-    if (method === "Runtime.consoleAPICalled" && params.type === "error") onProblem(params.args.map((/** @type {any} */ arg) => arg.value ?? arg.description).join(" "));
-    // A debug build opens the devtools, and these ask the page for a file of
-    // their own.
-    if (method === "Log.entryAdded" && params.entry.level === "error" && !params.entry.text.includes("/com.chrome.devtools.json")) onProblem(`${params.entry.source}: ${params.entry.text}`);
-  });
+}
+
+/** @param {import("node:child_process").ChildProcess} child
+ * @param {Awaited<ReturnType<typeof connectBrowser>>} browser */
+async function attachWindow(child, browser) {
   let target;
   for (let i = 0; i < 100 && !target; i++) {
     const { targetInfos } = await browser.send("Target.getTargets");
@@ -210,17 +247,16 @@ export async function startApp({ exe, dir, sockets, onProblem }) {
       const { data } = await page.send("Page.captureScreenshot", { format: "png" });
       writeFileSync(file, Buffer.from(data, "base64"));
     },
-    /** Closes the window as a user does, so that the app saves its state. */
     /** Closes the window as its close button does; `true` when the app then
      * ended by itself and without an error. */
     async close() {
-      await promisify(execFile)("powershell.exe", ["-NoProfile", "-Command", `(Get-Process -Id ${child.pid}).CloseMainWindow()`]).catch(() => {});
+      if (child.exitCode === null) {
+        await promisify(execFile)("powershell.exe", ["-NoProfile", "-Command", `(Get-Process -Id ${child.pid}).CloseMainWindow()`], { windowsHide: true }).catch(() => {});
+      }
       for (let i = 0; i < 50 && child.exitCode === null; i++) await sleep(100);
       const clean = child.exitCode === 0;
       if (child.exitCode === null) child.kill();
       browser.disconnect();
-      if (windowBefore && existsSync(windowState)) writeFileSync(windowState, windowBefore);
-      else rmSync(windowState, { force: true });
       return clean;
     },
   };

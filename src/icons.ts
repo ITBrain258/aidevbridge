@@ -4,12 +4,12 @@
 // search bar (`chevron-up`, `case-sensitive`), the compact view (`menu`), the
 // sidebar (`panel-left-close`, `panel-left-open`), the tree in the "New
 // session" dialog (`folder`, `folder-plus`, `house`) and the finished
-// sessions (`inbox`): 25 icons.
+// sessions (`inbox`): 23 icons.
 // `icon(name, size)` returns a decorative SVG in currentColor with a stroke
 // width of 1.75; by UI v2 spec §13.2 each icon stands next to text, or the
 // button around it carries `title` and `aria-label`.
 
-export const ICON_NAMES = ["plus","settings","chevron-right","chevron-down","maximize-2","minimize-2","x","search","refresh-cw","copy","triangle-alert","check","terminal","key-round","lock","trash-2","chevron-up","case-sensitive","menu","panel-left-close","panel-left-open","folder","folder-plus","house","inbox"] as const;
+export const ICON_NAMES = ["plus","settings","chevron-right","chevron-down","maximize-2","minimize-2","x","search","refresh-cw","copy","triangle-alert","check","terminal","trash-2","chevron-up","case-sensitive","menu","panel-left-close","panel-left-open","folder","folder-plus","house","inbox"] as const;
 export type IconName = (typeof ICON_NAMES)[number];
 
 const PATHS: Record<IconName, string> = {
@@ -26,8 +26,6 @@ const PATHS: Record<IconName, string> = {
   "triangle-alert": "<path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\" /><path d=\"M12 9v4\" /><path d=\"M12 17h.01\" />",
   "check": "<path d=\"M20 6 9 17l-5-5\" />",
   "terminal": "<path d=\"M12 19h8\" /><path d=\"m4 17 6-6-6-6\" />",
-  "key-round": "<path d=\"M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z\" /><circle cx=\"16.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\" />",
-  "lock": "<rect width=\"18\" height=\"11\" x=\"3\" y=\"11\" rx=\"2\" ry=\"2\" /><path d=\"M7 11V7a5 5 0 0 1 10 0v4\" />",
   "trash-2": "<path d=\"M10 11v6\" /><path d=\"M14 11v6\" /><path d=\"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6\" /><path d=\"M3 6h18\" /><path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\" />",
   "chevron-up": "<path d=\"m18 15-6-6-6 6\" />",
   "case-sensitive": "<path d=\"m2 16 4.039-9.69a.5.5 0 0 1 .923 0L11 16\" /><path d=\"M22 9v7\" /><path d=\"M3.304 13h6.392\" /><circle cx=\"18.5\" cy=\"12.5\" r=\"3.5\" />",

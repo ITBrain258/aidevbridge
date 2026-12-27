@@ -888,8 +888,8 @@ open from them and from point 7 of the status.
 2. **Windows contrast theme.**
    Expected: the host of the focused tile has a dashed outline; the brand, the
    waiting counter, the pills and the head of the lane are readable without
-   their fills. Known and not a finding: filled signs drop out, so in the row
-   of the focused tile only "Idle" and "Unknown" stay visible.
+   their fills. Check that the filled status shapes and the three busy dots
+   stay visible in the system foreground color.
 3. **Narrator.** Go through the first run, the sidebar and Appearance.
    Expected: read aloud are the sentence of the host key prompt, the heading
    with the result of the host check, the sentence under "Show tmux

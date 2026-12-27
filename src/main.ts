@@ -26,7 +26,6 @@ import {
   sessionKeyOf,
   socketOf,
   type Host,
-  type HostSettings,
   type NewSessionBlock,
   type OpenResult,
   type Session,
@@ -40,7 +39,8 @@ import {
 import { createSelfRepair, type RepairOutcome } from "./state/self-repair";
 import { createSessionLists, sessionListError, type SessionConnection } from "./state/session-lists";
 import { createHostReconnector, isRetryableConnectError, type ReconnectAttemptResult } from "./state/reconnect";
-import { connectInOrder, createWorkspaceSync, withRecentDir } from "./state/workspace";
+import { connectInOrder, createWorkspaceSync, targetsMatch, withRecentDir, workspaceTargets } from "./state/workspace";
+import { hostFromEntry, saveHostEdit } from "./host-edit";
 import { installKeyboard } from "./keyboard";
 import { focusableElements, mountDialogShell } from "./views/dialog";
 import { mountSidebar, type KillTarget } from "./views/sidebar";
@@ -50,8 +50,6 @@ import { mountGrid, type GridHandle } from "./views/grid";
 import { mountFirstRun, type FirstRunHandle, type FirstRunOptions } from "./views/first-run";
 import { mountHostForm, storedAuthChoice, type AuthChoice, type HostFormValue } from "./views/host-form";
 import {
-  changesConnection,
-  editHost,
   mountSessionDialog,
   reconnectSecret,
   type SessionDialogHandle,
@@ -79,6 +77,7 @@ import { mountTouchKeysBar, type TouchKeysBarHandle } from "./views/touch-keys-b
 const NEW_SESSION_BLOCKED: Record<NewSessionBlock, TranslationKey> = {
   shell_stdout: "sessionDialog.shellOutput",
   windows_host: "sessionDialog.windowsHost",
+  unsupported_psmux: "sessionDialog.unsupportedPsmux",
 };
 
 function required<T extends HTMLElement>(id: string): T {
@@ -109,54 +108,6 @@ function collectElements(): Elements {
 // dialog shell in `views/dialog.ts`. It is passed on so that `main.test.ts`
 // can keep importing it from here.
 export { focusableElements };
-
-/** Matches `HostEntry` (`views/types.ts`, Rust `settings::HostEntry`).
- * `tmux_socket` and `history_limit` are taken over as they are:
- * `update_host_impl` writes a value that is set (`Some`) and keeps the stored
- * one on `None`, so a loaded host passes its stored values unchanged through
- * `editHost` (`session-dialog.ts`). `state` always starts at
- * `"disconnected"`: `list_hosts` only reads `settings.toml` and opens no
- * connection. */
-function hostFromEntry(entry: HostEntry): Host {
-  return {
-    id: entry.id,
-    ...settingsFromEntry(entry),
-    state: "disconnected",
-    error: null,
-    errorCode: null,
-    sessions: [],
-    expanded: false,
-    // Empty means the home directory: the remote script sets `d=$HOME` for
-    // an empty path (`remote/dirs.rs`), and the tree resolves it and reports
-    // it back to the session dialog. Not `/tmp`: no login starts there, it is
-    // world-writable, and many systems empty it on reboot.
-    //
-    // Only the START value: once a session has been created, `host.lastCwd`
-    // holds the directory this host used last in this run (see
-    // `rememberSessionDir` below). Across a restart the workspace holds it
-    // (`dirs[host].last`, UX spec §7.6); only without both does the dialog
-    // start in the home directory.
-    lastCwd: "",
-    runtimeId: null,
-  };
-}
-
-/** The stored fields of a `HostEntry` in the shape of `AppState`, for
- * `hostFromEntry` and for `updateHostSettings` after a saved edit (UX spec
- * §7.7). */
-function settingsFromEntry(entry: HostEntry): HostSettings {
-  return {
-    label: entry.label,
-    hostname: entry.hostname,
-    user: entry.user,
-    port: entry.port,
-    keyPath: entry.key_path,
-    authKind: entry.auth_kind,
-    tmuxSocket: entry.tmux_socket,
-    historyLimit: entry.history_limit,
-    showDefaultSocket: entry.show_default_socket ?? true,
-  };
-}
 
 /* Two separate ID spaces meet here: `list_hosts`, `add_host`, `update_host`
  * and `remove_host` know a host by the `id` stored in `settings.toml`;
@@ -259,7 +210,10 @@ export function main(): void {
     state,
     // `uiSettings` and `sidebarCollapsed` are declared further down; both are
     // used only after `start`.
-    write: (snapshot) => uiSettings.write({ workspace: snapshot }).then(() => {}),
+    write: (snapshot) => uiSettings.write({
+      workspace: snapshot, workspace_targets: workspaceTargets(state.hosts),
+    }).then(() => {}),
+    onTargetConflict: () => showGlobalError(t("workspace.targetsChanged")),
     sidebarCollapsed: () => sidebarCollapsed,
     setSidebarCollapsed: (collapsed) => setSidebarCollapsed(collapsed),
   });
@@ -1100,7 +1054,7 @@ export function main(): void {
   }
 
   /** Disconnects a host and clears everything that depends on its
-   * connection. `keepTiles`: its tiles stay (an edit with a reconnect, UX
+   * connection. `keepTiles`: its tiles stay (an authentication edit, UX
    * spec §7.7); the grid locks them until the new connection attaches them
    * again the usual way, and the new session list clears a session that no
    * longer exists by then. */
@@ -1155,6 +1109,12 @@ export function main(): void {
     }
   }
 
+  function forgetTarget(hostId: string): void {
+    hostsConnectedWithSecret.delete(hostId);
+    hostProbesInFlight.delete(hostId);
+    sessionLists.forget(hostId);
+  }
+
   async function onRemoveHost(hostId: string): Promise<void> {
     const host = state.hosts.find((h) => h.id === hostId);
     if (!host || hostChangesInFlight.has(hostId)) return;
@@ -1163,11 +1123,12 @@ export function main(): void {
     // Keep its generation on failure so a late connect can never become current.
     onDisconnectHost(hostId);
     try {
-      await invoke("remove_host", { id: hostId });
+      await invoke("remove_host", {
+        id: hostId,
+        expected: { hostname: host.hostname, port: host.port, user: host.user },
+      });
       connectGenerationByHostId.delete(hostId);
-      hostsConnectedWithSecret.delete(hostId);
-      hostProbesInFlight.delete(hostId);
-      sessionLists.forget(hostId);
+      forgetTarget(hostId);
       state.removeHost(hostId);
       workspaceSync.hostRemoved(hostId);
     } catch (error) {
@@ -1324,6 +1285,7 @@ export function main(): void {
           // comment of `session-dialog.ts`), and only after a successful
           // creation (`rememberSessionDir`).
           closeDialog();
+          if (!state.hosts.includes(host)) return;
           void createSession(hostId, cwd, name);
         },
         onCancel: () => closeDialog(),
@@ -1383,14 +1345,9 @@ export function main(): void {
         const session = await invoke<string>("create_session", { hostId: runtimeId, cwd, name });
         // Before the guard: the session exists on the host, even if the
         // connection has changed meanwhile.
-        rememberSessionDir(hostId, cwd);
+        if (state.hosts.includes(connection.host)) rememberSessionDir(hostId, cwd);
         if (!isCurrentConnection(connection)) return;
-        // The order is binding: `list_sessions` MUST run before
-        // `openSession`. `AppState.openSession` creates the tile in any case,
-        // but marks as open only a session ALREADY in `host.sessions`;
-        // otherwise `resolveSession` (`grid.ts`) would not find the new
-        // session, and `reconcile()` would mount no terminal at all: a tile
-        // with a `sessionKey` but nothing to show.
+        // A session may have ended already. Open only what the list confirms.
         let listed: SessionListDto;
         const read = beginListRead(hostId, connection);
         try {
@@ -1409,6 +1366,10 @@ export function main(): void {
         writeSessionRecords(hostId, listed);
         workspaceSync.beforeUserOpen();
         const opened = state.openSession(hostId, session);
+        if (opened.kind === "missing") {
+          showGlobalError(t("session.noLongerListed", { name: session, host: connection.host.label }));
+          return;
+        }
         if (opened.kind === "limit") {
           showTileLimit(opened);
           return;
@@ -1435,7 +1396,7 @@ export function main(): void {
           return;
         }
         const message = String((error as { message?: unknown } | null)?.message ?? error);
-        if (kind === "shell_stdout" || kind === "windows_host") {
+        if (kind === "shell_stdout" || kind === "windows_host" || kind === "unsupported_psmux") {
           // The backend checked before creating and created nothing: the
           // shell writes to stdout, or the app does not work with the host's
           // system yet. The list did not know yet (right after connecting,
@@ -1538,43 +1499,18 @@ export function main(): void {
    * then reconnected, or else the message for the dialog. */
   type EditOutcome = { saved: true; reconnect: boolean } | { saved: false; error: string };
 
-  /** Saves an edit (UX spec §7.7). Saving comes FIRST: `update_host` only
-   * writes settings.toml and touches no connection. If it fails, nothing is
-   * disconnected: the connection, the tiles and a running reconnect series
-   * stay, and a new "Save" goes like the first.
-   *
-   * Only after success does it matter what changed. Only the name: nothing
-   * else happens, and a running reconnect series (§5.4) goes on. Connection
-   * fields (`changesConnection`) on a host that wants a connection
-   * (connected, connecting, failed or in its reconnect series): the series
-   * ends, the host is disconnected, its tiles stay locked, and `onEditHost`
-   * connects it once with the new values. This is not a disconnect by the user:
-   * the host stays in `connected` (§7.1). A disconnected host is only
-   * saved. */
   async function submitEdit(host: Host, values: HostFormValue): Promise<EditOutcome> {
     if (!state.hosts.includes(host) || hostChangesInFlight.has(host.id)) {
       return { saved: false, error: t("hostForm.editFailed", { label: host.label, message: t("hostForm.editBusy") }) };
     }
-    const connectionChanged = changesConnection(host, values);
-    const showedDefault = host.showDefaultSocket !== false;
     hostChangesInFlight.set(host.id, { keepsConnection: true });
     try {
-      const saved = await editHost(host, values);
-      // In place, not `upsertHost`: the same object, so that jobs of this
-      // host in flight (session list, status poll) still recognize it as
-      // theirs. Before the disconnect, so that the reconnect reads the new
-      // values.
-      state.updateHostSettings(host.id, settingsFromEntry(saved));
-      // The state of NOW: if the user disconnected during the save (Escape,
-      // then "Disconnect"), the edit is only saved.
-      const reconnect = connectionChanged && host.state !== "disconnected";
-      if (reconnect) onDisconnectHost(host.id, true);
-      // Standard-socket spec 2026-10-25 §10, item 1: the switch applies at
-      // once. A connected host loads its list again; when it is off, the
-      // default socket's sessions disappear with their tiles.
-      else if (showedDefault !== (host.showDefaultSocket !== false) && host.state === "connected") {
-        void refreshSessions(host.id);
-      }
+      const reconnect = await saveHostEdit(host, values, {
+        state, workspaceSync, disconnectHost: onDisconnectHost, forgetTarget, refreshSessions,
+        cancelDefaultOpen(hostId) {
+          if (sessionsAfterConnect.get(hostId)?.socket === "default") sessionsAfterConnect.delete(hostId);
+        },
+      });
       return { saved: true, reconnect };
     } catch (error) {
       // The sentence names the reason, because it is also shown in the
@@ -1704,6 +1640,10 @@ export function main(): void {
     const result = request.replace
       ? state.replaceFocusedTile(hostId, name, socket)
       : state.openSession(hostId, name, socket);
+    if (result.kind === "missing") {
+      showGlobalError(t("session.noLongerListed", { name, host: host.label }));
+      return;
+    }
     if (result.kind === "limit") {
       showTileLimit(result);
       return;
@@ -1771,7 +1711,8 @@ export function main(): void {
       // nothing waits for it either.
       const current = state.hosts.find((candidate) => candidate.id === hostId);
       const pending = sessionsAfterConnect.get(hostId);
-      if (result.kind === "superseded" && current?.state !== "connecting" && pending?.name === name && pending.socket === socket) {
+      if (current === host && result.kind === "superseded" && current.state !== "connecting" &&
+        pending?.name === name && pending.socket === socket) {
         sessionsAfterConnect.delete(hostId);
       }
     });
@@ -1792,6 +1733,7 @@ export function main(): void {
     const result = wanted.replace
       ? state.replaceFocusedTile(hostId, wanted.name, wanted.socket)
       : state.openSession(hostId, wanted.name, wanted.socket);
+    if (result.kind === "missing") return;
     if (result.kind === "limit") {
       showTileLimit(result);
       return;
@@ -2014,11 +1956,15 @@ export function main(): void {
    * quick open with "New session" (§7.9). The items are a snapshot of
    * now. */
   function showQuickOpen(initialQuery?: string): void {
+    const targets = new Map(state.hosts.map((host) => [host.id, host]));
     openQuickOpen({
       openDialog,
       items: quickOpenItems(state, quickOpenLabels()),
       initialQuery,
-      onRun: runQuickOpenItem,
+      onRun: (item, request) => {
+        if (item.kind !== "action" && !state.hosts.some((host) => host === targets.get(item.hostId))) return;
+        runQuickOpenItem(item, request);
+      },
     });
   }
 
@@ -2296,8 +2242,19 @@ export function main(): void {
     // that sign in with a key or ssh-agent, at most three at a time; the
     // saved tiles take their places as each host's list arrives. Without an
     // answer the app starts empty and never writes the workspace in this run.
-    const stored = await storedSettings;
-    if (!stored) return;
+    let stored = await storedSettings;
+    if (!stored || backgroundStopped) return;
+    // The host list and workspace are independent reads. When a target
+    // changed between them, try once to obtain a matching snapshot. Never
+    // restore or overwrite a workspace whose IDs point to other accounts.
+    if (stored.targets && !targetsMatch(entries, stored.targets)) {
+      stored = await uiSettings.load();
+      if (backgroundStopped) return;
+      if (!stored?.targets || !targetsMatch(entries, stored.targets)) {
+        showGlobalError(t("workspace.targetsChanged"));
+        return;
+      }
+    }
     void connectInOrder(workspaceSync.start(stored.workspace, stored.restore), connectRestoredHost);
   }
 }

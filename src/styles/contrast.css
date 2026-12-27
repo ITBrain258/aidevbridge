@@ -1,0 +1,81 @@
+/* ===== Contrast mode (UX spec §11) =========================================
+   In Windows contrast mode the browser replaces the surface and line
+   colours with the system colours, and `box-shadow` drops out. A selection
+   that lives only from its tint would then be invisible. System colours
+   stand only in this block (styles.test.ts).
+
+   The selection is an outline in `Highlight`, inside, but DASHED: the
+   browser draws the focus ring here in Highlight and solid as well, and
+   focus and selection can stand on different rows (the pointer of the
+   list against `aria-current`). `:where()` keeps the selection without
+   specificity: when the focus is on a chosen element, the focus ring wins
+   (the tab, the session row, the theme card with its tick). */
+@media (forced-colors: active) {
+  :where(.settings-tab[aria-selected="true"], .row-session[aria-current="true"], .sb-rail-host[aria-current="true"], .quick-open-option[aria-selected="true"], .theme-card:has(input:checked), .dir-row[aria-current="true"]) {
+    outline: var(--ab-focus-w) dashed Highlight;
+    outline-offset: -2px;
+  }
+
+  /* System text on the system surface keeps filled shapes visible.
+     The busy mark also needs its two outer dots. */
+  .ind-on,
+  .ag-waiting,
+  .ag-busy,
+  .ag-ended {
+    forced-color-adjust: none;
+    background-color: CanvasText;
+  }
+
+  .ag-busy {
+    box-shadow: -4px 0 0 CanvasText, 4px 0 0 CanvasText;
+  }
+
+  /* Swatches and the small windows of the theme cards show colours --
+     without their own surfaces they would all look the same. */
+  .accent-dot,
+  .theme-preview {
+    forced-color-adjust: none;
+  }
+
+  /* The accent swatch already draws its selection as an outline; colour and
+     stroke follow the same language as above (selection dashed), because
+     the swatch itself keeps its colour. */
+  .accent-option:has(input:checked) .accent-dot {
+    outline-color: Highlight;
+    outline-style: dashed;
+  }
+
+  /* The line of the drag handle is a surface and would otherwise
+     disappear. */
+  .sb-resize:hover,
+  .sb-resize--dragging {
+    background-color: Highlight;
+  }
+
+  .tile-split:hover::after,
+  .tile-split--dragging::after {
+    background-color: Highlight;
+  }
+
+  /* The outline of a tile is transparent at rest, and here the browser
+     draws it all the same: without a rule of its own the focused tile looks
+     like the others. */
+  .tile.focused {
+    outline-color: Highlight;
+    outline-style: dashed;
+  }
+
+  /* Here the browser puts every text on an opaque plate as high as its font.
+     The plate of the reason would cut into the letters of the name above it;
+     a positioned name is painted after it. */
+  .row-lane-main {
+    position: relative;
+  }
+
+  /* The browser gives GrayText only to a native `disabled` button; the
+     New session blocked through `aria-disabled` stays focusable and needs
+     the colour set here, or it would look usable. */
+  .host-action-btn[aria-disabled="true"] {
+    color: GrayText;
+  }
+}

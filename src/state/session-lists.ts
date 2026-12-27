@@ -148,7 +148,7 @@ export function createSessionLists(deps: SessionListsDeps): SessionLists {
   }
 
   const sessionMutations = new Map<string, { connection: SessionConnection; tail: Promise<void> }>();
-  const overlayStatusInFlight = new Set<string>();
+  const overlayStatusInFlight = new Map<string, SessionConnection>();
 
   /** Create and kill, each with the list read after it, form one sequence
    * per connection. So the list of an earlier mutation cannot remove a tile
@@ -221,9 +221,8 @@ export function createSessionLists(deps: SessionListsDeps): SessionLists {
 
   /** The default socket's list (standard-socket spec 2026-10-25 §6.2, §7):
    * its error applies only to it; with the switch off, the host has no
-   * sessions there. If the part is missing although the switch is on now,
-   * the request went out while the switch was still off (Rust leaves it out
-   * only then), and its state stays as it was. A server version that has not
+   * sessions there. A missing part can mean a Windows host or a request
+   * made with the switch still off. A server version that has not
    * been measured gives an empty group. */
   function writeDefaultSessions(hostId: string, listed: SocketSessionsDto | null): void {
     if (!showsDefaultSocket(hostId)) {
@@ -233,7 +232,10 @@ export function createSessionLists(deps: SessionListsDeps): SessionLists {
     }
     if (listed === null) return;
     if (listed.error) {
-      state.setSessionListError(hostId, sessionListError(listed.error), "default");
+      const error = sessionListError(listed.error);
+      if (error.controlGeneration === undefined || error.controlGeneration === state.controlForHost(hostId).generation) {
+        state.setSessionListError(hostId, error, "default");
+      }
       return;
     }
     listStandsForServer(hostId, "default");
@@ -267,38 +269,46 @@ export function createSessionLists(deps: SessionListsDeps): SessionLists {
    * only when the default socket was asked for. */
   async function overlaySessionStatus(hostId: string): Promise<void> {
     if (!document.getElementById("app")) return;
+    // The Windows poll uses psmux directly. Wait for a successful version
+    // check from a manual reload or a fresh connection before polling again.
+    if (state.newSessionBlock(hostId) === "unsupported_psmux") return;
     const connection = sessionConnection(hostId);
     if (!connection) return;
-    if (overlayStatusInFlight.has(hostId)) return;
+    const previous = overlayStatusInFlight.get(hostId);
+    if (previous && isCurrentConnection(previous)) return;
     const mutation = sessionMutations.get(hostId);
     if (mutation && isCurrentConnection(mutation.connection)) return;
-    overlayStatusInFlight.add(hostId);
+    overlayStatusInFlight.set(hostId, connection);
     const read = beginListRead(hostId, connection);
     const version = sessionListVersionByHostId.get(hostId) ?? 0;
+    const current = (): boolean => {
+      const mutation = sessionMutations.get(hostId);
+      return !disposed && !read.superseded() && state.newSessionBlock(hostId) !== "unsupported_psmux" &&
+        (sessionListVersionByHostId.get(hostId) ?? 0) === version &&
+        !(mutation && isCurrentConnection(mutation.connection));
+    };
     try {
       const polls = await invoke<StatusPollsDto>("poll_status", { hostId: connection.runtimeId, ...includeDefaultArg(hostId) });
       if (!document.getElementById("app")) return;
-      if (read.superseded()) return;
-      if ((sessionListVersionByHostId.get(hostId) ?? 0) !== version) return;
-      const mutationAfter = sessionMutations.get(hostId);
-      if (mutationAfter && isCurrentConnection(mutationAfter.connection)) return;
-      applyStatusPoll(hostId, polls.own, "app");
-      if (polls.default) applyStatusPoll(hostId, polls.default, "default");
+      if (!current()) return;
+      applyStatusPoll(hostId, polls.own, "app", read);
+      if (polls.default && showsDefaultSocket(hostId)) applyStatusPoll(hostId, polls.default, "default", read);
       void reloadListOnNews(hostId, polls);
-    } catch {
+    } catch (error) {
       // A failed poll must not rewrite the list or invent ended. It does make
       // the shown values history until a later query succeeds (MVP spec
       // §4.6).
-      if (isCurrentConnection(connection)) {
+      if (current() && !read.failureSuperseded(sessionListError(error))) {
         state.markStatusStale(hostId);
-        state.markStatusStale(hostId, "default");
+        if (showsDefaultSocket(hostId)) state.markStatusStale(hostId, "default");
       }
     } finally {
-      overlayStatusInFlight.delete(hostId);
+      if (overlayStatusInFlight.get(hostId) === connection) overlayStatusInFlight.delete(hostId);
     }
   }
 
-  function applyStatusPoll(hostId: string, result: SocketPollDto, socket: SessionSocket): void {
+  function applyStatusPoll(hostId: string, result: SocketPollDto, socket: SessionSocket, read: ListRead): void {
+    if (result.error && read.failureSuperseded(sessionListError(result.error))) return;
     const poll = result.poll;
     if (!poll?.complete) {
       // A failed socket, or an unmeasured tmux version that answers without
@@ -369,9 +379,10 @@ export function createSessionLists(deps: SessionListsDeps): SessionLists {
   async function reloadListOnNews(hostId: string, polls: StatusPollsDto): Promise<void> {
     const host = state.hosts.find((candidate) => candidate.id === hostId);
     if (!host) return;
-    const news = newsOf(host, polls.own.poll, "app") + newsOf(host, polls.default?.poll, "default");
+    const news = newsOf(host, polls.own.poll, "app") +
+      (showsDefaultSocket(hostId) ? newsOf(host, polls.default?.poll, "default") : "");
     // A list that is running already brings them.
-    if (news === "" || listsInFlight.has(hostId)) return;
+    if (news === "" || (host.runtimeId && listsInFlight.has(host.runtimeId))) return;
     const last = listReloads.get(hostId);
     const same = last?.news === news ? last : undefined;
     if (last && Date.now() - last.at < (same?.wait ?? LIST_RELOAD_MS)) return;
@@ -435,14 +446,15 @@ export function createSessionLists(deps: SessionListsDeps): SessionLists {
   }
 
   async function runStatusPoll(hostId: string): Promise<void> {
-    if (!sessionConnection(hostId)) return;
+    const connection = sessionConnection(hostId);
+    if (!connection) return;
     // A skipped poll counts as a beat too: while a list runs, the poll looks
     // again every 2 s.
     pollStarts.set(hostId, Date.now());
     try {
-      if (!listsInFlight.has(hostId)) await overlaySessionStatus(hostId);
+      if (!listsInFlight.has(connection.runtimeId)) await overlaySessionStatus(hostId);
     } finally {
-      if (sessionConnection(hostId)) scheduleStatusPoll(hostId);
+      if (isCurrentConnection(connection)) scheduleStatusPoll(hostId);
     }
   }
 
@@ -461,7 +473,8 @@ export function createSessionLists(deps: SessionListsDeps): SessionLists {
    * answer is always Rust `commands::SessionListDto` (standard-socket spec
    * 2026-10-25 §6.2), every row with all fields. */
   async function listSessions(hostId: string, runtimeId: string): Promise<SessionListDto> {
-    listsInFlight.set(hostId, (listsInFlight.get(hostId) ?? 0) + 1);
+    // A slow call of an earlier runtime must not stop the next one's polls.
+    listsInFlight.set(runtimeId, (listsInFlight.get(runtimeId) ?? 0) + 1);
     try {
       const listed = await invoke<SessionListDto>("list_sessions", { hostId: runtimeId, ...includeDefaultArg(hostId) });
       // The own socket decides whether the list succeeded (standard-socket
@@ -473,9 +486,9 @@ export function createSessionLists(deps: SessionListsDeps): SessionLists {
       if (listed.own.error) throw new SessionListFailure(listed.own.error, listed.default);
       return listed;
     } finally {
-      const left = (listsInFlight.get(hostId) ?? 1) - 1;
-      if (left > 0) listsInFlight.set(hostId, left);
-      else listsInFlight.delete(hostId);
+      const left = (listsInFlight.get(runtimeId) ?? 1) - 1;
+      if (left > 0) listsInFlight.set(runtimeId, left);
+      else listsInFlight.delete(runtimeId);
     }
   }
 
@@ -526,6 +539,7 @@ export function createSessionLists(deps: SessionListsDeps): SessionLists {
       const defaultPart = error instanceof SessionListFailure ? error.defaultPart : undefined;
       if (byItself) {
         writeNews(hostId, null, defaultPart ?? null);
+        if (failure.code === "unsupported_psmux") state.setSessionListError(hostId, failure);
       } else {
         if (defaultPart !== undefined) writeDefaultSessions(hostId, defaultPart);
         state.setSessionListError(hostId, failure);

@@ -1,4 +1,3 @@
-// @ts-nocheck -- not yet checked through checkJs (tsconfig.node.json)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -10,12 +9,14 @@ import { fileURLToPath } from 'node:url';
 // the tests are skipped.
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const script = path.join(repository, 'scripts', 'release-license-inventory-frontend.mjs');
+/** @type {boolean | string} */
 let skip = false;
 try { execFileSync('git', ['rev-parse', '--is-inside-work-tree'], { cwd: repository, stdio: 'ignore', windowsHide: true }); } catch { skip = 'needs a Git checkout'; }
 const inventory = skip ? null : JSON.parse(execFileSync(process.execPath, [script], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true }));
 
 test('every production package import reaches an inventoried runtime module', { skip }, () => {
   assert.ok(inventory.production_imports.length > 0);
+  assert.ok(!inventory.source_files.some(file => file.path.startsWith("src/test-support/")));
   for (const item of inventory.production_imports) {
     assert.ok(inventory.runtime_entry_headers.some(entry => entry.reached_from.includes(item.specifier)), `${item.path}:${item.line} ${item.specifier}`);
   }
@@ -37,7 +38,7 @@ test('runtime modules follow the ESM entries and relative imports the bundler us
 });
 
 test('icons inlined into tracked CSS are listed with their Lucide geometry', { skip }, () => {
-  const masks = inventory.copied_assets.css_embedded_svgs.filter(item => item.path === 'src/styles.css');
+  const masks = inventory.copied_assets.css_embedded_svgs.filter(item => item.path.startsWith('src/styles/'));
   assert.ok(masks.length >= 1);
   for (const mask of masks) assert.ok(mask.matching_lucide_icons.length > 0, `${mask.path}:${mask.line}`);
   assert.ok(masks.some(mask => mask.matching_lucide_icons.includes('triangle-alert')));

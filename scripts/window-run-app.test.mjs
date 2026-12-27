@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { isDebugBuild } from "./window-run/app.mjs";
-import { fingerprint } from "./window-run/host.mjs";
+import { assertWindowBuild, isDebugBuild, startApp, windowRunEnvironment } from "./window-run/app.mjs";
+import { fingerprint, helperKnownHosts, runKnownHosts } from "./window-run/host.mjs";
 
 /** The smallest head of a Windows program with this subsystem.
  * @param {number} subsystem */
@@ -19,6 +20,62 @@ function program(subsystem) {
 test("the window run takes a debug build and refuses a release build", () => {
   assert.equal(isDebugBuild(program(3)), true);
   assert.equal(isDebugBuild(program(2)), false);
+});
+
+test("the window run refuses an old debug build before the app can use the user's host keys", () => {
+  const marker = Buffer.from("AIDEVBRIDGE_KNOWN_HOSTS");
+  assert.throws(() => assertWindowBuild(program(3)), /AIDEVBRIDGE_KNOWN_HOSTS/);
+  assert.throws(() => assertWindowBuild(Buffer.concat([program(2), marker])), /debug build/);
+  assert.doesNotThrow(() => assertWindowBuild(Buffer.concat([program(3), marker])));
+});
+
+test("start and restart reject an incompatible app before creating logs or changing its profile", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "window-build-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const exe = join(dir, "old-build.bin");
+  writeFileSync(exe, program(3));
+  const profile = join(dir, "webview2", "EBWebView");
+  mkdirSync(profile, { recursive: true });
+  const port = join(profile, "DevToolsActivePort");
+  writeFileSync(port, "unchanged");
+  await assert.rejects(startApp({ exe, dir, sockets: { app: "testapp", plain: "testplain" }, onProblem: assert.fail }), /AIDEVBRIDGE_KNOWN_HOSTS/);
+  assert.equal(readFileSync(port, "utf8"), "unchanged");
+  assert.equal(existsSync(join(dir, "stdout.txt")), false);
+});
+
+test("the app and the SSH helper have separate host files across restarts, including a key change", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "window run "));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, "settings"));
+  const unrelated = join(dir, "other_known_hosts");
+  const previous = "[127.0.0.1]:49153 key-type previous\n";
+  writeFileSync(unrelated, previous);
+  writeFileSync(`${unrelated}.old`, "previous backup");
+  const inherited = {
+    AIDEVBRIDGE_KNOWN_HOSTS: unrelated,
+    aidevbridge_known_hosts: unrelated,
+    AIDEVBRIDGE_LEGACY_SETTINGS_DIR: dir,
+    AIDEVBRIDGE_VM_PASSWORD: "test password",
+    PATH: "bin",
+  };
+  const env = windowRunEnvironment(dir, { app: "testapp", plain: "testplain" }, inherited);
+  assert.equal(env.AIDEVBRIDGE_SETTINGS_DIR, join(dir, "settings"));
+  assert.equal(env.AIDEVBRIDGE_KNOWN_HOSTS, join(dir, "settings", "known_hosts"));
+  assert.equal(env.PATH, "bin");
+  assert.ok(!("aidevbridge_known_hosts" in env));
+  assert.ok(!("AIDEVBRIDGE_VM_PASSWORD" in env));
+  assert.ok(!("AIDEVBRIDGE_LEGACY_SETTINGS_DIR" in env));
+  const helper = helperKnownHosts(dir, "test-host", "host-key");
+  assert.equal(existsSync(env.AIDEVBRIDGE_KNOWN_HOSTS), false);
+  writeFileSync(env.AIDEVBRIDGE_KNOWN_HOSTS, "[127.0.0.1]:49153 key-type first\n[127.0.0.1]:49154 key-type second\n");
+  const hosts = runKnownHosts(dir);
+  hosts.replaceKey(49153, "key-type changed");
+  assert.deepEqual(runKnownHosts(dir).entries(), ["[127.0.0.1]:49153 key-type changed", "[127.0.0.1]:49154 key-type second"]);
+  assert.throws(() => hosts.replaceKey(49155, "key-type other"), /49155/);
+  assert.equal(readFileSync(helper, "utf8"), "test-host ssh-ed25519 host-key\n");
+  assert.equal(readFileSync(unrelated, "utf8"), previous);
+  assert.equal(readFileSync(`${unrelated}.old`, "utf8"), "previous backup");
+  assert.throws(() => runKnownHosts("relative"), /absolute/);
 });
 
 test("the window run refuses what is no Windows program", () => {

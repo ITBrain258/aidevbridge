@@ -451,6 +451,16 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
   /** Is "Remove old key" rewriting `known_hosts`? An attempt started
    * meanwhile would still read the old key; the removal connects itself. */
   let keyRemovalInFlight = false;
+  // The key removal action holds the submitted host and its credentials.
+  // Retire it as soon as the user edits or replaces the form, including
+  // while a connection or a key removal is still awaiting a reply.
+  let formRevision = 0;
+  function invalidateFormKeyRemoval(): void {
+    formRevision++;
+    if (formKeyRemoval.hasChildNodes()) clearFormError();
+  }
+  hostFormContainer.addEventListener("input", invalidateFormKeyRemoval, true);
+  hostFormContainer.addEventListener("change", invalidateFormKeyRemoval, true);
   /** The suggestions last rendered and the source of the running or last
    * attempt. `goBack()` uses them to restore what the success path hid (list,
    * heading, toggle, form). Without both, "Back" would have to guess whether
@@ -459,6 +469,7 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
   let lastSource: ConnectSource | null = null;
 
   function mountForm(initial?: Partial<HostFormValue>): void {
+    invalidateFormKeyRemoval();
     hostFormHandle?.dispose();
     hostFormHandle = mountHostForm(hostFormContainer, {
       initial,
@@ -469,7 +480,7 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
     });
     // See `connectInFlight` above: the fresh button takes the state of the
     // RUNNING attempt, not its default.
-    hostFormHandle.setSubmitDisabled(connectInFlight);
+    hostFormHandle.setSubmitDisabled(connectInFlight || keyRemovalInFlight);
   }
 
   /** Expands the form, mounts it fresh (prefilled if `initial` is given) and
@@ -486,6 +497,7 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
     if (disposed) return;
     if (hostFormContainer.hidden) openForm();
     else {
+      invalidateFormKeyRemoval();
       hostFormContainer.hidden = true;
       manualToggle.setAttribute("aria-expanded", "false");
     }
@@ -707,6 +719,7 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
       return;
     }
     const attempt = ++attemptGeneration;
+    const submittedRevision = formRevision;
     resetPreflight();
     clearFormError();
     lastSource = source;
@@ -812,9 +825,10 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
           showErrorFollowup(source, value, connectErrorText(code, value.label, message), message, code === "host_key_changed");
         }
       } else {
-        errorEl.textContent = connectErrorText(code, value.label, message);
         statusEl.textContent = "";
-        if (code === "host_key_changed" && !isAndroid()) {
+        if (code === "host_key_changed" && submittedRevision !== formRevision) return;
+        errorEl.textContent = connectErrorText(code, value.label, message);
+        if (code === "host_key_changed") {
           const acts = document.createElement("div");
           acts.className = "acts";
           formKeyRemoval.appendChild(acts);
@@ -1059,9 +1073,9 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
       void connect(value, source);
     });
     acts.appendChild(retry);
-    // A changed host key on the desktop: "Remove old key", as in the sidebar
+    // A changed host key: "Remove old key", as in the sidebar
     // (design 2026-12-19 §6).
-    if (keyChanged && !isAndroid()) addKeyRemoval(acts, box, source, value, note, () => retry.focus());
+    if (keyChanged) addKeyRemoval(acts, box, source, value, note, () => retry.focus());
     acts.appendChild(editDetailsButton(source));
     const copy = document.createElement("button");
     copy.type = "button";
@@ -1095,7 +1109,7 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
     removeKey.className = "btn btn--secondary btn--row";
     removeKey.textContent = t("hostKeyRemove.open");
     removeKey.addEventListener("click", () => {
-      if (disposed || connectInFlight || container.querySelector(".first-run-forget-key")) return;
+      if (disposed || connectInFlight || !card.contains(removeKey) || container.querySelector(".first-run-forget-key")) return;
       acts.hidden = true;
       container.appendChild(forgetKeyConfirm(source, value, note, (outcome) => {
         acts.hidden = false;
@@ -1128,10 +1142,12 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
     const n = ++forgetKeyQuestions;
     const question = document.createElement("strong");
     question.id = `ab-first-run-forget-q-${n}`;
-    question.textContent = t("hostKeyRemove.question", { host: value.label });
+    const address = knownHostsName(value.hostname, value.port);
+    const host = value.label === value.hostname || value.label === address ? address : `${value.label} (${address})`;
+    question.textContent = t("hostKeyRemove.question", { host });
     const explanation = document.createElement("p");
     explanation.id = `ab-first-run-forget-n-${n}`;
-    explanation.textContent = t("hostKeyRemove.note");
+    explanation.textContent = t(isAndroid() ? "hostKeyRemove.privateNote" : "hostKeyRemove.note");
     const acts = document.createElement("div");
     acts.className = "acts";
     const describedBy = `${question.id} ${explanation.id}`;
@@ -1164,30 +1180,35 @@ export function mountFirstRun(container: HTMLElement, options: FirstRunOptions):
         finish("cancel");
       }
     });
-    confirm.addEventListener("click", () => {
-      if (disposed || keyRemovalInFlight || connectInFlight) return;
+    const revision = formRevision;
+    const isCurrent = () => !disposed && card.contains(bar) && (source.kind !== "form" || revision === formRevision);
+    confirm.addEventListener("click", async () => {
+      if (!isCurrent() || keyRemovalInFlight || connectInFlight) return;
       keyRemovalInFlight = true;
+      hostFormHandle?.setSubmitDisabled(true);
       confirm.setAttribute("aria-disabled", "true");
       cancel.setAttribute("aria-disabled", "true");
-      void invoke<{ removed: number }>("forget_host_key", { hostname: value.hostname, port: value.port }).then(
-        ({ removed }) => {
-          keyRemovalInFlight = false;
-          if (disposed) return;
-          if (removed > 0) {
-            bar.remove();
-            void connect(value, source);
-            return;
-          }
-          note.textContent = t("hostKeyRemove.nothing", { host: knownHostsName(value.hostname, value.port) });
-          finish("nothing");
-        },
-        (error: unknown) => {
-          keyRemovalInFlight = false;
-          if (disposed) return;
+      let removed: number;
+      try {
+        ({ removed } = await invoke<{ removed: number }>("forget_host_key", { hostname: value.hostname, port: value.port }));
+      } catch (error) {
+        if (isCurrent()) {
           note.textContent = String(error);
           finish("error");
-        },
-      );
+        }
+        return;
+      } finally {
+        keyRemovalInFlight = false;
+        if (!disposed) hostFormHandle?.setSubmitDisabled(false);
+      }
+      if (!isCurrent()) return;
+      if (removed > 0) {
+        bar.remove();
+        void connect(value, source);
+        return;
+      }
+      note.textContent = t(isAndroid() ? "hostKeyRemove.privateNothing" : "hostKeyRemove.nothing", { host: address });
+      finish("nothing");
     });
     acts.append(cancel, confirm);
     bar.append(question, explanation, acts);

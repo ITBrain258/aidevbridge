@@ -1,0 +1,960 @@
+/* Grid (grid spec 2026-10-19 §4.3): the frame of reference for the
+   absolutely placed tiles. `grid.ts::updateLayout` sets the position and
+   size of each tile inline from `layoutTiles` (8 px gap, `TILE_GAP` in
+   tile-layout.ts). No `overflow: hidden`: the card shadow of the tiles has
+   to paint outside their border box. With no `display` rule of its own,
+   `hidden` (empty state) works without an extra rule. */
+.grid {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background-color: var(--ab-bg-canvas);
+}
+
+/* Empty state (UI v2 spec §10): a panel with the card centred in it. It
+   replaces the WHOLE grid (no empty tile frames, design system spec
+   2026-07-27 §5.6), not just a single tile. */
+.grid-empty {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  flex-direction: column;
+  align-items: center;
+  background-color: var(--ab-bg-panel);
+  border: var(--ab-border-w) solid var(--ab-line);
+  border-radius: var(--ab-radius-lg);
+  box-shadow: var(--ab-shadow-card);
+}
+
+.grid-empty[hidden] {
+  display: none;
+}
+
+.grid-empty:not([hidden]) {
+  display: flex;
+}
+
+/* Spacers only (see the comment in grid.ts on their growth ratio 38:62) --
+   no visible content, so no colour or border rules. */
+.grid-empty-spacer {
+  flex-shrink: 1;
+  flex-basis: 0%;
+  width: 100%;
+}
+
+/* 600 instead of 440 px: so the key hints fit in ONE row instead of
+   wrapping into a second one. */
+.grid-empty-card {
+  flex: none;
+  width: 100%;
+  max-width: 600px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--ab-space-4);
+  padding: var(--ab-space-8) var(--ab-space-7);
+  text-align: center;
+}
+
+.grid-empty-icon {
+  display: inline-flex;
+  width: 32px;
+  height: 32px;
+  color: var(--ab-text-disabled);
+}
+
+.grid-empty-card h2 {
+  margin: 0;
+  font-size: var(--ab-fs-lg);
+  line-height: var(--ab-lh-lg);
+  font-weight: var(--ab-fw-semibold);
+  color: var(--ab-text-primary);
+}
+
+.grid-empty-card p {
+  margin: 0;
+  font-size: var(--ab-fs-sm);
+  line-height: var(--ab-lh-sm);
+  color: var(--ab-text-muted);
+}
+
+.grid-empty-keys {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--ab-space-4);
+  margin: var(--ab-space-4) 0 0;
+  padding: 0;
+}
+
+/* ===== Button system (UI v2 spec §11.2) ===================================
+   ONE base shape, four roles as an extra class -- the other views use the
+   same classes. The generic `button:disabled` rule further down dims only
+   the cursor and the text colour, not the opacity; the roles show through
+   their border and text colour that they do not work right now. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ab-space-3);
+  height: var(--ab-control-h);
+  padding: 0 14px;
+  border: var(--ab-border-w) solid transparent;
+  border-radius: var(--ab-radius-sm);
+  background-color: transparent;
+  color: var(--ab-text-secondary);
+  font-family: inherit;
+  font-size: var(--ab-fs-sm);
+  line-height: var(--ab-lh-sm);
+  font-weight: var(--ab-fw-semibold);
+  cursor: pointer;
+  transition: background-color var(--ab-motion-fast) var(--ab-motion-ease), color var(--ab-motion-fast) var(--ab-motion-ease), border-color var(--ab-motion-fast) var(--ab-motion-ease);
+  /* Without border-box the box would be 34px high instead of 32px (1px
+     border x2). */
+  box-sizing: border-box;
+}
+
+.btn:disabled {
+  cursor: not-allowed;
+  color: var(--ab-text-disabled);
+}
+
+.btn--primary {
+  border-radius: var(--ab-radius-pill);
+  background-color: var(--ab-accent);
+  color: var(--ab-accent-ink);
+}
+
+.btn--primary:hover {
+  background-color: var(--ab-accent-hover);
+  border-color: transparent;
+}
+
+.btn--primary:disabled {
+  background-color: var(--ab-bg-hover);
+  color: var(--ab-text-disabled);
+}
+
+.btn--secondary {
+  border-color: var(--ab-line-strong);
+}
+
+/* Only a button that can be used reacts to the pointer, as for
+   `.host-action-btn`: as a plain `:hover` the three rules here would have
+   the same specificity as `.btn:disabled` (0,2,0) and come after it -- a
+   disabled "Back", "Reject" or "Copy diagnostics" would light up under the
+   pointer and get the hover surface. `.btn--primary` does not need this:
+   its `:disabled` rule comes after its `:hover` rule. */
+.btn--secondary:not(:disabled):hover {
+  background-color: var(--ab-bg-hover);
+  color: var(--ab-text-primary);
+  border-color: var(--ab-line-strong);
+}
+
+.btn--danger {
+  border-color: var(--ab-danger);
+  color: var(--ab-danger);
+}
+
+.btn--danger:not(:disabled):hover {
+  background-color: var(--ab-danger-bg);
+  border-color: var(--ab-danger);
+}
+
+/* Colour choice spec 2026-09-14 §2, rule 4: danger buttons carry the
+   warning triangle in every theme (Lucide `triangle-alert`, stroke 1.75 as
+   in `icon()`), so that a dangerous choice next to a primary button does
+   not rest on "outlined versus filled" alone -- with a red accent both are
+   red. A mask in currentColor, so that it follows the text colour (also
+   when disabled); the CSP allows `img-src data:`. */
+.btn--danger::before {
+  content: "";
+  flex: none;
+  width: 16px;
+  height: 16px;
+  background-color: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3'/%3E%3Cpath d='M12 9v4'/%3E%3Cpath d='M12 17h.01'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* In the 26 px row (11 px text) like `.icon-box--sm`. */
+.btn--row.btn--danger::before {
+  width: 14px;
+  height: 14px;
+}
+
+/* Disabled, the border would otherwise keep the line or danger colour and
+   still look like a live button; `.btn:disabled` only dims the text. */
+.btn--secondary:disabled,
+.btn--danger:disabled {
+  border-color: var(--ab-line);
+}
+
+.btn--text {
+  padding: 0 var(--ab-space-3);
+}
+
+.btn--text:not(:disabled):hover {
+  color: var(--ab-text-primary);
+  border-color: transparent;
+}
+
+.btn--row {
+  height: var(--ab-row-btn-h);
+  padding: 0 var(--ab-space-4);
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+}
+
+/* The two session actions: square, 26x26 -- as high as the session row, so
+   that they blend into it. The size is set HERE and not at
+   `.session-acts` further up: `padding: 0` has to beat
+   `.btn--text`/`.btn--row`, which have the same specificity (0,1,0), so
+   only the order decides. Secondary at rest, not the danger colour: two
+   red buttons in every row all the time would signal an alarm that does
+   not exist. */
+.session-icon-btn {
+  width: var(--ab-row-h-session);
+  padding: 0;
+  color: var(--ab-text-secondary);
+}
+
+.session-icon-btn:hover {
+  background-color: var(--ab-bg-hover);
+  color: var(--ab-text-primary);
+}
+
+/* The destructive one of the two stays recognizable as such -- under the
+   pointer, where the intent forms. */
+.session-kill-btn.session-icon-btn:hover {
+  color: var(--ab-danger);
+}
+
+/* Tile (UI v2 spec §8.2): a panel with radius 10, hairline and card
+   shadow, no overflow: hidden (the clip sits on the terminal container). */
+.tile {
+  display: flex;
+  /* Grid spec 2026-10-19 §4.3: absolute in the grid; the inline
+     `width`/`height` include the border, otherwise every tile would reach
+     2 px into the gap. */
+  position: absolute;
+  box-sizing: border-box;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background-color: var(--ab-bg-panel);
+  border: var(--ab-border-w) solid var(--ab-line);
+  border-radius: var(--ab-radius-lg);
+  box-shadow: var(--ab-shadow-card);
+  /* The outline is ALWAYS there, only transparent at rest: `outline-style`
+     cannot be animated, and a jump from `none` to `solid` on focus would
+     switch the outline colour hard instead of fading it in. With a fixed
+     outline the transition below really carries a colour. */
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+  transition: outline-color var(--ab-motion-fast) var(--ab-motion-ease);
+}
+
+/* Focus signal 1 of 3 (UI v2 spec §8.4): a 2 px accent outline, inside.
+   `state.focusedTile` drives this class (`grid.ts`), not `:focus-within` --
+   a keyboard command can move the focus without the actual DOM focus
+   moving, and must still arrive here. Width and offset are already set on
+   `.tile` above; only the colour changes here. */
+.tile.focused {
+  outline-color: var(--ab-accent);
+}
+
+/* Grid spec 2026-10-19 §5.4: while the header is dragged, the source is
+   faint and the target outlined. */
+.tile--drag-source {
+  opacity: 0.4;
+}
+
+.tile.tile--drop-target {
+  outline-color: var(--ab-focus-ring);
+}
+
+/* Grid spec 2026-10-19 §6.3: finding a tile again. The outline lights up
+   in `--ab-focus-ring` for 600 ms (the script holds the class), without a
+   transition. */
+.tile.tile--flash {
+  outline-color: var(--ab-focus-ring);
+  transition: none;
+}
+
+.tile-head {
+  height: var(--ab-tile-head-h);
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--ab-space-4);
+  padding: 0 10px;
+  border-radius: calc(var(--ab-radius-lg) - var(--ab-border-w)) calc(var(--ab-radius-lg) - var(--ab-border-w)) 0 0;
+  background-color: transparent;
+  font-size: var(--ab-fs-sm);
+  line-height: var(--ab-lh-sm);
+  color: var(--ab-text-muted);
+  /* Grid spec 2026-10-19 §5.4: the header is the handle for swapping. */
+  cursor: grab;
+  transition: background-color var(--ab-motion-fast) var(--ab-motion-ease);
+  /* The last safety net: whatever does not fit even after giving way
+     (title, host, chips) neither paints nor takes clicks in the
+     neighbouring tile. Here and not on `.tile`: a clip there would round
+     off the corners of the terminal. The header buttons draw their focus
+     ring inside (rule below), the tile's outline belongs to the tile
+     itself, and the search bar and the menus do not hang in the header.
+     The height stays, so the terminal measures nothing again. */
+  overflow: clip;
+}
+
+/* Focus signal 2 of 3: header surface and title weight. */
+.tile.focused .tile-head {
+  background-color: var(--ab-bg-active);
+}
+
+/* Design system spec 2026-07-27 §8.3 (keeping the channels apart): the
+   header belongs ONLY to the state, the outline (above) ONLY to the focus
+   -- so a locked state ALWAYS recolours the header, also while the same
+   tile has the focus. Same specificity as `.tile.focused .tile-head`
+   above (two classes + descendant): this rule comes AFTER it in the
+   cascade on purpose, so that it wins the tie. The focus outline itself
+   (`.tile.focused` above) stays untouched. */
+.tile.locked .tile-head {
+  background-color: var(--ab-warn-bg);
+}
+
+/* Chip in the tile header (design system spec 2026-07-27 §8.3, item 1):
+   "on the right a chip appears: warning triangle + text". It sits before
+   the header buttons INSIDE `.tile-acts`, whose `margin-left: auto` pulls
+   it to the right edge as well. */
+.tile-lock-chip {
+  min-width: 0;
+  align-items: center;
+  gap: var(--ab-space-2);
+  color: var(--ab-text-secondary);
+  white-space: nowrap;
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+}
+
+.tile-lock-chip:not([hidden]) {
+  display: flex;
+}
+
+/* Grid spec 2026-10-19 §8.4: the tile has fewer than 80 columns or 20 rows.
+   Warning colour, text instead of a symbol; `display` only without
+   `hidden` (gate in styles.test.ts). */
+.tile-narrow {
+  min-width: 0;
+  align-items: center;
+  color: var(--ab-warn);
+  white-space: nowrap;
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.tile-narrow:not([hidden]) {
+  display: flex;
+}
+
+/* Quiet hint "Reconnecting…" in the place of the chip (UX spec §5.4,
+   §5.5): muted and without a surface, like the quiet line of the sidebar.
+   It sits in the header, so it does not change the terminal size. */
+.tile-quiet {
+  min-width: 0;
+  align-items: center;
+  gap: var(--ab-space-2);
+  color: var(--ab-text-muted);
+  white-space: nowrap;
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+}
+
+.tile-quiet:not([hidden]) {
+  display: flex;
+}
+
+/* UX spec §6.1: a tick and "Copied" after every copy, for 1200 ms
+   (grid.ts). The chip is the live region and so stays rendered when empty
+   -- a node that has only just appeared is not announced reliably. While
+   empty it is positioned absolutely: then it is no flex item, and
+   `.tile-acts` adds no gap for it. */
+.tile-copied {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--ab-space-2);
+  color: var(--ab-text-secondary);
+  white-space: nowrap;
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+}
+
+.tile-copied:empty {
+  position: absolute;
+}
+
+.tile-copied .icon-box {
+  color: var(--ab-ok);
+}
+
+/* The text of a header chip (size, Copied, Reconnecting, Disconnected) in
+   an element of its own -- `text-overflow` works only in a block
+   container, and text directly in the flex chip would just be cut off. The
+   chips in the button group give way last, after title and host; their
+   symbol stays. Horizontally like title and host, nothing cut off
+   vertically. */
+.tile-chip-text {
+  min-width: 0;
+  overflow-x: clip;
+  overflow-y: visible;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Number chip 16 x 16, radius 6; hollow when unfocused, filled when
+   focused. */
+.badge {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: var(--ab-border-w) solid var(--ab-line-strong);
+  border-radius: var(--ab-radius-xs);
+  font-family: var(--ab-font-ui-small);
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+  font-weight: var(--ab-fw-semibold);
+  font-variant-numeric: tabular-nums;
+  color: var(--ab-text-muted);
+  background: none;
+  /* Without border-box the box would be 18x18px instead of 16x16px (1px
+     border x2). */
+  box-sizing: border-box;
+}
+
+/* Muted text never stands on a tint (UI v2 spec §5.4): a locked but
+   unfocused header gives the number chip the secondary colour, not the
+   muted one. Same specificity as `.tile.focused .badge` below -- this rule
+   comes BEFORE it on purpose, so that the focus signal wins the tie. */
+.tile.locked .badge {
+  color: var(--ab-text-secondary);
+}
+
+/* Focus signal 3 of 3: hollow -> filled, a change of shape that does not
+   depend on colour vision. */
+.tile.focused .badge {
+  background-color: var(--ab-accent);
+  border-color: var(--ab-accent);
+  color: var(--ab-accent-ink);
+}
+
+/* Grid spec 2026-10-19 §7: the tile number in the list and the lane -- the
+   same shape as `.badge` in the tile header, 14 instead of 16 px, filled
+   when focused. */
+.tile-number {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: var(--ab-border-w) solid var(--ab-line-strong);
+  border-radius: var(--ab-radius-xs);
+  font-family: var(--ab-font-ui-small);
+  font-size: var(--ab-fs-2xs);
+  line-height: var(--ab-lh-2xs);
+  font-weight: var(--ab-fw-semibold);
+  font-variant-numeric: tabular-nums;
+  color: var(--ab-text-muted);
+  background: none;
+  /* Without border-box the box would be 16 instead of 14 px (1 px border
+     x 2). */
+  box-sizing: border-box;
+}
+
+.tile-number--focused {
+  background-color: var(--ab-accent);
+  border-color: var(--ab-accent);
+  color: var(--ab-accent-ink);
+}
+
+/* Trimmed (see "Optical centre" below): shorten only horizontally. `clip`
+   makes no scroll container, so the minimum width of a flex item would
+   otherwise be its content; `min-width: 0` lets title and host shrink
+   further, so that the ellipsis applies.
+
+   Basis 0 and at most the content: title and host get only the room left
+   next to badge, status pill and button group, and so they give way FIRST.
+   With a basis of `auto` they would shrink in proportion with the chips,
+   and the chips would be cut while the title still showed text. When
+   there is room, both grow up to their content, and the `margin-left:
+   auto` of the button group takes the rest. */
+.tile-title {
+  flex: 1 1 0;
+  max-width: max-content;
+  min-width: 0;
+  overflow-x: clip;
+  overflow-y: visible;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--ab-fw-regular);
+  color: var(--ab-text-secondary);
+}
+
+.tile.focused .tile-title {
+  font-weight: var(--ab-fw-semibold);
+  color: var(--ab-text-primary);
+}
+
+.tile-host {
+  flex: 1 1 0;
+  max-width: max-content;
+  min-width: 0;
+  overflow-x: clip;
+  overflow-y: visible;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+  color: var(--ab-text-muted);
+}
+
+/* Muted text never stands on `--ab-bg-active` or a tint (UI v2 spec §5.4):
+   on a focused or locked header the host takes the secondary colour. */
+.tile.focused .tile-host,
+.tile.locked .tile-host {
+  color: var(--ab-text-secondary);
+}
+
+/* Standard-socket spec 2026-10-25 §7: a tile of the default socket carries
+   "tmux" next to the host, in the host's muted colour. */
+.tile-tmux {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--ab-space-1);
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+  color: var(--ab-text-muted);
+}
+
+.tile-tmux[hidden] {
+  display: none;
+}
+
+.tile.focused .tile-tmux,
+.tile.locked .tile-tmux {
+  color: var(--ab-text-secondary);
+}
+
+/* The same mark in the waiting lane and in quick open, as text. */
+.tmux-mark {
+  flex: none;
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+  color: var(--ab-text-muted);
+}
+
+/* Grid spec 2026-10-19 §8.4 (addendum): below 260 px of tile width, status pill
+   and size chip leave no room for title and host. Then the host gives way
+   completely, the pill shows only its sign (its word stands in the tooltip,
+   grid.ts) and the size chip only the size, in the warning colour. Word and
+   "narrow" stay in the tree for screen readers, with the clipping technique of
+   `.ab-visually-hidden`. `grid.ts` sets the class from the width it sets inline
+   anyway (`NARROW_TILE_WIDTH`): WKWebView knows container queries only from
+   Safari 16, and the app runs from macOS 12.4 (Safari 15.5). */
+.tile--narrow .tile-host {
+  display: none;
+}
+
+/* Standard-socket spec 2026-10-25 §7: of the "tmux" mark, the symbol
+   stays. */
+.tile--narrow .tile-head .st-word,
+.tile--narrow .tile-tmux-word,
+.tile--narrow .tile-narrow-rest {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+/* Shrinks as soon as title and host have nothing more to give -- then the
+   chips in it are shortened, and the buttons (`.tile-btn`, `flex: none`)
+   keep their size. */
+.tile-acts {
+  margin-left: auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--ab-space-2);
+}
+
+/* Maximize/Close as text buttons with an icon (UI v2 spec §8.2). They also
+   carry the button system (`btn btn--text`, grid.ts); here stays only what
+   differs for the 22 px icon button -- surface and text colour,
+   `box-sizing` and the base geometry come from `.btn`. `border: 0` stays
+   despite the transparent 1px border of `.btn`: the width of this button
+   is not fixed (only its height and `min-width` are), and an extra border
+   would shift the rendered width by 2px, even when invisible. */
+.tile-btn {
+  height: 22px;
+  min-width: 22px;
+  flex: none;
+  gap: var(--ab-space-2);
+  padding: 0 var(--ab-space-1);
+  border: 0;
+  border-radius: var(--ab-radius-xs);
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+  /* Normal on purpose: next to the icon the button carries a hint text
+     ("Maximized" and the shortcut, `maximizeLabel` in grid.ts), and the
+     semibold button base (the `button` rule) would make it bold. */
+  font-weight: var(--ab-fw-regular);
+}
+
+/* `.btn--text:hover` only recolours the text -- the button system has no
+   hover surface for the text role, so it stays here on its own. */
+.tile-btn:hover {
+  background-color: var(--ab-bg-hover);
+}
+
+/* Maximized state: visible text instead of a bare icon (design system spec
+   2026-07-27 §7.2, "the chip is text plus glyph, never only an icon") --
+   needs more padding than the square icon button above. */
+.tile-btn--wide {
+  padding: 0 var(--ab-space-3);
+}
+
+/* Lock strip (UI v2 spec §8.4): 32 px, warning tint, 1 px warning colour
+   at the bottom. It costs two terminal rows -- accepted, not by accident
+   (see `updateTileHead` in grid.ts). `display` stands only in the
+   `:not([hidden])` rule. */
+.tile-lock {
+  flex: none;
+  align-items: center;
+  gap: var(--ab-space-3);
+  height: 32px;
+  padding: 0 var(--ab-space-4);
+  background-color: var(--ab-warn-bg);
+  border-bottom: var(--ab-border-w) solid var(--ab-warn);
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+  color: var(--ab-text-secondary);
+  /* Without border-box the strip would be 33px high instead of 32px (the
+     bottom border). */
+  box-sizing: border-box;
+  /* The last safety net: if the buttons no longer fit next to the
+     shortened message, nothing paints into the neighbouring tile. Only
+     horizontally: the focus ring of the buttons reaches 4 px outwards, and
+     above and below the 26 px button there are 2.5 px. */
+  overflow-x: clip;
+}
+
+/* The message stays on one line and gives way first, with an ellipsis; the
+   buttons keep their size. The tooltip (`title`, grid.ts) carries the full
+   text. Wrapped, the message measured 56 px high in a 420 px wide tile,
+   over header and terminal. */
+.tile-lock-message {
+  min-width: 0;
+  overflow-x: clip;
+  overflow-y: visible;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tile-lock b {
+  color: var(--ab-warn);
+  font-weight: var(--ab-fw-semibold);
+}
+
+.tile-lock:not([hidden]) {
+  display: flex;
+}
+
+/* Both buttons of the lock strip (design system spec 2026-07-27 §8.3,
+   item 2: `Reconnect` primary, `Close terminal` secondary). They also
+   carry the button system (`btn btn--primary btn--row` and `btn
+   btn--secondary btn--row`, grid.ts); here stays only what the button
+   system does not provide. `margin-left: auto` sits on the FIRST of the
+   two: it pushes the pair as a whole to the right edge. On the second one
+   only that button would move to the right, and the Reconnect button
+   would stick to the message text. */
+.tile-lock-reconnect,
+.tile-lock-close {
+  flex: none;
+}
+
+/* `border: 0` stays despite the transparent 1px border of `.btn`: the
+   same width reason as for `.tile-btn` above, this button has no fixed
+   width. */
+.tile-lock-reconnect {
+  margin-left: auto;
+  border: 0;
+}
+
+/* For an ended session "Reconnect" drops out (UX spec §5.5); then "Close
+   terminal" moves to the right edge on its own. */
+.tile-lock-reconnect[hidden] + .tile-lock-close {
+  margin-left: auto;
+}
+
+/* The terminal 2 px inside, square, with a surface of its own; keeps
+   overflow: hidden as the anchor of the search overlay (UI v2 spec §8.3).
+   xterm.js draws its own background from the theme -- padding INSIDE
+   would leave an edge that xterm does not know, so the distance sits as a
+   margin on the container. The header closes it off at the top.
+
+   2 instead of the 4 px named in UI v2 spec §8.3: measured at the window,
+   full screen gave 233 instead of 237 columns, four lost where three are
+   allowed. UI v2 spec §8.5 prescribes exactly this cut for that case
+   ("first inside 4 -> 2, then gap 8 -> 6"), and by UI v2 spec §19 the
+   column budget is not negotiable. */
+.tile-terminal {
+  flex: 1;
+  min-height: 0;
+  margin: 0 var(--ab-space-1) var(--ab-space-1);
+  padding: 0;
+  position: relative;
+  overflow: hidden;
+  background-color: var(--ab-term-bg);
+}
+
+/* Exception to the global focus ring rule further up (UI v2 spec §6,
+   rule 9): `outline-offset: -2px` (instead of the `2px` set there) for the
+   tile header buttons, which sit close to the tile edge -- a ring growing
+   OUTWARDS would be covered there by the neighbouring tile. The selector
+   wins through the class and `:focus-visible` (0,2,0; `:where()` counts
+   nothing) against the global rule (0,1,0). */
+.tile-head :where(button):focus-visible {
+  outline: var(--ab-focus-w) solid var(--ab-focus-ring);
+  outline-offset: -2px;
+}
+
+/* Split between two tiles (grid spec 2026-10-19 §4.4): the 8 px gap itself
+   is the handle. Invisible at rest; under the pointer and while dragging a
+   line in the middle, as on the handle of the sidebar. */
+.tile-split {
+  position: absolute;
+  z-index: 1;
+  touch-action: none;
+}
+
+.tile-split[data-kind="col"] {
+  cursor: col-resize;
+}
+
+.tile-split[data-kind="row"] {
+  cursor: row-resize;
+}
+
+.tile-split::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  background-color: transparent;
+  transition: background-color var(--ab-motion-fast) var(--ab-motion-ease);
+}
+
+.tile-split[data-kind="col"]::after {
+  width: 2px;
+}
+
+.tile-split[data-kind="row"]::after {
+  height: 2px;
+}
+
+.tile-split:hover::after,
+.tile-split--dragging::after {
+  background-color: var(--ab-line-strong);
+}
+
+/* The label ABOVE the field (UI v2 spec §11.3). `host-form.ts` and
+   `session-dialog.ts` build their `<label>` as the PARENT of the field
+   (the field sits inside it), so this rule makes the column: text on top,
+   field below, 4 pixels between them. Labels with a build of their own set
+   their `display` themselves and beat this rule through their class
+   (`.dir-tree-hidden`, `.host-notice-passphrase`, `.accent-option`,
+   `.theme-card`). */
+label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ab-space-2);
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+  color: var(--ab-text-muted);
+}
+
+/* Fields (UI v2 spec §11.3): 32 px, radius 7, canvas surface, strong
+   hairline. Checkboxes and radios are EXCLUDED -- Chromium no longer draws
+   a checkbox with an author-set surface and border natively, but as an
+   empty rectangle (see `.dir-tree-hidden input[type="checkbox"]` further
+   down). The selector stands in ONE line on purpose: `styles.test.ts`
+   looks for it literally at the start of a line. */
+input:not([type="checkbox"]):not([type="radio"]), select {
+  box-sizing: border-box;
+  height: var(--ab-control-h);
+  padding: 0 var(--ab-space-4);
+  border: var(--ab-border-w) solid var(--ab-line-strong);
+  border-radius: var(--ab-radius-sm);
+  background-color: var(--ab-bg-canvas);
+  color: var(--ab-text-primary);
+  font-family: inherit;
+  font-size: var(--ab-fs-md);
+  line-height: var(--ab-lh-md);
+}
+
+input::placeholder {
+  color: var(--ab-text-muted);
+}
+
+/* The error state of a field (UI v2 spec §11.3): the host form, the session
+   dialog and its directory tree set `aria-invalid` (UX spec §11). The
+   exclusions of the field rule above are part of the selector -- that rule
+   has the specificity (0,2,1), and a bare `input[aria-invalid]` (0,1,1)
+   would lose against its border. */
+input[aria-invalid="true"]:not([type="checkbox"]):not([type="radio"]),
+select[aria-invalid="true"] {
+  border-color: var(--ab-danger);
+}
+
+/* Button base: every button without a .btn class looks like a secondary
+   button. The components with a shape of their own (`.ab-row`,
+   `.tile-btn`, `.sb-menu-item`, `.sb-head-btn`, `.dialog-close-btn`,
+   `.sb-btn`, `.host-action-btn`, `.tile-lock-*`) set height AND border in
+   their own rules -- the rows through their row classes (`.row-host`,
+   `.row-session`, ...), `.tile-lock-*` through the button system -- and do
+   not take this look. */
+button {
+  box-sizing: border-box;
+  height: var(--ab-control-h);
+  padding: 0 var(--ab-space-5);
+  border: var(--ab-border-w) solid var(--ab-line-strong);
+  border-radius: var(--ab-radius-sm);
+  background-color: transparent;
+  color: var(--ab-text-secondary);
+  font-family: inherit;
+  font-size: var(--ab-fs-sm);
+  line-height: var(--ab-lh-sm);
+  font-weight: var(--ab-fw-semibold);
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  color: var(--ab-text-disabled);
+}
+
+[role="alert"]:empty {
+  display: none;
+}
+
+[role="alert"] {
+  color: var(--ab-danger);
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+}
+
+/* Search bar in the terminal (UX spec §6.6, `views/terminal-search.ts`): a
+   strip at the top right of the tile, from left to right field, counter
+   and four buttons (previous, next, "Aa", close). The bar is built and
+   removed with every opening -- no static markup in index.html, because it
+   is tied to one `SearchAddon` instance per mount.
+
+   `position: absolute` keeps it out of the layout flow and so out of the
+   box that FitAddon measures (V12 of spec 2026-07-25). In a narrow tile the
+   field gives way, not the strip. */
+.terminal-search-overlay {
+  position: absolute;
+  top: var(--ab-space-4);
+  right: var(--ab-space-4);
+  /* Layer 10 of the stacking ladder further down (see there): inside ONE
+     tile, below everything that concerns the whole window. */
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: var(--ab-space-2);
+  box-sizing: border-box;
+  max-width: calc(100% - 2 * var(--ab-space-4));
+  padding: var(--ab-space-3);
+  background-color: var(--ab-bg-panel);
+  border: var(--ab-border-w) solid var(--ab-line-strong);
+  border-radius: var(--ab-radius-md);
+  /* Card shadow, not modal shadow (UI v2 spec §5.6): the strip floats
+     above ONE tile, it does not block the window. */
+  box-shadow: var(--ab-shadow-card);
+}
+
+/* The field is more compact than the 32 px of the field rule above, so
+   that it forms one row with the 26 px buttons. The selector repeats that
+   rule's exclusions: the field rule has the specificity (0,2,1), and a
+   bare class would not beat it. */
+input.terminal-search-input:not([type="checkbox"]):not([type="radio"]) {
+  flex: 1 1 auto;
+  width: 180px;
+  min-width: 0;
+  height: var(--ab-row-btn-h);
+}
+
+/* The counter ("3/17", "No results") reserves its width, so that the strip
+   does not jump when the first match arrives. `min-width` includes the
+   padding: 72 px leave 64 px for the text. Measured at 11 px (Segoe UI
+   Variable Small), "No results" needs 51 px and "999/999" 41 px; the rest
+   is room for fallback fonts. A longer text grows beyond it instead of
+   being cut off. */
+.terminal-search-count {
+  flex: none;
+  box-sizing: border-box;
+  min-width: 72px;
+  padding: 0 var(--ab-space-2);
+  text-align: right;
+  white-space: nowrap;
+  color: var(--ab-text-secondary);
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Icon buttons like `.sb-head-btn`: square, without a border. The general
+   button rule (`button`, further up) sets 32 px height, padding and
+   border; a class beats it. */
+.terminal-search-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--ab-row-btn-h);
+  height: var(--ab-row-btn-h);
+  padding: 0;
+  border: 0;
+  border-radius: var(--ab-radius-sm);
+  background-color: transparent;
+  color: var(--ab-text-secondary);
+  transition: background-color var(--ab-motion-fast) var(--ab-motion-ease), color var(--ab-motion-fast) var(--ab-motion-ease);
+}
+
+.terminal-search-btn:hover {
+  background-color: var(--ab-bg-hover);
+  color: var(--ab-text-primary);
+}
+
+/* "Aa" is a toggle: pressed, it gets the accent surface with ink, like the
+   chosen segment in the settings (`.settings-seg-option`) -- not just
+   another colour. `terminal-search.ts` sets `aria-pressed`. */
+.terminal-search-btn[aria-pressed="true"] {
+  background-color: var(--ab-accent);
+  color: var(--ab-accent-ink);
+}
+
+.terminal-search-btn[aria-pressed="true"]:hover {
+  background-color: var(--ab-accent-hover);
+}

@@ -21,7 +21,7 @@
 
 import { AppState, isOpenable, sessionKeyOf, socketOf, type Host, type NewSessionBlock, type Session, type SessionSocket } from "../state/app-state";
 import { waitingSessions } from "../state/attention";
-import { computeMenuPosition } from "./menu-position";
+import { createHostMenu } from "./host-menu";
 import { buildCredentialField, type CredentialField } from "./credential-field";
 import { hostIndicator } from "./host-indicator";
 import { mountHostForm, storedAuthChoice, type AuthChoice, type HostFormHandle } from "./host-form";
@@ -41,6 +41,7 @@ import { isAndroid } from "../platform";
 const NEW_SESSION_BLOCKED_TITLE: Record<NewSessionBlock, TranslationKey> = {
   shell_stdout: "sidebar.action.newSessionShellOutput",
   windows_host: "sidebar.action.newSessionWindowsHost",
+  unsupported_psmux: "sidebar.action.newSessionUnsupportedPsmux",
 };
 
 /** The sentence of a failed session list per error code; any other code gets
@@ -54,6 +55,7 @@ const SESSION_LIST_MESSAGES: Partial<Record<string, TranslationKey>> = {
   shell_stdout: "sidebar.sessions.shellOutput",
   shell_output: "sidebar.sessions.shellMessages",
   windows_host: "sidebar.sessions.windowsHost",
+  unsupported_psmux: "sidebar.sessions.unsupportedPsmux",
 };
 
 /** The server and session that a "Kill" question means. Without a binding
@@ -383,20 +385,20 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
 
   el.appendChild(root);
 
-  // --- The host menu ------------------------------------------------------
-  //
-  // It is attached to `root`, NOT to `list`: `render()` replaces only the
-  // children of `list`, so the menu survives every redraw, and three special
-  // cases take care of themselves. Ctrl+Shift+B hides `#sidebar` with
-  // `display: none` and the menu with it; `openDialog` makes `#app` inert
-  // and so covers it; `dispose()` clears `el` and with it this DOM.
-  //
-  // Closed means NOT IN THE DOM, not hidden by CSS: `focusableElements`
-  // (dialog.ts) skips only elements that are `hidden`, `inert` or disabled,
-  // so it would still count the items of a menu hidden by CSS, and one with
-  // `tabindex="0"` would be one more tab stop.
-  let openMenuHostId: string | null = null;
-  let menuEl: HTMLElement | null = null;
+  const hostMenu = createHostMenu({
+    root, list,
+    isDisposed: () => disposed,
+    hasHost: (id) => state.hosts.some((host) => host.id === id),
+    buttonKey: (id) => focusKey("host", id, "more"),
+    onEdit: (id) => opts.onEditHost(id),
+    onRequestRemoval(hostId) {
+      pendingRemoveHostId = hostId;
+      render();
+      focusConfirmCancel(hostId);
+    },
+  });
+  const { openMenu, closeMenu, moreButtonFor } = hostMenu;
+
   const controlEditors = new Map<string, { runtimeId: string | null; root: HTMLElement; handle: HostFormHandle }>();
 
   function closeControlEditor(hostId: string): void {
@@ -427,227 +429,6 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     controlEditors.set(host.id, { runtimeId: host.runtimeId, root, handle });
     render();
     if (takeFocus) root.querySelector<HTMLSelectElement>("select")?.focus();
-  }
-
-  function menuItems(): HTMLElement[] {
-    return menuEl ? Array.from(menuEl.querySelectorAll<HTMLElement>('[role="menuitem"]')) : [];
-  }
-
-  /** The only writer of `tabindex="0"` in the menu; the items themselves are
-   * always built with `-1`. With two writers of the same attribute the result
-   * would depend on the order of the calls, which is easy to get wrong. */
-  function applyMenuRoving(index: number, takeFocus: boolean): void {
-    const itemList = menuItems();
-    itemList.forEach((item, i) => {
-      item.tabIndex = i === index ? 0 : -1;
-    });
-    if (takeFocus) itemList[index]?.focus();
-  }
-
-  function moveMenuTo(index: number): void {
-    const itemList = menuItems();
-    if (itemList.length === 0) return;
-    const wrapped = (index + itemList.length) % itemList.length;
-    applyMenuRoving(wrapped, true);
-  }
-
-  function onMenuKeyDown(event: KeyboardEvent): void {
-    if (disposed || !menuEl) return;
-    const itemList = menuItems();
-    const current = itemList.indexOf(document.activeElement as HTMLElement);
-    switch (event.key) {
-      case "ArrowDown": event.preventDefault(); moveMenuTo(current + 1); break;
-      case "ArrowUp": event.preventDefault(); moveMenuTo(current - 1); break;
-      case "Home": event.preventDefault(); moveMenuTo(0); break;
-      case "End": event.preventDefault(); moveMenuTo(itemList.length - 1); break;
-      case "Escape":
-        event.preventDefault();
-        // Escape closes only the menu: `onMaximizedEscapeKeydown`
-        // (keyboard.ts), which restores a maximized tile, skips an Escape
-        // whose default is prevented, and stopping it here keeps it from the
-        // bubble-phase listeners on the document as well.
-        event.stopPropagation();
-        closeMenu();
-        break;
-      case "Tab":
-        // NO preventDefault: Tab should still move the focus on.
-        closeMenu();
-        break;
-    }
-  }
-
-  function onDocumentPointerDown(event: MouseEvent): void {
-    if (disposed || !menuEl) return;
-    const target = event.target;
-    if (!(target instanceof Element)) return;
-    // Checked against BOTH, the menu and the button. Without the second half
-    // the click that opens the menu would close it at once: `openMenu`
-    // registers this listener SYNCHRONOUSLY, so it still catches the same
-    // event when that bubbles on to the document (checked in jsdom and in the
-    // browser). Deferring the registration with `queueMicrotask` is no way
-    // around it: for a user's click the browser runs the microtasks after
-    // each listener, so the deferred listener would still be registered
-    // before the click reaches the document. For a click dispatched by
-    // script, as in the tests, the
-    // microtask runs only after the whole dispatch, so the tests would never
-    // run this half of the guard, and a test that clicks outside right after
-    // opening, without an `await` in between, would find no listener yet.
-    if (target.closest('[role="menu"]') || target.closest(".host-menu-btn")) return;
-    closeMenu();
-  }
-
-  // A right or middle click produces no `click`, so the listener on `click`
-  // never sees it. A right click into the terminal would otherwise leave this
-  // menu open next to the terminal's menu (`terminal.ts` keeps the right
-  // button away from `auxclick` too). A listener of its own in the CAPTURE
-  // phase, because the terminal stops the right button at its element. The
-  // left button stays with `click`: its path, with the focus going back to
-  // the ⋯ button, does not change.
-  function onDocumentAuxPointerDown(event: MouseEvent): void {
-    if (event.button !== 0) onDocumentPointerDown(event);
-  }
-
-  function onWindowResize(): void {
-    if (!disposed) closeMenu();
-  }
-
-  function onListScroll(): void {
-    if (!disposed) closeMenu();
-  }
-
-  function moreButtonFor(hostId: string): HTMLButtonElement | null {
-    const wanted = focusKey("host", hostId, "more");
-    return (
-      Array.from(list.querySelectorAll<HTMLButtonElement>(".host-menu-btn")).find(
-        (b) => b.dataset.focusKey === wanted,
-      ) ?? null
-    );
-  }
-
-  function positionMenu(): void {
-    if (!menuEl || openMenuHostId === null) return;
-    const anchor = moreButtonFor(openMenuHostId);
-    if (!anchor) {
-      // The host is gone, and a menu without a host is a dead end.
-      closeMenu(false);
-      return;
-    }
-    const rect = anchor.getBoundingClientRect();
-    const placement = computeMenuPosition(
-      { left: rect.left, top: rect.top, bottom: rect.bottom },
-      menuEl.getBoundingClientRect().height,
-      window.innerHeight,
-    );
-    menuEl.style.left = `${placement.left}px`;
-    menuEl.style.top = `${placement.top}px`;
-  }
-
-  function buildMenuItem(label: string, onActivate: () => void, extraClass?: string): HTMLElement {
-    // A builder of its own instead of `buildActionButton`: a menu item is not
-    // a `.host-action-btn` with another class, it has another role.
-    //
-    // And WITHOUT `data-focus-key` on purpose: the focus restore in `render()`
-    // searches ALL `[data-focus-key]` under `el` and takes the first match, so
-    // a menu item with a key could take over a restore meant for a row.
-    const item = document.createElement("button");
-    item.type = "button";
-    item.className = extraClass ? `sb-menu-item ${extraClass}` : "sb-menu-item";
-    item.setAttribute("role", "menuitem");
-    item.tabIndex = -1;
-    item.textContent = label;
-    item.addEventListener("click", () => {
-      if (disposed) return;
-      // FIRST close and give the focus back, THEN act. `openDialog` keeps
-      // `document.activeElement` as the place to return to; the other way
-      // round it would keep a menu item that is gone by the time the dialog
-      // closes.
-      closeMenu();
-      onActivate();
-    });
-    return item;
-  }
-
-  function openMenu(hostId: string, focusWhich: "first" | "last" = "first"): void {
-    if (disposed) return;
-    closeMenu(false);
-    const host = state.hosts.find((h) => h.id === hostId);
-    if (!host) return;
-
-    openMenuHostId = hostId;
-    menuEl = document.createElement("div");
-    menuEl.className = "sb-menu";
-    menuEl.setAttribute("role", "menu");
-    // "Reload sessions" is an icon button in the toolbar (`buildReloadButton`,
-    // UX spec §7.8), not an item here.
-    menuEl.appendChild(
-      buildMenuItem(t("sidebar.action.editEllipsis"), () => opts.onEditHost(hostId)),
-    );
-    const separator = document.createElement("div");
-    separator.className = "sb-menu-separator";
-    separator.setAttribute("role", "separator");
-    menuEl.appendChild(separator);
-    menuEl.appendChild(
-      buildMenuItem(t("sidebar.action.removeEllipsis"), () => {
-        // The ellipsis in the name is a promise: the item asks before it
-        // acts. It is kept here: the item opens the confirmation bar, and
-        // only that bar's "Remove" button calls `opts.onRemoveHost`.
-        pendingRemoveHostId = hostId;
-        render();
-        // The focus goes to "Cancel", the one exception to the rule that a
-        // closing menu gives the focus back to the `⋯` button.
-        // `buildMenuItem` moved the focus to that button BEFORE this
-        // function runs; without this step it would stay on it, and the
-        // question could not be answered by keyboard.
-        focusConfirmCancel(hostId);
-      }, "sb-menu-item-danger"),
-    );
-    menuEl.addEventListener("keydown", onMenuKeyDown);
-    root.appendChild(menuEl);
-
-    moreButtonFor(hostId)?.setAttribute("aria-expanded", "true");
-    positionMenu();
-    // `positionMenu()` may have closed the menu already for lack of an
-    // anchor. Then there is nothing to register, and the four listeners below
-    // would be left behind with no menu.
-    if (!menuEl) return;
-    applyMenuRoving(focusWhich === "first" ? 0 : menuItems().length - 1, true);
-
-    document.addEventListener("click", onDocumentPointerDown);
-    document.addEventListener("mousedown", onDocumentAuxPointerDown, true);
-    window.addEventListener("resize", onWindowResize);
-    // ON `.sb-list`, not on `window`: `scroll` does not bubble.
-    list.addEventListener("scroll", onListScroll);
-  }
-
-  function closeMenu(restoreFocus = true): void {
-    // BEFORE the guard below: the listeners have to go even when no menu is
-    // open (any more). `removeEventListener` for a listener that was never
-    // registered does nothing, while a listener left on `window` outlives
-    // every cleanup of the DOM.
-    document.removeEventListener("click", onDocumentPointerDown);
-    document.removeEventListener("mousedown", onDocumentAuxPointerDown, true);
-    window.removeEventListener("resize", onWindowResize);
-    list.removeEventListener("scroll", onListScroll);
-    if (!menuEl) {
-      openMenuHostId = null;
-      return;
-    }
-    const hostId = openMenuHostId;
-    menuEl.removeEventListener("keydown", onMenuKeyDown);
-    menuEl.remove();
-    menuEl = null;
-    openMenuHostId = null;
-    if (hostId === null) return;
-    // Through the VALUE, never through an element reference: the button may
-    // have been rebuilt in the meantime, `.focus()` on the old node would do
-    // nothing, and the focus would end up on <body>.
-    const button = moreButtonFor(hostId);
-    // FIRST focus, THEN reset the attribute. Every host shows its toolbar
-    // (status display spec 2026-11-14 §2), so the button takes the focus in
-    // either order; this one makes sure the focus is back before a screen
-    // reader announces the collapsed menu.
-    if (restoreFocus) button?.focus();
-    button?.setAttribute("aria-expanded", "false");
   }
 
   /** ONE button that switches between "Connect" and "Disconnect" instead of
@@ -814,14 +595,14 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     button.setAttribute("aria-label", t("sidebar.action.more"));
     button.title = t("sidebar.action.more");
     button.setAttribute("aria-haspopup", "menu");
-    button.setAttribute("aria-expanded", String(openMenuHostId === host.id));
+    button.setAttribute("aria-expanded", String(hostMenu.isOpen(host.id)));
     const glyph = document.createElement("span");
     glyph.setAttribute("aria-hidden", "true");
     glyph.textContent = "⋯";
     button.appendChild(glyph);
     button.addEventListener("click", () => {
       if (disposed) return;
-      if (openMenuHostId === host.id) closeMenu();
+      if (hostMenu.isOpen(host.id)) closeMenu();
       else openMenu(host.id);
     });
     button.addEventListener("keydown", (event) => {
@@ -1803,6 +1584,10 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
   function buildHostBlock(host: Host): HTMLElement {
     const block = document.createElement("div");
     block.className = "sb-host-block";
+    // Also cover a queued click delivered to an already detached control.
+    block.addEventListener("click", (event) => {
+      if (!state.hosts.includes(host)) event.stopPropagation();
+    }, true);
 
     const row = document.createElement("button");
     row.type = "button";
@@ -2213,7 +1998,8 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     // The menu is attached to `root`, not to `list`. Without this line, focus
     // in the menu would make the host of the focused tile the active one
     // instead of the menu's host.
-    if (menuEl !== null && active instanceof Node && menuEl.contains(active)) return openMenuHostId;
+    const menuHost = hostMenu.focusedHost(active);
+    if (menuHost !== null) return menuHost;
     const focusInList = active instanceof HTMLElement && list.contains(active);
     return focusInList ? owningHostId() : (state.hostIdOfTile(state.focusedTile) ?? owningHostId());
   }
@@ -2229,6 +2015,14 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
 
   /** The host that was active at the press; `undefined` while no press is
    * running. Only that flag is read: the held-back redraw depends on it. */
+  // A saved host keeps its ID across edits. Its controls and credentials
+  // belong to the particular endpoint that was on screen at the time.
+  const displayedHosts = new Map<string, Host>();
+  function replacesTarget(host: Host): boolean {
+    const old = displayedHosts.get(host.id);
+    return !!old && (old.hostname !== host.hostname || old.port !== host.port || old.user !== host.user);
+  }
+
   let frozenHostId: string | null | undefined;
   let pressEndTimer: ReturnType<typeof window.setTimeout> | undefined;
 
@@ -2351,7 +2145,8 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
    * next timer. */
   function requestRender(): void {
     if (disposed) return;
-    if (frozenHostId === undefined) {
+    // Never hold a pressed action across a change of endpoint or account.
+    if (frozenHostId === undefined || state.hosts.some(replacesTarget)) {
       render();
       return;
     }
@@ -2525,6 +2320,16 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     // This settles a deferred redraw, whoever renders.
     renderPending = false;
     window.clearTimeout(pendingRenderTimer);
+    for (const host of state.hosts) {
+      if (!replacesTarget(host)) continue;
+      if (hostMenu.isOpen(host.id)) closeMenu(false);
+      if (pendingRemoveHostId === host.id) pendingRemoveHostId = null;
+      if (pendingForgetKeyHostId === host.id) pendingForgetKeyHostId = null;
+      closeControlEditor(host.id);
+      for (const key of credentialDrafts.keys()) {
+        if (key.startsWith(host.id + "\u0000")) credentialDrafts.delete(key);
+      }
+    }
     for (const [hostId, editor] of controlEditors) {
       const host = state.hosts.find((candidate) => candidate.id === hostId);
       const control = state.controlForHost(hostId);
@@ -2565,7 +2370,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
       pendingKillKey !== null &&
       !state.hosts.some(
         (h) =>
-          h.state === "connected" &&
+          !replacesTarget(h) && h.state === "connected" &&
           h.sessions.some(
             (s) =>
               sessionKeyOf(s) === pendingKillKey &&
@@ -2584,8 +2389,9 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
       ? active.closest(".sb-host-block")?.querySelector<HTMLElement>(".row-host")?.dataset.hostId ??
         active.dataset.ownerHostId
       : undefined;
+    const changed = state.hosts.some((host) => host.id === focusedHostId && replacesTarget(host));
     const keyToRestore =
-      active instanceof HTMLElement && el.contains(active) ? (active.dataset.focusKey ?? null) : null;
+      !changed && active instanceof HTMLElement && el.contains(active) ? (active.dataset.focusKey ?? null) : null;
 
     // MVP spec §3.3, step M0.4: this block keeps the value and the selection
     // of a FOCUSED input across the redraw, such as the passphrase or
@@ -2595,7 +2401,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     // `value`, `selectionStart` and `selectionEnd` MUST be read BEFORE
     // `list.replaceChildren()`: the removed element keeps its properties, but
     // `document.activeElement` would no longer be this element afterwards.
-    const activeInput = active instanceof HTMLInputElement && el.contains(active) ? active : null;
+    const activeInput = !changed && active instanceof HTMLInputElement && el.contains(active) ? active : null;
     const inputToRestore = activeInput
       ? { value: activeInput.value, start: activeInput.selectionStart, end: activeInput.selectionEnd }
       : null;
@@ -2606,7 +2412,9 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     if (laneEl) list.appendChild(laneEl);
     renderedNotices.clear();
     renderedCredentials.clear();
+    displayedHosts.clear();
     for (const host of state.hosts) {
+      displayedHosts.set(host.id, host);
       list.appendChild(buildHostBlock(host));
     }
     for (const key of expandedNotices) {
@@ -2674,18 +2482,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     // `removalsInFlight` counts.
     removalsAwaitingRender.clear();
 
-    // The menu survives the redraw, its button does not: `render()` builds
-    // it anew. So measure again, set `aria-expanded` on the NEW button again,
-    // and close the menu if the button can no longer be found (the host is
-    // gone then).
-    if (menuEl && openMenuHostId !== null) {
-      const anchor = moreButtonFor(openMenuHostId);
-      if (!anchor) closeMenu(false);
-      else {
-        anchor.setAttribute("aria-expanded", "true");
-        positionMenu();
-      }
-    }
+    hostMenu.syncAnchor();
 
     // `false`: ONLY assign the tab stop again, do NOT focus. The pointer
     // falls on a survivor if need be (otherwise the list would have no tab

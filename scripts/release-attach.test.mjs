@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { attachPlan } from './release-attach.mjs';
+import { missingAssets } from './release-latest.mjs';
 
 const sha = c => c.repeat(64);
 const file = (dir, name, c) => ({ name, sha256: sha(c), path: `${dir}/${name}` });
@@ -28,7 +29,7 @@ const macos = {
 const groups = [windows, macos];
 const paths = group => group.files.map(f => f.path);
 // An asset as the GitHub API reports it: digest "sha256:<hex>" or null.
-const asset = (f, digest = `sha256:${f.sha256}`) => ({ name: f.name, digest });
+const asset = (f, digest = `sha256:${f.sha256}`) => ({ name: f.name, state: 'uploaded', digest });
 
 test('a release without any of the files gets every group', () => {
   const plan = attachPlan({ groups, assets: [] });
@@ -105,10 +106,20 @@ test('a partial group with other bytes is a conflict and nothing is attached', (
 
 test('a partial group without a digest to compare is a conflict', () => {
   for (const digest of [null, undefined, `sha512:${sha('d')}`, '']) {
-    const assets = [{ name: macos.files[0].name, digest }];
+    const assets = [{ name: macos.files[0].name, state: 'uploaded', digest }];
     const plan = attachPlan({ groups, assets });
     assert.deepEqual(plan.upload, [], `digest ${digest}`);
     assert.deepEqual(plan.conflicts, [{ group: 'macos', name: macos.files[0].name, sha256: sha('d'), digest: digest ?? null }]);
+  }
+});
+
+test('an unfinished upload blocks a complete or partial group, even with a matching digest', () => {
+  for (const state of ['open', 'unknown', undefined]) {
+    const msi = { ...asset(windows.files[1]), state };
+    for (const assets of [[msi], [asset(windows.files[0]), msi, asset(windows.files[2])]]) {
+      assert.ok(missingAssets('0.3.0', assets).includes(msi.name));
+      assert.throws(() => attachPlan({ groups, assets }), /windows-x64\.msi.*upload.*incomplete/i);
+    }
   }
 });
 
@@ -189,7 +200,7 @@ test('the program writes the upload list and the notes arguments for every missi
 test('the program leaves out a group the release already has and says so', t => {
   const { cwd } = workspace(t);
   // From an earlier build: the text already names its hashes.
-  const run = attach(cwd, WINDOWS.map(([name]) => ({ name, digest: `sha256:${'9'.repeat(64)}` })));
+  const run = attach(cwd, WINDOWS.map(([name]) => ({ name, state: 'uploaded', digest: `sha256:${'9'.repeat(64)}` })));
   assert.equal(run.status, 0);
   assert.match(run.stdout, /The Windows packages are attached already\./);
   assert.equal(read(cwd, 'upload.txt'), lines([path.join('mac', DMG), path.join('mac', `${DMG}.sha256`)]));
@@ -198,7 +209,7 @@ test('the program leaves out a group the release already has and says so', t => 
 
 test('the program writes the text again for a group the release has with the same bytes', t => {
   const { cwd, sha } = workspace(t);
-  const run = attach(cwd, WINDOWS.map(([name]) => ({ name, digest: `sha256:${sha[name]}` })));
+  const run = attach(cwd, WINDOWS.map(([name]) => ({ name, state: 'uploaded', digest: `sha256:${sha[name]}` })));
   assert.equal(run.status, 0);
   assert.match(run.stdout, /The Windows packages are attached already\./);
   assert.equal(read(cwd, 'upload.txt'), lines([path.join('mac', DMG), path.join('mac', `${DMG}.sha256`)]));
@@ -232,10 +243,21 @@ test('a .dmg.sha256 that does not state the manifest hash stops the program', t 
   }
 });
 
+test('a failed MSI upload stops the job before the other platform or the release text changes', t => {
+  const { cwd, sha } = workspace(t);
+  const run = attach(cwd, WINDOWS.map(([name, kind]) => kind === 'msi'
+    ? { name, state: 'open', digest: null }
+    : { name, state: 'uploaded', digest: `sha256:${sha[name]}` }));
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /windows-x64\.msi.*upload.*incomplete/i);
+  assert.equal(written(cwd, 'upload.txt'), false);
+  assert.equal(written(cwd, 'notes-args.txt'), false);
+});
+
 test('a conflict with a published file exits with 1 and writes neither list', t => {
   const { cwd } = workspace(t);
   const msi = WINDOWS[1][0];
-  const run = attach(cwd, [{ name: msi, digest: `sha256:${'7'.repeat(64)}` }]);
+  const run = attach(cwd, [{ name: msi, state: 'uploaded', digest: `sha256:${'7'.repeat(64)}` }]);
   assert.equal(run.status, 1);
   assert.match(run.stdout, new RegExp(`::error::${msi.replaceAll('.', '\\.')} is attached to the release with sha256:7{64}`));
   assert.match(run.stdout, /::error::Nothing was attached\./);

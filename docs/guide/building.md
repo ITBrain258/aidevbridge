@@ -9,8 +9,12 @@ To build the desktop app you need Windows 10 or 11 (x64), or macOS 13.5 or newer
   first use.
 - On Windows the Microsoft C++ Build Tools (MSVC) and the WebView2 Runtime,
   on macOS the Xcode Command Line Tools (`xcode-select --install`).
-- Node.js 24.15 or newer, not 25 (jsdom 30 and Vitest 5 support 24.15+ and
-  26+).
+- Node.js 24.15 or newer within 24.x, or Node.js 26 or newer.
+
+By default, the development app uses your installed app's settings and remote
+tmux sessions. For an isolated first run, follow the
+[development settings and socket instructions](../../CONTRIBUTING.md#build-and-test)
+before starting the app.
 
 ```sh
 npm ci
@@ -134,9 +138,13 @@ carries a note instead of the license texts and is not for passing on.
 
 ## Release packages in CI
 
-`.github/workflows/packages.yml` makes a preview of the macOS disk image for
-every pull request and every push to `main` and installs and starts it on an Apple silicon
-and an Intel Mac. A tag `v<version>` makes the release builds of all
+`.github/workflows/packages.yml` and `.github/workflows/android.yml` build
+previews on pull requests and pushes to `main`. They skip changes confined
+to root Markdown files (except `THIRD_PARTY_LICENSES.md`), documentation
+outside `docs/release/` and the winget manifests in `docs/release/winget/`.
+
+The packages workflow installs and starts the preview disk image on both
+Apple silicon and Intel Macs. A tag `v<version>` makes the release builds of all
 packages: MSI, setup EXE and ZIP with `npm run build:windows` on Windows, the
 disk image with `npm run build:macos` on macOS. Each package is installed on
 a fresh runner and the app started until its window appears; then the
@@ -144,24 +152,28 @@ workflow attaches them, with the `.sha256` of the disk image, to the release
 of the tag and writes a Windows and a macOS part into its text, creating the
 release if there is none. A manual run with **release** on makes the release
 builds of a branch without publishing them; a manual run naming an existing
-tag builds that tag and attaches only the files its release still lacks. A
-published file is never replaced by different content: a platform whose files
-are all attached stays as it is, and if a platform is only partly attached, an
-attached file whose digest differs from the new build, or that has no digest,
-stops the run before anything is attached. To rebuild such a file on purpose,
-delete it from the release by hand and run the workflow again. Only the run
-of the tag itself records a build provenance for the files it attaches
-(`actions/attest-build-provenance`, see
-[Check a download](install.md#check-a-download)); a manual run that names a tag
-but starts from another ref, such as a branch, would record that ref as the
-source, so it attaches without provenance and says so in a warning.
+tag builds that tag and attaches only the files its release still lacks.
+An unfinished upload can reserve a package name. If the workflow reports
+an incomplete upload, check that it has stopped, remove that incomplete
+asset from the release and rerun the publish job.
+
+The workflow keeps published files. If a platform is only partly attached,
+each existing file needs a digest that matches the new build. A missing or
+different digest stops the run before any upload. To replace a file
+intentionally, remove it from the release by hand and rerun the workflow.
+
+Only the run of the tag itself records build provenance for the files it
+attaches (see [Check a download](install.md#check-a-download)). A manual
+run from another ref, such as a branch, would record that ref as the source.
+In that case the workflow attaches the files without provenance and logs
+a warning.
 
 ## Android
 
-`.github/workflows/android.yml` builds an unsigned preview APK for every pull
-request and every push to `main`, and on a tag `v*` the signed APK and App Bundle
-for arm64, armv7 and x86_64. The project lies in `src-tauri/gen/android`; building
-it locally and publishing it is described in
+The Android workflow builds an unsigned preview APK on the
+[same changes as the desktop preview](#release-packages-in-ci). On a tag
+`v*` it builds and signs the APK and App Bundle for arm64, armv7 and x86_64.
+The project lives in `src-tauri/gen/android`. For local builds and publishing see
 [the Android guide](../android-veroeffentlichung.md).
 
 ## Images

@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// @ts-nocheck -- not yet checked through checkJs (tsconfig.node.json)
 // Derive the Android license selection (one APK for arm64, armv7 and x86_64)
 // from the reviewed Windows x64 selection, as release-license-select-macos.mjs
 // does for macOS. Packages shared with Windows keep their decision and texts,
@@ -656,9 +655,9 @@ export function builtLibraries(root, evidenceFile = null) {
 }
 
 export function deriveSelection(root, { metadata = androidMetadata(root), roles = androidRoles(root, metadata), stdlib = stdlibEvidence(root), ndk = ndkEvidence(root, committedLibraries(root)), libraries = lockedLibraries(readFile(root, LOCKFILE).toString('utf8')) } = {}) {
-  const windows = JSON.parse(readFile(root, WINDOWS));
-  const windowsInventoryTexts = JSON.parse(readFile(root, WINDOWS_INVENTORY)).candidate_texts_by_sha256;
-  const pkgVersion = JSON.parse(readFile(root, 'package.json')).version;
+  const windows = JSON.parse(readFile(root, WINDOWS).toString('utf8'));
+  const windowsInventoryTexts = JSON.parse(readFile(root, WINDOWS_INVENTORY).toString('utf8')).candidate_texts_by_sha256;
+  const pkgVersion = JSON.parse(readFile(root, 'package.json').toString('utf8')).version;
   ensure(windows.scope.product_version === pkgVersion, 'Rebind the Windows selection for this version first');
   for (const file of ANDROID_FILES.filter(f => f !== INVENTORY && f !== REPORT)) {
     ensure(fs.existsSync(path.join(root, ...file.split('/'))), `Missing Android delivery input: ${file}`);

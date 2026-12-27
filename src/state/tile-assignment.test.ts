@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { MAX_TILES, MAX_TILES_PER_HOST, planOpen, planReplace, type Tile } from "./tile-assignment";
 

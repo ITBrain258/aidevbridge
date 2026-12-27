@@ -1,4 +1,3 @@
-// @ts-nocheck -- not yet checked through checkJs (tsconfig.node.json)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -49,8 +48,8 @@ test('every library of the committed lockfile has exactly one decision', () => {
   const libraries = lockedLibraries(fs.readFileSync('src-tauri/gen/android/app/gradle.lockfile', 'utf8'));
   assert.deepEqual([...libraries].sort(), Object.keys(MAVEN).sort());
   for (const [coordinate, decision] of Object.entries(MAVEN)) {
-    if (decision.redirect) assert.ok(MAVEN[decision.redirect] && !MAVEN[decision.redirect].redirect, `${coordinate} redirects to a library with code`);
-    else if (!decision.bom) assert.match(decision.repo, /^https:\/\/github\.com\//, coordinate);
+    if ('redirect' in decision) assert.ok(MAVEN[decision.redirect] && !MAVEN[decision.redirect].redirect, `${coordinate} redirects to a library with code`);
+    else if ('repo' in decision) assert.match(decision.repo, /^https:\/\/github\.com\//, coordinate);
   }
 });
 

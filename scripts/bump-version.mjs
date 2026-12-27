@@ -1,4 +1,3 @@
-// @ts-nocheck -- not yet checked through checkJs (tsconfig.node.json)
 // scripts/bump-version.mjs -- usage: npm run bump 0.1.1
 import { readFileSync, writeFileSync } from "node:fs";
 import { execSync } from "node:child_process";
@@ -62,10 +61,12 @@ function main() {
   // 1. Check first, write nothing. No match would be a silently skipped field
   //    (after the key was renamed, say), more than one a replacement at an
   //    unknown place -- both abort here.
-  for (const [file, pattern] of [
+  /** @type {Array<[string, RegExp]>} */
+  const versionFields = [
     [TAURI_CONF, CONF_VERSION],
     [CARGO_TOML, CARGO_VERSION],
-  ]) {
+  ];
+  for (const [file, pattern] of versionFields) {
     const count = countMatches(before.get(file), pattern);
     if (count !== 1) {
       console.error(

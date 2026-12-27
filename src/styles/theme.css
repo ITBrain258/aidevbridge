@@ -1,0 +1,333 @@
+/* aidevbridge styles. The terminal fills all the space it can get: xterm.js'
+   FitAddon computes cols/rows from the pixel size of the mounting element
+   (`.tile-terminal`, see below), so every ancestor in this chain needs an
+   explicit height -- a `height: auto` anywhere up the chain and fit() would
+   compute against a collapsed box. */
+
+:root {
+  /* --- Mode: dark only (UI v2 spec §2). This also darkens native
+         `<select>` popups and context menus. --- */
+  color-scheme: dark;
+
+  /* Surfaces, text and accent are set in the base tone and accent blocks
+     below this block (colour choice spec 2026-09-14 §3). */
+  --ab-bg-scrim: rgba(4, 6, 8, 0.6);
+
+  /* ===== The same in every theme -- UI v2 spec §5.1 ===== */
+  --ab-ok:        #4ADE80;
+  --ab-warn:      #FBBF24;
+  --ab-warn-bg:   rgba(251, 191, 36, 0.15);
+  /* Text on a surface in `--ab-warn` (the count of waiting sessions). */
+  --ab-warn-ink:  #1F1600;
+  --ab-danger:    #FCA5A5;
+  --ab-danger-bg: rgba(248, 113, 113, 0.13);
+  /* Agent status "busy" (status display spec 2026-11-14 §3.1): a fixed blue
+     that means only "working". Green stays reserved for the connection
+     ("Online"). As a sign it keeps 3:1 on every surface a pill stands on. */
+  --ab-busy:      #93C5FD;
+  /* Surface of the quiet pills (Online, Offline, Busy, Idle, Unknown, stale):
+     a veil over whatever lies below -- card, row under the pointer, selected
+     row, tile header. A fixed surface colour would vanish on the row under
+     the pointer. */
+  --ab-chip-bg:   rgba(255, 255, 255, 0.07);
+
+  /* Colour choice spec 2026-09-14 §2, rules 2 and 3: neutral and fixed,
+     never tinted by the accent. A pale red ring would look like an error
+     border, and an accent-coloured "connecting" with a green accent like
+     "connected". */
+  --ab-focus-ring:    #E6EAF0;
+  --ab-connecting:    #DCE3EC;
+  --ab-connecting-bg: rgba(220, 227, 236, 0.10);
+
+  --ab-line:        rgba(255, 255, 255, 0.06);
+  --ab-line-strong: rgba(255, 255, 255, 0.12);
+  --ab-border-w:    1px;
+
+  --ab-scrollbar:       rgba(255, 255, 255, 0.34);
+  --ab-scrollbar-hover: var(--ab-text-muted);
+
+  --ab-radius-xs:   6px;
+  --ab-radius-sm:   7px;
+  --ab-radius-md:   9px;
+  --ab-radius-lg:   10px;
+  --ab-radius-xl:   12px;
+  --ab-radius-pill: 999px;
+
+  /* --- Type (UI v2 spec §6) --- */
+  --ab-font-ui:       "Segoe UI Variable Text", "Segoe UI", system-ui, "Noto Sans", sans-serif;
+  --ab-font-ui-small: "Segoe UI Variable Small", "Segoe UI", system-ui, sans-serif;
+  --ab-font-mono:     "Cascadia Mono", "Cascadia Code", Consolas, "Segoe UI Mono", ui-monospace, monospace;
+
+  --ab-fs-2xs: 10px; --ab-lh-2xs: 12px; /* initials, tile numbers, lane count */
+  --ab-fs-xs:  11px; --ab-lh-xs:  14px;
+  --ab-fs-sm:  12px; --ab-lh-sm:  16px;
+  --ab-fs-md:  13px; --ab-lh-md:  18px;
+  --ab-fs-lg:  15px; --ab-lh-lg:  20px;
+  --ab-fs-xl:  18px; --ab-lh-xl:  24px;
+
+  --ab-fw-regular:  400;
+  --ab-fw-semibold: 600;
+  --ab-fw-bold:     700; /* only the initials square (test in styles.test.ts) */
+
+  /* --- Spacing (base 4px; names and values as in appendix A of the
+         design system spec 2026-07-27). Only the steps a rule reads (UX
+         spec §11). --- */
+  --ab-space-1: 2px;
+  --ab-space-2: 4px;
+  --ab-space-3: 6px;
+  --ab-space-4: 8px;
+  --ab-space-5: 12px;
+  --ab-space-6: 16px;
+  --ab-space-7: 20px;
+  --ab-space-8: 24px;
+  /* 6 px instead of the 8 px of UI v2 spec §5.1, a start value adjusted
+     under §19 after a measurement at the window. In `#app` the value is
+     BOTH the canvas edge and the gap between sidebar and grid: at 8 px a
+     full-screen tile lost 16 px to it, and the column budget (§8.5, not
+     negotiable under §19) came up one column short. The two cuts that §8.5
+     offers (padding 4 -> 2, gap 8 -> 6) do not help in full screen: the
+     padding gives back only 4 px, and a single tile has no tile gap. 6 px
+     keep the visible gap and give back 4 px. */
+  --ab-canvas-gap: 6px;
+
+  /* --- Sizes (UI v2 spec §5.1) --- */
+  --ab-sidebar-w:      240px;
+  /* Icon rail of the collapsed sidebar: a 32 px button, 6 px padding and a
+     1 px border on each side. */
+  --ab-rail-w:         46px;
+  --ab-sb-head-h:      40px;
+  --ab-row-h-host:     32px;
+  --ab-row-h-session:  26px;
+  --ab-row-h-lane:     38px;
+  --ab-row-btn-h:      26px;
+  --ab-suggestion-h:   36px;
+  --ab-tile-head-h:    30px;
+  --ab-control-h:      32px;
+  --ab-dialog-head-h:  44px;
+  --ab-focus-w:        2px;
+  /* Android (Android spec 2026-10-27 §5.1, §5.2): the top bar of the compact
+     view and the keys of the touch bar, large enough for a finger. */
+  --ab-compact-bar-h:  44px;
+  --ab-touch-key-h:    38px;
+  --ab-touch-key-w:    42px;
+  /* Smallest hit area in the compact view; only its rules read the token. */
+  --ab-touch-target:   40px;
+
+  /* --- Elevation --- */
+  --ab-shadow-card:  0 6px 18px rgba(0, 0, 0, 0.35);
+  --ab-shadow-modal: 0 16px 48px rgba(0, 0, 0, 0.55);
+
+  /* --- Motion: colour and opacity only, never layout (UI v2 spec §14) --- */
+  --ab-motion-fast: 100ms;
+  --ab-motion-ease: cubic-bezier(0.2, 0, 0.38, 0.9);
+
+  font-family: var(--ab-font-ui);
+  font-size: var(--ab-fs-md);
+  line-height: var(--ab-lh-md);
+  color: var(--ab-text-primary);
+  /* UX spec §8.5: the surface sits on html (= :root). Together with the
+     `color-scheme` meta tag in index.html and the window's `backgroundColor`
+     in tauri.conf.json (#15171C, the same as the graphite `--ab-bg-canvas`)
+     there is no white flash at startup. */
+  background-color: var(--ab-bg-canvas);
+  /* Colour choice spec 2026-09-14 §2, rule 8: checkboxes and radios follow
+     the chosen accent. */
+  accent-color: var(--ab-accent);
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* ===== Base tone (colour choice spec 2026-09-14 §3): surfaces and text.
+   Every block names the same tokens. The selectors also apply below <html>:
+   the settings dialog shows each theme card in ITS base tone through
+   `data-base`.
+   Set on <html> by src/theme.ts::applyTheme. ===== */
+
+/* Graphite (default): the surfaces of "Turquoise on Graphite" (UI v2 spec
+   §5.2). */
+:root, [data-base="graphite"] {
+  --ab-bg-canvas:   #15171C;
+  --ab-bg-panel:    #1D2027;
+  --ab-bg-card:     #242830;
+  --ab-bg-hover:    #2A2F38;
+  --ab-bg-active:   #303641;
+
+  --ab-text-primary:   #EDEFF3;
+  --ab-text-secondary: #C9D0DA;
+  --ab-text-muted:     #939CAA;
+  --ab-text-disabled:  #5B6470;
+
+  --ab-term-bg:                 #0F1115;
+  --ab-term-selection-inactive: #2A323D;
+}
+
+/* Slate: the surfaces of "Blue on Slate" (UI v2 spec §5.3). */
+[data-base="slate"] {
+  --ab-bg-canvas:   #12161E;
+  --ab-bg-panel:    #1A2030;
+  --ab-bg-card:     #212A3C;
+  --ab-bg-hover:    #283349;
+  --ab-bg-active:   #2F3B54;
+
+  --ab-text-primary:   #E8EDF5;
+  --ab-text-secondary: #C6CFDD;
+  --ab-text-muted:     #94A0B4;
+  --ab-text-disabled:  #5C687C;
+
+  --ab-term-bg:                 #0D111A;
+  --ab-term-selection-inactive: #283349;
+}
+
+/* Four more base tones (sidebar spec 2026-11-14 §4), start values like the
+   accents of UI v2 spec §19. Each keeps the contrasts of UI v2 spec §5.4
+   with all seven accents (styles.test.ts). The terminal surface is never
+   darker than #0A0A0A: below that the scrollbar thumb loses its 3:1 against
+   it. */
+
+/* Midnight -- neutral and almost black, for dark rooms and OLED. */
+[data-base="midnight"] {
+  --ab-bg-canvas:   #0C0D10;
+  --ab-bg-panel:    #121418;
+  --ab-bg-card:     #181B20;
+  --ab-bg-hover:    #1F2228;
+  --ab-bg-active:   #262A32;
+
+  --ab-text-primary:   #ECEEF2;
+  --ab-text-secondary: #C5CBD4;
+  --ab-text-muted:     #8E96A3;
+  --ab-text-disabled:  #565E69;
+
+  --ab-term-bg:                 #0A0B0D;
+  --ab-term-selection-inactive: #232830;
+}
+
+/* Mocha -- a warm brownish grey. */
+[data-base="mocha"] {
+  --ab-bg-canvas:   #181513;
+  --ab-bg-panel:    #201C19;
+  --ab-bg-card:     #282320;
+  --ab-bg-hover:    #302A26;
+  --ab-bg-active:   #38312C;
+
+  --ab-text-primary:   #F1EDE8;
+  --ab-text-secondary: #D4CCC3;
+  --ab-text-muted:     #A1968B;
+  --ab-text-disabled:  #675E55;
+
+  --ab-term-bg:                 #110F0D;
+  --ab-term-selection-inactive: #3A322C;
+}
+
+/* Plum -- a violet-tinted grey. */
+[data-base="plum"] {
+  --ab-bg-canvas:   #17141C;
+  --ab-bg-panel:    #1F1B26;
+  --ab-bg-card:     #272230;
+  --ab-bg-hover:    #2E2939;
+  --ab-bg-active:   #363043;
+
+  --ab-text-primary:   #EFECF4;
+  --ab-text-secondary: #CFC9DA;
+  --ab-text-muted:     #9B94AA;
+  --ab-text-disabled:  #665D73;
+
+  --ab-term-bg:                 #100E14;
+  --ab-term-selection-inactive: #302B3B;
+}
+
+/* Pine -- a green-tinted grey. */
+[data-base="pine"] {
+  --ab-bg-canvas:   #121816;
+  --ab-bg-panel:    #18201D;
+  --ab-bg-card:     #1F2825;
+  --ab-bg-hover:    #26302C;
+  --ab-bg-active:   #2D3934;
+
+  --ab-text-primary:   #EAF0ED;
+  --ab-text-secondary: #C4D0CA;
+  --ab-text-muted:     #8FA099;
+  --ab-text-disabled:  #56645E;
+
+  --ab-term-bg:                 #0C110F;
+  --ab-term-selection-inactive: #28332F;
+}
+
+/* ===== Accent (colour choice spec 2026-09-14 §3.2). Turquoise and blue are
+   the values of UI v2 spec §5.2 and §5.3; the others are start values (UI
+   v2 spec §19). For pink and red the selection tint is desaturated (it
+   would otherwise look like `--ab-danger-bg`), for red the initials square
+   too; for red and green the terminal selection stays almost neutral,
+   because agent diffs show red and green backgrounds themselves. As with
+   the base tone, the selectors also apply to the swatches in the
+   dialog. ===== */
+:root, [data-accent="turquoise"] {
+  --ab-accent:         #2DD4BF;
+  --ab-accent-hover:   #5EE3D2;
+  --ab-accent-ink:     #0F172A;
+  --ab-accent-soft:    rgba(45, 212, 191, 0.13);
+  --ab-avatar-bg:      #1F3A44;
+  --ab-avatar-fg:      #7EE8DC;
+  --ab-term-selection: #2B4A52;
+}
+
+[data-accent="blue"] {
+  --ab-accent:         #6FA8FF;
+  --ab-accent-hover:   #92BDFF;
+  --ab-accent-ink:     #0B1220;
+  --ab-accent-soft:    rgba(111, 168, 255, 0.14);
+  --ab-avatar-bg:      #233656;
+  --ab-avatar-fg:      #A9C8FF;
+  --ab-term-selection: #2B3E5C;
+}
+
+[data-accent="violet"] {
+  --ab-accent:         #A193FC;
+  --ab-accent-hover:   #B2A9FE;
+  --ab-accent-ink:     #151325;
+  --ab-accent-soft:    rgba(161, 147, 252, 0.13);
+  --ab-avatar-bg:      #34324B;
+  --ab-avatar-fg:      #CECAFF;
+  --ab-term-selection: #403D58;
+}
+
+[data-accent="pink"] {
+  --ab-accent:         #F180B5;
+  --ab-accent-hover:   #F79BC4;
+  --ab-accent-ink:     #220F18;
+  --ab-accent-soft:    rgba(194, 160, 174, 0.13);
+  --ab-avatar-bg:      #472C38;
+  --ab-avatar-fg:      #FFBAD7;
+  --ab-term-selection: #543743;
+}
+
+[data-accent="red"] {
+  --ab-accent:         #F66C69;
+  --ab-accent-hover:   #FA8B85;
+  --ab-accent-ink:     #240F0E;
+  --ab-accent-soft:    rgba(179, 151, 148, 0.13);
+  --ab-avatar-bg:      #403130;
+  --ab-avatar-fg:      #EDC6C3;
+  --ab-term-selection: #493E3D;
+}
+
+[data-accent="orange"] {
+  --ab-accent:         #FA9947;
+  --ab-accent-hover:   #FFB277;
+  --ab-accent-ink:     #221205;
+  --ab-accent-soft:    rgba(250, 153, 71, 0.13);
+  --ab-avatar-bg:      #472F1D;
+  --ab-avatar-fg:      #FEC396;
+  --ab-term-selection: #533B29;
+}
+
+[data-accent="green"] {
+  --ab-accent:         #59D483;
+  --ab-accent-hover:   #85E19F;
+  --ab-accent-ink:     #081B0E;
+  --ab-accent-soft:    rgba(89, 212, 131, 0.13);
+  --ab-avatar-bg:      #233C2A;
+  --ab-avatar-fg:      #A5E3B4;
+  --ab-term-selection: #3B443D;
+}

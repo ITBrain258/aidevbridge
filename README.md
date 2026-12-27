@@ -128,11 +128,12 @@ Get the [latest release](https://github.com/ITBrain258/aidevbridge/releases/late
 There are no packages for Linux desktops or iOS.
 
 > [!NOTE]
-> aidevbridge is in early development, and the packages are **not code-signed yet**.
-> Windows SmartScreen warns, Smart App Control blocks the app, and macOS refuses the
-> first start until you allow it. Every release lists the SHA-256 of each file and
-> carries a build provenance you can check. The
-> [install guide](docs/guide/install.md) explains each step.
+> The **Windows** packages are unsigned. SmartScreen warns and Smart App Control
+> can block the app. The **macOS** disk image has an ad hoc signature and needs
+> approval on first launch. The **Android** APK is signed with the project's
+> release key. Check the SHA-256 in the release notes before installing.
+> The [install guide](docs/guide/install.md#check-a-download) also explains how
+> to verify build provenance for files published by the tag workflow.
 
 ## Quick start
 
@@ -165,6 +166,9 @@ On Linux and macOS hosts, sessions you started with plain `tmux` show up as well
 under **tmux sessions**.
 
 ## Documentation
+
+The [documentation index](docs/README.md) includes the project status,
+[architecture](ARCHITECTURE.md) and release process.
 
 | Guide | What is in it |
 | --- | --- |

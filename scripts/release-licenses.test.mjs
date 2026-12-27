@@ -1,4 +1,3 @@
-// @ts-nocheck -- not yet checked through checkJs (tsconfig.node.json)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -10,9 +9,12 @@ import { createZip } from './release-windows-artifacts.mjs';
 
 const selectionPath = 'docs/release/license-selection.windows-x64.json';
 const outputPath = 'out/release-notices';
+/** @param {Buffer} b */
 const digest = b => crypto.createHash('sha256').update(b).digest('hex');
+/** @param {Buffer} b */
 const record = b => ({ bytes: b.length, sha256: digest(b) });
 
+/** @param {import('node:test').TestContext} t */
 function fixture(t, { blob = false, cargo = false } = {}) {
   const parent = fs.realpathSync(os.tmpdir());
   const root = fs.mkdtempSync(path.join(parent, 'aidevbridge-license-test-'));
@@ -24,13 +26,16 @@ function fixture(t, { blob = false, cargo = false } = {}) {
     assert.ok(path.basename(originalRoot).startsWith('aidevbridge-license-test-'));
     fs.rmSync(originalRoot, { recursive: true });
   });
+  /** @param {string} p @param {Buffer | string} bytes */
   const write = (p, bytes) => { fs.mkdirSync(path.dirname(path.join(root, p)), { recursive: true }); fs.writeFileSync(path.join(root, p), bytes); };
+  /** @param {string} p */
   const read = p => fs.readFileSync(path.join(root, p));
   const terms = Buffer.from('Original copyright \xc2\xa9\r\nPermission text.  \nNo final newline', 'binary');
   const lock = Buffer.from('locked dependency 1\n');
   const asset = Buffer.from('<svg>original</svg>\n');
   write('lock.json', lock); write('assets/icon.svg', asset); write('terms.txt', terms);
   const source = blob ? { kind: 'inventory_blob', path: 'inventory.json', sha256: digest(terms) } : { kind: 'file', path: 'terms.txt' };
+  /** @type {import('./release-licenses.mjs').LicenseSelection} */
   const selection = {
     schema_version: 1, selection_id: 'fixture',
     scope: { target: 'x86_64-pc-windows-msvc', default_features: true, cargo_features: ['tauri/custom-protocol'], rust_toolchain: '1.97.1' },
@@ -44,6 +49,7 @@ function fixture(t, { blob = false, cargo = false } = {}) {
     write('inventory.json', inventory);
     selection.inputs.files.push({ path: 'inventory.json', ...record(inventory) });
   }
+  /** @type {import('./release-licenses.mjs').CargoPackage[]} */
   const metadata = [];
   if (cargo) {
     const manifest = Buffer.from('[package]\nname="fixture"\nversion="1.0.0"\nlicense="MIT"\n');
@@ -68,7 +74,7 @@ test('prepare/check preserve exact bytes and shared component attribution, repea
   assert.deepEqual(f.read(`${outputPath}/texts/Original-LICENSE.txt`), f.terms);
   assert.match(originalIndex.toString(), /First &lt;component&gt;/);
   assert.match(originalIndex.toString(), /Copyright retained/);
-  const mapping = JSON.parse(originalMapping);
+  const mapping = JSON.parse(originalMapping.toString('utf8'));
   assert.equal(mapping.components.length, 2);
   assert.equal(mapping.components[0].documents[0].path, mapping.components[1].documents[0].path);
   assert.deepEqual(mapping.documents[0].source_names, ['first/LICENSE', 'second/LICENSE']);
@@ -102,6 +108,12 @@ test('explicit historical blob selection works without interpreting inventory st
   assert.deepEqual(f.read(`${outputPath}/texts/Original-LICENSE.txt`), f.terms);
 });
 
+/**
+ * @typedef {ReturnType<typeof fixture>} Fixture
+ * @typedef {[name: string, mutate: (f: Fixture) => void, expected: RegExp]} MutationCase
+ */
+
+/** @param {Fixture} f */
 function withSources(f) {
   const archives = ['first', 'second'].map((name, i) => {
     const commit = String(i + 1).repeat(40), archiveRoot = `${name}-${commit}`;
@@ -120,7 +132,7 @@ function withSources(f) {
 
 test('selected source ZIPs remain byte-exact offline files with reciprocal component links and deterministic output', t => {
   const f = fixture(t), { archives, readme } = withSources(f);
-  const prepared = f.run('prepare'), manifest = JSON.parse(f.read(`${outputPath}/manifest.json`));
+  const prepared = f.run('prepare'), manifest = JSON.parse(f.read(`${outputPath}/manifest.json`).toString('utf8'));
   assert.equal(prepared.source_archives, 2); assert.equal(prepared.files, 7);
   assert.deepEqual(f.read(`${outputPath}/sources/README.txt`), readme);
   assert.deepEqual(manifest.source_readme, { path: 'sources/README.txt', ...record(readme) });
@@ -139,7 +151,8 @@ test('selected source ZIPs remain byte-exact offline files with reciprocal compo
   assert.deepEqual(f.read(`${outputPath}/manifest.json`), before);
 });
 
-for (const [name, mutate, expected] of [
+/** @type {MutationCase[]} */
+const invalidSources = [
   ['changed ZIP bytes', f => f.write(f.selection.source_archives[0].path, 'changed'), /Input changed/],
   ['missing ZIP', f => fs.unlinkSync(path.join(f.root, f.selection.source_archives[0].path)), /ENOENT/],
   ['unsupported archive type', f => { f.selection.source_archives[0].kind = 'tar'; }, /Unsupported source archive kind/],
@@ -155,18 +168,21 @@ for (const [name, mutate, expected] of [
   ['unbound source README', f => { delete f.selection.source_readme; }, /require the local sources README/],
   ['changed source README', f => f.write(f.selection.source_readme.path, 'changed'), /Input changed/],
   ['invalid provenance URL', f => { f.selection.source_archives[0].source_url = 'javascript:alert(1)'; }, /Invalid source ZIP provenance/],
-]) test(`${name} fails before source output is created`, t => {
+];
+for (const [name, mutate, expected] of invalidSources) test(`${name} fails before source output is created`, t => {
   const f = fixture(t); withSources(f); mutate(f); f.save();
   assert.throws(() => f.run('prepare'), expected);
   assert.equal(fs.existsSync(path.join(f.root, outputPath)), false);
 });
 
-for (const [name, mutate, expected] of [
+/** @type {MutationCase[]} */
+const changedSourceOutputs = [
   ['changed copied ZIP', f => f.write(`${outputPath}/sources/first.zip`, 'retained change'), /Output differs/],
   ['foreign copied ZIP', f => f.write(`${outputPath}/sources/foreign.zip`, 'retain'), /additional or stale files/],
   ['nested empty source directory', f => fs.mkdirSync(path.join(f.root, outputPath, 'sources/nested')), /unexpected directories/],
   ['nested empty text directory beside sources', f => fs.mkdirSync(path.join(f.root, outputPath, 'texts/nested')), /unexpected directories/],
-]) test(`${name} is rejected without replacing existing output`, t => {
+];
+for (const [name, mutate, expected] of changedSourceOutputs) test(`${name} is rejected without replacing existing output`, t => {
   const f = fixture(t); withSources(f); f.run('prepare'); mutate(f);
   const before = f.read(`${outputPath}/manifest.json`);
   assert.throws(() => f.run('check'), expected); assert.throws(() => f.run('prepare'), expected);
@@ -174,6 +190,7 @@ for (const [name, mutate, expected] of [
   if (name === 'changed copied ZIP') assert.equal(f.read(`${outputPath}/sources/first.zip`).toString(), 'retained change');
 });
 
+/** @param {Fixture} f */
 function generatedPermissions(f) {
   const items = ['connect_host', 'disconnect_host'].map(name => {
     const path = `src-tauri/permissions/autogenerated/${name}.toml`, bytes = Buffer.from(`Fixture permission ${name}\n`);
@@ -224,7 +241,8 @@ test('generated pre-Cargo absence never accepts a Windows junction', { skip: pro
   assert.throws(() => f.run('prepare'), /Symlink\/reparse/);
 });
 
-for (const [name, mutate, expected] of [
+/** @type {MutationCase[]} */
+const invalidInputs = [
   ['changed lock', f => f.write('lock.json', 'different'), /Input changed/],
   ['changed asset', f => f.write('assets/icon.svg', '<svg>changed</svg>'), /Input changed/],
   ['added asset', f => f.write('assets/extra.svg', '<svg/>'), /Input tree changed/],
@@ -233,18 +251,21 @@ for (const [name, mutate, expected] of [
   ['unresolved component', f => { f.selection.components[0].disposition = 'unresolved'; f.save(); }, /Unresolved license selection/],
   ['changed feature selection', f => { f.selection.scope.cargo_features = []; f.save(); }, /Target\/features\/toolchain/],
   ['escaping source path', f => { f.selection.documents[0].sources[0].path = '../terms.txt'; f.save(); }, /Unsafe relative path/],
-]) test(`${name} fails before creating an output directory`, t => {
+];
+for (const [name, mutate, expected] of invalidInputs) test(`${name} fails before creating an output directory`, t => {
   const f = fixture(t); mutate(f);
   assert.throws(() => f.run('prepare'), expected);
   assert.equal(fs.existsSync(path.join(f.root, outputPath)), false);
 });
 
-for (const [name, mutate, expected] of [
+/** @type {MutationCase[]} */
+const changedOutputs = [
   ['unexpected payload file', f => f.write(`${outputPath}/unexpected.dll`, 'retain me'), /additional or stale files/],
   ['changed copied text', f => f.write(`${outputPath}/texts/Original-LICENSE.txt`, 'retain this change'), /Output differs/],
   ['unexpected empty directory', f => fs.mkdirSync(path.join(f.root, outputPath, 'extra')), /unexpected directories/],
   ['changed selection', f => { f.selection.components[0].reason = 'New selection'; f.save(); }, /Output differs/],
-]) test(`${name} is rejected and existing output is retained`, t => {
+];
+for (const [name, mutate, expected] of changedOutputs) test(`${name} is rejected and existing output is retained`, t => {
   const f = fixture(t); f.run('prepare'); mutate(f);
   const before = f.read(`${outputPath}/index.html`);
   assert.throws(() => f.run('check'), expected);
@@ -264,7 +285,7 @@ test('Cargo source changes and new package identities invalidate the selected bo
   const f = fixture(t, { cargo: true }); f.run('prepare');
   f.write('cargo/src/lib.rs', 'pub fn changed() {}');
   assert.throws(() => f.run('check'), /Input changed/);
-  f.metadata.push({ name: 'new', version: '1', source: null });
+  f.metadata.push({ name: 'new', version: '1', source: null, manifest_path: path.join(f.root, 'new/Cargo.toml'), license: 'MIT' });
   assert.throws(() => f.run('check'), /Cargo package set changed/);
 });
 

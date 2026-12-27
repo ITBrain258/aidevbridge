@@ -1,0 +1,738 @@
+/* === THE stacking ladder of this application ============================
+   `#host-key-prompt-root` and `#dialog-root` must not share a `z-index`.
+   With equal values the document order decides, and `#dialog-root` comes
+   later in index.html: it would paint over the host key prompt. Whoever
+   connects from inside the dialog overlay would never see the fingerprint,
+   could not click it (the scrim of the overlay lies above it) and could
+   not reach it by keyboard (the focus trap,
+   `views/dialog.ts::onDialogKeydown`, takes the focus back) -- after 60
+   seconds the connection would fail without there ever having been
+   anything to decide.
+   So the layers are decided as ONE ladder, in ONE list:
+
+     1   Sticky host row               -- belongs INSIDE the sidebar list:
+                                          the row has to paint over the
+                                          session rows that scroll
+                                          underneath it
+                                          (`.row-host`, sticks to `.sb-list`)
+     1   Split between tiles           -- belongs INSIDE the grid: above
+                                          the tiles it lies between
+                                          (`.tile-split`)
+     10  Terminal search overlay       -- belongs INSIDE one tile
+                                          (`.terminal-search-overlay`)
+     20  Sidebar as a drawer           -- only in the compact view
+                                          (Android): above the grid, below
+                                          the menus of the sidebar
+                                          (`#app.compact #sidebar`)
+     50  Host and terminal menu        -- above the sticky host row (1) and
+                                          the session rows, below the
+                                          dialog overlay (100): with a
+                                          dialog open `#app` is inert, so a
+                                          menu cannot be open then -- and
+                                          should one stay anyway, the
+                                          dialog has to cover it
+                                          (`.sb-menu`; the right-click
+                                          terminal menu shares the class)
+     100 Dialog overlay                -- add and edit host, new session,
+                                          settings, quick open
+                                          (`#dialog-root`)
+     200 Host key prompt               -- MUST lie above the dialog
+                                          overlay: it blocks the SSH
+                                          handshake, and a fingerprint that
+                                          nobody sees is no decision
+                                          (`#host-key-prompt-root`)
+     300 Global error notice           -- arrives asynchronously, also
+                                          while something is open
+                                          (`.global-error-banner`)
+     400 Host key save failure         -- the aftermath of EXACTLY the
+                                          decision from layer 200
+                                          (`.host-key-persist-failure-banner`)
+
+   The two top layers are narrow strips at the top edge of the window
+   (`top: 0` and `top: var(--ab-space-5)`), not scrims -- so they cannot
+   cover the prompt in the middle below them.
+
+   LITERAL values on purpose instead of `--ab-*` tokens: under jsdom (the
+   test environment) `getComputedStyle` does not resolve `var()` and
+   returns the string "var(--ab-z-...)" -- the test of this ladder in
+   `main.test.ts` could then no longer compute the order, only compare
+   text. A literal value is the more testable form here, not the more
+   careless one. The reason stands ONCE here instead of at every rule.
+   ====================================================================== */
+
+/* Host key prompt -- `#host-key-prompt-root` lies outside `#app` (see
+   index.html), so that it can appear above EVERY view. `position: fixed`
+   covers the whole window (modal character): the prompt really does block
+   the connection, and covering the window makes that visually
+   unmistakable. `#dialog-root` uses the same pattern -- everything is
+   shared EXCEPT the layer, see the stacking ladder above. */
+#host-key-prompt-root:not(:empty),
+#dialog-root:not(:empty) {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--ab-bg-scrim);
+}
+
+/* Layer 100/200 of the stacking ladder above. No `pointer-events` trick:
+   as soon as the prompt lies HIGHER, the mouse hits it first -- a
+   `pointer-events: none` on the scrim of the overlay would instead let
+   clicks fall through into the grid and so break exactly what the scrim
+   is for. */
+#dialog-root:not(:empty) {
+  z-index: 100;
+}
+#host-key-prompt-root:not(:empty) {
+  z-index: 200;
+}
+
+/* Shared dialog box (UI v2 spec §11.1) for every dialog opened through
+   `openDialog` (`views/dialog.ts` builds head and body: connect to a new
+   host, edit host, new session, settings, quick open) AND the host key
+   prompt (`host-key-prompt.ts::buildDialog` builds the same two parts
+   itself, without a close cross). A fixed pixel width capped by the window
+   instead of a `max-width` in em: the width is a design decision, not a
+   function of the font size. The padding sits in the body, not on the
+   panel -- otherwise the head would have no continuous separator line. */
+.dialog-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(480px, calc(100vw - 2 * var(--ab-space-6)));
+  max-height: calc(100vh - 2 * var(--ab-space-8));
+  padding: 0;
+  overflow: hidden;
+  background-color: var(--ab-bg-panel);
+  border: var(--ab-border-w) solid var(--ab-line);
+  border-radius: var(--ab-radius-xl);
+  box-shadow: var(--ab-shadow-modal);
+  opacity: 1;
+  transition: opacity var(--ab-motion-fast) var(--ab-motion-ease);
+}
+
+/* Fade-in of 100 ms opacity (UI v2 spec §11.1) -- through
+   @starting-style, without an animation. */
+@starting-style {
+  .dialog-panel {
+    opacity: 0;
+  }
+}
+
+.dialog-panel--wide {
+  width: min(520px, calc(100vw - 2 * var(--ab-space-6)));
+}
+
+.host-key-prompt {
+  width: min(440px, calc(100vw - 2 * var(--ab-space-6)));
+}
+
+.dialog-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ab-space-5);
+  height: var(--ab-dialog-head-h);
+  margin: 0;
+  padding: 0 var(--ab-space-4) 0 var(--ab-space-6);
+  border-bottom: var(--ab-border-w) solid var(--ab-line);
+}
+
+.dialog-head h2 {
+  margin: 0;
+  font-size: var(--ab-fs-lg);
+  line-height: var(--ab-lh-lg);
+  font-weight: var(--ab-fw-semibold);
+  color: var(--ab-text-primary);
+}
+
+.dialog-close-btn {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: var(--ab-radius-sm);
+  color: var(--ab-text-secondary);
+  transition: background-color var(--ab-motion-fast) var(--ab-motion-ease), color var(--ab-motion-fast) var(--ab-motion-ease);
+}
+
+.dialog-close-btn:hover {
+  background-color: var(--ab-bg-hover);
+  color: var(--ab-text-primary);
+}
+
+.dialog-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--ab-space-6);
+}
+
+/* Quick open (UX spec §7.5, `views/quick-open.ts`): the field on top, the
+   list below. Only the list scrolls, the field stays put. The rows are not
+   buttons -- the focus stays in the field, and `aria-activedescendant`
+   points to the chosen row --; the chosen row has the tint of the chosen
+   session and the chosen tab. Row height and font as in the session row of
+   the sidebar, where most entries come from. Spacing as margins instead of
+   `gap`: the status region "No matches" always stays in the tree and must
+   not make a gap while empty (see `.quick-open-empty`). */
+.quick-open {
+  display: flex;
+  flex-direction: column;
+}
+
+.quick-open-input {
+  width: 100%;
+}
+
+.quick-open-list {
+  max-height: min(390px, 50vh);
+  margin: var(--ab-space-4) 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.quick-open-option {
+  display: flex;
+  align-items: center;
+  gap: var(--ab-space-4);
+  height: var(--ab-row-h-session);
+  padding: 0 var(--ab-space-4);
+  border-radius: var(--ab-radius-xs);
+  color: var(--ab-text-secondary);
+  font-size: var(--ab-fs-sm);
+  line-height: var(--ab-lh-sm);
+  cursor: pointer;
+  transition: background-color var(--ab-motion-fast) var(--ab-motion-ease);
+}
+
+.quick-open-option:hover {
+  background-color: var(--ab-bg-hover);
+}
+
+/* After :hover, so that the chosen row keeps its tint under the pointer. */
+.quick-open-option[aria-selected="true"] {
+  background-color: var(--ab-accent-soft);
+  color: var(--ab-text-primary);
+}
+
+.quick-open-label,
+.quick-open-host {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The host next to the session name is muted (UX spec §7.5); on the tinted
+   row it takes the secondary colour, like the meta field of the chosen
+   session row. */
+.quick-open-host {
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+  color: var(--ab-text-muted);
+}
+
+.quick-open-option[aria-selected="true"] .quick-open-host {
+  color: var(--ab-text-secondary);
+}
+
+/* Status pill and shortcut chip stand on the right. */
+.quick-open-option .st,
+.quick-open-option kbd {
+  flex: none;
+  margin-left: auto;
+}
+
+/* The status region is always in the tree (`role="status"`,
+   quick-open.ts); empty it has no height, with text the same space as the
+   list. */
+.quick-open-empty {
+  margin: 0;
+  padding: 0 var(--ab-space-4);
+  font-size: var(--ab-fs-sm);
+  line-height: var(--ab-lh-sm);
+  color: var(--ab-text-muted);
+}
+
+.quick-open-empty:not(:empty) {
+  margin-top: var(--ab-space-4);
+  padding-top: var(--ab-space-2);
+  padding-bottom: var(--ab-space-2);
+}
+
+/* The same scrollbar as on the sidebar list, dialog body, tree, settings
+   and first run (UI v2 spec §13.3), as rules of their own: `styles.test.ts`
+   names the shared ones literally. */
+.quick-open-list::-webkit-scrollbar {
+  width: 8px;
+}
+
+.quick-open-list::-webkit-scrollbar-thumb {
+  background-color: var(--ab-scrollbar);
+  border-radius: var(--ab-radius-pill);
+}
+
+.quick-open-list::-webkit-scrollbar-thumb:hover {
+  background-color: var(--ab-scrollbar-hover);
+}
+
+.quick-open-list::-webkit-scrollbar-track {
+  background-color: transparent;
+}
+
+/* Fingerprint card (UI v2 spec §11.4). The key type stays part of the
+   existing label sentence, not a chip of its own -- so the label line
+   here carries the same muted 11/14 text as the countdown below. */
+.host-key-prompt-fingerprint-label,
+.host-key-prompt-countdown {
+  margin: var(--ab-space-4) 0 0;
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+  color: var(--ab-text-muted);
+}
+
+/* The sentence about the first contact (first-run spec 2026-11-15 §6)
+   below the fingerprint: it explains the question, so it is in the reading
+   colour and not muted like the deadline. */
+.host-key-prompt-first-contact {
+  margin: var(--ab-space-4) 0 0;
+  font-size: var(--ab-fs-sm);
+  line-height: var(--ab-lh-sm);
+  color: var(--ab-text-secondary);
+}
+
+.host-key-prompt-countdown {
+  font-variant-numeric: tabular-nums;
+}
+
+.host-key-prompt-fingerprint-value {
+  display: block;
+  margin: var(--ab-space-2) 0 0;
+  padding: var(--ab-space-4);
+  border: var(--ab-border-w) solid var(--ab-line);
+  border-radius: var(--ab-radius-sm);
+  background-color: var(--ab-bg-card);
+  font-family: var(--ab-font-mono);
+  font-size: var(--ab-fs-sm);
+  line-height: var(--ab-lh-sm);
+  color: var(--ab-text-primary);
+  word-break: break-all;
+}
+
+.host-key-prompt-actions,
+.session-dialog-actions,
+.host-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--ab-space-4);
+  margin-top: var(--ab-space-6);
+}
+
+/* Global error notice (`views/error-banner.ts`) for messages
+   that no tile and no host notice can show: terminal errors from the grid
+   (`GridOptions.onTerminalError`), failed session actions such as
+   `create_session`, and others (`showGlobalError`). */
+.global-error-banner {
+  position: fixed;
+  top: var(--ab-space-5);
+  left: 50%;
+  transform: translateX(-50%);
+  /* Layer 300 of the stacking ladder further up (see there): above both
+     overlays. An error that arrives asynchronously while a dialog is open
+     (`GridOptions.onTerminalError`, a failed `create_session`) would
+     otherwise land behind the scrim and only show once the dialog is
+     closed. Exactly the messages nobody asks for belong above whatever is
+     open right now. */
+  z-index: 300;
+  align-items: center;
+  gap: var(--ab-space-5);
+  /* 480px: the same width as the default dialog box (`.dialog-panel`, UI v2
+     spec §11.1) -- the strip appears at the same place of the window and
+     should keep the same edge. No token of the size scale means a text
+     width. */
+  max-width: 480px;
+  padding: var(--ab-space-4) var(--ab-space-5);
+  /* No border: the danger tint sets the strip apart by itself (UI v2 spec
+     §5.6), and the card shadow lifts it off the view below. */
+  border: 0;
+  border-radius: var(--ab-radius-sm);
+  /* Opaque under the tint: `--ab-danger-bg` is translucent, and the strip
+     lies over tile header and terminal text. Without the card tone below
+     it, the text of the view would show through the message. */
+  background-color: var(--ab-bg-card);
+  background-image: linear-gradient(var(--ab-danger-bg), var(--ab-danger-bg));
+  color: var(--ab-danger);
+  font-size: var(--ab-fs-sm);
+  line-height: var(--ab-lh-sm);
+  box-shadow: var(--ab-shadow-card);
+}
+/* `display` only while `[hidden]` does NOT apply, as on
+   `.host-key-persist-failure-banner` further down: `hidden` is a
+   user-agent rule, and an author rule with `display` ALWAYS beats it, even
+   at a lower specificity (origin comes before specificity).
+   `mountGlobalErrorBanner` creates the banner with `hidden = true`. The
+   global `[hidden]` rule further up restores `hidden` everywhere; this gate
+   is the second safeguard. */
+.global-error-banner:not([hidden]) {
+  display: flex;
+}
+
+/* Grid spec 2026-10-19 §5.3: a neutral notice such as the limit is no
+   error -- the same place and form, without the danger tint. */
+.global-error-banner--neutral {
+  border: var(--ab-border-w) solid var(--ab-line);
+  background-color: var(--ab-bg-card);
+  /* The tint of the base rule lies as an image over the card tone. */
+  background-image: none;
+  color: var(--ab-text-primary);
+}
+
+/* Notice that the host key could not be saved (`host-key-prompt.ts`).
+   `display: flex` is NOT in this base rule but in the `:not([hidden])`
+   rule below: an author rule with `display` ALWAYS beats the user-agent
+   rule `[hidden]`, whatever its specificity (origin comes before
+   specificity). The base rule only sets properties that are harmless
+   while hidden (position, colour and spacing only take effect once
+   `display` is no longer `none`). Full window width at the top, not
+   centred like `.global-error-banner`. */
+.host-key-persist-failure-banner {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  /* Layer 400 of the stacking ladder further up (see there) -- the top one.
+     This notice is the aftermath of EXACTLY the decision taken one layer
+     below (200): the yes counts only for this connection. Nothing may cover
+     it, not even the generic error notice (300). */
+  z-index: 400;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ab-space-5);
+  padding: var(--ab-space-4) var(--ab-space-5);
+  border-bottom: var(--ab-border-w) solid var(--ab-danger);
+  background-color: var(--ab-danger-bg);
+  color: var(--ab-danger);
+  font-size: var(--ab-fs-sm);
+  line-height: var(--ab-lh-sm);
+}
+/* See the comment at the base rule above: `display` only while `[hidden]`
+   does NOT apply -- a second safeguard next to the global `[hidden]`
+   rule. */
+.host-key-persist-failure-banner:not([hidden]) {
+  display: flex;
+}
+
+/* Directory picker (`src/views/directory-tree.ts`). Its rows take `.ab-row`
+   and `.row-label` from the sidebar (the same build: triangle, label,
+   extra on the right) instead of values of their own. Not the triangle:
+   the only other `.chev` rule of this file is `.row-host .chev`, limited
+   to the host row. Its size comes from `.icon-box` -- the same as on the
+   host row --, so `.dir-row .chev` further down sets only the colour.
+   Otherwise only what the tree carries on its own stands here: the indent
+   per level and the two text states. The focus ring comes from the ONE
+   global rule further up -- no `outline: none` anywhere. */
+.dir-tree {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ab-space-4);
+  min-height: 0;
+}
+
+/* The bar above the tree (session dialog spec 2026-12-06 §3.1): "Home" and
+   "New folder" on the left, the "Show hidden entries" toggle on the right.
+   It wraps before it pushes the dialog wider; the toggle then stands on the
+   right in the second line. */
+.dir-tree-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ab-space-3);
+}
+
+.dir-tree-tools .dir-tree-hidden {
+  min-height: var(--ab-row-btn-h);
+  margin-left: auto;
+}
+
+/* `flex-direction` and `line-height` explicitly: the `label` rule further
+   up puts labels as a COLUMN above their field (11/14 text) -- here the
+   checkbox stands NEXT TO its text, and the line stays at the 12/16
+   step. */
+.dir-tree-hidden {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--ab-space-4);
+  font-size: var(--ab-fs-sm);
+  line-height: var(--ab-lh-sm);
+  color: var(--ab-text-secondary);
+}
+
+/* Takes back field rules meant for a TEXT field, should one hit the
+   checkbox: Chromium no longer draws a checkbox with an author-set surface
+   or border natively, but as an empty rectangle. Today no rule does so --
+   the field rule further up excludes checkboxes and radios through
+   `:not()`. This rule stays as a safeguard: it costs nothing and catches
+   the next field rule that hits a checkbox before it turns it into an
+   empty rectangle again.
+
+   Reset per property with `revert` (to the browser's rendering), NOT with
+   `all: revert`. The reason is the global focus rule further up: its
+   selector stands in `:where(...)`, and `:where` adds ZERO specificity --
+   it LOOKS highly specific and is not (`0,1,0`, from `:focus-visible`
+   alone). This selector lies above it with `0,2,1`, so `all: revert`
+   would also win for `outline` and `outline-offset`: `all: revert` would
+   set the outline back to Chromium's own ring, not to none, and the app's
+   focus ring (2 px `--ab-focus-ring` with a 2 px gap) would be lost.
+
+   The focus rule sets only `outline` and `outline-offset`; the
+   `border-radius: revert` below does not touch the focus ring.
+
+   The look of the box itself comes from the operating system and is
+   already dark through `color-scheme: dark` on `:root` -- the same line
+   that keeps the native `<select>` popups dark.
+
+   NO test for this: jsdom returns `revert` literally (`border` as "revert
+   revert revert") and does not resolve `var()`, so a green test would
+   only claim that jsdom agrees. It belongs to the visual check. */
+.dir-tree-hidden input[type="checkbox"] {
+  height: revert;
+  padding: revert;
+  border: revert;
+  border-radius: revert;
+  background-color: revert;
+}
+
+/* Standard-socket spec 2026-10-25 §10.1: the "Show tmux sessions" toggle in
+   the host dialog, like `.dir-tree-hidden` a checkbox NEXT TO its text. */
+.host-form-check {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--ab-space-4);
+  font-size: var(--ab-fs-sm);
+  line-height: var(--ab-lh-sm);
+  color: var(--ab-text-secondary);
+}
+
+.host-form-check input[type="checkbox"] {
+  margin: 0;
+}
+
+/* Warning colour, not danger colour: a working directory that disappears
+   between two sessions is not the user's fault -- but the tree then stands
+   somewhere other than the field says, and that has to stand out. */
+.dir-tree-notice {
+  margin: 0;
+  padding: var(--ab-space-3) var(--ab-space-5);
+  /* No border (UI v2 spec §5.6, as for the banners): the warning tint sets
+     the strip apart by itself. */
+  border: 0;
+  border-radius: var(--ab-radius-sm);
+  background-color: var(--ab-warn-bg);
+  color: var(--ab-warn);
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+}
+
+/* A fixed height instead of `flex: 1` or an upper limit (session dialog
+   spec 2026-12-06 §3.1): the tree sits in a dialog whose height would
+   otherwise change with every expanded level -- a list that moves the bar
+   above it and the buttons below it while it is being used. Ten rows, five
+   in the compact view (`--dir-rows`); the row height is that of the
+   session row. `height` means the content here (no `border-box`); padding
+   and border come on top. A directory with thousands of entries is not
+   affected: everything is still rendered, it only scrolls.
+   `directory-tree.ts` puts the chosen row in the middle when it opens a
+   path (`centerOn`) and measures row and box for that instead of knowing
+   these numbers. */
+.dir-tree-rows {
+  --dir-rows: 10;
+  height: calc(var(--dir-rows) * var(--ab-row-h-session));
+  overflow-y: auto;
+  padding: var(--ab-space-2) 0;
+  /* What the keyboard brings into view keeps the distance of the padding:
+     the top row then shows in full instead of cut off, and the focus ring
+     of the "New folder" input line stays visible at the edge of the
+     box. */
+  scroll-padding: var(--ab-space-2) 0;
+  border-radius: var(--ab-radius-sm);
+  border: var(--ab-border-w) solid var(--ab-line-strong);
+  background-color: var(--ab-bg-canvas);
+}
+
+/* In a low window the list gives way before the buttons of the dialog
+   slide out of view: seven rows instead of ten. The compact view has its
+   own number and beats this rule. */
+@media (max-height: 720px) {
+  .dir-tree-rows {
+    --dir-rows: 7;
+  }
+}
+
+/* `directory-tree.ts` sets `--dir-depth` per row -- the value is a COUNT,
+   not a token; the step itself stays here, so that no pixel value stands
+   in the TypeScript. Default `0`, so that the `calc()` stays valid even if
+   the property is ever not set.
+
+   The gap between triangle, folder sign and name is narrower than that of
+   `.ab-row`: the three read as one unit. */
+.dir-row {
+  --dir-depth: 0;
+  gap: var(--ab-space-3);
+  height: var(--ab-row-h-session);
+  padding-left: calc(var(--ab-space-4) + var(--dir-depth) * var(--ab-space-6));
+  padding-right: var(--ab-space-4);
+  border-radius: var(--ab-radius-xs);
+  color: var(--ab-text-secondary);
+  font-size: var(--ab-fs-sm);
+  line-height: var(--ab-lh-sm);
+}
+
+/* The box does not clip to the outside (it scrolls), so the focus ring
+   sits inside, as on the host and session rows of the sidebar. */
+.dir-row:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Only the colour: the size comes from `.icon-box` (the triangle is an
+   icon, not a character in the text flow). The folder sign after it
+   carries the same muted colour. */
+.dir-row .chev,
+.dir-row-icon {
+  color: var(--ab-text-muted);
+}
+
+/* The selection mark (session dialog spec 2026-12-06 §3.2): the folder that
+   stands in the "Working directory" field. Tint and text colour as on the
+   chosen session row (`.row-session[aria-current]`); the folder sign takes
+   the accent, so that the row stands out even without the surface. Comes
+   after `.ab-row:hover` (same specificity): the tint stays under the
+   pointer. */
+.dir-row[aria-current="true"] {
+  background-color: var(--ab-accent-soft);
+  color: var(--ab-text-primary);
+}
+
+.dir-row[aria-current="true"] .dir-row-icon {
+  color: var(--ab-accent);
+}
+
+/* The input line of "New folder" (session dialog spec 2026-12-06 §2.1): in
+   the box, as the first child below the row of its folder, indented like
+   its children. Field and buttons have the height of the row buttons, so
+   that the line is hardly higher than its neighbours. */
+.dir-new {
+  --dir-depth: 0;
+  padding: var(--ab-space-1) var(--ab-space-4) var(--ab-space-1)
+    calc(var(--ab-space-4) + var(--dir-depth) * var(--ab-space-6));
+}
+
+.dir-new-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ab-space-3);
+}
+
+.dir-new-icon {
+  color: var(--ab-accent);
+}
+
+/* (0,2,1) like the field rule further up, and after it: height and font of
+   the line beat those of the dialog field. `flex-basis` keeps the field
+   wide enough to type in; if there is not enough room (deep level, narrow
+   phone), the buttons slide below it. */
+.dir-new input[type="text"] {
+  flex: 1 1 120px;
+  min-width: 0;
+  height: var(--ab-row-btn-h);
+  font-size: var(--ab-fs-sm);
+  line-height: var(--ab-lh-sm);
+}
+
+.dir-new-create {
+  margin-left: auto;
+}
+
+/* The message below the field, indented to where the field starts (sign
+   plus gap). Selectable like every message that names a path. */
+.dir-new-msg {
+  margin: var(--ab-space-2) 0 var(--ab-space-1);
+  padding-left: calc(16px + var(--ab-space-3));
+  color: var(--ab-danger);
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+  user-select: text;
+}
+
+/* Empty it takes no room but stays in the accessibility tree: a `status`
+   that only appears together with its text is often not read out, and the
+   focus stays in the field when the message comes. So no `display: none`
+   as for `[role="alert"]:empty`; an empty paragraph without margin has no
+   height anyway. */
+.dir-new-msg:empty {
+  margin: 0;
+}
+
+/* "Creating…": the same place, but information and not an error. */
+.dir-new-msg--busy {
+  color: var(--ab-text-muted);
+}
+
+/* Three-channel rule (spec 2026-07-25 §7.7): loading state and error carry
+   TEXT. These two rules only add colour to it -- colour is never the only
+   channel, see `noteFor` in `directory-tree.ts`. */
+.dir-row-note {
+  margin-left: auto;
+  flex: none;
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+  color: var(--ab-text-muted);
+}
+
+.dir-row-error {
+  color: var(--ab-danger);
+}
+
+/* UX spec §7.6: the recent directories of the session dialog as a compact
+   list between field and tree. Built like a field label (`label` further
+   up: column, 11/14, muted), so that "Recent" reads like one more label
+   next to "Working directory on the host". The rows take `.ab-row` and
+   `.row-label` like the tree rows and so, like `.dir-row`, come AFTER
+   `.ab-row` (same specificity): the same height, font and colour, and a
+   long path ends in "…". */
+.session-dialog-recent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ab-space-2);
+}
+
+.session-dialog-recent-label {
+  margin: 0;
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+  color: var(--ab-text-muted);
+}
+
+.session-dialog-recent ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.session-dialog-recent-row {
+  height: var(--ab-row-h-session);
+  padding: 0 var(--ab-space-4);
+  color: var(--ab-text-secondary);
+  font-size: var(--ab-fs-sm);
+  line-height: var(--ab-lh-sm);
+}

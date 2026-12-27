@@ -1,0 +1,690 @@
+/* ===== Icons (UI v2 spec §6, rule 3; §13) ==================================
+   Every icon sits in a box of fixed size; no icon stands as an inline
+   character in the text flow. The fallback offset for the optical centre
+   (UI v2 spec §6, rule 4) depends on the text size of the row and stands
+   per component in the section "Optical centre" further down. */
+.ab-icon {
+  display: block;
+  flex: none;
+}
+
+.icon-box {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+}
+
+.icon-box--sm {
+  width: 14px;
+  height: 14px;
+}
+
+/* ===== No scrollbar in the terminal =======================================
+   Decided against UI v2 spec §13.3 and rule 9 in §9 of the design system
+   spec 2026-07-27: scrolling is by mouse wheel, by swiping or in tmux.
+   xterm 6 builds its bar as a DOM overlay over the last columns;
+   `::-webkit-scrollbar` does not reach it. `terminal-fit.ts` gives the
+   freed room to the columns. This selector is the fourth gate in
+   styles.test.ts. */
+.tile-terminal .xterm .xterm-scrollable-element > .scrollbar {
+  display: none;
+}
+
+/* ===== Sidebar head: gear (UI v2 spec §7.2) =====
+   The collapse button in the foot uses the same class. */
+.sb-head-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ab-radius-sm);
+  background-color: transparent;
+  color: var(--ab-text-secondary);
+  transition: background-color var(--ab-motion-fast) var(--ab-motion-ease), color var(--ab-motion-fast) var(--ab-motion-ease);
+}
+
+.sb-head-btn:hover {
+  background-color: var(--ab-bg-hover);
+  color: var(--ab-text-primary);
+}
+
+/* ===== Settings (settings framework spec 2026-09-14 §2, colour choice
+   spec 2026-09-14 §6) =====
+   A large box with a fixed height, so that the dialog does not jump when
+   the section changes; the body does not scroll itself, the panel does.
+   580 px hold the whole Appearance page (appearance spec 2026-12-14 §5.4).
+   `grid-template-rows: minmax(0, 1fr)` keeps the row at the height of the
+   body -- an `auto` row would grow with the content, and the panel would
+   never scroll. */
+.dialog-panel--large {
+  width: min(760px, calc(100vw - 2 * var(--ab-space-6)));
+  height: min(580px, calc(100vh - 2 * var(--ab-space-8)));
+}
+
+.dialog-panel--large .dialog-body {
+  display: flex;
+  padding: 0;
+  overflow: hidden;
+}
+
+.settings-view {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ab-space-1);
+  padding: var(--ab-space-4);
+  border-right: var(--ab-border-w) solid var(--ab-line);
+  background-color: var(--ab-bg-panel);
+}
+
+/* A build of its own like `.ab-row`: the button base (the `button` rule)
+   sets a border, 12 px and semibold -- a tab is a list item. */
+.settings-tab {
+  display: flex;
+  align-items: center;
+  height: var(--ab-control-h);
+  padding: 0 var(--ab-space-5);
+  border: 0;
+  border-radius: var(--ab-radius-sm);
+  background: none;
+  color: var(--ab-text-secondary);
+  font-family: inherit;
+  font-size: var(--ab-fs-md);
+  line-height: var(--ab-lh-md);
+  font-weight: var(--ab-fw-regular);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--ab-motion-fast) var(--ab-motion-ease), color var(--ab-motion-fast) var(--ab-motion-ease);
+}
+
+.settings-tab:hover {
+  background-color: var(--ab-bg-hover);
+  color: var(--ab-text-primary);
+}
+
+/* Like the chosen session in the sidebar; comes after :hover, so that the
+   chosen tab keeps its tint under the pointer. */
+.settings-tab[aria-selected="true"] {
+  background-color: var(--ab-accent-soft);
+  color: var(--ab-text-primary);
+}
+
+/* Focus ring INSIDE: the column and the panel would clip one offset to the
+   outside. */
+.settings-tab:focus-visible,
+.settings-panel:focus-visible {
+  outline: var(--ab-focus-w) solid var(--ab-focus-ring);
+  outline-offset: -2px;
+}
+
+.settings-panel {
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--ab-space-7);
+  background-color: var(--ab-bg-canvas);
+}
+
+.settings-intro {
+  margin: 0 var(--ab-space-1) var(--ab-space-5);
+  font-size: var(--ab-fs-sm);
+  line-height: var(--ab-lh-sm);
+  color: var(--ab-text-muted);
+}
+
+.settings-card {
+  padding: var(--ab-space-6);
+  border: var(--ab-border-w) solid var(--ab-line);
+  border-radius: var(--ab-radius-lg);
+  background-color: var(--ab-bg-card);
+}
+
+.settings-card + .settings-card {
+  margin-top: var(--ab-space-5);
+}
+
+/* Also the legend of the Theme group (settings-appearance.ts). */
+.settings-card-title {
+  margin: 0 0 var(--ab-space-5);
+  padding: 0;
+  font-size: var(--ab-fs-md);
+  line-height: var(--ab-lh-md);
+  font-weight: var(--ab-fw-semibold);
+  color: var(--ab-text-primary);
+}
+
+.settings-card-title--rows {
+  margin-bottom: var(--ab-space-2);
+}
+
+.settings-card-note {
+  margin: 0 0 var(--ab-space-3);
+  font-size: var(--ab-fs-sm);
+  line-height: var(--ab-lh-sm);
+  color: var(--ab-text-muted);
+}
+
+.settings-group {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.settings-rows {
+  margin: 0;
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ab-space-6);
+  min-height: var(--ab-control-h);
+}
+
+.settings-row + .settings-row {
+  border-top: var(--ab-border-w) solid var(--ab-line);
+}
+
+.settings-row > dt {
+  color: var(--ab-text-secondary);
+}
+
+.settings-row > dd {
+  margin: 0;
+}
+
+.settings-value {
+  color: var(--ab-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-value--mono {
+  font-family: var(--ab-font-mono);
+  font-size: var(--ab-fs-sm);
+  line-height: var(--ab-lh-sm);
+}
+
+/* Every key a chip of its own (settings framework spec 2026-09-14 §6.3):
+   one tone lighter than the card and with a 2 px bottom edge, so that it
+   still reads as a key on it. The global `kbd` (in the empty state, for
+   example) stays as it is. */
+.settings-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ab-space-2);
+}
+
+.settings-keys kbd {
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  background-color: var(--ab-bg-hover);
+  border-bottom-width: 2px;
+}
+
+.settings-copy {
+  margin-top: var(--ab-space-5);
+}
+
+/* Rows with several bindings (UX spec §9.1): one chip group per binding,
+   with "or" or " / " between them (`.settings-keys-sep`); an addition such
+   as "with selection" stands in the group. If the row gets too narrow, it
+   wraps between the groups. */
+.settings-keys-alternatives {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ab-space-2) var(--ab-space-3);
+}
+
+.settings-keys-sep,
+.settings-keys-note {
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+  color: var(--ab-text-muted);
+}
+
+/* The path of settings.toml (UX spec §9.1, §11): selectable and wrapping
+   -- a long Windows path does not fit in one line next to "Settings
+   file". */
+.settings-value--path {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
+  user-select: text;
+  cursor: text;
+}
+
+/* ===== Settings with controls (UX spec §9.1) ==============================
+   General and Terminal (`settings-rows.ts`): label and hint on the left,
+   switch, stepper or segmented choice on the right. */
+.settings-row--hint {
+  padding: var(--ab-space-3) 0;
+}
+
+.settings-row-text {
+  min-width: 0;
+}
+
+/* The global `label` rule of the forms (column, 11 px, muted) does not
+   apply here: the label is secondary in 13 px like `.settings-row > dt`. */
+.settings-label {
+  display: block;
+  font-size: var(--ab-fs-md);
+  line-height: var(--ab-lh-md);
+  color: var(--ab-text-secondary);
+}
+
+.settings-row-hint,
+.settings-card-hint {
+  font-size: var(--ab-fs-sm);
+  line-height: var(--ab-lh-sm);
+  color: var(--ab-text-muted);
+}
+
+.settings-row-hint {
+  margin: var(--ab-space-2) 0 0;
+}
+
+.settings-card-hint {
+  margin: var(--ab-space-4) 0 0;
+}
+
+/* Switch (`switch.ts`): 32 x 18 in pill form. Off: hover surface with a
+   muted thumb on the left; on: accent with an ink thumb on the right. The
+   thumb jumps without a transition -- motion only through colour and
+   opacity (UI v2 spec §14). Its transparent border becomes visible in
+   contrast mode; there the position shows the state. */
+.ab-switch {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 32px;
+  height: 18px;
+  padding: 0 var(--ab-space-1);
+  border: var(--ab-border-w) solid var(--ab-line-strong);
+  border-radius: var(--ab-radius-pill);
+  background-color: var(--ab-bg-hover);
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: background-color var(--ab-motion-fast) var(--ab-motion-ease), border-color var(--ab-motion-fast) var(--ab-motion-ease);
+}
+
+.ab-switch-thumb {
+  width: 12px;
+  height: 12px;
+  border: var(--ab-border-w) solid transparent;
+  border-radius: var(--ab-radius-pill);
+  background-color: var(--ab-text-muted);
+  box-sizing: border-box;
+  transition: background-color var(--ab-motion-fast) var(--ab-motion-ease);
+}
+
+.ab-switch:hover .ab-switch-thumb {
+  background-color: var(--ab-text-secondary);
+}
+
+.ab-switch[aria-checked="true"] {
+  justify-content: flex-end;
+  border-color: var(--ab-accent);
+  background-color: var(--ab-accent);
+}
+
+.ab-switch[aria-checked="true"]:hover {
+  border-color: var(--ab-accent-hover);
+  background-color: var(--ab-accent-hover);
+}
+
+/* Comes after the hover rule: the thumb of a switch that is on stays
+   ink. */
+.ab-switch[aria-checked="true"] .ab-switch-thumb {
+  background-color: var(--ab-accent-ink);
+}
+
+/* Font size (UX spec §6.7): − value + in one frame, "Reset" next to it. */
+.settings-font-controls {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--ab-space-4);
+}
+
+.settings-stepper {
+  display: inline-flex;
+  align-items: center;
+  height: var(--ab-row-btn-h);
+  border: var(--ab-border-w) solid var(--ab-line-strong);
+  border-radius: var(--ab-radius-sm);
+  box-sizing: border-box;
+}
+
+.settings-stepper-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ab-radius-sm);
+  background: none;
+  color: var(--ab-text-secondary);
+  font-size: var(--ab-fs-lg);
+  line-height: var(--ab-lh-lg);
+  font-weight: var(--ab-fw-regular);
+  transition: background-color var(--ab-motion-fast) var(--ab-motion-ease), color var(--ab-motion-fast) var(--ab-motion-ease);
+}
+
+.settings-stepper-btn:hover {
+  background-color: var(--ab-bg-hover);
+  color: var(--ab-text-primary);
+}
+
+/* At the limit muted and without hover, but focusable (`aria-disabled`
+   instead of `disabled`, see settings-terminal.ts). */
+.settings-stepper-btn[aria-disabled="true"],
+.settings-stepper-btn[aria-disabled="true"]:hover {
+  background-color: transparent;
+  color: var(--ab-text-disabled);
+  cursor: default;
+}
+
+.settings-stepper-value {
+  min-width: 28px;
+  text-align: center;
+  color: var(--ab-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Segmented choice "Right click" as a pill with native radios inside
+   (settings-terminal.ts). */
+.settings-seg {
+  display: inline-flex;
+  flex: none;
+  height: var(--ab-row-btn-h);
+  padding: 2px;
+  gap: 2px;
+  border: var(--ab-border-w) solid var(--ab-line-strong);
+  border-radius: var(--ab-radius-pill);
+  background-color: var(--ab-bg-panel);
+  box-sizing: border-box;
+}
+
+/* The global `label` rule (column, 11 px, muted) is replaced here. */
+.settings-seg-option {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 0 var(--ab-space-4);
+  border-radius: var(--ab-radius-pill);
+  color: var(--ab-text-muted);
+  font-size: var(--ab-fs-sm);
+  line-height: var(--ab-lh-sm);
+  cursor: pointer;
+  transition: background-color var(--ab-motion-fast) var(--ab-motion-ease), color var(--ab-motion-fast) var(--ab-motion-ease);
+}
+
+.settings-seg-option:hover {
+  background-color: var(--ab-bg-hover);
+  color: var(--ab-text-secondary);
+}
+
+/* Chosen: accent with ink PLUS weight -- not by colour alone. */
+.settings-seg-option:has(input:checked) {
+  background-color: var(--ab-accent);
+  color: var(--ab-accent-ink);
+  font-weight: var(--ab-fw-semibold);
+}
+
+/* The radio itself is invisible; the focus ring belongs on its segment. */
+.settings-seg-option:has(input:focus-visible) {
+  outline: var(--ab-focus-w) solid var(--ab-focus-ring);
+  outline-offset: 2px;
+}
+
+/* Theme (appearance spec 2026-12-14 §5): `data-base` and `data-accent` on
+   the card set its tokens (the base tone and accent blocks further up) --
+   card and preview appear in the theme's OWN surfaces and in the accent a
+   click on the card gives. Six cards in three columns; `minmax(0, 1fr)`
+   keeps the columns equally wide, even when one name is longer. */
+.theme-note {
+  margin-bottom: var(--ab-space-5);
+}
+
+.theme-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--ab-space-4);
+}
+
+/* `position: relative` anchors the visually hidden, absolutely positioned
+   radio in the card itself -- otherwise it would hang on a distant
+   ancestor, and scrolling to the focus would miss. */
+.theme-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: var(--ab-space-3) var(--ab-space-2);
+  padding: var(--ab-space-3) var(--ab-space-3) var(--ab-space-4);
+  border: var(--ab-border-w) solid var(--ab-line-strong);
+  border-radius: var(--ab-radius-md);
+  background-color: var(--ab-bg-card);
+  cursor: pointer;
+  transition: border-color var(--ab-motion-fast) var(--ab-motion-ease);
+}
+
+.theme-card:hover {
+  border-color: var(--ab-text-muted);
+}
+
+/* The selection as border plus inset shadow (UX spec §11), 2 px together:
+   the `outline` belongs to the focus ring below, and that would otherwise
+   push the selection out as soon as the card has the focus. */
+.theme-card:has(input:checked) {
+  border-color: var(--ab-accent);
+  box-shadow: inset 0 0 0 1px var(--ab-accent);
+}
+
+.theme-card:has(input:focus-visible) {
+  outline: var(--ab-focus-w) solid var(--ab-focus-ring);
+  outline-offset: 2px;
+}
+
+/* The small window of a card: a strip of the sidebar on the panel surface
+   and one focused tile on the terminal surface. Its sizes are those of a
+   picture, not of the scale. `settings-appearance.ts` sets the colour and
+   the width of each bar in the tile from the theme's terminal palette. */
+.theme-preview {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 30% minmax(0, 1fr);
+  gap: 3px;
+  height: 56px;
+  padding: 3px;
+  border-radius: var(--ab-radius-xs);
+  background-color: var(--ab-bg-canvas);
+}
+
+.theme-preview-side {
+  gap: 3px;
+  padding: 5px 4px;
+  background-color: var(--ab-bg-panel);
+}
+
+.theme-preview-row {
+  height: 5px;
+  border-radius: 2px;
+  background-color: var(--ab-bg-active);
+}
+
+.theme-preview-row--host {
+  width: 70%;
+  background-color: var(--ab-text-muted);
+}
+
+.theme-preview-row--current {
+  background-color: var(--ab-accent);
+}
+
+.theme-preview-tile {
+  box-sizing: border-box;
+  gap: 4px;
+  border: var(--ab-border-w) solid var(--ab-accent);
+  background-color: var(--ab-term-bg);
+}
+
+.theme-preview-side,
+.theme-preview-tile {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.theme-preview-head {
+  flex: none;
+  height: 8px;
+  background-color: var(--ab-bg-active);
+}
+
+.theme-preview-line {
+  display: flex;
+  gap: 3px;
+  padding: 0 5px;
+}
+
+.theme-preview-bar {
+  height: 4px;
+  border-radius: 2px;
+}
+
+.theme-card-name {
+  min-width: 0;
+  padding-left: var(--ab-space-1);
+  font-size: var(--ab-fs-sm);
+  line-height: var(--ab-lh-sm);
+  color: var(--ab-text-secondary);
+}
+
+.theme-card:has(input:checked) .theme-card-name {
+  font-weight: var(--ab-fw-semibold);
+  color: var(--ab-text-primary);
+}
+
+.theme-card-check {
+  color: var(--ab-accent);
+  visibility: hidden;
+}
+
+.theme-card:has(input:checked) .theme-card-check {
+  visibility: visible;
+}
+
+/* Accent: a row below the theme cards, set off by a hairline. Round
+   swatches with 12 px between them -- room for the selection ring (2 px at a
+   distance of 2) and the focus ring (2 px at a distance of 6) without the
+   rings of neighbouring swatches touching. The selection ring is neutral,
+   because the swatch itself is the accent colour. */
+.theme-accent {
+  margin-top: var(--ab-space-5);
+  padding-top: var(--ab-space-3);
+  border-top: var(--ab-border-w) solid var(--ab-line);
+}
+
+.accent-row {
+  padding-bottom: 0;
+}
+
+.accent-swatches {
+  flex: none;
+  display: flex;
+  gap: var(--ab-space-5);
+  padding: 0 var(--ab-space-2);
+}
+
+/* `position: relative` anchors the visually hidden radio in the swatch
+   itself, as for `.theme-card`. The row direction is set against the
+   column of the global `label` rule: with it `justify-content` places
+   the swatch across its hit area, where the compact view centres it. */
+.accent-option {
+  position: relative;
+  display: inline-flex;
+  flex-direction: row;
+  border-radius: var(--ab-radius-pill);
+  cursor: pointer;
+}
+
+.accent-dot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--ab-radius-pill);
+  background-color: var(--ab-accent);
+  color: var(--ab-accent-ink);
+}
+
+.accent-dot .ab-icon {
+  visibility: hidden;
+}
+
+/* The accent the theme brings along carries a dot in its ink while another
+   one is chosen: that swatch is the way back. The hint next to the swatches
+   names it as well. */
+.accent-option--theme .accent-dot::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 6px;
+  height: 6px;
+  margin: auto;
+  border-radius: var(--ab-radius-pill);
+  background-color: currentColor;
+  opacity: 0.6;
+}
+
+.accent-option:has(input:checked) .accent-dot::before {
+  content: none;
+}
+
+.accent-option:has(input:checked) .accent-dot {
+  outline: 2px solid var(--ab-text-secondary);
+  outline-offset: 2px;
+}
+
+.accent-option:has(input:checked) .accent-dot .ab-icon {
+  visibility: visible;
+}
+
+.accent-option:has(input:focus-visible) {
+  outline: var(--ab-focus-w) solid var(--ab-focus-ring);
+  outline-offset: 6px;
+}
+
+.settings-hint {
+  margin: var(--ab-space-5) 0 0;
+  font-size: var(--ab-fs-sm);
+  line-height: var(--ab-lh-sm);
+  color: var(--ab-text-muted);
+}

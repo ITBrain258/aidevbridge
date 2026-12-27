@@ -1669,7 +1669,12 @@ vm_test!(
         // real command would write
         // %APPDATA%\io.github.itbrain258.aidevbridge\settings.toml of the
         // machine running the tests.
-        commands::remove_host_impl(&settings_path, &original.id).unwrap();
+        commands::remove_host_impl(
+            &settings_path,
+            &original.id,
+            &commands::HostTargetDto::from(&original),
+        )
+        .unwrap();
         let edited = commands::add_host_impl(
             &settings_path,
             NewHostEntryDto {
@@ -1750,7 +1755,12 @@ vm_test!(
         );
         assert!(!tauri::async_runtime::block_on(state.has_host(&host_id)));
 
-        commands::remove_host_impl(&settings_path, &entry.id).unwrap();
+        commands::remove_host_impl(
+            &settings_path,
+            &entry.id,
+            &commands::HostTargetDto::from(&entry),
+        )
+        .unwrap();
         let after = settings::load_from(&settings_path).unwrap();
         assert!(
             after.hosts.is_empty(),

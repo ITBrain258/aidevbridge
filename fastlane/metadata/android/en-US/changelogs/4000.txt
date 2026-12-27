@@ -1,0 +1,1 @@
+When you change a host’s address, port or user, its old tiles and folders stay behind. Sessions keep running on the old host. Quick Open keeps your active tile if a session has disappeared. If a host key changed after an unfinished setup, you can remove the old key while adding the host. Verify the new fingerprint before accepting it.

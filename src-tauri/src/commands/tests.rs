@@ -1674,6 +1674,15 @@ fn unique_temp_settings_path(tag: &str) -> PathBuf {
     std::env::temp_dir().join(format!("aidevbridge_test_cmd_settings_{tag}_{nanos}.toml"))
 }
 
+/// Placeholder where a test deliberately uses a missing host or broken file.
+fn missing_target() -> HostTargetDto {
+    HostTargetDto {
+        hostname: "missing.example.test".into(),
+        user: "u".into(),
+        port: 22,
+    }
+}
+
 fn new_host_dto(hostname: &str) -> NewHostEntryDto {
     NewHostEntryDto {
         label: hostname.to_string(),
@@ -1984,6 +1993,7 @@ fn ui_settings_impl_reads_every_default_and_names_the_settings_file() {
             sidebar_rail: true,
             notify_waiting: false,
             workspace: empty_workspace(),
+            workspace_targets: BTreeMap::new(),
             settings_path: path.display().to_string(),
         }
     );
@@ -2010,6 +2020,7 @@ fn ui_settings_impl_patch_with_only_the_theme_changes_nothing_else() {
             screen_reader_mode: Some(true),
             sidebar_rail: Some(false),
             notify_waiting: Some(true),
+            workspace_targets: Some(ui_settings_impl(&path, None).unwrap().workspace_targets),
             workspace: Some(busy_workspace(&a.id, &b.id)),
         }),
     )
@@ -2130,6 +2141,7 @@ fn ui_settings_impl_clamps_patched_values_and_returns_what_was_stored() {
             terminal_font_size: Some(99),
             right_click: Some("bogus".into()),
             sidebar_width: Some(10),
+            workspace_targets: Some(ui_settings_impl(&path, None).unwrap().workspace_targets),
             workspace: Some(workspace),
             ..Default::default()
         }),
@@ -2157,6 +2169,7 @@ fn ui_settings_impl_patch_with_a_workspace_replaces_the_whole_workspace() {
     let dto = ui_settings_impl(
         &path,
         Some(UiSettingsPatchDto {
+            workspace_targets: Some(ui_settings_impl(&path, None).unwrap().workspace_targets),
             workspace: Some(first.clone()),
             ..Default::default()
         }),
@@ -2178,6 +2191,7 @@ fn ui_settings_impl_patch_with_a_workspace_replaces_the_whole_workspace() {
     let dto = ui_settings_impl(
         &path,
         Some(UiSettingsPatchDto {
+            workspace_targets: Some(ui_settings_impl(&path, None).unwrap().workspace_targets),
             workspace: Some(second.clone()),
             ..Default::default()
         }),
@@ -2201,6 +2215,7 @@ fn ui_settings_impl_drops_workspace_entries_of_unknown_hosts_when_saving() {
     let dto = ui_settings_impl(
         &path,
         Some(UiSettingsPatchDto {
+            workspace_targets: Some(ui_settings_impl(&path, None).unwrap().workspace_targets),
             workspace: Some(workspace),
             ..Default::default()
         }),
@@ -2222,13 +2237,14 @@ fn remove_host_impl_removes_the_host_from_expanded_connected_tiles_and_dirs() {
     ui_settings_impl(
         &path,
         Some(UiSettingsPatchDto {
+            workspace_targets: Some(ui_settings_impl(&path, None).unwrap().workspace_targets),
             workspace: Some(busy_workspace(&a.id, &b.id)),
             ..Default::default()
         }),
     )
     .unwrap();
 
-    remove_host_impl(&path, &a.id).unwrap();
+    remove_host_impl(&path, &a.id, &HostTargetDto::from(&a)).unwrap();
 
     let workspace = ui_settings_impl(&path, None).unwrap().workspace;
     assert_eq!(workspace.expanded, std::slice::from_ref(&b.id));
@@ -2271,9 +2287,13 @@ fn settings_commands_name_the_file_and_the_toml_position_of_a_broken_file() {
         ),
         (
             "update_host",
-            update_host_impl(&path, "any", new_host_dto("192.0.2.68")).unwrap_err(),
+            update_host_impl(&path, "any", &missing_target(), new_host_dto("192.0.2.68"))
+                .unwrap_err(),
         ),
-        ("remove_host", remove_host_impl(&path, "any").unwrap_err()),
+        (
+            "remove_host",
+            remove_host_impl(&path, "any", &missing_target()).unwrap_err(),
+        ),
     ];
     for (command, error) in errors {
         assert!(error.contains(&shown), "{command}: {error}");
@@ -2311,6 +2331,7 @@ fn ui_settings_dto_serializes_with_the_snake_case_keys_the_frontend_mirrors() {
             tiles: vec![tile(0, "h", "s")],
             dirs: BTreeMap::from([("h".to_string(), dirs(None, &["/a"]))]),
         },
+        workspace_targets: BTreeMap::from([("h".into(), missing_target())]),
         settings_path: "C:/x/settings.toml".into(),
     };
     assert_eq!(
@@ -2335,6 +2356,7 @@ fn ui_settings_dto_serializes_with_the_snake_case_keys_the_frontend_mirrors() {
                 "tiles": [{ "slot": 0, "host_id": "h", "session": "s" }],
                 "dirs": { "h": { "last": null, "recent": ["/a"] } }
             },
+            "workspace_targets": {"h": {"hostname": "missing.example.test", "user": "u", "port": 22}},
             "settings_path": "C:/x/settings.toml"
         })
     );
@@ -2486,7 +2508,7 @@ fn update_host_impl_preserves_id_position_other_hosts_and_ui() {
     dto.key_path = Some("C:/keys/identity".into());
     dto.auth_kind = Some(AuthKind::Key);
 
-    let updated = update_host_impl(&path, &a.id, dto).unwrap();
+    let updated = update_host_impl(&path, &a.id, &HostTargetDto::from(&a), dto).unwrap();
     assert_eq!(updated.id, a.id);
     assert_eq!(updated.label, "New label");
     assert_eq!(updated.hostname, "new.example.test");
@@ -2503,11 +2525,137 @@ fn update_host_impl_preserves_id_position_other_hosts_and_ui() {
 }
 
 #[test]
+fn editing_a_target_discards_only_its_saved_tiles_and_directories() {
+    let path = unique_temp_settings_path("edit_target_workspace");
+    let a = add_host_impl(&path, new_host_dto("old.example.test")).unwrap();
+    let b = add_host_impl(&path, new_host_dto("other.example.test")).unwrap();
+    let before = busy_workspace(&a.id, &b.id);
+    ui_settings_impl(
+        &path,
+        Some(UiSettingsPatchDto {
+            workspace_targets: Some(ui_settings_impl(&path, None).unwrap().workspace_targets),
+            workspace: Some(before.clone()),
+            ..Default::default()
+        }),
+    )
+    .unwrap();
+    let mut rename = new_host_dto("old.example.test");
+    rename.label = "another label".into();
+    update_host_impl(&path, &a.id, &HostTargetDto::from(&a), rename).unwrap();
+    assert_eq!(ui_settings_impl(&path, None).unwrap().workspace, before);
+    update_host_impl(
+        &path,
+        &a.id,
+        &HostTargetDto::from(&a),
+        new_host_dto("new.example.test"),
+    )
+    .unwrap();
+    let after = ui_settings_impl(&path, None).unwrap().workspace;
+    assert_eq!(after.tiles, [tile(1, &b.id, "two")]);
+    assert!(!after.dirs.contains_key(&a.id));
+    assert_eq!(after.dirs.get(&b.id), before.dirs.get(&b.id));
+    assert_eq!(after.connected, before.connected);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn stale_targets_cannot_restore_an_old_workspace_edit_a_host_or_remove_its_key() {
+    let path = unique_temp_settings_path("stale_target");
+    let keys = unique_temp_known_hosts("stale_target");
+    let a = add_host_impl(&path, new_host_dto("old.example.test")).unwrap();
+    let b = add_host_impl(&path, new_host_dto("other.example.test")).unwrap();
+    let old = HostTargetDto::from(&a);
+    let stale = UiSettingsPatchDto {
+        workspace: Some(busy_workspace(&a.id, &b.id)),
+        workspace_targets: Some(ui_settings_impl(&path, None).unwrap().workspace_targets),
+        ..Default::default()
+    };
+    ui_settings_impl(&path, Some(stale.clone())).unwrap();
+
+    // A second window changes the account while this window is still open.
+    let mut entry = new_host_dto(&a.hostname);
+    entry.user = "new-user".into();
+    let updated = update_host_impl(&path, &a.id, &old, entry).unwrap();
+    let fresh = ui_settings_impl(&path, None).unwrap();
+    assert_eq!(
+        fresh.workspace_targets[&a.id],
+        HostTargetDto::from(&updated)
+    );
+    let before = std::fs::read(&path).unwrap();
+    for targets in [stale.workspace_targets.clone(), Some(BTreeMap::new()), None] {
+        let patch = UiSettingsPatchDto {
+            workspace_targets: targets,
+            ..stale.clone()
+        };
+        assert_eq!(
+            ui_settings_impl(&path, Some(patch)).unwrap_err(),
+            WORKSPACE_TARGETS_CHANGED
+        );
+    }
+    let error = update_host_impl(&path, &a.id, &old, new_host_dto(&a.hostname)).unwrap_err();
+    assert!(error.contains("Restart aidevbridge"), "{error}");
+    let keep = "old.example.test ssh-ed25519 AAAAold\n";
+    std::fs::write(&keys, keep).unwrap();
+    let error = remove_host_forgetting_key(&path, &a.id, &old, Some(&keys)).unwrap_err();
+    assert!(error.contains("Restart aidevbridge"), "{error}");
+    assert_eq!(std::fs::read_to_string(&keys).unwrap(), keep);
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(
+        ui_settings_impl(&path, Some(theme_patch("slate")))
+            .unwrap()
+            .workspace,
+        fresh.workspace
+    );
+    assert!(!std::fs::read_to_string(&path)
+        .unwrap()
+        .contains("workspace_targets"));
+    std::fs::remove_file(keys).unwrap();
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn a_workspace_retry_rechecks_the_target_after_a_concurrent_change() {
+    let path = unique_temp_settings_path("workspace_retry_target");
+    let a = add_host_impl(&path, new_host_dto("first.example.test")).unwrap();
+    let b = add_host_impl(&path, new_host_dto("second.example.test")).unwrap();
+    let patch = UiSettingsPatchDto {
+        workspace: Some(busy_workspace(&a.id, &b.id)),
+        workspace_targets: Some(ui_settings_impl(&path, None).unwrap().workspace_targets),
+        ..Default::default()
+    };
+    let other_path = path.clone();
+    let mut pending = true;
+    let hook = settings::write_hook::set(move |stage| {
+        if stage == settings::WriteStage::BeforeRename && pending {
+            pending = false;
+            let mut other = settings::load_from(&other_path).unwrap();
+            other.hosts[0].port = 2222;
+            settings::save_to(&other_path, &other).unwrap();
+        }
+        Ok(())
+    });
+    let result = ui_settings_impl(&path, Some(patch));
+    drop(hook);
+    assert_eq!(result.unwrap_err(), WORKSPACE_TARGETS_CHANGED);
+    let after = ui_settings_impl(&path, None).unwrap();
+    assert_eq!(after.workspace_targets[&a.id].port, 2222);
+    assert!(after.workspace.tiles.is_empty());
+    assert!(after.workspace.dirs.is_empty());
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
 fn update_host_impl_rejects_unknown_id_without_writing() {
     let path = unique_temp_settings_path("update_unknown");
     add_host_impl(&path, new_host_dto("old.example.test")).unwrap();
     let before = std::fs::read(&path).unwrap();
-    let error = update_host_impl(&path, "missing", new_host_dto("new.example.test")).unwrap_err();
+    let error = update_host_impl(
+        &path,
+        "missing",
+        &missing_target(),
+        new_host_dto("new.example.test"),
+    )
+    .unwrap_err();
     assert!(error.contains("not found"), "{error}");
     assert_eq!(std::fs::read(&path).unwrap(), before);
     assert_eq!(settings::temp_files_beside(&path), Vec::<PathBuf>::new());
@@ -2525,7 +2673,12 @@ fn update_host_impl_failed_temp_write_preserves_the_complete_settings_file() {
         }
         settings::WriteStage::BeforeRename => Ok(()),
     });
-    let result = update_host_impl(&path, &original.id, new_host_dto("new.example.test"));
+    let result = update_host_impl(
+        &path,
+        &original.id,
+        &HostTargetDto::from(&original),
+        new_host_dto("new.example.test"),
+    );
     drop(hook);
     let error = result.unwrap_err();
     assert!(error.contains("could not write"), "{error}");
@@ -2607,9 +2760,15 @@ fn every_settings_command_keeps_a_host_another_instance_saved_meanwhile() {
     let first = add_host_impl(&path, new_host_dto("first.example.test")).unwrap();
 
     let hook = another_instance_adds_host_once(&path, "host_during_update");
-    let updated = update_host_impl(&path, &first.id, new_host_dto("edited.example.test"));
+    let updated = update_host_impl(
+        &path,
+        &first.id,
+        &HostTargetDto::from(&first),
+        new_host_dto("edited.example.test"),
+    );
     drop(hook);
-    assert_eq!(updated.unwrap().hostname, "edited.example.test");
+    let updated = updated.unwrap();
+    assert_eq!(updated.hostname, "edited.example.test");
 
     let hook = another_instance_adds_host_once(&path, "host_during_ui");
     let dto = ui_settings_impl(&path, Some(theme_patch("slate")));
@@ -2617,7 +2776,7 @@ fn every_settings_command_keeps_a_host_another_instance_saved_meanwhile() {
     assert_eq!(dto.unwrap().theme, "slate");
 
     let hook = another_instance_adds_host_once(&path, "host_during_remove");
-    let removed = remove_host_impl(&path, &first.id);
+    let removed = remove_host_impl(&path, &first.id, &HostTargetDto::from(&updated));
     drop(hook);
     removed.unwrap();
 
@@ -2697,16 +2856,31 @@ fn update_host_impl_refuses_an_impossible_host_name_even_when_it_is_unchanged() 
     settings::save_to(&path, &current).unwrap();
     let before = std::fs::read(&path).unwrap();
 
-    let changed = update_host_impl(&path, &valid.id, new_host_dto("user@host"));
+    let changed = update_host_impl(
+        &path,
+        &valid.id,
+        &HostTargetDto::from(&valid),
+        new_host_dto("user@host"),
+    );
     assert_eq!(changed.unwrap_err(), HOSTNAME_REFUSED);
     let mut unchanged = new_host_dto("a b");
     unchanged.label = "Renamed".into();
-    let unchanged = update_host_impl(&path, &stored.id, unchanged);
+    let unchanged = update_host_impl(
+        &path,
+        &stored.id,
+        &HostTargetDto::from(&current.hosts[1]),
+        unchanged,
+    );
     assert_eq!(unchanged.unwrap_err(), HOSTNAME_REFUSED);
     assert_eq!(std::fs::read(&path).unwrap(), before);
     assert_eq!(settings::temp_files_beside(&path), Vec::<PathBuf>::new());
 
-    let repaired = update_host_impl(&path, &stored.id, new_host_dto("fixed.example.test"));
+    let repaired = update_host_impl(
+        &path,
+        &stored.id,
+        &HostTargetDto::from(&current.hosts[1]),
+        new_host_dto("fixed.example.test"),
+    );
     assert_eq!(repaired.unwrap().hostname, "fixed.example.test");
     std::fs::remove_file(path).unwrap();
 }
@@ -2725,10 +2899,15 @@ fn host_update_and_remove_failed_replace_preserve_the_complete_settings_file() {
         .share_mode(1)
         .open(&path)
         .unwrap();
-    let update = update_host_impl(&path, &original.id, new_host_dto("new.example.test"));
+    let update = update_host_impl(
+        &path,
+        &original.id,
+        &HostTargetDto::from(&original),
+        new_host_dto("new.example.test"),
+    );
     assert!(update.unwrap_err().contains("could not replace"));
     assert_eq!(std::fs::read(&path).unwrap(), before);
-    let remove = remove_host_impl(&path, &original.id);
+    let remove = remove_host_impl(&path, &original.id, &HostTargetDto::from(&original));
     assert!(remove.unwrap_err().contains("could not replace"));
     assert_eq!(std::fs::read(&path).unwrap(), before);
     drop(lock);
@@ -2742,7 +2921,7 @@ fn remove_host_impl_removes_exactly_the_matching_id_and_keeps_the_rest() {
     let a = add_host_impl(&path, new_host_dto("192.0.2.53")).unwrap();
     let b = add_host_impl(&path, new_host_dto("192.0.2.54")).unwrap();
 
-    remove_host_impl(&path, &a.id).unwrap();
+    remove_host_impl(&path, &a.id, &HostTargetDto::from(&a)).unwrap();
 
     let hosts = list_hosts_impl(&path).unwrap();
     assert_eq!(hosts.len(), 1);
@@ -2754,7 +2933,7 @@ fn remove_host_impl_removes_exactly_the_matching_id_and_keeps_the_rest() {
 fn remove_host_impl_for_an_unknown_id_is_not_an_error() {
     let path = unique_temp_settings_path("remove_unknown");
     add_host_impl(&path, new_host_dto("192.0.2.55")).unwrap();
-    assert!(remove_host_impl(&path, "does-not-exist").is_ok());
+    assert!(remove_host_impl(&path, "does-not-exist", &missing_target()).is_ok());
     assert_eq!(list_hosts_impl(&path).unwrap().len(), 1);
     let _ = std::fs::remove_file(&path);
 }
@@ -2795,7 +2974,7 @@ fn forget_host_key_removes_the_entries_and_marks_the_next_question() {
     let before = std::fs::read_to_string(&kh).unwrap();
 
     // No refused changed key for the host in this run: nothing is touched.
-    let error = forget_host_key_impl(&state, Some(&kh), "192.0.2.82", 2222).unwrap_err();
+    let error = forget_host_key_impl(&state, &kh, "192.0.2.82", 2222, false).unwrap_err();
     assert!(
         error.contains("only after it refused a changed key"),
         "{error}"
@@ -2805,12 +2984,12 @@ fn forget_host_key_removes_the_entries_and_marks_the_next_question() {
 
     state.note_host_key_changed("192.0.2.82", 2222);
     assert_eq!(
-        forget_host_key_impl(&state, Some(&kh), "192.0.2.82", 2222),
+        forget_host_key_impl(&state, &kh, "192.0.2.82", 2222, false),
         Ok(1)
     );
     assert_eq!(std::fs::read_to_string(&kh).unwrap(), keep);
     // The mark is used up: a second call refuses.
-    assert!(forget_host_key_impl(&state, Some(&kh), "192.0.2.82", 2222).is_err());
+    assert!(forget_host_key_impl(&state, &kh, "192.0.2.82", 2222, false).is_err());
     assert!(state.host_key_was_removed("192.0.2.82", 2222));
     assert!(!state.host_key_was_removed("192.0.2.82", 22));
     // The other name on the line that went is marked too, in any case.
@@ -2819,21 +2998,18 @@ fn forget_host_key_removes_the_entries_and_marks_the_next_question() {
     // stays for another try.
     state.note_host_key_changed("192.0.2.83", 22);
     assert_eq!(
-        forget_host_key_impl(&state, Some(&kh), "192.0.2.83", 22),
+        forget_host_key_impl(&state, &kh, "192.0.2.83", 22, false),
         Ok(0)
     );
     assert!(!state.host_key_was_removed("192.0.2.83", 22));
     assert_eq!(
-        forget_host_key_impl(&state, Some(&kh), "192.0.2.83", 22),
+        forget_host_key_impl(&state, &kh, "192.0.2.83", 22, false),
         Ok(0)
     );
     // A saved key takes the mark away.
     state.host_key_saved("192.0.2.82", 2222);
     assert!(!state.host_key_was_removed("192.0.2.82", 2222));
 
-    assert!(forget_host_key_impl(&state, None, "192.0.2.82", 22)
-        .unwrap_err()
-        .contains("remove the host and add it again"));
     for (host, port) in [
         ("*", 22),
         ("build,192.0.2.82", 22),
@@ -2841,7 +3017,7 @@ fn forget_host_key_removes_the_entries_and_marks_the_next_question() {
         ("192.0.2.82", 0),
     ] {
         assert!(
-            forget_host_key_impl(&state, Some(&kh), host, port).is_err(),
+            forget_host_key_impl(&state, &kh, host, port, false).is_err(),
             "{host}:{port}"
         );
     }
@@ -2862,7 +3038,7 @@ fn removing_a_host_forgets_its_key_so_the_next_connection_asks_again() {
     )
     .unwrap();
 
-    remove_host_forgetting_key(&settings, &a.id, Some(&kh)).unwrap();
+    remove_host_forgetting_key(&settings, &a.id, &HostTargetDto::from(&a), Some(&kh)).unwrap();
 
     let text = std::fs::read_to_string(&kh).unwrap();
     assert_eq!(text, "192.0.2.81 ssh-ed25519 AAAAother\n");
@@ -2893,7 +3069,7 @@ fn removing_a_host_forgets_the_key_also_when_another_saved_host_uses_it() {
     .unwrap();
     std::fs::write(&kh, "build.example ssh-ed25519 AAAAshared\n").unwrap();
 
-    remove_host_forgetting_key(&settings, &a.id, Some(&kh)).unwrap();
+    remove_host_forgetting_key(&settings, &a.id, &HostTargetDto::from(&a), Some(&kh)).unwrap();
 
     assert_eq!(std::fs::read_to_string(&kh).unwrap(), "");
     assert_eq!(list_hosts_impl(&settings).unwrap().len(), 1);
@@ -2922,13 +3098,13 @@ fn removing_a_host_forgets_only_its_own_port() {
     )
     .unwrap();
 
-    remove_host_forgetting_key(&settings, "does-not-exist", Some(&kh)).unwrap();
+    remove_host_forgetting_key(&settings, "does-not-exist", &missing_target(), Some(&kh)).unwrap();
     assert_eq!(
         std::fs::read_to_string(&kh).unwrap(),
         "192.0.2.82 ssh-ed25519 AAAA22\n[192.0.2.82]:2222 ssh-ed25519 AAAA2222\n"
     );
 
-    remove_host_forgetting_key(&settings, &a.id, Some(&kh)).unwrap();
+    remove_host_forgetting_key(&settings, &a.id, &HostTargetDto::from(&a), Some(&kh)).unwrap();
     assert_eq!(
         std::fs::read_to_string(&kh).unwrap(),
         "[192.0.2.82]:2222 ssh-ed25519 AAAA2222\n"
@@ -2946,7 +3122,8 @@ fn a_failure_to_forget_the_key_keeps_the_host() {
     let kh = unique_temp_known_hosts("remove_forget_fails");
     std::fs::create_dir_all(&kh).unwrap();
 
-    let error = remove_host_forgetting_key(&settings, &a.id, Some(&kh)).unwrap_err();
+    let error = remove_host_forgetting_key(&settings, &a.id, &HostTargetDto::from(&a), Some(&kh))
+        .unwrap_err();
 
     assert!(
         error.contains("Couldn't forget the saved host key of 192.0.2.83"),
@@ -2958,20 +3135,42 @@ fn a_failure_to_forget_the_key_keeps_the_host() {
 }
 
 #[test]
+fn a_changed_private_key_can_be_removed_before_a_host_is_saved() {
+    let state = AppState::default();
+    let file = unique_temp_settings_path("unsaved_android_key");
+    let keep = "192.0.2.83 ssh-ed25519 AAAAother\n";
+    std::fs::write(&file, format!("192.0.2.82 ssh-ed25519 AAAAold\n{keep}")).unwrap();
+    let remove = || forget_host_key_impl(&state, &file, "192.0.2.82", 22, true);
+    assert!(remove().is_err());
+    state.note_host_key_changed("192.0.2.82", 22);
+    assert_eq!(remove(), Ok(1));
+    assert!(remove().is_err());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), keep);
+    assert!(state.host_key_was_removed("192.0.2.82", 22));
+    std::fs::remove_file(file).unwrap();
+}
+
+#[test]
 fn the_changed_key_message_names_the_way_out_of_each_platform() {
-    let desktop = changed_host_key_message("[192.0.2.84]:2222", false);
+    let desktop = changed_host_key_message("[192.0.2.84]:2222", false, false);
     assert!(
         desktop.contains("ssh-keygen -R \"[192.0.2.84]:2222\""),
         "{desktop}"
     );
 
-    let android = changed_host_key_message("[192.0.2.84]:2222", true);
+    let isolated = changed_host_key_message("[192.0.2.84]:2222", false, true);
+    assert!(isolated.contains("[192.0.2.84]:2222"), "{isolated}");
+    assert!(isolated.contains("Remove old key"), "{isolated}");
+    assert!(!isolated.contains("ssh-keygen"), "{isolated}");
+    assert!(!isolated.contains("~/.ssh"), "{isolated}");
+
+    let android = changed_host_key_message("[192.0.2.84]:2222", true, false);
     assert!(
         android.starts_with("The host key of [192.0.2.84]:2222 has changed."),
         "{android}"
     );
     assert!(
-        android.contains("remove the host in aidevbridge, add it again"),
+        android.contains("Remove old key when adding a host"),
         "{android}"
     );
     assert!(!android.contains("ssh-keygen"), "{android}");
@@ -2998,8 +3197,14 @@ fn a_settings_file_from_a_newer_version_blocks_all_host_management_operations() 
         "{error}"
     );
     assert!(add_host_impl(&path, new_host_dto("192.0.2.56")).is_err());
-    assert!(update_host_impl(&path, "anything", new_host_dto("192.0.2.56")).is_err());
-    assert!(remove_host_impl(&path, "anything").is_err());
+    assert!(update_host_impl(
+        &path,
+        "anything",
+        &missing_target(),
+        new_host_dto("192.0.2.56")
+    )
+    .is_err());
+    assert!(remove_host_impl(&path, "anything", &missing_target()).is_err());
 
     // And the most important part: none of the failed calls touched the
     // file itself.
@@ -4890,7 +5095,7 @@ const PSMUX_VERSION: &str = "tmux 3.4.0\npsmux 3.4.0 (20aa1d7 2026-10-13)\n";
 
 /// A Windows host attaches by name with psmux's line on the terminal
 /// connection, and the control connection gets no tmux line: no capture of
-/// the history, even when the open names a pane, and no options. A name psmux
+/// the history and no options. A stale tmux pane is refused. A name psmux
 /// would read as an option is refused before a terminal entry comes into
 /// being. Ending a session goes through the host shell and drops the
 /// terminal first.
@@ -4911,7 +5116,7 @@ async fn open_and_kill_send_no_tmux_line_on_windows() {
     assert!(state.terminals.lock().unwrap().pending.is_empty());
     assert!(fixture.worker_requests().is_empty());
 
-    let named_pane = PaneIdentity {
+    let stale_pane = PaneIdentity {
         server: ServerIdentity {
             pid: 50,
             start_time: 1000,
@@ -4921,6 +5126,27 @@ async fn open_and_kill_send_no_tmux_line_on_windows() {
         pane_id: PaneId(0),
         pane_pid: 10,
     };
+    let refused = tokio::time::timeout(
+        Duration::from_secs(8),
+        open_terminal_tagged_impl(
+            &state,
+            NullSink,
+            "hermetic-h0".into(),
+            SocketKind::App,
+            "work".into(),
+            80,
+            24,
+            "stale-tmux".into(),
+            Some(stale_pane),
+        ),
+    )
+    .await
+    .unwrap();
+    let error = refused.expect_err("the current Windows inventory cannot have a tmux pane");
+    assert!(error.contains("tmux pane"), "{error}");
+    assert_eq!(fixture.pty_requests(), 0);
+    assert!(state.terminals.lock().unwrap().pending.is_empty());
+
     let opened = tokio::time::timeout(
         Duration::from_secs(8),
         open_terminal_tagged_impl(
@@ -4932,7 +5158,7 @@ async fn open_and_kill_send_no_tmux_line_on_windows() {
             80,
             24,
             "open-1".into(),
-            Some(named_pane),
+            None,
         ),
     )
     .await

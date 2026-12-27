@@ -4,7 +4,7 @@
 // tests check WHAT the bar tells the addon and what it shows from the addon's
 // `onDidChangeResults`, not the search itself.
 
-import css from "../styles.css?raw";
+import { appCss as css } from "../test-support/app-css";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ISearchOptions, ISearchResultChangeEvent } from "@xterm/addon-search";
 import {

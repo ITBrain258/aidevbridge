@@ -51,6 +51,28 @@ describe("createOpenQueue (spec 2026-10-19 §8.1)", () => {
     expect(queue.waiting("h")).toBe(0);
   });
 
+  it("uses free host slots in order without letting a delayed replacement block another session", () => {
+    const queue = createOpenQueue(2);
+    const order: string[] = [];
+    const first = queue.enter("h", vi.fn(), "app/s");
+    const other = queue.enter("h", vi.fn(), "app/other");
+    const second = queue.enter("h", () => order.push("second"), "app/s");
+    const third = queue.enter("h", () => order.push("third"), "app/s");
+    const foreign = queue.enter("h", () => order.push("foreign"), "default/s");
+    other.release();
+    expect(order).toEqual(["foreign"]);
+    foreign.release();
+    expect(queue.inFlight("h")).toBe(1);
+    first.release();
+    expect(order).toEqual(["foreign", "second"]);
+    expect(third.granted).toBe(false);
+    second.release();
+    expect(order).toEqual(["foreign", "second", "third"]);
+    third.release();
+    expect(queue.inFlight("h")).toBe(0);
+    expect(queue.waiting("h")).toBe(0);
+  });
+
   it("keeps keys apart: a full host holds up no other", () => {
     const queue = createOpenQueue(1);
     const a = queue.enter("h1", vi.fn());

@@ -42,9 +42,13 @@ export function expectedAssets(version) {
   ];
 }
 
-// Which files the release still lacks. `assets` are the assets as the release
-// API reports them; only those uploaded completely count (state "uploaded"),
-// as an aborted upload leaves one in the state "open".
+/** An aborted upload can leave an asset with a name and a state of "open".
+ * @param {{state?: unknown}} asset */
+export function isUploadedAsset(asset) {
+  return asset?.state === 'uploaded';
+}
+
+// Which files the release still lacks, given the assets from the release API.
 /**
  * @param {string} version
  * @param {{ name?: unknown, state?: unknown }[]} assets
@@ -52,7 +56,7 @@ export function expectedAssets(version) {
  */
 export function missingAssets(version, assets) {
   ensure(Array.isArray(assets), 'The release assets are missing');
-  const uploaded = new Set(assets.filter(asset => asset?.state === 'uploaded').map(asset => asset.name));
+  const uploaded = new Set(assets.filter(isUploadedAsset).map(asset => asset.name));
   return expectedAssets(version).filter(name => !uploaded.has(name));
 }
 

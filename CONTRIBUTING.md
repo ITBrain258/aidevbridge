@@ -3,6 +3,10 @@
 Thank you for your interest. aidevbridge has a single maintainer who reviews
 issues and pull requests as time allows; there is no response deadline.
 
+Start with the [architecture overview](ARCHITECTURE.md) for a map of the
+code and the [documentation index](docs/README.md) for current work, test
+fixtures and maintainer guides.
+
 ## Before you start
 
 - **Questions:** ask in the
@@ -33,28 +37,35 @@ npm ci
 npm run tauri -- dev
 ```
 
-An app started this way uses your real `settings.toml` and, on your hosts,
-the app's real tmux socket `agentbridge`, like the installed app. To keep a
-development instance away from the sessions you work in, start it with these
-two variables set:
+An app started this way uses your real `settings.toml`, `~/.ssh/known_hosts`
+and the app's usual tmux socket `agentbridge`. To keep settings, host keys
+and sessions separate in development, start it with these variables set.
 
 ```sh
-AIDEVBRIDGE_SETTINGS_DIR=/absolute/path/to/an/empty/folder AIDEVBRIDGE_TMUX_SOCKET=abdev_yourname \
+AIDEVBRIDGE_SETTINGS_DIR=/absolute/path/to/an/empty/folder \
+AIDEVBRIDGE_KNOWN_HOSTS=/absolute/path/to/an/empty/folder/known_hosts \
+AIDEVBRIDGE_TMUX_SOCKET=abdev_yourname \
+AIDEVBRIDGE_TMUX_DEFAULT_SOCKET=abdev_yourname_plain \
   npm run tauri -- dev
 ```
 
 ```powershell
 $env:AIDEVBRIDGE_SETTINGS_DIR = 'C:\absolute\path\to\an\empty\folder'
+$env:AIDEVBRIDGE_KNOWN_HOSTS = Join-Path $env:AIDEVBRIDGE_SETTINGS_DIR 'known_hosts'
 $env:AIDEVBRIDGE_TMUX_SOCKET = 'abdev_yourname'
+$env:AIDEVBRIDGE_TMUX_DEFAULT_SOCKET = 'abdev_yourname_plain'
 npm run tauri -- dev
 ```
 
-Only debug builds read them, a release build ignores both. The folder must be
-an absolute path, and the socket name has 1 to 48 characters from `A-Z`,
-`a-z`, `0-9`, `_` and `-` and is neither `default` nor `agentbridge`. A
-variable that is set to a value the app cannot use is an error: it never
-falls back to the real folder or socket. A variable that is not set at all
-means the real one.
+The host key override must name `known_hosts` inside that settings folder.
+The file can be absent on first use. With this override the app also
+leaves the desktop window's saved size and position alone.
+
+Only debug builds read these variables. Use an absolute folder path and
+two distinct socket names, one for the app and one for plain tmux sessions.
+Each name takes 1 to 48 characters from `A-Z`, `a-z`, `0-9`, `_` and `-`.
+The names `default` and `agentbridge` are reserved. An invalid override
+raises an error. An unset variable leaves the usual path or socket in use.
 
 Before you open a pull request, all of these must pass:
 
@@ -70,8 +81,8 @@ cargo test --locked --all
 ```
 
 `npm run typecheck` checks `src/` and, through `tsconfig.node.json`, the
-Vite configs and the scripts under `scripts/`; start a new script without
-`// @ts-nocheck`, so that it is checked.
+Vite configs and every `.mjs` file under `scripts/`. The script tests
+check that new files are included and reject `// @ts-nocheck`.
 
 These checks need no SSH host. Tests that would need one return early, print
 a line starting with `SKIP` (visible with `-- --nocapture`) and still count
@@ -208,22 +219,28 @@ lane, moving and maximizing tiles, a lost connection, a password host, a
 changed host key, a restart and "End session". It takes about a minute. Run it
 before a release and after a change to connections, terminals or tiles:
 
-```sh
+```powershell
 npm run build
 cargo build --locked --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol
-AIDEVBRIDGE_TEST_HOST=<test host> AIDEVBRIDGE_TEST_USER=<account> node scripts/window-run/run.mjs
+$env:AIDEVBRIDGE_TEST_HOST = 'test.example.com'
+$env:AIDEVBRIDGE_TEST_USER = 'tester'
+$env:AIDEVBRIDGE_TEST_HOST_KEY = '<verified base64 key>'
+node scripts/window-run/run.mjs
 ```
 
 - The key is `~/.ssh/id_ed25519` or the file in `AIDEVBRIDGE_TEST_KEY`; it
   must be in `~/.ssh`, with its `.pub` file and without a passphrase. The
   password step needs `AIDEVBRIDGE_VM_PASSWORD_USER` and
   `AIDEVBRIDGE_VM_PASSWORD`; without them the run counts it as skipped.
-- Only a debug build runs: a release build ignores the test folder and would
-  open your own sessions, so the run refuses it.
-- The run has its own settings folder and its own tmux sockets, and removes
-  them. The app always reads and writes the real `~/.ssh/known_hosts`; the run
-  connects through its own ports on 127.0.0.1 and takes exactly those lines
-  out again.
+- Use the host's verified Ed25519 key as described under
+  [live tests](#live-tests-against-a-test-host). The SSH helper connects
+  directly to the host on port 22 with that key in its own file. Use a
+  hostname or address that resolves without your SSH configuration.
+- The run refuses release builds and older debug builds that lack
+  `AIDEVBRIDGE_KNOWN_HOSTS` support. It uses its own tmux sockets and a
+  temporary folder for settings, WebView2 data and host keys. The app
+  connects through local proxy ports and records those keys separately
+  from the SSH helper. Successful runs remove the temporary folder.
 - The steps build on each other, so the run stops at the first one that fails
   and names the folder with a picture of the window and the app's log.
 - With `--windows-host` the run drives a Windows host with psmux: a host added

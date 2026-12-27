@@ -1,4 +1,4 @@
-import css from "./styles.css?raw";
+import { appCss as css } from "./test-support/app-css";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_ACCENT } from "./theme";
 import { SIDEBAR_WIDTH_DEFAULT } from "./views/sidebar-resize";
@@ -1435,6 +1435,13 @@ describe("accessibility and look (UX spec §11)", () => {
       const dot = blockRule(block(), ".accent-option:has(input:checked) .accent-dot");
       expect(dot).toMatch(/outline-color:\s*Highlight;/);
       expect(dot).toMatch(/outline-style:\s*dashed;/);
+    });
+
+    it("keeps the filled status shapes and the two outer busy dots in the system foreground", () => {
+      const signs = blockRule(block(), ".ind-on,\n  .ag-waiting,\n  .ag-busy,\n  .ag-ended");
+      expect(signs).toContain("forced-color-adjust: none;");
+      expect(signs).toContain("background-color: CanvasText;");
+      expect(blockRule(block(), ".ag-busy")).toContain("box-shadow: -4px 0 0 CanvasText, 4px 0 0 CanvasText;");
     });
 
     it("the line of the resize handle stays visible", () => {

@@ -84,6 +84,12 @@ struct Seen {
 /// For `Fixture::script_worker`: the host shell says nothing to this request.
 pub(crate) const NO_ANSWER: i64 = i64::MIN;
 
+/// The host shell started the program, then terminated it at its deadline.
+pub(crate) const PROGRAM_TIMEOUT: i64 = i64::MIN + 1;
+
+/// The host shell started the program but failed to collect its result.
+pub(crate) const PROGRAM_OUTPUT_FAILED: i64 = i64::MIN + 2;
+
 /// For `Fixture::script_worker`: the host refuses the shell's script.
 pub(crate) const REFUSES: &str = "refuses";
 
@@ -170,6 +176,12 @@ impl PeerHandler {
             });
         let answer = match program {
             Some((NO_ANSWER, _)) => return Ok(()),
+            Some((PROGRAM_TIMEOUT, _)) => serde_json::json!({
+                "id": request["id"], "code": 0, "out": "", "err": "", "fault": "deadline",
+            }),
+            Some((PROGRAM_OUTPUT_FAILED, _)) => serde_json::json!({
+                "id": request["id"], "code": 0, "out": "", "err": "", "fault": "output",
+            }),
             Some((code, out)) => serde_json::json!({
                 "id": request["id"], "code": code, "out": STANDARD.encode(out),
                 "err": "", "fault": null,

@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// @ts-nocheck -- not yet checked through checkJs (tsconfig.node.json)
 // Derive the macOS universal license selection from the reviewed Windows x64
 // selection. Packages shared with Windows keep their decision and texts,
 // Windows-only families are dropped, and every macOS-only crate and
@@ -245,9 +244,9 @@ function stdlibEvidence(root) {
 }
 
 export function deriveSelection(root, { metadata = macosMetadata(root), roles = macosRoles(root, metadata), stdlib = stdlibEvidence(root) } = {}) {
-  const windows = JSON.parse(readFile(root, WINDOWS));
-  const windowsInventoryTexts = JSON.parse(readFile(root, WINDOWS_INVENTORY)).candidate_texts_by_sha256;
-  const pkgVersion = JSON.parse(readFile(root, 'package.json')).version;
+  const windows = JSON.parse(readFile(root, WINDOWS).toString('utf8'));
+  const windowsInventoryTexts = JSON.parse(readFile(root, WINDOWS_INVENTORY).toString('utf8')).candidate_texts_by_sha256;
+  const pkgVersion = JSON.parse(readFile(root, 'package.json').toString('utf8')).version;
   ensure(windows.scope.product_version === pkgVersion, 'Rebind the Windows selection for this version first');
   for (const file of MACOS_FILES.filter(f => f !== INVENTORY && f !== REPORT)) ensure(fs.existsSync(path.join(root, ...file.split('/'))), `Missing macOS delivery input: ${file}`);
   const packages = new Map(metadata.packages.map(p => [`${p.name}@${p.version}`, p]));

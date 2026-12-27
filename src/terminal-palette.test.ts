@@ -1,4 +1,4 @@
-import css from "./styles.css?raw";
+import { appCss as css } from "./test-support/app-css";
 import { describe, expect, it } from "vitest";
 import { TERMINAL_PALETTES, type TerminalPalette } from "./terminal-palette";
 import { ACCENTS, BASES, type AccentId, type BaseId } from "./theme";
