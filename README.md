@@ -45,8 +45,9 @@ answer. **Nothing is installed on the hosts.**
   <tr>
     <td width="42%">
       <h3>Never miss a waiting agent</h3>
-      Waiting sessions collect at the top of the sidebar, oldest first, with their
-      wait time. The window title counts them, the taskbar flashes or the Dock icon
+      The sidebar lists waiting sessions oldest first. Each row shows the host,
+      wait time and reason when available. The window title counts them.
+      The taskbar flashes or the Dock icon
       bounces when one starts waiting while the window is not focused, and
       <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> jumps to the next one. Below
       them stand the sessions that finished while you looked elsewhere.

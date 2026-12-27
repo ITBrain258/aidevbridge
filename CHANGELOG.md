@@ -6,6 +6,10 @@ privately, still under the name agentbridge.
 
 ## [Unreleased]
 
+### Changed
+
+- The sidebar now shows the host and reason below each waiting session. Each host has a single row with its primary action and a menu for other commands, including Reload sessions and Disconnect. A session keeps its name and status visible while its menu offers Close terminal and End session separately. Ending still asks for confirmation.
+
 ### Fixed
 
 - Windows hosts: what you typed right after a terminal opened could get lost. psmux 3.4.0 throws input away while it asks the terminal for its colours, for the first tenths of a second. The app now keeps typed text until psmux reads it, for up to ten seconds. A paste in that moment is still dropped.

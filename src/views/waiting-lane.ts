@@ -14,7 +14,6 @@ import { sessionKeyOf, socketOf, type AppState, type Session, type SessionSocket
 import { finishedSessions, waitingByAge, waitingKey, type StatusCurrent } from "../state/attention";
 import { icon } from "../icons";
 import { DEFAULT_KEYMAP } from "../keymap";
-import { hostInitials } from "./initials";
 import { buildTileNumber } from "./tile-number";
 import { t } from "../i18n/t";
 
@@ -49,6 +48,7 @@ export interface WaitingLaneOptions {
   /** When a finished session was first seen Idle, per `waitingKey`;
    * `undefined` when it is not finished. */
   finishedSince(key: string): number | undefined;
+  onNextWaiting?: () => void;
   /** "Clear": forgets the finished sessions. */
   onClearFinished(): void;
   /** `socket` only for a session of the default socket (standard-socket spec
@@ -159,38 +159,32 @@ export function createWaitingLane(list: HTMLElement, opts: WaitingLaneOptions): 
     const tile = state.tileForSession(key);
     const position = tile ? state.tilePosition(tile.id) : null;
     const since = (kind === "finished" ? opts.finishedSince : opts.waitingSince)(waitingKey(session)) ?? now;
-    // The name in full, because a long one is cut off, and the host, which
-    // the row shows only by its initials.
+    // Keep both names and the full reason available even when they truncate.
     const about = [
       host ? t("session.onHost", { session: session.name, host: host.label }) : session.name,
       t(tile ? "sidebar.session.hintOpen" : "sidebar.session.hintClosed"),
     ];
     if (kind === "finished") about.splice(1, 0, t("lane.finished.since", { time: clockTime(since) }));
+    if (kind === "waiting" && session.statusReason) about.splice(1, 0, session.statusReason);
     row.title = about.join("\n");
 
-    // No sign of its own: every row of a group has the same state, and the
-    // sign sits in the head of the group (status display spec 2026-11-14 §4).
     const main = document.createElement("span");
     main.className = "row-lane-main";
-    const avatar = document.createElement("span");
-    avatar.className = "sb-avatar";
-    avatar.setAttribute("aria-hidden", "true");
-    avatar.textContent = host ? hostInitials(host.label, host.hostname) : "";
-    main.appendChild(avatar);
+    const marker = document.createElement("span");
+    marker.className = "icon-box icon-box--sm";
+    marker.setAttribute("aria-hidden", "true");
+    if (kind === "waiting") {
+      const diamond = document.createElement("span");
+      diamond.className = "ag ag-waiting";
+      marker.appendChild(diamond);
+    } else {
+      marker.appendChild(icon("inbox", 14));
+    }
+    main.appendChild(marker);
     // Standard-socket spec 2026-10-25 §7: a session of the default socket
     // carries "tmux".
     if (socketOf(session) === "default") main.appendChild(tmuxMark());
-    const label = document.createElement("span");
-    label.className = "row-label";
-    label.textContent = session.name;
-    main.appendChild(label);
-    if (host) {
-      // The initials are hidden from a screen reader.
-      const onHost = document.createElement("span");
-      onHost.className = "ab-visually-hidden";
-      onHost.textContent = t("lane.onHost", { host: host.label });
-      main.appendChild(onHost);
-    }
+    main.appendChild(sessionLabel(session.name));
     if (tile && position !== null) main.appendChild(buildTileNumber(position + 1, state.focusedTile === tile.id));
     const time = document.createElement("span");
     time.className = "row-lane-time";
@@ -198,12 +192,21 @@ export function createWaitingLane(list: HTMLElement, opts: WaitingLaneOptions): 
     main.appendChild(time);
     row.appendChild(main);
 
+    const detail = document.createElement("span");
+    detail.className = "row-lane-detail";
+    if (host) {
+      const onHost = document.createElement("span");
+      onHost.className = "row-lane-host";
+      onHost.textContent = host.label;
+      detail.appendChild(onHost);
+    }
     if (kind === "waiting" && session.statusReason) {
       const reason = document.createElement("span");
       reason.className = "row-lane-reason";
       reason.textContent = session.statusReason;
-      row.appendChild(reason);
+      detail.appendChild(reason);
     }
+    if (detail.childElementCount) row.appendChild(detail);
 
     row.addEventListener("click", (event) => {
       if (!disposed) opts.onOpenSession(session.hostId, session.name, openOptions(event.ctrlKey, session));
@@ -212,7 +215,19 @@ export function createWaitingLane(list: HTMLElement, opts: WaitingLaneOptions): 
   }
 
   function buildHead(kind: Group, sessions: Session[]): HTMLElement {
-    const head = document.createElement("div");
+    const head = kind === "waiting" && opts.onNextWaiting
+      ? document.createElement("button")
+      : document.createElement("div");
+    if (head instanceof HTMLButtonElement) {
+      head.type = "button";
+      head.dataset.focusKey = "lane:next";
+      head.dataset.ownerHostId = sessions[0].hostId;
+      head.title = t("lane.shortcut");
+      head.setAttribute("aria-keyshortcuts", DEFAULT_KEYMAP["session.nextWaiting"]);
+      head.addEventListener("click", () => {
+        if (!disposed) opts.onNextWaiting?.();
+      });
+    }
     head.className = kind === "finished" ? "sb-lane-head sb-lane-head--finished" : "sb-lane-head";
     const shape = document.createElement("span");
     shape.className = "icon-box icon-box--sm";
@@ -345,6 +360,27 @@ export function createWaitingLane(list: HTMLElement, opts: WaitingLaneOptions): 
       list.removeEventListener("focusout", onFocusOut);
     },
   };
+}
+
+/** Keep the number visible when names like build-worker-1 and build-worker-2
+ * share a prefix longer than the available width. Preserve the full text for
+ * assistive technology, first-letter navigation and copying. */
+export function sessionLabel(name: string): HTMLElement {
+  const label = document.createElement("span");
+  label.className = "row-label";
+  const suffix = /[-_]\d{1,6}$/.exec(name);
+  if (!suffix || suffix.index === 0) {
+    label.textContent = name;
+    return label;
+  }
+  const stem = document.createElement("span");
+  stem.className = "row-name-stem";
+  stem.textContent = name.slice(0, suffix.index);
+  const number = document.createElement("span");
+  number.className = "row-name-suffix";
+  number.textContent = suffix[0];
+  label.append(stem, number);
+  return label;
 }
 
 /** The options of a choice: `socket` only for the default socket. A session

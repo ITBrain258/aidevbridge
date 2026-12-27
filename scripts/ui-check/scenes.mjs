@@ -64,7 +64,7 @@ export const twoHosts = (openOn) =>
  * @param {number} sidebarWidth */
 export const sevenWaiting = (sidebarWidth) =>
   scene(
-    [{ id: "alpha", sessions: Array.from({ length: 7 }, (_, i) => ({ id: i + 1, name: `session-${i + 1}`, status: "waiting" })) }],
+    [{ id: "alpha", sessions: Array.from({ length: 7 }, (_, i) => ({ id: i + 1, name: `a-long-running-agent-with-a-shared-prefix-${i + 1}`, status: "waiting" })) }],
     { sidebarWidth },
   );
 

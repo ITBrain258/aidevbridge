@@ -2157,6 +2157,7 @@ export function main(): void {
     },
     waitingSince: announcements.waitingSince,
     finishedSince: announcements.finishedSince,
+    onNextWaiting: openNextWaitingSession,
     onClearFinished: announcements.clearFinished,
   });
 

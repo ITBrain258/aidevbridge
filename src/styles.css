@@ -657,6 +657,8 @@ textarea,
   --ab-sb-head-h: calc(var(--ab-touch-target) + var(--ab-space-4));
   --ab-row-h-host: var(--ab-compact-bar-h);
   --ab-row-h-session: var(--ab-touch-target);
+  --ab-row-h-lane: var(--ab-touch-target);
+  --ab-session-menu-opacity: 1;
   --ab-row-btn-h: var(--ab-touch-target);
 }
 
@@ -665,60 +667,8 @@ textarea,
   height: var(--ab-touch-target);
 }
 
-/* The `⋯` button of the host toolbar is not a square like its icon
-   neighbours. */
-#app.compact .host-menu-btn {
-  min-width: var(--ab-touch-target);
-  justify-content: center;
-}
-
 #app.compact .compact-bar-toggle {
   height: var(--ab-touch-target);
-}
-
-/* Without a pointer there is no hover: the session actions ("Close
-   terminal", "End session…") would show only on the row of the focused
-   tile. Here they are always shown, in the row after the state word
-   instead of on top of it -- the drawer is wide enough for both. The
-   confirmation before ending a session (full width) wraps below. */
-#app.compact .sb-session-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-}
-
-#app.compact .sb-session-row .ab-row.row-session {
-  flex: 1 1 0;
-  width: auto;
-  min-width: 0;
-}
-
-#app.compact .sb-session-row .session-acts {
-  position: static;
-  flex: none;
-  margin-right: var(--ab-space-2);
-  visibility: visible;
-}
-
-#app.compact .sb-session-row .row-meta {
-  min-width: 0;
-  visibility: visible;
-  padding-right: 0;
-}
-
-/* Here the buttons stand after the pill, not on top of it: the row of the
-   focused tile keeps the whole pill with its word too (further down, the
-   wide view takes the word away to make room for the buttons). */
-#app.compact .sb-session-row .st {
-  padding: 0 var(--ab-space-3) 0 var(--ab-space-1);
-}
-#app.compact .sb-session-row .st-word {
-  position: static;
-  width: auto;
-  height: auto;
-  margin: 0;
-  overflow: visible;
-  clip: auto;
 }
 
 /* Maximize and close in the tile header: as high as the header, as wide as
@@ -1434,38 +1384,57 @@ html.compact .global-error-banner .btn--row {
   background-color: var(--ab-bg-hover);
 }
 
-/* Host row (UI v2 spec §7.3): 32 px, sticks to the top of the scroll
-   container `.sb-list` while its card is visible. Surface = card, top
-   radius = card radius minus border, hairline at the bottom through
-   ::after. The name starts at 16 (chevron) + 8 + 24 (initials) + 8 =
-   56 px. */
-.row-host {
+/* Keep the actions beside their host when scrolling through a long tree. */
+.row-host,
+.host-actions {
   position: sticky;
   top: 0;
   z-index: 1;
-  height: var(--ab-row-h-host);
-  padding: 0 var(--ab-space-4) 0 0;
-  border-radius: calc(var(--ab-radius-md) - var(--ab-border-w)) calc(var(--ab-radius-md) - var(--ab-border-w)) 0 0;
-  background-color: var(--ab-bg-card);
+  display: flex;
+  align-items: center;
+  background-color: var(--ab-bg-panel);
+}
+
+.row-host {
+  grid-column: 1;
+  min-width: 0;
+  height: auto;
+  min-height: var(--ab-row-h-host);
+  padding: var(--ab-space-2) var(--ab-space-2) var(--ab-space-2) 20px;
+  flex-wrap: wrap;
+  gap: 0 var(--ab-space-2);
+  align-content: center;
   color: var(--ab-text-primary);
   font-weight: var(--ab-fw-semibold);
 }
 
-.row-host:hover {
-  background-color: var(--ab-bg-hover);
+/* The status can move below a long name without displacing either button. */
+.row-host .row-label {
+  max-width: 100%;
 }
 
-.row-host::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: var(--ab-border-w);
-  background-color: var(--ab-line);
+.row-host .row-meta {
+  flex-wrap: wrap;
+  gap: 0 var(--ab-space-2);
+  max-width: 100%;
+  margin-left: 0;
+}
+
+.row-host .state-pill {
+  height: auto;
+  gap: var(--ab-space-2);
+  padding: 0;
+  background: none;
+}
+
+.row-host[data-state="disconnected"] {
+  color: var(--ab-text-secondary);
 }
 
 .row-host .chev {
+  position: absolute;
+  left: 0;
+  top: calc((var(--ab-row-h-host) - 16px) / 2);
   color: var(--ab-text-muted);
 }
 
@@ -1481,13 +1450,26 @@ html.compact .global-error-banner .btn--row {
 /* Trimmed (see "Optical centre" below): shorten only horizontally, so
    descenders and brackets stay visible -- in the sidebar, the directory
    tree and "Recent". */
+.row-label:has(.row-name-stem) {
+  display: flex;
+  align-items: baseline;
+}
+
+.row-name-suffix {
+  flex: none;
+}
+
+.row-name-stem,
 .row-label {
-  flex: 1 1 auto;
   min-width: 0;
   overflow-x: clip;
   overflow-y: visible;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.row-label {
+  flex: 1 1 auto;
 }
 
 /* Meta field (UI v2 spec §7.6): two slots, the agent first, then the
@@ -1503,13 +1485,10 @@ html.compact .global-error-banner .btn--row {
   color: var(--ab-text-muted);
 }
 
-/* Session row (UI v2 spec §7.4): 26 px, 34 px indent, the indicator in a
-   14 px box, 8 px, then the name -- it starts at 34 + 14 + 8 = 56 px, like
-   the host name. */
 .row-session {
   height: var(--ab-row-h-session);
-  padding-left: 34px;
-  padding-right: var(--ab-space-4);
+  gap: var(--ab-space-2);
+  padding-left: 18px;
   font-size: var(--ab-fs-sm);
   line-height: var(--ab-lh-sm);
   font-weight: var(--ab-fw-regular);
@@ -1528,7 +1507,7 @@ html.compact .global-error-banner .btn--row {
    their names. */
 .sb-group-label {
   margin: var(--ab-space-2) 0 0;
-  padding: 0 var(--ab-space-4) 0 56px;
+  padding: 0 var(--ab-space-4) 0 36px;
   color: var(--ab-text-muted);
   font-size: var(--ab-fs-xs);
   line-height: var(--ab-lh-xs);
@@ -1537,11 +1516,11 @@ html.compact .global-error-banner .btn--row {
 }
 
 .tmux-unsupported {
-  padding: 0 var(--ab-space-4) 0 56px;
+  padding: 0 var(--ab-space-4) 0 36px;
 }
 
 .row-session[aria-current="true"] {
-  background-color: var(--ab-accent-soft);
+  background-color: transparent;
   color: var(--ab-text-primary);
 }
 
@@ -1557,14 +1536,8 @@ html.compact .global-error-banner .btn--row {
   outline-offset: -2px;
 }
 
-/* Waiting lane (grid spec 2026-10-19 §7): at the very top of the list,
-   above the hosts. A card like the host cards (status display spec
-   2026-11-14 §4), with the same space below it; its header is tinted in
-   the colour of "Waiting" and says who is being waited for. Folded, it
-   shows at most the header, five rows and "+n more", about 255 px. The
-   finished sessions (spec 2026-12-22 §3) are a second group below, without
-   a tint, and share the five rows: at most one more header and one more
-   "+n more". */
+/* Waiting and finished sessions share five rows before expansion. Only
+   the waiting header carries the warning tint. */
 .sb-lane {
   display: flex;
   flex-direction: column;
@@ -1613,6 +1586,21 @@ html.compact .global-error-banner .btn--row {
   line-height: var(--ab-lh-xs);
   font-weight: var(--ab-fw-semibold);
 }
+button.sb-lane-head {
+  width: 100%;
+  border: 0;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+button.sb-lane-head:hover {
+  text-decoration: underline;
+}
+
+button.sb-lane-head:focus-visible {
+  outline-offset: -2px;
+}
+
 .sb-lane-head::before {
   content: "";
   flex: none;
@@ -1687,11 +1675,6 @@ html.compact .global-error-banner .btn--row {
   padding: 0 var(--ab-space-4);
 }
 
-/* A finished session has no reason, so one line is enough. */
-.row-lane--finished {
-  height: var(--ab-row-h-session);
-}
-
 .row-lane-main {
   display: flex;
   align-items: center;
@@ -1699,11 +1682,12 @@ html.compact .global-error-banner .btn--row {
   min-width: 0;
 }
 
-.row-lane .sb-avatar {
-  width: 16px;
-  height: 16px;
-  font-size: var(--ab-fs-2xs);
-  line-height: var(--ab-lh-2xs);
+.row-lane-main .row-label {
+  font-weight: var(--ab-fw-semibold);
+}
+
+.row-lane:not(.row-lane--finished) .row-lane-time {
+  color: var(--ab-warn);
 }
 
 .row-lane-time {
@@ -1715,16 +1699,32 @@ html.compact .global-error-banner .btn--row {
   font-variant-numeric: tabular-nums;
 }
 
+.row-lane-detail {
+  display: flex;
+  align-items: center;
+  gap: var(--ab-space-2);
+  padding-left: calc(14px + var(--ab-space-2));
+  color: var(--ab-text-muted);
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+}
+
+.row-lane-host,
 .row-lane-reason {
   overflow-x: clip;
   overflow-y: visible;
   text-overflow: ellipsis;
   white-space: nowrap;
-  /* Below the name: initials (16 px) plus the gap of the row. */
-  padding-left: calc(16px + var(--ab-space-2));
-  color: var(--ab-text-muted);
-  font-size: var(--ab-fs-xs);
-  line-height: var(--ab-lh-xs);
+}
+
+.row-lane-host:has(+ .row-lane-reason) {
+  flex: none;
+  max-width: 55%;
+  color: var(--ab-text-secondary);
+}
+
+.row-lane-host + .row-lane-reason::before {
+  content: "· ";
 }
 
 .row-lane-more {
@@ -1938,49 +1938,35 @@ html.compact .global-error-banner .btn--row {
 .ag-stale { opacity: 0.45; }
 
 .sb-host-block {
-  display: flex;
-  flex-direction: column;
-  margin: 0 0 var(--ab-space-4);
-  padding: 0 0 var(--ab-space-3);
-  background-color: var(--ab-bg-card);
-  border: var(--ab-border-w) solid var(--ab-line);
-  border-radius: var(--ab-radius-md);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding-bottom: var(--ab-space-2);
 }
 
-/* Children other than the sticky host row are indented by 6 px (UI v2
-   spec §7.3); session rows are NOT -- their 34 px indent counts from the
-   edge of the card. */
-.sb-host-block > .host-actions,
+.sb-host-block > :not(.row-host, .host-actions) {
+  grid-column: 1 / -1;
+}
+
+.sb-host-block + .sb-host-block {
+  border-top: var(--ab-border-w) solid var(--ab-line);
+}
+
 .sb-host-block > .host-confirm-remove,
 .sb-host-block > .host-notice {
   margin: var(--ab-space-2) var(--ab-space-3) 0;
 }
 
-/* Every host card shows its toolbar, expanded or folded (status display
-   spec 2026-11-14 §2), so that any host can be disconnected or get a new
-   session without first selecting one of its rows. No rule hides
-   `.host-actions`, and no card is marked as the active one. */
-
-/* A `<div>` of its own NEXT TO the host row (not inside it) for the visible
-   actions -- connect/disconnect, plus "New session" and "Reload sessions"
-   as icon buttons (UX spec §7.8) -- and the `⋯` button that holds Edit and
-   Remove. `buildHostActions` in `views/sidebar.ts` gives the reason for
-   this split. */
 .host-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--ab-space-2);
-  padding: var(--ab-space-2) 0;
+  grid-column: 2;
+  gap: var(--ab-space-1);
 }
 
-/* Row button, secondary (UI v2 spec §11.2): 26 px, strong hairline,
-   radius 7. */
 .host-action-btn {
   display: inline-flex;
   align-items: center;
   gap: var(--ab-space-2);
   height: var(--ab-row-btn-h);
-  padding: 0 var(--ab-space-4);
+  padding: 0 var(--ab-space-2);
   border: var(--ab-border-w) solid var(--ab-line-strong);
   border-radius: var(--ab-radius-sm);
   background-color: transparent;
@@ -1992,10 +1978,6 @@ html.compact .global-error-banner .btn--row {
   transition: background-color var(--ab-motion-fast) var(--ab-motion-ease), color var(--ab-motion-fast) var(--ab-motion-ease);
 }
 
-/* Only a button that can be used reacts to the pointer. As a plain
-   `:hover` (0,2,0) the rule would beat `button:disabled` (0,1,1): a
-   disabled "New session" or "Reload sessions" would light up under the
-   pointer and get the hover surface. */
 .host-action-btn:not(:disabled):hover {
   background-color: var(--ab-bg-hover);
   color: var(--ab-text-primary);
@@ -2012,38 +1994,12 @@ html.compact .global-error-banner .btn--row {
   cursor: not-allowed;
 }
 
-/* "New session" and "Reload sessions" (UX spec §7.8): icon buttons of the
-   toolbar, squares as high as the row buttons -- the same shape as the
-   icon buttons of the session row. It comes after `.host-action-btn` so
-   that `padding: 0` beats that rule's padding (same specificity). */
-.host-icon-btn {
+.host-icon-btn,
+.host-menu-btn {
   justify-content: center;
   width: var(--ab-row-btn-h);
   padding: 0;
-}
-
-/* Status display spec 2026-11-14 §2: every host has the toolbar. Only the
-   toggle with its word keeps its frame; the icon buttons and `⋯` stand
-   next to it without one and get their surface under the pointer (rule
-   above). Four framed boxes per card would make the list restless. */
-.host-icon-btn,
-.host-menu-btn {
   border-color: transparent;
-}
-
-/* "Disconnect" on a connected host: border and text in the colour of
-   "Online" (`--ab-ok`, never the accent: the accent carries no state). If
-   the button glows, the connection is up; while connecting and on
-   "Connect" it stays quiet. */
-.host-action-btn--connected {
-  border-color: var(--ab-ok);
-  color: var(--ab-ok);
-}
-/* Under the pointer the surface of all toolbar buttons; the word stays
-   green. Filled green, a button that closes terminals would read like "go
-   ahead". */
-.host-action-btn--connected:not(:disabled):hover {
-  color: var(--ab-ok);
 }
 
 /* Host menu. `position: fixed`, because it has to paint outside the
@@ -2052,6 +2008,9 @@ html.compact .global-error-banner .btn--row {
    `z-index: 50`: see the stacking ladder further down in this file. */
 .sb-menu {
   position: fixed;
+  max-height: 100vh;
+  box-sizing: border-box;
+  overflow-y: auto;
   z-index: 50;
   min-width: 12em;
   padding: var(--ab-space-2);
@@ -2083,6 +2042,11 @@ html.compact .global-error-banner .btn--row {
 .sb-menu-item:hover {
   background-color: var(--ab-bg-hover);
 }
+.sb-menu-item[aria-disabled="true"] {
+  color: var(--ab-text-disabled);
+  cursor: not-allowed;
+}
+
 .sb-menu-item-danger {
   color: var(--ab-danger);
 }
@@ -2164,91 +2128,71 @@ html.compact .global-error-banner .btn--row {
   overflow-wrap: anywhere;
 }
 
-/* Session row (UI v2 spec §7.4): the row always keeps its full width; the
-   two actions lie as icon buttons on the right INSIDE the row and show only
-   on selection, focus or hover -- through `visibility`, so that nothing
-   jumps. They then cover the state word.
-
-   NO indent or margin of its own: `.row-session` counts its 34px indent
-   from the edge of the card (comment at `.sb-host-block` above) -- an
-   indent HERE would add to it, and a side margin would make the selection
-   tint of `[aria-current]` end short of the card, unlike on the host row.
-
-   The look of the icon buttons themselves (`.session-icon-btn`) comes
-   further down, AFTER the button system: `.btn--text`/`.btn--row` bring
-   `padding` values of the same specificity and would win over a rule here
-   through the cascade. */
+/* Reserve one action column so neither the status nor the name moves when
+   the pointer enters. A confirmation occupies a full line below the row. */
 .sb-session-row {
-  position: relative;
-  display: block;
-}
-
-.sb-session-row .ab-row.row-session {
-  width: 100%;
-  margin: 0;
-}
-
-.session-acts {
-  position: absolute;
-  top: 0;
-  right: var(--ab-space-2);
-  height: var(--ab-row-h-session);
   display: flex;
   align-items: center;
-  gap: 2px;
-  visibility: hidden;
+  flex-wrap: wrap;
+  position: relative;
+  scroll-margin-top: var(--ab-row-h-host);
+  border-radius: var(--ab-radius-sm);
 }
 
-.sb-session-row:hover .session-acts,
-.sb-session-row:focus-within .session-acts,
-.sb-session-row:has(.row-session[aria-current="true"]) .session-acts {
-  visibility: visible;
-}
-
-/* A row without action buttons (a closed session on a disconnected host,
-   or a closed session of the default socket) has an empty `.session-acts`.
-   Hiding `.row-meta` there would make the state word ("Not open") vanish
-   under the pointer with nothing in its place; `:has(.session-acts
-   button)` limits the hiding to rows that do show a button. */
-.sb-session-row:hover:has(.session-acts button) .row-meta,
-.sb-session-row:focus-within:has(.session-acts button) .row-meta,
-.sb-session-row:has(.row-session[aria-current="true"]):has(.session-acts button) .row-meta {
-  visibility: hidden;
-}
-
-/* Status display spec 2026-11-14 §3.4: the row of the focused tile shows
-   its buttons all the time, and its agent status would otherwise vanish
-   exactly where the user is working. So the sign of the pill stays, left of
-   the buttons; the word is hidden only from the eye. The row under the
-   pointer still gives all the room to the buttons. */
-.sb-session-row:has(.row-session[aria-current="true"]):has(.session-acts button) .row-meta {
-  visibility: visible;
-  padding-right: calc(var(--ab-row-h-session) + var(--ab-space-1));
-}
-.sb-session-row:has(.row-session[aria-current="true"]):has(.session-acts button:nth-child(2)) .row-meta {
-  padding-right: calc(2 * var(--ab-row-h-session) + var(--ab-space-2));
-}
-.sb-session-row:has(.row-session[aria-current="true"]):has(.session-acts button) .st {
-  padding: 0 var(--ab-space-1);
-}
-.sb-session-row:has(.row-session[aria-current="true"]):has(.session-acts button) .st-word {
+.sb-session-row::before {
+  content: "";
   position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
+  top: 0;
+  left: 8px;
+  height: var(--ab-row-h-session);
+  border-left: var(--ab-border-w) solid var(--ab-line);
+  pointer-events: none;
 }
 
-/* `.session-acts` is absolutely positioned and so takes no width from
-   `.row-label` -- the ellipsis of the name is computed only against
-   `.row-meta`. The state word field keeps the room of the two 26 px buttons
-   free, so that the session name ends before them instead of showing
-   through below them. */
-.sb-session-row .row-meta {
-  min-width: calc(2 * var(--ab-row-h-session) + 2px);
-  justify-content: flex-end;
+.sb-session-row .row-session {
+  flex: 1;
+  min-width: 0;
+  scroll-margin-top: var(--ab-row-h-host);
+}
+
+.sb-session-row .st {
+  padding: 0 var(--ab-space-2);
+  gap: var(--ab-space-1);
+}
+
+.sb-session-row:has(.row-session[aria-current="true"]) {
+  background-color: var(--ab-accent-soft);
+}
+
+.sb-session-row:has(.row-session[aria-current="true"])::before {
+  border-color: var(--ab-accent);
+  border-width: 2px;
+}
+
+.session-menu-btn {
+  flex: none;
+  width: var(--ab-row-h-session);
+  height: var(--ab-row-h-session);
+  border: 0;
+  padding: 0;
+  border-radius: var(--ab-radius-sm);
+  background: transparent;
+  color: var(--ab-text-secondary);
+  cursor: pointer;
+}
+
+.session-menu-btn:hover,
+.session-menu-btn[aria-expanded="true"],
+.host-menu-btn[aria-expanded="true"] {
+  background-color: var(--ab-bg-hover);
+  color: var(--ab-text-primary);
+}
+
+/* Touch and keyboard users always have a visible route to session actions. */
+@media (hover: hover) and (pointer: fine) {
+  .sb-session-row:not(:hover, :focus-within, :has([aria-current="true"])) .session-menu-btn[aria-expanded="false"] {
+    opacity: var(--ab-session-menu-opacity, 0);
+  }
 }
 
 /* `border-box` and no side margins -- both are arithmetic, not taste: the
@@ -2447,19 +2391,17 @@ html.compact .global-error-banner .btn--row {
   }
 }
 
-/* "+ Host" as a primary pill in the header (UI v2 spec §7.2, §11.2). The
-   tests rely on the class and the focus key (UI v2 spec §16.2). */
 .sb-btn {
   display: inline-flex;
   flex: none;
   align-items: center;
   gap: var(--ab-space-2);
   height: var(--ab-row-btn-h);
-  padding: 0 var(--ab-space-5) 0 var(--ab-space-4);
-  border: 0;
-  border-radius: var(--ab-radius-pill);
-  background-color: var(--ab-accent);
-  color: var(--ab-accent-ink);
+  padding: 0 var(--ab-space-3);
+  border: var(--ab-border-w) solid var(--ab-line-strong);
+  border-radius: var(--ab-radius-sm);
+  background: transparent;
+  color: var(--ab-text-primary);
   font-family: inherit;
   font-size: var(--ab-fs-sm);
   line-height: var(--ab-lh-sm);
@@ -2469,7 +2411,7 @@ html.compact .global-error-banner .btn--row {
 }
 
 .sb-btn:hover {
-  background-color: var(--ab-accent-hover);
+  background-color: var(--ab-bg-hover);
 }
 
 /* The standard pattern for "not visible, but required" (design system
@@ -2741,30 +2683,6 @@ kbd {
   padding: 0 var(--ab-space-4);
   font-size: var(--ab-fs-xs);
   line-height: var(--ab-lh-xs);
-}
-
-/* The two session actions: square, 26x26 -- as high as the session row, so
-   that they blend into it. The size is set HERE and not at
-   `.session-acts` further up: `padding: 0` has to beat
-   `.btn--text`/`.btn--row`, which have the same specificity (0,1,0), so
-   only the order decides. Secondary at rest, not the danger colour: two
-   red buttons in every row all the time would signal an alarm that does
-   not exist. */
-.session-icon-btn {
-  width: var(--ab-row-h-session);
-  padding: 0;
-  color: var(--ab-text-secondary);
-}
-
-.session-icon-btn:hover {
-  background-color: var(--ab-bg-hover);
-  color: var(--ab-text-primary);
-}
-
-/* The destructive one of the two stays recognizable as such -- under the
-   pointer, where the intent forms. */
-.session-kill-btn.session-icon-btn:hover {
-  color: var(--ab-danger);
 }
 
 /* Tile (UI v2 spec §8.2): a panel with radius 10, hairline and card
@@ -4956,8 +4874,6 @@ input.terminal-search-input:not([type="checkbox"]):not([type="radio"]) {
   background-color: var(--ab-bg-hover);
 }
 
-/* 18 px: smaller than the initials square of the host row (24 px), so that
-   the mark keeps some air in the 26 px high button. */
 .sb-brand-mark {
   flex: none;
   display: inline-flex;
@@ -5226,8 +5142,8 @@ input.terminal-search-input:not([type="checkbox"]):not([type="radio"]) {
    descenders and brackets go missing. Shortened labels take `overflow-x:
    clip` with `overflow-y: visible`. */
 @supports (text-box: trim-both cap alphabetic) {
-  .row-label, .row-meta, .row-state-word, .row-session-count, .state-pill, .st, .sb-avatar, .badge, .tile-number,
-  .sb-lane-title, .sb-lane-count, .sb-lane-clear, .row-lane-time, .row-lane-reason, .row-lane-more,
+  .row-label, .row-name-stem, .row-name-suffix, .row-meta, .row-state-word, .row-session-count, .state-pill, .st, .sb-avatar, .badge, .tile-number,
+  .sb-lane-title, .sb-lane-count, .sb-lane-clear, .row-lane-time, .row-lane-host, .row-lane-reason, .row-lane-more,
   .tile-title, .tile-host, .tile-lock-chip, .tile-quiet, .tile-copied, .tile-narrow, .key-hint, kbd, .btn, .sb-btn, .host-action-btn,
   .first-run-suggestion-alias, .first-run-suggestion-detail, .preflight-check, .theme-card-name,
   .settings-tab, .settings-row > dt, .settings-value, .terminal-search-count,
@@ -5242,6 +5158,15 @@ input.terminal-search-input:not([type="checkbox"]):not([type="radio"]) {
   .first-run-suggestion-text {
     gap: var(--ab-space-3);
   }
+
+  .row-lane {
+    gap: var(--ab-space-2);
+  }
+
+  .row-host {
+    row-gap: var(--ab-space-2);
+  }
+
 }
 
 @supports not (text-box: trim-both cap alphabetic) {
@@ -5257,7 +5182,7 @@ input.terminal-search-input:not([type="checkbox"]):not([type="radio"]) {
    without `text-box` (see above) the text box is not trimmed, and the
    descenders lie inside it. */
 @supports not (overflow: clip) {
-  .first-run-suggestion-alias, .first-run-suggestion-detail, .row-label, .row-lane-reason,
+  .first-run-suggestion-alias, .first-run-suggestion-detail, .row-label, .row-name-stem, .row-lane-host, .row-lane-reason,
   .tile-head, .tile-chip-text, .tile-title, .tile-host, .tile-lock, .tile-lock-message {
     overflow: hidden;
   }
@@ -5266,7 +5191,7 @@ input.terminal-search-input:not([type="checkbox"]):not([type="radio"]) {
 /* Small type (UI v2 spec §6, rule 1): for 10 and 11 px "Segoe UI Variable
    Small" first. */
 .row-meta, .row-state-word, .row-session-count, .state-pill, .st, .tile-host, .tile-tmux, .tmux-mark, .tile-lock-chip, .tile-quiet, .tile-copied, .tile-narrow,
-.sb-lane-title, .sb-lane-count, .sb-lane-clear, .row-lane-time, .row-lane-reason, .row-lane-more,
+.sb-lane-title, .sb-lane-count, .sb-lane-clear, .row-lane-time, .row-lane-host, .row-lane-reason, .row-lane-more,
 .key-hint, kbd, .first-run-suggestion-detail, .first-run-footer,
 .first-run-section-label, .sb-version, .sb-empty-hint, .sb-group-label, .control-quiet, .host-quiet,
 .terminal-menu-shortcut, .terminal-menu-hint, .terminal-search-count,

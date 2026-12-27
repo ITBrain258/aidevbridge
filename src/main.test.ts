@@ -443,14 +443,13 @@ function hostIndicatorClass(label: string): string {
   return hostRow(label).querySelector(".row-meta .ind")?.className ?? "";
 }
 
-/** A button of the host's action bar, found by its accessible name: icon
- * buttons carry it in `aria-label` ("New session") or as hidden text
- * ("Reload sessions"), the others as visible text. */
+/** Find a host command by name, opening its menu for secondary actions. */
 function hostActionButton(label: string, actionText: string): HTMLButtonElement {
   const block = hostRow(label).parentElement as HTMLElement;
   const button = Array.from(block.querySelectorAll<HTMLButtonElement>(".host-action-btn")).find(
     (b) => (b.getAttribute("aria-label") ?? b.textContent) === actionText,
   );
+  if (!button && (actionText === "Disconnect" || actionText === "Reload sessions")) return hostMenuItem(label, actionText);
   if (!button) throw new Error(`action "${actionText}" not found for host "${label}"`);
   return button;
 }
@@ -463,14 +462,10 @@ function hostMenuButton(label: string): HTMLButtonElement {
   return button;
 }
 
-/** Opens the host menu and returns the entry with this label. "Edit…" and
- * "Remove…" are in the menu, not in the action bar, so `hostActionButton`
- * would not find them there (and would throw rather than pick the wrong
- * button). "Reload sessions" is a button of the bar (an icon with hidden text,
- * UX spec §7.8), a case for `hostActionButton`. */
-function hostMenuItem(label: string, itemText: string): HTMLElement {
-  hostMenuButton(label).click();
-  const item = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(
+function hostMenuItem(label: string, itemText: string): HTMLButtonElement {
+  const button = hostMenuButton(label);
+  if (button.getAttribute("aria-expanded") !== "true") button.click();
+  const item = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find(
     (i) => i.textContent === itemText,
   );
   if (!item) throw new Error(`menu item "${itemText}" not found for host "${label}"`);
@@ -579,7 +574,8 @@ describe("main: control health and inventory, kept apart", () => {
       Array.from(panel.querySelectorAll("button")).find((button) => button.textContent === "Create session")!.click();
     } else {
       const row = () => sessionButton("h1", "s1").closest(".sb-session-row")!;
-      row().querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
+      row().querySelector<HTMLButtonElement>(".session-menu-btn")!.click();
+      document.querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
       row().querySelector<HTMLButtonElement>(".session-confirm-kill .host-confirm-btn-danger")!.click();
     }
     await flush();
@@ -884,7 +880,8 @@ describe("main: recovery and connection lifetime", () => {
 
   async function killNamed(name: string): Promise<void> {
     const row = () => sessionButton("h1", name).closest(".sb-session-row")!;
-    row().querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
+    row().querySelector<HTMLButtonElement>(".session-menu-btn")!.click();
+    document.querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
     row().querySelector<HTMLButtonElement>(".session-confirm-kill .host-confirm-btn-danger")!.click();
     await flush();
   }
@@ -1686,14 +1683,9 @@ describe("main: 'New session' depends on the host state", () => {
     main();
     await flush();
 
-    const button = hostActionButton("h1", "New session");
-    expect(button.disabled).toBe(true);
-    button.click();
-    await flush();
+    expect(hostRow("h1").closest(".sb-host-block")!.querySelector('[aria-label="New session"]')).toBeNull();
 
     expect(document.querySelector(".dialog-panel")).toBeNull();
-    // And not answered with a message after all: a disabled button states
-    // its refusal itself, and a banner next to it would be noise.
     expect(document.querySelector<HTMLElement>(".global-error-banner")?.hidden).toBe(true);
   });
 });
@@ -4184,7 +4176,7 @@ describe("main: the host identity stays fixed", () => {
     expect(invokeMock).not.toHaveBeenCalledWith("list_sessions", { hostId: "s1" });
   });
 
-  it("keeps the keyboard focus on the toggle button when the host connects", async () => {
+  it("returns keyboard focus to the host when Connect leaves the toolbar", async () => {
     setupSavedHost();
     main();
     await flush();
@@ -4203,7 +4195,7 @@ describe("main: the host identity stays fixed", () => {
     // of that value. If connecting changed `host.id`, the sidebar would find
     // neither the remembered key nor the host row in the new tree, and the
     // focus would fall back to `<body>` in the middle of an ordinary action.
-    expect(document.activeElement).toBe(hostActionButton("h1", "Disconnect"));
+    expect(document.activeElement).toBe(hostRow("h1"));
   });
 
   it("disconnects the previous runtime ID when connecting again", async () => {
@@ -4717,14 +4709,8 @@ describe("main: a session of a disconnected host: the keyboard opens nothing, a 
   it("sends no list_sessions at all for a disconnected host", async () => {
     await connectExpandThenDisconnect();
     invokeMock.mockClear();
-
-    // "Reload sessions" is disabled on a disconnected host, so a real click
-    // does not arrive. The guard in `refreshSessions` stays as the second
-    // line; a dispatched click event reaches the listener despite `disabled`
-    // and tests it.
-    const reload = hostActionButton("h1", "Reload sessions");
-    expect(reload.disabled).toBe(true);
-    reload.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    hostMenuButton("h1").click();
+    expect(document.querySelector(".sb-menu")?.textContent).not.toContain("Reload sessions");
     await flush();
 
     expect(invokeMock).not.toHaveBeenCalledWith("list_sessions", expect.anything());
@@ -4897,7 +4883,8 @@ describe("main: messages name an action and keep the raw text", () => {
     }) as typeof invoke);
     expandHost("h1");
     const row = () => sessionButton("h1", "s1").closest(".sb-session-row") as HTMLElement;
-    row().querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
+    row().querySelector<HTMLButtonElement>(".session-menu-btn")!.click();
+    document.querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
     row().querySelector<HTMLButtonElement>(".session-confirm-kill .host-confirm-btn-danger")!.click();
     await flush();
 
@@ -5180,7 +5167,8 @@ describe("main: what happens when a kill goes wrong", () => {
   async function killFirstSession(): Promise<void> {
     expandHost("h1");
     const row = () => sessionButton("h1", "s1").closest(".sb-session-row") as HTMLElement;
-    row().querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
+    row().querySelector<HTMLButtonElement>(".session-menu-btn")!.click();
+    document.querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
     // Queried AGAIN: the click above caused a `render()`, and the old
     // reference now hangs in a detached tree. The same rule `sidebar.ts`
     // follows for its own focus rescues (`focusKey`): look things up by
@@ -5224,7 +5212,8 @@ describe("main: what happens when a kill goes wrong", () => {
     expect(invokeMock.mock.calls.filter(([command]) => command === "create_session")).toHaveLength(1);
     // Like `killFirstSession`, without expanding again: the host is open.
     const row = () => sessionButton("h1", "s1").closest(".sb-session-row") as HTMLElement;
-    row().querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
+    row().querySelector<HTMLButtonElement>(".session-menu-btn")!.click();
+    document.querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
     row().querySelector<HTMLButtonElement>(".session-confirm-kill .host-confirm-btn-danger")!.click();
     await flush();
     expect(invokeMock.mock.calls.filter(([command]) => command === "kill_session")).toHaveLength(0);
@@ -5312,7 +5301,8 @@ describe("main: superseded list reads", () => {
   }
   async function killFirstSession(): Promise<void> {
     const row = () => sessionButton("h1", "s1").closest(".sb-session-row") as HTMLElement;
-    row().querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
+    row().querySelector<HTMLButtonElement>(".session-menu-btn")!.click();
+    document.querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
     row().querySelector<HTMLButtonElement>(".session-confirm-kill .host-confirm-btn-danger")!.click();
     await flush();
   }
@@ -7518,6 +7508,12 @@ describe("main: session status overlay poll", () => {
     chord("a");
     await flush();
     expect(focusedTileTitle()).toBe("s3");
+
+    const next = document.querySelector<HTMLButtonElement>("#sidebar button.sb-lane-head")!;
+    expect(next.title).toBe("Jump to the next waiting session");
+    next.click();
+    await flush();
+    expect(focusedTileTitle()).toBe("s1");
   });
 
   // Notification spec 2026-12-23.
@@ -8042,7 +8038,7 @@ describe("main: self-repair of the control connection (UX spec §5.3)", () => {
     await flush();
     const reload = () => hostActionButton("h1", "Reload sessions");
     expect(quietLine()).not.toBeNull();
-    expect(reload().disabled).toBe(true);
+    expect(reload().getAttribute("aria-disabled")).toBe("true");
 
     // The probe after a lost channel fails on the missing control connection.
     const previous = invokeMock.getMockImplementation()!;
@@ -8069,7 +8065,7 @@ describe("main: self-repair of the control connection (UX spec §5.3)", () => {
     await flush();
     expect(quietLine()).toBeNull();
     expect(block().querySelector(".session-list-notice")).toBeNull();
-    expect(reload().disabled).toBe(false);
+    expect(reload().hasAttribute("aria-disabled")).toBe(false);
   });
 
   it("repairs an agent host without a key and without a secret", async () => {

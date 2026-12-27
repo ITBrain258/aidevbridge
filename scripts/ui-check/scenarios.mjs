@@ -46,7 +46,10 @@ const hostActions = [
   {
     name: "Reload sessions",
     command: "list_sessions",
-    act: (page, host) => click(page, onCard(host, "Reload sessions")),
+    async act(page, host) {
+      await click(page, onCard(host, "More actions"));
+      await click(page, named("Reload sessions"));
+    },
   },
   {
     name: "Reload sessions by keyboard",
@@ -57,8 +60,9 @@ const hostActions = [
       await page.waitFor(row);
       for (let i = 0; i < 5 && (await page.evaluate(row)) !== host; i++) await page.press("ArrowDown", "ArrowDown", 40);
       await page.press("Tab", "Tab", 9);
-      const button = "document.activeElement.textContent";
-      for (let i = 0; i < 5 && (await page.evaluate(button)) !== "Reload sessions"; i++) await page.press("ArrowRight", "ArrowRight", 39);
+      await page.press("End", "End", 35);
+      await page.press("ArrowDown", "ArrowDown", 40);
+      await page.waitFor('document.activeElement.textContent === "Reload sessions"');
       await page.press(" ", "Space", 32);
     },
   },
@@ -74,22 +78,26 @@ const hostActions = [
   {
     name: "Open a session",
     command: "open_terminal",
-    act: (page, host) => click(page, `${onCard(host, "Reload sessions")}.closest(".sb-host-block").querySelector(".row-session")`),
+    act: (page, host) => click(page, `${onCard(host, "More actions")}.closest(".sb-host-block").querySelector(".row-session")`),
   },
   {
     name: "End session",
     command: "kill_session",
     async act(page, host) {
-      const row = await page.evaluate(`uiCheck.target(${onCard(host, "Reload sessions")}.closest(".sb-host-block").querySelector(".row-session"))`);
-      await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...row });
-      await click(page, onCard(host, "End session…"));
+      const row = `${onCard(host, "More actions")}.closest(".sb-host-block").querySelector(".sb-session-row")`;
+      await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...await page.evaluate(`uiCheck.target(${row})`) });
+      await click(page, `${row}.querySelector(".session-menu-btn")`);
+      await click(page, named("End session…"));
       await click(page, onCard(host, "End session"));
     },
   },
   {
     name: "Disconnect",
     command: "disconnect_host",
-    act: (page, host) => click(page, onCard(host, "Disconnect")),
+    async act(page, host) {
+      await click(page, onCard(host, "More actions"));
+      await click(page, named("Disconnect"));
+    },
   },
   {
     name: "Remove",
@@ -134,7 +142,14 @@ const laneAt = (width) => ({
       page.evaluate(`(() => {
         const [title, count, more] = [".sb-lane-title", ".sb-lane-count", ".row-lane-more"].map((selector) => document.querySelector(selector));
         const head = document.querySelector(".sb-lane-head");
+        const row = document.querySelector(".row-lane");
+        const stem = row.querySelector(".row-name-stem");
+        const suffix = row.querySelector(".row-name-suffix");
         return {
+          "host readable": uiCheck.readable(row.querySelector(".row-lane-host"), row),
+          "suffix readable": uiCheck.readable(suffix, row),
+          "aligned name": Math.abs(stem.getBoundingClientRect().bottom - suffix.getBoundingClientRect().bottom) < 1,
+          "no horizontal scrolling": document.querySelector(".sb-list").scrollWidth <= document.querySelector(".sb-list").clientWidth,
           "width of the sidebar": document.querySelector("#sidebar").offsetWidth,
           title: title.textContent, "title readable": uiCheck.readable(title, head),
           count: count.textContent, "count readable": uiCheck.readable(count, head),
@@ -144,6 +159,7 @@ const laneAt = (width) => ({
       })()`);
     const expected = {
       "width of the sidebar": width,
+      "host readable": true, "suffix readable": true, "aligned name": true, "no horizontal scrolling": true,
       title: "Waiting for you", "title readable": true,
       count: "7", "count readable": true,
       rows: 5,
@@ -218,13 +234,21 @@ const views = [
   {
     name: "the main window",
     async open(page) {
-      // The pointer is on a row that is not chosen, so that it shows its buttons.
+      // Exercise the session menu trigger on a row without the selection colour.
       await showEveryState(page);
       const row = await page.evaluate(`uiCheck.target(${one('.row-session:not([aria-current])')})`);
       await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...row });
-      await page.waitFor(`document.querySelectorAll(".session-kill-btn").length > 1 && !!${named("End session…")}`);
+      await page.waitFor('document.querySelectorAll(".session-menu-btn").length > 1');
     },
     chosen: { ".row-session": '[aria-current="true"]', ".tile": ".focused" },
+  },
+  {
+    name: "the menu of a session",
+    async open(page) {
+      await showEveryState(page);
+      await click(page, one('.row-session[aria-current="true"] + .session-menu-btn'));
+      await page.waitFor(`!!${named("End session…")}`);
+    },
   },
   {
     name: "the menu of a host",
