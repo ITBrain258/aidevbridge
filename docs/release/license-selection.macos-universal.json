@@ -57,14 +57,15 @@
     "docs/release/license-rust-update-2026-12-12.json",
     "docs/release/license-rust-update-2026-12-23.json",
     "docs/release/license-frontend-cleanup-2026-12-27.json",
+    "docs/release/license-rust-update-2026-12-27.json",
     "docs/release/license-macos-universal-2026-10-25.json"
   ],
   "inputs": {
     "files": [
       {
         "path": "Cargo.lock",
-        "bytes": 146886,
-        "sha256": "79caafd58d3106183e055a41aa93782d06c59809cf1f21e1b60a85df0e1b3f30"
+        "bytes": 146868,
+        "sha256": "9674d5bfa9dd730f38e162da0c5933b4981438a15de7aad2607c2ea4a9427f00"
       },
       {
         "path": "Cargo.toml",
@@ -149,12 +150,12 @@
       {
         "path": "docs/release/license-inventory-2026-10-25-macos-rust.json",
         "bytes": 181583,
-        "sha256": "bff5470b611a8469a57107370494fa22139a0b4fa6f09035eeedd199a0edd931"
+        "sha256": "f8ada97aa0f3a918c74dbb9d957a691fdbb699f5819a05ae586c3609f4876183"
       },
       {
         "path": "docs/release/license-macos-universal-2026-10-25.json",
-        "bytes": 141308,
-        "sha256": "aed8f6296727cd93f6df1e4a8bfd2dd8843c1901f122cf39a391fb1850419ebe"
+        "bytes": 141958,
+        "sha256": "20127db76ea0bbcdde02e5c851310154db8cd48f1310bc28f46a2fedd7fcbd8b"
       },
       {
         "path": "docs/release/license-mpl-selection-2026-09-12.json",
@@ -230,6 +231,16 @@
         "path": "docs/release/license-rust-update-2026-12-23.json",
         "bytes": 9145,
         "sha256": "2f3cb89ac58aaa7a4f36a5fc7fe63c2fbaad80e9c0ebbe38e21ce6daa912047e"
+      },
+      {
+        "path": "docs/release/license-rust-update-2026-12-27-gtk.json",
+        "bytes": 1525,
+        "sha256": "c34620d2ed4b3ab13815984ab07352097d7d0b594615dcb2c9b46f4cd86a898e"
+      },
+      {
+        "path": "docs/release/license-rust-update-2026-12-27.json",
+        "bytes": 6431,
+        "sha256": "6b4a8ebc37d8702d92794a7682aa4e525baacf5bc25c5377065f50def45e7fcb"
       },
       {
         "path": "docs/release/license-source-notices-2026-11-06-scan.json",
@@ -4291,11 +4302,11 @@
         "declared_license": "MIT"
       },
       {
-        "package": "pin-project-lite@0.2.17",
+        "package": "pin-project-lite@0.2.19",
         "source": "registry+https://github.com/rust-lang/crates.io-index",
         "manifest": {
-          "bytes": 3699,
-          "sha256": "473f9cfe9738986d0d1c46e306bd11ad3e36bca8f1eab5bbe9f7297313fb33f4"
+          "bytes": 3764,
+          "sha256": "4ff65ab59960d6ea3eb6d051649ef7a2461d9a528dd6445f1ab555adaa61ae1c"
         },
         "declared_license": "Apache-2.0 OR MIT"
       },
@@ -4687,11 +4698,11 @@
         "declared_license": "MIT OR Apache-2.0"
       },
       {
-        "package": "serde_core@1.0.229",
+        "package": "serde_core@1.0.230",
         "source": "registry+https://github.com/rust-lang/crates.io-index",
         "manifest": {
           "bytes": 1950,
-          "sha256": "c6049e170e4f7c2b48749fefab59db583bfac4e466cde6d0c53e4f49bc5044f7"
+          "sha256": "20b20dba96c5a7df893c0e0c7c636dafe8188dd762c08b4312044d83b98eee3a"
         },
         "declared_license": "MIT OR Apache-2.0"
       },
@@ -4705,11 +4716,11 @@
         "declared_license": "MIT OR Apache-2.0"
       },
       {
-        "package": "serde_derive@1.0.229",
+        "package": "serde_derive@1.0.230",
         "source": "registry+https://github.com/rust-lang/crates.io-index",
         "manifest": {
           "bytes": 2094,
-          "sha256": "d2581160ffa61baa386f882e08b0db20051dc3c782a82268d6473998b61c926e"
+          "sha256": "32c9c216ca8c09939914a32e058fef2e127e43999be768e0e71132da024ca621"
         },
         "declared_license": "MIT OR Apache-2.0"
       },
@@ -4768,11 +4779,11 @@
         "declared_license": "MIT OR Apache-2.0"
       },
       {
-        "package": "serde@1.0.229",
+        "package": "serde@1.0.230",
         "source": "registry+https://github.com/rust-lang/crates.io-index",
         "manifest": {
           "bytes": 1969,
-          "sha256": "6883caefd46e86eb15d22d3a6d274ad304c5e7934ab70eb58d81b7c4a29ef9db"
+          "sha256": "e9bd81091f24a6854c6bc8660e4dd93c3162606334e70020898b2bca981744fe"
         },
         "declared_license": "MIT OR Apache-2.0"
       },
@@ -7686,13 +7697,13 @@
         "sha256": "0ab4d106b6faac07fb6a051815fd1b4d862d730895e2d7d7358c2f13565e7a38"
       },
       {
-        "package": "pin-project-lite@0.2.17",
+        "package": "pin-project-lite@0.2.19",
         "path": "LICENSE-APACHE",
         "bytes": 10174,
         "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"
       },
       {
-        "package": "pin-project-lite@0.2.17",
+        "package": "pin-project-lite@0.2.19",
         "path": "LICENSE-MIT",
         "bytes": 1023,
         "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
@@ -8220,13 +8231,13 @@
         "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
       },
       {
-        "package": "serde_core@1.0.229",
+        "package": "serde_core@1.0.230",
         "path": "LICENSE-APACHE",
         "bytes": 9723,
         "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
       },
       {
-        "package": "serde_core@1.0.229",
+        "package": "serde_core@1.0.230",
         "path": "LICENSE-MIT",
         "bytes": 1023,
         "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
@@ -8244,13 +8255,13 @@
         "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
       },
       {
-        "package": "serde_derive@1.0.229",
+        "package": "serde_derive@1.0.230",
         "path": "LICENSE-APACHE",
         "bytes": 9723,
         "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
       },
       {
-        "package": "serde_derive@1.0.229",
+        "package": "serde_derive@1.0.230",
         "path": "LICENSE-MIT",
         "bytes": 1023,
         "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
@@ -8328,13 +8339,13 @@
         "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
       },
       {
-        "package": "serde@1.0.229",
+        "package": "serde@1.0.230",
         "path": "LICENSE-APACHE",
         "bytes": 9723,
         "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
       },
       {
-        "package": "serde@1.0.229",
+        "package": "serde@1.0.230",
         "path": "LICENSE-MIT",
         "bytes": 1023,
         "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
@@ -17736,9 +17747,9 @@
       }
     },
     {
-      "id": "cargo:pin-project-lite@0.2.17",
+      "id": "cargo:pin-project-lite@0.2.19",
       "name": "pin-project-lite",
-      "version": "0.2.17",
+      "version": "0.2.19",
       "declared_license": "Apache-2.0 OR MIT",
       "selected_license": "MIT",
       "disposition": "include",
@@ -17747,19 +17758,20 @@
       "documents": [
         "sha256:23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
       ],
-      "reason": "Explicit MIT selection using the complete original text. macOS runtime candidate notice coverage; no claim every object survives linking.",
+      "reason": "Explicit MIT selection using the complete original text. macOS runtime candidate notice coverage; no claim every object survives linking. Updated from 0.2.17 to 0.2.19 on 2026-12-27; same declared license, role and byte-identical license files.",
       "source_urls": [
-        "https://static.crates.io/crates/pin-project-lite/pin-project-lite-0.2.17.crate",
-        "https://crates.io/crates/pin-project-lite/0.2.17",
+        "https://static.crates.io/crates/pin-project-lite/pin-project-lite-0.2.19.crate",
+        "https://crates.io/crates/pin-project-lite/0.2.19",
         "https://github.com/taiki-e/pin-project-lite"
       ],
       "decision_basis": [
         "docs/release/license-inventory-2026-09-12-rust.json#packages/pin-project-lite@0.2.17",
+        "docs/release/license-rust-update-2026-12-27.json",
         "docs/release/license-macos-universal-2026-10-25.json"
       ],
       "source_archive": {
-        "url": "https://static.crates.io/crates/pin-project-lite/pin-project-lite-0.2.17.crate",
-        "sha256": "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+        "url": "https://static.crates.io/crates/pin-project-lite/pin-project-lite-0.2.19.crate",
+        "sha256": "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
       }
     },
     {
@@ -19095,9 +19107,9 @@
       }
     },
     {
-      "id": "cargo:serde_core@1.0.229",
+      "id": "cargo:serde_core@1.0.230",
       "name": "serde_core",
-      "version": "1.0.229",
+      "version": "1.0.230",
       "declared_license": "MIT OR Apache-2.0",
       "selected_license": "MIT",
       "disposition": "include",
@@ -19112,19 +19124,20 @@
       "documents": [
         "sha256:23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
       ],
-      "reason": "Explicit MIT selection using the complete original text. macOS runtime candidate notice coverage; no claim every object survives linking.",
+      "reason": "Explicit MIT selection using the complete original text. macOS runtime candidate notice coverage; no claim every object survives linking. Updated from 1.0.229 to 1.0.230 on 2026-12-27; same declared license, role and byte-identical license files.",
       "source_urls": [
-        "https://static.crates.io/crates/serde_core/serde_core-1.0.229.crate",
-        "https://crates.io/crates/serde_core/1.0.229",
+        "https://static.crates.io/crates/serde_core/serde_core-1.0.230.crate",
+        "https://crates.io/crates/serde_core/1.0.230",
         "https://github.com/serde-rs/serde"
       ],
       "decision_basis": [
         "docs/release/license-inventory-2026-09-12-rust.json#packages/serde_core@1.0.229",
+        "docs/release/license-rust-update-2026-12-27.json",
         "docs/release/license-macos-universal-2026-10-25.json"
       ],
       "source_archive": {
-        "url": "https://static.crates.io/crates/serde_core/serde_core-1.0.229.crate",
-        "sha256": "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
+        "url": "https://static.crates.io/crates/serde_core/serde_core-1.0.230.crate",
+        "sha256": "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
       }
     },
     {
@@ -19154,9 +19167,9 @@
       }
     },
     {
-      "id": "cargo:serde_derive@1.0.229",
+      "id": "cargo:serde_derive@1.0.230",
       "name": "serde_derive",
-      "version": "1.0.229",
+      "version": "1.0.230",
       "declared_license": "MIT OR Apache-2.0",
       "selected_license": "MIT",
       "disposition": "include",
@@ -19167,18 +19180,19 @@
       "documents": [
         "sha256:23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
       ],
-      "reason": "Explicit MIT selection using the complete original text. Conservative permissive build/source family disclosure; no claim that the tool program is delivered.",
+      "reason": "Explicit MIT selection using the complete original text. Conservative permissive build/source family disclosure; no claim that the tool program is delivered. Updated from 1.0.229 to 1.0.230 on 2026-12-27; same declared license, role and byte-identical license files.",
       "source_urls": [
-        "https://static.crates.io/crates/serde_derive/serde_derive-1.0.229.crate",
-        "https://crates.io/crates/serde_derive/1.0.229",
+        "https://static.crates.io/crates/serde_derive/serde_derive-1.0.230.crate",
+        "https://crates.io/crates/serde_derive/1.0.230",
         "https://github.com/serde-rs/serde"
       ],
       "decision_basis": [
-        "docs/release/license-inventory-2026-09-12-rust.json#packages/serde_derive@1.0.229"
+        "docs/release/license-inventory-2026-09-12-rust.json#packages/serde_derive@1.0.229",
+        "docs/release/license-rust-update-2026-12-27.json"
       ],
       "source_archive": {
-        "url": "https://static.crates.io/crates/serde_derive/serde_derive-1.0.229.crate",
-        "sha256": "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
+        "url": "https://static.crates.io/crates/serde_derive/serde_derive-1.0.230.crate",
+        "sha256": "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
       }
     },
     {
@@ -19362,9 +19376,9 @@
       }
     },
     {
-      "id": "cargo:serde@1.0.229",
+      "id": "cargo:serde@1.0.230",
       "name": "serde",
-      "version": "1.0.229",
+      "version": "1.0.230",
       "declared_license": "MIT OR Apache-2.0",
       "selected_license": "MIT",
       "disposition": "include",
@@ -19380,19 +19394,20 @@
       "documents": [
         "sha256:23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
       ],
-      "reason": "Explicit MIT selection using the complete original text. macOS runtime candidate notice coverage; no claim every object survives linking.",
+      "reason": "Explicit MIT selection using the complete original text. macOS runtime candidate notice coverage; no claim every object survives linking. Updated from 1.0.229 to 1.0.230 on 2026-12-27; same declared license, role and byte-identical license files.",
       "source_urls": [
-        "https://static.crates.io/crates/serde/serde-1.0.229.crate",
-        "https://crates.io/crates/serde/1.0.229",
+        "https://static.crates.io/crates/serde/serde-1.0.230.crate",
+        "https://crates.io/crates/serde/1.0.230",
         "https://github.com/serde-rs/serde"
       ],
       "decision_basis": [
         "docs/release/license-inventory-2026-09-12-rust.json#packages/serde@1.0.229",
+        "docs/release/license-rust-update-2026-12-27.json",
         "docs/release/license-macos-universal-2026-10-25.json"
       ],
       "source_archive": {
-        "url": "https://static.crates.io/crates/serde/serde-1.0.229.crate",
-        "sha256": "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
+        "url": "https://static.crates.io/crates/serde/serde-1.0.230.crate",
+        "sha256": "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
       }
     },
     {
@@ -22735,13 +22750,13 @@
         "group@0.14.0/LICENSE-MIT",
         "itoa@1.0.18/LICENSE-MIT",
         "once_cell@1.21.4/LICENSE-MIT",
-        "pin-project-lite@0.2.17/LICENSE-MIT",
+        "pin-project-lite@0.2.19/LICENSE-MIT",
         "proc-macro2@1.0.107/LICENSE-MIT",
         "quote@1.0.47/LICENSE-MIT",
         "semver@1.0.28/LICENSE-MIT",
-        "serde@1.0.229/LICENSE-MIT",
-        "serde_core@1.0.229/LICENSE-MIT",
-        "serde_derive@1.0.229/LICENSE-MIT",
+        "serde@1.0.230/LICENSE-MIT",
+        "serde_core@1.0.230/LICENSE-MIT",
+        "serde_derive@1.0.230/LICENSE-MIT",
         "serde_derive_internals@0.29.1/LICENSE-MIT",
         "serde_json@1.0.157/LICENSE-MIT",
         "serde_repr@0.1.21/LICENSE-MIT",
@@ -22788,7 +22803,7 @@
         "https://github.com/dtolnay/itoa",
         "https://crates.io/crates/once_cell/1.21.4",
         "https://github.com/matklad/once_cell",
-        "https://crates.io/crates/pin-project-lite/0.2.17",
+        "https://crates.io/crates/pin-project-lite/0.2.19",
         "https://github.com/taiki-e/pin-project-lite",
         "https://crates.io/crates/proc-macro2/1.0.107",
         "https://github.com/dtolnay/proc-macro2",
@@ -22798,10 +22813,10 @@
         "https://github.com/dtolnay/rustversion",
         "https://crates.io/crates/semver/1.0.28",
         "https://github.com/dtolnay/semver",
-        "https://crates.io/crates/serde/1.0.229",
+        "https://crates.io/crates/serde/1.0.230",
         "https://github.com/serde-rs/serde",
-        "https://crates.io/crates/serde_core/1.0.229",
-        "https://crates.io/crates/serde_derive/1.0.229",
+        "https://crates.io/crates/serde_core/1.0.230",
+        "https://crates.io/crates/serde_derive/1.0.230",
         "https://crates.io/crates/serde_derive_internals/0.29.1",
         "https://crates.io/crates/serde_json/1.0.157",
         "https://github.com/serde-rs/json",

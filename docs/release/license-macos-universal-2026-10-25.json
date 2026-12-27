@@ -19,8 +19,8 @@
   "base_selection": {
     "path": "docs/release/license-selection.windows-x64.json",
     "selection_id": "aidevbridge-windows-x64-2026-10-20",
-    "bytes": 1073992,
-    "sha256": "ce894ad871b59f19f12fd08a9536fb0b07fb8a9711ebb49db16aa62cb959cae5"
+    "bytes": 1079074,
+    "sha256": "f5abcc4e900dfaa0829f2cbfb96efdad11670749a83a85a6ed59854d04021fee"
   },
   "method": [
     "Start from the reviewed Windows x64 selection. Every cargo package of the macOS graph that the Windows selection covers keeps its decision, selected license and texts; only role, features and platform-specific wording change.",
@@ -909,9 +909,9 @@
         "macos": "Explicit MIT selection using the complete original text. macOS runtime candidate notice coverage; no claim every object survives linking."
       },
       {
-        "id": "cargo:pin-project-lite@0.2.17",
-        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking.",
-        "macos": "Explicit MIT selection using the complete original text. macOS runtime candidate notice coverage; no claim every object survives linking."
+        "id": "cargo:pin-project-lite@0.2.19",
+        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 0.2.17 to 0.2.19 on 2026-12-27; same declared license, role and byte-identical license files.",
+        "macos": "Explicit MIT selection using the complete original text. macOS runtime candidate notice coverage; no claim every object survives linking. Updated from 0.2.17 to 0.2.19 on 2026-12-27; same declared license, role and byte-identical license files."
       },
       {
         "id": "cargo:pkcs1@0.8.0",
@@ -1079,9 +1079,9 @@
         "macos": "Explicit MIT selection using the complete original text. macOS runtime candidate notice coverage; no claim every object survives linking."
       },
       {
-        "id": "cargo:serde_core@1.0.229",
-        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking.",
-        "macos": "Explicit MIT selection using the complete original text. macOS runtime candidate notice coverage; no claim every object survives linking."
+        "id": "cargo:serde_core@1.0.230",
+        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 1.0.229 to 1.0.230 on 2026-12-27; same declared license, role and byte-identical license files.",
+        "macos": "Explicit MIT selection using the complete original text. macOS runtime candidate notice coverage; no claim every object survives linking. Updated from 1.0.229 to 1.0.230 on 2026-12-27; same declared license, role and byte-identical license files."
       },
       {
         "id": "cargo:serde_json@1.0.157",
@@ -1104,9 +1104,9 @@
         "macos": "Explicit MIT selection using the complete original text. macOS runtime candidate notice coverage; no claim every object survives linking."
       },
       {
-        "id": "cargo:serde@1.0.229",
-        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking.",
-        "macos": "Explicit MIT selection using the complete original text. macOS runtime candidate notice coverage; no claim every object survives linking."
+        "id": "cargo:serde@1.0.230",
+        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 1.0.229 to 1.0.230 on 2026-12-27; same declared license, role and byte-identical license files.",
+        "macos": "Explicit MIT selection using the complete original text. macOS runtime candidate notice coverage; no claim every object survives linking. Updated from 1.0.229 to 1.0.230 on 2026-12-27; same declared license, role and byte-identical license files."
       },
       {
         "id": "cargo:serdect@0.4.3",

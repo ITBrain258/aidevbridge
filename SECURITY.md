@@ -421,9 +421,6 @@ The following additional warnings concern dependencies outside the shipped build
 - `zbus_names`, `zvariant` and `zvariant_derive` (RUSTSEC-2026-0371,
   RUSTSEC-2026-0370 and RUSTSEC-2026-0372): unmaintained; D-Bus code of
   `tauri-plugin-opener`;
-- `async-executor` 1.14.0: yanked, because dropping an `Executor` could use
-  freed memory (fixed in 1.14.1); it comes in through `zbus`, the D-Bus code
-  of `tauri-plugin-opener`;
 - `chrono` 0.4.45 (RUSTSEC-2026-0543): unmaintained; `russh-util` uses it
   only on `wasm32`.
 
@@ -432,15 +429,10 @@ it `proc-macro-error`, only for its Linux GTK backend,
 `tauri-plugin-opener` uses D-Bus on Linux and some BSD systems, and `russh-util` uses
 `chrono` only on `wasm32`: `cargo tree -i glib` (and
 the same for `proc-macro-error`, `zbus`, `zbus_names`, `zvariant`,
-`async-executor` and `chrono`) with `--target x86_64-pc-windows-msvc`,
+`zvariant_derive` and `chrono`) with `--target x86_64-pc-windows-msvc`,
 `--target aarch64-apple-darwin`, `--target x86_64-apple-darwin` or
 `--target aarch64-linux-android` finds nothing. The `unic` crates that
 Tauri used through `urlpattern` until 2.12 are no longer in `Cargo.lock`.
-
-The audit also reported yanked versions of `pin-project-lite` (0.2.17),
-`serde`, `serde_core` and `serde_derive` (1.0.229) in the 0.4.0 lockfile.
-These packages are part of the application graph. They have no advisory
-exception. Review them separately when refreshing dependencies.
 
 ### Known advisories for Jackson in the Android app
 

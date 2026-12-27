@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "observed_utc": "2026-12-27T20:29:14.691Z",
+  "scope": "Cargo.lock update carried over to the Windows x64 license selection by scripts/release-license-update-cargo.mjs; target x86_64-pc-windows-msvc, Rust 1.97.1, features tauri/custom-protocol. Not final application compliance or installer delivery.",
+  "basis": [
+    "docs/release/license-selection.windows-x64.json"
+  ],
+  "lockfile": {
+    "path": "Cargo.lock",
+    "before": {
+      "bytes": 146886,
+      "sha256": "d8c99ddeb0e3408f4214b97e50c0248cc7b5764c023ac61a94a7016758e4710f"
+    },
+    "after": {
+      "bytes": 146868,
+      "sha256": "9674d5bfa9dd730f38e162da0c5933b4981438a15de7aad2607c2ea4a9427f00"
+    }
+  },
+  "rule": "A decision moves to a new version without review only when the declared license, the role in the release graph, the set of license-named files and the bytes of every bound file are unchanged and every selected text is one of the package's own bound files; the old and new sources are compared from the registry cache. Every other change is listed under reviewed with the reason of its decision.",
+  "moved": [],
+  "role_changes": [],
+  "new_packages": [],
+  "new_outside_tree": [],
+  "removed": [],
+  "dropped_documents": [],
+  "unchanged_packages": 354,
+  "decision": "The reviewed decisions stand for the moved packages; reviewed changes and new packages are decided as recorded here. Removed packages and documents that no component uses any more leave the selection.",
+  "candidate_texts_by_sha256": {}
+}
