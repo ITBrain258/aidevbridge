@@ -124,35 +124,6 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: github.event_name == 'workflow_dispatch'
         with: { node-version: 24 }
-      # The debug binary does not run the MSI or setup EXE, which normally
-      # install the Evergreen Runtime on machines that do not have it.
-      - name: Check WebView2 for the debug window
-        if: github.event_name == 'workflow_dispatch'
-        shell: pwsh
-        timeout-minutes: 5
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          function Get-WindowTestWebViewVersion {
-            $client = 'Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
-            foreach ($root in 'HKLM:\SOFTWARE\WOW6432Node', 'HKCU:\Software') {
-              $item = Get-ItemProperty -LiteralPath "$root\$client" -ErrorAction SilentlyContinue
-              if ($item.pv -and [version]$item.pv -gt [version]'0.0.0.0') { return $item.pv }
-            }
-          }
-          if (-not (Get-WindowTestWebViewVersion)) {
-            $setup = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
-            curl.exe --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o $setup 'https://go.microsoft.com/fwlink/p/?LinkId=2124703'
-            $signature = Get-AuthenticodeSignature -LiteralPath $setup
-            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(^|, )CN=Microsoft Corporation(,|$)') {
-              throw 'Invalid Microsoft signature on the WebView2 bootstrapper'
-            }
-            $install = Start-Process -FilePath $setup -ArgumentList '/silent', '/install' -WindowStyle Hidden -Wait -PassThru
-            if ($install.ExitCode -ne 0) { throw "WebView2 installation failed ($($install.ExitCode))" }
-          }
-          $version = Get-WindowTestWebViewVersion
-          if (-not $version) { throw 'No registered WebView2 Runtime' }
-          Write-Host "WebView2 Runtime $version"
       - name: Drive the app window against psmux
         if: github.event_name == 'workflow_dispatch'
         timeout-minutes: 12
@@ -165,17 +136,7 @@ jobs:
           npm ci
           npm run build
           cargo build --locked --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol
-          # Give WebView2 a full path instead of the short profile alias.
-          $env:TEMP = $env:RUNNER_TEMP
-          $env:TMP = $env:RUNNER_TEMP
-          try {
-            node scripts/window-run/run.mjs --windows-host
-          } catch {
-            Get-ChildItem -LiteralPath $env:RUNNER_TEMP -Filter 'aidevbridge-window-*' -Directory | ForEach-Object {
-              Get-Content -LiteralPath (Join-Path $_.FullName 'stderr.txt') -Tail 20 -ErrorAction SilentlyContinue
-            }
-            throw
-          }
+          ./scripts/window-run/ci-windows.ps1
       - name: With Windows PowerShell as sshd's default shell
         if: success() || failure()
         working-directory: src-tauri

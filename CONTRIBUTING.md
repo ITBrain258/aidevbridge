@@ -252,7 +252,9 @@ node scripts/window-run/run.mjs
   `_USER`, `_KEY` (a file in `~/.ssh`) and `_HOST_KEY`. Run it as well after a
   change to what only Windows hosts use. A manual run of the **Windows hosts**
   workflow includes this window run against the runner's own SSH server and
-  psmux, signed in as the standard account.
+  psmux. Both the client and the SSH login use standard accounts. Run the
+  app as a standard user locally too. [WebView2 ignores the test environment
+  in elevated processes](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/security#recommended-privilege-level-for-webview2-host-applications).
 - Signing in through the ssh-agent, a host on macOS, and what needs a person's
   eyes are not part of it
   ([hand acceptance](docs/abnahme-handarbeit.md)).
