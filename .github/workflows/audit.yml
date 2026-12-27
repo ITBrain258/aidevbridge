@@ -13,9 +13,9 @@ on:
     - cron: '23 4 * * 1'
   push:
     branches: [main]
-    paths: [Cargo.lock, package-lock.json, src-tauri/gen/android/app/gradle.lockfile, 'vendor/**', 'scripts/check-*-advisories.mjs', .github/workflows/audit.yml]
+    paths: [Cargo.toml, src-tauri/Cargo.toml, Cargo.lock, package-lock.json, src-tauri/gen/android/app/gradle.lockfile, 'vendor/**', 'scripts/check-*-advisories.mjs', 'scripts/audit-workflow.test.mjs', 'scripts/check-audit-targets.mjs', 'scripts/release-licenses.mjs', .github/workflows/audit.yml]
   pull_request:
-    paths: [Cargo.lock, package-lock.json, src-tauri/gen/android/app/gradle.lockfile, 'vendor/**', 'scripts/check-*-advisories.mjs', .github/workflows/audit.yml]
+    paths: [Cargo.toml, src-tauri/Cargo.toml, Cargo.lock, package-lock.json, src-tauri/gen/android/app/gradle.lockfile, 'vendor/**', 'scripts/check-*-advisories.mjs', 'scripts/audit-workflow.test.mjs', 'scripts/check-audit-targets.mjs', 'scripts/release-licenses.mjs', .github/workflows/audit.yml]
   workflow_dispatch:
 permissions:
   contents: read
@@ -32,19 +32,15 @@ jobs:
       # cargo-audit builds with --locked on this toolchain.
       - uses: dtolnay/rust-toolchain@59a558e8c538bf4a23bbffa19e5a278b703f2920 # 1.97.1
       - run: cargo install cargo-audit --locked --version 0.22.2
-      # Vulnerabilities fail the run, and with --deny unsound so does every
-      # advisory of the kind unsound. RUSTSEC-2024-0429 (glib 0.18,
-      # VariantStrIter) is exempt: glib comes in only through Tauri's GTK
-      # backend for Linux and is in no package the project ships (SECURITY.md).
-      # So a new unsound advisory turns the run red instead of standing as a
-      # warning in a green log. unmaintained and yanked stay warnings. The
-      # exemption is a flag here and not in .cargo/audit.toml, so that a local
-      # `cargo audit` still reports it.
-      #
-      # scripts/audit-workflow.test.mjs binds every exemption to its reason in
-      # Cargo.lock: it may stay only while the affected package is listed
-      # there in an affected version.
-      - run: cargo audit --deny unsound --ignore RUSTSEC-2024-0429
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      # Both exceptions concern desktop backends outside the shipped builds.
+      # Check every release dependency graph first. A failed or empty check
+      # must stop this job before cargo audit can use the exceptions.
+      # The lockfile test flags exceptions that an update made obsolete.
+      - run: node --test scripts/audit-workflow.test.mjs
+      - run: node scripts/check-audit-targets.mjs
+      - run: cargo audit --deny unsound --ignore RUSTSEC-2024-0429 --ignore RUSTSEC-2026-0724
   npm:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
