@@ -38,10 +38,18 @@ $client = {
         if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
             throw 'The window check needs a standard user'
         }
-        $env:USERPROFILE = [Environment]::GetFolderPath('UserProfile')
-        $env:HOME = $env:USERPROFILE
-        $env:APPDATA = [Environment]::GetFolderPath('ApplicationData')
-        $env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData')
+        # The runner passes its own AppData folders to Start-Process.
+        # Resolve the profile from the loaded account before starting Node.
+        $sid = $identity.User.Value
+        $entry = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid"
+        $profileDir = Get-ItemPropertyValue -LiteralPath $entry -Name ProfileImagePath
+        if ((Split-Path -Leaf $profileDir) -ne 'abview') { throw 'Unexpected client profile' }
+        $env:USERNAME = 'abview'
+        $env:USERPROFILE = $env:HOME = $profileDir
+        $env:HOMEDRIVE = Split-Path -Qualifier $profileDir
+        $env:HOMEPATH = Split-Path -NoQualifier $profileDir
+        $env:APPDATA = Join-Path $profileDir 'AppData\Roaming'
+        $env:LOCALAPPDATA = Join-Path $profileDir 'AppData\Local'
         $env:TEMP = $env:TMP = Join-Path $env:LOCALAPPDATA 'Temp'
         $keys = Join-Path $env:USERPROFILE '.ssh'
         New-Item -ItemType Directory -Force -Path $keys, $env:TEMP | Out-Null
