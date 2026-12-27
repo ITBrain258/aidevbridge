@@ -119,6 +119,24 @@ jobs:
           $env:AIDEVBRIDGE_TEST_WINDOWS_USER = $env:USERNAME
           cargo test --locked --test integration_winhost -- --test-threads=1 --nocapture
           exit $LASTEXITCODE
+      # The release check drives WebView2 against this same temporary SSH
+      # server. Run before changing the default shell, with the standard user.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: github.event_name == 'workflow_dispatch'
+        with: { node-version: 24 }
+      - name: Drive the app window against psmux
+        if: github.event_name == 'workflow_dispatch'
+        timeout-minutes: 12
+        shell: pwsh
+        env:
+          AIDEVBRIDGE_TEST_WINDOWS_USER: abstandard
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm ci
+          npm run build
+          cargo build --locked --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol
+          node scripts/window-run/run.mjs --windows-host
       - name: With Windows PowerShell as sshd's default shell
         if: success() || failure()
         working-directory: src-tauri

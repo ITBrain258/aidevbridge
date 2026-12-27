@@ -173,7 +173,9 @@ a disposable test host, never a machine with sessions you care about.
   The check cannot tell whether someone else on the host already uses a name.
 - The CI runs these tests on Ubuntu against an SSH server on the runner
   itself (`.github/workflows/ci.yml`, step "Local SSH test host for the live
-  tests"), with an ed25519 and an RSA key; the acceptance suite stays manual.
+  tests"), with an ed25519 and an RSA key. Starting CI by hand also runs the
+  VM acceptance tests on this runner, with an SSH agent and a temporary
+  password account that only accepts connections from the runner itself.
 - The tests against a Windows host (`src-tauri/tests/integration_winhost.rs`,
   its variables are named there) run in the workflow "Windows hosts" on a
   Windows runner that is its own SSH host. Microsoft Defender's real-time
@@ -248,7 +250,9 @@ node scripts/window-run/run.mjs
   that prints without end, a lost connection, a restart and "End session". It
   takes the variables of the Windows live tests: `AIDEVBRIDGE_TEST_WINDOWS_HOST`,
   `_USER`, `_KEY` (a file in `~/.ssh`) and `_HOST_KEY`. Run it as well after a
-  change to what only Windows hosts use.
+  change to what only Windows hosts use. A manual run of the **Windows hosts**
+  workflow includes this window run against the runner's own SSH server and
+  psmux, signed in as the standard account.
 - Signing in through the ssh-agent, a host on macOS, and what needs a person's
   eyes are not part of it
   ([hand acceptance](docs/abnahme-handarbeit.md)).

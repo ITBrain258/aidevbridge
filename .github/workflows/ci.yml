@@ -89,6 +89,32 @@ jobs:
       # preparation admits eight jobs per test process.
       - run: cargo test --locked --all --no-fail-fast -- --test-threads=4
         working-directory: src-tauri
+      # Only manual checks exercise the additional VM suite. The password
+      # account is local to this runner and accepts logins over loopback only.
+      - name: SSH acceptance with the runner's key, agent and password account
+        if: matrix.name == 'ubuntu' && github.event_name == 'workflow_dispatch'
+        working-directory: src-tauri
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          export AIDEVBRIDGE_VM_HOST=127.0.0.1
+          export AIDEVBRIDGE_VM_USER="$AIDEVBRIDGE_TEST_USER"
+          export AIDEVBRIDGE_VM_PASSWORD_USER=abpassword
+          export AIDEVBRIDGE_TEST_SOCKET="${AIDEVBRIDGE_TEST_SOCKET}_vm"
+          sudo useradd --create-home --shell /bin/bash abpassword
+          trap 'sudo passwd -l abpassword >/dev/null' EXIT
+          printf '%s\n' '' 'Match User abpassword Address 127.0.0.1' '  PasswordAuthentication yes' \
+            'Match User abpassword' '  PasswordAuthentication no' '  KbdInteractiveAuthentication no' \
+            | sudo tee -a /etc/ssh/sshd_config >/dev/null
+          sudo sshd -t
+          sudo systemctl reload ssh
+          AIDEVBRIDGE_VM_PASSWORD=$(openssl rand -hex 32)
+          echo "::add-mask::$AIDEVBRIDGE_VM_PASSWORD"
+          printf 'abpassword:%s\n' "$AIDEVBRIDGE_VM_PASSWORD" | sudo chpasswd
+          export AIDEVBRIDGE_VM_PASSWORD
+          ssh-agent bash -ec 'ssh-add ~/.ssh/id_ed25519
+            cargo test --locked --test acceptance_vm -- --ignored --nocapture --test-threads=4'
   frontend:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
