@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { isAbsolute, join } from "node:path";
+import { promisify } from "node:util";
 
 /** The helper connects directly with the verified key supplied by the tester.
  * The app connects through proxies and learns their keys separately.
@@ -18,19 +19,27 @@ export function helperKnownHosts(dir, host, key) {
 
 /** Runs one line on the host and gives its output.
  * @param {{ host: string, user: string, key: string }} account @param {string} knownHosts
+ * @param {(file: string, args: string[], options: { encoding: "utf8", timeout: number, windowsHide: boolean }) => Promise<{stdout: string}>} [execute]
  * @returns {(line: string) => Promise<string>} */
-export function sshTo({ host, user, key }, knownHosts) {
+export function sshTo({ host, user, key }, knownHosts, execute = promisify(execFile)) {
   const options = [
     "BatchMode=yes", "ConnectTimeout=8", "IdentitiesOnly=yes", "StrictHostKeyChecking=yes",
     "UpdateHostKeys=no", "GlobalKnownHostsFile=none", `UserKnownHostsFile="${knownHosts.replaceAll("\\", "/")}"`,
   ];
-  const args = ["-F", "none", "-i", key, ...options.flatMap((option) => ["-o", option]), `${user}@${host}`];
-  return (line) =>
-    new Promise((done, fail) =>
-      execFile("ssh", [...args, line], { encoding: "utf8" }, (error, stdout, stderr) =>
-        error ? fail(new Error(`on the host: ${line}\n${stderr || error.message}`)) : done(stdout.trim()),
-      ),
-    );
+  const args = ["-n", "-F", "none", "-i", key, ...options.flatMap((option) => ["-o", option]), `${user}@${host}`];
+  // ConnectTimeout only covers connection setup. A stuck command would
+  // hold the window and both test sockets open indefinitely.
+  const timeout = 15_000;
+  return async (line) => {
+    try {
+      const { stdout } = await execute("ssh", [...args, line], { encoding: "utf8", timeout, windowsHide: true });
+      return stdout.trim();
+    } catch (error) {
+      // execFile includes the account, host and key path in error.message.
+      const reason = error.killed ? "SSH command timed out after 15 s" : error.stderr?.trim() || "SSH command failed";
+      throw new Error(`on the host: ${line}\n${reason}`);
+    }
+  };
 }
 
 /** The fingerprint of a public host key, as `ssh-keygen -l` and the app

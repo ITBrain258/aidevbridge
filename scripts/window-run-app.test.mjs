@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { assertWindowBuild, isDebugBuild, startApp, windowRunEnvironment } from "./window-run/app.mjs";
-import { fingerprint, helperKnownHosts, runKnownHosts } from "./window-run/host.mjs";
+import { fingerprint, helperKnownHosts, runKnownHosts, sshTo } from "./window-run/host.mjs";
 
 /** The smallest head of a Windows program with this subsystem.
  * @param {number} subsystem */
@@ -97,4 +97,27 @@ test("the window run names a host key as ssh-keygen does", () => {
 test("only release builds of the app leave out the console", () => {
   const main = readFileSync(join(import.meta.dirname, "..", "src-tauri", "src", "main.rs"), "utf8");
   assert.match(main, /^#!\[cfg_attr\(not\(debug_assertions\), windows_subsystem = "windows"\)\]$/m);
+});
+
+test("the SSH helper bounds the command after login and never needs stdin", async () => {
+  const account = { host: "test.invalid", user: "tester", key: "test-key" };
+  const ssh = sshTo(account, "test-pin", async (file, args, options) => {
+    assert.equal(file, "ssh");
+    assert.ok(args.includes("-n"));
+    assert.ok(args.includes("StrictHostKeyChecking=yes"));
+    assert.equal(args.at(-1), "tmux -V");
+    assert.equal(options.timeout, 15_000);
+    return { stdout: "tmux 3.6\n" };
+  });
+  assert.equal(await ssh("tmux -V"), "tmux 3.6");
+});
+
+test("SSH failures report the remote command without dumping the local invocation", async () => {
+  for (const killed of [true, false]) {
+    const ssh = sshTo({ host: "test.invalid", user: "tester", key: "test-key" }, "test-pin", async () => {
+      throw Object.assign(new Error("ssh -i test-key tester@test.invalid"), { killed });
+    });
+    const detail = killed ? "SSH command timed out after 15 s" : "SSH command failed";
+    await assert.rejects(ssh("tmux -V"), { message: "on the host: tmux -V\n" + detail });
+  }
 });
