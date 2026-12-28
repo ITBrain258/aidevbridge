@@ -335,11 +335,12 @@ session started elsewhere, for example on the phone, appears in it within
 about 12 seconds.
 
 The top of the sidebar lists waiting sessions oldest first. Check each name,
-host, wait time and reason. At 208 px the title and count stay visible.
-Click "Waiting for you" to jump to the next waiting session. With two hosts
-expanded, try "+" on one and "Reload sessions" on the other through its
-`⋯` menu. Check "Disconnect" in the host menu and "Connect" on the offline
-host. Each command must act on the host you chose.
+host, wait time and reason. Click "Next" and compare the selected session
+with its highlighted row. Repeat with the same session name on two hosts.
+Click the magnifying glass to find a session. Escape returns focus to the
+search button. With two hosts expanded, try "+" on one and "Reload sessions"
+on the other through its `⋯` menu. Check "Disconnect" in the host menu and
+"Connect" on the offline host. Each command must act on the host you chose.
 
 **Where to record:** Column "Status": agent and version, which states arrived
 correctly.
@@ -856,10 +857,11 @@ open from them and from point 7 of the status.
 3. **Collapsed sidebar.** Collapse the sidebar, then disconnect a host and
    bring a session to waiting.
    Expected: both appear in the icon rail. The tooltips are readable.
-4. **Waiting lane.** Drag the sidebar to 208, 240 and 320 px; let more than
-   five sessions wait.
-   Expected: the head of the lane stays readable at every width, and from the
-   sixth waiting session on it says "+n more".
+4. **Waiting lane.** Let seven sessions wait. At 208, 240 and 320 px, check
+   that three requests appear above "Show all 7". Expand the list and scroll
+   beyond the requests. The count and "Next" stay at the top, with the host
+   and its actions underneath. "Show fewer" returns to three requests.
+   When the last wait ends, the host uses the top of the list again.
 5. **Backgrounds with live tiles.** Under Appearance, switch through the four
    new backgrounds while tiles show output and one of them is scrolled and
    has a selection.

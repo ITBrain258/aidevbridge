@@ -115,6 +115,7 @@ export interface SidebarOptions {
    * `main.ts`). The brand in the foot opens it on About (sidebar spec
    * 2026-11-14 §3). */
   onOpenSettings: (section?: SettingsSectionId) => void;
+  onQuickOpen(): void;
   /** The button in the foot collapses the sidebar (sidebar spec 2026-11-14
    * §2.1); `main.ts` takes the same path as Ctrl+Shift+B. */
   onCollapse: () => void;
@@ -126,7 +127,7 @@ export interface SidebarOptions {
    * in the same place. Without it no session counts as finished. */
   finishedSince?: (key: string) => number | undefined;
   /** Activate the next waiting session, like the rail and the keyboard shortcut. */
-  onNextWaiting?: () => void;
+  onNextWaiting(): void;
   /** "Clear" in the head of the finished sessions. */
   onClearFinished?: () => void;
 }
@@ -257,8 +258,18 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
   heading.textContent = t("sidebar.heading");
   head.appendChild(heading);
 
-  // The Add button sits IN THE HEAD, between heading and gear (UI v2 spec
-  // §7.2); the brand is in the foot.
+  const search = document.createElement("button");
+  search.type = "button";
+  search.className = "sb-head-btn sb-search";
+  search.title = titleWithShortcut(t("quickOpen.inputLabel"), "quickOpen");
+  search.setAttribute("aria-label", t("quickOpen.inputLabel"));
+  search.dataset.focusKey = focusKey("head", "", "search");
+  search.appendChild(icon("search"));
+  search.addEventListener("click", () => {
+    if (!disposed) opts.onQuickOpen();
+  });
+  head.appendChild(search);
+
   const addButton = document.createElement("button");
   addButton.type = "button";
   addButton.className = "sb-btn";
@@ -286,7 +297,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
 
   const settingsButton = document.createElement("button");
   settingsButton.type = "button";
-  settingsButton.className = "sb-head-btn";
+  settingsButton.className = "sb-head-btn sb-settings";
   // An icon without text, hence `title` AND `aria-label` (design system §9,
   // rule 11; UI v2 spec §13.2). The tooltip names the shortcut from the
   // active table, Ctrl+, by default (UX spec §8.4).
@@ -1833,7 +1844,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
   }
 
   /** The navigable entries of the list in document order: the rows of the
-   * waiting lane with "+n more" and "Clear", the host rows and, for an expanded host,
+   * waiting lane with "Show all" and "Clear", the host rows and, for an expanded host,
    * its session rows. Derived FROM THE DOM, not rebuilt from `state.hosts`:
    * `buildHostBlock` already decides which rows are drawn, and a second
    * definition of the same rule would have to be kept in sync. */
@@ -2151,7 +2162,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
    * nodes back in does not help either. Where a listener calls `render()`
    * itself (the buttons of the questions, the notices), it still redraws at
    * once: the click has arrived by then. What goes through the state or the
-   * lane (expanding or collapsing a host, "+n more") follows a press in the
+   * lane (expanding or collapsing a host, "Show all") follows a press in the
    * next timer. */
   function requestRender(): void {
     if (disposed) return;
@@ -2370,7 +2381,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     }
 
     const active = document.activeElement;
-    // Rows of the waiting lane and "+n more" are in no host block; they
+    // Rows of the waiting lane and "Show all" are in no host block; they
     // name their host themselves (`data-owner-host-id`, waiting-lane.ts).
     const focusedHostId = active instanceof HTMLElement && list.contains(active)
       ? active.closest(".sb-host-block")?.querySelector<HTMLElement>(".row-host")?.dataset.hostId ??

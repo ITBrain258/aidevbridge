@@ -21,6 +21,8 @@ function handlers() {
     onRemoveHost: vi.fn(), onReloadSessions: vi.fn(), onNewSession: vi.fn(),
     onOpenSession: vi.fn(), onCloseSession: vi.fn(), onKillSession: vi.fn(),
     onAddHost: vi.fn(),
+    onQuickOpen: vi.fn(),
+    onNextWaiting: vi.fn(),
     onOpenSettings: vi.fn(),
     onCollapse: vi.fn(),
   };
@@ -240,7 +242,7 @@ describe("mountSidebar", () => {
     const s = new AppState();
     const h = handlers();
     const { el } = mount(s, h);
-    const gear = el.querySelector<HTMLButtonElement>(".sb-head .sb-head-btn");
+    const gear = el.querySelector<HTMLButtonElement>(".sb-head .sb-settings");
     expect(gear?.getAttribute("aria-label")).toBe("Settings");
     // UX spec §8.4: the tooltip names the shortcut, the name stays plain.
     expect(gear?.title).toBe("Settings (Ctrl+,)");
@@ -1097,13 +1099,14 @@ describe("mountSidebar: the waiting lane (grid spec 2026-10-19 §7)", () => {
       "icon-box icon-box--sm",
       "sb-lane-title",
       "sb-lane-count",
-      "kbd",
+      "sb-lane-next",
     ]);
     expect(head.querySelector(".icon-box .ag.ag-waiting")).not.toBeNull();
     expect(el.querySelector(".sb-lane-title")?.textContent).toBe("Waiting for you");
     expect(el.querySelector(".sb-lane-count")?.textContent).toBe("1");
-    expect(el.querySelector(".sb-lane-head kbd")?.textContent).toBe("Ctrl+Shift+A");
-    expect(el.querySelector<HTMLElement>(".sb-lane-head kbd")?.title).toBe("Jump to the next waiting session");
+    expect(head.querySelector(".sb-lane-next")?.textContent).toBe("Next");
+    expect(head.getAttribute("aria-keyshortcuts")).toBe("Control+Shift+A");
+    expect(head.title).toBe("Jump to the next waiting session (Ctrl+Shift+A)");
 
     s.setSessionRecords("h1", [{ name: "a", status: "waiting" }, { name: "b", status: "waiting" }], Date.now());
     expect(el.querySelector(".sb-lane-count")?.textContent).toBe("2");
@@ -1115,9 +1118,14 @@ describe("mountSidebar: the waiting lane (grid spec 2026-10-19 §7)", () => {
     s.setSessionRecords("h2", [{ name: "a", status: "waiting", statusReason: "dialog open" }], Date.now());
     const rows = Array.from(el.querySelectorAll(".row-lane"));
     expect(rows.map((row) => row.querySelector(".row-lane-host")?.textContent)).toEqual(["h1", "h2"]);
-    expect(rows.map((row) => row.querySelector(".row-lane-reason")?.textContent)).toEqual(["permission prompt", "dialog open"]);
-    expect(rows[1].querySelector(".ag-waiting")).not.toBeNull();
+    expect(rows.map((row) => row.querySelector(".row-lane-reason")?.textContent)).toEqual(["Needs approval", "Dialog open"]);
+    expect(rows[1].querySelector(".ag-waiting")).toBeNull();
     expect(rows[1].getAttribute("title")).toContain("dialog open");
+    s.openSession("h2", "a");
+    const currentHost = () => el.querySelector<HTMLElement>('.row-lane[aria-current="true"]')?.dataset.ownerHostId;
+    expect(currentHost()).toBe("h2");
+    s.openSession("h1", "a");
+    expect(currentHost()).toBe("h1");
   });
 
   it("puts the oldest at the top, with waiting times now, 12m and 2h, updated every minute", () => {
@@ -1139,19 +1147,44 @@ describe("mountSidebar: the waiting lane (grid spec 2026-10-19 §7)", () => {
     }
   });
 
-  it("shows the reason in the second line", () => {
-    const { el } = waiting({ a: 0 }, "permission prompt");
-    expect(el.querySelector(".row-lane .row-lane-reason")?.textContent).toBe("permission prompt");
+  it.each([
+    ["action required (Codex title)", "Action required"],
+    ["question open (Grok title)", "Question open"],
+    ["approval required (Grok title)", "Needs approval"],
+    ["permission prompt", "Needs approval"],
+    ["input needed", "Needs input"],
+    ["dialog open", "Dialog open"],
+    ["sandbox request", "Sandbox request"],
+    ["worker request", "Worker request"],
+    ["goal proposal", "Proposed goal"],
+    ["another request", "another request"],
+  ])("labels %s in the second line and keeps the original tooltip", (reason, label) => {
+    const { el } = waiting({ a: 0 }, reason);
+    expect(el.querySelector(".row-lane .row-lane-reason")?.textContent).toBe(label);
+    expect(el.querySelector(".row-lane")?.getAttribute("title")).toContain(reason);
   });
 
-  it("shows at most five rows, then +n more, which expands and collapses the lane", () => {
+  it("shows three rows and expands to the total named on the button", () => {
     const { el } = waiting({ a: 7, b: 6, c: 5, d: 4, e: 3, f: 2, g: 1 });
-    expect(laneNames(el)).toEqual(["a", "b", "c", "d", "e"]);
+    expect(laneNames(el)).toEqual(["a", "b", "c"]);
     const more = el.querySelector<HTMLButtonElement>(".row-lane-more")!;
-    expect([more.textContent, more.getAttribute("aria-expanded")]).toEqual(["+2 more", "false"]);
+    expect([more.textContent, more.getAttribute("aria-expanded")]).toEqual(["Show all 7", "false"]);
     more.click();
     expect(laneNames(el)).toHaveLength(7);
-    expect(el.querySelector(".row-lane-more")?.textContent).toBe("Show less");
+    expect(el.querySelector(".row-lane-more")?.textContent).toBe("Show fewer");
+    expect(el.querySelector(".row-lane-more")?.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("starts compact again once the queue has dropped to three", () => {
+    const { s, el } = waiting({ a: 4, b: 3, c: 2, d: 1 });
+    el.querySelector<HTMLButtonElement>(".row-lane-more")!.click();
+    const update = (names: string[]) =>
+      s.setSessionRecords("h1", names.map((name) => ({ name, status: "waiting" })), Date.now());
+    update(["a", "b", "c"]);
+    expect(el.querySelector(".row-lane-more")).toBeNull();
+    update(["a", "b", "c", "d"]);
+    expect(el.querySelector(".row-lane-more")?.getAttribute("aria-expanded")).toBe("false");
+    expect(laneNames(el)).toEqual(["a", "b", "c"]);
   });
 
   it("a click opens, Ctrl+click replaces; the lane opens nothing by itself", () => {
@@ -1266,15 +1299,15 @@ describe("mountSidebar: the waiting lane (grid spec 2026-10-19 §7)", () => {
     expect(laneNames(el)).toEqual(["b", "a"]);
   });
 
-  it("Show less collapses the lane to five rows again, and the focus stays on the button", () => {
+  it("Show fewer collapses the lane to three rows and the focus stays on the button", () => {
     const { el } = waiting({ a: 7, b: 6, c: 5, d: 4, e: 3, f: 2, g: 1 });
     el.querySelector<HTMLButtonElement>(".row-lane-more")!.focus();
     el.querySelector<HTMLButtonElement>(".row-lane-more")!.click();
     expect(laneNames(el)).toHaveLength(7);
     expect((document.activeElement as HTMLElement).dataset.focusKey).toBe("lane:more:toggle");
     el.querySelector<HTMLButtonElement>(".row-lane-more")!.click();
-    expect(laneNames(el)).toEqual(["a", "b", "c", "d", "e"]);
-    expect(el.querySelector(".row-lane-more")?.textContent).toBe("+2 more");
+    expect(laneNames(el)).toEqual(["a", "b", "c"]);
+    expect(el.querySelector(".row-lane-more")?.textContent).toBe("Show all 7");
     expect((document.activeElement as HTMLElement).dataset.focusKey).toBe("lane:more:toggle");
   });
 
@@ -1354,12 +1387,12 @@ describe("mountSidebar: the waiting lane (grid spec 2026-10-19 §7)", () => {
     expect((document.activeElement as HTMLElement).dataset.focusKey).toBe("host:h1:row");
   });
 
-  it("if '+n more' disappears while it has the focus, the host row takes the focus", () => {
-    const { s, el } = waiting({ a: 6, b: 5, c: 4, d: 3, e: 2, f: 1 });
+  it("if Show all disappears while it has the focus, the host row takes the focus", () => {
+    const { s, el } = waiting({ a: 4, b: 3, c: 2, d: 1 });
     el.querySelector<HTMLButtonElement>(".row-lane-more")!.focus();
     s.setSessionRecords(
       "h1",
-      [...["a", "b", "c", "d", "e"].map((name) => ({ name, status: "waiting" })), { name: "f", status: "busy" }],
+      [...["a", "b", "c"].map((name) => ({ name, status: "waiting" })), { name: "d", status: "busy" }],
       Date.now(),
     );
     expect(el.querySelector(".row-lane-more")).toBeNull();
@@ -1447,18 +1480,18 @@ describe("mountSidebar: the waiting lane (grid spec 2026-10-19 §7)", () => {
       expect(row.title).toMatch(/^b on h1\nIdle, first seen \d{1,2}:\d\d.*\nClick: open/);
     });
 
-    it("share the five rows, and the waiting ones take theirs first", () => {
-      const { el, groups } = both({ v: 1, w: 2, x: 3 }, { a: 1, b: 2, c: 3, d: 4 });
-      expect(groups()[1]).toMatchObject({ count: "4", rows: ["a", "b"], more: "+2 more" });
+    it("share the three rows, and the waiting ones take theirs first", () => {
+      const { el, groups } = both({ w: 2 }, { a: 1, b: 2, c: 3, d: 4 });
+      expect(groups()[1]).toMatchObject({ count: "4", rows: ["a", "b"], more: "Show all 4" });
       el.querySelector<HTMLButtonElement>("[data-focus-key='lane:more:finished']")!.click();
-      expect(groups()[0].rows).toHaveLength(3);
-      expect(groups()[1]).toMatchObject({ rows: ["a", "b", "c", "d"], more: "Show less" });
+      expect(groups()[0].rows).toHaveLength(1);
+      expect(groups()[1]).toMatchObject({ rows: ["a", "b", "c", "d"], more: "Show fewer" });
     });
 
-    it("with five or more waiting sessions, the head and '+n more' stay", () => {
+    it("keeps both groups expandable even when only waiting sessions fit", () => {
       const { groups } = both({ u: 1, v: 2, w: 3, x: 4, y: 5, z: 6 }, { a: 1, b: 2 });
-      expect(groups()[0]).toMatchObject({ count: "6", more: "+1 more" });
-      expect(groups()[1]).toMatchObject({ count: "2", rows: [], more: "+2 more" });
+      expect(groups()[0]).toMatchObject({ count: "6", more: "Show all 6" });
+      expect(groups()[1]).toMatchObject({ count: "2", rows: [], more: "Show all 2" });
     });
 
     it("alone, their head has no tint, no diamond and no shortcut", () => {
@@ -1487,16 +1520,16 @@ describe("mountSidebar: the waiting lane (grid spec 2026-10-19 §7)", () => {
       expect((document.activeElement as HTMLElement).dataset.focusKey).toBe("host:h1:row");
     });
 
-    it("a new waiting session does not take the focused row away; the five rows count again once the focus has left", () => {
-      const { el, groups, show } = both({ u: 3, v: 2, w: 1 }, { a: 1, b: 2 }, ["x"]);
+    it("retains a focused finished row until focus leaves the lane", () => {
+      const { el, groups, show } = both({ w: 1 }, { a: 1, b: 2 }, ["x"]);
       rowOf(el, "b").focus();
-      show(["u", "v", "w", "x"]);
-      expect(groups()[0]).toMatchObject({ count: "4", rows: ["u", "v", "w", "x"] });
+      show(["w", "x"]);
+      expect(groups()[0]).toMatchObject({ count: "2", rows: ["w", "x"] });
       expect(groups()[1]).toMatchObject({ rows: ["a", "b"], more: null });
       expect(document.activeElement).toBe(rowOf(el, "b"));
 
       el.querySelector<HTMLElement>("[data-focus-key='host:h1:row']")!.focus();
-      expect(groups()[1]).toMatchObject({ rows: ["a"], more: "+1 more" });
+      expect(groups()[1]).toMatchObject({ rows: ["a"], more: "Show all 2" });
     });
 
     it("run the minute timer as well", () => {
@@ -2323,25 +2356,21 @@ describe("mountSidebar: the toolbar as the second tab stop", () => {
     return candidates.filter((c) => c.tabIndex !== -1 && !c.closest("[hidden]"));
   }
 
-  it("has exactly six tab stops with healthy hosts", () => {
+  it("has exactly seven tab stops with healthy hosts", () => {
     const s = new AppState();
     s.upsertHost(host("h1", ["a", "b"]));
     s.upsertHost(host("h2", ["c"]));
     s.openSession("h1", "a"); // adds a close button, which must have -1
     const { el } = mount(s);
     const stops = tabStops(el);
-    expect(stops).toHaveLength(6);
-    // The count alone cannot see WHICH toolbar has the stop: a version that
-    // pins it to the first host counts the same. The Add button is in the
-    // head, BEFORE the gear (UI v2 spec §7.2), so the two head buttons are
-    // the first two stops. After the list come the two buttons in the foot:
-    // brand and collapse (sidebar spec 2026-11-14 §3 and §2.1).
-    expect(stops[0].classList.contains("sb-btn")).toBe(true); // head
-    expect(stops[1].classList.contains("sb-head-btn")).toBe(true);
-    expect(stops[2].classList.contains("ab-row")).toBe(true);
-    expect(stops[3].closest(".host-actions")).not.toBeNull();
-    expect(stops[4].classList.contains("sb-brand")).toBe(true); // foot
-    expect(stops[5].classList.contains("sb-collapse")).toBe(true);
+    expect(stops).toHaveLength(7);
+    expect(stops[0].classList.contains("sb-search")).toBe(true);
+    expect(stops[1].classList.contains("sb-btn")).toBe(true);
+    expect(stops[2].classList.contains("sb-settings")).toBe(true);
+    expect(stops[3].classList.contains("ab-row")).toBe(true);
+    expect(stops[4].closest(".host-actions")).not.toBeNull();
+    expect(stops[5].classList.contains("sb-brand")).toBe(true);
+    expect(stops[6].classList.contains("sb-collapse")).toBe(true);
   });
 
   it("gives the stop to the toolbar of the host that the current row belongs to", () => {
@@ -2508,7 +2537,7 @@ describe("mountSidebar: the toolbar as the second tab stop", () => {
     // `authKind === "agent"` too: a host with no saved auth kind and no
     // `key_path` counts as "agent", and so do password hosts saved before the
     // auth kind was stored.
-    expect(tabStops(el)).toHaveLength(6 + 3);
+    expect(tabStops(el)).toHaveLength(7 + 3);
   });
 
   it("counts the passphrase field for a failed key host", () => {
@@ -2522,14 +2551,14 @@ describe("mountSidebar: the toolbar as the second tab stop", () => {
       authKind: "key",
     });
     const { el } = mount(s);
-    expect(tabStops(el)).toHaveLength(6 + 3);
+    expect(tabStops(el)).toHaveLength(7 + 3);
   });
 
   it("counts only Retry and Details after a network error", () => {
     const s = new AppState();
     s.upsertHost({ ...host("h1"), state: "failed", error: "SSH connection timed out.", errorCode: "connect_timeout" });
     const { el } = mount(s);
-    expect(tabStops(el)).toHaveLength(6 + 2);
+    expect(tabStops(el)).toHaveLength(7 + 2);
   });
 });
 
@@ -3026,7 +3055,7 @@ describe("UI v2 spec §7: head, initials, pill, the active host", () => {
     expect(el.querySelector(".sb-foot .sb-btn")).toBeNull();
     expect(el.querySelector(".sb-foot .sb-version")).not.toBeNull();
     const headChildren = Array.from(el.querySelector(".sb-head")!.children).map((c) => c.className);
-    expect(headChildren).toEqual(["", "sb-btn", "sb-head-btn"]);
+    expect(headChildren).toEqual(["", "sb-head-btn sb-search", "sb-btn", "sb-head-btn sb-settings"]);
     const footChildren = Array.from(el.querySelector(".sb-foot")!.children).map((c) => c.className);
     expect(footChildren).toEqual(["sb-brand", "sb-head-btn sb-collapse"]);
   });
@@ -3057,7 +3086,7 @@ describe("UI v2 spec §7: head, initials, pill, the active host", () => {
   it("the gear opens the settings without a section", () => {
     const s = new AppState();
     const { el, h } = mount(s);
-    el.querySelector<HTMLButtonElement>(".sb-head .sb-head-btn")!.click();
+    el.querySelector<HTMLButtonElement>(".sb-head .sb-settings")!.click();
     expect(h.onOpenSettings).toHaveBeenCalledTimes(1);
     expect(h.onOpenSettings.mock.calls[0]).toEqual([]);
   });

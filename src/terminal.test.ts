@@ -4450,6 +4450,7 @@ describe("mountTerminal: the right mouse button (UX spec §6.3)", () => {
       onConnectHost: vi.fn(), onDisconnectHost: vi.fn(), onEditHost: vi.fn(), onRemoveHost: vi.fn(),
       onReloadSessions: vi.fn(), onNewSession: vi.fn(), onOpenSession: vi.fn(), onCloseSession: vi.fn(),
       onKillSession: vi.fn(), onAddHost: vi.fn(), onOpenSettings: vi.fn(), onCollapse: vi.fn(),
+      onQuickOpen: vi.fn(), onNextWaiting: vi.fn(),
     });
     try {
       const { xtermEl } = setupTile();

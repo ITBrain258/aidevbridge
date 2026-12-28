@@ -5617,7 +5617,7 @@ describe("themes (UI v2 spec §12)", () => {
     themeMocks(() => Promise.resolve({ theme: "turquoise" }));
     main();
     await flush();
-    const gear = document.querySelector<HTMLButtonElement>(".sb-head-btn")!;
+    const gear = document.querySelector<HTMLButtonElement>(".sb-settings")!;
     gear.focus(); // `click()` moves no focus in jsdom; the dialog shell remembers activeElement
     gear.click();
     expect(document.querySelector(".dialog-panel .dialog-head h2")?.textContent).toBe("Settings");
@@ -5655,7 +5655,7 @@ describe("themes (UI v2 spec §12)", () => {
     main();
     await flush();
     const chooseBase = (base: string) => {
-      document.querySelector<HTMLButtonElement>(".sb-head-btn")!.click();
+      document.querySelector<HTMLButtonElement>(".sb-settings")!.click();
       document.querySelector<HTMLButtonElement>("#settings-tab-appearance")!.click();
       const radio = document.querySelector<HTMLInputElement>(`input[name="base"][value="${base}"]`)!;
       radio.checked = true;
@@ -5684,7 +5684,7 @@ describe("themes (UI v2 spec §12)", () => {
     themeMocks(() => Promise.resolve({ theme: "turquoise" }));
     main();
     await flush();
-    document.querySelector<HTMLButtonElement>(".sb-head-btn")!.click();
+    document.querySelector<HTMLButtonElement>(".sb-settings")!.click();
     document.querySelector<HTMLButtonElement>("#settings-tab-appearance")!.click();
     const slate = document.querySelector<HTMLInputElement>('input[name="base"][value="slate"]')!;
     slate.checked = true;
@@ -5711,7 +5711,7 @@ describe("themes (UI v2 spec §12)", () => {
     themeMocks(() => Promise.resolve({ theme: "turquoise" }));
     main();
     await flush();
-    document.querySelector<HTMLButtonElement>(".sb-head-btn")!.click();
+    document.querySelector<HTMLButtonElement>(".sb-settings")!.click();
     document.querySelector<HTMLButtonElement>("#settings-tab-appearance")!.click();
     const panel = document.querySelector<HTMLElement>(".dialog-panel")!;
     const radio = (name: string, value: string) =>
@@ -5868,6 +5868,19 @@ describe("main: quick open (UX spec §7.5)", () => {
   }
 
   const runOption = runQuickOpenOption;
+
+  it("the sidebar search button opens Quick open and takes focus back on Escape", async () => {
+    await startWithoutHostsForKeys();
+    const search = document.querySelector<HTMLButtonElement>("#sidebar .sb-search")!;
+    expect(search.getAttribute("aria-label")).toBe("Search hosts, sessions and actions");
+    expect(search.title).toBe("Search hosts, sessions and actions (Ctrl+Shift+P)");
+    search.focus();
+    search.click();
+    expect(dialogTitle()).toBe("Quick open");
+    expect(document.activeElement).toBe(quickOpenInput());
+    escape();
+    expect(document.activeElement).toBe(search);
+  });
 
   it("Ctrl+Shift+P opens the dialog with the focus in the field, also from a terminal and from a text field", async () => {
     await startWithoutHostsForKeys();
@@ -6633,7 +6646,7 @@ describe("main: icon rail and footer of the sidebar (sidebar spec 2026-11-14)", 
     escape();
     expect(document.querySelector(".dialog-panel")).toBeNull();
 
-    document.querySelector<HTMLButtonElement>("#sidebar .sb-head .sb-head-btn")!.click();
+    document.querySelector<HTMLButtonElement>("#sidebar .sb-head .sb-settings")!.click();
     expect(selectedSettingsTab()).toBe("General");
   });
 
@@ -7510,7 +7523,7 @@ describe("main: session status overlay poll", () => {
     expect(focusedTileTitle()).toBe("s3");
 
     const next = document.querySelector<HTMLButtonElement>("#sidebar button.sb-lane-head")!;
-    expect(next.title).toBe("Jump to the next waiting session");
+    expect(next.title).toBe("Jump to the next waiting session (Ctrl+Shift+A)");
     next.click();
     await flush();
     expect(focusedTileTitle()).toBe("s1");

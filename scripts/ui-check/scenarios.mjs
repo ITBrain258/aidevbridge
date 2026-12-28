@@ -141,7 +141,8 @@ const laneAt = (width) => ({
     const read = () =>
       page.evaluate(`(() => {
         const [title, count, more] = [".sb-lane-title", ".sb-lane-count", ".row-lane-more"].map((selector) => document.querySelector(selector));
-        const head = document.querySelector(".sb-lane-head");
+        const head = document.querySelector("button.sb-lane-head");
+        const next = head.querySelector(".sb-lane-next");
         const row = document.querySelector(".row-lane");
         const stem = row.querySelector(".row-name-stem");
         const suffix = row.querySelector(".row-name-suffix");
@@ -153,6 +154,7 @@ const laneAt = (width) => ({
           "width of the sidebar": document.querySelector("#sidebar").offsetWidth,
           title: title.textContent, "title readable": uiCheck.readable(title, head),
           count: count.textContent, "count readable": uiCheck.readable(count, head),
+          next: next.textContent, "next readable": uiCheck.readable(next, head),
           rows: document.querySelectorAll(".row-lane").length,
           "last row": more.textContent, "last row readable": uiCheck.readable(more),
         };
@@ -162,14 +164,34 @@ const laneAt = (width) => ({
       "host readable": true, "suffix readable": true, "aligned name": true, "no horizontal scrolling": true,
       title: "Waiting for you", "title readable": true,
       count: "7", "count readable": true,
-      rows: 5,
-      "last row": "+2 more", "last row readable": true,
+      next: "Next", "next readable": true,
+      rows: 3,
+      "last row": "Show all 7", "last row readable": true,
     };
     await page.waitFor(`!!${one(".row-lane-more")}`);
     const problems = compareFields(expected, await read());
     await click(page, one(".row-lane-more"));
     await page.waitFor(`${one(".row-lane-more")}.ariaExpanded === "true"`);
-    problems.push(...compareFields({ ...expected, rows: 7, "last row": "Show less" }, await read()));
+    problems.push(...compareFields({ ...expected, rows: 7, "last row": "Show fewer" }, await read()));
+    // Scroll beyond the last waiting row even on a tall desktop.
+    const scrolled = await page.evaluate(`(() => {
+      const list = document.querySelector(".sb-list");
+      list.style.maxHeight = "160px";
+      list.scrollTop = list.scrollHeight;
+      const rect = (selector) => list.querySelector(selector).getBoundingClientRect();
+      const head = rect("button.sb-lane-head");
+      const at = (a, b) => Math.abs(a - b) < 1;
+      return {
+        "past waiting rows": rect(".row-lane-more").bottom < head.top,
+        "waiting pinned": at(head.top, list.getBoundingClientRect().top),
+        "host pinned below waiting": at(rect(".row-host").top, head.bottom),
+        "actions pinned beside host": at(rect(".host-actions").top, head.bottom),
+      };
+    })()`);
+    problems.push(...compareFields({
+      "past waiting rows": true, "waiting pinned": true,
+      "host pinned below waiting": true, "actions pinned beside host": true,
+    }, scrolled));
     return { problems };
   },
 });
@@ -196,9 +218,9 @@ const finishedAt = (width) => ({
       {
         "waiting rows": 2,
         "title readable": true, "count readable": true, "Clear readable": true,
-        "finished rows": 3,
+        "finished rows": 1,
         count: "4",
-        "last row": "+1 more",
+        "last row": "Show all 4",
       },
       seen,
     );

@@ -8,7 +8,8 @@ privately, still under the name agentbridge.
 
 ### Changed
 
-- The sidebar now shows the host and reason below each waiting session. Each host has a single row with its primary action and a menu for other commands, including Reload sessions and Disconnect. A session keeps its name and status visible while its menu offers Close terminal and End session separately. Ending still asks for confirmation.
+- The sidebar shows the three oldest waiting sessions first, with host, reason and a highlight for the active session. Use **Show all** for the full queue. The count and **Next** stay visible while scrolling. The magnifying glass opens Quick open.
+- Each host has a single row with its primary action and a menu for other commands, including Reload sessions and Disconnect. A session keeps its name and status visible while its menu offers Close terminal and End session separately. Ending still asks for confirmation.
 
 ### Fixed
 

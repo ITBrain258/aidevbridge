@@ -60,7 +60,7 @@ export const twoHosts = (openOn) =>
     { tiles: [[openOn, "main"]] },
   );
 
-/** Seven waiting sessions, two more than the lane shows.
+/** Seven waiting sessions, four more than the lane shows.
  * @param {number} sidebarWidth */
 export const sevenWaiting = (sidebarWidth) =>
   scene(
@@ -68,7 +68,7 @@ export const sevenWaiting = (sidebarWidth) =>
     { sidebarWidth },
   );
 
-/** Two waiting sessions and four that finished, one more than the lane shows
+/** Two waiting sessions and four that finished, three more than the lane shows
  * next to them.
  * @param {number} sidebarWidth */
 export const twoWaitingFourFinished = (sidebarWidth) =>

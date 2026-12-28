@@ -636,12 +636,6 @@ textarea,
   display: none;
 }
 
-/* The same goes for the shortcut in the header of the waiting lane:
-   Ctrl+Shift+A exists on the phone only with a hardware keyboard. */
-#app.compact .sb-lane-head kbd {
-  display: none;
-}
-
 /* ===== Compact view: hit areas, dialogs and banner ======================
    What lies outside the columns of `#app`, or is sized for a mouse pointer,
    gets its phone shape here. Every rule in this section starts with
@@ -1317,7 +1311,7 @@ html.compact .global-error-banner .btn--row {
   height: var(--ab-sb-head-h);
   display: flex;
   align-items: center;
-  gap: var(--ab-space-3);
+  gap: var(--ab-space-2);
   padding: 0;
 }
 
@@ -1336,6 +1330,7 @@ html.compact .global-error-banner .btn--row {
    would let session rows scroll through a strip above the stuck host row
    (measured in the browser). */
 .sb-list {
+  --ab-lane-head-h: max(30px, var(--ab-row-h-session));
   flex: 1;
   overflow-y: auto;
   padding: 0;
@@ -1388,7 +1383,7 @@ html.compact .global-error-banner .btn--row {
 .row-host,
 .host-actions {
   position: sticky;
-  top: 0;
+  top: var(--ab-waiting-offset, 0px);
   z-index: 1;
   display: flex;
   align-items: center;
@@ -1536,59 +1531,51 @@ html.compact .global-error-banner .btn--row {
   outline-offset: -2px;
 }
 
-/* Waiting and finished sessions share five rows before expansion. Only
-   the waiting header carries the warning tint. */
-.sb-lane {
-  display: flex;
-  flex-direction: column;
-  padding-bottom: var(--ab-space-2);
-  margin-bottom: var(--ab-space-4);
-  background-color: var(--ab-bg-card);
-  border: var(--ab-border-w) solid var(--ab-line);
-  border-radius: var(--ab-radius-md);
-}
-
+/* Keep the waiting button pinned to the list even after its rows scroll
+   away. The wrappers still group the sessions for navigation and events. */
+.sb-lane,
 .sb-lane-group {
-  display: flex;
-  flex-direction: column;
+  display: contents;
 }
 
-.sb-lane-group + .sb-lane-group {
-  margin-top: var(--ab-space-2);
-  border-top: var(--ab-border-w) solid var(--ab-line);
+.sb-lane + .sb-host-block {
+  margin-top: var(--ab-space-4);
 }
 
-/* The top corners follow the card (the card's radius minus its border); an
-   `overflow: hidden` on the card would cut off the focus ring of its rows.
+.sb-list:has(.sb-lane-pin) {
+  --ab-waiting-offset: var(--ab-lane-head-h);
+  scroll-padding-top: var(--ab-waiting-offset);
+}
 
-   Title and count come before the shortcut: at the default width of the
-   sidebar all three fit in the line; below that the shortcut wraps into a
-   second line, which the header cuts off with its fixed height. "Clear" in
-   the header of the finished sessions is short enough to stay in the line at
-   every width (scripts/ui-check). The `::before` strut
-   gives the first line the full height, so that its content is centred. A
-   container query is not an option: WKWebView knows it only from Safari
-   16, and the app runs from macOS 12.4 on. */
 .sb-lane-head {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  align-content: flex-start;
   column-gap: var(--ab-space-2);
   height: var(--ab-row-h-session);
-  overflow: hidden;
   margin-bottom: var(--ab-space-2);
   padding: 0 var(--ab-space-3);
-  background-color: var(--ab-warn-bg);
-  border-radius: calc(var(--ab-radius-md) - var(--ab-border-w)) calc(var(--ab-radius-md) - var(--ab-border-w)) 0 0;
-  color: var(--ab-warn);
   font-size: var(--ab-fs-xs);
   line-height: var(--ab-lh-xs);
   font-weight: var(--ab-fw-semibold);
 }
+
+.sb-lane-pin {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: var(--ab-lane-head-h);
+  margin-bottom: var(--ab-space-2);
+  background-color: var(--ab-bg-panel);
+}
+
 button.sb-lane-head {
   width: 100%;
+  height: 100%;
+  margin-bottom: 0;
   border: 0;
+  border-radius: var(--ab-radius-xs);
+  background-color: var(--ab-warn-bg);
+  color: var(--ab-warn);
   font-family: inherit;
   cursor: pointer;
 }
@@ -1601,16 +1588,11 @@ button.sb-lane-head:focus-visible {
   outline-offset: -2px;
 }
 
-.sb-lane-head::before {
-  content: "";
-  flex: none;
-  width: 0;
-  height: var(--ab-row-h-session);
-  margin-right: calc(-1 * var(--ab-space-2));
-}
-
 .sb-lane-title {
-  flex: none;
+  min-width: 0;
+  overflow-x: clip;
+  overflow-y: visible;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -1633,14 +1615,17 @@ button.sb-lane-head:focus-visible {
   box-sizing: border-box;
 }
 
-.sb-lane-head kbd {
+.sb-lane-next {
+  display: inline-flex;
+  align-items: center;
   flex: none;
   margin-left: auto;
 }
 
 /* The finished sessions call for nothing: no tint, neutral text. */
 .sb-lane-head--finished {
-  background-color: transparent;
+  margin-top: var(--ab-space-2);
+  border-top: var(--ab-border-w) solid var(--ab-line);
   color: var(--ab-text-secondary);
 }
 
@@ -1663,9 +1648,7 @@ button.sb-lane-head:focus-visible {
   color: var(--ab-text-primary);
 }
 
-/* Two lines: initials, name, tile number and waiting time on top, the
-   reason below. The diamond stands once in the header of the card, not in
-   every row. */
+/* A single diamond in the heading leaves space for long session names. */
 .row-lane {
   height: var(--ab-row-h-lane);
   flex-direction: column;
@@ -1686,14 +1669,15 @@ button.sb-lane-head:focus-visible {
   font-weight: var(--ab-fw-semibold);
 }
 
-.row-lane:not(.row-lane--finished) .row-lane-time {
-  color: var(--ab-warn);
+.row-lane[aria-current="true"] {
+  background-color: var(--ab-accent-soft);
+  box-shadow: inset 2px 0 var(--ab-accent);
 }
 
 .row-lane-time {
   margin-left: auto;
   flex: none;
-  color: var(--ab-text-muted);
+  color: var(--ab-text-secondary);
   font-size: var(--ab-fs-xs);
   line-height: var(--ab-lh-xs);
   font-variant-numeric: tabular-nums;
@@ -1703,10 +1687,13 @@ button.sb-lane-head:focus-visible {
   display: flex;
   align-items: center;
   gap: var(--ab-space-2);
-  padding-left: calc(14px + var(--ab-space-2));
   color: var(--ab-text-muted);
   font-size: var(--ab-fs-xs);
   line-height: var(--ab-lh-xs);
+}
+
+.row-lane--finished .row-lane-detail {
+  padding-left: calc(14px + var(--ab-space-2));
 }
 
 .row-lane-host,
@@ -1729,11 +1716,18 @@ button.sb-lane-head:focus-visible {
 
 .row-lane-more {
   height: var(--ab-row-h-session);
-  /* Aligned with the names above: row padding, initials, gap. */
-  padding: 0 var(--ab-space-4) 0 calc(var(--ab-space-4) + 16px + var(--ab-space-2));
+  justify-content: center;
+  gap: var(--ab-space-2);
+  padding: 0 var(--ab-space-4);
+  border-bottom: var(--ab-border-w) solid var(--ab-line);
+  font-weight: var(--ab-fw-semibold);
   color: var(--ab-text-secondary);
   font-size: var(--ab-fs-xs);
   line-height: var(--ab-lh-xs);
+}
+
+.row-lane-more:hover {
+  color: var(--ab-text-primary);
 }
 
 /* Focus ring INSIDE as on host and session rows: a ring offset to the
@@ -2395,9 +2389,10 @@ button.sb-lane-head:focus-visible {
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: var(--ab-space-2);
+  gap: var(--ab-space-1);
   height: var(--ab-row-btn-h);
-  padding: 0 var(--ab-space-3);
+  padding: 0 var(--ab-space-2);
+  white-space: nowrap;
   border: var(--ab-border-w) solid var(--ab-line-strong);
   border-radius: var(--ab-radius-sm);
   background: transparent;
@@ -5182,7 +5177,7 @@ input.terminal-search-input:not([type="checkbox"]):not([type="radio"]) {
    without `text-box` (see above) the text box is not trimmed, and the
    descenders lie inside it. */
 @supports not (overflow: clip) {
-  .first-run-suggestion-alias, .first-run-suggestion-detail, .row-label, .row-name-stem, .row-lane-host, .row-lane-reason,
+  .first-run-suggestion-alias, .first-run-suggestion-detail, .row-label, .row-name-stem, .sb-lane-title, .row-lane-host, .row-lane-reason,
   .tile-head, .tile-chip-text, .tile-title, .tile-host, .tile-lock, .tile-lock-message {
     overflow: hidden;
   }
@@ -5235,7 +5230,7 @@ input.terminal-search-input:not([type="checkbox"]):not([type="radio"]) {
    specificity: when the focus is on a chosen element, the focus ring wins
    (the tab, the session row, the theme card with its tick). */
 @media (forced-colors: active) {
-  :where(.settings-tab[aria-selected="true"], .row-session[aria-current="true"], .sb-rail-host[aria-current="true"], .quick-open-option[aria-selected="true"], .theme-card:has(input:checked), .dir-row[aria-current="true"]) {
+  :where(.settings-tab[aria-selected="true"], .row-session[aria-current="true"], .row-lane[aria-current="true"], .sb-rail-host[aria-current="true"], .quick-open-option[aria-selected="true"], .theme-card:has(input:checked), .dir-row[aria-current="true"]) {
     outline: var(--ab-focus-w) dashed Highlight;
     outline-offset: -2px;
   }

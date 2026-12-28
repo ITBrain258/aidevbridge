@@ -601,7 +601,7 @@ describe("sidebar v2 (UI v2 spec §7)", () => {
   it("inner focus ring on host and session rows (UI v2 spec §6, item 9)", () => {
     expect(ruleBody(".row-host:focus-visible,\n.row-session:focus-visible")).toMatch(/outline-offset:\s*-2px/);
   });
-  it("waiting lane (grid spec 2026-10-19 §7): row 38 px, head and \"+n more\" as high as a session row, inner focus ring", () => {
+  it("uses the lane and session heights and keeps focus rings inside the list", () => {
     expect(tokenBlock(":root")["--ab-row-h-lane"]).toBe("38px");
     expect(ruleBody(".row-lane")).toMatch(/height:\s*var\(--ab-row-h-lane\)/);
     expect(ruleBody(".sb-lane-head")).toMatch(/height:\s*var\(--ab-row-h-session\)/);
@@ -610,10 +610,10 @@ describe("sidebar v2 (UI v2 spec §7)", () => {
     expect(ruleBody(".row-lane:focus-visible,\n.row-lane-more:focus-visible,\n.sb-lane-clear:focus-visible")).toMatch(/outline-offset:\s*-2px/);
   });
   it("keeps the inbox separate from the hosts with a single gap", () => {
-    expect(ruleBody(".sb-lane")).toMatch(/margin-bottom:\s*var\(--ab-space-4\)/);
+    expect(ruleBody(".sb-lane + .sb-host-block")).toMatch(/margin-top:\s*var\(--ab-space-4\)/);
     expect(ruleBody(".sb-host-block + .sb-host-block")).toMatch(/border-top:/);
   });
-  it("title, waiting time, reason and \"+n more\" of the waiting lane use the small UI font (UI v2 spec §6, item 1)", () => {
+  it("title, waiting time, reason and \"Show all\" of the waiting lane use the small UI font (UI v2 spec §6, item 1)", () => {
     const small = [...code.matchAll(/([^{}]+)\{\s*font-family:\s*var\(--ab-font-ui-small\);\s*\}/g)].flatMap((rule) =>
       splitSelectors(rule[1]),
     );
@@ -1381,7 +1381,7 @@ describe("accessibility and look (UX spec §11)", () => {
     it("the selection of tab, session, icon rail host, quick open row, theme card and folder row as a dashed outline in Highlight", () => {
       const chosen = blockRule(
         block(),
-        ':where(.settings-tab[aria-selected="true"], .row-session[aria-current="true"], .sb-rail-host[aria-current="true"], .quick-open-option[aria-selected="true"], .theme-card:has(input:checked), .dir-row[aria-current="true"])',
+        ':where(.settings-tab[aria-selected="true"], .row-session[aria-current="true"], .row-lane[aria-current="true"], .sb-rail-host[aria-current="true"], .quick-open-option[aria-selected="true"], .theme-card:has(input:checked), .dir-row[aria-current="true"])',
       );
       expect(chosen).toMatch(/outline:\s*var\(--ab-focus-w\) dashed Highlight;/);
       expect(chosen).toMatch(/outline-offset:\s*-2px;/);
@@ -1500,15 +1500,16 @@ describe("status display (status display spec 2026-11-14)", () => {
     expect(menu).toMatch(/opacity:\s*var\(--ab-session-menu-opacity, 0\)/);
   });
 
-  it("the waiting lane is a card with a tinted head", () => {
-    const lane = ruleBody(".sb-lane");
-    expect(lane).toMatch(/background-color:\s*var\(--ab-bg-card\);/);
-    expect(lane).toMatch(/border:\s*var\(--ab-border-w\) solid var\(--ab-line\);/);
-    expect(lane).toMatch(/border-radius:\s*var\(--ab-radius-md\);/);
-    // No overflow: the focus ring of the rows must not be clipped.
-    expect(lane).not.toMatch(/overflow/);
-    const head = ruleBody(".sb-lane-head");
-    expect(head).toMatch(/background-color:\s*var\(--ab-warn-bg\);/);
+  it("pins the waiting count on an opaque background above host actions", () => {
+    const pin = ruleBody(".sb-lane-pin");
+    expect(pin).toMatch(/position:\s*sticky;/);
+    expect(pin).toMatch(/top:\s*0;/);
+    expect(pin).toMatch(/height:\s*var\(--ab-lane-head-h\);/);
+    expect(pin).toMatch(/background-color:\s*var\(--ab-bg-panel\);/);
+    const head = ruleBody("button.sb-lane-head");
+    expect(head).toContain("var(--ab-warn-bg)");
+    expect(ruleBody(".row-host,\n.host-actions")).toContain("var(--ab-waiting-offset, 0px)");
+    expect(ruleBody(".sb-list:has(.sb-lane-pin)")).toContain("scroll-padding-top: var(--ab-waiting-offset)");
     expect(head).toMatch(/color:\s*var\(--ab-warn\);/);
     expect(head).not.toMatch(/text-transform/);
     const count = ruleBody(".sb-lane-count");
@@ -1517,17 +1518,12 @@ describe("status display (status display spec 2026-11-14)", () => {
     expect(count).toMatch(/font-variant-numeric:\s*tabular-nums;/);
   });
 
-  // In a narrow sidebar the shortcut drops out, not the title.
-  it("in the head of the lane the shortcut wraps and is cut off; title and count stay", () => {
-    const head = ruleBody(".sb-lane-head");
-    expect(head).toMatch(/flex-wrap:\s*wrap;/);
-    expect(head).toMatch(/align-content:\s*flex-start;/);
-    expect(head).toMatch(/height:\s*var\(--ab-row-h-session\);/);
-    expect(head).toMatch(/overflow:\s*hidden;/);
-    expect(ruleBody(".sb-lane-head::before")).toMatch(/height:\s*var\(--ab-row-h-session\);/);
+  it("keeps Next on one line and marks the active waiting row", () => {
     expect(ruleBody(".sb-lane-title")).toMatch(/white-space:\s*nowrap;/);
-    expect(ruleBody(".sb-lane-title")).toMatch(/flex:\s*none;/);
-    expect(ruleBody(".sb-lane-head kbd")).toMatch(/margin-left:\s*auto;/);
+    expect(ruleBody(".sb-lane-next")).toMatch(/margin-left:\s*auto;/);
+    expect(ruleBody(".sb-lane-next")).toMatch(/flex:\s*none;/);
+    expect(ruleBody('.row-lane[aria-current="true"]')).toContain("var(--ab-accent-soft)");
+    expect(mediaBlock("(forced-colors: active)")).toContain('.row-lane[aria-current="true"]');
   });
 
   it("keeps icon buttons quiet, with a frame around Connect", () => {
