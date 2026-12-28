@@ -11,7 +11,7 @@
    specificity: when the focus is on a chosen element, the focus ring wins
    (the tab, the session row, the theme card with its tick). */
 @media (forced-colors: active) {
-  :where(.settings-tab[aria-selected="true"], .row-session[aria-current="true"], .sb-rail-host[aria-current="true"], .quick-open-option[aria-selected="true"], .theme-card:has(input:checked), .dir-row[aria-current="true"]) {
+  :where(.settings-tab[aria-selected="true"], .row-session[aria-current="true"], .row-lane[aria-current="true"], .sb-rail-host[aria-current="true"], .quick-open-option[aria-selected="true"], .theme-card:has(input:checked), .dir-row[aria-current="true"]) {
     outline: var(--ab-focus-w) dashed Highlight;
     outline-offset: -2px;
   }

@@ -623,6 +623,12 @@ describe("main: session status overlay poll", () => {
     chord("a");
     await flush();
     expect(focusedTileTitle()).toBe("s3");
+
+    const next = document.querySelector<HTMLButtonElement>("#sidebar button.sb-lane-head")!;
+    expect(next.title).toBe("Jump to the next waiting session (Ctrl+Shift+A)");
+    next.click();
+    await flush();
+    expect(focusedTileTitle()).toBe("s1");
   });
 
   // Notification spec 2026-12-23.
@@ -1147,7 +1153,7 @@ describe("main: self-repair of the control connection (UX spec §5.3)", () => {
     await flush();
     const reload = () => hostActionButton("h1", "Reload sessions");
     expect(quietLine()).not.toBeNull();
-    expect(reload().disabled).toBe(true);
+    expect(reload().getAttribute("aria-disabled")).toBe("true");
 
     // The probe after a lost channel fails on the missing control connection.
     const previous = invokeMock.getMockImplementation()!;
@@ -1174,7 +1180,7 @@ describe("main: self-repair of the control connection (UX spec §5.3)", () => {
     await flush();
     expect(quietLine()).toBeNull();
     expect(block().querySelector(".session-list-notice")).toBeNull();
-    expect(reload().disabled).toBe(false);
+    expect(reload().hasAttribute("aria-disabled")).toBe(false);
   });
 
   it("repairs an agent host without a key and without a secret", async () => {

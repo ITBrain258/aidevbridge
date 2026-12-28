@@ -14,6 +14,7 @@ import {
   hostRow,
   hostIndicatorClass,
   hostActionButton,
+  hostMenuButton,
   hostMenuItem,
   dialogHostFormView,
   fillHostForm,
@@ -64,7 +65,7 @@ describe("main: the host identity stays fixed", () => {
     expect(invokeMock).not.toHaveBeenCalledWith("list_sessions", { hostId: "s1" });
   });
 
-  it("keeps the keyboard focus on the toggle button when the host connects", async () => {
+  it("returns keyboard focus to the host when Connect leaves the toolbar", async () => {
     setupSavedHost();
     main();
     await flush();
@@ -83,7 +84,7 @@ describe("main: the host identity stays fixed", () => {
     // of that value. If connecting changed `host.id`, the sidebar would find
     // neither the remembered key nor the host row in the new tree, and the
     // focus would fall back to `<body>` in the middle of an ordinary action.
-    expect(document.activeElement).toBe(hostActionButton("h1", "Disconnect"));
+    expect(document.activeElement).toBe(hostRow("h1"));
   });
 
   it("disconnects the previous runtime ID when connecting again", async () => {
@@ -540,14 +541,10 @@ describe("main: a session of a disconnected host: the keyboard opens nothing, a 
   it("sends no list_sessions at all for a disconnected host", async () => {
     await connectExpandThenDisconnect();
     invokeMock.mockClear();
-
-    // "Reload sessions" is disabled on a disconnected host, so a real click
-    // does not arrive. The guard in `refreshSessions` stays as the second
-    // line; a dispatched click event reaches the listener despite `disabled`
-    // and tests it.
-    const reload = hostActionButton("h1", "Reload sessions");
-    expect(reload.disabled).toBe(true);
-    reload.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    hostMenuButton("h1").click();
+    const menu = document.querySelector(".sb-menu")!;
+    expect(menu.textContent).toContain("Edit…");
+    expect(menu.textContent).not.toContain("Reload sessions");
     await flush();
 
     expect(invokeMock).not.toHaveBeenCalledWith("list_sessions", expect.anything());
@@ -720,7 +717,8 @@ describe("main: messages name an action and keep the raw text", () => {
     }) as typeof invoke);
     expandHost("h1");
     const row = () => sessionButton("h1", "s1").closest(".sb-session-row") as HTMLElement;
-    row().querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
+    row().querySelector<HTMLButtonElement>(".session-menu-btn")!.click();
+    document.querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
     row().querySelector<HTMLButtonElement>(".session-confirm-kill .host-confirm-btn-danger")!.click();
     await flush();
 
@@ -1003,7 +1001,8 @@ describe("main: what happens when a kill goes wrong", () => {
   async function killFirstSession(): Promise<void> {
     expandHost("h1");
     const row = () => sessionButton("h1", "s1").closest(".sb-session-row") as HTMLElement;
-    row().querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
+    row().querySelector<HTMLButtonElement>(".session-menu-btn")!.click();
+    document.querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
     // Queried AGAIN: the click above caused a `render()`, and the old
     // reference now hangs in a detached tree. The same rule `sidebar.ts`
     // follows for its own focus rescues (`focusKey`): look things up by
@@ -1047,7 +1046,8 @@ describe("main: what happens when a kill goes wrong", () => {
     expect(invokeMock.mock.calls.filter(([command]) => command === "create_session")).toHaveLength(1);
     // Like `killFirstSession`, without expanding again: the host is open.
     const row = () => sessionButton("h1", "s1").closest(".sb-session-row") as HTMLElement;
-    row().querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
+    row().querySelector<HTMLButtonElement>(".session-menu-btn")!.click();
+    document.querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
     row().querySelector<HTMLButtonElement>(".session-confirm-kill .host-confirm-btn-danger")!.click();
     await flush();
     expect(invokeMock.mock.calls.filter(([command]) => command === "kill_session")).toHaveLength(0);
@@ -1135,7 +1135,8 @@ describe("main: superseded list reads", () => {
   }
   async function killFirstSession(): Promise<void> {
     const row = () => sessionButton("h1", "s1").closest(".sb-session-row") as HTMLElement;
-    row().querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
+    row().querySelector<HTMLButtonElement>(".session-menu-btn")!.click();
+    document.querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
     row().querySelector<HTMLButtonElement>(".session-confirm-kill .host-confirm-btn-danger")!.click();
     await flush();
   }

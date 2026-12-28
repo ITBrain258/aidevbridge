@@ -6,16 +6,20 @@ privately, still under the name agentbridge.
 
 ## [Unreleased]
 
-## [0.4.0] - 2026-12-27
+## [0.4.0] - 2026-12-28
 
 ### Changed
 
 - Changing the address, port or user of a saved host closes its local tiles and clears its remembered folders. Sessions keep running on the previous host. Renaming a host or changing how you sign in preserves the workspace.
 - Android can forget an old key after a mismatch while adding a host, even if the previous setup ended before you saved the host. Verify the replacement fingerprint before accepting it.
 - The developer window test uses its own host key file. For a Linux test host, supply the independently checked host key as described in CONTRIBUTING.md.
+- The sidebar shows the three oldest waiting sessions first, with host, reason and a highlight for the active session. Use **Show all** for the full queue. The count and **Next** stay visible while scrolling. The magnifying glass opens Quick open.
+- Each host has a single row with its primary action and a menu for other commands, including Reload sessions and Disconnect. A session keeps its name and status visible while its menu offers Close terminal and End session separately. Ending still asks for confirmation.
 
 ### Fixed
 
+- A delayed click in the waiting list cannot open a replacement host. Choosing a waiting session while a menu is open keeps focus in the terminal.
+- End session keeps the original session identity across list updates and cancels the confirmation if another session takes its name.
 - Closing or replacing a terminal while the app detects the host platform no longer leaves a hidden connection behind. A refused selection leaves the existing terminal open.
 - Quick Open and New session check the latest session list before replacing a tile. Turning off the default tmux socket hides its rows and tiles even if the next reload fails.
 - A late status failure can no longer mark a newer list as stale. Preferences you change during startup survive the initial settings read.

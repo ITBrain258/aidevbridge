@@ -1309,7 +1309,7 @@ describe("main: the global error banner is not visible at the start", () => {
     // A short way to `showGlobalError`: the terminal of an open session
     // reports an error (`GridOptions.onTerminalError`). A click on a session
     // of a disconnected host does not lead here, because it connects the host
-    // (UX spec §7.3), and neither does "New session", which is disabled on a
+    // (UX spec §7.3), and neither does "New session", which is hidden on a
     // disconnected host.
     hostActionButton("h1", "Connect").click();
     await flush();

@@ -392,14 +392,13 @@ export function hostIndicatorClass(label: string): string {
   return hostRow(label).querySelector(".row-meta .ind")?.className ?? "";
 }
 
-/** A button of the host's action bar, found by its accessible name: icon
- * buttons carry it in `aria-label` ("New session") or as hidden text
- * ("Reload sessions"), the others as visible text. */
+/** Find a host command by name, opening its menu for secondary actions. */
 export function hostActionButton(label: string, actionText: string): HTMLButtonElement {
   const block = hostRow(label).parentElement as HTMLElement;
   const button = Array.from(block.querySelectorAll<HTMLButtonElement>(".host-action-btn")).find(
     (b) => (b.getAttribute("aria-label") ?? b.textContent) === actionText,
   );
+  if (!button && (actionText === "Disconnect" || actionText === "Reload sessions")) return hostMenuItem(label, actionText);
   if (!button) throw new Error(`action "${actionText}" not found for host "${label}"`);
   return button;
 }
@@ -412,14 +411,10 @@ export function hostMenuButton(label: string): HTMLButtonElement {
   return button;
 }
 
-/** Opens the host menu and returns the entry with this label. "Edit…" and
- * "Remove…" are in the menu, not in the action bar, so `hostActionButton`
- * would not find them there (and would throw rather than pick the wrong
- * button). "Reload sessions" is a button of the bar (an icon with hidden text,
- * UX spec §7.8), a case for `hostActionButton`. */
-export function hostMenuItem(label: string, itemText: string): HTMLElement {
-  hostMenuButton(label).click();
-  const item = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(
+export function hostMenuItem(label: string, itemText: string): HTMLButtonElement {
+  const button = hostMenuButton(label);
+  if (button.getAttribute("aria-expanded") !== "true") button.click();
+  const item = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find(
     (i) => i.textContent === itemText,
   );
   if (!item) throw new Error(`menu item "${itemText}" not found for host "${label}"`);

@@ -119,7 +119,8 @@ export const windowsSteps = [
     async run(run) {
       const { app } = run;
       await app.clickTerminal("two");
-      await app.clickButton("End session…", ".sidebar");
+      await app.clickHostButton(HOST, `Actions for two on ${HOST}`);
+      await app.clickButton("End session…", ".sb-menu");
       assert.equal(await names(run), "byhand,one,two", "nothing ends before the answer");
       await app.clickButton("End session", ".sidebar");
       await app.until("one session less on the host", async () => (await names(run)) === "byhand,one");

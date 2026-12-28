@@ -29,8 +29,6 @@
   background-color: var(--ab-bg-hover);
 }
 
-/* 18 px: smaller than the initials square of the host row (24 px), so that
-   the mark keeps some air in the 26 px high button. */
 .sb-brand-mark {
   flex: none;
   display: inline-flex;
@@ -299,8 +297,8 @@
    descenders and brackets go missing. Shortened labels take `overflow-x:
    clip` with `overflow-y: visible`. */
 @supports (text-box: trim-both cap alphabetic) {
-  .row-label, .row-meta, .row-state-word, .row-session-count, .state-pill, .st, .sb-avatar, .badge, .tile-number,
-  .sb-lane-title, .sb-lane-count, .sb-lane-clear, .row-lane-time, .row-lane-reason, .row-lane-more,
+  .row-label, .row-name-stem, .row-name-suffix, .row-meta, .row-state-word, .row-session-count, .state-pill, .st, .sb-avatar, .badge, .tile-number,
+  .sb-lane-title, .sb-lane-count, .sb-lane-clear, .row-lane-time, .row-lane-host, .row-lane-reason, .row-lane-more,
   .tile-title, .tile-host, .tile-lock-chip, .tile-quiet, .tile-copied, .tile-narrow, .key-hint, kbd, .btn, .sb-btn, .host-action-btn,
   .first-run-suggestion-alias, .first-run-suggestion-detail, .preflight-check, .theme-card-name,
   .settings-tab, .settings-row > dt, .settings-value, .terminal-search-count,
@@ -315,6 +313,15 @@
   .first-run-suggestion-text {
     gap: var(--ab-space-3);
   }
+
+  .row-lane {
+    gap: var(--ab-space-2);
+  }
+
+  .row-host {
+    row-gap: var(--ab-space-2);
+  }
+
 }
 
 @supports not (text-box: trim-both cap alphabetic) {
@@ -330,7 +337,7 @@
    without `text-box` (see above) the text box is not trimmed, and the
    descenders lie inside it. */
 @supports not (overflow: clip) {
-  .first-run-suggestion-alias, .first-run-suggestion-detail, .row-label, .row-lane-reason,
+  .first-run-suggestion-alias, .first-run-suggestion-detail, .row-label, .row-name-stem, .row-lane-host, .row-lane-reason,
   .tile-head, .tile-chip-text, .tile-title, .tile-host, .tile-lock, .tile-lock-message {
     overflow: hidden;
   }
@@ -339,7 +346,7 @@
 /* Small type (UI v2 spec §6, rule 1): for 10 and 11 px "Segoe UI Variable
    Small" first. */
 .row-meta, .row-state-word, .row-session-count, .state-pill, .st, .tile-host, .tile-tmux, .tmux-mark, .tile-lock-chip, .tile-quiet, .tile-copied, .tile-narrow,
-.sb-lane-title, .sb-lane-count, .sb-lane-clear, .row-lane-time, .row-lane-reason, .row-lane-more,
+.sb-lane-title, .sb-lane-count, .sb-lane-clear, .row-lane-time, .row-lane-host, .row-lane-reason, .row-lane-more,
 .key-hint, kbd, .first-run-suggestion-detail, .first-run-footer,
 .first-run-section-label, .sb-version, .sb-empty-hint, .sb-group-label, .control-quiet, .host-quiet,
 .terminal-menu-shortcut, .terminal-menu-hint, .terminal-search-count,

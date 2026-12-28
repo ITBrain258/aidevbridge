@@ -498,7 +498,7 @@ describe("optical centre: trimmed labels show whole glyphs (UI v2 spec §6, item
   });
 
   it("the shortened labels clip only horizontally and keep the ellipsis", () => {
-    for (const selector of [".row-label", ".tile-title", ".tile-host", ".first-run-suggestion-alias", ".first-run-suggestion-detail"]) {
+    for (const selector of [".row-name-stem,\n.row-label", ".tile-title", ".tile-host", ".first-run-suggestion-alias", ".first-run-suggestion-detail"]) {
       const body = ruleBody(selector);
       expect(body, selector).toMatch(/overflow-x:\s*clip;/);
       expect(body, selector).toMatch(/overflow-y:\s*visible;/);
@@ -547,15 +547,14 @@ describe("no xterm scrollbar in the terminal (fourth gate, UI v2 spec §13.3 and
 });
 
 describe("sidebar v2 (UI v2 spec §7)", () => {
-  it("the host card is the card; the host row sticks with the card surface", () => {
-    expect(ruleBody(".sb-host-block")).toMatch(/background-color:\s*var\(--ab-bg-card\)/);
-    expect(ruleBody(".sb-host-block")).toMatch(/border-radius:\s*var\(--ab-radius-md\)/);
-    // Sticky needs the scroll container .sb-list.
-    expect(ruleBody(".sb-host-block")).not.toMatch(/overflow:/);
-    const row = ruleBody(".row-host");
-    expect(row).toMatch(/position:\s*sticky/);
-    expect(row).toMatch(/background-color:\s*var\(--ab-bg-card\)/);
-    expect(row).toMatch(/height:\s*var\(--ab-row-h-host\)/);
+  it("keeps the host and its actions together in one sticky heading", () => {
+    expect(ruleBody(".sb-host-block")).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\) auto/);
+    const heading = ruleBody(".row-host,\n.host-actions");
+    expect(heading).toMatch(/position:\s*sticky/);
+    expect(heading).toMatch(/background-color:\s*var\(--ab-bg-panel\)/);
+    expect(ruleBody(".row-host")).toMatch(/min-height:\s*var\(--ab-row-h-host\)/);
+    expect(ruleBody(".row-host")).toMatch(/flex-wrap:\s*wrap/);
+    expect(ruleBody(".sb-host-block > :not(.row-host, .host-actions)")).toMatch(/grid-column:\s*1 \/ -1/);
     expect(ruleBody(".sb-list")).toMatch(/padding:\s*0;/);
   });
   // Status display spec 2026-11-14 §2: every host card shows its host
@@ -571,57 +570,24 @@ describe("sidebar v2 (UI v2 spec §7)", () => {
       .map((m) => m[1].trim());
     expect(hiding).toEqual([]);
   });
-  it("session row: 26 px, indent 34 px, selection in the accent tint", () => {
+  it("keeps the indent shallow and highlights the entire selected row", () => {
     const row = ruleBody(".row-session");
     expect(row).toMatch(/height:\s*var\(--ab-row-h-session\)/);
-    expect(row).toMatch(/padding-left:\s*34px/);
-    expect(ruleBody('.row-session[aria-current="true"]')).toMatch(/background-color:\s*var\(--ab-accent-soft\)/);
+    expect(row).toMatch(/padding-left:\s*18px/);
+    expect(ruleBody('.sb-session-row:has(.row-session[aria-current="true"])')).toMatch(/background-color:\s*var\(--ab-accent-soft\)/);
   });
-  it("the chosen session row stays in the primary colour (UI v2 spec §7.4); .sb-session-row sets no color of its own", () => {
-    // With a color of its own, .sb-session-row .ab-row.row-session (0,3,0)
-    // would beat .row-session[aria-current="true"] (0,2,0) and keep the
-    // chosen row in the secondary colour. The secondary colour belongs only
-    // to the base rule .row-session.
-    expect(ruleBody(".sb-session-row .ab-row.row-session")).not.toMatch(/color:/);
+  it("distinguishes the current session by text colour", () => {
+    expect(ruleBody(".sb-session-row .row-session")).not.toMatch(/color:/);
     expect(ruleBody(".row-session")).toMatch(/color:\s*var\(--ab-text-secondary\)/);
     expect(ruleBody('.row-session[aria-current="true"]')).toMatch(/color:\s*var\(--ab-text-primary\)/);
   });
-  // The session actions (at most two) lie as icon buttons on the right INSIDE
-  // the row and appear only on selection, focus or hover, through
-  // `visibility`, so that the row does not jump.
-  it("session actions lie hidden in the row and appear on selection, focus or hover", () => {
-    const acts = ruleBody(".session-acts");
-    expect(acts).toMatch(/visibility:\s*hidden/);
-    expect(acts).toMatch(/position:\s*absolute/);
-    expect(
-      ruleBody(
-        '.sb-session-row:hover .session-acts,\n.sb-session-row:focus-within .session-acts,\n.sb-session-row:has(.row-session[aria-current="true"]) .session-acts',
-      ),
-    ).toMatch(/visibility:\s*visible/);
-  });
-
-  // Without action buttons (a closed session of a disconnected host, for
-  // example) `.session-acts` is empty, but the three hover, focus and
-  // selection rules would still hide `.row-meta`, and the state word would
-  // vanish without a replacement. `:has(.session-acts button)` limits the
-  // hiding to rows that have buttons.
-  it("the state word of the session row stays visible when there are no action buttons", () => {
-    expect(
-      ruleBody(
-        '.sb-session-row:hover:has(.session-acts button) .row-meta,\n.sb-session-row:focus-within:has(.session-acts button) .row-meta,\n.sb-session-row:has(.row-session[aria-current="true"]):has(.session-acts button) .row-meta',
-      ),
-    ).toMatch(/visibility:\s*hidden/);
-  });
-
-  // Long session names would run under the transparent action buttons,
-  // because `.session-acts` is positioned absolutely and so takes no width
-  // from `.row-label`: the ellipsis would be computed only against
-  // `.row-meta`. The state word field reserves the width of the two 26 px
-  // buttons here, and the ellipsis of the name ends before it.
-  it("the state word field of the session row reserves the width of the action buttons", () => {
-    const meta = ruleBody(".sb-session-row .row-meta");
-    expect(meta).toMatch(/min-width:\s*calc\(2 \* var\(--ab-row-h-session\) \+ 2px\)/);
-    expect(meta).toMatch(/justify-content:\s*flex-end/);
+  it("reserves one menu target beside the row without overlaying its text", () => {
+    const trigger = ruleBody(".session-menu-btn");
+    expect(trigger).toMatch(/width:\s*var\(--ab-row-h-session\)/);
+    expect(trigger).toMatch(/flex:\s*none/);
+    expect(trigger).not.toMatch(/position:\s*absolute/);
+    expect(ruleBody(".sb-session-row")).toMatch(/display:\s*flex/);
+    expect(ruleBody(".sb-session-row .row-session")).toMatch(/min-width:\s*0/);
   });
 
   it("status pill (M1.2 addendum of the UI v2 spec): 18 px high, pill radius, step 11/14 semibold", () => {
@@ -635,21 +601,19 @@ describe("sidebar v2 (UI v2 spec §7)", () => {
   it("inner focus ring on host and session rows (UI v2 spec §6, item 9)", () => {
     expect(ruleBody(".row-host:focus-visible,\n.row-session:focus-visible")).toMatch(/outline-offset:\s*-2px/);
   });
-  it("waiting lane (grid spec 2026-10-19 §7): row 38 px, head and \"+n more\" as high as a session row, inner focus ring", () => {
+  it("uses the lane and session heights and keeps focus rings inside the list", () => {
     expect(tokenBlock(":root")["--ab-row-h-lane"]).toBe("38px");
     expect(ruleBody(".row-lane")).toMatch(/height:\s*var\(--ab-row-h-lane\)/);
     expect(ruleBody(".sb-lane-head")).toMatch(/height:\s*var\(--ab-row-h-session\)/);
     expect(ruleBody(".row-lane-more")).toMatch(/height:\s*var\(--ab-row-h-session\)/);
-    expect(ruleBody(".row-lane--finished")).toMatch(/height:\s*var\(--ab-row-h-session\)/);
+    expect(ruleBody(".row-lane-detail")).toMatch(/display:\s*flex/);
     expect(ruleBody(".row-lane:focus-visible,\n.row-lane-more:focus-visible,\n.sb-lane-clear:focus-visible")).toMatch(/outline-offset:\s*-2px/);
   });
-  it("waiting lane: its divider lies one host card gap above the first card, not on its edge", () => {
-    const cardGap = ruleBody(".sb-host-block").match(/margin:\s*0 0 (var\(--ab-space-\d+\));/)?.[1];
-    const laneGap = ruleBody(".sb-lane").match(/margin-bottom:\s*(var\(--ab-space-\d+\));/)?.[1];
-    expect(cardGap).toBeDefined();
-    expect(laneGap).toBe(cardGap);
+  it("keeps the inbox separate from the hosts with a single gap", () => {
+    expect(ruleBody(".sb-lane + .sb-host-block")).toMatch(/margin-top:\s*var\(--ab-space-4\)/);
+    expect(ruleBody(".sb-host-block + .sb-host-block")).toMatch(/border-top:/);
   });
-  it("title, waiting time, reason and \"+n more\" of the waiting lane use the small UI font (UI v2 spec §6, item 1)", () => {
+  it("title, waiting time, reason and \"Show all\" of the waiting lane use the small UI font (UI v2 spec §6, item 1)", () => {
     const small = [...code.matchAll(/([^{}]+)\{\s*font-family:\s*var\(--ab-font-ui-small\);\s*\}/g)].flatMap((rule) =>
       splitSelectors(rule[1]),
     );
@@ -813,8 +777,8 @@ describe("resize handle and width of the sidebar (UX spec §7.8)", () => {
     expect(ruleBody(".theme-cards")).toMatch(/grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\);/);
     expect(css).toMatch(/html\.compact \.theme-cards \{\s*grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\);/);
   });
-  it("Reload sessions is a square row button of the toolbar", () => {
-    const button = ruleBody(".host-icon-btn");
+  it("uses square targets for New session and More actions", () => {
+    const button = ruleBody(".host-icon-btn,\n.host-menu-btn");
     expect(button).toMatch(/width:\s*var\(--ab-row-btn-h\);/);
     expect(button).toMatch(/padding:\s*0;/);
   });
@@ -1039,17 +1003,10 @@ describe("compact view: hit areas, dialogs and banner", () => {
     expect(base).toMatch(/max-width:\s*480px;/);
   });
 
-  it("in the compact view the session actions are always in the row, after the state word", () => {
-    const row = ruleBody("#app.compact .sb-session-row");
-    expect(row).toMatch(/display:\s*flex;/);
-    // The confirmation before ending a session (full width) wraps below.
-    expect(row).toMatch(/flex-wrap:\s*wrap;/);
-    const acts = ruleBody("#app.compact .sb-session-row .session-acts");
-    expect(acts).toMatch(/position:\s*static;/);
-    expect(acts).toMatch(/visibility:\s*visible;/);
-    const meta = ruleBody("#app.compact .sb-session-row .row-meta");
-    expect(meta).toMatch(/visibility:\s*visible;/);
-    expect(meta).toMatch(/min-width:\s*0;/);
+  it("keeps the menu visible in the drawer and gives waiting rows the full touch target", () => {
+    const drawer = ruleBody("#app.compact .sidebar");
+    expect(drawer).toMatch(/--ab-session-menu-opacity:\s*1;/);
+    expect(drawer).toMatch(/--ab-row-h-lane:\s*var\(--ab-touch-target\);/);
   });
 
   it("hit areas: 40 px in the drawer, the head bar, the dialog head, the settings and the banner; the tile head does not grow", () => {
@@ -1424,7 +1381,7 @@ describe("accessibility and look (UX spec §11)", () => {
     it("the selection of tab, session, icon rail host, quick open row, theme card and folder row as a dashed outline in Highlight", () => {
       const chosen = blockRule(
         block(),
-        ':where(.settings-tab[aria-selected="true"], .row-session[aria-current="true"], .sb-rail-host[aria-current="true"], .quick-open-option[aria-selected="true"], .theme-card:has(input:checked), .dir-row[aria-current="true"])',
+        ':where(.settings-tab[aria-selected="true"], .row-session[aria-current="true"], .row-lane[aria-current="true"], .sb-rail-host[aria-current="true"], .quick-open-option[aria-selected="true"], .theme-card:has(input:checked), .dir-row[aria-current="true"])',
       );
       expect(chosen).toMatch(/outline:\s*var\(--ab-focus-w\) dashed Highlight;/);
       expect(chosen).toMatch(/outline-offset:\s*-2px;/);
@@ -1544,41 +1501,22 @@ describe("status display (status display spec 2026-11-14)", () => {
     expect(tokenBlock(":root")["--ab-space-1"]).toBe("2px");
   });
 
-  it("the row of the focused tile keeps the sign of its status beside the buttons", () => {
-    const current = '.sb-session-row:has(.row-session[aria-current="true"]):has(.session-acts button)';
-    const meta = code.slice(code.lastIndexOf(`${current} .row-meta {`));
-    expect(meta.slice(0, meta.indexOf("}"))).toMatch(/visibility:\s*visible;/);
-    expect(meta.slice(0, meta.indexOf("}"))).toMatch(/padding-right:\s*calc\(var\(--ab-row-h-session\) \+ var\(--ab-space-1\)\);/);
-    expect(ruleBody(`${current.replace("button)", "button:nth-child(2))")} .row-meta`)).toMatch(
-      /padding-right:\s*calc\(2 \* var\(--ab-row-h-session\) \+ var\(--ab-space-2\)\);/,
-    );
-    // The word stays for the screen reader; only the eye does not see it.
-    const word = ruleBody(`${current} .st-word`);
-    expect(word).toMatch(/clip:\s*rect\(0, 0, 0, 0\);/);
-    expect(word).not.toMatch(/display:\s*none/);
-    // Under the pointer the space still belongs entirely to the buttons.
-    expect(code).toMatch(/\.sb-session-row:hover:has\(\.session-acts button\) \.row-meta,[^{]*\{\s*visibility:\s*hidden;/);
+  it("keeps the full status available on hover, focus and selection", () => {
+    expect(code).not.toMatch(/\.sb-session-row[^{}]*\.(row-meta|st-word)\s*\{[^}]*\b(hidden|none)\b/);
+    const menu = ruleBody('  .sb-session-row:not(:hover, :focus-within, :has([aria-current="true"])) .session-menu-btn[aria-expanded="false"]');
+    expect(menu).toMatch(/opacity:\s*var\(--ab-session-menu-opacity, 0\)/);
   });
 
-  // In the compact view the buttons come after the pill, so it keeps its word.
-  it("in the compact view this row keeps the whole pill too", () => {
-    expect(ruleBody("#app.compact .sb-session-row .row-meta")).toMatch(/padding-right:\s*0;/);
-    const word = ruleBody("#app.compact .sb-session-row .st-word");
-    expect(word).toMatch(/position:\s*static;/);
-    expect(word).toMatch(/width:\s*auto;/);
-    expect(word).toMatch(/clip:\s*auto;/);
-    expect(ruleBody("#app.compact .sb-session-row .st")).toMatch(/padding:\s*0 var\(--ab-space-3\) 0 var\(--ab-space-1\);/);
-  });
-
-  it("the waiting lane is a card with a tinted head", () => {
-    const lane = ruleBody(".sb-lane");
-    expect(lane).toMatch(/background-color:\s*var\(--ab-bg-card\);/);
-    expect(lane).toMatch(/border:\s*var\(--ab-border-w\) solid var\(--ab-line\);/);
-    expect(lane).toMatch(/border-radius:\s*var\(--ab-radius-md\);/);
-    // No overflow: the focus ring of the rows must not be clipped.
-    expect(lane).not.toMatch(/overflow/);
-    const head = ruleBody(".sb-lane-head");
-    expect(head).toMatch(/background-color:\s*var\(--ab-warn-bg\);/);
+  it("pins the waiting count on an opaque background above host actions", () => {
+    const pin = ruleBody(".sb-lane-pin");
+    expect(pin).toMatch(/position:\s*sticky;/);
+    expect(pin).toMatch(/top:\s*0;/);
+    expect(pin).toMatch(/height:\s*var\(--ab-lane-head-h\);/);
+    expect(pin).toMatch(/background-color:\s*var\(--ab-bg-panel\);/);
+    const head = ruleBody("button.sb-lane-head");
+    expect(head).toContain("var(--ab-warn-bg)");
+    expect(ruleBody(".row-host,\n.host-actions")).toContain("var(--ab-waiting-offset, 0px)");
+    expect(ruleBody(".sb-list:has(.sb-lane-pin)")).toContain("scroll-padding-top: var(--ab-waiting-offset)");
     expect(head).toMatch(/color:\s*var\(--ab-warn\);/);
     expect(head).not.toMatch(/text-transform/);
     const count = ruleBody(".sb-lane-count");
@@ -1587,29 +1525,19 @@ describe("status display (status display spec 2026-11-14)", () => {
     expect(count).toMatch(/font-variant-numeric:\s*tabular-nums;/);
   });
 
-  // In a narrow sidebar the shortcut drops out, not the title.
-  it("in the head of the lane the shortcut wraps and is cut off; title and count stay", () => {
-    const head = ruleBody(".sb-lane-head");
-    expect(head).toMatch(/flex-wrap:\s*wrap;/);
-    expect(head).toMatch(/align-content:\s*flex-start;/);
-    expect(head).toMatch(/height:\s*var\(--ab-row-h-session\);/);
-    expect(head).toMatch(/overflow:\s*hidden;/);
-    expect(ruleBody(".sb-lane-head::before")).toMatch(/height:\s*var\(--ab-row-h-session\);/);
+  it("keeps Next on one line and marks the active waiting row", () => {
     expect(ruleBody(".sb-lane-title")).toMatch(/white-space:\s*nowrap;/);
+    expect(ruleBody(".sb-lane-next")).toMatch(/margin-left:\s*auto;/);
     expect(ruleBody(".sb-lane-title")).toMatch(/flex:\s*none;/);
-    expect(ruleBody(".sb-lane-head kbd")).toMatch(/margin-left:\s*auto;/);
+    expect(ruleBody(".sb-lane-next")).toMatch(/min-width:\s*min-content;/);
+    expect(ruleBody(".sb-lane-next")).toMatch(/flex-wrap:\s*wrap;/);
+    expect(ruleBody('.row-lane[aria-current="true"]')).toContain("var(--ab-accent-soft)");
+    expect(mediaBlock("(forced-colors: active)")).toContain('.row-lane[aria-current="true"]');
   });
 
-  it("in the host toolbar only the connection button has a border; when connected it shows the colour of Online", () => {
+  it("keeps icon buttons quiet, with a frame around Connect", () => {
     expect(ruleBody(".host-icon-btn,\n.host-menu-btn")).toMatch(/border-color:\s*transparent;/);
-    const connected = ruleBody(".host-action-btn--connected");
-    expect(connected).toMatch(/border-color:\s*var\(--ab-ok\);/);
-    expect(connected).toMatch(/color:\s*var\(--ab-ok\);/);
-    // Under the pointer the word stays green and the surface is that of all
-    // toolbar buttons: no filled green button that closes terminals.
-    const hover = ruleBody(".host-action-btn--connected:not(:disabled):hover");
-    expect(hover).toMatch(/color:\s*var\(--ab-ok\);/);
-    expect(hover).not.toMatch(/background/);
+    expect(ruleBody(".host-action-btn")).toMatch(/border:\s*var\(--ab-border-w\) solid var\(--ab-line-strong\);/);
     expect(ruleBody(".host-action-btn:not(:disabled):hover")).toMatch(/background-color:\s*var\(--ab-bg-hover\);/);
     // The accent carries no state (colour choice spec 2026-09-14 §2), and
     // "Connect" is quiet.

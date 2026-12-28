@@ -21,11 +21,10 @@
 
 import { AppState, isOpenable, sessionKeyOf, socketOf, type Host, type NewSessionBlock, type Session, type SessionSocket } from "../state/app-state";
 import { waitingSessions } from "../state/attention";
-import { createHostMenu } from "./host-menu";
+import { createSidebarMenu } from "./sidebar-menu";
 import { buildCredentialField, type CredentialField } from "./credential-field";
 import { hostIndicator } from "./host-indicator";
 import { mountHostForm, storedAuthChoice, type AuthChoice, type HostFormHandle } from "./host-form";
-import { hostInitials } from "./initials";
 import { appVersion, appVersionLine } from "../version";
 import { icon, type IconName } from "../icons";
 import { buildBrandMark } from "./brand-mark";
@@ -33,7 +32,7 @@ import type { SettingsSectionId } from "./settings-dialog";
 import { titleWithShortcut } from "./shortcut-title";
 import { agentStatusView, buildStatusPill } from "./status-pill";
 import { buildTileNumber } from "./tile-number";
-import { createWaitingLane, openOptions } from "./waiting-lane";
+import { createWaitingLane, openOptions, sessionLabel } from "./waiting-lane";
 import { t, type TranslationKey } from "../i18n/t";
 import { isAndroid } from "../platform";
 
@@ -83,6 +82,24 @@ export function maySameSession(a: KillTarget, b: KillTarget): boolean {
   );
 }
 
+// A list refresh can update a Session in place while a menu or question is
+// open. Keep every known field in a separate snapshot, even across a partial
+// response, so a confirmation cannot silently fall back to the name alone.
+function matchesBinding(binding: KillTarget, row: Session): boolean {
+  const current = killTargetOf(row);
+  if (!maySameSession(binding, current)) return false;
+  binding.sessionId ??= current.sessionId;
+  binding.serverPid ??= current.serverPid;
+  binding.serverStartTime ??= current.serverStartTime;
+  return true;
+}
+
+interface KillRequest {
+  host: Host;
+  key: string;
+  target: KillTarget;
+}
+
 export interface SidebarOptions {
   /** `secret.passphrase` or `secret.password` is set when the user filled in
    * that field in the notice of a failed host (see `buildHostNotice`).
@@ -118,6 +135,7 @@ export interface SidebarOptions {
    * `main.ts`). The brand in the foot opens it on About (sidebar spec
    * 2026-11-14 §3). */
   onOpenSettings: (section?: SettingsSectionId) => void;
+  onQuickOpen(): void;
   /** The button in the foot collapses the sidebar (sidebar spec 2026-11-14
    * §2.1); `main.ts` takes the same path as Ctrl+Shift+B. */
   onCollapse: () => void;
@@ -128,13 +146,15 @@ export interface SidebarOptions {
   /** When each finished session was first seen Idle (spec 2026-12-22 §2), kept
    * in the same place. Without it no session counts as finished. */
   finishedSince?: (key: string) => number | undefined;
+  /** Activate the next waiting session, like the rail and the keyboard shortcut. */
+  onNextWaiting(): void;
   /** "Clear" in the head of the finished sessions. */
   onClearFinished?: () => void;
 }
 
 export interface SidebarHandle {
   dispose(): void;
-  /** Closes an open host menu. `main.ts` calls it on every collapse or
+  /** Closes the current host or session menu. `main.ts` calls it on every collapse or
    * expand of the sidebar (`setSidebarCollapsed`) and before Ctrl+Shift+E
    * moves the focus into the list. The sidebar cannot notice the collapse
    * itself: the collapse only toggles a class on `#app` and sends no state
@@ -217,20 +237,6 @@ function appendIconBox(button: HTMLButtonElement, iconName: IconName): void {
   button.appendChild(box);
 }
 
-/** Labels an icon button: the glyph, and the name in `title` AND as visually
- * hidden text, so that `textContent` and the screen reader still get the
- * label (UI v2 spec §13.2). For the icon buttons of the session row
- * (`buildActionButton`) and "Reload sessions" in the host toolbar
- * (`buildReloadButton`). */
-function appendIconLabel(button: HTMLButtonElement, label: string, iconName: IconName): void {
-  button.title = label;
-  appendIconBox(button, iconName);
-  const text = document.createElement("span");
-  text.className = "ab-visually-hidden";
-  text.textContent = label;
-  button.appendChild(text);
-}
-
 /** A locked input is a state of its OWN with its own shape (a triangle, not
  * the small dot of an open or a not opened session), not just a coloured
  * variant of "open" (design system §8.4). That is why it wins over
@@ -255,6 +261,10 @@ function sessionIndicator(session: Session, hostReconnecting = false): { cls: st
     : { cls: "ind ind-closed", label: t("sidebar.state.sessionClosed") };
 }
 
+function canEndSession(host: Host, session: Session): boolean {
+  return host.state === "connected" && socketOf(session) !== "default";
+}
+
 export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOptions): SidebarHandle {
   let disposed = false;
   el.replaceChildren();
@@ -268,8 +278,18 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
   heading.textContent = t("sidebar.heading");
   head.appendChild(heading);
 
-  // The Add button sits IN THE HEAD, between heading and gear (UI v2 spec
-  // §7.2); the brand is in the foot.
+  const search = document.createElement("button");
+  search.type = "button";
+  search.className = "sb-head-btn sb-search";
+  search.title = titleWithShortcut(t("quickOpen.inputLabel"), "quickOpen");
+  search.setAttribute("aria-label", t("quickOpen.inputLabel"));
+  search.dataset.focusKey = focusKey("head", "", "search");
+  search.appendChild(icon("search"));
+  search.addEventListener("click", () => {
+    if (!disposed) opts.onQuickOpen();
+  });
+  head.appendChild(search);
+
   const addButton = document.createElement("button");
   addButton.type = "button";
   addButton.className = "sb-btn";
@@ -297,7 +317,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
 
   const settingsButton = document.createElement("button");
   settingsButton.type = "button";
-  settingsButton.className = "sb-head-btn";
+  settingsButton.className = "sb-head-btn sb-settings";
   // An icon without text, hence `title` AND `aria-label` (design system §9,
   // rule 11; UI v2 spec §13.2). The tooltip names the shortcut from the
   // active table, Ctrl+, by default (UX spec §8.4).
@@ -327,6 +347,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     isCurrent: (h, s) => state.isSessionStatusCurrent(h.id, s.name, socketOf(s)),
     waitingSince: (key) => opts.waitingSince?.(key),
     finishedSince: (key) => opts.finishedSince?.(key),
+    onNextWaiting: opts.onNextWaiting,
     onClearFinished: () => {
       if (!disposed) opts.onClearFinished?.();
     },
@@ -385,19 +406,12 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
 
   el.appendChild(root);
 
-  const hostMenu = createHostMenu({
-    root, list,
-    isDisposed: () => disposed,
-    hasHost: (id) => state.hosts.some((host) => host.id === id),
-    buttonKey: (id) => focusKey("host", id, "more"),
-    onEdit: (id) => opts.onEditHost(id),
-    onRequestRemoval(hostId) {
-      pendingRemoveHostId = hostId;
-      render();
-      focusConfirmCancel(hostId);
-    },
-  });
-  const { openMenu, closeMenu, moreButtonFor } = hostMenu;
+  const sidebarMenu = createSidebarMenu({ root, list, isDisposed: () => disposed, focusKey, findByKey });
+  const { closeMenu, buildMenuItem } = sidebarMenu;
+
+  function moreButtonFor(hostId: string): HTMLElement | null {
+    return findByKey(focusKey("host", hostId, "more"));
+  }
 
   const controlEditors = new Map<string, { runtimeId: string | null; root: HTMLElement; handle: HostFormHandle }>();
 
@@ -431,9 +445,84 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     if (takeFocus) root.querySelector<HTMLSelectElement>("select")?.focus();
   }
 
-  /** ONE button that switches between "Connect" and "Disconnect" instead of
-   * two visible at once: `host.state` decides the action, and no state
-   * allows both. */
+  function appendHostCommands(menu: HTMLElement, host: Host): void {
+    const hostId = host.id;
+    menu.setAttribute("aria-label", host.label);
+    if (host.state === "connected") {
+      const reload = buildMenuItem(t("sidebar.action.reload"), () => opts.onReloadSessions(hostId));
+      if (state.controlForHost(hostId).state !== "ready") reload.setAttribute("aria-disabled", "true");
+      menu.appendChild(reload);
+    }
+    menu.appendChild(
+      buildMenuItem(t("sidebar.action.editEllipsis"), () => opts.onEditHost(hostId)),
+    );
+    const separator = document.createElement("div");
+    separator.className = "sb-menu-separator";
+    separator.setAttribute("role", "separator");
+    menu.appendChild(separator);
+    if (host.state === "connected") {
+      menu.appendChild(buildMenuItem(t("sidebar.action.disconnect"), () => opts.onDisconnectHost(hostId)));
+    }
+    menu.appendChild(
+      buildMenuItem(t("sidebar.action.removeEllipsis"), () => {
+        // The ellipsis in the name is a promise: the item asks before it
+        // acts. It is kept here: the item opens the confirmation bar, and
+        // only that bar's "Remove" button calls `opts.onRemoveHost`.
+        pendingRemoveHostId = hostId;
+        render();
+        // The focus goes to "Cancel", the one exception to the rule that a
+        // closing menu gives the focus back to the `⋯` button.
+        // `buildMenuItem` moved the focus to that button BEFORE this
+        // function runs; without this step it would stay on it, and the
+        // question could not be answered by keyboard.
+        focusConfirmCancel(hostId);
+      }, "sb-menu-item-danger"),
+    );
+  }
+
+  function appendSessionCommands(menu: HTMLElement, host: Host, session: Session, target: KillTarget): void {
+    const key = sessionKeyOf(session);
+    menu.setAttribute("aria-label", t("session.onHost", { session: session.name, host: host.label }));
+    if (session.open) {
+      menu.appendChild(buildMenuItem(t("sidebar.action.closeSession"), () => {
+        opts.onCloseSession(host.id, session.name, socketOf(session));
+      }, "session-close-btn"));
+    }
+    // A closed session can still run on the server. Sessions on the default
+    // socket belong to tmux and must never offer the destructive command.
+    if (canEndSession(host, session)) {
+      menu.appendChild(buildMenuItem(t("sidebar.action.killSession"), () => {
+        pendingKill = { host, key, target };
+        render();
+        focusByKey(focusKey("confirm", key, "cancel"));
+      }, "session-kill-btn sb-menu-item-danger"));
+    }
+  }
+
+  function openMenu(host: Host, session?: Session, focusWhich: "first" | "last" = "first"): void {
+    const { id: hostId, label, hostname, port, user, runtimeId, state: connection } = host;
+    const control = state.controlForHost(hostId).state;
+    const sessionKey = session && sessionKeyOf(session);
+    const binding = session && killTargetOf(session);
+    const open = session?.open;
+    const anchor = sessionKey ? focusKey("session", sessionKey, "more") : focusKey("host", hostId, "more");
+    sidebarMenu.open({
+      hostId, anchor, sessionKey,
+      isCurrent() {
+        const live = state.hosts.find((h) => h.id === hostId);
+        if (live !== host || live.hostname !== hostname || live.port !== port || live.user !== user) return false;
+        if (live.runtimeId !== runtimeId || live.state !== connection || live.label !== label) return false;
+        if (!sessionKey || !binding) return state.controlForHost(hostId).state === control;
+        const row = live.sessions.find((s) => sessionKeyOf(s) === sessionKey);
+        return !!row && row.open === open && matchesBinding(binding, row);
+      },
+    }, (menu) => {
+      if (session && binding) appendSessionCommands(menu, host, session, binding);
+      else appendHostCommands(menu, host);
+    }, focusWhich);
+  }
+
+  /** Connecting hosts can be stopped even before the handshake completes. */
   function buildConnectToggle(host: Host): HTMLButtonElement {
     const button = document.createElement("button");
     button.type = "button";
@@ -444,77 +533,30 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     // `toggle`, NOT `connect` or `disconnect` (see `focusKey`): the key has to
     // survive the change of the label.
     button.dataset.focusKey = focusKey("host", host.id, "toggle");
-    const connectedOrConnecting = host.state === "connected" || host.state === "connecting";
-    button.textContent = connectedOrConnecting
+    const connecting = host.state === "connecting";
+    button.textContent = connecting
       ? t("sidebar.action.disconnect")
       : t("sidebar.action.connect");
-    // While the host is connected, the button has border and text in the
-    // colour of "Online" (status display spec 2026-11-14 §2): it lights up in
-    // exactly the state in which `hostIndicator` draws the green dot. While
-    // connecting it says "Disconnect" already but does not light up yet;
-    // "Connect" is a quiet button.
-    if (host.state === "connected") button.classList.add("host-action-btn--connected");
     button.addEventListener("click", () => {
       if (disposed) return;
-      if (connectedOrConnecting) opts.onDisconnectHost(host.id);
+      if (connecting) opts.onDisconnectHost(host.id);
       else opts.onConnectHost(host.id);
     });
     return button;
   }
 
-  /** An icon button of the session row, labelled through `appendIconLabel`.
-   * It does NOT carry the class `host-action-btn`: it sits in
-   * `.session-acts` and is looked for there. The buttons of the host toolbar
-   * come from `buildConnectToggle`, `buildNewSessionButton`,
-   * `buildReloadButton` and `buildMoreButton`. */
-  function buildActionButton(
-    label: string,
-    focusKeyValue: string,
-    onClick: () => void,
-    extraClass: string,
-    iconName: IconName,
-  ): HTMLButtonElement {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.dataset.focusKey = focusKeyValue;
-    button.className = `${extraClass} btn btn--text btn--row session-icon-btn`;
-    appendIconLabel(button, label, iconName);
-    button.addEventListener("click", () => {
-      if (!disposed) onClick();
-    });
-    return button;
-  }
-
-  /** Visible buttons plus a menu. What is needed in daily use stays visible:
-   * the connection toggle, "New session" and "Reload sessions" (UX spec
-   * §7.8), the last two as icon buttons. The `⋯` menu has what is used
-   * rarely (Edit, Remove).
-   *
-   * A `<div>` of its own NEXT TO the host row, never inside it: a `<button>`
-   * inside a `<button>` is invalid, and the keyboard focus could not reach it
-   * properly. */
+  /** The primary action and the menu sit beside the disclosure button. */
   function buildHostActions(host: Host): HTMLElement {
     const actions = document.createElement("div");
     actions.className = "host-actions";
-    actions.appendChild(buildConnectToggle(host));
-    actions.appendChild(buildNewSessionButton(host));
-    actions.appendChild(buildReloadButton(host));
+    // A failure notice already offers Retry and includes any credentials
+    // entered there. A second Connect button would bypass those fields.
+    if (host.state === "connected") actions.appendChild(buildNewSessionButton(host));
+    else if (host.state !== "failed" || isReconnecting(host)) actions.appendChild(buildConnectToggle(host));
     actions.appendChild(buildMoreButton(host));
     return actions;
   }
 
-  /** "New session" is an icon button `plus`: only so do the toggle, "New
-   * session", "Reload sessions" and `⋯` fit in one line, from a sidebar of
-   * 208 px on (UX spec §7.8). The name is in `aria-label`; the tooltip
-   * names the shortcut from the active table (UX spec §8.4), even though
-   * Ctrl+Shift+N takes the host of the focused tile first (UX spec §7.9).
-   *
-   * A new session needs a live connection, so the button is natively
-   * `disabled` without one (UI v2 spec §11.2): the refusal belongs on the
-   * button, not in an error message behind it. The guards in `main.ts` stay
-   * (`onNewSession`, and `createSession` at submit): Ctrl+Shift+N does not go
-   * through this button, and the connection can drop between opening the
-   * dialog and submitting it. */
   function buildNewSessionButton(host: Host): HTMLButtonElement {
     const label = t("sidebar.action.newSession");
     const button = document.createElement("button");
@@ -531,12 +573,11 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     // The box of the session list says why.
     const block = state.newSessionBlock(host.id);
     if (block) button.title = t(NEW_SESSION_BLOCKED_TITLE[block]);
-    button.disabled = host.state !== "connected";
     // On a connected host the block has a reason worth hearing, so the button
     // stays focusable (`aria-disabled` instead of `disabled`, as the stepper
     // in settings-terminal.ts): the arrow keys reach it, and the reason is
     // its description. `title` alone reaches only the pointer.
-    const blocked = block !== null && !button.disabled;
+    const blocked = block !== null;
     if (blocked) {
       button.setAttribute("aria-disabled", "true");
       const reason = document.createElement("span");
@@ -554,65 +595,37 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     return button;
   }
 
-  /** "Reload sessions" is an icon button `refresh-cw` in the toolbar, before
-   * the `⋯`, not a menu item (UX spec §7.8). Shape and roving as its
-   * neighbours (`host-action-btn`, square through `host-icon-btn`), labelled
-   * like the icon buttons of the session row. The tooltip is the bare name:
-   * the action has no shortcut (UX spec §8.4).
-   *
-   * Usable only on a connected host, like "New session" next to it: the click
-   * would do nothing otherwise, since `refreshSessions`
-   * (`state/session-lists.ts`) sends no request for a host without a
-   * connection; that check stays as a second guard. Also disabled while the
-   * control connection is not ready (UX spec §7.8): the reload would fail on
-   * it, and its quiet line or box already says that the list is not keeping
-   * up. */
-  function buildReloadButton(host: Host): HTMLButtonElement {
+  function buildMoreButton(host: Host, session?: Session): HTMLButtonElement {
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "host-action-btn host-icon-btn";
-    // ALWAYS `-1`, see `buildConnectToggle`.
+    button.className = session ? "session-menu-btn" : "host-action-btn host-menu-btn";
     button.tabIndex = -1;
-    button.dataset.focusKey = focusKey("host", host.id, "reload");
-    appendIconLabel(button, t("sidebar.action.reload"), "refresh-cw");
-    button.disabled = host.state !== "connected" || state.controlForHost(host.id).state !== "ready";
-    button.addEventListener("click", () => {
-      if (!disposed) opts.onReloadSessions(host.id);
-    });
-    return button;
-  }
-
-  /** The `⋯` button. `⋯` is an ornament, not text: the accessible name comes
-   * from i18n, and the glyph is `aria-hidden` (the same pattern as the `+` of
-   * the "Add host" button in the head). */
-  function buildMoreButton(host: Host): HTMLButtonElement {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "host-action-btn host-menu-btn";
-    // ALWAYS `-1`, see `buildConnectToggle`.
-    button.tabIndex = -1;
-    button.dataset.focusKey = focusKey("host", host.id, "more");
-    button.setAttribute("aria-label", t("sidebar.action.more"));
-    button.title = t("sidebar.action.more");
+    const key = session ? focusKey("session", sessionKeyOf(session), "more") : focusKey("host", host.id, "more");
+    button.dataset.focusKey = key;
+    const label = session
+      ? t("sidebar.action.sessionActions", { session: session.name, host: host.label })
+      : t("sidebar.action.more");
+    button.setAttribute("aria-label", label);
+    button.title = label;
     button.setAttribute("aria-haspopup", "menu");
-    button.setAttribute("aria-expanded", String(hostMenu.isOpen(host.id)));
+    button.setAttribute("aria-expanded", String(sidebarMenu.isOpen(key)));
     const glyph = document.createElement("span");
     glyph.setAttribute("aria-hidden", "true");
     glyph.textContent = "⋯";
     button.appendChild(glyph);
     button.addEventListener("click", () => {
       if (disposed) return;
-      if (hostMenu.isOpen(host.id)) closeMenu();
-      else openMenu(host.id);
+      if (sidebarMenu.isOpen(key)) closeMenu();
+      else openMenu(host, session);
     });
     button.addEventListener("keydown", (event) => {
       if (disposed) return;
       if (event.key === "ArrowDown") {
         event.preventDefault();
-        openMenu(host.id, "first");
+        openMenu(host, session, "first");
       } else if (event.key === "ArrowUp") {
         event.preventDefault();
-        openMenu(host.id, "last");
+        openMenu(host, session, "last");
       }
     });
     return button;
@@ -634,41 +647,12 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
    * to "Add host", and empties the set afterwards. */
   const removalsAwaitingRender = new Set<string>();
 
-  /** The session key whose "End session" question is open. At most one, for
-   * the same reason as above. */
-  let pendingKillKey: string | null = null;
-  /** The session the open question is about. The key alone is only the
-   * name. */
-  let pendingKillTarget: KillTarget | null = null;
+  let pendingKill: KillRequest | null = null;
 
-  /** Focuses an element that MAY be a session action. The detour is needed
-   * because `.session-acts` is hidden with `visibility: hidden` while the row
-   * is neither selected nor hovered nor has the focus (except in the compact
-   * view, where it is always visible), and a browser
-   * focuses nothing under `visibility: hidden`. Both paths that focus one of
-   * these buttons by script (`closeKillConfirm` and the focus restore in
-   * `render()`) start with NO focus in the row: the `render()` before them
-   * removed the old node, and the focus is on <body>. The call would do
-   * nothing, and the user who was just working by keyboard would be left on
-   * <body>, where the next Tab starts at the top of the document.
-   *
-   * Focusing the ROW first turns on `:focus-within` and with it the
-   * visibility; the second call then reaches a visible element. Should it
-   * fail anyway, the focus at least stays on the row.
-   *
-   * jsdom applies neither `:focus-within` nor that focus rule, so the direct
-   * call would already work there: no test here covers this detour, only a
-   * check in the real window.
-   *
-   * A host's toolbar is always visible (status display spec 2026-11-14 §2)
-   * and needs no detour. Going through the host row, as for the session row,
-   * would drag the list's pointer along, and the pointer may stay on a
-   * session row (see the toolbar's `focusin` sync). */
-  function focusSessionAction(node: HTMLElement): void {
-    if (node.closest(".session-acts")) {
-      node.closest(".sb-session-row")?.querySelector<HTMLElement>(".ab-row")?.focus();
-    }
-    node.focus();
+  function currentKillSession({ host, key, target }: KillRequest): Session | undefined {
+    if (!state.hosts.includes(host) || replacesTarget(host)) return;
+    const row = host.sessions.find((s) => sessionKeyOf(s) === key);
+    if (row && canEndSession(host, row) && matchesBinding(target, row)) return row;
   }
 
   /** The element with this key in the list, else `null`. */
@@ -691,16 +675,15 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
    * `.host-confirm-remove`. A reference is never any good here: the
    * `render()` right before has just rebuilt the node. */
   function focusByKey(wanted: string): void {
-    const node = findByKey(wanted);
-    if (node) focusSessionAction(node);
+    findByKey(wanted)?.focus();
   }
 
   /** Closes the question and gives the focus back to the button it came
    * from, the same pattern as `closeRemoveConfirm`. */
   function closeKillConfirm(key: string): void {
-    pendingKillKey = null;
+    pendingKill = null;
     render();
-    focusByKey(focusKey("session", key, "kill"));
+    focusByKey(focusKey("session", key, "more"));
   }
 
   /** Through the VALUE of the key, like `moreButtonFor`, and only AFTER the
@@ -951,7 +934,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
   // Each notice (connection, session list, control) shows a title, at most
   // two lines of message and its buttons; "Details" expands the full message
   // and "Copy diagnostics". Expanded is display state only, like
-  // `pendingKillKey`, and has to survive the redraw on every change of state.
+  // `pendingKill`, and has to survive the redraw on every change of state.
   // A notice that disappears starts collapsed again the next time (`render()`
   // cleans up).
   const expandedNotices = new Set<string>();
@@ -1349,9 +1332,6 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     row.dataset.sessionKey = key;
     row.dataset.focusKey = focusKey("session", key, "row");
 
-    // The shape on the left in the 14 px box (right-aligned under the
-    // initials square, UI v2 spec §7.4), the word on the right in the meta
-    // field, in the slot after the agent's (UI v2 spec §7.6).
     const { cls, label: stateLabel } = sessionIndicator(session, isReconnecting(host));
     const indBox = document.createElement("span");
     indBox.className = "ind-box icon-box icon-box--sm";
@@ -1384,9 +1364,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
         : t("sidebar.session.foreignUnbound", { reason: session.unverified ?? t("sidebar.session.unbound") });
     if (!openable) row.setAttribute("aria-disabled", "true");
 
-    const label = document.createElement("span");
-    label.className = "row-label";
-    label.textContent = session.name;
+    const label = sessionLabel(session.name);
     // The sidebar is narrow and `.row-label` cuts the name off with an
     // ellipsis; the native tooltip makes the full name readable again
     // (design system §9, rule 11 allows `title` explicitly). The name covers
@@ -1433,85 +1411,13 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     });
     wrap.appendChild(row);
 
-    // The two actions are in ONE container on the right, over the row
-    // (positioned absolutely, see styles.css; in the compact view it stands
-    // in the row's flow), not next to it. Always
-    // appended, even when it stays empty (a closed session of a disconnected
-    // host, for example): one more condition would save an empty, invisible
-    // `<span>` here and cost a special case in every lookup below.
-    const acts = document.createElement("span");
-    acts.className = "session-acts";
-    const endable = host.state === "connected" && !foreign;
-    // These buttons have the same names on every row, so the group around them
-    // says which session they act on. Not a group around the whole row: a
-    // screen reader would then say the session twice at every step through the
-    // list.
-    if (session.open || endable) {
-      acts.setAttribute("role", "group");
-      acts.setAttribute("aria-label", t("session.onHost", { session: session.name, host: host.label }));
-    }
-    wrap.appendChild(acts);
-
-    if (session.open) {
-      const closeButton = buildActionButton(
-        t("sidebar.action.closeSession"),
-        focusKey("session", key, "close"),
-        () => opts.onCloseSession(host.id, session.name, socketOf(session)),
-        // `session-close-btn` stays because the tests look for it; the role
-        // from the button system (`btn btn--text btn--row`) comes from
-        // `buildActionButton` itself.
-        "session-close-btn",
-        "x",
-      );
-      // It stays usable by keyboard, but NOT as a tab stop of its own: that
-      // would add one per open session. Reached with `→` on the session row;
-      // `←` leads back.
-      closeButton.tabIndex = -1;
-      // The tooltip stays the bare name (`buildActionButton`): Ctrl+Shift+W
-      // closes the focused tile, not the session of this row (UX spec §8.4).
-      acts.appendChild(closeButton);
+    if (session.open || canEndSession(host, session)) {
+      wrap.appendChild(buildMoreButton(host, session));
+      row.setAttribute("aria-keyshortcuts", "ArrowRight");
     }
 
-    // INDEPENDENT of `session.open`, and that is the point: the orphaned
-    // sessions this is about are never open, and they are exactly the ones
-    // the user has to be able to get rid of.
-    //
-    // BUT ONLY on a connected host: `kill_session` needs the runtime ID.
-    // Without this guard the button would also appear on a session row of a
-    // DISCONNECTED host (`onDisconnectHost` does not clear `host.sessions`).
-    // The user would read "This cannot be undone" there, confirm, and get a
-    // sentence about OPENING a session as the answer
-    // (`session.hostNotConnected`), without knowing afterwards whether the
-    // session still runs.
-    //
-    // AFTER the close button: `→` from the row must not land on the
-    // destructive button first. (On a closed session it is the only one and
-    // so has to be the first; there the question alone protects the user.)
-    // Standard-socket spec 2026-10-25 §3: the app never ends a session on
-    // the default socket, so there is no button there (on a bound session
-    // the row's tooltip says to end it in tmux).
-    if (!endable) return wrap;
-
-    const killButton = buildActionButton(
-      t("sidebar.action.killSession"),
-      focusKey("session", key, "kill"),
-      () => {
-        if (disposed) return;
-        // Only open the question. Only its confirm button ends the session,
-        // the same caution as for removing a host.
-        pendingKillKey = key;
-        pendingKillTarget = killTargetOf(session);
-        render();
-        focusByKey(focusKey("confirm", key, "cancel"));
-      },
-      "session-kill-btn",
-      "trash-2",
-    );
-    killButton.tabIndex = -1;
-    acts.appendChild(killButton);
-
-    if (pendingKillKey === key) {
-      wrap.appendChild(buildKillConfirm(host, session));
+    if (pendingKill?.key === key) {
+      wrap.appendChild(buildKillConfirm(pendingKill, session));
     }
 
     return wrap;
@@ -1525,8 +1431,8 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
    * running in it ends. "Close terminal" next to it closes only the view;
    * with both actions side by side in similar words, the destructive one
    * would be the one to misread. */
-  function buildKillConfirm(host: Host, session: Session): HTMLElement {
-    const key = sessionKeyOf(session);
+  function buildKillConfirm(request: KillRequest, session: Session): HTMLElement {
+    const { host, key, target } = request;
     // FIXED IDs without the key in them, and that is not style but the
     // difference between working and not working: `aria-describedby` is a
     // SPACE-SEPARATED list of IDs, and a session name MAY contain spaces.
@@ -1538,7 +1444,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     // `buildRemoveConfirm` may use `host.id`, because its format
     // (`host_<hex>`) CANNOT contain a space; that reason does not hold here.
     // Fixed IDs work because only ONE such question is open at a time anyway
-    // (`pendingKillKey` is a single value).
+    // (`pendingKill` is a single value).
     return buildConfirmBar({
       className: "host-confirm-remove session-confirm-kill",
       questionId: "ab-kill-q",
@@ -1550,11 +1456,12 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
       confirmLabel: t("sidebar.confirmKill.confirm"),
       onCancel: () => closeKillConfirm(key),
       onConfirm: () => {
-        pendingKillKey = null;
-        // With the identity of the session this bar shows: the user confirmed
-        // THIS session, not whichever one has the name by the time of the
-        // kill (`killSession` in main.ts may wait behind another change).
-        opts.onKillSession(host.id, session.name, socketOf(session), killTargetOf(session));
+        // A pointer press defers rendering. Recheck the live row even when
+        // the confirmation bar is still on screen.
+        if (disposed || pendingKill !== request) return;
+        const row = currentKillSession(request);
+        pendingKill = null;
+        if (row) opts.onKillSession(host.id, row.name, socketOf(row), target);
         // The focus goes straight to the HOST ROW, not to the session row.
         // That one would still be there when the call returns
         // (`onKillSession` is asynchronous), but it disappears as soon as the
@@ -1570,7 +1477,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
       // `tabindex="-1"`, the focus would not come back, and the Escape
       // listener is on this bar.
       onTab: () => {
-        pendingKillKey = null;
+        pendingKill = null;
         render();
       },
     });
@@ -1613,15 +1520,6 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     chev.dataset.icon = chevName;
     chev.appendChild(icon(chevName));
     row.appendChild(chev);
-
-    // The initials square: identity only, the same in every state (UI v2 spec
-    // §7.3). `aria-hidden`, because it only abbreviates the name next to it;
-    // read out, it would be a second, cryptic announcement of the same host.
-    const avatar = document.createElement("span");
-    avatar.className = "sb-avatar";
-    avatar.setAttribute("aria-hidden", "true");
-    avatar.textContent = hostInitials(host.label, host.hostname);
-    row.appendChild(avatar);
 
     const label = document.createElement("span");
     label.className = "row-label";
@@ -1685,9 +1583,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
       // notification.
       state.setHostExpanded(host.id, !host.expanded);
     });
-    block.appendChild(row);
-
-    block.appendChild(buildHostActions(host));
+    block.append(row, buildHostActions(host));
 
     // BETWEEN the toolbar and the notice: the question belongs to the action
     // just triggered, the notice to the host's state. A failed host is a
@@ -1778,7 +1674,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
   }
 
   /** The navigable entries of the list in document order: the rows of the
-   * waiting lane with "+n more" and "Clear", the host rows and, for an expanded host,
+   * waiting lane with "Show all" and "Clear", the host rows and, for an expanded host,
    * its session rows. Derived FROM THE DOM, not rebuilt from `state.hosts`:
    * `buildHostBlock` already decides which rows are drawn, and a second
    * definition of the same rule would have to be kept in sync. */
@@ -1830,36 +1726,9 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
 
     const current = active instanceof HTMLElement ? entries.indexOf(active) : -1;
     if (current === -1) {
-      // The focus is in a button, not in a row. The buttons of the session
-      // row still belong here: `→` from the row reaches them, and without a
-      // way back they would be a dead end. The toolbar and the notices are
-      // none of the list's business.
-      //
-      // There are up to TWO buttons (close and kill), and sometimes only
-      // one, hence a model rather than fixed wiring to `.session-close-btn`:
-      // `→` goes to the next button, `←` to the previous one and from the
-      // first back into the row.
-      //
-      // Bounded by `.session-acts`, not by the class `host-action-btn`: the
-      // icon buttons do not carry it (see `buildActionButton`). The bound
-      // MUST stay: the kill question is a child of `.sb-session-row` too and
-      // brings two buttons of its own, with their own two-neighbour model.
-      if (!(active instanceof HTMLElement)) return;
-      const rowWrap = active.closest(".sb-session-row");
-      const actsWrap = active.closest(".session-acts");
-      if (!rowWrap || !actsWrap) return;
-      const buttons = Array.from(actsWrap.querySelectorAll<HTMLElement>("button"));
-      const at = buttons.indexOf(active);
-      if (at === -1) return;
-      if (event.key === "ArrowRight") {
+      if (event.key === "ArrowLeft" && active instanceof HTMLElement && active.matches(".session-menu-btn")) {
         event.preventDefault();
-        buttons[at + 1]?.focus();
-        return;
-      }
-      if (event.key === "ArrowLeft") {
-        event.preventDefault();
-        if (at === 0) rowWrap.querySelector<HTMLElement>(".ab-row")?.focus();
-        else buttons[at - 1]?.focus();
+        active.closest(".sb-session-row")?.querySelector<HTMLElement>(".row-session")?.focus();
       }
       return;
     }
@@ -1873,18 +1742,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
         event.preventDefault();
         const host = hostOfRow(row);
         if (host === null) {
-          // A session row: going in means into the FIRST button.
-          //
-          // On an OPEN session that is "Close terminal": the destructive
-          // button comes after it, so `→` does not land on that one first.
-          // On a closed session "End session…" is the only one and so has to
-          // be the first; the order cannot help there, and only the question
-          // protects the user. NO detour through `focusSessionAction` is
-          // needed here: the row has the focus, so `:focus-within` already
-          // applies, and the actions are visible.
-          row.closest(".sb-session-row")
-            ?.querySelector<HTMLElement>(".session-acts button")
-            ?.focus();
+          row.closest(".sb-session-row")?.querySelector<HTMLButtonElement>(".session-menu-btn")?.click();
         } else if (!host.expanded) {
           // As in the click handler: through AppState; the redraw comes from
           // the notification.
@@ -1946,8 +1804,10 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     if (disposed) return;
     const target = event.target;
     if (!(target instanceof HTMLElement)) return;
-    const row = target.closest<HTMLElement>(".ab-row");
-    if (row === null || !list.contains(row)) return;
+    const row = target.matches(".session-menu-btn")
+      ? target.closest(".sb-session-row")?.querySelector<HTMLElement>(".row-session")
+      : target.closest<HTMLElement>(".ab-row");
+    if (!row || !list.contains(row)) return;
     // `focusSidebar()` (Ctrl+Shift+E) takes the first of
     // `focusableElements(...)` in the list OUTSIDE the waiting lane, and its
     // selector matches `button` whatever the `tabindex`, so the focus lands
@@ -1998,7 +1858,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     // The menu is attached to `root`, not to `list`. Without this line, focus
     // in the menu would make the host of the focused tile the active one
     // instead of the menu's host.
-    const menuHost = hostMenu.focusedHost(active);
+    const menuHost = sidebarMenu.focusedHost(active);
     if (menuHost !== null) return menuHost;
     const focusInList = active instanceof HTMLElement && list.contains(active);
     return focusInList ? owningHostId() : (state.hostIdOfTile(state.focusedTile) ?? owningHostId());
@@ -2141,7 +2001,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
    * nodes back in does not help either. Where a listener calls `render()`
    * itself (the buttons of the questions, the notices), it still redraws at
    * once: the click has arrived by then. What goes through the state or the
-   * lane (expanding or collapsing a host, "+n more") follows a press in the
+   * lane (expanding or collapsing a host, "Show all") follows a press in the
    * next timer. */
   function requestRender(): void {
     if (disposed) return;
@@ -2168,13 +2028,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
    * (`setRovingKey`). */
   let toolbarIndex = 0;
 
-  /** The USABLE buttons of ONE toolbar: the one definition that the roving,
-   * the keyboard listener and the `focusin` sync all follow. "New session"
-   * and "Reload sessions" can be `disabled`, so there are two sets; if one
-   * of the three places counted over the full set and another over this
-   * one, their indices would drift apart, and `←` would get stuck at the `⋯`
-   * button. A disabled button takes no focus, so a tab stop on it would be a
-   * dead end. */
+  /** Keyboard navigation and focus restoration share the same button order. */
   function toolbarButtonsOf(actions: HTMLElement): HTMLElement[] {
     return Array.from(actions.querySelectorAll<HTMLButtonElement>("button")).filter(
       (b) => !b.disabled,
@@ -2236,7 +2090,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
   // enters a toolbar without the list moving, and that is an everyday path:
   // `closeMenu()` gives the focus back to the `⋯` button while the pointer
   // has stayed at ANOTHER host. The next arrow key would then jump into that
-  // host's toolbar, one button away from Connect/Disconnect.
+  // host's toolbar and risk an action on the wrong host.
   list.addEventListener("focusin", (event) => {
     if (disposed) return;
     const target = event.target;
@@ -2268,13 +2122,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     applyListRoving(false);
   });
 
-  // The SECOND keyboard listener on `list`, next to the list's own, and
-  // bounded against it on purpose: that one acts on the rows and on the
-  // buttons in a session row's `.session-acts`; this one ONLY within a
-  // `.host-actions`. The two sets do not overlap (those buttons are in
-  // `.sb-session-row`, never in a toolbar), so no key is used twice. Decided
-  // by the FOCUS, not by `event.target`: the pointer of this toolbar is the
-  // focus.
+  // The toolbar has its own horizontal keyboard navigation.
   list.addEventListener("keydown", (event) => {
     if (disposed) return;
     const active = document.activeElement;
@@ -2322,7 +2170,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     window.clearTimeout(pendingRenderTimer);
     for (const host of state.hosts) {
       if (!replacesTarget(host)) continue;
-      if (hostMenu.isOpen(host.id)) closeMenu(false);
+      if (sidebarMenu.belongsTo(host.id)) closeMenu(false);
       if (pendingRemoveHostId === host.id) pendingRemoveHostId = null;
       if (pendingForgetKeyHostId === host.id) pendingForgetKeyHostId = null;
       closeControlEditor(host.id);
@@ -2358,7 +2206,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
 
     // The same for the kill question, and for the same reason: the session
     // can disappear while the question is open (a "Reload sessions", or
-    // someone else ended it first). If `pendingKillKey` stayed, the question
+    // someone else ended it first). If `pendingKill` stayed, the question
     // would later appear unasked at a NEW session of the same name: an open
     // "This cannot be undone" nobody asked for.
     //
@@ -2366,24 +2214,10 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     // created again with the same name between two lists), and when the host
     // is not connected: then the bar is not shown (the button is missing),
     // and after reconnecting it would come back by itself.
-    if (
-      pendingKillKey !== null &&
-      !state.hosts.some(
-        (h) =>
-          !replacesTarget(h) && h.state === "connected" &&
-          h.sessions.some(
-            (s) =>
-              sessionKeyOf(s) === pendingKillKey &&
-              (pendingKillTarget === null || maySameSession(killTargetOf(s), pendingKillTarget)),
-          ),
-      )
-    ) {
-      pendingKillKey = null;
-      pendingKillTarget = null;
-    }
+    if (pendingKill && !currentKillSession(pendingKill)) pendingKill = null;
 
     const active = document.activeElement;
-    // Rows of the waiting lane and "+n more" are in no host block; they
+    // Rows of the waiting lane and "Show all" are in no host block; they
     // name their host themselves (`data-owner-host-id`, waiting-lane.ts).
     const focusedHostId = active instanceof HTMLElement && list.contains(active)
       ? active.closest(".sb-host-block")?.querySelector<HTMLElement>(".row-host")?.dataset.hostId ??
@@ -2448,11 +2282,6 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
       const target = Array.from(el.querySelectorAll<HTMLElement>("[data-focus-key]")).find(
         (node) => node.dataset.focusKey === keyToRestore,
       );
-      // Through `focusSessionAction`, not directly: a session action is under
-      // `visibility: hidden` while the row is neither selected nor hovered
-      // nor focused. For any other target, a toolbar button included, it is
-      // a plain `focus()` (see there).
-      //
       // `focus()` on a disabled counterpart would do nothing (the host
       // disconnected while "New session" had the focus), and a missing one
       // (its notice or its session is gone) cannot take it; in both cases
@@ -2460,7 +2289,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
       // takes it, or "Add host" after a removal (see the doc comment).
       const usable = target && !target.matches(":disabled") ? target : null;
       const hostRow = !usable && focusedHostId ? findByKey(focusKey("host", focusedHostId, "row")) : null;
-      if (usable) focusSessionAction(usable);
+      if (usable) usable.focus();
       else if (hostRow) hostRow.focus();
       else if (
         focusedHostId && (removalsInFlight.has(focusedHostId) || removalsAwaitingRender.has(focusedHostId)) &&
@@ -2482,7 +2311,7 @@ export function mountSidebar(el: HTMLElement, state: AppState, opts: SidebarOpti
     // `removalsInFlight` counts.
     removalsAwaitingRender.clear();
 
-    hostMenu.syncAnchor();
+    sidebarMenu.syncAnchor();
 
     // `false`: ONLY assign the tab stop again, do NOT focus. The pointer
     // falls on a survivor if need be (otherwise the list would have no tab

@@ -1898,15 +1898,11 @@ export function main(): void {
     // matches every `button` whatever its `tabindex`, so the jump lands on
     // the first host row wherever the list's roving tab stop was; the
     // `focusin` sync in `sidebar.ts` then moves the tab stop there.
-    // With no hosts there yet, the whole sidebar takes the focus: its first
-    // tab stop is the "Add host" button (`.sb-btn`) in the header, which
-    // comes BEFORE the gear there (UI v2 spec §7.2), and that is the wanted
-    // target. The buttons in the footer (brand, collapse) come only after
-    // the header and the list in the document.
+    // With no hosts, go directly to Add host, regardless of the header order.
     const list = elements.sidebar.querySelector<HTMLElement>(".sb-list");
     const target =
       (list && focusableElements(list).find((node) => node.closest(".sb-lane") === null)) ??
-      focusableElements(elements.sidebar)[0];
+      elements.sidebar.querySelector<HTMLButtonElement>(".sb-btn");
     target?.focus();
   }
 
@@ -2093,6 +2089,7 @@ export function main(): void {
     onCloseSession: closeSessionTile,
     onKillSession: killSession,
     onAddHost,
+    onQuickOpen: () => showQuickOpen(),
     onOpenSettings,
     // The button disappears with the sidebar. The focus goes to its
     // counterpart in the icon rail; without the rail into the focused tile,
@@ -2103,6 +2100,7 @@ export function main(): void {
     },
     waitingSince: announcements.waitingSince,
     finishedSince: announcements.finishedSince,
+    onNextWaiting: openNextWaitingSession,
     onClearFinished: announcements.clearFinished,
   });
 

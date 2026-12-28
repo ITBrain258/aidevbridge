@@ -141,7 +141,8 @@ describe("main: control health and inventory, kept apart", () => {
       Array.from(panel.querySelectorAll("button")).find((button) => button.textContent === "Create session")!.click();
     } else {
       const row = () => sessionButton("h1", "s1").closest(".sb-session-row")!;
-      row().querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
+      row().querySelector<HTMLButtonElement>(".session-menu-btn")!.click();
+      document.querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
       row().querySelector<HTMLButtonElement>(".session-confirm-kill .host-confirm-btn-danger")!.click();
     }
     await flush();
@@ -446,7 +447,8 @@ describe("main: recovery and connection lifetime", () => {
 
   async function killNamed(name: string): Promise<void> {
     const row = () => sessionButton("h1", name).closest(".sb-session-row")!;
-    row().querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
+    row().querySelector<HTMLButtonElement>(".session-menu-btn")!.click();
+    document.querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
     row().querySelector<HTMLButtonElement>(".session-confirm-kill .host-confirm-btn-danger")!.click();
     await flush();
   }
@@ -1232,12 +1234,8 @@ describe("main: each connect attempt has its own generation, and an outdated one
 });
 
 describe("main: 'New session' depends on the host state", () => {
-  // The refusal is AT the button, not behind it: `sidebar.ts`
-  // (`buildNewSessionButton`) disables "New session" while the host is not
-  // connected. So the test checks that nothing happens at all. The guard in
-  // `onNewSession` (main.ts) stays: `Ctrl+Shift+N` does not come through the
-  // button, and the connection can drop between opening and submitting the
-  // dialog.
+  // The sidebar only shows "New session" on connected hosts. The guard
+  // in `onNewSession` still covers shortcuts and a later connection loss.
   it("does not offer the session dialog for a host that is not connected", async () => {
     const entry = hostEntry();
     invokeMock.mockImplementation((command: string) => {
@@ -1248,14 +1246,8 @@ describe("main: 'New session' depends on the host state", () => {
     main();
     await flush();
 
-    const button = hostActionButton("h1", "New session");
-    expect(button.disabled).toBe(true);
-    button.click();
-    await flush();
-
+    expect(hostRow("h1").closest(".sb-host-block")!.querySelector('[aria-label="New session"]')).toBeNull();
     expect(document.querySelector(".dialog-panel")).toBeNull();
-    // And not answered with a message after all: a disabled button states
-    // its refusal itself, and a banner next to it would be noise.
     expect(document.querySelector<HTMLElement>(".global-error-banner")?.hidden).toBe(true);
   });
 });

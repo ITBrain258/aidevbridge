@@ -145,12 +145,6 @@
   display: none;
 }
 
-/* The same goes for the shortcut in the header of the waiting lane:
-   Ctrl+Shift+A exists on the phone only with a hardware keyboard. */
-#app.compact .sb-lane-head kbd {
-  display: none;
-}
-
 /* ===== Compact view: hit areas, dialogs and banner ======================
    What lies outside the columns of `#app`, or is sized for a mouse pointer,
    gets its phone shape here. Every rule in this section starts with
@@ -166,6 +160,8 @@
   --ab-sb-head-h: calc(var(--ab-touch-target) + var(--ab-space-4));
   --ab-row-h-host: var(--ab-compact-bar-h);
   --ab-row-h-session: var(--ab-touch-target);
+  --ab-row-h-lane: var(--ab-touch-target);
+  --ab-session-menu-opacity: 1;
   --ab-row-btn-h: var(--ab-touch-target);
 }
 
@@ -174,60 +170,8 @@
   height: var(--ab-touch-target);
 }
 
-/* The `⋯` button of the host toolbar is not a square like its icon
-   neighbours. */
-#app.compact .host-menu-btn {
-  min-width: var(--ab-touch-target);
-  justify-content: center;
-}
-
 #app.compact .compact-bar-toggle {
   height: var(--ab-touch-target);
-}
-
-/* Without a pointer there is no hover: the session actions ("Close
-   terminal", "End session…") would show only on the row of the focused
-   tile. Here they are always shown, in the row after the state word
-   instead of on top of it -- the drawer is wide enough for both. The
-   confirmation before ending a session (full width) wraps below. */
-#app.compact .sb-session-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-}
-
-#app.compact .sb-session-row .ab-row.row-session {
-  flex: 1 1 0;
-  width: auto;
-  min-width: 0;
-}
-
-#app.compact .sb-session-row .session-acts {
-  position: static;
-  flex: none;
-  margin-right: var(--ab-space-2);
-  visibility: visible;
-}
-
-#app.compact .sb-session-row .row-meta {
-  min-width: 0;
-  visibility: visible;
-  padding-right: 0;
-}
-
-/* Here the buttons stand after the pill, not on top of it: the row of the
-   focused tile keeps the whole pill with its word too (further down, the
-   wide view takes the word away to make room for the buttons). */
-#app.compact .sb-session-row .st {
-  padding: 0 var(--ab-space-3) 0 var(--ab-space-1);
-}
-#app.compact .sb-session-row .st-word {
-  position: static;
-  width: auto;
-  height: auto;
-  margin: 0;
-  overflow: visible;
-  clip: auto;
 }
 
 /* Maximize and close in the tile header: as high as the header, as wide as

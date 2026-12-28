@@ -207,30 +207,6 @@
   line-height: var(--ab-lh-xs);
 }
 
-/* The two session actions: square, 26x26 -- as high as the session row, so
-   that they blend into it. The size is set HERE and not at
-   `.session-acts` further up: `padding: 0` has to beat
-   `.btn--text`/`.btn--row`, which have the same specificity (0,1,0), so
-   only the order decides. Secondary at rest, not the danger colour: two
-   red buttons in every row all the time would signal an alarm that does
-   not exist. */
-.session-icon-btn {
-  width: var(--ab-row-h-session);
-  padding: 0;
-  color: var(--ab-text-secondary);
-}
-
-.session-icon-btn:hover {
-  background-color: var(--ab-bg-hover);
-  color: var(--ab-text-primary);
-}
-
-/* The destructive one of the two stays recognizable as such -- under the
-   pointer, where the intent forms. */
-.session-kill-btn.session-icon-btn:hover {
-  color: var(--ab-danger);
-}
-
 /* Tile (UI v2 spec §8.2): a panel with radius 10, hairline and card
    shadow, no overflow: hidden (the clip sits on the terminal container). */
 .tile {

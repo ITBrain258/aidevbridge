@@ -1,30 +1,24 @@
-import { t } from "../i18n/t";
 import { computeMenuPosition } from "./menu-position";
 
-interface HostMenuOptions {
+interface MenuTarget {
+  hostId: string;
+  anchor: string;
+  sessionKey?: string;
+  isCurrent(): boolean;
+}
+
+interface MenuOptions {
   root: HTMLElement;
   list: HTMLElement;
   isDisposed(): boolean;
-  hasHost(id: string): boolean;
-  buttonKey(id: string): string;
-  onEdit(id: string): void;
-  onRequestRemoval(id: string): void;
+  focusKey(scope: string, id: string, part: string): string;
+  findByKey(key: string): HTMLElement | null;
 }
 
-export function createHostMenu({ root, list, isDisposed, hasHost, buttonKey, onEdit, onRequestRemoval }: HostMenuOptions) {
-  // --- The host menu ------------------------------------------------------
-  //
-  // It is attached to `root`, NOT to `list`: `render()` replaces only the
-  // children of `list`, so the menu survives every redraw, and three special
-  // cases take care of themselves. Ctrl+Shift+B hides `#sidebar` with
-  // `display: none` and the menu with it; `openDialog` makes `#app` inert
-  // and so covers it; `dispose()` clears `el` and with it this DOM.
-  //
-  // Closed means NOT IN THE DOM, not hidden by CSS: `focusableElements`
-  // (dialog.ts) skips only elements that are `hidden`, `inert` or disabled,
-  // so it would still count the items of a menu hidden by CSS, and one with
-  // `tabindex="0"` would be one more tab stop.
-  let openMenuHostId: string | null = null;
+// Polling replaces the list. The one menu shared by hosts and sessions
+// lives outside it and resolves its anchor again after every render.
+export function createSidebarMenu({ root, list, isDisposed, focusKey, findByKey }: MenuOptions) {
+  let menuTarget: MenuTarget | null = null;
   let menuEl: HTMLElement | null = null;
 
   function menuItems(): HTMLElement[] {
@@ -54,6 +48,14 @@ export function createHostMenu({ root, list, isDisposed, hasHost, buttonKey, onE
     const itemList = menuItems();
     const current = itemList.indexOf(document.activeElement as HTMLElement);
     switch (event.key) {
+      case "ArrowLeft":
+        if (menuTarget?.sessionKey) {
+          event.preventDefault();
+          const key = menuTarget.sessionKey;
+          closeMenu(false);
+          findByKey(focusKey("session", key, "row"))?.focus();
+        }
+        break;
       case "ArrowDown": event.preventDefault(); moveMenuTo(current + 1); break;
       case "ArrowUp": event.preventDefault(); moveMenuTo(current - 1); break;
       case "Home": event.preventDefault(); moveMenuTo(0); break;
@@ -90,8 +92,9 @@ export function createHostMenu({ root, list, isDisposed, hasHost, buttonKey, onE
     // microtask runs only after the whole dispatch, so the tests would never
     // run this half of the guard, and a test that clicks outside right after
     // opening, without an `await` in between, would find no listener yet.
-    if (target.closest('[role="menu"]') || target.closest(".host-menu-btn")) return;
-    closeMenu();
+    if (target.closest('[role="menu"]') || target.closest(".host-menu-btn, .session-menu-btn")) return;
+    // The outside click may already have focused a terminal or a dialog.
+    closeMenu(menuEl.contains(document.activeElement));
   }
 
   // A right or middle click produces no `click`, so the listener on `click`
@@ -99,8 +102,7 @@ export function createHostMenu({ root, list, isDisposed, hasHost, buttonKey, onE
   // menu open next to the terminal's menu (`terminal.ts` keeps the right
   // button away from `auxclick` too). A listener of its own in the CAPTURE
   // phase, because the terminal stops the right button at its element. The
-  // left button stays with `click`: its path, with the focus going back to
-  // the ⋯ button, does not change.
+  // left button stays with `click` so its target can take focus first.
   function onDocumentAuxPointerDown(event: MouseEvent): void {
     if (event.button !== 0) onDocumentPointerDown(event);
   }
@@ -113,38 +115,32 @@ export function createHostMenu({ root, list, isDisposed, hasHost, buttonKey, onE
     if (!isDisposed()) closeMenu();
   }
 
-  function moreButtonFor(hostId: string): HTMLButtonElement | null {
-    const wanted = buttonKey(hostId);
-    return (
-      Array.from(list.querySelectorAll<HTMLButtonElement>(".host-menu-btn")).find(
-        (b) => b.dataset.focusKey === wanted,
-      ) ?? null
-    );
-  }
-
   function positionMenu(): void {
-    if (!menuEl || openMenuHostId === null) return;
-    const anchor = moreButtonFor(openMenuHostId);
-    if (!anchor) {
-      // The host is gone, and a menu without a host is a dead end.
-      closeMenu(false);
+    if (!menuEl || !menuTarget) return;
+    const anchor = findByKey(menuTarget.anchor);
+    if (!anchor || !menuTarget.isCurrent()) {
+      const fallback = !anchor && menuEl.contains(document.activeElement)
+        ? findByKey(focusKey("host", menuTarget.hostId, "row"))
+        : null;
+      closeMenu(menuEl.contains(document.activeElement));
+      fallback?.focus();
       return;
     }
     const rect = anchor.getBoundingClientRect();
+    const menuRect = menuEl.getBoundingClientRect();
     const placement = computeMenuPosition(
       { left: rect.left, top: rect.top, bottom: rect.bottom },
-      menuEl.getBoundingClientRect().height,
+      menuRect.height,
       window.innerHeight,
     );
-    menuEl.style.left = `${placement.left}px`;
-    menuEl.style.top = `${placement.top}px`;
+    // A compact drawer can extend to the right edge of the viewport.
+    const left = Math.min(placement.left, window.innerWidth - menuRect.width);
+    menuEl.style.left = `${Math.max(0, left)}px`;
+    menuEl.style.top = `${Math.max(0, placement.top)}px`;
   }
 
   function buildMenuItem(label: string, onActivate: () => void, extraClass?: string): HTMLElement {
-    // A builder of its own instead of `buildActionButton`: a menu item is not
-    // a `.host-action-btn` with another class, it has another role.
-    //
-    // And WITHOUT `data-focus-key` on purpose: the focus restore in `render()`
+    // WITHOUT `data-focus-key` on purpose: the focus restore in `render()`
     // searches ALL `[data-focus-key]` under `el` and takes the first match, so
     // a menu item with a key could take over a restore meant for a row.
     const item = document.createElement("button");
@@ -154,7 +150,11 @@ export function createHostMenu({ root, list, isDisposed, hasHost, buttonKey, onE
     item.tabIndex = -1;
     item.textContent = label;
     item.addEventListener("click", () => {
-      if (isDisposed()) return;
+      if (isDisposed() || !menuEl?.contains(item) || item.getAttribute("aria-disabled") === "true") return;
+      if (!menuTarget?.isCurrent()) {
+        closeMenu();
+        return;
+      }
       // FIRST close and give the focus back, THEN act. `openDialog` keeps
       // `document.activeElement` as the place to return to; the other way
       // round it would keep a menu item that is gone by the time the dialog
@@ -165,31 +165,19 @@ export function createHostMenu({ root, list, isDisposed, hasHost, buttonKey, onE
     return item;
   }
 
-  function openMenu(hostId: string, focusWhich: "first" | "last" = "first"): void {
+  function open(target: MenuTarget, populate: (menu: HTMLElement) => void, focusWhich: "first" | "last"): void {
     if (isDisposed()) return;
     closeMenu(false);
-    if (!hasHost(hostId)) return;
-
-    openMenuHostId = hostId;
+    if (!target.isCurrent()) return;
+    menuTarget = target;
     menuEl = document.createElement("div");
     menuEl.className = "sb-menu";
     menuEl.setAttribute("role", "menu");
-    // "Reload sessions" is an icon button in the toolbar (`buildReloadButton`,
-    // UX spec §7.8), not an item here.
-    menuEl.appendChild(
-      buildMenuItem(t("sidebar.action.editEllipsis"), () => onEdit(hostId)),
-    );
-    const separator = document.createElement("div");
-    separator.className = "sb-menu-separator";
-    separator.setAttribute("role", "separator");
-    menuEl.appendChild(separator);
-    menuEl.appendChild(
-      buildMenuItem(t("sidebar.action.removeEllipsis"), () => onRequestRemoval(hostId), "sb-menu-item-danger"),
-    );
+    populate(menuEl);
     menuEl.addEventListener("keydown", onMenuKeyDown);
     root.appendChild(menuEl);
 
-    moreButtonFor(hostId)?.setAttribute("aria-expanded", "true");
+    findByKey(target.anchor)?.setAttribute("aria-expanded", "true");
     positionMenu();
     // `positionMenu()` may have closed the menu already for lack of an
     // anchor. Then there is nothing to register, and the four listeners below
@@ -213,46 +201,21 @@ export function createHostMenu({ root, list, isDisposed, hasHost, buttonKey, onE
     document.removeEventListener("mousedown", onDocumentAuxPointerDown, true);
     window.removeEventListener("resize", onWindowResize);
     list.removeEventListener("scroll", onListScroll);
-    if (!menuEl) {
-      openMenuHostId = null;
-      return;
-    }
-    const hostId = openMenuHostId;
+    const button = menuTarget && findByKey(menuTarget.anchor);
+    menuTarget = null;
+    if (!menuEl) return;
     menuEl.removeEventListener("keydown", onMenuKeyDown);
     menuEl.remove();
     menuEl = null;
-    openMenuHostId = null;
-    if (hostId === null) return;
-    // Through the VALUE, never through an element reference: the button may
-    // have been rebuilt in the meantime, `.focus()` on the old node would do
-    // nothing, and the focus would end up on <body>.
-    const button = moreButtonFor(hostId);
-    // FIRST focus, THEN reset the attribute. Every host shows its toolbar
-    // (status display spec 2026-11-14 §2), so the button takes the focus in
-    // either order; this one makes sure the focus is back before a screen
-    // reader announces the collapsed menu.
     if (restoreFocus) button?.focus();
     button?.setAttribute("aria-expanded", "false");
   }
 
-  function syncAnchor(): void {
-    // The menu survives the redraw, its button does not: `render()` builds
-    // it anew. So measure again, set `aria-expanded` on the NEW button again,
-    // and close the menu if the button can no longer be found (the host is
-    // gone then).
-    if (menuEl && openMenuHostId !== null) {
-      const anchor = moreButtonFor(openMenuHostId);
-      if (!anchor) closeMenu(false);
-      else {
-        anchor.setAttribute("aria-expanded", "true");
-        positionMenu();
-      }
-    }
-  }
-
   return {
-    openMenu, closeMenu, moreButtonFor, syncAnchor,
-    isOpen: (hostId: string) => openMenuHostId === hostId,
-    focusedHost: (active: Element | null) => active && menuEl?.contains(active) ? openMenuHostId : null,
+    open, closeMenu, buildMenuItem,
+    syncAnchor: positionMenu,
+    isOpen: (anchor: string) => menuTarget?.anchor === anchor,
+    belongsTo: (hostId: string) => menuTarget?.hostId === hostId,
+    focusedHost: (active: Element | null) => active && menuEl?.contains(active) ? menuTarget?.hostId ?? null : null,
   };
 }

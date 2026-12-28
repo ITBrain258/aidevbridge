@@ -14,7 +14,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createServer } from "vite";
+import { build, preview } from "vite";
 import { openPage, startBrowser } from "../headless-browser.mjs";
 import { desktopScene, phoneScene, waitingSteps } from "./scenes.mjs";
 
@@ -215,26 +215,30 @@ async function main() {
   const wanted = process.argv.slice(2);
   const unknown = wanted.filter((name) => !(name in renderers));
   if (unknown.length > 0) throw new Error(`Unbekannte Bilder: ${unknown.join(", ")}`);
-  const server = await createServer({
-    configFile: join(root, "vite.config.ts"),
-    root,
-    logLevel: "error",
-    define: { __APP_VERSION__: JSON.stringify(version), __APP_COMMIT__: JSON.stringify(tagCommit()) },
-    server: { port: 1437, strictPort: false },
-  });
-  await server.listen();
-  const url = server.resolvedUrls.local[0];
-  // The double density comes as a start option, not from emulation: with an
-  // emulated factor, the WebGL renderer of xterm.js draws twice as large.
-  const browser = await startBrowser(["--hide-scrollbars", "--force-device-scale-factor=2"]);
+  // Use the same production bundle as the UI checks. Starting a dev server
+  // in a worktree with build artifacts can delay the first terminal for
+  // longer than the screenshot timeout.
   const temp = mkdtempSync(join(tmpdir(), "aidevbridge-readme-shots-"));
+  const config = {
+    root,
+    logLevel: /** @type {const} */ ("error"),
+    define: { __APP_VERSION__: JSON.stringify(version), __APP_COMMIT__: JSON.stringify(tagCommit()) },
+    build: { outDir: join(temp, "dist"), emptyOutDir: true },
+  };
+  let server;
+  let browser;
   try {
+    await build(config);
+    server = await preview({ ...config, preview: { host: "127.0.0.1", port: 0 } });
+    const url = server.resolvedUrls.local[0];
+    // Pass the scale to the browser. Device emulation doubles xterm's WebGL output.
+    browser = await startBrowser(["--hide-scrollbars", "--force-device-scale-factor=2"]);
     for (const [name, render] of Object.entries(renderers)) {
       if (wanted.length === 0 || wanted.includes(name)) await render({ browser, url, temp });
     }
   } finally {
-    await browser.close();
-    await server.close();
+    await browser?.close();
+    await server?.close();
     rmSync(temp, { recursive: true, force: true });
   }
 }

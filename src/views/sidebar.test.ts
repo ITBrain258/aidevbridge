@@ -21,6 +21,8 @@ function handlers() {
     onRemoveHost: vi.fn(), onReloadSessions: vi.fn(), onNewSession: vi.fn(),
     onOpenSession: vi.fn(), onCloseSession: vi.fn(), onKillSession: vi.fn(),
     onAddHost: vi.fn(),
+    onQuickOpen: vi.fn(),
+    onNextWaiting: vi.fn(),
     onOpenSettings: vi.fn(),
     onCollapse: vi.fn(),
   };
@@ -44,6 +46,11 @@ function mount(s: AppState, h = handlers()): { el: HTMLElement; h: ReturnType<ty
 function moreButton(el: HTMLElement, hostId: string): HTMLButtonElement {
   const block = el.querySelector(`[data-host-id="${hostId}"]`)!.parentElement as HTMLElement;
   return block.querySelector(".host-menu-btn") as HTMLButtonElement;
+}
+
+function endCommand(el: HTMLElement): HTMLButtonElement {
+  el.querySelector<HTMLButtonElement>(".session-menu-btn")!.click();
+  return el.querySelector<HTMLButtonElement>(".session-kill-btn")!;
 }
 
 afterEach(() => {
@@ -235,7 +242,7 @@ describe("mountSidebar", () => {
     const s = new AppState();
     const h = handlers();
     const { el } = mount(s, h);
-    const gear = el.querySelector<HTMLButtonElement>(".sb-head .sb-head-btn");
+    const gear = el.querySelector<HTMLButtonElement>(".sb-head .sb-settings");
     expect(gear?.getAttribute("aria-label")).toBe("Settings");
     // UX spec §8.4: the tooltip names the shortcut, the name stays plain.
     expect(gear?.title).toBe("Settings (Ctrl+,)");
@@ -263,7 +270,7 @@ describe("mountSidebar", () => {
     expect(box.dataset.icon).toBe("plus");
     expect(box.getAttribute("aria-hidden")).toBe("true");
     expect(box.querySelector("svg")).not.toBeNull();
-    expect(button.tabIndex).toBe(-1);
+    expect(button.tabIndex).toBe(0);
   });
 });
 
@@ -807,7 +814,7 @@ describe("mountSidebar: the keyboard focus survives a redraw", () => {
     ],
   ] as const)("the restore focuses %s again, and its host is the active one", (_label, key, tileOfOtherHost, change) => {
     const s = new AppState();
-    s.upsertHost(host("h1", ["a"]));
+    s.upsertHost({ ...host("h1", ["a"]), state: "disconnected" });
     s.upsertHost(host("h2", ["b"]));
     if (tileOfOtherHost) s.openSession("h2", "b");
     const { el } = mount(s);
@@ -860,27 +867,15 @@ describe("mountSidebar: the keyboard focus survives a redraw", () => {
     outside.remove();
   });
 
-  // `focus()` on a disabled button does nothing, and the focus would fall to
-  // <body>, so the next Tab would start at the top. The host row of the same
-  // host catches it; it is not a destructive target.
-  it.each(["New session", "Reload sessions"])(
-    "falls back to the host row when the focused button '%s' is disabled",
-    (name) => {
-      const s = new AppState();
-      s.upsertHost(host("h1", ["a"]));
-      const { el } = mount(s);
-      const button = () => Array.from(el.querySelectorAll<HTMLButtonElement>(".host-actions button")).find(
-        (b) => (b.getAttribute("aria-label") ?? b.textContent) === name,
-      )!;
-      button().focus();
-      expect(document.activeElement).toBe(button());
-
-      s.setHostState("h1", "disconnected");
-
-      expect(button().disabled).toBe(true);
-      expect(document.activeElement).toBe(el.querySelector('[data-host-id="h1"]'));
-    },
-  );
+  it("falls back to the host row if New session disappears during a disconnect", () => {
+    const s = new AppState();
+    s.upsertHost(host("h1", ["a"]));
+    const { el } = mount(s);
+    el.querySelector<HTMLButtonElement>('[aria-label="New session"]')!.focus();
+    s.setHostState("h1", "disconnected");
+    expect(el.querySelector('[aria-label="New session"]')).toBeNull();
+    expect(document.activeElement).toBe(el.querySelector('[data-host-id="h1"]'));
+  });
 
   it.each([
     ["Retry in a notice that goes away", "notice"],
@@ -1094,6 +1089,31 @@ describe("mountSidebar: the waiting lane (grid spec 2026-10-19 §7)", () => {
     return { s, el, h, since };
   }
 
+  it("ignores a delayed waiting row click after replacing the host", () => {
+    const { s, el, h } = waiting({ a: 1000 });
+    const old = el.querySelector<HTMLButtonElement>(".row-lane")!;
+    s.upsertHost({ ...host("h1"), hostname: "other.example" });
+    s.setSessionRecords("h1", [{ name: "a", status: "waiting" }], NOW);
+
+    old.dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true }));
+    expect(h.onOpenSession).not.toHaveBeenCalled();
+    el.querySelector<HTMLButtonElement>(".row-lane")!.click();
+    expect(h.onOpenSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves focus with the terminal when a waiting row closes a menu", () => {
+    const { el, h } = waiting({ a: 1000 });
+    const terminal = document.createElement("input");
+    document.body.appendChild(terminal);
+    h.onOpenSession.mockImplementation(() => terminal.focus());
+    moreButton(el, "h1").click();
+    expect(el.querySelector('[role="menu"]')).not.toBeNull();
+
+    el.querySelector<HTMLButtonElement>(".row-lane")!.click();
+    expect(el.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(terminal);
+  });
+
   function laneNames(el: HTMLElement): string[] {
     return Array.from(el.querySelectorAll<HTMLElement>(".row-lane .row-label")).map((label) => label.textContent ?? "");
   }
@@ -1116,24 +1136,33 @@ describe("mountSidebar: the waiting lane (grid spec 2026-10-19 §7)", () => {
       "icon-box icon-box--sm",
       "sb-lane-title",
       "sb-lane-count",
-      "kbd",
+      "sb-lane-next",
     ]);
     expect(head.querySelector(".icon-box .ag.ag-waiting")).not.toBeNull();
     expect(el.querySelector(".sb-lane-title")?.textContent).toBe("Waiting for you");
     expect(el.querySelector(".sb-lane-count")?.textContent).toBe("1");
-    expect(el.querySelector(".sb-lane-head kbd")?.textContent).toBe("Ctrl+Shift+A");
-    expect(el.querySelector<HTMLElement>(".sb-lane-head kbd")?.title).toBe("Jump to the next waiting session");
+    expect(head.querySelector(".sb-lane-next")?.textContent).toBe("Next");
+    expect(head.getAttribute("aria-keyshortcuts")).toBe("Control+Shift+A");
+    expect(head.title).toBe("Jump to the next waiting session (Ctrl+Shift+A)");
 
     s.setSessionRecords("h1", [{ name: "a", status: "waiting" }, { name: "b", status: "waiting" }], Date.now());
     expect(el.querySelector(".sb-lane-count")?.textContent).toBe("2");
   });
 
-  // Every row of the lane is waiting; the diamond stands once, in the head.
-  it("a row of the lane starts with the host's initials, without a diamond of its own", () => {
-    const { el } = waiting({ a: 0 });
-    const main = el.querySelector<HTMLElement>(".row-lane .row-lane-main")!;
-    expect(main.firstElementChild?.className).toBe("sb-avatar");
-    expect(main.querySelector(".ag")).toBeNull();
+  it("distinguishes waiting sessions with the same name by visible host and reason", () => {
+    const { s, el } = waiting({ a: 0 }, "permission prompt");
+    s.upsertHost(host("h2", ["a"]));
+    s.setSessionRecords("h2", [{ name: "a", status: "waiting", statusReason: "dialog open" }], Date.now());
+    const rows = Array.from(el.querySelectorAll(".row-lane"));
+    expect(rows.map((row) => row.querySelector(".row-lane-host")?.textContent)).toEqual(["h1", "h2"]);
+    expect(rows.map((row) => row.querySelector(".row-lane-reason")?.textContent)).toEqual(["Needs approval", "Dialog open"]);
+    expect(rows[1].querySelector(".ag-waiting")).toBeNull();
+    expect(rows[1].getAttribute("title")).toContain("dialog open");
+    s.openSession("h2", "a");
+    const currentHost = () => el.querySelector<HTMLElement>('.row-lane[aria-current="true"]')?.dataset.ownerHostId;
+    expect(currentHost()).toBe("h2");
+    s.openSession("h1", "a");
+    expect(currentHost()).toBe("h1");
   });
 
   it("puts the oldest at the top, with waiting times now, 12m and 2h, updated every minute", () => {
@@ -1144,19 +1173,55 @@ describe("mountSidebar: the waiting lane (grid spec 2026-10-19 §7)", () => {
     expect(laneTimes(el)).toEqual(["2h", "13m", "1m"]);
   });
 
-  it("shows the reason in the second line", () => {
-    const { el } = waiting({ a: 0 }, "permission prompt");
-    expect(el.querySelector(".row-lane .row-lane-reason")?.textContent).toBe("permission prompt");
+  it("keeps a numeric suffix outside the part that truncates in both lists", () => {
+    const name = "international-payments-staging-worker-12";
+    const { el } = waiting({ [name]: 0 });
+    for (const selector of [".row-lane", ".row-session"]) {
+      const label = el.querySelector(`${selector} .row-label`)!;
+      expect(label.textContent).toBe(name);
+      expect(label.querySelector(".row-name-stem")?.textContent).toBe("international-payments-staging-worker");
+      expect(label.lastChild?.textContent).toBe("-12");
+    }
   });
 
-  it("shows at most five rows, then +n more, which expands and collapses the lane", () => {
+  it.each([
+    ["action required (Codex title)", "Action required"],
+    ["question open (Grok title)", "Question open"],
+    ["approval required (Grok title)", "Needs approval"],
+    ["permission prompt", "Needs approval"],
+    ["input needed", "Needs input"],
+    ["dialog open", "Dialog open"],
+    ["sandbox request", "Sandbox request"],
+    ["worker request", "Worker request"],
+    ["goal proposal", "Proposed goal"],
+    ["another request", "another request"],
+  ])("labels %s in the second line and keeps the original tooltip", (reason, label) => {
+    const { el } = waiting({ a: 0 }, reason);
+    expect(el.querySelector(".row-lane .row-lane-reason")?.textContent).toBe(label);
+    expect(el.querySelector(".row-lane")?.getAttribute("title")).toContain(reason);
+  });
+
+  it("shows three rows and expands to the total named on the button", () => {
     const { el } = waiting({ a: 7, b: 6, c: 5, d: 4, e: 3, f: 2, g: 1 });
-    expect(laneNames(el)).toEqual(["a", "b", "c", "d", "e"]);
+    expect(laneNames(el)).toEqual(["a", "b", "c"]);
     const more = el.querySelector<HTMLButtonElement>(".row-lane-more")!;
-    expect([more.textContent, more.getAttribute("aria-expanded")]).toEqual(["+2 more", "false"]);
+    expect([more.textContent, more.getAttribute("aria-expanded")]).toEqual(["Show all 7", "false"]);
     more.click();
     expect(laneNames(el)).toHaveLength(7);
-    expect(el.querySelector(".row-lane-more")?.textContent).toBe("Show less");
+    expect(el.querySelector(".row-lane-more")?.textContent).toBe("Show fewer");
+    expect(el.querySelector(".row-lane-more")?.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("starts compact again once the queue has dropped to three", () => {
+    const { s, el } = waiting({ a: 4, b: 3, c: 2, d: 1 });
+    el.querySelector<HTMLButtonElement>(".row-lane-more")!.click();
+    const update = (names: string[]) =>
+      s.setSessionRecords("h1", names.map((name) => ({ name, status: "waiting" })), Date.now());
+    update(["a", "b", "c"]);
+    expect(el.querySelector(".row-lane-more")).toBeNull();
+    update(["a", "b", "c", "d"]);
+    expect(el.querySelector(".row-lane-more")?.getAttribute("aria-expanded")).toBe("false");
+    expect(laneNames(el)).toEqual(["a", "b", "c"]);
   });
 
   it("a click opens, Ctrl+click replaces; the lane opens nothing by itself", () => {
@@ -1271,15 +1336,15 @@ describe("mountSidebar: the waiting lane (grid spec 2026-10-19 §7)", () => {
     expect(laneNames(el)).toEqual(["b", "a"]);
   });
 
-  it("Show less collapses the lane to five rows again, and the focus stays on the button", () => {
+  it("Show fewer collapses the lane to three rows and the focus stays on the button", () => {
     const { el } = waiting({ a: 7, b: 6, c: 5, d: 4, e: 3, f: 2, g: 1 });
     el.querySelector<HTMLButtonElement>(".row-lane-more")!.focus();
     el.querySelector<HTMLButtonElement>(".row-lane-more")!.click();
     expect(laneNames(el)).toHaveLength(7);
     expect((document.activeElement as HTMLElement).dataset.focusKey).toBe("lane:more:toggle");
     el.querySelector<HTMLButtonElement>(".row-lane-more")!.click();
-    expect(laneNames(el)).toEqual(["a", "b", "c", "d", "e"]);
-    expect(el.querySelector(".row-lane-more")?.textContent).toBe("+2 more");
+    expect(laneNames(el)).toEqual(["a", "b", "c"]);
+    expect(el.querySelector(".row-lane-more")?.textContent).toBe("Show all 7");
     expect((document.activeElement as HTMLElement).dataset.focusKey).toBe("lane:more:toggle");
   });
 
@@ -1359,12 +1424,12 @@ describe("mountSidebar: the waiting lane (grid spec 2026-10-19 §7)", () => {
     expect((document.activeElement as HTMLElement).dataset.focusKey).toBe("host:h1:row");
   });
 
-  it("if '+n more' disappears while it has the focus, the host row takes the focus", () => {
-    const { s, el } = waiting({ a: 6, b: 5, c: 4, d: 3, e: 2, f: 1 });
+  it("if Show all disappears while it has the focus, the host row takes the focus", () => {
+    const { s, el } = waiting({ a: 4, b: 3, c: 2, d: 1 });
     el.querySelector<HTMLButtonElement>(".row-lane-more")!.focus();
     s.setSessionRecords(
       "h1",
-      [...["a", "b", "c", "d", "e"].map((name) => ({ name, status: "waiting" })), { name: "f", status: "busy" }],
+      [...["a", "b", "c"].map((name) => ({ name, status: "waiting" })), { name: "d", status: "busy" }],
       Date.now(),
     );
     expect(el.querySelector(".row-lane-more")).toBeNull();
@@ -1392,9 +1457,9 @@ describe("mountSidebar: the waiting lane (grid spec 2026-10-19 §7)", () => {
     expect(rowOf(el, "b").title).toBe("b on h1\nClick: show its terminal");
   });
 
-  it("a row names its host for a screen reader; the initials are hidden from it", () => {
+  it("includes the host in the accessible text even without a reason", () => {
     const { el } = waiting({ a: 0 });
-    expect(rowOf(el, "a").querySelector(".ab-visually-hidden")?.textContent).toBe("on h1");
+    expect(rowOf(el, "a").querySelector(".row-lane-host")?.textContent).toBe("h1");
   });
 
   // Spec 2026-12-22 §3.
@@ -1452,18 +1517,18 @@ describe("mountSidebar: the waiting lane (grid spec 2026-10-19 §7)", () => {
       expect(row.title).toMatch(/^b on h1\nIdle, first seen \d{1,2}:\d\d.*\nClick: open/);
     });
 
-    it("share the five rows, and the waiting ones take theirs first", () => {
-      const { el, groups } = both({ v: 1, w: 2, x: 3 }, { a: 1, b: 2, c: 3, d: 4 });
-      expect(groups()[1]).toMatchObject({ count: "4", rows: ["a", "b"], more: "+2 more" });
+    it("share the three rows, and the waiting ones take theirs first", () => {
+      const { el, groups } = both({ w: 2 }, { a: 1, b: 2, c: 3, d: 4 });
+      expect(groups()[1]).toMatchObject({ count: "4", rows: ["a", "b"], more: "Show all 4" });
       el.querySelector<HTMLButtonElement>("[data-focus-key='lane:more:finished']")!.click();
-      expect(groups()[0].rows).toHaveLength(3);
-      expect(groups()[1]).toMatchObject({ rows: ["a", "b", "c", "d"], more: "Show less" });
+      expect(groups()[0].rows).toHaveLength(1);
+      expect(groups()[1]).toMatchObject({ rows: ["a", "b", "c", "d"], more: "Show fewer" });
     });
 
-    it("with five or more waiting sessions, the head and '+n more' stay", () => {
+    it("keeps both groups expandable even when only waiting sessions fit", () => {
       const { groups } = both({ u: 1, v: 2, w: 3, x: 4, y: 5, z: 6 }, { a: 1, b: 2 });
-      expect(groups()[0]).toMatchObject({ count: "6", more: "+1 more" });
-      expect(groups()[1]).toMatchObject({ count: "2", rows: [], more: "+2 more" });
+      expect(groups()[0]).toMatchObject({ count: "6", more: "Show all 6" });
+      expect(groups()[1]).toMatchObject({ count: "2", rows: [], more: "Show all 2" });
     });
 
     it("alone, their head has no tint, no diamond and no shortcut", () => {
@@ -1492,16 +1557,16 @@ describe("mountSidebar: the waiting lane (grid spec 2026-10-19 §7)", () => {
       expect((document.activeElement as HTMLElement).dataset.focusKey).toBe("host:h1:row");
     });
 
-    it("a new waiting session does not take the focused row away; the five rows count again once the focus has left", () => {
-      const { el, groups, show } = both({ u: 3, v: 2, w: 1 }, { a: 1, b: 2 }, ["x"]);
+    it("retains a focused finished row until focus leaves the lane", () => {
+      const { el, groups, show } = both({ w: 1 }, { a: 1, b: 2 }, ["x"]);
       rowOf(el, "b").focus();
-      show(["u", "v", "w", "x"]);
-      expect(groups()[0]).toMatchObject({ count: "4", rows: ["u", "v", "w", "x"] });
+      show(["w", "x"]);
+      expect(groups()[0]).toMatchObject({ count: "2", rows: ["w", "x"] });
       expect(groups()[1]).toMatchObject({ rows: ["a", "b"], more: null });
       expect(document.activeElement).toBe(rowOf(el, "b"));
 
       el.querySelector<HTMLElement>("[data-focus-key='host:h1:row']")!.focus();
-      expect(groups()[1]).toMatchObject({ rows: ["a"], more: "+1 more" });
+      expect(groups()[1]).toMatchObject({ rows: ["a"], more: "Show all 2" });
     });
 
     it("run the minute timer as well", () => {
@@ -1516,36 +1581,26 @@ describe("mountSidebar: the waiting lane (grid spec 2026-10-19 §7)", () => {
   });
 });
 
-// UX spec §7.8: "Reload sessions" is an icon button `refresh-cw` in the
-// host's toolbar; the ⋯ menu has no item for it.
-describe("mountSidebar: Reload sessions in the toolbar (UX spec §7.8)", () => {
+describe("mountSidebar: Reload sessions in the host menu", () => {
   function reloadButton(el: HTMLElement, hostId: string): HTMLButtonElement {
-    const block = el.querySelector(`[data-host-id="${hostId}"]`)!.parentElement as HTMLElement;
-    const button = Array.from(block.querySelectorAll<HTMLButtonElement>(".host-actions button")).find(
+    const more = moreButton(el, hostId);
+    if (more.getAttribute("aria-expanded") !== "true") more.click();
+    return Array.from(el.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find(
       (b) => b.textContent === "Reload sessions",
-    );
-    if (!button) throw new Error(`reload button not found for ${hostId}`);
-    return button;
+    )!;
   }
 
-  it("is an icon button with refresh-cw, a tooltip and an accessible name, without a tab stop of its own", () => {
+  it("closes a live menu on disconnect and invalidates a delayed click", () => {
     const s = new AppState();
     s.upsertHost(host("h1"));
-    const { el } = mount(s);
-    const button = reloadButton(el, "h1");
-    expect(button.classList.contains("host-action-btn")).toBe(true);
-    expect(button.title).toBe("Reload sessions");
-    const box = button.querySelector<HTMLElement>(".icon-box")!;
-    expect(box.dataset.icon).toBe("refresh-cw");
-    expect(box.getAttribute("aria-hidden")).toBe("true");
-    expect(box.querySelector("svg")).not.toBeNull();
-    // The name is visually hidden text, so `textContent` and the screen
-    // reader still get the label (as on the icon buttons of the session row).
-    expect(button.querySelector(".ab-visually-hidden")!.textContent).toBe("Reload sessions");
-    // Roving: only `applyToolbarRoving` hands out the tab stop.
-    expect(button.tabIndex).toBe(-1);
-    // Right before the ⋯ button.
-    expect(button.nextElementSibling).toBe(moreButton(el, "h1"));
+    const { el, h } = mount(s);
+    const reload = reloadButton(el, "h1");
+    expect(document.activeElement).toBe(reload);
+    s.setHostState("h1", "disconnected");
+    expect(el.querySelector(".sb-menu")).toBeNull();
+    expect(document.activeElement).toBe(moreButton(el, "h1"));
+    reload.click();
+    expect(h.onReloadSessions).not.toHaveBeenCalled();
   });
 
   it("calls onReloadSessions for its own host, not the first one", () => {
@@ -1566,24 +1621,17 @@ describe("mountSidebar: Reload sessions in the toolbar (UX spec §7.8)", () => {
     expect(document.activeElement).toBe(reloadButton(el, "h1"));
   });
 
-  // On a host that is not connected the button would do nothing: the refusal
-  // belongs on the button, as with "New session".
-  it.each(["disconnected", "connecting", "failed"] as const)("is disabled on a host in the state %s", (hostState) => {
+  it.each(["disconnected", "connecting", "failed"] as const)("is absent on a host in the state %s", (hostState) => {
     const s = new AppState();
     s.upsertHost({ ...host("h1"), state: hostState, error: hostState === "failed" ? "boom" : null });
     const { el, h } = mount(s);
-    const button = reloadButton(el, "h1");
-    expect(button.disabled).toBe(true);
-    button.click();
+    expect(reloadButton(el, "h1")).toBeUndefined();
     expect(h.onReloadSessions).not.toHaveBeenCalled();
 
     s.setHostState("h1", "connected");
-    expect(reloadButton(el, "h1").disabled).toBe(false);
+    expect(reloadButton(el, "h1").hasAttribute("aria-disabled")).toBe(false);
   });
 
-  // While the control connection is not ready, every reload fails on it, so
-  // the button works only with a ready one (UX spec §7.8). The refusal belongs
-  // on the button, as on a disconnected host.
   it.each(["degraded", "reconnecting", "authentication_required"] as const)(
     "is disabled while the control connection is %s", (control) => {
       const s = new AppState();
@@ -1591,12 +1639,12 @@ describe("mountSidebar: Reload sessions in the toolbar (UX spec §7.8)", () => {
       s.setControlState("h1", { generation: 1, state: control, message: null });
       const { el, h } = mount(s);
       const button = reloadButton(el, "h1");
-      expect(button.disabled).toBe(true);
+      expect(button.getAttribute("aria-disabled")).toBe("true");
       button.click();
       expect(h.onReloadSessions).not.toHaveBeenCalled();
 
       s.setControlState("h1", { generation: 2, state: "ready", message: null });
-      expect(reloadButton(el, "h1").disabled).toBe(false);
+      expect(reloadButton(el, "h1").hasAttribute("aria-disabled")).toBe(false);
     },
   );
 
@@ -1607,7 +1655,7 @@ describe("mountSidebar: Reload sessions in the toolbar (UX spec §7.8)", () => {
     s.setControlSelfRepairing("h1", true);
     const { el } = mount(s);
     expect(el.querySelector(".control-quiet")).not.toBeNull();
-    expect(reloadButton(el, "h1").disabled).toBe(true);
+    expect(reloadButton(el, "h1").getAttribute("aria-disabled")).toBe("true");
   });
 });
 
@@ -1620,21 +1668,15 @@ describe("mountSidebar and the host menu", () => {
     return Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'));
   }
 
-  it("shows the toggle, New session, Reload sessions and ⋯ in the toolbar", () => {
+  it("keeps the toolbar to a primary command and a menu", () => {
     const s = new AppState();
-    // `disconnected`, so that the toggle really shows "Connect": `host()`
-    // defaults to "connected", where the same button says "Disconnect" (see
-    // `buildConnectToggle`). The test is about the SPLIT, not the state, and
-    // the plainer label serves it better. It compares the accessible names:
-    // "New session" (`aria-label`) and "Reload sessions" (hidden text) are
-    // icon buttons (UX spec §7.8), and the ⋯ button is called "More actions".
     s.upsertHost({ ...host("h1"), state: "disconnected" });
     const { el } = mount(s);
     const actions = el.querySelector(".host-actions") as HTMLElement;
     const labels = Array.from(actions.querySelectorAll("button")).map(
       (b) => b.getAttribute("aria-label") ?? b.textContent,
     );
-    expect(labels).toEqual(["Connect", "New session", "Reload sessions", "More actions"]);
+    expect(labels).toEqual(["Connect", "More actions"]);
   });
 
   it("has no menu in the DOM while it is closed", () => {
@@ -1658,9 +1700,7 @@ describe("mountSidebar and the host menu", () => {
     // synchronously, checked). Only the `.host-menu-btn` half of the guard in
     // `onDocumentPointerDown` keeps the menu open all the same.
     expect(menu()).not.toBeNull();
-    // "Reload sessions" is a button of the toolbar (UX spec §7.8), not an
-    // item.
-    expect(items().map((i) => i.textContent)).toEqual(["Edit…", "Remove…"]);
+    expect(items().map((i) => i.textContent)).toEqual(["Reload sessions", "Edit…", "Disconnect", "Remove…"]);
   });
 
   it("attaches the menu to the sidebar, not to the list", () => {
@@ -1682,7 +1722,7 @@ describe("mountSidebar and the host menu", () => {
     moreButton(el, "h1").click();
     s.setSessions("h1", ["a", "b"]); // a synchronous redraw
     expect(menu()).not.toBeNull();
-    expect(items()).toHaveLength(2);
+    expect(items()).toHaveLength(4);
   });
 
   it("sets aria-expanded and has an accessible name", () => {
@@ -1703,7 +1743,7 @@ describe("mountSidebar and the host menu", () => {
     s.upsertHost(host("h1"));
     const { el } = mount(s);
     moreButton(el, "h1").click();
-    s.setHostState("h1", "connecting"); // rebuilds the button
+    s.setSessions("h1", ["a"]); // rebuilds the button
     // Query AGAIN: a reference kept from before the redraw points to a
     // removed node, which would carry the attribute anyway.
     expect(moreButton(el, "h1").getAttribute("aria-expanded")).toBe("true");
@@ -1773,7 +1813,7 @@ describe("mountSidebar and the host menu", () => {
     s.upsertHost(host("h1"));
     const { el } = mount(s);
     moreButton(el, "h1").click();
-    s.setHostState("h1", "connecting"); // rebuilds the button
+    s.setSessions("h1", ["a"]); // rebuilds the button
     items()[0].dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     // A kept element reference would point to a removed node here; `.focus()`
     // on it does nothing, and the focus would land on <body>.
@@ -1909,7 +1949,7 @@ describe("mountSidebar and the host menu", () => {
     expect(document.activeElement).toBe(items()[0]);
     items()[0].dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     btn.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true }));
-    expect(document.activeElement).toBe(items()[1]);
+    expect(document.activeElement).toBe(items()[items().length - 1]);
   });
 
   it("moves through the items with the arrow keys, wrapping around", () => {
@@ -1921,14 +1961,12 @@ describe("mountSidebar and the host menu", () => {
       (document.activeElement as HTMLElement).dispatchEvent(
         new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
       );
-    // With two items, every key has to move the focus; otherwise the check
-    // after it would prove nothing.
     press("End");
-    expect(document.activeElement).toBe(items()[1]);
+    expect(document.activeElement).toBe(items()[items().length - 1]);
     press("ArrowDown");
     expect(document.activeElement).toBe(items()[0]);
     press("ArrowUp");
-    expect(document.activeElement).toBe(items()[1]);
+    expect(document.activeElement).toBe(items()[items().length - 1]);
     press("Home");
     expect(document.activeElement).toBe(items()[0]);
     press("ArrowDown");
@@ -2059,13 +2097,14 @@ describe("mountSidebar: the list as one tab stop", () => {
     expect(r.filter((x) => x.tabIndex === -1)).toHaveLength(r.length - 1);
   });
 
-  it("also takes the close button of an open session out of the tab order", () => {
+  it("keeps session menu triggers out of the tab order", () => {
     const s = new AppState();
     s.upsertHost(host("h1", ["a"]));
     s.openSession("h1", "a");
     const { el } = mount(s);
-    const close = el.querySelector(".session-close-btn") as HTMLButtonElement;
-    expect(close.tabIndex).toBe(-1);
+    const more = el.querySelector<HTMLButtonElement>(".session-menu-btn")!;
+    expect(more.tabIndex).toBe(-1);
+    expect(el.querySelector(".session-close-btn")).toBeNull();
   });
 
   it("moves with Up and Down across host AND session rows", () => {
@@ -2179,12 +2218,12 @@ describe("mountSidebar: the list as one tab stop", () => {
     const first = document.activeElement as HTMLElement;
     expect(first.classList.contains("session-close-btn")).toBe(true);
 
-    press("ArrowRight");
+    press("ArrowDown");
     expect((document.activeElement as HTMLElement).classList.contains("session-kill-btn")).toBe(
       true,
     );
 
-    press("ArrowLeft");
+    press("ArrowUp");
     expect(document.activeElement).toBe(first);
     press("ArrowLeft");
     expect(document.activeElement).toBe(sessionRow);
@@ -2195,8 +2234,7 @@ describe("mountSidebar: the list as one tab stop", () => {
     s.upsertHost(host("h1", ["a"]));
     const { el, h } = mount(s);
 
-    const killBtn = () => el.querySelector<HTMLButtonElement>(".session-kill-btn")!;
-    killBtn().click();
+    endCommand(el).click();
 
     // The check is that the ACTION has not happened yet, not only that a bar
     // appeared. A button that asks AND acts would look right by the bar
@@ -2224,7 +2262,7 @@ describe("mountSidebar: the list as one tab stop", () => {
     const s = new AppState();
     s.upsertHost(host("h1", ["a"]));
     const { el } = mount(s);
-    el.querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
+    endCommand(el).click();
     const bar = el.querySelector<HTMLElement>(".session-confirm-kill")!;
     const [cancel, confirm] = Array.from(bar.querySelectorAll<HTMLButtonElement>("button"));
     const arrow = (key: string) =>
@@ -2243,7 +2281,7 @@ describe("mountSidebar: the list as one tab stop", () => {
     s.upsertHost(host("h1", ["a"]));
     const { el, h } = mount(s);
 
-    el.querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
+    endCommand(el).click();
     const cancel = el.querySelector<HTMLButtonElement>(
       ".session-confirm-kill .host-confirm-btn:not(.host-confirm-btn-danger)",
     )!;
@@ -2254,9 +2292,7 @@ describe("mountSidebar: the list as one tab stop", () => {
     // The row is still there, and the focus is back where the question came
     // from; otherwise it would be on <body>.
     expect(el.querySelectorAll(".row-session")).toHaveLength(1);
-    expect(
-      (document.activeElement as HTMLElement).classList.contains("session-kill-btn"),
-    ).toBe(true);
+    expect(document.activeElement).toBe(el.querySelector(".session-menu-btn"));
   });
 
   it("jumps by first letter, from the entry AFTER the current one, wrapping around", () => {
@@ -2357,25 +2393,21 @@ describe("mountSidebar: the toolbar as the second tab stop", () => {
     return candidates.filter((c) => c.tabIndex !== -1 && !c.closest("[hidden]"));
   }
 
-  it("has exactly six tab stops with healthy hosts", () => {
+  it("has exactly seven tab stops with healthy hosts", () => {
     const s = new AppState();
     s.upsertHost(host("h1", ["a", "b"]));
     s.upsertHost(host("h2", ["c"]));
     s.openSession("h1", "a"); // adds a close button, which must have -1
     const { el } = mount(s);
     const stops = tabStops(el);
-    expect(stops).toHaveLength(6);
-    // The count alone cannot see WHICH toolbar has the stop: a version that
-    // pins it to the first host counts the same. The Add button is in the
-    // head, BEFORE the gear (UI v2 spec §7.2), so the two head buttons are
-    // the first two stops. After the list come the two buttons in the foot:
-    // brand and collapse (sidebar spec 2026-11-14 §3 and §2.1).
-    expect(stops[0].classList.contains("sb-btn")).toBe(true); // head
-    expect(stops[1].classList.contains("sb-head-btn")).toBe(true);
-    expect(stops[2].classList.contains("ab-row")).toBe(true);
-    expect(stops[3].closest(".host-actions")).not.toBeNull();
-    expect(stops[4].classList.contains("sb-brand")).toBe(true); // foot
-    expect(stops[5].classList.contains("sb-collapse")).toBe(true);
+    expect(stops).toHaveLength(7);
+    expect(stops[0].classList.contains("sb-search")).toBe(true);
+    expect(stops[1].classList.contains("sb-btn")).toBe(true);
+    expect(stops[2].classList.contains("sb-settings")).toBe(true);
+    expect(stops[3].classList.contains("ab-row")).toBe(true);
+    expect(stops[4].closest(".host-actions")).not.toBeNull();
+    expect(stops[5].classList.contains("sb-brand")).toBe(true);
+    expect(stops[6].classList.contains("sb-collapse")).toBe(true);
   });
 
   it("gives the stop to the toolbar of the host that the current row belongs to", () => {
@@ -2408,9 +2440,8 @@ describe("mountSidebar: the toolbar as the second tab stop", () => {
       );
     press("ArrowRight");
     expect(document.activeElement).toBe(buttons[1]);
-    // The last is the ⋯ button, after "Reload sessions" (UX spec §7.8).
     press("End");
-    expect(document.activeElement).toBe(buttons[3]);
+    expect(document.activeElement).toBe(buttons[1]);
     press("Home");
     expect(document.activeElement).toBe(buttons[0]);
   });
@@ -2430,14 +2461,14 @@ describe("mountSidebar: the toolbar as the second tab stop", () => {
     (document.activeElement as HTMLElement).dispatchEvent(
       new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true }),
     );
-    expect(document.activeElement).toBe(buttons()[3]);
+    expect(document.activeElement).toBe(buttons()[1]);
 
     s.setHostState("h1", "connecting"); // rebuilds the whole toolbar
 
     // Queried AGAIN: the old buttons are removed from the document.
     const stops = tabStops(actions());
     expect(stops).toHaveLength(1);
-    expect(stops[0]).toBe(buttons()[3]);
+    expect(stops[0]).toBe(buttons()[1]);
   });
 
   it("starts again at the first button of the new toolbar when the host changes", () => {
@@ -2451,7 +2482,7 @@ describe("mountSidebar: the toolbar as the second tab stop", () => {
     (document.activeElement as HTMLElement).dispatchEvent(
       new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true }),
     );
-    expect(document.activeElement).toBe(buttonsOf(blocks()[0])[3]);
+    expect(document.activeElement).toBe(buttonsOf(blocks()[0])[1]);
 
     // The host row of h2: the owning host changes.
     Array.from(el.querySelectorAll<HTMLElement>(".sb-list .ab-row"))[1].focus();
@@ -2504,13 +2535,10 @@ describe("mountSidebar: the toolbar as the second tab stop", () => {
       new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }),
     );
 
-    // Checked by the HOST, not by the label: the left neighbour of the ⋯
-    // button ("Reload sessions", UX spec §7.8) is there on both hosts, and the
-    // host is the whole point here.
     const landed = document.activeElement as HTMLElement;
     expect(landed.closest(".sb-host-block")!.querySelector(".row-host")!
       .getAttribute("data-host-id")).toBe("h2");
-    expect(landed.textContent).toBe("Reload sessions");
+    expect(landed.getAttribute("aria-label")).toBe("New session");
   });
 
   // The other side of the sync: it may move the pointer ONLY on a real
@@ -2546,7 +2574,7 @@ describe("mountSidebar: the toolbar as the second tab stop", () => {
     // `authKind === "agent"` too: a host with no saved auth kind and no
     // `key_path` counts as "agent", and so do password hosts saved before the
     // auth kind was stored.
-    expect(tabStops(el)).toHaveLength(6 + 3);
+    expect(tabStops(el)).toHaveLength(7 + 3);
   });
 
   it("counts the passphrase field for a failed key host", () => {
@@ -2560,14 +2588,14 @@ describe("mountSidebar: the toolbar as the second tab stop", () => {
       authKind: "key",
     });
     const { el } = mount(s);
-    expect(tabStops(el)).toHaveLength(6 + 3);
+    expect(tabStops(el)).toHaveLength(7 + 3);
   });
 
   it("counts only Retry and Details after a network error", () => {
     const s = new AppState();
     s.upsertHost({ ...host("h1"), state: "failed", error: "SSH connection timed out.", errorCode: "connect_timeout" });
     const { el } = mount(s);
-    expect(tabStops(el)).toHaveLength(6 + 2);
+    expect(tabStops(el)).toHaveLength(7 + 2);
   });
 });
 
@@ -2828,7 +2856,7 @@ describe("mountSidebar: the End session question keeps its promise", () => {
     s.upsertHost(host("h1", ["deploy log 2"]));
     const { el } = mount(s);
 
-    el.querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
+    endCommand(el).click();
 
     const cancel = el.querySelector<HTMLButtonElement>(
       ".session-confirm-kill .host-confirm-btn",
@@ -2851,7 +2879,7 @@ describe("mountSidebar: the End session question keeps its promise", () => {
     s.upsertHost(host("h1", ["a"]));
     const { el, h } = mount(s);
 
-    el.querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
+    endCommand(el).click();
     const bar = el.querySelector<HTMLElement>(".session-confirm-kill")!;
     bar.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
 
@@ -2866,7 +2894,7 @@ describe("mountSidebar: the End session question keeps its promise", () => {
     s.upsertHost(host("h1", ["a"]));
     const { el, h } = mount(s);
 
-    el.querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
+    endCommand(el).click();
     el.querySelector<HTMLButtonElement>(
       ".session-confirm-kill .host-confirm-btn-danger",
     )!.click();
@@ -2890,7 +2918,7 @@ describe("mountSidebar: the End session question keeps its promise", () => {
     // `kill_session` needs the runtime ID. If the button were here, the user
     // would read "This cannot be undone", confirm, and get back a sentence
     // about OPENING a session.
-    expect(el.querySelector(".session-kill-btn")).toBeNull();
+    expect(el.querySelector(".session-menu-btn")).toBeNull();
     expect(el.querySelectorAll(".row-session")).toHaveLength(1);
   });
 
@@ -2899,7 +2927,7 @@ describe("mountSidebar: the End session question keeps its promise", () => {
     s.upsertHost(host("h1", ["a"]));
     const { el } = mount(s);
 
-    el.querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
+    endCommand(el).click();
     expect(el.querySelector(".session-confirm-kill")).not.toBeNull();
 
     // A "Reload sessions", or someone else was quicker.
@@ -2917,7 +2945,7 @@ describe("mountSidebar: the End session question keeps its promise", () => {
     s.upsertHost(host("h1", ["a"]));
     const { el } = mount(s);
 
-    el.querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
+    endCommand(el).click();
     expect(el.querySelector(".session-confirm-kill")).not.toBeNull();
 
     // The session stays in the list; only the connection is gone.
@@ -2926,7 +2954,7 @@ describe("mountSidebar: the End session question keeps its promise", () => {
     s.setHostState("h1", "connected");
 
     // After reconnecting, no question is open.
-    expect(el.querySelector(".session-kill-btn")).not.toBeNull();
+    expect(endCommand(el)).not.toBeNull();
     expect(el.querySelector(".session-confirm-kill")).toBeNull();
   });
 
@@ -2939,7 +2967,7 @@ describe("mountSidebar: the End session question keeps its promise", () => {
     s.setSessionRecords("h1", bound(3));
     const { el } = mount(s);
 
-    el.querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
+    endCommand(el).click();
     expect(el.querySelector(".session-confirm-kill")).not.toBeNull();
 
     // The same session in a fresh list: the question stays.
@@ -2957,6 +2985,36 @@ describe("mountSidebar: the End session question keeps its promise", () => {
     expect(el.querySelector(".session-confirm-kill")).toBeNull();
   });
 
+  it("never confirms a replacement that arrived while the button was pressed", () => {
+    const s = new AppState();
+    s.upsertHost(host("h1"));
+    s.setSessionRecords("h1", [{ name: "a", sessionId: 7, serverPid: 50, serverStartTime: 1000 }]);
+    const { el, h } = mount(s);
+    endCommand(el).click();
+    const confirm = el.querySelector<HTMLButtonElement>(".session-confirm-kill .host-confirm-btn-danger")!;
+    confirm.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+    s.setSessionRecords("h1", [{ name: "a", sessionId: 8, serverPid: 50, serverStartTime: 1000 }]);
+    expect(confirm.isConnected).toBe(true);
+    confirm.click();
+
+    expect(h.onKillSession).not.toHaveBeenCalled();
+    expect(el.querySelector(".session-confirm-kill")).toBeNull();
+  });
+
+  it("keeps the original binding when a refresh omits part of it", () => {
+    const s = new AppState();
+    s.upsertHost(host("h1"));
+    const target = { sessionId: 7, serverPid: 50, serverStartTime: 1000 };
+    s.setSessionRecords("h1", [{ name: "a", ...target }]);
+    const { el, h } = mount(s);
+    const end = endCommand(el);
+    s.setSessionRecords("h1", [{ name: "a", sessionId: 7, serverPid: null, serverStartTime: null }]);
+    end.click();
+    el.querySelector<HTMLButtonElement>(".session-confirm-kill .host-confirm-btn-danger")!.click();
+
+    expect(h.onKillSession).toHaveBeenCalledWith("h1", "a", "app", target);
+  });
+
   it("passes on confirmation the session that the question shows", () => {
     const s = new AppState();
     s.upsertHost(host("h1"));
@@ -2964,7 +3022,7 @@ describe("mountSidebar: the End session question keeps its promise", () => {
     const h = handlers();
     const { el } = mount(s, h);
 
-    el.querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
+    endCommand(el).click();
     el.querySelector<HTMLButtonElement>(".session-confirm-kill .host-confirm-btn-danger")!.click();
 
     expect(h.onKillSession).toHaveBeenCalledWith("h1", "a", "app", {
@@ -2983,7 +3041,7 @@ describe("mountSidebar: the End session question keeps its promise", () => {
     // follows. Two buttons with the same wording for the same session, one
     // harmless and one destructive, could not be told apart by a screen
     // reader.
-    const kill = el.querySelector<HTMLButtonElement>(".session-kill-btn")!;
+    const kill = endCommand(el);
     expect(kill.textContent).toContain("…");
     kill.click();
     const confirm = el.querySelector<HTMLButtonElement>(
@@ -3010,7 +3068,7 @@ describe("mountSidebar: session names from foreign sessions do not break the foc
     s.upsertHost(host("h1", ['a"b']));
     const { el } = mount(s);
 
-    el.querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
+    endCommand(el).click();
 
     expect(el.querySelector(".session-confirm-kill")).not.toBeNull();
     expect(document.activeElement).not.toBe(document.body);
@@ -3064,7 +3122,7 @@ describe("UI v2 spec §7: head, initials, pill, the active host", () => {
     expect(el.querySelector(".sb-foot .sb-btn")).toBeNull();
     expect(el.querySelector(".sb-foot .sb-version")).not.toBeNull();
     const headChildren = Array.from(el.querySelector(".sb-head")!.children).map((c) => c.className);
-    expect(headChildren).toEqual(["", "sb-btn", "sb-head-btn"]);
+    expect(headChildren).toEqual(["", "sb-head-btn sb-search", "sb-btn", "sb-head-btn sb-settings"]);
     const footChildren = Array.from(el.querySelector(".sb-foot")!.children).map((c) => c.className);
     expect(footChildren).toEqual(["sb-brand", "sb-head-btn sb-collapse"]);
   });
@@ -3095,7 +3153,7 @@ describe("UI v2 spec §7: head, initials, pill, the active host", () => {
   it("the gear opens the settings without a section", () => {
     const s = new AppState();
     const { el, h } = mount(s);
-    el.querySelector<HTMLButtonElement>(".sb-head .sb-head-btn")!.click();
+    el.querySelector<HTMLButtonElement>(".sb-head .sb-settings")!.click();
     expect(h.onOpenSettings).toHaveBeenCalledTimes(1);
     expect(h.onOpenSettings.mock.calls[0]).toEqual([]);
   });
@@ -3138,18 +3196,17 @@ describe("UI v2 spec §7: head, initials, pill, the active host", () => {
     expect(el.querySelector(".sb-list > .sb-empty-hint")).toBeNull();
   });
 
-  it("host row: chevron icon, initials square for identity only (aria-hidden), name, pill with shape and text", () => {
+  it("shows a chevron, the host name and a status with shape and text", () => {
     const s = new AppState();
     s.upsertHost({ ...host("h1", ["a"]), label: "vm-build-01" });
     s.setHostState("h1", "connected");
     const { el } = mount(s);
     const row = el.querySelector<HTMLElement>(".row-host")!;
     const children = Array.from(row.children);
-    expect(children.map((c) => c.className.split(" ")[0])).toEqual(["chev", "sb-avatar", "row-label", "row-meta"]);
+    expect(children.map((c) => c.className.split(" ")[0])).toEqual(["chev", "row-label", "row-meta"]);
     expect(children[0].getAttribute("aria-hidden")).toBe("true");
     expect(children[0].querySelector("svg")).not.toBeNull();
-    expect(children[1].getAttribute("aria-hidden")).toBe("true");
-    expect(children[1].textContent).toBe("B1");
+    expect(children[1].textContent).toBe("vm-build-01");
     expect(row.dataset.state).toBe("connected");
     const pill = row.querySelector<HTMLElement>(".row-meta .state-pill")!;
     expect(pill.classList.contains("state-pill--connected")).toBe(true);
@@ -3249,20 +3306,16 @@ describe("UI v2 spec §7: head, initials, pill, the active host", () => {
       button.closest('[role="group"]')?.getAttribute("aria-label") ?? "",
     ]);
 
-  it("the buttons of a card and of a row are in a group that names their host or session; the rows are in none", () => {
+  it("names hosts on toolbar groups and sessions on menu buttons, leaving rows ungrouped", () => {
     const s = new AppState();
     s.upsertHost(host("h1", ["a"]));
     s.upsertHost(host("h2", ["a"]));
     s.openSession("h1", "a");
     const { el } = mount(s);
-    const card = (id: string) => ["Disconnect", "New session", "Reload sessions", "More actions"].map((name) => [name, id]);
+    const card = (id: string) => ["New session", "More actions"].map((name) => [name, id]);
     const groups = groupsOfButtons(el);
     for (const id of ["h1", "h2"]) for (const button of card(id)) expect(groups).toContainEqual(button);
-    expect(groups).toContainEqual(["Close terminal", "a on h1"]);
-    expect(groups.filter(([name]) => name === "End session…")).toEqual([
-      ["End session…", "a on h1"],
-      ["End session…", "a on h2"],
-    ]);
+    for (const id of ["h1", "h2"]) expect(groups).toContainEqual([`Actions for a on ${id}`, ""]);
     // A row says its own name; in a group with that name a screen reader
     // would say it twice at every step through the list.
     for (const row of el.querySelectorAll(".row-host, .row-session")) expect(row.closest('[role="group"]')).toBeNull();
@@ -3287,15 +3340,14 @@ describe("UI v2 spec §7: head, initials, pill, the active host", () => {
     s.updateHostSettings("h1", { label: "renamed", hostname, port, user, keyPath, authKind });
     const groups = groupsOfButtons(el);
     expect(groups).toContainEqual(["More actions", "renamed"]);
-    expect(groups).toContainEqual(["End session…", "a on renamed"]);
+    expect(groups).toContainEqual(["Actions for a on renamed", ""]);
   });
 
   it("a row without buttons has no named group", () => {
     const s = new AppState();
     s.upsertHost({ ...host("h1", ["a"]), state: "disconnected" });
     const { el } = mount(s);
-    expect(el.querySelector(".session-acts")!.childElementCount).toBe(0);
-    expect(el.querySelector(".session-acts")!.hasAttribute("role")).toBe(false);
+    expect(el.querySelector(".session-menu-btn")).toBeNull();
   });
 
   it("a session in a tile shows the tile's number instead of the indicator, filled when focused (grid spec 2026-10-19 §7)", () => {
@@ -3426,10 +3478,7 @@ describe("UI v2 spec §7: head, initials, pill, the active host", () => {
     expect(el.querySelectorAll(".sb-host-block")).toHaveLength(3);
     expect(el.querySelectorAll(".sb-host-block > .host-actions")).toHaveLength(3);
     expect(buttons("h3")[0].textContent).toBe("Connect");
-    // "Disconnect" is lit on the connected host, "Connect" is plain.
-    expect(buttons("h3")[0].classList.contains("host-action-btn--connected")).toBe(false);
-    expect(buttons("h1")[0].textContent).toBe("Disconnect");
-    expect(buttons("h1")[0].classList.contains("host-action-btn--connected")).toBe(true);
+    expect(buttons("h1")[0].getAttribute("aria-label")).toBe("New session");
 
     // The list's pointer is on the session row of h1.
     el.querySelector<HTMLElement>('.row-session[data-session-key="h1/a"]')!.focus();
@@ -3438,7 +3487,7 @@ describe("UI v2 spec §7: head, initials, pill, the active host", () => {
     expect(stops("h2")).toHaveLength(0);
 
     // Press and click on "New session" of h2, as the mouse does it.
-    const newSession = buttons("h2")[1];
+    const newSession = buttons("h2")[0];
     newSession.focus();
     newSession.click();
 
@@ -3458,10 +3507,17 @@ describe("UI v2 spec §7: head, initials, pill, the active host", () => {
     expect(handle.activeHostId()).toBe("h3");
   });
 
-  // If the toggle is lit, the connection is up: exactly in the state in which
-  // the pill shows the green dot of "Online". While connecting it already
-  // says "Disconnect" but is not lit yet.
-  it("lights the toggle only on a connected host, not while connecting", () => {
+  it("offers one retry path on a failed host and keeps the host menu available", () => {
+    const s = new AppState();
+    s.upsertHost({ ...host("h1"), state: "failed", error: "Connection lost" });
+    const { el, h } = mount(s);
+    expect(el.querySelector(".host-actions")!.textContent).not.toContain("Connect");
+    expect(moreButton(el, "h1")).not.toBeNull();
+    el.querySelector<HTMLButtonElement>(".host-notice .host-notice-link")!.click();
+    expect(h.onConnectHost).toHaveBeenCalledExactlyOnceWith("h1", undefined);
+  });
+
+  it("offers a primary action appropriate to the host state", () => {
     const s = new AppState();
     s.upsertHost(host("h1", ["a"]));
     const el = document.createElement("div");
@@ -3469,20 +3525,16 @@ describe("UI v2 spec §7: head, initials, pill, the active host", () => {
     handles.push(mountSidebar(el, s, handlers()));
     // Queried again: every change of state rebuilds the toolbar.
     const toggle = () => el.querySelector<HTMLButtonElement>(".sb-host-block > .host-actions button")!;
-    const glows = () => toggle().classList.contains("host-action-btn--connected");
-    const online = () => el.querySelector(".row-host .state-pill .ind-on") !== null;
 
     for (const [state, word] of [
       ["connecting", "Disconnect"],
-      ["connected", "Disconnect"],
-      ["failed", "Connect"],
+      ["connected", "New session"],
+      ["failed", "More actions"],
       ["disconnected", "Connect"],
-      ["connected", "Disconnect"],
+      ["connected", "New session"],
     ] as const) {
       s.setHostState("h1", state);
-      expect(toggle().textContent, state).toBe(word);
-      expect(glows(), state).toBe(state === "connected");
-      expect(glows(), state).toBe(online());
+      expect(toggle().getAttribute("aria-label") ?? toggle().textContent, state).toBe(word);
     }
   });
 
@@ -3741,7 +3793,7 @@ describe("mountSidebar: a press in the list does not move the rows", () => {
     const s = new AppState();
     s.upsertHost(host("h1", ["same"]));
     const { el, h } = mount(s);
-    el.querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
+    endCommand(el).click();
     const confirm = el.querySelector<HTMLButtonElement>(".session-confirm-kill .host-confirm-btn-danger")!;
     pointer("pointerdown", confirm);
     s.upsertHost({ ...host("h1", ["same"]), hostname: "new.example" });
@@ -4076,58 +4128,57 @@ describe("mountSidebar: a press in the list does not move the rows", () => {
   });
 });
 
-// The two session actions are icon buttons on the right of the session row,
-// collected in `span.session-acts`, so that the row keeps one width. CSS
-// shows them (`:hover`, `:focus-within`, `[aria-current]`); jsdom evaluates
-// neither `:has()` nor `:focus-within`, so these tests check the DOM
-// structure.
-describe("mountSidebar: the session actions as icon buttons in the row", () => {
-  it("collects both buttons in span.session-acts AFTER the row", () => {
+describe("mountSidebar: session menu", () => {
+  it("names its target, keeps the status and makes closing the first command", () => {
     const s = new AppState();
     s.upsertHost(host("h1", ["a"]));
     s.openSession("h1", "a");
-    const { el } = mount(s);
-
-    const wrap = el.querySelector<HTMLElement>(".sb-session-row")!;
-    expect(Array.from(wrap.children).map((c) => c.className.split(" ")[0])).toEqual([
-      "ab-row",
-      "session-acts",
-    ]);
-    const acts = wrap.querySelector<HTMLElement>(".session-acts")!;
-    expect(acts.tagName).toBe("SPAN");
-    expect(Array.from(acts.children).map((c) => c.className.split(" ")[0])).toEqual([
-      "session-close-btn",
-      "session-kill-btn",
-    ]);
+    const { el, h } = mount(s);
+    const trigger = el.querySelector<HTMLButtonElement>(".session-menu-btn")!;
+    expect(trigger.getAttribute("aria-label")).toBe("Actions for a on h1");
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    trigger.click();
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    const menu = el.querySelector(".sb-menu")!;
+    expect(menu.getAttribute("aria-label")).toBe("a on h1");
+    const items = Array.from(menu.querySelectorAll("button"));
+    expect(items.map((item) => item.textContent)).toEqual(["Close terminal", "End session…"]);
+    expect(document.activeElement).toBe(items[0]);
+    expect(el.querySelector(".row-session .row-meta")).not.toBeNull();
+    items[0].click();
+    expect(h.onCloseSession).toHaveBeenCalledExactlyOnceWith("h1", "a", "app");
+    expect(h.onKillSession).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(trigger);
   });
 
-  it("gives each button its icon, the name as title and still as text", () => {
+  it("returns to the right host and session after dismissing a menu with Escape", () => {
+    const s = new AppState();
+    s.upsertHost(host("h1", ["same"]));
+    s.upsertHost(host("h2", ["same"]));
+    const { el } = mount(s);
+    const handle = handles[handles.length - 1];
+    const trigger = el.querySelectorAll<HTMLButtonElement>(".session-menu-btn")[1];
+    trigger.click();
+    expect(handle.activeHostId()).toBe("h2");
+    document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(document.activeElement).toBe(trigger);
+    expect(handle.activeHostId()).toBe("h2");
+    expect(el.querySelector<HTMLElement>('[data-session-key="h2/same"]')!.tabIndex).toBe(0);
+  });
+
+  it("survives a normal refresh but closes on replacement by a namesake", () => {
     const s = new AppState();
     s.upsertHost(host("h1", ["a"]));
-    s.openSession("h1", "a");
-    const { el } = mount(s);
-
-    const close = el.querySelector<HTMLButtonElement>(".session-close-btn")!;
-    const kill = el.querySelector<HTMLButtonElement>(".session-kill-btn")!;
-    expect(close.querySelector<HTMLElement>(".icon-box")!.dataset.icon).toBe("x");
-    expect(kill.querySelector<HTMLElement>(".icon-box")!.dataset.icon).toBe("trash-2");
-    expect(close.querySelector(".icon-box svg")).not.toBeNull();
-    expect(kill.querySelector(".icon-box svg")).not.toBeNull();
-    expect(close.querySelector(".icon-box")!.getAttribute("aria-hidden")).toBe("true");
-    // Icon AND name: the name is in a visually hidden span, so that
-    // `textContent` (and the announcement) stays the label (UI v2 spec
-    // §13.2). No shortcut in the tooltip: Ctrl+Shift+W closes the focused
-    // tile, not the session of this row (UX spec §8.4).
-    expect(close.title).toBe("Close terminal");
-    expect(kill.title).toBe("End session…");
-    expect(close.textContent).toBe("Close terminal");
-    expect(kill.textContent).toBe("End session…");
-    expect(close.querySelector(".ab-visually-hidden")!.textContent).toBe("Close terminal");
-    // The role from the button system (UI v2 spec §11.2) plus the geometry
-    // class.
-    expect(close.classList.contains("session-icon-btn")).toBe(true);
-    expect(close.classList.contains("btn")).toBe(true);
-    expect(close.classList.contains("btn--text")).toBe(true);
+    s.setSessionRecords("h1", [{ name: "a", sessionId: 7 }], Date.now());
+    const { el, h } = mount(s);
+    const end = endCommand(el);
+    s.setSessionRecords("h1", [{ name: "a", sessionId: 7, status: "busy" }], Date.now());
+    expect(document.activeElement).toBe(end);
+    s.setSessionRecords("h1", [{ name: "a", sessionId: 8 }], Date.now());
+    expect(el.querySelector(".sb-menu")).toBeNull();
+    end.click();
+    expect(el.querySelector(".session-confirm-kill")).toBeNull();
+    expect(h.onKillSession).not.toHaveBeenCalled();
   });
 
   it("gives host and session names a title, so that a cut-off name stays readable", () => {
@@ -4148,19 +4199,17 @@ describe("mountSidebar: the session actions as icon buttons in the row", () => {
     s.upsertHost(host("h1", ["a"]));
     const { el } = mount(s);
 
-    el.querySelector<HTMLButtonElement>(".session-kill-btn")!.click();
+    endCommand(el).click();
     const wrap = el.querySelector<HTMLElement>(".sb-session-row")!;
     expect(Array.from(wrap.children).map((c) => c.className.split(" ")[0])).toEqual([
       "ab-row",
-      "session-acts",
+      "session-menu-btn",
       "host-confirm-remove",
     ]);
     expect(wrap.querySelector(".session-confirm-kill")).not.toBeNull();
   });
 });
 
-// "New session" needs a live connection. On a disconnected host the button is
-// disabled; a click there would only lead to an error message.
 describe("mountSidebar: New session only on a connected host", () => {
   function actionButtons(el: HTMLElement): HTMLButtonElement[] {
     return Array.from(el.querySelectorAll<HTMLButtonElement>(".host-actions button"));
@@ -4171,25 +4220,21 @@ describe("mountSidebar: New session only on a connected host", () => {
     );
   }
 
-  it("disables the button on a disconnected host and leaves it enabled on a connected one", () => {
+  it("shows New session once connected", () => {
     const s = new AppState();
     s.upsertHost({ ...host("h1"), state: "disconnected" });
     const { el } = mount(s);
-    const newSession = () => actionButtons(el)[1];
-    expect(newSession().getAttribute("aria-label")).toBe("New session");
-    expect(newSession().disabled).toBe(true);
-
+    expect(actionButtons(el).some((b) => b.getAttribute("aria-label") === "New session")).toBe(false);
     s.setHostState("h1", "connected");
-    expect(newSession().disabled).toBe(false);
+    expect(actionButtons(el)[0].getAttribute("aria-label")).toBe("New session");
+    expect(actionButtons(el)[0].disabled).toBe(false);
   });
 
-  // "Reload sessions" is disabled on a disconnected host too, so `→` jumps
-  // from the toggle over both to the ⋯ button.
-  it("skips the disabled buttons in the roving and leaves them no tab stop", () => {
+  it("moves directly between Connect and More actions with a single tab stop", () => {
     const s = new AppState();
     s.upsertHost({ ...host("h1"), state: "disconnected" });
     const { el } = mount(s);
-    const [toggle, newSession, reload, more] = actionButtons(el);
+    const [toggle, more] = actionButtons(el);
 
     toggle.focus();
     press("ArrowRight");
@@ -4201,11 +4246,6 @@ describe("mountSidebar: New session only on a connected host", () => {
     press("Home");
     expect(document.activeElement).toBe(toggle);
 
-    // The disabled buttons are in neither set: not in the roving, not as a
-    // tab stop. Without the explicit `-1`, a `0` from an earlier pass would
-    // stay on them.
-    expect(newSession.tabIndex).toBe(-1);
-    expect(reload.tabIndex).toBe(-1);
     expect(actionButtons(el).filter((b) => b.tabIndex === 0)).toEqual([toggle]);
   });
 });
@@ -4373,7 +4413,7 @@ describe("mountSidebar: inventory freshness", () => {
       state.upsertHost(host("a"));
       state.setSessionListError("a", { code, message: "x" }, socket);
       const { el } = mount(state, h);
-      return el.querySelectorAll<HTMLButtonElement>(".host-actions button")[1];
+      return el.querySelector<HTMLButtonElement>('.host-actions [aria-label="New session"]')!;
     };
     const reason = "New session isn't possible while this host's shell prints text on every SSH command.";
     const blocked = newSession("shell_stdout", "app");
@@ -4414,7 +4454,7 @@ describe("mountSidebar: inventory freshness", () => {
       const notice = el.querySelector<HTMLElement>(".session-list-notice")!;
       expect(notice.querySelector(".host-notice-message")!.textContent).toBe(sentence);
       expect(Array.from(notice.querySelectorAll("button")).map((b) => b.textContent)).not.toContain("Retry");
-      const newSession = el.querySelectorAll<HTMLButtonElement>(".host-actions button")[1];
+      const newSession = el.querySelector<HTMLButtonElement>('.host-actions [aria-label="New session"]')!;
       expect(newSession.getAttribute("aria-disabled")).toBe("true");
       expect(newSession.title).toBe(reason);
       const reasonId = newSession.getAttribute("aria-describedby") ?? "";
@@ -4430,9 +4470,10 @@ describe("mountSidebar: inventory freshness", () => {
     state.setSessionListError("a", { code: "shell_stdout", message: "x" });
     const { el } = mount(state);
     const buttons = () => Array.from(el.querySelectorAll<HTMLButtonElement>(".host-actions button"));
-    buttons()[0].focus();
-    document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
-    expect(document.activeElement).toBe(buttons()[1]);
+    buttons()[1].focus();
+    document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(buttons()[0]);
+    expect(buttons()[0].getAttribute("aria-disabled")).toBe("true");
   });
 
   // UX spec §5.3 and §5.7: while the control is not ready, its quiet line or
@@ -4855,9 +4896,9 @@ describe("mountSidebar: sessions of the standard socket (standard-socket spec 20
     expect(own.compareDocumentPosition(group!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(group!.compareDocumentPosition(foreign) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(foreign.title).toContain("tmux session, started outside aidevbridge. End it in tmux.");
-    const killButtons = (row: HTMLElement) => row.parentElement!.querySelectorAll(".session-kill-btn").length;
-    expect(killButtons(own)).toBe(1);
-    expect(killButtons(foreign)).toBe(0);
+    expect(foreign.parentElement!.querySelector(".session-menu-btn")).toBeNull();
+    own.parentElement!.querySelector<HTMLButtonElement>(".session-menu-btn")!.click();
+    expect(el.querySelector(".session-kill-btn")).not.toBeNull();
   });
 
   it("opens a foreign session with its socket, and an unbound one not at all", () => {
