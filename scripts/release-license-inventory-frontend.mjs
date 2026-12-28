@@ -1,4 +1,3 @@
-// @ts-nocheck -- not yet checked through checkJs (tsconfig.node.json)
 // Read-only, offline inventory. Emits JSON to stdout; never builds or downloads.
 // Run from any cwd: node scripts/release-license-inventory-frontend.mjs
 import fs from "node:fs";
@@ -10,7 +9,7 @@ import ts from "typescript";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const read = (p) => fs.readFileSync(path.join(root, p));
-const json = (p) => JSON.parse(read(p));
+const json = (p) => JSON.parse(read(p).toString("utf8"));
 const exists = (p) => fs.existsSync(path.join(root, p));
 const sha = (bytes) => crypto.createHash("sha256").update(bytes).digest("hex");
 const normalized = (text) => text.replace(/\s+/g, " ").trim();
@@ -49,8 +48,12 @@ const manifest = json("package.json");
 const lock = json("package-lock.json");
 const centralText = read("THIRD_PARTY_LICENSES.md").toString();
 const tracked = git("ls-files", "src").split("\n");
-const sourceFiles = tracked.filter((p) => p.endsWith(".ts") && !p.endsWith(".test.ts"));
-const productionImports = sourceFiles.flatMap(imports).filter((i) => !i.specifier.startsWith(".") && !i.type_only);
+const sourceFiles = tracked.filter((p) => p.endsWith(".ts") && !p.endsWith(".test.ts") && !p.startsWith("src/test-support/"));
+const sourceImports = sourceFiles.flatMap(imports);
+for (const item of sourceImports) {
+  if (item.specifier.split("/").includes("test-support")) throw new Error("Production code imports a test helper in " + item.path);
+}
+const productionImports = sourceImports.filter((i) => !i.specifier.startsWith(".") && !i.type_only);
 const imported = new Set(productionImports.map((i) => packageName(i.specifier)));
 const licensesIn = (p) => walk(p).filter((f) => /(?:^|\/)(?:licen[cs]e[^/]*|notice[^/]*|copying[^/]*|copyright[^/]*|thirdpartynoticetext[^/]*)(?:\/|$)/i.test(f));
 const packages = Object.entries(lock.packages).filter(([p]) => p).map(([p, item]) => {
@@ -86,7 +89,12 @@ const iconAst = ts.createSourceFile("src/icons.ts", iconSource, ts.ScriptTarget.
 const generatedPaths = {};
 function visitIcons(node) {
   if (ts.isVariableDeclaration(node) && node.name.getText(iconAst) === "PATHS" && ts.isObjectLiteralExpression(node.initializer)) {
-    for (const property of node.initializer.properties) generatedPaths[property.name.text] = property.initializer.text;
+    for (const property of node.initializer.properties) {
+      if (!ts.isPropertyAssignment(property) || !ts.isStringLiteral(property.name) || !ts.isStringLiteral(property.initializer)) {
+        throw new Error("Expected literal icon names and paths in src/icons.ts");
+      }
+      generatedPaths[property.name.text] = property.initializer.text;
+    }
   }
   ts.forEachChild(node, visitIcons);
 }

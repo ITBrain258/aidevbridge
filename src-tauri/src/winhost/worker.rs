@@ -34,6 +34,9 @@ const MARGIN: Duration = Duration::from_millis(300);
 const MIN_LIMIT: Duration = Duration::from_millis(200);
 /// The worker's own operations: a folder list or a new folder.
 const OWN_OPERATION: Duration = Duration::from_secs(10);
+/// A 4 MiB result fits even after the program output and the JSON envelope
+/// have both been encoded as base64. The stream limits queued packets only.
+const MAX_ANSWER_LINE: usize = 8 * 1024 * 1024;
 
 pub fn boot_line() -> String {
     BOOT_LINE.to_owned()
@@ -76,27 +79,54 @@ struct Answer {
     fault: Option<String>,
 }
 
+/// One answer can span many packets. Keep the scan position across reads
+/// and cancelled calls so each byte is checked for a newline only once.
+#[derive(Default)]
+struct Lines {
+    pending: Vec<u8>,
+    scanned: usize,
+}
+
+impl Lines {
+    fn next_line(&mut self) -> anyhow::Result<Option<String>> {
+        let newline = self.pending[self.scanned..]
+            .iter()
+            .position(|&b| b == b'\n')
+            .map(|offset| self.scanned + offset);
+        if newline.unwrap_or(self.pending.len()) > MAX_ANSWER_LINE {
+            bail!("the host shell's answer exceeds the 8 MiB limit");
+        }
+        let Some(end) = newline else {
+            self.scanned = self.pending.len();
+            return Ok(None);
+        };
+        let rest = self.pending.split_off(end + 1);
+        let mut line = std::mem::replace(&mut self.pending, rest);
+        self.scanned = 0;
+        line.truncate(end);
+        if line.last() == Some(&b'\r') {
+            line.pop();
+        }
+        String::from_utf8(line)
+            .map(Some)
+            .context("the host shell wrote a line that is not text")
+    }
+}
+
 struct Io {
     stream: StreamHandle,
-    pending: Vec<u8>,
+    lines: Lines,
 }
 
 impl Io {
     /// The next line of standard output, without its line ending.
     async fn line(&mut self, deadline: Instant) -> anyhow::Result<String> {
         loop {
-            if let Some(end) = self.pending.iter().position(|&b| b == b'\n') {
-                let rest = self.pending.split_off(end + 1);
-                let mut line = std::mem::replace(&mut self.pending, rest);
-                line.truncate(end);
-                if line.last() == Some(&b'\r') {
-                    line.pop();
-                }
-                return String::from_utf8(line)
-                    .context("the host shell wrote a line that is not text");
+            if let Some(line) = self.lines.next_line()? {
+                return Ok(line);
             }
             match tokio::time::timeout_at(deadline, self.stream.read()).await {
-                Ok(Some(chunk)) => self.pending.extend_from_slice(&chunk),
+                Ok(Some(chunk)) => self.lines.pending.extend_from_slice(&chunk),
                 Ok(None) => return Err(ShellEnded::of(&self.stream).into()),
                 Err(_) => {
                     let stderr = String::from_utf8_lossy(&self.stream.stderr()).into_owned();
@@ -163,6 +193,20 @@ pub fn is_no_answer(error: &anyhow::Error) -> bool {
     error.downcast_ref::<NoAnswer>().is_some()
 }
 
+/// Once the worker has started the program, a timeout or a failure
+/// collecting the result says nothing about changes already made.
+#[derive(Debug, thiserror::Error)]
+enum UnconfirmedProgram {
+    #[error("{program} did not finish within {millis} ms")]
+    Deadline { program: String, millis: u128 },
+    #[error("the host shell could not read the result of {program}{detail}")]
+    Output { program: String, detail: String },
+}
+
+pub(crate) fn mutation_unconfirmed(error: &anyhow::Error) -> bool {
+    is_no_answer(error) || error.is::<UnconfirmedProgram>()
+}
+
 /// The time a program may run so that its answer arrives before
 /// `deadline`, at most `max`; `None` when too little is left.
 fn limit(deadline: Instant, max: Duration) -> Option<Duration> {
@@ -212,7 +256,7 @@ impl Worker {
             .await?;
         let mut io = Io {
             stream,
-            pending: Vec::new(),
+            lines: Lines::default(),
         };
         // A shell that ended at once has its reason on standard error.
         if io.stream.write(script_block().into_bytes()).await.is_err() {
@@ -275,26 +319,21 @@ impl Worker {
                     .context("the host shell's answer is not the expected JSON")?;
                 // An answer to an earlier request whose caller gave up.
                 if answer.id == id {
-                    return Ok::<_, anyhow::Error>(answer);
+                    let stdout = STANDARD
+                        .decode(&answer.out)
+                        .context("the host shell's output is not base64")?;
+                    let stderr = STANDARD
+                        .decode(&answer.err)
+                        .context("the host shell's output is not base64")?;
+                    return Ok::<_, anyhow::Error>((answer, limit, stdout, stderr));
                 }
             }
         }
         .await;
-        let answer = match answer {
-            Ok(answer) => answer,
-            Err(error) => {
-                self.broken.store(true, Ordering::SeqCst);
-                return Err(NoAnswer(error).into());
-            }
-        };
-        drop(io);
-        let stdout = STANDARD
-            .decode(&answer.out)
-            .map_err(|_| anyhow!("the host shell's output is not base64"))?;
-        let stderr = STANDARD
-            .decode(&answer.err)
-            .map_err(|_| anyhow!("the host shell's output is not base64"))?;
-        Ok((answer, limit, stdout, stderr))
+        answer.map_err(|error| {
+            self.broken.store(true, Ordering::SeqCst);
+            NoAnswer(error).into()
+        })
     }
 
     /// Starts `program` with `args` on the host and returns its exit code
@@ -317,11 +356,24 @@ impl Worker {
         match answer.fault.as_deref() {
             None => {}
             Some("missing") => return Err(MissingProgram(program.to_owned()).into()),
-            Some("deadline") => bail!("{program} did not finish within {} ms", limit.as_millis()),
-            Some(_) => bail!(
+            Some("deadline") => {
+                return Err(UnconfirmedProgram::Deadline {
+                    program: program.to_owned(),
+                    millis: limit.as_millis(),
+                }
+                .into())
+            }
+            Some("start") => bail!(
                 "{program} could not be started{}",
                 describe(&String::from_utf8_lossy(&stderr))
             ),
+            Some(_) => {
+                return Err(UnconfirmedProgram::Output {
+                    program: program.to_owned(),
+                    detail: describe(&String::from_utf8_lossy(&stderr)),
+                }
+                .into())
+            }
         }
         let utf8_valid =
             std::str::from_utf8(&stdout).is_ok() && std::str::from_utf8(&stderr).is_ok();
@@ -448,6 +500,36 @@ pub fn parse_processes(text: &str) -> Vec<Process> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn split_and_joined_lines_scan_only_new_bytes() {
+        let mut lines = Lines::default();
+        for part in ["fi", "rst", "\r"] {
+            lines.pending.extend_from_slice(part.as_bytes());
+            assert_eq!(lines.next_line().unwrap(), None);
+            assert_eq!(lines.scanned, lines.pending.len());
+        }
+        lines.pending.extend_from_slice(b"\nsecond\nthird");
+        assert_eq!(lines.next_line().unwrap().as_deref(), Some("first"));
+        assert_eq!(lines.next_line().unwrap().as_deref(), Some("second"));
+        assert_eq!(lines.next_line().unwrap(), None);
+        lines.pending.push(b'\n');
+        assert_eq!(lines.next_line().unwrap().as_deref(), Some("third"));
+    }
+
+    #[test]
+    fn answer_limit_applies_per_line_even_without_a_newline() {
+        let mut lines = Lines::default();
+        lines.pending.resize(MAX_ANSWER_LINE, b'a');
+        assert_eq!(lines.next_line().unwrap(), None);
+        lines.pending.extend_from_slice(b"\nnext\n");
+        assert_eq!(lines.next_line().unwrap().unwrap().len(), MAX_ANSWER_LINE);
+        assert_eq!(lines.next_line().unwrap().as_deref(), Some("next"));
+        lines.pending.resize(MAX_ANSWER_LINE + 1, b'b');
+        assert!(lines.next_line().is_err());
+        lines.pending.push(b'\n');
+        assert!(lines.next_line().is_err());
+    }
 
     #[test]
     fn the_script_goes_out_as_one_readable_block() {
@@ -772,6 +854,16 @@ mod tests {
                 "{}",
                 shown.out
             );
+        }
+
+        #[test]
+        fn a_failure_after_starting_is_not_a_start_error() {
+            let mut worker = Local::start();
+            // The conversion to the signed WaitForExit argument fails
+            // after Process.Start. The program itself is harmless.
+            let failed = worker.run("whoami", &[], u64::from(u32::MAX));
+            assert_eq!(failed.fault.as_deref(), Some("output"));
+            assert_eq!(worker.run("whoami", &[], 20_000).fault, None);
         }
 
         #[test]

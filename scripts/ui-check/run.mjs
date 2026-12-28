@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { build, preview } from "vite";
 import { openPage, startBrowser } from "../headless-browser.mjs";
-import { KNOWN, scenarios } from "./scenarios.mjs";
+import { scenarios } from "./scenarios.mjs";
 
 const root = resolve(import.meta.dirname, "..", "..");
 const inPage = ["stub.js", "page.js"].map((file) => readFileSync(join(import.meta.dirname, file), "utf8")).join("\n");
@@ -30,8 +30,6 @@ const browser = await startBrowser();
 console.log(browser.version);
 
 let failed = 0;
-/** The known findings that came up. @type {Set<string>} */
-const seen = new Set();
 for (const { name, scene, run } of chosen) {
   const start = Date.now();
   /** @type {import("./scenarios.mjs").Result} */
@@ -48,21 +46,10 @@ for (const { name, scene, run } of chosen) {
   } catch (error) {
     result = { problems: [{ what: "the scenario", expected: "to run to its end", seen: error.message }] };
   }
-  const { problems, known = [] } = result;
-  for (const id of new Set(known)) {
-    if (KNOWN[id]) seen.add(id);
-    else problems.push({ what: "a finding without an entry in KNOWN (scenarios.mjs)", expected: "none", seen: id });
-  }
+  const { problems } = result;
   if (problems.length > 0) failed++;
   console.log(`${problems.length > 0 ? "FAIL " : "ok   "} ${name} (${((Date.now() - start) / 1000).toFixed(1)} s)`);
   for (const { what, expected, seen } of problems) console.log(`        ${what}\n          expected: ${expected}\n          seen:     ${seen}`);
-}
-for (const id of seen) console.log(`known: ${KNOWN[id]}`);
-// A scenario that failed may not have got as far as its known findings.
-const gone = wanted || failed > 0 ? [] : Object.keys(KNOWN).filter((id) => !seen.has(id));
-if (gone.length > 0) {
-  failed++;
-  console.log(`FAIL  no longer seen, take it out of KNOWN (scenarios.mjs): ${gone.join(", ")}`);
 }
 console.log(failed > 0 ? `${failed} of ${chosen.length} scenarios failed` : `${chosen.length} scenarios passed`);
 process.exitCode = failed > 0 ? 1 : 0;

@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// @ts-nocheck -- not yet checked through checkJs (tsconfig.node.json)
 // Prepare an offline notice directory. This is not an installer or release gate.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,6 +15,26 @@ export const PLATFORMS = Object.freeze({
   'android-universal': Object.freeze({ selection: 'docs/release/license-selection.android-universal.json', output: 'out/release-notices-android', target: 'android-universal', cargo_targets: Object.freeze(['aarch64-linux-android', 'armv7-linux-androideabi', 'x86_64-linux-android']), label: 'Android application (arm64, armv7 and x86_64)' }),
 });
 export const DEFAULT_PLATFORM = 'windows-x64';
+
+// Fields consumed by the notice builder and its test selections.
+/**
+ * @typedef {typeof PLATFORMS[keyof typeof PLATFORMS]} PlatformProfile
+ * @typedef {{name: string, version: string, source: string | null, manifest_path: string, license: string | null}} CargoPackage
+ * @typedef {{metadata?: CargoPackage[], requireGenerated?: boolean}} ValidationOptions
+ * @typedef {{bytes: number, sha256: string}} HashRecord
+ * @typedef {HashRecord & {path: string}} FileRecord
+ * @typedef {{path: string, files: FileRecord[], availability?: string, exclude_suffixes?: string[]}} InputTree
+ * @typedef {{package: string, source: string | null, manifest: HashRecord, declared_license: string | null}} CargoBinding
+ * @typedef {{target: string, cargo_targets?: string[], default_features: boolean, cargo_features: string[], rust_toolchain: string}} Scope
+ * @typedef {HashRecord & {id: string, file_name: string, sources: {kind: string, path: string, sha256?: string}[], source_names: string[], source_urls: string[]}} LicenseDocument
+ * @typedef {FileRecord & {id: string, kind: string, file_name: string, source_url: string, commit: string, archive_root: string, components: string[]}} SourceArchive
+ * @typedef {{id: string, name: string, version?: string, disposition: string, selected_license: string | null, documents: string[], reason: string,
+ *   source_archives?: string[], source_urls?: string[], copyright_notices?: {text: string, path: string, line: number}[]}} Component
+ * @typedef {{schema_version: number, selection_id: string, scope: Scope, documents: LicenseDocument[], components: Component[], pending_delivery: string[],
+ *   inputs: {files: FileRecord[], absent?: string[], trees: InputTree[], cargo_packages: CargoBinding[], cargo_files: (FileRecord & {package: string})[], cargo_trees?: (InputTree & {package: string})[]},
+ *   source_archives?: SourceArchive[], source_readme?: FileRecord}} LicenseSelection
+ */
+
 const usage = `Usage: node scripts/release-licenses.mjs prepare|check [${Object.keys(PLATFORMS).join('|')}]`;
 const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const encode = value => Buffer.from(`${JSON.stringify(value, null, 2)}\n`);
@@ -53,11 +72,13 @@ function readFile(root, relative) {
   return fs.readFileSync(resolved);
 }
 
+/** @param {Buffer} bytes @param {HashRecord} record @param {string} label */
 function verify(bytes, record, label) {
   requireValue(Number.isSafeInteger(record.bytes) && record.bytes >= 0 && /^[a-f0-9]{64}$/.test(record.sha256), `Invalid hash record: ${label}`);
   requireValue(bytes.length === record.bytes && digest(bytes) === record.sha256, `Input changed or missing: ${label}`);
 }
 
+/** @param {string} root @param {string} relative @returns {string[]} */
 export function walk(root, relative) {
   const directory = within(root, relative);
   requireValue(fs.lstatSync(directory).isDirectory(), `Not a directory: ${relative}`);
@@ -83,13 +104,24 @@ function unique(items, key, label) {
   requireValue(new Set(keys).size === keys.length, `Duplicate ${label}`);
 }
 
+/**
+ * @param {string} root
+ * @param {Scope} scope
+ * @param {PlatformProfile} profile
+ * @returns {CargoPackage[]}
+ */
 export function cargoMetadata(root, scope, profile) {
   // Several --filter-platform flags yield the union of their package sets.
   const platforms = profile.cargo_targets.flatMap(target => ['--filter-platform', target]);
   const args = ['run', scope.rust_toolchain, 'cargo', 'metadata', '--locked', '--offline', '--format-version', '1', ...platforms, '--features', scope.cargo_features.join(',')];
   // rustup run (without --install) requires an already installed toolchain.
   const raw = execFileSync('rustup', args, { cwd: root, encoding: 'utf8', timeout: 60000, maxBuffer: 32 * 1024 * 1024, windowsHide: true });
-  return JSON.parse(raw).packages;
+  const { packages } = JSON.parse(raw);
+  requireValue(Array.isArray(packages) && packages.every(p =>
+    typeof p?.name === 'string' && typeof p.version === 'string' && typeof p.manifest_path === 'string' &&
+    (p.source === null || typeof p.source === 'string') && (p.license === null || typeof p.license === 'string')),
+  'Invalid Cargo package metadata');
+  return packages;
 }
 
 function cargoRead(packageRoots, record) {
@@ -98,6 +130,12 @@ function cargoRead(packageRoots, record) {
   return readFile(root, record.path);
 }
 
+/**
+ * @param {string} root
+ * @param {LicenseSelection} selection
+ * @param {PlatformProfile} profile
+ * @param {ValidationOptions} [options]
+ */
 function materialize(root, selection, profile, { metadata, requireGenerated = false } = {}) {
   requireValue(selection.schema_version === 1, 'Unsupported license selection schema');
   const scope = selection.scope;
@@ -155,6 +193,7 @@ function materialize(root, selection, profile, { metadata, requireGenerated = fa
   }
 
   const blobs = new Map();
+  /** @param {LicenseDocument} doc */
   function documentBytes(doc) {
     requireValue(/^[A-Za-z0-9][A-Za-z0-9._-]*\.(?:txt|md)$/.test(doc.file_name), `Unsafe document filename: ${doc.file_name}`);
     requireValue(Array.isArray(doc.sources) && doc.sources.length > 0, `Document has no source: ${doc.id}`);
@@ -163,7 +202,7 @@ function materialize(root, selection, profile, { metadata, requireGenerated = fa
       let bytes;
       if (source.kind === 'file') bytes = readFile(root, source.path);
       else if (source.kind === 'inventory_blob') {
-        if (!blobs.has(source.path)) blobs.set(source.path, JSON.parse(readFile(root, source.path)).candidate_texts_by_sha256);
+        if (!blobs.has(source.path)) blobs.set(source.path, JSON.parse(readFile(root, source.path).toString('utf8')).candidate_texts_by_sha256);
         const blob = blobs.get(source.path)?.[source.sha256];
         requireValue(blob && ['utf8', 'base64'].includes(blob.encoding) && typeof blob.content === 'string', `Missing saved license bytes: ${source.sha256}`);
         bytes = Buffer.from(blob.content, blob.encoding === 'utf8' ? 'utf8' : 'base64');
@@ -228,6 +267,12 @@ function materialize(root, selection, profile, { metadata, requireGenerated = fa
   return { docs, archives, sourceReadme };
 }
 
+/**
+ * @param {LicenseSelection} selection
+ * @param {Buffer} selectionBytes
+ * @param {PlatformProfile} profile
+ * @param {ReturnType<typeof materialize>} materialized
+ */
 function outputFiles(selection, selectionBytes, profile, { docs, archives, sourceReadme }) {
   const selectionHash = digest(selectionBytes);
   const archiveRecords = [...archives.values()].map(item => ({ id: item.id, kind: item.kind, path: `sources/${item.file_name}`, bytes: item.bytes, sha256: item.sha256, source_url: item.source_url, commit: item.commit, archive_root: item.archive_root, components: item.components }));
@@ -266,6 +311,10 @@ function compareOutput(root, files, outputPath) {
   requireValue(JSON.stringify(dirs) === JSON.stringify(expectedDirs) && expectedDirs.every(dir => fs.readdirSync(within(root, `${outputPath}/${dir}`), { withFileTypes: true }).every(x => x.isFile())), 'Output contains unexpected directories');
 }
 
+/**
+ * @param {string} mode
+ * @param {ValidationOptions & {root?: string, platform?: string}} [options]
+ */
 export function releaseLicenses(mode, { root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), metadata, requireGenerated = false, platform = DEFAULT_PLATFORM } = {}) {
   requireValue(mode === 'prepare' || mode === 'check', usage);
   requireValue(Object.hasOwn(PLATFORMS, platform), usage);
@@ -274,13 +323,13 @@ export function releaseLicenses(mode, { root = path.resolve(path.dirname(fileURL
   const { selection: selectionPath, output: outputPath } = profile;
   root = fs.realpathSync(root);
   const selectionBytes = readFile(root, selectionPath);
-  const selection = JSON.parse(selectionBytes);
+  const selection = JSON.parse(selectionBytes.toString('utf8'));
   const materialized = materialize(root, selection, profile, { metadata, requireGenerated });
   const files = outputFiles(selection, selectionBytes, profile, materialized);
   const destination = within(root, outputPath, { missing: true });
   if (fs.existsSync(destination)) {
     // Refuse unowned, damaged or old contents. No recursive delete/overwrite.
-    const owner = JSON.parse(readFile(root, `${outputPath}/.aidevbridge-release-notices.json`));
+    const owner = JSON.parse(readFile(root, `${outputPath}/.aidevbridge-release-notices.json`).toString('utf8'));
     requireValue(owner.owner === 'aidevbridge-release-licenses' && owner.schema_version === 1, 'Output directory is not owned by this helper');
     compareOutput(root, files, outputPath);
   } else {

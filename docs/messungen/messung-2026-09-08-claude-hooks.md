@@ -1,5 +1,9 @@
 # M1.0: echte Claude-Hooks, 2026-09-08
 
+> Historical measurement. The checkout lacks `m1-snapshot-session.py`
+> and `m1-probe-agents.py`. The complete error profile cannot be replayed
+> from these scripts alone. See the [documentation index](../README.md).
+
 **Ergebnis: belastbarer Teilnachweis, kein freigegebener Statusadapter.** Claude
 liefert echte Start-, Prompt-, Freigabe-, Tool-, Stop-, Fehler- und Ende-Ereignisse.
 Die gemessenen Hooks lassen aber entscheidende Übergänge offen: nach Ablehnung und

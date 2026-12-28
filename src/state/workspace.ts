@@ -24,7 +24,7 @@
 // overwrite the stored workspace with an empty one.
 import { sessionKey, sessionKeyOf, socketOf, type AppState, type Host, type SessionSocket } from "./app-state";
 import { MAX_TILES } from "./tile-assignment";
-import type { HostDirsDto, TileEntryDto, WorkspaceDto } from "../views/types";
+import type { HostDirsDto, TileEntryDto, WorkspaceDto, WorkspaceTargets } from "../views/types";
 
 /** UX spec §7.1: quiet time before the write. */
 export const WORKSPACE_PERSIST_MS = 500;
@@ -323,8 +323,8 @@ export interface WorkspaceWriter {
   dispose(): void;
 }
 
-/** `write` sends the snapshot (in the app, `ui_settings` with
- * `{ workspace }`). `stored` is the state settings.toml holds -- the first
+/** `write` sends the snapshot and its targets through `ui_settings`.
+ * `stored` is the state settings.toml holds -- the first
  * comparison runs against it, so a start without a change writes nothing.
  * Without it, the first plan already writes.
  *
@@ -436,10 +436,27 @@ export async function connectInOrder(
   await Promise.all(Array.from({ length: Math.min(limit, hostIds.length) }, () => lane()));
 }
 
+type SavedHost = Pick<Host, "id" | "hostname" | "port" | "user">;
+
+/** Copy only target fields, before the write joins the UI settings queue. */
+export function workspaceTargets(hosts: readonly SavedHost[]): WorkspaceTargets {
+  return Object.fromEntries(hosts.map(({ id, hostname, port, user }) => [id, { hostname, port, user }]));
+}
+
+/** list_hosts and ui_settings can see different revisions of settings.toml. */
+export function targetsMatch(hosts: readonly SavedHost[], targets: WorkspaceTargets): boolean {
+  return Object.keys(targets).length === hosts.length && hosts.every(({ id, hostname, port, user }) => {
+    const target = targets[id];
+    return target?.hostname === hostname && target.port === port && target.user === user;
+  });
+}
+
 export interface WorkspaceSyncDeps {
   state: AppState;
-  /** Sends a whole snapshot (in the app, `ui_settings` with `{ workspace }`). */
+  /** Sends a whole snapshot together with the current host targets. */
   write: (ws: WorkspaceDto) => Promise<void>;
+  /** A different window has changed the host behind a settings ID. */
+  onTargetConflict?: () => void;
   /** `main.ts` keeps the collapsed sidebar: read for each snapshot, set at
    * startup. `main.ts` reports every change with `changed()`. */
   sidebarCollapsed: () => boolean;
@@ -472,6 +489,9 @@ export interface WorkspaceSync {
   /** The host is removed: its entries in `connected`, in the waiting tiles
    * and in `dirs` are dropped. */
   hostRemoved(hostId: string): void;
+  /** Drain writes for the old target before saving an address or user
+   * change. Resume with a fresh snapshot after success or failure. */
+  changeTarget<T>(hostId: string, save: () => Promise<T>): Promise<T>;
   /** Does the user want this host connected? The startup's queue asks this
    * right before it connects the host. */
   wantsConnected(hostId: string): boolean;
@@ -511,6 +531,8 @@ export function createWorkspaceSync(deps: WorkspaceSyncDeps): WorkspaceSync {
   /** Hosts the user disconnected or removed before `start`: the read state
    * does not bring them back. */
   const droppedBeforeStart = new Set<string>();
+  const changedBeforeStart = new Set<string>();
+  let targetChanges = 0;
   /** Saved tiles whose host is not listed yet in this run. */
   let pending: TileEntryDto[] = [];
   /** Per restored tile, its saved slot (`insertionIndex`). An `id` is never
@@ -535,13 +557,25 @@ export function createWorkspaceSync(deps: WorkspaceSyncDeps): WorkspaceSync {
     });
   }
 
+  function write(snapshot: WorkspaceDto): Promise<void> {
+    return deps.write(snapshot).catch((error: unknown) => {
+      // Rust checks the targets on each retry of its read-modify-write.
+      // Keep using this workspace in memory, but do not submit it again.
+      if (error === "workspace_targets_changed" && !disposed) {
+        writer?.dispose();
+        deps.onTargetConflict?.();
+      }
+      throw error;
+    });
+  }
+
   function changed(): void {
     if (!writer) return;
     // A waiting entry lapses only when its session is in a tile -- say
     // because the user opened it. Other tiles do not take its place (spec
     // 2026-10-19 §4.6).
     pending = pending.filter((tile) => state.tileForSession(tileSessionKey(tile)) === null);
-    writer.schedule(snapshot());
+    if (targetChanges === 0) writer.schedule(snapshot());
   }
 
   /** Adds the waiting tiles of these hosts, in slot order. */
@@ -606,6 +640,14 @@ export function createWorkspaceSync(deps: WorkspaceSyncDeps): WorkspaceSync {
     connected = connected.filter((id) => id !== hostId);
   }
 
+  function forgetTarget(hostId: string): void {
+    if (!writer) changedBeforeStart.add(hostId);
+    pending = pending.filter((tile) => tile.host_id !== hostId);
+    listedWhileHeld.delete(hostId);
+    settle(hostId);
+    delete dirs[hostId];
+  }
+
   return {
     start(raw, restore) {
       if (disposed || writer) return [];
@@ -621,12 +663,15 @@ export function createWorkspaceSync(deps: WorkspaceSyncDeps): WorkspaceSync {
         if (stored.sidebar_collapsed !== deps.sidebarCollapsed()) deps.setSidebarCollapsed(stored.sidebar_collapsed);
         for (const hostId of stored.expanded) state.setHostExpanded(hostId, true);
         connected = [...wanted, ...connected.filter((hostId) => !wanted.includes(hostId))];
-        pending = stored.tiles.map((tile) => ({ ...tile }));
+        pending = stored.tiles.filter((tile) => !changedBeforeStart.has(tile.host_id));
       }
       // Directories that this run set before the answer are newer than the
       // read ones.
-      dirs = { ...copyDirs(stored.dirs), ...dirs };
-      writer = createWorkspaceWriter(deps.write, deps.delayMs, restore ? stored : snapshot());
+      const previousDirs = copyDirs(stored.dirs);
+      for (const hostId of changedBeforeStart) delete previousDirs[hostId];
+      changedBeforeStart.clear();
+      dirs = { ...previousDirs, ...dirs };
+      writer = createWorkspaceWriter(write, deps.delayMs, restore ? stored : snapshot());
       const connecting = state.hosts
         .filter((host) => wanted.includes(host.id) && (host.authKind === "agent" || host.authKind === "key"))
         .map((host) => host.id);
@@ -659,13 +704,22 @@ export function createWorkspaceSync(deps: WorkspaceSyncDeps): WorkspaceSync {
     },
     hostRemoved(hostId) {
       dropConnected(hostId);
-      pending = pending.filter((tile) => tile.host_id !== hostId);
-      listedWhileHeld.delete(hostId);
-      settle(hostId);
-      const rest = { ...dirs };
-      delete rest[hostId];
-      dirs = rest;
+      forgetTarget(hostId);
       changed();
+    },
+    async changeTarget(hostId, save) {
+      // update_host clears the old target's tiles and folders in the file.
+      // Never let an earlier workspace write restore them after the edit.
+      targetChanges++;
+      try {
+        await writer?.flush();
+        const result = await save();
+        forgetTarget(hostId);
+        return result;
+      } finally {
+        targetChanges--;
+        changed();
+      }
     },
     wantsConnected(hostId) {
       return connected.includes(hostId);

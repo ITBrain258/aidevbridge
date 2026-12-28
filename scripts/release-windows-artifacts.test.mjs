@@ -1,4 +1,3 @@
-// @ts-nocheck -- not yet checked through checkJs (tsconfig.node.json)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -23,6 +22,7 @@ function fixture(t) {
   });
   const write = (p, bytes) => { fs.mkdirSync(path.dirname(path.join(root, p)), { recursive: true }); fs.writeFileSync(path.join(root, p), bytes); };
   const read = p => fs.readFileSync(path.join(root, p));
+  const readJson = p => JSON.parse(read(p).toString('utf8'));
   const git = args => execFileSync('git', args, { cwd: root, windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   const commit = () => { git(['add', '.']); git(['-c', 'user.name=Delivery fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false', '-c', `core.hooksPath=${path.join(root, '.no-hooks')}`, 'commit', '-m', 'fixture']); };
   write('.gitignore', 'out/\ndist/\nnode_modules/\n');
@@ -36,7 +36,7 @@ function fixture(t) {
   write('docs/release/licenses/microsoft-webview2-evergreen-2026-09-12-LICENSE.txt', 'Test terms only: © curly { braces } \\ 😀.\n');
   write('docs/release/windows-zip-readme.txt', 'Fixture start instructions.\n');
   git(['init', '--quiet']); commit();
-  return { root, write, read, git, commit };
+  return { root, write, read, readJson, git, commit };
 }
 function begin(f) {
   const claimed = claimRun(f.root, sourceSnapshot(f.root), releaseContract(f.root), 'fixture');
@@ -67,7 +67,7 @@ function fakeNative(f, claimed) {
   for (const file of fileTree(f.root, 'out/release-notices').files) f.write(`${release}/licenses/${file.path}`, f.read(`out/release-notices/${file.path}`));
   return release;
 }
-const installerNoticePath = f => path.resolve(f.root, 'src-tauri', JSON.parse(f.read('src-tauri/tauri.release.windows.json')).bundle.licenseFile);
+const installerNoticePath = f => path.resolve(f.root, 'src-tauri', f.readJson('src-tauri/tauri.release.windows.json').bundle.licenseFile);
 
 test('RTF emits Unicode UTF-16 escapes and preserves literal syntax as displayed text', () => {
   const output = toRtf('A {B} \\ © € 😀\r\nlast').toString('ascii');
@@ -86,7 +86,7 @@ test('configured notice bypasses the pinned Tauri CLI MSI text converter and pre
   const previous = Buffer.from('Retained earlier output, not owned by this run.');
   f.write('out/release-installer-notice.rtf', previous);
   const claimed = begin(f), snapshot = await prepared(f, claimed);
-  const bytes = fs.readFileSync(notice), owner = JSON.parse(fs.readFileSync(`${notice}.owner.json`));
+  const bytes = fs.readFileSync(notice), owner = JSON.parse(fs.readFileSync(`${notice}.owner.json`, 'utf8'));
   assert.deepEqual(bytes, toRtf(`${originals[0].toString('utf8')}\n${originals[1].toString('utf8')}`));
   assert.equal(bytes.subarray(0, 5).toString('ascii'), '{\\rtf');
   assert.deepEqual(snapshot.rtf, record(bytes));
@@ -133,7 +133,7 @@ test('fresh run ownership refuses an existing lock and never removes a foreign l
   assert.throws(() => claimRun(f.root, {}, {}, 'second'), /EEXIST/);
   const foreign = { ...claimed.lock, token: 'changed' }; f.write('out/.aidevbridge-windows-release.lock', encode(foreign));
   assert.throws(() => releaseLock(f.root, claimed.lock), /owner changed/);
-  assert.deepEqual(JSON.parse(f.read('out/.aidevbridge-windows-release.lock')), foreign);
+  assert.deepEqual(f.readJson('out/.aidevbridge-windows-release.lock'), foreign);
 });
 
 test('failed frontend hook cannot create a success snapshot or call license preparation', async t => {
@@ -150,9 +150,9 @@ test('log write failure is reported only after the direct child closes, with pip
   let writes = 0;
   await assert.rejects(command(f.root, claimed.run, 'failing-log', process.execPath, ['-e', script, proof], process.env, false, { writeLog: () => { writes++; throw new Error('injected disk failure'); } }), /injected disk failure/);
   assert.equal(writes, 1); assert.equal(fs.readFileSync(proof, 'utf8'), 'finished');
-  const exit = JSON.parse(f.read(`${claimed.run.relative}/logs/failing-log.exit.json`));
+  const exit = f.readJson(`${claimed.run.relative}/logs/failing-log.exit.json`);
   assert.equal(exit.exit_code, 0); assert.equal(exit.signal, null); assert.equal(exit.log_error, 'injected disk failure');
-  assert.deepEqual(JSON.parse(f.read('out/.aidevbridge-windows-release.lock')), claimed.lock);
+  assert.deepEqual(f.readJson('out/.aidevbridge-windows-release.lock'), claimed.lock);
 });
 
 test('hooks require exact owner and prepared state; duplicate successful hooks are rejected', async t => {
@@ -165,7 +165,7 @@ test('hooks require exact owner and prepared state; duplicate successful hooks a
 });
 
 test('bundle phase requires generated permission output and freezes it for later artifact verification', async t => {
-  const f = fixture(t), selection = JSON.parse(f.read('docs/release/license-selection.windows-x64.json'));
+  const f = fixture(t), selection = f.readJson('docs/release/license-selection.windows-x64.json');
   selection.inputs = { trees: [{ path: 'src-tauri/permissions', availability: 'generated-by-cargo' }] };
   f.write('docs/release/license-selection.windows-x64.json', encode(selection));
   f.write('.gitignore', `${f.read('.gitignore').toString()}src-tauri/permissions/autogenerated/\n`); f.commit();
@@ -181,7 +181,8 @@ test('bundle phase requires generated permission output and freezes it for later
   assert.throws(() => finishArtifacts(f.root, claimed.run, {}, {}), /Changed or additional files in src-tauri\/permissions/);
 });
 
-for (const [name, change, expected] of [
+/** @type {[string, (f: ReturnType<typeof fixture>, run: ReturnType<typeof begin>, release: string) => void, RegExp][]} */
+const bundleChanges = [
   ['changed dist bytes', (f) => f.write('dist/index.html', 'changed'), /Changed or additional/],
   ['extra dist file', (f) => f.write('dist/stale.js', 'stale'), /Changed or additional/],
   ['changed lock', (f) => f.write('package-lock.json', '{}'), /clean committed/],
@@ -189,7 +190,8 @@ for (const [name, change, expected] of [
   ['changed prepared RTF', (f) => f.write(path.relative(f.root, installerNoticePath(f)), 'changed'), /Changed file/],
   ['additional copied resource', (f, _c, release) => f.write(`${release}/licenses/extra.txt`, 'stale'), /Changed or additional/],
   ['wrong architecture', (f, _c, release) => { const b = f.read(`${release}/aidevbridge.exe`); b.writeUInt16LE(0x14c, 132); f.write(`${release}/aidevbridge.exe`, b); }, /Windows x64/],
-]) {
+];
+for (const [name, change, expected] of bundleChanges) {
   test(`bundle hook rejects ${name}`, async t => {
     const f = fixture(t), claimed = begin(f); await prepared(f, claimed); const release = fakeNative(f, claimed); change(f, claimed, release);
     assert.throws(() => beforeBundle(f.root, claimed.env, { licenses: () => {} }), expected);

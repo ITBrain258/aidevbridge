@@ -10,14 +10,14 @@ use super::inventory::{
     SessionListDto, SessionListItemDto, SocketPollDto, SocketSessionsDto, StatusPollDto,
     StatusPollsDto, StatusRowDto,
 };
-use super::{operation_error, AppState, OperationErrorDto, SessionError};
+use super::{operation_error, unconfirmed_operation, AppState, OperationErrorDto, SessionError};
 use crate::connection::{CommandTransport, HostConnection};
 use crate::status::{apply_cli, parse_agents, SessionStatus, StatusKind};
 use crate::tmux::inventory::SessionId;
 use crate::winhost::account;
 use crate::winhost::path as winpath;
 use crate::winhost::psmux;
-use crate::winhost::worker::Worker;
+use crate::winhost::worker::{mutation_unconfirmed, Worker};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -85,10 +85,21 @@ enum Psmux {
     Missing,
 }
 
+pub(super) const UNSUPPORTED_PSMUX: &str = "unsupported_psmux";
+
 const PSMUX_MISSING: &str = "psmux is not installed on this host, or not on the PATH of its SSH \
      sessions; aidevbridge needs psmux on a Windows host";
 
 impl Psmux {
+    /// Only a version problem blocks creating sessions until the next list.
+    /// A program missing from PATH may be installed between two requests.
+    fn problem_code(&self) -> &'static str {
+        match self {
+            Psmux::Untested(_) | Psmux::Unreadable(_) => UNSUPPORTED_PSMUX,
+            Psmux::Measured(_) | Psmux::Missing => "other",
+        }
+    }
+
     /// Why the app does not work with it, or `None`.
     fn problem(&self) -> Option<String> {
         match self {
@@ -230,24 +241,12 @@ pub(super) async fn list_sessions(
     deadline: Instant,
 ) -> Result<SessionListDto, OperationErrorDto> {
     let worker = worker(host, transport, deadline).await?;
-    let unsupported = match psmux_version(&worker, deadline)
+    let found = psmux_version(&worker, deadline)
         .await
-        .map_err(|e| error(transport, &e))?
-    {
-        Psmux::Measured(_) => None,
-        Psmux::Untested(version) => Some(format!("{version} (psmux)")),
-        Psmux::Unreadable(line) => Some(line),
-        Psmux::Missing => return Err(failure(transport, "other", PSMUX_MISSING.into())),
-    };
-    if unsupported.is_some() {
-        return Ok(SessionListDto {
-            own: SocketSessionsDto {
-                sessions: Vec::new(),
-                error: None,
-                unsupported_version: unsupported,
-            },
-            default: None,
-        });
+        .map_err(|e| error(transport, &e))?;
+    if let Some(problem) = found.problem() {
+        // An empty success would discard the last known sessions and tiles.
+        return Err(failure(transport, found.problem_code(), problem));
     }
     let rows = list_rows(&worker, transport, state.own_socket.name(), deadline).await?;
     let (statuses, _) = statuses(&worker, &rows, deadline).await;
@@ -357,7 +356,10 @@ pub(super) async fn create_session(
         .await
         .map_err(|e| SessionError::operation(transport, &e))?;
     if let Some(problem) = found.problem() {
-        return Err(SessionError::other(problem));
+        return Err(SessionError {
+            kind: found.problem_code().into(),
+            message: problem,
+        });
     }
     let namespace = state.own_socket.name();
     let name = match wanted {
@@ -393,6 +395,10 @@ pub(super) async fn create_session(
     // would not. It does one request after the other, so what it still
     // finishes counts for this session.
     let _ = tokio::time::timeout(INTERRUPTS, worker.hear_interrupts(deadline)).await;
+    let unconfirmed = |message: &str| SessionError {
+        kind: "outcome_unknown".into(),
+        message: unconfirmed_operation(message),
+    };
     let created = run(
         &worker,
         "psmux",
@@ -402,17 +408,16 @@ pub(super) async fn create_session(
     )
     .await
     .map_err(|e| {
-        // As on Linux: the session may exist now; the list will tell.
-        if crate::winhost::worker::is_no_answer(&e) {
-            SessionError {
-                kind: "outcome_unknown".into(),
-                message: e.to_string(),
-            }
+        if mutation_unconfirmed(&e) {
+            unconfirmed(&e.to_string())
         } else {
             SessionError::operation(transport, &e)
         }
     })?;
     if psmux::parse_created(&created).is_none() {
+        if created.code == 0 {
+            return Err(unconfirmed("psmux did not return a readable session ID."));
+        }
         return Err(SessionError::other(format!(
             "psmux could not create the session: {}",
             created.stderr.trim()
@@ -449,7 +454,13 @@ pub(super) async fn kill_session(
         CALL,
     )
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| {
+        if mutation_unconfirmed(&e) {
+            unconfirmed_operation(e)
+        } else {
+            e.to_string()
+        }
+    })?;
     if result.code == 0 || psmux::session_absent(&result) {
         return Ok(());
     }
@@ -590,4 +601,99 @@ pub(super) async fn preflight(
         blocking_problem,
         warning,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::{LoggedError, REFRESH_SESSION_LIST};
+    use crate::connection::tests::{Fixture, PROGRAM_OUTPUT_FAILED, PROGRAM_TIMEOUT};
+
+    const VERSION: &str = "tmux 3.4.0\npsmux 3.4.0 (build)\n";
+
+    #[tokio::test]
+    async fn an_unknown_psmux_version_fails_the_list_and_blocks_creation() {
+        let fixture = Fixture::start(2, false, false, false).await;
+        let host = fixture.connect().await.unwrap();
+        let state = Arc::new(AppState::with_own_socket("hermetic_socket".into()));
+        let deadline = Instant::now() + Duration::from_secs(8);
+        let commands = host.command(deadline);
+        for answer in ["psmux 9.9.9\n", "unexpected version output\n"] {
+            fixture.script_worker(&[("psmux -V", 0, answer), ("op:folders", 0, "OK C:/work\n")]);
+            let list = list_sessions(&state, &host, &commands, deadline)
+                .await
+                .unwrap_err();
+            assert_eq!(list.code, UNSUPPORTED_PSMUX);
+            let create = create_session(&state, &host, &commands, "C:/work", None, deadline)
+                .await
+                .unwrap_err();
+            assert_eq!(create.kind, UNSUPPORTED_PSMUX);
+            assert_eq!(create.log_code(), UNSUPPORTED_PSMUX);
+            assert_eq!(create.message, list.message);
+        }
+        let requests = fixture.worker_requests();
+        assert!(
+            requests.iter().all(|(program, args)| {
+                program == "op:folders" || (program == "psmux" && args.contains("-V"))
+            }),
+            "{requests:?}"
+        );
+        host.dispose().await;
+        fixture.finish(2).await;
+    }
+
+    #[tokio::test]
+    async fn unconfirmed_changes_ask_for_a_refresh_and_never_repeat_the_request() {
+        let fixture = Fixture::start(2, false, false, false).await;
+        let host = fixture.connect().await.unwrap();
+        let state = Arc::new(AppState::with_own_socket("hermetic_socket".into()));
+        let deadline = Instant::now() + Duration::from_secs(8);
+        let commands = host.command(deadline);
+        for (code, answer) in [
+            (PROGRAM_TIMEOUT, ""),
+            (PROGRAM_OUTPUT_FAILED, ""),
+            (0, "missing ID"),
+        ] {
+            fixture.script_worker(&[
+                ("op:folders", 0, "OK C:/work\n"),
+                ("op:interrupts", 0, "True"),
+                ("psmux -V", 0, VERSION),
+                ("psmux has-session", 1, ""),
+                ("psmux new-session", code, answer),
+            ]);
+            let error = create_session(&state, &host, &commands, "C:/work", None, deadline)
+                .await
+                .unwrap_err();
+            assert_eq!(error.kind, "outcome_unknown");
+            assert!(error.message.contains(REFRESH_SESSION_LIST), "{error:?}");
+        }
+        fixture.script_worker(&[("psmux kill-session", PROGRAM_TIMEOUT, "")]);
+        let error = kill_session(&state, &host, &commands, "work", deadline)
+            .await
+            .unwrap_err();
+        assert!(error.contains(REFRESH_SESSION_LIST), "{error}");
+        let requests = fixture.worker_requests();
+        let count = |command: &str| {
+            requests
+                .iter()
+                .filter(|(_, args)| args.contains(command))
+                .count()
+        };
+        assert_eq!(count("new-session"), 3);
+        assert_eq!(count("kill-session"), 1);
+        assert_eq!(count("set-option"), 0);
+
+        // A timeout during a read-only check happens before submission.
+        fixture.script_worker(&[
+            ("op:folders", 0, "OK C:/work\n"),
+            ("psmux -V", PROGRAM_TIMEOUT, ""),
+        ]);
+        let error = create_session(&state, &host, &commands, "C:/work", None, deadline)
+            .await
+            .unwrap_err();
+        assert_eq!(error.kind, "other");
+        assert!(!error.message.contains(REFRESH_SESSION_LIST));
+        host.dispose().await;
+        fixture.finish(2).await;
+    }
 }

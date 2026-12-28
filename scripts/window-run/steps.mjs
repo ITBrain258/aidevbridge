@@ -22,7 +22,7 @@ const FORM = ".host-form-view";
  * @property {{ app: string, plain: string }} sockets
  * @property {string} remoteDir a folder of the run on the host
  * @property {{ first: Proxy, second: Proxy }} proxies
- * @property {ReturnType<typeof import("./host.mjs").guardKnownHosts>} knownHosts
+ * @property {ReturnType<typeof import("./host.mjs").runKnownHosts>} knownHosts
  * @property {string} dir the run's folder on this computer
  * @property {string[]} problems errors the page reported
  */
@@ -268,7 +268,8 @@ export const steps = [
       await app.until("the second host as connected", async () => (await app.ask("hostState", PASSWORD_HOST)) === "connected");
       const settings = readFileSync(join(run.dir, "settings", "settings.toml"), "utf8");
       assert.ok(settings.includes(PASSWORD_HOST) && !settings.includes(account.password), "settings.toml holds the host and not the password");
-      await app.clickHostButton(PASSWORD_HOST, "Disconnect");
+      await app.clickHostButton(PASSWORD_HOST, "More actions");
+      await app.clickButton("Disconnect", ".sb-menu");
       await app.until("the second host as disconnected", async () => (await app.ask("hostState", PASSWORD_HOST)) === "disconnected");
     },
   },
@@ -278,7 +279,8 @@ export const steps = [
       const { app, proxies, dir, knownHosts } = run;
       const file = join(dir, "other-key");
       execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", "", "-f", file]);
-      await app.clickHostButton(HOST, "Disconnect");
+      await app.clickHostButton(HOST, "More actions");
+      await app.clickButton("Disconnect", ".sb-menu");
       await app.until("the host as disconnected", async () => (await app.ask("hostState", HOST)) === "disconnected");
       assert.deepEqual(await app.ask("tiles"), []);
       knownHosts.replaceKey(proxies.first.port, readFileSync(`${file}.pub`, "utf8").trim());
@@ -315,7 +317,8 @@ export const steps = [
     async run(run) {
       const { app } = run;
       await app.clickTerminal("two");
-      await app.clickButton("End session…", ".sidebar");
+      await app.clickHostButton(HOST, `Actions for two on ${HOST}`);
+      await app.clickButton("End session…", ".sb-menu");
       assert.ok((await tmux(run)("list-sessions -F '#{session_name}'")).includes("two"), "nothing ends before the answer");
       await app.clickButton("End session", ".sidebar");
       await app.until("one session less on the host", async () => (await tmux(run)("list-sessions -F '#{session_name}'")) === "agent\none");

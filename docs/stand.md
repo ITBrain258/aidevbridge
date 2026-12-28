@@ -1,6 +1,12 @@
 # aidevbridge: status and open points
 
-**Status:** Version `0.3.21` of 2026-12-24 (tag `v0.3.21` on `b255e1e`, PR #201).
+**Status:** Version `0.4.0` is in preparation. The previous release was `v0.3.21` on 2026-12-24.
+
+For the release candidate, see the [changes](release/notes/0.4.0.md) and
+the [release checks](../CONTRIBUTING.md#releases). Before tagging, run
+the desktop and Android package workflows in release mode on the same
+revision and confirm the audit. The [documentation index](README.md)
+summarizes the remaining work by area.
 
 What each release brought is in the [CHANGELOG](../CHANGELOG.md). `main` is
 protected by a ruleset. Since 2026-11-15 pure prose may go straight to `main`;
@@ -297,11 +303,10 @@ The full German text of each point, as of 2026-12-08, is in the
     spinner in ASCII, which the app may read as "Idle".
   - The buttons of every card, row and tile had the same names without their
     host or session; groups name them since PR #178.
-  - The sign of an out-of-date status has a contrast of about 2:1 (the goal is
-    3:1). It stays: the words "As of 14:02" next to it are readable, and the
-    dashed edge of PR #179 stood out more than an out-of-date value should.
-    The pull request is closed (the maintainer's decision of 2026-12-23), and
-    the sign stays in `KNOWN` of the interface check.
+  - In 0.4.0 a stale status uses a neutral fill and the existing time label.
+    It keeps the original shape without the dashed outline rejected in PR
+    #179. The browser check now requires 3:1 for every status sign, including
+    stale values and the filled shapes in forced colors.
   - Contrast mode is emulated; a real contrast theme and a screen reader were
     not tried. Not covered: the phone layout, a tile
     with locked input, the host key question, the terminal search, the
@@ -310,15 +315,15 @@ The full German text of each point, as of 2026-12-08, is in the
     open left a message with a wrong cause on screen (PR #188). Seen as well,
     not changed: after a reconnect a notice of three lines stands above the
     session rows until the new list is there, and the rows jump when it goes.
-    Not covered: a sign-in through the ssh-agent, macOS and Windows hosts, and
-    a network that goes away without a word (the run closes the connection).
+    The Windows app window was checked against Linux and Windows hosts
+    for 0.3.21. A sign-in through the ssh-agent, a Mac as the host and a
+    silent network outage remain outside that run.
   - The run refuses a release build since 2026-12-23. Such a build ignores
     the test folder; started by mistake, it connected to a saved host and
     attached to a session there for a few seconds, without any input.
 - **31.** Known limits of the list that loads by itself:
-  - A Windows host with a psmux version that is not measured: the list is empty
-    while the poll names sessions, so the app asks again every 80 s; without
-    an open tile the rows vanish.
+  - In 0.4.0 an unsupported psmux version keeps the last list as stale.
+    Polling and creation stop until a supported response is available.
   - When only the default socket's part is written, because a tile holds back
     the other one, saved tiles of the default socket wait for the next full
     list.

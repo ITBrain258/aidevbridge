@@ -117,7 +117,9 @@ Remove a host in the app, or delete all of the app's data:
 - **Host keys:** on Windows and macOS, remove a host's key from
   `known_hosts` with `ssh-keygen -R <host>`, or with "Remove old key" in the
   app after it refused a changed key. On Android, removing the host in the
-  app also forgets its key.
+  app also forgets its key. If you accepted a key and left setup before
+  saving the host, a later key mismatch lets you remove the old key during
+  setup. Android keeps no copy of that private file as `known_hosts.old`.
 - If you used agentbridge before 0.2.0, its old folder `%APPDATA%\agentbridge`
   stays until you delete it.
 

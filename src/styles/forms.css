@@ -1,0 +1,441 @@
+/* Drag handle of the sidebar (UX spec §7.8, `views/sidebar-resize.ts`): on
+   the right edge, exactly in the gap between the sidebar card and the grid
+   -- it covers neither the card nor the scrollbar of the list. Its width IS
+   the canvas gap (`--ab-canvas-gap`, 6 px as in that spec); if the gap
+   changes, the handle still fills it. Invisible at rest; under the pointer
+   and while dragging, a line in the strong hairline colour. No `z-index`:
+   as a positioned element it paints over the card shadow of the tiles
+   anyway. `touch-action: none`, or a finger drag would scroll the page
+   instead of dragging. When the sidebar is collapsed, the handle goes with
+   `#sidebar` (rule above). */
+.sb-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 100%;
+  width: var(--ab-canvas-gap);
+  cursor: col-resize;
+  touch-action: none;
+  background-color: transparent;
+  transition: background-color var(--ab-motion-fast) var(--ab-motion-ease);
+}
+
+.sb-resize:hover,
+.sb-resize--dragging {
+  background-color: var(--ab-line-strong);
+}
+
+/* Ring inside: outside it would lie on the sidebar card and the tile edge. */
+.sb-resize:focus-visible {
+  outline-offset: -2px;
+}
+
+/* First run (UI v2 spec §9): in the grid a panel with a centred 440 px
+   column; in the "Add host" dialog (`--compact`) without the panel and
+   without the brand and footer. There is no heading of its own: in the
+   welcome the name carries it, in the dialog the dialog header (UI v2 spec
+   §13.4). The rules here only reach elements that `first-run.ts` creates
+   ITSELF -- on purpose NO `.first-run-view label`/`input`/`select` rule:
+   the embedded `host-form.ts` (`.first-run-host-form`) has its own
+   formatting (`.host-form-view` further down) and is meant to stay the
+   SAME whether it sits here or in the "Edit host" dialog -- a broad
+   selector here would cascade into both contexts.
+
+   `safe center` (UX spec §11): if the content does not fit the window, it
+   starts at the top and scrolls -- a plain `center` would cut off the top
+   part out of reach. */
+.first-run-view {
+  height: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  gap: var(--ab-space-6);
+  padding: var(--ab-space-8);
+  overflow-y: auto;
+  background-color: var(--ab-bg-panel);
+  border: var(--ab-border-w) solid var(--ab-line);
+  border-radius: var(--ab-radius-lg);
+  box-shadow: var(--ab-shadow-card);
+}
+
+.first-run-view--compact {
+  height: auto;
+  justify-content: flex-start;
+  padding: 0;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+
+.first-run-brand,
+.first-run-card,
+.first-run-footer {
+  width: 100%;
+  max-width: 440px;
+  box-sizing: border-box;
+}
+
+.first-run-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--ab-space-3);
+  text-align: center;
+}
+
+.first-run-logo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--ab-radius-xl);
+  background-color: var(--ab-accent);
+  color: var(--ab-accent-ink);
+  font-size: var(--ab-fs-xl);
+  line-height: var(--ab-lh-xl);
+  font-weight: var(--ab-fw-semibold);
+}
+
+.first-run-name {
+  margin: 0;
+  font-size: var(--ab-fs-xl);
+  line-height: var(--ab-lh-xl);
+  font-weight: var(--ab-fw-semibold);
+  color: var(--ab-text-primary);
+}
+
+.first-run-tagline {
+  margin: 0;
+  font-size: var(--ab-fs-sm);
+  line-height: var(--ab-lh-sm);
+  color: var(--ab-text-muted);
+}
+
+.first-run-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ab-space-4);
+  padding: var(--ab-space-5);
+  background-color: var(--ab-bg-card);
+  border: var(--ab-border-w) solid var(--ab-line);
+  border-radius: var(--ab-radius-md);
+}
+
+/* Section label after design system spec 2026-07-27 §3.2 (`--ab-fs-xs`,
+   600, capitals, `letter-spacing`). `.sb-head h1` has the same role but not
+   the same size: it uses `--ab-fs-md`. */
+.first-run-section-label {
+  margin: 0;
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+  font-weight: var(--ab-fw-semibold);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ab-text-muted);
+}
+
+.first-run-notice {
+  margin: 0;
+  font-size: var(--ab-fs-sm);
+  line-height: var(--ab-lh-sm);
+  color: var(--ab-text-secondary);
+}
+
+/* The card spaces its children with `gap`, so an empty notice (status,
+   loading line) must not take up room. */
+.first-run-notice:empty {
+  display: none;
+}
+
+/* `display` stands only in the `:not([hidden])` rule, the same pattern as
+   `.tile-lock` further down: `first-run.ts` switches this list with the
+   `hidden` attribute, and an author rule with `display` here would beat
+   the UA rule for `[hidden]` and keep the list visible. */
+.first-run-suggested-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex-direction: column;
+  gap: var(--ab-space-1);
+}
+
+.first-run-suggested-list:not([hidden]) {
+  display: flex;
+}
+
+/* A suggestion is a ROW (UI v2 spec §9.2): initials square, alias with a
+   detail line, and on the right the only button. A click on the row is
+   passed on to that button, hence `cursor: pointer` on the whole row. */
+.first-run-suggestion {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--ab-radius-sm);
+}
+
+.first-run-suggestion-row {
+  display: flex;
+  align-items: center;
+  gap: var(--ab-space-4);
+  height: var(--ab-suggestion-h);
+  padding: 0 var(--ab-space-3);
+  border-radius: var(--ab-radius-sm);
+  cursor: pointer;
+  transition: background-color var(--ab-motion-fast) var(--ab-motion-ease);
+}
+
+.first-run-suggestion-row:hover {
+  background-color: var(--ab-bg-hover);
+}
+
+/* While an attempt is running, ALL Connect buttons are disabled
+   (`connect()`) -- a row that still claimed to be clickable with its
+   pointer and hover surface would be a silent dead end. */
+.first-run-suggestion.is-connecting .first-run-suggestion-row {
+  cursor: default;
+}
+
+.first-run-suggestion.is-connecting .first-run-suggestion-row:hover {
+  background-color: transparent;
+}
+
+.first-run-suggestion-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Trimmed (see "Optical centre" below): shorten only horizontally, so the
+   descenders stay visible. */
+.first-run-suggestion-alias {
+  font-size: var(--ab-fs-sm);
+  line-height: var(--ab-lh-sm);
+  font-weight: var(--ab-fw-semibold);
+  color: var(--ab-text-primary);
+  overflow-x: clip;
+  overflow-y: visible;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.first-run-suggestion-detail {
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+  color: var(--ab-text-muted);
+  overflow-x: clip;
+  overflow-y: visible;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.first-run-suggestion-empty {
+  font-size: var(--ab-fs-sm);
+  line-height: var(--ab-lh-sm);
+  color: var(--ab-text-muted);
+}
+
+.first-run-manual-toggle {
+  align-self: flex-start;
+}
+
+.first-run-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ab-space-3);
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+  color: var(--ab-text-muted);
+}
+
+.first-run-checks {
+  width: 100%;
+  margin: 0;
+  padding: 0 0 0 var(--ab-space-6);
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+  color: var(--ab-text-muted);
+}
+
+.first-run-preflight {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ab-space-4);
+}
+
+.first-run-preflight-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Check row (UI v2 spec §9.4): 26 px, a 16 px icon box, text 12/16 in the
+   secondary colour. The state word ("✓"/"✗") stays in the markup, only
+   visually hidden (`.ab-visually-hidden`, see `first-run.ts::checkRow`), so
+   the colour sits on the icon box. */
+.preflight-check {
+  display: flex;
+  align-items: center;
+  gap: var(--ab-space-4);
+  height: var(--ab-row-btn-h);
+  list-style: none;
+  font-size: var(--ab-fs-sm);
+  line-height: var(--ab-lh-sm);
+  color: var(--ab-text-secondary);
+}
+
+.preflight-check-ok .icon-box {
+  color: var(--ab-ok);
+}
+
+.preflight-check-fail .icon-box {
+  color: var(--ab-danger);
+}
+
+.preflight-check-warn .icon-box {
+  color: var(--ab-warn);
+}
+
+.first-run-preflight-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--ab-space-4);
+}
+
+/* Sign-in branch and error surface below a suggestion row (UI v2 spec
+   §9.3). The row text starts at 38 px (6 px padding, 24 px initials square,
+   8 px gap); the 46 px indent keeps the surface clear of the initials square
+   and under the TEXT of the row. */
+.first-run-suggestion-followup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ab-space-3);
+  margin: var(--ab-space-2) var(--ab-space-3) var(--ab-space-3) 46px;
+  padding: var(--ab-space-4);
+  border-radius: var(--ab-radius-sm);
+  background-color: var(--ab-bg-hover);
+}
+
+.first-run-suggestion-followup--error {
+  background-color: var(--ab-danger-bg);
+}
+
+.first-run-followup-message {
+  margin: 0;
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+  color: var(--ab-text-secondary);
+}
+
+.first-run-suggestion-followup--error .first-run-followup-message {
+  color: var(--ab-danger);
+}
+
+.first-run-suggestion-followup .acts {
+  display: flex;
+  gap: var(--ab-space-3);
+}
+
+.first-run-suggestion-followup .btn--primary {
+  align-self: flex-start;
+}
+
+/* The host form (`src/views/host-form.ts`). */
+.host-form-view form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ab-space-5);
+}
+
+/* No field rule of its own here (UI v2 spec §11.3): the generic field base
+   further down gives ALL fields their height, radius, border and surface.
+   A rule such as `.host-form-view select` (0,1,1) would beat the `select`
+   part of that base (0,0,1), and the authentication menu would look
+   different from the text fields next to it. */
+
+.host-form-hint {
+  margin: 0;
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+  color: var(--ab-text-muted);
+}
+
+/* Android (Android spec 2026-10-27 §5.3): the public half of a key just
+   generated, to copy into `authorized_keys`. The field breaks the long line
+   anywhere, and the button stands below it on the right. */
+.host-form-public-key:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--ab-space-4);
+}
+
+.host-form-public-key label {
+  align-self: stretch;
+}
+
+.host-form-public-key textarea {
+  width: 100%;
+  font-family: var(--ab-font-mono);
+  font-size: var(--ab-fs-sm);
+  line-height: var(--ab-lh-sm);
+  word-break: break-all;
+  resize: none;
+  box-sizing: border-box;
+}
+
+/* Mostly a WARNING, not an error: the duplicate warning stops only the
+   first submit, and a second one goes through. So warning colours instead
+   of the error colour of the global `[role=alert]` rule further down; the
+   higher specificity (class and attribute) wins within this view. The same
+   node also shows the form's one field error (no authentication chosen) and
+   a failed key generation or import, in the same colours. */
+.host-form-view [role="alert"] {
+  margin: 0;
+  padding: var(--ab-space-4) var(--ab-space-5);
+  border-radius: var(--ab-radius-md);
+  border: var(--ab-border-w) solid var(--ab-warn);
+  background-color: var(--ab-warn-bg);
+  color: var(--ab-warn);
+  /* The line height too: the global `[role="alert"]` rule uses the 11/14
+     step, and without this line the 12 px text would sit in 14 px
+     lines. */
+  font-size: var(--ab-fs-sm);
+  line-height: var(--ab-lh-sm);
+}
+
+/* Session dialog (`src/views/session-dialog.ts`), built like
+   `.host-form-view` above, so it uses the same tokens. */
+.session-dialog-view form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ab-space-5);
+}
+
+/* No field rule of its own here either (UI v2 spec §11.3), for the reason
+   given at `.host-form-view` above. The button row is styled in the rule
+   for `.host-key-prompt-actions` further down, which also serves this
+   dialog and the host form: they all place their buttons the same way. */
+
+/* A real refusal, unlike the warning of `.host-form-view [role=alert]`
+   above: a relative path or a tilde is not only pointed out, the submit is
+   refused (see `isAcceptableRemotePath` in `session-dialog.ts`) -- so the
+   danger colour, not the warning colour. */
+.session-dialog-view [role="alert"] {
+  margin: 0;
+  padding: var(--ab-space-4) var(--ab-space-5);
+  border-radius: var(--ab-radius-md);
+  border: var(--ab-border-w) solid var(--ab-danger);
+  background-color: var(--ab-danger-bg);
+  color: var(--ab-danger);
+  /* The line height as for `.host-form-view [role="alert"]` above, for the
+     same reason. */
+  font-size: var(--ab-fs-sm);
+  line-height: var(--ab-lh-sm);
+}

@@ -1,5 +1,6 @@
 use super::*;
 use crate::connection::tests::Fixture;
+use crate::platform::HostPlatform;
 use crate::transport::russh_transport::SLOT_WAIT;
 use tokio::time::timeout;
 
@@ -44,11 +45,15 @@ impl Recorded {
 }
 
 async fn connected() -> (Fixture, Arc<AppState>) {
+    connected_on(Some(HostPlatform::Linux)).await
+}
+
+async fn connected_on(platform: Option<HostPlatform>) -> (Fixture, Arc<AppState>) {
     let fixture = Fixture::start(2, false, false, false).await;
     let host = fixture.connect().await.unwrap();
-    // These tests count the commands of one path; the system probe is
-    // pinned in `commands/tests.rs`.
-    host.assume_platform(crate::platform::HostPlatform::Linux);
+    if let Some(platform) = platform {
+        host.assume_platform(platform);
+    }
     let state = Arc::new(AppState::with_own_socket("hermetic_socket".into()));
     host.start_monitor();
     state
@@ -719,5 +724,136 @@ async fn an_unbound_open_on_the_default_socket_is_refused_before_any_channel() {
     );
     assert_eq!(fixture.pty_requests(), 0);
     assert!(state.terminals.lock().unwrap().pending.is_empty());
+    finish(fixture, state).await;
+}
+
+#[tokio::test]
+async fn closing_during_the_first_platform_probe_cancels_the_open() {
+    let (fixture, state) = connected_on(None).await;
+    let sink = Recorded::default();
+    fixture.script_control(vec![(Some(0), "Linux 6.8.0-49-generic\n", "")]);
+    fixture.hold_control_opens();
+    let old = open(&state, &sink, "opening-old");
+    fixture.wait_pending_control_opens(1).await;
+    close_terminal_tagged_impl(
+        &state,
+        "hermetic-h0".into(),
+        SocketKind::App,
+        "same-session".into(),
+        Some("opening-old".into()),
+    )
+    .unwrap();
+    // The renderer's queue can release its slot even before the probe answers.
+    let result = timeout(END, old).await.unwrap().unwrap();
+    fixture.release_control_opens().await;
+    assert!(result.is_err());
+    assert!(state.terminals.lock().unwrap().is_empty());
+    assert!(state.terminals.lock().unwrap().pending.is_empty());
+    assert_eq!(fixture.pty_requests(), 0);
+    finish(fixture, state).await;
+}
+
+#[tokio::test]
+async fn a_stale_default_socket_binding_cannot_open_a_windows_session_by_name() {
+    let (fixture, state) = connected_on(Some(HostPlatform::Windows)).await;
+    let selected = PaneIdentity {
+        server: ServerIdentity {
+            pid: 321,
+            start_time: 12345,
+        },
+        session_id: SessionId(2),
+        window_id: WindowId(4),
+        pane_id: PaneId(1),
+        pane_pid: 4242,
+    };
+    let result = timeout(
+        END,
+        open_terminal_tagged_impl(
+            &state,
+            Recorded::default(),
+            "hermetic-h0".into(),
+            SocketKind::Default,
+            "work".into(),
+            80,
+            24,
+            "old-default".into(),
+            Some(selected),
+        ),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result, Err(FOREIGN_UNBOUND.to_string()));
+    assert_eq!(fixture.pty_requests(), 0);
+    assert!(fixture.commands().is_empty());
+    assert!(state.terminals.lock().unwrap().pending.is_empty());
+    finish(fixture, state).await;
+}
+
+#[tokio::test]
+async fn rejecting_a_replacement_does_not_close_the_current_channel() {
+    let (fixture, state) = connected().await;
+    let sink = Recorded::default();
+    timeout(END, open(&state, &sink, "current"))
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    sink.wait_output("current").await;
+
+    // The named socket matches, then the absolute one belongs to a different
+    // server. Reject this opening without taking the previous PTY down.
+    fixture.script_control(vec![
+        (Some(0), "S|321|12345|$2|/tmp/ab/tmux.sock\n", ""),
+        (Some(0), "S|322|12345|$2|/tmp/ab/tmux.sock\n", ""),
+    ]);
+    let selected = PaneIdentity {
+        server: ServerIdentity {
+            pid: 321,
+            start_time: 12345,
+        },
+        session_id: SessionId(2),
+        window_id: WindowId(4),
+        pane_id: PaneId(1),
+        pane_pid: 4242,
+    };
+    let result = timeout(
+        END,
+        open_terminal_tagged_impl(
+            &state,
+            sink.clone(),
+            "hermetic-h0".into(),
+            SocketKind::App,
+            "same-session".into(),
+            80,
+            24,
+            "rejected".into(),
+            Some(selected),
+        ),
+    )
+    .await
+    .unwrap();
+    assert!(result.is_err());
+    assert_eq!(fixture.control_commands().len(), 2);
+    assert!(state.terminals.lock().unwrap().pending.is_empty());
+    send_input_tagged_impl(
+        &state,
+        "hermetic-h0".into(),
+        SocketKind::App,
+        "same-session".into(),
+        b"input".to_vec(),
+        Some("current".into()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(fixture.pty_requests(), 1);
+    assert!(sink.lost.lock().unwrap().is_empty());
+
+    timeout(END, open(&state, &sink, "replacement"))
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    sink.wait_output("replacement").await;
+    assert_eq!(fixture.pty_requests(), 2);
     finish(fixture, state).await;
 }

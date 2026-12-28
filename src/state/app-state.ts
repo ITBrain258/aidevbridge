@@ -1,7 +1,7 @@
 import { planOpen, planReplace, type OpenPlan, type Tile } from "./tile-assignment";
 
 /** The codes of a failed own list that block "New session" (`newSessionBlock`). */
-export type NewSessionBlock = "shell_stdout" | "windows_host";
+export type NewSessionBlock = "shell_stdout" | "windows_host" | "unsupported_psmux";
 
 export type HostState = "disconnected" | "connecting" | "connected" | "failed";
 
@@ -203,6 +203,7 @@ export type SessionIdentity = Pick<Session, "sessionId" | "serverPid" | "serverS
 
 /** What choosing a session did (spec 2026-10-19 §5.1, §5.2, §5.3). */
 export type OpenResult =
+  | { kind: "missing" }
   | { kind: "focused"; tileId: number }
   | { kind: "added"; tileId: number }
   | { kind: "replaced"; tileId: number; previousKey: string }
@@ -433,14 +434,17 @@ export class AppState {
    *   would create a session, but the app could neither confirm nor show it.
    * - `windows_host`: a tmux path reached a Windows host, which the backend
    *   refuses (host platforms spec 2026-12-12 §4.3).
+   * - `unsupported_psmux`: the host needs a supported psmux version.
    * A successful list takes the error, and with it the block, away again. */
   newSessionBlock(hostId: string): NewSessionBlock | null {
     const code = this.sessionListForHost(hostId, "app").error?.code;
-    return code === "shell_stdout" || code === "windows_host" ? code : null;
+    return code === "shell_stdout" || code === "windows_host" || code === "unsupported_psmux" ? code : null;
   }
 
   setSessionListError(hostId: string, error: SessionListError, socket: SessionSocket = "app"): void {
     if (!this.hosts.some((host) => host.id === hostId)) return;
+    // Status polling pauses for an unsupported psmux until the next list.
+    if (error.code === "unsupported_psmux") this.#setStatusStale(hostId, socket);
     const previous = this.sessionListForHost(hostId, socket);
     this.#sessionLists.set(this.#scope(hostId, socket), {
       status: previous.lastSuccessAt === null ? "never_loaded" : "stale",
@@ -545,8 +549,8 @@ export class AppState {
     // Replaces THE WHOLE host object, `sessions` included, so it is NOT the
     // call for a new session list of a known host. That is
     // `setSessionRecords`, which keeps the existing `open`/`inputLocked`
-    // flags. `upsertHost` is for new hosts; an edit goes through
-    // `updateHostSettings`, a change of state through `setHostState`.
+    // flags. A new endpoint replaces the object, while other edits go
+    // through `updateHostSettings` and state changes through `setHostState`.
     if (i === -1) this.hosts.push(h);
     else this.hosts[i] = h;
     this.#notify();
@@ -776,8 +780,7 @@ export class AppState {
   /** The switch "Show tmux sessions" is off (standard-socket spec 2026-10-25
    * §10, item 1): the sessions of this socket go, with their tiles, and its
    * list state counts as never loaded again. Saved tiles then keep waiting
-   * instead of being dropped as listed and missing. Notifies only when there
-   * were sessions. */
+   * instead of being dropped as listed and missing. */
   clearSocket(hostId: string, socket: SessionSocket): void {
     const host = this.hosts.find((h) => h.id === hostId);
     if (!host) return;
@@ -787,12 +790,11 @@ export class AppState {
       if (tile) this.closeTile(tile.id);
     }
     const scope = this.#scope(hostId, socket);
-    this.#sessionLists.delete(scope);
+    const hadList = this.#sessionLists.delete(scope);
     this.#statusFreshness.delete(scope);
     this.#keptStatus.delete(scope);
-    if (gone.length === 0) return;
-    host.sessions = host.sessions.filter((s) => socketOf(s) !== socket);
-    this.#notify();
+    if (gone.length > 0) host.sessions = host.sessions.filter((s) => socketOf(s) !== socket);
+    if (gone.length > 0 || hadList) this.#notify();
   }
 
   setSessions(hostId: string, names: string[]): void {
@@ -912,6 +914,8 @@ export class AppState {
    * Otherwise a new tile goes to the end, with focus. At a limit (§5.3)
    * nothing changes; the result says which limit was reached. */
   openSession(hostId: string, name: string, socket: SessionSocket = "app"): OpenResult {
+    // Both quick open and the reply to create_session may predate the list.
+    if (!this.#session(hostId, name, socket)) return { kind: "missing" };
     const plan = planOpen(this.tiles, sessionKey(hostId, name, socket), hostId, (other) => this.#hostOfKey(other));
     return this.#applyPlan(plan, hostId, name, socket);
   }
@@ -921,6 +925,7 @@ export class AppState {
    * place; the old session runs on in tmux. Without a focused tile, or when
    * the session is already open, this does the same as `openSession`. */
   replaceFocusedTile(hostId: string, name: string, socket: SessionSocket = "app"): OpenResult {
+    if (!this.#session(hostId, name, socket)) return { kind: "missing" };
     const key = sessionKey(hostId, name, socket);
     const plan = planReplace(this.tiles, key, hostId, (other) => this.#hostOfKey(other), this.focusedTile);
     if (plan.kind !== "replace") return this.#applyPlan(plan, hostId, name, socket);

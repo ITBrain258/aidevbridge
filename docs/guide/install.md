@@ -17,7 +17,7 @@ program; pick one:
 | `aidevbridge-<version>-windows-x64.msi` | Windows Installer package, for example for `msiexec /i`. Installs for all users and asks for administrator rights. |
 | `aidevbridge-<version>-windows-x64.zip` | No installation. Extract the whole ZIP into a folder and start `aidevbridge.exe`. |
 
-- **The packages are not code-signed yet.** Windows SmartScreen therefore warns
+- **The Windows packages are unsigned.** Windows SmartScreen therefore warns
   with "Windows protected your PC". [Check the file](#check-a-download) first,
   then choose **More info** → **Run anyway**.
 - **Smart App Control blocks it.** If Smart App Control is set to On (Windows
@@ -71,8 +71,10 @@ Android 7.0 or newer with Android System WebView 105 or newer (on Android 7 to
 older web view the app says so at start and offers the Play Store. On Android 7
 to 9 Google no longer updates the web view (Android 7 stops at version 119,
 Android 8 and 9 at 138): the app runs, but its web view gets no security fixes.
-Android asks once
-whether the app you open it from may install apps. A Google Play version will
+The GitHub release APK is signed with the project's release key. You can
+[check its certificate](#check-a-download) before installing it.
+Android asks once whether the app you open it from may install apps.
+A Google Play version will
 follow after a closed test; until then, install the APK from the releases page. The
 two are signed differently: uninstall one before installing the other, which
 removes the hosts and keys stored in the app. The app does not check for updates

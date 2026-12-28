@@ -1,0 +1,156 @@
+@media (prefers-reduced-motion: reduce) {
+  :root { --ab-motion-fast: 0ms; }
+
+  /* `:not(.xterm *)` is not polish here but required: xterm.js has had no
+     canvas renderer since version 6, and `src/terminal.ts` falls back to the
+     DOM renderer on purpose (no WebGL, or `onContextLoss` disposes the
+     addon). The DOM renderer blinks the cursor with a CSS `animation` -- a
+     global `animation-duration: 1ms` would stop exactly that cursor. The
+     terminal content belongs to xterm, also for the motion reset. */
+  *:not(.xterm *), *:not(.xterm *)::before, *:not(.xterm *)::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  /* Not a matter of taste: the reset above turns every change on `#app`
+     into a 1 ms transition over `all` -- the sidebar column
+     (`grid-template-columns`) as well as `height: 100vh` on a window
+     resize. The grid reads its area synchronously, at the moments grid spec
+     2026-10-19 §4.5 lists (on purpose without a ResizeObserver), and would
+     get the start value: the tiles would lag one step behind the sidebar.
+     The sidebar is not animated anyway (grid spec 2026-10-19 §6.1). The ID
+     and `!important` beat the reset. */
+  #app {
+    transition: none !important;
+  }
+}
+
+/* `user-select: none` (UX spec §11): the interface is an application, not a
+   document -- otherwise Ctrl+A outside the terminal would select the whole
+   interface, and a drag would select labels. Only what someone wants to
+   copy stays selectable (the rule below). */
+html,
+body {
+  height: 100%;
+  margin: 0;
+  user-select: none;
+}
+
+/* Selectable: fields, the terminal (xterm selects inside its own element,
+   and `.xterm` sets `none` for that), error texts, the fingerprint of the
+   host key prompt and paths -- in the notices of the directory tree and in
+   the hint of the host form (the key folder `%USERPROFILE%\.ssh`). The path
+   of the settings file has a rule of its own (`.settings-value--path`). */
+input,
+textarea,
+.tile-terminal,
+[role="alert"],
+.host-notice-message,
+.host-notice-detail,
+.first-run-followup-message,
+.host-key-prompt-fingerprint-value,
+.dir-tree-notice,
+.host-form-hint {
+  user-select: text;
+}
+
+/* Author rules with `display` (such as `.btn { display: inline-flex }`)
+   beat the UA rule `[hidden] { display: none }` -- origin comes before
+   specificity. This one rule restores `hidden` everywhere; the
+   `:not([hidden])` gates of the components stay as a second safeguard
+   (gate in styles.test.ts). */
+[hidden] {
+  display: none !important;
+}
+
+/* Design system spec 2026-07-27 §6.4: ONE global focus ring, the same
+   everywhere, on EVERY interactive element. It stands before every
+   component rule, so that a component can still change it. Without
+   `.ab-seg-item` (no class of this app has that name) and without
+   `border-radius: inherit`, which gave a focused button the radius of its
+   parent (UX spec §11). Rules further down turn the ring inwards
+   (`outline-offset: -2px`) where a scrolling box or a neighbour would cut
+   it off or cover it: the rows of the sidebar and of the directory tree,
+   the settings tabs and panel, the drag handle, the buttons of the icon
+   rail and the buttons of `.tile-head`. */
+:where(button, a, input, select, [tabindex], .ab-row):focus-visible {
+  outline: var(--ab-focus-w) solid var(--ab-focus-ring);
+  outline-offset: 2px;
+}
+
+/* `#app` is the two-column frame of the design system mockup 2026-07-27
+   (its `.app` rule): `#sidebar` and `#grid` fill their grid cell through
+   the default `stretch` of CSS grid, with no height rules of their own. The
+   sidebar width is the token `--ab-sidebar-w`: the default here; at runtime
+   the drag handle (UX spec §7.8, `views/sidebar-resize.ts`) sets it inline
+   on `#app`. */
+#app {
+  display: grid;
+  grid-template-columns: var(--ab-sidebar-w) 1fr;
+  height: 100vh;
+  overflow: hidden;
+  /* Sidebar and grid lie as cards of their own on the canvas, with a
+     visible gap between them (UI v2 spec §5.1, §7.1). */
+  padding: var(--ab-canvas-gap);
+  column-gap: var(--ab-canvas-gap);
+  background-color: var(--ab-bg-canvas);
+  /* Without border-box the border box would be 100vh plus the top and bottom
+     padding -- the page would overflow by that much with a document
+     scrollbar, and the bottom canvas gap would slide below the visible
+     area. */
+  box-sizing: border-box;
+}
+
+/* NO overflow: hidden here -- it would clip the card shadow of `.sidebar`
+   (box-shadow: --ab-shadow-card, UI v2 spec §7.1) on all four sides, since
+   the shadow has to paint outside the border box. Instead `min-width: 0`
+   holds the column and `min-height: 0` the row of `#app`: without the
+   latter the row would grow with the content of the list,
+   `#app { overflow: hidden }` would cut off the rest, and `.sb-list` would
+   never scroll. Below this the chain already holds: `.sidebar` takes the
+   stretched height with `height: 100%`, and `.sb-list` fills the rest as a
+   flex child and scrolls. `position: relative` anchors the drag handle
+   (`.sb-resize`). */
+#sidebar {
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+}
+
+/* Like #sidebar above: NO overflow: hidden, or the border box would clip
+   the card shadow of the edge tiles AND the focus outline that grows
+   inwards (.tile.focused, outline-offset: -2px) at the outer edges of the
+   grid. min-width/min-height: 0 are enough to keep the flex and grid
+   children from inflating the grid cell. */
+#grid {
+  min-width: 0;
+  min-height: 0;
+}
+
+/* `sidebar.toggle` (Ctrl+Shift+B) hides the sidebar COMPLETELY.
+   `#sidebar { display: none }` takes it out of the box tree and so out of
+   the grid; `#grid` is then the only grid item and is auto-placed in the
+   FIRST column. So exactly one column stays here: with `0 1fr`, `#grid`
+   would land in the 0 px track, and FitAddon would clamp every terminal to
+   2 columns (grid spec 2026-10-19 §3, §8.5). `display: none` also takes
+   the sidebar out of the tab order. */
+#app.sidebar-collapsed {
+  grid-template-columns: 1fr;
+}
+
+#app.sidebar-collapsed #sidebar {
+  display: none;
+}
+
+/* Icon rail (sidebar spec 2026-11-14 §2, `views/sidebar-rail.ts`): when
+   collapsed with the setting "Icon rail when collapsed", a narrow strip
+   stays. `main.ts` sets `sidebar-rail` IN ADDITION to `sidebar-collapsed`
+   and takes the rail's `hidden` away; the rail is then the first grid item
+   and gets the first column, `#grid` the second. The rule comes after the
+   one for `sidebar-collapsed` and wins at equal specificity. Without the
+   class the single column above applies. */
+#app.sidebar-rail {
+  grid-template-columns: var(--ab-rail-w) 1fr;
+}

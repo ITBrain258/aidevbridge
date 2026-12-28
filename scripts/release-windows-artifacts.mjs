@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// @ts-nocheck -- not yet checked through checkJs (tsconfig.node.json)
 // Local Windows packaging with explicit inputs. This is not release acceptance.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -76,7 +75,7 @@ function read(root, rel) {
   ensure(fs.lstatSync(file).isFile(), `Not a regular file: ${rel}`);
   return fs.readFileSync(file);
 }
-function readJson(root, rel) { return JSON.parse(read(root, rel)); }
+function readJson(root, rel) { return JSON.parse(read(root, rel).toString('utf8')); }
 function mkdir(root, rel, exclusive = false) {
   const parts = safeRelative(rel);
   for (let i = 1; i <= parts.length; i++) {
@@ -256,6 +255,7 @@ export function releaseContract(root, requireCli = true) {
 // release-macos-artifacts.mjs and the tests compare the two; each script
 // keeps its own copy because its license selection binds it by hash.
 const BUILD_OVERRIDES = /^(RUSTFLAGS|CARGO_ENCODED_RUSTFLAGS|RUSTC|RUSTC_WRAPPER|RUSTC_WORKSPACE_WRAPPER|RUSTC_BOOTSTRAP|CARGO_BUILD_TARGET|CARGO_BUILD_RUSTFLAGS|CARGO_BUILD_RUSTC|CARGO_BUILD_RUSTC_WRAPPER|CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER|CARGO_PROFILE_.*|CARGO_TARGET_.*_(RUSTFLAGS|LINKER|RUNNER)|TAURI_CONFIG|TAURI_SIGNING_.*|TAURI_BUNDLER_.*|STATIC_VCRUNTIME)$/i;
+/** @param {NodeJS.ProcessEnv} [env] @returns {NodeJS.ProcessEnv} */
 export function cleanBuildEnvironment(env = process.env) {
   for (const key of Object.keys(env)) {
     if (BUILD_OVERRIDES.test(key) && env[key]) throw new Error(`Unsupported inherited build override: ${key}`);
@@ -290,7 +290,9 @@ export async function command(root, run, stage, executable, args, env, capture =
   const logPath = `${run.relative}/logs/${stage}.log`, exitPath = `${run.relative}/logs/${stage}.exit.json`;
   mkdir(root, `${run.relative}/logs`); const fd = fs.openSync(at(root, logPath, true), 'wx');
   process.stdout.write(`[windows-release] ${stage}\n`);
-  let stdout = '', closed = false, ioError;
+  let stdout = '', closed = false;
+  /** @type {Error | undefined} */
+  let ioError;
   const retainError = error => { ioError ??= error; };
   try {
     const outcome = await new Promise(resolve => {
@@ -326,6 +328,10 @@ function npmCli() {
   ensure(path.isAbsolute(candidate) && path.basename(candidate) === 'npm-cli.js' && fs.lstatSync(candidate).isFile(), 'npm CLI not found; use npm run build:windows');
   return fs.realpathSync(candidate);
 }
+/** @typedef {(mode: 'prepare' | 'check', options: {root: string, requireGenerated?: boolean}) => void} LicenseStep */
+
+/** @param {string} root @param {NodeJS.ProcessEnv} env
+ * @param {{ runCommand?: (...args: Parameters<typeof command>) => Promise<string | void>, licenses?: LicenseStep }} [hooks] */
 export async function beforeBuild(root, env, { runCommand = command, licenses = releaseLicenses } = {}) {
   const run = hookContext(root, env); verifySource(root, run.source); equal(releaseContract(root), run.contract, 'Release contract changed');
   ensure(!fs.existsSync(at(root, `${run.relative}/before-build.json`, true)), 'Build hook has already run');
@@ -351,6 +357,7 @@ function verifyNativeGeneratedInputs(root, native) {
   equal(native.generated_inputs?.map(item => item.path), generatedInputTrees(root).map(tree => tree.path), 'Native generated-input proof missing or changed');
   for (const item of native.generated_inputs) verifyTree(root, item.path, item.tree);
 }
+/** @param {string} root @param {NodeJS.ProcessEnv} env @param {{ licenses?: LicenseStep }} [hooks] */
 export function beforeBundle(root, env, { licenses = releaseLicenses } = {}) {
   const run = hookContext(root, env), prepared = readJson(root, `${run.relative}/before-build.json`); verifyPrepared(root, run, prepared); licenses('check', { root, requireGenerated: true });
   ensure(!fs.existsSync(at(root, `${run.relative}/before-bundle.json`, true)), 'Bundle hook has already run');

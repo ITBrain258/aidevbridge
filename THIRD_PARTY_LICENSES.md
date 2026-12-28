@@ -2,9 +2,9 @@
 
 Notices and license texts for the third-party code in the frontend bundle and for copied assets. The Windows packages from `npm run build:windows` (MSI, NSIS and ZIP) carry the complete selected set in their `licenses/` folder (open `licenses/index.html`): this file, the Rust crates and the Rust standard library, and the Microsoft and installer components. The selection is [license-selection.windows-x64.json](docs/release/license-selection.windows-x64.json); the [Rust license inventory](docs/release/license-inventory-2026-09-12-rust.json) records declared licenses, source paths and available texts. The macOS app from `npm run build:macos` carries the set selected for macOS in `aidevbridge.app/Contents/Resources/licenses/`: this file, the Rust crates of the macOS build and the Rust standard library of both Apple targets; Apple's system libraries are part of macOS and not included. That selection is [license-selection.macos-universal.json](docs/release/license-selection.macos-universal.json). The Android app (APK and App Bundle from the release runs of `.github/workflows/android.yml`) carries the set selected for Android in its `assets/licenses/` folder: this file, the Rust crates and the Rust standard library of the three Android targets, the linked parts of the Android NDK (libunwind, compiler-rt, Bionic start objects), and every Java and Kotlin library in the Gradle lock file together with the NOTICE files of Kotlin, kotlinx and Jackson; Android's system libraries are part of the device and not included. cssparser, selectors and dtoa-short are licensed under MPL-2.0 and are part of the Android app; their entries name the unmodified source. That selection is [license-selection.android-universal.json](docs/release/license-selection.android-universal.json), with the [Android license inventory](docs/release/license-inventory-2026-10-28-android.json). The vendored russh source and its local changes are described in [AGENTBRIDGE-PATCH.md](vendor/russh/AGENTBRIDGE-PATCH.md). A bare `aidevbridge.exe` from `npm run build:app` carries none of these notices: pass on only the ZIP or an installer.
 
-## Lucide (icons embedded in `src/icons.ts` and `src/styles.css`)
+## Lucide (icons embedded in `src/icons.ts` and `src/styles/terminal.css`)
 
-Source: https://lucide.dev, package `lucide-static` 1.69.0. `scripts/gen-icons.mjs` copies the icon geometries into `src/icons.ts`; `src/styles.css` inlines the `triangle-alert` geometry (Feather's `alert-triangle`, listed below) as a CSS mask. The full license text of the package follows verbatim (ISC for Lucide, MIT for the icons inherited from Feather).
+Source: https://lucide.dev, package `lucide-static` 1.69.0. `scripts/gen-icons.mjs` copies the icon geometries into `src/icons.ts`; `src/styles/terminal.css` inlines the `triangle-alert` geometry (Feather's `alert-triangle`, listed below) as a CSS mask. The full license text of the package follows verbatim (ISC for Lucide, MIT for the icons inherited from Feather).
 
 ISC License
 
@@ -114,9 +114,9 @@ The six packages above carry the following additional headers in their `lib/*.mj
 
 ---
 
-## Tauri (@tauri-apps/api, @tauri-apps/plugin-dialog, @tauri-apps/plugin-opener)
+## Tauri (@tauri-apps/api, @tauri-apps/plugin-dialog)
 
-Versions: `@tauri-apps/api` 2.12.4, `@tauri-apps/plugin-dialog` 2.8.4 and `@tauri-apps/plugin-opener` 2.7.2. Their package manifests declare MIT and Apache-2.0 as alternatives; we choose the MIT alternative for these frontend packages. The full text below is copied from `node_modules/@tauri-apps/api/LICENSE-MIT`. The plugins' `LICENSE.spdx` files contain license declarations and copyright metadata, not the full permission text. Their notices and the API source notices follow the full MIT text.
+Versions: `@tauri-apps/api` 2.12.4 and `@tauri-apps/plugin-dialog` 2.8.4. Their package manifests declare MIT and Apache-2.0 as alternatives; we choose the MIT alternative for these frontend packages. The full text below is copied from `node_modules/@tauri-apps/api/LICENSE-MIT`. The dialog plugin's `LICENSE.spdx` file contains license declarations and copyright metadata, not the full permission text. Its notices and the API source notices follow the full MIT text.
 
 MIT License
 
@@ -148,19 +148,19 @@ The API modules `core.js`, `event.js`, `window.js`, `dpi.js`, `image.js` and `ap
 Copyright 2019-2024 Tauri Programme within The Commons Conservancy
 ```
 
-Both plugins' `dist-js/index.js` files carry:
+The dialog plugin's `dist-js/index.js` file carries:
 
 ```text
 Copyright 2019-2023 Tauri Programme within The Commons Conservancy
 ```
 
-Both plugins' `LICENSE.spdx` files record:
+The dialog plugin's `LICENSE.spdx` file records:
 
 ```text
 PackageCopyrightText: 2019-2022, The Tauri Programme in the Commons Conservancy
 ```
 
-These source and package notices are retained together with the complete MIT permission and warranty terms above. The declared `plugin-opener` frontend package is included in this notice set; the inventoried frontend does not import it.
+These source and package notices are retained together with the complete MIT permission and warranty terms above.
 
 ### tslib helpers in the Tauri API
 

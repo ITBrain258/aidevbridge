@@ -1,4 +1,3 @@
-// @ts-nocheck -- not yet checked through checkJs (tsconfig.node.json)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -138,7 +137,7 @@ function deviations(manifestText, workflowText) {
   const manifest = manifestRussh(manifestText);
   const workflow = workflowRussh(workflowText);
   const problems = [...manifest.errors, ...workflow.errors];
-  if (!problems.length) {
+  if (!problems.length && "features" in workflow && "features" in manifest) {
     if (manifest.defaultFeatures !== workflow.defaultFeatures) {
       problems.push(manifest.defaultFeatures
         ? `${WORKFLOW}: passes --no-default-features, but ${MANIFEST} keeps the default features of ${CRATE}`

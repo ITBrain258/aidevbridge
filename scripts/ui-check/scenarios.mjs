@@ -5,7 +5,7 @@ import { everyState, noHosts, sevenWaiting, twoHosts, twoWaitingFourFinished } f
 
 /** @typedef {import("../headless-browser.mjs").Page} Page */
 /** @typedef {{ what: string, expected: string, seen: string }} Problem */
-/** @typedef {{ problems: Problem[], known?: string[] }} Result */
+/** @typedef {{ problems: Problem[] }} Result */
 /** @typedef {{ name: string, scene: object, run: (page: Page) => Promise<Result> }} Scenario */
 
 const quote = JSON.stringify;
@@ -46,7 +46,10 @@ const hostActions = [
   {
     name: "Reload sessions",
     command: "list_sessions",
-    act: (page, host) => click(page, onCard(host, "Reload sessions")),
+    async act(page, host) {
+      await click(page, onCard(host, "More actions"));
+      await click(page, named("Reload sessions"));
+    },
   },
   {
     name: "Reload sessions by keyboard",
@@ -57,8 +60,9 @@ const hostActions = [
       await page.waitFor(row);
       for (let i = 0; i < 5 && (await page.evaluate(row)) !== host; i++) await page.press("ArrowDown", "ArrowDown", 40);
       await page.press("Tab", "Tab", 9);
-      const button = "document.activeElement.textContent";
-      for (let i = 0; i < 5 && (await page.evaluate(button)) !== "Reload sessions"; i++) await page.press("ArrowRight", "ArrowRight", 39);
+      await page.press("End", "End", 35);
+      await page.press("ArrowDown", "ArrowDown", 40);
+      await page.waitFor('document.activeElement.textContent === "Reload sessions"');
       await page.press(" ", "Space", 32);
     },
   },
@@ -74,22 +78,26 @@ const hostActions = [
   {
     name: "Open a session",
     command: "open_terminal",
-    act: (page, host) => click(page, `${onCard(host, "Reload sessions")}.closest(".sb-host-block").querySelector(".row-session")`),
+    act: (page, host) => click(page, `${onCard(host, "More actions")}.closest(".sb-host-block").querySelector(".row-session")`),
   },
   {
     name: "End session",
     command: "kill_session",
     async act(page, host) {
-      const row = await page.evaluate(`uiCheck.target(${onCard(host, "Reload sessions")}.closest(".sb-host-block").querySelector(".row-session"))`);
-      await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...row });
-      await click(page, onCard(host, "End session…"));
+      const row = `${onCard(host, "More actions")}.closest(".sb-host-block").querySelector(".sb-session-row")`;
+      await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...await page.evaluate(`uiCheck.target(${row})`) });
+      await click(page, `${row}.querySelector(".session-menu-btn")`);
+      await click(page, named("End session…"));
       await click(page, onCard(host, "End session"));
     },
   },
   {
     name: "Disconnect",
     command: "disconnect_host",
-    act: (page, host) => click(page, onCard(host, "Disconnect")),
+    async act(page, host) {
+      await click(page, onCard(host, "More actions"));
+      await click(page, named("Disconnect"));
+    },
   },
   {
     name: "Remove",
@@ -133,27 +141,66 @@ const laneAt = (width) => ({
     const read = () =>
       page.evaluate(`(() => {
         const [title, count, more] = [".sb-lane-title", ".sb-lane-count", ".row-lane-more"].map((selector) => document.querySelector(selector));
-        const head = document.querySelector(".sb-lane-head");
+        const head = document.querySelector("button.sb-lane-head");
+        const next = head.querySelector(".sb-lane-next span");
+        const heading = document.querySelector(".sb-head h1");
+        const row = document.querySelector(".row-lane");
+        const stem = row.querySelector(".row-name-stem");
+        const suffix = row.querySelector(".row-name-suffix");
         return {
+          "sessions heading readable": uiCheck.readable(heading, heading.parentElement),
+          "host readable": uiCheck.readable(row.querySelector(".row-lane-host"), row),
+          "suffix readable": uiCheck.readable(suffix, row),
+          "aligned name": Math.abs(stem.getBoundingClientRect().bottom - suffix.getBoundingClientRect().bottom) < 1,
+          "no horizontal scrolling": document.querySelector(".sb-list").scrollWidth <= document.querySelector(".sb-list").clientWidth,
           "width of the sidebar": document.querySelector("#sidebar").offsetWidth,
           title: title.textContent, "title readable": uiCheck.readable(title, head),
           count: count.textContent, "count readable": uiCheck.readable(count, head),
+          next: next.textContent, "next readable": uiCheck.readable(next, head),
           rows: document.querySelectorAll(".row-lane").length,
           "last row": more.textContent, "last row readable": uiCheck.readable(more),
         };
       })()`);
     const expected = {
       "width of the sidebar": width,
+      "sessions heading readable": true,
+      "host readable": true, "suffix readable": true, "aligned name": true, "no horizontal scrolling": true,
       title: "Waiting for you", "title readable": true,
       count: "7", "count readable": true,
-      rows: 5,
-      "last row": "+2 more", "last row readable": true,
+      next: "Next", "next readable": true,
+      rows: 3,
+      "last row": "Show all 7", "last row readable": true,
     };
     await page.waitFor(`!!${one(".row-lane-more")}`);
     const problems = compareFields(expected, await read());
     await click(page, one(".row-lane-more"));
     await page.waitFor(`${one(".row-lane-more")}.ariaExpanded === "true"`);
-    problems.push(...compareFields({ ...expected, rows: 7, "last row": "Show less" }, await read()));
+    problems.push(...compareFields({ ...expected, rows: 7, "last row": "Show fewer" }, await read()));
+    // Scroll beyond the last waiting row even on a tall desktop.
+    const scrolled = await page.evaluate(`(() => {
+      const list = document.querySelector(".sb-list");
+      list.style.maxHeight = "160px";
+      list.scrollTop = list.scrollHeight;
+      // Exercise a three-digit badge with the scrollbar present.
+      const count = list.querySelector(".sb-lane-count");
+      count.textContent = "119";
+      const header = list.querySelector("button.sb-lane-head");
+      const readable = (selector) => uiCheck.readable(header.querySelector(selector), header);
+      const rect = (selector) => list.querySelector(selector).getBoundingClientRect();
+      const head = rect("button.sb-lane-head");
+      const at = (a, b) => Math.abs(a - b) < 1;
+      return {
+        "three-digit heading readable": readable(".sb-lane-title") && readable(".sb-lane-count") && readable(".sb-lane-next span"),
+        "past waiting rows": rect(".row-lane-more").bottom < head.top,
+        "waiting pinned": at(head.top, list.getBoundingClientRect().top),
+        "host pinned below waiting": at(rect(".row-host").top, head.bottom),
+        "actions pinned beside host": at(rect(".host-actions").top, head.bottom),
+      };
+    })()`);
+    problems.push(...compareFields({
+      "three-digit heading readable": true, "past waiting rows": true, "waiting pinned": true,
+      "host pinned below waiting": true, "actions pinned beside host": true,
+    }, scrolled));
     return { problems };
   },
 });
@@ -180,9 +227,9 @@ const finishedAt = (width) => ({
       {
         "waiting rows": 2,
         "title readable": true, "count readable": true, "Clear readable": true,
-        "finished rows": 3,
+        "finished rows": 1,
         count: "4",
-        "last row": "+1 more",
+        "last row": "Show all 4",
       },
       seen,
     );
@@ -218,13 +265,21 @@ const views = [
   {
     name: "the main window",
     async open(page) {
-      // The pointer is on a row that is not chosen, so that it shows its buttons.
+      // Exercise the session menu trigger on a row without the selection colour.
       await showEveryState(page);
       const row = await page.evaluate(`uiCheck.target(${one('.row-session:not([aria-current])')})`);
       await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...row });
-      await page.waitFor(`document.querySelectorAll(".session-kill-btn").length > 1 && !!${named("End session…")}`);
+      await page.waitFor('document.querySelectorAll(".session-menu-btn").length > 1');
     },
     chosen: { ".row-session": '[aria-current="true"]', ".tile": ".focused" },
+  },
+  {
+    name: "the menu of a session",
+    async open(page) {
+      await showEveryState(page);
+      await click(page, one('.row-session[aria-current="true"] + .session-menu-btn'));
+      await page.waitFor(`!!${named("End session…")}`);
+    },
   },
   {
     name: "the menu of a host",
@@ -315,17 +370,11 @@ const views = [
   },
 ];
 
-/** The dimmed sign of an out-of-date status. Its worst contrast today is
- * 2.0:1; anything lower is a new finding.
- * @param {{ name: string, ratio: number }} found */
-const isStaleSign = ({ name, ratio }) => name.includes("ag-stale") && ratio >= 1.9;
-
 /** @param {Page} page @returns {Promise<Result>} */
 async function contrastInEveryVariant(page) {
   const { low, variants } = await page.evaluate(`(() => { const variants = uiCheck.variants(); return { low: uiCheck.lowContrasts(variants), variants: variants.length }; })()`);
   return {
-    problems: [...compare("themes x accents", 6 * 7, variants), ...low.filter((found) => !isStaleSign(found)).map(tooLow)],
-    known: low.some(isStaleSign) ? ["stale sign"] : [],
+    problems: [...compare("themes x accents", 6 * 7, variants), ...low.map(tooLow)],
   };
 }
 
@@ -335,9 +384,6 @@ const tooLow = ({ kind, name, least, ratio, variant, count }) => ({
   expected: `at least ${least}:1`,
   seen: `${ratio.toFixed(2)}:1 in ${variant}, too low ${count} times in all`,
 });
-
-/** The signs drawn by a fill alone. */
-const FILLED_SIGNS = /ag-waiting|ag-busy|ag-ended|ind-on/;
 
 /** @param {Page} page @param {Record<string, string>} chosen @returns {Promise<Result>} */
 async function contrastMode(page, chosen) {
@@ -363,16 +409,14 @@ async function contrastMode(page, chosen) {
       }),
     };
   })()`);
-  const signs = low.filter(({ name }) => FILLED_SIGNS.test(name));
   return {
     problems: [
-      ...low.filter((found) => !signs.includes(found)).map(tooLow),
+      ...low.map(tooLow),
       ...compare("covered texts", [], covered),
       ...compare("disabled buttons that look usable", [], usable),
       ...swatches.flatMap(({ what, expected, seen }) => compare(`colours of ${what}`, expected, seen)),
       ...marks.flatMap(({ what, expected, seen }) => [...compare(`${what} marked as chosen, by position`, expected, seen), ...(expected.length === 1 ? [] : compare(`chosen ${what}`, 1, expected.length))]),
     ].map((problem) => ({ ...problem, what: `contrast mode: ${problem.what}` })),
-    known: signs.length > 0 ? ["filled signs"] : [],
   };
 }
 
@@ -449,16 +493,9 @@ const viewIsReadable = ({ name, scene = everyState, open, chosen = {} }) => ({
   async run(page) {
     await open(page);
     const results = [await accessibleNames(page), await contrastInEveryVariant(page), await contrastMode(page, chosen)];
-    return { problems: results.flatMap(({ problems }) => problems), known: results.flatMap(({ known = [] }) => known) };
+    return { problems: results.flatMap(({ problems }) => problems) };
   },
 });
-
-/** What the views show and the check lets pass, each with its reason. A full
- * run fails when one of them no longer occurs. @type {Record<string, string>} */
-export const KNOWN = {
-  "stale sign": "the sign of an out-of-date status is dimmed to below 3:1; the words next to it (\"As of ...\") are not",
-  "filled signs": "contrast mode drops the signs drawn by a fill; the words next to them stay (docs/abnahme-handarbeit.md)",
-};
 
 /** @type {Scenario[]} */
 export const scenarios = [

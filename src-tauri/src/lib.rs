@@ -113,7 +113,11 @@ pub fn run() {
     // the ACL needs no entry (see capabilities/default.json). Plugins start in
     // `Builder::build`, before `setup`, wherever they stand in the chain.
     #[cfg(desktop)]
-    let builder = builder.plugin(tauri_plugin_window_state::Builder::default().build());
+    let builder = if paths::isolated_window_run() {
+        builder
+    } else {
+        builder.plugin(tauri_plugin_window_state::Builder::default().build())
+    };
     // Android: reads the `content://` URI from the file picker when a key is
     // imported (`import_ssh_key` in `commands/hosts.rs`). Rust side only; the
     // ACL gives the WebView no `fs:` permission.

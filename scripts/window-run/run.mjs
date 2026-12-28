@@ -11,8 +11,9 @@
 // A release build ignores the test variables; the run notices that and stops.
 //
 // The host and the accounts come from the variables of the live tests
-// (CONTRIBUTING.md): AIDEVBRIDGE_TEST_HOST, AIDEVBRIDGE_TEST_USER and, for
-// the password step, AIDEVBRIDGE_VM_PASSWORD_USER and AIDEVBRIDGE_VM_PASSWORD.
+// (CONTRIBUTING.md): AIDEVBRIDGE_TEST_HOST, AIDEVBRIDGE_TEST_USER and
+// AIDEVBRIDGE_TEST_HOST_KEY. The password step also uses
+// AIDEVBRIDGE_VM_PASSWORD_USER and AIDEVBRIDGE_VM_PASSWORD.
 // AIDEVBRIDGE_TEST_KEY names the key file, which must be in ~/.ssh with its
 // .pub file. Use an account that is there for tests only.
 //
@@ -21,15 +22,14 @@
 // AIDEVBRIDGE_TEST_WINDOWS_HOST, _USER, _KEY (a file in ~/.ssh) and _HOST_KEY,
 // the base64 part of the host's ed25519 key.
 //
-// The run makes its own sockets and removes them, and it takes its
-// entries out of ~/.ssh/known_hosts again. After a failed step a picture of
-// the window and the app's log stay in the folder it prints.
+// The run uses its own sockets and known_hosts files. After a failed step a
+// picture of the window and the app's log stay in the folder it prints.
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { startApp } from "./app.mjs";
-import { guardKnownHosts, linuxHost, sshTo, startProxy, windowsHost } from "./host.mjs";
+import { assertWindowBuild, startApp } from "./app.mjs";
+import { helperKnownHosts, linuxHost, runKnownHosts, sshTo, startProxy, windowsHost } from "./host.mjs";
 import { windowsSteps } from "./steps-windows.mjs";
 import { steps as linuxSteps } from "./steps.mjs";
 
@@ -49,6 +49,8 @@ function required(name) {
 
 if (process.platform !== "win32") throw new Error("the window run drives WebView2 and needs Windows");
 if (!existsSync(exe)) throw new Error(`no app at ${exe}`);
+assertWindowBuild(readFileSync(exe));
+const hostKey = required(`${HOST_VARIABLES}_HOST_KEY`);
 const account = {
   host: required(`${HOST_VARIABLES}_HOST`),
   user: required(`${HOST_VARIABLES}_USER`),
@@ -63,25 +65,12 @@ const remoteDir = `/tmp/${id}`;
 const dir = mkdtempSync(join(tmpdir(), "aidevbridge-window-"));
 mkdirSync(join(dir, "settings"));
 
-/** Of a Windows host only its key from the variable counts, in a file of the
- * run's own. */
-function windowsTarget() {
-  const hostKey = required("AIDEVBRIDGE_TEST_WINDOWS_HOST_KEY");
-  const file = join(dir, "known_hosts");
-  writeFileSync(file, `${account.host} ssh-ed25519 ${hostKey}\n`);
-  const ssh = sshTo(account, file);
-  return { ssh, host: windowsHost(ssh, sockets, hostKey), steps: windowsSteps };
-}
-
-function linuxTarget() {
-  const ssh = sshTo(account);
-  return { ssh, host: linuxHost(ssh, sockets, remoteDir), steps: linuxSteps };
-}
-
-const { ssh, host, steps } = windows ? windowsTarget() : linuxTarget();
+const knownHosts = runKnownHosts(dir);
+const ssh = sshTo(account, helperKnownHosts(dir, account.host, hostKey));
+const host = windows ? windowsHost(ssh, sockets, hostKey) : linuxHost(ssh, sockets, remoteDir);
+const steps = windows ? windowsSteps : linuxSteps;
 await host.prepare();
 const proxies = { first: await startProxy(account.host), second: await startProxy(account.host) };
-const knownHosts = guardKnownHosts([proxies.first.port, proxies.second.port]);
 /** @type {string[]} */
 const problems = [];
 const start = () => startApp({ exe, dir, sockets, onProblem: (text) => problems.push(text) });
@@ -98,10 +87,8 @@ let app = await start().catch((error) => {
 async function cleanUp() {
   await app?.close();
   app = null;
-  const known = knownHosts.restore();
   proxies.first.close();
   proxies.second.close();
-  if (!known) console.log("note: ~/.ssh/known_hosts got other new lines during the run; they are kept");
   await host.cleanUp();
 }
 

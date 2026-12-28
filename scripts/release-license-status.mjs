@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// @ts-nocheck -- not yet checked through checkJs (tsconfig.node.json)
 // Lists every input of the license selections that no longer matches its
 // binding, all at once instead of one error at a time, and sorts it into own
 // sources and third-party or evidence inputs (dependencies, lock files,
@@ -47,6 +46,12 @@ function state(base, relative, record) {
 
 // Every binding of one platform's selection that no longer holds. `metadata`
 // replaces `cargo metadata` (tests); `cargo: false` skips the cargo inputs.
+/**
+ * @typedef {import('./release-licenses.mjs').CargoPackage} CargoPackage
+ * @param {string} root
+ * @param {string} platform
+ * @param {{metadata?: CargoPackage[], cargo?: boolean}} [options]
+ */
 export function drift(root, platform, { metadata, cargo = true } = {}) {
   const selection = readSelection(root, platform);
   const found = [];
@@ -134,6 +139,10 @@ const automatic = d => {
 // release-license-rebind.mjs, new and deleted files of own source trees in
 // the tree lists, the own package manifest in the cargo inputs. Returns what
 // it did and what still needs a decision.
+/**
+ * @param {string} root
+ * @param {{metadata?: Record<string, CargoPackage[]>, cargo?: boolean}} [options]
+ */
 export function rebindOwn(root, { metadata, cargo = true } = {}) {
   const all = platformsIn(root).flatMap(platform => drift(root, platform, { metadata: metadata?.[platform], cargo }));
   const own = all.filter(d => !d.third_party);

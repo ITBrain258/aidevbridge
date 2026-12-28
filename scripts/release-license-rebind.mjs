@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// @ts-nocheck -- not yet checked through checkJs (tsconfig.node.json)
 // Rebind hash records of the license selections after a reviewed change.
 // It only refreshes bytes/sha256 of the named files; it never decides a
 // license, adds a component or reads anything from the network. Every
@@ -35,6 +34,10 @@ function refresh(entry, bytes) {
   return before;
 }
 
+/**
+ * @param {string[]} paths
+ * @param {{root?: string, write?: boolean, add?: boolean, thirdParty?: boolean, platform?: string}} [options]
+ */
 export function rebind(paths, { root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), write = false, add = false, thirdParty = false, platform } = {}) {
   requireValue(Array.isArray(paths) && paths.length > 0, usage);
   requireValue(platform === undefined || Object.hasOwn(PLATFORMS, platform), usage);
@@ -43,7 +46,7 @@ export function rebind(paths, { root = path.resolve(path.dirname(fileURLToPath(i
     .filter(name => platform !== undefined || fs.existsSync(path.join(root, ...PLATFORMS[name].selection.split('/'))));
   requireValue(platforms.length > 0, 'No license selection found');
   requireValue(!add || platforms.length === 1, '--add needs --platform while several selections exist');
-  const selections = platforms.map(name => ({ platform: name, path: PLATFORMS[name].selection, selection: JSON.parse(readFile(root, PLATFORMS[name].selection)), changed: false }));
+  const selections = platforms.map(name => ({ platform: name, path: PLATFORMS[name].selection, selection: JSON.parse(readFile(root, PLATFORMS[name].selection).toString('utf8')), changed: false }));
   const changes = [];
   for (const relative of paths) {
     const bytes = readFile(root, relative);
@@ -71,7 +74,7 @@ export function rebindTree(treePaths, { root = path.resolve(path.dirname(fileURL
   root = fs.realpathSync(root);
   const changes = [], bound = new Set();
   for (const name of Object.keys(PLATFORMS).filter(p => fs.existsSync(path.join(root, ...PLATFORMS[p].selection.split('/'))))) {
-    const selection = JSON.parse(readFile(root, PLATFORMS[name].selection));
+    const selection = JSON.parse(readFile(root, PLATFORMS[name].selection).toString('utf8'));
     let changed = false;
     for (const treePath of treePaths) {
       const tree = selection.inputs.trees.find(t => t.path === treePath);

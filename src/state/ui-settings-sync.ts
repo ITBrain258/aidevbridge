@@ -119,6 +119,9 @@ export function createUiSettingsSync(
   write: (patch: UiFieldsPatch) => Promise<unknown>,
   delayMs = UI_SETTINGS_PERSIST_MS,
 ): UiSettingsSync {
+  // Controls are live while the initial read is in flight. A field stays
+  // local even when its first write finishes before the read comes back.
+  const chosen = new Set<UiField>();
   let stored: UiFieldsPatch = {};
   let pending: UiFieldsPatch = {};
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -127,6 +130,7 @@ export function createUiSettingsSync(
 
   function queue(patch: UiFieldsPatch): void {
     if (Object.keys(patch).length === 0) return;
+    for (const field of FIELD_NAMES) if (patch[field] !== undefined) chosen.add(field);
     pending = { ...pending, ...patch };
     clearTimeout(timer);
     timer = setTimeout(flush, delayMs);
@@ -197,7 +201,9 @@ export function createUiSettingsSync(
   return {
     applyStored(dto) {
       const result: StoredUi = { fields: {}, prefs: {} };
-      for (const field of FIELD_NAMES) acceptStored(field, dto, result);
+      for (const field of FIELD_NAMES) {
+        if (!chosen.has(field)) acceptStored(field, dto, result);
+      }
       stored = { ...stored, ...result.fields };
       return result;
     },

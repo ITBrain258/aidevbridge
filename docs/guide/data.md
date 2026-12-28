@@ -72,4 +72,6 @@ The short version is in the [privacy policy](../../PRIVACY.md): aidevbridge coll
   them, and remove a host key with `ssh-keygen -R <host>` or "Remove old
   key" in the app. On Android,
   uninstalling the app deletes all of it; to forget a single host key, remove
-  the host in the app.
+  the host in the app. If you accepted a key before saving a host and then
+  left setup, you can also forget it during setup after a key mismatch.
+  Android replaces the private file without keeping a backup.

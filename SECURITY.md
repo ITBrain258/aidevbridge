@@ -35,7 +35,7 @@ release; older versions are not patched.
 
 | Version | Supported |
 | --- | --- |
-| Latest release (0.3.x) | Yes |
+| Latest release (0.4.x) | Yes |
 | Older releases | No |
 
 The app doesn't update itself. To hear about fixes, watch the repository's
@@ -125,7 +125,9 @@ On Android (from 0.2.4, see `docs/specs/2026-10-27-android-design.md`, in German
 of this lives in the app's private storage, which other apps cannot
 read: `settings.toml` under `io.github.itbrain258.aidevbridge/` and
 `known_hosts` under `.ssh/`. On Android only, removing a host also removes
-the host key lines the app wrote for its name and port; other saved hosts
+the host key lines the app wrote for its name and port. During setup, a
+confirmed "Remove old key" after a mismatch can also remove those lines
+if you left an earlier setup before saving the host. Other saved hosts
 with the same address then ask to confirm the key again. The file is replaced
 atomically, and comments, `@revoked` lines, alias lists, hashed names and
 patterns stay untouched. Keys you generate or import in the app are stored
@@ -394,37 +396,43 @@ which RUSTSEC-2026-0662 covers; the root `Cargo.lock` has 0.17.1 and 0.14.1,
 so an alert on the vendored lockfile for that advisory doesn't concern the
 app.
 
-`cargo audit` on the root `Cargo.lock` also reports these notices. The audit
-workflow fails on any `unsound` notice and ignores the one for `glib` by
-flag, until `glib` is 0.20 or newer or gone from `Cargo.lock`;
-`unmaintained` and `yanked` notices are warnings and don't fail it:
+The root lockfile includes Linux development dependencies. The release
+audit first [checks the dependency trees](scripts/check-audit-targets.mjs)
+for Windows x64, both Mac architectures and all three Android ABIs. It
+stops if `glib` or `zbus` occurs in any of their runtime or build graphs.
+Only then does CI apply the following two advisory exceptions. Plain
+`cargo audit` continues to report them for local builds. A separate
+[test](scripts/audit-workflow.test.mjs) flags stale exceptions when the
+affected versions leave the lockfile.
 
 - `glib` 0.18 (RUSTSEC-2024-0429,
   [GHSA-wrw7-89jp-8q8g](https://github.com/advisories/GHSA-wrw7-89jp-8q8g)):
-  unsound `VariantStrIter`, fixed in 0.20;
+  unsound `VariantStrIter`, fixed in 0.20.
+- `zbus` 5.19.0 ([RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724.html))
+  can lose its D-Bus connection when it receives an unknown header field.
+  Linux development builds include this dependency through
+  `tauri-plugin-opener` 2.7.2, which requires `zbus` 5. The fix requires
+  6.9.0 or later. Revisit this exception when the plugin supports it.
+
+The following additional warnings concern dependencies outside the shipped builds.
+
 - `proc-macro-error` 1.0.4 (RUSTSEC-2024-0370): unmaintained; a helper of
   `glib`'s macros;
 - `zbus_names`, `zvariant` and `zvariant_derive` (RUSTSEC-2026-0371,
   RUSTSEC-2026-0370 and RUSTSEC-2026-0372): unmaintained; D-Bus code of
   `tauri-plugin-opener`;
-- `async-executor` 1.14.0: yanked, because dropping an `Executor` could use
-  freed memory (fixed in 1.14.1); it comes in through `zbus`, the D-Bus code
-  of `tauri-plugin-opener`;
 - `chrono` 0.4.45 (RUSTSEC-2026-0543): unmaintained; `russh-util` uses it
   only on `wasm32`.
 
-None of these is in a package the project ships. Tauri uses `glib`, and with
+Tauri uses `glib`, and with
 it `proc-macro-error`, only for its Linux GTK backend,
-`tauri-plugin-opener` uses D-Bus only on Linux, and `russh-util` uses
+`tauri-plugin-opener` uses D-Bus on Linux and some BSD systems, and `russh-util` uses
 `chrono` only on `wasm32`: `cargo tree -i glib` (and
-the same for `proc-macro-error`, `zbus_names`, `zvariant`,
-`async-executor` and `chrono`) with `--target x86_64-pc-windows-msvc`,
+the same for `proc-macro-error`, `zbus`, `zbus_names`, `zvariant`,
+`zvariant_derive` and `chrono`) with `--target x86_64-pc-windows-msvc`,
 `--target aarch64-apple-darwin`, `--target x86_64-apple-darwin` or
 `--target aarch64-linux-android` finds nothing. The `unic` crates that
 Tauri used through `urlpattern` until 2.12 are no longer in `Cargo.lock`.
-
-To resolve: the warnings go away when Tauri and its plugins move to newer
-GTK and D-Bus crates.
 
 ### Known advisories for Jackson in the Android app
 

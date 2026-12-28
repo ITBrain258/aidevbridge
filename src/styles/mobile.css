@@ -1,0 +1,352 @@
+/* Touch bar (Android spec 2026-10-27 §5.2, `views/touch-keys-bar.ts`),
+   mounted only on Android: a second row below the grid, as wide as the
+   grid. The sidebar and the icon rail span both rows. `-2 / -1` is the
+   last column, the grid's, also when the hidden sidebar leaves only one. */
+#app.has-touch-keys {
+  grid-template-rows: 1fr auto;
+}
+
+#app.has-touch-keys #sidebar,
+#app.has-touch-keys .sb-rail {
+  grid-row: 1 / -1;
+}
+
+#app.has-touch-keys #grid {
+  grid-row: 1;
+}
+
+#app.has-touch-keys .touch-keys {
+  grid-row: 2;
+  grid-column: -2 / -1;
+}
+
+.touch-keys {
+  display: flex;
+  gap: var(--ab-space-2);
+  min-width: 0;
+  padding-top: var(--ab-canvas-gap);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.touch-key {
+  flex: 0 0 auto;
+  min-width: var(--ab-touch-key-w);
+  height: var(--ab-touch-key-h);
+  padding: 0 var(--ab-space-4);
+  border: var(--ab-border-w) solid var(--ab-line-strong);
+  border-radius: var(--ab-radius-sm);
+  background-color: var(--ab-bg-card);
+  color: var(--ab-text-primary);
+  font-family: var(--ab-font-mono);
+  font-size: var(--ab-fs-md);
+  line-height: var(--ab-lh-md);
+  /* No double-tap zoom, which would swallow the second tap. */
+  touch-action: manipulation;
+  box-sizing: border-box;
+}
+
+.touch-key:active {
+  background-color: var(--ab-bg-active);
+}
+
+/* A latched Ctrl or Alt. */
+.touch-key[aria-pressed="true"] {
+  border-color: var(--ab-accent);
+  background-color: var(--ab-accent);
+  color: var(--ab-accent-ink);
+}
+
+/* Compact view (Android spec 2026-10-27 §5.1, `views/compact-shell.ts`),
+   mounted only on Android; there `COMPACT_QUERY` (phone in portrait and in
+   landscape) sets the class `compact`. One column: the top bar above, the
+   grid below it at full width, with no canvas edge. Outside the compact
+   view the top bar is not shown. */
+.compact-bar {
+  display: none;
+}
+
+#app.compact {
+  grid-template-columns: 1fr;
+  grid-template-rows: var(--ab-compact-bar-h) 1fr;
+  padding: 0;
+  column-gap: 0;
+}
+
+#app.compact.has-touch-keys {
+  grid-template-rows: var(--ab-compact-bar-h) 1fr auto;
+}
+
+#app.compact .compact-bar {
+  display: flex;
+  grid-row: 1;
+  grid-column: 1;
+  align-items: center;
+  gap: var(--ab-space-4);
+  min-width: 0;
+  padding: 0 var(--ab-space-4);
+  border-bottom: var(--ab-border-w) solid var(--ab-line);
+  background-color: var(--ab-bg-panel);
+  box-sizing: border-box;
+}
+
+#app.compact #grid {
+  grid-row: 2;
+  grid-column: 1;
+}
+
+#app.compact.has-touch-keys .touch-keys {
+  grid-row: 3;
+  grid-column: 1;
+  padding: var(--ab-space-2);
+}
+
+/* The sidebar as a drawer below the top bar: it covers the grid instead of
+   shrinking it, so the terminals keep their size (V12 of spec 2026-07-25).
+   Layer 20 of the stacking ladder. The drag handle has no use here. */
+#app.compact #sidebar {
+  position: fixed;
+  top: var(--ab-compact-bar-h);
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 20;
+  display: none;
+  background-color: var(--ab-bg-canvas);
+}
+
+#app.compact.compact-sessions-open #sidebar {
+  display: block;
+}
+
+#app.compact .sb-resize {
+  display: none;
+}
+
+/* The switch in the top bar opens and closes the drawer: the collapse
+   button in the foot has no job here. The icon rail has none either;
+   `main.ts` does not show it in this view. */
+#app.compact .sb-collapse {
+  display: none;
+}
+
+/* Without the icon rail (setting "Icon rail when collapsed" off) only the
+   keyboard leads back. So the collapse button is not shown: a click or tap
+   on it would take the sidebar away, and without a keyboard there would be
+   no way to get it back. Ctrl+Shift+B still collapses and expands. */
+#app.sidebar-no-rail .sb-collapse {
+  display: none;
+}
+
+/* On the phone every tile is narrow, and it cannot get wider: the "narrow"
+   hint (grid spec 2026-10-19 §8.4) would always be there and say nothing
+   the user could change. */
+#app.compact .tile-narrow {
+  display: none;
+}
+
+/* ===== Compact view: hit areas, dialogs and banner ======================
+   What lies outside the columns of `#app`, or is sized for a mouse pointer,
+   gets its phone shape here. Every rule in this section starts with
+   `#app.compact` or `html.compact` (`views/compact-shell.ts` sets both
+   classes at once, only on Android): without the class none of them
+   applies, and the desktop stays as it is (test in styles.test.ts).
+
+   The sidebar reads its row and button heights from tokens; in the drawer
+   they are set to the hit area for a finger. Only there: in the grid the
+   same tokens size the buttons of the 32 px lock strip and the search bar
+   of a tile. */
+#app.compact .sidebar {
+  --ab-sb-head-h: calc(var(--ab-touch-target) + var(--ab-space-4));
+  --ab-row-h-host: var(--ab-compact-bar-h);
+  --ab-row-h-session: var(--ab-touch-target);
+  --ab-row-h-lane: var(--ab-touch-target);
+  --ab-session-menu-opacity: 1;
+  --ab-row-btn-h: var(--ab-touch-target);
+}
+
+#app.compact .sb-head-btn {
+  width: var(--ab-touch-target);
+  height: var(--ab-touch-target);
+}
+
+#app.compact .compact-bar-toggle {
+  height: var(--ab-touch-target);
+}
+
+/* Maximize and close in the tile header: as high as the header, as wide as
+   the hit area. The header itself does not grow, so the terminal keeps its
+   rows. */
+#app.compact .tile-btn {
+  min-width: var(--ab-touch-target);
+  height: var(--ab-tile-head-h);
+}
+
+html.compact .dialog-close-btn {
+  width: var(--ab-touch-target);
+  height: var(--ab-touch-target);
+}
+
+html.compact .settings-tab {
+  height: var(--ab-touch-target);
+}
+
+/* Fields and buttons in dialogs (the settings and the host key prompt too)
+   and on the first-run card: the field, button and row rules read their
+   height from `--ab-control-h`, which is set to the hit area here. Only in
+   these containers; the rest of the app keeps its sizes. Components with a
+   shape of their own (such as `.dialog-close-btn`) set their height
+   themselves. */
+html.compact .dialog-panel,
+html.compact .first-run-card {
+  --ab-control-h: var(--ab-touch-target);
+}
+
+/* Row-style buttons (`.btn--row`: "Connect" and "Retry" in the first run,
+   "Reset" of the font size) and the stepper and segmented control of the
+   settings read `--ab-row-btn-h` (26 px), not the token above. In dialogs
+   and in the first run they get the hit area too; the check rows of the
+   first run stay as they are (they are not controls). */
+html.compact .dialog-panel .btn--row,
+html.compact .first-run-card .btn--row,
+html.compact .settings-stepper,
+html.compact .settings-seg {
+  height: var(--ab-touch-target);
+}
+
+html.compact .settings-stepper-btn {
+  width: var(--ab-touch-target);
+}
+
+/* The "New session" dialog (session dialog spec 2026-12-06 §3.1): the rows
+   of the tree and of the "Recent" list read `--ab-row-h-session` and get
+   the hit area here. In return the box shows five rows instead of ten,
+   otherwise the dialog would reach past the phone screen. "Home" loses its
+   word (the button carries an `aria-label`), so that the bar stays on one
+   line at 360 px. In the input row of "New folder" the field gets the
+   first line to itself, and the buttons go below it on the right. */
+html.compact .session-dialog-view {
+  --ab-row-h-session: var(--ab-touch-target);
+}
+
+html.compact .dir-tree-rows {
+  --dir-rows: 5;
+}
+
+html.compact .dir-tree-tools .dir-tree-hidden {
+  min-height: var(--ab-touch-target);
+}
+
+html.compact .dir-tree-home .dir-tree-tool-label {
+  display: none;
+}
+
+html.compact .dir-new input[type="text"] {
+  flex-basis: calc(100% - 16px - var(--ab-space-3));
+  height: var(--ab-touch-target);
+}
+
+/* The settings: next to 200 px of navigation, a 360 px wide phone left the
+   panel 128 px. So on a narrow screen the sections form a wrapping row
+   above the panel. Only on a narrow screen: in landscape a phone is wide
+   enough for both columns (there the compact view applies because of the
+   height). 720 px as in `COMPACT_QUERY`. */
+@media (max-width: 720px) {
+  html.compact .settings-view {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  html.compact .settings-nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+    border-right: 0;
+    border-bottom: var(--ab-border-w) solid var(--ab-line);
+  }
+
+  /* Three theme cards side by side would each be about 90 px wide on the
+     phone, too narrow for the small window in them. */
+  html.compact .theme-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* The seven swatches do not fit next to their label in the narrow card;
+   there they wrap below it and share the width of the card. Each swatch
+   gets its seventh as the hit area, at the height of the touch target, and
+   the focus ring moves inside, where it does not reach the neighbouring
+   swatch. */
+html.compact .accent-row {
+  flex-wrap: wrap;
+}
+
+html.compact .accent-swatches {
+  flex: 1 1 100%;
+  gap: 0;
+  padding: 0;
+}
+
+html.compact .accent-option {
+  flex: 1 1 0;
+  justify-content: center;
+  padding: calc((var(--ab-touch-target) - 24px) / 2) 0;
+}
+
+html.compact .accent-option:has(input:focus-visible) {
+  outline-offset: -2px;
+}
+
+/* The global banner: centred with `left: 50%`, a box without a width
+   shrinks to half the window width, about 180 px on the phone. Here it
+   reaches from edge to edge (at most the 480 px of the base rule, then
+   centred); the sentence gets the whole first line, and the buttons go
+   below it. */
+html.compact .global-error-banner {
+  right: var(--ab-space-4);
+  left: var(--ab-space-4);
+  margin: 0 auto;
+  transform: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+html.compact .global-error-banner > span {
+  flex: 1 1 100%;
+}
+
+html.compact .global-error-banner .btn--row {
+  height: var(--ab-touch-target);
+}
+
+/* On Android a finger drag scrolls the terminal (`touch-scroll.ts`, Android
+   spec 2026-10-27 §5.5), not the page. Without `none` the browser would
+   take the drag over itself, and from then on `touchmove` could no longer
+   be stopped. A tap still opens the keyboard. */
+#app.has-touch-keys .tile-terminal {
+  touch-action: none;
+}
+
+.compact-bar-toggle {
+  flex: 0 0 auto;
+  gap: var(--ab-space-3);
+}
+
+.compact-bar-waiting {
+  padding: 0 var(--ab-space-3);
+  border-radius: var(--ab-radius-pill);
+  background-color: var(--ab-warn-bg);
+  color: var(--ab-warn);
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+}
+
+.compact-bar-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ab-text-secondary);
+  font-size: var(--ab-fs-md);
+  line-height: var(--ab-lh-md);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

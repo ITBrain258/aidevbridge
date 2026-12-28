@@ -1,4 +1,3 @@
-// @ts-nocheck -- not yet checked through checkJs (tsconfig.node.json)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -44,7 +43,7 @@ function fat(cpus, magic = 0xcafebabe) {
 }
 
 test('the checked-in release configuration is the reviewed delivery contract', () => {
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(repository, 'src-tauri/tauri.release.macos.json'))), EXPECTED_CONFIG);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(repository, 'src-tauri/tauri.release.macos.json'), 'utf8')), EXPECTED_CONFIG);
 });
 
 test('Mach-O headers name both architectures of a universal binary', () => {

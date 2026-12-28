@@ -1,4 +1,3 @@
-// @ts-nocheck -- not yet checked through checkJs (tsconfig.node.json)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -151,6 +150,7 @@ const SHA_B = 'b'.repeat(40);
 const workflow = (sha, version) => `jobs:\n  rust:\n    steps:\n      - uses: ${DTOLNAY}${sha} # ${version}\n`;
 
 test('the check passes when every place names the channel, with LF and with CRLF', () => {
+  /** @type {Array<[string, string, Array<{pattern: RegExp, count?: number, marker?: string} | {json: string[]}>]>} */
   const files = [
     ['script.mjs', "import x from 'y';\nexport const TOOLCHAIN = '1.97.1';\n", [TOOLCHAIN_CONSTANT]],
     ['ci.yml', workflow(SHA_A, '1.97.1'), WORKFLOW_RULES],

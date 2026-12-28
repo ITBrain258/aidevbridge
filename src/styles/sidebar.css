@@ -1,0 +1,1206 @@
+/* Sidebar (`src/views/sidebar.ts`). Structure and class names follow
+   docs/specs/2026-07-27-agent-management-shell-mockup.html; the values
+   here use the real `--ab-*` tokens above, not the copy in the mockup's
+   <style> block. */
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  height: 100%;
+  padding: 0 var(--ab-space-4) var(--ab-space-4);
+  background-color: var(--ab-bg-panel);
+  border: var(--ab-border-w) solid var(--ab-line);
+  border-radius: var(--ab-radius-lg);
+  box-shadow: var(--ab-shadow-card);
+  /* Without border-box, `height: 100%` plus padding and border (10 px) would
+     make the card taller than its grid cell `#sidebar`, and the bottom
+     hairline, both bottom corners and the space below the foot would fall
+     outside the cell. `border-box` makes the card fit its cell instead of
+     growing out of it. */
+  box-sizing: border-box;
+}
+
+.sb-head {
+  flex: none;
+  height: var(--ab-sb-head-h);
+  display: flex;
+  align-items: center;
+  gap: var(--ab-space-1);
+  padding: 0;
+}
+
+.sb-head h1 {
+  flex: 1 0 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--ab-fs-md);
+  line-height: var(--ab-lh-md);
+  font-weight: var(--ab-fw-semibold);
+  color: var(--ab-text-primary);
+}
+
+/* NO top padding: the rectangle that `position: sticky` with `top: 0`
+   sticks to is the padding box of the scroll container -- top padding
+   would let session rows scroll through a strip above the stuck host row
+   (measured in the browser). */
+.sb-list {
+  --ab-lane-head-h: max(30px, var(--ab-row-h-session));
+  flex: 1;
+  overflow-y: auto;
+  padding: 0;
+}
+
+/* The foot (sidebar spec 2026-11-14 §3): a hairline separates it from the
+   list; in it the brand stands on the left as a button, the collapse
+   button on the right. */
+.sb-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--ab-space-2);
+  margin-top: var(--ab-space-4);
+  padding: var(--ab-space-3) 0 0;
+  border-top: var(--ab-border-w) solid var(--ab-line);
+}
+
+/* Reset against the global `input, button` rules further down. */
+.ab-row {
+  display: flex;
+  align-items: center;
+  gap: var(--ab-space-4);
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border-radius: var(--ab-radius-xs);
+  background: none;
+  border: 0;
+  color: inherit;
+  font-family: inherit;
+  font-size: var(--ab-fs-md);
+  line-height: var(--ab-lh-md);
+  /* Regular on purpose: the button base (the `button` rule) makes every
+     `<button>` semibold (UI v2 spec §11.2 means REAL buttons by that). A
+     row is a list item, not a button -- only the host row is semibold, and
+     it sets that itself (`.row-host` further down, later in the cascade at
+     the same specificity). */
+  font-weight: var(--ab-fw-regular);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--ab-motion-fast) var(--ab-motion-ease);
+}
+
+.ab-row:hover {
+  background-color: var(--ab-bg-hover);
+}
+
+/* Keep the actions beside their host when scrolling through a long tree. */
+.row-host,
+.host-actions {
+  position: sticky;
+  top: var(--ab-waiting-offset, 0px);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  background-color: var(--ab-bg-panel);
+}
+
+.row-host {
+  grid-column: 1;
+  min-width: 0;
+  height: auto;
+  min-height: var(--ab-row-h-host);
+  padding: var(--ab-space-2) var(--ab-space-2) var(--ab-space-2) 20px;
+  flex-wrap: wrap;
+  gap: 0 var(--ab-space-2);
+  align-content: center;
+  color: var(--ab-text-primary);
+  font-weight: var(--ab-fw-semibold);
+}
+
+/* The status can move below a long name without displacing either button. */
+.row-host .row-label {
+  max-width: 100%;
+}
+
+.row-host .row-meta {
+  flex-wrap: wrap;
+  gap: 0 var(--ab-space-2);
+  max-width: 100%;
+  margin-left: 0;
+}
+
+.row-host .state-pill {
+  height: auto;
+  gap: var(--ab-space-2);
+  padding: 0;
+  background: none;
+}
+
+.row-host[data-state="disconnected"] {
+  color: var(--ab-text-secondary);
+}
+
+.row-host .chev {
+  position: absolute;
+  left: 0;
+  top: calc((var(--ab-row-h-host) - 16px) / 2);
+  color: var(--ab-text-muted);
+}
+
+.row-session-count {
+  flex: none;
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+  font-weight: var(--ab-fw-regular);
+  color: var(--ab-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Trimmed (see "Optical centre" below): shorten only horizontally, so
+   descenders and brackets stay visible -- in the sidebar, the directory
+   tree and "Recent". */
+.row-label:has(.row-name-stem) {
+  display: flex;
+  align-items: baseline;
+}
+
+.row-name-suffix {
+  flex: none;
+}
+
+.row-name-stem,
+.row-label {
+  min-width: 0;
+  overflow-x: clip;
+  overflow-y: visible;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row-label {
+  flex: 1 1 auto;
+}
+
+/* Meta field (UI v2 spec §7.6): two slots, the agent first, then the
+   channel. */
+.row-meta {
+  margin-left: auto;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--ab-space-3);
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+  color: var(--ab-text-muted);
+}
+
+.row-session {
+  height: var(--ab-row-h-session);
+  gap: var(--ab-space-2);
+  padding-left: 18px;
+  font-size: var(--ab-fs-sm);
+  line-height: var(--ab-lh-sm);
+  font-weight: var(--ab-fw-regular);
+  color: var(--ab-text-secondary);
+}
+
+/* Standard-socket spec 2026-10-25 §7: a session of the default socket
+   without a binding is listed but does not open; the tooltip gives the
+   reason. */
+.row-session[aria-disabled="true"] {
+  color: var(--ab-text-muted);
+  cursor: default;
+}
+
+/* The group "tmux sessions" below a host's own sessions, aligned with
+   their names. */
+.sb-group-label {
+  margin: var(--ab-space-2) 0 0;
+  padding: 0 var(--ab-space-4) 0 36px;
+  color: var(--ab-text-muted);
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+  font-weight: var(--ab-fw-semibold);
+  text-transform: uppercase;
+}
+
+.tmux-unsupported {
+  padding: 0 var(--ab-space-4) 0 36px;
+}
+
+.row-session[aria-current="true"] {
+  background-color: transparent;
+  color: var(--ab-text-primary);
+}
+
+.row-session[aria-current="true"] .row-meta {
+  color: var(--ab-text-secondary);
+}
+
+/* Focus ring INSIDE on host and session rows (UI v2 spec §6, rule 9): a
+   ring offset to the outside would be clipped by the scroll container
+   `.sb-list`. */
+.row-host:focus-visible,
+.row-session:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Keep the waiting button pinned to the list even after its rows scroll
+   away. The wrappers still group the sessions for navigation and events. */
+.sb-lane,
+.sb-lane-group {
+  display: contents;
+}
+
+.sb-lane + .sb-host-block {
+  margin-top: var(--ab-space-4);
+}
+
+.sb-list:has(.sb-lane-pin) {
+  --ab-waiting-offset: var(--ab-lane-head-h);
+  scroll-padding-top: var(--ab-waiting-offset);
+}
+
+.sb-lane-head {
+  display: flex;
+  align-items: center;
+  column-gap: var(--ab-space-2);
+  height: var(--ab-row-h-session);
+  margin-bottom: var(--ab-space-2);
+  padding: 0 var(--ab-space-3);
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+  font-weight: var(--ab-fw-semibold);
+}
+
+.sb-lane-pin {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: var(--ab-lane-head-h);
+  margin-bottom: var(--ab-space-2);
+  background-color: var(--ab-bg-panel);
+}
+
+button.sb-lane-head {
+  width: 100%;
+  height: 100%;
+  margin-bottom: 0;
+  padding: 0 var(--ab-space-2);
+  column-gap: var(--ab-space-1);
+  border: 0;
+  border-radius: var(--ab-radius-xs);
+  background-color: var(--ab-warn-bg);
+  color: var(--ab-warn);
+  font-family: inherit;
+  cursor: pointer;
+}
+
+button.sb-lane-head:hover {
+  text-decoration: underline;
+}
+
+button.sb-lane-head:focus-visible {
+  outline-offset: -2px;
+}
+
+.sb-lane-title {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* The count of waiting sessions as a badge of its own after the title. */
+.sb-lane-count {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 var(--ab-space-1);
+  border-radius: var(--ab-radius-pill);
+  background-color: var(--ab-warn);
+  color: var(--ab-warn-ink);
+  font-size: var(--ab-fs-2xs);
+  line-height: var(--ab-lh-2xs);
+  font-weight: var(--ab-fw-semibold);
+  font-variant-numeric: tabular-nums;
+  box-sizing: border-box;
+}
+
+/* On a narrow sidebar with a wide system font only the decorative
+   chevron may wrap out of view. Leave room for the entire Next label. */
+.sb-lane-next {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: min-content;
+  height: var(--ab-lh-xs);
+  overflow: hidden;
+  margin-left: auto;
+}
+
+/* The finished sessions call for nothing: no tint, neutral text. */
+.sb-lane-head--finished {
+  margin-top: var(--ab-space-2);
+  border-top: var(--ab-border-w) solid var(--ab-line);
+  color: var(--ab-text-secondary);
+}
+
+.sb-lane-head--finished .sb-lane-count {
+  background-color: var(--ab-bg-active);
+  color: var(--ab-text-primary);
+}
+
+.sb-lane-clear {
+  flex: none;
+  width: auto;
+  height: var(--ab-row-h-session);
+  margin-left: auto;
+  padding: 0 var(--ab-space-2);
+  color: var(--ab-text-secondary);
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+}
+.sb-lane-clear:hover {
+  color: var(--ab-text-primary);
+}
+
+/* A single diamond in the heading leaves space for long session names. */
+.row-lane {
+  height: var(--ab-row-h-lane);
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 0;
+  padding: 0 var(--ab-space-4);
+}
+
+.row-lane-main {
+  display: flex;
+  align-items: center;
+  gap: var(--ab-space-2);
+  min-width: 0;
+}
+
+.row-lane-main .row-label {
+  font-weight: var(--ab-fw-semibold);
+}
+
+.row-lane[aria-current="true"] {
+  background-color: var(--ab-accent-soft);
+  box-shadow: inset 2px 0 var(--ab-accent);
+}
+
+.row-lane-time {
+  margin-left: auto;
+  flex: none;
+  color: var(--ab-text-secondary);
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.row-lane-detail {
+  display: flex;
+  align-items: center;
+  gap: var(--ab-space-2);
+  color: var(--ab-text-muted);
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+}
+
+.row-lane--finished .row-lane-detail {
+  padding-left: calc(14px + var(--ab-space-2));
+}
+
+.row-lane-host,
+.row-lane-reason {
+  overflow-x: clip;
+  overflow-y: visible;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row-lane-host:has(+ .row-lane-reason) {
+  flex: none;
+  max-width: 55%;
+  color: var(--ab-text-secondary);
+}
+
+.row-lane-host + .row-lane-reason::before {
+  content: "· ";
+}
+
+.row-lane-more {
+  height: var(--ab-row-h-session);
+  justify-content: center;
+  gap: var(--ab-space-2);
+  padding: 0 var(--ab-space-4);
+  border-bottom: var(--ab-border-w) solid var(--ab-line);
+  font-weight: var(--ab-fw-semibold);
+  color: var(--ab-text-secondary);
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+}
+
+.row-lane-more:hover {
+  color: var(--ab-text-primary);
+}
+
+/* Focus ring INSIDE as on host and session rows: a ring offset to the
+   outside would be clipped by the scroll container `.sb-list`. */
+.row-lane:focus-visible,
+.row-lane-more:focus-visible,
+.sb-lane-clear:focus-visible {
+  outline-offset: -2px;
+}
+
+/* State shapes (design system spec 2026-07-27 §8.4): geometry + fill +
+   text, NEVER colour alone. The word for a shape stands in the text next
+   to it -- see `sidebar.ts::appendIndicator`, and in a session row the
+   state word in the meta field. `--ab-radius-sm` rounds the 8 px and 6 px
+   boxes into circles. */
+.ind {
+  display: inline-block;
+  flex: none;
+  width: var(--ab-space-4);
+  height: var(--ab-space-4);
+  border-radius: var(--ab-radius-sm);
+}
+.ind-sm {
+  width: var(--ab-space-3);
+  height: var(--ab-space-3);
+}
+.ind-on {
+  background-color: var(--ab-ok);
+}
+/* 1.5px border (here and at `.ind-connecting`/`::after` below): the border
+   scale has only 1px (--ab-border-w) and 2px (--ab-focus-w) -- 1px would
+   hardly show on an 8px/6px shape, and 2px would leave almost nothing of
+   the hollow ring. Neither fits, so it is a literal. */
+.ind-off {
+  border: 1.5px solid var(--ab-text-muted);
+}
+
+/* Session row without a tile (status display spec 2026-11-14 §3.3): a
+   small quiet dot holds the place of the tile number, so that a session
+   that is not open on a connected host does not look disconnected. The
+   row carries the word ("Not open"). The dot is all border and no fill:
+   Windows contrast mode drops a fill colour but keeps a border. */
+.ind-closed {
+  width: 0;
+  height: 0;
+  border: var(--ab-space-1) solid var(--ab-text-muted);
+  border-radius: 50%;
+}
+
+/* Connecting: a hollow ring (the base shape stays) WITH a spinning arc as
+   an element of its own on top -- under `prefers-reduced-motion: reduce`
+   this becomes a STATIC half-filled circle, not just a slower
+   animation. */
+.ind-connecting {
+  /* 1.5px: the same border width as `.ind-off` above, for the same
+     reason. */
+  position: relative;
+  /* Both parts of the shape take the fixed light `--ab-connecting`, not the
+     accent (colour choice spec 2026-09-14 §2, rule 2): lighter than the
+     resting "disconnected" (`.ind-off`, `--ab-text-muted`; in that colour
+     the two shapes differed only by the arc), and with a green accent it
+     cannot be mistaken for "connected". */
+  border: 1.5px solid var(--ab-connecting);
+}
+.ind-connecting::after {
+  content: "";
+  position: absolute;
+  /* -1.5px: has to mirror the border width of `.ind-connecting` exactly,
+     so that the spinning arc lies flush on its outer edge -- not a size of
+     its own, but tied to the border width two lines above. */
+  inset: -1.5px;
+  border-radius: 50%;
+  border: 1.5px solid transparent;
+  border-top-color: var(--ab-connecting);
+  animation: ab-sidebar-spin 900ms linear infinite;
+}
+@keyframes ab-sidebar-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ind-connecting::after {
+    content: none;
+  }
+  .ind-connecting {
+    /* The same colour as in the base rule above (colour choice spec
+       2026-09-14 §2, rule 2): for users with `prefers-reduced-motion` the
+       static half-filled circle is the ONLY form of this state -- a
+       colour that differs only there would break §8.4 of the design
+       system spec 2026-07-27 just the same, only for fewer people. */
+    border-color: var(--ab-connecting);
+    background: linear-gradient(to right, var(--ab-connecting) 50%, transparent 50%);
+  }
+}
+
+/* Failed: a TRIANGLE -- another geometry, not only another colour, so
+   that the state can be told from the circles above without colour
+   vision. */
+.ind-fail {
+  width: 0;
+  height: 0;
+  background: none;
+  border-radius: 0;
+  /* 5px/8px: the triangle trick with border widths, not sizes of the scale
+     -- 5px is half the base, 8px the height, and they only make sense
+     relative to each other (change one without the other and the shape
+     tilts). That 8px equals --ab-space-4 is chance, not a link -- using
+     the token here would pass that chance off as intent. */
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-bottom: 8px solid var(--ab-danger);
+}
+
+/* Input locked (design system spec 2026-07-27 §8.4): the same triangle as
+   `.ind-fail` in another colour -- "failed" and "input locked" share the
+   geometry on purpose (both are a warning, not a success), and the border
+   colour carries the difference. 5px/8px are literals for the same reason
+   as there: the triangle trick is a ratio, not a size of the scale. */
+.ind-warn {
+  width: 0;
+  height: 0;
+  background: none;
+  border-radius: 0;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-bottom: 8px solid var(--ab-warn);
+}
+
+/* Agent status as a pill (the M1.2 addendum of the UI v2 spec): a shape in
+   the 14 px box plus a word. Every state has a shape of its own; none
+   looks like a channel shape (filled or hollow circle, triangle).
+
+   Status display spec 2026-11-14 §3: only what needs the user's attention
+   stands out. "Waiting" and "Ended" carry a pill tinted in their colour.
+   "Busy", "Idle", "Unknown" and a stale value stand on the neutral veil
+   `--ab-chip-bg` with the word in `--ab-text-secondary`; for "Busy" the sign is
+   blue, for "Idle" grey and the word not semibold. A muted word would not keep
+   4.5:1 on the veil. So in a long list the waiting sessions stand out first. */
+.st {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ab-space-2);
+  height: 18px;
+  padding: 0 var(--ab-space-3) 0 var(--ab-space-1);
+  border-radius: var(--ab-radius-pill);
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+  font-weight: var(--ab-fw-semibold);
+  white-space: nowrap;
+}
+.st-waiting { background-color: var(--ab-warn-bg);   color: var(--ab-warn); }
+.st-ended   { background-color: var(--ab-danger-bg); color: var(--ab-danger); }
+.st-busy,
+.st-idle,
+.st-unknown,
+.st-stale   { background-color: var(--ab-chip-bg);   color: var(--ab-text-secondary); }
+.st-idle    { font-weight: var(--ab-fw-regular); }
+
+.ag {
+  display: block;
+  box-sizing: border-box;
+}
+/* Diamond: 7 px edge, about 10 px once rotated -- fits the 14 px box. */
+.ag-waiting {
+  width: 7px;
+  height: 7px;
+  border-radius: 1px;
+  background-color: var(--ab-warn);
+  transform: rotate(45deg);
+}
+/* Three dots: one dot, and two shadows to its left and right. */
+.ag-busy {
+  width: 2.5px;
+  height: 2.5px;
+  border-radius: 50%;
+  background-color: var(--ab-busy);
+  box-shadow: -4px 0 0 var(--ab-busy), 4px 0 0 var(--ab-busy);
+}
+/* 1.5px: the same border width as `.ind-off`, for the same reason. Neutral
+   like the word next to it: "Idle" is the quietest of the live states. */
+.ag-idle {
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid var(--ab-text-muted);
+  border-radius: 1px;
+  transform: rotate(45deg);
+}
+.ag-ended {
+  width: 7px;
+  height: 7px;
+  border-radius: 1.5px;
+  background-color: var(--ab-danger);
+}
+.ag-unknown {
+  width: 8px;
+  height: 8px;
+  border: 1.5px dashed var(--ab-text-secondary);
+  border-radius: 50%;
+}
+/* Keep the shape and the "As of" label. A neutral fill makes an old
+   value quieter without fading it into the background. */
+.ag-stale:where(.ag-waiting, .ag-busy, .ag-ended) { background-color: var(--ab-text-muted); }
+.ag-stale:where(.ag-busy) { box-shadow: -4px 0 0 var(--ab-text-muted), 4px 0 0 var(--ab-text-muted); }
+
+.sb-host-block {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding-bottom: var(--ab-space-2);
+}
+
+.sb-host-block > :not(.row-host, .host-actions) {
+  grid-column: 1 / -1;
+}
+
+.sb-host-block + .sb-host-block {
+  border-top: var(--ab-border-w) solid var(--ab-line);
+}
+
+.sb-host-block > .host-confirm-remove,
+.sb-host-block > .host-notice {
+  margin: var(--ab-space-2) var(--ab-space-3) 0;
+}
+
+.host-actions {
+  grid-column: 2;
+  gap: var(--ab-space-1);
+}
+
+.host-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ab-space-2);
+  height: var(--ab-row-btn-h);
+  padding: 0 var(--ab-space-2);
+  border: var(--ab-border-w) solid var(--ab-line-strong);
+  border-radius: var(--ab-radius-sm);
+  background-color: transparent;
+  color: var(--ab-text-secondary);
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+  font-weight: var(--ab-fw-semibold);
+  cursor: pointer;
+  transition: background-color var(--ab-motion-fast) var(--ab-motion-ease), color var(--ab-motion-fast) var(--ab-motion-ease);
+}
+
+.host-action-btn:not(:disabled):hover {
+  background-color: var(--ab-bg-hover);
+  color: var(--ab-text-primary);
+}
+
+/* "New session" blocked by the host's shell stays focusable
+   (`aria-disabled`, see `buildNewSessionButton` in views/sidebar.ts):
+   `button:disabled` does not apply, so it gets the same look here, and no
+   hover. After the hover rule above, which has the same specificity. */
+.host-action-btn[aria-disabled="true"],
+.host-action-btn[aria-disabled="true"]:hover {
+  background-color: transparent;
+  color: var(--ab-text-disabled);
+  cursor: not-allowed;
+}
+
+.host-icon-btn,
+.host-menu-btn {
+  justify-content: center;
+  width: var(--ab-row-btn-h);
+  padding: 0;
+  border-color: transparent;
+}
+
+/* Host menu. `position: fixed`, because it has to paint outside the
+   `overflow-y: auto` of `.sb-list`; `views/menu-position.ts` computes the
+   position, and `views/sidebar.ts` writes it as an inline style.
+   `z-index: 50`: see the stacking ladder further down in this file. */
+.sb-menu {
+  position: fixed;
+  max-height: 100vh;
+  box-sizing: border-box;
+  overflow-y: auto;
+  z-index: 50;
+  min-width: 12em;
+  padding: var(--ab-space-2);
+  background-color: var(--ab-bg-panel);
+  border: var(--ab-border-w) solid var(--ab-line);
+  border-radius: var(--ab-radius-md);
+  box-shadow: var(--ab-shadow-modal);
+}
+
+.sb-menu-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: var(--ab-row-btn-h);
+  padding: 0 var(--ab-space-4);
+  background: none;
+  border: 0;
+  border-radius: var(--ab-radius-xs);
+  color: inherit;
+  font-family: inherit;
+  font-size: var(--ab-fs-sm);
+  line-height: var(--ab-lh-sm);
+  /* As for `.ab-row`: a menu item is a row, not a button -- the semibold
+     button base (the `button` rule) does not apply here. */
+  font-weight: var(--ab-fw-regular);
+  text-align: left;
+  cursor: pointer;
+}
+.sb-menu-item:hover {
+  background-color: var(--ab-bg-hover);
+}
+.sb-menu-item[aria-disabled="true"] {
+  color: var(--ab-text-disabled);
+  cursor: not-allowed;
+}
+
+.sb-menu-item-danger {
+  color: var(--ab-danger);
+}
+
+/* The separator is the GEOMETRY that sets "Remove…" apart -- colour alone
+   does not carry the state (design system spec 2026-07-27 §8.4). */
+.sb-menu-separator {
+  height: var(--ab-border-w);
+  margin: var(--ab-space-2) 0;
+  background-color: var(--ab-line);
+}
+
+/* Terminal menu (UX spec §6.3, `views/terminal-menu.ts`): box and items
+   are those of the host menu (`.sb-menu`, `.sb-menu-item`, position and
+   layer included); here stands only what goes beyond them.
+   `width: max-content`, because the position is computed with the
+   measured width: a menu at the right edge would otherwise shrink below
+   that width once it is moved. */
+.terminal-menu {
+  width: max-content;
+}
+
+.terminal-menu-item {
+  justify-content: space-between;
+  gap: var(--ab-space-7);
+}
+
+/* Greyed out means `aria-disabled`, not `disabled` (see
+   `TerminalMenuItem`): `button:disabled` does not apply, so the state
+   colour is set here. */
+.terminal-menu-item[aria-disabled="true"] {
+  color: var(--ab-text-disabled);
+  cursor: default;
+}
+
+.terminal-menu-item[aria-disabled="true"]:hover {
+  background-color: transparent;
+}
+
+.terminal-menu-shortcut {
+  color: var(--ab-text-muted);
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+}
+
+.terminal-menu-item[aria-disabled="true"] .terminal-menu-shortcut {
+  color: inherit;
+}
+
+/* Hint line below the items. `width: 0; min-width: 100%`: the long
+   sentence does not widen the menu, it wraps within the width of the
+   items. */
+.terminal-menu-hint {
+  box-sizing: border-box;
+  width: 0;
+  min-width: 100%;
+  margin-top: var(--ab-space-2);
+  padding: var(--ab-space-3) var(--ab-space-4) var(--ab-space-2);
+  border-top: var(--ab-border-w) solid var(--ab-line);
+  color: var(--ab-text-muted);
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+}
+
+/* Target line above the items: the full target of an OSC 8 link whose
+   text does not show it. At most 480 px wide; an address without spaces
+   wraps anywhere, and nothing is cut off. Terminal font, so that similar
+   characters stay distinguishable. */
+.terminal-menu-heading {
+  box-sizing: border-box;
+  max-width: 480px;
+  margin-bottom: var(--ab-space-2);
+  padding: var(--ab-space-2) var(--ab-space-4) var(--ab-space-3);
+  border-bottom: var(--ab-border-w) solid var(--ab-line);
+  color: var(--ab-text-primary);
+  font-family: var(--ab-font-mono);
+  font-size: var(--ab-fs-sm);
+  line-height: var(--ab-lh-sm);
+  overflow-wrap: anywhere;
+}
+
+/* Reserve one action column so neither the status nor the name moves when
+   the pointer enters. A confirmation occupies a full line below the row. */
+.sb-session-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  position: relative;
+  scroll-margin-top: var(--ab-row-h-host);
+  border-radius: var(--ab-radius-sm);
+}
+
+.sb-session-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 8px;
+  height: var(--ab-row-h-session);
+  border-left: var(--ab-border-w) solid var(--ab-line);
+  pointer-events: none;
+}
+
+.sb-session-row .row-session {
+  flex: 1;
+  min-width: 0;
+  scroll-margin-top: var(--ab-row-h-host);
+}
+
+.sb-session-row .st {
+  padding: 0 var(--ab-space-2);
+  gap: var(--ab-space-1);
+}
+
+.sb-session-row:has(.row-session[aria-current="true"]) {
+  background-color: var(--ab-accent-soft);
+}
+
+.sb-session-row:has(.row-session[aria-current="true"])::before {
+  border-color: var(--ab-accent);
+  border-width: 2px;
+}
+
+.session-menu-btn {
+  flex: none;
+  width: var(--ab-row-h-session);
+  height: var(--ab-row-h-session);
+  border: 0;
+  padding: 0;
+  border-radius: var(--ab-radius-sm);
+  background: transparent;
+  color: var(--ab-text-secondary);
+  cursor: pointer;
+}
+
+.session-menu-btn:hover,
+.session-menu-btn[aria-expanded="true"],
+.host-menu-btn[aria-expanded="true"] {
+  background-color: var(--ab-bg-hover);
+  color: var(--ab-text-primary);
+}
+
+/* Touch and keyboard users always have a visible route to session actions. */
+@media (hover: hover) and (pointer: fine) {
+  .sb-session-row:not(:hover, :focus-within, :has([aria-current="true"])) .session-menu-btn[aria-expanded="false"] {
+    opacity: var(--ab-session-menu-opacity, 0);
+  }
+}
+
+/* `border-box` and no side margins -- both are arithmetic, not taste: the
+   confirmation (`.host-confirm-remove`) inherits no `box-sizing` (this file
+   has no global reset) and brings 8px of padding per side, so at full
+   width it would overflow the session row. Since `.sb-list` sets
+   `overflow-y: auto`, its `overflow-x` becomes `auto` as well: the list
+   would get a horizontal scrollbar whenever a confirmation is open. The
+   host confirmation does not have the problem; it is an ordinary block
+   child with `width: auto`. */
+.sb-session-row .session-confirm-kill {
+  width: 100%;
+  box-sizing: border-box;
+  margin-left: 0;
+  margin-right: 0;
+}
+/* A session name can come from a FOREIGN tmux session and then be of any
+   length and without spaces -- the allowlist applies only to sessions the
+   app creates. Without wrapping it would widen the sidebar. */
+.sb-session-row .session-confirm-kill strong,
+.sb-session-row .session-confirm-kill span {
+  overflow-wrap: anywhere;
+}
+
+/* Confirmation before removing a host. Geometry and padding as for
+   `.host-notice` below -- both are narrow strips in the block of ONE host,
+   and two different sizes for them would only be restless. No border: the
+   surface itself (one step lighter than the card) sets it apart.
+
+   Unlike the notice it has NO danger surface: it reports no error, it asks
+   a question. The danger lies in exactly ONE of its two buttons, and only
+   that one has the danger colour. */
+.host-confirm-remove {
+  padding: var(--ab-space-4);
+  background-color: var(--ab-bg-hover);
+  border: 0;
+  border-radius: var(--ab-radius-sm);
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+  color: var(--ab-text-secondary);
+}
+/* The question carries the host name and stands above the sentence -- the
+   same split as title and error text in `.host-notice`. */
+.host-confirm-remove strong {
+  display: block;
+  margin-bottom: var(--ab-space-1);
+  color: var(--ab-text-primary);
+  font-weight: var(--ab-fw-semibold);
+}
+.host-confirm-remove .acts {
+  display: flex;
+  gap: var(--ab-space-4);
+  margin-top: var(--ab-space-2);
+}
+
+/* No rule of its own for `.host-confirm-btn`/`-danger`: the buttons also
+   carry the button system (`btn btn--secondary btn--row` and
+   `btn btn--danger btn--row`, `sidebar.ts`), whose rules would override
+   every declaration here -- same specificity, later in the cascade. The
+   two class names stay on the elements (the tests look for them) but have
+   no look of their own. */
+
+/* Notice of a host that could not connect (UI v2 spec §7.3). The surface is
+   the danger tint `--ab-danger-bg`, the same in all themes; it sets the
+   strip apart from the card without a border. */
+.host-notice {
+  padding: var(--ab-space-4);
+  background-color: var(--ab-danger-bg);
+  border: 0;
+  border-radius: var(--ab-radius-sm);
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+  color: var(--ab-danger);
+}
+.host-notice strong {
+  display: block;
+  margin-bottom: var(--ab-space-1);
+  color: var(--ab-danger);
+  font-weight: var(--ab-fw-semibold);
+}
+/* Muted text does not reach 4.5:1 on the danger tint (UI v2 spec §5.4), so
+   the field label uses the secondary colour here. */
+.host-notice label,
+.host-notice .credential-field {
+  color: var(--ab-text-secondary);
+}
+/* The password or passphrase field (`credential-field.ts`) of the host
+   notice and of the first run; the sidebar shows it only after a failed
+   sign-in (see `buildHostNotice` in `sidebar.ts`). The label stands above
+   the field, not beside it: the sidebar is narrow, and a two-column line
+   would leave hardly any room for the input. */
+.host-notice-passphrase {
+  display: block;
+  margin-top: var(--ab-space-2);
+}
+.host-notice-passphrase input {
+  /* `width` and `margin-top`: `.host-notice-passphrase` is
+     `display: block` (no flex parent with `stretch` as in
+     `.host-form-view form`) -- without a width of its own the field would
+     keep the browser default (~20 characters) instead of filling the
+     notice. `box-sizing` as well (this file has no global reset, see
+     `.sb-session-row .session-confirm-kill` above): otherwise padding and
+     border would add to the 100%, and the field edge would run past the
+     notice. */
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: var(--ab-space-2);
+  height: var(--ab-control-h);
+  padding: 0 var(--ab-space-4);
+  border: var(--ab-border-w) solid var(--ab-line-strong);
+  border-radius: var(--ab-radius-sm);
+  background-color: var(--ab-bg-canvas);
+  color: var(--ab-text-primary);
+  font-size: var(--ab-fs-md);
+  line-height: var(--ab-lh-md);
+}
+
+/* Wrap instead of overflow: expanded, the main button, "Details" and "Copy
+   diagnostics" stand in one row, and that row does not fit in 240 px. */
+.host-notice .acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ab-space-2) var(--ab-space-4);
+  margin-top: var(--ab-space-2);
+}
+/* `<button>`, not `<a>` as in the mockup -- see the head comment of
+   `sidebar.ts`. No rule of its own for the base shape:
+   `.host-notice-link` also carries the button system
+   (`btn btn--secondary btn--row` or `btn btn--text btn--row`,
+   `sidebar.ts`), whose rules would override any declaration here -- the
+   class name stays on the element (the tests look for it) but has no look
+   of its own. The underline on hover stays ONLY for the text role:
+   `.btn--secondary` (Retry) is a framed button, not a line of text, and an
+   underline in it would be wrong. */
+.host-notice-link.btn--text:hover {
+  text-decoration: underline;
+}
+
+/* Compact notices (UX spec §5.7): at most two lines of message; "Details"
+   (`.host-notice--expanded`, `sidebar.ts`) shows all of it. Long paths and
+   commands without spaces wrap instead of widening the notice. */
+.host-notice-message {
+  margin: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.host-notice--expanded .host-notice-message {
+  display: block;
+  -webkit-line-clamp: none;
+  line-clamp: none;
+  overflow: visible;
+}
+/* The backend's raw text, visible only when expanded (UX spec §10). */
+.host-notice-detail {
+  margin: var(--ab-space-2) 0 0;
+  overflow-wrap: anywhere;
+}
+
+/* Quiet line during the self-repair (UX spec §5.3, §5.7) and a reconnect
+   (§5.4): muted text with a spinner, without border or surface. The
+   spinner is `.ind-connecting` in the colour of the line -- including its
+   form for reduced motion, which gets the same colour here. The hint in
+   the tile header (`.tile-quiet`, §5.5) has the same form. */
+.sb-host-block > .control-quiet,
+.sb-host-block > .host-quiet {
+  margin: var(--ab-space-2) var(--ab-space-3) 0;
+}
+.host-quiet,
+.control-quiet {
+  display: flex;
+  align-items: center;
+  gap: var(--ab-space-3);
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+  color: var(--ab-text-muted);
+}
+.control-quiet .ind-connecting,
+.host-quiet .ind-connecting,
+.tile-quiet .ind-connecting {
+  border-color: currentColor;
+}
+.control-quiet .ind-connecting::after,
+.host-quiet .ind-connecting::after,
+.tile-quiet .ind-connecting::after {
+  border-top-color: currentColor;
+}
+@media (prefers-reduced-motion: reduce) {
+  .control-quiet .ind-connecting,
+  .host-quiet .ind-connecting,
+  .tile-quiet .ind-connecting {
+    background: linear-gradient(to right, currentColor 50%, transparent 50%);
+  }
+}
+
+.sb-btn {
+  display: inline-flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  align-items: center;
+  gap: var(--ab-space-1);
+  height: var(--ab-row-btn-h);
+  padding: 0 var(--ab-space-2);
+  white-space: nowrap;
+  border: var(--ab-border-w) solid var(--ab-line-strong);
+  border-radius: var(--ab-radius-sm);
+  background: transparent;
+  color: var(--ab-text-primary);
+  font-family: inherit;
+  font-size: var(--ab-fs-sm);
+  line-height: var(--ab-lh-sm);
+  font-weight: var(--ab-fw-semibold);
+  cursor: pointer;
+  transition: background-color var(--ab-motion-fast) var(--ab-motion-ease);
+}
+
+/* Give the two labels and the search button priority over the plus. */
+.sb-btn .icon-box {
+  flex-shrink: 1;
+  overflow: hidden;
+}
+
+.sb-btn .icon-box svg {
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+.sb-btn:hover {
+  background-color: var(--ab-bg-hover);
+}
+
+/* The standard pattern for "not visible, but required" (design system
+   spec 2026-07-27 §6.2: the hidden "Focused" label; §7.2: the aria-live
+   announcement on maximizing) -- clipping instead of `display: none`,
+   which would hide it from screen readers too. */
+.ab-visually-hidden {
+  position: absolute;
+  /* 1px: the smallest size at which an empty box still stays in the
+     accessibility tree -- no token of the scale means "as small as
+     possible, but not 0". */
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Tile grid (`src/views/grid.ts`). Structure and class names follow
+   docs/specs/2026-07-27-agent-management-shell-mockup.html, with the values
+   resolved against the real `--ab-*` tokens above -- the same approach as
+   for `.sidebar` further up. */
+/* No overflow: hidden (as on #grid above) -- it would clip the card shadow
+   and the focus outline in the same way, here on the inner flex container.
+   The clip for the terminal and the search overlay stays on
+   `.tile-terminal`. */
+.tile-grid-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.key-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ab-space-2);
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+  color: var(--ab-text-muted);
+}
+
+/* Shortcut chip (UI v2 spec §8.1, §10). The font family is on purpose NOT
+   set here but once in the small-type section further down -- 11 px text
+   gets "Segoe UI Variable Small" everywhere, not only here. */
+kbd {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 var(--ab-space-3);
+  border: var(--ab-border-w) solid var(--ab-line-strong);
+  border-radius: var(--ab-radius-xs);
+  background-color: var(--ab-bg-card);
+  color: var(--ab-text-secondary);
+  font-size: var(--ab-fs-xs);
+  line-height: var(--ab-lh-xs);
+  /* Without border-box the box would be 20px high instead of 18px (1px
+     border x2). */
+  box-sizing: border-box;
+}

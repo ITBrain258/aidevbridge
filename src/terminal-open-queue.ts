@@ -2,7 +2,7 @@
 // tiles per host, at most four `open_terminal` calls are in flight at once;
 // the other tiles wait and show "Opening…". The four matches two limits in the
 // backend, and all three stay equal: at most four pending setups per host
-// (`TerminalAttempt::reserve`, src-tauri/src/commands.rs) and four channels
+// (`TerminalAttempt::reserve`, src-tauri/src/commands/terminal.rs) and four channels
 // not yet published per connection (`unpublished`,
 // src-tauri/src/transport/russh_transport/owned_operations.rs).
 //
@@ -24,12 +24,11 @@ export interface OpenTicket {
 }
 
 export interface OpenQueue {
-  /** Joins the queue. If a slot is free and nobody waits, the ticket is
-   * granted at once and `onGrant` is NOT called. Otherwise the queue calls
-   * `onGrant` at most once: when a slot frees up (FIFO per key), synchronously
-   * inside the `release()` that frees it. A ticket released before that gets
-   * no call. */
-  enter(key: string, onGrant: () => void): OpenTicket;
+  /** One slot per target (socket and session) within a host key. A free
+   * slot goes to the first eligible ticket. Immediate grants do not call
+   * `onGrant`. A waiting ticket gets the call inside the `release()` that
+   * frees its slot, unless it has already been released itself. */
+  enter(key: string, onGrant: () => void, target?: string): OpenTicket;
   /** Granted slots per key (for tests). */
   inFlight(key: string): number;
   /** Waiting tickets per key. */
@@ -37,6 +36,8 @@ export interface OpenQueue {
 }
 
 interface Waiter {
+  /** A ticket without a specified target is independent of every other. */
+  target: string | symbol;
   onGrant: () => void;
   granted: boolean;
   released: boolean;
@@ -45,7 +46,7 @@ interface Waiter {
 /** The slots of one key. */
 interface Lane {
   /** Granted tickets not yet released. */
-  inFlight: number;
+  active: Set<Waiter["target"]>;
   /** Waiting tickets in order of entry. */
   waiting: Waiter[];
 }
@@ -56,7 +57,7 @@ export function createOpenQueue(limit = MAX_OPENS_PER_HOST): OpenQueue {
   function laneFor(key: string): Lane {
     let lane = lanes.get(key);
     if (lane === undefined) {
-      lane = { inFlight: 0, waiting: [] };
+      lane = { active: new Set(), waiting: [] };
       lanes.set(key, lane);
     }
     return lane;
@@ -67,35 +68,33 @@ export function createOpenQueue(limit = MAX_OPENS_PER_HOST): OpenQueue {
    * THIS lane -- a callback may have emptied it and already created a new one
    * under the same key. */
   function forgetIfIdle(key: string, lane: Lane): void {
-    if (lane.inFlight === 0 && lane.waiting.length === 0 && lanes.get(key) === lane) lanes.delete(key);
+    if (lane.active.size === 0 && lane.waiting.length === 0 && lanes.get(key) === lane) lanes.delete(key);
   }
 
-  /** Grants free slots in order of entry. Each round reads the counters
-   * again: an `onGrant` that itself enters or releases a ticket may have
-   * changed them.
-   * The counter is raised BEFORE the callback, so it sees a consistent
-   * state. */
+  /** Another opening of the same session waits for the previous reply,
+   * even when a host slot is free. Other sessions can still use that slot.
+   * An onGrant callback may itself enter or release tickets. */
   function grantWaiting(key: string, lane: Lane): void {
-    while (lane.inFlight < limit) {
-      const next = lane.waiting.shift();
-      if (next === undefined) break;
+    while (lane.active.size < limit) {
+      const index = lane.waiting.findIndex((ticket) => !lane.active.has(ticket.target));
+      if (index === -1) break;
+      const [next] = lane.waiting.splice(index, 1);
       next.granted = true;
-      lane.inFlight += 1;
+      lane.active.add(next.target);
       next.onGrant();
     }
     forgetIfIdle(key, lane);
   }
 
   return {
-    enter(key, onGrant) {
+    enter(key, onGrant, target) {
       // Each ticket keeps its own lane instead of looking it up by key on
       // release: by then the map may hold another one.
       const lane = laneFor(key);
-      const waiter: Waiter = { onGrant, granted: false, released: false };
-      // A free slot does not jump ahead of waiting tickets either.
-      if (lane.inFlight < limit && lane.waiting.length === 0) {
+      const waiter: Waiter = { target: target ?? Symbol(), onGrant, granted: false, released: false };
+      if (lane.active.size < limit && !lane.active.has(waiter.target)) {
         waiter.granted = true;
-        lane.inFlight += 1;
+        lane.active.add(waiter.target);
       } else {
         lane.waiting.push(waiter);
       }
@@ -107,7 +106,7 @@ export function createOpenQueue(limit = MAX_OPENS_PER_HOST): OpenQueue {
           if (waiter.released) return;
           waiter.released = true;
           if (waiter.granted) {
-            lane.inFlight -= 1;
+            lane.active.delete(waiter.target);
             grantWaiting(key, lane);
             return;
           }
@@ -118,7 +117,7 @@ export function createOpenQueue(limit = MAX_OPENS_PER_HOST): OpenQueue {
       };
     },
     inFlight(key) {
-      return lanes.get(key)?.inFlight ?? 0;
+      return lanes.get(key)?.active.size ?? 0;
     },
     waiting(key) {
       return lanes.get(key)?.waiting.length ?? 0;

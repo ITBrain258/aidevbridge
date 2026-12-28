@@ -1,27 +1,45 @@
 // The test host of the window run: SSH commands of the run itself, a local
-// proxy that can lose the connection, and the entries the app writes into
-// this computer's `known_hosts`.
+// proxy that can lose the connection, and the two host files in the run's
+// temporary folder.
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { connect, createServer } from "node:net";
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
+import { promisify } from "node:util";
 
-/** Runs one line on the host and gives its output. Without `knownHosts`, a
- * file of the run's own, the user's `known_hosts` must hold the host.
- * @param {{ host: string, user: string, key: string }} account @param {string} [knownHosts]
+/** The helper connects directly with the verified key supplied by the tester.
+ * The app connects through proxies and learns their keys separately.
+ * @param {string} dir @param {string} host @param {string} key */
+export function helperKnownHosts(dir, host, key) {
+  const file = join(dir, "helper_known_hosts");
+  writeFileSync(file, `${host} ssh-ed25519 ${key}\n`, { flag: "wx" });
+  return file;
+}
+
+/** Runs one line on the host and gives its output.
+ * @param {{ host: string, user: string, key: string }} account @param {string} knownHosts
+ * @param {(file: string, args: string[], options: { encoding: "utf8", timeout: number, windowsHide: boolean }) => Promise<{stdout: string}>} [execute]
  * @returns {(line: string) => Promise<string>} */
-export function sshTo({ host, user, key }, knownHosts) {
-  const options = ["BatchMode=yes", "ConnectTimeout=8", "IdentitiesOnly=yes", "StrictHostKeyChecking=yes", "UpdateHostKeys=no"];
-  if (knownHosts) options.push(`UserKnownHostsFile=${knownHosts}`);
-  const args = ["-i", key, ...options.flatMap((option) => ["-o", option]), `${user}@${host}`];
-  return (line) =>
-    new Promise((done, fail) =>
-      execFile("ssh", [...args, line], { encoding: "utf8" }, (error, stdout, stderr) =>
-        error ? fail(new Error(`on the host: ${line}\n${stderr || error.message}`)) : done(stdout.trim()),
-      ),
-    );
+export function sshTo({ host, user, key }, knownHosts, execute = promisify(execFile)) {
+  const options = [
+    "BatchMode=yes", "ConnectTimeout=8", "IdentitiesOnly=yes", "StrictHostKeyChecking=yes",
+    "UpdateHostKeys=no", "GlobalKnownHostsFile=none", `UserKnownHostsFile="${knownHosts.replaceAll("\\", "/")}"`,
+  ];
+  const args = ["-n", "-F", "none", "-i", key, ...options.flatMap((option) => ["-o", option]), `${user}@${host}`];
+  // ConnectTimeout only covers connection setup. A stuck command would
+  // hold the window and both test sockets open indefinitely.
+  const timeout = 15_000;
+  return async (line) => {
+    try {
+      const { stdout } = await execute("ssh", [...args, line], { encoding: "utf8", timeout, windowsHide: true });
+      return stdout.trim();
+    } catch (error) {
+      // execFile includes the account, host and key path in error.message.
+      const reason = error.killed ? "SSH command timed out after 15 s" : error.stderr?.trim() || "SSH command failed";
+      throw new Error(`on the host: ${line}\n${reason}`);
+    }
+  };
 }
 
 /** The fingerprint of a public host key, as `ssh-keygen -l` and the app
@@ -98,39 +116,23 @@ export async function startProxy(host) {
   };
 }
 
-/** The app reads and writes the real `~/.ssh/known_hosts`; no test variable
- * moves it. The run adds only entries for its own proxy ports. `restore`
- * takes exactly these out again and keeps a line that somebody else added
- * in the meantime.
- * @param {number[]} ports */
-export function guardKnownHosts(ports) {
-  const path = join(homedir(), ".ssh", "known_hosts");
-  const old = `${path}.old`;
-  const read = (/** @type {string} */ file) => (existsSync(file) ? readFileSync(file) : null);
-  const before = read(path);
-  const oldBefore = read(old);
-  const own = (/** @type {string} */ line) => ports.some((port) => line.startsWith(`[127.0.0.1]:${port} `));
-  const lines = () => (read(path)?.toString("latin1") ?? "").split("\n");
+/** The debug app reads and writes this file and its .old backup. A proxy
+ * port can have an unrelated entry in the user's own file, even when free.
+ * @param {string} dir */
+export function runKnownHosts(dir) {
+  if (!isAbsolute(dir)) throw new Error("the window run needs an absolute folder path");
+  const file = join(dir, "settings", "known_hosts");
+  const entries = () => readFileSync(file, "utf8").split(/\r?\n/).filter(Boolean);
   return {
-    /** The run's own entries. */
-    entries: () => lines().filter(own),
+    file,
+    entries,
     /** Puts another key into the run's own entries for this port.
      * @param {number} port @param {string} keyLine type and base64 */
     replaceKey(port, keyLine) {
       const start = `[127.0.0.1]:${port} `;
-      writeFileSync(path, lines().map((line) => (line.startsWith(start) ? start + keyLine : line)).join("\n"), "latin1");
-    },
-    restore() {
-      const rest = Buffer.from(lines().filter((line) => !own(line)).join("\n"), "latin1");
-      // The app ends a last line that had no line end before it adds its own.
-      const untouched = before !== null && rest.toString("latin1").trimEnd() === before.toString("latin1").trimEnd();
-      if (untouched) writeFileSync(path, before);
-      else if (read(path) !== null) writeFileSync(path, rest);
-      // `known_hosts.old` is the app's copy from before a removal. If it
-      // holds one of the run's entries, the run wrote it.
-      const oldNow = read(old)?.toString("latin1") ?? "";
-      if (oldNow.split("\n").some(own) && oldBefore !== null) writeFileSync(old, oldBefore);
-      return untouched;
+      const lines = entries();
+      if (lines.filter((line) => line.startsWith(start)).length !== 1) throw new Error(`expected one key for ${start.trim()}`);
+      writeFileSync(file, lines.map((line) => line.startsWith(start) ? start + keyLine : line).join("\n") + "\n");
     },
   };
 }

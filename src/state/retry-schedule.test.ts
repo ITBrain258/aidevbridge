@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { RETRY_DELAYS_MS, RETRY_JITTER, retryDelay } from "./retry-schedule";
 

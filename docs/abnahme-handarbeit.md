@@ -323,8 +323,8 @@ an agent and close a pane.
 **What you must see:** The pill in the session row and in the tile head shows
 Busy, Waiting and Idle with shape and word, and the tooltip names the reason.
 Only "Waiting" is tinted (and "Ended"); "Busy" carries blue dots, "Idle" a
-grey diamond, both on a neutral surface. The row of the focused tile shows
-the sign of its status to the left of its buttons. On tmux 3.6 the session
+grey diamond, both on a neutral surface. The focused session keeps its full
+status next to the menu button, including on hover. On tmux 3.6 the session
 opens without delay, accepts input and shows a status instead of "Unknown".
 After the agent ends it says "Unknown", after the pane ends "Ended". The
 window title counts the waiting sessions, at the first wait the taskbar
@@ -332,17 +332,15 @@ flashes a few times, and Ctrl+Shift+A jumps there. The collapsed host shows
 "1 waiting" in place of the state pill, and its name stays readable next to
 it. The session list does not change by itself while this happens; only a
 session started elsewhere, for example on the phone, appears in it within
-about 12 seconds. At the
-top of the sidebar the waiting lane, a card with the head "Waiting for you"
-and the number of waiting sessions, lists the waiting sessions, oldest first,
-with wait time and reason; it opens no tile by itself. At 208 px width only
-the shortcut Ctrl+Shift+A is missing from the head; title and number stay.
-With two hosts expanded, each shows its toolbar, and "New session",
-"Reload sessions" and "Disconnect" act on their own host without one of its
-rows being clicked first. "Disconnect" has a green border and green text
-while the host shows "Online", and only then: while "Connecting…" the button
-already says "Disconnect" but does not light up, and "Connect" is a quiet
-button.
+about 12 seconds.
+
+The top of the sidebar lists waiting sessions oldest first. Check each name,
+host, wait time and reason. Click "Next" and compare the selected session
+with its highlighted row. Repeat with the same session name on two hosts.
+Click the magnifying glass to find a session. Escape returns focus to the
+search button. With two hosts expanded, try "+" on one and "Reload sessions"
+on the other through its `⋯` menu. Check "Disconnect" in the host menu and
+"Connect" on the offline host. Each command must act on the host you chose.
 
 **Where to record:** Column "Status": agent and version, which states arrived
 correctly.
@@ -847,11 +845,11 @@ open from them and from point 7 of the status.
 **B. The right host and the waiting agent (0.3.5, both specs of 2026-11-14)**
 
 1. **Toolbars with several expanded hosts.** Expand two hosts and focus a
-   tile of one of them. On the other, without clicking one of its rows first:
-   "Reload sessions", "New session" and, through `⋯`, "Disconnect". Once with
-   the mouse, once with the keyboard (Tab into the bar, arrow keys).
-   Expected: every action hits the host on whose bar it was triggered. The
-   other one stays connected and keeps its tiles.
+   tile on one host. Use "+" and the other host's `⋯` menu to create a
+   session, reload the list and disconnect. Repeat with Tab, the arrow keys
+   and Enter. Only that host should change. On a session row, Right opens
+   its menu and Left returns to the row. "Close terminal" leaves the session
+   running. "End session…" must ask before ending it.
 2. **Status with running agents.** Let an agent work, ask and finish.
    Expected: the change between Busy, Waiting and Idle can be seen at a
    glance in the list and in the tile head, also in a narrow tile that shows
@@ -859,10 +857,11 @@ open from them and from point 7 of the status.
 3. **Collapsed sidebar.** Collapse the sidebar, then disconnect a host and
    bring a session to waiting.
    Expected: both appear in the icon rail. The tooltips are readable.
-4. **Waiting lane.** Drag the sidebar to 208, 240 and 320 px; let more than
-   five sessions wait.
-   Expected: the head of the lane stays readable at every width, and from the
-   sixth waiting session on it says "+n more".
+4. **Waiting lane.** Let seven sessions wait. At 208, 240 and 320 px, check
+   that three requests appear above "Show all 7". Expand the list and scroll
+   beyond the requests. The count and "Next" stay at the top, with the host
+   and its actions underneath. "Show fewer" returns to three requests.
+   When the last wait ends, the host uses the top of the list again.
 5. **Backgrounds with live tiles.** Under Appearance, switch through the four
    new backgrounds while tiles show output and one of them is scrolled and
    has a selection.
@@ -872,7 +871,7 @@ open from them and from point 7 of the status.
 **C. Phone and tablet**
 
 1. **First session by finger.** On the phone, save a host fresh and tap
-   "New session" under it.
+   "+" beside it.
    Expected: the button can be hit with a finger, and the dialog opens for
    this host.
 2. **Tablet, not compact.** Open the app on the tablet in landscape.
@@ -888,8 +887,8 @@ open from them and from point 7 of the status.
 2. **Windows contrast theme.**
    Expected: the host of the focused tile has a dashed outline; the brand, the
    waiting counter, the pills and the head of the lane are readable without
-   their fills. Known and not a finding: filled signs drop out, so in the row
-   of the focused tile only "Idle" and "Unknown" stay visible.
+   their fills. Check that the filled status shapes and the three busy dots
+   stay visible in the system foreground color.
 3. **Narrator.** Go through the first run, the sidebar and Appearance.
    Expected: read aloud are the sentence of the host key prompt, the heading
    with the result of the host check, the sentence under "Show tmux

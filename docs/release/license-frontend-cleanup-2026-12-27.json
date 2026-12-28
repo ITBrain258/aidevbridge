@@ -1,0 +1,51 @@
+{
+  "date": "2026-12-27",
+  "scope": "Frontend cleanup for 0.4.0",
+  "method": "npm ci followed by node scripts/release-license-inventory-frontend.mjs on the tracked source files and a production build with check-dist-notices.mjs.",
+  "changes": [
+    {
+      "component": "npm:@tauri-apps/plugin-opener@2.7.2",
+      "decision": "Remove the unused npm dependency and its exclusion record. No production import or JavaScript contribution. The native tauri-plugin-opener crate is still used for open_url and stays separately covered."
+    },
+    {
+      "component": "npm:lucide-static@1.69.0",
+      "decision": "Remove unused key-round and lock from the generator. Split the stylesheet without changing the triangle-alert geometry. All remaining generated icons match the installed Lucide sources after normalization. Keep both license texts.",
+      "icons": [
+        "plus",
+        "settings",
+        "chevron-right",
+        "chevron-down",
+        "maximize-2",
+        "minimize-2",
+        "x",
+        "search",
+        "refresh-cw",
+        "copy",
+        "triangle-alert",
+        "check",
+        "terminal",
+        "trash-2",
+        "chevron-up",
+        "case-sensitive",
+        "menu",
+        "panel-left-close",
+        "panel-left-open",
+        "folder",
+        "folder-plus",
+        "house",
+        "inbox"
+      ],
+      "mask": {
+        "file": "src/styles/terminal.css",
+        "name": "triangle-alert",
+        "aliases": [
+          "alert-triangle",
+          "triangle-alert",
+          "triangle-exclamation-point"
+        ]
+      }
+    }
+  ],
+  "notices": "Removed the obsolete npm package references from THIRD_PARTY_LICENSES.md. No third-party license text changed.",
+  "bundle": "The production build places @xterm/xterm/lib/xterm.mjs in its own static JavaScript chunk. The other JavaScript modules use the main entry. The existing CSS order and legal comments are preserved. check-dist-notices.mjs verified the two JavaScript files and one stylesheet."
+}

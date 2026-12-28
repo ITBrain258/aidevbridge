@@ -16,13 +16,13 @@
     "features": [
       "tauri/custom-protocol"
     ],
-    "product_version": "0.3.21"
+    "product_version": "0.4.0"
   },
   "base_selection": {
     "path": "docs/release/license-selection.windows-x64.json",
     "selection_id": "aidevbridge-windows-x64-2026-10-20",
-    "bytes": 1074808,
-    "sha256": "a90360ebde754f97b0681d4e34e74f602bbda12a73fee71e977be120d8ce02aa"
+    "bytes": 1079076,
+    "sha256": "bae2df0e60ebf35ef16cf0592c120843378d68887558fb2b3f9790ff49ff123d"
   },
   "method": [
     "Start from the reviewed Windows x64 selection. Every cargo package of the Android graph that the Windows selection covers keeps its decision, selected license and texts; only role, features and platform-specific wording change.",
@@ -1202,9 +1202,9 @@
         "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking."
       },
       {
-        "id": "cargo:pin-project-lite@0.2.17",
-        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking.",
-        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking."
+        "id": "cargo:pin-project-lite@0.2.19",
+        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 0.2.17 to 0.2.19 on 2026-12-27; same declared license, role and byte-identical license files.",
+        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 0.2.17 to 0.2.19 on 2026-12-27; same declared license, role and byte-identical license files."
       },
       {
         "id": "cargo:pkcs1@0.8.0",
@@ -1372,9 +1372,9 @@
         "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking."
       },
       {
-        "id": "cargo:serde_core@1.0.229",
-        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking.",
-        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking."
+        "id": "cargo:serde_core@1.0.230",
+        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 1.0.229 to 1.0.230 on 2026-12-27; same declared license, role and byte-identical license files.",
+        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 1.0.229 to 1.0.230 on 2026-12-27; same declared license, role and byte-identical license files."
       },
       {
         "id": "cargo:serde_json@1.0.157",
@@ -1397,9 +1397,9 @@
         "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking."
       },
       {
-        "id": "cargo:serde@1.0.229",
-        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking.",
-        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking."
+        "id": "cargo:serde@1.0.230",
+        "windows": "Explicit MIT selection using the complete original text. Windows runtime candidate notice coverage; no claim every object survives linking. Updated from 1.0.229 to 1.0.230 on 2026-12-27; same declared license, role and byte-identical license files.",
+        "android": "Explicit MIT selection using the complete original text. Android runtime candidate notice coverage; no claim every object survives linking or R8 shrinking. Updated from 1.0.229 to 1.0.230 on 2026-12-27; same declared license, role and byte-identical license files."
       },
       {
         "id": "cargo:serdect@0.4.3",

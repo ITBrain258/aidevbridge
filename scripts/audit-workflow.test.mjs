@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkTree, EXCEPTIONS as REASONS, targets } from './check-audit-targets.mjs';
 import { compareVersions } from './check-vendored-advisories.mjs';
 
 // .github/workflows/audit.yml exempts single advisories from `cargo audit`
@@ -18,15 +19,6 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORKFLOW = '.github/workflows/audit.yml';
 const LOCKFILE = 'Cargo.lock';
 const SELF = 'scripts/audit-workflow.test.mjs';
-
-// Each exemption with the package the advisory concerns and the first version
-// that fixes it (as SECURITY.md names it). Below `fixed` the package is
-// affected.
-const REASONS = {
-  // glib, VariantStrIter (unsound): fixed in glib 0.20.0; only in Tauri's GTK
-  // backend for Linux, in no package the project ships.
-  'RUSTSEC-2024-0429': { crate: 'glib', fixed: '0.20.0' },
-};
 
 /** @param {string} text */
 const lines = text => text.replaceAll('\r\n', '\n').split('\n');
@@ -134,6 +126,24 @@ function deviations(workflowText, lockText, reasons) {
 
 /** @param {string} relative */
 const read = relative => fs.readFileSync(path.join(ROOT, ...relative.split('/')), 'utf8');
+
+test('audit checks the shipped graphs before applying any exception', () => {
+  const workflow = read(WORKFLOW).replaceAll('\r\n', '\n');
+  assert.match(workflow, /- run: node scripts\/check-audit-targets\.mjs\n      - run: cargo audit --deny unsound /);
+  assert.deepEqual([...targets].sort(), [
+    'aarch64-apple-darwin', 'aarch64-linux-android', 'armv7-linux-androideabi',
+    'x86_64-apple-darwin', 'x86_64-linux-android', 'x86_64-pc-windows-msvc',
+  ]);
+});
+
+test('an absent tree or a dependency in any shipped graph stops audit exemptions', () => {
+  const clean = 'aidevbridge v0.1.0 (app)\r\ntauri v2.0.0\r\nglib-sys v0.18.0\r\nzbus_names v4.0.0\r\n';
+  assert.throws(() => checkTree('test', ''), /Incomplete/);
+  assert.doesNotThrow(() => checkTree('test', clean));
+  for (const [advisory, { crate }] of Object.entries(REASONS)) {
+    assert.throws(() => checkTree('test', clean + crate + ' v1.2.3 (*)\r\n'), new RegExp(advisory));
+  }
+});
 
 test('every advisory that audit.yml ignores still has its reason in Cargo.lock', () => {
   const problems = deviations(read(WORKFLOW), read(LOCKFILE), REASONS);

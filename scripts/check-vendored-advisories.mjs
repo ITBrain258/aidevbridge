@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// @ts-nocheck -- not yet checked through checkJs (tsconfig.node.json)
 // Checks the vendored crates against the security advisories published for
 // them. `cargo audit` and Dependabot only match packages with a registry
 // source, so a path dependency such as vendor/russh is invisible to both.
@@ -112,7 +111,9 @@ async function github(url) {
     if (pages >= 20) throw new Error(`${url}: more than 20 pages`);
     const response = await fetch(next, { headers });
     if (!response.ok) throw new Error(`${next}: HTTP ${response.status}`);
-    items.push(...await response.json());
+    const page = await response.json();
+    if (!Array.isArray(page)) throw new Error(next + " returned an invalid advisory list");
+    items.push(...page);
     next = /<([^>]+)>;\s*rel="next"/.exec(response.headers.get('link') ?? '')?.[1];
   }
   return items;

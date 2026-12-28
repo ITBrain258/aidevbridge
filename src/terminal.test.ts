@@ -15,16 +15,7 @@
 // control under real load can NOT be checked here: that needs a run in a
 // real window.
 
-// `node:fs` and `node:path` are Node built-in modules and `process` is a Node
-// global; `tsc` does not know them here: `tsconfig.json` loads no Node types
-// (only `tsconfig.node.json` does, for the scripts and the Vite configs).
-// Vitest runs the tests under Node, where they exist. Hence the
-// `@ts-expect-error` on the imports and on `process` (`nodeProcess` uses a
-// cast instead).
-// @ts-expect-error 'node:fs' is a Node built-in module, see the comment above
-import { readFileSync } from "node:fs";
-// @ts-expect-error 'node:path' is a Node built-in module, see the comment above
-import path from "node:path";
+import { appCss } from "./test-support/app-css";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { THEMES, themeParts, type AccentId, type BaseId } from "./theme";
 
@@ -2631,9 +2622,51 @@ describe("mountTerminal: opening through the queue of each host (spec 2026-10-19
     settle(held.get("host-1/sess-1")!);
     await flush();
     expect(opened()).toEqual(["host-1/sess-1", "host-1/sess-2"]);
+    // A close could have reached the backend before its open.
+    expect(closed()).toEqual(_name === "accepted" ? ["host-1/sess-1", "host-1/sess-1"] : ["host-1/sess-1"]);
     // The disposed view reports nothing any more.
     expect(onOpened).not.toHaveBeenCalled();
     expect(onOpenFailed).not.toHaveBeenCalled();
+  });
+
+  it.each(["accepted", "refused"])("orders repeated opens of a session even when the previous call is disposed and then %s", async (result) => {
+    const held = holdOpens();
+    const queue = createOpenQueue();
+    const first = mountOnQueue(queue, "rt", "work");
+    await flush();
+    const previous = held.get("rt/work")!;
+    first.dispose();
+    const skipped = mountOnQueue(queue, "rt", "work");
+    const onQueued = vi.fn();
+    mountOnQueue(queue, "rt", "work", { onQueued });
+    skipped.dispose();
+    mountOnQueue(queue, "rt", "other");
+    await flush();
+    expect(opened()).toEqual(["rt/work", "rt/other"]);
+    expect(queue.waiting("rt")).toBe(1);
+    expect(onQueued).toHaveBeenCalledWith(true);
+    if (result === "accepted") previous.resolve();
+    else previous.reject("the previous opening was cancelled");
+    await flush();
+    expect(opened()).toEqual(["rt/work", "rt/other", "rt/work"]);
+    expect(onQueued).toHaveBeenLastCalledWith(false);
+    held.get("rt/work")!.resolve();
+    held.get("rt/other")!.resolve();
+    await flush();
+    expect(queue.waiting("rt")).toBe(0);
+    expect(queue.inFlight("rt")).toBe(0);
+  });
+
+  it("a pending session does not delay a same-named session on another socket or runtime", async () => {
+    holdOpens();
+    const queue = createOpenQueue();
+    mountOnQueue(queue, "rt", "work");
+    mountOnQueue(queue, "rt", "work", { socket: "default" });
+    mountOnQueue(queue, "next", "work");
+    await flush();
+    expect(opened()).toEqual(["rt/work", "rt/work", "next/work"]);
+    expect(queue.inFlight("rt")).toBe(2);
+    expect(queue.waiting("rt")).toBe(0);
   });
 
   it("another host does not wait for the full queue of the first", async () => {
@@ -4450,6 +4483,7 @@ describe("mountTerminal: the right mouse button (UX spec §6.3)", () => {
       onConnectHost: vi.fn(), onDisconnectHost: vi.fn(), onEditHost: vi.fn(), onRemoveHost: vi.fn(),
       onReloadSessions: vi.fn(), onNewSession: vi.fn(), onOpenSession: vi.fn(), onCloseSession: vi.fn(),
       onKillSession: vi.fn(), onAddHost: vi.fn(), onOpenSettings: vi.fn(), onCollapse: vi.fn(),
+      onQuickOpen: vi.fn(), onNextWaiting: vi.fn(),
     });
     try {
       const { xtermEl } = setupTile();
@@ -5076,8 +5110,7 @@ describe("mountTerminal: the search bar must not change the box FitAddon measure
     // The path is relative to `cwd` on purpose: `import.meta.url` gave no
     // valid `file:` URL under this Vitest setup (tried out), and the tests run
     // from the project root (`npm test`, see `package.json`).
-    // @ts-expect-error 'process' is a Node global, see the comment at the imports
-    const cssText = readFileSync(path.resolve(process.cwd(), "src/styles.css"), "utf-8");
+    const cssText = appCss;
     const styleEl = document.createElement("style");
     styleEl.textContent = cssText;
     document.head.appendChild(styleEl);
@@ -6047,8 +6080,7 @@ describe("terminalTheme (UI v2 spec §5.5, appearance spec 2026-12-14 §4)", () 
 describe("terminalTheme is bound to the tokens in styles.css (UI v2 spec §5.5)", () => {
   // The same path expression as in the search bar block above (relative to
   // `cwd`, see the reason there).
-  // @ts-expect-error 'process' is a Node global, see the comment at the imports
-  const cssText: string = readFileSync(path.resolve(process.cwd(), "src/styles.css"), "utf-8");
+  const cssText: string = appCss;
 
   /** The body of a rule that starts at the beginning of a line, the same
    * method as in `styles.test.ts`. */

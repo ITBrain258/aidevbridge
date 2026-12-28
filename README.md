@@ -45,20 +45,22 @@ answer. **Nothing is installed on the hosts.**
   <tr>
     <td width="42%">
       <h3>Never miss a waiting agent</h3>
-      Waiting sessions collect at the top of the sidebar, oldest first, with their
-      wait time. The window title counts them, the taskbar flashes or the Dock icon
-      bounces when one starts waiting while the window is not focused, and
-      <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> jumps to the next one. Below
-      them stand the sessions that finished while you looked elsewhere.
+      The sidebar shows the three oldest requests first, with the host, wait
+      time and reason when available. Choose <b>Show all</b> for the rest.
+      The count and <b>Next</b> stay visible as you scroll. Jump to the next
+      request with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd>.
+      Finished sessions appear below the requests. When the window is in the
+      background, a new request flashes the taskbar or bounces the Dock icon.
     </td>
     <td width="58%" align="center"><img src="docs/images/waiting-lane.png" width="300" alt="Sidebar with a waiting lane on top: train-eval waits for 14 minutes, api-refactor for 3 minutes; below them the hosts with their sessions"></td>
   </tr>
   <tr>
     <td>
       <h3>Find anything in a keystroke</h3>
-      Quick open (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>) finds sessions,
-      hosts and actions, with the status of each session right there. Settings →
-      Shortcuts lists every shortcut.
+      Click the magnifying glass in the sidebar or press
+      <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> to search for sessions,
+      hosts and actions. Quick open shows the status of each session.
+      Settings → Shortcuts lists every shortcut.
     </td>
     <td><img src="docs/images/quick-open.png" alt="Quick open with the search term build: sessions of the host build-box with their status, and the action to start a new session there"></td>
   </tr>
@@ -128,11 +130,12 @@ Get the [latest release](https://github.com/ITBrain258/aidevbridge/releases/late
 There are no packages for Linux desktops or iOS.
 
 > [!NOTE]
-> aidevbridge is in early development, and the packages are **not code-signed yet**.
-> Windows SmartScreen warns, Smart App Control blocks the app, and macOS refuses the
-> first start until you allow it. Every release lists the SHA-256 of each file and
-> carries a build provenance you can check. The
-> [install guide](docs/guide/install.md) explains each step.
+> The **Windows** packages are unsigned. SmartScreen warns and Smart App Control
+> can block the app. The **macOS** disk image has an ad hoc signature and needs
+> approval on first launch. The **Android** APK is signed with the project's
+> release key. Check the SHA-256 in the release notes before installing.
+> The [install guide](docs/guide/install.md#check-a-download) also explains how
+> to verify build provenance for files published by the tag workflow.
 
 ## Quick start
 
@@ -165,6 +168,9 @@ On Linux and macOS hosts, sessions you started with plain `tmux` show up as well
 under **tmux sessions**.
 
 ## Documentation
+
+The [documentation index](docs/README.md) includes the project status,
+[architecture](ARCHITECTURE.md) and release process.
 
 | Guide | What is in it |
 | --- | --- |

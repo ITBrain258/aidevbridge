@@ -51,3 +51,50 @@ pub fn config_dir() -> Option<PathBuf> {
 pub fn ssh_dir() -> Option<PathBuf> {
     home_dir().map(|home| home.join(".ssh"))
 }
+
+#[cfg(desktop)]
+pub(crate) fn isolated_window_run() -> bool {
+    cfg!(debug_assertions) && std::env::var_os("AIDEVBRIDGE_KNOWN_HOSTS").is_some()
+}
+
+/// Use the same file for initial trust, connection repairs and key changes.
+/// If a window test is misconfigured, never fall back to the real file.
+pub(crate) fn known_hosts_path() -> Result<PathBuf, String> {
+    #[cfg(all(debug_assertions, desktop))]
+    if let Some(path) = std::env::var_os("AIDEVBRIDGE_KNOWN_HOSTS") {
+        return window_run_path(
+            PathBuf::from(path),
+            std::env::var_os(crate::settings::SETTINGS_DIR_ENV).map(PathBuf::from),
+        );
+    }
+    ssh_dir()
+        .map(|dir| dir.join("known_hosts"))
+        .ok_or_else(|| "could not determine home directory".to_string())
+}
+
+#[cfg(any(all(debug_assertions, desktop), test))]
+fn window_run_path(path: PathBuf, settings: Option<PathBuf>) -> Result<PathBuf, String> {
+    if path.is_absolute() && settings.is_some_and(|dir| dir.join("known_hosts") == path) {
+        Ok(path)
+    } else {
+        Err("AIDEVBRIDGE_KNOWN_HOSTS must name known_hosts inside the absolute test settings directory".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn window_run_uses_only_the_test_settings_directory() {
+        let dir = std::env::temp_dir().join("window-run");
+        let file = dir.join("known_hosts");
+        assert_eq!(
+            window_run_path(file.clone(), Some(dir.clone())).unwrap(),
+            file
+        );
+        assert!(window_run_path(file, None).is_err());
+        assert!(window_run_path(dir.join("other"), Some(dir)).is_err());
+        assert!(window_run_path("test/known_hosts".into(), Some("test".into())).is_err());
+    }
+}

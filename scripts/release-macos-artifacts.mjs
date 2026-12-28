@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// @ts-nocheck -- not yet checked through checkJs (tsconfig.node.json)
 // macOS packaging with explicit inputs: one universal app bundle (Apple silicon
 // and Intel) and its DMG. `build` is the release build and needs the bound
 // macOS license selection; `build --preview` makes a test build of any clean
@@ -51,7 +50,7 @@ function at(root, rel) {
   return path.join(root, ...rel.split('/'));
 }
 const read = (root, rel) => { const file = at(root, rel); ensure(fs.lstatSync(file).isFile(), `Not a regular file: ${rel}`); return fs.readFileSync(file); };
-const readJson = (root, rel) => JSON.parse(read(root, rel));
+const readJson = (root, rel) => JSON.parse(read(root, rel).toString('utf8'));
 function write(root, rel, bytes) {
   fs.mkdirSync(path.dirname(at(root, rel)), { recursive: true });
   fs.writeFileSync(at(root, rel), bytes, { flag: 'wx' });
@@ -74,6 +73,8 @@ export function fileTree(dir) {
   return { files: files.sort((a, b) => a.path.localeCompare(b.path, 'en')), directories: directories.sort() };
 }
 
+/** @param {string} executable @param {string[]} args
+ * @param {{cwd?: string, allowFailure?: boolean}} [options] */
 function tool(executable, args, { cwd, allowFailure = false } = {}) {
   const result = spawnSync(executable, args, { cwd, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
   ensure(!result.error, `${executable} failed to start: ${result.error?.message}`);
@@ -134,6 +135,7 @@ export function signingMode(env) {
 // release-windows-artifacts.mjs and the tests compare the two; each script
 // keeps its own copy because its license selection binds it by hash.
 const BUILD_OVERRIDES = /^(RUSTFLAGS|CARGO_ENCODED_RUSTFLAGS|RUSTC|RUSTC_WRAPPER|RUSTC_WORKSPACE_WRAPPER|RUSTC_BOOTSTRAP|CARGO_BUILD_TARGET|CARGO_BUILD_RUSTFLAGS|CARGO_BUILD_RUSTC|CARGO_BUILD_RUSTC_WRAPPER|CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER|CARGO_PROFILE_.*|CARGO_TARGET_.*_(RUSTFLAGS|LINKER|RUNNER)|TAURI_CONFIG|TAURI_SIGNING_.*|TAURI_BUNDLER_.*|MACOSX_DEPLOYMENT_TARGET|SDKROOT)$/i;
+/** @param {NodeJS.ProcessEnv} env @returns {NodeJS.ProcessEnv} */
 export function cleanBuildEnvironment(env) {
   for (const key of Object.keys(env)) {
     if (BUILD_OVERRIDES.test(key) && env[key]) throw new Error(`Unsupported inherited build override: ${key}`);
@@ -142,6 +144,8 @@ export function cleanBuildEnvironment(env) {
   return { ...env, RUSTUP_TOOLCHAIN: TOOLCHAIN, CI: 'true' };
 }
 
+/** @param {string} root
+ * @param {{preview?: boolean, requireCli?: boolean, env?: NodeJS.ProcessEnv}} [options] */
 export function releaseContract(root, { preview, requireCli = true, env = process.env } = {}) {
   const base = readJson(root, 'src-tauri/tauri.conf.json'), config = readJson(root, CONFIG), pkg = readJson(root, 'package.json'), lock = readJson(root, 'package-lock.json');
   ensure(pkg.name === 'aidevbridge' && /^\d+\.\d+\.\d+$/.test(pkg.version) && base.productName === pkg.name && base.version === pkg.version && lock.version === pkg.version && lock.packages[''].version === pkg.version && base.identifier === IDENTIFIER, 'Product version/name mismatch');
@@ -189,7 +193,9 @@ export async function command(root, run, stage, executable, args, env, capture =
   fs.mkdirSync(path.dirname(logPath), { recursive: true });
   const fd = fs.openSync(logPath, 'wx');
   process.stdout.write(`[macos-release] ${stage}\n`);
-  let stdout = '', closed = false, ioError;
+  let stdout = '', closed = false;
+  /** @type {Error | undefined} */
+  let ioError;
   const retainError = error => { ioError ??= error; };
   try {
     const outcome = await new Promise(resolve => {
@@ -233,6 +239,8 @@ function previewNotices(root, run) {
   write(root, `${NOTICES}/README.txt`, Buffer.from(`aidevbridge ${run.contract.version} preview build of commit ${run.source.commit}.\n\nThis build is for testing and not for distribution. It does not carry the\nthird-party license texts; release builds do, in this folder.\n`));
 }
 
+/** @param {string} root @param {NodeJS.ProcessEnv} env
+ * @param {{ runCommand?: (...args: Parameters<typeof command>) => Promise<string | void>, licenses?: typeof releaseLicenses }} [hooks] */
 export async function beforeBuild(root, env, { runCommand = command, licenses = releaseLicenses } = {}) {
   const run = hookContext(root, env); equal(sourceSnapshot(root), run.source, 'Source checkout changed during release');
   equal(releaseContract(root, { preview: run.contract.preview, env }), run.contract, 'Release contract changed');

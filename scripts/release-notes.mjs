@@ -11,13 +11,24 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REPOSITORY = 'https://github.com/ITBrain258/aidevbridge';
+
+/**
+ * @typedef {'windows' | 'macos' | 'android'} Platform
+ * @typedef {[Platform, string]} ReleasePart
+ * @typedef {{path: string, sha256: string}} ReleaseFile
+ * @typedef {{status: string, contract: {version: string, signing?: {mode: string}, certificate?: string}, artifacts: (ReleaseFile & {kind: string})[]}} ReleaseManifest
+ */
+
 const ensure = (condition, message) => { if (!condition) throw new Error(message); };
+/** @param {Platform} platform */
 export const markers = platform => [`<!-- aidevbridge:${platform}:start -->`, `<!-- aidevbridge:${platform}:end -->`];
 const checkVersion = version => ensure(/^\d+\.\d+\.\d+$/.test(version), `Invalid version: ${version}`);
 const checkSha = sha256 => ensure(/^[a-f0-9]{64}$/.test(sha256), 'Invalid SHA-256');
 
+/** @param {{version: string, setup: ReleaseFile, msi: ReleaseFile, zip: ReleaseFile}} input */
 export function windowsSection({ version, setup, msi, zip }) {
   checkVersion(version);
+  /** @type {[ReleaseFile, string][]} */
   const files = [[setup, '-setup.exe'], [msi, '.msi'], [zip, '.zip']];
   for (const [file, suffix] of files) {
     ensure(file?.path === `aidevbridge-${version}-windows-x64${suffix}`, `Unexpected file name: ${file?.path}`);
@@ -53,6 +64,7 @@ export function windowsSection({ version, setup, msi, zip }) {
   ].join('\n');
 }
 
+/** @param {{version: string, file: string, sha256: string, signing: string}} input */
 export function macosSection({ version, file, sha256, signing }) {
   checkVersion(version);
   ensure(file === `aidevbridge-${version}-macos-universal.dmg`, `Unexpected file name: ${file}`);
@@ -91,6 +103,7 @@ export function macosSection({ version, file, sha256, signing }) {
 // APK for arm64, armv7 and x86_64, signed with the project's release key.
 // Google Play builds its own APKs from the App Bundle and signs them with
 // Google's key, so the two cannot replace each other.
+/** @param {{version: string, file: string, sha256: string, certificate: string}} input */
 export function androidSection({ version, file, sha256, certificate }) {
   checkVersion(version);
   ensure(file === `aidevbridge-${version}-android.apk`, `Unexpected file name: ${file}`);
@@ -124,12 +137,14 @@ export function androidSection({ version, file, sha256, certificate }) {
 }
 
 // Replaces the marked part of `platform` or appends it after a blank line.
+/** @param {string | null} body @param {Platform} platform @param {string} section */
 export function mergeSection(body, platform, section) {
   const [START, END] = markers(platform);
   ensure(section.startsWith(START) && section.endsWith(END), `Not a marked ${platform} section`);
   const text = (body ?? '').replace(/\r\n/g, '\n');
   const start = text.indexOf(START), end = text.indexOf(END);
-  ensure((start < 0) === (end < 0) && start <= end && text.indexOf(START, start + 1) < 0, `The release text has a damaged ${platform} section; repair it by hand`);
+  ensure((start < 0) === (end < 0) && start <= end && text.lastIndexOf(START) === start && text.lastIndexOf(END) === end,
+    `The release text has a damaged ${platform} section; repair it by hand`);
   if (start >= 0) return `${text.slice(0, start)}${section}${text.slice(end + END.length)}`;
   const trimmed = text.trimEnd();
   return trimmed ? `${trimmed}\n\n${section}\n` : `${section}\n`;
@@ -137,22 +152,24 @@ export function mergeSection(body, platform, section) {
 
 // Sections from the manifests of release-windows-artifacts.mjs and
 // release-macos-artifacts.mjs, and from the one the Android workflow writes.
+/** @param {{version: string, windows?: ReleaseManifest, macos?: ReleaseManifest, android?: ReleaseManifest}} input */
 export function sections({ version, windows, macos, android }) {
+  /** @type {ReleasePart[]} */
   const result = [];
   if (windows) {
     ensure(windows.contract?.version === version && windows.status === 'artifacts_built_and_zip_verified', 'The Windows manifest is not a release build of this version');
-    const kind = name => windows.artifacts.find(a => a.kind === name) ?? {};
+    const kind = name => windows.artifacts?.find(a => a.kind === name);
     result.push(['windows', windowsSection({ version, setup: kind('nsis'), msi: kind('msi'), zip: kind('zip') })]);
   }
   if (macos) {
     ensure(macos.contract?.version === version && macos.status === 'artifacts_built_and_verified', 'The macOS manifest is not a release build of this version');
-    const dmg = macos.artifacts.find(a => a.kind === 'dmg') ?? {};
-    result.push(['macos', macosSection({ version, file: dmg.path, sha256: dmg.sha256, signing: macos.contract.signing?.mode })]);
+    const dmg = macos.artifacts?.find(a => a.kind === 'dmg');
+    result.push(['macos', macosSection({ version, file: dmg?.path, sha256: dmg?.sha256, signing: macos.contract.signing?.mode })]);
   }
   if (android) {
     ensure(android.contract?.version === version && android.status === 'signed_and_verified', 'The Android manifest is not a release build of this version');
-    const apk = android.artifacts?.find(a => a.kind === 'apk') ?? {};
-    result.push(['android', androidSection({ version, file: apk.path, sha256: apk.sha256, certificate: android.contract.certificate })]);
+    const apk = android.artifacts?.find(a => a.kind === 'apk');
+    result.push(['android', androidSection({ version, file: apk?.path, sha256: apk?.sha256, certificate: android.contract.certificate })]);
   }
   ensure(result.length > 0, 'No platform to describe');
   return result;
@@ -167,6 +184,7 @@ export const NOTE_LIMIT = 2000;
 // Why a summary cannot be used, or null. It is Markdown that goes into the
 // release text as it is, so it must not carry one of the section markers: the
 // workflow would take the text after it for a platform part and replace it.
+/** @param {unknown} text */
 export function noteProblem(text) {
   if (typeof text !== 'string' || !text.trim()) return 'it is empty';
   if (text.includes('<!-- aidevbridge:')) return 'it contains a section marker of the release text';
@@ -178,6 +196,7 @@ export function noteProblem(text) {
 // The summary of a version from this checkout, or null if there is none or
 // it cannot be used: a missing summary never stops a release, the text then
 // only links the changelog.
+/** @param {string} root @param {string} version */
 export function releaseNote(root, version) {
   try {
     const text = fs.readFileSync(path.join(root, ...NOTE_DIRECTORY.split('/'), `${version}.md`), 'utf8').replace(/\r\n?/g, '\n').trim();
@@ -188,6 +207,7 @@ export function releaseNote(root, version) {
 // The first lines of a release text the workflow creates: the summary of the
 // version under "What's new", then the link to the full list in the
 // changelog. Without a summary only that line remains.
+/** @param {{version: string, note?: string | null}} input */
 export function introduction({ version, note }) {
   checkVersion(version);
   const changelog = `[CHANGELOG](${REPOSITORY}/blob/v${version}/CHANGELOG.md)`;
@@ -199,6 +219,7 @@ export function introduction({ version, note }) {
 // the introduction; then the platform parts. Whichever workflow creates the
 // release writes the introduction, and the other one keeps it with the rest of
 // the current text, so it stands there once.
+/** @param {{version: string, body?: string, parts: ReleasePart[], note?: string | null}} input */
 export function releaseBody({ version, body, parts, note }) {
   let text = body ?? introduction({ version, note });
   for (const [platform, section] of parts) text = mergeSection(text, platform, section);
