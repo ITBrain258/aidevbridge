@@ -6,11 +6,11 @@ the maintainer's GitHub account and token; this page has what it needs.
 
 ## The manifests
 
-[`release/winget/0.3.21/`](release/winget/0.3.21/) holds the three manifests
-(version, installer, default locale) for the release 0.3.21. Their schema is
+[`release/winget/0.4.0/`](release/winget/0.4.0/) holds the three manifests
+(version, installer, default locale) for release 0.4.0. Their schema is
 1.28.0, which the pull request template of `winget-pkgs` asks for (read on
 2026-12-23; until then these files said 1.10.0, which is still accepted).
-They replace those of 0.3.20, which the git history keeps.
+They replace the 0.3.21 manifests, which remain in the Git history.
 
 - **Installer:** the MSI of the release (`InstallerType: wix`,
   `Scope: machine`). The setup EXE and the ZIP are not listed.
@@ -24,6 +24,22 @@ They replace those of 0.3.20, which the git history keeps.
   ITBrain258.aidevbridge` and `winget list --name aidevbridge` printed
   nothing.
 - **License:** `MIT OR Apache-2.0`, as in `package.json`.
+
+## Checked on 2026-12-28 for 0.4.0
+
+- `winget validate --manifest docs/release/winget/0.4.0` passed with
+  winget 1.30.320.
+- `winget hash` on the MSI downloaded from the
+  [release](https://github.com/ITBrain258/aidevbridge/releases/tag/v0.4.0)
+  matched the SHA-256 digest on GitHub and the value in the manifest.
+- The MSI property table gives `ProductVersion` `0.4.0`, `ProductCode`
+  `{5316CEAC-F3CA-47B9-9C24-A6E9731DAE6B}` and `ALLUSERS` `1`. Its
+  manufacturer matches the publisher in the manifest. The upgrade table
+  detects the same `UpgradeCode` as 0.3.21.
+- The [tag workflow](https://github.com/ITBrain258/aidevbridge/actions/runs/52371790110)
+  tested a clean MSI installation and started the app. A winget install
+  from these manifests and an in-place upgrade from 0.3.21 remain untested.
+  No package was submitted to the community source.
 
 ## Checked on 2026-12-24, for 0.3.21
 
@@ -65,7 +81,7 @@ They replace those of 0.3.20, which the git history keeps.
   folder was removed.
 - The app was installed silently and not started; an install by hand from
   the README alone, the precondition of Z3.11, is still open.
-- `ProductCode` changes with every release (0.3.16 to 0.3.21 all
+- `ProductCode` changes with every release (0.3.16 to 0.4.0 all
   differ);
   `UpgradeCode` stays `{94AF4537-041D-51F3-B648-546EBF8B45BD}`.
 
@@ -73,7 +89,7 @@ They replace those of 0.3.20, which the git history keeps.
 
 Steps for the maintainer:
 
-1. Submit after a release, for that release. For a release after 0.3.21,
+1. Submit after a release, for that release. For a release after 0.4.0,
    let `wingetcreate` write the new manifests from the MSI's URL. It reads
    the hash and the new `ProductCode` itself:
    `wingetcreate update ITBrain258.aidevbridge --version <version> --urls <MSI URL>`.
