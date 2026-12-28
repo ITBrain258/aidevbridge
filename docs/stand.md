@@ -1,12 +1,11 @@
 # aidevbridge: status and open points
 
-**Status:** Version `0.4.0` is in preparation. The previous release was `v0.3.21` on 2026-12-24.
+**Status:** Version `0.4.0` was released on 2026-12-28.
 
-For the release candidate, see the [changes](release/notes/0.4.0.md) and
-the [release checks](../CONTRIBUTING.md#releases). Before tagging, run
-the desktop and Android package workflows in release mode on the same
-revision and confirm the audit. The [documentation index](README.md)
-summarizes the remaining work by area.
+The [release notes](release/notes/0.4.0.md) cover the new sidebar, safer host
+edits and session handling. The [release page](https://github.com/ITBrain258/aidevbridge/releases/tag/v0.4.0)
+has the downloads. The [documentation index](README.md) lists the remaining
+work by area.
 
 What each release brought is in the [CHANGELOG](../CHANGELOG.md). `main` is
 protected by a ruleset. Since 2026-11-15 pure prose may go straight to `main`;
@@ -42,7 +41,7 @@ The full German text of each point, as of 2026-12-08, is in the
 | 2 | First release and repository security | done | `v0.2.0` on 2026-10-22; nothing open. |
 | 3 | Status source | done | Grok is measured again only if it comes back. |
 | 4 | M2 gate (reconnect) | done | Accepted on 2026-10-24; self-healing only for keys and ssh-agent. |
-| 5 | M3 and Windows polish | open | The log file (Z3.10, [spec](specs/2026-12-19-log-file-design.md)) shipped with 0.3.18; its mode 0600 and the file name of a crash were corrected on 2026-12-22 (PR #175). winget (Z3.11): the manifests for 0.3.21 are written and validated ([publishing](winget-publishing.md)); left are the install from the README alone and the submission to `winget-pkgs`, which runs under the maintainer's account. Accepted: two app instances that rotate the log at the same moment can lose the previous file, and their lines cannot be told apart. |
+| 5 | M3 and Windows polish | open | The log file (Z3.10, [spec](specs/2026-12-19-log-file-design.md)) shipped with 0.3.18; its mode 0600 and the file name of a crash were corrected on 2026-12-22 (PR #175). winget (Z3.11): the manifests for 0.4.0 are written and validated ([publishing](winget-publishing.md)); left are the install from the README alone and the submission to `winget-pkgs`, which runs under the maintainer's account. Accepted: two app instances that rotate the log at the same moment can lose the previous file, and their lines cannot be told apart. |
 | 6 | Delivery and licenses | waived | The check of the setup EXE built with NSIS 3.13 is waived (note 7). |
 | 7 | Real acceptance runs | waived | Closed by the maintainer on 2026-12-19 without a detailed run (note 7). The [window run](../CONTRIBUTING.md#the-window-run) takes the appointment's place (D3 of the roadmap after 0.3.16); it runs before every release. |
 | 8 | Grid | open | The motion step (step 2) is still open and needs its own plan. |
@@ -75,8 +74,8 @@ The full German text of each point, as of 2026-12-08, is in the
 | 35 | Input beside endless output | done | Output went to the page in hundreds of tiny events, and input waited behind them: a key beside a flooding tile took 0.2 s, with the devtools open 2 s, and three flooding tiles froze the window for up to 20 s at a time. Since 2026-12-24 the pump joins small output while the page is behind; a key takes 0.04 s, on a Mac as the host 0.2 s ([report](messungen/messung-2026-12-24-input-beside-flood.md)). Shipped with 0.3.21; not measured with a released build. |
 | 36 | Windows hosts: readable helper, tests at GitHub | done | Since 2026-12-24 the helper's start line carries no encoded command, and its script goes to the host as plain text instead of base64 ([spec](specs/2026-12-12-host-platforms-design.md) §3.1). The workflow "Windows hosts" runs the live tests on a Windows runner, as an admin, as a standard account and with PowerShell as sshd's default shell. Shipped with 0.3.21. The reason: Microsoft Defender on the Windows test host blocked the encoded line on 2026-12-24 (`Trojan:Win32/Commando.B!ml`), after it had let it run the day before. The new helper ran there with the protection on. A verdict on other hosts is not known, and the runner at GitHub has the protection off. |
 | 37 | Ctrl+C on Windows hosts | done | psmux 3.4.0 hands on that sshd ignores Ctrl+C, so it ended no program. The app clears that before it creates a session. If the host refuses that, the session is created all the same and keeps the problem. Sessions from before keep it until they are ended, and so can one created with an SSH command in the app's psmux namespace. Shipped with 0.3.21. Open: psmux has its own fix after 3.4.0; measure the next version. |
-| 38 | Input right after a terminal opens on a Windows host | done | psmux 3.4.0 throws away what reaches it while it asks the terminal for its colours: here until 0.1 to 0.2 s after the first output, by its source for up to 0.5 s ([measurement](messungen/messung-2026-12-25-psmux-early-input.md)). Since 2026-12-25 (PR #204) the app holds typed input until psmux turns bracketed paste on, which it does right after that, or for ten seconds. Not in a release yet. Not measured: other versions of psmux and of Windows, and a slow connection. |
-| 39 | A Windows host that refuses the helper's script | done | Until 0.3.21 the helper's shell then waited for input, and every action on that host failed only after 15 s or longer. Since 2026-12-25 (PR #203) a last line ends the shell when the script did not run, and the message names the reason instead of its place in the script. The app then waits 15 s before it hands the host the script again, for the status poll comes every 2 s. Tried on a PC with Constrained Language Mode and with a script that does not parse, not with a real block by a virus protection. The changed helper ran on the Windows test host with both accounts, with Defender's protection on, no exclusion and no new detection. Not in a release yet. |
+| 38 | Input right after a terminal opens on a Windows host | done | psmux 3.4.0 throws away what reaches it while it asks the terminal for its colours: here until 0.1 to 0.2 s after the first output, by its source for up to 0.5 s ([measurement](messungen/messung-2026-12-25-psmux-early-input.md)). Since 2026-12-25 (PR #204) the app holds typed input until psmux turns bracketed paste on, which it does right after that, or for ten seconds. Shipped with 0.4.0. Not measured: other versions of psmux and of Windows, and a slow connection. |
+| 39 | A Windows host that refuses the helper's script | done | Until 0.3.21 the helper's shell then waited for input, and every action on that host failed only after 15 s or longer. Since 2026-12-25 (PR #203) a last line ends the shell when the script did not run, and the message names the reason instead of its place in the script. The app then waits 15 s before it hands the host the script again, for the status poll comes every 2 s. Tried on a PC with Constrained Language Mode and with a script that does not parse, not with a real block by a virus protection. The changed helper ran on the Windows test host with both accounts, with Defender's protection on, no exclusion and no new detection. Shipped with 0.4.0. |
 | 40 | Preview of the waiting question (Z4.1) | decision | Proposal of 2026-12-25 ([spec](specs/2026-12-25-waiting-preview-design.md)): a card with the end of the session's screen when you point at a row of the waiting lane; it only reads. Nothing is built. The maintainer answers the four questions in its §7; then comes the measurement of §6. |
 
 ## Notes
@@ -316,7 +315,7 @@ The full German text of each point, as of 2026-12-08, is in the
     not changed: after a reconnect a notice of three lines stands above the
     session rows until the new list is there, and the rows jump when it goes.
     The Windows app window was checked against Linux and Windows hosts
-    for 0.3.21. A sign-in through the ssh-agent, a Mac as the host and a
+    for 0.4.0. A sign-in through the ssh-agent, a Mac as the host and a
     silent network outage remain outside that run.
   - The run refuses a release build since 2026-12-23. Such a build ignores
     the test folder; started by mistake, it connected to a saved host and
@@ -338,33 +337,35 @@ The full German text of each point, as of 2026-12-08, is in the
 
 ## Last check
 
-At release 0.3.21 (2026-12-24, tag `v0.3.21` on `b255e1e`, PR #201): the
-local checks, the dry runs, the audit and both tag runs were green, and the six
-assets match their checksums, attestations and certificate.
+[PR #207](https://github.com/ITBrain258/aidevbridge/pull/207) included the sidebar from
+[#206](https://github.com/ITBrain258/aidevbridge/pull/206). The tag
+[`v0.4.0`](https://github.com/ITBrain258/aidevbridge/releases/tag/v0.4.0) points to
+[`ddec312`](https://github.com/ITBrain258/aidevbridge/commit/ddec31268727e90c1fb0636eb9e1e3a39c6cedde).
+Its tree matches the tested release branch.
 
-- **Live:** the live suites and the acceptance suite passed on the release
-  state on both Linux hosts and the Mac (61 tests each), and the host tests on
-  the Windows host with both accounts (4 tests each), with Defender's
-  protection on, no exclusion and no new detection. One test failed once on a
-  Linux host under heavy load ("The SSH command failed (admission,
-  unavailable)."); the cause is not proven. Six repeats and a second complete
-  run there passed.
-- **Window:** the [window run](../CONTRIBUTING.md#the-window-run) passed on
-  the release state, 13 of 13 steps. The app window was also driven against
-  the Windows host with both accounts, 10 of 10 steps each: the host check, new
-  sessions, typing, Ctrl+C on `ping -t` and on endless output, a lost
-  connection, a restart and "End session". That script is part of the window
-  run since PR #205.
-- **Review:** two reviewers compared the texts and the code. Several sentences
-  were corrected before the tag, and a new session on a Windows host no longer
-  fails when the Ctrl+C request takes long there. Points 38 and 39 are left.
-- **Not checked:** the sign-in by password, agent and RSA key in the live
-  run, the notification with an installed app and on Windows 10, the app
-  window on macOS and Android, what Defender says on other Windows hosts, the
-  install from the README alone.
+- All 36 PR checks passed, including 15 tmux variants. The
+  [release audit](https://github.com/ITBrain258/aidevbridge/actions/runs/52344567825)
+  and the three platform license checks passed. The frontend suite ran
+  5,620 tests, the scripts ran 312 and the browser ran 36 scenarios.
+- The Windows app passed 12 steps on each Linux host (Ubuntu and Debian)
+  and [nine against psmux 3.4.0](https://github.com/ITBrain258/aidevbridge/actions/runs/52344558334).
+  The optional Linux password dialog was skipped. The
+  [Ubuntu SSH job](https://github.com/ITBrain258/aidevbridge/actions/runs/52344563735)
+  covered password and agent authentication.
+- Two launches with a settings fixture based on 0.3.21 preserved the host
+  order, sign-in choices, theme and sidebar width. An in-place installer
+  upgrade and a notification from the installed app remain unchecked.
+- The [desktop workflow](https://github.com/ITBrain258/aidevbridge/actions/runs/52371790110)
+  launched the app from all three Windows packages and from the macOS
+  disk image on Intel and Apple Silicon. The
+  [Android workflow](https://github.com/ITBrain258/aidevbridge/actions/runs/52371790254)
+  signed the APK and App Bundle. It skipped the Google Play upload.
+- All six downloads matched their GitHub SHA-256 digests and build
+  attestations. The DMG matched its checksum file. The APK passed v2 and
+  v3 signature verification with the same certificate as 0.3.21.
 
-The checks of earlier releases are in the
-[archive](plans/2026-12-08-stand-archiv.md) and the git history of this page.
+See the [archive](plans/2026-12-08-stand-archiv.md) and this file’s history
+for checks on earlier releases.
 
 ## Standing rules
 
