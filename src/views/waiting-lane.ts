@@ -257,7 +257,9 @@ export function createWaitingLane(list: HTMLElement, opts: WaitingLaneOptions): 
       title.textContent = t("lane.heading");
       const next = document.createElement("span");
       next.className = "sb-lane-next";
-      next.append(t("lane.next"), icon("chevron-right", 14));
+      const label = document.createElement("span");
+      label.textContent = t("lane.next");
+      next.append(label, icon("chevron-right", 14));
       head.appendChild(next);
       return head;
     }

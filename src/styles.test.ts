@@ -1521,7 +1521,9 @@ describe("status display (status display spec 2026-11-14)", () => {
   it("keeps Next on one line and marks the active waiting row", () => {
     expect(ruleBody(".sb-lane-title")).toMatch(/white-space:\s*nowrap;/);
     expect(ruleBody(".sb-lane-next")).toMatch(/margin-left:\s*auto;/);
-    expect(ruleBody(".sb-lane-next")).toMatch(/flex:\s*none;/);
+    expect(ruleBody(".sb-lane-title")).toMatch(/flex:\s*none;/);
+    expect(ruleBody(".sb-lane-next")).toMatch(/min-width:\s*min-content;/);
+    expect(ruleBody(".sb-lane-next")).toMatch(/flex-wrap:\s*wrap;/);
     expect(ruleBody('.row-lane[aria-current="true"]')).toContain("var(--ab-accent-soft)");
     expect(mediaBlock("(forced-colors: active)")).toContain('.row-lane[aria-current="true"]');
   });

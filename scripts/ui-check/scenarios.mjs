@@ -142,11 +142,13 @@ const laneAt = (width) => ({
       page.evaluate(`(() => {
         const [title, count, more] = [".sb-lane-title", ".sb-lane-count", ".row-lane-more"].map((selector) => document.querySelector(selector));
         const head = document.querySelector("button.sb-lane-head");
-        const next = head.querySelector(".sb-lane-next");
+        const next = head.querySelector(".sb-lane-next span");
+        const heading = document.querySelector(".sb-head h1");
         const row = document.querySelector(".row-lane");
         const stem = row.querySelector(".row-name-stem");
         const suffix = row.querySelector(".row-name-suffix");
         return {
+          "sessions heading readable": uiCheck.readable(heading, heading.parentElement),
           "host readable": uiCheck.readable(row.querySelector(".row-lane-host"), row),
           "suffix readable": uiCheck.readable(suffix, row),
           "aligned name": Math.abs(stem.getBoundingClientRect().bottom - suffix.getBoundingClientRect().bottom) < 1,
@@ -161,6 +163,7 @@ const laneAt = (width) => ({
       })()`);
     const expected = {
       "width of the sidebar": width,
+      "sessions heading readable": true,
       "host readable": true, "suffix readable": true, "aligned name": true, "no horizontal scrolling": true,
       title: "Waiting for you", "title readable": true,
       count: "7", "count readable": true,
@@ -178,10 +181,16 @@ const laneAt = (width) => ({
       const list = document.querySelector(".sb-list");
       list.style.maxHeight = "160px";
       list.scrollTop = list.scrollHeight;
+      // Exercise a three-digit badge with the scrollbar present.
+      const count = list.querySelector(".sb-lane-count");
+      count.textContent = "119";
+      const header = list.querySelector("button.sb-lane-head");
+      const readable = (selector) => uiCheck.readable(header.querySelector(selector), header);
       const rect = (selector) => list.querySelector(selector).getBoundingClientRect();
       const head = rect("button.sb-lane-head");
       const at = (a, b) => Math.abs(a - b) < 1;
       return {
+        "three-digit heading readable": readable(".sb-lane-title") && readable(".sb-lane-count") && readable(".sb-lane-next span"),
         "past waiting rows": rect(".row-lane-more").bottom < head.top,
         "waiting pinned": at(head.top, list.getBoundingClientRect().top),
         "host pinned below waiting": at(rect(".row-host").top, head.bottom),
@@ -189,7 +198,7 @@ const laneAt = (width) => ({
       };
     })()`);
     problems.push(...compareFields({
-      "past waiting rows": true, "waiting pinned": true,
+      "three-digit heading readable": true, "past waiting rows": true, "waiting pinned": true,
       "host pinned below waiting": true, "actions pinned beside host": true,
     }, scrolled));
     return { problems };
